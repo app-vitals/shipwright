@@ -140,6 +140,8 @@ function setup(account?: string) {
       undefined,
       [],
       2,
+      [],
+      undefined,
       specs,
     ),
   );

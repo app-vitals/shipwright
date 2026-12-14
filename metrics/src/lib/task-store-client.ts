@@ -341,6 +341,85 @@ export function projectRows<T extends object>(
   });
 }
 
+// Back-to-the-plan reads carry their own field lists too: the plan route needs
+// the plan and spec links and the planned model, which no dashboard metric
+// reads, and the verdict fields of the PR rows its tasks join to.
+
+type PlanDocumentSchema = components["schemas"]["PlanDocument"];
+
+/** Task fields the back-to-the-plan route reads (own list, see above). */
+export type PlanTaskRecord = Pick<
+  TaskSchema,
+  | "id"
+  | "status"
+  | "session"
+  | "repo"
+  | "complexity"
+  | "model"
+  | "pr"
+  | "planDocumentId"
+  | "specDocumentId"
+  | "startedAt"
+  | "completedAt"
+  | "mergedAt"
+> &
+  Partial<TaskOptionalOverrides>;
+
+const PLAN_TASK_KEYS = {
+  id: true,
+  status: true,
+  session: true,
+  repo: true,
+  complexity: true,
+  model: true,
+  pr: true,
+  planDocumentId: true,
+  specDocumentId: true,
+  startedAt: true,
+  completedAt: true,
+  mergedAt: true,
+  createdAt: true,
+} satisfies Record<keyof PlanTaskRecord, true>;
+
+/** Every PlanTaskRecord key — the `fields` for the plan route's task read. */
+export const PLAN_TASK_FIELDS = Object.keys(
+  PLAN_TASK_KEYS,
+) as (keyof typeof PLAN_TASK_KEYS)[];
+
+/** PR fields the plan route joins on: the key and the quality verdict. */
+export type VerdictPrRecord = Partial<
+  Pick<
+    PullRequestSchema,
+    | "repo"
+    | "prNumber"
+    | "verdictOutcome"
+    | "verdictCommits"
+    | "verdictCi"
+    | "verdictReview"
+  >
+>;
+
+const VERDICT_PR_KEYS = {
+  repo: true,
+  prNumber: true,
+  verdictOutcome: true,
+  verdictCommits: true,
+  verdictCi: true,
+  verdictReview: true,
+} satisfies Record<keyof VerdictPrRecord, true>;
+
+/** Every VerdictPrRecord key — the `fields` for the plan route's PR read. */
+export const VERDICT_PR_FIELDS = Object.keys(
+  VERDICT_PR_KEYS,
+) as (keyof typeof VERDICT_PR_KEYS)[];
+
+/** One plan document (GET /documents?kind=plan): the stamp and its session. */
+export type PlanDocumentRecord = Pick<
+  PlanDocumentSchema,
+  "id" | "session" | "kind"
+> &
+  Partial<Pick<PlanDocumentSchema, "pluginVersion" | "model" | "ranBy">>;
+
 /**
  * Slim coverage snapshot record (CVT-3.1) — only the fields the metrics
  * coverage query reads from GET /coverage-snapshots[/latest]. The percentages
@@ -403,6 +482,31 @@ export interface ReadinessRepoCron {
   openTasks: number;
   waitingTasks: number;
   session: string | null;
+}
+
+/**
+ * One reviewer type's row of the task store's GET /review-passes/summary
+ * (metrics-quality-tab 4.3), passed through unchanged.
+ */
+export interface ReviewerSummaryRecord {
+  reviewerType: string;
+  passes: number;
+  returned: number;
+  survived: number;
+  posted: number;
+  caughtAlone: number;
+  alsoRaised: number;
+}
+
+export interface ReviewPassSummaryRecord {
+  reviewers: ReviewerSummaryRecord[];
+}
+
+/** Query of GET /review-passes/summary: `since` inclusive, `until` exclusive. */
+export interface ReviewPassSummaryQuery extends AccountScope {
+  repo?: string;
+  since?: string;
+  until?: string;
 }
 
 /** The change windows (days) GET /readiness/summary accepts. */
@@ -550,6 +654,26 @@ export interface TaskStoreClient {
     params?: AccountScope,
   ): Promise<PrRecord[]>;
   /**
+   * Tasks in [from, to] with the plan route's own field list (plan and spec
+   * ids, planned model), every page, windowed like listTasks.
+   */
+  listPlanTasks(params: {
+    from?: string;
+    to?: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<PlanTaskRecord[]>;
+  /**
+   * Every PR with only its join key and verdict fields, every page and no
+   * window: a task in range can sit on a PR last touched long before it.
+   */
+  listVerdictPrs(params?: AccountScope): Promise<VerdictPrRecord[]>;
+  /**
+   * Plan documents (GET /documents?kind=plan). The route is unpaged and has
+   * no date filter, so it is one request, never a cursor walk.
+   */
+  listPlanDocuments(params?: AccountScope): Promise<PlanDocumentRecord[]>;
+  /**
    * Export read of tasks, one store page at a time and never cached. The
    * caller filters by window and status.
    */
@@ -599,6 +723,10 @@ export interface TaskStoreClient {
   ): Promise<ReadinessSummaryRecord>;
   /** Static readiness catalogue (GET /readiness/catalogue). */
   getReadinessCatalogue(): Promise<ReadinessCatalogueRecord>;
+  /** Review-pass summary by reviewer type (GET /review-passes/summary). */
+  getReviewPassSummary(
+    params?: ReviewPassSummaryQuery,
+  ): Promise<ReviewPassSummaryRecord>;
 }
 
 // ─── Window filtering ─────────────────────────────────────────────────────────
@@ -764,16 +892,17 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     path: string,
     dataKey: "tasks" | "prs" | "snapshots" | "sessions",
     baseParams: Record<string, string | undefined>,
-    fieldsOverride?: readonly string[],
+    fieldList?: readonly string[],
   ): Promise<T[]> {
     // Window reads (tasks/prs) are projected; coverage snapshots are not.
-    const fields = fieldsOverride
-      ? fieldsOverride.join(",")
-      : dataKey === "tasks"
-        ? TASK_RECORD_FIELDS.join(",")
+    const fields = (
+      fieldList ??
+      (dataKey === "tasks"
+        ? TASK_RECORD_FIELDS
         : dataKey === "prs"
-          ? PR_RECORD_FIELDS.join(",")
-          : undefined;
+          ? PR_RECORD_FIELDS
+          : undefined)
+    )?.join(",");
     const all: T[] = [];
     let cursor: string | null = null;
     // Hard cap on iterations as a belt-and-suspenders guard against a server
@@ -934,6 +1063,50 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     return res.documents ?? [];
   }
 
+  async listPlanTasks(params: {
+    from?: string;
+    to?: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<PlanTaskRecord[]> {
+    const tasks = await this.fetchAllPages<PlanTaskRecord>(
+      "/tasks",
+      "tasks",
+      {
+        updatedSince: params.from,
+        repo: params.repo,
+        accountId: this.account(params.accountId),
+      },
+      PLAN_TASK_FIELDS,
+    );
+    return tasks.filter(
+      (t) =>
+        matchesRepo(t.repo, params.repo) &&
+        inWindow(taskAnchor(t as TaskRecord), params),
+    );
+  }
+
+  async listVerdictPrs(params: AccountScope = {}): Promise<VerdictPrRecord[]> {
+    return this.fetchAllPages<VerdictPrRecord>(
+      "/prs",
+      "prs",
+      { accountId: this.account(params.accountId) },
+      VERDICT_PR_FIELDS,
+    );
+  }
+
+  async listPlanDocuments(
+    params: AccountScope = {},
+  ): Promise<PlanDocumentRecord[]> {
+    const res = await this.fetch<{ documents?: PlanDocumentRecord[] }>(
+      `/documents${HttpTaskStoreClient.query({
+        kind: "plan",
+        accountId: this.account(params.accountId),
+      })}`,
+    );
+    return res.documents ?? [];
+  }
+
   async listSystemCrons(
     params: AccountScope = {},
   ): Promise<SystemCronRecord[]> {
@@ -1028,5 +1201,18 @@ export class HttpTaskStoreClient implements TaskStoreClient {
 
   async getReadinessCatalogue(): Promise<ReadinessCatalogueRecord> {
     return this.fetch<ReadinessCatalogueRecord>("/readiness/catalogue");
+  }
+
+  async getReviewPassSummary(
+    params: ReviewPassSummaryQuery = {},
+  ): Promise<ReviewPassSummaryRecord> {
+    return this.fetch<ReviewPassSummaryRecord>(
+      `/review-passes/summary${HttpTaskStoreClient.query({
+        repo: params.repo,
+        since: params.since,
+        until: params.until,
+        accountId: this.account(params.accountId),
+      })}`,
+    );
   }
 }

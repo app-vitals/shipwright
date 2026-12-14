@@ -26,12 +26,17 @@ import {
   type FetchLike,
   inWindow,
   matchesRepo,
+  PLAN_TASK_FIELDS,
+  type PlanDocumentRecord,
+  type PlanTaskRecord,
   PR_RECORD_FIELDS,
   type PrRecord,
   prAnchor,
   projectRows,
   type ReadinessCatalogueRecord,
   type ReadinessSummaryRecord,
+  type ReviewPassSummaryQuery,
+  type ReviewPassSummaryRecord,
   type SpecDocumentRecord,
   STAGE_PR_FIELDS,
   STAGE_TASK_FIELDS,
@@ -42,6 +47,8 @@ import {
   type TaskRecord,
   type TaskStoreClient,
   taskAnchor,
+  VERDICT_PR_FIELDS,
+  type VerdictPrRecord,
   type WaitingSessionRecord,
 } from "../lib/task-store-client.ts";
 
@@ -107,6 +114,10 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     private readonly waitingSessions: WaitingSessionRecord[] = [],
     /** Rows per page served by exportTaskPages (small, to exercise paging). */
     private readonly exportPageSize: number = 2,
+    /** Canned GET /documents rows (rows may carry accountId). */
+    private readonly documents: PlanDocumentRecord[] = [],
+    /** Canned GET /review-passes/summary body (metrics-quality-tab 5.6). */
+    private readonly reviewPasses: ReviewPassSummaryRecord = { reviewers: [] },
     /** Canned GET /documents?kind=spec rows (rows may carry accountId). */
     private readonly specs: SpecDocumentRecord[] = [],
   ) {}
@@ -155,6 +166,42 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
   }
 
   /**
+   * Plan route task read: windowed like listTasks and cut down to the plan
+   * route's own field list. Rows may carry planDocumentId/specDocumentId.
+   */
+  async listPlanTasks(params: {
+    from?: string;
+    to?: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<PlanTaskRecord[]> {
+    const rows = this.tasks.filter(
+      (t) =>
+        inAccount(t, params.accountId) &&
+        matchesRepo(t.repo, params.repo) &&
+        inWindow(taskAnchor(t), params),
+    );
+    return this.projected
+      ? (projectRows(rows, PLAN_TASK_FIELDS) as PlanTaskRecord[])
+      : (rows as PlanTaskRecord[]);
+  }
+
+  /** Every PR cut down to the join key and verdict fields; no window. */
+  async listVerdictPrs(params?: AccountScope): Promise<VerdictPrRecord[]> {
+    const rows = this.prs.filter((p) => inAccount(p, params?.accountId));
+    return (
+      this.projected ? projectRows(rows, VERDICT_PR_FIELDS) : rows
+    ) as VerdictPrRecord[];
+  }
+
+  /** All plan documents of the account, in one unpaged answer. */
+  async listPlanDocuments(
+    params?: AccountScope,
+  ): Promise<PlanDocumentRecord[]> {
+    return this.documents.filter((d) => inAccount(d, params?.accountId));
+  }
+
+  /**
    * Export read double: every task plus the cron-origin tasks, narrowed to the
    * account like the live store, projected to the export field list and cut
    * into pages of `exportPageSize`.
@@ -196,6 +243,12 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
 
   async getReadinessCatalogue(): Promise<ReadinessCatalogueRecord> {
     return this.catalogue;
+  }
+
+  async getReviewPassSummary(
+    _params?: ReviewPassSummaryQuery,
+  ): Promise<ReviewPassSummaryRecord> {
+    return this.reviewPasses;
   }
 
   async listWaitingSessions(
@@ -341,6 +394,21 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
     return this.inner.listTasks(params);
   }
 
+  listPlanTasks(params: Parameters<TaskStoreClient["listPlanTasks"]>[0]) {
+    this.record("listPlanTasks", params);
+    return this.inner.listPlanTasks(params);
+  }
+
+  listVerdictPrs(params?: AccountScope) {
+    this.record("listVerdictPrs", params);
+    return this.inner.listVerdictPrs(params);
+  }
+
+  listPlanDocuments(params?: AccountScope) {
+    this.record("listPlanDocuments", params);
+    return this.inner.listPlanDocuments(params);
+  }
+
   exportTaskPages(params?: AccountScope) {
     this.record("exportTaskPages", params);
     return this.inner.exportTaskPages(params);
@@ -408,6 +476,11 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
   getReadinessCatalogue() {
     this.record("getReadinessCatalogue", undefined);
     return this.inner.getReadinessCatalogue();
+  }
+
+  getReviewPassSummary(params?: ReviewPassSummaryQuery) {
+    this.record("getReviewPassSummary", params);
+    return this.inner.getReviewPassSummary(params);
   }
 }
 

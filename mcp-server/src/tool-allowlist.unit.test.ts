@@ -180,6 +180,27 @@ describe("CI result reads stay off the MCP surface (pipeline-friction-3.2)", () 
   });
 });
 
+describe("review finding list stays off the MCP surface (metrics-quality-tab-6.3)", () => {
+  it("excludes the list tool from the allowlist", () => {
+    expect(EXCLUDED_TOOLS).toContain("review-findings_list");
+    const tool = {
+      ...(generatedTools[0] as (typeof generatedTools)[number]),
+      name: "review-findings_list",
+      method: "GET",
+      pathTemplate: "/review-findings",
+    };
+    expect(allowedTools([tool])).toEqual([]);
+  });
+
+  it("exposes no /review-findings route in the allowed tool list", () => {
+    const allowed = allowedTools(generatedTools);
+    expect(
+      allowed.filter((t) => t.pathTemplate.startsWith("/review-findings")),
+    ).toEqual([]);
+    expect(allowed.map((t) => t.name)).not.toContain("review-findings_list");
+  });
+});
+
 describe("verification-check summary stays off the MCP surface (metrics-quality-tab 4.2)", () => {
   it("excludes the summary tool from the allowlist", () => {
     expect(EXCLUDED_TOOLS).toContain("verification-checks_summary");
@@ -199,6 +220,40 @@ describe("verification-check summary stays off the MCP surface (metrics-quality-
         t.pathTemplate.startsWith("/verification-checks/summary"),
       ),
     ).toEqual([]);
+  });
+});
+
+describe("task summary reads stay off the MCP surface (metrics-quality-tab-4.1)", () => {
+  const name = "task-summaries_edited_after_planning";
+
+  it("excludes the edited-after-planning tool from the allowlist", () => {
+    expect(EXCLUDED_TOOLS).toContain(name);
+    const tool = {
+      ...(generatedTools[0] as (typeof generatedTools)[number]),
+      name,
+      method: "GET",
+      pathTemplate: "/task-summaries/edited-after-planning",
+    };
+    expect(allowedTools([tool])).toEqual([]);
+  });
+
+  it("documents the route in the spec and exposes no /task-summaries tool", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const spec = JSON.parse(
+      readFileSync(
+        join(import.meta.dir, "../../task-store/openapi.json"),
+        "utf8",
+      ),
+    ) as { paths: Record<string, unknown> };
+    expect(
+      Object.keys(spec.paths).filter((p) => p.startsWith("/task-summaries")),
+    ).toEqual(["/task-summaries/edited-after-planning"]);
+    const allowed = allowedTools(generatedTools);
+    expect(
+      allowed.filter((t) => t.pathTemplate.startsWith("/task-summaries")),
+    ).toEqual([]);
+    expect(allowed.map((t) => t.name)).not.toContain(name);
   });
 });
 

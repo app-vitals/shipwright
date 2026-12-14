@@ -85,10 +85,23 @@ describe("/dashboard Quality tab switch", () => {
     const body = await res.text();
     expect(body).toContain('id="quality-tab"');
     expect(body).not.toContain('id="kpi-tasks"');
-    expect(body).not.toContain('id="trends-chart"');
-    expect(body).not.toContain('id="pipeline-quality-section"');
+    expect(body).toContain('id="pipeline-quality-section"');
+    expect(body).toContain('id="features-section"');
+    expect(body).toContain('id="trends-chart"');
+    expect(body).not.toContain('id="cfr-rate"');
+    expect(body).not.toContain('id="ci-first"');
     expect(body).toContain('window.__ACTIVE_TAB__ = "quality"');
   });
+
+  for (const on of [false, true]) {
+    test(`switch ${on ? "on" : "off"}: Operations renders none of the quality sections`, async () => {
+      const body = await (await makeApp(on).request("/dashboard")).text();
+      expect(body).toContain('id="kpi-tasks"');
+      expect(body).not.toContain('id="pipeline-quality-section"');
+      expect(body).not.toContain('id="features-section"');
+      expect(body).not.toContain('id="trends-chart"');
+    });
+  }
 
   test("on: the Quality guard route is served", async () => {
     const res = await makeApp(true).request("/metrics/quality/status");

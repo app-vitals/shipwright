@@ -568,7 +568,8 @@
     },
     mergedPrs: {
       elId: "merged-prs-section",
-      // The Pipeline Quality "commits per PR" stats derive from this feed.
+      // The Pipeline Quality "commits per PR" stats derive from this feed
+      // where both sections share a page (the public dashboard, switch on).
       triggerIds: ["merged-prs-section", "pipeline-quality-section"],
       path: (q, range) =>
         `/merged-prs?${q}&groupBy=${mergedPrsGroupByForRange(range)}`,
@@ -580,6 +581,25 @@
             : null,
         );
       },
+    },
+    // Quality tab: Pipeline Quality's commits per PR, from the same feed. Not
+    // used where the Merged PRs section is on the page (it feeds both).
+    pipelineCommits: {
+      elId: "pipeline-quality-section",
+      path: (q, range) =>
+        `/merged-prs?${q}&groupBy=${mergedPrsGroupByForRange(range)}`,
+      render: (res) =>
+        updatePRCommits(
+          res.data
+            ? computeFleetWeightedAvgCommits(res.data.repos ?? [])
+            : null,
+        ),
+    },
+    // Quality tab only: back to the plan (authenticated route).
+    plan: {
+      elId: "plan-section",
+      path: (q) => `/quality/plan?${q}`,
+      render: (res) => updatePlan(res),
     },
     coverage: {
       elId: "coverage-section",
@@ -647,7 +667,11 @@
   }
 
   function initSections() {
-    const keys = Object.keys(SECTION_REGISTRY).filter((key) => sectionEl(key));
+    const keys = Object.keys(SECTION_REGISTRY).filter(
+      (key) =>
+        sectionEl(key) &&
+        (key !== "pipelineCommits" || !sectionEl("mergedPrs")),
+    );
     const byTrigger = new Map();
     for (const key of keys) {
       const { elId, triggerIds = [elId] } = SECTION_REGISTRY[key];
@@ -774,19 +798,12 @@
   function updateQuality(data) {
     const $ = (id) => document.getElementById(id);
 
-    // CI
-    $("ci-total").textContent = fmtInt(data.ciGatesTotal);
-    $("ci-first").textContent = fmtInt(data.ciFirstPass);
-    $("ci-fix-avg").textContent = fmtNum(data.avgFixAttempts);
+    // The section is absent on Operations; only the Quality tab and the
+    // public page with its switch on render it.
+    if (!$("pipeline-quality-section")) return;
 
-    // Clean first review: no value (not 0%) when nothing was reviewed.
-    $("cfr-rate").textContent =
-      data.cleanFirstReviewRate === null ||
-      data.cleanFirstReviewRate === undefined
-        ? "--"
-        : fmtPct(data.cleanFirstReviewRate);
-    $("cfr-clean").textContent = fmtInt(data.cleanFirstReviewClean);
-    $("cfr-total").textContent = fmtInt(data.cleanFirstReviewTotal);
+    // CI fix attempts
+    $("ci-fix-avg").textContent = fmtNum(data.avgFixAttempts);
 
     // Simplify
     $("simplify-total").textContent = fmtInt(data.simplifyTotalFixes);
@@ -809,6 +826,7 @@
 
   function updatePRCommits(fleetStats) {
     const $ = (id) => document.getElementById(id);
+    if (!$("pr-commits-total")) return; // section not on this page
 
     if (!fleetStats || fleetStats.avgCommitCount === null) {
       $("pr-commits-total").textContent = "--";
@@ -2360,6 +2378,96 @@
     renderSystemCronsTable(res.crons);
   }
 
+  // ─── Back to the plan (Quality tab) ───────────────────────────────────────
+
+  // A rate always shows its numerator and denominator; the percentage is an
+  // addition, never a replacement. No known verdicts reads "0/0".
+  function fmtPlanRate(rate) {
+    const pass = rate?.pass ?? 0;
+    const known = rate?.known ?? 0;
+    if (known === 0) return `${pass}/${known}`;
+    return `${pass}/${known} (${Math.round((pass / known) * 100)}%)`;
+  }
+
+  // Row models for the by-complexity and by-model tables. `none` labels the
+  // group of tasks that carry no value for the key.
+  function buildPlanOutcomeRows(groups, none) {
+    return (groups ?? []).map((g) => ({
+      label: g.key == null ? none : String(g.key),
+      cells: [
+        String(g.tasks ?? 0),
+        fmtPlanRate(g.commits),
+        fmtPlanRate(g.ci),
+        fmtPlanRate(g.review),
+        fmtPlanRate(g.overall),
+      ],
+    }));
+  }
+
+  // Row models for the plans table. A plan with no stamp is labelled
+  // "unstamped" and its missing stamp fields read "--".
+  function buildPlanRows(plans) {
+    return (plans ?? []).map((p) => {
+      const stamped = p.stamped !== false;
+      return {
+        unstamped: !stamped,
+        label: p.session || p.planDocumentId,
+        cells: [
+          p.pluginVersion || "--",
+          p.model || "--",
+          p.ranBy || "--",
+          String(p.tasks ?? 0),
+          fmtPlanRate(p.perfect),
+        ],
+      };
+    });
+  }
+
+  function fillPlanTable(tbodyId, rows) {
+    const tbody = document.getElementById(tbodyId);
+    if (!tbody) return;
+    tbody.innerHTML = "";
+    for (const row of rows) {
+      const tr = document.createElement("tr");
+      if (row.unstamped) tr.dataset.unstamped = "true";
+      const head = document.createElement("td");
+      head.textContent = row.label;
+      if (row.unstamped) {
+        const badge = document.createElement("span");
+        badge.className = "stat-label";
+        badge.dataset.field = "unstamped";
+        badge.textContent = " (unstamped)";
+        head.appendChild(badge);
+      }
+      tr.appendChild(head);
+      for (const text of row.cells) {
+        const td = document.createElement("td");
+        td.textContent = text;
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+  }
+
+  function updatePlan(res) {
+    if (!res || res.error) {
+      // Surfaces through the section's error state ("not available").
+      throw new Error(String(res?.error ?? "no data"));
+    }
+    fillPlanTable(
+      "plan-complexity-tbody",
+      buildPlanOutcomeRows(res.byComplexity, "None set"),
+    );
+    fillPlanTable(
+      "plan-model-tbody",
+      buildPlanOutcomeRows(res.byModel, "None set"),
+    );
+    const plans = buildPlanRows(res.plans);
+    fillPlanTable("plan-plans-tbody", plans);
+    const empty = document.getElementById("plan-plans-empty");
+    if (empty) empty.style.display = plans.length === 0 ? "" : "none";
+  }
+
   // ─── Main Refresh ─────────────────────────────────────────────────────────
 
   function renderDashboard(data) {
@@ -2569,6 +2677,9 @@
       buildExportHref,
       buildCoreUrls,
       buildSectionPath,
+      fmtPlanRate,
+      buildPlanOutcomeRows,
+      buildPlanRows,
       fmtAsOfMeta,
       resolveTheme,
       nextTheme,

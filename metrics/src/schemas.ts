@@ -404,6 +404,47 @@ export const ReadinessCatalogueSchema = z
   })
   .openapi("ReadinessCatalogue");
 
+// ─── Reviewers schemas (metrics-quality-tab 5.6) ─────────────────────────────
+
+const ReviewerRowSchema = z
+  .object({
+    reviewerType: z.string().openapi({ example: "shipwright:code-reviewer" }),
+    passes: z.number().int().openapi({ example: 12 }),
+    returned: z.number().int().openapi({ example: 20 }),
+    survived: z.number().int().openapi({ example: 15 }),
+    posted: z.number().int().openapi({ example: 10 }),
+    caughtAlone: z.number().int().openapi({ example: 4 }),
+    alsoRaised: z.number().int().openapi({ example: 6 }),
+    findingsPerPass: z.number().nullable().openapi({
+      example: 1.67,
+      description: "returned / passes; null when the reviewer has no passes.",
+    }),
+    shareUpheld: z
+      .object({
+        survived: z.number().int(),
+        returned: z.number().int(),
+        ratio: z.number().nullable().openapi({
+          example: 0.75,
+          description: "survived / returned; null when nothing was returned.",
+        }),
+      })
+      .openapi({
+        description:
+          "Share of the reviewer's findings that survived verification.",
+      }),
+    ranWhenConfigured: z
+      .object({ available: z.literal(false), value: z.null() })
+      .openapi({
+        description:
+          "Not available: the adherence summary does not carry whether the reviewer ran when configured.",
+      }),
+  })
+  .openapi("ReviewerRow");
+
+export const ReviewersResultSchema = z
+  .object({ reviewers: z.array(ReviewerRowSchema) })
+  .openapi("ReviewersResult");
+
 // ─── PR outcomes schemas (PAU-1.8) ───────────────────────────────────────────
 
 const PrOutcomesSeriesSchema = z
@@ -552,6 +593,65 @@ export const StageResultSchema = z
     }),
   })
   .openapi("StageResult");
+
+// ─── Back to the plan (metrics-quality-tab-5.10) ──────────────────────────────
+
+const RateSchema = z
+  .object({
+    pass: z.number().int().openapi({ example: 7 }),
+    known: z.number().int().openapi({ example: 9 }),
+  })
+  .openapi("PassOutOfKnown", {
+    description:
+      "A rate as its numerator and denominator: tasks that passed out of tasks with a known result.",
+  });
+
+const OutcomeGroupSchema = z
+  .object({
+    key: z.string().nullable().openapi({
+      example: "3",
+      description:
+        "The planned complexity or model; null for tasks that carry none.",
+    }),
+    tasks: z.number().int().openapi({
+      description:
+        "Every task in the group, including tasks with no pull request or no final verdict.",
+    }),
+    commits: RateSchema,
+    ci: RateSchema,
+    review: RateSchema,
+    overall: RateSchema,
+  })
+  .openapi("BackToThePlanGroup");
+
+const PlanRowSchema = z
+  .object({
+    planDocumentId: z.string(),
+    session: z.string().nullable(),
+    pluginVersion: z.string().nullable(),
+    model: z.string().nullable(),
+    ranBy: z.string().nullable(),
+    stamped: z.boolean().openapi({
+      description: "False when the plan carries no stamp (unstamped).",
+    }),
+    tasks: z.number().int(),
+    perfect: RateSchema,
+  })
+  .openapi("BackToThePlanPlan");
+
+export const BackToThePlanResultSchema = z
+  .object({
+    from: z.string().openapi({ example: "2026-11-11T08:00:00.000Z" }),
+    to: z.string().openapi({ example: "2026-11-18T07:59:59.999Z" }),
+    byComplexity: z.array(OutcomeGroupSchema),
+    byModel: z.array(OutcomeGroupSchema),
+    plans: z.array(PlanRowSchema),
+    meta: z.object({
+      generatedAt: z.string().openapi({ example: "2026-11-18T12:00:00.000Z" }),
+      accountId: z.string().nullable(),
+    }),
+  })
+  .openapi("BackToThePlanResult");
 
 // ─── Response envelope schema ─────────────────────────────────────────────────
 

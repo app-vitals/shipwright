@@ -88,8 +88,10 @@ describe("public dashboard — read-only render", () => {
     const res = await app.request("/public/dashboard");
     expect(res.status).toBe(200);
     const html = await res.text();
-    // Pipeline panels remain.
-    expect(html).toContain("Pipeline Quality");
+    // Headline stays; the quality sections need the Quality switch on.
+    expect(html).not.toContain("Pipeline Quality");
+    expect(html).not.toContain("Feature Breakdown");
+    expect(html).not.toContain('id="trends-chart"');
     expect(html).not.toContain("Pipeline Queue");
     expect(html).toContain("Tasks Completed");
     // Token-usage section is hidden in read-only mode.
@@ -136,8 +138,41 @@ describe("public dashboard — read-only render", () => {
     const res = await app.request("/public/dashboard/");
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("Pipeline Quality");
+    expect(html).toContain("Tasks Completed");
     expect(html).toContain('window.__METRICS_BASE__ = "/public";');
+  });
+});
+
+describe("public dashboard — quality sections follow the Quality switch", () => {
+  const tiles = (html: string) =>
+    (html.match(/<div class="kpi-card" data-metric=/g) ?? []).length;
+
+  test("off: two tiles and none of the three sections", async () => {
+    const html = await (
+      await createPublicMetricsApp(makeEmptyProvider()).request(
+        "/public/dashboard",
+      )
+    ).text();
+    expect(tiles(html)).toBe(2);
+    expect(html).not.toContain('id="pipeline-quality-section"');
+    expect(html).not.toContain('id="features-section"');
+    expect(html).not.toContain('id="trends-chart"');
+  });
+
+  test("on: four tiles plus the three sections", async () => {
+    const app = createPublicMetricsApp(
+      makeEmptyProvider(),
+      "",
+      undefined,
+      undefined,
+      true,
+    );
+    const html = await (await app.request("/public/dashboard")).text();
+    expect(tiles(html)).toBe(4);
+    expect(html).toContain('id="pipeline-quality-section"');
+    expect(html).toContain('id="features-section"');
+    expect(html).toContain('id="trends-chart"');
+    expect(html).not.toContain('class="tab-bar"');
   });
 });
 

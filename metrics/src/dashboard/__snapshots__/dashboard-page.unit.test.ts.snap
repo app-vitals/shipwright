@@ -386,109 +386,8 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
         <p id="system-crons-empty" class="empty-state" style="display:none">No system crons are registered for this account.</p>
       </section>
 
-      <!-- Pipeline Quality -->
-      <section class="section" id="pipeline-quality-section" aria-label="Pipeline quality">
-        <div class="section-header">
-          <h2 class="section-title">Pipeline Quality</h2>
-        </div>
-        <div class="quality-grid">
-
-          <!-- Tasks with a CI result -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Tasks with a CI result</h3>
-            <div class="stat-row" data-metric="ci-gates">
-              <span class="stat-label">Tasks with a CI result<span class="info-icon" data-tooltip="Completed tasks in the period that recorded a CI outcome" tabindex="0" aria-label="Completed tasks in the period that recorded a CI outcome">i</span></span>
-              <span class="stat-value" id="ci-total">--</span>
-            </div>
-            <div class="stat-row" data-metric="ci-first-pass-count">
-              <span class="stat-label">First-pass<span class="info-icon" data-tooltip="Tasks with a CI result that passed without any fix attempts" tabindex="0" aria-label="Tasks with a CI result that passed without any fix attempts">i</span></span>
-              <span class="stat-value" id="ci-first">--</span>
-            </div>
-            <div class="stat-row" data-metric="avg-fix-attempts">
-              <span class="stat-label">Avg fix attempts<span class="info-icon" data-tooltip="Mean number of fix attempts per task with a CI result" tabindex="0" aria-label="Mean number of fix attempts per task with a CI result">i</span></span>
-              <span class="stat-value" id="ci-fix-avg">--</span>
-            </div>
-          </div>
-
-          <!-- Clean first review -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Clean first review</h3>
-            <div class="stat-row" data-metric="clean-first-review">
-              <span class="stat-label">Clean first review<span class="info-icon" data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed" tabindex="0" aria-label="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed">i</span></span>
-              <span class="stat-value" id="cfr-rate">--</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-label">Clean<span class="info-icon" data-tooltip="Merged Shipwright PRs that were reviewed and had no patch cycle" tabindex="0" aria-label="Merged Shipwright PRs that were reviewed and had no patch cycle">i</span></span>
-              <span class="stat-value" id="cfr-clean">--</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-label">Reviewed merged PRs<span class="info-icon" data-tooltip="Merged Shipwright PRs in the period that Shipwright reviewed" tabindex="0" aria-label="Merged Shipwright PRs in the period that Shipwright reviewed">i</span></span>
-              <span class="stat-value" id="cfr-total">--</span>
-            </div>
-          </div>
-
-          <!-- Simplify -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Simplify Fixes</h3>
-            <div class="stat-row" data-metric="simplify-total">
-              <span class="stat-label">Total fixes<span class="info-icon" data-tooltip="Total simplifications applied automatically after implementation in the selected period; the five categories below add up to this" tabindex="0" aria-label="Total simplifications applied automatically after implementation in the selected period; the five categories below add up to this">i</span></span>
-              <span class="stat-value" id="simplify-total">--</span>
-            </div>
-            <div class="simplify-breakdown" id="simplify-breakdown">
-              <div class="bar-item" data-metric="simplify-dry"><span class="bar-label">DRY<span class="info-icon" data-tooltip="Duplicated code extractions applied" tabindex="0" aria-label="Duplicated code extractions applied">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-dry"></div></div><span class="bar-val" id="val-dry">--</span></div>
-              <div class="bar-item" data-metric="simplify-dead"><span class="bar-label">Dead code<span class="info-icon" data-tooltip="Unused imports, variables, or functions removed" tabindex="0" aria-label="Unused imports, variables, or functions removed">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-dead"></div></div><span class="bar-val" id="val-dead">--</span></div>
-              <div class="bar-item" data-metric="simplify-naming"><span class="bar-label">Naming<span class="info-icon" data-tooltip="Variable and function name improvements applied" tabindex="0" aria-label="Variable and function name improvements applied">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-naming"></div></div><span class="bar-val" id="val-naming">--</span></div>
-              <div class="bar-item" data-metric="simplify-complexity"><span class="bar-label">Complexity<span class="info-icon" data-tooltip="Over-engineered patterns simplified" tabindex="0" aria-label="Over-engineered patterns simplified">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-complexity"></div></div><span class="bar-val" id="val-complexity">--</span></div>
-              <div class="bar-item" data-metric="simplify-consistency"><span class="bar-label">Consistency<span class="info-icon" data-tooltip="Style or pattern inconsistencies corrected" tabindex="0" aria-label="Style or pattern inconsistencies corrected">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-consistency"></div></div><span class="bar-val" id="val-consistency">--</span></div>
-            </div>
-          </div>
-
-          <!-- PR Commits -->
-          <div class="quality-panel">
-            <h3 class="panel-title">PR Commits</h3>
-            <div class="stat-row">
-              <span class="stat-label">Avg per PR<span class="info-icon" data-tooltip="Fleet-wide weighted-average commits per Shipwright PR" tabindex="0" aria-label="Fleet-wide weighted-average commits per Shipwright PR">i</span></span>
-              <span class="stat-value" id="pr-commits-total">--</span>
-            </div>
-            <div class="pr-commits-breakdown" id="pr-commits-breakdown">
-              <div class="bar-item"><span class="bar-label">Docs refresh<span class="info-icon" data-tooltip="Avg commits for documentation updates" tabindex="0" aria-label="Avg commits for documentation updates">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-docs-refresh"></div></div><span class="bar-val" id="val-pr-commits-docs-refresh">--</span></div>
-              <div class="bar-item"><span class="bar-label">Review patch<span class="info-icon" data-tooltip="Avg commits for review feedback changes" tabindex="0" aria-label="Avg commits for review feedback changes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-review-patch"></div></div><span class="bar-val" id="val-pr-commits-review-patch">--</span></div>
-              <div class="bar-item"><span class="bar-label">CI fix<span class="info-icon" data-tooltip="Avg commits for CI gate fixes" tabindex="0" aria-label="Avg commits for CI gate fixes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-ci-fix"></div></div><span class="bar-val" id="val-pr-commits-ci-fix">--</span></div>
-              <div class="bar-item"><span class="bar-label">Implementation<span class="info-icon" data-tooltip="Avg commits for implementation work" tabindex="0" aria-label="Avg commits for implementation work">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-implementation"></div></div><span class="bar-val" id="val-pr-commits-implementation">--</span></div>
-            </div>
-          </div>
-
-        </div>
-      </section>
 
 
-
-      <!-- Feature Breakdown -->
-      <section id="features-section" class="section features-section" aria-label="Feature breakdown" data-section="features" data-state="idle" aria-busy="false" style="--section-min-height:360px">
-        <div class="section-header">
-          <h2 class="section-title">Feature Breakdown</h2>
-        </div>
-        <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading feature breakdown…</div>
-        <div class="section-error" data-section-error role="alert" hidden>
-          <span>Couldn't load feature breakdown.</span>
-          <button type="button" class="section-retry" data-section-retry>Retry</button>
-        </div>
-        <div class="features-table-wrapper">
-          <table class="features-table">
-            <thead>
-              <tr>
-                <th>Feature<span class="info-icon" data-tooltip="Planning session or feature group name" tabindex="0" aria-label="Planning session or feature group name">i</span></th>
-                <th>Tasks<span class="info-icon" data-tooltip="Number of tasks shipped in this feature" tabindex="0" aria-label="Number of tasks shipped in this feature">i</span></th>
-                <th>Avg Hrs<span class="info-icon" data-tooltip="Mean cycle time (start to merge) per task" tabindex="0" aria-label="Mean cycle time (start to merge) per task">i</span></th>
-                <th>CI Pass<span class="info-icon" data-tooltip="CI first-pass rate for this feature's tasks" tabindex="0" aria-label="CI first-pass rate for this feature's tasks">i</span></th>
-                <th>Clean first review<span class="info-icon" data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed" tabindex="0" aria-label="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed">i</span></th>
-              </tr>
-            </thead>
-            <tbody id="features-tbody"></tbody>
-          </table>
-        </div>
-        <p id="features-empty" class="empty-state" style="display:none">No feature data for this period</p>
-      </section>
 
       <!-- Efficiency -->
       <section class="section" aria-label="Efficiency">
@@ -504,16 +403,6 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
             <span class="stat-block-value" id="eff-est-hours">--</span>
             <span class="stat-block-label">Avg estimated hours<span class="info-icon" data-tooltip="Mean planned hours per task from the planning doc" tabindex="0" aria-label="Mean planned hours per task from the planning doc">i</span></span>
           </div>
-        </div>
-      </section>
-
-      <!-- Trends -->
-      <section class="section" aria-label="Trends">
-        <div class="section-header">
-          <h2 class="section-title">Trends</h2>
-        </div>
-        <div class="chart-container">
-          <canvas id="trends-chart" aria-label="Pipeline trends chart"></canvas>
         </div>
       </section>
 
@@ -928,109 +817,8 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
         <p id="system-crons-empty" class="empty-state" style="display:none">No system crons are registered for this account.</p>
       </section>
 
-      <!-- Pipeline Quality -->
-      <section class="section" id="pipeline-quality-section" aria-label="Pipeline quality">
-        <div class="section-header">
-          <h2 class="section-title">Pipeline Quality</h2>
-        </div>
-        <div class="quality-grid">
-
-          <!-- Tasks with a CI result -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Tasks with a CI result</h3>
-            <div class="stat-row" data-metric="ci-gates">
-              <span class="stat-label">Tasks with a CI result<span class="info-icon" data-tooltip="Completed tasks in the period that recorded a CI outcome" tabindex="0" aria-label="Completed tasks in the period that recorded a CI outcome">i</span></span>
-              <span class="stat-value" id="ci-total">--</span>
-            </div>
-            <div class="stat-row" data-metric="ci-first-pass-count">
-              <span class="stat-label">First-pass<span class="info-icon" data-tooltip="Tasks with a CI result that passed without any fix attempts" tabindex="0" aria-label="Tasks with a CI result that passed without any fix attempts">i</span></span>
-              <span class="stat-value" id="ci-first">--</span>
-            </div>
-            <div class="stat-row" data-metric="avg-fix-attempts">
-              <span class="stat-label">Avg fix attempts<span class="info-icon" data-tooltip="Mean number of fix attempts per task with a CI result" tabindex="0" aria-label="Mean number of fix attempts per task with a CI result">i</span></span>
-              <span class="stat-value" id="ci-fix-avg">--</span>
-            </div>
-          </div>
-
-          <!-- Clean first review -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Clean first review</h3>
-            <div class="stat-row" data-metric="clean-first-review">
-              <span class="stat-label">Clean first review<span class="info-icon" data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed" tabindex="0" aria-label="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed">i</span></span>
-              <span class="stat-value" id="cfr-rate">--</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-label">Clean<span class="info-icon" data-tooltip="Merged Shipwright PRs that were reviewed and had no patch cycle" tabindex="0" aria-label="Merged Shipwright PRs that were reviewed and had no patch cycle">i</span></span>
-              <span class="stat-value" id="cfr-clean">--</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-label">Reviewed merged PRs<span class="info-icon" data-tooltip="Merged Shipwright PRs in the period that Shipwright reviewed" tabindex="0" aria-label="Merged Shipwright PRs in the period that Shipwright reviewed">i</span></span>
-              <span class="stat-value" id="cfr-total">--</span>
-            </div>
-          </div>
-
-          <!-- Simplify -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Simplify Fixes</h3>
-            <div class="stat-row" data-metric="simplify-total">
-              <span class="stat-label">Total fixes<span class="info-icon" data-tooltip="Total simplifications applied automatically after implementation in the selected period; the five categories below add up to this" tabindex="0" aria-label="Total simplifications applied automatically after implementation in the selected period; the five categories below add up to this">i</span></span>
-              <span class="stat-value" id="simplify-total">--</span>
-            </div>
-            <div class="simplify-breakdown" id="simplify-breakdown">
-              <div class="bar-item" data-metric="simplify-dry"><span class="bar-label">DRY<span class="info-icon" data-tooltip="Duplicated code extractions applied" tabindex="0" aria-label="Duplicated code extractions applied">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-dry"></div></div><span class="bar-val" id="val-dry">--</span></div>
-              <div class="bar-item" data-metric="simplify-dead"><span class="bar-label">Dead code<span class="info-icon" data-tooltip="Unused imports, variables, or functions removed" tabindex="0" aria-label="Unused imports, variables, or functions removed">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-dead"></div></div><span class="bar-val" id="val-dead">--</span></div>
-              <div class="bar-item" data-metric="simplify-naming"><span class="bar-label">Naming<span class="info-icon" data-tooltip="Variable and function name improvements applied" tabindex="0" aria-label="Variable and function name improvements applied">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-naming"></div></div><span class="bar-val" id="val-naming">--</span></div>
-              <div class="bar-item" data-metric="simplify-complexity"><span class="bar-label">Complexity<span class="info-icon" data-tooltip="Over-engineered patterns simplified" tabindex="0" aria-label="Over-engineered patterns simplified">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-complexity"></div></div><span class="bar-val" id="val-complexity">--</span></div>
-              <div class="bar-item" data-metric="simplify-consistency"><span class="bar-label">Consistency<span class="info-icon" data-tooltip="Style or pattern inconsistencies corrected" tabindex="0" aria-label="Style or pattern inconsistencies corrected">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-consistency"></div></div><span class="bar-val" id="val-consistency">--</span></div>
-            </div>
-          </div>
-
-          <!-- PR Commits -->
-          <div class="quality-panel">
-            <h3 class="panel-title">PR Commits</h3>
-            <div class="stat-row">
-              <span class="stat-label">Avg per PR<span class="info-icon" data-tooltip="Fleet-wide weighted-average commits per Shipwright PR" tabindex="0" aria-label="Fleet-wide weighted-average commits per Shipwright PR">i</span></span>
-              <span class="stat-value" id="pr-commits-total">--</span>
-            </div>
-            <div class="pr-commits-breakdown" id="pr-commits-breakdown">
-              <div class="bar-item"><span class="bar-label">Docs refresh<span class="info-icon" data-tooltip="Avg commits for documentation updates" tabindex="0" aria-label="Avg commits for documentation updates">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-docs-refresh"></div></div><span class="bar-val" id="val-pr-commits-docs-refresh">--</span></div>
-              <div class="bar-item"><span class="bar-label">Review patch<span class="info-icon" data-tooltip="Avg commits for review feedback changes" tabindex="0" aria-label="Avg commits for review feedback changes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-review-patch"></div></div><span class="bar-val" id="val-pr-commits-review-patch">--</span></div>
-              <div class="bar-item"><span class="bar-label">CI fix<span class="info-icon" data-tooltip="Avg commits for CI gate fixes" tabindex="0" aria-label="Avg commits for CI gate fixes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-ci-fix"></div></div><span class="bar-val" id="val-pr-commits-ci-fix">--</span></div>
-              <div class="bar-item"><span class="bar-label">Implementation<span class="info-icon" data-tooltip="Avg commits for implementation work" tabindex="0" aria-label="Avg commits for implementation work">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-implementation"></div></div><span class="bar-val" id="val-pr-commits-implementation">--</span></div>
-            </div>
-          </div>
-
-        </div>
-      </section>
 
 
-
-      <!-- Feature Breakdown -->
-      <section id="features-section" class="section features-section" aria-label="Feature breakdown" data-section="features" data-state="idle" aria-busy="false" style="--section-min-height:360px">
-        <div class="section-header">
-          <h2 class="section-title">Feature Breakdown</h2>
-        </div>
-        <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading feature breakdown…</div>
-        <div class="section-error" data-section-error role="alert" hidden>
-          <span>Couldn't load feature breakdown.</span>
-          <button type="button" class="section-retry" data-section-retry>Retry</button>
-        </div>
-        <div class="features-table-wrapper">
-          <table class="features-table">
-            <thead>
-              <tr>
-                <th>Feature<span class="info-icon" data-tooltip="Planning session or feature group name" tabindex="0" aria-label="Planning session or feature group name">i</span></th>
-                <th>Tasks<span class="info-icon" data-tooltip="Number of tasks shipped in this feature" tabindex="0" aria-label="Number of tasks shipped in this feature">i</span></th>
-                <th>Avg Hrs<span class="info-icon" data-tooltip="Mean cycle time (start to merge) per task" tabindex="0" aria-label="Mean cycle time (start to merge) per task">i</span></th>
-                <th>CI Pass<span class="info-icon" data-tooltip="CI first-pass rate for this feature's tasks" tabindex="0" aria-label="CI first-pass rate for this feature's tasks">i</span></th>
-                <th>Clean first review<span class="info-icon" data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed" tabindex="0" aria-label="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed">i</span></th>
-              </tr>
-            </thead>
-            <tbody id="features-tbody"></tbody>
-          </table>
-        </div>
-        <p id="features-empty" class="empty-state" style="display:none">No feature data for this period</p>
-      </section>
 
       <!-- Efficiency -->
       <section class="section" aria-label="Efficiency">
@@ -1046,16 +834,6 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
             <span class="stat-block-value" id="eff-est-hours">--</span>
             <span class="stat-block-label">Avg estimated hours<span class="info-icon" data-tooltip="Mean planned hours per task from the planning doc" tabindex="0" aria-label="Mean planned hours per task from the planning doc">i</span></span>
           </div>
-        </div>
-      </section>
-
-      <!-- Trends -->
-      <section class="section" aria-label="Trends">
-        <div class="section-header">
-          <h2 class="section-title">Trends</h2>
-        </div>
-        <div class="chart-container">
-          <canvas id="trends-chart" aria-label="Pipeline trends chart"></canvas>
         </div>
       </section>
 
@@ -1470,6 +1248,279 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
         <p id="system-crons-empty" class="empty-state" style="display:none">No system crons are registered for this account.</p>
       </section>
 
+
+
+
+      <!-- Efficiency -->
+      <section class="section" aria-label="Efficiency">
+        <div class="section-header">
+          <h2 class="section-title">Efficiency</h2>
+        </div>
+        <div class="efficiency-grid">
+          <div class="stat-block" data-metric="cycle-time">
+            <span class="stat-block-value" id="eff-avg-hours">--</span>
+            <span class="stat-block-label">Cycle time (start to merge)<span class="info-icon" data-tooltip="Mean wall-clock hours per task from start to merge, over tasks with a positive duration" tabindex="0" aria-label="Mean wall-clock hours per task from start to merge, over tasks with a positive duration">i</span></span>
+          </div>
+          <div class="stat-block" data-metric="avg-estimated-hours">
+            <span class="stat-block-value" id="eff-est-hours">--</span>
+            <span class="stat-block-label">Avg estimated hours<span class="info-icon" data-tooltip="Mean planned hours per task from the planning doc" tabindex="0" aria-label="Mean planned hours per task from the planning doc">i</span></span>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Metric Graph Modal -->
+    <div id="metric-modal" class="metric-modal" role="dialog" aria-modal="true" aria-labelledby="metric-modal-title" hidden>
+      <div class="metric-modal-backdrop"></div>
+      <div class="metric-modal-box">
+        <div class="metric-modal-header">
+          <h3 class="metric-modal-title" id="metric-modal-title">Metric</h3>
+          <button class="metric-modal-close" type="button" aria-label="Close modal">×</button>
+        </div>
+        <div class="metric-modal-body">
+          <canvas id="metric-chart" aria-label="Metric trend chart"></canvas>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = ""; window.__IS_ADMIN__ = false; window.__ACTIVE_TAB__ = "operations";</script>
+  <script src="/dashboard/chart.js"></script>
+  <script src="/dashboard/app.js"></script>
+</body>
+</html>"
+`;
+
+exports[`renderDashboardPage — MG-1.2 clickable metric graphs Quality tab snapshot 1`] = `
+"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Metrics — Vitals OS</title>
+  <script>(function(){var t="light";try{var s=localStorage.getItem("shipwright-theme");if(s==="dark"||s==="light"){t=s}else if(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches){t="dark"}}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root { color-scheme: light; --vos-bg: #f7f7fb; --vos-surface: #ffffff; --vos-surface-muted: #f9fafb; --vos-surface-subtle: #f3f4f6; --vos-border: #e8e8ee; --vos-border-strong: #d1d5db; --vos-text: #1a1a2e; --vos-text-body: #374151; --vos-text-muted: #6b7280; --vos-text-faint: #9ca3af; --vos-brand: #4f46e5; --vos-brand-strong: #4338ca; --vos-brand-bg: #eef2ff; --vos-brand-border: #c7d2fe; --vos-on-brand: #ffffff; --vos-primary: #1a1a2e; --vos-primary-hover: #2d2d4e; --vos-primary-text: #ffffff; --vos-success-bg: #d1fae5; --vos-success-text: #065f46; --vos-success-border: #a7f3d0; --vos-warning-bg: #fef3c7; --vos-warning-text: #92400e; --vos-warning-border: #fde68a; --vos-danger: #dc2626; --vos-danger-text: #b91c1c; --vos-danger-bg: #fee2e2; --vos-danger-border: #fecaca; --vos-info-bg: #dbeafe; --vos-info-text: #1e40af; --vos-info-border: #93c5fd; --vos-violet-bg: #ede9fe; --vos-violet-text: #5b21b6; --vos-teal-bg: #ccfbf1; --vos-teal-text: #0f766e; }
+    :root[data-theme="dark"] { color-scheme: dark; --vos-bg: #0f1117; --vos-surface: #171a22; --vos-surface-muted: #1b1f29; --vos-surface-subtle: #1f2330; --vos-border: #2a2f3d; --vos-border-strong: #3a4052; --vos-text: #e6e8ef; --vos-text-body: #c9cdd8; --vos-text-muted: #a3a9b8; --vos-text-faint: #8891a3; --vos-brand: #818cf8; --vos-brand-strong: #a5b4fc; --vos-brand-bg: #23264a; --vos-brand-border: #3b3f7a; --vos-on-brand: #0f1117; --vos-primary: #e6e8ef; --vos-primary-hover: #ffffff; --vos-primary-text: #0f1117; --vos-success-bg: #0f2e1d; --vos-success-text: #86efac; --vos-success-border: #14532d; --vos-warning-bg: #3a2a0c; --vos-warning-text: #fcd34d; --vos-warning-border: #78350f; --vos-danger: #f87171; --vos-danger-text: #fca5a5; --vos-danger-bg: #3b1518; --vos-danger-border: #7f1d1d; --vos-info-bg: #16264a; --vos-info-text: #93c5fd; --vos-info-border: #1e3a8a; --vos-violet-bg: #2a1f4d; --vos-violet-text: #c4b5fd; --vos-teal-bg: #0f2f2c; --vos-teal-text: #5eead4; }
+    :root[data-theme="dark"] textarea, :root[data-theme="dark"] select, :root[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) { background-color: var(--vos-surface); color: var(--vos-text); }
+    html { font-size: 16px; -webkit-font-smoothing: antialiased; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--vos-bg);
+      color: var(--vos-text);
+      min-height: 100vh;
+    }
+
+    /* ─── Toolbar ───────────────────────────────────────── */
+    .vos-toolbar {
+      background: var(--vos-surface);
+      border-bottom: 1px solid var(--vos-border);
+      height: 52px;
+      display: flex;
+      align-items: center;
+      padding: 0 24px;
+      gap: 24px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .vos-wordmark {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--vos-text);
+      text-decoration: none;
+      letter-spacing: -0.3px;
+      flex-shrink: 0;
+    }
+    .vos-logo { vertical-align: middle; margin-right: 8px; border-radius: 4px; }
+    .vos-wordmark:hover { color: var(--vos-brand); }
+    .vos-nav {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex: 1;
+    }
+    .vos-nav-link {
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--vos-text-muted);
+      text-decoration: none;
+      transition: background 0.1s, color 0.1s;
+      white-space: nowrap;
+    }
+    .vos-nav-link:hover { background: var(--vos-surface-subtle); color: var(--vos-text); }
+    .vos-nav-link.active {
+      background: var(--vos-brand-bg);
+      color: var(--vos-brand);
+      font-weight: 600;
+    }
+    .vos-user {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+      margin-left: auto;
+    }
+    .vos-username {
+      font-size: 13px;
+      color: var(--vos-text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 160px;
+    }
+    .vos-signout-btn {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--vos-text-muted);
+      background: none;
+      border: 1px solid var(--vos-border);
+      border-radius: 6px;
+      padding: 5px 12px;
+      cursor: pointer;
+      font-family: inherit;
+      transition: background 0.1s, color 0.1s, border-color 0.1s;
+      white-space: nowrap;
+    }
+    .vos-signout-btn:hover { background: var(--vos-bg); color: var(--vos-text); border-color: var(--vos-border-strong); }
+
+    /* ─── Page body ─────────────────────────────────────── */
+    .vos-theme-toggle {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--vos-text-muted);
+      background: none;
+      border: 1px solid var(--vos-border);
+      border-radius: 6px;
+      padding: 5px 12px;
+      min-height: 28px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.1s, color 0.1s, border-color 0.1s;
+    }
+    .vos-theme-toggle:hover { background: var(--vos-bg); color: var(--vos-text); border-color: var(--vos-border-strong); }
+    .vos-theme-toggle[aria-pressed="true"] { background: var(--vos-brand-bg); color: var(--vos-brand); border-color: var(--vos-brand-border); }
+    .vos-page {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 32px 24px 64px;
+    }
+    .vos-page-wide { max-width: none; width: 100%; }
+
+    /* ─── Hamburger toggle (CSS-only, no JS) ───────────── */
+    .vos-nav-toggle { display: none; }
+    .vos-hamburger {
+      display: none;
+      background: none;
+      border: none;
+      font-size: 20px;
+      cursor: pointer;
+      color: var(--vos-text);
+      padding: 4px 8px;
+      line-height: 1;
+      font-family: inherit;
+    }
+    .vos-hamburger:hover { color: var(--vos-brand); }
+
+    @media (max-width: 640px) {
+      .vos-toolbar { padding: 0 16px; gap: 12px; flex-wrap: wrap; height: auto; min-height: 52px; align-items: center; }
+      .vos-username { display: none; }
+      .vos-nav-link { padding: 5px 8px; }
+      .vos-page { padding: 20px 16px 48px; }
+
+      /* Hide nav links by default on mobile */
+      .vos-nav {
+        display: none;
+        flex-direction: column;
+        width: 100%;
+        gap: 2px;
+        padding: 8px 0;
+        order: 3;
+      }
+      /* Show nav links when hamburger checkbox is checked */
+      .vos-nav-toggle:checked + nav .vos-nav {
+        display: flex;
+      }
+      .vos-nav-link {
+        display: block;
+        padding: 10px 12px;
+        border-radius: 6px;
+        font-size: 14px;
+      }
+      .vos-nav-link.active {
+        background: var(--vos-brand-bg);
+        color: var(--vos-brand);
+        font-weight: 600;
+      }
+      /* Show hamburger on mobile */
+      .vos-hamburger {
+        display: block;
+      }
+      /* Hide user section sign-out on mobile when nav is closed */
+      .vos-user {
+        order: 2;
+        margin-left: 0;
+      }
+    }
+
+  </style>
+  <link rel="stylesheet" href="/dashboard/styles.css" />
+</head>
+<body>
+  <input type="checkbox" id="vos-nav-toggle" class="vos-nav-toggle" aria-hidden="true">
+  <nav class="vos-toolbar" aria-label="Site navigation">
+    <a href="/admin/agents" class="vos-wordmark">Shipwright</a>
+    <div id="vos-nav-content" class="vos-nav">
+      <a href="/admin/agents" class="vos-nav-link">Agents</a>
+      <a href="/admin/tasks" class="vos-nav-link">Tasks</a>
+      <a href="/admin/sessions" class="vos-nav-link">Sessions</a>
+      <a href="/admin/prs" class="vos-nav-link">PRs</a>
+      <a href="/admin/chat" class="vos-nav-link">Chat</a>
+      <a href="/admin/queue-activity" class="vos-nav-link">Queue &amp; Activity</a>
+      <a href="/dashboard" class="vos-nav-link active">Metrics</a>
+    </div>
+    <div class="vos-user">
+      <span class="vos-username">Alice</span>
+      <button type="button" id="vos-theme-toggle" class="vos-theme-toggle" aria-pressed="false">Dark mode</button>
+      <form method="POST" action="/admin/logout" style="margin:0">
+        <button type="submit" class="vos-signout-btn">Sign out</button>
+      </form>
+    </div>
+    <label for="vos-nav-toggle" class="vos-hamburger" aria-label="Toggle navigation" aria-expanded="false" aria-controls="vos-nav-content">☰</label>
+  </nav>
+  <script>(function(){var t=document.getElementById('vos-nav-toggle');if(t)t.addEventListener('change',function(){var l=document.querySelector('label[for="vos-nav-toggle"]');if(l)l.setAttribute('aria-expanded',t.checked?'true':'false');});})();</script>
+  <script>(function(){var d=document,r=d.documentElement,k="shipwright-theme",q=window.matchMedia?window.matchMedia("(prefers-color-scheme: dark)"):null;function saved(){try{var s=localStorage.getItem(k);return s==="dark"||s==="light"?s:null}catch(e){return null}}function apply(t){r.setAttribute("data-theme",t);var b=d.getElementById("vos-theme-toggle");if(b)b.setAttribute("aria-pressed",t==="dark"?"true":"false");d.dispatchEvent(new CustomEvent("vos-theme-change",{detail:{theme:t}}))}apply(saved()||(q&&q.matches?"dark":"light"));var b=d.getElementById("vos-theme-toggle");if(b)b.addEventListener("click",function(){var t=r.getAttribute("data-theme")==="dark"?"light":"dark";try{localStorage.setItem(k,t)}catch(e){}apply(t)});if(q&&q.addEventListener)q.addEventListener("change",function(e){if(!saved())apply(e.matches?"dark":"light")})})();</script>
+  <div class="app"><nav class="tab-bar" aria-label="Dashboard tabs"><a class="tab-link" href="/dashboard?tab=operations&amp;range=today">Operations</a><a class="tab-link active" href="/dashboard?tab=quality&amp;range=today" aria-current="page">Quality</a></nav>
+
+    <!-- Page Controls -->
+    <div class="page-controls">
+      <div class="date-range-picker" role="group" aria-label="Date range">
+        <button class="date-btn active" data-range="today" type="button">1D</button>
+        <button class="date-btn" data-range="7d" type="button">7D</button>
+        <button class="date-btn" data-range="30d" type="button">30D</button>
+        <button class="date-btn" data-range="90d" type="button">90D</button>
+      </div>
+      <div class="page-meta">
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false">Dark mode</button>
+        <span id="freshness-indicator" class="freshness" aria-live="polite"></span>
+        <span id="refresh-countdown" class="countdown" aria-live="polite"></span>
+      </div>
+    </div>
+
+    <!-- Main -->
+    <main class="main">
+      <section class="section" id="quality-tab" aria-label="Quality">
+        <div class="section-header">
+          <h2 class="section-title">Quality</h2>
+        </div>
+      </section>
+
       <!-- Pipeline Quality -->
       <section class="section" id="pipeline-quality-section" aria-label="Pipeline quality">
         <div class="section-header">
@@ -1477,37 +1528,12 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
         </div>
         <div class="quality-grid">
 
-          <!-- Tasks with a CI result -->
+          <!-- CI fix attempts -->
           <div class="quality-panel">
-            <h3 class="panel-title">Tasks with a CI result</h3>
-            <div class="stat-row" data-metric="ci-gates">
-              <span class="stat-label">Tasks with a CI result<span class="info-icon" data-tooltip="Completed tasks in the period that recorded a CI outcome" tabindex="0" aria-label="Completed tasks in the period that recorded a CI outcome">i</span></span>
-              <span class="stat-value" id="ci-total">--</span>
-            </div>
-            <div class="stat-row" data-metric="ci-first-pass-count">
-              <span class="stat-label">First-pass<span class="info-icon" data-tooltip="Tasks with a CI result that passed without any fix attempts" tabindex="0" aria-label="Tasks with a CI result that passed without any fix attempts">i</span></span>
-              <span class="stat-value" id="ci-first">--</span>
-            </div>
+            <h3 class="panel-title">CI Fix Attempts</h3>
             <div class="stat-row" data-metric="avg-fix-attempts">
               <span class="stat-label">Avg fix attempts<span class="info-icon" data-tooltip="Mean number of fix attempts per task with a CI result" tabindex="0" aria-label="Mean number of fix attempts per task with a CI result">i</span></span>
               <span class="stat-value" id="ci-fix-avg">--</span>
-            </div>
-          </div>
-
-          <!-- Clean first review -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Clean first review</h3>
-            <div class="stat-row" data-metric="clean-first-review">
-              <span class="stat-label">Clean first review<span class="info-icon" data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed" tabindex="0" aria-label="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed">i</span></span>
-              <span class="stat-value" id="cfr-rate">--</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-label">Clean<span class="info-icon" data-tooltip="Merged Shipwright PRs that were reviewed and had no patch cycle" tabindex="0" aria-label="Merged Shipwright PRs that were reviewed and had no patch cycle">i</span></span>
-              <span class="stat-value" id="cfr-clean">--</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-label">Reviewed merged PRs<span class="info-icon" data-tooltip="Merged Shipwright PRs in the period that Shipwright reviewed" tabindex="0" aria-label="Merged Shipwright PRs in the period that Shipwright reviewed">i</span></span>
-              <span class="stat-value" id="cfr-total">--</span>
             </div>
           </div>
 
@@ -1545,8 +1571,6 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
         </div>
       </section>
 
-
-
       <!-- Feature Breakdown -->
       <section id="features-section" class="section features-section" aria-label="Feature breakdown" data-section="features" data-state="idle" aria-busy="false" style="--section-min-height:360px">
         <div class="section-header">
@@ -1574,6 +1598,361 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
         <p id="features-empty" class="empty-state" style="display:none">No feature data for this period</p>
       </section>
 
+      <!-- Trends -->
+      <section class="section" aria-label="Trends">
+        <div class="section-header">
+          <h2 class="section-title">Trends</h2>
+        </div>
+        <div class="chart-container">
+          <canvas id="trends-chart" aria-label="Pipeline trends chart"></canvas>
+        </div>
+      </section>
+
+      <!-- Back to the plan -->
+      <section class="section" id="plan-section" aria-label="Back to the plan" data-section="plan" data-state="idle" aria-busy="false" style="--section-min-height:360px">
+        <div class="section-header">
+          <h2 class="section-title">Back to the plan</h2>
+        </div>
+        <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading back to the plan…</div>
+        <div class="section-error" data-section-error role="alert" hidden>
+          <span>Back to the plan is not available.</span>
+          <button type="button" class="section-retry" data-section-retry>Retry</button>
+        </div>
+        <div id="plan-content">
+          <h3 class="panel-title">By planned complexity</h3>
+          <div class="features-table-wrapper">
+            <table class="features-table" id="plan-complexity-table">
+              <thead>
+              <tr>
+                <th>Complexity</th>
+                <th>Tasks<span class="info-icon" data-tooltip="Tasks in the selected period, including tasks with no final verdict" tabindex="0" aria-label="Tasks in the selected period, including tasks with no final verdict">i</span></th>
+                <th>Commits<span class="info-icon" data-tooltip="Tasks whose commits part was perfect, out of tasks with a known commits verdict" tabindex="0" aria-label="Tasks whose commits part was perfect, out of tasks with a known commits verdict">i</span></th>
+                <th>CI<span class="info-icon" data-tooltip="Tasks whose CI part was perfect, out of tasks with a known CI verdict" tabindex="0" aria-label="Tasks whose CI part was perfect, out of tasks with a known CI verdict">i</span></th>
+                <th>Review<span class="info-icon" data-tooltip="Tasks whose review part was perfect, out of tasks with a known review verdict" tabindex="0" aria-label="Tasks whose review part was perfect, out of tasks with a known review verdict">i</span></th>
+                <th>Overall<span class="info-icon" data-tooltip="Tasks whose PR was perfect overall, out of tasks with a final verdict" tabindex="0" aria-label="Tasks whose PR was perfect overall, out of tasks with a final verdict">i</span></th>
+              </tr>
+            </thead>
+              <tbody id="plan-complexity-tbody"></tbody>
+            </table>
+          </div>
+          <h3 class="panel-title">By planned model</h3>
+          <div class="features-table-wrapper">
+            <table class="features-table" id="plan-model-table">
+              <thead>
+              <tr>
+                <th>Model</th>
+                <th>Tasks<span class="info-icon" data-tooltip="Tasks in the selected period, including tasks with no final verdict" tabindex="0" aria-label="Tasks in the selected period, including tasks with no final verdict">i</span></th>
+                <th>Commits<span class="info-icon" data-tooltip="Tasks whose commits part was perfect, out of tasks with a known commits verdict" tabindex="0" aria-label="Tasks whose commits part was perfect, out of tasks with a known commits verdict">i</span></th>
+                <th>CI<span class="info-icon" data-tooltip="Tasks whose CI part was perfect, out of tasks with a known CI verdict" tabindex="0" aria-label="Tasks whose CI part was perfect, out of tasks with a known CI verdict">i</span></th>
+                <th>Review<span class="info-icon" data-tooltip="Tasks whose review part was perfect, out of tasks with a known review verdict" tabindex="0" aria-label="Tasks whose review part was perfect, out of tasks with a known review verdict">i</span></th>
+                <th>Overall<span class="info-icon" data-tooltip="Tasks whose PR was perfect overall, out of tasks with a final verdict" tabindex="0" aria-label="Tasks whose PR was perfect overall, out of tasks with a final verdict">i</span></th>
+              </tr>
+            </thead>
+              <tbody id="plan-model-tbody"></tbody>
+            </table>
+          </div>
+          <h3 class="panel-title">Plans that miss most<span class="info-icon" data-tooltip="Plans with ten or more tasks in the period, worst share perfect first" tabindex="0" aria-label="Plans with ten or more tasks in the period, worst share perfect first">i</span></h3>
+          <div class="features-table-wrapper">
+            <table class="features-table" id="plan-plans-table">
+              <thead>
+                <tr>
+                  <th>Plan</th>
+                  <th>Plugin version</th>
+                  <th>Model</th>
+                  <th>Ran by</th>
+                  <th>Tasks</th>
+                  <th>Share perfect<span class="info-icon" data-tooltip="Tasks whose PR was perfect overall, out of tasks with a final verdict" tabindex="0" aria-label="Tasks whose PR was perfect overall, out of tasks with a final verdict">i</span></th>
+                </tr>
+              </thead>
+              <tbody id="plan-plans-tbody"></tbody>
+            </table>
+          </div>
+          <p id="plan-plans-empty" class="empty-state" style="display:none">No plan has ten or more tasks in this period</p>
+        </div>
+      </section>
+    </main>
+
+
+
+  </div>
+
+  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = ""; window.__IS_ADMIN__ = false; window.__ACTIVE_TAB__ = "quality";</script>
+  <script src="/dashboard/chart.js"></script>
+  <script src="/dashboard/app.js"></script>
+</body>
+</html>"
+`;
+
+exports[`renderDashboardPage — cost efficiency removed readOnly page snapshot matches 1`] = `
+"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Metrics — Vitals OS</title>
+  <script>(function(){var t="light";try{var s=localStorage.getItem("shipwright-theme");if(s==="dark"||s==="light"){t=s}else if(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches){t="dark"}}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root { color-scheme: light; --vos-bg: #f7f7fb; --vos-surface: #ffffff; --vos-surface-muted: #f9fafb; --vos-surface-subtle: #f3f4f6; --vos-border: #e8e8ee; --vos-border-strong: #d1d5db; --vos-text: #1a1a2e; --vos-text-body: #374151; --vos-text-muted: #6b7280; --vos-text-faint: #9ca3af; --vos-brand: #4f46e5; --vos-brand-strong: #4338ca; --vos-brand-bg: #eef2ff; --vos-brand-border: #c7d2fe; --vos-on-brand: #ffffff; --vos-primary: #1a1a2e; --vos-primary-hover: #2d2d4e; --vos-primary-text: #ffffff; --vos-success-bg: #d1fae5; --vos-success-text: #065f46; --vos-success-border: #a7f3d0; --vos-warning-bg: #fef3c7; --vos-warning-text: #92400e; --vos-warning-border: #fde68a; --vos-danger: #dc2626; --vos-danger-text: #b91c1c; --vos-danger-bg: #fee2e2; --vos-danger-border: #fecaca; --vos-info-bg: #dbeafe; --vos-info-text: #1e40af; --vos-info-border: #93c5fd; --vos-violet-bg: #ede9fe; --vos-violet-text: #5b21b6; --vos-teal-bg: #ccfbf1; --vos-teal-text: #0f766e; }
+    :root[data-theme="dark"] { color-scheme: dark; --vos-bg: #0f1117; --vos-surface: #171a22; --vos-surface-muted: #1b1f29; --vos-surface-subtle: #1f2330; --vos-border: #2a2f3d; --vos-border-strong: #3a4052; --vos-text: #e6e8ef; --vos-text-body: #c9cdd8; --vos-text-muted: #a3a9b8; --vos-text-faint: #8891a3; --vos-brand: #818cf8; --vos-brand-strong: #a5b4fc; --vos-brand-bg: #23264a; --vos-brand-border: #3b3f7a; --vos-on-brand: #0f1117; --vos-primary: #e6e8ef; --vos-primary-hover: #ffffff; --vos-primary-text: #0f1117; --vos-success-bg: #0f2e1d; --vos-success-text: #86efac; --vos-success-border: #14532d; --vos-warning-bg: #3a2a0c; --vos-warning-text: #fcd34d; --vos-warning-border: #78350f; --vos-danger: #f87171; --vos-danger-text: #fca5a5; --vos-danger-bg: #3b1518; --vos-danger-border: #7f1d1d; --vos-info-bg: #16264a; --vos-info-text: #93c5fd; --vos-info-border: #1e3a8a; --vos-violet-bg: #2a1f4d; --vos-violet-text: #c4b5fd; --vos-teal-bg: #0f2f2c; --vos-teal-text: #5eead4; }
+    :root[data-theme="dark"] textarea, :root[data-theme="dark"] select, :root[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) { background-color: var(--vos-surface); color: var(--vos-text); }
+    html { font-size: 16px; -webkit-font-smoothing: antialiased; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--vos-bg);
+      color: var(--vos-text);
+      min-height: 100vh;
+    }
+
+    /* ─── Toolbar ───────────────────────────────────────── */
+    .vos-toolbar {
+      background: var(--vos-surface);
+      border-bottom: 1px solid var(--vos-border);
+      height: 52px;
+      display: flex;
+      align-items: center;
+      padding: 0 24px;
+      gap: 24px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .vos-wordmark {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--vos-text);
+      text-decoration: none;
+      letter-spacing: -0.3px;
+      flex-shrink: 0;
+    }
+    .vos-logo { vertical-align: middle; margin-right: 8px; border-radius: 4px; }
+    .vos-wordmark:hover { color: var(--vos-brand); }
+    .vos-nav {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex: 1;
+    }
+    .vos-nav-link {
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--vos-text-muted);
+      text-decoration: none;
+      transition: background 0.1s, color 0.1s;
+      white-space: nowrap;
+    }
+    .vos-nav-link:hover { background: var(--vos-surface-subtle); color: var(--vos-text); }
+    .vos-nav-link.active {
+      background: var(--vos-brand-bg);
+      color: var(--vos-brand);
+      font-weight: 600;
+    }
+    .vos-user {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+      margin-left: auto;
+    }
+    .vos-username {
+      font-size: 13px;
+      color: var(--vos-text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 160px;
+    }
+    .vos-signout-btn {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--vos-text-muted);
+      background: none;
+      border: 1px solid var(--vos-border);
+      border-radius: 6px;
+      padding: 5px 12px;
+      cursor: pointer;
+      font-family: inherit;
+      transition: background 0.1s, color 0.1s, border-color 0.1s;
+      white-space: nowrap;
+    }
+    .vos-signout-btn:hover { background: var(--vos-bg); color: var(--vos-text); border-color: var(--vos-border-strong); }
+
+    /* ─── Page body ─────────────────────────────────────── */
+    .vos-theme-toggle {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--vos-text-muted);
+      background: none;
+      border: 1px solid var(--vos-border);
+      border-radius: 6px;
+      padding: 5px 12px;
+      min-height: 28px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.1s, color 0.1s, border-color 0.1s;
+    }
+    .vos-theme-toggle:hover { background: var(--vos-bg); color: var(--vos-text); border-color: var(--vos-border-strong); }
+    .vos-theme-toggle[aria-pressed="true"] { background: var(--vos-brand-bg); color: var(--vos-brand); border-color: var(--vos-brand-border); }
+    .vos-page {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 32px 24px 64px;
+    }
+    .vos-page-wide { max-width: none; width: 100%; }
+
+    /* ─── Hamburger toggle (CSS-only, no JS) ───────────── */
+    .vos-nav-toggle { display: none; }
+    .vos-hamburger {
+      display: none;
+      background: none;
+      border: none;
+      font-size: 20px;
+      cursor: pointer;
+      color: var(--vos-text);
+      padding: 4px 8px;
+      line-height: 1;
+      font-family: inherit;
+    }
+    .vos-hamburger:hover { color: var(--vos-brand); }
+
+    @media (max-width: 640px) {
+      .vos-toolbar { padding: 0 16px; gap: 12px; flex-wrap: wrap; height: auto; min-height: 52px; align-items: center; }
+      .vos-username { display: none; }
+      .vos-nav-link { padding: 5px 8px; }
+      .vos-page { padding: 20px 16px 48px; }
+
+      /* Hide nav links by default on mobile */
+      .vos-nav {
+        display: none;
+        flex-direction: column;
+        width: 100%;
+        gap: 2px;
+        padding: 8px 0;
+        order: 3;
+      }
+      /* Show nav links when hamburger checkbox is checked */
+      .vos-nav-toggle:checked + nav .vos-nav {
+        display: flex;
+      }
+      .vos-nav-link {
+        display: block;
+        padding: 10px 12px;
+        border-radius: 6px;
+        font-size: 14px;
+      }
+      .vos-nav-link.active {
+        background: var(--vos-brand-bg);
+        color: var(--vos-brand);
+        font-weight: 600;
+      }
+      /* Show hamburger on mobile */
+      .vos-hamburger {
+        display: block;
+      }
+      /* Hide user section sign-out on mobile when nav is closed */
+      .vos-user {
+        order: 2;
+        margin-left: 0;
+      }
+    }
+
+  </style>
+  <link rel="stylesheet" href="/dashboard/styles.css" />
+</head>
+<body>
+  <input type="checkbox" id="vos-nav-toggle" class="vos-nav-toggle" aria-hidden="true">
+  <nav class="vos-toolbar" aria-label="Site navigation">
+    <a href="/dashboard" class="vos-wordmark">Shipwright</a>
+    <div id="vos-nav-content" class="vos-nav">
+      <a href="/dashboard" class="vos-nav-link active">Metrics</a>
+      <a href="/tasks" class="vos-nav-link">Tasks</a>
+    </div>
+    <div class="vos-user">
+      <button type="button" id="vos-theme-toggle" class="vos-theme-toggle" aria-pressed="false">Dark mode</button>
+    </div>
+    <label for="vos-nav-toggle" class="vos-hamburger" aria-label="Toggle navigation" aria-expanded="false" aria-controls="vos-nav-content">☰</label>
+  </nav>
+  <script>(function(){var t=document.getElementById('vos-nav-toggle');if(t)t.addEventListener('change',function(){var l=document.querySelector('label[for="vos-nav-toggle"]');if(l)l.setAttribute('aria-expanded',t.checked?'true':'false');});})();</script>
+  <script>(function(){var d=document,r=d.documentElement,k="shipwright-theme",q=window.matchMedia?window.matchMedia("(prefers-color-scheme: dark)"):null;function saved(){try{var s=localStorage.getItem(k);return s==="dark"||s==="light"?s:null}catch(e){return null}}function apply(t){r.setAttribute("data-theme",t);var b=d.getElementById("vos-theme-toggle");if(b)b.setAttribute("aria-pressed",t==="dark"?"true":"false");d.dispatchEvent(new CustomEvent("vos-theme-change",{detail:{theme:t}}))}apply(saved()||(q&&q.matches?"dark":"light"));var b=d.getElementById("vos-theme-toggle");if(b)b.addEventListener("click",function(){var t=r.getAttribute("data-theme")==="dark"?"light":"dark";try{localStorage.setItem(k,t)}catch(e){}apply(t)});if(q&&q.addEventListener)q.addEventListener("change",function(e){if(!saved())apply(e.matches?"dark":"light")})})();</script>
+  <div class="app">
+
+    <!-- Page Controls -->
+    <div class="page-controls">
+      <div class="date-range-picker" role="group" aria-label="Date range">
+        <button class="date-btn active" data-range="today" type="button">1D</button>
+        <button class="date-btn" data-range="7d" type="button">7D</button>
+        <button class="date-btn" data-range="30d" type="button">30D</button>
+        <button class="date-btn" data-range="90d" type="button">90D</button>
+      </div>
+      <div class="page-meta">
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false">Dark mode</button>
+        <span id="freshness-indicator" class="freshness" aria-live="polite"></span>
+        <span id="refresh-countdown" class="countdown" aria-live="polite"></span>
+      </div>
+    </div>
+
+    <!-- Main -->
+    <main class="main">
+
+      <!-- KPI Cards -->
+      <section class="section" aria-label="Key performance indicators">
+        <div class="section-header">
+          <h2 class="section-title">Overview</h2>
+          <span class="section-badge" id="task-count-badge">0 tasks</span>
+        </div>
+        <div class="kpi-grid" data-headline="public">
+          <div class="kpi-card" data-metric="tasks-completed">
+            <div class="kpi-label">Tasks Completed<span class="info-icon" data-tooltip="Tasks that reached merged, done, deployed or released status in the selected period" tabindex="0" aria-label="Tasks that reached merged, done, deployed or released status in the selected period">i</span></div>
+            <div class="kpi-value" id="kpi-tasks"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta">merged, done, deployed or released in the period</div>
+          </div>
+          <div class="kpi-card" data-metric="shipwright-prs-merged">
+            <div class="kpi-label">Shipwright PRs Merged<span class="info-icon" data-tooltip="PRs authored by Shipwright that were merged in the selected period" tabindex="0" aria-label="PRs authored by Shipwright that were merged in the selected period">i</span></div>
+            <div class="kpi-value" id="kpi-shipwright-prs"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta">origin=shipwright, state=merged</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Merged PRs by repo -->
+      <section id="merged-prs-section" class="section" aria-label="Merged PRs by repo" data-section="mergedPrs" data-state="idle" aria-busy="false" style="--section-min-height:420px">
+        <div class="section-header">
+          <h2 class="section-title">Merged PRs by repo</h2>
+        </div>
+        <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading merged PRs…</div>
+        <div class="section-error" data-section-error role="alert" hidden>
+          <span>Couldn't load merged PRs.</span>
+          <button type="button" class="section-retry" data-section-retry>Retry</button>
+        </div>
+        <div id="merged-prs-content">
+          <div class="merged-prs-repo-picker" id="merged-prs-repo-picker" style="display:none">
+            <label for="merged-prs-repo-select">Repo</label>
+            <select id="merged-prs-repo-select"></select>
+          </div>
+          <div class="merged-prs-charts">
+            <div class="chart-container">
+              <canvas id="merged-prs-bar-chart" aria-label="Merged PRs by repo and origin"></canvas>
+            </div>
+            <div class="chart-container">
+              <canvas id="merged-prs-trend-chart" aria-label="Merged PRs trend by origin over time"></canvas>
+            </div>
+          </div>
+        </div>
+        <p id="merged-prs-empty" class="empty-state" style="display:none">No merged PRs in this range</p>
+      </section>
+
+
+
+
+
+
+
+
+
+
       <!-- Efficiency -->
       <section class="section" aria-label="Efficiency">
         <div class="section-header">
@@ -1588,16 +1967,6 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
             <span class="stat-block-value" id="eff-est-hours">--</span>
             <span class="stat-block-label">Avg estimated hours<span class="info-icon" data-tooltip="Mean planned hours per task from the planning doc" tabindex="0" aria-label="Mean planned hours per task from the planning doc">i</span></span>
           </div>
-        </div>
-      </section>
-
-      <!-- Trends -->
-      <section class="section" aria-label="Trends">
-        <div class="section-header">
-          <h2 class="section-title">Trends</h2>
-        </div>
-        <div class="chart-container">
-          <canvas id="trends-chart" aria-label="Pipeline trends chart"></canvas>
         </div>
       </section>
 
@@ -1626,7 +1995,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
 </html>"
 `;
 
-exports[`renderDashboardPage — cost efficiency removed readOnly page snapshot matches 1`] = `
+exports[`renderDashboardPage — cost efficiency removed readOnly page with the Quality switch on snapshot matches 1`] = `
 "<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1910,37 +2279,12 @@ exports[`renderDashboardPage — cost efficiency removed readOnly page snapshot 
         </div>
         <div class="quality-grid">
 
-          <!-- Tasks with a CI result -->
+          <!-- CI fix attempts -->
           <div class="quality-panel">
-            <h3 class="panel-title">Tasks with a CI result</h3>
-            <div class="stat-row" data-metric="ci-gates">
-              <span class="stat-label">Tasks with a CI result<span class="info-icon" data-tooltip="Completed tasks in the period that recorded a CI outcome" tabindex="0" aria-label="Completed tasks in the period that recorded a CI outcome">i</span></span>
-              <span class="stat-value" id="ci-total">--</span>
-            </div>
-            <div class="stat-row" data-metric="ci-first-pass-count">
-              <span class="stat-label">First-pass<span class="info-icon" data-tooltip="Tasks with a CI result that passed without any fix attempts" tabindex="0" aria-label="Tasks with a CI result that passed without any fix attempts">i</span></span>
-              <span class="stat-value" id="ci-first">--</span>
-            </div>
+            <h3 class="panel-title">CI Fix Attempts</h3>
             <div class="stat-row" data-metric="avg-fix-attempts">
               <span class="stat-label">Avg fix attempts<span class="info-icon" data-tooltip="Mean number of fix attempts per task with a CI result" tabindex="0" aria-label="Mean number of fix attempts per task with a CI result">i</span></span>
               <span class="stat-value" id="ci-fix-avg">--</span>
-            </div>
-          </div>
-
-          <!-- Clean first review -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Clean first review</h3>
-            <div class="stat-row" data-metric="clean-first-review">
-              <span class="stat-label">Clean first review<span class="info-icon" data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed" tabindex="0" aria-label="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed">i</span></span>
-              <span class="stat-value" id="cfr-rate">--</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-label">Clean<span class="info-icon" data-tooltip="Merged Shipwright PRs that were reviewed and had no patch cycle" tabindex="0" aria-label="Merged Shipwright PRs that were reviewed and had no patch cycle">i</span></span>
-              <span class="stat-value" id="cfr-clean">--</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-label">Reviewed merged PRs<span class="info-icon" data-tooltip="Merged Shipwright PRs in the period that Shipwright reviewed" tabindex="0" aria-label="Merged Shipwright PRs in the period that Shipwright reviewed">i</span></span>
-              <span class="stat-value" id="cfr-total">--</span>
             </div>
           </div>
 
@@ -1978,8 +2322,6 @@ exports[`renderDashboardPage — cost efficiency removed readOnly page snapshot 
         </div>
       </section>
 
-
-
       <!-- Feature Breakdown -->
       <section id="features-section" class="section features-section" aria-label="Feature breakdown" data-section="features" data-state="idle" aria-busy="false" style="--section-min-height:360px">
         <div class="section-header">
@@ -2006,6 +2348,9 @@ exports[`renderDashboardPage — cost efficiency removed readOnly page snapshot 
         </div>
         <p id="features-empty" class="empty-state" style="display:none">No feature data for this period</p>
       </section>
+
+
+
 
       <!-- Efficiency -->
       <section class="section" aria-label="Efficiency">

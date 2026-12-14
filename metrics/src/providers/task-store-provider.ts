@@ -41,11 +41,13 @@ import {
   prOpenedAt,
   type ReadinessCatalogueRecord,
   type ReadinessSummaryRecord,
+  type ReviewPassSummaryRecord,
   type SystemCronRecord,
   type TaskRecord,
   type TaskStoreClient,
 } from "../lib/task-store-client.ts";
 import type {
+  BackToThePlan,
   DrillDownFilter,
   ExportGroup,
   FilteredCount,
@@ -58,6 +60,7 @@ import type {
   SystemCronMetricsRow,
   TrendsGroupBy,
 } from "../metrics-provider.ts";
+import { groupOutcomes, listPlans, verdictIndex } from "./plan-grouping.ts";
 import {
   accountScope,
   deriveSubset,
@@ -680,6 +683,93 @@ export class TaskStoreProvider implements MetricsProvider {
         to: win.to,
       }),
       meta: { generatedAt: this.clock.now().toISOString() },
+    };
+  }
+
+  /**
+   * Review-pass summary (metrics-quality-tab 5.6): the task store's
+   * GET /review-passes/summary for `range`, narrowed to this provider's repo
+   * and account. The resolved window ends at the last millisecond of the end
+   * day; the store's `until` is exclusive, so it is sent one millisecond on.
+   */
+  async reviewPassSummary(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<ReviewPassSummaryRecord> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.reviewPassSummary(range);
+    const win = resolveQueryRange(range, this.clock);
+    const until = new Date(new Date(win.to).getTime() + 1).toISOString();
+    return this.cache.get(
+      readKey({
+        kind: "reviewPassSummary",
+        since: win.from,
+        until,
+        scope: this.repo ?? null,
+        account: this.account,
+      }),
+      () =>
+        this.taskStore.getReviewPassSummary({
+          repo: this.repo,
+          since: win.from,
+          until,
+          ...this.scope(),
+        }),
+    );
+  }
+
+  /**
+   * Back to the plan (metrics-quality-tab-5.10): tasks in range grouped by
+   * planned complexity and model, and plans with ten or more tasks. Tasks are
+   * read with the plan route's own field list, PRs with only their verdict
+   * fields (no window: a task can sit on an old PR), and plan documents in one
+   * unpaged read. The grouping lives in plan-grouping.ts.
+   */
+  async backToThePlan(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<BackToThePlan> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.backToThePlan(range);
+    const win = resolveQueryRange(range, this.clock);
+    const [tasks, prs, documents] = await Promise.all([
+      this.cache.get(
+        readKey({
+          kind: "planTasks",
+          from: win.from,
+          to: win.to,
+          scope: this.repo ?? null,
+          account: this.account,
+        }),
+        () =>
+          this.taskStore.listPlanTasks({
+            ...win,
+            repo: this.repo,
+            ...this.scope(),
+          }),
+      ),
+      this.cache.get(
+        readKey({ kind: "verdictPrs", scope: this.accountScope }),
+        () => this.taskStore.listVerdictPrs(this.scope()),
+      ),
+      this.cache.get(
+        readKey({ kind: "planDocuments", scope: this.accountScope }),
+        () => this.taskStore.listPlanDocuments(this.scope()),
+      ),
+    ]);
+    const index = verdictIndex(prs);
+    return {
+      from: win.from,
+      to: win.to,
+      byComplexity: groupOutcomes(tasks, index, (t) =>
+        t.complexity == null ? null : String(t.complexity),
+      ),
+      byModel: groupOutcomes(tasks, index, (t) => t.model ?? null),
+      plans: listPlans(tasks, documents, index),
+      meta: {
+        generatedAt: this.clock.now().toISOString(),
+        accountId: this.account ?? null,
+      },
     };
   }
 

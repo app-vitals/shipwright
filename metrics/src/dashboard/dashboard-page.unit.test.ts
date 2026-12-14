@@ -25,6 +25,26 @@ const BASE_OPTS: DashboardPageOptions = {
   userName: "Alice",
 };
 
+/** The Quality tab, active (switch on). */
+const QUALITY_OPTS: DashboardPageOptions = {
+  ...BASE_OPTS,
+  tabs: buildDashboardTabs(true),
+  activeTab: "quality",
+};
+
+/** The public page with the Quality switch on. */
+const PUBLIC_ON_OPTS: DashboardPageOptions = {
+  userName: "Public",
+  readOnly: true,
+  tabs: buildDashboardTabs(true),
+};
+
+/** The public page with the Quality switch off. */
+const PUBLIC_OFF_OPTS: DashboardPageOptions = {
+  userName: "Public",
+  readOnly: true,
+};
+
 describe("renderDashboardPage — snapshot", () => {
   test("renders full page for a regular user", () => {
     const html = renderDashboardPage(BASE_OPTS);
@@ -100,8 +120,8 @@ describe("renderDashboardPage — structural invariants", () => {
     }
   });
 
-  test("includes feature breakdown table", () => {
-    const html = renderDashboardPage(BASE_OPTS);
+  test("includes feature breakdown table on the Quality tab", () => {
+    const html = renderDashboardPage(QUALITY_OPTS);
     expect(html).toContain("Feature Breakdown");
     expect(html).toContain("features-table");
   });
@@ -144,7 +164,7 @@ describe("renderDashboardPage — info icons: present in every section", () => {
   });
 
   test("Pipeline Quality section has at least one info icon", () => {
-    const html = renderDashboardPage(BASE_OPTS);
+    const html = renderDashboardPage(QUALITY_OPTS);
     const qualitySection = html.slice(
       html.indexOf('aria-label="Pipeline quality"'),
       html.indexOf('aria-label="Feature breakdown"'),
@@ -153,10 +173,10 @@ describe("renderDashboardPage — info icons: present in every section", () => {
   });
 
   test("Feature Breakdown section has at least one info icon", () => {
-    const html = renderDashboardPage(BASE_OPTS);
+    const html = renderDashboardPage(QUALITY_OPTS);
     const featuresSection = html.slice(
       html.indexOf('aria-label="Feature breakdown"'),
-      html.indexOf('aria-label="Efficiency"'),
+      html.indexOf('aria-label="Trends"'),
     );
     expect(featuresSection).toContain('class="info-icon"');
   });
@@ -172,13 +192,16 @@ describe("renderDashboardPage — info icons: present in every section", () => {
 });
 
 describe("renderDashboardPage — MG-1.2 clickable metrics: data-metric attributes", () => {
-  test("ci-gates stat-row has data-metric attribute", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('data-metric="ci-gates"');
+  test("the retired CI result rows are gone from Pipeline Quality", () => {
+    const html = renderDashboardPage(QUALITY_OPTS);
+    expect(html).not.toContain('data-metric="ci-gates"');
+    expect(html).not.toContain('data-metric="ci-first-pass-count"');
+    expect(html).not.toContain('id="ci-total"');
+    expect(html).not.toContain('id="ci-first"');
   });
 
   test("simplify-total stat-row has data-metric attribute", () => {
-    const html = renderDashboardPage(BASE_OPTS);
+    const html = renderDashboardPage(QUALITY_OPTS);
     expect(html).toContain('data-metric="simplify-total"');
   });
 
@@ -187,18 +210,13 @@ describe("renderDashboardPage — MG-1.2 clickable metrics: data-metric attribut
     expect(html).toContain('data-metric="cycle-time"');
   });
 
-  test("ci-first-pass-count stat-row has data-metric attribute", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('data-metric="ci-first-pass-count"');
-  });
-
   test("avg-fix-attempts stat-row has data-metric attribute", () => {
-    const html = renderDashboardPage(BASE_OPTS);
+    const html = renderDashboardPage(QUALITY_OPTS);
     expect(html).toContain('data-metric="avg-fix-attempts"');
   });
 
   test("simplify bar-items have data-metric attributes", () => {
-    const html = renderDashboardPage(BASE_OPTS);
+    const html = renderDashboardPage(QUALITY_OPTS);
     expect(html).toContain('data-metric="simplify-dry"');
     expect(html).toContain('data-metric="simplify-dead"');
     expect(html).toContain('data-metric="simplify-naming"');
@@ -207,7 +225,7 @@ describe("renderDashboardPage — MG-1.2 clickable metrics: data-metric attribut
   });
 
   test("review labels: Clean first review replaces the SHIP IT metrics", () => {
-    const html = renderDashboardPage({ ...BASE_OPTS, readOnly: true });
+    const html = renderDashboardPage(PUBLIC_ON_OPTS);
     expect(html).toContain("Clean first review");
     expect(html).toContain('data-metric="clean-first-review"');
     expect(html).toContain('id="kpi-review-meta"');
@@ -225,7 +243,7 @@ describe("renderDashboardPage — MG-1.2 clickable metrics: data-metric attribut
   });
 
   test("feature table has a Clean first review column, not the old review column", () => {
-    const html = renderDashboardPage(BASE_OPTS);
+    const html = renderDashboardPage(QUALITY_OPTS);
     const table = html.slice(
       html.indexOf('class="features-table"'),
       html.indexOf('id="features-tbody"'),
@@ -235,30 +253,41 @@ describe("renderDashboardPage — MG-1.2 clickable metrics: data-metric attribut
     expect(table).not.toContain("SHIP IT");
   });
 
-  test("Pipeline Quality has a Clean first review panel with numerator and denominator", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    const section = html.slice(
-      html.indexOf('id="pipeline-quality-section"'),
-      html.indexOf("<!-- Simplify -->"),
-    );
-    expect(section).toContain("Clean first review");
-    expect(section).toContain('id="cfr-rate"');
-    expect(section).toContain('id="cfr-clean"');
-    expect(section).toContain('id="cfr-total"');
-    expect(section).toContain(
-      'data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed"',
-    );
+  test("Pipeline Quality has no clean-first-review or CI-first-pass rate", () => {
+    for (const opts of [QUALITY_OPTS, PUBLIC_ON_OPTS]) {
+      const html = renderDashboardPage(opts);
+      const section = html.slice(
+        html.indexOf('id="pipeline-quality-section"'),
+        html.indexOf('id="features-section"'),
+      );
+      expect(section).toContain('id="ci-fix-avg"');
+      for (const gone of [
+        "Clean first review",
+        'id="cfr-rate"',
+        'id="cfr-clean"',
+        'id="cfr-total"',
+        "First-pass",
+        'id="ci-first"',
+        'id="ci-total"',
+      ]) {
+        expect(section).not.toContain(gone);
+      }
+    }
   });
 
   test("every element carrying data-metric=clean-first-review has a registry entry", () => {
-    const html = renderDashboardPage(BASE_OPTS);
+    const html = renderDashboardPage(PUBLIC_ON_OPTS);
     expect(html).toContain('data-metric="clean-first-review"');
     expect(appJs).toContain('"clean-first-review": {');
   });
 
-  test("public headline row has a clean first review tile", () => {
-    const html = renderDashboardPage({ ...BASE_OPTS, readOnly: true });
-    expect(html).toContain('id="kpi-review-rate"');
+  test("public headline row has a clean first review tile with the switch on only", () => {
+    expect(renderDashboardPage(PUBLIC_ON_OPTS)).toContain(
+      'id="kpi-review-rate"',
+    );
+    expect(renderDashboardPage(PUBLIC_OFF_OPTS)).not.toContain(
+      'id="kpi-review-rate"',
+    );
   });
 
   test("efficiency stat-blocks have data-metric attributes", () => {
@@ -316,7 +345,7 @@ describe("renderDashboardPage — info icons: approved copy", () => {
   });
 
   test("Total fixes has the approved tooltip text", () => {
-    const html = renderDashboardPage(BASE_OPTS);
+    const html = renderDashboardPage(QUALITY_OPTS);
     expect(html).toContain(
       'data-tooltip="Total simplifications applied automatically after implementation in the selected period; the five categories below add up to this"',
     );
@@ -330,7 +359,7 @@ describe("renderDashboardPage — info icons: approved copy", () => {
   });
 
   test("ratio tiles state what is counted out of what", () => {
-    const html = renderDashboardPage({ ...BASE_OPTS, readOnly: true });
+    const html = renderDashboardPage(PUBLIC_ON_OPTS);
     expect(html).toContain(
       'data-tooltip="Tasks that passed CI on the first try, out of tasks with a CI result in the selected period"',
     );
@@ -357,10 +386,8 @@ describe("renderDashboardPage — MG-1.2 clickable metric graphs", () => {
   });
 
   test("stat-row values have data-metric attributes", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    // Tasks with a CI result
-    expect(html).toContain('data-metric="ci-gates"');
-    expect(html).toContain('data-metric="ci-first-pass-count"');
+    const html = renderDashboardPage(QUALITY_OPTS);
+    // CI fix attempts
     expect(html).toContain('data-metric="avg-fix-attempts"');
     // Simplify
     expect(html).toContain('data-metric="simplify-total"');
@@ -386,7 +413,7 @@ describe("renderDashboardPage — MG-1.2 clickable metric graphs", () => {
   });
 
   test("simplify category bar-vals have data-metric attributes", () => {
-    const html = renderDashboardPage(BASE_OPTS);
+    const html = renderDashboardPage(QUALITY_OPTS);
     expect(html).toContain('data-metric="simplify-dry"');
     expect(html).toContain('data-metric="simplify-dead"');
     expect(html).toContain('data-metric="simplify-naming"');
@@ -403,6 +430,10 @@ describe("renderDashboardPage — MG-1.2 clickable metric graphs", () => {
   test("snapshot matches after MG-1.2 changes", () => {
     const html = renderDashboardPage(BASE_OPTS);
     expect(html).toMatchSnapshot();
+  });
+
+  test("Quality tab snapshot", () => {
+    expect(renderDashboardPage(QUALITY_OPTS)).toMatchSnapshot();
   });
 });
 
@@ -465,17 +496,17 @@ describe("renderDashboardPage — cost efficiency removed", () => {
   }
 
   test("readOnly page snapshot matches", () => {
-    const html = renderDashboardPage({ userName: "Public", readOnly: true });
+    const html = renderDashboardPage(PUBLIC_OFF_OPTS);
     expect(html).toMatchSnapshot();
+  });
+
+  test("readOnly page with the Quality switch on snapshot matches", () => {
+    expect(renderDashboardPage(PUBLIC_ON_OPTS)).toMatchSnapshot();
   });
 });
 
 describe("renderDashboardPage — PPL-1.2 readOnly variant", () => {
-  const html = renderDashboardPage({
-    userName: "Public",
-    isOwner: false,
-    readOnly: true,
-  });
+  const html = renderDashboardPage({ ...PUBLIC_ON_OPTS, isOwner: false });
 
   test("renders no Token Usage section", () => {
     expect(html).not.toContain("Token Usage");
@@ -499,17 +530,17 @@ describe("renderDashboardPage — PPL-1.2 readOnly variant", () => {
 
 describe("renderDashboardPage — CPP-1.4 PR Commits panel", () => {
   test("includes PR Commits panel in the Pipeline Quality section", () => {
-    const html = renderDashboardPage(BASE_OPTS);
+    const html = renderDashboardPage(QUALITY_OPTS);
     expect(html).toContain("PR Commits");
   });
 
   test("PR Commits panel has a total stat-row with the correct id", () => {
-    const html = renderDashboardPage(BASE_OPTS);
+    const html = renderDashboardPage(QUALITY_OPTS);
     expect(html).toContain('id="pr-commits-total"');
   });
 
   test("PR Commits panel has breakdown bar-items for the four phases", () => {
-    const html = renderDashboardPage(BASE_OPTS);
+    const html = renderDashboardPage(QUALITY_OPTS);
     expect(html).toContain('id="bar-pr-commits-docs-refresh"');
     expect(html).toContain('id="bar-pr-commits-review-patch"');
     expect(html).toContain('id="bar-pr-commits-ci-fix"');
@@ -517,7 +548,7 @@ describe("renderDashboardPage — CPP-1.4 PR Commits panel", () => {
   });
 
   test("PR Commits panel has bar-values for the four phases", () => {
-    const html = renderDashboardPage(BASE_OPTS);
+    const html = renderDashboardPage(QUALITY_OPTS);
     expect(html).toContain('id="val-pr-commits-docs-refresh"');
     expect(html).toContain('id="val-pr-commits-review-patch"');
     expect(html).toContain('id="val-pr-commits-ci-fix"');
@@ -525,17 +556,17 @@ describe("renderDashboardPage — CPP-1.4 PR Commits panel", () => {
   });
 
   test("PR Commits panel has no clickable metric affordance (no trend series)", () => {
-    const html = renderDashboardPage(BASE_OPTS);
+    const html = renderDashboardPage(QUALITY_OPTS);
     expect(html).not.toContain('data-metric="pr-commits');
   });
 
-  test("PR Commits panel is peer to the CI result and Simplify panels in quality grid", () => {
-    const html = renderDashboardPage(BASE_OPTS);
+  test("PR Commits panel is peer to the CI fix attempts and Simplify panels in quality grid", () => {
+    const html = renderDashboardPage(QUALITY_OPTS);
     const qualitySection = html.slice(
       html.indexOf('aria-label="Pipeline quality"'),
       html.indexOf('aria-label="Feature breakdown"'),
     );
-    expect(qualitySection).toContain("Tasks with a CI result");
+    expect(qualitySection).toContain("CI Fix Attempts");
     expect(qualitySection).toContain("Simplify Fixes");
     expect(qualitySection).not.toContain("Coverage");
     expect(qualitySection).toContain("PR Commits");
@@ -706,20 +737,31 @@ describe("renderDashboardPage — staged section markers", () => {
   test("authenticated page stages every below-the-fold section with a placeholder and retry button", () => {
     const html = renderDashboardPage({ userName: "Alice" });
     expect(stagedKeys(html).sort()).toEqual(
-      ["coverage", "features", "mergedPrs", "readiness", "systemCrons"].sort(),
+      ["coverage", "mergedPrs", "readiness", "systemCrons"].sort(),
     );
     const retries = html.match(/<button type="button" class="section-retry"/g);
-    expect(retries?.length).toBe(5);
+    expect(retries?.length).toBe(4);
     expect(html).toContain("--section-min-height:");
   });
 
   test("public page stages the same sections it renders (no admin-only ones)", () => {
-    const html = renderDashboardPage({ userName: "Public", readOnly: true });
-    expect(stagedKeys(html).sort()).toEqual(["features", "mergedPrs"].sort());
+    expect(stagedKeys(renderDashboardPage(PUBLIC_OFF_OPTS))).toEqual([
+      "mergedPrs",
+    ]);
+    expect(stagedKeys(renderDashboardPage(PUBLIC_ON_OPTS)).sort()).toEqual(
+      ["features", "mergedPrs"].sort(),
+    );
+  });
+
+  test("the Quality tab stages the feature table and back to the plan", () => {
+    expect(stagedKeys(renderDashboardPage(QUALITY_OPTS)).sort()).toEqual([
+      "features",
+      "plan",
+    ]);
   });
 
   test("summary KPIs, trends and summary-derived panels are not staged", () => {
-    const html = renderDashboardPage({ userName: "Alice" });
+    const html = renderDashboardPage(QUALITY_OPTS);
     expect(html).not.toMatch(/aria-label="Trends"[^>]*data-section/);
     expect(html).not.toMatch(
       /aria-label="Key performance indicators"[^>]*data-section/,
@@ -810,12 +852,11 @@ describe("renderDashboardPage — corrected metric labels", () => {
 
   test("renders the corrected labels", () => {
     const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain("Tasks with a CI result");
     expect(html).toContain("Cycle time (start to merge)");
   });
 
   test("ratio tiles render numerator and denominator slots", () => {
-    const pub = renderDashboardPage({ ...BASE_OPTS, readOnly: true });
+    const pub = renderDashboardPage(PUBLIC_ON_OPTS);
     expect(pub).toContain('id="kpi-ci-meta"');
     expect(pub).toContain('id="kpi-review-meta"');
   });
@@ -911,20 +952,59 @@ describe("renderDashboardPage — headline row", () => {
       expect(html).not.toContain(`id="${id}"`);
     }
     expect(html).not.toContain('data-metric="ci-first-pass"');
-    // The headline row carries no clean-first-review tile; the metric key
-    // lives only on the Pipeline Quality panel.
-    const grid = html.slice(
-      html.indexOf('data-headline="operations"'),
-      html.indexOf('data-row="speed"'),
-    );
-    expect(grid).not.toContain('data-metric="clean-first-review"');
-    // Pipeline Quality keeps its CI figures and shows clean first review
-    expect(html).toContain('id="ci-total"');
-    expect(html).toContain('id="cfr-rate"');
+    expect(html).not.toContain('data-metric="clean-first-review"');
   });
 
-  test("public headline has exactly its own four tiles and no operator tiles", () => {
-    const html = renderDashboardPage({ ...BASE_OPTS, readOnly: true });
+  test("operations never renders the quality sections, switch on or off", () => {
+    for (const opts of [
+      BASE_OPTS,
+      { ...BASE_OPTS, tabs: buildDashboardTabs(true) },
+      { ...BASE_OPTS, tabs: buildDashboardTabs(true), activeTab: "operations" },
+    ]) {
+      const html = renderDashboardPage(opts);
+      for (const gone of [
+        'id="pipeline-quality-section"',
+        'id="features-section"',
+        'id="trends-chart"',
+        'aria-label="Trends"',
+        "Pipeline Quality",
+        "Feature Breakdown",
+      ]) {
+        expect(html).not.toContain(gone);
+      }
+    }
+  });
+
+  test("Quality tab renders all three sections", () => {
+    const html = renderDashboardPage(QUALITY_OPTS);
+    for (const present of [
+      'id="pipeline-quality-section"',
+      'id="features-section"',
+      'id="trends-chart"',
+    ]) {
+      expect(html).toContain(present);
+    }
+  });
+
+  test("public headline has exactly two tiles and no quality sections with the switch off", () => {
+    const html = renderDashboardPage(PUBLIC_OFF_OPTS);
+    expect(tileCount(html)).toBe(2);
+    for (const m of ["tasks-completed", "shipwright-prs-merged"]) {
+      expect(html).toContain(`<div class="kpi-card" data-metric="${m}">`);
+    }
+    for (const gone of [
+      'data-metric="ci-first-pass"',
+      'data-metric="clean-first-review"',
+      'id="pipeline-quality-section"',
+      'id="features-section"',
+      'id="trends-chart"',
+    ]) {
+      expect(html).not.toContain(gone);
+    }
+  });
+
+  test("public headline has four tiles plus the three sections with the switch on", () => {
+    const html = renderDashboardPage(PUBLIC_ON_OPTS);
     expect(tileCount(html)).toBe(4);
     for (const m of [
       "tasks-completed",
@@ -944,9 +1024,16 @@ describe("renderDashboardPage — headline row", () => {
     ]) {
       expect(html).not.toContain(`id="${sec}"`);
     }
+    for (const present of [
+      'id="pipeline-quality-section"',
+      'id="features-section"',
+      'id="trends-chart"',
+    ]) {
+      expect(html).toContain(present);
+    }
   });
 
-  test("section order: headline, merged PRs, coverage, readiness, crons, quality, features, efficiency, trends", () => {
+  test("section order: headline, merged PRs, coverage, readiness, crons, efficiency", () => {
     const html = renderDashboardPage(BASE_OPTS);
     const marks = [
       'aria-label="Key performance indicators"',
@@ -954,10 +1041,7 @@ describe("renderDashboardPage — headline row", () => {
       'id="coverage-section"',
       'id="readiness-section"',
       'id="system-crons-section"',
-      'id="pipeline-quality-section"',
-      'id="features-section"',
       'aria-label="Efficiency"',
-      'aria-label="Trends"',
     ].map((m) => html.indexOf(m));
     expect(marks.every((i) => i >= 0)).toBe(true);
     expect([...marks].sort((a, b) => a - b)).toEqual(marks);
@@ -1090,11 +1174,7 @@ describe("renderDashboardPage — Quality tab", () => {
   });
 
   test("Quality renders its container and no Operations sections", () => {
-    const html = renderDashboardPage({
-      ...BASE_OPTS,
-      tabs: buildDashboardTabs(true),
-      activeTab: "quality",
-    });
+    const html = renderDashboardPage(QUALITY_OPTS);
     expect(html).toContain('id="quality-tab"');
     expect(html).toContain('window.__ACTIVE_TAB__ = "quality"');
     for (const id of [
@@ -1103,9 +1183,6 @@ describe("renderDashboardPage — Quality tab", () => {
       "coverage-section",
       "readiness-section",
       "system-crons-section",
-      "pipeline-quality-section",
-      "features-section",
-      "trends-chart",
     ]) {
       expect(html).not.toContain(`id="${id}"`);
     }
@@ -1130,5 +1207,53 @@ describe("renderDashboardPage — Quality tab", () => {
     });
     expect(html).not.toContain('class="tab-bar"');
     expect(html).not.toContain('id="quality-tab"');
+  });
+});
+
+describe("renderDashboardPage — back to the plan", () => {
+  const html = renderDashboardPage(QUALITY_OPTS);
+  const section = html.slice(html.indexOf('id="plan-section"'));
+
+  test("the Quality tab renders the three tables", () => {
+    for (const id of [
+      "plan-complexity-table",
+      "plan-model-table",
+      "plan-plans-table",
+      "plan-complexity-tbody",
+      "plan-model-tbody",
+      "plan-plans-tbody",
+    ]) {
+      expect(section).toContain(`id="${id}"`);
+    }
+    expect(section).toContain("By planned complexity");
+    expect(section).toContain("By planned model");
+    expect(section).toContain("Plans that miss most");
+  });
+
+  test("the plans table has the stamp columns and share perfect", () => {
+    const head = section.slice(section.indexOf('id="plan-plans-table"'));
+    for (const col of [
+      "Plan",
+      "Plugin version",
+      "Model",
+      "Ran by",
+      "Tasks",
+      "Share perfect",
+    ]) {
+      expect(head).toContain(`<th>${col}`);
+    }
+  });
+
+  test("a failed section reads not available and keeps a retry", () => {
+    const err = section.slice(section.indexOf("data-section-error"));
+    expect(err).toContain("Back to the plan is not available.");
+    expect(err).toContain("data-section-retry");
+  });
+
+  test("Operations and the public page never render it", () => {
+    expect(renderDashboardPage(BASE_OPTS)).not.toContain('id="plan-section"');
+    expect(renderDashboardPage(PUBLIC_ON_OPTS)).not.toContain(
+      'id="plan-section"',
+    );
   });
 });

@@ -83,6 +83,11 @@ describe("metrics route authentication sweep", () => {
         (r) => r.method === "GET" && r.path.startsWith("/metrics/quality/"),
       ),
     ).toBe(true);
+    expect(
+      app.routes.some(
+        (r) => r.method === "GET" && r.path === "/metrics/quality/reviewers",
+      ),
+    ).toBe(true);
     await assertRoutesAuthenticated(app, {
       publicRoutes: PUBLIC_ROUTES,
       loginPath: "/admin/login",

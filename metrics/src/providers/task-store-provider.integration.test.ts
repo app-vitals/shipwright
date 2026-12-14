@@ -69,6 +69,20 @@ class CountingTaskStoreClient implements TaskStoreClient {
     return this.inner.listSpecs(params);
   }
 
+  listPlanTasks(params: Parameters<TaskStoreClient["listPlanTasks"]>[0]) {
+    return this.inner.listPlanTasks(params);
+  }
+
+  listVerdictPrs(params?: Parameters<TaskStoreClient["listVerdictPrs"]>[0]) {
+    return this.inner.listVerdictPrs(params);
+  }
+
+  listPlanDocuments(
+    params?: Parameters<TaskStoreClient["listPlanDocuments"]>[0],
+  ) {
+    return this.inner.listPlanDocuments(params);
+  }
+
   listSystemCrons() {
     return this.inner.listSystemCrons();
   }
@@ -107,6 +121,12 @@ class CountingTaskStoreClient implements TaskStoreClient {
 
   getReadinessCatalogue() {
     return this.inner.getReadinessCatalogue();
+  }
+
+  getReviewPassSummary(
+    params?: Parameters<TaskStoreClient["getReviewPassSummary"]>[0],
+  ) {
+    return this.inner.getReviewPassSummary(params);
   }
 }
 
