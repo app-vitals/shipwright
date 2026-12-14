@@ -35,6 +35,7 @@ import { PullRequestService } from "./pull-request-service.ts";
 import { ReadinessSnapshotService } from "./readiness-snapshot-service.ts";
 import { ReadinessSummaryService } from "./readiness-summary-service.ts";
 import { RepoCronRunService } from "./repo-cron-run-service.ts";
+import { ReviewFindingReadService } from "./review-finding-read-service.ts";
 import { ReviewPassService } from "./review-pass-service.ts";
 import { ReviewPassSummaryService } from "./review-pass-summary-service.ts";
 import { SessionPlanService } from "./session-plan-service.ts";
@@ -290,6 +291,7 @@ async function startServer(): Promise<void> {
   );
 
   const ciResultReadService = new CiResultReadService(prisma);
+  const reviewFindingReadService = new ReviewFindingReadService(prisma);
   const reviewPassSummaryService = new ReviewPassSummaryService(prisma);
 
   const readinessSummaryService = new ReadinessSummaryService(
@@ -343,6 +345,7 @@ async function startServer(): Promise<void> {
     readinessSnapshotService,
     readinessSummaryService,
     ciResultReadService,
+    reviewFindingReadService,
     reviewPassSummaryService,
     repoCronRunService,
     patrolFindingService,
