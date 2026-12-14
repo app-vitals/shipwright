@@ -22,6 +22,7 @@ import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
 import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts";
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
+import type { ReviewPassSummaryServiceLike } from "./review-pass-summary-service.ts";
 import { createBlockEpisodesRoutes } from "./routes/block-episodes.ts";
 import { createCiResultReadRoutes } from "./routes/ci-result-reads.ts";
 import { createCoverageSnapshotsRoutes } from "./routes/coverage-snapshots.ts";
@@ -32,6 +33,7 @@ import { createPrsRoutes } from "./routes/prs.ts";
 import { createReadinessCatalogueRoutes } from "./routes/readiness-catalogue.ts";
 import { createReadinessSnapshotsRoutes } from "./routes/readiness-snapshots.ts";
 import { createReadinessSummaryRoutes } from "./routes/readiness-summary.ts";
+import { createReviewPassSummaryRoutes } from "./routes/review-pass-summary.ts";
 import { createSessionsRoutes } from "./routes/sessions.ts";
 import { createSystemCronsRoutes } from "./routes/system-crons.ts";
 import { createTasksRoutes } from "./routes/tasks.ts";
@@ -256,6 +258,12 @@ const stubCiResultReadService: CiResultReadServiceLike = {
   },
 };
 
+const stubReviewPassSummaryService: ReviewPassSummaryServiceLike = {
+  async summary() {
+    return { reviewers: [] };
+  },
+};
+
 const stubReadinessSummaryService: ReadinessSummaryServiceLike = {
   async summary() {
     return {} as never;
@@ -371,6 +379,9 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
     stubReadinessSummaryService,
   );
   const ciResultReadApp = createCiResultReadRoutes(stubCiResultReadService);
+  const reviewPassSummaryApp = createReviewPassSummaryRoutes(
+    stubReviewPassSummaryService,
+  );
   const cronRunsApp = createCronRunsRoutes(stubRepoCronRunService);
   const patrolFindingsApp = createPatrolFindingsRoutes(
     stubPatrolFindingService,
@@ -399,6 +410,8 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
   const readinessSummarySpec =
     readinessSummaryApp.getOpenAPI31Document(innerDocInfo);
   const ciResultReadSpec = ciResultReadApp.getOpenAPI31Document(innerDocInfo);
+  const reviewPassSummarySpec =
+    reviewPassSummaryApp.getOpenAPI31Document(innerDocInfo);
   const cronRunsSpec = cronRunsApp.getOpenAPI31Document(innerDocInfo);
   const patrolFindingsSpec =
     patrolFindingsApp.getOpenAPI31Document(innerDocInfo);
@@ -472,6 +485,13 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
       "/ci-results",
     ),
     ...prefixPaths(
+      (reviewPassSummarySpec.paths ?? {}) as Record<
+        string,
+        Record<string, unknown>
+      >,
+      "/review-passes",
+    ),
+    ...prefixPaths(
       (cronRunsSpec.paths ?? {}) as Record<string, Record<string, unknown>>,
       "/cron-runs",
     ),
@@ -512,6 +532,7 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
         ...(readinessSummarySpec.components?.schemas ?? {}),
         ...(readinessCatalogueSpec.components?.schemas ?? {}),
         ...(ciResultReadSpec.components?.schemas ?? {}),
+        ...(reviewPassSummarySpec.components?.schemas ?? {}),
         ...(cronRunsSpec.components?.schemas ?? {}),
         ...(patrolFindingsSpec.components?.schemas ?? {}),
         ...(systemCronsSpec.components?.schemas ?? {}),
