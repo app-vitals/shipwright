@@ -668,9 +668,44 @@ export class TaskStoreProvider implements MetricsProvider {
   }
 
   /**
+   * Edited-after-planning count for the window: one summary request. A
+   * missing summary (404) or a failed call resolves to null (unavailable), so
+   * the stage card degrades without failing the stages route.
+   */
+  private async editedAfterPlanningCount(
+    win: { from: string; to: string },
+    repo: string | undefined,
+  ): Promise<number | null> {
+    try {
+      const summary = await this.cache.get(
+        readKey({
+          kind: "editedAfterPlanning",
+          from: win.from,
+          to: win.to,
+          scope: repo ?? null,
+          account: this.account,
+        }),
+        () =>
+          this.taskStore.getEditedAfterPlanning({
+            repo,
+            from: win.from,
+            to: win.to,
+            accountId: this.account,
+          }),
+      );
+      return typeof summary.editedAfterPlanning === "number"
+        ? summary.editedAfterPlanning
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Stage-by-stage numbers from list reads only: one paged read each of the
    * created-in-range dev tasks, the PRs and the windowed tasks (ship times),
-   * plus one specs read. No per-task and no per-PR request.
+   * plus one specs read and one edited-after-planning summary. No per-task and
+   * no per-PR request.
    */
   async stages(
     range: QueryDateRange,
@@ -681,7 +716,14 @@ export class TaskStoreProvider implements MetricsProvider {
     const win = resolveQueryRange(range, this.clock);
     const accountId = this.account;
     const repo = this.repo;
-    const [plannedTasks, prs, shippedTasks, allSpecs, reviewPasses] =
+    const [
+      plannedTasks,
+      prs,
+      shippedTasks,
+      allSpecs,
+      reviewPasses,
+      editedAfterPlanning,
+    ] =
       await Promise.all([
         this.cache.get(
           readKey({
@@ -708,6 +750,7 @@ export class TaskStoreProvider implements MetricsProvider {
         ),
         // A failed summary read leaves findings per review not available.
         this.reviewPassSummary(range).catch(() => null),
+        this.editedAfterPlanningCount(win, repo),
       ]);
     const specs = repo ? allSpecs.filter((s) => s.repo === repo) : allSpecs;
     return {
@@ -721,6 +764,7 @@ export class TaskStoreProvider implements MetricsProvider {
         reviewPasses,
         from: win.from,
         to: win.to,
+        editedAfterPlanning,
       }),
       meta: { generatedAt: this.clock.now().toISOString() },
     };

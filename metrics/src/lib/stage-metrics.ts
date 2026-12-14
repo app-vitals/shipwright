@@ -157,6 +157,11 @@ export interface StageInputs {
   /** Range start/end (ISO), used to count specs registered in range. */
   from: string;
   to: string;
+  /**
+   * Tasks edited after planning in range, from the task store's summary.
+   * Null or absent (summary missing or its call failed) is unavailable.
+   */
+  editedAfterPlanning?: number | null;
 }
 
 const inRange = (iso: string | null | undefined, from: string, to: string) => {
@@ -193,7 +198,15 @@ function findingsPerReview(
 
 /** Compute every stage number the existing lists can supply. */
 export function computeStageNumbers(input: StageInputs): StageNumbers {
-  const { plannedTasks, prs, specs, shippedTasks, from, to } = input;
+  const {
+    plannedTasks,
+    prs,
+    specs,
+    shippedTasks,
+    from,
+    to,
+    editedAfterPlanning,
+  } = input;
 
   const withSpec = plannedTasks.filter((t) => !!t.specDocumentId).length;
   const cancelledOrBlocked = plannedTasks.filter(
@@ -237,7 +250,10 @@ export function computeStageNumbers(input: StageInputs): StageNumbers {
     planSession: {
       tasksPlanned: countNumber(plannedTasks.length),
       cancelledOrBlocked: shareNumber(cancelledOrBlocked, plannedTasks.length),
-      editedAfterPlanning: unavailable("count"),
+      editedAfterPlanning:
+        typeof editedAfterPlanning === "number"
+          ? countNumber(editedAfterPlanning)
+          : unavailable("count"),
     },
     devTask: {
       zeroCiFixAttempts: shareNumber(

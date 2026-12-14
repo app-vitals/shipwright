@@ -1194,6 +1194,92 @@ body {
   background: var(--accent-soft);
 }
 
+/* ─── Perfect PR section ──────────────────────────────────────────────────── */
+
+.pp-headline {
+  margin: 0 0 0.75rem;
+}
+.pp-headline-value {
+  font-family: var(--mono);
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--text);
+}
+.pp-headline-label,
+.pp-note {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.pp-counts {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0.75rem 0 0.5rem;
+  padding: 0;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.pp-strict {
+  margin: 0.25rem 0;
+  font-size: 13px;
+  color: var(--text);
+}
+.pp-chart {
+  width: 100%;
+  max-width: 720px;
+  height: auto;
+  font-family: var(--sans);
+}
+.pp-axis {
+  stroke: var(--border-accent);
+  stroke-width: 1;
+}
+.pp-tick {
+  font-size: 11px;
+  fill: var(--text-dim);
+}
+.pp-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.pp-point {
+  fill: currentColor;
+}
+.pp-label {
+  font-size: 12px;
+  font-weight: 600;
+  fill: currentColor;
+}
+.pp-series-perfect {
+  color: var(--good);
+}
+.pp-series-missed {
+  color: var(--critical);
+  stroke-dasharray: 6 4;
+}
+.pp-series-missed .pp-point,
+.pp-series-missed .pp-label {
+  stroke-dasharray: none;
+}
+.pp-release line {
+  stroke: var(--accent);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+.pp-release text {
+  font-size: 11px;
+  fill: var(--accent);
+}
+.pp-release {
+  color: var(--accent);
+}
+.pp-data {
+  margin-top: 0.5rem;
+  font-size: 12px;
+}
+
 /* ─── Stage cards (Quality tab) ─────────────────────────────────────────── */
 
 .stage-cards {
