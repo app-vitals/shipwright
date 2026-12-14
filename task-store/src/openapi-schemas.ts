@@ -2626,7 +2626,7 @@ export const VerificationCheckListQuerySchema = z
     taskId: z.string().optional().openapi({
       example: "clx1234567890",
       description:
-        "Selects task mode. Exactly one of ?taskId=, ?prId=, or (?repo=+?checkName=) is required.",
+        "Selects task mode. Exactly one of ?taskId=, ?prId=, (?repo=+?checkName=) or ?since= is required.",
     }),
     prId: z.string().optional().openapi({ example: "clx0987654321" }),
     repo: z.string().optional().openapi({
@@ -2638,6 +2638,11 @@ export const VerificationCheckListQuerySchema = z
       example: "unit",
       description:
         "Paired with ?repo= — supplying only one of the pair is 400.",
+    }),
+    since: z.string().optional().openapi({
+      example: "2026-01-01T00:00:00.000Z",
+      description:
+        "Selects window mode: every check whose `at` is at or after this ISO timestamp, across all tasks and PRs in scope, ordered by `at` ascending (oldest first). Exclusive with the other modes; malformed is 400.",
     }),
     limit: z
       .string()
@@ -2652,7 +2657,7 @@ export const VerificationCheckListResponseSchema = z
   .object({
     checks: z.array(VerificationCheckSchema).openapi({
       description:
-        "Verification checks matching the selected mode. Ordered by `at` ascending (oldest first) for taskId/prId modes; ordered by `at` descending (most recent first) for repo+checkName mode.",
+        "Verification checks matching the selected mode. Ordered by `at` ascending (oldest first) for taskId/prId/since modes; ordered by `at` descending (most recent first) for repo+checkName mode.",
     }),
     total: z.number().int().openapi({ example: 1 }),
     limit: z.number().int().openapi({ example: 50 }),

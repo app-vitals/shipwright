@@ -230,6 +230,9 @@ const stubVerificationCheckService: VerificationCheckServiceLike = {
   async listByRepoAndCheck() {
     return { checks: [], total: 0 };
   },
+  async listSince() {
+    return { checks: [], total: 0 };
+  },
 };
 
 const stubReadinessSnapshotService: ReadinessSnapshotServiceLike = {

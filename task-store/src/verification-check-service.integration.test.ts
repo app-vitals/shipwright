@@ -160,4 +160,53 @@ describeOrSkip("VerificationCheckService scoping (integration)", () => {
     );
     expect(narrowed.checks.map((c) => c.taskId)).toEqual([taskOtherAccount]);
   });
+
+  it("listSince() returns every in-scope parent's checks at or after since, oldest first", async () => {
+    const at = (d: string) => `2026-09-0${d}T00:00:00.000Z`;
+    await service.record({ ...base, taskId: taskA, at: at("1") });
+    await service.record({ ...base, taskId: taskA, at: at("5") });
+    await service.record({ ...base, prId: prA, at: at("3") });
+    await service.record({ ...base, taskId: taskOtherAccount, at: at("6") });
+    await service.record({
+      ...base,
+      repo: REPO_B,
+      taskId: taskOtherRepo,
+      at: at("4"),
+    });
+
+    const since = "2026-09-02T00:00:00Z";
+    const mine = await service.listSince(since, {}, scopeA);
+    expect(mine.checks.map((c) => c.at)).toEqual([at("3"), at("5")]);
+    expect(mine.total).toBe(2);
+
+    // Admin: every account and repo, optionally narrowed by account.
+    const all = await service.listSince(since);
+    expect(all.checks.map((c) => c.at)).toEqual([
+      at("3"),
+      at("4"),
+      at("5"),
+      at("6"),
+    ]);
+    const narrowed = await service.listSince(
+      since,
+      {},
+      { repos: null, accountId: "acct-b" },
+    );
+    expect(narrowed.checks.map((c) => c.taskId)).toEqual([taskOtherAccount]);
+
+    // Pages follow nextCursor without repeats.
+    const first = await service.listSince(since, { limit: 3 });
+    const second = await service.listSince(since, {
+      limit: 3,
+      cursor: first.nextCursor ?? undefined,
+    });
+    expect([...first.checks, ...second.checks].map((c) => c.at)).toEqual(
+      all.checks.map((c) => c.at),
+    );
+    expect(second.nextCursor ?? null).toBeNull();
+
+    expect(
+      await service.listSince(since, {}, { repos: [], accountId: "acct-a" }),
+    ).toEqual({ checks: [], total: 0 });
+  });
 });

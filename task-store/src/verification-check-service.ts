@@ -147,6 +147,17 @@ export interface VerificationCheckServiceLike {
     opts?: { limit?: number; cursor?: string },
     scope?: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult>;
+  /**
+   * Window mode: every check recorded at or after `since` (on `at`), across
+   * all tasks and PRs in the caller's account and repos, oldest first. Lets a
+   * reader collect a window's checks in a few pages instead of one read per
+   * task (adherence bulk enrichment).
+   */
+  listSince(
+    since: string,
+    opts?: { limit?: number; cursor?: string },
+    scope?: VerificationCheckScope,
+  ): Promise<ListVerificationChecksResult>;
 }
 
 /** Normalizes a possibly-empty-string/null/undefined id field to `string | null`. */
@@ -336,11 +347,41 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
     );
   }
 
+  async listSince(
+    since: string,
+    opts: { limit?: number; cursor?: string } = {},
+    scope: VerificationCheckScope = UNRESTRICTED_SCOPE,
+  ): Promise<ListVerificationChecksResult> {
+    const sinceDate = new Date(since);
+    if (!since || Number.isNaN(sinceDate.getTime())) {
+      throw new BadRequestError("since must be a valid ISO timestamp");
+    }
+    if (scope.repos !== null && scope.repos.length === 0) {
+      return { checks: [], total: 0 };
+    }
+    // `at` is stored as an ISO string; normalise so the text comparison
+    // matches the instant (e.g. "...00Z" vs "...00.000Z").
+    return this.list(
+      {
+        at: { gte: sinceDate.toISOString() },
+        ...(scope.repos !== null ? { repo: { in: scope.repos } } : {}),
+        ...(scope.accountId !== null ? { accountId: scope.accountId } : {}),
+      },
+      opts,
+      "asc",
+    );
+  }
+
   private async list(
     where:
       | { taskId: string }
       | { prRecordId: string }
-      | { repo: string; checkName: string; accountId?: string },
+      | { repo: string; checkName: string; accountId?: string }
+      | {
+          at: { gte: string };
+          repo?: { in: string[] };
+          accountId?: string;
+        },
     opts: { limit?: number; cursor?: string },
     order: "asc" | "desc",
   ): Promise<ListVerificationChecksResult> {

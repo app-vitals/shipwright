@@ -4268,17 +4268,17 @@
         "tags": [
           "Verification Checks"
         ],
-        "summary": "List verification checks for a task, a PR, or a repo+checkName pair",
-        "description": "Returns `{ checks, total, limit, nextCursor }` for exactly one of three mutually-exclusive modes: `?taskId=`, `?prId=`, or `?repo=`+`?checkName=` together (supplying none, or more than one mode, or only half of the repo+checkName pair, is `400`). The `?taskId=`/`?prId=` modes are ordered by `at` ascending (oldest first, default `limit=50`) and `404` if the referenced task/pr doesn't exist. The `?repo=`+`?checkName=` mode (LVB-4.4) spans every task/PR that recorded that repo+check — there's no single parent to `404` on, so an unmatched pair returns `200` with an empty list — and is ordered by `at` DESCENDING (most recent first) so a caller can walk backward from the latest outcome to detect a consecutive skipped/timed_out streak. Agent tokens only see rows in their own account; an out-of-scope `?taskId=`/`?prId=` is `404`, and an out-of-scope `?repo=` returns an empty list. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400.",
+        "summary": "List verification checks for a task, a PR, a repo+checkName pair, or a time window",
+        "description": "Returns `{ checks, total, limit, nextCursor }` for exactly one of four mutually-exclusive modes: `?taskId=`, `?prId=`, `?repo=`+`?checkName=` together, or `?since=` (supplying none, or more than one mode, or only half of the repo+checkName pair, is `400`). The `?taskId=`/`?prId=` modes are ordered by `at` ascending (oldest first, default `limit=50`) and `404` if the referenced task/pr doesn't exist. The `?repo=`+`?checkName=` mode (LVB-4.4) spans every task/PR that recorded that repo+check — there's no single parent to `404` on, so an unmatched pair returns `200` with an empty list — and is ordered by `at` DESCENDING (most recent first) so a caller can walk backward from the latest outcome to detect a consecutive skipped/timed_out streak. The `?since=` mode returns every check whose `at` is at or after that ISO timestamp, across all tasks and PRs, ordered by `at` ascending (oldest first); a malformed `since` is `400`. It lets a reader collect a window's checks in a few pages rather than one read per task. Agent tokens only see rows in their own account; an out-of-scope `?taskId=`/`?prId=` is `404`, and an out-of-scope `?repo=` returns an empty list; `?since=` returns only rows in the token's account and repos. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400.",
         "parameters": [
           {
             "schema": {
               "type": "string",
               "example": "clx1234567890",
-              "description": "Selects task mode. Exactly one of ?taskId=, ?prId=, or (?repo=+?checkName=) is required."
+              "description": "Selects task mode. Exactly one of ?taskId=, ?prId=, (?repo=+?checkName=) or ?since= is required."
             },
             "required": false,
-            "description": "Selects task mode. Exactly one of ?taskId=, ?prId=, or (?repo=+?checkName=) is required.",
+            "description": "Selects task mode. Exactly one of ?taskId=, ?prId=, (?repo=+?checkName=) or ?since= is required.",
             "name": "taskId",
             "in": "query"
           },
@@ -4316,6 +4316,17 @@
           {
             "schema": {
               "type": "string",
+              "example": "2026-01-01T00:00:00.000Z",
+              "description": "Selects window mode: every check whose `at` is at or after this ISO timestamp, across all tasks and PRs in scope, ordered by `at` ascending (oldest first). Exclusive with the other modes; malformed is 400."
+            },
+            "required": false,
+            "description": "Selects window mode: every check whose `at` is at or after this ISO timestamp, across all tasks and PRs in scope, ordered by `at` ascending (oldest first). Exclusive with the other modes; malformed is 400.",
+            "name": "since",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
               "example": "50",
               "description": "Max records to return"
             },
@@ -4347,7 +4358,7 @@
             }
           },
           "400": {
-            "description": "Bad request — none, or more than one, of ?taskId=/?prId=/(?repo=+?checkName=) supplied, or only one half of the ?repo=/?checkName= pair given",
+            "description": "Bad request — none, or more than one, of ?taskId=/?prId=/(?repo=+?checkName=)/?since= supplied, only one half of the ?repo=/?checkName= pair given, or a malformed ?since=",
             "content": {
               "application/json": {
                 "schema": {
@@ -10585,7 +10596,7 @@
             "items": {
               "$ref": "#/components/schemas/VerificationCheck"
             },
-            "description": "Verification checks matching the selected mode. Ordered by `at` ascending (oldest first) for taskId/prId modes; ordered by `at` descending (most recent first) for repo+checkName mode."
+            "description": "Verification checks matching the selected mode. Ordered by `at` ascending (oldest first) for taskId/prId/since modes; ordered by `at` descending (most recent first) for repo+checkName mode."
           },
           "total": {
             "type": "integer",
