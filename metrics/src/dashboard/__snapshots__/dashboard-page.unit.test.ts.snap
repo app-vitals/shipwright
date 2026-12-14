@@ -1790,7 +1790,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs Quality tab snap
       <!-- Back to the plan -->
       <section class="section" id="plan-section" aria-label="Back to the plan" data-section="plan" data-state="idle" aria-busy="false" style="--section-min-height:360px">
         <div class="section-header">
-          <h2 class="section-title">Back to the plan</h2>
+          <h2 class="section-title">Back to the plan</h2><a class="export-btn" data-export="quality/plan" href="/metrics/export/quality/plan?preset=today" aria-label="Export back to the plan as CSV" download>Export CSV</a>
         </div>
         <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading back to the plan…</div>
         <div class="section-error" data-section-error role="alert" hidden>

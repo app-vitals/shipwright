@@ -296,6 +296,7 @@ const EXPORT_BUTTON_LABELS = {
   "system-crons": "Export system crons as CSV",
   "quality/perfect-pr": "Export perfect PRs as CSV",
   "quality/reviewers": "Export reviewer findings as CSV",
+  "quality/plan": "Export back to the plan as CSV",
 } as const;
 
 export function renderDashboardPage(opts: DashboardPageOptions): string {
@@ -517,7 +518,7 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
     : `      <!-- Back to the plan -->
       <section class="section" id="plan-section" aria-label="Back to the plan" ${stagedAttrs("plan", 360)}>
         <div class="section-header">
-          <h2 class="section-title">Back to the plan</h2>
+          <h2 class="section-title">Back to the plan</h2>${exportButton("quality/plan")}
         </div>
         ${stagedStatus("back to the plan", "Back to the plan is not available.")}
         <div id="plan-content">

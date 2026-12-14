@@ -46,6 +46,7 @@ import {
   type SystemCronRecord,
   type TaskRecord,
   type TaskStoreClient,
+  taskAnchor,
 } from "../lib/task-store-client.ts";
 import type {
   BackToThePlan,
@@ -502,6 +503,8 @@ export class TaskStoreProvider implements MetricsProvider {
         return this.exportPerfectPrs(win);
       case "quality/reviewers":
         return this.exportReviewerFindings(win);
+      case "quality/plan":
+        return this.exportPlanTasks(win);
     }
   }
 
@@ -598,6 +601,48 @@ export class TaskStoreProvider implements MetricsProvider {
           p.verdictOutcome,
           p.verdictMissedParts?.join(";"),
           l?.ids.join(";"),
+        ];
+      }
+    }
+  }
+
+  /**
+   * One line per task in the range (the back-to-the-plan window), with the
+   * verdict outcome of its pull request. PRs are read a page at a time and
+   * only their outcome is kept; a task with no PR or no verdict has a blank
+   * outcome.
+   */
+  private async *exportPlanTasks(win: {
+    from: string;
+    to: string;
+  }): AsyncGenerator<CsvCell[]> {
+    const outcomes = new Map<string, string>();
+    for await (const page of this.taskStore.exportPrPages({
+      repo: this.repo,
+      accountId: this.account,
+    })) {
+      for (const p of page) {
+        if (p.verdictOutcome) {
+          outcomes.set(`${p.repo}#${p.prNumber}`, p.verdictOutcome);
+        }
+      }
+    }
+    for await (const page of this.taskStore.exportTaskPages(this.scope())) {
+      for (const t of page) {
+        if (this.repo && t.repo !== this.repo) continue;
+        if (!inWindow(taskAnchor(t as TaskRecord), win)) continue;
+        yield [
+          t.id,
+          t.title,
+          t.session,
+          t.planDocumentId,
+          t.specDocumentId,
+          t.model,
+          t.complexity,
+          t.pr,
+          t.repo && t.pr != null
+            ? outcomes.get(`${t.repo}#${t.pr}`)
+            : undefined,
         ];
       }
     }
