@@ -357,6 +357,39 @@ export const QUALITY_PR_FIELDS = Object.keys(
   QUALITY_PR_KEYS,
 ) as (keyof typeof QUALITY_PR_KEYS)[];
 
+// ─── Perfect-PR export read (Quality tab export) ─────────────────────────────
+//
+// The export reads PRs a page at a time with the quality fields plus the
+// columns only the file shows; the dashboard reads gain no fields.
+
+export type ExportPrRecord = QualityPrRecord &
+  Partial<
+    Pick<
+      PullRequestSchema,
+      | "title"
+      | "commitsAtOpen"
+      | "commitsAtMerge"
+      | "reviewCycles"
+      | "patchCycles"
+      | "verdictMissedParts"
+    >
+  >;
+
+const EXPORT_PR_KEYS = {
+  ...QUALITY_PR_KEYS,
+  title: true,
+  commitsAtOpen: true,
+  commitsAtMerge: true,
+  reviewCycles: true,
+  patchCycles: true,
+  verdictMissedParts: true,
+} satisfies Record<keyof ExportPrRecord, true>;
+
+/** Every ExportPrRecord key — the `fields` for the perfect-PR export read. */
+export const EXPORT_PR_FIELDS = Object.keys(
+  EXPORT_PR_KEYS,
+) as (keyof typeof EXPORT_PR_KEYS)[];
+
 /** A registered spec document (GET /documents?kind=spec) — what the stage route reads. */
 export interface SpecDocumentRecord {
   id: string;
@@ -725,6 +758,16 @@ export interface TaskStoreClient {
    * caller filters by window and status.
    */
   exportTaskPages(params?: AccountScope): AsyncIterable<ExportTaskRecord[]>;
+  /**
+   * Export read of PRs: one store page at a time (cursor-walked), export field
+   * list, never a cached read. `updatedSince` is a coarse pre-filter; the
+   * caller applies the exact window.
+   */
+  exportPrPages(params?: {
+    repo?: string;
+    accountId?: string;
+    updatedSince?: string;
+  }): AsyncIterable<ExportPrRecord[]>;
   /** Newest snapshot per repo (GET /coverage-snapshots/latest). */
   listLatestCoverage(params: {
     repo?: string;
@@ -1006,6 +1049,30 @@ export class HttpTaskStoreClient implements TaskStoreClient {
         { "Cache-Control": "no-cache" },
       );
       const page = res.tasks ?? [];
+      if (page.length > 0) yield page;
+      cursor = res.nextCursor ?? null;
+      if (cursor === null) return;
+    }
+  }
+
+  /** PR counterpart of {@link exportTaskPages}: one store page per yield. */
+  async *exportPrPages(
+    params: { repo?: string; accountId?: string; updatedSince?: string } = {},
+  ): AsyncGenerator<ExportPrRecord[], void, undefined> {
+    let cursor: string | null = null;
+    for (let guard = 0; guard < 10_000; guard++) {
+      const qs = HttpTaskStoreClient.query({
+        repo: params.repo,
+        updatedSince: params.updatedSince,
+        accountId: this.account(params.accountId),
+        limit: String(PAGE_LIMIT),
+        fields: EXPORT_PR_FIELDS.join(","),
+        cursor: cursor ?? undefined,
+      });
+      const res: PageEnvelope<ExportPrRecord> = await this.fetch(`/prs${qs}`, {
+        "Cache-Control": "no-cache",
+      });
+      const page = res.prs ?? [];
       if (page.length > 0) yield page;
       cursor = res.nextCursor ?? null;
       if (cursor === null) return;

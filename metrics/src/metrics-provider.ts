@@ -191,6 +191,41 @@ export const EXPORT_COLUMNS: Record<ExportGroup, readonly string[]> = {
 export const EXPORT_GROUPS = Object.keys(EXPORT_COLUMNS) as ExportGroup[];
 
 /**
+ * Quality export groups (metrics-quality-tab-6.1): their own list, registered
+ * only while the Quality tab switch is on. The slug is the route suffix under
+ * /metrics/export/.
+ */
+export type QualityExportGroup = "quality/perfect-pr";
+
+export const QUALITY_EXPORT_COLUMNS: Record<
+  QualityExportGroup,
+  readonly string[]
+> = {
+  "quality/perfect-pr": [
+    "repo",
+    "number",
+    "title",
+    "opened_at",
+    "merged_at",
+    "commits_at_open",
+    "commits_at_merge",
+    "ci_fix_attempts",
+    "review_rounds",
+    "patch_rounds",
+    "commits_verdict",
+    "ci_verdict",
+    "review_verdict",
+    "outcome",
+    "parts_missed",
+    "tasks",
+  ],
+};
+
+export const QUALITY_EXPORT_GROUPS = Object.keys(
+  QUALITY_EXPORT_COLUMNS,
+) as QualityExportGroup[];
+
+/**
  * Read seam: every backend serves every query kind.
  *
  * Repo scoping (public mode, PPL-1.2) is a constructor-level concern, not a
@@ -243,7 +278,7 @@ export interface MetricsProvider {
    * scope. Optional: the export routes answer 501 when a provider lacks it.
    */
   exportRows?(
-    group: ExportGroup,
+    group: ExportGroup | QualityExportGroup,
     range: QueryDateRange,
     account?: string | null,
   ): AsyncIterable<CsvCell[]>;

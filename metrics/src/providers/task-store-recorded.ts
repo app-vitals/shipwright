@@ -22,7 +22,9 @@ import {
   type AccountScope,
   type CoverageSnapshotRecord,
   type CronTaskQuery,
+  EXPORT_PR_FIELDS,
   EXPORT_TASK_FIELDS,
+  type ExportPrRecord,
   type ExportTaskRecord,
   type FetchLike,
   inWindow,
@@ -245,6 +247,24 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     }
   }
 
+  /** Export read double: the account's PRs projected and cut into pages of `exportPageSize`. */
+  async *exportPrPages(params?: {
+    repo?: string;
+    accountId?: string;
+    updatedSince?: string;
+  }): AsyncGenerator<ExportPrRecord[], void, undefined> {
+    const rows = this.prs.filter(
+      (p) =>
+        inAccount(p, params?.accountId) && matchesRepo(p.repo, params?.repo),
+    );
+    const projected = (
+      this.projected ? projectRows(rows, EXPORT_PR_FIELDS) : rows
+    ) as ExportPrRecord[];
+    for (let i = 0; i < projected.length; i += this.exportPageSize) {
+      yield projected.slice(i, i + this.exportPageSize);
+    }
+  }
+
   private projectTasks(rows: TaskRecord[]): TaskRecord[] {
     return this.projected ? projectRows(rows, TASK_RECORD_FIELDS) : rows;
   }
@@ -433,6 +453,11 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
   exportTaskPages(params?: AccountScope) {
     this.record("exportTaskPages", params);
     return this.inner.exportTaskPages(params);
+  }
+
+  exportPrPages(params?: Parameters<TaskStoreClient["exportPrPages"]>[0]) {
+    this.record("exportPrPages", params);
+    return this.inner.exportPrPages(params);
   }
 
   listPrs(params: Parameters<TaskStoreClient["listPrs"]>[0]) {

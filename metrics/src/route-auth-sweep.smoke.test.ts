@@ -15,7 +15,7 @@ import {
 import { expect } from "bun:test";
 import { createMetricsApp, createPublicMetricsApp } from "./api.ts";
 import { parseApiKeys } from "./lib/api-auth.ts";
-import { EXPORT_GROUPS } from "./metrics-provider.ts";
+import { EXPORT_GROUPS, QUALITY_EXPORT_GROUPS } from "./metrics-provider.ts";
 import { makeAccountsClientMock } from "./lib/test-helpers.ts";
 import type { MetricsProvider } from "./metrics-provider.ts";
 
@@ -109,6 +109,25 @@ describe("metrics route authentication sweep", () => {
       expect(registered.has(`GET ${path}`)).toBe(true);
       expect((await app.request(path)).status).toBe(401);
       const bearer = await app.request(path, {
+        headers: { Authorization: "Bearer sk_sweep_key" },
+      });
+      expect([401, 403]).toContain(bearer.status);
+      const pub = createPublicMetricsApp(unreachableProvider);
+      expect((await pub.request(`/public${path}`)).status).toBe(404);
+    }
+  });
+
+  it("Quality export routes are mounted only with the switch on and reject unauthenticated and bearer-only requests", async () => {
+    const off = makeMetricsApp(false);
+    const on = makeMetricsApp(true);
+    const registered = (a: typeof on) =>
+      new Set(a.routes.map((r) => `${r.method} ${r.path}`));
+    for (const group of QUALITY_EXPORT_GROUPS) {
+      const path = `/metrics/export/${group}`;
+      expect(registered(off).has(`GET ${path}`)).toBe(false);
+      expect(registered(on).has(`GET ${path}`)).toBe(true);
+      expect((await on.request(path)).status).toBe(401);
+      const bearer = await on.request(path, {
         headers: { Authorization: "Bearer sk_sweep_key" },
       });
       expect([401, 403]).toContain(bearer.status);

@@ -1241,6 +1241,13 @@ describe("renderDashboardPage — perfect-PR section", () => {
     expect(section).toContain("Not yet known");
   });
 
+  test("has an export button for the perfect-PR export", () => {
+    expect(section).toContain(
+      '<a class="export-btn" data-export="quality/perfect-pr" href="/metrics/export/quality/perfect-pr?preset=',
+    );
+    expect(section).toContain('aria-label="Export perfect PRs as CSV"');
+  });
+
   test("a failed section says not available and offers retry", () => {
     expect(section).toContain("data-section-error");
     expect(section).toContain("Perfect PR: not available.");

@@ -16,12 +16,15 @@ import type { AuthEnv } from "./lib/api-auth.ts";
 import { type CsvCell, csvStream } from "./lib/csv.ts";
 import type { createExportSessionGuard } from "./lib/export-guard.ts";
 import {
+  DASHBOARD_TZ,
   EXPORT_COLUMNS,
   EXPORT_GROUPS,
   type ExportGroup,
   type MetricsProvider,
+  QUALITY_EXPORT_COLUMNS,
+  QUALITY_EXPORT_GROUPS,
+  type QualityExportGroup,
   type QueryDateRange,
-  DASHBOARD_TZ,
 } from "./metrics-provider.ts";
 import { DateRangeQuerySchema } from "./schemas.ts";
 import type { DateRange } from "./types.ts";
@@ -44,11 +47,26 @@ export function registerExportRoutes(
     provider: MetricsProvider;
     accountsClient: AccountsClient;
     guard: ReturnType<typeof createExportSessionGuard>;
+    /** Quality export groups register only while the Quality tab switch is on. */
+    qualityTabEnabled?: boolean;
   },
 ): void {
   const { provider, accountsClient, guard } = deps;
 
-  for (const group of EXPORT_GROUPS) {
+  const groups: {
+    group: ExportGroup | QualityExportGroup;
+    columns: readonly string[];
+  }[] = EXPORT_GROUPS.map((group) => ({
+    group,
+    columns: EXPORT_COLUMNS[group],
+  }));
+  if (deps.qualityTabEnabled) {
+    for (const group of QUALITY_EXPORT_GROUPS) {
+      groups.push({ group, columns: QUALITY_EXPORT_COLUMNS[group] });
+    }
+  }
+
+  for (const { group, columns: groupColumns } of groups) {
     app.get(`/metrics/export/${group}`, guard, async (c) => {
       const parsed = DateRangeQuerySchema.safeParse(c.req.query());
       if (!parsed.success) {
@@ -84,9 +102,7 @@ export function registerExportRoutes(
         : (await accountsClient.listAccounts()).map((a) => a.id);
 
       const exportRows = provider.exportRows.bind(provider);
-      const columns = single
-        ? [...EXPORT_COLUMNS[group]]
-        : ["account", ...EXPORT_COLUMNS[group]];
+      const columns = single ? [...groupColumns] : ["account", ...groupColumns];
       async function* rows(): AsyncGenerator<CsvCell[]> {
         if (single) {
           yield* exportRows(group, range, accountSel);
@@ -101,7 +117,7 @@ export function registerExportRoutes(
         }
       }
 
-      const name = `shipwright-${group}-${slug(single ? accountSel : "all")}-${dateFmt.format(new Date(meta.from))}_to_${dateFmt.format(new Date(meta.to))}.csv`;
+      const name = `shipwright-${slug(group)}-${slug(single ? accountSel : "all")}-${dateFmt.format(new Date(meta.from))}_to_${dateFmt.format(new Date(meta.to))}.csv`;
       return new Response(csvStream(columns, rows()), {
         status: 200,
         headers: {
@@ -114,4 +130,4 @@ export function registerExportRoutes(
   }
 }
 
-export type { ExportGroup };
+export type { ExportGroup, QualityExportGroup };

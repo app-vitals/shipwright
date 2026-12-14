@@ -1,0 +1,22 @@
+{
+  "first": {
+    "prs": [
+      { "id": "p1", "repo": "org/alpha", "prNumber": 1, "state": "merged" },
+      { "id": "p2", "repo": "org/alpha", "prNumber": 2, "state": "merged" }
+    ],
+    "nextCursor": "c1"
+  },
+  "c1": {
+    "prs": [
+      { "id": "p3", "repo": "org/beta", "prNumber": 3, "state": "merged" },
+      { "id": "p4", "repo": "org/beta", "prNumber": 4, "state": "closed" }
+    ],
+    "nextCursor": "c2"
+  },
+  "c2": {
+    "prs": [
+      { "id": "p5", "repo": "org/beta", "prNumber": 5, "state": "merged" }
+    ],
+    "nextCursor": null
+  }
+}
