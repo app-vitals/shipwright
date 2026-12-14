@@ -442,7 +442,7 @@ describeOrSkip(
     });
 
     it("the summary for one account counts only that account's runs and proof, with no run rows (two accounts)", async () => {
-      await seedBothAccounts(2);
+      await seedBothAccounts(2, true);
       const store = taskStoreDouble(storeRows(2));
       const svc = service(store.fetchers);
       const a = await adherenceSummary(svc, {
