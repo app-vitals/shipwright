@@ -195,7 +195,7 @@ describe("chart-release.yml chart tag", () => {
     const lib = read(".github/workflows/lib/chart-release.sh");
     expect(lib).toContain('git tag -a "$tag"');
     expect(lib).toContain("refusing to move it");
-    expect(lib).not.toMatch(/git tag -f|--force|push -f/);
+    expect(lib).not.toMatch(/git tag -f|--force(?!-with-lease)|push -f/);
   });
 });
 
@@ -240,5 +240,50 @@ describe("retired bump-PR path", () => {
     const ci = read(".github/workflows/ci.yml");
     expect(ci).not.toContain("charts/shipwright/Chart");
     expect(ci).not.toContain("CHANGELOG");
+  });
+});
+
+describe("chart-release.yml gh-pages retention and live verification", () => {
+  it("prunes after packaging and before the index merge, keeping 200 plus pins", () => {
+    const prune = step("Prune old chart versions");
+    expect(prune.if).toBe("steps.package.outputs.publish == 'true'");
+    expect(prune.run).toContain("read_retention_pins");
+    expect(prune.run).toContain(
+      'prune_chart_site gh-pages "$CHART_RETENTION_KEEP" "$VERSION"',
+    );
+    expect(prune.run).not.toContain("${{");
+    expect((Bun.YAML.parse(text) as { env?: Record<string, unknown> }).env?.CHART_RETENTION_KEEP).toBe(200);
+    expect(idx("Package stamped chart")).toBeLessThan(idx("Prune old chart versions"));
+    expect(idx("Prune old chart versions")).toBeLessThan(idx("Merge repo index"));
+  });
+
+  it("verifies the live index after the push and before tagging, with a bounded wait", () => {
+    const verify = step("Verify the live index");
+    expect(verify.run).toContain('wait_for_live_index "${PAGES_URL}/index.yaml" "$VERSION"');
+    expect(verify.run).not.toContain("${{");
+    expect(idx("Commit and push to gh-pages")).toBeLessThan(idx("Verify the live index"));
+    expect(idx("Verify the live index")).toBeLessThan(idx("Create chart tag"));
+    const lib = read(".github/workflows/lib/chart-release.sh");
+    expect(lib).toContain("::error::chart ${version} not listed in ${url}");
+    expect(lib).toContain('grep -qx "    version: ${version}"');
+  });
+
+  it("squashes history only through the guarded, leased, tag-first compaction, last", () => {
+    expect(step("Create chart tag").run).toContain("compact_gh_pages_history");
+    expect(step("Create chart tag").run).toContain("tag_missing_chart_versions");
+    const lib = read(".github/workflows/lib/chart-release.sh");
+    expect(lib).toContain("--force-with-lease=refs/heads/gh-pages:");
+    expect(lib).toContain("gh_pages_needs_compaction");
+    expect(lib).not.toMatch(/push -f|push --force(?!-with-lease)/);
+  });
+
+  it("the pins file exists and a pin change retriggers the workflow", () => {
+    expect(read(".github/workflows/chart-retention-pins.txt")).toContain("X.Y.Z");
+    expect(wf.on.push?.paths).toContain(".github/workflows/chart-retention-pins.txt");
+  });
+
+  it("deploy-site.yml still excludes index.yaml and *.tgz from its clean", () => {
+    const deploy = read(".github/workflows/deploy-site.yml");
+    expect(deploy).toMatch(/clean-exclude: \|\n\s+index\.yaml\n\s+\*\.tgz/);
   });
 });

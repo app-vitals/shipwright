@@ -224,3 +224,185 @@ tag_missing_chart_versions() {
   rm -f "$msg"
   return $rc
 }
+
+# ---------------------------------------------------------------------------
+# gh-pages retention. The Pages site (the .tgz packages + index.yaml) must stay
+# under GitHub's 1 GB published-site limit, so a publish keeps only the newest
+# CHART_RETENTION_KEEP versions of the chart plus every PINNED version.
+#
+# "Pinned" = (a) the version being published and (b) every version listed in
+# .github/workflows/chart-retention-pins.txt (one X.Y.Z per line, '#' comments
+# and blank lines ignored). Pin a version there when something outside this
+# repo still installs it by number. A pin that is not published is ignored.
+#
+# Legacy entries (urls pointing at old GitHub Release assets, no .tgz on
+# gh-pages) are treated like any other version: kept while inside the
+# retention window or pinned, dropped from index.yaml once older. They have no
+# local file to delete, and are never dropped for lacking one.
+# ---------------------------------------------------------------------------
+
+# _index_versions <index.yaml>: every `    version:` under entries.shipwright.
+_index_versions() {
+  awk '
+    /^  [^ -]/ { in_chart = ($0 == "  shipwright:"); next }
+    in_chart && /^    version:/ {
+      v = $0; sub(/^    version:[ ]*/, "", v); gsub(/"/, "", v); print v
+    }
+  ' "$1"
+}
+
+# _select_from_stdin <keep> [pins...]
+# Reads versions (any order, duplicates ok) on stdin; prints the newest <keep>
+# plus any pinned one that is present, newest first, de-duplicated.
+_select_from_stdin() {
+  local keep="$1"; shift
+  if ! [[ "$keep" =~ ^[1-9][0-9]*$ ]]; then
+    echo "::error::retention keep-count must be a positive integer (got '${keep}')" >&2
+    return 1
+  fi
+  local all pinfile
+  all=$(sed '/^$/d' | sort -V -r -u)
+  pinfile=$(mktemp)
+  printf '%s\n' "$@" > "$pinfile"
+  printf '%s\n' "$all" | awk -v keep="$keep" -v pf="$pinfile" '
+    BEGIN { while ((getline p < pf) > 0) if (p != "") pin[p] = 1 }
+    NF { n++; if (n <= keep || ($0 in pin)) print }
+  '
+  rm -f "$pinfile"
+}
+
+# select_versions_to_keep <index.yaml> <keep-count> [pins...]
+# Prints the versions to keep, newest first (sort -V). Returns 1 on an
+# unreadable index or a bad keep-count.
+select_versions_to_keep() {
+  local index="$1" keep="$2"; shift 2
+  if [ ! -f "$index" ] || ! grep -q '^entries:' "$index"; then
+    echo "::error::chart index ${index} is missing or unreadable; refusing to prune." >&2
+    return 1
+  fi
+  _index_versions "$index" | _select_from_stdin "$keep" "$@"
+}
+
+# read_retention_pins <pins-file>: prints the pinned versions (nothing when the
+# file is missing).
+read_retention_pins() {
+  [ -f "$1" ] || return 0
+  sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' "$1"
+}
+
+# filter_index_versions <index.yaml> <keep-file>
+# Rewrites <index.yaml> in place, dropping every entries.shipwright item whose
+# version is not listed in <keep-file>. Order of the remaining entries is kept.
+filter_index_versions() {
+  local index="$1" keepfile="$2" tmp
+  tmp=$(mktemp)
+  awk -v kf="$keepfile" '
+    BEGIN { while ((getline k < kf) > 0) if (k != "") keep[k] = 1 }
+    function flush() {
+      if (nbuf && (ver in keep)) printf "%s", buf
+      buf = ""; nbuf = 0; ver = ""
+    }
+    /^[^ ]/ || /^  [^ -]/ { flush(); in_chart = ($0 == "  shipwright:"); print; next }
+    in_chart && /^  - / { flush(); buf = $0 "\n"; nbuf = 1; next }
+    in_chart && nbuf {
+      buf = buf $0 "\n"
+      if ($0 ~ /^    version:/) { ver = $0; sub(/^    version:[ ]*/, "", ver); gsub(/"/, "", ver) }
+      next
+    }
+    { print }
+    END { flush() }
+  ' "$index" > "$tmp" && mv "$tmp" "$index"
+}
+
+# prune_chart_site <site-dir> <keep-count> [pins...]
+# Run after the new package is copied into <site-dir> and BEFORE
+# `helm repo index --merge`. Candidates are the union of the index entries and
+# the shipwright-*.tgz files on disk (the new package is not in the index yet,
+# and an orphan .tgz would otherwise be re-added by the merge). Deletes every
+# non-kept package and filters index.yaml to the kept versions. Prints the
+# kept versions' count and the number of packages removed.
+prune_chart_site() {
+  local dir="$1" keep="$2"; shift 2
+  local index="$dir/index.yaml" kept keepfile f v removed=0
+  if [ ! -f "$index" ] || ! grep -q '^entries:' "$index"; then
+    echo "::error::chart index ${index} is missing or unreadable; refusing to prune." >&2
+    return 1
+  fi
+  kept=$({
+    _index_versions "$index"
+    for f in "$dir"/shipwright-*.tgz; do
+      [ -e "$f" ] || continue
+      v=${f##*/shipwright-}; echo "${v%.tgz}"
+    done
+  } | _select_from_stdin "$keep" "$@") || return 1
+  keepfile=$(mktemp)
+  printf '%s\n' "$kept" > "$keepfile"
+  for f in "$dir"/shipwright-*.tgz; do
+    [ -e "$f" ] || continue
+    v=${f##*/shipwright-}; v=${v%.tgz}
+    if ! grep -qxF "$v" "$keepfile"; then rm -f "$f"; removed=$(( removed + 1 )); fi
+  done
+  filter_index_versions "$index" "$keepfile" || { rm -f "$keepfile"; return 1; }
+  echo "Retention: kept $(sed '/^$/d' "$keepfile" | wc -l | tr -d ' ') version(s), removed ${removed} package(s)."
+  rm -f "$keepfile"
+}
+
+# gh_pages_needs_compaction <gh-pages-dir> <max-mb>
+# True (0) when the branch's .git exceeds <max-mb> MB: only then is history
+# rewritten (retention alone shrinks the site, not the pack of old packages).
+gh_pages_needs_compaction() {
+  local dir="$1" max_mb="$2" kb
+  kb=$(du -sk "$dir/.git" 2>/dev/null | awk '{print $1}')
+  [ -n "$kb" ] && [ "$kb" -gt $(( max_mb * 1024 )) ]
+}
+
+# compact_gh_pages_history <gh-pages-dir> <max-mb> [remote=origin] [tag-floor]
+# Replaces the gh-pages history with one commit of the current tree, pushed
+# with --force-with-lease pinned to the tip we started from (a concurrent push
+# makes it fail rather than clobber). TRADE-OFF: the release records that
+# tag recovery (recorded_release) reads live in the commit bodies being
+# discarded, so every published version above <tag-floor> is tagged FIRST
+# (tag_missing_chart_versions); any failure aborts with the history intact.
+# Versions with no record and no tag stay unrecoverable, as before. Needs
+# lib/chart-drift-check.sh and chart-tag-utils.sh sourced.
+compact_gh_pages_history() {
+  local dir="$1" max_mb="$2" remote="${3:-origin}" floor="${4:-}" tip tree new
+  if ! gh_pages_needs_compaction "$dir" "$max_mb"; then
+    echo "gh-pages history is under ${max_mb} MB; not rewriting."
+    return 0
+  fi
+  if [ -n "$floor" ]; then
+    tag_missing_chart_versions "$dir" "$floor" "$remote" || {
+      echo "::error::cannot tag every recorded version; refusing to rewrite gh-pages history." >&2
+      return 1
+    }
+  fi
+  tip=$(git -C "$dir" rev-parse HEAD) || return 1
+  tree=$(git -C "$dir" rev-parse 'HEAD^{tree}') || return 1
+  new=$(git -C "$dir" commit-tree "$tree" -m "chart: compact gh-pages history" \
+    -m "History before ${tip} was squashed to keep the branch small.") || return 1
+  git -C "$dir" push "$remote" "${new}:refs/heads/gh-pages" \
+    "--force-with-lease=refs/heads/gh-pages:${tip}" || return 1
+  git -C "$dir" reset --hard "$new" >/dev/null
+  git -C "$dir" reflog expire --expire=now --all
+  git -C "$dir" gc --prune=now --quiet
+  echo "gh-pages history compacted to ${new}."
+}
+
+# wait_for_live_index <index-url> <version> [attempts=20] [interval=30]
+# Polls the published index until `    version: <version>` is listed. A
+# successful push is not a successful Pages deploy (the 1.32.921 deploy timed
+# out while the workflow stayed green), so fail loudly when it never appears.
+wait_for_live_index() {
+  local url="$1" version="$2" attempts="${3:-20}" interval="${4:-30}" i
+  for ((i = 1; i <= attempts; i++)); do
+    if curl -fsS "$url" 2>/dev/null | grep -qx "    version: ${version}"; then
+      echo "Chart ${version} is listed in ${url}."
+      return 0
+    fi
+    echo "Waiting for chart ${version} in ${url} (${i}/${attempts})..."
+    [ "$i" -lt "$attempts" ] && sleep "$interval"
+  done
+  echo "::error::chart ${version} not listed in ${url} after $(( attempts * interval ))s; the Pages deploy did not publish it." >&2
+  return 1
+}
