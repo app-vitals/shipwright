@@ -323,3 +323,92 @@ describe("quality export group", () => {
     );
   });
 });
+
+// ─── Quality export group: back to the plan (metrics-quality-tab-6.5) ───────
+
+const PLAN_PATH = "/metrics/export/quality/plan?preset=7d";
+const PLAN_HEADER =
+  "id,title,session,plan,spec,planned_model,planned_complexity,pr_number,outcome";
+
+function planTask(accountId: string, n: number, pr: number | null) {
+  return {
+    id: `PT-${accountId}-${n}`,
+    accountId,
+    title: `Plan task ${n}`,
+    status: "merged",
+    repo: "org/shared",
+    session: "sess",
+    planDocumentId: "doc-plan",
+    specDocumentId: "doc-spec",
+    model: "sonnet",
+    complexity: 3,
+    pr,
+    createdAt: "2026-06-08T00:00:00.000Z",
+    startedAt: "2026-06-08T01:00:00.000Z",
+    mergedAt: "2026-06-09T00:00:00.000Z",
+  };
+}
+
+function planApp(enabled = true) {
+  return buildApp(
+    [
+      planTask(ACC_A, 1, 41),
+      planTask(ACC_A, 2, null),
+      planTask(ACC_B, 3, 51),
+    ] as never,
+    [],
+    undefined,
+    { enabled, prs: QUALITY_PRS },
+  );
+}
+
+describe("quality plan export group", () => {
+  test("switch on: documented header, own rows, PR outcome", async () => {
+    const res = await planApp().request(PLAN_PATH, {
+      headers: await session(),
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/csv");
+    expect(res.headers.get("content-disposition") ?? "").toContain("plan");
+    const text = await res.text();
+    expect(text.split("\r\n")[0]).toBe(PLAN_HEADER);
+    const lines = dataLines(text);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe(
+      `PT-${ACC_A}-1,Plan task 1,sess,doc-plan,doc-spec,sonnet,3,41,perfect`,
+    );
+    expect(lines[1]).toBe(
+      `PT-${ACC_A}-2,Plan task 2,sess,doc-plan,doc-spec,sonnet,3,,`,
+    );
+  });
+
+  test("switch off: 404 for a session", async () => {
+    const res = await planApp(false).request(PLAN_PATH, {
+      headers: await session(),
+    });
+    expect(res.status).toBe(404);
+  });
+
+  test("bearer-only is refused", async () => {
+    const res = await planApp().request(PLAN_PATH, {
+      headers: { Authorization: `Bearer ${BEARER}` },
+    });
+    expect([401, 403]).toContain(res.status);
+  });
+
+  test("another account is 403 for a member", async () => {
+    const res = await planApp().request(`${PLAN_PATH}&accountId=${ACC_B}`, {
+      headers: await session(),
+    });
+    expect(res.status).toBe(403);
+  });
+
+  test("admin all-accounts export prepends the account column", async () => {
+    const text = await (
+      await planApp().request(PLAN_PATH, {
+        headers: await session({ isAdmin: true }),
+      })
+    ).text();
+    expect(text.split("\r\n")[0]).toBe(`account,${PLAN_HEADER}`);
+  });
+});

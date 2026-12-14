@@ -1407,3 +1407,14 @@ describe("renderDashboardPage — back to the plan", () => {
     );
   });
 });
+
+describe("renderDashboardPage — back-to-the-plan export button", () => {
+  test("the plan section has an export button for the plan export", () => {
+    const html = renderDashboardPage(QUALITY_OPTS);
+    const section = html.slice(html.indexOf('id="plan-section"'));
+    expect(section).toContain(
+      '<a class="export-btn" data-export="quality/plan" href="/metrics/export/quality/plan?preset=',
+    );
+    expect(section).toContain('aria-label="Export back to the plan as CSV"');
+  });
+});
