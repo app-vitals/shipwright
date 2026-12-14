@@ -433,6 +433,13 @@
                 },
                 "required": ["repo"]
               }
+            },
+            "qualityTab": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": { "type": "boolean" }
+              }
             }
           }
         }
