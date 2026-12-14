@@ -445,6 +445,35 @@ export const ReviewersResultSchema = z
   .object({ reviewers: z.array(ReviewerRowSchema) })
   .openapi("ReviewersResult");
 
+// ─── Adherence schema (metrics-quality-tab 5.8) ──────────────────────────────
+
+const AdherenceStepSchema = z.object({
+  stepNumber: z.string().openapi({ example: "1" }),
+  title: z.string(),
+  proofKind: z.string().openapi({ example: "apiCall" }),
+  followed: z.number().int(),
+  skipped: z.number().int(),
+  unmeasured: z.number().int(),
+});
+
+export const AdherenceResultSchema = z
+  .object({
+    from: z.string().nullable(),
+    to: z.string().nullable(),
+    accountId: z.string().nullable(),
+    commands: z.array(
+      z.object({
+        command: z.string().openapi({ example: "dev-task" }),
+        runs: z.number().int(),
+        adherentRuns: z.number().int(),
+        steps: z.array(AdherenceStepSchema),
+        truncated: z.literal(true).optional(),
+      }),
+    ),
+    truncated: z.literal(true).optional(),
+  })
+  .openapi("AdherenceResult");
+
 // ─── PR outcomes schemas (PAU-1.8) ───────────────────────────────────────────
 
 const PrOutcomesSeriesSchema = z

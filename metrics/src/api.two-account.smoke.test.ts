@@ -48,6 +48,9 @@ const tokensFor = (accountId?: string) =>
   accountId ? TOKENS[accountId] : TOKENS[ACC_A] + TOKENS[ACC_B];
 
 const admin: AdminMetricsClient = {
+  adherenceSummary: async () => {
+    throw new Error("adherence summary is not read here");
+  },
   cronRunTokenStats: async (p): Promise<CronRunTokenStats> => ({
     totals: stats(tokensFor(p.accountId)),
     byAgent: [],

@@ -16,6 +16,7 @@
 
 import { resolveQueryRange } from "../formatters.ts";
 import {
+  type AdherenceSummary,
   type AdminMetricsClient,
   AdminMetricsClientError,
   type CronRunTokenStats,
@@ -990,6 +991,29 @@ export class TaskStoreProvider implements MetricsProvider {
           until,
           ...this.scope(),
         }),
+    );
+  }
+
+  /**
+   * Adherence summary (metrics-quality-tab 5.8): the admin service's summary
+   * for `range` and the account in scope, passed through. Failures propagate
+   * (and are never cached) so the route can answer "not available".
+   */
+  async adherenceSummary(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<AdherenceSummary> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.adherenceSummary(range);
+    const win = resolveQueryRange(range, this.clock);
+    return this.cache.get(
+      readKey({
+        kind: "adherenceSummary",
+        from: win.from,
+        to: win.to,
+        scope: this.accountScope,
+      }),
+      () => this.admin.adherenceSummary({ ...win, ...this.scope() }),
     );
   }
 

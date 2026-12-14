@@ -84,6 +84,33 @@ export interface ContextBaselineAggregate {
   lastSeen: string;
 }
 
+// ─── Adherence summary shapes (mirrors admin/src/coding/dev-task-adherence.ts) ─
+
+export interface AdherenceSummaryStep {
+  stepNumber: string;
+  title: string;
+  proofKind: string;
+  followed: number;
+  skipped: number;
+  unmeasured: number;
+}
+
+export interface AdherenceCommandSummary {
+  command: string;
+  runs: number;
+  adherentRuns: number;
+  steps: AdherenceSummaryStep[];
+  truncated?: true;
+}
+
+export interface AdherenceSummary {
+  from: string | null;
+  to: string | null;
+  accountId: string | null;
+  commands: AdherenceCommandSummary[];
+  truncated?: true;
+}
+
 // ─── Error type ───────────────────────────────────────────────────────────────
 
 export class AdminMetricsClientError extends Error {
@@ -104,6 +131,11 @@ export interface AdminMetricsClient {
     to?: string;
     accountId?: string;
   }): Promise<CronRunTokenStats>;
+  adherenceSummary(params: {
+    from?: string;
+    to?: string;
+    accountId?: string;
+  }): Promise<AdherenceSummary>;
 }
 
 // ─── HTTP implementation ──────────────────────────────────────────────────────
@@ -169,6 +201,16 @@ export class HttpAdminMetricsClient implements AdminMetricsClient {
     // Aggregated across all agents server-side; `:id` reserved for future scope.
     return this.fetch<CronRunTokenStats>(
       `/agents/all/cron-runs/stats${HttpAdminMetricsClient.query(params)}`,
+    );
+  }
+
+  async adherenceSummary(params: {
+    from?: string;
+    to?: string;
+    accountId?: string;
+  }): Promise<AdherenceSummary> {
+    return this.fetch<AdherenceSummary>(
+      `/agents/all/cron-runs/adherence-summary${HttpAdminMetricsClient.query(params)}`,
     );
   }
 }
