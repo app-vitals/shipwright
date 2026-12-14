@@ -11,7 +11,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import { parseFields } from "./lib/fields-projection.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
+import { PR_FIELDS_SPEC } from "./routes/prs.ts";
 import { PullRequestService } from "./pull-request-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
@@ -236,5 +238,57 @@ describeOrSkip("PR outcome fields (integration)", () => {
       coverageLinesDelta: null,
     });
     expect(by.get(8)).toMatchObject({ held: false, strictPerfect: false });
+  });
+  describe("strictPerfect under ?fields projection", () => {
+    const project = (names: string, now: Date = AFTER_30D) =>
+      svc(now).list({
+        repo: REPO,
+        fields: parseFields(names, PR_FIELDS_SPEC),
+      });
+    const byNumber = (prs: { prNumber?: number }[]) =>
+      new Map(prs.map((p) => [p.prNumber, p as Record<string, unknown>]));
+
+    it("derives pass, miss and unknown with the injected clock", async () => {
+      await seedPr(21); // perfect, no friction -> true
+      await seedPr(22, { verdictOutcome: "missed" }); // -> false
+      await seedPr(23, { ciCheckedAt: null }); // CI unknown -> null
+      const { prs } = await project("prNumber,strictPerfect");
+      const by = byNumber(prs);
+      expect(by.get(21)?.strictPerfect).toBe(true);
+      expect(by.get(22)?.strictPerfect).toBe(false);
+      expect(by.get(23)?.strictPerfect).toBeNull();
+    });
+
+    it("reads inside the 30-day window as unknown for a held-pending PR", async () => {
+      await seedPr(24);
+      const after = byNumber((await project("prNumber,strictPerfect")).prs);
+      const before = byNumber(
+        (await project("prNumber,strictPerfect", BEFORE_30D)).prs,
+      );
+      expect(after.get(24)?.strictPerfect).toBe(true);
+      expect(before.get(24)?.strictPerfect).toBeNull();
+    });
+
+    it("counts a linked defect as a miss", async () => {
+      await seedPr(25);
+      await prisma.task.create({
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: "defect",
+          status: "pending",
+          causedByPr: `${REPO}#25`,
+        },
+      });
+      const { prs } = await project("prNumber,strictPerfect");
+      expect(byNumber(prs).get(25)?.strictPerfect).toBe(false);
+    });
+
+    it("does not add the field or the other derived fields when not requested", async () => {
+      await seedPr(26);
+      const { prs } = await project("prNumber");
+      expect(prs[0]).not.toHaveProperty("strictPerfect");
+      expect(prs[0]).not.toHaveProperty("linkedDefects");
+      expect(prs[0]).not.toHaveProperty("mainGreen");
+    });
   });
 });

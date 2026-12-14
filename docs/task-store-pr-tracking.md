@@ -66,7 +66,7 @@ Historical backfill via a one-time script remains out of scope.
 
 ## Quality recording
 
-The quality-recording fields (commits after open, human friction, linked defects, the quality verdict and the derived outcome fields) live in [`task-store-quality-recording.md`](./task-store-quality-recording.md). Split out of this page to stay under the docs line-count threshold.
+The quality-recording fields (commits after open, human friction, linked defects, the quality verdict and the derived outcome fields) live in [`task-store-quality-recording.md`](./task-store-quality-recording.md). Split out of this page to stay under the docs line-count threshold. `GET /prs?fields=` can return the derived `strictPerfect` when it is named (for example `?fields=prNumber,strictPerfect`); the other derived outcome fields are not available under `?fields=`.
 
 ## Verification checks
 

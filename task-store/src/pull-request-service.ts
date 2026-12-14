@@ -635,7 +635,22 @@ export class PullRequestService implements PullRequestServiceLike {
     filters: PullRequestListFilters = {},
   ): Promise<PullRequestListResult> {
     const result = await this.listRows(filters);
-    if (filters.fields) return result;
+    if (filters.fields) {
+      // Opt-in: only a projection naming `strictPerfect` pays for the two
+      // derivation queries. The rows already carry its stored inputs
+      // (PR_FIELDS_SPEC.derived); the route emits only the requested keys.
+      if (!filters.fields.derived.has("strictPerfect")) return result;
+      const withDefects = await this.withLinkedDefects(
+        result.prs as PullRequest[],
+      );
+      return {
+        ...result,
+        prs: (await this.withOutcomeFields(
+          withDefects,
+          false,
+        )) as typeof result.prs,
+      };
+    }
     let prs: PullRequestWithLinkedDefects[] = result.prs;
     if (filters.withLinkedDefects || filters.withOutcomeFields) {
       prs = await this.withLinkedDefects(prs);
