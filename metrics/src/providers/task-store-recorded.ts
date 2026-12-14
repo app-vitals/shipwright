@@ -26,6 +26,9 @@ import {
   type FetchLike,
   inWindow,
   matchesRepo,
+  PLAN_TASK_FIELDS,
+  type PlanDocumentRecord,
+  type PlanTaskRecord,
   PR_RECORD_FIELDS,
   type PrRecord,
   prAnchor,
@@ -37,6 +40,8 @@ import {
   type TaskRecord,
   type TaskStoreClient,
   taskAnchor,
+  VERDICT_PR_FIELDS,
+  type VerdictPrRecord,
   type WaitingSessionRecord,
 } from "../lib/task-store-client.ts";
 
@@ -102,7 +107,45 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     private readonly waitingSessions: WaitingSessionRecord[] = [],
     /** Rows per page served by exportTaskPages (small, to exercise paging). */
     private readonly exportPageSize: number = 2,
+    /** Canned GET /documents rows (rows may carry accountId). */
+    private readonly documents: PlanDocumentRecord[] = [],
   ) {}
+
+  /**
+   * Plan route task read: windowed like listTasks and cut down to the plan
+   * route's own field list. Rows may carry planDocumentId/specDocumentId.
+   */
+  async listPlanTasks(params: {
+    from?: string;
+    to?: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<PlanTaskRecord[]> {
+    const rows = this.tasks.filter(
+      (t) =>
+        inAccount(t, params.accountId) &&
+        matchesRepo(t.repo, params.repo) &&
+        inWindow(taskAnchor(t), params),
+    );
+    return this.projected
+      ? (projectRows(rows, PLAN_TASK_FIELDS) as PlanTaskRecord[])
+      : (rows as PlanTaskRecord[]);
+  }
+
+  /** Every PR cut down to the join key and verdict fields; no window. */
+  async listVerdictPrs(params?: AccountScope): Promise<VerdictPrRecord[]> {
+    const rows = this.prs.filter((p) => inAccount(p, params?.accountId));
+    return (
+      this.projected ? projectRows(rows, VERDICT_PR_FIELDS) : rows
+    ) as VerdictPrRecord[];
+  }
+
+  /** All plan documents of the account, in one unpaged answer. */
+  async listPlanDocuments(
+    params?: AccountScope,
+  ): Promise<PlanDocumentRecord[]> {
+    return this.documents.filter((d) => inAccount(d, params?.accountId));
+  }
 
   /**
    * Export read double: every task plus the cron-origin tasks, narrowed to the
@@ -289,6 +332,21 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
   listTasks(params: Parameters<TaskStoreClient["listTasks"]>[0]) {
     this.record("listTasks", params);
     return this.inner.listTasks(params);
+  }
+
+  listPlanTasks(params: Parameters<TaskStoreClient["listPlanTasks"]>[0]) {
+    this.record("listPlanTasks", params);
+    return this.inner.listPlanTasks(params);
+  }
+
+  listVerdictPrs(params?: AccountScope) {
+    this.record("listVerdictPrs", params);
+    return this.inner.listVerdictPrs(params);
+  }
+
+  listPlanDocuments(params?: AccountScope) {
+    this.record("listPlanDocuments", params);
+    return this.inner.listPlanDocuments(params);
   }
 
   exportTaskPages(params?: AccountScope) {
