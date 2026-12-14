@@ -9,6 +9,7 @@
  */
 
 import type { CsvCell } from "./lib/csv.ts";
+import type { StageNumbers } from "./lib/stage-metrics.ts";
 import type {
   ReadinessCatalogueRecord,
   ReadinessSummaryRecord,
@@ -25,6 +26,14 @@ export type TrendsGroupBy = "day" | "week" | "hour";
 
 /** Grouping granularity for the merged-PRs-by-repo endpoint (no "hour" bucket — PR merges are sparse enough that day/week are the only useful buckets). */
 type MergedPrsGroupBy = "day" | "week";
+
+/** The stage-by-stage numbers over a resolved range (Quality tab). */
+export interface StageMetrics {
+  from: string;
+  to: string;
+  stages: StageNumbers;
+  meta: { generatedAt: string };
+}
 
 /** Dashboard timezone — all date windows are anchored to LA wall clock. */
 export const DASHBOARD_TZ = "America/Los_Angeles";
@@ -193,6 +202,15 @@ export interface MetricsProvider {
     range: QueryDateRange,
     account?: string | null,
   ): Promise<SystemCronMetrics>;
+  /**
+   * Stage-by-stage numbers (Quality tab) from the existing task-store lists.
+   * Optional: the /metrics/quality/stages route answers 501 when a provider
+   * lacks it.
+   */
+  stages?(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<StageMetrics>;
   /**
    * Back-to-the-plan figures over `range` (metrics-quality-tab-5.10).
    * Optional: the /metrics/quality/plan route answers 501 otherwise.

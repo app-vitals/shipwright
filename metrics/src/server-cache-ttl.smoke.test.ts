@@ -77,10 +77,9 @@ afterEach(() => {
 });
 
 async function summary(port: number) {
-  const r = await fetch(
-    `http://localhost:${port}/metrics/summary?preset=7d`,
-    { headers: { Authorization: `Bearer ${KEY}` } },
-  );
+  const r = await fetch(`http://localhost:${port}/metrics/summary?preset=7d`, {
+    headers: { Authorization: `Bearer ${KEY}` },
+  });
   expect(r.status).toBe(200);
   await r.json();
 }

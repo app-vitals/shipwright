@@ -25,7 +25,8 @@ export const CSV_END_MARKER = "# end";
 
 export function escapeCsvCell(cell: CsvCell): string {
   if (cell === null || cell === undefined) return "";
-  if (typeof cell === "number") return Number.isFinite(cell) ? String(cell) : "";
+  if (typeof cell === "number")
+    return Number.isFinite(cell) ? String(cell) : "";
   if (typeof cell === "boolean") return cell ? "true" : "false";
   const text = FORMULA_START.test(cell) ? `'${cell}` : cell;
   return NEEDS_QUOTES.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
@@ -61,9 +62,7 @@ export function csvStream(
       }
       const next = await iterator.next();
       if (next.done) {
-        controller.enqueue(
-          encoder.encode(csvRow([CSV_END_MARKER, count])),
-        );
+        controller.enqueue(encoder.encode(csvRow([CSV_END_MARKER, count])));
         controller.close();
         return;
       }

@@ -24,6 +24,7 @@ import {
 import { type Clock, SystemClock } from "../lib/clock.ts";
 import { CoalescingCache } from "../lib/coalescing-cache.ts";
 import type { CsvCell } from "../lib/csv.ts";
+import { computeStageNumbers } from "../lib/stage-metrics.ts";
 import {
   CRON_BUCKETS,
   type CronBucket,
@@ -54,6 +55,7 @@ import type {
   MetricsProvider,
   MetricTable,
   QueryDateRange,
+  StageMetrics,
   SystemCronMetrics,
   SystemCronMetricsRow,
   TrendsGroupBy,
@@ -628,6 +630,60 @@ export class TaskStoreProvider implements MetricsProvider {
     return this.cache.get(readKey({ kind: "readinessCatalogue" }), () =>
       this.taskStore.getReadinessCatalogue(),
     );
+  }
+
+  /**
+   * Stage-by-stage numbers from list reads only: one paged read each of the
+   * created-in-range dev tasks, the PRs and the windowed tasks (ship times),
+   * plus one specs read. No per-task and no per-PR request.
+   */
+  async stages(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<StageMetrics> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.stages(range);
+    const win = resolveQueryRange(range, this.clock);
+    const accountId = this.account;
+    const repo = this.repo;
+    const [plannedTasks, prs, shippedTasks, allSpecs] = await Promise.all([
+      this.cache.get(
+        readKey({
+          kind: "stageTasks",
+          ...win,
+          scope: repo ?? null,
+          account: accountId,
+        }),
+        () => this.taskStore.listStageTasks({ ...win, repo, accountId }),
+      ),
+      this.cache.get(
+        readKey({
+          kind: "stagePrs",
+          ...win,
+          scope: repo ?? null,
+          account: accountId,
+        }),
+        () => this.taskStore.listStagePrs({ ...win, repo, accountId }),
+      ),
+      this.tasks(win),
+      this.cache.get(readKey({ kind: "specs", scope: this.accountScope }), () =>
+        this.taskStore.listSpecs(this.scope()),
+      ),
+    ]);
+    const specs = repo ? allSpecs.filter((s) => s.repo === repo) : allSpecs;
+    return {
+      from: win.from,
+      to: win.to,
+      stages: computeStageNumbers({
+        specs,
+        plannedTasks,
+        prs,
+        shippedTasks,
+        from: win.from,
+        to: win.to,
+      }),
+      meta: { generatedAt: this.clock.now().toISOString() },
+    };
   }
 
   /**

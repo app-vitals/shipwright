@@ -470,7 +470,13 @@ describe("HttpAccountsClient lookupPrincipal", () => {
   test("POSTs /principals/lookup and maps the user's account and role", async () => {
     const { fetch, calls } = jsonFetch(200, {
       principals: [
-        { id: "u1", type: "user", email: "a@b.c", accountId: "acc-1", role: "owner" },
+        {
+          id: "u1",
+          type: "user",
+          email: "a@b.c",
+          accountId: "acc-1",
+          role: "owner",
+        },
       ],
       notFound: [],
     });
@@ -488,14 +494,22 @@ describe("HttpAccountsClient lookupPrincipal", () => {
   test("returns null for unknown ids and for agent principals", async () => {
     const unknown = jsonFetch(200, { principals: [], notFound: ["u1"] });
     expect(
-      await new HttpAccountsClient("http://a", "t", unknown.fetch).lookupPrincipal("u1"),
+      await new HttpAccountsClient(
+        "http://a",
+        "t",
+        unknown.fetch,
+      ).lookupPrincipal("u1"),
     ).toBeNull();
     const agent = jsonFetch(200, {
       principals: [{ id: "u1", type: "agent", email: null }],
       notFound: [],
     });
     expect(
-      await new HttpAccountsClient("http://a", "t", agent.fetch).lookupPrincipal("u1"),
+      await new HttpAccountsClient(
+        "http://a",
+        "t",
+        agent.fetch,
+      ).lookupPrincipal("u1"),
     ).toBeNull();
   });
 

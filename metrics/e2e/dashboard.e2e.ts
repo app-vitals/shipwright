@@ -219,6 +219,47 @@ function makeFeaturesResponse(features: Array<Record<string, unknown>> = []) {
  * Set up Playwright route mocking for all metrics API endpoints.
  * Intercepts API calls so tests run without live data services.
  */
+function makePlanResponse() {
+  const rate = (pass: number, known: number) => ({ pass, known });
+  const group = (key: string | null, tasks: number) => ({
+    key,
+    tasks,
+    commits: rate(8, 10),
+    ci: rate(5, 10),
+    review: rate(1, 3),
+    overall: rate(4, 10),
+  });
+  return {
+    from: "2026-12-01",
+    to: "2026-12-14",
+    byComplexity: [group("high", 12), group(null, 2)],
+    byModel: [group("opus", 9)],
+    plans: [
+      {
+        planDocumentId: "doc-1",
+        session: "SESSION-A",
+        pluginVersion: "1.2.3",
+        model: "opus",
+        ranBy: "dan",
+        stamped: true,
+        tasks: 14,
+        perfect: rate(3, 12),
+      },
+      {
+        planDocumentId: "doc-2",
+        session: null,
+        pluginVersion: null,
+        model: null,
+        ranBy: null,
+        stamped: false,
+        tasks: 10,
+        perfect: rate(2, 8),
+      },
+    ],
+    meta: { generatedAt: "2026-12-14T00:00:00Z", accountId: null },
+  };
+}
+
 async function mockMetricsAPIs(
   page: Page,
   options: {
@@ -272,6 +313,14 @@ async function mockMetricsAPIs(
           queryTimeMs: 1,
         },
       }),
+    });
+  });
+
+  await page.route("**/metrics/quality/plan**", (route) => {
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(makePlanResponse()),
     });
   });
 
@@ -2483,6 +2532,66 @@ test.describe("Dashboard — system crons outcome bar and no-coverage line", () 
     await injectSessionCookie(page);
     await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
     await expect(page.locator("#no-coverage-line")).toBeHidden();
+  });
+});
+
+// ─── Dashboard — Quality tab: back to the plan ───────────────────────────────
+
+test.describe("Dashboard — back to the plan (Quality tab)", () => {
+  test("renders the three tables with numerator/denominator and an unstamped label", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    const section = page.locator("#plan-section");
+    await expect(section).toHaveAttribute("data-state", "loaded");
+    await expect(page.locator("#plan-complexity-table")).toBeVisible();
+    await expect(page.locator("#plan-model-table")).toBeVisible();
+    await expect(page.locator("#plan-plans-table")).toBeVisible();
+    await expect(page.locator("#plan-complexity-tbody tr")).toHaveCount(2);
+    await expect(
+      page.locator("#plan-complexity-tbody tr").first(),
+    ).toContainText("5/10 (50%)");
+    await expect(page.locator("#plan-model-tbody tr")).toHaveCount(1);
+    const plans = page.locator("#plan-plans-tbody tr");
+    await expect(plans).toHaveCount(2);
+    await expect(plans.first()).toContainText("3/12 (25%)");
+    await expect(plans.nth(1)).toContainText("unstamped");
+  });
+
+  test("a failed read shows not available and leaves the rest of the tab intact", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await page.route("**/metrics/quality/plan**", (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "boom" }),
+      }),
+    );
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect(page.locator("#plan-section")).toHaveAttribute(
+      "data-state",
+      "error",
+    );
+    await expect(
+      page.locator("#plan-section [data-section-error]"),
+    ).toContainText("not available");
+    await expect(page.locator("#features-section")).toBeVisible();
+    await expect(page.locator("#pipeline-quality-section")).toBeVisible();
+    await expect(page.locator("#features-section")).toHaveAttribute(
+      "data-state",
+      "loaded",
+    );
   });
 });
 

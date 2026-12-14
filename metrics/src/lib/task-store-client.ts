@@ -228,6 +228,96 @@ export const EXPORT_TASK_FIELDS = Object.keys(
   EXPORT_TASK_KEYS,
 ) as (keyof typeof EXPORT_TASK_KEYS)[];
 
+// ─── Stage reads (Quality tab, stage by stage) ───────────────────────────────
+//
+// The stage route reads tasks created in the range and PRs with their own field
+// lists: the windowed task read lacks the plan, spec, cancelled and blocked
+// fields, and the windowed PR read lacks the review/merge-ready timestamps and
+// the CI-failure counter. Each list is one paged request series, never one
+// request per task or per PR.
+
+export type StageTaskRecord = Pick<TaskSchema, "id" | "status" | "createdAt"> &
+  Partial<
+    Pick<
+      TaskSchema,
+      | "repo"
+      | "kind"
+      | "ciFixAttempts"
+      | "specDocumentId"
+      | "planDocumentId"
+      | "blockedAt"
+      | "cancelledAt"
+    >
+  >;
+
+const STAGE_TASK_KEYS = {
+  id: true,
+  status: true,
+  createdAt: true,
+  repo: true,
+  kind: true,
+  ciFixAttempts: true,
+  specDocumentId: true,
+  planDocumentId: true,
+  blockedAt: true,
+  cancelledAt: true,
+} satisfies Record<keyof StageTaskRecord, true>;
+
+/** Every StageTaskRecord key — the `fields` for the stage task read. */
+export const STAGE_TASK_FIELDS = Object.keys(
+  STAGE_TASK_KEYS,
+) as (keyof typeof STAGE_TASK_KEYS)[];
+
+export type StagePrRecord = Pick<
+  PullRequestSchema,
+  "id" | "repo" | "prNumber" | "state" | "createdAt" | "mergedAt"
+> &
+  Partial<
+    Pick<
+      PullRequestSchema,
+      | "origin"
+      | "reviewCycles"
+      | "patchCycles"
+      | "reviewedAt"
+      | "readyForReviewAt"
+      | "readyForMergeAt"
+      | "verdictReview"
+      | "consecutiveCiFailureCount"
+      | "lastAutoBlockedAt"
+    >
+  >;
+
+const STAGE_PR_KEYS = {
+  id: true,
+  repo: true,
+  prNumber: true,
+  state: true,
+  origin: true,
+  createdAt: true,
+  mergedAt: true,
+  reviewCycles: true,
+  patchCycles: true,
+  reviewedAt: true,
+  readyForReviewAt: true,
+  readyForMergeAt: true,
+  verdictReview: true,
+  consecutiveCiFailureCount: true,
+  lastAutoBlockedAt: true,
+} satisfies Record<keyof StagePrRecord, true>;
+
+/** Every StagePrRecord key — the `fields` for the stage PR read. */
+export const STAGE_PR_FIELDS = Object.keys(
+  STAGE_PR_KEYS,
+) as (keyof typeof STAGE_PR_KEYS)[];
+
+/** A registered spec document (GET /documents?kind=spec) — what the stage route reads. */
+export interface SpecDocumentRecord {
+  id: string;
+  createdAt: string;
+  repo?: string | null;
+  accountId?: string;
+}
+
 /** Every TaskRecord key, in declaration order — the `fields` for task reads. */
 export const TASK_RECORD_FIELDS = Object.keys(
   TASK_RECORD_KEYS,
@@ -605,6 +695,28 @@ export interface TaskStoreClient {
   }): Promise<CoverageSnapshotRecord[]>;
   /** Sessions waiting on a person (GET /sessions?state=waiting), every page. */
   listWaitingSessions(params?: AccountScope): Promise<WaitingSessionRecord[]>;
+  /**
+   * Tasks created in [from, to] (GET /tasks?kind=&createdFrom=&createdTo=),
+   * every page, with the stage field list. Filtered server-side on createdAt.
+   */
+  listStageTasks(params: {
+    from: string;
+    to: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<StageTaskRecord[]>;
+  /**
+   * PRs for the stage numbers (GET /prs, every page, stage field list), with
+   * the same anchor windowing as listPrs.
+   */
+  listStagePrs(params: {
+    from?: string;
+    to?: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<StagePrRecord[]>;
+  /** Registered specs (GET /documents?kind=spec), one request. */
+  listSpecs(params?: AccountScope): Promise<SpecDocumentRecord[]>;
   /** Fleet readiness roll-up (GET /readiness/summary). */
   getReadinessSummary(
     params?: AccountScope & { changeWindowDays?: number },
@@ -895,6 +1007,60 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     return prs.filter(
       (p) => matchesRepo(p.repo, params.repo) && inWindow(prAnchor(p), params),
     );
+  }
+
+  async listStageTasks(params: {
+    from: string;
+    to: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<StageTaskRecord[]> {
+    const tasks = await this.fetchAllPages<StageTaskRecord>(
+      "/tasks",
+      "tasks",
+      {
+        kind: "dev",
+        createdFrom: params.from,
+        createdTo: params.to,
+        repo: params.repo,
+        accountId: this.account(params.accountId),
+      },
+      STAGE_TASK_FIELDS,
+    );
+    return tasks.filter((t) => matchesRepo(t.repo, params.repo));
+  }
+
+  async listStagePrs(params: {
+    from?: string;
+    to?: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<StagePrRecord[]> {
+    const prs = await this.fetchAllPages<StagePrRecord>(
+      "/prs",
+      "prs",
+      {
+        updatedSince: params.from,
+        repo: params.repo,
+        accountId: this.account(params.accountId),
+      },
+      STAGE_PR_FIELDS,
+    );
+    return prs.filter(
+      (p) =>
+        matchesRepo(p.repo, params.repo) &&
+        inWindow(p.mergedAt ?? p.createdAt ?? null, params),
+    );
+  }
+
+  async listSpecs(params: AccountScope = {}): Promise<SpecDocumentRecord[]> {
+    const res = await this.fetch<{ documents?: SpecDocumentRecord[] }>(
+      `/documents${HttpTaskStoreClient.query({
+        kind: "spec",
+        accountId: this.account(params.accountId),
+      })}`,
+    );
+    return res.documents ?? [];
   }
 
   async listPlanTasks(params: {

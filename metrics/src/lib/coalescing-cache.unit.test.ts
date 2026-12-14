@@ -214,7 +214,8 @@ describe("CoalescingCache", () => {
   test("sweeps expired entries on every write", async () => {
     const clock = FixedClock("2026-06-10T12:00:00.000Z");
     const cache = new CoalescingCache(clock, 1000);
-    for (let i = 0; i < 5; i++) await cache.get(`k${i}`, () => Promise.resolve(i));
+    for (let i = 0; i < 5; i++)
+      await cache.get(`k${i}`, () => Promise.resolve(i));
     expect(cache.size).toBe(5);
     clock.advance(1001);
     await cache.get("fresh", () => Promise.resolve("x"));
@@ -226,11 +227,13 @@ describe("CoalescingCache", () => {
     const cache = new CoalescingCache(clock, 60_000);
     const resolvers: Array<(v: number) => void> = [];
     let calls = 0;
-    const pending = Array.from({ length: CoalescingCache.MAX_ENTRIES }, (_, i) =>
-      cache.get(`p${i}`, () => {
-        calls++;
-        return new Promise<number>((r) => resolvers.push(r));
-      }),
+    const pending = Array.from(
+      { length: CoalescingCache.MAX_ENTRIES },
+      (_, i) =>
+        cache.get(`p${i}`, () => {
+          calls++;
+          return new Promise<number>((r) => resolvers.push(r));
+        }),
     );
     expect(cache.size).toBe(CoalescingCache.MAX_ENTRIES);
     // Cache is full of in-flight entries; a new write must not evict them.

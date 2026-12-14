@@ -753,9 +753,10 @@ describe("renderDashboardPage — staged section markers", () => {
     );
   });
 
-  test("the Quality tab stages the feature table and the reviewers table", () => {
+  test("the Quality tab stages the feature table, the reviewers table and back to the plan", () => {
     expect(stagedKeys(renderDashboardPage(QUALITY_OPTS)).sort()).toEqual([
       "features",
+      "plan",
       "reviewers",
     ]);
   });
@@ -1250,5 +1251,53 @@ describe("renderDashboardPage — reviewers table", () => {
         activeTab: undefined,
       }),
     ).not.toContain("reviewers-section");
+  });
+});
+
+describe("renderDashboardPage — back to the plan", () => {
+  const html = renderDashboardPage(QUALITY_OPTS);
+  const section = html.slice(html.indexOf('id="plan-section"'));
+
+  test("the Quality tab renders the three tables", () => {
+    for (const id of [
+      "plan-complexity-table",
+      "plan-model-table",
+      "plan-plans-table",
+      "plan-complexity-tbody",
+      "plan-model-tbody",
+      "plan-plans-tbody",
+    ]) {
+      expect(section).toContain(`id="${id}"`);
+    }
+    expect(section).toContain("By planned complexity");
+    expect(section).toContain("By planned model");
+    expect(section).toContain("Plans that miss most");
+  });
+
+  test("the plans table has the stamp columns and share perfect", () => {
+    const head = section.slice(section.indexOf('id="plan-plans-table"'));
+    for (const col of [
+      "Plan",
+      "Plugin version",
+      "Model",
+      "Ran by",
+      "Tasks",
+      "Share perfect",
+    ]) {
+      expect(head).toContain(`<th>${col}`);
+    }
+  });
+
+  test("a failed section reads not available and keeps a retry", () => {
+    const err = section.slice(section.indexOf("data-section-error"));
+    expect(err).toContain("Back to the plan is not available.");
+    expect(err).toContain("data-section-retry");
+  });
+
+  test("Operations and the public page never render it", () => {
+    expect(renderDashboardPage(BASE_OPTS)).not.toContain('id="plan-section"');
+    expect(renderDashboardPage(PUBLIC_ON_OPTS)).not.toContain(
+      'id="plan-section"',
+    );
   });
 });
