@@ -41,6 +41,8 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const APP_PORT = 3471;
 const BUDGET_PORT = 3472;
 const LONG_PORT = 3473;
+const QUALITY_PORT = LONG_PORT + 1;
+const QUALITY_URL = `http://localhost:${QUALITY_PORT}`;
 const BUDGET_URL = `http://localhost:${BUDGET_PORT}`;
 const SESSION_SECRET = "e2e-test-session-secret-32b";
 
@@ -72,7 +74,7 @@ async function startServer(): Promise<void> {
       METRICS_E2E_PORT: String(APP_PORT),
       METRICS_E2E_BUDGET_PORT: String(BUDGET_PORT),
       METRICS_E2E_LONG_PORT: String(LONG_PORT),
-      METRICS_E2E_QUALITY_PORT: String(LONG_PORT + 1),
+      METRICS_E2E_QUALITY_PORT: String(QUALITY_PORT),
       METRICS_E2E_BUDGET_ANCHOR: anchor,
       SHIPWRIGHT_SESSION_SECRET: SESSION_SECRET,
     },
@@ -89,8 +91,8 @@ async function startServer(): Promise<void> {
     let out = "";
     proc.stdout?.on("data", (data: Buffer) => {
       out += data.toString();
-      // The last server the script starts; all three are listening by then.
-      if (out.includes("Long-table server running on")) {
+      // The last server the script starts; all four are listening by then.
+      if (out.includes("Quality-tab server running on")) {
         clearTimeout(timeout);
         ready();
       }
@@ -301,4 +303,76 @@ test.describe("Dashboard — page-load budget (stand-in, 4k tasks / 11k PRs)", (
       expect(elapsedMs).toBeLessThanOrEqual(budgetMs);
     });
   }
+});
+
+// ─── Quality tab ──────────────────────────────────────────────────────────────
+
+/** Time from navigation start until the first Quality section has data (ms). */
+const QUALITY_BUDGET_MS = 3_000;
+
+/**
+ * Probe, run on every animation frame: truthy (ms since navigation start) once
+ * the Perfect PR section, the first section below the "Quality" heading and the
+ * only one inside the first viewport, has rendered data.
+ */
+function qualityAboveFoldReady(): number | false {
+  const section = document.getElementById("perfect-pr-section");
+  return section?.dataset.state === "loaded" ? performance.now() : false;
+}
+
+test.describe("Quality tab — page-load budget (switch on)", () => {
+  test.afterEach(() => stopServer());
+
+  test(`loads the above-the-fold content with one request within ${QUALITY_BUDGET_MS} ms`, async ({
+    page,
+  }) => {
+    await startServer();
+    await injectSessionCookie(page);
+    await page.route("**/chart.js**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/javascript",
+        body: "window.Chart = class Chart { constructor(ctx, config) { this.config = config; } destroy() {} update() {} }; Chart.defaults = {};",
+      }),
+    );
+
+    const metricsRequests: string[] = [];
+    page.on("request", (req) => {
+      const path = new URL(req.url()).pathname;
+      if (path.includes("/metrics/")) metricsRequests.push(path);
+    });
+
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "commit",
+    });
+    // Count the requests issued by the time the above-the-fold section has
+    // rendered: it must have needed exactly one.
+    const handle = await page.waitForFunction(
+      qualityAboveFoldReady,
+      undefined,
+      {
+        polling: "raf",
+        timeout: 20_000,
+      },
+    );
+    const elapsedMs = Math.round((await handle.jsonValue()) as number);
+    const needed = metricsRequests.filter((p) =>
+      p.endsWith("/metrics/quality/perfect-pr"),
+    );
+
+    console.log(
+      `[page-load-budget] quality: ${elapsedMs} ms (budget ${QUALITY_BUDGET_MS} ms); ` +
+        `above-the-fold requests=${needed.length}`,
+    );
+
+    // The first viewport is fed by the perfect-PR read alone, issued once.
+    expect(needed).toHaveLength(1);
+    expect(elapsedMs).toBeLessThanOrEqual(QUALITY_BUDGET_MS);
+
+    // Operations reads never run on the Quality tab.
+    await page.waitForLoadState("networkidle");
+    expect(
+      metricsRequests.filter((p) => /\/metrics\/(summary|trends)$/.test(p)),
+    ).toEqual([]);
+  });
 });

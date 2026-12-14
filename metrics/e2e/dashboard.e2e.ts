@@ -2802,6 +2802,28 @@ test.describe("Dashboard — Quality tab switch", () => {
     expect(operationsRequests).toEqual([]);
   });
 
+  test("on: navigating Operations to Quality and back keeps each tab's content separate", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard`, { waitUntil: "networkidle" });
+    await expect(page.locator("#kpi-tasks")).toBeVisible();
+
+    await page.locator(".tab-bar a", { hasText: "Quality" }).click();
+    await expect(page).toHaveURL(/tab=quality/);
+    await expect(page.locator("#quality-tab")).toBeVisible();
+    await expect(page.locator("#kpi-tasks")).toHaveCount(0);
+
+    await page.locator(".tab-bar a", { hasText: "Operations" }).click();
+    await expect(page).not.toHaveURL(/tab=quality/);
+    await expect(page.locator("#kpi-tasks")).toBeVisible();
+    await expect(page.locator("#quality-tab")).toHaveCount(0);
+    await expect(
+      page.locator(".tab-link.active", { hasText: "Operations" }),
+    ).toBeVisible();
+  });
+
   test("on: the Quality tab renders Pipeline Quality, the feature table and the trends chart, and Operations renders none", async ({
     page,
   }) => {
