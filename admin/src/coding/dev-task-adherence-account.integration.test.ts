@@ -23,6 +23,7 @@ import {
 import {
   type AdherenceCommand,
   type AdherenceFetchers,
+  adherenceSummary,
   DevTaskAdherenceService,
 } from "./dev-task-adherence.ts";
 import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
@@ -438,6 +439,54 @@ describeOrSkip(
       expect(step8?.ran).toBe(0);
       expect(step8?.skipped).toBe(0);
       expect(report.counts.taskBearingRuns).toBe(1);
+    });
+
+    it("the summary for one account counts only that account's runs and proof, with no run rows (two accounts)", async () => {
+      await seedBothAccounts(2, true);
+      const store = taskStoreDouble(storeRows(2));
+      const svc = service(store.fetchers);
+      const a = await adherenceSummary(svc, {
+        from: FROM,
+        to: TO,
+        accountId: acctA,
+      });
+      const b = await adherenceSummary(svc, {
+        from: FROM,
+        to: TO,
+        accountId: acctB,
+      });
+      expect(a.accountId).toBe(acctA);
+      expect(a.commands.map((c) => c.command)).toEqual([
+        "dev-task",
+        "review",
+        "patch",
+      ]);
+      // Each account has two runs per command; neither sees the other's.
+      for (const c of [...a.commands, ...b.commands]) expect(c.runs).toBe(2);
+      // Account A's tasks carry full proof, account B's none: the enrichment
+      // steps are followed for A and not for B.
+      const devTask = (s: typeof a) =>
+        s.commands.find((c) => c.command === "dev-task");
+      for (const step of ["6", "8", "9", "9b"]) {
+        const inA = devTask(a)?.steps.find((s) => s.stepNumber === step);
+        const inB = devTask(b)?.steps.find((s) => s.stepNumber === step);
+        expect([step, inA?.followed]).toEqual([step, 2]);
+        expect([step, inB?.followed]).toEqual([step, 0]);
+      }
+      expect(devTask(a)?.adherentRuns).toBe(2);
+      // Counts only: no run id or item id survives.
+      expect(JSON.stringify([a, b])).not.toContain("T-1");
+      expect(JSON.stringify([a, b])).not.toContain("runId");
+      // Every task-store read was narrowed to the requested account.
+      for (const url of store.requests) {
+        expect([acctA, acctB]).toContain(
+          url.searchParams.get("accountId") as string,
+        );
+      }
+      // Both accounts together: the unscoped summary sees all four runs.
+      const all = await adherenceSummary(service({}), { from: FROM, to: TO });
+      expect(all.accountId).toBeNull();
+      for (const c of all.commands) expect(c.runs).toBe(4);
     });
   },
 );

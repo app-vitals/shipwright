@@ -4621,6 +4621,121 @@
           "items"
         ]
       },
+      "AdherenceSummary": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdherenceCommandSummary"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "accountId",
+          "commands"
+        ]
+      },
+      "AdherenceCommandSummary": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "enum": [
+              "dev-task",
+              "review",
+              "patch"
+            ]
+          },
+          "runs": {
+            "type": "integer"
+          },
+          "adherentRuns": {
+            "type": "integer"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdherenceSummaryStep"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "command",
+          "runs",
+          "adherentRuns",
+          "steps"
+        ]
+      },
+      "AdherenceSummaryStep": {
+        "type": "object",
+        "properties": {
+          "stepNumber": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "proofKind": {
+            "type": "string",
+            "enum": [
+              "dispatch",
+              "apiCall",
+              "taskStoreState",
+              "unmeasured"
+            ]
+          },
+          "followed": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          },
+          "unmeasured": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stepNumber",
+          "title",
+          "proofKind",
+          "followed",
+          "skipped",
+          "unmeasured"
+        ]
+      },
       "GitHubInstallationsSnapshotWrapper": {
         "type": "object",
         "properties": {
@@ -11105,6 +11220,102 @@
           },
           "403": {
             "description": "Forbidden — requires admin scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Adherence reporting not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/all/cron-runs/adherence-summary": {
+      "get": {
+        "summary": "Get the summarised, account-scoped adherence report",
+        "description": "Per command (dev-task, review, patch): `runs` judged (task-bearing runs started in the window), `adherentRuns` (runs that followed every measured, mandatory step) and, per required step, `title`, `proofKind` (dispatch, apiCall, taskStoreState or unmeasured) and the counts `followed`, `skipped` and `unmeasured` (runs where the step could not be measured). Returns no per-run rows; the detailed per-run report stays on GET /agents/all/cron-runs/dev-task-adherence. The window's task-store facts are read once per command in bulk, so the request count does not grow with the number of runs; `truncated: true` is set when that read hit its page cap and some runs were scored unenriched. Authorisation: an account caller is held to their own account (a request for another account is refused with 403); a platform admin may ask for any account, or every account by omitting `accountId`; the metrics service key (platform.read) is accepted and is trusted to pass the viewer's account. A dispatch proves a step started, not that it was done well. Not on the MCP allowlist.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "acct_123",
+              "description": "Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account."
+            },
+            "required": false,
+            "description": "Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account.",
+            "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "example": "2026-01-01T00:00:00.000Z",
+              "description": "Inclusive start of the window (bounds run startedAt)."
+            },
+            "required": false,
+            "description": "Inclusive start of the window (bounds run startedAt).",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "example": "2026-02-01T00:00:00.000Z",
+              "description": "Exclusive end of the window."
+            },
+            "required": false,
+            "description": "Exclusive end of the window.",
+            "name": "to",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Summarised adherence per command",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdherenceSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden — the account is not one the caller may see",
             "content": {
               "application/json": {
                 "schema": {

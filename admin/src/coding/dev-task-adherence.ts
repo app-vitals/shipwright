@@ -1837,3 +1837,110 @@ export class DevTaskAdherenceService {
     return bulkRead?.truncated ? { ...stepsOnly, truncated: true } : stepsOnly;
   }
 }
+
+// ─── Summarised, account-scoped report (metrics-quality-tab 4.5) ─────────────
+
+/** One required step's counts across the judged runs of a command. */
+export interface AdherenceSummaryStep {
+  stepNumber: string;
+  title: string;
+  proofKind: ProofKind;
+  followed: number;
+  skipped: number;
+  unmeasured: number;
+}
+
+export interface AdherenceCommandSummary {
+  command: AdherenceCommand;
+  /** Task-bearing runs judged in the window. */
+  runs: number;
+  /** Runs that followed every measured, mandatory step. */
+  adherentRuns: number;
+  steps: AdherenceSummaryStep[];
+  /** Set only when the window's task-store facts hit their page cap. */
+  truncated?: true;
+}
+
+export interface AdherenceSummary {
+  from: string | null;
+  to: string | null;
+  /** The account the summary covers; null = every account. */
+  accountId: string | null;
+  commands: AdherenceCommandSummary[];
+  truncated?: true;
+}
+
+/** Commands in the order the summary lists them. */
+const SUMMARY_COMMANDS: readonly AdherenceCommand[] = [
+  "dev-task",
+  "review",
+  "patch",
+];
+
+/**
+ * Collapse one command's (bulk) report to counts: no per-run rows survive.
+ * Silent ticks are not judged. A step a run has no result for counts as
+ * unmeasured.
+ */
+export function buildAdherenceSummary(
+  command: AdherenceCommand,
+  report: Pick<DevTaskAdherenceReport, "runs" | "overall" | "truncated">,
+): AdherenceCommandSummary {
+  const steps = COMMAND_STEPS[command] ?? REQUIRED_STEPS;
+  const judged = report.runs.filter((r) => r.taskBearing);
+  return {
+    command,
+    runs: report.overall.runs,
+    adherentRuns: report.overall.adherentRuns,
+    steps: steps.map((step) => {
+      let followed = 0;
+      let skipped = 0;
+      for (const run of judged) {
+        const status = run.steps.find(
+          (s) => s.stepNumber === step.stepNumber,
+        )?.status;
+        if (status === "ran") followed++;
+        else if (status === "skipped") skipped++;
+      }
+      return {
+        stepNumber: step.stepNumber,
+        title: step.title,
+        proofKind: step.proofKind,
+        followed,
+        skipped,
+        unmeasured: judged.length - followed - skipped,
+      };
+    }),
+    ...(report.truncated ? { truncated: true as const } : {}),
+  };
+}
+
+/**
+ * The summary for a window: each command read in bulk (a bounded number of
+ * task-store requests, whatever the run count), scoped to `accountId` when
+ * given, then reduced to counts.
+ */
+export async function adherenceSummary(
+  service: Pick<DevTaskAdherenceService, "report">,
+  window: { from?: string; to?: string; accountId?: string },
+): Promise<AdherenceSummary> {
+  const { from, to, accountId } = window;
+  const commands = await Promise.all(
+    SUMMARY_COMMANDS.map(async (command) =>
+      buildAdherenceSummary(
+        command,
+        await service.report(from, to, undefined, command, {
+          ...(accountId ? { accountId } : {}),
+          bulk: true,
+        }),
+      ),
+    ),
+  );
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    accountId: accountId ?? null,
+    commands,
+    ...(commands.some((c) => c.truncated) ? { truncated: true as const } : {}),
+  };
+}

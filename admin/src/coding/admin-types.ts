@@ -224,6 +224,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/all/cron-runs/adherence-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the summarised, account-scoped adherence report
+         * @description Per command (dev-task, review, patch): `runs` judged (task-bearing runs started in the window), `adherentRuns` (runs that followed every measured, mandatory step) and, per required step, `title`, `proofKind` (dispatch, apiCall, taskStoreState or unmeasured) and the counts `followed`, `skipped` and `unmeasured` (runs where the step could not be measured). Returns no per-run rows; the detailed per-run report stays on GET /agents/all/cron-runs/dev-task-adherence. The window's task-store facts are read once per command in bulk, so the request count does not grow with the number of runs; `truncated: true` is set when that read hit its page cap and some runs were scored unenriched. Authorisation: an account caller is held to their own account (a request for another account is refused with 403); a platform admin may ask for any account, or every account by omitting `accountId`; the metrics service key (platform.read) is accepted and is trusted to pass the viewer's account. A dispatch proves a step started, not that it was done well. Not on the MCP allowlist.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account. */
+                    accountId?: string;
+                    /** @description Inclusive start of the window (bounds run startedAt). */
+                    from?: string;
+                    /** @description Exclusive end of the window. */
+                    to?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Summarised adherence per command */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdherenceSummary"];
+                    };
+                };
+                /** @description Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Forbidden — the account is not one the caller may see */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Adherence reporting not configured */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/{id}/dev-task-adherence": {
         parameters: {
             query?: never;
@@ -436,6 +518,32 @@ export interface components {
              * @example shipwright:code-reviewer
              */
             subagentType: string | null;
+        };
+        AdherenceSummary: {
+            from: string | null;
+            to: string | null;
+            accountId: string | null;
+            commands: components["schemas"]["AdherenceCommandSummary"][];
+            /** @enum {boolean} */
+            truncated?: true;
+        };
+        AdherenceCommandSummary: {
+            /** @enum {string} */
+            command: "dev-task" | "review" | "patch";
+            runs: number;
+            adherentRuns: number;
+            steps: components["schemas"]["AdherenceSummaryStep"][];
+            /** @enum {boolean} */
+            truncated?: true;
+        };
+        AdherenceSummaryStep: {
+            stepNumber: string;
+            title: string;
+            /** @enum {string} */
+            proofKind: "dispatch" | "apiCall" | "taskStoreState" | "unmeasured";
+            followed: number;
+            skipped: number;
+            unmeasured: number;
         };
         WorkQueueSnapshotWrapper: {
             snapshot: components["schemas"]["AgentWorkQueueSnapshot"];

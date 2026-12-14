@@ -91,6 +91,8 @@ Rules and failures:
 | GET | `/dashboard/*` | Static dashboard assets (`styles.css`, `app.js`, and `chart.js`, the pinned Chart.js bundle). |
 | GET | `/dashboard/chart.js` | Pinned Chart.js 4.6.3 UMD bundle, served from the installed `chart.js` package (1-day `Cache-Control`). The shells load it from here, not from a CDN. Session-gated like the rest of `/dashboard`. |
 
+**Adherence source (metrics-quality-tab 4.5).** The Quality tab's adherence section reads the admin service's summarised report, `GET /agents/all/cron-runs/adherence-summary`, with the metrics service key (a `platform.read` key). The summary is per command (dev task, review, patch): runs judged, runs that followed every measured required step, and per step title, proof kind and followed / skipped / unmeasured counts. It carries no per-run rows, so the adherence export is one line per command and step. The caller passes the viewer's account in `accountId`; the metrics service must not omit it for an account viewer, because an omitted account means every account.
+
 **CSV exports.** Five session-only routes stream the rows behind each Operations group as `text/csv` with `Content-Disposition: attachment`; with the Quality tab switch on, three more (`/metrics/export/quality/perfect-pr`, `/metrics/export/quality/reviewers` and `/metrics/export/quality/plan`) are added. They honor `preset`/`from`/`to` and the account selection like the other `/metrics/*` reads.
 
 | Route | One line per | Columns |
