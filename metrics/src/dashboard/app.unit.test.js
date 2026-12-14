@@ -34,6 +34,7 @@ let buildQuery;
 let buildExportHref;
 let buildCoreUrls;
 let buildSectionPath;
+let buildReviewerRows;
 let accountSearch;
 let bootAccount;
 let fmtPlanRate;
@@ -68,6 +69,7 @@ beforeAll(async () => {
     buildExportHref,
     buildCoreUrls,
     buildSectionPath,
+    buildReviewerRows,
     accountSearch,
     bootAccount,
     fmtPlanRate,
@@ -1473,6 +1475,54 @@ describe("buildSpeedRow", () => {
     });
     expect(r.mergeToDeployedMeta).toBe("based on 1 task");
     expect(r.waiting).toBe("--");
+  });
+});
+
+describe("buildReviewerRows", () => {
+  const row = (over = {}) => ({
+    reviewerType: "security",
+    passes: 4,
+    returned: 10,
+    survived: 7,
+    posted: 6,
+    caughtAlone: 3,
+    alsoRaised: 2,
+    findingsPerPass: 2.5,
+    shareUpheld: { survived: 7, returned: 10, ratio: 0.7 },
+    ranWhenConfigured: { available: false, value: null },
+    ...over,
+  });
+
+  test("one row per reviewer type with share upheld as numerator/denominator", () => {
+    const rows = buildReviewerRows([row(), row({ reviewerType: "tests" })]);
+    expect(rows).toEqual([
+      ["security", "2.5", "7/10", "3", "2", "not available"],
+      ["tests", "2.5", "7/10", "3", "2", "not available"],
+    ]);
+  });
+
+  test("null ratio and null findings per pass show not available", () => {
+    const [cells] = buildReviewerRows([
+      row({
+        returned: 0,
+        survived: 0,
+        findingsPerPass: null,
+        shareUpheld: { survived: 0, returned: 0, ratio: null },
+      }),
+    ]);
+    expect(cells[1]).toBe("not available");
+    expect(cells[2]).toBe("not available");
+  });
+
+  test("empty or missing input yields no rows", () => {
+    expect(buildReviewerRows([])).toEqual([]);
+    expect(buildReviewerRows(undefined)).toEqual([]);
+  });
+
+  test("the reviewers section path carries the range and account", () => {
+    expect(buildSectionPath("reviewers", "7d", "acct_1")).toBe(
+      "/quality/reviewers?preset=7d&accountId=acct_1",
+    );
   });
 });
 

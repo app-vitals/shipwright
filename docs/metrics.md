@@ -262,6 +262,7 @@ Pipeline Quality, the feature table ("Feature Breakdown") and the Trends chart l
 
 - **Pipeline Quality** keeps only detail the perfect-PR section does not state: **CI Fix Attempts** (`avgFixAttempts`), **Simplify Fixes** (`simplifyTotalFixes` and its five categories) and **PR Commits** (commits per PR from `/metrics/merged-prs`). It shows no clean-first-review rate and no CI first-pass rate or count; those two figures are only on the public headline row (switch on).
 - **Feature Breakdown** reads `/metrics/features`; **Trends** reads `/metrics/trends`.
+- **Reviewers** (signed-in Quality tab only; the route is authenticated-only, so the public page never shows it) reads `/metrics/quality/reviewers`: one row per reviewer type with findings per pass, share upheld as `survived/returned` (for example `7/10`), caught alone, also raised by another, and a Ran when configured column that always reads "not available". Findings per pass and share upheld also read "not available" when the API returns `null` (a reviewer that returned nothing). An empty range shows an empty state; a failed fetch shows "Reviewers: not available." with a Retry button and leaves the rest of the tab intact.
 - **Back to the plan** reads `/metrics/quality/plan` and renders three tables: by planned complexity, by planned model (a group with no value reads "None set") and plans that miss most (plans with ten or more tasks, worst share perfect first). Every rate shows its numerator and denominator (for example `5/10 (50%)`; no known verdicts reads `0/0`), and a plan with no stamp is labelled "unstamped" with `--` for the stamp fields. It is a staged section on the signed-in Quality tab only (the route is authenticated only). If the read fails the section shows "Back to the plan is not available." with a Retry button and the rest of the tab is unaffected.
 - The feature table and the commits-per-PR stats are fetched by their staged sections. The Quality tab makes no `/metrics/summary` or `/metrics/trends` request, so the summary-fed figures (CI fix attempts, simplify fixes) and the trends chart fill in on the public page (where those reads happen) and wait for the Quality data routes on the Quality tab.
 
@@ -352,6 +353,7 @@ staged through the `SECTION_REGISTRY` in `metrics/src/dashboard/app.js`:
 | Pipeline Quality commits per PR on the Quality tab (no Merged PRs section there) | `merged-prs` |
 | Coverage by repo, Readiness by repo, System crons (authenticated only) | `coverage`, `readiness`, `system-crons` |
 | Feature breakdown (Quality tab, and the public page with the switch on) | `features` |
+| Reviewers table (signed-in Quality tab only) | `quality/reviewers` |
 | Back to the plan (Quality tab only, never the public page) | `quality/plan` |
 
 - **First load on proximity.** An `IntersectionObserver` with

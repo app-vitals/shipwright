@@ -265,6 +265,8 @@ async function mockMetricsAPIs(
   options: {
     summaryOverrides?: Record<string, unknown>;
     featureRows?: Array<Record<string, unknown>>;
+    reviewerRows?: Array<Record<string, unknown>>;
+    reviewersStatus?: number;
   } = {},
 ): Promise<void> {
   await page.route("**/metrics/summary**", (route) => {
@@ -288,6 +290,29 @@ async function mockMetricsAPIs(
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(makeFeaturesResponse(options.featureRows)),
+    });
+  });
+
+  await page.route("**/metrics/quality/reviewers**", (route) => {
+    if (options.reviewersStatus && options.reviewersStatus !== 200) {
+      route.fulfill({
+        status: options.reviewersStatus,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "unavailable" }),
+      });
+      return;
+    }
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        data: { reviewers: options.reviewerRows ?? [] },
+        meta: {
+          dateRange: "today",
+          generatedAt: new Date().toISOString(),
+          queryTimeMs: 1,
+        },
+      }),
     });
   });
 
@@ -2640,5 +2665,83 @@ test.describe("Dashboard — Quality tab switch", () => {
     await expect(page.locator("#pipeline-quality-section")).toHaveCount(0);
     await expect(page.locator("#features-section")).toHaveCount(0);
     await expect(page.locator("#trends-chart")).toHaveCount(0);
+  });
+});
+
+// ─── Dashboard — reviewers table (Quality tab) ───────────────────────────────
+
+test.describe("Dashboard — reviewers table (Quality tab)", () => {
+  const reviewer = (over: Record<string, unknown> = {}) => ({
+    reviewerType: "security",
+    passes: 4,
+    returned: 10,
+    survived: 7,
+    posted: 6,
+    caughtAlone: 3,
+    alsoRaised: 2,
+    findingsPerPass: 2.5,
+    shareUpheld: { survived: 7, returned: 10, ratio: 0.7 },
+    ranWhenConfigured: { available: false, value: null },
+    ...over,
+  });
+
+  test("renders one row per reviewer with share upheld as numerator/denominator", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page, {
+      reviewerRows: [
+        reviewer(),
+        reviewer({
+          reviewerType: "tests",
+          returned: 0,
+          survived: 0,
+          findingsPerPass: null,
+          shareUpheld: { survived: 0, returned: 0, ratio: null },
+        }),
+      ],
+    });
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await scrollToSection(page, "#reviewers-section");
+
+    const rows = page.locator("#reviewers-tbody tr");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("7/10");
+    await expect(rows.nth(0)).toContainText("not available");
+    await expect(rows.nth(1).locator("td").nth(2)).toHaveText("not available");
+  });
+
+  test("shows an empty state when no reviewer ran", async ({ page }) => {
+    await mockMetricsAPIs(page, { reviewerRows: [] });
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await scrollToSection(page, "#reviewers-section");
+    await expect(page.locator("#reviewers-empty")).toBeVisible();
+  });
+
+  test("a failed fetch shows not available and leaves the tab intact", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page, { reviewersStatus: 500 });
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await scrollToSection(page, "#reviewers-section");
+    await expect(
+      page.locator("#reviewers-section [data-section-error]"),
+    ).toContainText("not available");
+    await expect(page.locator("#features-section")).toBeVisible();
+  });
+
+  test("Operations has no reviewers table", async ({ page }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard`, { waitUntil: "networkidle" });
+    await expect(page.locator("#reviewers-section")).toHaveCount(0);
   });
 });

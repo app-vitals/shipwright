@@ -510,13 +510,39 @@ ${publicQualityOn ? `${publicCleanReviewTile}\n` : ""}        </div>`;
     : `${operationsHeadline}\n${speedRow}`;
 
   // Quality tab: its own container; the sections fill it in later tasks.
+  const reviewersSection = `      <!-- Reviewers -->
+      <section id="reviewers-section" class="section" aria-label="Reviewers" ${stagedAttrs("reviewers", 240)}>
+        <div class="section-header">
+          <h2 class="section-title">Reviewers</h2>
+        </div>
+        ${stagedStatus("reviewers", "Reviewers: not available.")}
+        <div class="features-table-wrapper" id="reviewers-content">
+          <table class="features-table" id="reviewers-table">
+            <thead>
+              <tr>
+                <th>Reviewer${infoIcon("Reviewer type that ran in the selected range")}</th>
+                <th>Findings per pass${infoIcon("Findings the reviewer returned, divided by the review passes it ran")}</th>
+                <th>Share upheld${infoIcon("Findings that survived verification, out of findings returned")}</th>
+                <th>Caught alone${infoIcon("Surviving findings only this reviewer raised")}</th>
+                <th>Also raised by another${infoIcon("Surviving findings another reviewer raised too")}</th>
+                <th>Ran when configured${infoIcon("Not available: the review summary does not carry it")}</th>
+              </tr>
+            </thead>
+            <tbody id="reviewers-tbody"></tbody>
+          </table>
+        </div>
+        <p id="reviewers-empty" class="empty-state" style="display:none">No review passes in this range</p>
+      </section>`;
+
   const qualityContent = `      <section class="section" id="quality-tab" aria-label="Quality">
         <div class="section-header">
           <h2 class="section-title">Quality</h2>
         </div>
       </section>
 
-${qualitySections}${planSection ? `\n\n${planSection}` : ""}`;
+${qualitySections}
+
+${reviewersSection}${planSection ? `\n\n${planSection}` : ""}`;
 
   return `<!DOCTYPE html>
 <html lang="en">
