@@ -560,6 +560,9 @@
   // element isn't on the page (e.g. coverage on the public dashboard) is
   // never requested.
 
+  // One viewport height of lookahead above and below.
+  const LOOKAHEAD = "100% 0px";
+
   const SECTION_REGISTRY = {
     features: {
       elId: "features-section",
@@ -594,6 +597,25 @@
             ? computeFleetWeightedAvgCommits(res.data.repos ?? [])
             : null,
         ),
+    },
+    // Quality tab: Pipeline Quality's CI fix attempts and simplify figures,
+    // from the existing summary route, requested when the section comes into
+    // view. Where the summary already loads on start (Operations layout, the
+    // public page) it is not registered.
+    qualitySummary: {
+      elId: "pipeline-quality-section",
+      // No lookahead: requested only once the section is actually in view.
+      rootMargin: "0px",
+      path: (q) => `/summary?${q}`,
+      render: (res) => updateQuality(res.data ?? {}),
+    },
+    // Quality tab: the trends chart (quality series only), from the existing
+    // trends route, requested when the section comes into view.
+    qualityTrends: {
+      elId: "trends-section",
+      rootMargin: "0px",
+      path: (q, range) => `/trends?${q}&groupBy=${groupByForRange(range)}`,
+      render: (res) => drawChart(res.data?.rows ?? [], true),
     },
     // Quality tab only (authenticated route): the perfect-PR section.
     perfectPr: {
@@ -649,6 +671,10 @@
     },
   };
 
+  // Sections whose data the Operations layout (and the public page) already
+  // gets from the start-up summary and trends reads.
+  const QUALITY_TAB_ONLY = new Set(["qualitySummary", "qualityTrends"]);
+
   function sectionEl(key) {
     return document.getElementById(SECTION_REGISTRY[key].elId);
   }
@@ -695,14 +721,24 @@
     const keys = Object.keys(SECTION_REGISTRY).filter(
       (key) =>
         sectionEl(key) &&
-        (key !== "pipelineCommits" || !sectionEl("mergedPrs")),
+        (key !== "pipelineCommits" || !sectionEl("mergedPrs")) &&
+        (!QUALITY_TAB_ONLY.has(key) || activeTab() === "quality"),
     );
-    const byTrigger = new Map();
+    // Observed element -> the keys it triggers, grouped by lookahead margin.
+    const groups = new Map();
     for (const key of keys) {
-      const { elId, triggerIds = [elId] } = SECTION_REGISTRY[key];
+      const {
+        elId,
+        triggerIds = [elId],
+        rootMargin = LOOKAHEAD,
+      } = SECTION_REGISTRY[key];
+      if (!groups.has(rootMargin)) groups.set(rootMargin, new Map());
+      const byTrigger = groups.get(rootMargin);
       for (const id of triggerIds) {
         const el = document.getElementById(id);
-        if (el) byTrigger.set(el, key);
+        if (!el) continue;
+        if (!byTrigger.has(el)) byTrigger.set(el, []);
+        byTrigger.get(el).push(key);
       }
       // Retry is a native <button>: Enter/Space and Tab work without extra
       // key handling.
@@ -717,18 +753,19 @@
       for (const key of keys) loadSection(key);
       return;
     }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (!e.isIntersecting) continue;
-          observer.unobserve(e.target);
-          loadSection(byTrigger.get(e.target));
-        }
-      },
-      // One viewport height of lookahead above and below.
-      { rootMargin: "100% 0px" },
-    );
-    for (const el of byTrigger.keys()) observer.observe(el);
+    for (const [rootMargin, byTrigger] of groups) {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries) {
+            if (!e.isIntersecting) continue;
+            observer.unobserve(e.target);
+            for (const key of byTrigger.get(e.target)) loadSection(key);
+          }
+        },
+        { rootMargin },
+      );
+      for (const el of byTrigger.keys()) observer.observe(el);
+    }
   }
 
   // ─── Formatters ───────────────────────────────────────────────────────────
@@ -2045,7 +2082,30 @@
     });
   }
 
-  function drawChart(rows) {
+  // The quality series of the trends chart (the throughput series belong to
+  // Operations): CI first pass, clean first review and simplify fixes.
+  function buildQualityTrendSeries(rows) {
+    if (!rows || rows.length === 0) return [];
+    return [
+      {
+        label: "CI first pass",
+        values: rows.map((r) => r.ciFirstPassCount || 0),
+        color: "#00cc88",
+      },
+      {
+        label: "Clean first review",
+        values: rows.map((r) => r.cleanFirstReviewClean || 0),
+        color: "#4488ff",
+      },
+      {
+        label: "Simplify fixes",
+        values: rows.map((r) => r.simplifyFixes || 0),
+        color: "#00ccaa",
+      },
+    ];
+  }
+
+  function drawChart(rows, qualityOnly = false) {
     const canvas = document.getElementById("trends-chart");
     if (!canvas) return;
 
@@ -2073,23 +2133,27 @@
         type: "line",
         data: {
           labels: rows.map((r) => r.period),
-          datasets: [
-            makeDataset(
-              "Tasks",
-              rows.map((r) => r.tasksCompleted),
-              "#00ccaa",
-            ),
-            makeDataset(
-              "Tasks with a CI result",
-              rows.map((r) => r.ciGates),
-              "#4488ff",
-            ),
-            makeDataset(
-              "CI Pass",
-              rows.map((r) => r.ciFirstPass || 0),
-              "#00cc88",
-            ),
-          ],
+          datasets: qualityOnly
+            ? buildQualityTrendSeries(rows).map((s) =>
+                makeDataset(s.label, s.values, s.color),
+              )
+            : [
+                makeDataset(
+                  "Tasks",
+                  rows.map((r) => r.tasksCompleted),
+                  "#00ccaa",
+                ),
+                makeDataset(
+                  "Tasks with a CI result",
+                  rows.map((r) => r.ciGates),
+                  "#4488ff",
+                ),
+                makeDataset(
+                  "CI Pass",
+                  rows.map((r) => r.ciFirstPass || 0),
+                  "#00cc88",
+                ),
+              ],
         },
         options: {
           responsive: true,
@@ -3099,6 +3163,7 @@
       buildExportHref,
       buildCoreUrls,
       buildSectionPath,
+      buildQualityTrendSeries,
       buildReviewerRows,
       buildAdherenceModel,
       buildPerfectPrFigures,

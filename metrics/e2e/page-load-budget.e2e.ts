@@ -369,10 +369,20 @@ test.describe("Quality tab — page-load budget (switch on)", () => {
     expect(needed).toHaveLength(1);
     expect(elapsedMs).toBeLessThanOrEqual(QUALITY_BUDGET_MS);
 
-    // Operations reads never run on the Quality tab.
+    // First paint issues no summary or trends request: they are made only
+    // when Pipeline Quality / Trends come into view.
+    const summaryTrends = (p: string) => /\/metrics\/(summary|trends)$/.test(p);
+    expect(metricsRequests.filter(summaryTrends)).toEqual([]);
+
+    // Scrolling each section into view requests its read, once.
+    await page.locator("#pipeline-quality-section").scrollIntoViewIfNeeded();
+    await page.locator("#trends-section").scrollIntoViewIfNeeded();
     await page.waitForLoadState("networkidle");
     expect(
-      metricsRequests.filter((p) => /\/metrics\/(summary|trends)$/.test(p)),
-    ).toEqual([]);
+      metricsRequests.filter((p) => p.endsWith("/metrics/summary")),
+    ).toHaveLength(1);
+    expect(
+      metricsRequests.filter((p) => p.endsWith("/metrics/trends")),
+    ).toHaveLength(1);
   });
 });

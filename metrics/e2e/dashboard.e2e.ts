@@ -742,6 +742,120 @@ test.describe("Dashboard — page load", () => {
     }
   });
 
+  test("public Pipeline Quality and Trends fill from the public routes with the switch on", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await page.route("**/chart.js**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/javascript",
+        body: "window.Chart = class Chart { constructor(ctx, config) { this.data = config && config.data; window.__publicChart = this; } destroy() {} update() {} }; Chart.defaults = {};",
+      }),
+    );
+    await page.goto(`${QUALITY_URL}/public/dashboard`, {
+      waitUntil: "networkidle",
+    });
+    await expect(page.locator("#ci-fix-avg")).toHaveText("1.1");
+    await expect(page.locator("#simplify-total")).toHaveText("15");
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (
+              window as unknown as {
+                __publicChart?: { data: { datasets: unknown[] } };
+              }
+            ).__publicChart?.data.datasets.length ?? 0,
+        ),
+      )
+      .toBeGreaterThanOrEqual(1);
+  });
+
+  test("public page reads summary and trends once and keeps the Tasks series after both sections scroll into view", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await page.route("**/chart.js**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/javascript",
+        body: "window.Chart = class Chart { constructor(ctx, config) { this.data = config && config.data; window.__publicChart = this; } destroy() {} update() {} }; Chart.defaults = {};",
+      }),
+    );
+    // Record every summary/trends read the page issues. Counted in the page at
+    // the fetch() call, so a lazy read triggered by an observer callback is
+    // recorded synchronously, before the barrier below resolves.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __readPaths: string[] };
+      w.__readPaths = [];
+      const orig = window.fetch.bind(window);
+      window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+        const raw =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.href
+              : input.url;
+        const path = new URL(raw, location.href).pathname;
+        if (/\/public\/metrics\/(summary|trends)$/.test(path)) {
+          w.__readPaths.push(path);
+        }
+        return orig(input, init);
+      };
+    });
+    // Waits for a fresh IntersectionObserver's first callback on the element.
+    // Observers are notified in creation order, so the page's own section
+    // observers have run (and issued any lazy read) by the time it resolves.
+    const observerBarrier = (selector: string) =>
+      page.evaluate(
+        (sel) =>
+          new Promise<void>((resolve) => {
+            const el = document.querySelector(sel);
+            if (!el) return resolve();
+            const io = new IntersectionObserver(() => {
+              io.disconnect();
+              resolve();
+            });
+            io.observe(el);
+          }),
+        selector,
+      );
+    const summaryRes = page.waitForResponse((r) =>
+      /\/public\/metrics\/summary(\?|$)/.test(r.url()),
+    );
+    const trendsRes = page.waitForResponse((r) =>
+      /\/public\/metrics\/trends(\?|$)/.test(r.url()),
+    );
+    await page.goto(`${QUALITY_URL}/public/dashboard`, {
+      waitUntil: "networkidle",
+    });
+    await summaryRes;
+    await trendsRes;
+    await page.locator("#pipeline-quality-section").scrollIntoViewIfNeeded();
+    await observerBarrier("#pipeline-quality-section");
+    await page.locator("#trends-section").scrollIntoViewIfNeeded();
+    await observerBarrier("#trends-section");
+    await page.waitForLoadState("networkidle");
+
+    const paths = await page.evaluate(
+      () => (window as unknown as { __readPaths: string[] }).__readPaths,
+    );
+    expect(paths.filter((p) => p.endsWith("/summary"))).toHaveLength(1);
+    expect(paths.filter((p) => p.endsWith("/trends"))).toHaveLength(1);
+    // The start-up chart (throughput series included) is the one on screen;
+    // a quality-only redraw would drop "Tasks".
+    const labels = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            __publicChart?: { data: { datasets: Array<{ label: string }> } };
+          }
+        ).__publicChart?.data.datasets.map((d) => d.label) ?? [],
+    );
+    expect(labels).toContain("Tasks");
+  });
+
   test("renders efficiency stats section", async ({ page }) => {
     await mockMetricsAPIs(page);
     await injectSessionCookie(page);
@@ -2799,7 +2913,141 @@ test.describe("Dashboard — Quality tab switch", () => {
     await expect(
       page.locator(".tab-link.active", { hasText: "Quality" }),
     ).toBeVisible();
+    // First paint makes no summary or trends request; each is read once, only
+    // when its section (Pipeline Quality, Trends) is scrolled into view.
     expect(operationsRequests).toEqual([]);
+    await page.locator("#pipeline-quality-section").scrollIntoViewIfNeeded();
+    await page.locator("#trends-section").scrollIntoViewIfNeeded();
+    await page.waitForLoadState("networkidle");
+    expect(
+      operationsRequests.filter((p) => p.endsWith("/summary")),
+    ).toHaveLength(1);
+    expect(
+      operationsRequests.filter((p) => p.endsWith("/trends")),
+    ).toHaveLength(1);
+  });
+
+  test("on: Pipeline Quality fills from recorded data and Trends draws a quality series once scrolled into view", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.route("**/chart.js**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/javascript",
+        body: "window.Chart = class Chart { constructor(ctx, config) { this.config = config; this.data = config && config.data; window.__qualityChart = this; } destroy() {} update() {} }; Chart.defaults = {};",
+      }),
+    );
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "domcontentloaded",
+    });
+    await page.locator("#pipeline-quality-section").scrollIntoViewIfNeeded();
+    await expect(page.locator("#ci-fix-avg")).toHaveText("1.1");
+    await expect(page.locator("#simplify-total")).toHaveText("15");
+    await expect(page.locator("#val-dry")).toHaveText("4");
+    await page.locator("#trends-section").scrollIntoViewIfNeeded();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (
+              window as unknown as {
+                __qualityChart?: { data: { datasets: unknown[] } };
+              }
+            ).__qualityChart?.data.datasets.length ?? 0,
+        ),
+      )
+      .toBeGreaterThanOrEqual(1);
+    const labels = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __qualityChart: { data: { datasets: Array<{ label: string }> } };
+        }
+      ).__qualityChart.data.datasets.map((d) => d.label),
+    );
+    expect(labels).not.toContain("Tasks");
+  });
+
+  test("on: with no data in range the figures show the placeholder and the chart its empty state, without a console error", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await page.route("**/metrics/summary**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          makeSummaryResponse({
+            avgFixAttempts: null,
+            simplifyTotalFixes: null,
+            simplifyTotalDry: null,
+            simplifyTotalDeadCode: null,
+            simplifyTotalNaming: null,
+            simplifyTotalComplexity: null,
+            simplifyTotalConsistency: null,
+          }),
+        ),
+      }),
+    );
+    await page.route("**/metrics/trends**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ data: { rows: [] }, meta: {} }),
+      }),
+    );
+    await injectSessionCookie(page);
+    const errors: string[] = [];
+    page.on("console", (m) => {
+      if (m.type() === "error") errors.push(m.text());
+    });
+    // Both reads are lazy: register the waits before navigating so a section
+    // already in view on load is still caught.
+    const summaryRes = page.waitForResponse((r) =>
+      r.url().includes("/metrics/summary"),
+    );
+    const trendsRes = page.waitForResponse((r) =>
+      r.url().includes("/metrics/trends"),
+    );
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await page.locator("#pipeline-quality-section").scrollIntoViewIfNeeded();
+    await summaryRes;
+    // The server renders "--" too; the bar width is only set once the
+    // summary response has been rendered.
+    await expect(page.locator("#bar-dry")).toHaveAttribute(
+      "style",
+      /width:\s*0%/,
+    );
+    await expect(page.locator("#ci-fix-avg")).toHaveText("--");
+    await expect(page.locator("#simplify-total")).toHaveText("--");
+    await expect(page.locator("#val-dry")).toHaveText("--");
+    await page.locator("#trends-section").scrollIntoViewIfNeeded();
+    await trendsRes;
+    // The empty state is text drawn on the canvas with no chart instance; the
+    // canvas stays blank until the trends response is processed.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const c = document.getElementById(
+            "trends-chart",
+          ) as HTMLCanvasElement | null;
+          const ctx = c?.getContext("2d");
+          if (!c || !ctx || c.width === 0 || c.height === 0) return false;
+          const px = ctx.getImageData(0, 0, c.width, c.height).data;
+          for (let i = 3; i < px.length; i += 4) if (px[i] !== 0) return true;
+          return false;
+        }),
+      )
+      .toBe(true);
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { trendsChart?: unknown }).trendsChart,
+      ),
+    ).toBeFalsy();
+    expect(errors).toEqual([]);
   });
 
   test("on: navigating Operations to Quality and back keeps each tab's content separate", async ({

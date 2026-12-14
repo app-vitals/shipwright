@@ -492,7 +492,7 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
       </section>`;
 
   const trendsSection = `      <!-- Trends -->
-      <section class="section" aria-label="Trends">
+      <section class="section" id="trends-section" aria-label="Trends">
         <div class="section-header">
           <h2 class="section-title">Trends</h2>
         </div>
