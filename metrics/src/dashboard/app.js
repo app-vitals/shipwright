@@ -595,6 +595,12 @@
             : null,
         ),
     },
+    // Quality tab only (authenticated route): the reviewers table.
+    reviewers: {
+      elId: "reviewers-section",
+      path: (q) => `/quality/reviewers?${q}`,
+      render: (res) => updateReviewers(res.data?.reviewers ?? []),
+    },
     coverage: {
       elId: "coverage-section",
       path: (q) => `/coverage?${q}`,
@@ -925,6 +931,45 @@
   }
 
   // ─── Update Feature Breakdown ────────────────────────────────────────────
+
+  const NOT_AVAILABLE = "not available";
+
+  // One array of cell texts per reviewer row. A null findingsPerPass or ratio
+  // (a reviewer that returned nothing) and ranWhenConfigured read "not
+  // available"; share upheld is shown as survived/returned.
+  function buildReviewerRows(reviewers) {
+    return (reviewers ?? []).map((r) => [
+      r.reviewerType,
+      r.findingsPerPass == null ? NOT_AVAILABLE : fmtNum(r.findingsPerPass),
+      r.shareUpheld?.ratio == null
+        ? NOT_AVAILABLE
+        : `${fmtInt(r.shareUpheld.survived)}/${fmtInt(r.shareUpheld.returned)}`,
+      fmtInt(r.caughtAlone),
+      fmtInt(r.alsoRaised),
+      r.ranWhenConfigured?.available ? fmtInt(r.ranWhenConfigured.value) : NOT_AVAILABLE,
+    ]);
+  }
+
+  function updateReviewers(reviewers) {
+    const tbody = document.getElementById("reviewers-tbody");
+    const emptyMsg = document.getElementById("reviewers-empty");
+    const content = document.getElementById("reviewers-content");
+    if (!tbody) return;
+    tbody.innerHTML = "";
+    const rows = buildReviewerRows(reviewers);
+    if (content) content.style.display = rows.length === 0 ? "none" : "";
+    if (emptyMsg) emptyMsg.style.display = rows.length === 0 ? "" : "none";
+    for (const cells of rows) {
+      const tr = document.createElement("tr");
+      cells.forEach((text, i) => {
+        const td = document.createElement("td");
+        td.textContent = text;
+        if (i === 0) td.className = "features-prefix";
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    }
+  }
 
   function updateFeatures(features) {
     const tbody = document.getElementById("features-tbody");
@@ -2581,6 +2626,7 @@
       buildExportHref,
       buildCoreUrls,
       buildSectionPath,
+      buildReviewerRows,
       fmtAsOfMeta,
       resolveTheme,
       nextTheme,

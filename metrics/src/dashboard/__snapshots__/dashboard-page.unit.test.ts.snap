@@ -1607,6 +1607,34 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs Quality tab snap
           <canvas id="trends-chart" aria-label="Pipeline trends chart"></canvas>
         </div>
       </section>
+
+      <!-- Reviewers -->
+      <section id="reviewers-section" class="section" aria-label="Reviewers" data-section="reviewers" data-state="idle" aria-busy="false" style="--section-min-height:240px">
+        <div class="section-header">
+          <h2 class="section-title">Reviewers</h2>
+        </div>
+        <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading reviewers…</div>
+        <div class="section-error" data-section-error role="alert" hidden>
+          <span>Reviewers: not available.</span>
+          <button type="button" class="section-retry" data-section-retry>Retry</button>
+        </div>
+        <div class="features-table-wrapper" id="reviewers-content">
+          <table class="features-table" id="reviewers-table">
+            <thead>
+              <tr>
+                <th>Reviewer<span class="info-icon" data-tooltip="Reviewer type that ran in the selected range" tabindex="0" aria-label="Reviewer type that ran in the selected range">i</span></th>
+                <th>Findings per pass<span class="info-icon" data-tooltip="Findings the reviewer returned, divided by the review passes it ran" tabindex="0" aria-label="Findings the reviewer returned, divided by the review passes it ran">i</span></th>
+                <th>Share upheld<span class="info-icon" data-tooltip="Findings that survived verification, out of findings returned" tabindex="0" aria-label="Findings that survived verification, out of findings returned">i</span></th>
+                <th>Caught alone<span class="info-icon" data-tooltip="Surviving findings only this reviewer raised" tabindex="0" aria-label="Surviving findings only this reviewer raised">i</span></th>
+                <th>Also raised by another<span class="info-icon" data-tooltip="Surviving findings another reviewer raised too" tabindex="0" aria-label="Surviving findings another reviewer raised too">i</span></th>
+                <th>Ran when configured<span class="info-icon" data-tooltip="Not available: the review summary does not carry it" tabindex="0" aria-label="Not available: the review summary does not carry it">i</span></th>
+              </tr>
+            </thead>
+            <tbody id="reviewers-tbody"></tbody>
+          </table>
+        </div>
+        <p id="reviewers-empty" class="empty-state" style="display:none">No review passes in this range</p>
+      </section>
     </main>
 
 

@@ -753,8 +753,11 @@ describe("renderDashboardPage — staged section markers", () => {
     );
   });
 
-  test("the Quality tab stages the feature table", () => {
-    expect(stagedKeys(renderDashboardPage(QUALITY_OPTS))).toEqual(["features"]);
+  test("the Quality tab stages the feature table and the reviewers table", () => {
+    expect(stagedKeys(renderDashboardPage(QUALITY_OPTS)).sort()).toEqual([
+      "features",
+      "reviewers",
+    ]);
   });
 
   test("summary KPIs, trends and summary-derived panels are not staged", () => {
@@ -1204,5 +1207,44 @@ describe("renderDashboardPage — Quality tab", () => {
     });
     expect(html).not.toContain('class="tab-bar"');
     expect(html).not.toContain('id="quality-tab"');
+  });
+});
+
+describe("renderDashboardPage — reviewers table", () => {
+  test("the Quality tab renders the reviewers table with its columns", () => {
+    const html = renderDashboardPage(QUALITY_OPTS);
+    const start = html.indexOf('id="reviewers-section"');
+    expect(start).toBeGreaterThan(-1);
+    const section = html.slice(start, html.indexOf("</section>", start));
+    expect(section).toContain('id="reviewers-tbody"');
+    for (const col of [
+      "Reviewer",
+      "Findings per pass",
+      "Share upheld",
+      "Caught alone",
+      "Also raised by another",
+      "Ran when configured",
+    ]) {
+      expect(section).toContain(col);
+    }
+    expect(section).toContain('id="reviewers-empty"');
+  });
+
+  test("a failed section says not available and offers retry", () => {
+    const html = renderDashboardPage(QUALITY_OPTS);
+    const start = html.indexOf('id="reviewers-section"');
+    const section = html.slice(start, html.indexOf("</section>", start));
+    expect(section).toContain("data-section-error");
+    expect(section).toContain("not available");
+    expect(section).toContain("data-section-retry");
+  });
+
+  test("Operations and the public page have no reviewers table", () => {
+    for (const opts of [PUBLIC_ON_OPTS, PUBLIC_OFF_OPTS]) {
+      expect(renderDashboardPage(opts)).not.toContain("reviewers-section");
+    }
+    expect(renderDashboardPage({ ...QUALITY_OPTS, tabs: undefined, activeTab: undefined })).not.toContain(
+      "reviewers-section",
+    );
   });
 });
