@@ -8,15 +8,20 @@
  * replaces its rows and a review at a new commit is a new pass, so each
  * stored pass counts once.
  *   - passes      ReviewerOutcome rows (one per reviewer per pass)
- *   - returned / survived / posted   sums of the outcome row counts
+ *   - returned    merged findings naming the reviewer
+ *   - survived    of those, findings not dropped by verification
+ *   - posted      of those, findings posted
+ * returned, survived and posted are counted from the findings, over only the
+ * passes where the reviewer has an outcome row, so survived <= returned for
+ * every reviewer. The stored outcome counts are not summed: older rows took
+ * returned from the raw response, a different unit from survived.
  *   - caughtAlone ReviewFinding rows whose `reviewers` is exactly this one
  *   - alsoRaised  ReviewFinding rows naming this reviewer and at least one
  *                 other (so a finding raised by two reviewers counts as
  *                 alsoRaised for both and caughtAlone for neither)
- * The finding counts cover every merged finding of the pass, whatever its
- * verification or posted state, because `returned` also counts everything the
- * reviewer returned. A reviewer with outcome rows but no findings reports
- * zero for both.
+ * caughtAlone and alsoRaised cover every merged finding of the pass, whatever
+ * its verification or posted state, the same footing as `returned`. A reviewer
+ * with outcome rows but no findings reports zero for all four.
  *
  * The range filters on createdAt (when the rows were first stored): `since`
  * inclusive, `until` exclusive. Scope: `accountId` (a string, including the
@@ -100,15 +105,19 @@ export class ReviewPassSummaryService implements ReviewPassSummaryServiceLike {
     if (where === null) return { reviewers: [] };
 
     const [outcomes, findings] = await this.prisma.$transaction([
-      this.prisma.reviewerOutcome.groupBy({
-        by: ["reviewerType"],
+      this.prisma.reviewerOutcome.findMany({
         where,
-        _count: { _all: true },
-        _sum: { returnedCount: true, survivedCount: true, postedCount: true },
+        select: { prRecordId: true, passKey: true, reviewerType: true },
       }),
       this.prisma.reviewFinding.findMany({
         where,
-        select: { reviewers: true },
+        select: {
+          prRecordId: true,
+          passKey: true,
+          reviewers: true,
+          verification: true,
+          posted: true,
+        },
       }),
     ]);
 
@@ -129,18 +138,26 @@ export class ReviewPassSummaryService implements ReviewPassSummaryServiceLike {
       }
       return e;
     };
+    // The passes each reviewer has an outcome row in: only those passes feed
+    // any of its counts, so a pass recorded without that reviewer's outcome
+    // contributes to neither returned nor survived.
+    const ranIn = new Set<string>();
+    const passKeyOf = (prRecordId: string, passKey: string, type: string) =>
+      JSON.stringify([prRecordId, passKey, type]);
     for (const o of outcomes) {
-      const e = entry(o.reviewerType);
-      e.passes = o._count._all;
-      e.returned = o._sum.returnedCount ?? 0;
-      e.survived = o._sum.survivedCount ?? 0;
-      e.posted = o._sum.postedCount ?? 0;
+      entry(o.reviewerType).passes += 1;
+      ranIn.add(passKeyOf(o.prRecordId, o.passKey, o.reviewerType));
     }
     for (const f of findings) {
       const distinct = [...new Set(f.reviewers)];
       for (const r of distinct) {
-        if (distinct.length === 1) entry(r).caughtAlone += 1;
-        else entry(r).alsoRaised += 1;
+        if (!ranIn.has(passKeyOf(f.prRecordId, f.passKey, r))) continue;
+        const e = entry(r);
+        e.returned += 1;
+        if (f.verification !== "dropped") e.survived += 1;
+        if (f.posted) e.posted += 1;
+        if (distinct.length === 1) e.caughtAlone += 1;
+        else e.alsoRaised += 1;
       }
     }
     return {
