@@ -100,6 +100,9 @@ describeOrSkip(
     });
 
     afterEach(async () => {
+      // Leftover VerificationCheck rows would block other integration
+      // files' task deleteMany() via VerificationCheck_taskId_fkey.
+      await prisma.verificationCheck.deleteMany();
       await prisma.$disconnect();
     });
 
