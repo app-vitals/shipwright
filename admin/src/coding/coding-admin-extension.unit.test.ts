@@ -44,6 +44,7 @@ describe("codingAdminExtension toolsTokenPolicy", () => {
         "GET /agents/{id}/work-queue allow",
         "GET /agents/{id}/dev-task-adherence allow",
         "GET /agents/all/cron-runs/dev-task-adherence deny",
+        "GET /agents/all/cron-runs/adherence-summary deny",
       ].sort(),
     );
   });
@@ -121,6 +122,7 @@ describe("codingAdminExtension", () => {
       codingAdminExtension,
     ]);
     expect(Object.keys(paths).sort()).toEqual([
+      "/agents/all/cron-runs/adherence-summary",
       "/agents/all/cron-runs/dev-task-adherence",
       "/agents/{id}/dev-task-adherence",
       "/agents/{id}/phase-methodology",

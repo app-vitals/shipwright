@@ -77,6 +77,20 @@ The prompt-audit tool consumes this through `fetchCommandAdherence` (`plugins/sh
 
 PR-side outcomes (review state mix, review/patch cycles, time to merge) are not served here — they are read-only aggregates over existing task-store `PullRequest` fields, exposed by the metrics service at `GET /metrics/pr-outcomes` (see [`docs/metrics.md`](https://github.com/app-vitals/shipwright/blob/main/docs/metrics.md)).
 
+### Adherence summary
+
+```
+GET /agents/all/cron-runs/adherence-summary?accountId=<id>&from=<iso>&to=<iso>
+```
+
+Summarised, account-scoped counterpart of the command step adherence report above (metrics-quality-tab 4.5). It returns no per-run rows; use the detailed report for those. The existing detailed route and its response are unchanged.
+
+- **Response:** `{ from, to, accountId, commands[], truncated? }`. `commands[]` has one entry per command in the order `dev-task`, `review`, `patch`: `command`, `runs` (task-bearing runs judged in the window), `adherentRuns` (runs that followed every measured, mandatory step) and `steps[]`.
+- **`steps[]` rows:** `stepNumber`, `title`, `proofKind` (`dispatch`, `apiCall`, `taskStoreState` or `unmeasured`), `followed`, `skipped` and `unmeasured` (runs where the step could not be measured). The three counts add up to `runs`.
+- **Bounded requests:** each command reads the window's task-store facts once in bulk, so the number of task-store requests does not grow with the number of runs. `truncated: true` (on a command and at the top level) means that read hit its page cap and some runs were scored unenriched.
+- **Authorisation:** an account caller is held to their own account (omitted `accountId` means their own; another account is refused with `403`). A platform admin may ask for any account, or every account by omitting `accountId`. The metrics service key (`platform.read`) is accepted and is trusted to pass the viewer's account. Tools tokens are denied. `404` when adherence reporting is not configured; `400` for a malformed `from`/`to`.
+- A dispatch proves a step started, not that it was done well. No skip reason is recorded.
+
 ---
 
 ## Cron run-now
