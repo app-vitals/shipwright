@@ -1646,7 +1646,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs Quality tab snap
       </section>
 
       <!-- Trends -->
-      <section class="section" aria-label="Trends">
+      <section class="section" id="trends-section" aria-label="Trends">
         <div class="section-header">
           <h2 class="section-title">Trends</h2>
         </div>
@@ -2627,7 +2627,7 @@ exports[`renderDashboardPage — cost efficiency removed readOnly page with the 
       </section>
 
       <!-- Trends -->
-      <section class="section" aria-label="Trends">
+      <section class="section" id="trends-section" aria-label="Trends">
         <div class="section-header">
           <h2 class="section-title">Trends</h2>
         </div>

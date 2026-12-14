@@ -1445,7 +1445,9 @@ describe("renderDashboardPage — adherence export button", () => {
 describe("renderDashboardPage — adherence section", () => {
   const section = (html: string) => {
     const start = html.indexOf('id="adherence-section"');
-    return start < 0 ? "" : html.slice(start, html.indexOf("</section>", start));
+    return start < 0
+      ? ""
+      : html.slice(start, html.indexOf("</section>", start));
   };
 
   test("the Quality tab renders one rate and one step table per command", () => {

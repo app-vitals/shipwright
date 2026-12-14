@@ -2799,7 +2799,102 @@ test.describe("Dashboard — Quality tab switch", () => {
     await expect(
       page.locator(".tab-link.active", { hasText: "Quality" }),
     ).toBeVisible();
+    // First paint makes no summary or trends request; each is read once, only
+    // when its section (Pipeline Quality, Trends) is scrolled into view.
     expect(operationsRequests).toEqual([]);
+    await page.locator("#pipeline-quality-section").scrollIntoViewIfNeeded();
+    await page.locator("#trends-section").scrollIntoViewIfNeeded();
+    await page.waitForLoadState("networkidle");
+    expect(
+      operationsRequests.filter((p) => p.endsWith("/summary")),
+    ).toHaveLength(1);
+    expect(
+      operationsRequests.filter((p) => p.endsWith("/trends")),
+    ).toHaveLength(1);
+  });
+
+  test("on: Pipeline Quality fills from recorded data and Trends draws a quality series once scrolled into view", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.route("**/chart.js**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/javascript",
+        body: "window.Chart = class Chart { constructor(ctx, config) { this.config = config; this.data = config && config.data; window.__qualityChart = this; } destroy() {} update() {} }; Chart.defaults = {};",
+      }),
+    );
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "domcontentloaded",
+    });
+    await page.locator("#pipeline-quality-section").scrollIntoViewIfNeeded();
+    await expect(page.locator("#ci-fix-avg")).toHaveText("1.1");
+    await expect(page.locator("#simplify-total")).toHaveText("15");
+    await expect(page.locator("#val-dry")).toHaveText("4");
+    await page.locator("#trends-section").scrollIntoViewIfNeeded();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (
+              window as unknown as {
+                __qualityChart?: { data: { datasets: unknown[] } };
+              }
+            ).__qualityChart?.data.datasets.length ?? 0,
+        ),
+      )
+      .toBeGreaterThanOrEqual(1);
+    const labels = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __qualityChart: { data: { datasets: Array<{ label: string }> } };
+        }
+      ).__qualityChart.data.datasets.map((d) => d.label),
+    );
+    expect(labels).not.toContain("Tasks");
+  });
+
+  test("on: with no data in range the figures show the placeholder and the chart its empty state, without a console error", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await page.route("**/metrics/summary**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          makeSummaryResponse({
+            avgFixAttempts: null,
+            simplifyTotalFixes: null,
+            simplifyTotalDry: null,
+            simplifyTotalDeadCode: null,
+            simplifyTotalNaming: null,
+            simplifyTotalComplexity: null,
+            simplifyTotalConsistency: null,
+          }),
+        ),
+      }),
+    );
+    await page.route("**/metrics/trends**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ data: { rows: [] }, meta: {} }),
+      }),
+    );
+    await injectSessionCookie(page);
+    const errors: string[] = [];
+    page.on("console", (m) => {
+      if (m.type() === "error") errors.push(m.text());
+    });
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await expect(page.locator("#ci-fix-avg")).toHaveText("--");
+    await expect(page.locator("#simplify-total")).toHaveText("--");
+    await expect(page.locator("#val-dry")).toHaveText("--");
+    expect(errors).toEqual([]);
   });
 
   test("on: navigating Operations to Quality and back keeps each tab's content separate", async ({

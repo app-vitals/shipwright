@@ -34,6 +34,7 @@ let buildQuery;
 let buildExportHref;
 let buildCoreUrls;
 let buildSectionPath;
+let buildQualityTrendSeries;
 let buildReviewerRows;
 let buildPerfectPrFigures;
 let buildPerfectPrTrend;
@@ -74,6 +75,7 @@ beforeAll(async () => {
     buildExportHref,
     buildCoreUrls,
     buildSectionPath,
+    buildQualityTrendSeries,
     buildReviewerRows,
     buildPerfectPrFigures,
     buildPerfectPrTrend,
@@ -1219,6 +1221,36 @@ describe("account param handling", () => {
       2,
     );
     expect(buildCoreUrls("/metrics", "30d", null)).toHaveLength(2);
+  });
+
+  test("Quality tab lazy sections read the existing summary and trends routes", () => {
+    expect(buildSectionPath("qualitySummary", "30d", "acct_1")).toBe(
+      "/summary?preset=30d&accountId=acct_1",
+    );
+    expect(buildSectionPath("qualityTrends", "30d", null)).toBe(
+      "/trends?preset=30d&groupBy=day",
+    );
+  });
+
+  test("buildQualityTrendSeries carries only quality series, never throughput", () => {
+    const rows = [
+      {
+        period: "2026-01-01",
+        tasksCompleted: 5,
+        ciGates: 4,
+        ciFirstPassCount: 3,
+        cleanFirstReviewClean: 2,
+        simplifyFixes: 7,
+      },
+    ];
+    const series = buildQualityTrendSeries(rows);
+    expect(series.map((s) => s.label)).toEqual([
+      "CI first pass",
+      "Clean first review",
+      "Simplify fixes",
+    ]);
+    expect(series.map((s) => s.values)).toEqual([[3], [2], [7]]);
+    expect(buildQualityTrendSeries([])).toEqual([]);
   });
 
   test("bootAccount: a selector marker resolving to all sends an explicit accountId=all", () => {
