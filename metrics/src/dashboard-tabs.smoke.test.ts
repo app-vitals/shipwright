@@ -5,11 +5,11 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { createMetricsApp } from "./api.ts";
+import { createMetricsApp, createPublicMetricsApp } from "./api.ts";
 import { createFixtureTaskStoreProvider } from "./fixtures/task-store-fixtures.ts";
 import { makeAccountsClientMock } from "./lib/test-helpers.ts";
 
-function makeApp() {
+function makeApp(qualityTabEnabled?: boolean) {
   return createMetricsApp(
     new Map(),
     makeAccountsClientMock(async () => []),
@@ -17,6 +17,7 @@ function makeApp() {
       provider: createFixtureTaskStoreProvider(),
       sessionSecret: "",
       dashboardDevAuth: true,
+      qualityTabEnabled,
     },
   );
 }
@@ -48,5 +49,67 @@ describe("/dashboard tab handling", () => {
       await makeApp().request("/dashboard?range=bogus")
     ).text();
     expect(body).toMatch(/class="date-btn active" data-range="today"/);
+  });
+});
+
+describe("/dashboard Quality tab switch", () => {
+  test("off: ?tab=quality renders Operations with no tab bar", async () => {
+    const res = await makeApp(false).request("/dashboard?tab=quality");
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain('id="kpi-tasks"');
+    expect(body).not.toContain('class="tab-bar"');
+    expect(body).not.toContain('id="quality-tab"');
+  });
+
+  test("off: Quality routes answer 404", async () => {
+    const app = makeApp(false);
+    for (const path of [
+      "/metrics/quality/status",
+      "/metrics/quality/anything",
+    ]) {
+      expect((await app.request(path)).status).toBe(404);
+    }
+  });
+
+  test("on: the bar has exactly two links and Operations is the default", async () => {
+    const body = await (await makeApp(true).request("/dashboard")).text();
+    const bar = /<nav class="tab-bar"[^>]*>(.*?)<\/nav>/s.exec(body)?.[1] ?? "";
+    expect([...bar.matchAll(/<a /g)]).toHaveLength(2);
+    expect(body).toContain('id="kpi-tasks"');
+  });
+
+  test("on: ?tab=quality renders Quality content and no Operations sections", async () => {
+    const res = await makeApp(true).request("/dashboard?tab=quality");
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain('id="quality-tab"');
+    expect(body).not.toContain('id="kpi-tasks"');
+    expect(body).not.toContain('id="trends-chart"');
+    expect(body).not.toContain('id="pipeline-quality-section"');
+    expect(body).toContain('window.__ACTIVE_TAB__ = "quality"');
+  });
+
+  test("on: the Quality guard route is served", async () => {
+    const res = await makeApp(true).request("/metrics/quality/status");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ enabled: true });
+  });
+
+  test("public dashboard never shows a tab bar, switch on or off", async () => {
+    for (const on of [false, true]) {
+      const app = createPublicMetricsApp(
+        createFixtureTaskStoreProvider(),
+        "",
+        undefined,
+        undefined,
+        on,
+      );
+      const body = await (
+        await app.request("/public/dashboard?tab=quality")
+      ).text();
+      expect(body).not.toContain('class="tab-bar"');
+      expect(body).not.toContain('id="quality-tab"');
+    }
   });
 });

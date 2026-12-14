@@ -32,6 +32,7 @@ import {
   getCacheTtlMs,
   getPublicMode,
   getPublicRepo,
+  getQualityTabEnabled,
   getTaskStoreAccountId,
   loadEnv,
   validatePublicModeEnv,
@@ -61,6 +62,8 @@ const cacheTtlMs = (() => {
     process.exit(1);
   }
 })();
+
+const qualityTabEnabled = getQualityTabEnabled();
 
 const mode = selectProviderMode(process.env);
 
@@ -105,6 +108,7 @@ if (mode === "fixtures") {
     dashboardDevAuth,
     basePath,
     sentryClient,
+    qualityTabEnabled,
   };
   // Fixtures carry no repo attribution, so a repo filter would empty the table.
   // Offline public mode reuses the unscoped fixture provider for a live preview.
@@ -154,6 +158,7 @@ if (mode === "fixtures") {
     dashboardDevAuth,
     basePath,
     sentryClient,
+    qualityTabEnabled,
   };
   // Repo-scoped provider for the public surface (same clients, repo injected).
   if (getPublicMode()) {
@@ -185,6 +190,7 @@ if (getPublicMode() && publicProvider) {
     basePath,
     undefined,
     sentryClient,
+    qualityTabEnabled,
   );
   metricsApp.route("/", publicApp);
   console.log(

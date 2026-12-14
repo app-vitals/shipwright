@@ -72,6 +72,7 @@ async function startServer(): Promise<void> {
       METRICS_E2E_PORT: String(APP_PORT),
       METRICS_E2E_BUDGET_PORT: String(BUDGET_PORT),
       METRICS_E2E_LONG_PORT: String(LONG_PORT),
+      METRICS_E2E_QUALITY_PORT: String(LONG_PORT + 1),
       METRICS_E2E_BUDGET_ANCHOR: anchor,
       SHIPWRIGHT_SESSION_SECRET: SESSION_SECRET,
     },

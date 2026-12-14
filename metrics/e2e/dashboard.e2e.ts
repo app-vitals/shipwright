@@ -2472,3 +2472,52 @@ test.describe("Dashboard — system crons outcome bar and no-coverage line", () 
     await expect(page.locator("#no-coverage-line")).toBeHidden();
   });
 });
+
+// ─── Dashboard — Quality tab switch ──────────────────────────────────────────
+//
+// The default server (3461) has the switch off; test-server.ts serves a second
+// app with it on at port 3464.
+
+test.describe("Dashboard — Quality tab switch", () => {
+  const QUALITY_URL = "http://localhost:3464";
+
+  test("off: ?tab=quality shows Operations and no tab bar", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await expect(page.locator(".tab-bar")).toHaveCount(0);
+    await expect(page.locator("#kpi-tasks")).toBeVisible();
+    await expect(page.locator("#quality-tab")).toHaveCount(0);
+  });
+
+  test("on: switching tabs shows Quality without Operations requests", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard`, { waitUntil: "networkidle" });
+    await expect(page.locator(".tab-bar a")).toHaveCount(2);
+    await expect(page.locator("#kpi-tasks")).toBeVisible();
+
+    const operationsRequests: string[] = [];
+    page.on("request", (req) => {
+      const path = new URL(req.url()).pathname;
+      if (/\/metrics\/(summary|trends)$/.test(path)) {
+        operationsRequests.push(path);
+      }
+    });
+    await page.locator(".tab-bar a", { hasText: "Quality" }).click();
+    await page.waitForLoadState("networkidle");
+    await expect(page).toHaveURL(/tab=quality/);
+    await expect(page.locator("#quality-tab")).toBeVisible();
+    await expect(page.locator("#kpi-tasks")).toHaveCount(0);
+    await expect(
+      page.locator(".tab-link.active", { hasText: "Quality" }),
+    ).toBeVisible();
+    expect(operationsRequests).toEqual([]);
+  });
+});
