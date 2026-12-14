@@ -1762,7 +1762,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs Quality tab snap
       <!-- Reviewers -->
       <section id="reviewers-section" class="section" aria-label="Reviewers" data-section="reviewers" data-state="idle" aria-busy="false" style="--section-min-height:240px">
         <div class="section-header">
-          <h2 class="section-title">Reviewers</h2>
+          <h2 class="section-title">Reviewers</h2><a class="export-btn" data-export="quality/reviewers" href="/metrics/export/quality/reviewers?preset=today" aria-label="Export reviewer findings as CSV" download>Export CSV</a>
         </div>
         <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading reviewers…</div>
         <div class="section-error" data-section-error role="alert" hidden>

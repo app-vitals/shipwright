@@ -1,0 +1,47 @@
+{
+  "first": {
+    "findings": [
+      {
+        "id": "f1",
+        "prRecordId": "p1",
+        "repo": "org/alpha",
+        "passKey": "commit:a"
+      },
+      {
+        "id": "f2",
+        "prRecordId": "p1",
+        "repo": "org/alpha",
+        "passKey": "commit:a"
+      }
+    ],
+    "nextCursor": "c1"
+  },
+  "c1": {
+    "findings": [
+      {
+        "id": "f3",
+        "prRecordId": "p2",
+        "repo": "org/alpha",
+        "passKey": "cycle:1"
+      },
+      {
+        "id": "f4",
+        "prRecordId": "p3",
+        "repo": "org/beta",
+        "passKey": "commit:b"
+      }
+    ],
+    "nextCursor": "c2"
+  },
+  "c2": {
+    "findings": [
+      {
+        "id": "f5",
+        "prRecordId": "p3",
+        "repo": "org/beta",
+        "passKey": "commit:c"
+      }
+    ],
+    "nextCursor": null
+  }
+}

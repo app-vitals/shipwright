@@ -295,6 +295,7 @@ const EXPORT_BUTTON_LABELS = {
   readiness: "Export readiness as CSV",
   "system-crons": "Export system crons as CSV",
   "quality/perfect-pr": "Export perfect PRs as CSV",
+  "quality/reviewers": "Export reviewer findings as CSV",
   "quality/plan": "Export back to the plan as CSV",
 } as const;
 
@@ -672,7 +673,7 @@ ${stageCardsMarkup()}
   const reviewersSection = `      <!-- Reviewers -->
       <section id="reviewers-section" class="section" aria-label="Reviewers" ${stagedAttrs("reviewers", 240)}>
         <div class="section-header">
-          <h2 class="section-title">Reviewers</h2>
+          <h2 class="section-title">Reviewers</h2>${exportButton("quality/reviewers")}
         </div>
         ${stagedStatus("reviewers", "Reviewers: not available.")}
         <div class="features-table-wrapper" id="reviewers-content">

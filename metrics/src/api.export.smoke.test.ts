@@ -45,7 +45,11 @@ function buildApp(
     accountId: ACC_A,
     role: "member",
   },
-  quality: { enabled?: boolean; prs?: unknown[] } = {},
+  quality: {
+    enabled?: boolean;
+    prs?: unknown[];
+    findings?: unknown[];
+  } = {},
 ) {
   const accounts = {
     ...makeAccountsClientMock(async () => []),
@@ -62,6 +66,17 @@ function buildApp(
       [],
       DATA.systemCrons,
       cronTasks,
+      undefined,
+      true,
+      undefined,
+      [],
+      2,
+      [],
+      undefined,
+      [],
+      [],
+      undefined,
+      (quality.findings ?? []) as never,
     ),
     admin,
     FixedClock(ANCHOR),
@@ -318,6 +333,98 @@ describe("quality export group", () => {
       })
     ).text();
     expect(text.split("\r\n")[0]).toBe(`account,${QUALITY_HEADER}`);
+    expect(new Set(dataLines(text).map((l) => l.split(",")[0]))).toEqual(
+      new Set([ACC_A, ACC_B]),
+    );
+  });
+});
+
+// ─── Reviewers findings export (metrics-quality-tab-6.4) ─────────────────────
+
+const REVIEWERS_PATH = "/metrics/export/quality/reviewers?preset=7d";
+const REVIEWERS_HEADER =
+  "repo,pr_number,pass,reviewers,verification,posted,file,line,title";
+
+function finding(accountId: string, n: number, title = `Finding ${n}`) {
+  return {
+    id: `f${accountId}${n}`,
+    accountId,
+    prRecordId: `q${accountId}${n}`,
+    repo: "org/shared",
+    passKey: "commit:abc",
+    reviewers: ["shipwright:code-reviewer", "example:security-reviewer"],
+    verification: "verified",
+    posted: true,
+    file: "src/a.ts",
+    line: 7,
+    title,
+    createdAt: "2026-06-09T00:00:00.000Z",
+  };
+}
+
+const FINDINGS = [
+  finding(ACC_A, 41),
+  finding(ACC_A, 42, "=SUM(1)"),
+  finding(ACC_B, 51),
+];
+
+function reviewersApp(enabled = true) {
+  return buildApp(DATA.tasks, DATA.cronTasks, undefined, {
+    enabled,
+    prs: QUALITY_PRS,
+    findings: FINDINGS,
+  });
+}
+
+describe("reviewers export group", () => {
+  test("switch on: header, own-account rows, formula-neutralised title", async () => {
+    const res = await reviewersApp().request(REVIEWERS_PATH, {
+      headers: await session(),
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/csv");
+    const disp = res.headers.get("content-disposition") ?? "";
+    expect(disp).toStartWith("attachment;");
+    expect(disp).toContain("reviewers");
+    const text = await res.text();
+    expect(text.split("\r\n")[0]).toBe(REVIEWERS_HEADER);
+    const lines = dataLines(text);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe(
+      "org/shared,41,commit:abc,shipwright:code-reviewer;example:security-reviewer,verified,true,src/a.ts,7,Finding 41",
+    );
+    expect(lines[1]?.endsWith(",'=SUM(1)")).toBe(true);
+  });
+
+  test("switch off: 404 for a session", async () => {
+    const res = await reviewersApp(false).request(REVIEWERS_PATH, {
+      headers: await session(),
+    });
+    expect(res.status).toBe(404);
+  });
+
+  test("bearer-only is refused", async () => {
+    const res = await reviewersApp().request(REVIEWERS_PATH, {
+      headers: { Authorization: `Bearer ${BEARER}` },
+    });
+    expect([401, 403]).toContain(res.status);
+  });
+
+  test("another account is 403 for a member", async () => {
+    const res = await reviewersApp().request(
+      `${REVIEWERS_PATH}&accountId=${ACC_B}`,
+      { headers: await session() },
+    );
+    expect(res.status).toBe(403);
+  });
+
+  test("admin all-accounts export prepends the account column", async () => {
+    const text = await (
+      await reviewersApp().request(REVIEWERS_PATH, {
+        headers: await session({ isAdmin: true }),
+      })
+    ).text();
+    expect(text.split("\r\n")[0]).toBe(`account,${REVIEWERS_HEADER}`);
     expect(new Set(dataLines(text).map((l) => l.split(",")[0]))).toEqual(
       new Set([ACC_A, ACC_B]),
     );

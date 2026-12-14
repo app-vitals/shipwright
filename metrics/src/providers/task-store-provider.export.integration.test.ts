@@ -12,11 +12,11 @@ import {
 import type { AdminMetricsClient } from "../lib/admin-metrics-client.ts";
 import type { CsvCell } from "../lib/csv.ts";
 import type { CoverageSnapshotRecord } from "../lib/task-store-client.ts";
+import { FixedClock } from "../lib/test-helpers.ts";
 import {
   type ExportGroup,
   QUALITY_EXPORT_COLUMNS,
 } from "../metrics-provider.ts";
-import { FixedClock } from "../lib/test-helpers.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
   CallCountingTaskStoreClient,
@@ -308,5 +308,114 @@ describe("TaskStoreProvider.exportRows quality/perfect-pr", () => {
     await collect(provider.exportRows("quality/perfect-pr", "30d", ACC_A));
     await collect(provider.exportRows("quality/perfect-pr", "30d", ACC_A));
     expect(counting.count("exportPrPages")).toBe(2);
+  });
+});
+
+// ─── Quality export: reviewers (metrics-quality-tab-6.4) ─────────────────────
+
+function rf(n: number, extra: Record<string, unknown> = {}) {
+  return {
+    id: `f${n}`,
+    accountId: ACC_A,
+    prRecordId: `q${n % 2 === 0 ? 2 : 1}`,
+    repo: "org/shared",
+    passKey: "commit:abc",
+    reviewers: ["a", "b"],
+    verification: "verified",
+    posted: n % 2 === 0,
+    file: null,
+    line: null,
+    title: `Finding ${n}`,
+    createdAt: `2026-06-09T0${n}:00:00.000Z`,
+    ...extra,
+  };
+}
+
+function buildReviewers(pageSize: number) {
+  const prs = [qpr(1), qpr(2)];
+  const findings = [
+    rf(1),
+    rf(2),
+    rf(3),
+    rf(4),
+    rf(5),
+    rf(6, { createdAt: "2026-01-01T00:00:00.000Z" }),
+    rf(7, { accountId: ACC_B }),
+    rf(8, { prRecordId: "unknown" }),
+  ];
+  const counting = new CallCountingTaskStoreClient(
+    new RecordedTaskStoreClient(
+      [],
+      prs as never,
+      [],
+      [],
+      [],
+      undefined,
+      true,
+      undefined,
+      [],
+      pageSize,
+      [],
+      undefined,
+      [],
+      [],
+      undefined,
+      findings as never,
+    ),
+  );
+  return {
+    counting,
+    provider: new TaskStoreProvider(
+      counting,
+      admin,
+      FixedClock(ANCHOR),
+      undefined,
+      60_000,
+    ),
+  };
+}
+
+describe("TaskStoreProvider.exportRows quality/reviewers", () => {
+  test("a multi-page read holds every in-range finding of the account exactly once", async () => {
+    const { provider, counting } = buildReviewers(2);
+    const rows = await collect(
+      provider.exportRows("quality/reviewers", "30d", ACC_A),
+    );
+    expect(rows.map((r) => r[8]).sort()).toEqual([
+      "Finding 1",
+      "Finding 2",
+      "Finding 3",
+      "Finding 4",
+      "Finding 5",
+      "Finding 8",
+    ]);
+    expect(counting.count("exportReviewFindingPages")).toBe(1);
+  });
+
+  test("rows follow the documented columns, resolving the PR number", async () => {
+    const { provider } = buildReviewers(2);
+    const rows = await collect(
+      provider.exportRows("quality/reviewers", "30d", ACC_A),
+    );
+    const cols = QUALITY_EXPORT_COLUMNS["quality/reviewers"];
+    const row = rows.find((r) => r[8] === "Finding 2") as CsvCell[];
+    expect(row).toHaveLength(cols.length);
+    const by = (c: string) => row[cols.indexOf(c)];
+    expect(by("repo")).toBe("org/shared");
+    expect(by("pr_number")).toBe(2);
+    expect(by("pass")).toBe("commit:abc");
+    expect(by("reviewers")).toBe("a;b");
+    expect(by("verification")).toBe("verified");
+    expect(by("posted")).toBe(true);
+    expect(by("file")).toBeNull();
+    const orphan = rows.find((r) => r[8] === "Finding 8") as CsvCell[];
+    expect(orphan[1]).toBeUndefined();
+  });
+
+  test("reads bypass the cache: a repeat export re-reads the store", async () => {
+    const { provider, counting } = buildReviewers(2);
+    await collect(provider.exportRows("quality/reviewers", "30d", ACC_A));
+    await collect(provider.exportRows("quality/reviewers", "30d", ACC_A));
+    expect(counting.count("exportReviewFindingPages")).toBe(2);
   });
 });

@@ -31,6 +31,7 @@ import { qualityPrAnchor } from "./perfect-pr.ts";
 
 type TaskSchema = components["schemas"]["Task"];
 type PullRequestSchema = components["schemas"]["PullRequest"];
+type ReviewFindingSchema = components["schemas"]["ReviewFinding"];
 
 /** Fields required on the generated Task schema that TaskRecord treats as optional. */
 type TaskOptionalOverrides = Pick<TaskSchema, "createdAt">;
@@ -393,6 +394,28 @@ const EXPORT_PR_KEYS = {
 export const EXPORT_PR_FIELDS = Object.keys(
   EXPORT_PR_KEYS,
 ) as (keyof typeof EXPORT_PR_KEYS)[];
+
+// ─── Reviewer findings export read (Quality tab export) ──────────────────────
+
+/**
+ * A review finding as GET /review-findings serves it. It carries the PR's
+ * record id (`prRecordId`), not its number: the export resolves the number
+ * from the PR pages.
+ */
+export type ReviewFindingRecord = Pick<
+  ReviewFindingSchema,
+  | "id"
+  | "prRecordId"
+  | "repo"
+  | "passKey"
+  | "reviewers"
+  | "verification"
+  | "posted"
+  | "file"
+  | "line"
+  | "title"
+  | "createdAt"
+>;
 
 /** A registered spec document (GET /documents?kind=spec) — what the stage route reads. */
 export interface SpecDocumentRecord {
@@ -803,6 +826,17 @@ export interface TaskStoreClient {
     accountId?: string;
     updatedSince?: string;
   }): AsyncIterable<ExportPrRecord[]>;
+  /**
+   * Export read of review findings: one store page at a time (cursor-walked),
+   * oldest first, never a cached read. `from` is inclusive and `to` exclusive
+   * (the store's `createdAt` window).
+   */
+  exportReviewFindingPages(params?: {
+    repo?: string;
+    accountId?: string;
+    from?: string;
+    to?: string;
+  }): AsyncIterable<ReviewFindingRecord[]>;
   /** Newest snapshot per repo (GET /coverage-snapshots/latest). */
   listLatestCoverage(params: {
     repo?: string;
@@ -953,6 +987,7 @@ type PageEnvelope<T> = {
   prs?: T[];
   snapshots?: T[];
   sessions?: T[];
+  findings?: T[];
 };
 
 /** Minimal `fetch` shape — injectable so the client is testable without
@@ -1116,6 +1151,36 @@ export class HttpTaskStoreClient implements TaskStoreClient {
         "Cache-Control": "no-cache",
       });
       const page = res.prs ?? [];
+      if (page.length > 0) yield page;
+      cursor = res.nextCursor ?? null;
+      if (cursor === null) return;
+    }
+  }
+
+  /** Review-finding counterpart of {@link exportPrPages}: one store page per yield. */
+  async *exportReviewFindingPages(
+    params: {
+      repo?: string;
+      accountId?: string;
+      from?: string;
+      to?: string;
+    } = {},
+  ): AsyncGenerator<ReviewFindingRecord[], void, undefined> {
+    let cursor: string | null = null;
+    for (let guard = 0; guard < 10_000; guard++) {
+      const qs = HttpTaskStoreClient.query({
+        repo: params.repo,
+        from: params.from,
+        to: params.to,
+        accountId: this.account(params.accountId),
+        limit: "500",
+        cursor: cursor ?? undefined,
+      });
+      const res: PageEnvelope<ReviewFindingRecord> = await this.fetch(
+        `/review-findings${qs}`,
+        { "Cache-Control": "no-cache" },
+      );
+      const page = res.findings ?? [];
       if (page.length > 0) yield page;
       cursor = res.nextCursor ?? null;
       if (cursor === null) return;
