@@ -14,6 +14,7 @@
  */
 
 import type { components } from "../../../admin/src/coding/task-store-types.ts";
+import { qualityPrAnchor } from "./perfect-pr.ts";
 
 // ─── Record types derived from the generated task-store schema ───────────────
 //
@@ -309,6 +310,52 @@ const STAGE_PR_KEYS = {
 export const STAGE_PR_FIELDS = Object.keys(
   STAGE_PR_KEYS,
 ) as (keyof typeof STAGE_PR_KEYS)[];
+
+// ─── Perfect-PR read (Quality tab) ───────────────────────────────────────────
+//
+// The perfect-PR route reads PRs with its own field list (the verdict, its
+// evaluation time and the derived strictPerfect), so the windowed PR read the
+// Operations tab uses gains no fields.
+
+export type QualityPrRecord = Pick<
+  PullRequestSchema,
+  "id" | "repo" | "prNumber" | "state"
+> &
+  Partial<
+    Pick<
+      PullRequestSchema,
+      | "origin"
+      | "createdAt"
+      | "mergedAt"
+      | "verdictOutcome"
+      | "verdictCommits"
+      | "verdictCi"
+      | "verdictReview"
+      | "verdictEvaluatedAt"
+      | "strictPerfect"
+    >
+  >;
+
+const QUALITY_PR_KEYS = {
+  id: true,
+  repo: true,
+  prNumber: true,
+  state: true,
+  origin: true,
+  createdAt: true,
+  mergedAt: true,
+  verdictOutcome: true,
+  verdictCommits: true,
+  verdictCi: true,
+  verdictReview: true,
+  verdictEvaluatedAt: true,
+  strictPerfect: true,
+} satisfies Record<keyof QualityPrRecord, true>;
+
+/** Every QualityPrRecord key — the `fields` for the perfect-PR read. */
+export const QUALITY_PR_FIELDS = Object.keys(
+  QUALITY_PR_KEYS,
+) as (keyof typeof QUALITY_PR_KEYS)[];
 
 /** A registered spec document (GET /documents?kind=spec) — what the stage route reads. */
 export interface SpecDocumentRecord {
@@ -715,6 +762,17 @@ export interface TaskStoreClient {
     repo?: string;
     accountId?: string;
   }): Promise<StagePrRecord[]>;
+  /**
+   * PRs whose verdict places them in [from, to] (GET /prs, every page, quality
+   * field list): merged PRs by merge time, closed-without-merge by the
+   * verdict's evaluation time.
+   */
+  listQualityPrs(params: {
+    from: string;
+    to: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<QualityPrRecord[]>;
   /** Registered specs (GET /documents?kind=spec), one request. */
   listSpecs(params?: AccountScope): Promise<SpecDocumentRecord[]>;
   /** Fleet readiness roll-up (GET /readiness/summary). */
@@ -1050,6 +1108,29 @@ export class HttpTaskStoreClient implements TaskStoreClient {
       (p) =>
         matchesRepo(p.repo, params.repo) &&
         inWindow(p.mergedAt ?? p.createdAt ?? null, params),
+    );
+  }
+
+  async listQualityPrs(params: {
+    from: string;
+    to: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<QualityPrRecord[]> {
+    const prs = await this.fetchAllPages<QualityPrRecord>(
+      "/prs",
+      "prs",
+      {
+        updatedSince: params.from,
+        repo: params.repo,
+        accountId: this.account(params.accountId),
+      },
+      QUALITY_PR_FIELDS,
+    );
+    return prs.filter(
+      (p) =>
+        matchesRepo(p.repo, params.repo) &&
+        inWindow(qualityPrAnchor(p), params),
     );
   }
 

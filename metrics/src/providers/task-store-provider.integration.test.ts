@@ -65,6 +65,10 @@ class CountingTaskStoreClient implements TaskStoreClient {
     return this.inner.listStagePrs(params);
   }
 
+  listQualityPrs(params: Parameters<TaskStoreClient["listQualityPrs"]>[0]) {
+    return this.inner.listQualityPrs(params);
+  }
+
   listSpecs(params?: Parameters<TaskStoreClient["listSpecs"]>[0]) {
     return this.inner.listSpecs(params);
   }
