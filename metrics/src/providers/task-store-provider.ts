@@ -716,33 +716,71 @@ export class TaskStoreProvider implements MetricsProvider {
     const win = resolveQueryRange(range, this.clock);
     const accountId = this.account;
     const repo = this.repo;
-    const [plannedTasks, prs, shippedTasks, allSpecs, editedAfterPlanning] =
-      await Promise.all([
-        this.cache.get(
-          readKey({
-            kind: "stageTasks",
-            ...win,
-            scope: repo ?? null,
-            account: accountId,
-          }),
-          () => this.taskStore.listStageTasks({ ...win, repo, accountId }),
-        ),
-        this.cache.get(
-          readKey({
-            kind: "stagePrs",
-            ...win,
-            scope: repo ?? null,
-            account: accountId,
-          }),
-          () => this.taskStore.listStagePrs({ ...win, repo, accountId }),
-        ),
-        this.tasks(win),
-        this.cache.get(
-          readKey({ kind: "specs", scope: this.accountScope }),
-          () => this.taskStore.listSpecs(this.scope()),
-        ),
-        this.editedAfterPlanningCount(win, repo),
-      ]);
+    const until = new Date(new Date(win.to).getTime() + 1).toISOString();
+    const [
+      plannedTasks,
+      prs,
+      shippedTasks,
+      allSpecs,
+      checks,
+      editedAfterPlanning,
+    ] = await Promise.all([
+      this.cache.get(
+        readKey({
+          kind: "stageTasks",
+          ...win,
+          scope: repo ?? null,
+          account: accountId,
+        }),
+        () => this.taskStore.listStageTasks({ ...win, repo, accountId }),
+      ),
+      this.cache.get(
+        readKey({
+          kind: "stagePrs",
+          ...win,
+          scope: repo ?? null,
+          account: accountId,
+        }),
+        () => this.taskStore.listStagePrs({ ...win, repo, accountId }),
+      ),
+      this.tasks(win),
+      this.cache.get(readKey({ kind: "specs", scope: this.accountScope }), () =>
+        this.taskStore.listSpecs(this.scope()),
+      ),
+      // One summary request for the window; a failure leaves the number not
+      // available rather than failing the whole section. The summary has no
+      // repo filter (account-wide only), so a repo-scoped provider skips it:
+      // account-wide counts must not sit beside repo-scoped numbers.
+      repo
+        ? null
+        : this.cache
+            .get(
+              readKey({
+                kind: "verificationCheckSummary",
+                since: win.from,
+                until,
+                account: accountId,
+              }),
+              () =>
+                this.taskStore.getVerificationCheckSummary({
+                  from: win.from,
+                  to: until,
+                  ...this.scope(),
+                }),
+            )
+            .then((r) => r.checks)
+            .catch((err: unknown) => {
+              console.warn(
+                "[metrics] stages: verification check summary unavailable",
+                {
+                  event: "stages_verification_summary_read_failed",
+                  error: err instanceof Error ? err.message : String(err),
+                },
+              );
+              return null;
+            }),
+      this.editedAfterPlanningCount(win, repo),
+    ]);
     const specs = repo ? allSpecs.filter((s) => s.repo === repo) : allSpecs;
     return {
       from: win.from,
@@ -752,6 +790,7 @@ export class TaskStoreProvider implements MetricsProvider {
         plannedTasks,
         prs,
         shippedTasks,
+        verificationChecks: checks,
         from: win.from,
         to: win.to,
         editedAfterPlanning,

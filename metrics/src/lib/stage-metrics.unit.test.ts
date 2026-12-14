@@ -118,8 +118,29 @@ describe("computeStageNumbers", () => {
   test("numbers needing new summaries are always null", () => {
     const n = computeStageNumbers({ ...base, plannedTasks: [task({})] });
     expect(n.planSession.editedAfterPlanning.value).toBeNull();
-    expect(n.devTask.verificationChecks.value).toBeNull();
     expect(n.review.findingsPerReview.value).toBeNull();
+  });
+
+  test("verification checks: passed over run; skipped/timed-out excluded; missing or empty is null", () => {
+    const rows = [
+      { checkName: "unit", status: "ran_passed", count: 3 },
+      { checkName: "unit", status: "ran_failed", count: 1 },
+      { checkName: "e2e", status: "skipped", count: 9 },
+      { checkName: "e2e", status: "timed_out", count: 9 },
+    ] as const;
+    const n = computeStageNumbers({ ...base, verificationChecks: rows });
+    expect(n.devTask.verificationChecks).toMatchObject({
+      value: 0.75,
+      numerator: 3,
+      denominator: 4,
+    });
+    for (const v of [undefined, null, [], [rows[2]]]) {
+      const x = computeStageNumbers({
+        ...base,
+        verificationChecks: v as never,
+      });
+      expect(x.devTask.verificationChecks.value).toBeNull();
+    }
   });
 
   test("plan and dev numbers", () => {
