@@ -13,7 +13,8 @@ Chart-only removal of the opt-in post-install/post-upgrade agent reconcile hook,
 - **Breaking change:** PR title `feat(chart)!: ...`; PR body carries the release-note line from the addendum.
 
 ### Findings
-- Admin Deployment has no readiness probe on `main` (`admin-deployment.yaml`), so the addendum's "keep the probe" has nothing to keep. Decided (Dan): no probe work; this PR must not add or remove admin probes.
+- The admin Deployment already has a readiness probe on `main`: `admin-deployment.yaml` only includes the `agent-platform.admin.deployment` library template (so grepping the file finds nothing), and `charts/shipwright/tests/admin_workload_test.yaml` (lines ~22-42) asserts it (`/health/ready`, port 3001, `successThreshold: 2`). This PR must not touch it; the identical-render diff plus that existing test cover it. Decided (Dan): no probe work in scope.
+- Do not remove the cert-manager bootstrap hook Job (`cert-manager-bootstrap-job.yaml`, CNH-7.1; referenced in `_helpers.tpl` ~709 and `docs/deploy-kubernetes-addons.md` ~379). It is a separate post-install/post-upgrade hook and must stay, so do not widen greps for "post-upgrade hook" into it; only `agent-reconcile-job.yaml` and its references go.
 
 ### Tasks
 | Task | Depends on | HITL |
@@ -25,4 +26,4 @@ Removes a value key; schema disallows unknown keys, so consumers with the key (e
 
 ### Decision Log
 - perAgent migration: rewrite as manual `POST /agents/reconcile` flow (Dan).
-- Admin readiness probe: not in scope; absent on main (Dan).
+- Admin readiness probe: exists on main (rendered by the library chart, asserted in `admin_workload_test.yaml`); not in scope, this PR must not touch it (Dan).
