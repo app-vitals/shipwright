@@ -8,6 +8,7 @@
  * No HogQL string ever crosses the handler↔provider boundary.
  */
 
+import type { AdherenceSummary } from "./lib/admin-metrics-client.ts";
 import type { CsvCell } from "./lib/csv.ts";
 import type { PerfectPrResult } from "./lib/perfect-pr.ts";
 import type { StageNumbers } from "./lib/stage-metrics.ts";
@@ -332,4 +333,15 @@ export interface MetricsProvider {
     range: QueryDateRange,
     account?: string | null,
   ): Promise<ReviewPassSummaryRecord>;
+  /**
+   * Adherence summary (metrics-quality-tab 5.8), the admin service's
+   * GET /agents/all/cron-runs/adherence-summary passed through over `range`
+   * for the account in scope. Throws AdminMetricsClientError when the admin
+   * call fails. Optional: the /metrics/quality/adherence route answers 501
+   * when a provider lacks it.
+   */
+  adherenceSummary?(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<AdherenceSummary>;
 }

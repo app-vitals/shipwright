@@ -7,17 +7,16 @@
  * to it without a declaration fails too.
  */
 
-import { describe, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import {
   assertRoutesAuthenticated,
   type PublicRoute,
 } from "@app-vitals/agent-lib/route-auth-sweep";
-import { expect } from "bun:test";
 import { createMetricsApp, createPublicMetricsApp } from "./api.ts";
 import { parseApiKeys } from "./lib/api-auth.ts";
-import { EXPORT_GROUPS, QUALITY_EXPORT_GROUPS } from "./metrics-provider.ts";
 import { makeAccountsClientMock } from "./lib/test-helpers.ts";
 import type { MetricsProvider } from "./metrics-provider.ts";
+import { EXPORT_GROUPS, QUALITY_EXPORT_GROUPS } from "./metrics-provider.ts";
 
 /** A provider that fails the test if an unauthenticated request reaches it. */
 const unreachableProvider: MetricsProvider = {
@@ -86,6 +85,11 @@ describe("metrics route authentication sweep", () => {
     expect(
       app.routes.some(
         (r) => r.method === "GET" && r.path === "/metrics/quality/reviewers",
+      ),
+    ).toBe(true);
+    expect(
+      app.routes.some(
+        (r) => r.method === "GET" && r.path === "/metrics/quality/adherence",
       ),
     ).toBe(true);
     await assertRoutesAuthenticated(app, {

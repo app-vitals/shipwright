@@ -161,3 +161,55 @@ describe("HttpAdminMetricsClient default fetch", () => {
     expect(client).toBeInstanceOf(HttpAdminMetricsClient);
   });
 });
+
+describe("HttpAdminMetricsClient adherenceSummary", () => {
+  const summary = {
+    from: "2026-06-01T07:00:00.000Z",
+    to: "2026-06-08T06:59:59.999Z",
+    accountId: "acct-1",
+    commands: [],
+  };
+
+  test("calls the adherence summary route with the window and account, Bearer-authed", async () => {
+    const seen: { url: string; auth?: string }[] = [];
+    const fetch: FetchLike = async (input, init) => {
+      seen.push({ url: input, auth: init?.headers?.Authorization });
+      return {
+        ok: true,
+        status: 200,
+        text: async () => "",
+        json: async () => summary,
+      };
+    };
+    const client = new HttpAdminMetricsClient("http://admin", "svc-key", fetch);
+
+    const got = await client.adherenceSummary({
+      from: summary.from,
+      to: summary.to,
+      accountId: "acct-1",
+    });
+
+    expect(got).toEqual(summary);
+    const url = new URL(seen[0]?.url ?? "");
+    expect(url.pathname).toBe("/agents/all/cron-runs/adherence-summary");
+    expect(url.searchParams.get("from")).toBe(summary.from);
+    expect(url.searchParams.get("to")).toBe(summary.to);
+    expect(url.searchParams.get("accountId")).toBe("acct-1");
+    expect(seen[0]?.auth).toBe("Bearer svc-key");
+  });
+
+  test("omits accountId when none is given", async () => {
+    const { fetch, calls } = jsonFetch(summary);
+    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
+    await client.adherenceSummary({ from: "a", to: "b" });
+    expect(calls[0]).not.toContain("accountId");
+  });
+
+  test("throws a typed error on a non-2xx response", async () => {
+    const { fetch } = failingFetch(403, "forbidden");
+    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
+    await expect(client.adherenceSummary({})).rejects.toBeInstanceOf(
+      AdminMetricsClientError,
+    );
+  });
+});

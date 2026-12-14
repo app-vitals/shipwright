@@ -46,6 +46,9 @@ afterAll(() => standIn.stop());
 function build(principal: { accountId: string; role: "owner" | "member" }) {
   const platformCalls: Array<{ method: string; accountId?: string }> = [];
   const admin: AdminMetricsClient = {
+    adherenceSummary: async () => {
+      throw new Error("adherence summary is not read here");
+    },
     cronRunTokenStats: async (p) => {
       platformCalls.push({ method: "cron", accountId: p.accountId });
       return {

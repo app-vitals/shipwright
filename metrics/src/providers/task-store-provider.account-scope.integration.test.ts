@@ -9,6 +9,10 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  type StandIn,
+  startTaskStoreStandIn,
+} from "../fixtures/task-store-standin.ts";
 import type {
   AdminMetricsClient,
   CronRunTokenStats,
@@ -18,10 +22,6 @@ import {
   HttpTaskStoreClient,
 } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
-import {
-  type StandIn,
-  startTaskStoreStandIn,
-} from "../fixtures/task-store-standin.ts";
 import type { MetricTable } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 
@@ -41,6 +41,9 @@ afterAll(() => standIn.stop());
 function capturingAdmin() {
   const calls: Array<{ method: string; params: unknown }> = [];
   const client: AdminMetricsClient = {
+    adherenceSummary: async () => {
+      throw new Error("adherence summary is not read here");
+    },
     cronRunTokenStats: async (params) => {
       calls.push({ method: "cronRunTokenStats", params });
       return {

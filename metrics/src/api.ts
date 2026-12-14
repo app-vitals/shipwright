@@ -32,6 +32,7 @@ import {
   AccountsClientError,
   type PrincipalRecord,
 } from "./lib/accounts-client.ts";
+import { AdminMetricsClientError } from "./lib/admin-metrics-client.ts";
 import {
   ACCOUNT_COOKIE,
   AccountSelectionError,
@@ -60,6 +61,7 @@ import type {
   TrendsGroupBy,
 } from "./metrics-provider.ts";
 import {
+  AdherenceResultSchema,
   BackToThePlanResultSchema,
   CoverageResultSchema,
   DateRangeQuerySchema,
@@ -449,6 +451,41 @@ const readinessRoute = createRoute({
     },
     501: {
       description: "Provider does not support readiness",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+const adherenceRoute = createRoute({
+  method: "get",
+  path: "/metrics/quality/adherence",
+  summary: "Quality tab: skill adherence summary",
+  description:
+    'The admin service\'s summarised adherence report passed through: per command (dev-task, review, patch) the judged `runs`, `adherentRuns` and per required step the `followed`, `skipped` and `unmeasured` counts. Scoped to the picker\'s account via `accountId`. Range is `preset` or `from`/`to` (the end day is included). Answers 502 `{ error: "adherence not available" }` when the admin call fails, so the page can show "not available". Authenticated only; 404 while the Quality tab is off.',
+  request: { query: DateRangeQuerySchema },
+  responses: {
+    200: {
+      description: "Adherence summary",
+      content: { "application/json": { schema: AdherenceResultSchema } },
+    },
+    400: {
+      description: "Invalid parameters",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    500: {
+      description: "Query error",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    501: {
+      description: "Provider does not support the adherence summary",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    502: {
+      description: "Adherence not available (the admin call failed)",
       content: { "application/json": { schema: ErrorSchema } },
     },
   },
@@ -1125,6 +1162,48 @@ function makeReviewersHandler(
   };
 }
 
+// ─── /metrics/quality/adherence (metrics-quality-tab 5.8) ─────────────────
+
+function makeAdherenceHandler(
+  provider: MetricsProvider,
+): AppHandler<typeof adherenceRoute> {
+  return async (c) => {
+    const { preset, from, to } = c.req.valid("query");
+
+    if ((from && !to) || (!from && to)) {
+      return c.json({ error: "custom range requires both from and to" }, 400);
+    }
+    if (from && to) {
+      const rangeError = validateCustomRange(from, to);
+      if (rangeError) return c.json({ error: rangeError }, 400);
+    }
+    const summary = scoped(provider, c).adherenceSummary;
+    if (!summary) {
+      return c.json({ error: "adherence summary not supported" }, 501);
+    }
+
+    const startMs = Date.now();
+    try {
+      const result = await summary(resolveDateRange(preset, from, to));
+      return c.json(
+        wrapResponse(result, {
+          dateRange: resolveDateRangeForMeta(preset, from, to),
+          generatedAt: new Date().toISOString(),
+          queryTimeMs: Date.now() - startMs,
+          ...accountMeta(c),
+        }),
+        200,
+      );
+    } catch (err) {
+      if (err instanceof AdminMetricsClientError) {
+        console.error(`[metrics] adherence summary failed: ${err.message}`);
+        return c.json({ error: "adherence not available" }, 502);
+      }
+      return handleQueryError(c, err);
+    }
+  };
+}
+
 // ─── /metrics/merged-prs (POM-2.1) ────────────────────────────────────────
 
 const ORIGIN_KEYS = [
@@ -1406,6 +1485,7 @@ function scoped(
     readiness,
     readinessCatalogue,
     reviewPassSummary,
+    adherenceSummary,
     backToThePlan,
   } = provider;
   return {
@@ -1427,6 +1507,9 @@ function scoped(
     reviewPassSummary:
       reviewPassSummary &&
       ((range) => reviewPassSummary.call(provider, range, account)),
+    adherenceSummary:
+      adherenceSummary &&
+      ((range) => adherenceSummary.call(provider, range, account)),
   };
 }
 
@@ -1645,6 +1728,12 @@ export function createMetricsApp(
       reviewersRoute,
       metricsPolicy,
       makeReviewersHandler(provider),
+    );
+    registerWithAuthz(
+      app,
+      adherenceRoute,
+      metricsPolicy,
+      makeAdherenceHandler(provider),
     );
     registerWithAuthz(
       app,

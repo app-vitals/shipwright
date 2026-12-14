@@ -13,6 +13,7 @@
  */
 
 import {
+  type AdherenceSummary,
   type AdminMetricsClient,
   AdminMetricsClientError,
   type CronRunTokenStats,
@@ -630,10 +631,22 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
 // ─── Admin metrics double ─────────────────────────────────────────────────────
 
 export class RecordedAdminMetricsClient implements AdminMetricsClient {
-  constructor(private readonly cron: CronRunTokenStats) {}
+  constructor(
+    private readonly cron: CronRunTokenStats,
+    private readonly adherence: AdherenceSummary = {
+      from: null,
+      to: null,
+      accountId: null,
+      commands: [],
+    },
+  ) {}
 
   async cronRunTokenStats(): Promise<CronRunTokenStats> {
     return this.cron;
+  }
+
+  async adherenceSummary(): Promise<AdherenceSummary> {
+    return this.adherence;
   }
 }
 
@@ -642,6 +655,10 @@ export class RecordedAdminMetricsClient implements AdminMetricsClient {
 export class FaultingCronAdminMetricsClient implements AdminMetricsClient {
   async cronRunTokenStats(): Promise<CronRunTokenStats> {
     throw new AdminMetricsClientError(500, "cron stats endpoint failed");
+  }
+
+  async adherenceSummary(): Promise<AdherenceSummary> {
+    throw new AdminMetricsClientError(500, "adherence endpoint failed");
   }
 }
 

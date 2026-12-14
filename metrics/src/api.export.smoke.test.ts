@@ -33,6 +33,9 @@ const GROUPS = [
 ] as const;
 
 const admin: AdminMetricsClient = {
+  adherenceSummary: async () => {
+    throw new Error("adherence summary is not read here");
+  },
   cronRunTokenStats: async () => {
     throw new Error("export must not read cron-run stats");
   },
