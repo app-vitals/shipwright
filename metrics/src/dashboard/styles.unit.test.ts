@@ -93,3 +93,21 @@ describe("system-cron outcome bar", () => {
     }
   });
 });
+
+describe("perfect-PR trend chart", () => {
+  it("colours series and markers from palette variables only", () => {
+    for (const sel of [
+      ".pp-series-perfect",
+      ".pp-series-missed",
+      ".pp-release",
+    ]) {
+      const body = ruleBody(sel);
+      expect(body).toMatch(/var\(--[a-z-]+\)/);
+      expect(body).not.toMatch(/#[0-9a-fA-F]{3,8}|rgb\(/);
+    }
+  });
+
+  it("draws the missed series dashed so colour is not the only cue", () => {
+    expect(ruleBody(".pp-series-missed")).toMatch(/stroke-dasharray/);
+  });
+});

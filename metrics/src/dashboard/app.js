@@ -595,6 +595,12 @@
             : null,
         ),
     },
+    // Quality tab only (authenticated route): the perfect-PR section.
+    perfectPr: {
+      elId: "perfect-pr-section",
+      path: (q) => `/quality/perfect-pr?${q}`,
+      render: (res) => updatePerfectPr(res),
+    },
     // Quality tab only (authenticated route): the reviewers table.
     reviewers: {
       elId: "reviewers-section",
@@ -2515,6 +2521,255 @@
     if (empty) empty.style.display = plans.length === 0 ? "" : "none";
   }
 
+  // ─── Perfect PR ──────────────────────────────────────────────────────────
+
+  const PERFECT_PR_PARTS = [
+    ["commits", "Commits"],
+    ["ci", "CI"],
+    ["review", "Review"],
+  ];
+
+  // Pure: every figure as text. Rates show numerator and denominator (the
+  // percentage is an addition); unknown is its own column, never in the rate.
+  function buildPerfectPrFigures(data) {
+    const h = data?.headline;
+    return {
+      headline: fmtPlanRate({ pass: h?.perfect, known: h?.final }),
+      parts: PERFECT_PR_PARTS.map(([key, label]) => {
+        const p = data?.parts?.[key];
+        return {
+          key,
+          label,
+          rate: fmtPlanRate({
+            pass: p?.pass ?? 0,
+            known: (p?.pass ?? 0) + (p?.miss ?? 0),
+          }),
+          unknown: String(p?.unknown ?? 0),
+        };
+      }),
+      blank: String(data?.blank ?? 0),
+      closedWithoutMerge: String(data?.closedWithoutMerge ?? 0),
+      strict: fmtPlanRate({
+        pass: data?.strict?.perfect,
+        known: data?.strict?.known,
+      }),
+      strictNote:
+        "Not yet known: PRs whose 30 days have not elapsed are left out; strict counts known-perfect out of PRs with a known 30-day outcome.",
+    };
+  }
+
+  const PP_CHART = { width: 640, height: 260, l: 40, r: 76, t: 18, b: 34 };
+
+  // Pure: the weekly trend chart as geometry. Two series that differ by dash
+  // and marker shape (and carry direct end labels), so colour is never the
+  // only cue; release markers only for releases inside the plotted weeks.
+  function buildPerfectPrTrend(trend) {
+    const weeks = trend?.weeks ?? [];
+    const { width, height, l, r, t, b } = PP_CHART;
+    if (weeks.length === 0)
+      return { empty: true, series: [], releases: [], rows: [] };
+    const plotW = width - l - r;
+    const plotH = height - t - b;
+    const max = Math.max(1, ...weeks.flatMap((w) => [w.perfect, w.missed]));
+    const xAt = (i) =>
+      weeks.length === 1 ? l + plotW / 2 : l + (plotW * i) / (weeks.length - 1);
+    const yAt = (v) => t + plotH - (v / max) * plotH;
+    const mk = (key, label, cls, dashed, marker) => {
+      const points = weeks.map((w, i) => ({
+        week: w.week,
+        value: w[key],
+        x: xAt(i),
+        y: yAt(w[key]),
+      }));
+      return {
+        key,
+        label,
+        cls,
+        dashed,
+        marker,
+        points,
+        path: points
+          .map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+          .join(" "),
+      };
+    };
+    const t0 = Date.parse(weeks[0].week);
+    const t1 = Date.parse(weeks[weeks.length - 1].week);
+    const releases = [];
+    for (const rel of trend?.releases ?? []) {
+      const at = Date.parse(rel.firstSeenAt);
+      if (!(at >= t0)) continue;
+      const frac = t1 > t0 ? Math.min(1, (at - t0) / (t1 - t0)) : 0.5;
+      releases.push({ version: rel.version, x: l + plotW * frac });
+    }
+    return {
+      empty: false,
+      width,
+      height,
+      plot: { l, t, w: plotW, h: plotH },
+      max,
+      series: [
+        mk("perfect", "Perfect", "pp-series-perfect", false, "circle"),
+        mk("missed", "Missed", "pp-series-missed", true, "square"),
+      ],
+      releases,
+      rows: weeks.map((w) => [
+        w.week,
+        String(w.perfect),
+        String(w.missed),
+        String(w.final),
+        String(w.blank),
+        String(w.closedWithoutMerge),
+      ]),
+      ariaLabel: `Perfect and missed PRs per week over ${weeks.length} ${weeks.length === 1 ? "week" : "weeks"}; the weekly data table lists every value`,
+    };
+  }
+
+  function svgEl(name, attrs, text) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [k, v] of Object.entries(attrs ?? {}))
+      el.setAttribute(k, String(v));
+    if (text != null) el.textContent = text;
+    return el;
+  }
+
+  function renderPerfectPrChart(container, model) {
+    container.innerHTML = "";
+    if (model.empty) return;
+    const { l, t, w, h } = model.plot;
+    const svg = svgEl("svg", {
+      viewBox: `0 0 ${model.width} ${model.height}`,
+      class: "pp-chart",
+      role: "img",
+      "aria-label": model.ariaLabel,
+    });
+    svg.appendChild(
+      svgEl("line", {
+        class: "pp-axis",
+        x1: l,
+        y1: t + h,
+        x2: l + w,
+        y2: t + h,
+      }),
+    );
+    svg.appendChild(
+      svgEl("line", { class: "pp-axis", x1: l, y1: t, x2: l, y2: t + h }),
+    );
+    svg.appendChild(
+      svgEl(
+        "text",
+        { class: "pp-tick", x: l - 6, y: t + 4, "text-anchor": "end" },
+        String(model.max),
+      ),
+    );
+    svg.appendChild(
+      svgEl(
+        "text",
+        { class: "pp-tick", x: l - 6, y: t + h, "text-anchor": "end" },
+        "0",
+      ),
+    );
+    const first = model.series[0].points;
+    for (const i of new Set([0, first.length - 1])) {
+      svg.appendChild(
+        svgEl(
+          "text",
+          {
+            class: "pp-tick",
+            x: first[i].x,
+            y: t + h + 16,
+            "text-anchor": i === 0 && first.length > 1 ? "start" : "middle",
+          },
+          first[i].week,
+        ),
+      );
+    }
+    for (const rel of model.releases) {
+      const g = svgEl("g", {
+        class: "pp-release",
+        "data-release": rel.version,
+      });
+      g.appendChild(svgEl("line", { x1: rel.x, y1: t, x2: rel.x, y2: t + h }));
+      g.appendChild(svgEl("text", { x: rel.x + 3, y: t + 10 }, rel.version));
+      svg.appendChild(g);
+    }
+    for (const s of model.series) {
+      const g = svgEl("g", { class: s.cls, "data-series": s.key });
+      g.appendChild(svgEl("path", { class: "pp-line", d: s.path }));
+      for (const p of s.points) {
+        const m =
+          s.marker === "square"
+            ? svgEl("rect", {
+                class: "pp-point",
+                x: p.x - 3.5,
+                y: p.y - 3.5,
+                width: 7,
+                height: 7,
+              })
+            : svgEl("circle", { class: "pp-point", cx: p.x, cy: p.y, r: 4 });
+        m.appendChild(
+          svgEl("title", {}, `${s.label}, week of ${p.week}: ${p.value}`),
+        );
+        g.appendChild(m);
+      }
+      const end = s.points[s.points.length - 1];
+      g.appendChild(
+        svgEl(
+          "text",
+          { class: "pp-label", x: end.x + 10, y: end.y + 4 },
+          s.label,
+        ),
+      );
+      svg.appendChild(g);
+    }
+    container.appendChild(svg);
+  }
+
+  function fillRows(tbodyId, rows) {
+    const tbody = document.getElementById(tbodyId);
+    if (!tbody) return;
+    tbody.innerHTML = "";
+    for (const cells of rows) {
+      const tr = document.createElement("tr");
+      cells.forEach((text, i) => {
+        const td = document.createElement("td");
+        td.textContent = text;
+        if (i === 0) td.className = "features-prefix";
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    }
+  }
+
+  function updatePerfectPr(res) {
+    if (!res || res.error || !res.headline) {
+      // Surfaces through the section's error state ("not available").
+      throw new Error(String(res?.error ?? "no data"));
+    }
+    const f = buildPerfectPrFigures(res);
+    const set = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+    set("perfect-pr-headline", f.headline);
+    set("perfect-pr-blank", f.blank);
+    set("perfect-pr-closed", f.closedWithoutMerge);
+    set("perfect-pr-strict", f.strict);
+    set("perfect-pr-strict-note", f.strictNote);
+    fillRows(
+      "perfect-pr-parts-tbody",
+      f.parts.map((p) => [p.label, p.rate, p.unknown]),
+    );
+    const trend = buildPerfectPrTrend(res.trend);
+    const chart = document.getElementById("perfect-pr-trend");
+    if (chart) renderPerfectPrChart(chart, trend);
+    fillRows("perfect-pr-trend-tbody", trend.rows);
+    const empty = document.getElementById("perfect-pr-trend-empty");
+    if (empty) empty.style.display = trend.empty ? "" : "none";
+    const data = document.getElementById("perfect-pr-trend-data");
+    if (data) data.style.display = trend.empty ? "none" : "";
+  }
+
   // ─── Main Refresh ─────────────────────────────────────────────────────────
 
   function renderDashboard(data) {
@@ -2725,6 +2980,8 @@
       buildCoreUrls,
       buildSectionPath,
       buildReviewerRows,
+      buildPerfectPrFigures,
+      buildPerfectPrTrend,
       fmtPlanRate,
       buildPlanOutcomeRows,
       buildPlanRows,
