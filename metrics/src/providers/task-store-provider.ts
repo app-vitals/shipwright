@@ -506,6 +506,36 @@ export class TaskStoreProvider implements MetricsProvider {
         return this.exportReviewerFindings(win);
       case "quality/plan":
         return this.exportPlanTasks(win);
+      case "quality/adherence":
+        return this.exportAdherence(range);
+    }
+  }
+
+  /**
+   * One line per command and step from the admin service's adherence summary
+   * (no per-run rows exist). Read fresh through the admin client, bypassing the
+   * coalescing cache; a failed call rejects and the stream errors, so the file
+   * lacks its `# end` line.
+   */
+  private async *exportAdherence(
+    range: QueryDateRange,
+  ): AsyncGenerator<CsvCell[]> {
+    const win = resolveQueryRange(range, this.clock);
+    const summary = await this.admin.adherenceSummary({
+      ...win,
+      ...this.scope(),
+    });
+    for (const cmd of summary.commands) {
+      for (const step of cmd.steps) {
+        yield [
+          cmd.command,
+          step.title,
+          step.proofKind,
+          step.followed,
+          step.skipped,
+          step.unmeasured,
+        ];
+      }
     }
   }
 

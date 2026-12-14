@@ -1431,6 +1431,17 @@ describe("renderDashboardPage — back-to-the-plan export button", () => {
   });
 });
 
+describe("renderDashboardPage — adherence export button", () => {
+  test("the adherence section has an export button for the adherence export", () => {
+    const html = renderDashboardPage(QUALITY_OPTS);
+    const section = html.slice(html.indexOf('id="adherence-section"'));
+    expect(section).toContain(
+      '<a class="export-btn" data-export="quality/adherence" href="/metrics/export/quality/adherence?preset=',
+    );
+    expect(section).toContain('aria-label="Export adherence as CSV"');
+  });
+});
+
 describe("renderDashboardPage — adherence section", () => {
   const section = (html: string) => {
     const start = html.indexOf('id="adherence-section"');

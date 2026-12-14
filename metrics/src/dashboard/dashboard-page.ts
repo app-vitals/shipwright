@@ -297,6 +297,7 @@ const EXPORT_BUTTON_LABELS = {
   "quality/perfect-pr": "Export perfect PRs as CSV",
   "quality/reviewers": "Export reviewer findings as CSV",
   "quality/plan": "Export back to the plan as CSV",
+  "quality/adherence": "Export adherence as CSV",
 } as const;
 
 export function renderDashboardPage(opts: DashboardPageOptions): string {
@@ -729,7 +730,7 @@ ${stageCardsMarkup()}
   const adherenceSection = `      <!-- Adherence -->
       <section id="adherence-section" class="section" aria-label="Adherence" ${stagedAttrs("adherence", 600)}>
         <div class="section-header">
-          <h2 class="section-title">Adherence</h2>
+          <h2 class="section-title">Adherence</h2>${exportButton("quality/adherence")}
         </div>
         ${stagedStatus("adherence", "Adherence: not available.")}
         <div id="adherence-content">

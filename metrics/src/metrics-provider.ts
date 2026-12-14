@@ -199,7 +199,8 @@ export const EXPORT_GROUPS = Object.keys(EXPORT_COLUMNS) as ExportGroup[];
 export type QualityExportGroup =
   | "quality/perfect-pr"
   | "quality/reviewers"
-  | "quality/plan";
+  | "quality/plan"
+  | "quality/adherence";
 
 export const QUALITY_EXPORT_COLUMNS: Record<
   QualityExportGroup,
@@ -244,6 +245,14 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "planned_complexity",
     "pr_number",
     "outcome",
+  ],
+  "quality/adherence": [
+    "command",
+    "step",
+    "proof_kind",
+    "followed",
+    "skipped",
+    "unmeasured",
   ],
 };
 
