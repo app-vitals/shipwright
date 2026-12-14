@@ -192,6 +192,19 @@ describeOrSkip("PR quality verdict (integration)", () => {
     expect(late.verdictMissedParts).toEqual(["commits"]);
   });
 
+  it("blank becomes perfect when a late count at open arrives", async () => {
+    const pr = await seedPr(14, { commitsAtOpen: null });
+    await seedTask(14, 0);
+    const blank = await service.update(pr.id, {
+      state: "merged",
+      commitsAtMerge: 2,
+    });
+    expect(blank.verdictOutcome).toBe("blank");
+    const late = await service.update(pr.id, { commitsAtOpen: 2 });
+    expect(late.verdictOutcome).toBe("perfect");
+    expect(late.verdictCommits).toBe("pass");
+  });
+
   it("a late count does not stamp a never-evaluated merged PR", async () => {
     const pr = await seedPr(13, { state: "merged" });
     const late = await service.update(pr.id, { commitsAtMerge: 5 });

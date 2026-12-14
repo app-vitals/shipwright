@@ -115,6 +115,8 @@ interface MakeDepsOptions {
   commitCounts?: Record<string, number | Error>;
   /** Merged-state records per repo for the count-backfill pass. */
   mergedRecords?: Record<string, PrStateRecord[]>;
+  /** Counts at open keyed `org/repo#N`; a missing key (or an Error) makes the fetch fail. */
+  openCounts?: Record<string, number | Error>;
 }
 
 function makeDeps({
@@ -129,6 +131,7 @@ function makeDeps({
   tasksForBranch = {},
   commitCounts = {},
   mergedRecords = {},
+  openCounts = {},
 }: MakeDepsOptions = {}): {
   deps: PrStateReconcilerDeps;
   listCalls: ListPrsCall[];
@@ -138,9 +141,11 @@ function makeDeps({
   delayCalls: number[];
   listAllTasksForBranchCalls: string[];
   commitCountCalls: string[];
+  openCountCalls: string[];
   mergedListCalls: Array<{ repo: string; updatedSince: string }>;
 } {
   const commitCountCalls: string[] = [];
+  const openCountCalls: string[] = [];
   const mergedListCalls: Array<{ repo: string; updatedSince: string }> = [];
   const listCalls: ListPrsCall[] = [];
   const patchCalls: PatchCall[] = [];
@@ -173,6 +178,14 @@ function makeDeps({
       if (result === undefined) throw new Error(`no commit count for ${key}`);
       if (result instanceof Error) throw result;
       return result;
+    },
+    ghPrOpenCommitCount: async (repo: string, prNumber: number) => {
+      const key = `${repo}#${prNumber}`;
+      openCountCalls.push(key);
+      const result = openCounts[key];
+      if (result === undefined) throw new Error(`no open count for ${key}`);
+      if (result instanceof Error) throw result;
+      return { count: result };
     },
     listMergedPrRecords: async (
       repo: string,
@@ -228,6 +241,7 @@ function makeDeps({
     delayCalls,
     listAllTasksForBranchCalls,
     commitCountCalls,
+    openCountCalls,
     mergedListCalls,
   };
 }
@@ -380,6 +394,9 @@ describe("reconcilePrState", () => {
         },
         ghViewPr: async () => ghResult,
         ghPrCommitCount: async () => {
+          throw new Error("not configured");
+        },
+        ghPrOpenCommitCount: async () => {
           throw new Error("not configured");
         },
         listMergedPrRecords: async () => ({ items: [], nextCursor: null }),
@@ -3779,5 +3796,139 @@ describe("reconcilePrState — commits at merge", () => {
     });
     await reconcilePrState(deps);
     expect(patchCalls).toEqual([{ id: "b", fields: { commitsAtMerge: 9 } }]);
+  });
+});
+
+describe("count at open (quality recording 9.1)", () => {
+  const key = "acme/example-repo#1";
+  const open = { state: "OPEN", mergedAt: null } as const;
+
+  test("open shipwright record with null count: writes commitsAtOpen only", async () => {
+    const { deps, patchCalls } = makeDeps({
+      openRecords: {
+        "acme/example-repo": [
+          makeRecord({ origin: "shipwright", commitsAtOpen: null }),
+        ],
+      },
+      ghResults: { [key]: open },
+      openCounts: { [key]: 2 },
+    });
+    await reconcilePrState(deps);
+    expect(patchCalls).toEqual([{ id: "pr-1", fields: { commitsAtOpen: 2 } }]);
+  });
+
+  test("already counted: no fetch, no patch (first write wins, including 0)", async () => {
+    const { deps, patchCalls, openCountCalls } = makeDeps({
+      openRecords: {
+        "acme/example-repo": [
+          makeRecord({ origin: "shipwright", commitsAtOpen: 0 }),
+        ],
+      },
+      ghResults: { [key]: open },
+      openCounts: { [key]: 5 },
+    });
+    await reconcilePrState(deps);
+    expect(openCountCalls).toEqual([]);
+    expect(patchCalls).toEqual([]);
+  });
+
+  test("non-shipwright origin: untouched", async () => {
+    const { deps, patchCalls, openCountCalls } = makeDeps({
+      openRecords: {
+        "acme/example-repo": [
+          makeRecord({ origin: "human" }),
+          makeRecord({ id: "pr-2", prNumber: 2, origin: null }),
+        ],
+      },
+      ghResults: { [key]: open, "acme/example-repo#2": open },
+      openCounts: { [key]: 1, "acme/example-repo#2": 1 },
+    });
+    await reconcilePrState(deps);
+    expect(openCountCalls).toEqual([]);
+    expect(patchCalls).toEqual([]);
+  });
+
+  test("fetch failure: stays null (no patch), pass continues to next record", async () => {
+    const { deps, patchCalls } = makeDeps({
+      openRecords: {
+        "acme/example-repo": [
+          makeRecord({ origin: "shipwright" }),
+          makeRecord({ id: "pr-2", prNumber: 2, origin: "shipwright" }),
+        ],
+      },
+      ghResults: { [key]: open, "acme/example-repo#2": open },
+      openCounts: { [key]: new Error("boom"), "acme/example-repo#2": 3 },
+    });
+    await reconcilePrState(deps);
+    expect(patchCalls).toEqual([{ id: "pr-2", fields: { commitsAtOpen: 3 } }]);
+  });
+
+  test("found merged in the same visit: count rides the merged patch", async () => {
+    const { deps, patchCalls } = makeDeps({
+      openRecords: {
+        "acme/example-repo": [makeRecord({ origin: "shipwright" })],
+      },
+      ghResults: {
+        [key]: { state: "MERGED", mergedAt: "2026-08-11T00:00:00.000Z" },
+      },
+      commitCounts: { [key]: 4 },
+      openCounts: { [key]: 2 },
+    });
+    await reconcilePrState(deps);
+    expect(patchCalls).toHaveLength(1);
+    expect(patchCalls[0].fields.state).toBe("merged");
+    expect(patchCalls[0].fields.commitsAtOpen).toBe(2);
+    expect(patchCalls[0].fields.commitsAtMerge).toBe(4);
+  });
+
+  test("merged record with null count: backfill writes commitsAtOpen; merge count untouched when present", async () => {
+    const { deps, patchCalls, commitCountCalls } = makeDeps({
+      mergedRecords: {
+        "acme/example-repo": [
+          makeRecord({
+            state: "merged",
+            origin: "shipwright",
+            commitsAtMerge: 4,
+            commitsAtOpen: null,
+          }),
+          makeRecord({
+            id: "pr-2",
+            prNumber: 2,
+            state: "merged",
+            origin: "human",
+            commitsAtMerge: 4,
+          }),
+          makeRecord({
+            id: "pr-3",
+            prNumber: 3,
+            state: "merged",
+            origin: "shipwright",
+            commitsAtMerge: 4,
+            commitsAtOpen: 1,
+          }),
+        ],
+      },
+      openCounts: { [key]: 2 },
+    });
+    await reconcilePrState(deps);
+    expect(commitCountCalls).toEqual([]);
+    expect(patchCalls).toEqual([{ id: "pr-1", fields: { commitsAtOpen: 2 } }]);
+  });
+
+  test("merged record: failed open fetch leaves null and the pass survives", async () => {
+    const { deps, patchCalls } = makeDeps({
+      mergedRecords: {
+        "acme/example-repo": [
+          makeRecord({
+            state: "merged",
+            origin: "shipwright",
+            commitsAtMerge: 4,
+          }),
+        ],
+      },
+      openCounts: { [key]: new Error("rate limited") },
+    });
+    await reconcilePrState(deps);
+    expect(patchCalls).toEqual([]);
   });
 });

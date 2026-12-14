@@ -184,6 +184,10 @@ export interface PrStateRecord {
   commitSha?: string | null;
   /** Commit total recorded when the PR was observed merged/closed; null until fetched. */
   commitsAtMerge?: number | null;
+  /** Commit total at PR creation; null until recorded (first write wins). */
+  commitsAtOpen?: number | null;
+  /** PR origin (task-store PrOrigin); only `shipwright` records get a count at open. */
+  origin?: string | null;
 }
 
 /** Result of `gh pr view <n> --json state,mergedAt`. */
@@ -342,6 +346,15 @@ export interface PrStateReconcilerDeps {
    * NOT the length of a capped `commits` array). Throws on lookup failure.
    */
   ghPrCommitCount: (repo: string, prNumber: number) => Promise<number>;
+  /**
+   * Number of the PR's commits whose committer date is at or before the PR's
+   * GitHub creation time (the count at open). Commits pushed later (CI fix
+   * loop) are excluded. Throws on lookup failure.
+   */
+  ghPrOpenCommitCount: (
+    repo: string,
+    prNumber: number,
+  ) => Promise<{ count: number }>;
   /**
    * List one page of state:"merged" PR records for a repo updated since
    * `updatedSince` (ISO), projected to include `commitsAtMerge`. Used by the
@@ -823,7 +836,13 @@ async function reconcileRecord(
     return "closed-orphaned";
   }
   const newState = mapGhStateToPrState(ghState.state);
-  if (newState === null) return "no-op"; // still open on GitHub — no-op
+  if (newState === null) {
+    // Still open on GitHub: the only write is the count at open.
+    const atOpen = await fetchCountAtOpen(deps, record);
+    if (atOpen !== null)
+      await deps.patchPrRecord(record.id, { commitsAtOpen: atOpen });
+    return "no-op";
+  }
 
   // claimedBy/claimedAt/heartbeatAt aren't in routes/prs.ts's PATCH
   // allowlist, so including them here is documentation-of-intent rather than
@@ -844,6 +863,8 @@ async function reconcileRecord(
 
   const commits = await fetchCommitCount(deps, record);
   if (commits !== null) fields.commitsAtMerge = commits;
+  const atOpen = await fetchCountAtOpen(deps, record);
+  if (atOpen !== null) fields.commitsAtOpen = atOpen;
 
   await deps.patchPrRecord(record.id, fields);
 
@@ -865,6 +886,33 @@ async function fetchCommitCount(
   } catch (err) {
     console.error(
       `[pr-state-reconciler] commit-count fetch failed for ${record.repo}#${record.prNumber}:`,
+      err instanceof Error ? err.message : String(err),
+    );
+    return null;
+  }
+}
+
+/**
+ * Count at open for a shipwright-origin record that has none yet, or null when
+ * not applicable (other origin, already counted — first write wins, no GitHub
+ * call) or when the fetch failed (left null, never 0; never fails the pass).
+ */
+async function fetchCountAtOpen(
+  deps: PrStateReconcilerDeps,
+  record: PrStateRecord,
+): Promise<number | null> {
+  if (record.origin !== "shipwright" || record.commitsAtOpen != null) {
+    return null;
+  }
+  try {
+    const { count } = await deps.ghPrOpenCommitCount(
+      record.repo,
+      record.prNumber,
+    );
+    return Number.isInteger(count) && count >= 0 ? count : null;
+  } catch (err) {
+    console.error(
+      `[pr-state-reconciler] open-count fetch failed for ${record.repo}#${record.prNumber}:`,
       err instanceof Error ? err.message : String(err),
     );
     return null;
@@ -905,11 +953,20 @@ async function backfillMergeCounts(
       updatedSince,
     );
     for (const record of result.items) {
-      if (record.commitsAtMerge != null) continue;
+      const needsMerge = record.commitsAtMerge == null;
+      const needsOpen =
+        record.origin === "shipwright" && record.commitsAtOpen == null;
+      if (!needsMerge && !needsOpen) continue;
       try {
-        const commits = await fetchCommitCount(deps, record);
-        if (commits !== null) {
-          await deps.patchPrRecord(record.id, { commitsAtMerge: commits });
+        const fields: Record<string, unknown> = {};
+        if (needsMerge) {
+          const commits = await fetchCommitCount(deps, record);
+          if (commits !== null) fields.commitsAtMerge = commits;
+        }
+        const atOpen = await fetchCountAtOpen(deps, record);
+        if (atOpen !== null) fields.commitsAtOpen = atOpen;
+        if (Object.keys(fields).length > 0) {
+          await deps.patchPrRecord(record.id, fields);
         }
       } catch (err) {
         console.error(
@@ -1860,6 +1917,9 @@ function makeListTasksByBranch(opts: {
   };
 }
 
+/** GitHub's PR commits endpoint returns at most 250 commits: 3 pages of 100. */
+const OPEN_COUNT_MAX_PAGES = 3;
+
 /** Max 100-item pages read from a GitHub list endpoint per PR. */
 const GH_LIST_MAX_PAGES = 20;
 
@@ -2131,7 +2191,7 @@ export function buildProductionDeps(opts: {
         repo,
         state: "merged",
         limit: String(limit),
-        fields: "id,repo,prNumber,state,commitsAtMerge",
+        fields: "id,repo,prNumber,state,commitsAtMerge,commitsAtOpen,origin",
         updatedSince,
         ...(cursor !== null ? { cursor } : {}),
       });
@@ -2148,6 +2208,35 @@ export function buildProductionDeps(opts: {
         ownerOfRepo(repo),
       );
       return pr.commits;
+    },
+    ghPrOpenCommitCount: async (repo: string, prNumber: number) => {
+      const owner = ownerOfRepo(repo);
+      const pr = await ghJson<{ created_at: string }>(
+        ["api", `repos/${repo}/pulls/${prNumber}`],
+        owner,
+      );
+      const createdMs = Date.parse(pr.created_at);
+      if (Number.isNaN(createdMs)) {
+        throw new Error(`no created_at for ${repo}#${prNumber}`);
+      }
+      let count = 0;
+      for (let page = 1; page <= OPEN_COUNT_MAX_PAGES; page++) {
+        const commits = await ghJson<
+          Array<{ commit: { committer: { date: string } | null } }>
+        >(
+          [
+            "api",
+            `repos/${repo}/pulls/${prNumber}/commits?per_page=100&page=${page}`,
+          ],
+          owner,
+        );
+        for (const c of commits) {
+          const d = Date.parse(c.commit.committer?.date ?? "");
+          if (!Number.isNaN(d) && d <= createdMs) count += 1;
+        }
+        if (commits.length < 100) break;
+      }
+      return { count };
     },
     ghViewPr: async (repo: string, prNumber: number) => {
       return await ghJson<GhPrView>(
