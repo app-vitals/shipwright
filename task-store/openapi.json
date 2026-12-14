@@ -5291,6 +5291,83 @@
         }
       }
     },
+    "/review-passes/summary": {
+      "get": {
+        "tags": [
+          "Review Passes"
+        ],
+        "summary": "Review-pass summary by reviewer type",
+        "description": "Returns `{ reviewers }`, one per reviewer type, ordered by type, in one request. Each has `passes` (review passes the reviewer took part in), `returned`, `survived` and `posted` (sums of the per-pass outcome counts), `caughtAlone` (merged findings whose reviewer list is exactly this reviewer) and `alsoRaised` (merged findings naming this reviewer and at least one other). A finding raised by two reviewers is `alsoRaised` for both and `caughtAlone` for neither. Finding counts cover every merged finding of the pass, whatever its verification or posted state. A reviewer with no findings appears with zero `caughtAlone` and `alsoRaised`. The range is `since` (inclusive) to `until` (exclusive) on `createdAt`; `repo` narrows to one repo. A bad timestamp is a 400. Agent tokens only see their own account's passes, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "org/repo",
+              "description": "Only passes for this repo."
+            },
+            "required": false,
+            "description": "Only passes for this repo.",
+            "name": "repo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-01T00:00:00.000Z",
+              "description": "ISO timestamp; only rows first stored at or after it (`createdAt`)."
+            },
+            "required": false,
+            "description": "ISO timestamp; only rows first stored at or after it (`createdAt`).",
+            "name": "since",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-10T00:00:00.000Z",
+              "description": "ISO timestamp; only rows first stored before it (`createdAt`)."
+            },
+            "required": false,
+            "description": "ISO timestamp; only rows first stored before it (`createdAt`).",
+            "name": "until",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "acct_123",
+              "description": "Admin tokens only: narrow to one account."
+            },
+            "required": false,
+            "description": "Admin tokens only: narrow to one account.",
+            "name": "accountId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Review-pass summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPassSummaryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/cron-runs": {
       "post": {
         "tags": [
@@ -11825,6 +11902,68 @@
           "flakeRate",
           "denominator",
           "unknownShare"
+        ]
+      },
+      "ReviewPassSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "reviewers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewerSummary"
+            }
+          }
+        },
+        "required": [
+          "reviewers"
+        ]
+      },
+      "ReviewerSummary": {
+        "type": "object",
+        "properties": {
+          "reviewerType": {
+            "type": "string",
+            "example": "shipwright:code-reviewer"
+          },
+          "passes": {
+            "type": "integer",
+            "example": 12,
+            "description": "Review passes the reviewer took part in."
+          },
+          "returned": {
+            "type": "integer",
+            "example": 20,
+            "description": "Findings the reviewer returned, summed over passes."
+          },
+          "survived": {
+            "type": "integer",
+            "example": 15,
+            "description": "Of those, findings that survived verification."
+          },
+          "posted": {
+            "type": "integer",
+            "example": 10,
+            "description": "Of those, findings posted."
+          },
+          "caughtAlone": {
+            "type": "integer",
+            "example": 4,
+            "description": "Merged findings whose reviewer list is exactly this reviewer."
+          },
+          "alsoRaised": {
+            "type": "integer",
+            "example": 6,
+            "description": "Merged findings naming this reviewer and at least one other."
+          }
+        },
+        "required": [
+          "reviewerType",
+          "passes",
+          "returned",
+          "survived",
+          "posted",
+          "caughtAlone",
+          "alsoRaised"
         ]
       },
       "RepoCronRun": {
