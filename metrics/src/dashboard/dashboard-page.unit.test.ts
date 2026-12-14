@@ -6,6 +6,7 @@
  *   bun test --update-snapshots metrics/src/dashboard/dashboard-page.test.ts
  */
 
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
 import {
   renderAccountSelector,
@@ -16,6 +17,8 @@ import {
   renderDashboardPage,
   THEME_STORAGE_KEY,
 } from "./dashboard-page.ts";
+
+const appJs = readFileSync(new URL("./app.js", import.meta.url), "utf8");
 
 const BASE_OPTS: DashboardPageOptions = {
   userName: "Alice",
@@ -220,14 +223,41 @@ describe("renderDashboardPage — MG-1.2 clickable metrics: data-metric attribut
     }
   });
 
-  test("feature table has no review column", () => {
+  test("feature table has a Clean first review column, not the old review column", () => {
     const html = renderDashboardPage(BASE_OPTS);
     const table = html.slice(
       html.indexOf('class="features-table"'),
       html.indexOf('id="features-tbody"'),
     );
     expect(table).toContain("CI Pass");
-    expect(table).not.toContain("Review");
+    expect(table).toContain("Clean first review");
+    expect(table).not.toContain("SHIP IT");
+  });
+
+  test("Pipeline Quality has a Clean first review panel with numerator and denominator", () => {
+    const html = renderDashboardPage(BASE_OPTS);
+    const section = html.slice(
+      html.indexOf('id="pipeline-quality-section"'),
+      html.indexOf("<!-- Simplify -->"),
+    );
+    expect(section).toContain("Clean first review");
+    expect(section).toContain('id="cfr-rate"');
+    expect(section).toContain('id="cfr-clean"');
+    expect(section).toContain('id="cfr-total"');
+    expect(section).toContain(
+      'data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed"',
+    );
+  });
+
+  test("every element carrying data-metric=clean-first-review has a registry entry", () => {
+    const html = renderDashboardPage(BASE_OPTS);
+    expect(html).toContain('data-metric="clean-first-review"');
+    expect(appJs).toContain('"clean-first-review": {');
+  });
+
+  test("public headline row has a clean first review tile", () => {
+    const html = renderDashboardPage({ ...BASE_OPTS, readOnly: true });
+    expect(html).toContain('id="kpi-review-rate"');
   });
 
   test("efficiency stat-blocks have data-metric attributes", () => {
@@ -880,9 +910,16 @@ describe("renderDashboardPage — headline row", () => {
       expect(html).not.toContain(`id="${id}"`);
     }
     expect(html).not.toContain('data-metric="ci-first-pass"');
-    expect(html).not.toContain('data-metric="clean-first-review"');
-    // Pipeline Quality keeps its CI figures
+    // The headline row carries no clean-first-review tile; the metric key
+    // lives only on the Pipeline Quality panel.
+    const grid = html.slice(
+      html.indexOf('data-headline="operations"'),
+      html.indexOf('data-row="speed"'),
+    );
+    expect(grid).not.toContain('data-metric="clean-first-review"');
+    // Pipeline Quality keeps its CI figures and shows clean first review
     expect(html).toContain('id="ci-total"');
+    expect(html).toContain('id="cfr-rate"');
   });
 
   test("public headline has exactly its own four tiles and no operator tiles", () => {

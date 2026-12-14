@@ -373,7 +373,40 @@ test.describe("Dashboard — page load", () => {
     const panels = page.locator(
       '[aria-label="Pipeline quality"] .quality-panel',
     );
-    await expect(panels).toHaveCount(3);
+    await expect(panels).toHaveCount(4);
+  });
+
+  test("Pipeline Quality shows Clean first review with numerator and denominator", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+
+    const panel = page
+      .locator('[aria-label="Pipeline quality"] .quality-panel')
+      .filter({ hasText: "Clean first review" });
+    await expect(panel).toHaveCount(1);
+    await expect(panel.locator("#cfr-rate")).toHaveText("79%");
+    await expect(panel.locator("#cfr-clean")).toHaveText("30");
+    await expect(panel.locator("#cfr-total")).toHaveText("38");
+  });
+
+  test("Clean first review panel shows no value, not 0%, with no reviewed PRs", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page, {
+      summaryOverrides: {
+        cleanFirstReviewTotal: 0,
+        cleanFirstReviewClean: 0,
+        cleanFirstReviewRate: null,
+      },
+    });
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+
+    await expect(page.locator("#cfr-rate")).toHaveText("--");
+    await expect(page.locator("#cfr-total")).toHaveText("0");
   });
 
   test("operations headline shows four tiles with merged, 7-day, cron and share figures", async ({
@@ -659,12 +692,18 @@ test.describe("Dashboard — feature breakdown panel", () => {
         tasksCompleted: 10,
         avgActualH: 3.5,
         ciFirstPassRate: 85.0,
+        cleanFirstReviewTotal: 4,
+        cleanFirstReviewClean: 3,
+        cleanFirstReviewRate: 75,
       },
       {
         prefix: "MQ",
         tasksCompleted: 8,
         avgActualH: 4.2,
         ciFirstPassRate: 75.0,
+        cleanFirstReviewTotal: 0,
+        cleanFirstReviewClean: 0,
+        cleanFirstReviewRate: null,
       },
     ];
     await mockMetricsAPIs(page, { featureRows });
@@ -708,6 +747,42 @@ test.describe("Dashboard — feature breakdown panel", () => {
     const cells = firstRow.locator("td");
     const ciCell = cells.nth(3); // Feature, Tasks, Avg Hrs, CI Pass
     await expect(ciCell).toContainText("%");
+  });
+
+  test("feature table has a Clean first review column, computed per feature", async ({
+    page,
+  }) => {
+    const featureRows = [
+      {
+        prefix: "SW",
+        tasksCompleted: 10,
+        avgActualH: 3.5,
+        ciFirstPassRate: 85.0,
+        cleanFirstReviewTotal: 4,
+        cleanFirstReviewClean: 3,
+        cleanFirstReviewRate: 75,
+      },
+      {
+        prefix: "MQ",
+        tasksCompleted: 8,
+        avgActualH: 4.2,
+        ciFirstPassRate: 75.0,
+        cleanFirstReviewTotal: 0,
+        cleanFirstReviewClean: 0,
+        cleanFirstReviewRate: null,
+      },
+    ];
+    await mockMetricsAPIs(page, { featureRows });
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await scrollToSection(page, "#features-section");
+
+    await expect(
+      page.locator(".features-table th", { hasText: "Clean first review" }),
+    ).toHaveCount(1);
+    const rows = page.locator("#features-tbody tr");
+    await expect(rows.nth(0).locator("td").nth(4)).toHaveText("75% (3 of 4)");
+    await expect(rows.nth(1).locator("td").nth(4)).toHaveText("--");
   });
 });
 

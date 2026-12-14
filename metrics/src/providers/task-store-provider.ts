@@ -1212,21 +1212,45 @@ export class TaskStoreProvider implements MetricsProvider {
     from: string;
     to: string;
   }): Promise<MetricTable> {
-    const tasks = await this.tasks(win);
+    const [tasks, prs] = await Promise.all([this.tasks(win), this.prs(win)]);
     const groups = this.groupTasksByPrefix(tasks.filter(isCompleted));
+    // Join each feature's tasks to their PRs by repo#number, then apply the
+    // same clean-first-review rule the summary panel uses.
+    const prByKey = new Map<string, PrRecord>();
+    for (const p of prs) {
+      if (p.repo && p.prNumber != null) {
+        prByKey.set(`${p.repo}#${p.prNumber}`, p);
+      }
+    }
+    const featurePrs = (group: TaskRecord[]): PrRecord[] => {
+      const seen = new Set<PrRecord>();
+      for (const t of group) {
+        const p =
+          t.repo && t.pr != null ? prByKey.get(`${t.repo}#${t.pr}`) : undefined;
+        if (p) seen.add(p);
+      }
+      return [...seen];
+    };
     const columns = [
       "feature_prefix",
       "tasks_completed",
       "avg_actual_h",
       "avg_estimated_h",
+      "clean_first_review_total",
+      "clean_first_review_clean",
     ];
     const rows = [...groups.entries()]
-      .map(([prefix, group]) => [
-        prefix,
-        group.length,
-        avgPositiveCycleHours(group),
-        avg(group.map((t) => num(t.hours))),
-      ])
+      .map(([prefix, group]) => {
+        const [cfrTotal, cfrClean] = cleanFirstReviewCounts(featurePrs(group));
+        return [
+          prefix,
+          group.length,
+          avgPositiveCycleHours(group),
+          avg(group.map((t) => num(t.hours))),
+          cfrTotal,
+          cfrClean,
+        ];
+      })
       .sort((a, b) => Number(b[1]) - Number(a[1]));
     return table(columns, rows);
   }

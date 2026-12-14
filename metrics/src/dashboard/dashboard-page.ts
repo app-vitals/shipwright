@@ -121,6 +121,9 @@ function stagedStatus(label: string): string {
         </div>`;
 }
 
+const CLEAN_FIRST_REVIEW_TOOLTIP =
+  "Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed";
+
 function infoIcon(tip: string): string {
   return `<span class="info-icon" data-tooltip="${tip}" tabindex="0" aria-label="${tip}">i</span>`;
 }
@@ -299,7 +302,7 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
             <div class="kpi-meta">origin=shipwright, state=merged</div>
           </div>
           <div class="kpi-card" data-metric="clean-first-review">
-            <div class="kpi-label">Clean first review${infoIcon("Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed")}</div>
+            <div class="kpi-label">Clean first review${infoIcon(CLEAN_FIRST_REVIEW_TOOLTIP)}</div>
             <div class="kpi-value" id="kpi-review-rate"><span class="skeleton">&nbsp;</span></div>
             <div class="kpi-meta" id="kpi-review-meta">clean / reviewed merged PRs</div>
           </div>
@@ -442,6 +445,23 @@ ${systemCronsSection}
             </div>
           </div>
 
+          <!-- Clean first review -->
+          <div class="quality-panel">
+            <h3 class="panel-title">Clean first review</h3>
+            <div class="stat-row" data-metric="clean-first-review">
+              <span class="stat-label">Clean first review${infoIcon(CLEAN_FIRST_REVIEW_TOOLTIP)}</span>
+              <span class="stat-value" id="cfr-rate">--</span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-label">Clean${infoIcon("Merged Shipwright PRs that were reviewed and had no patch cycle")}</span>
+              <span class="stat-value" id="cfr-clean">--</span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-label">Reviewed merged PRs${infoIcon("Merged Shipwright PRs in the period that Shipwright reviewed")}</span>
+              <span class="stat-value" id="cfr-total">--</span>
+            </div>
+          </div>
+
           <!-- Simplify -->
           <div class="quality-panel">
             <h3 class="panel-title">Simplify Fixes</h3>
@@ -492,6 +512,7 @@ ${systemCronsSection}
                 <th>Tasks${infoIcon("Number of tasks shipped in this feature")}</th>
                 <th>Avg Hrs${infoIcon("Mean cycle time (start to merge) per task")}</th>
                 <th>CI Pass${infoIcon("CI first-pass rate for this feature's tasks")}</th>
+                <th>Clean first review${infoIcon(CLEAN_FIRST_REVIEW_TOOLTIP)}</th>
               </tr>
             </thead>
             <tbody id="features-tbody"></tbody>

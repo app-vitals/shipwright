@@ -447,6 +447,61 @@ describe("TaskStoreProvider (integration)", () => {
     expect(cycle).toBe(avgPositiveCycleHours(tasks));
   });
 
+  test("featuresTasks clean first review per feature uses the summary rule", async () => {
+    const mk = (id: string, pr: number): TaskRecord => ({
+      id,
+      status: "merged",
+      repo: "org/alpha",
+      pr,
+      startedAt: "2026-06-02T08:00:00.000Z",
+      completedAt: "2026-06-02T12:00:00.000Z",
+      mergedAt: "2026-06-02T12:00:00.000Z",
+      createdAt: "2026-06-01T08:00:00.000Z",
+    });
+    const mkPr = (n: number, over: Partial<PrRecord> = {}): PrRecord => ({
+      id: `pr-${n}`,
+      repo: "org/alpha",
+      prNumber: n,
+      reviewState: "approved",
+      state: "merged",
+      origin: "shipwright",
+      createdAt: "2026-06-02T09:00:00.000Z",
+      mergedAt: "2026-06-02T10:00:00.000Z",
+      reviewCycles: 1,
+      patchCycles: 0,
+      ...over,
+    });
+    const tasks = [
+      mk("FA-1.1", 1),
+      mk("FA-1.2", 2),
+      mk("FA-1.3", 3),
+      mk("FB-1.1", 4),
+    ];
+    const prs = [
+      mkPr(1),
+      mkPr(2, { patchCycles: 1 }),
+      mkPr(3, { reviewCycles: 0 }), // never reviewed: excluded
+      mkPr(4, { origin: "human" }), // not Shipwright-origin: excluded
+    ];
+    const provider = new TaskStoreProvider(
+      new RecordedTaskStoreClient(tasks, prs),
+      new RecordedAdminMetricsClient(CRON_STATS),
+      CLOCK,
+    );
+    const t = await provider.query({ kind: "featuresTasks", range: RANGE });
+    const byPrefix = new Map(
+      t.results.map((r) => [
+        r[colIndex(t, "feature_prefix")],
+        [
+          r[colIndex(t, "clean_first_review_total")],
+          r[colIndex(t, "clean_first_review_clean")],
+        ],
+      ]),
+    );
+    expect(byPrefix.get("FA")).toEqual([2, 1]);
+    expect(byPrefix.get("FB")).toEqual([0, 0]);
+  });
+
   test("summary shipwright_prs_merged counts only merged shipwright-origin PRs", async () => {
     const provider = buildProvider(ORIGIN_PRS);
     const t = await provider.query({ kind: "summary", range: RANGE });

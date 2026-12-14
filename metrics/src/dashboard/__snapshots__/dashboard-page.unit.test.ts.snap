@@ -410,6 +410,23 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
             </div>
           </div>
 
+          <!-- Clean first review -->
+          <div class="quality-panel">
+            <h3 class="panel-title">Clean first review</h3>
+            <div class="stat-row" data-metric="clean-first-review">
+              <span class="stat-label">Clean first review<span class="info-icon" data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed" tabindex="0" aria-label="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed">i</span></span>
+              <span class="stat-value" id="cfr-rate">--</span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-label">Clean<span class="info-icon" data-tooltip="Merged Shipwright PRs that were reviewed and had no patch cycle" tabindex="0" aria-label="Merged Shipwright PRs that were reviewed and had no patch cycle">i</span></span>
+              <span class="stat-value" id="cfr-clean">--</span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-label">Reviewed merged PRs<span class="info-icon" data-tooltip="Merged Shipwright PRs in the period that Shipwright reviewed" tabindex="0" aria-label="Merged Shipwright PRs in the period that Shipwright reviewed">i</span></span>
+              <span class="stat-value" id="cfr-total">--</span>
+            </div>
+          </div>
+
           <!-- Simplify -->
           <div class="quality-panel">
             <h3 class="panel-title">Simplify Fixes</h3>
@@ -464,6 +481,7 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
                 <th>Tasks<span class="info-icon" data-tooltip="Number of tasks shipped in this feature" tabindex="0" aria-label="Number of tasks shipped in this feature">i</span></th>
                 <th>Avg Hrs<span class="info-icon" data-tooltip="Mean cycle time (start to merge) per task" tabindex="0" aria-label="Mean cycle time (start to merge) per task">i</span></th>
                 <th>CI Pass<span class="info-icon" data-tooltip="CI first-pass rate for this feature's tasks" tabindex="0" aria-label="CI first-pass rate for this feature's tasks">i</span></th>
+                <th>Clean first review<span class="info-icon" data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed" tabindex="0" aria-label="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed">i</span></th>
               </tr>
             </thead>
             <tbody id="features-tbody"></tbody>
@@ -934,6 +952,23 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
             </div>
           </div>
 
+          <!-- Clean first review -->
+          <div class="quality-panel">
+            <h3 class="panel-title">Clean first review</h3>
+            <div class="stat-row" data-metric="clean-first-review">
+              <span class="stat-label">Clean first review<span class="info-icon" data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed" tabindex="0" aria-label="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed">i</span></span>
+              <span class="stat-value" id="cfr-rate">--</span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-label">Clean<span class="info-icon" data-tooltip="Merged Shipwright PRs that were reviewed and had no patch cycle" tabindex="0" aria-label="Merged Shipwright PRs that were reviewed and had no patch cycle">i</span></span>
+              <span class="stat-value" id="cfr-clean">--</span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-label">Reviewed merged PRs<span class="info-icon" data-tooltip="Merged Shipwright PRs in the period that Shipwright reviewed" tabindex="0" aria-label="Merged Shipwright PRs in the period that Shipwright reviewed">i</span></span>
+              <span class="stat-value" id="cfr-total">--</span>
+            </div>
+          </div>
+
           <!-- Simplify -->
           <div class="quality-panel">
             <h3 class="panel-title">Simplify Fixes</h3>
@@ -988,6 +1023,7 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
                 <th>Tasks<span class="info-icon" data-tooltip="Number of tasks shipped in this feature" tabindex="0" aria-label="Number of tasks shipped in this feature">i</span></th>
                 <th>Avg Hrs<span class="info-icon" data-tooltip="Mean cycle time (start to merge) per task" tabindex="0" aria-label="Mean cycle time (start to merge) per task">i</span></th>
                 <th>CI Pass<span class="info-icon" data-tooltip="CI first-pass rate for this feature's tasks" tabindex="0" aria-label="CI first-pass rate for this feature's tasks">i</span></th>
+                <th>Clean first review<span class="info-icon" data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed" tabindex="0" aria-label="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed">i</span></th>
               </tr>
             </thead>
             <tbody id="features-tbody"></tbody>
@@ -1458,6 +1494,23 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
             </div>
           </div>
 
+          <!-- Clean first review -->
+          <div class="quality-panel">
+            <h3 class="panel-title">Clean first review</h3>
+            <div class="stat-row" data-metric="clean-first-review">
+              <span class="stat-label">Clean first review<span class="info-icon" data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed" tabindex="0" aria-label="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed">i</span></span>
+              <span class="stat-value" id="cfr-rate">--</span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-label">Clean<span class="info-icon" data-tooltip="Merged Shipwright PRs that were reviewed and had no patch cycle" tabindex="0" aria-label="Merged Shipwright PRs that were reviewed and had no patch cycle">i</span></span>
+              <span class="stat-value" id="cfr-clean">--</span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-label">Reviewed merged PRs<span class="info-icon" data-tooltip="Merged Shipwright PRs in the period that Shipwright reviewed" tabindex="0" aria-label="Merged Shipwright PRs in the period that Shipwright reviewed">i</span></span>
+              <span class="stat-value" id="cfr-total">--</span>
+            </div>
+          </div>
+
           <!-- Simplify -->
           <div class="quality-panel">
             <h3 class="panel-title">Simplify Fixes</h3>
@@ -1512,6 +1565,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
                 <th>Tasks<span class="info-icon" data-tooltip="Number of tasks shipped in this feature" tabindex="0" aria-label="Number of tasks shipped in this feature">i</span></th>
                 <th>Avg Hrs<span class="info-icon" data-tooltip="Mean cycle time (start to merge) per task" tabindex="0" aria-label="Mean cycle time (start to merge) per task">i</span></th>
                 <th>CI Pass<span class="info-icon" data-tooltip="CI first-pass rate for this feature's tasks" tabindex="0" aria-label="CI first-pass rate for this feature's tasks">i</span></th>
+                <th>Clean first review<span class="info-icon" data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed" tabindex="0" aria-label="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed">i</span></th>
               </tr>
             </thead>
             <tbody id="features-tbody"></tbody>
@@ -1873,6 +1927,23 @@ exports[`renderDashboardPage — cost efficiency removed readOnly page snapshot 
             </div>
           </div>
 
+          <!-- Clean first review -->
+          <div class="quality-panel">
+            <h3 class="panel-title">Clean first review</h3>
+            <div class="stat-row" data-metric="clean-first-review">
+              <span class="stat-label">Clean first review<span class="info-icon" data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed" tabindex="0" aria-label="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed">i</span></span>
+              <span class="stat-value" id="cfr-rate">--</span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-label">Clean<span class="info-icon" data-tooltip="Merged Shipwright PRs that were reviewed and had no patch cycle" tabindex="0" aria-label="Merged Shipwright PRs that were reviewed and had no patch cycle">i</span></span>
+              <span class="stat-value" id="cfr-clean">--</span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-label">Reviewed merged PRs<span class="info-icon" data-tooltip="Merged Shipwright PRs in the period that Shipwright reviewed" tabindex="0" aria-label="Merged Shipwright PRs in the period that Shipwright reviewed">i</span></span>
+              <span class="stat-value" id="cfr-total">--</span>
+            </div>
+          </div>
+
           <!-- Simplify -->
           <div class="quality-panel">
             <h3 class="panel-title">Simplify Fixes</h3>
@@ -1927,6 +1998,7 @@ exports[`renderDashboardPage — cost efficiency removed readOnly page snapshot 
                 <th>Tasks<span class="info-icon" data-tooltip="Number of tasks shipped in this feature" tabindex="0" aria-label="Number of tasks shipped in this feature">i</span></th>
                 <th>Avg Hrs<span class="info-icon" data-tooltip="Mean cycle time (start to merge) per task" tabindex="0" aria-label="Mean cycle time (start to merge) per task">i</span></th>
                 <th>CI Pass<span class="info-icon" data-tooltip="CI first-pass rate for this feature's tasks" tabindex="0" aria-label="CI first-pass rate for this feature's tasks">i</span></th>
+                <th>Clean first review<span class="info-icon" data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed" tabindex="0" aria-label="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed">i</span></th>
               </tr>
             </thead>
             <tbody id="features-tbody"></tbody>
