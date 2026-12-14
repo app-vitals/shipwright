@@ -286,6 +286,12 @@ printf 'entries:\n  shipwright:\n  - name: shipwright\n    version: 1.32.7\n' > 
 assert_eq "returns 0 when the live index lists the version" "0" "$(wait_for_live_index "file://$T/live.yaml" 1.32.7 1 0 >/dev/null 2>&1; echo $?)"
 assert_fails "fails when the live index never lists the version" wait_for_live_index "file://$T/live.yaml" 1.32.8 2 0
 assert_fails "fails when the live index is unreachable" wait_for_live_index "file://$T/missing.yaml" 1.32.7 1 0
+# A large index with the match near the top: a `curl | grep -q` pipe exits 23
+# (SIGPIPE) under pipefail once grep stops reading, so this guards the capture.
+{ printf 'entries:\n  shipwright:\n  - name: shipwright\n    version: 1.32.999\n'
+  for i in $(seq 0 100000); do printf '  - name: shipwright\n    version: 1.31.%d\n    digest: %064d\n' "$i" "$i"; done
+} > "$T/live-big.yaml"
+assert_eq "returns 0 for a large index listing the version first" "0" "$(wait_for_live_index "file://$T/live-big.yaml" 1.32.999 1 0 >/dev/null 2>&1; echo $?)"
 
 echo "=== compact_gh_pages_history (guarded) ==="
 CB="$T/cbare.git"; git init -q --bare "$CB"

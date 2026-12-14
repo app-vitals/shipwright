@@ -394,9 +394,11 @@ compact_gh_pages_history() {
 # successful push is not a successful Pages deploy (the 1.32.921 deploy timed
 # out while the workflow stayed green), so fail loudly when it never appears.
 wait_for_live_index() {
-  local url="$1" version="$2" attempts="${3:-20}" interval="${4:-30}" i
+  local url="$1" version="$2" attempts="${3:-20}" interval="${4:-30}" i body
   for ((i = 1; i <= attempts; i++)); do
-    if curl -fsS "$url" 2>/dev/null | grep -qx "    version: ${version}"; then
+    # Capture before grepping: piping curl into `grep -q` under pipefail fails
+    # when grep exits on the first match and curl gets SIGPIPE (exit 23).
+    if body=$(curl -fsS "$url" 2>/dev/null) && grep -qx "    version: ${version}" <<<"$body"; then
       echo "Chart ${version} is listed in ${url}."
       return 0
     fi
