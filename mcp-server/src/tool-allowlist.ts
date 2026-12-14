@@ -104,6 +104,10 @@ import type { GeneratedTool } from "./generated-tools.ts";
  * (the CI result list and the flake summary by workflow and phase). Their
  * derived tool names, `ci-results_list` and `ci-results_summary`, are
  * excluded: they are quality records kept off the public surface.
+ *
+ * metrics-quality-tab 4.2 added `GET /verification-checks/summary` (check
+ * counts by name and status). Its derived tool name,
+ * `verification-checks_summary`, is excluded.
  */
 export const EXCLUDED_TOOLS: readonly string[] = [
   // tasks: pipeline-internal lifecycle
@@ -167,6 +171,9 @@ export const EXCLUDED_TOOLS: readonly string[] = [
   // ci-results: CI result list and summary reads (pipeline-friction-3.2).
   "ci-results_list",
   "ci-results_summary",
+  // verification-checks: summary by check name and status (metrics-quality-tab
+  // 4.2) — an aggregate read kept off the public surface.
+  "verification-checks_summary",
 ] as const;
 
 /**

@@ -117,6 +117,18 @@ interface ListVerificationChecksResult {
   nextCursor?: string | null;
 }
 
+/** One (checkName, status) bucket of the verification-check summary. */
+export interface VerificationCheckSummaryRow {
+  checkName: string;
+  status: VerificationCheckStatus;
+  count: number;
+}
+
+/** Result of VerificationCheckService.summary. */
+export interface VerificationCheckSummaryResult {
+  checks: VerificationCheckSummaryRow[];
+}
+
 /** The subset of VerificationCheckService the routes depend on. */
 export interface VerificationCheckServiceLike {
   record(
@@ -147,11 +159,28 @@ export interface VerificationCheckServiceLike {
     opts?: { limit?: number; cursor?: string },
     scope?: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult>;
+  /**
+   * Counts of verification checks recorded in `[from, to)` (on `at`), grouped
+   * by checkName and status, in one aggregate query. Scoped to the caller's
+   * account and repos. Sorted by checkName then status.
+   */
+  summary(
+    range: { from: string; to: string },
+    scope?: VerificationCheckScope,
+  ): Promise<VerificationCheckSummaryResult>;
 }
 
 /** Normalizes a possibly-empty-string/null/undefined id field to `string | null`. */
 function normalizeId(value: string | null | undefined): string | null {
   return typeof value === "string" && value ? value : null;
+}
+
+function parseRangeBound(name: string, raw: string): Date {
+  const d = new Date(raw);
+  if (!raw || Number.isNaN(d.getTime())) {
+    throw new BadRequestError(`${name} must be a valid ISO timestamp`);
+  }
+  return d;
 }
 
 export class VerificationCheckService implements VerificationCheckServiceLike {
@@ -334,6 +363,43 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
       opts,
       "desc",
     );
+  }
+
+  async summary(
+    range: { from: string; to: string },
+    scope: VerificationCheckScope = UNRESTRICTED_SCOPE,
+  ): Promise<VerificationCheckSummaryResult> {
+    const from = parseRangeBound("from", range.from);
+    const to = parseRangeBound("to", range.to);
+    if (from.getTime() >= to.getTime()) {
+      throw new BadRequestError("from must be earlier than to");
+    }
+    // `at` is stored as an ISO-8601 string, so lexicographic comparison of
+    // normalized ISO strings is chronological. Half-open: [from, to).
+    const rows = await this.prisma.verificationCheck.groupBy({
+      by: ["checkName", "status"],
+      where: {
+        at: { gte: from.toISOString(), lt: to.toISOString() },
+        ...(scope.accountId !== null ? { accountId: scope.accountId } : {}),
+        ...(scope.repos !== null ? { repo: { in: scope.repos } } : {}),
+      },
+      _count: { _all: true },
+    });
+    // Sorted in process: Postgres orders enum columns by declaration order,
+    // not alphabetically, and the group count is tiny (names x 4 statuses).
+    const byKey = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    return {
+      checks: rows
+        .map((r) => ({
+          checkName: r.checkName,
+          status: r.status,
+          count: r._count._all,
+        }))
+        .sort(
+          (a, b) =>
+            byKey(a.checkName, b.checkName) || byKey(a.status, b.status),
+        ),
+    };
   }
 
   private async list(

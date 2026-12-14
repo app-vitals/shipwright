@@ -179,3 +179,25 @@ describe("CI result reads stay off the MCP surface (pipeline-friction-3.2)", () 
     expect(allowed.map((t) => t.name)).not.toContain("ci-results_summary");
   });
 });
+
+describe("verification-check summary stays off the MCP surface (metrics-quality-tab 4.2)", () => {
+  it("excludes the summary tool from the allowlist", () => {
+    expect(EXCLUDED_TOOLS).toContain("verification-checks_summary");
+    const tool = {
+      ...(generatedTools[0] as (typeof generatedTools)[number]),
+      name: "verification-checks_summary",
+      method: "GET",
+      pathTemplate: "/verification-checks/summary",
+    };
+    expect(allowedTools([tool])).toEqual([]);
+  });
+
+  it("exposes no /verification-checks/summary route in the allowed tool list", () => {
+    const allowed = allowedTools(generatedTools);
+    expect(
+      allowed.filter((t) =>
+        t.pathTemplate.startsWith("/verification-checks/summary"),
+      ),
+    ).toEqual([]);
+  });
+});
