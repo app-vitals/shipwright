@@ -67,7 +67,7 @@ Decided in the planning conversation. Phase-1 decisions are repeated in the spec
 | Service lifetime | Long-lived per agent, ephemeral storage, reset action, task-scoped databases | No per-task boot or teardown machinery |
 | Input format | Compose-style `services:` block with unsafe keys failing closed | Familiar to users and the same shape a repo parser would produce later |
 | Image resolution | Agent assignment, then the specialty map, then default | Existing deployments unchanged; deliberately reverses the earlier "image names are deploy config" rule |
-| mise | Remove after account images land and an audit is clear | Removing first would break agents that depend on per-repo `mise.toml` |
+| mise | Keep as an on-demand tool; startup no longer installs tools with it | Agents that depend on per-repo `mise.toml` keep working, and account images carry the toolchain |
 | Skip reasons | Reuse the existing `reasonCategory` set; extend only for a case that does not fit | The set is closed and server-enforced and already covers service-not-ready |
 | Image scanning and derivation check | Deferred to phase 3; phase 1 stores `scanStatus` and has a scanner interface | Nothing in the admin can scan today; a label proves nothing against a malicious image |
 | Isolation | Namespace-scoped `services` and `networkpolicies` permissions; ingress-only policy per service; egress policy to own services for tenant agents only | Existing permissions do not cover services; policies combine additively |

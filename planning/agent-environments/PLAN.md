@@ -1,7 +1,7 @@
 # Plan: agent-environments
 
 Spec: [`PRODUCT-SPEC.md`](./PRODUCT-SPEC.md) (spec 1). Roadmap and decision history: [`ROADMAP.md`](./ROADMAP.md).
-Task id stem: `agent-environments-N.M`. Home repo: `app-vitals/shipwright`. Task repos: `app-vitals/agent` (platform), `app-vitals/shipwright`, and, for the mise-removal consumer pairing only, `app-vitals/specialists` and `app-vitals/vitals-os`.
+Task id stem: `agent-environments-N.M`. Home repo: `app-vitals/shipwright`. Task repos: `app-vitals/agent` (platform), `app-vitals/shipwright`.
 
 ## Pass 1 — 2026-12-12 — specs 1
 
