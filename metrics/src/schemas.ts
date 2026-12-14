@@ -404,6 +404,47 @@ export const ReadinessCatalogueSchema = z
   })
   .openapi("ReadinessCatalogue");
 
+// ─── Reviewers schemas (metrics-quality-tab 5.6) ─────────────────────────────
+
+const ReviewerRowSchema = z
+  .object({
+    reviewerType: z.string().openapi({ example: "shipwright:code-reviewer" }),
+    passes: z.number().int().openapi({ example: 12 }),
+    returned: z.number().int().openapi({ example: 20 }),
+    survived: z.number().int().openapi({ example: 15 }),
+    posted: z.number().int().openapi({ example: 10 }),
+    caughtAlone: z.number().int().openapi({ example: 4 }),
+    alsoRaised: z.number().int().openapi({ example: 6 }),
+    findingsPerPass: z.number().nullable().openapi({
+      example: 1.67,
+      description: "returned / passes; null when the reviewer has no passes.",
+    }),
+    shareUpheld: z
+      .object({
+        survived: z.number().int(),
+        returned: z.number().int(),
+        ratio: z.number().nullable().openapi({
+          example: 0.75,
+          description: "survived / returned; null when nothing was returned.",
+        }),
+      })
+      .openapi({
+        description:
+          "Share of the reviewer's findings that survived verification.",
+      }),
+    ranWhenConfigured: z
+      .object({ available: z.literal(false), value: z.null() })
+      .openapi({
+        description:
+          "Not available: the adherence summary does not carry whether the reviewer ran when configured.",
+      }),
+  })
+  .openapi("ReviewerRow");
+
+export const ReviewersResultSchema = z
+  .object({ reviewers: z.array(ReviewerRowSchema) })
+  .openapi("ReviewersResult");
+
 // ─── PR outcomes schemas (PAU-1.8) ───────────────────────────────────────────
 
 const PrOutcomesSeriesSchema = z

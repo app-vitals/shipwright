@@ -12,6 +12,7 @@ import type { CsvCell } from "./lib/csv.ts";
 import type {
   ReadinessCatalogueRecord,
   ReadinessSummaryRecord,
+  ReviewPassSummaryRecord,
 } from "./lib/task-store-client.ts";
 import type { DatePreset, DateRange, HogQLResult } from "./types.ts";
 
@@ -202,4 +203,14 @@ export interface MetricsProvider {
    * /metrics/readiness/catalogue route answers 501 when a provider lacks it.
    */
   readinessCatalogue?(): Promise<ReadinessCatalogueRecord>;
+  /**
+   * Review-pass summary by reviewer type (metrics-quality-tab 5.6), the task
+   * store's GET /review-passes/summary passed through over `range`
+   * (since inclusive, until exclusive). Optional: the
+   * /metrics/quality/reviewers route answers 501 when a provider lacks it.
+   */
+  reviewPassSummary?(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<ReviewPassSummaryRecord>;
 }

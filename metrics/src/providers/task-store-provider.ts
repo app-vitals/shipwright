@@ -40,6 +40,7 @@ import {
   prOpenedAt,
   type ReadinessCatalogueRecord,
   type ReadinessSummaryRecord,
+  type ReviewPassSummaryRecord,
   type SystemCronRecord,
   type TaskRecord,
   type TaskStoreClient,
@@ -624,6 +625,38 @@ export class TaskStoreProvider implements MetricsProvider {
   async readinessCatalogue(): Promise<ReadinessCatalogueRecord> {
     return this.cache.get(readKey({ kind: "readinessCatalogue" }), () =>
       this.taskStore.getReadinessCatalogue(),
+    );
+  }
+
+  /**
+   * Review-pass summary (metrics-quality-tab 5.6): the task store's
+   * GET /review-passes/summary for `range`, narrowed to this provider's repo
+   * and account. The resolved window ends at the last millisecond of the end
+   * day; the store's `until` is exclusive, so it is sent one millisecond on.
+   */
+  async reviewPassSummary(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<ReviewPassSummaryRecord> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.reviewPassSummary(range);
+    const win = resolveQueryRange(range, this.clock);
+    const until = new Date(new Date(win.to).getTime() + 1).toISOString();
+    return this.cache.get(
+      readKey({
+        kind: "reviewPassSummary",
+        since: win.from,
+        until,
+        scope: this.repo ?? null,
+        account: this.account,
+      }),
+      () =>
+        this.taskStore.getReviewPassSummary({
+          repo: this.repo,
+          since: win.from,
+          until,
+          ...this.scope(),
+        }),
     );
   }
 

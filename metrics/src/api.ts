@@ -46,6 +46,7 @@ import {
 } from "./lib/api-auth.ts";
 import { registerExportRoutes } from "./export-routes.ts";
 import { createExportSessionGuard } from "./lib/export-guard.ts";
+import { toReviewerRow } from "./lib/reviewer-ratios.ts";
 import { ErrorSchema } from "./lib/api-schemas.ts";
 import { registerWithAuthz } from "./lib/api-utils.ts";
 import { ApiError, makeOnError } from "./lib/errors.ts";
@@ -68,6 +69,7 @@ import {
   ReadinessCatalogueSchema,
   ReadinessQuerySchema,
   ReadinessResultSchema,
+  ReviewersResultSchema,
   SummaryResultSchema,
   SystemCronsResultSchema,
   TrendsQuerySchema,
@@ -351,6 +353,37 @@ const readinessRoute = createRoute({
     },
     501: {
       description: "Provider does not support readiness",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+const reviewersRoute = createRoute({
+  method: "get",
+  path: "/metrics/quality/reviewers",
+  summary: "Quality tab: review-pass summary by reviewer type",
+  description:
+    "One row per reviewer type present in the range, from the task store's review-pass summary: `passes`, `returned`, `survived`, `posted`, `caughtAlone` (merged findings only this reviewer raised), `alsoRaised` (raised by this reviewer and at least one other), `findingsPerPass` (returned / passes) and `shareUpheld` ({ survived, returned, ratio }, ratio null when the reviewer returned nothing). `ranWhenConfigured` is not available (`{ available: false, value: null }`): the adherence summary does not carry it. Findings rejected at patch are not part of `returned`. Range is `preset` or `from`/`to` (the end day is included). Authenticated only; 404 while the Quality tab is off.",
+  request: { query: DateRangeQuerySchema },
+  responses: {
+    200: {
+      description: "Reviewer summary",
+      content: { "application/json": { schema: ReviewersResultSchema } },
+    },
+    400: {
+      description: "Invalid parameters",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    500: {
+      description: "Query error",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    501: {
+      description: "Provider does not support the review-pass summary",
       content: { "application/json": { schema: ErrorSchema } },
     },
   },
@@ -868,6 +901,47 @@ function makeReadinessHandler(
   };
 }
 
+// ─── /metrics/quality/reviewers (metrics-quality-tab 5.6) ─────────────────
+
+function makeReviewersHandler(
+  provider: MetricsProvider,
+): AppHandler<typeof reviewersRoute> {
+  return async (c) => {
+    const { preset, from, to } = c.req.valid("query");
+
+    if ((from && !to) || (!from && to)) {
+      return c.json({ error: "custom range requires both from and to" }, 400);
+    }
+    if (from && to) {
+      const rangeError = validateCustomRange(from, to);
+      if (rangeError) return c.json({ error: rangeError }, 400);
+    }
+    const summary = scoped(provider, c).reviewPassSummary;
+    if (!summary) {
+      return c.json({ error: "review-pass summary not supported" }, 501);
+    }
+
+    const startMs = Date.now();
+    try {
+      const result = await summary(resolveDateRange(preset, from, to));
+      return c.json(
+        wrapResponse(
+          { reviewers: result.reviewers.map(toReviewerRow) },
+          {
+            dateRange: resolveDateRangeForMeta(preset, from, to),
+            generatedAt: new Date().toISOString(),
+            queryTimeMs: Date.now() - startMs,
+            ...accountMeta(c),
+          },
+        ),
+        200,
+      );
+    } catch (err) {
+      return handleQueryError(c, err);
+    }
+  };
+}
+
 // ─── /metrics/merged-prs (POM-2.1) ────────────────────────────────────────
 
 const ORIGIN_KEYS = [
@@ -1142,7 +1216,8 @@ function scoped(
 ): MetricsProvider {
   const account = c.get("accountId");
   if (account === undefined) return provider;
-  const { systemCrons, readiness, readinessCatalogue } = provider;
+  const { systemCrons, readiness, readinessCatalogue, reviewPassSummary } =
+    provider;
   return {
     query: (q) => provider.query({ ...q, account }),
     systemCrons:
@@ -1153,6 +1228,9 @@ function scoped(
         readiness.call(provider, account, changeWindowDays)),
     readinessCatalogue:
       readinessCatalogue && (() => readinessCatalogue.call(provider)),
+    reviewPassSummary:
+      reviewPassSummary &&
+      ((range) => reviewPassSummary.call(provider, range, account)),
   };
 }
 
@@ -1353,6 +1431,12 @@ export function createMetricsApp(
   // to hit; the Quality data routes register next to it in later tasks.
   if (qualityTabEnabled) {
     app.get("/metrics/quality/status", (c) => c.json({ enabled: true }, 200));
+    registerWithAuthz(
+      app,
+      reviewersRoute,
+      metricsPolicy,
+      makeReviewersHandler(provider),
+    );
   }
 
   // ─── CSV exports: session-only, fresh reads, 404 on the public surface ────

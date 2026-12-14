@@ -32,6 +32,8 @@ import {
   projectRows,
   type ReadinessCatalogueRecord,
   type ReadinessSummaryRecord,
+  type ReviewPassSummaryQuery,
+  type ReviewPassSummaryRecord,
   type SystemCronRecord,
   TASK_RECORD_FIELDS,
   type TaskRecord,
@@ -102,6 +104,8 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     private readonly waitingSessions: WaitingSessionRecord[] = [],
     /** Rows per page served by exportTaskPages (small, to exercise paging). */
     private readonly exportPageSize: number = 2,
+    /** Canned GET /review-passes/summary body (metrics-quality-tab 5.6). */
+    private readonly reviewPasses: ReviewPassSummaryRecord = { reviewers: [] },
   ) {}
 
   /**
@@ -146,6 +150,12 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
 
   async getReadinessCatalogue(): Promise<ReadinessCatalogueRecord> {
     return this.catalogue;
+  }
+
+  async getReviewPassSummary(
+    _params?: ReviewPassSummaryQuery,
+  ): Promise<ReviewPassSummaryRecord> {
+    return this.reviewPasses;
   }
 
   async listWaitingSessions(
@@ -343,6 +353,11 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
   getReadinessCatalogue() {
     this.record("getReadinessCatalogue", undefined);
     return this.inner.getReadinessCatalogue();
+  }
+
+  getReviewPassSummary(params?: ReviewPassSummaryQuery) {
+    this.record("getReviewPassSummary", params);
+    return this.inner.getReviewPassSummary(params);
   }
 }
 
