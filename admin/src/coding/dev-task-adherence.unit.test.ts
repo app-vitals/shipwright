@@ -12,6 +12,7 @@ import {
   type CronRunRow,
   DevTaskAdherenceService,
   ENRICHMENT_CONCURRENCY,
+  enrichmentsFromFacts,
   type ModelBreakdownRow,
   mergeRunRows,
   PATCH_REQUIRED_STEPS,
@@ -511,6 +512,40 @@ describe("dev-task adherence", () => {
         report.runs[0]?.steps.find((s) => s.stepNumber === "9")?.status,
       ).toBe("unmeasured");
     });
+
+    it("surfaces the bulk facts read's truncation on the bulk report only", async () => {
+      const bulkFacts = (truncated: boolean) => ({
+        getAdherenceFacts: async () => ({
+          tasks: [{ ...task, id: "T-1" }],
+          prs: [],
+          checks: [],
+          truncated,
+        }),
+      });
+      const cut = await new DevTaskAdherenceService(
+        prisma,
+        REQUIRED_STEPS,
+        bulkFacts(true),
+      ).report(undefined, undefined, undefined, "dev-task", { bulk: true });
+      expect(cut.truncated).toBe(true);
+      const whole = await new DevTaskAdherenceService(
+        prisma,
+        REQUIRED_STEPS,
+        bulkFacts(false),
+      ).report(undefined, undefined, undefined, "dev-task", { bulk: true });
+      expect("truncated" in whole).toBe(false);
+      const perRun = await new DevTaskAdherenceService(prisma, REQUIRED_STEPS, {
+        ...bulkFacts(true),
+        getTask: async () => task,
+      }).report();
+      expect("truncated" in perRun).toBe(false);
+      const failed = await new DevTaskAdherenceService(prisma, REQUIRED_STEPS, {
+        getAdherenceFacts: async () => {
+          throw new Error("down");
+        },
+      }).report(undefined, undefined, undefined, "dev-task", { bulk: true });
+      expect("truncated" in failed).toBe(false);
+    });
   });
 });
 
@@ -775,6 +810,37 @@ describe("patch adherence (DTA-9.2)", () => {
     });
     expect(parsePrRef("DTA-9.2")).toBeNull();
     expect(parsePrRef(null)).toBeNull();
+  });
+
+  it("bulk enrichment resolves a task-id itemId to its task's PR", () => {
+    const enriched = enrichmentsFromFacts(
+      ["T-1", "T-NOPR"],
+      {
+        tasks: [
+          {
+            id: "T-1",
+            repo: "org/r",
+            pr: 7,
+            startedAt: null,
+            prCreatedAt: null,
+          },
+          {
+            id: "T-NOPR",
+            repo: "org/r",
+            pr: null,
+            startedAt: null,
+            prCreatedAt: null,
+          },
+        ],
+        prs: [{ repo: "org/r", prNumber: 7, commitsCiFix: 0, patchCycles: 2 }],
+        checks: [],
+      },
+      "patch",
+    );
+    const e = enriched.get("T-1");
+    expect(e?.task).toMatchObject({ repo: "org/r", pr: 7 });
+    expect(e?.pr?.patchCycles).toBe(2);
+    expect(enriched.get("T-NOPR")).toBeUndefined();
   });
 
   it("reproduces ~5% fix dispatch over task-bearing runs, grouped by commandVariant", () => {

@@ -31,6 +31,9 @@
  *   - GET /verification-checks?repo=&checkName= → 200, most-recent-first (LVB-4.4)
  *   - GET /verification-checks?repo=&checkName= → 400 when only one of the pair
  *     is given, or when combined with ?taskId=/?prId=
+ *   - GET /verification-checks?since= → 200, oldest-first, every parent, scoped
+ *     to the caller's account/repos (admin may narrow with ?accountId=); 400
+ *     when malformed or combined with another mode
  */
 
 import { describe, expect, it } from "bun:test";
@@ -180,6 +183,42 @@ interface DoubleOpts {
   prs?: ParentRow[];
 }
 
+/**
+ * Equality per key, plus what the ?since= mode and its cursor use: AND/OR,
+ * `{ gte | gt | lt }` (string compare, as Postgres compares the ISO `at`
+ * text) and `{ in }`.
+ */
+function matchesWhere(
+  row: Record<string, unknown>,
+  where: Record<string, unknown>,
+): boolean {
+  return Object.entries(where).every(([k, v]) => {
+    if (k === "AND") {
+      return (v as Record<string, unknown>[]).every((w) =>
+        matchesWhere(row, w),
+      );
+    }
+    if (k === "OR") {
+      return (v as Record<string, unknown>[]).some((w) => matchesWhere(row, w));
+    }
+    if (v !== null && typeof v === "object" && !Array.isArray(v)) {
+      const op = v as {
+        gte?: string;
+        gt?: string;
+        lt?: string;
+        in?: unknown[];
+      };
+      const cell = String(row[k]);
+      if (op.gte !== undefined && !(cell >= op.gte)) return false;
+      if (op.gt !== undefined && !(cell > op.gt)) return false;
+      if (op.lt !== undefined && !(cell < op.lt)) return false;
+      if (op.in !== undefined && !op.in.includes(row[k])) return false;
+      return true;
+    }
+    return row[k] === v;
+  });
+}
+
 function makePrismaDouble(opts: DoubleOpts = {}): PrismaClient {
   const defaultRow = (id: string): ParentRow => ({
     id,
@@ -230,9 +269,7 @@ function makePrismaDouble(opts: DoubleOpts = {}): PrismaClient {
         take?: number;
         skip?: number;
       }) {
-        let matched = rows.filter((r) =>
-          Object.entries(where).every(([k, v]) => r[k] === v),
-        );
+        let matched = rows.filter((r) => matchesWhere(r, where));
         const atOrder = (Array.isArray(orderBy) ? orderBy[0] : orderBy)?.at;
         if (atOrder) {
           const dir = atOrder === "desc" ? -1 : 1;
@@ -281,9 +318,7 @@ function makePrismaDouble(opts: DoubleOpts = {}): PrismaClient {
         );
       },
       count({ where }: { where: Record<string, unknown> }) {
-        const matched = rows.filter((r) =>
-          Object.entries(where).every(([k, v]) => r[k] === v),
-        );
+        const matched = rows.filter((r) => matchesWhere(r, where));
         return Promise.resolve(matched.length);
       },
     },
@@ -965,5 +1000,146 @@ describe("/verification-checks routes (smoke)", () => {
       headers: adminAuth(),
     });
     expect(res.status).toBe(400);
+  });
+});
+
+describe("/verification-checks ?since= window mode (smoke)", () => {
+  const TASKS: ParentRow[] = [
+    { id: "task-a1", repo: "org/repo", accountId: "acct-a" },
+    { id: "task-a2", repo: "other/repo", accountId: "acct-a" },
+    { id: "task-b1", repo: "org/repo", accountId: "acct-b" },
+  ];
+
+  async function seeded(
+    extra: {
+      tokenService?: TokenServiceLike;
+      scopeResolver?: ScopeResolver;
+    } = {},
+  ) {
+    const app = makeApp({ tasks: TASKS, ...extra });
+    for (const [taskId, repo, at] of [
+      ["task-a1", "org/repo", "2026-09-01T00:00:00.000Z"],
+      ["task-a1", "org/repo", "2026-09-05T00:00:00.000Z"],
+      ["task-a2", "other/repo", "2026-09-04T00:00:00.000Z"],
+      ["task-b1", "org/repo", "2026-09-06T00:00:00.000Z"],
+    ] as const) {
+      const res = await app.request("/verification-checks", {
+        method: "POST",
+        headers: { ...adminAuth(), "content-type": "application/json" },
+        body: JSON.stringify({
+          taskId,
+          repo,
+          checkName: "unit",
+          status: "ran_passed",
+          at,
+        }),
+      });
+      expect(res.status).toBe(201);
+    }
+    return app;
+  }
+
+  type ListBody = {
+    checks: Array<{ taskId: string; at: string }>;
+    total: number;
+    nextCursor: string | null;
+  };
+
+  it("returns every parent's checks at or after since, oldest first", async () => {
+    const app = await seeded();
+    const res = await app.request(
+      "/verification-checks?since=2026-09-02T00:00:00.000Z",
+      { headers: adminAuth() },
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as ListBody;
+    expect(body.checks.map((c) => [c.taskId, c.at])).toEqual([
+      ["task-a2", "2026-09-04T00:00:00.000Z"],
+      ["task-a1", "2026-09-05T00:00:00.000Z"],
+      ["task-b1", "2026-09-06T00:00:00.000Z"],
+    ]);
+    expect(body.total).toBe(3);
+  });
+
+  it("admin ?accountId= narrows the window to one account", async () => {
+    const app = await seeded();
+    const res = await app.request(
+      "/verification-checks?since=2026-09-02T00:00:00Z&accountId=acct-a",
+      { headers: adminAuth() },
+    );
+    const body = (await res.json()) as ListBody;
+    expect(body.checks.map((c) => c.taskId)).toEqual(["task-a2", "task-a1"]);
+  });
+
+  it("an agent token sees only its own account's rows in its repos", async () => {
+    const app = await seeded({
+      tokenService: fakeAgentTokenService(),
+      scopeResolver: makeScopeResolver(["org/repo"], "acct-a"),
+    });
+    const res = await app.request(
+      "/verification-checks?since=2026-08-01T00:00:00Z",
+      { headers: agentAuth() },
+    );
+    const body = (await res.json()) as ListBody;
+    expect(body.checks.map((c) => c.at)).toEqual([
+      "2026-09-01T00:00:00.000Z",
+      "2026-09-05T00:00:00.000Z",
+    ]);
+  });
+
+  it("an agent token with no repos gets an empty list", async () => {
+    const app = await seeded({
+      tokenService: fakeAgentTokenService(),
+      scopeResolver: makeScopeResolver([], "acct-a"),
+    });
+    const res = await app.request(
+      "/verification-checks?since=2026-08-01T00:00:00Z",
+      { headers: agentAuth() },
+    );
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as ListBody).total).toBe(0);
+  });
+
+  it("pages with ?limit= and ?cursor=", async () => {
+    const app = await seeded();
+    const first = (await (
+      await app.request(
+        "/verification-checks?since=2026-08-01T00:00:00Z&limit=3",
+        { headers: adminAuth() },
+      )
+    ).json()) as ListBody;
+    expect(first.checks).toHaveLength(3);
+    expect(first.nextCursor).not.toBeNull();
+    const second = (await (
+      await app.request(
+        `/verification-checks?since=2026-08-01T00:00:00Z&limit=3&cursor=${encodeURIComponent(first.nextCursor as string)}`,
+        { headers: adminAuth() },
+      )
+    ).json()) as ListBody;
+    expect(second.checks.map((c) => c.taskId)).toEqual(["task-b1"]);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it("a malformed since — 400", async () => {
+    const app = makeApp();
+    const res = await app.request("/verification-checks?since=not-a-date", {
+      headers: adminAuth(),
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("since combined with another mode — 400", async () => {
+    const app = makeApp();
+    for (const q of [
+      "taskId=task-1",
+      "prId=pr-1",
+      "repo=org/repo&checkName=unit",
+    ]) {
+      const res = await app.request(
+        `/verification-checks?since=2026-09-01T00:00:00Z&${q}`,
+        { headers: adminAuth() },
+      );
+      expect(res.status).toBe(400);
+    }
   });
 });

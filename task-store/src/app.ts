@@ -174,6 +174,9 @@ const noopVerificationCheckService: VerificationCheckServiceLike = {
   async listByRepoAndCheck(_repo, _checkName, _opts?) {
     return { checks: [], total: 0 };
   },
+  async listSince(_since, _opts?) {
+    return { checks: [], total: 0 };
+  },
   async summary() {
     return { checks: [] };
   },
