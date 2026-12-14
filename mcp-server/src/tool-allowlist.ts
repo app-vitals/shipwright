@@ -109,6 +109,10 @@ import type { GeneratedTool } from "./generated-tools.ts";
  * (count of tasks whose description or model changed after creation). Its
  * derived tool name, `task-summaries_edited_after_planning`, is excluded: it
  * is a quality record for the metrics dashboard, kept off the public surface.
+ *
+ * metrics-quality-tab-4.3 added `GET /review-passes/summary` (the review-pass
+ * summary by reviewer type). Its derived tool name, `review-passes_summary`,
+ * is excluded: it is a quality record kept off the public surface.
  */
 export const EXCLUDED_TOOLS: readonly string[] = [
   // tasks: pipeline-internal lifecycle
@@ -174,6 +178,8 @@ export const EXCLUDED_TOOLS: readonly string[] = [
   "ci-results_summary",
   // task-summaries: edited-after-planning count (metrics-quality-tab-4.1).
   "task-summaries_edited_after_planning",
+  // review-passes: summary by reviewer type (metrics-quality-tab-4.3).
+  "review-passes_summary",
 ] as const;
 
 /**
