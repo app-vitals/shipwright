@@ -24,7 +24,7 @@ import {
 import { type Clock, SystemClock } from "../lib/clock.ts";
 import { CoalescingCache } from "../lib/coalescing-cache.ts";
 import type { CsvCell } from "../lib/csv.ts";
-import { aggregatePerfectPrs } from "../lib/perfect-pr.ts";
+import { aggregatePerfectPrs, qualityPrAnchor } from "../lib/perfect-pr.ts";
 import { computeStageNumbers } from "../lib/stage-metrics.ts";
 import {
   CRON_BUCKETS,
@@ -56,6 +56,7 @@ import type {
   MetricsProvider,
   MetricTable,
   PerfectPrMetrics,
+  QualityExportGroup,
   QueryDateRange,
   StageMetrics,
   SystemCronMetrics,
@@ -479,7 +480,7 @@ export class TaskStoreProvider implements MetricsProvider {
    * read. Cron outcomes reuse classifyCronTask, the system-crons buckets.
    */
   exportRows(
-    group: ExportGroup,
+    group: ExportGroup | QualityExportGroup,
     range: QueryDateRange,
     account?: string | null,
   ): AsyncIterable<CsvCell[]> {
@@ -497,6 +498,62 @@ export class TaskStoreProvider implements MetricsProvider {
         return this.exportCoverage(win);
       case "readiness":
         return this.exportReadiness();
+      case "quality/perfect-pr":
+        return this.exportPerfectPrs(win);
+    }
+  }
+
+  /**
+   * One line per Shipwright PR placed in the range by its verdict anchor.
+   * PRs are read a page at a time and yielded as read; linked tasks come from
+   * a task page walk (the PR record carries neither task ids nor CI attempts).
+   */
+  private async *exportPerfectPrs(win: {
+    from: string;
+    to: string;
+  }): AsyncGenerator<CsvCell[]> {
+    const linked = new Map<string, { ids: string[]; ciFix: number | null }>();
+    for await (const page of this.taskStore.exportTaskPages(this.scope())) {
+      for (const t of page) {
+        if (!t.repo || t.pr == null) continue;
+        const key = `${t.repo}#${t.pr}`;
+        const entry = linked.get(key) ?? { ids: [], ciFix: null };
+        entry.ids.push(t.id);
+        if (t.ciFixAttempts != null) {
+          entry.ciFix = (entry.ciFix ?? 0) + t.ciFixAttempts;
+        }
+        linked.set(key, entry);
+      }
+    }
+    for await (const page of this.taskStore.exportPrPages({
+      repo: this.repo,
+      accountId: this.account,
+      updatedSince: win.from,
+    })) {
+      for (const p of page) {
+        if (p.origin !== "shipwright") continue;
+        if (this.repo && p.repo !== this.repo) continue;
+        if (!inWindow(qualityPrAnchor(p), win)) continue;
+        const l = linked.get(`${p.repo}#${p.prNumber}`);
+        yield [
+          p.repo,
+          p.prNumber,
+          p.title,
+          p.createdAt,
+          p.mergedAt,
+          p.commitsAtOpen,
+          p.commitsAtMerge,
+          l?.ciFix,
+          p.reviewCycles,
+          p.patchCycles,
+          p.verdictCommits,
+          p.verdictCi,
+          p.verdictReview,
+          p.verdictOutcome,
+          p.verdictMissedParts?.join(";"),
+          l?.ids.join(";"),
+        ];
+      }
     }
   }
 

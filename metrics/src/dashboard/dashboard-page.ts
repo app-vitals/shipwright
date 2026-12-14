@@ -294,6 +294,7 @@ const EXPORT_BUTTON_LABELS = {
   coverage: "Export coverage as CSV",
   readiness: "Export readiness as CSV",
   "system-crons": "Export system crons as CSV",
+  "quality/perfect-pr": "Export perfect PRs as CSV",
 } as const;
 
 export function renderDashboardPage(opts: DashboardPageOptions): string {
@@ -694,7 +695,7 @@ ${stageCardsMarkup()}
   const perfectPrSection = `      <!-- Perfect PR -->
       <section id="perfect-pr-section" class="section" aria-label="Perfect PR" ${stagedAttrs("perfectPr", 520)}>
         <div class="section-header">
-          <h2 class="section-title">Perfect PR</h2>
+          <h2 class="section-title">Perfect PR</h2>${exportButton("quality/perfect-pr")}
         </div>
         ${stagedStatus("perfect PR", "Perfect PR: not available.")}
         <div id="perfect-pr-content">

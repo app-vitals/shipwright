@@ -45,6 +45,7 @@ function buildApp(
     accountId: ACC_A,
     role: "member",
   },
+  quality: { enabled?: boolean; prs?: unknown[] } = {},
 ) {
   const accounts = {
     ...makeAccountsClientMock(async () => []),
@@ -57,7 +58,7 @@ function buildApp(
   const provider = new TaskStoreProvider(
     new RecordedTaskStoreClient(
       tasks,
-      DATA.prs,
+      (quality.prs ?? DATA.prs) as never,
       [],
       DATA.systemCrons,
       cronTasks,
@@ -70,7 +71,11 @@ function buildApp(
   return createMetricsApp(
     new Map([[BEARER, { name: "svc", scope: "*" }]]),
     accounts,
-    { provider, sessionSecret: SECRET },
+    {
+      provider,
+      sessionSecret: SECRET,
+      qualityTabEnabled: quality.enabled ?? false,
+    },
   );
 }
 
@@ -225,5 +230,96 @@ describe("export routes — scoping and body", () => {
       },
     );
     expect(res.status).toBe(400);
+  });
+});
+
+// ─── Quality export group (metrics-quality-tab-6.1) ──────────────────────────
+
+const QUALITY_PATH = "/metrics/export/quality/perfect-pr?preset=7d";
+const QUALITY_HEADER =
+  "repo,number,title,opened_at,merged_at,commits_at_open,commits_at_merge,ci_fix_attempts,review_rounds,patch_rounds,commits_verdict,ci_verdict,review_verdict,outcome,parts_missed,tasks";
+
+function qualityPr(accountId: string, n: number) {
+  return {
+    id: `q${accountId}${n}`,
+    accountId,
+    repo: "org/shared",
+    prNumber: n,
+    state: "merged",
+    origin: "shipwright",
+    title: `Quality ${n}`,
+    createdAt: "2026-06-08T00:00:00.000Z",
+    mergedAt: "2026-06-09T00:00:00.000Z",
+    verdictOutcome: "perfect",
+    verdictCommits: "pass",
+    verdictCi: "pass",
+    verdictReview: "pass",
+  };
+}
+
+const QUALITY_PRS = [
+  qualityPr(ACC_A, 41),
+  qualityPr(ACC_A, 42),
+  qualityPr(ACC_B, 51),
+];
+
+function qualityApp(enabled = true) {
+  return buildApp(DATA.tasks, DATA.cronTasks, undefined, {
+    enabled,
+    prs: QUALITY_PRS,
+  });
+}
+
+describe("quality export group", () => {
+  test("switch on: a session gets text/csv with the documented header and its own rows", async () => {
+    const res = await qualityApp().request(QUALITY_PATH, {
+      headers: await session(),
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/csv");
+    const disp = res.headers.get("content-disposition") ?? "";
+    expect(disp).toStartWith("attachment;");
+    expect(disp).toContain("perfect-pr");
+    expect(disp).toContain(ACC_A);
+    const text = await res.text();
+    expect(text.split("\r\n")[0]).toBe(QUALITY_HEADER);
+    const lines = dataLines(text);
+    expect(lines.map((l) => l.split(",")[1]).sort()).toEqual(["41", "42"]);
+  });
+
+  test("switch off: 404 for a session", async () => {
+    const res = await qualityApp(false).request(QUALITY_PATH, {
+      headers: await session(),
+    });
+    expect(res.status).toBe(404);
+  });
+
+  test("bearer-only is refused", async () => {
+    const res = await qualityApp().request(QUALITY_PATH, {
+      headers: { Authorization: `Bearer ${BEARER}` },
+    });
+    expect([401, 403]).toContain(res.status);
+  });
+
+  test("another account is 403 for a member", async () => {
+    const res = await qualityApp().request(
+      `${QUALITY_PATH}&accountId=${ACC_B}`,
+      {
+        headers: await session(),
+      },
+    );
+    expect(res.status).toBe(403);
+  });
+
+  test("admin all-accounts export prepends the account column", async () => {
+    const text = await (
+      await qualityApp().request(QUALITY_PATH, {
+        headers: await session({ isAdmin: true }),
+      })
+    ).text();
+    expect(text.split("\r\n")[0]).toBe(`account,${QUALITY_HEADER}`);
+    expect(new Set(dataLines(text).map((l) => l.split(",")[0]))).toEqual(
+      new Set([ACC_A, ACC_B]),
+    );
   });
 });

@@ -12,7 +12,10 @@ import {
 import type { AdminMetricsClient } from "../lib/admin-metrics-client.ts";
 import type { CsvCell } from "../lib/csv.ts";
 import type { CoverageSnapshotRecord } from "../lib/task-store-client.ts";
-import type { ExportGroup } from "../metrics-provider.ts";
+import {
+  type ExportGroup,
+  QUALITY_EXPORT_COLUMNS,
+} from "../metrics-provider.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
@@ -175,5 +178,135 @@ describe("TaskStoreProvider.exportRows", () => {
       "readiness",
     ];
     for (const g of groups) await collect(provider.exportRows(g, "7d", null));
+  });
+});
+
+// ─── Quality export: perfect PR (metrics-quality-tab-6.1) ───────────────────
+
+function qpr(n: number, extra: Record<string, unknown> = {}) {
+  return {
+    id: `q${n}`,
+    accountId: ACC_A,
+    repo: "org/shared",
+    prNumber: n,
+    state: "merged",
+    origin: "shipwright",
+    title: `PR ${n}`,
+    createdAt: "2026-06-08T00:00:00.000Z",
+    mergedAt: `2026-06-09T0${n}:00:00.000Z`,
+    commitsAtOpen: 3,
+    commitsAtMerge: 3,
+    reviewCycles: 1,
+    patchCycles: 0,
+    verdictOutcome: "perfect",
+    verdictCommits: "pass",
+    verdictCi: "pass",
+    verdictReview: "pass",
+    verdictMissedParts: [],
+    verdictEvaluatedAt: "2026-06-09T09:00:00.000Z",
+    ...extra,
+  };
+}
+
+function buildQuality(pageSize: number) {
+  const prs = [
+    qpr(1),
+    qpr(2, {
+      verdictOutcome: "missed",
+      verdictCi: "miss",
+      verdictMissedParts: ["ci"],
+    }),
+    qpr(3),
+    qpr(4),
+    qpr(5),
+    qpr(6, { origin: "human" }),
+    qpr(7, { mergedAt: "2026-01-01T00:00:00.000Z" }),
+    qpr(8, { accountId: ACC_B }),
+    qpr(9, { verdictOutcome: null, mergedAt: "2026-06-09T00:00:00.000Z" }),
+  ];
+  const tasks = [
+    {
+      id: "T-1",
+      repo: "org/shared",
+      pr: 1,
+      accountId: ACC_A,
+      ciFixAttempts: 0,
+    },
+    {
+      id: "T-2",
+      repo: "org/shared",
+      pr: 2,
+      accountId: ACC_A,
+      ciFixAttempts: 2,
+    },
+    {
+      id: "T-2b",
+      repo: "org/shared",
+      pr: 2,
+      accountId: ACC_A,
+      ciFixAttempts: 1,
+    },
+  ];
+  const counting = new CallCountingTaskStoreClient(
+    new RecordedTaskStoreClient(
+      tasks as never,
+      prs as never,
+      [],
+      [],
+      [],
+      undefined,
+      true,
+      undefined,
+      [],
+      pageSize,
+    ),
+  );
+  return {
+    counting,
+    provider: new TaskStoreProvider(
+      counting,
+      admin,
+      FixedClock(ANCHOR),
+      undefined,
+      60_000,
+    ),
+  };
+}
+
+describe("TaskStoreProvider.exportRows quality/perfect-pr", () => {
+  test("a multi-page read holds every Shipwright PR in range exactly once", async () => {
+    const { provider, counting } = buildQuality(2);
+    const rows = await collect(
+      provider.exportRows("quality/perfect-pr", "30d", ACC_A),
+    );
+    const numbers = rows.map((r) => r[1]);
+    expect(numbers.sort()).toEqual([1, 2, 3, 4, 5]);
+    expect(new Set(numbers).size).toBe(numbers.length);
+    expect(counting.count("exportPrPages")).toBe(1);
+  });
+
+  test("rows follow the documented columns", async () => {
+    const { provider } = buildQuality(2);
+    const rows = await collect(
+      provider.exportRows("quality/perfect-pr", "30d", ACC_A),
+    );
+    const cols = QUALITY_EXPORT_COLUMNS["quality/perfect-pr"];
+    const missed = rows.find((r) => r[1] === 2) as CsvCell[];
+    expect(missed).toHaveLength(cols.length);
+    const by = (c: string) => missed[cols.indexOf(c)];
+    expect(by("repo")).toBe("org/shared");
+    expect(by("title")).toBe("PR 2");
+    expect(by("commits_at_open")).toBe(3);
+    expect(by("ci_fix_attempts")).toBe(3);
+    expect(by("outcome")).toBe("missed");
+    expect(by("parts_missed")).toBe("ci");
+    expect(by("tasks")).toBe("T-2;T-2b");
+  });
+
+  test("reads bypass the cache: a repeat export re-reads the store", async () => {
+    const { provider, counting } = buildQuality(2);
+    await collect(provider.exportRows("quality/perfect-pr", "30d", ACC_A));
+    await collect(provider.exportRows("quality/perfect-pr", "30d", ACC_A));
+    expect(counting.count("exportPrPages")).toBe(2);
   });
 });

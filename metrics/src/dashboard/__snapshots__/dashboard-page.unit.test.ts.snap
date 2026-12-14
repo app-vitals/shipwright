@@ -1524,7 +1524,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs Quality tab snap
       <!-- Perfect PR -->
       <section id="perfect-pr-section" class="section" aria-label="Perfect PR" data-section="perfectPr" data-state="idle" aria-busy="false" style="--section-min-height:520px">
         <div class="section-header">
-          <h2 class="section-title">Perfect PR</h2>
+          <h2 class="section-title">Perfect PR</h2><a class="export-btn" data-export="quality/perfect-pr" href="/metrics/export/quality/perfect-pr?preset=today" aria-label="Export perfect PRs as CSV" download>Export CSV</a>
         </div>
         <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading perfect PR…</div>
         <div class="section-error" data-section-error role="alert" hidden>

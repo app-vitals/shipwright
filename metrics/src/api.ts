@@ -1659,6 +1659,7 @@ export function createMetricsApp(
     provider,
     accountsClient,
     guard: createExportSessionGuard({ offlineMode, dashboardDevAuth }),
+    qualityTabEnabled,
   });
 
   // ─── Dashboard static files ───────────────────────────────────────────────

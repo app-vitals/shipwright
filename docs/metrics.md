@@ -91,7 +91,7 @@ Rules and failures:
 | GET | `/dashboard/*` | Static dashboard assets (`styles.css`, `app.js`, and `chart.js`, the pinned Chart.js bundle). |
 | GET | `/dashboard/chart.js` | Pinned Chart.js 4.6.3 UMD bundle, served from the installed `chart.js` package (1-day `Cache-Control`). The shells load it from here, not from a CDN. Session-gated like the rest of `/dashboard`. |
 
-**CSV exports.** Five session-only routes stream the rows behind each group as `text/csv` with `Content-Disposition: attachment`. They honor `preset`/`from`/`to` and the account selection like the other `/metrics/*` reads.
+**CSV exports.** Five session-only routes stream the rows behind each Operations group as `text/csv` with `Content-Disposition: attachment`; with the Quality tab switch on, one more (`/metrics/export/quality/perfect-pr`) is added. They honor `preset`/`from`/`to` and the account selection like the other `/metrics/*` reads.
 
 | Route | One line per | Columns |
 |---|---|---|
@@ -100,8 +100,9 @@ Rules and failures:
 | `/metrics/export/system-crons` | Cron-created task (`source = system-cron`, created in range) | `cron, repo, outcome, pr_number, created_at` (`outcome` is the same bucket as `/metrics/system-crons`) |
 | `/metrics/export/coverage` | Coverage snapshot measured in range | `repo, commit, lines_covered, lines_total, branches_covered, branches_total, functions_covered, functions_total, measured_at` |
 | `/metrics/export/readiness` | Repo and failing check (a repo with none has one line with its level) | `repo, level, check, owning_cron` |
+| `/metrics/export/quality/perfect-pr` (Quality switch on only; `404` while off) | Shipwright-origin PR with a stored verdict, in the range by merge time (or evaluation time when closed without merge) | `repo, number, title, opened_at, merged_at, commits_at_open, commits_at_merge, ci_fix_attempts, review_rounds, patch_rounds, commits_verdict, ci_verdict, review_verdict, outcome, parts_missed, tasks` |
 
-- The file name is `shipwright-<group>-<account|all>-<from>_to_<to>.csv`.
+- The file name is `shipwright-<group>-<account|all>-<from>_to_<to>.csv`, where `/` in the group is replaced by `_` (so the Quality export is `shipwright-quality_perfect-pr-...`).
 - A bearer-only API key is refused (`401`/`403`); a member naming another account is `403`. A platform admin's all-accounts export reads each account in turn and prepends an `account` column; a single-account export has none.
 - Reads bypass the read cache and are written as rows are read, with no row cap. Text cells are CSV-escaped and formula-neutralised (`lib/csv.ts`). The last line of a complete file is `# end,<rows>`; a file without it was truncated. An empty export is the header row plus that line.
 - Not served on the public surface (`/public/metrics/export/*` is `404`).

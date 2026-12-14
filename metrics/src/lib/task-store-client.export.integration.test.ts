@@ -8,6 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
+  EXPORT_PR_FIELDS,
   EXPORT_TASK_FIELDS,
   type FetchLike,
   HttpTaskStoreClient,
@@ -22,12 +23,20 @@ const pages: Record<string, unknown> = JSON.parse(
   ),
 );
 
-function pagedFetch() {
+const prPages: Record<string, unknown> = JSON.parse(
+  readFileSync(
+    new URL("../fixtures/task-store/export-prs-pages.json", import.meta.url)
+      .pathname,
+    "utf-8",
+  ),
+);
+
+function pagedFetch(source: Record<string, unknown> = pages) {
   const calls: { url: string; headers?: Record<string, string> }[] = [];
   const fetch: FetchLike = async (input, init) => {
     calls.push({ url: input, headers: init?.headers });
     const cursor = new URL(input).searchParams.get("cursor") ?? "first";
-    const body = pages[cursor];
+    const body = source[cursor];
     return {
       ok: body !== undefined,
       status: body !== undefined ? 200 : 404,
@@ -89,5 +98,49 @@ describe("HttpTaskStoreClient.exportTasks", () => {
     }
     expect(seen).toEqual(["T-1", "T-2", "T-3", "T-4"]);
     expect((err as Error).message).toContain("[500]");
+  });
+});
+
+describe("HttpTaskStoreClient.exportPrPages", () => {
+  test("spans several pages and yields every PR exactly once, in order", async () => {
+    const { fetch, calls } = pagedFetch(prPages);
+    const client = new HttpTaskStoreClient("http://store", "tok", fetch);
+    const ids: string[] = [];
+    let pageCount = 0;
+    for await (const page of client.exportPrPages({ accountId: "a1" })) {
+      pageCount++;
+      for (const p of page) ids.push(p.id);
+    }
+    expect(ids).toEqual(["p1", "p2", "p3", "p4", "p5"]);
+    expect(pageCount).toBe(3);
+    expect(calls).toHaveLength(3);
+  });
+
+  test("requests the PR export field list, the account and bypasses caches", async () => {
+    const { fetch, calls } = pagedFetch(prPages);
+    const client = new HttpTaskStoreClient("http://store", "tok", fetch);
+    for await (const _ of client.exportPrPages({
+      accountId: "a1",
+      updatedSince: "2026-06-01T00:00:00.000Z",
+    })) {
+      // drain
+    }
+    const first = new URL(calls[0]?.url ?? "");
+    expect(first.pathname).toBe("/prs");
+    expect(first.searchParams.get("fields")).toBe(EXPORT_PR_FIELDS.join(","));
+    expect(first.searchParams.get("accountId")).toBe("a1");
+    expect(first.searchParams.get("updatedSince")).toBe(
+      "2026-06-01T00:00:00.000Z",
+    );
+    expect(calls[0]?.headers?.["Cache-Control"]).toBe("no-cache");
+    expect(calls[1] && new URL(calls[1].url).searchParams.get("cursor")).toBe(
+      "c1",
+    );
+  });
+
+  test("the export field list adds title and the commit counts", () => {
+    for (const f of ["title", "commitsAtOpen", "commitsAtMerge"]) {
+      expect(EXPORT_PR_FIELDS as string[]).toContain(f);
+    }
   });
 });
