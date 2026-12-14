@@ -540,6 +540,60 @@ export const SystemCronsResultSchema = z
   })
   .openapi("SystemCronsResult");
 
+// ─── Stage by stage (Quality tab) ─────────────────────────────────────────────
+
+const StageNumberSchema = z
+  .object({
+    value: z.number().nullable().openapi({
+      description:
+        "The number, or null when not available (source summary missing or empty denominator). Never 0 for unknown.",
+    }),
+    unit: z.enum(["count", "share", "average", "hours"]),
+    numerator: z.number().nullable(),
+    denominator: z.number().nullable(),
+    note: z.string().optional(),
+  })
+  .openapi("StageNumber");
+
+export const StageResultSchema = z
+  .object({
+    from: z.string().openapi({ example: "2026-11-11T08:00:00.000Z" }),
+    to: z.string().openapi({ example: "2026-11-18T07:59:59.999Z" }),
+    stages: z.object({
+      prd: z.object({
+        specsRegistered: StageNumberSchema,
+        plannedTasksLinkedToSpec: StageNumberSchema,
+      }),
+      planSession: z.object({
+        tasksPlanned: StageNumberSchema,
+        cancelledOrBlocked: StageNumberSchema,
+        editedAfterPlanning: StageNumberSchema,
+      }),
+      devTask: z.object({
+        zeroCiFixAttempts: StageNumberSchema,
+        avgCiFixAttempts: StageNumberSchema,
+        verificationChecks: StageNumberSchema,
+      }),
+      review: z.object({
+        cleanFirstReview: StageNumberSchema,
+        timeToReviewHours: StageNumberSchema,
+        findingsPerReview: StageNumberSchema,
+      }),
+      patch: z.object({
+        patchRoundsPerPr: StageNumberSchema,
+        blockedAfterRepeatedCiFailures: StageNumberSchema,
+      }),
+      ship: z.object({
+        readyToMergeToMergedHours: StageNumberSchema,
+        mergedToDeployedHours: StageNumberSchema,
+      }),
+    }),
+    meta: z.object({
+      generatedAt: z.string().openapi({ example: "2026-11-18T12:00:00.000Z" }),
+    }),
+  })
+  .openapi("StageResult");
+
 // ─── Back to the plan (metrics-quality-tab-5.10) ──────────────────────────────
 
 const RateSchema = z

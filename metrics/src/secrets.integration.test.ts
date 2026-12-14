@@ -5,9 +5,9 @@
 
 import { describe, expect, it } from "bun:test";
 import {
+  createSecretsClient,
   type SecretManagerClient,
   SecretNotFoundError,
-  createSecretsClient,
 } from "./secrets.ts";
 
 const TEST_PROJECT = "test-project-id";
@@ -157,9 +157,9 @@ describe("createSecretsClient", () => {
         mockSecretManager({ type: "null-payload" }),
       );
 
-      await expect(
-        client.getSecret("my-api-key"),
-      ).rejects.toBeInstanceOf(SecretNotFoundError);
+      await expect(client.getSecret("my-api-key")).rejects.toBeInstanceOf(
+        SecretNotFoundError,
+      );
     });
   });
 

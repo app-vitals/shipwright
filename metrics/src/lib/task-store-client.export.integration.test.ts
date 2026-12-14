@@ -58,7 +58,9 @@ describe("HttpTaskStoreClient.exportTasks", () => {
     expect(first.searchParams.get("fields")).toBe(EXPORT_TASK_FIELDS.join(","));
     expect(calls[0]?.headers?.["Cache-Control"]).toBe("no-cache");
     expect(calls[0]?.headers?.Authorization).toBe("Bearer tok");
-    expect(calls[1] && new URL(calls[1].url).searchParams.get("cursor")).toBe("c1");
+    expect(calls[1] && new URL(calls[1].url).searchParams.get("cursor")).toBe(
+      "c1",
+    );
   });
 
   test("dashboard projection does not grow a title field", () => {

@@ -33,9 +33,7 @@
     "status": 200,
     "body": {
       "principals": [],
-      "notFound": [
-        "missing-user"
-      ]
+      "notFound": ["missing-user"]
     }
   },
   "lookupPrincipal_forbidden": {

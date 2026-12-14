@@ -71,6 +71,7 @@ import {
   ReadinessQuerySchema,
   ReadinessResultSchema,
   ReviewersResultSchema,
+  StageResultSchema,
   SummaryResultSchema,
   SystemCronsResultSchema,
   TrendsQuerySchema,
@@ -354,6 +355,37 @@ const systemCronsRoute = createRoute({
     },
     501: {
       description: "Provider does not support system-cron metrics",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+const stagesRoute = createRoute({
+  method: "get",
+  path: "/metrics/quality/stages",
+  summary: "Quality tab: stage-by-stage numbers",
+  description:
+    "The numbers of the six stage cards (PRD, plan session, dev task, review, patch, ship) available from existing task-store lists, for a range and account. A number that cannot be computed (its summary does not exist yet, or its denominator is empty) has value null, never 0. Time to review is exact only for PRs reviewed once: the reviewed time is overwritten on each review cycle. Answers 404 while the Quality tab switch is off.",
+  request: { query: DateRangeQuerySchema },
+  responses: {
+    200: {
+      description: "Stage numbers",
+      content: { "application/json": { schema: StageResultSchema } },
+    },
+    400: {
+      description: "Invalid parameters",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    500: {
+      description: "Query error",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    501: {
+      description: "Provider does not support stage metrics",
       content: { "application/json": { schema: ErrorSchema } },
     },
   },
@@ -874,6 +906,35 @@ function makeSystemCronsHandler(
   };
 }
 
+// ─── /metrics/quality/stages ──────────────────────────────────────────────
+
+function makeStagesHandler(
+  provider: MetricsProvider,
+): AppHandler<typeof stagesRoute> {
+  return async (c) => {
+    const { preset, from, to } = c.req.valid("query");
+
+    if ((from && !to) || (!from && to)) {
+      return c.json({ error: "custom range requires both from and to" }, 400);
+    }
+    if (from && to) {
+      const rangeError = validateCustomRange(from, to);
+      if (rangeError) return c.json({ error: rangeError }, 400);
+    }
+    const stages = scoped(provider, c).stages;
+    if (!stages) {
+      return c.json({ error: "stage metrics not supported" }, 501);
+    }
+
+    try {
+      const result = await stages(resolveDateRange(preset, from, to));
+      return c.json(result, 200);
+    } catch (err) {
+      return handleQueryError(c, err);
+    }
+  };
+}
+
 // ─── /metrics/quality/plan (metrics-quality-tab-5.10) ─────────────────────
 
 function makeBackToThePlanHandler(
@@ -1279,6 +1340,7 @@ function scoped(
   if (account === undefined) return provider;
   const {
     systemCrons,
+    stages,
     readiness,
     readinessCatalogue,
     reviewPassSummary,
@@ -1291,6 +1353,7 @@ function scoped(
       ((range) => backToThePlan.call(provider, range, account)),
     systemCrons:
       systemCrons && ((range) => systemCrons.call(provider, range, account)),
+    stages: stages && ((range) => stages.call(provider, range, account)),
     readiness:
       readiness &&
       ((_account, changeWindowDays) =>
@@ -1500,6 +1563,12 @@ export function createMetricsApp(
   // answers 404 otherwise). The status route gives the guard and the auth
   // sweep something minimal to hit; the data routes sit next to it.
   if (qualityTabEnabled) {
+    registerWithAuthz(
+      app,
+      stagesRoute,
+      metricsPolicy,
+      makeStagesHandler(provider),
+    );
     app.get("/metrics/quality/status", (c) => c.json({ enabled: true }, 200));
     registerWithAuthz(
       app,

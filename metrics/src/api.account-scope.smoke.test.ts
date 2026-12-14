@@ -168,6 +168,67 @@ describe("platform admin session", () => {
   }
 });
 
+describe("quality/stages reaches the provider with the scoped account", () => {
+  function buildStagesApp(
+    lookup: (id: string) => Promise<PrincipalRecord | null> = async () => null,
+  ) {
+    const seen: (string | null | undefined)[] = [];
+    const accounts = {
+      ...makeAccountsClientMock(async () => []),
+      lookupPrincipal: lookup,
+      listAccounts: async () => [
+        { id: "acc-a", name: "A" },
+        { id: "acc-b", name: "B" },
+      ],
+    };
+    const app = createMetricsApp(
+      new Map([[BEARER, { name: "svc", scope: "*" }]]),
+      accounts,
+      {
+        provider: {
+          ...provider,
+          stages: async (_range, account) => {
+            seen.push(account);
+            return {
+              from: "2026-06-01T00:00:00.000Z",
+              to: "2026-06-08T00:00:00.000Z",
+              stages: {},
+              meta: { generatedAt: "2026-06-08T00:00:00.000Z" },
+            } as never;
+          },
+        },
+        sessionSecret: SECRET,
+        qualityTabEnabled: true,
+      },
+    );
+    return { app, seen };
+  }
+
+  test("bearer ?accountId=acc-b reaches the provider as acc-b", async () => {
+    const { app, seen } = buildStagesApp();
+    const r = await get(app, "quality/stages", bearer, "?accountId=acc-b");
+    expect(r.status).toBe(200);
+    expect(seen).toEqual(["acc-b"]);
+  });
+
+  test("pinned acc-a member is scoped to acc-a; naming acc-b is 403", async () => {
+    const { app, seen } = buildStagesApp(async (id) => ({
+      id,
+      accountId: "acc-a",
+      role: "member",
+    }));
+    const h = await cookie();
+    expect((await get(app, "quality/stages", h)).status).toBe(200);
+    expect(
+      (await get(app, "quality/stages", h, "?accountId=acc-a")).status,
+    ).toBe(200);
+    expect(
+      (await get(app, "quality/stages", h, "?accountId=acc-b")).status,
+    ).toBe(403);
+    expect(seen).toEqual(["acc-a", "acc-a"]);
+  });
+});
+
 describe("no access", () => {
   test("failed lookup is 403, never all", async () => {
     const app = buildApp(async () => {

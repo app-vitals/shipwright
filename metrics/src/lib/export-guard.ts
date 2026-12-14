@@ -21,7 +21,8 @@ export interface ExportGuardOptions {
 }
 
 export function createExportSessionGuard(options: ExportGuardOptions = {}) {
-  const bypass = options.offlineMode === true || options.dashboardDevAuth === true;
+  const bypass =
+    options.offlineMode === true || options.dashboardDevAuth === true;
   return createMiddleware<AuthEnv>(async (c, next) => {
     if (bypass) return next();
     if (c.get("sessionUser")) return next();
