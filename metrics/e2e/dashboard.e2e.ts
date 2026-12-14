@@ -2918,23 +2918,51 @@ test.describe("Dashboard — Quality tab switch", () => {
     page.on("console", (m) => {
       if (m.type() === "error") errors.push(m.text());
     });
+    // Both reads are lazy: register the waits before navigating so a section
+    // already in view on load is still caught.
+    const summaryRes = page.waitForResponse((r) =>
+      r.url().includes("/metrics/summary"),
+    );
+    const trendsRes = page.waitForResponse((r) =>
+      r.url().includes("/metrics/trends"),
+    );
     await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
       waitUntil: "networkidle",
     });
+    await page.locator("#pipeline-quality-section").scrollIntoViewIfNeeded();
+    await summaryRes;
+    // The server renders "--" too; the bar width is only set once the
+    // summary response has been rendered.
+    await expect(page.locator("#bar-dry")).toHaveAttribute(
+      "style",
+      /width:\s*0%/,
+    );
     await expect(page.locator("#ci-fix-avg")).toHaveText("--");
     await expect(page.locator("#simplify-total")).toHaveText("--");
     await expect(page.locator("#val-dry")).toHaveText("--");
     await page.locator("#trends-section").scrollIntoViewIfNeeded();
-    // The empty state is drawn on the canvas with no chart instance.
+    await trendsRes;
+    // The empty state is text drawn on the canvas with no chart instance; the
+    // canvas stays blank until the trends response is processed.
     await expect
       .poll(() =>
-        page.evaluate(
-          () =>
-            (window as unknown as { trendsChart?: unknown }).trendsChart ??
-            null,
-        ),
+        page.evaluate(() => {
+          const c = document.getElementById(
+            "trends-chart",
+          ) as HTMLCanvasElement | null;
+          const ctx = c?.getContext("2d");
+          if (!c || !ctx || c.width === 0 || c.height === 0) return false;
+          const px = ctx.getImageData(0, 0, c.width, c.height).data;
+          for (let i = 3; i < px.length; i += 4) if (px[i] !== 0) return true;
+          return false;
+        }),
       )
-      .toBeNull();
+      .toBe(true);
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { trendsChart?: unknown }).trendsChart,
+      ),
+    ).toBeFalsy();
     expect(errors).toEqual([]);
   });
 
