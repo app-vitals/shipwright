@@ -1,1 +1,27 @@
-{{- include "agent-platform.admin.deployment" . }}
+{{- /*
+SHIPWRIGHT_VERSIONS: JSON {chart, images{...}} of the chart version and the image tag of every
+enabled Shipwright component, surfaced to the admin pod. Tags only — never repositories/registries.
+The library's admin.extraEnv is not tpl-rendered, so the entry is prepended to a deep copy of
+.Values here; operator-supplied extraEnv stays after it and can override it.
+Third-party images (PostgreSQL, cloud-sql-proxy, ingress/cert-manager subcharts) are excluded.
+*/ -}}
+{{- $images := dict
+  "admin" (.Values.admin.image.tag | default .Chart.AppVersion)
+  "metrics" (.Values.metrics.image.tag | default .Chart.AppVersion)
+  "agent" (.Values.agent.image.tag | default .Chart.AppVersion) }}
+{{- $agentTypes := dict }}
+{{- range $type, $img := (.Values.agent.provisioning.images | default dict) }}
+{{- $_ := set $agentTypes $type ($img.tag | default $.Chart.AppVersion) }}
+{{- end }}
+{{- if $agentTypes }}{{- $_ := set $images "agentTypes" $agentTypes }}{{- end }}
+{{- if .Values.taskStore.enabled }}{{- $_ := set $images "taskStore" (.Values.taskStore.image.tag | default .Chart.AppVersion) }}{{- end }}
+{{- if .Values.mcpServer.enabled }}{{- $_ := set $images "mcpServer" (.Values.mcpServer.image.tag | default .Chart.AppVersion) }}{{- end }}
+{{- if .Values.chat.enabled }}{{- $_ := set $images "chat" (.Values.chat.image.tag | default .Chart.AppVersion) }}{{- end }}
+{{- if and .Values.agent.voice.enabled (eq .Values.agent.voice.provider "whisper") }}
+{{- $_ := set $images "whisper" (last (splitList ":" (last (splitList "/" .Values.agent.voice.whisper.image)))) }}
+{{- end }}
+{{- $versions := dict "chart" .Chart.Version "images" $images }}
+{{- $values := deepCopy .Values }}
+{{- $_ := set $values.admin "extraEnv" (concat (list (dict "name" "SHIPWRIGHT_VERSIONS" "value" ($versions | toJson))) ($values.admin.extraEnv | default list)) }}
+{{- $ctx := dict "Values" $values "Chart" .Chart "Release" .Release "Capabilities" .Capabilities "Template" .Template "Files" .Files }}
+{{- include "agent-platform.admin.deployment" $ctx }}

@@ -30,6 +30,8 @@ tests:
               value: "development"
             - name: ADMIN_DEV_AUTH
               value: "true"
+            - name: SHIPWRIGHT_VERSIONS
+              value: '{"chart":"1.32.0","images":{"admin":"admin-v1.370.0","agent":"agent-v1.510.0","metrics":"metrics-v1.204.0"}}'
 
   - it: renders none of the optional admin flag envs by default
     asserts:
