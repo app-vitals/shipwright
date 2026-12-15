@@ -34,6 +34,8 @@ export interface GateOutcomeInput {
   mode: GateMode;
   /** Why the run was exempt (e.g. `silent`, a skip reason). */
   reason?: string;
+  /** Id of the loop run the outcome belongs to; stored in the event value only. */
+  runId?: string;
 }
 
 /**
@@ -59,6 +61,7 @@ export function gateEventValue(input: GateOutcomeInput): string {
     missing: input.missing,
     mode: input.mode,
     ...(input.reason !== undefined ? { reason: input.reason } : {}),
+    ...(input.runId !== undefined ? { runId: input.runId } : {}),
   });
 }
 

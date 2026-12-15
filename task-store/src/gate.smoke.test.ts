@@ -189,6 +189,25 @@ for (const target of TARGETS) {
       });
     });
 
+    it("passes an optional runId through to the service", async () => {
+      const { app, prCalls, taskCalls } = makeApp();
+      const res = await post(app, `${target.base}/${target.ownId}/gate`, {
+        ...MISS,
+        runId: "run-1",
+      });
+      expect(res.status).toBe(200);
+      const calls = target.name === "PR" ? prCalls : taskCalls;
+      expect(calls[0]?.input).toMatchObject({ runId: "run-1" });
+    });
+
+    it("accepts a call without runId and leaves it out of the input", async () => {
+      const { app, prCalls, taskCalls } = makeApp();
+      const res = await post(app, `${target.base}/${target.ownId}/gate`, MISS);
+      expect(res.status).toBe(200);
+      const calls = target.name === "PR" ? prCalls : taskCalls;
+      expect(calls[0]?.input).not.toHaveProperty("runId");
+    });
+
     it("400s on an invalid outcome", async () => {
       const { app, prCalls, taskCalls } = makeApp();
       const res = await post(app, `${target.base}/${target.ownId}/gate`, {
