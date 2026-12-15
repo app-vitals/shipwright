@@ -255,3 +255,92 @@ describe("per-item run rows", () => {
     expect("itemRuns" in report).toBe(false);
   });
 });
+
+describe("stored skip reasons (adherence-reasons 4.1)", () => {
+  const opts = { itemId: "T-1" };
+  const run = (svc: ReturnType<typeof makeService>) =>
+    svc.report(undefined, undefined, undefined, "dev-task", opts);
+
+  it("attaches the verification category and gate-missing types to the matching steps", async () => {
+    const svc = makeService([row("r1", "T-1", 5)], {
+      getTask: async () => ({
+        repo: "o/r",
+        startedAt: at(5).toISOString(),
+        pr: null,
+        prCreatedAt: null,
+      }),
+      getVerificationChecks: async () => [
+        { status: "skipped", reasonCategory: "sandbox_limit" },
+      ],
+      getTaskEvents: async () => [
+        gate("miss", {
+          runId: "r1",
+          missing: ["shipwright:docs-refresher"],
+        }),
+      ],
+    });
+    const steps = (await run(svc)).itemRuns?.[0].steps ?? [];
+    const s8 = steps.find((s) => s.stepNumber === "8");
+    expect(s8?.status).toBe("skipped");
+    expect(s8?.reason).toBe("sandbox_limit");
+    expect(s8?.reasonSource).toBe("verification-check");
+    const s85 = steps.find((s) => s.stepNumber === "8.5");
+    expect(s85?.reason).toBe("missing shipwright:docs-refresher");
+    expect(s85?.reasonSource).toBe("gate");
+    // A skipped step with nothing stored stays "not recorded".
+    const s65 = steps.find((s) => s.stepNumber === "6.5");
+    expect(s65?.reason).toBe("not recorded");
+    expect(s65?.reasonSource).toBeUndefined();
+  });
+
+  it("did-nothing run adds the item's last skip reason; exempt run returns the gate reason", async () => {
+    const svc = makeService(
+      [
+        row("r1", "T-1", 5),
+        row("r0", "T-1", 1, { skipped: true, skipReason: "deferred" }),
+      ],
+      {
+        getTask: async () => ({
+          repo: "o/r",
+          startedAt: null,
+          pr: null,
+          prCreatedAt: null,
+          lastSkipReason: "dependency-unsatisfied",
+        }),
+        getTaskEvents: async () => [
+          gate("exempt", { reason: "silent", runId: "r1" }),
+        ],
+      },
+    );
+    const rows = (await run(svc)).itemRuns ?? [];
+    expect(rows[0].reason).toBe(
+      "deferred (item last skip: dependency-unsatisfied)",
+    );
+    expect(rows[0].reasonSource).toBe("run-skip");
+    expect(rows[1].reason).toBe("silent");
+    expect(rows[1].reasonSource).toBe("gate");
+  });
+
+  it("performs no write: only read fetchers are ever called", async () => {
+    const calls: string[] = [];
+    const fetchers = new Proxy(
+      {},
+      {
+        get: (_t, name: string) => {
+          if (!name.startsWith("get")) {
+            throw new Error(`non-read fetcher used: ${name}`);
+          }
+          return async () => {
+            calls.push(name);
+            return name === "getVerificationChecks" || name === "getTaskEvents"
+              ? []
+              : null;
+          };
+        },
+      },
+    );
+    await run(makeService([row("r1", "T-1", 5)], fetchers));
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((c) => c.startsWith("get"))).toBe(true);
+  });
+});

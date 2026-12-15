@@ -128,6 +128,15 @@ import {
   computeAbVerdict,
 } from "./ab-verdict.ts";
 import {
+  didNothingReason,
+  exemptRunReason,
+  REASON_NOT_RECORDED,
+  type ReasonEntry,
+  type ReasonSource,
+  type StoredCheck,
+  skippedStepReason,
+} from "./dev-task-adherence-reasons.ts";
+import {
   type PostedCommentFlag,
   type PostedCommentScore,
   type ReviewPassRecord,
@@ -177,8 +186,12 @@ export interface RunEnrichment {
     ciFixAttempts?: number | null;
     /** Simplify fix count PATCHed at Step 10; null/absent when never recorded. */
     simplifyTotal?: number | null;
+    /** Stored block / skip reasons (read-only, for per-item reason entries). */
+    blockedReason?: string | null;
+    blockedReasonCode?: string | null;
+    lastSkipReason?: string | null;
   };
-  checks: { status: string }[];
+  checks: StoredCheck[];
   /** PR record outcome; null when the task has no PR / it wasn't found. */
   pr: {
     /** PR record id; keys GET /prs/:id/events for gate outcomes. */
@@ -363,6 +376,8 @@ export function latestGateOutcome(events?: GateEventRow[]): {
 export interface GateMatch {
   outcome: GateOutcomeValue;
   reason?: string;
+  /** Required dispatch types the gate recorded as missing. */
+  missing?: string[];
   by: "runId" | "time";
 }
 
@@ -385,7 +400,12 @@ export function matchGateEvent(
     if (e.field !== GATE_FIELD || e.method !== GATE_METHOD || !e.newValue) {
       continue;
     }
-    let v: { outcome?: unknown; reason?: unknown; runId?: unknown };
+    let v: {
+      outcome?: unknown;
+      reason?: unknown;
+      runId?: unknown;
+      missing?: unknown;
+    };
     try {
       v = JSON.parse(e.newValue);
     } catch {
@@ -397,6 +417,13 @@ export function matchGateEvent(
     const match: GateMatch = {
       outcome: v.outcome as GateOutcomeValue,
       ...(typeof v.reason === "string" ? { reason: v.reason } : {}),
+      ...(Array.isArray(v.missing)
+        ? {
+            missing: v.missing.filter(
+              (m): m is string => typeof m === "string",
+            ),
+          }
+        : {}),
       by: "runId",
     };
     if (typeof v.runId === "string") {
@@ -661,9 +688,9 @@ export interface ItemRunStep {
   status: StepStatus;
   /** Skipped steps only: the stored reason, or "not recorded". */
   reason?: string;
+  /** Where the stored reason came from; absent for "not recorded". */
+  reasonSource?: ReasonSource;
 }
-
-export const REASON_NOT_RECORDED = "not recorded";
 
 /**
  * One run on the requested item (detailed route `itemId`). `counted` and
@@ -682,9 +709,40 @@ export interface ItemRunRow {
   steps: ItemRunStep[];
   /** did-nothing / exempt runs: the stored reason, or "not recorded". */
   reason?: string;
+  /** Where the stored reason came from; absent for "not recorded". */
+  reasonSource?: ReasonSource;
   /** How the gate record was matched to the run, when one was. */
   gateMatch?: "runId" | "time";
 }
+
+export { REASON_NOT_RECORDED };
+
+/** Gate-missing dispatch types that belong to one step, by command. */
+function dispatchTypesForStep(
+  command: AdherenceCommand,
+  stepNumber: string,
+): ((missing: string[]) => string[]) | undefined {
+  if (command === "review") {
+    return stepNumber === REVIEW_DISPATCH_STEP ? (m) => m : undefined;
+  }
+  if (command !== "dev-task") return undefined;
+  const aux = new Set([SPEC_COMPLIANCE_REVIEWER, DOCS_REFRESHER]);
+  switch (stepNumber) {
+    case "5":
+      return (m) => m.filter((t) => !aux.has(t));
+    case "6.5":
+      return (m) => m.filter((t) => t === SPEC_COMPLIANCE_REVIEWER);
+    case "8.5":
+      return (m) => m.filter((t) => t === DOCS_REFRESHER);
+    default:
+      return undefined;
+  }
+}
+
+const reasonFields = (e: ReasonEntry) => ({
+  reason: e.reason,
+  ...(e.source ? { reasonSource: e.source } : {}),
+});
 
 interface DevTaskAdherenceReport {
   /** Set only when the request named an item: that item's runs, oldest first. */
@@ -1951,15 +2009,46 @@ export class DevTaskAdherenceService {
             stepNumber: s.stepNumber,
             title: titles.get(s.stepNumber) ?? "",
             status: s.status,
-            ...(s.status === "skipped" ? { reason: REASON_NOT_RECORDED } : {}),
+            ...(s.status === "skipped"
+              ? reasonFields(
+                  skippedStepReason(
+                    {
+                      stepNumber: s.stepNumber,
+                      verification:
+                        command === "dev-task" && s.stepNumber === "8",
+                      dispatchTypes: dispatchTypesForStep(
+                        command,
+                        s.stepNumber,
+                      ),
+                    },
+                    {
+                      checks: enrichment?.checks,
+                      gate: match,
+                      blockedReason: enrichment?.task.blockedReason,
+                      blockedReasonCode: enrichment?.task.blockedReasonCode,
+                    },
+                  ),
+                )
+              : {}),
           })),
-          ...(exempt ? { reason: match?.reason ?? REASON_NOT_RECORDED } : {}),
+          ...(exempt ? reasonFields(exemptRunReason(match?.reason)) : {}),
           ...(match ? { gateMatch: match.by } : {}),
         },
       });
     }
+    const lastSkips = new Map<string, string | null>();
     for (const s of input.skippedRows) {
       const ref = s.itemId ? parsePrRef(s.itemId) : null;
+      let lastSkip: string | null = null;
+      if (s.itemId && command === "dev-task") {
+        if (!lastSkips.has(s.itemId)) {
+          const e =
+            enrichments.get(s.itemId) ??
+            (await this.fetchEnrichment(s.itemId, accountId));
+          lastSkips.set(s.itemId, e?.task.lastSkipReason ?? null);
+        }
+        lastSkip = lastSkips.get(s.itemId) ?? null;
+      }
       out.push({
         at: s.startedAt?.getTime() ?? 0,
         row: {
@@ -1969,7 +2058,7 @@ export class DevTaskAdherenceService {
           pr: ref ? { repo: ref.repo, number: ref.pr } : null,
           state: "did nothing",
           steps: [],
-          reason: s.skipReason ?? REASON_NOT_RECORDED,
+          ...reasonFields(didNothingReason(s.skipReason, lastSkip)),
         },
       });
     }
