@@ -222,15 +222,15 @@ describe("dev-task adherence", () => {
       }
     });
 
-    it("Step 2 ran when task.startedAt is set, else skipped", () => {
+    it("Step 2 ran when task.startedAt is set, else unmeasured", () => {
       const started = enrich({
         task: { ...baseTask, startedAt: "2026-10-01T00:00:00Z" },
       });
       expect(status(started, "2")).toBe("ran");
-      expect(status(enrich(), "2")).toBe("skipped");
+      expect(status(enrich(), "2")).toBe("unmeasured");
     });
 
-    it("Step 8 ran on ran_passed/ran_failed rows; skipped otherwise", () => {
+    it("Step 8 ran on ran_passed/ran_failed rows; skipped when present but none ran; unmeasured when absent", () => {
       expect(status(enrich({ checks: [{ status: "ran_passed" }] }), "8")).toBe(
         "ran",
       );
@@ -243,7 +243,7 @@ describe("dev-task adherence", () => {
           "8",
         ),
       ).toBe("skipped");
-      expect(status(enrich(), "8")).toBe("skipped");
+      expect(status(enrich(), "8")).toBe("unmeasured");
     });
 
     it("Step 9 ran when task.pr or prCreatedAt is set", () => {
@@ -258,33 +258,31 @@ describe("dev-task adherence", () => {
           "9",
         ),
       ).toBe("ran");
-      expect(status(enrich(), "9")).toBe("skipped");
+      expect(status(enrich(), "9")).toBe("unmeasured");
     });
 
-    it("Step 9b ran with CI outcome data; absence is not penalized", () => {
-      const withCi = enrich({ pr: { commitsCiFix: 2 } });
-      expect(status(withCi, "9b")).toBe("ran");
-      expect(status(enrich({ pr: { commitsCiFix: 0 } }), "9b")).toBe("ran");
-      const none = buildRunAdherence(
-        STEPS,
-        run("n"),
-        [agent("general-purpose", 2), agent("shipwright:docs-refresher")],
-        enrich({
-          task: {
-            ...baseTask,
-            startedAt: "2026-10-01T00:00:00Z",
-            pr: 3,
-            simplifyTotal: 0,
-          },
-          checks: [{ status: "ran_passed" }],
-          pr: { commitsCiFix: null },
-        }),
+    it("Step 9b ran when task.ciFixAttempts is recorded (0 or more)", () => {
+      const withAttempts = (ciFixAttempts: number | null | undefined) =>
+        enrich({ task: { ...baseTask, ciFixAttempts } });
+      expect(status(withAttempts(0), "9b")).toBe("ran");
+      expect(status(withAttempts(2), "9b")).toBe("ran");
+      // The PR record's commitsCiFix is no longer the proof.
+      expect(status(enrich({ pr: { commitsCiFix: 2 } }), "9b")).toBe(
+        "unmeasured",
       );
-      expect(none.steps.find((s) => s.stepNumber === "9b")?.status).toBe(
-        "skipped",
-      );
-      expect(none.missingSteps).toEqual([]);
-      expect(none.adherent).toBe(true);
+    });
+
+    it("Step 9b is unmeasured, not skipped, without ciFixAttempts", () => {
+      expect(status(enrich(), "9b")).toBe("unmeasured");
+      expect(
+        status(enrich({ task: { ...baseTask, ciFixAttempts: null } }), "9b"),
+      ).toBe("unmeasured");
+    });
+
+    it("reads unmeasured, never skipped, when the stored record is absent (2/6/8/9/9b)", () => {
+      for (const n of ["2", "6", "8", "9", "9b"]) {
+        expect(status(enrich(), n)).toBe("unmeasured");
+      }
     });
 
     it("summarize counts the four steps as measured", () => {
@@ -310,8 +308,8 @@ describe("dev-task adherence", () => {
         ).steps.find((s) => s.stepNumber === "6")?.status;
       expect(st(0)).toBe("ran");
       expect(st(3)).toBe("ran");
-      expect(st(null)).toBe("skipped");
-      expect(st(undefined)).toBe("skipped");
+      expect(st(null)).toBe("unmeasured");
+      expect(st(undefined)).toBe("unmeasured");
       const report = buildReport(STEPS, [
         buildRunAdherence(STEPS, run("m"), [], enrich()),
       ]);

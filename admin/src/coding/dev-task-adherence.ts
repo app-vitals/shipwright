@@ -24,9 +24,12 @@
  * Task-store join (DTA-6.2): steps 2, 6, 8, 9 and 9b are proven by task-store
  * data rather than a dispatch — task.startedAt (2), task.simplifyTotal (6, the
  * lean dev-task PATCHes the Simplify counts at Step 10; DTA-8.3), verification-check rows
- * (8), task.pr/prCreatedAt (9) and the PR record's CI outcome (9b). They are
+ * (8), task.pr/prCreatedAt (9) and task.ciFixAttempts (9b, 0 counts as ran). They are
  * measured only when the caller supplies a RunEnrichment for the run;
  * otherwise (no fetchers, task 404, fetch failure) they stay "unmeasured".
+ * Any step whose stored proof is absent reads "unmeasured", never "skipped";
+ * only a present record showing the step did not happen (e.g. checks that
+ * all failed to run) reads "skipped".
  *
  * Per-arm outcomes (DTA-8.2): each series (overall, byVariant,
  * byCommandVariant) also carries `outcomes` — PRs, mean patch/review cycles,
@@ -47,7 +50,8 @@
  * are merged into one logical run judged on the union of their skill usage
  * (see mergeRunRows); it is counted once, attributed to the latest row.
  * Step 6 caveat: simplifyTotal is task-level, so a null means "never recorded
- * by Step 10" (including runs that stalled before Step 10) and reads as skipped.
+ * by Step 10" (including runs that stalled before Step 10) and reads as
+ * unmeasured.
  *
  * Patch scoring (DTA-9.2): `command: "patch"` scores the phase cron
  * shipwright-patch against patch.json. First cut is lane-agnostic: the run's
@@ -704,18 +708,20 @@ function evaluateEnrichedStep(
   e: RunEnrichment,
 ): boolean | null {
   switch (stepNumber) {
+    // Absent stored proof reads unmeasured (null), never skipped.
     case "2":
-      return e.task.startedAt != null;
+      return e.task.startedAt != null ? true : null;
     case "6":
-      return e.task.simplifyTotal != null;
+      return e.task.simplifyTotal != null ? true : null;
     case "8":
+      if (e.checks.length === 0) return null;
       return e.checks.some(
         (c) => c.status === "ran_passed" || c.status === "ran_failed",
       );
     case "9":
-      return e.task.pr != null || e.task.prCreatedAt != null;
+      return e.task.pr != null || e.task.prCreatedAt != null ? true : null;
     case "9b":
-      return e.pr?.commitsCiFix != null;
+      return e.task.ciFixAttempts != null ? true : null;
     default:
       return null;
   }
