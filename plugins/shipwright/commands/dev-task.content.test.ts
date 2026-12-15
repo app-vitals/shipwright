@@ -1045,3 +1045,61 @@ describe("Step 8 environment-integration pre-ship check (AEP-4.2)", () => {
     ).toBe(true);
   });
 });
+
+describe("dev-task — hand-off carries docs skip reason, spec compliance and CI gate result", () => {
+  const handoffRef = () =>
+    readFileSync(join(REFERENCES_DIR, "handoff.md"), "utf-8");
+
+  it("Step 10 names the three fields and points at handoff.md for detail", () => {
+    const step10 = readFileSync(DEV_TASK_MD_PATH, "utf-8").slice(
+      readFileSync(DEV_TASK_MD_PATH, "utf-8").indexOf("## Step 10:"),
+      readFileSync(DEV_TASK_MD_PATH, "utf-8").indexOf("## Non-retryable failures"),
+    );
+    expect(step10).toContain("`docsSkipReason`");
+    expect(step10).toContain("`specComplianceResult`");
+    expect(step10).toContain("`ciGateResult`");
+    expect(step10).toContain("handoff.md");
+  });
+
+  it("Step 10 adds no call or agent dispatch for the fields", () => {
+    const md = readFileSync(DEV_TASK_MD_PATH, "utf-8");
+    const step10 = md.slice(md.indexOf("## Step 10:"), md.indexOf("## Non-retryable failures"));
+    expect(step10).not.toMatch(/Agent|subagent|dispatch|curl/i);
+  });
+
+  it("handoff.md sends the three fields in the single existing PATCH body", () => {
+    const ref = handoffRef();
+    const patches = ref.match(/curl -s[\s\S]*?\n```/g) ?? [];
+    expect(patches).toHaveLength(1);
+    expect(patches[0]).toContain('-X PATCH');
+    expect(patches[0]).toContain('-d "$BODY"');
+    const body = ref.slice(ref.indexOf("BODY=$(jq -n"), ref.indexOf("PATCH_CODE="));
+    expect(body).toContain('--argjson specComplianceResult "$SPEC_JSON"');
+    expect(body).toContain("--arg ciGateResult");
+    expect(body).toContain("--arg docsSkipReason");
+    expect(body).toContain("specComplianceResult:$specComplianceResult");
+    expect(body).toContain("ciGateResult:$ciGateResult");
+  });
+
+  it("handoff.md builds the body with jq and omits docsSkipReason when the docs refresh ran", () => {
+    const ref = handoffRef();
+    expect(ref).toContain("jq -n");
+    expect(ref).toMatch(/if \$docsSkipReason == "" then \{\} else \{docsSkipReason:\$docsSkipReason\} end/);
+    expect(ref).toMatch(/Empty string when the refresh ran; an empty value omits `docsSkipReason`/);
+  });
+
+  it("handoff.md maps spec compliance to met|partial|not_met, one entry per criterion, replacing the array", () => {
+    const ref = handoffRef();
+    expect(ref).toMatch(/one entry per acceptance criterion/);
+    expect(ref).toContain('`NOT MET`→`"not_met"`');
+    expect(ref).toMatch(/replaces the stored array wholesale/);
+  });
+
+  it("handoff.md describes ciGateResult as a free string from Step 9b", () => {
+    const ref = handoffRef();
+    expect(ref).toContain("a free string from Step 9b");
+    expect(ref).toMatch(/passed/);
+    expect(ref).toMatch(/failed/);
+    expect(ref).toMatch(/none/);
+  });
+});
