@@ -68,6 +68,29 @@ test("thanks page responds 200 with the confirmation copy and no runtime JS", as
   await expectNoRuntimeJsBeyondAnalytics(page);
 });
 
+test("confirmed page responds 200 with the confirmation copy, Discussions link and no runtime JS", async ({
+  page,
+}) => {
+  const response = await page.goto("/crew/confirmed/");
+  expect(response?.status()).toBe(200);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "You're confirmed." }),
+  ).toBeVisible();
+  await expect(page.getByRole("main")).toContainText(
+    "Your application is in. We read every one and reply within a week or so.",
+  );
+  await expect(page.getByRole("main")).toContainText("and keep shipping.");
+  await expect(
+    page
+      .getByRole("main")
+      .getByRole("link", { name: "GitHub Discussions" }),
+  ).toHaveAttribute(
+    "href",
+    "https://github.com/app-vitals/shipwright/discussions",
+  );
+  await expectNoRuntimeJsBeyondAnalytics(page);
+});
+
 test("crew page ships no runtime JS beyond the analytics tag", async ({
   page,
 }) => {
