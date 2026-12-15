@@ -29,7 +29,7 @@ import {
   type CallerScopeResolver,
   memberOnlyCallerScopeResolver,
   publicNoAuthMiddleware,
-  scopeCanManageAgent,
+  scopeCanConfigureAgent,
   type TaskStoreViewScope,
 } from "@app-vitals/agent-admin/auth";
 import { AGENT_PHASES } from "@app-vitals/agent-admin/openapi";
@@ -508,10 +508,9 @@ export function createCodingAdminUIApp(
     createAgentAccessChecks({ agentService, callerScopeResolver });
 
   /**
-   * Agent management (phase methodology, ...) is limited to platform admins
-   * and the owner of the agent's own account — the same predicate the
-   * platform's agent-management routes use (scopeCanManageAgent). Members
-   * only use the agent.
+   * Agent configuration (phase methodology, ...) is open to platform admins,
+   * the owner of the agent's own account, and members of the agent — the same
+   * predicate the platform's configure routes use (scopeCanConfigureAgent).
    */
   async function assertCanManageAgent(
     agentId: string,
@@ -523,7 +522,7 @@ export function createCodingAdminUIApp(
       callerScopeResolver(userEmail, false),
       agentService.getDetail(agentId),
     ]);
-    return scopeCanManageAgent(scope, agent?.accountId);
+    return scopeCanConfigureAgent(scope, agentId, agent?.accountId);
   }
 
   // ─── Merged fleet-wide queue-activity view (AAV-2.1) ─────────────────────

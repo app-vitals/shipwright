@@ -34,6 +34,12 @@ const OUTSIDE_IDS = {
 
 const REFUSED = [403, 404];
 
+/** Seeded agent ids (seed.ts): the member belongs to A1; A2 is in the same account. */
+const AGENTS = {
+  a1: { id: "e2e-agent-a1" },
+  a2: { id: "e2e-agent-a2" },
+};
+
 /** Text of every list view the member can open, with the filters worth trying. */
 const LIST_URLS = [
   "/admin/tasks",
@@ -179,6 +185,22 @@ test.describe("member with a repo-scoped agent", () => {
     );
     const body = JSON.stringify(await sessions.json());
     expect(body).not.toContain("hijacked");
+  });
+
+  test("a member can set phase methodology on their own agent but not on another agent", async ({
+    context,
+  }) => {
+    const post = (agentId: string, subagentType: string) =>
+      context.request.post(
+        `${ADMIN_URL}/admin/agents/${agentId}/phase-methodology/review`,
+        { form: { subagentType }, maxRedirects: 0 },
+      );
+    const own = await post(AGENTS.a1.id, "shipwright:code-reviewer");
+    expect(own.status()).toBe(302);
+    const cleared = await post(AGENTS.a1.id, "");
+    expect(cleared.status()).toBe(302);
+    const other = await post(AGENTS.a2.id, "shipwright:code-reviewer");
+    expect(other.status()).toBe(403);
   });
 
   test("Settings shows only Preferences, and the removed Notifications page is gone", async ({
