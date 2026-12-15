@@ -293,6 +293,54 @@ describe("stored skip reasons (adherence-reasons 4.1)", () => {
     expect(s65?.reasonSource).toBeUndefined();
   });
 
+  it("step 5 lists missing types except the auxiliary reviewers", async () => {
+    const svc = makeService([row("r1", "T-1", 5)], {
+      getTaskEvents: async () => [
+        gate("miss", {
+          runId: "r1",
+          missing: ["shipwright:code-reviewer", "shipwright:docs-refresher"],
+        }),
+      ],
+    });
+    const steps = (await run(svc)).itemRuns?.[0].steps ?? [];
+    const s5 = steps.find((s) => s.stepNumber === "5");
+    expect(s5?.status).toBe("skipped");
+    expect(s5?.reason).toBe("missing shipwright:code-reviewer");
+    expect(s5?.reasonSource).toBe("gate");
+    const s85 = steps.find((s) => s.stepNumber === "8.5");
+    expect(s85?.reason).toBe("missing shipwright:docs-refresher");
+  });
+
+  it("review step 7 lists every gate-missing type", async () => {
+    const svc = makeService([row("r1", "o/r#7", 1)], {
+      getPrById: async (id: string) =>
+        id === "pr-rec-7" ? { repo: "o/r", prNumber: 7 } : null,
+      getPrByNumber: async () => ({ id: "pr-rec-7", commitsCiFix: null }),
+      getPrEvents: async (id: string) =>
+        id === "pr-rec-7"
+          ? [
+              gate("miss", {
+                phase: "review",
+                runId: "r1",
+                missing: [
+                  "shipwright:code-reviewer",
+                  "shipwright:docs-refresher",
+                ],
+              }),
+            ]
+          : [],
+    });
+    const report = await svc.report(undefined, undefined, undefined, "review", {
+      itemId: "pr-rec-7",
+    });
+    const s7 = report.itemRuns?.[0].steps.find((s) => s.stepNumber === "7");
+    expect(s7?.status).toBe("skipped");
+    expect(s7?.reason).toBe(
+      "missing shipwright:code-reviewer, shipwright:docs-refresher",
+    );
+    expect(s7?.reasonSource).toBe("gate");
+  });
+
   it("did-nothing run adds the item's last skip reason; exempt run returns the gate reason", async () => {
     const svc = makeService(
       [
