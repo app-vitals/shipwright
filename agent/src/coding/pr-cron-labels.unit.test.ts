@@ -119,18 +119,27 @@ describe("selectPrsToLabel", () => {
   });
 });
 
+const FIXED_NOW = new Date("2026-12-15T12:00:00.000Z");
+
 function makeDeps(
   overrides: Partial<PrCronLabelsDeps> & {
     prs?: Record<string, GhOpenPr[]>;
+    merged?: Record<string, GhOpenPr[]>;
     tasks?: Record<string, CronLabelTaskRecord[]>;
   } = {},
 ) {
   const calls: string[] = [];
+  const ghArgs: string[][] = [];
   const deps: PrCronLabelsDeps = {
     getScopedRepos: () => ["o/a", "o/b"],
+    now: () => FIXED_NOW,
     listSystemCronIds: async () => [...SYS],
     ghJson: (async (args: string[]) => {
       const repo = args[args.indexOf("--repo") + 1] as string;
+      ghArgs.push(args);
+      if (args[args.indexOf("--state") + 1] === "merged") {
+        return overrides.merged?.[repo] ?? [];
+      }
       calls.push(`gh:${repo}`);
       return overrides.prs?.[repo] ?? [];
     }) as PrCronLabelsDeps["ghJson"],
@@ -146,7 +155,7 @@ function makeDeps(
     },
     ...overrides,
   };
-  return { deps, calls };
+  return { deps, calls, ghArgs };
 }
 
 describe("system-cron-only labels", () => {
@@ -353,6 +362,109 @@ describe("runPrCronLabels", () => {
     });
     await runPrCronLabels(deps);
     expect(calls).toEqual(["gh:o/a", "add:1:cron:nightly"]);
+  });
+
+  test("labels a task-linked PR merged in the last 24h", async () => {
+    const { deps, calls } = makeDeps({
+      getScopedRepos: () => ["o/a"],
+      merged: { "o/a": [{ number: 8 }] },
+      tasks: { "o/a": [cronTask(8)] },
+    });
+    await runPrCronLabels(deps);
+    expect(calls).toContain("add:o/a#8:shipwright,cron:nightly");
+    expect(calls.filter((c) => c.startsWith("create:"))).toEqual([
+      "create:o/a:shipwright",
+      "create:o/a:cron:nightly",
+    ]);
+  });
+
+  test("merged listing uses a 24h merged: search window", async () => {
+    const { deps, ghArgs } = makeDeps({
+      getScopedRepos: () => ["o/a"],
+      tasks: { "o/a": [cronTask(8)] },
+    });
+    await runPrCronLabels(deps);
+    const merged = ghArgs.find((a) => a.includes("merged"));
+    expect(merged).toEqual([
+      "pr",
+      "list",
+      "--state",
+      "merged",
+      "--search",
+      "merged:>=2026-12-14T12:00:00.000Z",
+      "--json",
+      "number,labels",
+      "--limit",
+      "100",
+      "--repo",
+      "o/a",
+    ]);
+  });
+
+  test("already-labelled merged PR is skipped", async () => {
+    const { deps, calls } = makeDeps({
+      getScopedRepos: () => ["o/a"],
+      merged: {
+        "o/a": [
+          {
+            number: 8,
+            labels: [{ name: "cron:nightly" }, { name: "shipwright" }],
+          },
+        ],
+      },
+      tasks: { "o/a": [cronTask(8)] },
+    });
+    await runPrCronLabels(deps);
+    expect(calls.filter((c) => !c.startsWith("gh:"))).toEqual([]);
+  });
+
+  test("merged PR with no linked task is skipped", async () => {
+    const { deps, calls } = makeDeps({
+      getScopedRepos: () => ["o/a"],
+      merged: { "o/a": [{ number: 9 }] },
+      tasks: { "o/a": [cronTask(5)] },
+    });
+    await runPrCronLabels(deps);
+    expect(calls.filter((c) => !c.startsWith("gh:"))).toEqual([]);
+  });
+
+  test("a PR in both open and merged lists is labelled once", async () => {
+    const { deps, calls } = makeDeps({
+      getScopedRepos: () => ["o/a"],
+      prs: { "o/a": [{ number: 5 }] },
+      merged: { "o/a": [{ number: 5 }] },
+      tasks: { "o/a": [cronTask(5)] },
+    });
+    await runPrCronLabels(deps);
+    expect(calls.filter((c) => c.startsWith("add:"))).toEqual([
+      "add:o/a#5:shipwright,cron:nightly",
+    ]);
+  });
+
+  test("merged-list failure is logged and the open sweep still runs", async () => {
+    const warnings: unknown[][] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    try {
+      const { deps, calls } = makeDeps({
+        getScopedRepos: () => ["o/a"],
+        prs: { "o/a": [{ number: 5 }] },
+        tasks: { "o/a": [cronTask(5)] },
+        ghJson: (async (args: string[]) => {
+          if (args.includes("merged")) throw new Error("search down");
+          return [{ number: 5 }];
+        }) as PrCronLabelsDeps["ghJson"],
+      });
+      await runPrCronLabels(deps);
+      expect(calls).toContain("add:o/a#5:shipwright,cron:nightly");
+      expect(warnings).toEqual([
+        ["[pr-cron-labels] failed to list merged PRs for o/a:", "search down"],
+      ]);
+    } finally {
+      console.warn = originalWarn;
+    }
   });
 
   test("never throws when getScopedRepos fails", async () => {

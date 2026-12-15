@@ -9,6 +9,10 @@
  * other `cron:*` label on a task-linked PR (e.g. a leaked cuid) is removed.
  * PRs with no linked task are left untouched.
  *
+ * Labelling covers open PRs plus PRs merged in the last 24h, so a task-linked
+ * PR opened and merged between sweeps still gets its labels. Stale-label
+ * removal stays open-only.
+ *
  * Per repo: each needed label is upserted once (`gh label create --force` with
  * an explicit colour, only when at least one PR needs it), then one
  * `gh pr edit --add-label` per PR. Per-repo and per-PR failures log a warning
@@ -26,7 +30,7 @@ export interface CronLabelTaskRecord {
   originRef?: string | null;
 }
 
-/** Shape of one `gh pr list --state open --json number,labels` result. */
+/** Shape of one `gh pr list --state open|merged --json number,labels` result. */
 export interface GhOpenPr {
   number: number;
   labels?: { name: string }[];
@@ -53,6 +57,8 @@ export interface CronLabelRemoval {
 
 export interface PrCronLabelsDeps {
   getScopedRepos: () => string[];
+  /** Clock for the merged-PR window; defaults to the wall clock. */
+  now?: () => Date;
   /** Ids of registered system crons (task-store `GET /system-crons`). */
   listSystemCronIds: () => Promise<string[]>;
   ghJson: <T>(args: string[], owner: string) => Promise<T>;
@@ -179,6 +185,8 @@ export function selectPrsToLabel(
 
 // ─── Runner ───────────────────────────────────────────────────────────────────
 
+const MERGED_WINDOW_MS = 24 * 60 * 60 * 1000;
+
 function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -191,7 +199,8 @@ async function processRepo(
   const tasks = await deps.listTasksWithPr(repo);
   if (tasks.length === 0) return;
 
-  const prs = await deps.ghJson<GhOpenPr[]>(
+  const owner = ownerOfRepo(repo);
+  const openPrs = await deps.ghJson<GhOpenPr[]>(
     [
       "pr",
       "list",
@@ -204,10 +213,41 @@ async function processRepo(
       "--repo",
       repo,
     ],
-    ownerOfRepo(repo),
+    owner,
   );
 
-  for (const removal of selectLabelsToRemove(prs, tasks, systemCronIds)) {
+  // PRs merged in the last 24h still get labels. A failure here must not stop
+  // the open sweep, so it degrades to no merged PRs.
+  const since = new Date(
+    (deps.now ?? (() => new Date()))().getTime() - MERGED_WINDOW_MS,
+  ).toISOString();
+  let mergedPrs: GhOpenPr[] = [];
+  try {
+    mergedPrs = await deps.ghJson<GhOpenPr[]>(
+      [
+        "pr",
+        "list",
+        "--state",
+        "merged",
+        "--search",
+        `merged:>=${since}`,
+        "--json",
+        "number,labels",
+        "--limit",
+        "100",
+        "--repo",
+        repo,
+      ],
+      owner,
+    );
+  } catch (err) {
+    console.warn(
+      `[pr-cron-labels] failed to list merged PRs for ${repo}:`,
+      errMsg(err),
+    );
+  }
+
+  for (const removal of selectLabelsToRemove(openPrs, tasks, systemCronIds)) {
     try {
       await deps.removeLabel(repo, removal.prNumber, removal.names);
     } catch (err) {
@@ -218,7 +258,11 @@ async function processRepo(
     }
   }
 
-  const targets = selectPrsToLabel(prs, tasks, systemCronIds);
+  // Open and merged lists are deduped by PR number so each PR is targeted once.
+  const labelable = [
+    ...new Map([...openPrs, ...mergedPrs].map((p) => [p.number, p])).values(),
+  ];
+  const targets = selectPrsToLabel(labelable, tasks, systemCronIds);
 
   // Upsert each needed label once per repo; labels that fail to upsert are
   // not applied.
