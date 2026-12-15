@@ -518,6 +518,7 @@ interface MakeDepsOptions {
   // dispatch. Undefined by default (production-optional), so existing tests
   // are unaffected.
   getPrProgress?: LoopOrchestratorDeps["getPrProgress"];
+  gateRecorder?: LoopOrchestratorDeps["gateRecorder"];
   // SLS-1.1: live patch-state reader/escalator. Undefined by default.
   patchOutcome?: LoopOrchestratorDeps["patchOutcome"];
   // PRL-1.3: live PR claim reader + release hook. Undefined by default.
@@ -614,6 +615,7 @@ function makeDeps(options: MakeDepsOptions = {}): LoopOrchestratorDeps {
     getTaskState: options.getTaskState ?? (async () => null),
     getTaskProgress: options.getTaskProgress,
     getPrProgress: options.getPrProgress,
+    gateRecorder: options.gateRecorder,
     patchOutcome: options.patchOutcome,
     getPrState: options.getPrState,
     releasePr: options.releasePr,
@@ -2174,9 +2176,10 @@ describe("createLoopOrchestrator", () => {
       getPrProgress?: LoopOrchestratorDeps["getPrProgress"];
       itemType?: "pr" | "task";
       result?: string;
+      gateRecorder?: LoopOrchestratorDeps["gateRecorder"];
     }) => {
       const consumed = new Set<string>();
-      const { reporter, skips } = makeRecordingReporter();
+      const { reporter, skips, completes } = makeRecordingReporter();
       const { recordSkip, resetSkip, recordCalls, resetCalls } =
         makeRecordingSkipTracker();
       const reviewCandidates = [
@@ -2195,13 +2198,14 @@ describe("createLoopOrchestrator", () => {
         recordSkip,
         resetSkip,
         getPrProgress: opts.getPrProgress,
+        gateRecorder: opts.gateRecorder,
         claimPr: async (c: WorkPrCandidate) => ({
           id: "pr-record-cuid-xyz",
           commitSha: c.commitSha,
         }),
       });
       await createLoopOrchestrator(deps)([job("shipwright-review", true)]);
-      return { skips, recordCalls, resetCalls };
+      return { skips, completes, recordCalls, resetCalls };
     };
 
     const sequencedGetPrState = (
@@ -2224,8 +2228,8 @@ describe("createLoopOrchestrator", () => {
 
     // The "before" snapshot is taken after claimPr, so it models the claimed
     // record (reviewState=in_progress); "after" models a real review post.
-    test("claimed in_progress -> posted (no skip-reason) calls resetSkip (not recordSkip) and still reports skipRun", async () => {
-      const { skips, recordCalls, resetCalls } = await silentPrRun({
+    test("claimed in_progress -> posted (no skip-reason) calls resetSkip (not recordSkip) and is stored completed", async () => {
+      const { skips, completes, recordCalls, resetCalls } = await silentPrRun({
         getPrProgress: sequencedGetPrState([
           {
             reviewState: "in_progress",
@@ -2235,11 +2239,93 @@ describe("createLoopOrchestrator", () => {
           { reviewState: "posted", reviewedCommitSha: "a", commitSha: "a" },
         ]),
       });
-      expect(skips).toHaveLength(1);
+      // A silent run that moved the PR is stored completed, not skipped.
+      expect(skips).toEqual([]);
+      expect(completes).toHaveLength(1);
       expect(recordCalls).toEqual([]);
       expect(resetCalls).toEqual([
         { itemType: "pr", recordId: "pr-record-cuid-xyz" },
       ]);
+    });
+
+    test("silent review that moved the PR with no skip-reason is stored completed, not skipped", async () => {
+      const { skips, completes, recordCalls, resetCalls } = await silentPrRun({
+        getPrProgress: sequencedGetPrState([
+          {
+            reviewState: "in_progress",
+            reviewedCommitSha: null,
+            commitSha: "a",
+          },
+          { reviewState: "posted", reviewedCommitSha: "a", commitSha: "a" },
+        ]),
+      });
+      expect(skips).toEqual([]);
+      expect(completes).toHaveLength(1);
+      expect(completes[0]?.outcome).toBe("completed");
+      expect(recordCalls).toEqual([]);
+      expect(resetCalls).toHaveLength(1);
+    });
+
+    test("silent review with no progress is still skipped command:no-work", async () => {
+      const { skips, completes } = await silentPrRun({
+        getPrProgress: sequencedGetPrState([
+          { reviewState: "pending", reviewedCommitSha: null, commitSha: "a" },
+        ]),
+      });
+      expect(completes).toEqual([]);
+      expect(skips).toHaveLength(1);
+      expect(skips[0]?.skipReason).toBe("command:no-work");
+    });
+
+    test("silent review with a skip-reason stays skipped with that reason even if the PR moved", async () => {
+      const reason = "review:deferred:unresolved-human-feedback:9";
+      const { skips, completes } = await silentPrRun({
+        result: `Deferring.\n[skip-reason:${reason}]\n[silent]`,
+        getPrProgress: sequencedGetPrState([
+          {
+            reviewState: "in_progress",
+            reviewedCommitSha: null,
+            commitSha: "a",
+          },
+          { reviewState: "posted", reviewedCommitSha: "a", commitSha: "a" },
+        ]),
+      });
+      expect(completes).toEqual([]);
+      expect(skips[0]?.skipReason).toBe(reason);
+    });
+
+    test("progress read failure keeps today's behaviour: skipped command:no-work", async () => {
+      const { skips, completes } = await silentPrRun({
+        getPrProgress: sequencedGetPrState([
+          { reviewState: "in_progress", commitSha: "a" },
+          new Error("boom"),
+        ]),
+      });
+      expect(completes).toEqual([]);
+      expect(skips[0]?.skipReason).toBe("command:no-work");
+    });
+
+    test("the gate recorder is told a silent run made progress, and only then", async () => {
+      const seen: Array<boolean | undefined> = [];
+      const gateRecorder: LoopOrchestratorDeps["gateRecorder"] = async (
+        run,
+      ) => {
+        seen.push(run.madeProgress);
+      };
+      await silentPrRun({
+        gateRecorder,
+        getPrProgress: sequencedGetPrState([
+          { reviewState: "in_progress", commitSha: "a" },
+          { reviewState: "posted", reviewedCommitSha: "a", commitSha: "a" },
+        ]),
+      });
+      await silentPrRun({
+        gateRecorder,
+        getPrProgress: sequencedGetPrState([
+          { reviewState: "pending", commitSha: "a" },
+        ]),
+      });
+      expect(seen).toEqual([true, false]);
     });
 
     test("changed commitSha alone counts as progress", async () => {

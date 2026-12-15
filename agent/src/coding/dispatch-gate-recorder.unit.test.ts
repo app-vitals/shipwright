@@ -93,6 +93,27 @@ describe("gate recorder", () => {
     ]);
   });
 
+  test("report: a silent run that made progress is judged, not exempt", async () => {
+    const h = harness({ mode: "report" });
+    await h.record(reviewRun({ markers: ["[silent]"], madeProgress: true }));
+    expect(h.posts[0]?.body.outcome).toBe("miss");
+    const h2 = harness({ mode: "report" });
+    await h2.record(
+      reviewRun({
+        markers: ["[silent]"],
+        madeProgress: true,
+        telemetry: telemetry("shipwright:code-reviewer"),
+      }),
+    );
+    expect(h2.posts[0]?.body.outcome).toBe("pass");
+  });
+
+  test("enforce: a silent run that made progress stays exempt", async () => {
+    const h = harness({ mode: "enforce" });
+    await h.record(reviewRun({ markers: ["[silent]"], madeProgress: true }));
+    expect(h.posts[0]?.body.outcome).toBe("exempt");
+  });
+
   test("a run id on the run is carried into the posted body", async () => {
     const h = harness({ mode: "report" });
     await h.record({ ...reviewRun(), runId: "run-42" });
