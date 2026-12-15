@@ -2,6 +2,7 @@ import { describe, expect, mock, spyOn, test } from "bun:test";
 import { FixedClock } from "@app-vitals/agent-runtime/clock";
 import {
   type ReviewFileRetentionDeps,
+  reviewFilePrNumber,
   sweepReviewFiles,
 } from "./review-file-retention-sweep.ts";
 import { createReviewRetentionDaysRef } from "./review-retention-days-ref.ts";
@@ -124,5 +125,83 @@ describe("reviewRetentionDaysRef", () => {
     expect(ref.get()).toBe(0);
     ref.set(undefined);
     expect(ref.get()).toBe(30);
+  });
+});
+
+const PER_PR_NAMES = [
+  "PR_REVIEW_7.md",
+  "pr_review_7.json",
+  "pr_7_reviewer_code-reviewer.json",
+  "pr_7_reviewer_vitals-os_security.reviewer.json",
+  "pr_7_verifier.json",
+  "pr_7.diff",
+  "pr_7_files.txt",
+  "pr_7_claude_md.md",
+];
+
+describe("reviewFilePrNumber", () => {
+  for (const name of PER_PR_NAMES) {
+    test(`extracts the PR number from ${name}`, () => {
+      expect(reviewFilePrNumber(name)).toBe(7);
+    });
+  }
+
+  for (const name of [
+    "notes.md",
+    "pr_7.diff.bak",
+    "pr_x.diff",
+    "pr_7_reviewer_.json",
+    "pr_7_reviewer_a/b.json",
+    "pr_7_other.txt",
+    "xpr_7_files.txt",
+    "pr_post_7.json",
+  ]) {
+    test(`ignores ${name}`, () => {
+      expect(reviewFilePrNumber(name)).toBeNull();
+    });
+  }
+});
+
+describe("sweepReviewFiles per-PR artifacts", () => {
+  for (const name of PER_PR_NAMES) {
+    test(`deletes old ${name}`, async () => {
+      const { deps, deleted } = makeDeps({ [name]: ago(40) });
+      const s = await sweepReviewFiles(deps);
+      expect(deleted).toEqual([name]);
+      expect(s).toEqual({ deleted: 1, failed: 0 });
+    });
+
+    test(`keeps ${name} when its PR is staged`, async () => {
+      const { deps, deleted } = makeDeps(
+        { [name]: ago(40) },
+        { listStagedPrNumbers: async () => new Set([7]) },
+      );
+      await sweepReviewFiles(deps);
+      expect(deleted).toEqual([]);
+    });
+
+    test(`keeps recent ${name}`, async () => {
+      const { deps, deleted } = makeDeps({ [name]: ago(1) });
+      await sweepReviewFiles(deps);
+      expect(deleted).toEqual([]);
+    });
+
+    test(`retention 0 keeps ${name}`, async () => {
+      const { deps, deleted } = makeDeps(
+        { [name]: ago(999) },
+        { getRetentionDays: () => 0 },
+      );
+      await sweepReviewFiles(deps);
+      expect(deleted).toEqual([]);
+    });
+  }
+
+  test("a file that belongs to no PR is never deleted", async () => {
+    const { deps, deleted } = makeDeps({
+      "notes.md": ago(999),
+      "pr_post_7.json": ago(999),
+    });
+    await sweepReviewFiles(deps);
+    expect(deleted).toEqual([]);
   });
 });
