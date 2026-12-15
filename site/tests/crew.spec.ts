@@ -76,6 +76,10 @@ test("confirmed page responds 200 with the confirmation copy, Discussions link a
   await expect(
     page.getByRole("heading", { level: 1, name: "You're confirmed." }),
   ).toBeVisible();
+  await expect(page.getByRole("main")).toContainText(
+    "Your application is in. We read every one and reply within a week or so.",
+  );
+  await expect(page.getByRole("main")).toContainText("and keep shipping.");
   await expect(
     page
       .getByRole("main")
