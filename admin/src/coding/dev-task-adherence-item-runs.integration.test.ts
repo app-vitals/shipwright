@@ -311,6 +311,49 @@ describe("stored skip reasons (adherence-reasons 4.1)", () => {
     expect(s85?.reason).toBe("missing shipwright:docs-refresher");
   });
 
+  it("step 6.5 takes only the spec reviewer; step 5 drops it", async () => {
+    const svc = makeService([row("r1", "T-1", 5)], {
+      getTaskEvents: async () => [
+        gate("miss", {
+          runId: "r1",
+          missing: [
+            "shipwright:code-reviewer",
+            "shipwright:spec-compliance-reviewer",
+          ],
+        }),
+      ],
+    });
+    const steps = (await run(svc)).itemRuns?.[0].steps ?? [];
+    const s65 = steps.find((s) => s.stepNumber === "6.5");
+    expect(s65?.status).toBe("skipped");
+    expect(s65?.reason).toBe("missing shipwright:spec-compliance-reviewer");
+    expect(s65?.reasonSource).toBe("gate");
+    const s5 = steps.find((s) => s.stepNumber === "5");
+    expect(s5?.status).toBe("skipped");
+    expect(s5?.reason).toBe("missing shipwright:code-reviewer");
+    expect(s5?.reasonSource).toBe("gate");
+  });
+
+  it("falls back to the task's blocked reason and code with no checks or gate", async () => {
+    const svc = makeService([row("r1", "T-1", 5)], {
+      getTask: async () => ({
+        repo: "o/r",
+        startedAt: at(5).toISOString(),
+        pr: null,
+        prCreatedAt: null,
+        blockedReason: "ci_max_retries_exhausted",
+        blockedReasonCode: "ci",
+      }),
+    });
+    const steps = (await run(svc)).itemRuns?.[0].steps ?? [];
+    const skipped = steps.filter((s) => s.status === "skipped");
+    expect(skipped.length).toBeGreaterThan(0);
+    for (const s of skipped) {
+      expect(s.reason).toBe("blocked: ci_max_retries_exhausted [ci]");
+      expect(s.reasonSource).toBe("task-blocked");
+    }
+  });
+
   it("review step 7 lists every gate-missing type", async () => {
     const svc = makeService([row("r1", "o/r#7", 1)], {
       getPrById: async (id: string) =>
