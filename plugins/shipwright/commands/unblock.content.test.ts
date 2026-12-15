@@ -336,6 +336,10 @@ describe("unblock.md — argument forms (task id, org/repo#N, org/repo filters)"
     expect(step1()).toMatch(/\*#\*\)\s*TARGETS\+=[\s\S]*\*\/\*\)\s*REPO_ARGS\+=/);
   });
 
+  it("Step 1 catch-all *) arm sends a bare task id to TARGETS, not REPO_ARGS", () => {
+    expect(step1()).toMatch(/\*\/\*\)\s*REPO_ARGS\+=[^\n]*\n\s*\*\)\s*TARGETS\+=/);
+  });
+
   it("a target skips discovery (Steps 2-3) and goes straight to Step 5", () => {
     const s = step1();
     expect(s).toContain("Steps 2-3");
