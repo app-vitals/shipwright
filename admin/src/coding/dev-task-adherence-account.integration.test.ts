@@ -397,15 +397,15 @@ describeOrSkip(
       }
     });
 
-    it("bulk mode skips the per-run gate and posted-review reads and omits those sections", async () => {
+    it("bulk mode skips the per-run gate and review-pass reads and omits those sections", async () => {
       await seedBothAccounts(2);
       const store = taskStoreDouble(storeRows(2));
       let posted = 0;
       const svc = service({
         ...store.fetchers,
-        getPostedReview: async () => {
+        getReviewPasses: async () => {
           posted++;
-          return null;
+          return [];
         },
       });
       const devTask = await svc.report(FROM, TO, undefined, "dev-task", {

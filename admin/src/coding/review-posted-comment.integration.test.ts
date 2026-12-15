@@ -1,7 +1,8 @@
 /**
- * Route-level integration test for the review report's posted-comment table
- * (adherence-platform-3.4). Real route app + real DevTaskAdherenceService with
- * injected cron-run source and injected task-store/GitHub clients (no DB).
+ * Route-level integration test for the review report's posted-comment table.
+ * Real route app + real DevTaskAdherenceService + the real task-store fetchers
+ * driven by a task-store double (injected fetch). The cron-run source stands
+ * in for the admin database. Every outbound request is recorded.
  */
 
 import { describe, expect, it } from "bun:test";
@@ -11,9 +12,13 @@ import {
   DevTaskAdherenceService,
   REQUIRED_STEPS,
 } from "./dev-task-adherence.ts";
+import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
 
 const KEY = "posted-comment-admin-key";
 const auth = { Authorization: `Bearer ${KEY}` };
+const STORE = "http://task-store.test";
+const CR = "shipwright:code-reviewer";
+const SEC = "security:reviewer";
 
 const usage = (name: string, model: string | null) => ({
   kind: "agent",
@@ -21,53 +26,69 @@ const usage = (name: string, model: string | null) => ({
   invocations: 1,
   model,
 });
-const run = (
-  id: string,
-  agentId: string,
-  itemId: string,
-  skillUsage: ReturnType<typeof usage>[],
-) => ({
+const run = (id: string, agentId: string, itemId: string) => ({
   id,
   agentId,
   itemId,
   contextFingerprint: null,
   commandVariant: null,
-  skillUsage,
+  skillUsage: [usage(CR, "sonnet")],
 });
 
-const posted: Record<number, object | null> = {
-  1: {
-    body: "Verdict: COMMENT - one issue",
-    state: "COMMENTED",
-    comments: [{ body: "fix x" }],
-  },
-  2: {
-    body: "Verdict: APPROVE - ok",
-    state: "COMMENTED",
-    riskRatingSet: true,
-    comments: [],
-  },
-  3: null,
+const passes: Record<string, object[]> = {
+  "pr-1": [
+    {
+      commitSha: "c1",
+      verdict: "COMMENT",
+      outcomes: [{ reviewerType: CR, model: "sonnet" }],
+      findings: [{ reviewers: [CR], posted: true, commentId: "99" }],
+    },
+  ],
+  // multi: second configured reviewer has no outcome
+  "pr-2": [
+    {
+      commitSha: "c2",
+      verdict: "APPROVE",
+      outcomes: [{ reviewerType: CR, model: "sonnet" }],
+      findings: [],
+    },
+  ],
+  "pr-3": [],
 };
 
-function makeApp() {
+function makeApp(requests: string[]) {
   const rows = [
-    run("r1", "single", "o/r#1", [usage("shipwright:code-reviewer", "sonnet")]),
-    run("r2", "multi", "o/r#2", [usage("shipwright:code-reviewer", "sonnet")]),
-    run("r3", "single", "o/r#3", [usage("shipwright:code-reviewer", "sonnet")]),
+    run("r1", "single", "o/r#1"),
+    run("r2", "multi", "o/r#2"),
+    run("r3", "single", "o/r#3"),
   ];
+  const fetch = async (input: string): Promise<Response> => {
+    requests.push(input);
+    const url = new URL(input);
+    if (url.origin !== STORE) throw new Error(`unexpected host ${url.origin}`);
+    if (url.pathname === "/prs") {
+      const n = url.searchParams.get("prNumber");
+      return Response.json({
+        prs: [{ id: `pr-${n}`, reviewedCommitSha: `c${n}` }],
+      });
+    }
+    const m = /^\/prs\/([^/]+)\/review-passes$/.exec(url.pathname);
+    if (m) return Response.json({ passes: passes[m[1]] ?? [] });
+    return new Response("not found", { status: 404 });
+  };
+  const store = createTaskStoreFetchers({
+    url: STORE,
+    adminToken: "t",
+    fetch: fetch as never,
+  } as never);
   const service = new DevTaskAdherenceService(
     { agentCronRun: { findMany: async () => rows } } as never,
     REQUIRED_STEPS,
     {
-      getPrByNumber: async (_r: string, pr: number) =>
-        ({ id: `pr-${pr}` }) as never,
+      getPrByNumber: store.getPrByNumber,
+      getReviewPasses: store.getReviewPasses,
       getReviewSubagentType: async (agentId: string) =>
-        agentId === "multi"
-          ? "shipwright:code-reviewer,security:reviewer"
-          : null,
-      getPostedReview: async (_r: string, pr: number) =>
-        (posted[pr] as never) ?? null,
+        agentId === "multi" ? `${CR},${SEC}` : null,
     },
   );
   return createCodingAdminApiApp({
@@ -82,12 +103,11 @@ function makeApp() {
   });
 }
 
+const URL_ = "/agents/all/cron-runs/dev-task-adherence?command=review";
+
 describe("review report posted-comment table (route)", () => {
-  it("covers single and multi reviewer runs, flagging each gap", async () => {
-    const res = await makeApp().request(
-      "/agents/all/cron-runs/dev-task-adherence?command=review",
-      { headers: auth },
-    );
+  it("scores the posted-comment check from review-pass records", async () => {
+    const res = await makeApp([]).request(URL_, { headers: auth });
     expect(res.status).toBe(200);
     const { postedComments } = await res.json();
     const row = (id: string) =>
@@ -97,33 +117,36 @@ describe("review report posted-comment table (route)", () => {
       mode: "single",
       posted: true,
       adherent: true,
+      comment: { status: "ran" },
       findingCount: 1,
-      reviewers: [
-        { type: "shipwright:code-reviewer", model: "sonnet", findings: 1 },
-      ],
+      verdict: { status: "unmeasured" },
+      roster: { status: "unmeasured" },
+      risk: { status: "unmeasured" },
     });
-    // multi: no roster and no Risk line, flagged separately
     expect(row("r2").mode).toBe("multi");
     expect(row("r2").flags.map((f: { check: string }) => f.check)).toEqual([
-      "roster",
-      "risk",
+      "reviewers",
     ]);
-    expect(row("r2").reviewers[1]).toMatchObject({
-      type: "security:reviewer",
-      dispatched: false,
-    });
-    // no posted review found
     expect(row("r3")).toMatchObject({ posted: false, adherent: null });
     expect(postedComments.summary).toEqual({
       runs: 3,
       posted: 2,
       adherent: 1,
-      flagged: { verdict: 0, roster: 1, risk: 1 },
+      flagged: { verdict: 0, reviewers: 1, commentId: 0 },
     });
   });
 
+  it("makes no request outside the task store", async () => {
+    const requests: string[] = [];
+    const res = await makeApp(requests).request(URL_, { headers: auth });
+    expect(res.status).toBe(200);
+    expect(requests.length).toBeGreaterThan(0);
+    for (const r of requests) expect(new URL(r).origin).toBe(STORE);
+    expect(requests.some((r) => r.includes("/review-passes"))).toBe(true);
+  });
+
   it("dev-task reports carry no posted-comment table", async () => {
-    const res = await makeApp().request(
+    const res = await makeApp([]).request(
       "/agents/all/cron-runs/dev-task-adherence",
       { headers: auth },
     );
