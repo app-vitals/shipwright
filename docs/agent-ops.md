@@ -72,7 +72,7 @@ The human-friction pass (`recordHumanFriction` in `agent/src/coding/pr-state-rec
 
 ## Cron PR labels
 
-`agent/src/coding/pr-cron-labels.ts` (`runPrCronLabels`) is another pass on the shared reconciler tick. Every open PR linked to a task-store task (join on repo + PR number, any `originKind`, including none) gets the `shipwright` label (colour `4F8EF7`, "Opened by a Shipwright agent"); PRs whose linked task has `originKind == "cron"` and a non-empty `originRef` additionally get a `cron:<originRef>` label (truncated to GitHub's 50-char limit, fixed colour) so humans can see which cron job opened the PR. PRs with no linked task are left untouched. Each needed label is upserted (`gh label create --force` with an explicit colour) at most once per repo per sweep, and only when a PR in that repo needs it; a PR already carrying its labels causes no `gh` write calls.
+`agent/src/coding/pr-cron-labels.ts` (`runPrCronLabels`) is another pass on the shared reconciler tick. Every open PR, and every PR merged in the last 24 hours, linked to a task-store task (join on repo + PR number, any `originKind`, including none) gets the `shipwright` label (colour `4F8EF7`, "Opened by a Shipwright agent"); PRs whose linked task has `originKind == "cron"` and a non-empty `originRef` additionally get a `cron:<originRef>` label (truncated to GitHub's 50-char limit, fixed colour) so humans can see which cron job opened the PR. PRs with no linked task are left untouched. Stale-label removal applies to open PRs only. Each needed label is upserted (`gh label create --force` with an explicit colour) at most once per repo per sweep, and only when a PR in that repo needs it; a PR already carrying its labels causes no `gh` write calls.
 
 ## Dispatch gate rollout
 
