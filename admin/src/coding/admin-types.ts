@@ -169,6 +169,10 @@ export interface paths {
                     to?: string;
                     /** @description Command to score by phase: `dev-task` (default; output unchanged), `patch` or `review`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion). */
                     command?: "dev-task" | "patch" | "review";
+                    /** @description Task id or PR record id. Limits the report to that item's runs and adds `itemRuns`: one row per run, oldest first, with `runId`, `command`, `startedAt`, `pr` when known, `state` (`counted`, `did nothing` or `exempt`), the required `steps` (`ran`, `skipped` or `unmeasured`; a skipped step carries a `reason`, `not recorded` when none is stored) and, for did-nothing and exempt runs, the stored `reason`. Did-nothing runs come from a separate read and are not counted in any rate; an exempt run is a scored run whose gate record is exempt, keeps its `steps` and is counted in the rates as before. */
+                    itemId?: string;
+                    /** @description Only runs of this account's agents, and task-store reads narrowed to it. Omitted = every account. */
+                    accountId?: string;
                 };
                 header?: never;
                 path?: never;

@@ -497,6 +497,13 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     getTaskEvents: (itemId: string, accountId?: string) =>
       getAllEvents(`/tasks/${encodeURIComponent(itemId)}/events`, accountId),
 
+    /** A PR record's repo and number by record id; null when absent. */
+    getPrById: (prId: string, accountId?: string) =>
+      getJsonOrNull<{ repo: string; prNumber: number }>(
+        `/prs/${encodeURIComponent(prId)}`,
+        accountId,
+      ),
+
     /** Every audit event of a PR record, oldest first (follows nextCursor). */
     getPrEvents: (prId: string, accountId?: string) =>
       getAllEvents(`/prs/${encodeURIComponent(prId)}/events`, accountId),
