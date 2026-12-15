@@ -53,6 +53,8 @@ export interface GateRequestBody {
   missing: string[];
   mode: "report" | "enforce";
   reason?: string;
+  /** The dispatch's cron-run id, so a gate record links to its run. */
+  runId?: string;
 }
 
 export interface GateTarget {
@@ -69,6 +71,8 @@ export interface GateRun {
   telemetry: RunTelemetry | undefined;
   /** Markers rendered as text, e.g. `[silent]`, `[skip-reason:x]`. */
   markers: readonly string[];
+  /** The dispatch's cron-run id, when one was created. */
+  runId?: string;
 }
 
 export interface GateRecorderDeps {
@@ -167,6 +171,8 @@ export function createGateRecorder(deps: GateRecorderDeps): GateRecorder {
       } else {
         body = { phase, outcome: "pass", missing: [], mode: bodyMode };
       }
+
+      if (run.runId) body.runId = run.runId;
 
       const record = await deps.postGate(
         { kind: run.itemType === "pr" ? "pr" : "task", id: run.recordId },

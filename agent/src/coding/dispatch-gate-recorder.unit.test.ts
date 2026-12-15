@@ -93,6 +93,18 @@ describe("gate recorder", () => {
     ]);
   });
 
+  test("a run id on the run is carried into the posted body", async () => {
+    const h = harness({ mode: "report" });
+    await h.record({ ...reviewRun(), runId: "run-42" });
+    expect(h.posts[0]?.body.runId).toBe("run-42");
+  });
+
+  test("no run id leaves the body without runId", async () => {
+    const h = harness({ mode: "report" });
+    await h.record(reviewRun());
+    expect(h.posts[0]?.body).not.toHaveProperty("runId");
+  });
+
   test("enforce posts mode enforce", async () => {
     const h = harness({ mode: "enforce" });
     await h.record(reviewRun());

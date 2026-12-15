@@ -163,6 +163,7 @@ describe("enforce mode: review miss", () => {
         outcome: "miss",
         missing: ["shipwright:code-reviewer"],
         mode: "enforce",
+        runId: "run-1",
       },
     ]);
     expect(s.ghCalls).toHaveLength(1);
