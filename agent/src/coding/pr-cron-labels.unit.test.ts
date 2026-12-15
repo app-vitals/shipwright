@@ -441,6 +441,23 @@ describe("runPrCronLabels", () => {
     ]);
   });
 
+  test("stale-label removal is open-only: merged PRs never reach removal", async () => {
+    const { deps, calls } = makeDeps({
+      getScopedRepos: () => ["o/a"],
+      merged: {
+        "o/a": [
+          {
+            number: 7,
+            labels: [{ name: "cron:leak" }, { name: "shipwright" }],
+          },
+        ],
+      },
+      tasks: { "o/a": [{ pr: 7 }] },
+    });
+    await runPrCronLabels(deps);
+    expect(calls.filter((c) => c.startsWith("remove:"))).toEqual([]);
+  });
+
   test("merged-list failure is logged and the open sweep still runs", async () => {
     const warnings: unknown[][] = [];
     const originalWarn = console.warn;
