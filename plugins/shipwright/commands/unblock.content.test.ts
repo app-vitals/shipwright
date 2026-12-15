@@ -330,6 +330,12 @@ describe("unblock.md — argument forms (task id, org/repo#N, org/repo filters)"
     expect(s).toContain("contains `/`");
   });
 
+  it("Step 1 case block checks *#* (TARGETS) before */* (REPO_ARGS), so org/repo#N is a PR target", () => {
+    // Must fail if the arms are swapped: org/repo#N would then match */* and
+    // land in REPO_ARGS (the original bug).
+    expect(step1()).toMatch(/\*#\*\)\s*TARGETS\+=[\s\S]*\*\/\*\)\s*REPO_ARGS\+=/);
+  });
+
   it("a target skips discovery (Steps 2-3) and goes straight to Step 5", () => {
     const s = step1();
     expect(s).toContain("Steps 2-3");
