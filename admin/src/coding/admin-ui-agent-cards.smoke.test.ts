@@ -914,7 +914,7 @@ describe("admin UI — phase methodology panel", () => {
   });
 });
 
-// ─── phase-methodology POST: owner or platform admin only ────────────────────
+// ─── phase-methodology POST: members, owner or platform admin ────────────────────
 
 describe("POST /admin/agents/:id/phase-methodology/:phase — access", () => {
   const AGENT_ACCOUNT = "acct-a";
@@ -976,11 +976,22 @@ describe("POST /admin/agents/:id/phase-methodology/:phase — access", () => {
     return { status: res.status, upserted };
   }
 
-  it("a plain agent member gets 403 and nothing is written", async () => {
+  it("a member of the agent succeeds", async () => {
     const result = await postAs("member@example.com", false, {
       kind: "scoped",
       accountId: AGENT_ACCOUNT,
       agentIds: [AGENT_ID],
+      role: "member",
+    });
+    expect(result.status).toBe(302);
+    expect(result.upserted).toEqual(["review"]);
+  });
+
+  it("a member of a different agent in the account gets 403 and nothing is written", async () => {
+    const result = await postAs("non-member@example.com", false, {
+      kind: "scoped",
+      accountId: AGENT_ACCOUNT,
+      agentIds: ["some-other-agent"],
       role: "member",
     });
     expect(result.status).toBe(403);

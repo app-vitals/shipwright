@@ -22,6 +22,7 @@ import {
   USERS,
 } from "./config.ts";
 import { signIn } from "./cookies.ts";
+import { AGENTS } from "./seed.ts";
 
 const OUTSIDE_IDS = {
   task: "e2e-task-outside",
@@ -179,6 +180,22 @@ test.describe("member with a repo-scoped agent", () => {
     );
     const body = JSON.stringify(await sessions.json());
     expect(body).not.toContain("hijacked");
+  });
+
+  test("a member can set phase methodology on their own agent but not on another agent", async ({
+    context,
+  }) => {
+    const post = (agentId: string, subagentType: string) =>
+      context.request.post(
+        `${ADMIN_URL}/admin/agents/${agentId}/phase-methodology/review`,
+        { form: { subagentType }, maxRedirects: 0 },
+      );
+    const own = await post(AGENTS.a1.id, "shipwright:code-reviewer");
+    expect(own.status()).toBe(302);
+    const cleared = await post(AGENTS.a1.id, "");
+    expect(cleared.status()).toBe(302);
+    const other = await post(AGENTS.a2.id, "shipwright:code-reviewer");
+    expect(other.status()).toBe(403);
   });
 
   test("Settings shows only Preferences, and the removed Notifications page is gone", async ({
