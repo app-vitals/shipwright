@@ -2514,3 +2514,146 @@ describe("loop-orchestrator + dev-task no-progress auto-block", () => {
     expect(store.lastSkipReason).toBe(NO_PROGRESS_SKIP_REASON);
   });
 });
+
+describe("loop-orchestrator + silent review run that worked (real task-store client)", () => {
+  // biome-ignore lint/suspicious/noExplicitAny: Server type param varies by bun version
+  let server: ReturnType<typeof Bun.serve<any>>;
+  let prReads: number;
+  let prFailsAfterFirst: boolean;
+  let skipPaths: string[];
+  let resetPaths: string[];
+  let savedEnv: { url?: string; token?: string };
+
+  beforeEach(() => {
+    prReads = 0;
+    prFailsAfterFirst = false;
+    skipPaths = [];
+    resetPaths = [];
+    server = Bun.serve({
+      port: 0,
+      fetch: (req) => {
+        const path = new URL(req.url).pathname;
+        if (req.method === "GET" && path === "/prs/pr-record-1") {
+          prReads++;
+          if (prReads > 1 && prFailsAfterFirst)
+            return new Response("boom", { status: 500 });
+          const body =
+            prReads === 1
+              ? { reviewState: "in_progress", reviewedCommitSha: null }
+              : { reviewState: "posted", reviewedCommitSha: "sha-a" };
+          return new Response(JSON.stringify({ ...body, commitSha: "sha-a" }), {
+            status: 200,
+          });
+        }
+        if (req.method === "POST" && path.endsWith("/skip")) {
+          skipPaths.push(path);
+          return new Response("{}", { status: 200 });
+        }
+        if (req.method === "POST" && path.endsWith("/skip/reset")) {
+          resetPaths.push(path);
+          return new Response("{}", { status: 200 });
+        }
+        return new Response("{}", { status: 200 });
+      },
+    });
+    savedEnv = {
+      url: process.env.SHIPWRIGHT_TASK_STORE_URL,
+      token: process.env.SHIPWRIGHT_TASK_STORE_TOKEN,
+    };
+    process.env.SHIPWRIGHT_TASK_STORE_URL = `http://localhost:${server.port}`;
+    process.env.SHIPWRIGHT_TASK_STORE_TOKEN = "test-token";
+  });
+
+  afterEach(async () => {
+    await server.stop(true);
+    if (savedEnv.url !== undefined)
+      process.env.SHIPWRIGHT_TASK_STORE_URL = savedEnv.url;
+    else delete process.env.SHIPWRIGHT_TASK_STORE_URL;
+    if (savedEnv.token !== undefined)
+      process.env.SHIPWRIGHT_TASK_STORE_TOKEN = savedEnv.token;
+    else delete process.env.SHIPWRIGHT_TASK_STORE_TOKEN;
+  });
+
+  async function runReviewTick(result: string) {
+    const completes: string[] = [];
+    const skipReasons: string[] = [];
+    const gateRuns: { madeProgress?: boolean; markers: readonly string[] }[] =
+      [];
+    let consumed = false;
+    const client = createTaskStoreClient();
+    const loop = createLoopOrchestrator({
+      getDevTaskCandidates: async () => [],
+      getReviewCandidates: async () =>
+        consumed ? [] : [pr("acme/x#7", "2026-01-01T00:00:00Z", "review")],
+      getPatchCandidates: async () => [],
+      claimTask: async () => true,
+      claimPr: async (p) => {
+        consumed = true;
+        return { id: "pr-record-1", commitSha: p.commitSha };
+      },
+      recordSkip: (t, id, reason) => client.recordSkip(t, id, reason),
+      resetSkip: (t, id) => client.resetSkip(t, id),
+      getTaskState: async () => null,
+      getPrProgress: async (id) =>
+        (await client.getPr(id)) as {
+          reviewState?: string | null;
+          reviewedCommitSha?: string | null;
+          commitSha?: string | null;
+        } | null,
+      gateRecorder: async (run) => {
+        gateRuns.push({ madeProgress: run.madeProgress, markers: run.markers });
+      },
+      runner: async () => ({ result }),
+      cronRunReporter: {
+        async createRun() {
+          return "run-1";
+        },
+        async completeRun(_c, _r, _t, outcome) {
+          completes.push(outcome);
+        },
+        async skipRun(_c, _r, _t, reason) {
+          skipReasons.push(reason);
+        },
+        async recordProgress() {},
+        async recordSessionId() {},
+      },
+      workQueueReporter: { async reportSnapshot() {} },
+      loopCronId: "shipwright-loop",
+      clock: FixedClock(new Date("2026-07-18T00:00:00Z")),
+    });
+    await loop(ALL_PHASES_ON);
+    return { completes, skipReasons, gateRuns };
+  }
+
+  test("a silent review whose PR record moved is stored completed and the streak resets", async () => {
+    const { completes, skipReasons, gateRuns } = await runReviewTick(
+      "posted review [silent]",
+    );
+    expect(completes).toEqual(["completed"]);
+    expect(skipReasons).toEqual([]);
+    expect(resetPaths).toEqual(["/prs/pr-record-1/skip/reset"]);
+    expect(skipPaths).toEqual([]);
+    expect(gateRuns[0]?.madeProgress).toBe(true);
+    // The PR record is read once before and once after the dispatch.
+    expect(prReads).toBe(2);
+  });
+
+  test("a silent review with a skip-reason marker stays skipped with that reason", async () => {
+    const { completes, skipReasons, gateRuns } = await runReviewTick(
+      "deferring [skip-reason:review:deferred:already-reviewed-at-head:7] [silent]",
+    );
+    expect(completes).toEqual([]);
+    expect(skipReasons).toEqual(["review:deferred:already-reviewed-at-head:7"]);
+    expect(gateRuns[0]?.madeProgress).toBe(false);
+  });
+
+  test("a failed progress read keeps today's behaviour: skipped command:no-work", async () => {
+    prFailsAfterFirst = true;
+    const { completes, skipReasons, gateRuns } =
+      await runReviewTick("nothing [silent]");
+    expect(completes).toEqual([]);
+    expect(skipReasons).toEqual(["command:no-work"]);
+    expect(skipPaths).toEqual(["/prs/pr-record-1/skip"]);
+    expect(gateRuns[0]?.madeProgress).toBe(false);
+  });
+});
