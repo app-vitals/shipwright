@@ -700,6 +700,21 @@ describe("quality adherence-skipped export group", () => {
     expect(calls.every((c) => c.accountId === ACC_A)).toBe(true);
   });
 
+  test("passes the requested range to every command's read", async () => {
+    const calls: { command: string; from?: string; to?: string }[] = [];
+    await (
+      await skippedApp(true, calls).request(
+        "/metrics/export/quality/adherence-skipped?from=2026-06-03&to=2026-06-10",
+        { headers: await session() },
+      )
+    ).text();
+    expect(calls).toHaveLength(3);
+    for (const c of calls) {
+      expect(c.from).toBe("2026-06-03T07:00:00.000Z");
+      expect(c.to).toBe("2026-06-11T06:59:59.999Z");
+    }
+  });
+
   test("another account is 403 for a member", async () => {
     const res = await skippedApp().request(
       `${SKIPPED_PATH}&accountId=${ACC_B}`,

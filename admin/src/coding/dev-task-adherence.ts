@@ -1920,6 +1920,30 @@ export class DevTaskAdherenceService {
     const { command, steps, rows, runs, rawRows, enrichments, accountId } =
       input;
     const titles = new Map(steps.map((s) => [s.stepNumber, s.title]));
+    // Gate events per run, fetched up front with bounded concurrency: the
+    // all-runs read (allItemRuns) covers the whole window, so one serial
+    // request per run would scale with it.
+    const events: GateEventRow[][] = new Array(rows.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < rows.length) {
+        const i = next++;
+        const itemId = rows[i].itemId;
+        const enrichment = itemId ? enrichments.get(itemId) : undefined;
+        events[i] = await this.gateEvents(
+          command,
+          itemId,
+          enrichment,
+          accountId,
+        );
+      }
+    };
+    await Promise.all(
+      Array.from(
+        { length: Math.min(ENRICHMENT_CONCURRENCY, rows.length) },
+        worker,
+      ),
+    );
     const out: { at: number; row: ItemRunRow }[] = [];
     for (let i = 0; i < rows.length; i++) {
       const itemId = rows[i].itemId;
@@ -1927,14 +1951,11 @@ export class DevTaskAdherenceService {
       const first = mine[0]?.startedAt ?? null;
       const last = mine[mine.length - 1]?.completedAt ?? null;
       const enrichment = itemId ? enrichments.get(itemId) : undefined;
-      const match = matchGateEvent(
-        await this.gateEvents(command, itemId, enrichment, accountId),
-        {
-          ids: mine.map((r) => r.id),
-          startedAt: first,
-          completedAt: last,
-        },
-      );
+      const match = matchGateEvent(events[i], {
+        ids: mine.map((r) => r.id),
+        startedAt: first,
+        completedAt: last,
+      });
       const exempt = match?.outcome === "exempt";
       const ref = itemId ? parsePrRef(itemId) : null;
       const prNumber = enrichment?.task.pr ?? ref?.pr ?? null;

@@ -15,6 +15,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   ADMIN_REQUEST_TIMEOUT_MS,
+  type AdherenceRunRow,
   AdminMetricsClientError,
   AdminMetricsTimeoutError,
   type CronRunTokenStats,
@@ -213,6 +214,65 @@ describe("HttpAdminMetricsClient adherenceSummary", () => {
     await expect(client.adherenceSummary({})).rejects.toBeInstanceOf(
       AdminMetricsClientError,
     );
+  });
+});
+
+describe("HttpAdminMetricsClient adherenceRuns", () => {
+  const row: AdherenceRunRow = {
+    runId: "run-1",
+    command: "review",
+    startedAt: "2026-06-02T00:00:00.000Z",
+    pr: { repo: "acme/widgets", number: 7 },
+    state: "counted",
+    steps: [
+      { stepNumber: "7", title: "Dispatch", status: "skipped", reason: "x" },
+    ],
+  };
+
+  test("calls the detailed route with itemRuns=all, command, window and account, and returns itemRuns", async () => {
+    const seen: { url: string; auth?: string }[] = [];
+    const fetch: FetchLike = async (input, init) => {
+      seen.push({ url: input, auth: init?.headers?.Authorization });
+      return {
+        ok: true,
+        status: 200,
+        text: async () => "",
+        json: async () => ({ runs: [], itemRuns: [row] }),
+      };
+    };
+    const client = new HttpAdminMetricsClient("http://admin", "svc-key", fetch);
+
+    const got = await client.adherenceRuns({
+      command: "review",
+      from: "2026-06-01T07:00:00.000Z",
+      to: "2026-06-08T06:59:59.999Z",
+      accountId: "acct-1",
+    });
+
+    expect(got).toEqual([row]);
+    const url = new URL(seen[0]?.url ?? "");
+    expect(url.pathname).toBe("/agents/all/cron-runs/dev-task-adherence");
+    expect(url.searchParams.get("itemRuns")).toBe("all");
+    expect(url.searchParams.get("command")).toBe("review");
+    expect(url.searchParams.get("from")).toBe("2026-06-01T07:00:00.000Z");
+    expect(url.searchParams.get("to")).toBe("2026-06-08T06:59:59.999Z");
+    expect(url.searchParams.get("accountId")).toBe("acct-1");
+    expect(seen[0]?.auth).toBe("Bearer svc-key");
+  });
+
+  test("returns [] when the report carries no itemRuns, and omits accountId when none is given", async () => {
+    const { fetch, calls } = jsonFetch({ runs: [] });
+    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
+    expect(await client.adherenceRuns({ command: "patch" })).toEqual([]);
+    expect(calls[0]).not.toContain("accountId");
+  });
+
+  test("throws a typed error on a non-2xx response", async () => {
+    const { fetch } = failingFetch(403, "forbidden");
+    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
+    await expect(
+      client.adherenceRuns({ command: "dev-task" }),
+    ).rejects.toBeInstanceOf(AdminMetricsClientError);
   });
 });
 
