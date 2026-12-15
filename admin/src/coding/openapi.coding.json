@@ -223,6 +223,19 @@
           {
             "schema": {
               "type": "string",
+              "enum": [
+                "all"
+              ],
+              "description": "`all` adds `itemRuns` for every run in the window, in the shape the `itemId` lookup returns. Ignored when `itemId` is set."
+            },
+            "required": false,
+            "description": "`all` adds `itemRuns` for every run in the window, in the shape the `itemId` lookup returns. Ignored when `itemId` is set.",
+            "name": "itemRuns",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
               "minLength": 1,
               "example": "acct_123",
               "description": "Only runs of this account's agents, and task-store reads narrowed to it. Omitted = every account."
