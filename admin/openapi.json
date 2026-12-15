@@ -13775,7 +13775,7 @@
           "audit-events"
         ],
         "summary": "List admin audit events",
-        "description": "Platform-admin only (admin session or `*` key); platform readers, agent keys and tokens and member sessions get 403. Newest first, filtered by agentId, accountId, actorName, action, outcome and a createdAt range (from inclusive, to exclusive). Cursor pagination: pass the previous page's nextCursor as `cursor`; `limit` defaults to 50 and is capped at 200. An unknown query parameter or an invalid cursor is a 400. A read: it never writes an audit event.",
+        "description": "Platform admins (admin session or `*` key) and account owners (session). An owner only sees their own account: the account filter is forced to it and `accountId` is ignored. Platform readers, agent keys and tokens and member sessions get 403. Newest first, filtered by agentId, accountId, actorName, action, outcome and a createdAt range (from inclusive, to exclusive). Cursor pagination: pass the previous page's nextCursor as `cursor`; `limit` defaults to 50 and is capped at 200. An unknown query parameter or an invalid cursor is a 400. A read: it never writes an audit event.",
         "parameters": [
           {
             "schema": {
@@ -13909,7 +13909,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (not a platform admin)",
+            "description": "Forbidden (not a platform admin or account owner)",
             "content": {
               "application/json": {
                 "schema": {
@@ -14683,7 +14683,7 @@
           "accounts"
         ],
         "summary": "List the account's allowed service images",
-        "description": "Admin or platform.read/platform.ops. Each entry records the tag as entered and the digest it resolved to; services run at that digest.",
+        "description": "Admin, platform.read/platform.ops or the account's owner (browser session). Each entry records the tag as entered and the digest it resolved to; services run at that digest.",
         "parameters": [
           {
             "schema": {
@@ -14733,7 +14733,7 @@
           "accounts"
         ],
         "summary": "Add an allowed service image by reference",
-        "description": "Admin-only. Resolves the digest of registryId/repository:tag through the registry (the registry must already be on the account) and stores it with scanStatus not_scanned. 404 when the registry or image is not found, 409 for a duplicate (repository, digest), 422 for an unsupported registry, 502 when the registry fails.",
+        "description": "Admin or the account's owner (browser session). Resolves the digest of registryId/repository:tag through the registry (the registry must already be on the account) and stores it with scanStatus not_scanned. 404 when the registry or image is not found, 409 for a duplicate (repository, digest), 422 for an unsupported registry, 502 when the registry fails.",
         "parameters": [
           {
             "schema": {
@@ -14844,7 +14844,7 @@
           "accounts"
         ],
         "summary": "Suggest common service images",
-        "description": "Admin or platform.read/platform.ops. A static list of common images (Postgres, Redis, MySQL, MongoDB, RabbitMQ). Approves nothing and changes no state.",
+        "description": "Admin, platform.read/platform.ops or the account's owner (browser session). A static list of common images (Postgres, Redis, MySQL, MongoDB, RabbitMQ). Approves nothing and changes no state.",
         "parameters": [
           {
             "schema": {
@@ -14896,7 +14896,7 @@
           "accounts"
         ],
         "summary": "Remove an allowed service image",
-        "description": "Admin-only. 409 when an agent's services still refer to the entry, naming the agents.",
+        "description": "Admin or the account's owner (browser session). 409 when an agent's services still refer to the entry, naming the agents.",
         "parameters": [
           {
             "schema": {
