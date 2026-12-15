@@ -1,0 +1,21 @@
+---
+// Crew application confirmation, after the email link is clicked (CRW-4.1).
+// Zero runtime JS.
+import BaseLayout from "../../layouts/BaseLayout.astro";
+---
+
+<BaseLayout
+  title="Application confirmed | Shipwright Harness"
+  description="Your Shipwright crew application is confirmed."
+  pagefindIgnore={true}
+>
+  <section class="relative z-10 pt-16 pb-20">
+    <h1 class="sw-h1 max-w-3xl">You're confirmed.</h1>
+    <p class="mt-5 max-w-2xl text-lg">
+      Your application is in. We read every one and reply within a week or so.
+      Meanwhile, join the build conversation on{" "}
+      <a href="https://github.com/app-vitals/shipwright/discussions">GitHub Discussions</a>{" "}
+      and keep shipping.
+    </p>
+  </section>
+</BaseLayout>
