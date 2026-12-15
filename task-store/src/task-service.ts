@@ -58,6 +58,7 @@ import type { OriginKind } from "./origin-kinds.ts";
 import { type PrincipalLookup, resolveOwnerFilter } from "./owner-sync.ts";
 import { DEFAULT_PRIORITY } from "./priority.ts";
 import {
+  type PrKey,
   type PrOriginStamper,
   PullRequestService,
 } from "./pull-request-service.ts";
@@ -235,7 +236,7 @@ export const WEBHOOK_TX_TIMEOUT_MS = 10_000;
  * so all eight write paths stay on one value — a per-call literal would let
  * them drift apart silently.
  */
-const WEBHOOK_TX_OPTIONS = { timeout: WEBHOOK_TX_TIMEOUT_MS } as const;
+export const WEBHOOK_TX_OPTIONS = { timeout: WEBHOOK_TX_TIMEOUT_MS } as const;
 
 /**
  * Per-task budget added on top of `WEBHOOK_TX_TIMEOUT_MS` for `bulk()`.
@@ -2328,93 +2329,159 @@ export class TaskService implements TaskServiceLike {
         `invalid unblock target '${String(requested)}' — expected one of ${UNBLOCK_TARGETS.join(", ")}`,
       );
     }
-    return await this.transact(async (tx) => {
-      const before = await tx.task.findUnique({ where: { id } });
-      if (!before) throw new NotFoundError("task not found");
-      if (before.status !== "blocked") {
-        throw new ConflictError("task is not currently blocked");
+    let prAfterCommit: (() => Promise<void>) | undefined;
+    const task = await this.transact(async (tx) => {
+      const after = await this.unblockRowInTx(tx, id, requested);
+      // Symmetric unblock: a blocked PR record for the same (repo, pr,
+      // account) is cleared in this same transaction. A task without a pr, or
+      // a PR record that is absent or not blocked, changes nothing here.
+      if (after.repo && after.pr !== null) {
+        const cleared = await this.pullRequestService.unblockBlockedPrInTx?.(
+          tx,
+          { repo: after.repo, prNumber: after.pr, accountId: after.accountId },
+        );
+        prAfterCommit = cleared?.afterCommit;
       }
-
-      let target: UnblockTarget;
-      if (requested !== undefined) {
-        if (requested !== "pending" && before.pr === null) {
-          throw new BadRequestError(
-            `cannot unblock to '${requested}': task has no pr`,
-          );
-        }
-        target = requested;
-      } else if (before.pr === null) {
-        target = "pending";
-      } else {
-        const prRow = before.repo
-          ? await tx.pullRequest.findFirst({
-              where: {
-                repo: before.repo,
-                prNumber: before.pr,
-                accountId: before.accountId,
-              },
-              select: { state: true },
-            })
-          : null;
-        if (prRow?.state === "closed") {
-          throw new ConflictError(
-            "PR is closed without merging — pass an explicit `to` target",
-          );
-        }
-        target = prRow?.state === "merged" ? "merged" : "pr_open";
-      }
-
-      const now = this.clock.now().toISOString();
-      const stampMerged = ["merged", "deployed", "released"].includes(target)
-        ? now
-        : null;
-      const stampDeployed = ["deployed", "released"].includes(target)
-        ? now
-        : null;
-      const stampReleased = ["deployed", "released"].includes(target)
-        ? now
-        : null;
-
-      const affected = await tx.$executeRaw`
-        UPDATE "Task"
-        SET status = ${target}::"TaskStatus",
-            "blockedReason" = NULL,
-            "blockedReasonCode" = NULL,
-            "blockedAt" = NULL,
-            "claimedBy" = NULL,
-            "claimedAt" = NULL,
-            "heartbeatAt" = NULL,
-            "skipCount" = 0,
-            "lastSkippedAt" = NULL,
-            "lastSkipReason" = NULL,
-            "mergedAt" = COALESCE("mergedAt", ${stampMerged}),
-            "deployedAt" = COALESCE("deployedAt", ${stampDeployed}),
-            "releasedAt" = COALESCE("releasedAt", ${stampReleased}),
-            "updatedAt" = now()
-        WHERE id = ${id} AND status = 'blocked'
-      `;
-
-      if (affected === 0) {
-        // Lost a race between the read above and the guarded UPDATE.
-        throw new ConflictError("task is not currently blocked");
-      }
-
-      const after = await tx.task.findUnique({ where: { id } });
-      if (!after) throw new NotFoundError("task not found");
-
-      await this.recordTaskTransition(
-        tx,
-        before,
-        after,
-        "unblock",
-        before.claimedBy ?? "system",
-      );
-
-      // Same rollback-on-throw contract as create()/update()/claim() above.
-      await this.webhookDispatcher("task.write", [after]);
-
       return after;
     }, WEBHOOK_TX_OPTIONS);
+    await prAfterCommit?.();
+    return task;
+  }
+
+  /** Interactive-transaction options a caller of unblockLinkedTasksInTx must use. */
+  readonly txOptions = WEBHOOK_TX_OPTIONS;
+
+  /**
+   * Unblock every blocked task linked to a PR (same repo, `pr` and account;
+   * all tasks of a bundle) inside the caller's transaction — the PR-entry half
+   * of a symmetric unblock. Destinations are inferred (no explicit `to`), so a
+   * linked task of a PR closed without merging throws the same 409 as
+   * POST /tasks/:id/unblock and the caller's transaction rolls back. The
+   * caller must run its transaction with WEBHOOK_TX_OPTIONS (see
+   * `txOptions`) and await `afterCommit` once it has committed so the task
+   * onTransition callbacks (block episodes) fire.
+   */
+  async unblockLinkedTasksInTx(
+    tx: Prisma.TransactionClient,
+    key: PrKey,
+  ): Promise<{ tasks: Task[]; afterCommit: () => Promise<void> }> {
+    const queue: QueuedTransition[] = [];
+    this.queues.set(tx, queue);
+    const blocked = await tx.task.findMany({
+      where: {
+        repo: key.repo,
+        pr: key.prNumber,
+        accountId: key.accountId,
+        status: "blocked",
+      },
+      orderBy: { id: "asc" },
+      select: { id: true },
+    });
+    const tasks: Task[] = [];
+    for (const { id } of blocked) {
+      tasks.push(await this.unblockRowInTx(tx, id, undefined));
+    }
+    return {
+      tasks,
+      afterCommit: async () => {
+        for (const [before, after, method, actor] of queue) {
+          await fireTransition(this.onTransition, before, after, method, actor);
+        }
+      },
+    };
+  }
+
+  /** unblockRow()'s transaction body: guarded UPDATE, TaskEvent rows, webhook dispatch. */
+  private async unblockRowInTx(
+    tx: Prisma.TransactionClient,
+    id: string,
+    requested: UnblockTarget | undefined,
+  ): Promise<Task> {
+    const before = await tx.task.findUnique({ where: { id } });
+    if (!before) throw new NotFoundError("task not found");
+    if (before.status !== "blocked") {
+      throw new ConflictError("task is not currently blocked");
+    }
+
+    let target: UnblockTarget;
+    if (requested !== undefined) {
+      if (requested !== "pending" && before.pr === null) {
+        throw new BadRequestError(
+          `cannot unblock to '${requested}': task has no pr`,
+        );
+      }
+      target = requested;
+    } else if (before.pr === null) {
+      target = "pending";
+    } else {
+      const prRow = before.repo
+        ? await tx.pullRequest.findFirst({
+            where: {
+              repo: before.repo,
+              prNumber: before.pr,
+              accountId: before.accountId,
+            },
+            select: { state: true },
+          })
+        : null;
+      if (prRow?.state === "closed") {
+        throw new ConflictError(
+          "PR is closed without merging — pass an explicit `to` target",
+        );
+      }
+      target = prRow?.state === "merged" ? "merged" : "pr_open";
+    }
+
+    const now = this.clock.now().toISOString();
+    const stampMerged = ["merged", "deployed", "released"].includes(target)
+      ? now
+      : null;
+    const stampDeployed = ["deployed", "released"].includes(target)
+      ? now
+      : null;
+    const stampReleased = ["deployed", "released"].includes(target)
+      ? now
+      : null;
+
+    const affected = await tx.$executeRaw`
+      UPDATE "Task"
+      SET status = ${target}::"TaskStatus",
+          "blockedReason" = NULL,
+          "blockedReasonCode" = NULL,
+          "blockedAt" = NULL,
+          "claimedBy" = NULL,
+          "claimedAt" = NULL,
+          "heartbeatAt" = NULL,
+          "skipCount" = 0,
+          "lastSkippedAt" = NULL,
+          "lastSkipReason" = NULL,
+          "mergedAt" = COALESCE("mergedAt", ${stampMerged}),
+          "deployedAt" = COALESCE("deployedAt", ${stampDeployed}),
+          "releasedAt" = COALESCE("releasedAt", ${stampReleased}),
+          "updatedAt" = now()
+      WHERE id = ${id} AND status = 'blocked'
+    `;
+
+    if (affected === 0) {
+      // Lost a race between the read above and the guarded UPDATE.
+      throw new ConflictError("task is not currently blocked");
+    }
+
+    const after = await tx.task.findUnique({ where: { id } });
+    if (!after) throw new NotFoundError("task not found");
+
+    await this.recordTaskTransition(
+      tx,
+      before,
+      after,
+      "unblock",
+      before.claimedBy ?? "system",
+    );
+
+    // Same rollback-on-throw contract as create()/update()/claim() above.
+    await this.webhookDispatcher("task.write", [after]);
+
+    return after;
   }
 
   /**

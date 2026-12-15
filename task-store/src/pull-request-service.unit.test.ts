@@ -3136,6 +3136,84 @@ describe("PullRequestService.unblock() (UBL-1.2)", () => {
     expect(prisma._eventCalls).toHaveLength(0);
   });
 
+  describe("with a linked-task unblocker (symmetric unblock)", () => {
+    function makeUnblocker(tasks: unknown[]) {
+      const calls: unknown[] = [];
+      let afterCommit = 0;
+      return {
+        calls,
+        afterCommitCount: () => afterCommit,
+        unblocker: {
+          txOptions: { timeout: 1234 },
+          unblockLinkedTasksInTx: (_tx: unknown, key: unknown) => {
+            calls.push(key);
+            return Promise.resolve({
+              tasks,
+              afterCommit: async () => {
+                afterCommit++;
+              },
+            });
+          },
+        },
+      };
+    }
+
+    test("passes the PR key to the unblocker and runs its after-commit hook", async () => {
+      const prisma = makeUnblockDouble({
+        ...blockedPr,
+        repo: "org/repo",
+        prNumber: 7,
+        accountId: "acct",
+      });
+      const svc = new PullRequestService(prisma as never, clock);
+      const { unblocker, calls, afterCommitCount } = makeUnblocker([{}]);
+      svc.setLinkedTaskUnblocker(unblocker as never);
+
+      const result = await svc.unblock("pr-1");
+
+      expect(result.blocked).toBe(false);
+      expect(calls).toEqual([
+        { repo: "org/repo", prNumber: 7, accountId: "acct" },
+      ]);
+      expect(afterCommitCount()).toBe(1);
+    });
+
+    test("an unblocked PR with a blocked linked task succeeds without touching the PR row", async () => {
+      const prisma = makeUnblockDouble({
+        id: "pr-1",
+        blocked: false,
+        repo: "org/repo",
+        prNumber: 7,
+        accountId: "acct",
+      });
+      const svc = new PullRequestService(prisma as never, clock);
+      const { unblocker, afterCommitCount } = makeUnblocker([{}, {}]);
+      svc.setLinkedTaskUnblocker(unblocker as never);
+
+      const result = await svc.unblock("pr-1");
+
+      expect(result.id).toBe("pr-1");
+      expect(prisma._updateManyCalls).toHaveLength(0);
+      expect(afterCommitCount()).toBe(1);
+    });
+
+    test("is a ConflictError when neither the PR nor any linked task is blocked", async () => {
+      const prisma = makeUnblockDouble({
+        id: "pr-1",
+        blocked: false,
+        repo: "org/repo",
+        prNumber: 7,
+        accountId: "acct",
+      });
+      const svc = new PullRequestService(prisma as never, clock);
+      const { unblocker, afterCommitCount } = makeUnblocker([]);
+      svc.setLinkedTaskUnblocker(unblocker as never);
+
+      await expect(svc.unblock("pr-1")).rejects.toBeInstanceOf(ConflictError);
+      expect(afterCommitCount()).toBe(0);
+    });
+  });
+
   test("throws NotFoundError when the PR is missing", async () => {
     const prisma = makeUnblockDouble(null, 0);
     const svc = new PullRequestService(prisma as never, clock);
