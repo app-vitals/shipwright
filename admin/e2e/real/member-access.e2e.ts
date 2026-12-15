@@ -22,7 +22,6 @@ import {
   USERS,
 } from "./config.ts";
 import { signIn } from "./cookies.ts";
-import { AGENTS } from "./seed.ts";
 
 const OUTSIDE_IDS = {
   task: "e2e-task-outside",
@@ -34,6 +33,12 @@ const OUTSIDE_IDS = {
 };
 
 const REFUSED = [403, 404];
+
+/** Seeded agent ids (seed.ts): the member belongs to A1; A2 is in the same account. */
+const AGENTS = {
+  a1: { id: "e2e-agent-a1" },
+  a2: { id: "e2e-agent-a2" },
+};
 
 /** Text of every list view the member can open, with the filters worth trying. */
 const LIST_URLS = [
