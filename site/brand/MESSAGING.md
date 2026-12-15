@@ -50,7 +50,7 @@ Comparison surfaces are **entirely price-free** — this extends the standing "n
 These carry forward from prior policy and are not affected by D1/D10/D5:
 
 - No client names or client counts, in any form (including vague framing like "a variety of clients, from startups to a Fortune 200").
-- No email capture on marketing surfaces.
+- No newsletter or marketing email capture. Application forms (e.g. /crew/) are allowed.
 - Brand name is **Shipwright Harness**; the installable package is **`shipwright`** — use each correctly per context.
 - Claude Code is the platform Shipwright is built on and for, not a competitor — feature it prominently and positively.
 
