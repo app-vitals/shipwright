@@ -85,3 +85,37 @@ Add a runtime periodic pass that keeps tool caches within one total budget, defa
 ## Breaking Change Safety
 
 1.3 removes internal reconciler code and replaces it in the same PR. 2.1 adds only. No HITL tasks.
+
+## Pass 2 — 2026-12-15 — specs none (verbal)
+
+### Goal
+
+The reaper still logs `is not a working tree` every pass for one folder that is a leftover standalone clone: it has a real `.git` directory, but git does not list it as a worktree. Task 3.1 handled folders with no `.git` at all and does not cover this shape.
+
+### Design
+
+In `runtime/worktree-reaper.ts` (app-vitals/agent), when `git worktree remove` fails for a stale folder with `is not a working tree` and the folder's `.git` is a directory, delete it with the existing confined delete (plain directory directly under `worktrees/`, symlinks refused). Log the folder name. Fresh folders, a `.git` file, and every other failure behave as before.
+
+Test reasoning: unit only, with the injected deps. Cases: stale standalone clone removed, fresh one left, symlink refused, other errors not treated as removable.
+
+### Tasks
+
+#### worktree-cleanup-4.1: fix: remove stale standalone clones in the worktree reaper
+- Repo app-vitals/agent, layer Background, 2h, complexity 3, sonnet (bumped one tier because it deletes files), priority medium
+- No dependencies (3.1 is deployed)
+- Acceptance: stale folder whose `git worktree remove` fails with `is not a working tree` and whose `.git` is a directory is deleted with the confined delete and logged by name; fresh folders, a `.git` file and other failures are unchanged; unit tests added for removed, fresh, symlink and other-error cases, nothing retired
+
+### Dependency Map
+
+```
+[START]
+  |- worktree-cleanup-4.1 (no deps)
+```
+
+### Breaking Change Safety
+
+Internal reaper behaviour only; no exported or API change. Safe to deploy standalone: yes. No HITL tasks.
+
+### Decision Log
+
+- Stale standalone clone: delete it (owner decision) — it is past the 14-day cutoff and forced worktree removal already discards unpushed work.
