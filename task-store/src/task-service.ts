@@ -2348,6 +2348,9 @@ export class TaskService implements TaskServiceLike {
     return task;
   }
 
+  /** Interactive-transaction options a caller of unblockLinkedTasksInTx must use. */
+  readonly txOptions = WEBHOOK_TX_OPTIONS;
+
   /**
    * Unblock every blocked task linked to a PR (same repo, `pr` and account;
    * all tasks of a bundle) inside the caller's transaction — the PR-entry half
@@ -2358,8 +2361,6 @@ export class TaskService implements TaskServiceLike {
    * `txOptions`) and await `afterCommit` once it has committed so the task
    * onTransition callbacks (block episodes) fire.
    */
-  readonly txOptions = WEBHOOK_TX_OPTIONS;
-
   async unblockLinkedTasksInTx(
     tx: Prisma.TransactionClient,
     key: PrKey,
