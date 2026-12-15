@@ -213,7 +213,17 @@ test.describe("member with a repo-scoped agent", () => {
     await expect(page.getByRole("link", { name: "Notifications" })).toHaveCount(
       0,
     );
-    for (const label of ["System crons", "Users", "Tokens", "Templates"]) {
+    for (const label of [
+      "System crons",
+      "Users",
+      "Tokens",
+      "Templates",
+      "Registries",
+      "Images",
+      "Allowed services",
+      "GitHub Enterprise",
+      "Audit events",
+    ]) {
       await expect(page.getByRole("link", { name: label })).toHaveCount(0);
     }
 
