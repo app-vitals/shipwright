@@ -1,23 +1,17 @@
 import { describe, expect, it } from "bun:test";
 import {
-  parsePostedBody,
-  reportedBy,
+  type ReviewPassRecord,
   scorePostedComment,
-  type PostedReview,
+  selectReviewPass,
 } from "./review-posted-comment.ts";
 
-const ROSTER = `Reviewers:
-- shipwright:code-reviewer (sonnet, no findings)
-- security:reviewer (opus, 1 finding)`;
-const RISK = "Risk: Low - small change\n\n<details>\n</details>";
-
-const review = (
-  body: string,
-  extra: Partial<PostedReview> = {},
-): PostedReview => ({
-  body,
-  state: "COMMENTED",
-  comments: [],
+const CR = "shipwright:code-reviewer";
+const SEC = "security:reviewer";
+const pass = (extra: Partial<ReviewPassRecord> = {}): ReviewPassRecord => ({
+  commitSha: "abc",
+  verdict: "COMMENT",
+  outcomes: [{ reviewerType: CR, model: "opus" }],
+  findings: [],
   ...extra,
 });
 const agent = (name: string, model: string | null = null) => ({
@@ -26,170 +20,94 @@ const agent = (name: string, model: string | null = null) => ({
   invocations: 1,
   model,
 });
-const MULTI = ["shipwright:code-reviewer", "security:reviewer"];
-const checks = (s: ReturnType<typeof scorePostedComment>) =>
+const flagChecks = (s: ReturnType<typeof scorePostedComment>) =>
   s.flags.map((f) => f.check);
 
-describe("parsePostedBody", () => {
-  it("parses verdict, roster and risk", () => {
-    const p = parsePostedBody(`Verdict: APPROVE - ok\n${RISK}\n\n${ROSTER}\n`);
-    expect(p.verdict).toBe("APPROVE");
-    expect(p.hasRisk).toBe(true);
-    expect(p.roster).toEqual([
-      { type: "shipwright:code-reviewer", model: "sonnet", findings: 0 },
-      { type: "security:reviewer", model: "opus", findings: 1 },
-    ]);
-  });
-  it("returns nulls when absent; verdict must lead", () => {
-    const p = parsePostedBody("Looks fine.\nVerdict: APPROVE");
-    expect(p).toEqual({ verdict: null, roster: null, hasRisk: false });
-  });
-  it("reportedBy reads the final line", () => {
-    expect(reportedBy("x\nReported by: a:b, c:d")).toEqual(["a:b", "c:d"]);
-    expect(reportedBy("x")).toEqual([]);
+describe("selectReviewPass", () => {
+  const a = pass({ commitSha: "a" });
+  const b = pass({ commitSha: "b" });
+  it("prefers the reviewed commit, else the latest", () => {
+    expect(selectReviewPass([a, b], "a")).toBe(a);
+    expect(selectReviewPass([a, b], "zzz")).toBe(b);
+    expect(selectReviewPass([a, b])).toBe(b);
+    expect(selectReviewPass([])).toBeNull();
   });
 });
 
-describe("scorePostedComment flags each gap separately", () => {
-  it("missing Verdict lead-in", () => {
+describe("scorePostedComment from review-pass records", () => {
+  it("reads 'ran' for a complete pass; body-text parts unmeasured", () => {
     const s = scorePostedComment({
-      reviewerTypes: ["shipwright:code-reviewer"],
-      usage: [],
-      posted: review("All good, merging."),
-    });
-    expect(checks(s)).toEqual(["verdict"]);
-    expect(s.verdict.status).toBe("missing");
-    expect(s.adherent).toBe(false);
-  });
-  it("verdict contradicting an APPROVED review state", () => {
-    const s = scorePostedComment({
-      reviewerTypes: ["a:b"],
-      usage: [],
-      posted: review("Verdict: COMMENT - x", { state: "APPROVED" }),
-    });
-    expect(s.verdict.status).toBe("flagged");
-  });
-  it("missing roster block (multi-reviewer)", () => {
-    const s = scorePostedComment({
-      reviewerTypes: MULTI,
-      usage: [],
-      posted: review("Verdict: COMMENT - x"),
-    });
-    expect(checks(s)).toEqual(["roster"]);
-    expect(s.roster).toEqual({ status: "missing", missing: MULTI });
-  });
-  it("roster lacking a configured reviewer", () => {
-    const s = scorePostedComment({
-      reviewerTypes: MULTI,
-      usage: [],
-      posted: review(
-        "Verdict: COMMENT - x\n\nReviewers:\n- security:reviewer (opus, 1 finding)",
-      ),
-    });
-    expect(s.roster).toEqual({
-      status: "flagged",
-      missing: ["shipwright:code-reviewer"],
-    });
-  });
-  it("missing risk line when RISK_RATING set and APPROVE", () => {
-    const s = scorePostedComment({
-      reviewerTypes: ["a:b"],
-      usage: [],
-      posted: review("Verdict: APPROVE - ok", { riskRatingSet: true }),
-    });
-    expect(checks(s)).toEqual(["risk"]);
-    expect(s.risk.status).toBe("missing");
-  });
-  it("risk not expected on COMMENT, when unset, or unmeasured when unknown", () => {
-    const base = { reviewerTypes: ["a:b"], usage: [] };
-    expect(
-      scorePostedComment({
-        ...base,
-        posted: review("Verdict: COMMENT - x", { riskRatingSet: true }),
-      }).risk.status,
-    ).toBe("n/a");
-    expect(
-      scorePostedComment({
-        ...base,
-        posted: review("Verdict: APPROVE - x", { riskRatingSet: false }),
-      }).risk.status,
-    ).toBe("n/a");
-    expect(
-      scorePostedComment({ ...base, posted: review("Verdict: APPROVE - x") })
-        .risk.status,
-    ).toBe("unmeasured");
-  });
-  it("a complete multi-reviewer body is adherent", () => {
-    const s = scorePostedComment({
-      reviewerTypes: MULTI,
-      usage: [],
-      posted: review(`Verdict: APPROVE - ok\n${RISK}\n\n${ROSTER}`, {
-        riskRatingSet: true,
-      }),
-    });
-    expect(s.flags).toEqual([]);
-    expect(s.adherent).toBe(true);
-    expect(s.roster.status).toBe("ok");
-  });
-  it("no posted review leaves comment checks unmeasured", () => {
-    const s = scorePostedComment({
-      reviewerTypes: MULTI,
-      usage: [],
-      posted: null,
-    });
-    expect(s.posted).toBe(false);
-    expect(s.adherent).toBeNull();
-    expect(s.roster.status).toBe("unmeasured");
-  });
-});
-
-describe("reviewer identity, model and findings", () => {
-  it("single reviewer: type + model from telemetry, no roster block needed", () => {
-    const s = scorePostedComment({
-      reviewerTypes: ["shipwright:code-reviewer"],
-      usage: [agent("shipwright:code-reviewer", "claude-sonnet-5-5")],
-      posted: review("Verdict: COMMENT - x", {
-        comments: [{ body: "a" }, { body: "b" }],
-      }),
-    });
-    expect(s.mode).toBe("single");
-    expect(s.roster.status).toBe("n/a");
-    expect(s.adherent).toBe(true);
-    expect(s.reviewers).toEqual([
-      {
-        type: "shipwright:code-reviewer",
-        model: "claude-sonnet-5-5",
-        modelSource: "telemetry",
-        dispatched: true,
-        findings: 2,
-      },
-    ]);
-    expect(s.findingCount).toBe(2);
-  });
-  it("multi reviewer: findings attributed by Reported by; roster model is fallback", () => {
-    const s = scorePostedComment({
-      reviewerTypes: MULTI,
-      usage: [agent("shipwright:code-reviewer", "sonnet")],
-      posted: review(`Verdict: COMMENT - x\n\n${ROSTER}`, {
-        comments: [
-          { body: "f1\nReported by: security:reviewer" },
-          {
-            body: "f2\nReported by: shipwright:code-reviewer, security:reviewer",
-          },
+      reviewerTypes: [CR],
+      usage: [agent(CR, "sonnet")],
+      pass: pass({
+        findings: [
+          { reviewers: [CR], posted: true, commentId: "1" },
+          { reviewers: [CR], posted: false, commentId: null },
         ],
       }),
     });
-    const [a, b] = s.reviewers;
-    expect(a).toMatchObject({
+    expect(s.comment.status).toBe("ran");
+    expect(s).toMatchObject({
+      posted: true,
+      adherent: true,
+      findingCount: 1,
+      verdict: { status: "unmeasured", label: "COMMENT" },
+      roster: { status: "unmeasured" },
+      risk: { status: "unmeasured" },
+    });
+    expect(s.reviewers[0]).toMatchObject({
       model: "sonnet",
       modelSource: "telemetry",
       findings: 1,
     });
-    expect(b).toMatchObject({
-      model: "opus",
-      modelSource: "roster",
-      dispatched: false,
-      findings: 2,
+  });
+
+  it("no recorded pass is unmeasured", () => {
+    const s = scorePostedComment({
+      reviewerTypes: [CR],
+      usage: [],
+      pass: null,
     });
+    expect(s).toMatchObject({
+      posted: false,
+      adherent: null,
+      findingCount: null,
+      comment: { status: "unmeasured" },
+    });
+  });
+
+  it("flags a missing verdict", () => {
+    const s = scorePostedComment({
+      reviewerTypes: [CR],
+      usage: [],
+      pass: pass({ verdict: "" }),
+    });
+    expect(flagChecks(s)).toEqual(["verdict"]);
+    expect(s.comment.status).toBe("flagged");
+  });
+
+  it("flags configured reviewers with no outcome; model falls back to pass", () => {
+    const s = scorePostedComment({
+      reviewerTypes: [CR, SEC],
+      usage: [],
+      pass: pass(),
+    });
+    expect(s.mode).toBe("multi");
+    expect(flagChecks(s)).toEqual(["reviewers"]);
+    expect(s.reviewers[0]).toMatchObject({
+      model: "opus",
+      modelSource: "pass",
+    });
+    expect(s.reviewers[1]).toMatchObject({ model: null, dispatched: false });
+  });
+
+  it("flags posted findings without a comment id", () => {
+    const s = scorePostedComment({
+      reviewerTypes: [CR],
+      usage: [],
+      pass: pass({ findings: [{ reviewers: [CR], posted: true }] }),
+    });
+    expect(flagChecks(s)).toEqual(["commentId"]);
+    expect(s.adherent).toBe(false);
   });
 });

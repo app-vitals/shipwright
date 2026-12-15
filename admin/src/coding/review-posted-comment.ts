@@ -1,31 +1,29 @@
 /**
  * admin/src/coding/review-posted-comment.ts
  *
- * Posted-comment adherence for review runs (adherence-platform-3.4): parses
- * the body a review posted (review.md Step 10.5 `Verdict:` lead-in,
- * multi-reviewer.md `Reviewers:` roster block, verdict-folding.md `Risk:`
- * line) and scores it against what the run was configured and expected to
- * post. Pure functions; the service in dev-task-adherence.ts fetches inputs.
+ * Posted-comment adherence for review runs, scored from the task store's
+ * recorded review pass (`GET /prs/:id/review-passes`): a pass was recorded
+ * with a verdict, by the configured reviewers, and every finding marked
+ * posted carries the id of its posted comment. Pure functions; the service in
+ * dev-task-adherence.ts fetches the pass. No GitHub request is made.
  *
- * Single-reviewer runs never post a roster block, so reviewer identity and
- * model come from run telemetry (skill-usage `model`). The "result" signal
- * (finding count) comes from the posted review's inline comments, never from
- * new telemetry.
+ * Body-text parts (the `Verdict:` lead-in wording, the `Reviewers:` roster
+ * block and the `Risk:` line) live only in the posted body, which the task
+ * store does not hold, so they read `unmeasured`.
  */
 
-/** A posted PR review as read back from GitHub / task-store enrichment. */
-export interface PostedReview {
-  /** Review body as posted. */
-  body: string;
-  /** GitHub review state (APPROVED | COMMENTED | ...); null when unknown. */
-  state?: string | null;
-  /** Inline review comment bodies; their count is the finding count. */
-  comments: { body: string }[];
-  /**
-   * Whether RISK_RATING was set for the run (the Risk line is expected only
-   * then, on an APPROVE verdict). null/absent = unknown, risk is unmeasured.
-   */
-  riskRatingSet?: boolean | null;
+/** The slice of a recorded review pass the scorer reads. */
+export interface ReviewPassRecord {
+  passKey?: string;
+  commitSha?: string | null;
+  /** The verdict the review posted (APPROVE | COMMENT). */
+  verdict: string;
+  outcomes: { reviewerType: string; model?: string | null }[];
+  findings: {
+    reviewers: string[];
+    posted: boolean;
+    commentId?: string | null;
+  }[];
 }
 
 /** Telemetry slice the scorer reads: one reviewer dispatch row. */
@@ -36,91 +34,50 @@ export interface ReviewerUsage {
   model?: string | null;
 }
 
-export type VerdictLabel = "APPROVE" | "COMMENT";
-
-export interface RosterLine {
-  type: string;
-  model: string;
-  findings: number;
-}
-
-export interface ParsedPostedBody {
-  verdict: VerdictLabel | null;
-  /** null when the body has no `Reviewers:` block. */
-  roster: RosterLine[] | null;
-  hasRisk: boolean;
-}
-
-const VERDICT_LEAD = /^\s*Verdict:\s*(APPROVE|COMMENT)\b/;
-const ROSTER_HEADER = /^\s*Reviewers:\s*$/;
-const ROSTER_LINE =
-  /^\s*-\s+(\S+)\s+\(([^,()]+),\s*(?:(\d+) findings?|no findings)\)\s*$/;
-const RISK_LINE = /^\s*Risk:\s*(Low|Medium|High)\b/m;
-
-export function parsePostedBody(body: string): ParsedPostedBody {
-  const text = typeof body === "string" ? body : "";
-  const verdict = (VERDICT_LEAD.exec(text)?.[1] as VerdictLabel) ?? null;
-  const lines = text.split("\n");
-  const start = lines.findIndex((l) => ROSTER_HEADER.test(l));
-  let roster: RosterLine[] | null = null;
-  if (start !== -1) {
-    roster = [];
-    for (const l of lines.slice(start + 1)) {
-      const m = ROSTER_LINE.exec(l);
-      if (!m) {
-        if (l.trim() === "" && roster.length === 0) continue;
-        break;
-      }
-      roster.push({
-        type: m[1],
-        model: m[2].trim(),
-        findings: m[3] ? Number(m[3]) : 0,
-      });
-    }
+/** The pass for a reviewed commit, else the latest (list is oldest first). */
+export function selectReviewPass<T extends ReviewPassRecord>(
+  passes: T[],
+  reviewedCommitSha?: string | null,
+): T | null {
+  if (reviewedCommitSha) {
+    const hit = passes.find((p) => p.commitSha === reviewedCommitSha);
+    if (hit) return hit;
   }
-  return { verdict, roster, hasRisk: RISK_LINE.test(text) };
-}
-
-/** Reviewer types named by a comment's final `Reported by: a, b` line. */
-export function reportedBy(commentBody: string): string[] {
-  const m = /^\s*Reported by:\s*(.+?)\s*$/m.exec(commentBody ?? "");
-  return m
-    ? m[1]
-        .split(",")
-        .map((t) => t.trim())
-        .filter((t) => t !== "")
-    : [];
+  return passes.at(-1) ?? null;
 }
 
 export type CheckStatus = "ok" | "missing" | "flagged" | "n/a" | "unmeasured";
 
 export interface PostedCommentFlag {
-  check: "verdict" | "roster" | "risk";
+  check: "verdict" | "reviewers" | "commentId";
   detail: string;
 }
 
 export interface ReviewerResult {
   type: string;
-  /** Model from run telemetry; roster model as fallback; null if unknown. */
+  /** Model from run telemetry; the pass outcome's model as fallback. */
   model: string | null;
-  modelSource: "telemetry" | "roster" | null;
+  modelSource: "telemetry" | "pass" | null;
   dispatched: boolean;
-  /** Posted findings attributed to this reviewer; null when not derivable. */
+  /** Posted findings naming this reviewer; null when no pass was recorded. */
   findings: number | null;
 }
 
 export interface PostedCommentScore {
   mode: "single" | "multi";
-  /** False when no posted review was found; comment checks are unmeasured. */
+  /** False when no review pass was recorded; the check is unmeasured. */
   posted: boolean;
-  verdict: { status: CheckStatus; label: VerdictLabel | null };
+  /** `ran` = a complete pass was recorded; `flagged` = pass with gaps. */
+  comment: { status: "ran" | "flagged" | "unmeasured" };
+  /** Body-text parts: not held by the task store, so always unmeasured. */
+  verdict: { status: CheckStatus; label: string | null };
   roster: { status: CheckStatus; missing: string[] };
   risk: { status: CheckStatus };
   reviewers: ReviewerResult[];
-  /** Posted inline findings; null when no posted review. */
+  /** Posted findings; null when no pass was recorded. */
   findingCount: number | null;
   flags: PostedCommentFlag[];
-  /** True when posted and no check flagged; null when no posted review. */
+  /** True when a pass was recorded and no check flagged; null otherwise. */
   adherent: boolean | null;
 }
 
@@ -128,35 +85,27 @@ export interface ScorePostedInput {
   /** Configured reviewer types (bare), configured order. */
   reviewerTypes: string[];
   usage: ReviewerUsage[];
-  posted: PostedReview | null;
+  pass: ReviewPassRecord | null;
 }
 
 function reviewerResults(
   types: string[],
   usage: ReviewerUsage[],
-  posted: PostedReview | null,
-  parsed: ParsedPostedBody | null,
+  pass: ReviewPassRecord | null,
 ): ReviewerResult[] {
-  const multi = types.length > 1;
   return types.map((type) => {
     const rows = usage.filter((u) => u.kind === "agent" && u.name === type);
-    const dispatched = rows.some((r) => r.invocations > 0);
     const tModel = rows.find((r) => r.model)?.model ?? null;
-    const rLine = parsed?.roster?.find((r) => r.type === type);
-    let findings: number | null = null;
-    if (posted) {
-      if (!multi) findings = posted.comments.length;
-      else
-        findings =
-          posted.comments.filter((c) => reportedBy(c.body).includes(type))
-            .length || (rLine ? rLine.findings : 0);
-    }
+    const outcome = pass?.outcomes.find((o) => o.reviewerType === type);
     return {
       type,
-      model: tModel ?? rLine?.model ?? null,
-      modelSource: tModel ? "telemetry" : rLine ? "roster" : null,
-      dispatched,
-      findings,
+      model: tModel ?? outcome?.model ?? null,
+      modelSource: tModel ? "telemetry" : outcome?.model ? "pass" : null,
+      dispatched: rows.some((r) => r.invocations > 0),
+      findings: pass
+        ? pass.findings.filter((f) => f.posted && f.reviewers.includes(type))
+            .length
+        : null,
     };
   });
 }
@@ -164,88 +113,58 @@ function reviewerResults(
 export function scorePostedComment(
   input: ScorePostedInput,
 ): PostedCommentScore {
-  const { reviewerTypes, usage, posted } = input;
+  const { reviewerTypes, usage, pass } = input;
   const multi = reviewerTypes.length > 1;
-  const parsed = posted ? parsePostedBody(posted.body) : null;
-  const reviewers = reviewerResults(reviewerTypes, usage, posted, parsed);
-  const flags: PostedCommentFlag[] = [];
+  const reviewers = reviewerResults(reviewerTypes, usage, pass);
+  const bodyParts = {
+    verdict: { status: "unmeasured" as CheckStatus, label: null },
+    roster: { status: "unmeasured" as CheckStatus, missing: [] as string[] },
+    risk: { status: "unmeasured" as CheckStatus },
+  };
+  const mode = multi ? ("multi" as const) : ("single" as const);
 
-  if (!posted || !parsed) {
+  if (!pass) {
     return {
-      mode: multi ? "multi" : "single",
+      mode,
       posted: false,
-      verdict: { status: "unmeasured", label: null },
-      roster: { status: multi ? "unmeasured" : "n/a", missing: [] },
-      risk: { status: "unmeasured" },
+      comment: { status: "unmeasured" },
+      ...bodyParts,
       reviewers,
       findingCount: null,
-      flags,
+      flags: [],
       adherent: null,
     };
   }
 
-  // Verdict lead-in (Step 10.5): must lead the body and agree with the event.
-  let verdictStatus: CheckStatus = "ok";
-  if (!parsed.verdict) {
-    verdictStatus = "missing";
+  const flags: PostedCommentFlag[] = [];
+  if (!pass.verdict) {
+    flags.push({ check: "verdict", detail: "review pass has no verdict" });
+  }
+  const recorded = new Set(pass.outcomes.map((o) => o.reviewerType));
+  const absent = reviewerTypes.filter((t) => !recorded.has(t));
+  if (absent.length > 0) {
     flags.push({
-      check: "verdict",
-      detail: "posted body has no leading `Verdict: APPROVE|COMMENT` label",
-    });
-  } else if (posted.state === "APPROVED" && parsed.verdict !== "APPROVE") {
-    verdictStatus = "flagged";
-    flags.push({
-      check: "verdict",
-      detail: `review state APPROVED but body leads with Verdict: ${parsed.verdict}`,
+      check: "reviewers",
+      detail: `review pass has no outcome for: ${absent.join(", ")}`,
     });
   }
-
-  // Roster block: required only with more than one configured reviewer.
-  let rosterStatus: CheckStatus = "n/a";
-  let missingRoster: string[] = [];
-  if (multi) {
-    if (!parsed.roster) {
-      rosterStatus = "missing";
-      missingRoster = [...reviewerTypes];
-      flags.push({
-        check: "roster",
-        detail: "multi-reviewer body has no `Reviewers:` roster block",
-      });
-    } else {
-      const listed = new Set(parsed.roster.map((r) => r.type));
-      missingRoster = reviewerTypes.filter((t) => !listed.has(t));
-      if (missingRoster.length > 0) {
-        rosterStatus = "flagged";
-        flags.push({
-          check: "roster",
-          detail: `roster has no line for: ${missingRoster.join(", ")}`,
-        });
-      } else rosterStatus = "ok";
-    }
-  }
-
-  // Risk line: expected only when RISK_RATING was set and verdict is APPROVE.
-  let riskStatus: CheckStatus;
-  if (posted.riskRatingSet == null) riskStatus = "unmeasured";
-  else if (!posted.riskRatingSet || parsed.verdict !== "APPROVE")
-    riskStatus = "n/a";
-  else if (parsed.hasRisk) riskStatus = "ok";
-  else {
-    riskStatus = "missing";
+  const posted = pass.findings.filter((f) => f.posted);
+  const noId = posted.filter((f) => !f.commentId).length;
+  if (noId > 0) {
     flags.push({
-      check: "risk",
-      detail: "RISK_RATING was set and verdict is APPROVE but no `Risk:` line",
+      check: "commentId",
+      detail: `${noId} posted finding(s) carry no comment id`,
     });
   }
 
   return {
-    mode: multi ? "multi" : "single",
+    mode,
     posted: true,
-    verdict: { status: verdictStatus, label: parsed.verdict },
-    roster: { status: rosterStatus, missing: missingRoster },
-    risk: { status: riskStatus },
+    comment: { status: flags.length === 0 ? "ran" : "flagged" },
+    ...bodyParts,
+    verdict: { status: "unmeasured", label: pass.verdict || null },
     reviewers,
-    findingCount: posted.comments.length,
+    findingCount: posted.length,
     flags,
     adherent: flags.length === 0,
   };

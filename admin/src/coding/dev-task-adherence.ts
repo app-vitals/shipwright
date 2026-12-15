@@ -113,25 +113,27 @@
  */
 
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
+import requiredStepsFile from "../../../plugins/shipwright/references/required-steps/dev-task.json" with {
+  type: "json",
+};
+import patchStepsFile from "../../../plugins/shipwright/references/required-steps/patch.json" with {
+  type: "json",
+};
+import reviewStepsFile from "../../../plugins/shipwright/references/required-steps/review.json" with {
+  type: "json",
+};
 import {
   type AbArmSample,
   type AbVerdictReport,
   computeAbVerdict,
 } from "./ab-verdict.ts";
 import {
+  type PostedCommentFlag,
   type PostedCommentScore,
-  type PostedReview,
+  type ReviewPassRecord,
   scorePostedComment,
+  selectReviewPass,
 } from "./review-posted-comment.ts";
-import requiredStepsFile from "../../../plugins/shipwright/references/required-steps/dev-task.json" with {
-  type: "json",
-};
-import reviewStepsFile from "../../../plugins/shipwright/references/required-steps/review.json" with {
-  type: "json",
-};
-import patchStepsFile from "../../../plugins/shipwright/references/required-steps/patch.json" with {
-  type: "json",
-};
 
 export type ProofKind =
   | "dispatch"
@@ -266,14 +268,13 @@ export interface AdherenceFetchers {
   /** The agent's phaseMethodology.review value; null/absent = default reviewer. */
   getReviewSubagentType?: (agentId: string) => Promise<string | null>;
   /**
-   * The review posted on a PR (body, state, inline comments), read from
-   * GitHub review state / task-store enrichment; null when none was found.
+   * Recorded review passes of a PR record (`GET /prs/:id/review-passes`),
+   * oldest first. The posted-comment check reads only this.
    */
-  getPostedReview?: (
-    repo: string,
-    pr: number,
-    reviewedCommitSha?: string | null,
-  ) => Promise<PostedReview | null>;
+  getReviewPasses?: (
+    prId: string,
+    accountId?: string,
+  ) => Promise<ReviewPassRecord[]>;
 }
 
 /** The slice of a task/PR audit event the gate section reads. */
@@ -463,7 +464,7 @@ interface PostedCommentSummary {
   runs: number;
   posted: number;
   adherent: number;
-  flagged: { verdict: number; roster: number; risk: number };
+  flagged: { verdict: number; reviewers: number; commentId: number };
 }
 
 interface StepAdherenceRate {
@@ -1264,7 +1265,7 @@ function postedCommentTable(runs: RunAdherence[]) {
       agentId: r.agentId ?? null,
       ...(r.postedComment as PostedCommentScore),
     }));
-  const flagged = (check: "verdict" | "roster" | "risk") =>
+  const flagged = (check: PostedCommentFlag["check"]) =>
     rows.filter((r) => r.flags.some((f) => f.check === check)).length;
   return {
     rows,
@@ -1274,8 +1275,8 @@ function postedCommentTable(runs: RunAdherence[]) {
       adherent: rows.filter((r) => r.adherent === true).length,
       flagged: {
         verdict: flagged("verdict"),
-        roster: flagged("roster"),
-        risk: flagged("risk"),
+        reviewers: flagged("reviewers"),
+        commentId: flagged("commentId"),
       },
     },
   };
@@ -1622,22 +1623,23 @@ export class DevTaskAdherenceService {
     return pending;
   }
 
-  /** Posted review for a review run's PR; null on any failure/absence. */
-  private async postedReview(
+  /** Recorded review pass for a review run's PR; null on any failure/absence. */
+  private async reviewPass(
     enrichment: RunEnrichment | undefined,
-    cache: Map<string, Promise<PostedReview | null>>,
-  ): Promise<PostedReview | null> {
-    const get = this.fetchers.getPostedReview;
-    const repo = enrichment?.task.repo;
-    const pr = enrichment?.task.pr;
-    if (!get || !repo || pr == null) return null;
-    const key = `${repo}#${pr}`;
-    let pending = cache.get(key);
+    accountId: string | undefined,
+    cache: Map<string, Promise<ReviewPassRecord | null>>,
+  ): Promise<ReviewPassRecord | null> {
+    const get = this.fetchers.getReviewPasses;
+    const prId = enrichment?.pr?.id;
+    if (!get || !prId) return null;
+    let pending = cache.get(prId);
     if (!pending) {
-      pending = get(repo, pr, enrichment?.pr?.reviewedCommitSha).catch(
-        () => null,
-      );
-      cache.set(key, pending);
+      pending = get(prId, ...accountArg(accountId))
+        .then((passes) =>
+          selectReviewPass(passes, enrichment?.pr?.reviewedCommitSha),
+        )
+        .catch(() => null);
+      cache.set(prId, pending);
     }
     return pending;
   }
@@ -1814,7 +1816,7 @@ export class DevTaskAdherenceService {
       Promise<ReturnType<typeof latestGateOutcome>>
     >();
     const reviewerCache = new Map<string, Promise<string | null>>();
-    const postedCache = new Map<string, Promise<PostedReview | null>>();
+    const passCache = new Map<string, Promise<ReviewPassRecord | null>>();
     const bulkRead = bulk
       ? await this.bulkEnrichments(rows, command, from, accountId, facts)
       : undefined;
@@ -1852,7 +1854,7 @@ export class DevTaskAdherenceService {
           runs[i].postedComment = scorePostedComment({
             reviewerTypes: requiredReviewerTypes(configured),
             usage: row.skillUsage,
-            posted: await this.postedReview(enrichment, postedCache),
+            pass: await this.reviewPass(enrichment, accountId, passCache),
           });
         }
         if (command !== "patch" && row.itemId) {

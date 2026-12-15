@@ -16,6 +16,8 @@
  * inline `res.json()` returns were; admin-ui.ts's AdminUIDeps pins the shapes.
  */
 
+import type { ReviewPassRecord } from "./review-posted-comment.ts";
+
 interface TaskStoreFetchersConfig {
   url: string;
   adminToken: string;
@@ -475,6 +477,20 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
         "/prs",
       );
       return prs[0] ?? null;
+    },
+
+    /** Recorded review passes of a PR record, oldest first. */
+    getReviewPasses: async (
+      prId: string,
+      accountId?: string,
+    ): Promise<ReviewPassRecord[]> => {
+      const { passes } = await getJson<{ passes: ReviewPassRecord[] }>(
+        `/prs/${encodeURIComponent(prId)}/review-passes`,
+        new URLSearchParams(),
+        accountId,
+        "/prs/:id/review-passes",
+      );
+      return passes;
     },
 
     /** Every audit event of a task, oldest first (follows nextCursor). */
