@@ -6,6 +6,7 @@ import {
   type GateOutcomeValue,
   type GateRunInput,
   latestGateOutcome,
+  matchGateEvent,
   reviewerDispatchCount,
   buildReport,
   buildRunAdherence,
@@ -1558,6 +1559,46 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
       expect(
         latestGateOutcome([ev(JSON.stringify({ outcome: "weird" }))]),
       ).toEqual({ outcome: "unrecorded" });
+    });
+  });
+
+  describe("matchGateEvent", () => {
+    const T = Date.parse("2026-12-01T00:00:00Z");
+    const min = (m: number) => new Date(T + m * 60_000);
+    const run = { ids: ["r1"], startedAt: min(0), completedAt: min(5) };
+    const ev = (outcome: string, atMin: number, runId?: string) => ({
+      field: "gate",
+      method: "recordGate",
+      at: min(atMin).toISOString(),
+      newValue: JSON.stringify({
+        outcome,
+        reason: outcome,
+        ...(runId ? { runId } : {}),
+      }),
+    });
+    const r1 = ev("exempt", 2, "r1");
+    const other = ev("miss", 3, "other");
+    const noId = ev("pass", 4);
+
+    it("prefers the event whose runId matches over other runIds and time", () => {
+      expect(matchGateEvent([r1, other, noId], run)).toEqual({
+        outcome: "exempt",
+        reason: "exempt",
+        by: "runId",
+      });
+    });
+    it("falls back to the runId-less event by time; a foreign runId never matches", () => {
+      expect(matchGateEvent([noId, other], run)).toEqual({
+        outcome: "pass",
+        reason: "pass",
+        by: "time",
+      });
+      expect(matchGateEvent([other], run)).toBeNull();
+    });
+    it("ignores runId-less events before the run started or past the grace window", () => {
+      expect(matchGateEvent([ev("pass", -1)], run)).toBeNull();
+      expect(matchGateEvent([ev("pass", 16)], run)).toBeNull();
+      expect(matchGateEvent([ev("pass", 15)], run)?.by).toBe("time");
     });
   });
 

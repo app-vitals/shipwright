@@ -666,10 +666,11 @@ export interface ItemRunStep {
 export const REASON_NOT_RECORDED = "not recorded";
 
 /**
- * One run on the requested item (detailed route `itemId`). `counted` runs are
- * the ones the adherence rates are computed over; "did nothing" (skipped) and
- * "exempt" (gate-exempt) runs are listed from a separate uncounted path and
- * never move a rate.
+ * One run on the requested item (detailed route `itemId`). `counted` and
+ * `exempt` runs are the scored runs the adherence rates are computed over
+ * (`exempt` = its gate record is exempt; it keeps its steps and counts in the
+ * rates as before). "did nothing" (skipped) runs come from a separate
+ * uncounted read and never move a rate.
  */
 export interface ItemRunRow {
   runId: string;
@@ -1559,7 +1560,8 @@ export interface AdherenceReportOptions {
   /**
    * Detailed report only: an item id (task id or PR record id). The report is
    * limited to that item's runs and gains `itemRuns`, oldest first, which also
-   * lists did-nothing and exempt runs (never counted in a rate).
+   * lists did-nothing runs (never counted in a rate). Exempt runs are scored
+   * runs, counted in the rates as before, labelled `exempt` on their row.
    */
   itemId?: string;
 }
@@ -1890,9 +1892,10 @@ export class DevTaskAdherenceService {
 
   /**
    * Per-item rows, oldest first: the counted (merged) runs the report scored
-   * plus the uncounted did-nothing runs. A counted run whose gate record is
-   * exempt is labelled "exempt" but stays in the report as before; nothing
-   * here feeds a rate.
+   * plus the uncounted did-nothing runs. A scored run whose gate record is
+   * exempt is labelled "exempt" but keeps its steps and stays in the rates as
+   * before (its steps are the ones the rates counted); nothing here feeds a
+   * rate.
    */
   private async buildItemRuns(input: {
     command: AdherenceCommand;
@@ -1944,16 +1947,12 @@ export class DevTaskAdherenceService {
                 }
               : null,
           state: exempt ? "exempt" : "counted",
-          steps: exempt
-            ? []
-            : runs[i].steps.map((s) => ({
-                stepNumber: s.stepNumber,
-                title: titles.get(s.stepNumber) ?? "",
-                status: s.status,
-                ...(s.status === "skipped"
-                  ? { reason: REASON_NOT_RECORDED }
-                  : {}),
-              })),
+          steps: runs[i].steps.map((s) => ({
+            stepNumber: s.stepNumber,
+            title: titles.get(s.stepNumber) ?? "",
+            status: s.status,
+            ...(s.status === "skipped" ? { reason: REASON_NOT_RECORDED } : {}),
+          })),
           ...(exempt ? { reason: match?.reason ?? REASON_NOT_RECORDED } : {}),
           ...(match ? { gateMatch: match.by } : {}),
         },

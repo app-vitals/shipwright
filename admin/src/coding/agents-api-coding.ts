@@ -298,7 +298,7 @@ const detailedAdherenceQuerySchema = adherenceQuerySchema.extend({
   itemId: z.string().min(1).optional().openapi({
     example: "T-1.2",
     description:
-      "Task id or PR record id. Limits the report to that item's runs and adds `itemRuns`: one row per run, oldest first, with `runId`, `command`, `startedAt`, `pr` when known, `state` (`counted`, `did nothing` or `exempt`), the required `steps` (`ran`, `skipped` or `unmeasured`; a skipped step carries a `reason`, `not recorded` when none is stored) and, for did-nothing and exempt runs, the stored `reason`. Did-nothing and exempt runs are not counted in any rate.",
+      "Task id or PR record id. Limits the report to that item's runs and adds `itemRuns`: one row per run, oldest first, with `runId`, `command`, `startedAt`, `pr` when known, `state` (`counted`, `did nothing` or `exempt`), the required `steps` (`ran`, `skipped` or `unmeasured`; a skipped step carries a `reason`, `not recorded` when none is stored) and, for did-nothing and exempt runs, the stored `reason`. Did-nothing runs come from a separate read and are not counted in any rate; an exempt run is a scored run whose gate record is exempt, keeps its `steps` and is counted in the rates as before.",
   }),
   accountId: z.string().min(1).optional().openapi({
     example: "acct_123",

@@ -112,7 +112,7 @@ describe("per-item run rows", () => {
     expect(rows[0].startedAt).toBe(at(5).toISOString());
   });
 
-  it("lists did-nothing and exempt runs uncounted; rates are identical without them", async () => {
+  it("lists did-nothing runs uncounted; rates are identical without them", async () => {
     const base = [row("r1", "T-1", 5, { skillUsage: [] })];
     const withExtra = [
       ...base,
@@ -144,6 +144,61 @@ describe("per-item run rows", () => {
       ["r1", "exempt", "silent"],
     ]);
     expect(b.itemRuns?.[1].gateMatch).toBe("runId");
+  });
+
+  it("keeps an exempt run's steps and counts it in the rates as before", async () => {
+    const rows = [row("r1", "T-1", 5)];
+    const opts = { itemId: "T-1" };
+    const plain = await makeService(rows).report(
+      undefined,
+      undefined,
+      undefined,
+      "dev-task",
+      opts,
+    );
+    const exempt = await makeService(rows, {
+      getTaskEvents: async () => [
+        gate("exempt", { reason: "silent", runId: "r1" }),
+      ],
+    }).report(undefined, undefined, undefined, "dev-task", opts);
+    // Labelling a run exempt never moves a rate: same counts, same rates.
+    expect(exempt.counts).toEqual(plain.counts);
+    expect(exempt.overall).toEqual(plain.overall);
+    expect(exempt.runs).toHaveLength(1);
+    const r = exempt.itemRuns?.[0];
+    expect(r?.state).toBe("exempt");
+    // The row shows the steps the rates counted.
+    expect(r?.steps.length).toBeGreaterThan(0);
+    expect(r?.steps.map((s) => [s.stepNumber, s.status])).toEqual(
+      exempt.runs[0].steps.map((s) => [s.stepNumber, s.status]),
+    );
+    expect(r?.steps).toEqual(plain.itemRuns?.[0].steps ?? []);
+  });
+
+  it("review: reads the gate from the PR record's events, not the run itemId", async () => {
+    const seen: string[] = [];
+    const svc = makeService([row("r1", "o/r#7", 1)], {
+      getPrById: async (id: string) =>
+        id === "pr-rec-7" ? { repo: "o/r", prNumber: 7 } : null,
+      getPrByNumber: async () => ({ id: "pr-rec-7", commitsCiFix: null }),
+      getPrEvents: async (id: string) => {
+        seen.push(id);
+        return id === "pr-rec-7"
+          ? [gate("exempt", { phase: "review", reason: "draft", runId: "r1" })]
+          : [];
+      },
+    });
+    const report = await svc.report(undefined, undefined, undefined, "review", {
+      itemId: "pr-rec-7",
+    });
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((id) => id === "pr-rec-7")).toBe(true);
+    expect(report.itemRuns?.[0]).toMatchObject({
+      runId: "r1",
+      state: "exempt",
+      reason: "draft",
+      gateMatch: "runId",
+    });
   });
 
   it("falls back to item+time for gate records without a runId", async () => {
