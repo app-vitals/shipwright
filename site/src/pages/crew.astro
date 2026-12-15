@@ -1,9 +1,10 @@
 ---
-// Crew page (CRW-1.1). Copy verbatim from the task spec. The apply form
-// is hosted externally and linked, never embedded (MESSAGING.md §4: no email
-// capture on marketing surfaces). Reuses brand.css tokens only; zero runtime JS.
+// Crew page (CRW-1.1, CRW-3.3). Copy verbatim from the task spec. The apply
+// form is a plain HTML POST to the Kit form endpoint (no Kit JS); Kit redirects
+// to /crew/thanks/ after submit. Reuses brand.css tokens only; zero runtime JS.
 import BaseLayout from "../layouts/BaseLayout.astro";
-import { CREW_APPLY_URL } from "../consts";
+
+const CREW_FORM_ACTION = "https://app.kit.com/forms/10334746/subscriptions";
 
 const levels = [
   {
@@ -104,19 +105,43 @@ const members: { name: string; build: string }[] = [];
     <ol class="mt-4 flex max-w-2xl list-decimal flex-col gap-2 pl-5">
       {steps.map((step) => <li>{step}</li>)}
     </ol>
-    {
-      CREW_APPLY_URL ? (
-        <p class="mt-8">
-          <a href={CREW_APPLY_URL} class="sw-btn">
-            Apply to the Crew →
-          </a>
-        </p>
-      ) : (
-        <p class="mt-8" data-testid="crew-apply-soon">
-          Applications open soon.
-        </p>
-      )
-    }
+    <form
+      method="post"
+      action={CREW_FORM_ACTION}
+      class="mt-8 flex max-w-2xl flex-col gap-4"
+      data-testid="crew-apply-form"
+    >
+      <label class="flex flex-col gap-1">
+        <span>Name <span aria-hidden="true">*</span></span>
+        <input class="sw-field" type="text" name="fields[first_name]" required />
+      </label>
+      <label class="flex flex-col gap-1">
+        <span>Email <span aria-hidden="true">*</span></span>
+        <input class="sw-field" type="email" name="email_address" required />
+      </label>
+      <label class="flex flex-col gap-1">
+        <span>Link to public build <span aria-hidden="true">*</span></span>
+        <input class="sw-field" type="url" name="fields[link_to_public_build]" required />
+      </label>
+      <label class="flex flex-col gap-1">
+        <span>
+          What did you build and what happened?
+          <span aria-hidden="true">*</span>
+        </span>
+        <textarea
+          class="sw-field"
+          name="fields[what_did_you_build_and_what_happened]"
+          rows="5"
+          required></textarea>
+      </label>
+      <label class="flex flex-col gap-1">
+        <span>GitHub / socials (optional)</span>
+        <input class="sw-field" type="text" name="fields[github_profile]" />
+      </label>
+      <p>
+        <button type="submit" class="sw-btn">Apply to join the crew</button>
+      </p>
+    </form>
   </section>
 
   <section
