@@ -86,6 +86,13 @@ describe("gateEventValue", () => {
     });
   });
 
+  it("includes runId only when one is given", () => {
+    expect(JSON.parse(gateEventValue(input({ runId: "run-1" })))).toMatchObject({
+      runId: "run-1",
+    });
+    expect(JSON.parse(gateEventValue(input({})))).not.toHaveProperty("runId");
+  });
+
   it("includes the reason only when one is given", () => {
     expect(
       JSON.parse(

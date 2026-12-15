@@ -1736,6 +1736,11 @@ export const GateBodySchema = z
       example: "silent",
       description: "Why the run was exempt (e.g. `silent`, a skip reason).",
     }),
+    runId: z.string().min(1).max(200).optional().openapi({
+      example: "cmrchtve8000bcf0182orcsbb",
+      description:
+        "Optional id of the run the outcome belongs to. Stored in the gate event's JSON value only; omit it and older records stay valid.",
+    }),
   })
   .openapi("GateBody");
 
