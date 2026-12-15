@@ -226,6 +226,30 @@ export const TaskSchema = z
       description:
         "Names the origin: a document id, skill name, cron name, etc.",
     }),
+    docsSkipReason: z.string().nullable().optional().openapi({
+      example: "no docs affected",
+      description:
+        "Why the dev-task docs-refresher was skipped, set at hand-off. Optional; null/omitted when it ran or was not recorded.",
+    }),
+    specComplianceResult: z
+      .array(
+        z.object({
+          criterion: z.string(),
+          result: z.enum(["met", "partial", "not_met"]),
+        }),
+      )
+      .nullable()
+      .optional()
+      .openapi({
+        example: [{ criterion: "accepts the fields", result: "met" }],
+        description:
+          "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400.",
+      }),
+    ciGateResult: z.string().nullable().optional().openapi({
+      example: "passed",
+      description:
+        "CI gate outcome recorded at hand-off (e.g. `passed`, `failed`, `none`). Optional free string.",
+    }),
     causedByPr: z.string().nullable().optional().openapi({
       example: "org/repo#12",
       description:
@@ -1426,6 +1450,30 @@ export const CreateTaskBodySchema = z
     originRef: z.string().nullable().optional().openapi({
       example: "plan-session",
     }),
+    docsSkipReason: z.string().nullable().optional().openapi({
+      example: "no docs affected",
+      description:
+        "Why the dev-task docs-refresher was skipped, set at hand-off. Optional; null/omitted when it ran or was not recorded.",
+    }),
+    specComplianceResult: z
+      .array(
+        z.object({
+          criterion: z.string(),
+          result: z.enum(["met", "partial", "not_met"]),
+        }),
+      )
+      .nullable()
+      .optional()
+      .openapi({
+        example: [{ criterion: "accepts the fields", result: "met" }],
+        description:
+          "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400.",
+      }),
+    ciGateResult: z.string().nullable().optional().openapi({
+      example: "passed",
+      description:
+        "CI gate outcome recorded at hand-off (e.g. `passed`, `failed`, `none`). Optional free string.",
+    }),
     causedByPr: z.string().nullable().optional().openapi({
       example: "org/repo#12",
       description:
@@ -1454,6 +1502,30 @@ export const UpdateTaskBodySchema = z
     priority: z.enum(PRIORITIES).nullable().optional().openapi({
       example: "high",
       description: "`low | medium | high`; other values are rejected with 400.",
+    }),
+    docsSkipReason: z.string().nullable().optional().openapi({
+      example: "no docs affected",
+      description:
+        "Why the dev-task docs-refresher was skipped, set at hand-off. Optional; null/omitted when it ran or was not recorded.",
+    }),
+    specComplianceResult: z
+      .array(
+        z.object({
+          criterion: z.string(),
+          result: z.enum(["met", "partial", "not_met"]),
+        }),
+      )
+      .nullable()
+      .optional()
+      .openapi({
+        example: [{ criterion: "accepts the fields", result: "met" }],
+        description:
+          "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400.",
+      }),
+    ciGateResult: z.string().nullable().optional().openapi({
+      example: "passed",
+      description:
+        "CI gate outcome recorded at hand-off (e.g. `passed`, `failed`, `none`). Optional free string.",
     }),
     causedByPr: z.string().nullable().optional().openapi({
       example: "org/repo#12",
@@ -2560,7 +2632,8 @@ export const ReviewerSummarySchema = z
     }),
     returned: z.number().int().openapi({
       example: 20,
-      description: "Merged findings naming the reviewer, over passes where it has an outcome row.",
+      description:
+        "Merged findings naming the reviewer, over passes where it has an outcome row.",
     }),
     survived: z.number().int().openapi({
       example: 15,

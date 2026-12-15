@@ -7168,6 +7168,55 @@
             "example": "plan-session",
             "description": "Names the origin: a document id, skill name, cron name, etc."
           },
+          "docsSkipReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "no docs affected",
+            "description": "Why the dev-task docs-refresher was skipped, set at hand-off. Optional; null/omitted when it ran or was not recorded."
+          },
+          "specComplianceResult": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "criterion": {
+                  "type": "string"
+                },
+                "result": {
+                  "type": "string",
+                  "enum": [
+                    "met",
+                    "partial",
+                    "not_met"
+                  ]
+                }
+              },
+              "required": [
+                "criterion",
+                "result"
+              ]
+            },
+            "example": [
+              {
+                "criterion": "accepts the fields",
+                "result": "met"
+              }
+            ],
+            "description": "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400."
+          },
+          "ciGateResult": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "passed",
+            "description": "CI gate outcome recorded at hand-off (e.g. `passed`, `failed`, `none`). Optional free string."
+          },
           "causedByPr": {
             "type": [
               "string",
@@ -7562,6 +7611,55 @@
             ],
             "example": "plan-session"
           },
+          "docsSkipReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "no docs affected",
+            "description": "Why the dev-task docs-refresher was skipped, set at hand-off. Optional; null/omitted when it ran or was not recorded."
+          },
+          "specComplianceResult": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "criterion": {
+                  "type": "string"
+                },
+                "result": {
+                  "type": "string",
+                  "enum": [
+                    "met",
+                    "partial",
+                    "not_met"
+                  ]
+                }
+              },
+              "required": [
+                "criterion",
+                "result"
+              ]
+            },
+            "example": [
+              {
+                "criterion": "accepts the fields",
+                "result": "met"
+              }
+            ],
+            "description": "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400."
+          },
+          "ciGateResult": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "passed",
+            "description": "CI gate outcome recorded at hand-off (e.g. `passed`, `failed`, `none`). Optional free string."
+          },
           "causedByPr": {
             "type": [
               "string",
@@ -7794,6 +7892,55 @@
             ],
             "example": "high",
             "description": "`low | medium | high`; other values are rejected with 400."
+          },
+          "docsSkipReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "no docs affected",
+            "description": "Why the dev-task docs-refresher was skipped, set at hand-off. Optional; null/omitted when it ran or was not recorded."
+          },
+          "specComplianceResult": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "criterion": {
+                  "type": "string"
+                },
+                "result": {
+                  "type": "string",
+                  "enum": [
+                    "met",
+                    "partial",
+                    "not_met"
+                  ]
+                }
+              },
+              "required": [
+                "criterion",
+                "result"
+              ]
+            },
+            "example": [
+              {
+                "criterion": "accepts the fields",
+                "result": "met"
+              }
+            ],
+            "description": "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400."
+          },
+          "ciGateResult": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "passed",
+            "description": "CI gate outcome recorded at hand-off (e.g. `passed`, `failed`, `none`). Optional free string."
           },
           "causedByPr": {
             "type": [

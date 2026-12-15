@@ -36,12 +36,12 @@ import {
   gateMissCountAfter,
   gatePrBlockChange,
 } from "./gate.ts";
-import type {
+import {
   Prisma,
-  PrismaClient,
-  Task,
-  TaskEvent,
-  TaskKind,
+  type PrismaClient,
+  type Task,
+  type TaskEvent,
+  type TaskKind,
 } from "./index.ts";
 import {
   cursorWhere,
@@ -687,6 +687,16 @@ const GATE_TASK_FIELDS = ["status", "blockedReason", "blockedAt"] as const;
 
 /** A transition waiting for its transaction to commit: before, after, method, actor. */
 type QueuedTransition = [Task | null, Task, string, string | null];
+
+/**
+ * Prisma rejects a bare JSON `null` for a nullable Json column; it wants
+ * `Prisma.DbNull`. Rewrite the explicit-null case (in place) for the
+ * dedicated Json column(s) the API lets a caller clear.
+ */
+function nullJsonToDbNull(data: object): void {
+  const d = data as Record<string, unknown>;
+  if (d.specComplianceResult === null) d.specComplianceResult = Prisma.DbNull;
+}
 
 export class TaskService implements TaskServiceLike {
   private queues = new WeakMap<object, QueuedTransition[]>();
@@ -1503,6 +1513,7 @@ export class TaskService implements TaskServiceLike {
         this.withBlockedAtOnCreate(dropOwnerInput(input)),
       ),
     );
+    nullJsonToDbNull(data);
     const created = await this.prisma.$transaction(async (tx) => {
       let task: Task;
       await this.assertNoCaseOnlyIdCollision(tx, data.id);
@@ -1697,13 +1708,13 @@ export class TaskService implements TaskServiceLike {
       let created: Task;
       await this.assertNoCaseOnlyIdCollision(tx, task.id);
       try {
-        created = await tx.task.create({
-          data: this.withCronSession(
-            this.withDefaultPriority(
-              this.withBlockedAtOnCreate(dropOwnerInput(task)),
-            ),
+        const data = this.withCronSession(
+          this.withDefaultPriority(
+            this.withBlockedAtOnCreate(dropOwnerInput(task)),
           ),
-        });
+        );
+        nullJsonToDbNull(data);
+        created = await tx.task.create({ data });
       } catch (err: unknown) {
         // P2002 = unique constraint violation (id already exists) —
         // translate to ConflictError so it propagates uncaught and rolls
@@ -1835,6 +1846,7 @@ export class TaskService implements TaskServiceLike {
     // wrapper form), so reading fields off `data` as a loose record is safe
     // here, mirroring how routes/tasks.ts already treats PATCH bodies.
     const patch = data as Record<string, unknown>;
+    nullJsonToDbNull(data);
     let updated: Task;
     try {
       updated = await this.transact(async (tx) => {

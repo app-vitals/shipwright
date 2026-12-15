@@ -1128,7 +1128,7 @@ export interface paths {
     put?: never;
     /**
      * Atomically unblock a task to pending, pr_open, merged, deployed or released
-     * @description Atomically unblocks a task via a single conditional `UPDATE ... WHERE status='blocked'`, clearing `blockedReason`, `blockedAt`, `claimedBy`, `claimedAt`, and `heartbeatAt`, and resetting `skipCount` to `0`, `lastSkippedAt` and `lastSkipReason` to `null` — all in one round-trip, for every target. The optional body `{to}` picks the resulting status (`pending`, `pr_open`, `merged`, `deployed` or `released`); every target other than `pending` requires the task to have a non-null `pr` (`400` otherwise), and terminal targets stamp `mergedAt`/`deployedAt`/`releasedAt` when still empty (`deployed` stamps `releasedAt` too). When `to` is omitted the target is inferred: no `pr` → `pending`; PR record open (or absent) → `pr_open`; PR record merged → `merged`; PR record closed without merging → `409` requiring an explicit `to`. Inference never yields `deployed` or `released`. Returns `409` if the task is not currently in `blocked` status (never a silent no-op, unlike `/release` on a non-`in_progress` task). `hitl` is never touched.
+     * @description Atomically unblocks a task via a single conditional `UPDATE ... WHERE status='blocked'`, clearing `blockedReason`, `blockedAt`, `claimedBy`, `claimedAt`, and `heartbeatAt`, and resetting `skipCount` to `0`, `lastSkippedAt` and `lastSkipReason` to `null` — all in one round-trip, for every target. The optional body `{to}` picks the resulting status (`pending`, `pr_open`, `merged`, `deployed` or `released`); every target other than `pending` requires the task to have a non-null `pr` (`400` otherwise), and terminal targets stamp `mergedAt`/`deployedAt`/`releasedAt` when still empty (`deployed` stamps `releasedAt` too). When `to` is omitted the target is inferred: no `pr` → `pending`; PR record open (or absent) → `pr_open`; PR record merged → `merged`; PR record closed without merging → `409` requiring an explicit `to`. Inference never yields `deployed` or `released`. If the task's PR record (same repo, `pr` and account) is blocked it is cleared in the same transaction, recording PullRequestEvent rows. Returns `409` if the task is not currently in `blocked` status (never a silent no-op, unlike `/release` on a non-`in_progress` task). `hitl` is never touched.
      */
     post: {
       parameters: {
@@ -1218,7 +1218,7 @@ export interface paths {
     put?: never;
     /**
      * Record a required-dispatch gate outcome for a dev-task run — report mode writes only an event; enforce mode also applies block transitions
-     * @description Records one gate outcome `{ phase, outcome, missing, mode, reason? }` for the task as a `TaskEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates state in the same transaction, with one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the task (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears a block on the task PullRequest (matched by `repo` + `pr`) only when its `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` for a `dev-task` phase sets `blocked=true`, `blockedReason` (`gate: dev-task missing <types>`) and `blockedAt` on the task PullRequest (a task with no PR yet only gets events); a second consecutive `miss` sets the task to `status: blocked` with a `blockedReason` naming the phase and missing types (a closed task keeps its status) and blocks the PR the same way. Concurrent gate calls on one task serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token's agentId, or `system` for an admin token. Returns the task.
+     * @description Records one gate outcome `{ phase, outcome, missing, mode, reason?, runId? }` for the task as a `TaskEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates state in the same transaction, with one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the task (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears a block on the task PullRequest (matched by `repo` + `pr`) only when its `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` for a `dev-task` phase sets `blocked=true`, `blockedReason` (`gate: dev-task missing <types>`) and `blockedAt` on the task PullRequest (a task with no PR yet only gets events); a second consecutive `miss` sets the task to `status: blocked` with a `blockedReason` naming the phase and missing types (a closed task keeps its status) and blocks the PR the same way. Concurrent gate calls on one task serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token's agentId, or `system` for an admin token. Returns the task.
      */
     post: {
       parameters: {
@@ -2323,7 +2323,7 @@ export interface paths {
     put?: never;
     /**
      * Unblock a blocked PR — atomically resets blocked, blockedReason, blockedHeadSha, skip tracking and the CI-failure streak
-     * @description Human-driven unblock via a single conditional update (`WHERE blocked=true`) that sets `blocked=false` and resets `blockedReason`, `blockedHeadSha`, `skipCount`, `lastSkippedAt`, `lastSkipReason`, `consecutiveCiFailureCount` and `lastCiFailureSignature` — regardless of which mechanism set the block (unlike `POST /:id/skip/reset`, which only clears skip-mechanism blocks and leaves the CI-failure streak untouched). Resetting the CI-failure streak counter and signature means the next `POST /:id/patch` starts a fresh streak instead of re-blocking. Returns `409` if the PR is not currently blocked (never a silent no-op). Records field-level transitions as PullRequestEvent rows.
+     * @description Human-driven unblock via a single conditional update (`WHERE blocked=true`) that sets `blocked=false` and resets `blockedReason`, `blockedHeadSha`, `skipCount`, `lastSkippedAt`, `lastSkipReason`, `consecutiveCiFailureCount` and `lastCiFailureSignature` — regardless of which mechanism set the block (unlike `POST /:id/skip/reset`, which only clears skip-mechanism blocks and leaves the CI-failure streak untouched). Resetting the CI-failure streak counter and signature means the next `POST /:id/patch` starts a fresh streak instead of re-blocking. Also unblocks every blocked task linked to the PR (same repo, `pr` and account; all tasks of a bundle) in the same transaction, inferring each destination as `POST /tasks/{id}/unblock` does (a linked task of a PR closed without merging fails the whole call with `409`). Returns `409` only if neither the PR nor any linked task is blocked (never a silent no-op). Records field-level transitions as PullRequestEvent rows.
      */
     post: {
       parameters: {
@@ -2445,7 +2445,7 @@ export interface paths {
     put?: never;
     /**
      * Record a required-dispatch gate outcome for a review run — report mode writes only an event; enforce mode also applies withdraw/block transitions
-     * @description Records one gate outcome `{ phase, outcome, missing, mode, reason? }` for the PR as a `PullRequestEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates the PR in the same transaction, writing one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the PR (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears `blocked` only when the `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` sets `reviewState` to `pending` for a `review` phase, or `blocked=true` with `blockedReason` `gate: dev-task missing <types>` and `blockedAt` for a `dev-task` phase; a second consecutive `miss` sets `blocked=true` with a `blockedReason` naming the phase and missing types (no third automatic attempt). Concurrent gate calls on one PR serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token's agentId, or `system` for an admin token. Returns the PR record.
+     * @description Records one gate outcome `{ phase, outcome, missing, mode, reason?, runId? }` for the PR as a `PullRequestEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates the PR in the same transaction, writing one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the PR (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears `blocked` only when the `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` sets `reviewState` to `pending` for a `review` phase, or `blocked=true` with `blockedReason` `gate: dev-task missing <types>` and `blockedAt` for a `dev-task` phase; a second consecutive `miss` sets `blocked=true` with a `blockedReason` naming the phase and missing types (no third automatic attempt). Concurrent gate calls on one PR serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token's agentId, or `system` for an admin token. Returns the PR record.
      */
     post: {
       parameters: {
@@ -5727,6 +5727,32 @@ export interface components {
        */
       originRef?: string | null;
       /**
+       * @description Why the dev-task docs-refresher was skipped, set at hand-off. Optional; null/omitted when it ran or was not recorded.
+       * @example no docs affected
+       */
+      docsSkipReason?: string | null;
+      /**
+       * @description Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400.
+       * @example [
+       *       {
+       *         "criterion": "accepts the fields",
+       *         "result": "met"
+       *       }
+       *     ]
+       */
+      specComplianceResult?:
+        | {
+            criterion: string;
+            /** @enum {string} */
+            result: "met" | "partial" | "not_met";
+          }[]
+        | null;
+      /**
+       * @description CI gate outcome recorded at hand-off (e.g. `passed`, `failed`, `none`). Optional free string.
+       * @example passed
+       */
+      ciGateResult?: string | null;
+      /**
        * @description The PR this task was filed to fix a defect from, as `org/repo#number`. Distinct from `pr`, which is the PR this task itself produces. Set by the filer, never inferred; first write wins (once set, later writes are ignored). A malformed value is a 400. Counted as `linkedDefects` on the named PR.
        * @example org/repo#12
        */
@@ -5898,6 +5924,32 @@ export interface components {
       /** @example plan-session */
       originRef?: string | null;
       /**
+       * @description Why the dev-task docs-refresher was skipped, set at hand-off. Optional; null/omitted when it ran or was not recorded.
+       * @example no docs affected
+       */
+      docsSkipReason?: string | null;
+      /**
+       * @description Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400.
+       * @example [
+       *       {
+       *         "criterion": "accepts the fields",
+       *         "result": "met"
+       *       }
+       *     ]
+       */
+      specComplianceResult?:
+        | {
+            criterion: string;
+            /** @enum {string} */
+            result: "met" | "partial" | "not_met";
+          }[]
+        | null;
+      /**
+       * @description CI gate outcome recorded at hand-off (e.g. `passed`, `failed`, `none`). Optional free string.
+       * @example passed
+       */
+      ciGateResult?: string | null;
+      /**
        * @description The PR this task was filed to fix a defect from, as `org/repo#number`. Distinct from `pr`, which is the PR this task itself produces. Set by the filer, never inferred; first write wins (once set, later writes are ignored). A malformed value is a 400. Counted as `linkedDefects` on the named PR.
        * @example org/repo#12
        */
@@ -6009,6 +6061,32 @@ export interface components {
        */
       priority?: "low" | "medium" | "high" | null;
       /**
+       * @description Why the dev-task docs-refresher was skipped, set at hand-off. Optional; null/omitted when it ran or was not recorded.
+       * @example no docs affected
+       */
+      docsSkipReason?: string | null;
+      /**
+       * @description Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400.
+       * @example [
+       *       {
+       *         "criterion": "accepts the fields",
+       *         "result": "met"
+       *       }
+       *     ]
+       */
+      specComplianceResult?:
+        | {
+            criterion: string;
+            /** @enum {string} */
+            result: "met" | "partial" | "not_met";
+          }[]
+        | null;
+      /**
+       * @description CI gate outcome recorded at hand-off (e.g. `passed`, `failed`, `none`). Optional free string.
+       * @example passed
+       */
+      ciGateResult?: string | null;
+      /**
        * @description The PR this task was filed to fix a defect from, as `org/repo#number`. Distinct from `pr`, which is the PR this task itself produces. Set by the filer, never inferred; first write wins (once set, later writes are ignored). A malformed value is a 400. Counted as `linkedDefects` on the named PR.
        * @example org/repo#12
        */
@@ -6079,6 +6157,11 @@ export interface components {
        * @example silent
        */
       reason?: string;
+      /**
+       * @description Optional id of the run the outcome belongs to. Stored in the gate event's JSON value only; omit it and older records stay valid.
+       * @example cmrchtve8000bcf0182orcsbb
+       */
+      runId?: string;
     };
     TaskEventsResponse: {
       /** @description This task's TaskEvent audit trail, ordered by `at` ascending (oldest first). */

@@ -118,6 +118,16 @@ model Task {
   // read as `linkedDefects` (non-cancelled tasks, never a task for its own PR).
   causedByPr String?
 
+  // ─── dev-task hand-off fields ───
+  // Optional, nullable, default-free: written by /dev-task at hand-off so the
+  // adherence view can show why a step was skipped or how it scored.
+  // docsSkipReason: why the docs-refresher was skipped. specComplianceResult:
+  // per-criterion JSON array of {criterion, result: met|partial|not_met}.
+  // ciGateResult: CI gate outcome (e.g. passed|failed|none).
+  docsSkipReason       String?
+  specComplianceResult Json?
+  ciGateResult         String?
+
   // ─── Planning provenance (PLU-2.1) ───
   // All nullable and default-free so existing rows are untouched. A task has no
   // owner of its own (ACM-5.2): the owner is its session's. planDocumentId /

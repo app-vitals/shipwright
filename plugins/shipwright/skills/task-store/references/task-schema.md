@@ -33,6 +33,9 @@ contract: the same shape whether the backend is GitHub Issues, Jira, or the loca
 | `model` | `haiku` \| `sonnet` \| `opus` | Tier hint for model selection (no auto-mapping to a full model id). |
 | `priority` | `low` \| `medium` \| `high` | Scheduling priority; default `medium`. Patrol fix skills (entropy-fix, security-fix, error-fix, duplication-fix, environments-fix, test-fix) always write `low`. |
 | `size` / `type` | string | Optional planning metadata. |
+| `docsSkipReason` | string \| null | Optional dev-task hand-off: why the docs-refresher was skipped. Omit when it ran. |
+| `specComplianceResult` | array \| null | Optional dev-task hand-off: per-criterion spec-compliance, `[{ "criterion": string, "result": "met" \| "partial" \| "not_met" }]`. Any other shape is a `400`. `PATCH` replaces the whole array; `null` clears it. |
+| `ciGateResult` | string \| null | Optional dev-task hand-off: CI gate outcome (e.g. `passed`, `failed`, `none`). Free string. |
 | `metadata` | object | Free-form JSON. `PATCH` merges it (RFC 7396 JSON Merge Patch): objects merge recursively, `null` deletes a key, arrays/scalars replace; a non-object body is a `400`. Each writer owns one top-level key (e.g. `metadata.errorClustering`) and never writes another's. |
 
 ### Lifecycle timestamps & PR linkage
