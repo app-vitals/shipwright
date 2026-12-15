@@ -19,6 +19,7 @@ const PATH = "/agents/all/cron-runs/dev-task-adherence";
 
 function makeApp() {
   const calls: (AdherenceReportOptions | undefined)[] = [];
+  const commands: (string | undefined)[] = [];
   const itemRuns = [
     {
       runId: "r1",
@@ -45,10 +46,11 @@ function makeApp() {
         _f?: string,
         _t?: string,
         _a?: string,
-        _c?: string,
+        c?: string,
         options?: AdherenceReportOptions,
       ) => {
         calls.push(options);
+        commands.push(c);
         return {
           runs: [],
           ...(options?.itemId || options?.allItemRuns ? { itemRuns } : {}),
@@ -60,7 +62,7 @@ function makeApp() {
     sessionSecret: "s".repeat(32),
     adminApiKeys: KEYS,
   } as never);
-  return { app, calls };
+  return { app, calls, commands };
 }
 
 const admin = { Authorization: "Bearer admin-tok" };
@@ -79,6 +81,13 @@ describe("GET dev-task-adherence with itemId", () => {
       status: "skipped",
       reason: "not recorded",
     });
+  });
+
+  it("leaves command unset for an itemId lookup unless the caller names one", async () => {
+    const { app, commands } = makeApp();
+    await app.request(`${PATH}?itemId=pr-1`, { headers: admin });
+    await app.request(`${PATH}?itemId=pr-1&command=review`, { headers: admin });
+    expect(commands).toEqual([undefined, "review"]);
   });
 
   it("is unchanged without itemId: no itemRuns, empty options", async () => {

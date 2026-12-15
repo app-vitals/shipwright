@@ -843,6 +843,23 @@ function isDispatchStep(step: RequiredStep): boolean {
 // Steps proven by task-store data instead of an agent dispatch.
 const ENRICHMENT_STEPS = new Set(["2", "6", "8", "9", "9b"]);
 
+/**
+ * Steps whose proof is the task or PR record as a whole (enrichment), not one
+ * run's skill usage; the per-item rows cannot attribute them to a single run.
+ */
+function itemProofSteps(
+  command: AdherenceCommand,
+  steps: RequiredStep[],
+): Set<string> {
+  if (command === "patch") return new Set([PATCH_PUSH_STEP]);
+  if (command === "review") return new Set([REVIEW_RECORD_STEP]);
+  return new Set(
+    steps
+      .filter((s) => !isDispatchStep(s) && ENRICHMENT_STEPS.has(s.stepNumber))
+      .map((s) => s.stepNumber),
+  );
+}
+
 function isMeasuredStep(
   step: RequiredStep,
   command: AdherenceCommand = "dev-task",
@@ -1053,6 +1070,8 @@ export interface CronRunRow {
   id: string;
   agentId?: string | null;
   itemId: string | null;
+  /** Claude session id of the run; a stalled run and its resume share one. */
+  sessionId?: string | null;
   contextFingerprint: string | null;
   commandVariant?: string | null;
   skillUsage: SkillUsageRow[];
@@ -1089,32 +1108,60 @@ function sumKnown(a: number | null | undefined, b: number | null | undefined) {
  * Output preserves first-appearance order.
  */
 export function mergeRunRows(rows: CronRunRow[]): CronRunRow[] {
-  const out: CronRunRow[] = [];
-  const byItem = new Map<string, number>();
+  return groupRunRows(rows, (r) => r.itemId).map(mergeRunGroup);
+}
+
+/**
+ * Per-item rows merge only runs of one session: a stalled run and its resume
+ * share a sessionId; separate passes, patch runs or a re-run in a new session
+ * do not. Rows with no sessionId (or no item) stay on their own.
+ */
+function sessionKey(r: CronRunRow): string | null {
+  return r.itemId != null && r.sessionId ? `${r.itemId}\0${r.sessionId}` : null;
+}
+
+/** Groups rows by key, first-appearance order; a null key is its own group. */
+function groupRunRows(
+  rows: CronRunRow[],
+  keyOf: (r: CronRunRow) => string | null,
+): CronRunRow[][] {
+  const out: CronRunRow[][] = [];
+  const byKey = new Map<string, number>();
   for (const row of rows) {
-    const idx = row.itemId == null ? undefined : byItem.get(row.itemId);
+    const key = keyOf(row);
+    const idx = key == null ? undefined : byKey.get(key);
     if (idx === undefined) {
-      if (row.itemId != null) byItem.set(row.itemId, out.length);
-      out.push({
-        ...row,
-        skillUsage: [...row.skillUsage],
-        modelBreakdown: [...(row.modelBreakdown ?? [])],
-        durationMs: rowDurationMs(row),
-      });
-      continue;
+      if (key != null) byKey.set(key, out.length);
+      out.push([row]);
+    } else {
+      out[idx].push(row);
     }
-    const prev = out[idx];
+  }
+  return out;
+}
+
+/** Folds one group (startedAt-ascending) into a single logical run. */
+function mergeRunGroup(group: CronRunRow[]): CronRunRow {
+  const first = group[0];
+  let cur: CronRunRow = {
+    ...first,
+    skillUsage: [...first.skillUsage],
+    modelBreakdown: [...(first.modelBreakdown ?? [])],
+    durationMs: rowDurationMs(first),
+  };
+  for (const row of group.slice(1)) {
+    const prev = cur;
     const usage = new Map<string, SkillUsageRow>();
     for (const u of [...prev.skillUsage, ...row.skillUsage]) {
       const k = `${u.kind}\0${u.name}`;
-      const cur = usage.get(k);
+      const have = usage.get(k);
       usage.set(k, {
         ...u,
-        model: u.model ?? cur?.model ?? null,
-        invocations: (cur?.invocations ?? 0) + u.invocations,
+        model: u.model ?? have?.model ?? null,
+        invocations: (have?.invocations ?? 0) + u.invocations,
       });
     }
-    out[idx] = {
+    cur = {
       id: row.id,
       agentId: row.agentId ?? prev.agentId ?? null,
       itemId: row.itemId,
@@ -1132,7 +1179,7 @@ export function mergeRunRows(rows: CronRunRow[]): CronRunRow[] {
         prev.baselineContextTokens ?? row.baselineContextTokens ?? null,
     };
   }
-  return out;
+  return cur;
 }
 
 function sumUsage(rows?: ModelBreakdownRow[]): ModelBreakdownRow | null {
@@ -1954,19 +2001,25 @@ export class DevTaskAdherenceService {
   }
 
   /**
-   * Per-item rows, oldest first: the counted (merged) runs the report scored
-   * plus the uncounted did-nothing runs. A scored run whose gate record is
-   * exempt is labelled "exempt" but keeps its steps and stays in the rates as
-   * before (its steps are the ones the rates counted); nothing here feeds a
-   * rate.
+   * Per-item rows, oldest first: one per run, plus the uncounted did-nothing
+   * runs. Unlike the rates, which merge every run of an item, only runs
+   * sharing a sessionId (a stalled run and its resume) merge here; every
+   * other run keeps its own run id, start time, steps, gate match and
+   * reasons, scored on its own skill usage. A step proven by the task or PR
+   * record as a whole cannot be tied to one run, so on an item with several
+   * rows it reads "unmeasured" rather than "skipped". A scored run whose gate
+   * record is exempt is labelled "exempt" but keeps its steps; nothing here
+   * feeds a rate.
    */
   private async buildItemRuns(input: {
     command: AdherenceCommand;
     steps: RequiredStep[];
-    rows: CronRunRow[];
-    runs: RunAdherence[];
     rawRows: CronRunRow[];
     enrichments: Map<string, RunEnrichment | undefined>;
+    score: (
+      row: CronRunRow,
+      enrichment?: RunEnrichment,
+    ) => Promise<RunAdherence>;
     skippedRows: {
       id: string;
       itemId: string | null;
@@ -1975,25 +2028,43 @@ export class DevTaskAdherenceService {
     }[];
     accountId: string | undefined;
   }): Promise<ItemRunRow[]> {
-    const { command, steps, rows, runs, rawRows, enrichments, accountId } =
-      input;
+    const { command, steps, rawRows, enrichments, accountId } = input;
     const titles = new Map(steps.map((s) => [s.stepNumber, s.title]));
-    // Gate events per run, fetched up front with bounded concurrency: the
-    // all-runs read (allItemRuns) covers the whole window, so one serial
-    // request per run would scale with it.
+    const groups = groupRunRows(rawRows, sessionKey);
+    const rows = groups.map(mergeRunGroup);
+    const rowsPerItem = new Map<string, number>();
+    for (const r of rows) {
+      if (r.itemId)
+        rowsPerItem.set(r.itemId, (rowsPerItem.get(r.itemId) ?? 0) + 1);
+    }
+    const wholeItemSteps = itemProofSteps(command, steps);
+    // Gate events per item, fetched with bounded concurrency: the all-runs
+    // read (allItemRuns) covers the whole window.
+    const eventCache = new Map<string, Promise<GateEventRow[]>>();
     const events: GateEventRow[][] = new Array(rows.length);
+    const runs: RunAdherence[] = new Array(rows.length);
     let next = 0;
     const worker = async () => {
       while (next < rows.length) {
         const i = next++;
         const itemId = rows[i].itemId;
         const enrichment = itemId ? enrichments.get(itemId) : undefined;
-        events[i] = await this.gateEvents(
-          command,
-          itemId,
-          enrichment,
-          accountId,
-        );
+        runs[i] = await input.score(rows[i], enrichment);
+        if (!itemId) {
+          events[i] = await this.gateEvents(
+            command,
+            itemId,
+            enrichment,
+            accountId,
+          );
+          continue;
+        }
+        let pending = eventCache.get(itemId);
+        if (!pending) {
+          pending = this.gateEvents(command, itemId, enrichment, accountId);
+          eventCache.set(itemId, pending);
+        }
+        events[i] = await pending;
       }
     };
     await Promise.all(
@@ -2005,7 +2076,7 @@ export class DevTaskAdherenceService {
     const out: { at: number; row: ItemRunRow }[] = [];
     for (let i = 0; i < rows.length; i++) {
       const itemId = rows[i].itemId;
-      const mine = rawRows.filter((r) => r.itemId === itemId);
+      const mine = groups[i];
       const first = mine[0]?.startedAt ?? null;
       const last = mine[mine.length - 1]?.completedAt ?? null;
       const enrichment = itemId ? enrichments.get(itemId) : undefined;
@@ -2017,6 +2088,7 @@ export class DevTaskAdherenceService {
       const exempt = match?.outcome === "exempt";
       const ref = itemId ? parsePrRef(itemId) : null;
       const prNumber = enrichment?.task.pr ?? ref?.pr ?? null;
+      const shared = itemId != null && (rowsPerItem.get(itemId) ?? 0) > 1;
       out.push({
         at: first?.getTime() ?? 0,
         row: {
@@ -2031,32 +2103,38 @@ export class DevTaskAdherenceService {
                 }
               : null,
           state: exempt ? "exempt" : "counted",
-          steps: runs[i].steps.map((s) => ({
-            stepNumber: s.stepNumber,
-            title: titles.get(s.stepNumber) ?? "",
-            status: s.status,
-            ...(s.status === "skipped"
-              ? reasonFields(
-                  skippedStepReason(
-                    {
-                      stepNumber: s.stepNumber,
-                      verification:
-                        command === "dev-task" && s.stepNumber === "8",
-                      dispatchTypes: dispatchTypesForStep(
-                        command,
-                        s.stepNumber,
-                      ),
-                    },
-                    {
-                      checks: enrichment?.checks,
-                      gate: match,
-                      blockedReason: enrichment?.task.blockedReason,
-                      blockedReasonCode: enrichment?.task.blockedReasonCode,
-                    },
-                  ),
-                )
-              : {}),
-          })),
+          steps: runs[i].steps.map((r) => {
+            const s =
+              shared && wholeItemSteps.has(r.stepNumber)
+                ? { ...r, status: "unmeasured" as const }
+                : r;
+            return {
+              stepNumber: s.stepNumber,
+              title: titles.get(s.stepNumber) ?? "",
+              status: s.status,
+              ...(s.status === "skipped"
+                ? reasonFields(
+                    skippedStepReason(
+                      {
+                        stepNumber: s.stepNumber,
+                        verification:
+                          command === "dev-task" && s.stepNumber === "8",
+                        dispatchTypes: dispatchTypesForStep(
+                          command,
+                          s.stepNumber,
+                        ),
+                      },
+                      {
+                        checks: enrichment?.checks,
+                        gate: match,
+                        blockedReason: enrichment?.task.blockedReason,
+                        blockedReasonCode: enrichment?.task.blockedReasonCode,
+                      },
+                    ),
+                  )
+                : {}),
+            };
+          }),
           ...(exempt ? reasonFields(exemptRunReason(match?.reason)) : {}),
           ...(match ? { gateMatch: match.by } : {}),
         },
@@ -2103,9 +2181,41 @@ export class DevTaskAdherenceService {
     from?: string,
     to?: string,
     agentId?: string,
-    command: AdherenceCommand = "dev-task",
+    command?: AdherenceCommand,
     options: AdherenceReportOptions = {},
   ): Promise<DevTaskAdherenceReport> {
+    if (command !== undefined || !options.itemId) {
+      return this.reportCommand(from, to, agentId, command, options);
+    }
+    // An item lookup with no `command` lists the item's runs of every
+    // command; the report itself stays the default (dev-task) one.
+    const report = await this.reportCommand(
+      from,
+      to,
+      agentId,
+      undefined,
+      options,
+    );
+    const rest = await Promise.all(
+      (["review", "patch"] as const).map((c) =>
+        this.reportCommand(from, to, agentId, c, options),
+      ),
+    );
+    const at = (r: ItemRunRow) => (r.startedAt ? Date.parse(r.startedAt) : 0);
+    report.itemRuns = [report, ...rest]
+      .flatMap((r) => r.itemRuns ?? [])
+      .sort((a, b) => at(a) - at(b));
+    return report;
+  }
+
+  private async reportCommand(
+    from: string | undefined,
+    to: string | undefined,
+    agentId: string | undefined,
+    commandArg: AdherenceCommand | undefined,
+    options: AdherenceReportOptions,
+  ): Promise<DevTaskAdherenceReport> {
+    const command = commandArg ?? "dev-task";
     const {
       accountId,
       bulk = false,
@@ -2136,6 +2246,7 @@ export class DevTaskAdherenceService {
         id: true,
         agentId: true,
         itemId: true,
+        sessionId: true,
         contextFingerprint: true,
         commandVariant: true,
         startedAt: true,
@@ -2237,10 +2348,17 @@ export class DevTaskAdherenceService {
       report.itemRuns = await this.buildItemRuns({
         command,
         steps,
-        rows,
-        runs,
         rawRows,
         enrichments,
+        score: async (row, enrichment) =>
+          buildRunAdherence(
+            steps,
+            row,
+            row.skillUsage,
+            enrichment,
+            command,
+            await this.configuredReviewers(command, row.agentId, reviewerCache),
+          ),
         // Did-nothing runs: a separate, uncounted read; never reaches buildReport.
         skippedRows: await this.prisma.agentCronRun.findMany({
           where: where(true),

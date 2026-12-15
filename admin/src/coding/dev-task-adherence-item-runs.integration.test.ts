@@ -20,6 +20,8 @@ interface Row {
   skipReason: string | null;
   startedAt: Date;
   completedAt: Date | null;
+  sessionId?: string | null;
+  phase?: "dev-task" | "review" | "patch";
   skillUsage: { kind: string; name: string; invocations: number }[];
 }
 
@@ -53,6 +55,7 @@ function makeService(rows: Row[], fetchers: object = {}) {
       }: {
         where: {
           skipped: boolean;
+          phaseCron?: { name: string };
           itemId?: { in: string[] };
           cron?: { agent?: { accountId?: string } };
         };
@@ -63,6 +66,12 @@ function makeService(rows: Row[], fetchers: object = {}) {
         const acct: string | undefined = where.cron?.agent?.accountId;
         return rows
           .filter((r) => r.skipped === where.skipped)
+          .filter(
+            (r) =>
+              !where.phaseCron ||
+              !r.phase ||
+              where.phaseCron.name === `shipwright-${r.phase}`,
+          )
           .filter((r) => !ids || (r.itemId !== null && ids.includes(r.itemId)))
           .filter((r) => !acct || r.accountId === acct)
           .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
@@ -103,13 +112,16 @@ describe("per-item run rows", () => {
     );
     expect(report.runs.map((r) => r.itemId)).toEqual(["T-1"]);
     const rows = report.itemRuns ?? [];
-    expect(rows.map((r) => r.state)).toEqual(["counted"]);
-    // Same item twice merges into one logical run (existing rule); it is T-1 only.
+    // Two runs of one item with no session id stay two rows (the rates still
+    // merge them into one run); it is T-1 only.
+    expect(report.runs).toHaveLength(1);
+    expect(rows.map((r) => r.runId)).toEqual(["r-early", "r-late"]);
     expect(rows.every((r) => r.command === "dev-task")).toBe(true);
     const skipped = rows[0].steps.filter((s) => s.status === "skipped");
     expect(skipped.length).toBeGreaterThan(0);
     for (const s of skipped) expect(s.reason).toBe("not recorded");
     expect(rows[0].startedAt).toBe(at(5).toISOString());
+    expect(rows[1].startedAt).toBe(at(60).toISOString());
   });
 
   it("lists did-nothing runs uncounted; rates are identical without them", async () => {
@@ -447,5 +459,173 @@ describe("stored skip reasons (adherence-reasons 4.1)", () => {
     await run(makeService([row("r1", "T-1", 5)], fetchers));
     expect(calls.length).toBeGreaterThan(0);
     expect(calls.every((c) => c.startsWith("get"))).toBe(true);
+  });
+});
+
+const agent = (name: string) => ({ kind: "agent", name, invocations: 1 });
+
+describe("one row per run (adherence-reasons 3.3)", () => {
+  const prFetchers = {
+    getPrById: async (id: string) =>
+      id === "pr-rec-7" ? { repo: "o/r", prNumber: 7 } : null,
+    getPrByNumber: async () => ({ id: "pr-rec-7", commitsCiFix: null }),
+  };
+
+  it("two review runs with different sessions return two rows, own id, start and steps", async () => {
+    const svc = makeService(
+      [
+        row("rv1", "o/r#7", 1, {
+          sessionId: "s1",
+          phase: "review",
+          skillUsage: [agent("shipwright:code-reviewer")],
+        }),
+        row("rv2", "o/r#7", 30, { sessionId: "s2", phase: "review" }),
+      ],
+      prFetchers,
+    );
+    const report = await svc.report(undefined, undefined, undefined, "review", {
+      itemId: "pr-rec-7",
+    });
+    // The rates still count one merged run.
+    expect(report.runs).toHaveLength(1);
+    const rows = report.itemRuns ?? [];
+    expect(rows.map((r) => [r.runId, r.startedAt])).toEqual([
+      ["rv1", at(1).toISOString()],
+      ["rv2", at(30).toISOString()],
+    ]);
+    const step7 = (i: number) =>
+      rows[i].steps.find((s) => s.stepNumber === "7");
+    expect(step7(0)?.status).toBe("ran");
+    // Dispatched in the first pass, not the second: skipped on the second row.
+    expect(step7(1)?.status).toBe("skipped");
+  });
+
+  it("a stalled run and its resume with one session id return one row", async () => {
+    const svc = makeService(
+      [
+        row("rv1", "o/r#7", 1, { sessionId: "s1", phase: "review" }),
+        row("rv2", "o/r#7", 10, {
+          sessionId: "s1",
+          phase: "review",
+          skillUsage: [agent("shipwright:code-reviewer")],
+        }),
+      ],
+      prFetchers,
+    );
+    const report = await svc.report(undefined, undefined, undefined, "review", {
+      itemId: "pr-rec-7",
+    });
+    const rows = report.itemRuns ?? [];
+    expect(rows).toHaveLength(1);
+    expect(rows[0].runId).toBe("rv2");
+    expect(rows[0].startedAt).toBe(at(1).toISOString());
+    expect(rows[0].steps.find((s) => s.stepNumber === "7")?.status).toBe("ran");
+  });
+
+  it("rates, counts and gate totals match whether or not runs share a session", async () => {
+    const mk = (s1: string | null, s2: string | null) => [
+      row("a", "T-1", 1, { sessionId: s1 }),
+      row("b", "T-1", 9, { sessionId: s2 }),
+    ];
+    const run = (rows: Row[]) =>
+      makeService(rows).report(undefined, undefined, undefined, "dev-task", {
+        itemId: "T-1",
+      });
+    const same = await run(mk("s", "s"));
+    const diff = await run(mk("s1", "s2"));
+    expect(diff.overall).toEqual(same.overall);
+    expect(diff.counts).toEqual(same.counts);
+    expect(diff.gate).toEqual(same.gate);
+    expect(diff.runs).toEqual(same.runs);
+    expect(same.itemRuns).toHaveLength(1);
+    expect(diff.itemRuns).toHaveLength(2);
+  });
+
+  it("a task-wide step is unmeasured, not skipped, on a row of an item with several rows", async () => {
+    const fetchers = {
+      getTask: async () => ({
+        repo: "o/r",
+        startedAt: null,
+        pr: null,
+        prCreatedAt: null,
+        simplifyTotal: null,
+      }),
+      getVerificationChecks: async () => [
+        { status: "ran_failed", reasonCategory: null },
+      ],
+    };
+    const one = await makeService([row("a", "T-1", 1)], fetchers).report(
+      undefined,
+      undefined,
+      undefined,
+      "dev-task",
+      { itemId: "T-1" },
+    );
+    expect(
+      one.itemRuns?.[0].steps.find((s) => s.stepNumber === "8")?.status,
+    ).toBe("ran");
+    const two = await makeService(
+      [
+        row("a", "T-1", 1, { sessionId: "s1" }),
+        row("b", "T-1", 9, { sessionId: "s2" }),
+      ],
+      fetchers,
+    ).report(undefined, undefined, undefined, "dev-task", { itemId: "T-1" });
+    for (const r of two.itemRuns ?? []) {
+      expect(r.steps.find((s) => s.stepNumber === "8")?.status).toBe(
+        "unmeasured",
+      );
+    }
+  });
+
+  it("with itemId and no command, a PR record id lists review and patch runs oldest first", async () => {
+    const svc = makeService(
+      [
+        row("pa1", "o/r#7", 20, { phase: "patch", sessionId: "p1" }),
+        row("rv1", "o/r#7", 1, { phase: "review", sessionId: "s1" }),
+        row("pa2", "o/r#7", 40, { phase: "patch", sessionId: "p2" }),
+        row("rv2", "o/r#7", 30, { phase: "review", sessionId: "s2" }),
+        row("dt1", "T-1", 5, { phase: "dev-task" }),
+      ],
+      prFetchers,
+    );
+    const report = await svc.report(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        itemId: "pr-rec-7",
+      },
+    );
+    expect((report.itemRuns ?? []).map((r) => [r.runId, r.command])).toEqual([
+      ["rv1", "review"],
+      ["pa1", "patch"],
+      ["rv2", "review"],
+      ["pa2", "patch"],
+    ]);
+  });
+
+  it("with itemId and no command, a task id lists its dev-task runs; an explicit command limits rows", async () => {
+    const rows = [
+      row("dt1", "T-1", 5, { phase: "dev-task" }),
+      row("pa1", "T-1", 20, { phase: "patch" }),
+    ];
+    const none = await makeService(rows).report(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { itemId: "T-1" },
+    );
+    expect((none.itemRuns ?? []).map((r) => r.runId)).toEqual(["dt1", "pa1"]);
+    const only = await makeService(rows).report(
+      undefined,
+      undefined,
+      undefined,
+      "dev-task",
+      { itemId: "T-1" },
+    );
+    expect((only.itemRuns ?? []).map((r) => r.runId)).toEqual(["dt1"]);
   });
 });
