@@ -462,6 +462,52 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
     expect(third.blockedReason).toContain("3");
   });
 
+  it("3 skips with a reason block the PR with the reason in the text, and unblock clears lastSkipReason", async () => {
+    const service = new PullRequestService(
+      prisma,
+      FixedClock(new Date("2026-07-21T09:00:00.000Z")),
+    );
+    const pr = await prisma.pullRequest.create({
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 9013,
+      },
+    });
+
+    await service.recordSkip(pr.id, "no-progress");
+    await service.recordSkip(pr.id, "no-progress");
+    const third = await service.recordSkip(pr.id, "no-progress");
+
+    expect(third.skipCount).toBe(3);
+    expect(third.blocked).toBe(true);
+    expect(third.lastSkipReason).toBe("no-progress");
+    expect(third.blockedReason).toBe(
+      "Auto-blocked after 3 consecutive skips: no-progress",
+    );
+
+    const unblocked = await service.unblock(pr.id);
+    expect(unblocked.lastSkipReason).toBeNull();
+    expect(unblocked.skipCount).toBe(0);
+  });
+
+  it("resetSkip() clears lastSkipReason", async () => {
+    const service = new PullRequestService(
+      prisma,
+      FixedClock(new Date("2026-07-21T09:00:00.000Z")),
+    );
+    const pr = await prisma.pullRequest.create({
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 9014,
+      },
+    });
+    await service.recordSkip(pr.id, "no-progress");
+    const reset = await service.resetSkip(pr.id);
+    expect(reset.lastSkipReason).toBeNull();
+  });
+
   it("recordSkip() past the threshold keeps incrementing and stays blocked", async () => {
     const service = new PullRequestService(
       prisma,

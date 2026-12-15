@@ -433,13 +433,14 @@ function fakePrService(
       return updated;
     },
 
-    async recordSkip(id: string): Promise<PullRequest> {
+    async recordSkip(id: string, reason?: string): Promise<PullRequest> {
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       const updated = {
         ...existing,
         skipCount: (existing.skipCount ?? 0) + 1,
         lastSkippedAt: new Date().toISOString(),
+        lastSkipReason: reason ?? null,
         updatedAt: new Date(),
       } as PullRequest;
       store.set(id, updated);
@@ -459,6 +460,7 @@ function fakePrService(
         blockedHeadSha: null,
         skipCount: 0,
         lastSkippedAt: null,
+        lastSkipReason: null,
         consecutiveCiFailureCount: 0,
         lastCiFailureSignature: null,
         updatedAt: new Date(),
@@ -481,6 +483,7 @@ function fakePrService(
         ...existing,
         skipCount: 0,
         lastSkippedAt: null,
+        lastSkipReason: null,
         ...(clearsBlock ? { blocked: false, blockedReason: null } : {}),
         updatedAt: new Date(),
       } as PullRequest;
@@ -2171,6 +2174,22 @@ describe("/prs routes (smoke)", () => {
     const body = (await res.json()) as PullRequest;
     expect(body.skipCount).toBe(1);
     expect(body.lastSkippedAt).not.toBeNull();
+  });
+
+  it("POST /prs/:id/skip stores an optional {reason} as lastSkipReason", async () => {
+    const store = new Map<string, PullRequest>();
+    store.set("pr-1", makePr({ id: "pr-1", skipCount: 0 }));
+    const app = makeApp({ prService: fakePrService({ store }) });
+
+    const res = await app.request("/prs/pr-1/skip", {
+      method: "POST",
+      headers: { ...adminAuth(), "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "no-progress" }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as PullRequest;
+    expect(body.skipCount).toBe(1);
+    expect(body.lastSkipReason).toBe("no-progress");
   });
 
   it("POST /prs/:id/skip/reset resets skipCount to 0", async () => {
