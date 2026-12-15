@@ -508,6 +508,39 @@ export class TaskStoreProvider implements MetricsProvider {
         return this.exportPlanTasks(win);
       case "quality/adherence":
         return this.exportAdherence(range);
+      case "quality/adherence-skipped":
+        return this.exportSkippedSteps(range);
+    }
+  }
+
+  /**
+   * One line per run and skipped step, from the admin service's per-run rows
+   * for each command. Read fresh through the admin client, like
+   * exportAdherence; a failed call rejects and the stream errors.
+   */
+  private async *exportSkippedSteps(
+    range: QueryDateRange,
+  ): AsyncGenerator<CsvCell[]> {
+    const win = resolveQueryRange(range, this.clock);
+    const adherenceRuns = this.admin.adherenceRuns?.bind(this.admin);
+    if (!adherenceRuns) throw new Error("per-run adherence not available");
+    for (const command of ["dev-task", "review", "patch"]) {
+      const runs = await adherenceRuns({ command, ...win, ...this.scope() });
+      for (const run of runs) {
+        for (const step of run.steps) {
+          if (step.status !== "skipped") continue;
+          yield [
+            run.command,
+            run.runId,
+            run.startedAt ?? "",
+            run.pr?.repo ?? "",
+            run.pr?.number ?? "",
+            step.stepNumber,
+            step.title,
+            step.reason ?? "",
+          ];
+        }
+      }
     }
   }
 

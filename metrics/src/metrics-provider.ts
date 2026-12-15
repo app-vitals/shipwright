@@ -200,7 +200,8 @@ export type QualityExportGroup =
   | "quality/perfect-pr"
   | "quality/reviewers"
   | "quality/plan"
-  | "quality/adherence";
+  | "quality/adherence"
+  | "quality/adherence-skipped";
 
 export const QUALITY_EXPORT_COLUMNS: Record<
   QualityExportGroup,
@@ -253,6 +254,16 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "followed",
     "skipped",
     "unmeasured",
+  ],
+  "quality/adherence-skipped": [
+    "command",
+    "run_id",
+    "started_at",
+    "repo",
+    "pr_number",
+    "step",
+    "step_title",
+    "reason",
   ],
 };
 

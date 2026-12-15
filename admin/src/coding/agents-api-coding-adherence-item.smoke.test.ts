@@ -3,6 +3,8 @@
  * Route contract for the detailed adherence route's per-item parameters
  * (adherence-reasons 3.1): itemId/accountId reach the service, admin-only,
  * `itemRuns` is passed through, and the call is unchanged without them.
+ * `itemRuns=all` (3.2) reaches the service as `allItemRuns` and, without
+ * `itemId`, also accepts the metrics service key (platform.read).
  */
 
 import { describe, expect, it } from "bun:test";
@@ -47,7 +49,10 @@ function makeApp() {
         options?: AdherenceReportOptions,
       ) => {
         calls.push(options);
-        return { runs: [], ...(options?.itemId ? { itemRuns } : {}) };
+        return {
+          runs: [],
+          ...(options?.itemId || options?.allItemRuns ? { itemRuns } : {}),
+        };
       },
     },
     agentTokenService: { validate: async () => null },
@@ -82,6 +87,39 @@ describe("GET dev-task-adherence with itemId", () => {
     expect(res.status).toBe(200);
     expect(calls[0]).toEqual({});
     expect((await res.json()).itemRuns).toBeUndefined();
+  });
+
+  it("passes itemRuns=all to the service as allItemRuns", async () => {
+    const { app, calls } = makeApp();
+    const res = await app.request(`${PATH}?itemRuns=all&accountId=acct-1`, {
+      headers: admin,
+    });
+    expect(res.status).toBe(200);
+    expect(calls[0]).toEqual({ allItemRuns: true, accountId: "acct-1" });
+    expect((await res.json()).itemRuns[0]).toMatchObject({ runId: "r1" });
+  });
+
+  it("accepts the metrics service key (platform.read) for itemRuns=all", async () => {
+    const { app, calls } = makeApp();
+    const res = await app.request(
+      `${PATH}?itemRuns=all&command=review&accountId=acct-1`,
+      { headers: { Authorization: "Bearer metrics-tok" } },
+    );
+    expect(res.status).toBe(200);
+    expect(calls[0]).toEqual({ allItemRuns: true, accountId: "acct-1" });
+    expect((await res.json()).itemRuns).toHaveLength(1);
+  });
+
+  it("refuses the metrics service key without itemRuns=all, or with itemId", async () => {
+    const { app, calls } = makeApp();
+    for (const q of ["", "?accountId=acct-1", "?itemRuns=all&itemId=T-1"]) {
+      const res = await app.request(`${PATH}${q}`, {
+        headers: { Authorization: "Bearer metrics-tok" },
+      });
+      expect([401, 403]).toContain(res.status);
+    }
+    expect(calls).toHaveLength(0);
+    expect((await app.request(`${PATH}?itemRuns=all`)).status).toBe(401);
   });
 
   it("stays admin-only", async () => {

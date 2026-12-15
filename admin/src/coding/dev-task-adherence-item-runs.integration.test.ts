@@ -254,4 +254,18 @@ describe("per-item run rows", () => {
     const report = await makeService([row("r1", "T-1", 1)]).report();
     expect("itemRuns" in report).toBe(false);
   });
+
+  it("allItemRuns builds rows for every item in the window", async () => {
+    const report = await makeService([
+      row("r1", "T-1", 5),
+      row("r2", "T-2", 10),
+    ]).report(undefined, undefined, undefined, "dev-task", {
+      allItemRuns: true,
+    });
+    expect(report.runs.map((r) => r.itemId)).toEqual(["T-1", "T-2"]);
+    expect((report.itemRuns ?? []).map((r) => r.startedAt)).toEqual([
+      at(5).toISOString(),
+      at(10).toISOString(),
+    ]);
+  });
 });

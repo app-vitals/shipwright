@@ -111,6 +111,26 @@ export interface AdherenceSummary {
   truncated?: true;
 }
 
+// ─── Per-run adherence rows (mirrors ItemRunRow in the admin service) ────────
+
+export interface AdherenceRunStep {
+  stepNumber: string;
+  title: string;
+  status: "ran" | "skipped" | "unmeasured";
+  /** Skipped steps only: the stored reason, or "not recorded". */
+  reason?: string;
+}
+
+export interface AdherenceRunRow {
+  runId: string;
+  command: string;
+  startedAt: string | null;
+  pr: { repo: string | null; number: number } | null;
+  state: "counted" | "did nothing" | "exempt";
+  steps: AdherenceRunStep[];
+  reason?: string;
+}
+
 // ─── Error type ───────────────────────────────────────────────────────────────
 
 export class AdminMetricsClientError extends Error {
@@ -155,6 +175,16 @@ export interface AdminMetricsClient {
     to?: string;
     accountId?: string;
   }): Promise<AdherenceSummary>;
+  /**
+   * Per-run rows (with each run's steps) for one command, from the detailed
+   * report's `itemRuns=all`. Optional: only the HTTP client implements it.
+   */
+  adherenceRuns?(params: {
+    command: string;
+    from?: string;
+    to?: string;
+    accountId?: string;
+  }): Promise<AdherenceRunRow[]>;
 }
 
 // ─── HTTP implementation ──────────────────────────────────────────────────────
@@ -263,5 +293,17 @@ export class HttpAdminMetricsClient implements AdminMetricsClient {
     return this.fetch<AdherenceSummary>(
       `/agents/all/cron-runs/adherence-summary${HttpAdminMetricsClient.query(params)}`,
     );
+  }
+
+  async adherenceRuns(params: {
+    command: string;
+    from?: string;
+    to?: string;
+    accountId?: string;
+  }): Promise<AdherenceRunRow[]> {
+    const report = await this.fetch<{ itemRuns?: AdherenceRunRow[] }>(
+      `/agents/all/cron-runs/dev-task-adherence${HttpAdminMetricsClient.query({ ...params, itemRuns: "all" })}`,
+    );
+    return report.itemRuns ?? [];
   }
 }
