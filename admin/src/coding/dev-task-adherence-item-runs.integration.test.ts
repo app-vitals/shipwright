@@ -269,3 +269,183 @@ describe("per-item run rows", () => {
     ]);
   });
 });
+
+describe("stored skip reasons (adherence-reasons 4.1)", () => {
+  const opts = { itemId: "T-1" };
+  const run = (svc: ReturnType<typeof makeService>) =>
+    svc.report(undefined, undefined, undefined, "dev-task", opts);
+
+  it("attaches the verification category and gate-missing types to the matching steps", async () => {
+    const svc = makeService([row("r1", "T-1", 5)], {
+      getTask: async () => ({
+        repo: "o/r",
+        startedAt: at(5).toISOString(),
+        pr: null,
+        prCreatedAt: null,
+      }),
+      getVerificationChecks: async () => [
+        { status: "skipped", reasonCategory: "sandbox_limit" },
+      ],
+      getTaskEvents: async () => [
+        gate("miss", {
+          runId: "r1",
+          missing: ["shipwright:docs-refresher"],
+        }),
+      ],
+    });
+    const steps = (await run(svc)).itemRuns?.[0].steps ?? [];
+    const s8 = steps.find((s) => s.stepNumber === "8");
+    expect(s8?.status).toBe("skipped");
+    expect(s8?.reason).toBe("sandbox_limit");
+    expect(s8?.reasonSource).toBe("verification-check");
+    const s85 = steps.find((s) => s.stepNumber === "8.5");
+    expect(s85?.reason).toBe("missing shipwright:docs-refresher");
+    expect(s85?.reasonSource).toBe("gate");
+    // A skipped step with nothing stored stays "not recorded".
+    const s65 = steps.find((s) => s.stepNumber === "6.5");
+    expect(s65?.reason).toBe("not recorded");
+    expect(s65?.reasonSource).toBeUndefined();
+  });
+
+  it("step 5 lists missing types except the auxiliary reviewers", async () => {
+    const svc = makeService([row("r1", "T-1", 5)], {
+      getTaskEvents: async () => [
+        gate("miss", {
+          runId: "r1",
+          missing: ["shipwright:code-reviewer", "shipwright:docs-refresher"],
+        }),
+      ],
+    });
+    const steps = (await run(svc)).itemRuns?.[0].steps ?? [];
+    const s5 = steps.find((s) => s.stepNumber === "5");
+    expect(s5?.status).toBe("skipped");
+    expect(s5?.reason).toBe("missing shipwright:code-reviewer");
+    expect(s5?.reasonSource).toBe("gate");
+    const s85 = steps.find((s) => s.stepNumber === "8.5");
+    expect(s85?.reason).toBe("missing shipwright:docs-refresher");
+  });
+
+  it("step 6.5 takes only the spec reviewer; step 5 drops it", async () => {
+    const svc = makeService([row("r1", "T-1", 5)], {
+      getTaskEvents: async () => [
+        gate("miss", {
+          runId: "r1",
+          missing: [
+            "shipwright:code-reviewer",
+            "shipwright:spec-compliance-reviewer",
+          ],
+        }),
+      ],
+    });
+    const steps = (await run(svc)).itemRuns?.[0].steps ?? [];
+    const s65 = steps.find((s) => s.stepNumber === "6.5");
+    expect(s65?.status).toBe("skipped");
+    expect(s65?.reason).toBe("missing shipwright:spec-compliance-reviewer");
+    expect(s65?.reasonSource).toBe("gate");
+    const s5 = steps.find((s) => s.stepNumber === "5");
+    expect(s5?.status).toBe("skipped");
+    expect(s5?.reason).toBe("missing shipwright:code-reviewer");
+    expect(s5?.reasonSource).toBe("gate");
+  });
+
+  it("falls back to the task's blocked reason and code with no checks or gate", async () => {
+    const svc = makeService([row("r1", "T-1", 5)], {
+      getTask: async () => ({
+        repo: "o/r",
+        startedAt: at(5).toISOString(),
+        pr: null,
+        prCreatedAt: null,
+        blockedReason: "ci_max_retries_exhausted",
+        blockedReasonCode: "ci",
+      }),
+    });
+    const steps = (await run(svc)).itemRuns?.[0].steps ?? [];
+    const skipped = steps.filter((s) => s.status === "skipped");
+    expect(skipped.length).toBeGreaterThan(0);
+    for (const s of skipped) {
+      expect(s.reason).toBe("blocked: ci_max_retries_exhausted [ci]");
+      expect(s.reasonSource).toBe("task-blocked");
+    }
+  });
+
+  it("review step 7 lists every gate-missing type", async () => {
+    const svc = makeService([row("r1", "o/r#7", 1)], {
+      getPrById: async (id: string) =>
+        id === "pr-rec-7" ? { repo: "o/r", prNumber: 7 } : null,
+      getPrByNumber: async () => ({ id: "pr-rec-7", commitsCiFix: null }),
+      getPrEvents: async (id: string) =>
+        id === "pr-rec-7"
+          ? [
+              gate("miss", {
+                phase: "review",
+                runId: "r1",
+                missing: [
+                  "shipwright:code-reviewer",
+                  "shipwright:docs-refresher",
+                ],
+              }),
+            ]
+          : [],
+    });
+    const report = await svc.report(undefined, undefined, undefined, "review", {
+      itemId: "pr-rec-7",
+    });
+    const s7 = report.itemRuns?.[0].steps.find((s) => s.stepNumber === "7");
+    expect(s7?.status).toBe("skipped");
+    expect(s7?.reason).toBe(
+      "missing shipwright:code-reviewer, shipwright:docs-refresher",
+    );
+    expect(s7?.reasonSource).toBe("gate");
+  });
+
+  it("did-nothing run adds the item's last skip reason; exempt run returns the gate reason", async () => {
+    const svc = makeService(
+      [
+        row("r1", "T-1", 5),
+        row("r0", "T-1", 1, { skipped: true, skipReason: "deferred" }),
+      ],
+      {
+        getTask: async () => ({
+          repo: "o/r",
+          startedAt: null,
+          pr: null,
+          prCreatedAt: null,
+          lastSkipReason: "dependency-unsatisfied",
+        }),
+        getTaskEvents: async () => [
+          gate("exempt", { reason: "silent", runId: "r1" }),
+        ],
+      },
+    );
+    const rows = (await run(svc)).itemRuns ?? [];
+    expect(rows[0].reason).toBe(
+      "deferred (item last skip: dependency-unsatisfied)",
+    );
+    expect(rows[0].reasonSource).toBe("run-skip");
+    expect(rows[1].reason).toBe("silent");
+    expect(rows[1].reasonSource).toBe("gate");
+  });
+
+  it("performs no write: only read fetchers are ever called", async () => {
+    const calls: string[] = [];
+    const fetchers = new Proxy(
+      {},
+      {
+        get: (_t, name: string) => {
+          if (!name.startsWith("get")) {
+            throw new Error(`non-read fetcher used: ${name}`);
+          }
+          return async () => {
+            calls.push(name);
+            return name === "getVerificationChecks" || name === "getTaskEvents"
+              ? []
+              : null;
+          };
+        },
+      },
+    );
+    await run(makeService([row("r1", "T-1", 5)], fetchers));
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((c) => c.startsWith("get"))).toBe(true);
+  });
+});
