@@ -802,10 +802,11 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
         itemType === "task"
           ? `${baseUrl}/tasks/${id}/skip`
           : `${baseUrl}/prs/${id}/skip`;
-      // reason is forwarded regardless of itemType — the task-store's PR
-      // skip route (unlike /tasks/:id/skip, SRB-1.1) declares no body
-      // schema, so an extra `reason` field is simply ignored there, not
-      // rejected.
+      // reason is forwarded regardless of itemType. Both skip routes accept
+      // an optional `{reason}` body: /tasks/:id/skip uses it for its
+      // reason-aware streak (SRB-1.1); /prs/:id/skip stores it as
+      // lastSkipReason and names it in the auto-block text (the PR streak
+      // stays a plain increment).
       await postFireAndForget(url, reason === undefined ? {} : { reason });
     },
     async blockPr(

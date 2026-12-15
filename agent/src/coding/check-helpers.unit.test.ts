@@ -1261,6 +1261,19 @@ describe("createTaskStoreClient query()", () => {
     );
   });
 
+  test("recordSkip() forwards a supplied reason to /prs/:id/skip for itemType 'pr'", async () => {
+    let capturedBody: unknown;
+    const fakeFetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      capturedBody = init?.body;
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    }) as unknown as typeof fetch;
+
+    const client = createTaskStoreClient({ fetchFn: fakeFetch });
+    await client.recordSkip("pr", "clx-record-id", "no-progress");
+
+    expect(capturedBody).toBe(JSON.stringify({ reason: "no-progress" }));
+  });
+
   test("resetSkip() POSTs to /tasks/:id/skip/reset for itemType 'task'", async () => {
     let capturedUrl: string | undefined;
     let capturedInit: RequestInit | undefined;

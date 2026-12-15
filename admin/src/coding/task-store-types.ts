@@ -1569,7 +1569,7 @@ export interface paths {
     };
     /**
      * List pull requests
-     * @description Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?fields=a,b` projects each record to exactly `id` plus the named fields (unknown field: 400; `limit` up to 1000 only with `fields`) — see the `fields` parameter; it composes with `?ready` and `?blocked` and leaves cursors unchanged. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is). `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all. Each record also carries the derived `mainGreen`, `held` and `strictPerfect` (not under `?fields=`); `coverageLinesDelta` is always `null` on a list - read `GET /prs/:id` for it.
+     * @description Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?fields=a,b` projects each record to exactly `id` plus the named fields (unknown field: 400; `limit` up to 1000 only with `fields`) — see the `fields` parameter; it composes with `?ready` and `?blocked` and leaves cursors unchanged. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is). `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all. Each unprojected record also carries the derived `mainGreen`, `held` and `strictPerfect`. Under `?fields=` only `strictPerfect` is available, and only when named (derived with the service clock; it is `true`, `false` or `null` for unknown); `mainGreen` and `held` are not returned; `coverageLinesDelta` is always `null` on a list - read `GET /prs/:id` for it.
      */
     get: {
       parameters: {
@@ -2219,7 +2219,7 @@ export interface paths {
     put?: never;
     /**
      * Record a skip — increments skipCount, auto-blocks at threshold
-     * @description Increments `skipCount` and updates `lastSkippedAt` to now. When `skipCount` crosses the threshold (3), auto-sets `blocked=true` and `blockedReason="Auto-blocked after {skipCount} consecutive skips (dispatched but found nothing to do)"`. Mirrors `POST /tasks/:id/skip`. Records field-level transitions as PullRequestEvent rows.
+     * @description Increments `skipCount` and updates `lastSkippedAt` to now. Optional body `{ reason: string }` is stored as `lastSkipReason` (cleared when omitted) but does not affect the streak, which is a plain increment. When `skipCount` crosses the threshold (3), auto-sets `blocked=true` and `blockedReason="Auto-blocked after {skipCount} consecutive skips: {reason}"` when a reason was given, else `"Auto-blocked after {skipCount} consecutive skips (dispatched but found nothing to do)"`. Records field-level transitions as PullRequestEvent rows.
      */
     post: {
       parameters: {
@@ -2230,7 +2230,11 @@ export interface paths {
         };
         cookie?: never;
       };
-      requestBody?: never;
+      requestBody?: {
+        content: {
+          "application/json": components["schemas"]["SkipBody"];
+        };
+      };
       responses: {
         /** @description Updated PR */
         200: {
@@ -2319,7 +2323,7 @@ export interface paths {
     put?: never;
     /**
      * Unblock a blocked PR — atomically resets blocked, blockedReason, blockedHeadSha, skip tracking and the CI-failure streak
-     * @description Human-driven unblock via a single conditional update (`WHERE blocked=true`) that sets `blocked=false` and resets `blockedReason`, `blockedHeadSha`, `skipCount`, `lastSkippedAt`, `consecutiveCiFailureCount` and `lastCiFailureSignature` — regardless of which mechanism set the block (unlike `POST /:id/skip/reset`, which only clears skip-mechanism blocks and leaves the CI-failure streak untouched). Resetting the CI-failure streak counter and signature means the next `POST /:id/patch` starts a fresh streak instead of re-blocking. Returns `409` if the PR is not currently blocked (never a silent no-op). Records field-level transitions as PullRequestEvent rows.
+     * @description Human-driven unblock via a single conditional update (`WHERE blocked=true`) that sets `blocked=false` and resets `blockedReason`, `blockedHeadSha`, `skipCount`, `lastSkippedAt`, `lastSkipReason`, `consecutiveCiFailureCount` and `lastCiFailureSignature` — regardless of which mechanism set the block (unlike `POST /:id/skip/reset`, which only clears skip-mechanism blocks and leaves the CI-failure streak untouched). Resetting the CI-failure streak counter and signature means the next `POST /:id/patch` starts a fresh streak instead of re-blocking. Returns `409` if the PR is not currently blocked (never a silent no-op). Records field-level transitions as PullRequestEvent rows.
      */
     post: {
       parameters: {
@@ -3597,19 +3601,21 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * List verification checks for a task, a PR, or a repo+checkName pair
-     * @description Returns `{ checks, total, limit, nextCursor }` for exactly one of three mutually-exclusive modes: `?taskId=`, `?prId=`, or `?repo=`+`?checkName=` together (supplying none, or more than one mode, or only half of the repo+checkName pair, is `400`). The `?taskId=`/`?prId=` modes are ordered by `at` ascending (oldest first, default `limit=50`) and `404` if the referenced task/pr doesn't exist. The `?repo=`+`?checkName=` mode (LVB-4.4) spans every task/PR that recorded that repo+check — there's no single parent to `404` on, so an unmatched pair returns `200` with an empty list — and is ordered by `at` DESCENDING (most recent first) so a caller can walk backward from the latest outcome to detect a consecutive skipped/timed_out streak. Agent tokens only see rows in their own account; an out-of-scope `?taskId=`/`?prId=` is `404`, and an out-of-scope `?repo=` returns an empty list. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400.
+     * List verification checks for a task, a PR, a repo+checkName pair, or a time window
+     * @description Returns `{ checks, total, limit, nextCursor }` for exactly one of four mutually-exclusive modes: `?taskId=`, `?prId=`, `?repo=`+`?checkName=` together, or `?since=` (supplying none, or more than one mode, or only half of the repo+checkName pair, is `400`). The `?taskId=`/`?prId=` modes are ordered by `at` ascending (oldest first, default `limit=50`) and `404` if the referenced task/pr doesn't exist. The `?repo=`+`?checkName=` mode (LVB-4.4) spans every task/PR that recorded that repo+check — there's no single parent to `404` on, so an unmatched pair returns `200` with an empty list — and is ordered by `at` DESCENDING (most recent first) so a caller can walk backward from the latest outcome to detect a consecutive skipped/timed_out streak. The `?since=` mode returns every check whose `at` is at or after that ISO timestamp, across all tasks and PRs, ordered by `at` ascending (oldest first); a malformed `since` is `400`. It lets a reader collect a window's checks in a few pages rather than one read per task. Agent tokens only see rows in their own account; an out-of-scope `?taskId=`/`?prId=` is `404`, and an out-of-scope `?repo=` returns an empty list; `?since=` returns only rows in the token's account and repos. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400.
      */
     get: {
       parameters: {
         query?: {
-          /** @description Selects task mode. Exactly one of ?taskId=, ?prId=, or (?repo=+?checkName=) is required. */
+          /** @description Selects task mode. Exactly one of ?taskId=, ?prId=, (?repo=+?checkName=) or ?since= is required. */
           taskId?: string;
           prId?: string;
           /** @description Selects repo+checkName mode (LVB-4.4) — paired with ?checkName=, both required together. Returns history for this repo+check across ALL tasks/PRs, ordered by `at` DESCENDING (most recent first) — a deliberate deviation from the taskId/prId modes' ascending order, so a caller can walk backward from the most recent outcome to detect a consecutive skipped/timed_out streak. */
           repo?: string;
           /** @description Paired with ?repo= — supplying only one of the pair is 400. */
           checkName?: string;
+          /** @description Selects window mode: every check whose `at` is at or after this ISO timestamp, across all tasks and PRs in scope, ordered by `at` ascending (oldest first). Exclusive with the other modes; malformed is 400. */
+          since?: string;
           /** @description Max records to return */
           limit?: string;
           /** @description Opaque cursor from a previous response's `nextCursor`. Returns the next page of verification checks. A malformed cursor is a 400. */
@@ -3630,7 +3636,7 @@ export interface paths {
             "application/json": components["schemas"]["VerificationCheckListResponse"];
           };
         };
-        /** @description Bad request — none, or more than one, of ?taskId=/?prId=/(?repo=+?checkName=) supplied, or only one half of the ?repo=/?checkName= pair given */
+        /** @description Bad request — none, or more than one, of ?taskId=/?prId=/(?repo=+?checkName=)/?since= supplied, only one half of the ?repo=/?checkName= pair given, or a malformed ?since= */
         400: {
           headers: {
             [name: string]: unknown;
@@ -3978,6 +3984,65 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["BlockSummaryResponse"];
+          };
+        };
+        /** @description Bad request */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/task-summaries/edited-after-planning": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Count tasks edited after planning
+     * @description Returns `{ editedAfterPlanning }`: the number of distinct tasks whose `description` or `model` changed after creation (a TaskEvent on either field; creation writes none), with at least one such edit inside the `from`/`to` window on the edit time (inclusive, ISO). Optionally one `repo` and one `planDocumentId` (only the tasks stamped with that plan document). Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp.
+     */
+    get: {
+      parameters: {
+        query?: {
+          /** @description Only tasks of this repo. */
+          repo?: string;
+          /** @description Only tasks stamped with this plan document (Task.planDocumentId). */
+          planDocumentId?: string;
+          /** @description ISO timestamp; only edits made at or after it. */
+          from?: string;
+          /** @description ISO timestamp; only edits made at or before it. */
+          to?: string;
+          /** @description Admin tokens only: narrow to one account. */
+          accountId?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Edited-after-planning count */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["EditedAfterPlanningResponse"];
           };
         };
         /** @description Bad request */
@@ -4364,6 +4429,67 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["CiResultSummaryResponse"];
+          };
+        };
+        /** @description Bad request */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/review-findings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List review findings, oldest first, for export
+     * @description Returns `{ findings, total, limit, nextCursor }` ordered by `createdAt` then `id` ascending (default `limit=100`, at most 500). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`: a full walk returns every matching finding exactly once, and findings written during the walk appear at the end. Filters: `repo` and a `createdAt` window (`from` inclusive, `to` exclusive, ISO timestamps). `total` counts matches across all pages. A bad timestamp, `limit` or cursor is a 400. Agent tokens only see their own account's findings, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.
+     */
+    get: {
+      parameters: {
+        query?: {
+          /** @description Only findings for this repo. */
+          repo?: string;
+          /** @description ISO timestamp; only findings created at or after it. */
+          from?: string;
+          /** @description ISO timestamp; only findings created before it. */
+          to?: string;
+          /** @description Admin tokens only: narrow to one account. */
+          accountId?: string;
+          /** @description Max findings per page (default 100, at most 500). */
+          limit?: string;
+          /** @description Opaque cursor from a previous response's `nextCursor`. Returns the next page of review findings. A malformed cursor is a 400. */
+          cursor?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Review findings */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ReviewFindingListResponse"];
           };
         };
         /** @description Bad request */
@@ -6286,6 +6412,11 @@ export interface components {
       /** @example 2026-01-02T00:00:00.000Z */
       lastSkippedAt?: string | null;
       /**
+       * @description Reason passed to the most recent POST /prs/:id/skip, named in the auto-block text. Informational: the PR skip streak is a plain increment, not reason-aware. Cleared by POST /prs/:id/skip/reset and POST /prs/:id/unblock.
+       * @example no-progress
+       */
+      lastSkipReason?: string | null;
+      /**
        * @description Signature of the most recent CI failure reported via POST /prs/:id/patch's ciFailureSignature field. Used to detect consecutive patch cycles hitting the same CI failure.
        * @example npm-test-failed-foo.unit.test.ts
        */
@@ -7416,7 +7547,7 @@ export interface components {
       at?: string;
     };
     VerificationCheckListResponse: {
-      /** @description Verification checks matching the selected mode. Ordered by `at` ascending (oldest first) for taskId/prId modes; ordered by `at` descending (most recent first) for repo+checkName mode. */
+      /** @description Verification checks matching the selected mode. Ordered by `at` ascending (oldest first) for taskId/prId/since modes; ordered by `at` descending (most recent first) for repo+checkName mode. */
       checks: components["schemas"]["VerificationCheck"][];
       /** @example 1 */
       total: number;
@@ -7599,6 +7730,13 @@ export interface components {
       totalDurationMs: number;
       medianDurationMs: number;
       p90DurationMs: number;
+    };
+    EditedAfterPlanningResponse: {
+      /**
+       * @description Distinct tasks with a description or model edit in the window.
+       * @example 3
+       */
+      editedAfterPlanning: number;
     };
     ReadinessSnapshot: {
       /** @example clxrdy1234567890 */
@@ -7964,6 +8102,22 @@ export interface components {
        * @example 0.2
        */
       unknownShare: number | null;
+    };
+    ReviewFindingListResponse: {
+      /** @description Oldest first by `createdAt`, then `id`. */
+      findings: components["schemas"]["ReviewFinding"][];
+      /**
+       * @description Matching findings across all pages.
+       * @example 1
+       */
+      total: number;
+      /** @example 100 */
+      limit: number;
+      /**
+       * @description Opaque cursor for the next page (pass as `?cursor=`); null on the last page.
+       * @example null
+       */
+      nextCursor: string | null;
     };
     ReviewPassSummaryResponse: {
       reviewers: components["schemas"]["ReviewerSummary"][];

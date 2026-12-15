@@ -259,6 +259,7 @@ const CLEARED_BLOCK_FIELDS = {
   blockedHeadSha: null,
   skipCount: 0,
   lastSkippedAt: null,
+  lastSkipReason: null,
   consecutiveCiFailureCount: 0,
   lastCiFailureSignature: null,
 } as const;
@@ -543,7 +544,7 @@ export interface PullRequestServiceLike {
     ciFailureSignature?: string,
   ): Promise<PullRequest>;
   release(id: string): Promise<PullRequest>;
-  recordSkip(id: string): Promise<PullRequest>;
+  recordSkip(id: string, reason?: string): Promise<PullRequest>;
   resetSkip(id: string): Promise<PullRequest>;
   unblock(id: string): Promise<PullRequest>;
   /**
@@ -1888,8 +1889,14 @@ export class PullRequestService implements PullRequestServiceLike {
    * contained, no linked-task lookup needed. Every call increments
    * regardless of current count (not a guard), and re-checks the threshold
    * each time in case a prior resetSkip() brought the count back down.
+   *
+   * `reason` (optional) is stored as lastSkipReason and named in the
+   * auto-block text (`Auto-blocked after N consecutive skips: {reason}`). The
+   * streak stays a plain increment — unlike TaskService.recordSkip(), a
+   * differing reason does not reset it. Without a reason, lastSkipReason is
+   * cleared and the generic text is used.
    */
-  async recordSkip(id: string): Promise<PullRequest> {
+  async recordSkip(id: string, reason?: string): Promise<PullRequest> {
     const now = this.clock.now().toISOString();
     try {
       return await this.transact(async (tx) => {
@@ -1898,7 +1905,11 @@ export class PullRequestService implements PullRequestServiceLike {
         const before = await tx.pullRequest.findUnique({ where: { id } });
         let updated = await tx.pullRequest.update({
           where: { id },
-          data: { skipCount: { increment: 1 }, lastSkippedAt: now },
+          data: {
+            skipCount: { increment: 1 },
+            lastSkippedAt: now,
+            lastSkipReason: reason ?? null,
+          },
         });
         if (updated.skipCount >= SKIP_BLOCK_THRESHOLD) {
           const latestReview = await tx.prFinding.findFirst({
@@ -1906,7 +1917,9 @@ export class PullRequestService implements PullRequestServiceLike {
             orderBy: { createdAt: "desc" },
             select: { id: true },
           });
-          const blockedReason = `Auto-blocked after ${updated.skipCount} consecutive skips (dispatched but found nothing to do)`;
+          const blockedReason = reason
+            ? `Auto-blocked after ${updated.skipCount} consecutive skips: ${reason}`
+            : `Auto-blocked after ${updated.skipCount} consecutive skips (dispatched but found nothing to do)`;
           updated = await tx.pullRequest.update({
             where: { id },
             data: {
@@ -1971,6 +1984,7 @@ export class PullRequestService implements PullRequestServiceLike {
         const updateData: Prisma.PullRequestUpdateInput = {
           skipCount: 0,
           lastSkippedAt: null,
+          lastSkipReason: null,
         };
         if (
           existing.blocked &&
@@ -2025,6 +2039,7 @@ export class PullRequestService implements PullRequestServiceLike {
           blockedHeadSha: null,
           skipCount: 0,
           lastSkippedAt: null,
+          lastSkipReason: null,
           consecutiveCiFailureCount: 0,
           lastCiFailureSignature: null,
         },
