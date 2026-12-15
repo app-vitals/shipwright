@@ -1458,6 +1458,7 @@ export function createLoopOrchestrator(
             itemType,
             recordId: itemType === "pr" ? recordId : itemId,
             telemetry: runResult.telemetry,
+            runId: runId ?? undefined,
             markers: markers.flatMap((m) =>
               m.type === "silent"
                 ? ["[silent]"]

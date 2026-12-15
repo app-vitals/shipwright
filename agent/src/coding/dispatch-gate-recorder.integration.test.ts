@@ -136,6 +136,7 @@ describe("loop gate recording (injected clients)", () => {
           outcome: "miss",
           missing: ["shipwright:code-reviewer"],
           mode: "report",
+          runId: "run-1",
         },
       },
     ]);
