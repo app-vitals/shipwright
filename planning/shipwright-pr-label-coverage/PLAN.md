@@ -4,7 +4,7 @@
 
 ### Design
 - Reconciler (`agent/src/coding/pr-cron-labels.ts`) already gives `shipwright` to every task-linked open PR and `cron:<id>` to system-cron tasks; unchanged.
-- Remove manual labeling from dev-task (`commands/dev-task.md`, `references/dev-task/push-and-ci.md`); the reconciler covers it (timing gap accepted).
+- Remove manual labeling from dev-task (`commands/dev-task.md`, `references/dev-task/push-and-ci.md`); the reconciler covers it (open PRs and PRs merged in the last 24h, so merging before a sweep does not leave a PR unlabeled).
 - Task-less cron docs PRs (entropy-scan, duplication-scan, research-docs, test-readiness) keep a skill-level label step, adding the literal system-cron id label. Literal ids avoid the agent substituting a database id.
 - hitl suppression PRs (Steps 6a/6b) keep the manual `shipwright` label. Linking `pr` onto the hitl task would flip Step 6c to its "don't mark done" branch.
 - Delete the deferred recorded-fixture refresh section from `skills/repo-config/SKILL.md`.
