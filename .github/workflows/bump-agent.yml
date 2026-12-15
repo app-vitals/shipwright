@@ -55,9 +55,10 @@ concurrency:
 
 jobs:
   # RCR-5.5: consumer tasks use the bump branch, so a live task on it means a
-  # developer owns the bump. Live = in_progress, pr_open, or pending and ready
-  # (no unmet blockedBy); a pending task still waiting on dependencies is not
-  # live work and does not hold the bump. Defer instead of force-pushing over it: report
+  # developer owns the bump. For a minor or patch, live = in_progress, pr_open,
+  # or pending and ready (no unmet blockedBy). For a major (X.0.0), any open
+  # task on the branch defers, a pending one with unmet dependencies included.
+  # Defer instead of force-pushing over it: report
   # "deferred behind task X" with the artifact the release conductor reads
   # (`bump-deferred-<task id>`, see its runbook's bump-workflows outcomes) and
   # end successfully, with the bump job skipped. A failed lookup fails this
@@ -97,6 +98,7 @@ jobs:
           TASK_STORE_ACCOUNT_ID: ${{ vars.TASK_STORE_ACCOUNT_ID }}
           DRY_RUN: ${{ inputs.dry_run }}
           REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
         run: |
           if [ "$DRY_RUN" = "true" ]; then
             echo "deferred=false" >> "$GITHUB_OUTPUT"
@@ -104,7 +106,7 @@ jobs:
           fi
           # Not a pipe: a failed lookup must fail the step (closed), and a
           # pipe to tee would hide the script's exit code.
-          bun scripts/platform-bump-defer.ts "$REPO" "$BRANCH" > "$RUNNER_TEMP/defer.out"
+          bun scripts/platform-bump-defer.ts "$REPO" "$BRANCH" "$VERSION" > "$RUNNER_TEMP/defer.out"
           cat "$RUNNER_TEMP/defer.out" >> "$GITHUB_OUTPUT"
 
       - name: Mark the run as deferred

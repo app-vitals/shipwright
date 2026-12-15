@@ -11,7 +11,7 @@ from a safe one.
 
 ## Goals
 1. A change the breaking-change gate classifies as breaking ships as a semver major.
-2. A major release is never auto-bumped: no bump PR is opened or merged. A consumer adoption task owns the whole bump (pin, docs snapshot, adaptation) through the normal dev-task/review/patch pipeline, on the shared bump branch.
+2. A major release waits only while an adoption task exists: it is bumped automatically only when no task is open on the bump branch. When one is, no bump PR is opened or merged and that consumer adoption task owns the whole bump (pin, docs snapshot, adaptation) through the normal dev-task/review/patch pipeline, on the shared bump branch.
 3. Minor and patch releases auto-bump and merge when green, with no task involved.
 4. The conductor shows a major as an explicit "waiting for adoption" state, not a failure.
 5. Repos can list branches that do not bundle, so adoption tasks on the shared bump branch serialize with one PR each and never stack.

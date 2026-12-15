@@ -499,7 +499,7 @@ describe("bump-agent.yml defers while a task owns the bump branch (RCR-5.5)", ()
   it("runs the lookup script before the bump job, on the same branch", () => {
     expect(defer.env?.BRANCH).toBe("chore/platform-release");
     expect(deferRuns).toContain(
-      'bun scripts/platform-bump-defer.ts "$REPO" "$BRANCH"',
+      'bun scripts/platform-bump-defer.ts "$REPO" "$BRANCH" "$VERSION"',
     );
     expect(existsSync(join(ROOT, "scripts/platform-bump-defer.ts"))).toBe(true);
     expect((job as unknown as { needs?: string }).needs).toBe("defer");

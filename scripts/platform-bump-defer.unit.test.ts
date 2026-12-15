@@ -3,6 +3,7 @@ import {
   decide,
   deferralArtifactName,
   findDeferringTask,
+  isMajorVersion,
   isSafeTaskId,
   LookupError,
   type TaskRef,
@@ -44,6 +45,25 @@ describe("findDeferringTask", () => {
         ],
         REPO,
         BRANCH,
+      ),
+    ).toBeNull();
+  });
+  test("a major defers behind a pending task with unmet dependencies", () => {
+    const blocked = t({
+      id: "A-1",
+      status: "pending",
+      blockedBy: [{ type: "dependency", id: "X", status: "pending" }],
+    });
+    expect(findDeferringTask([blocked], REPO, BRANCH, true)?.id).toBe("A-1");
+  });
+  test("a major with no task on the branch does not defer", () => {
+    expect(findDeferringTask([], REPO, BRANCH, true)).toBeNull();
+    expect(
+      findDeferringTask(
+        [t({ id: "A-1", branch: "other" })],
+        REPO,
+        BRANCH,
+        true,
       ),
     ).toBeNull();
   });
@@ -168,6 +188,40 @@ describe("decide", () => {
     expect(r).toEqual({ deferred: false });
     expect(calls[0]?.searchParams.get("fields")).toContain("blockedBy");
   });
+  test("a major defers behind a blocked pending task; a minor does not", async () => {
+    const blocked = t({
+      id: "T-1",
+      status: "pending",
+      blockedBy: [{ type: "dependency", id: "X", status: "pending" }],
+    });
+    const stub = () => fakeFetch({ pending: { tasks: [blocked] } });
+    expect(await decide(stub(), ENV, REPO, BRANCH, "2.0.0")).toEqual({
+      deferred: true,
+      taskId: "T-1",
+    });
+    expect(await decide(stub(), ENV, REPO, BRANCH, "2.1.0")).toEqual({
+      deferred: false,
+    });
+    expect(await decide(stub(), ENV, REPO, BRANCH, "2.0.1")).toEqual({
+      deferred: false,
+    });
+  });
+  test("a major with no task bumps", async () => {
+    expect(await decide(fakeFetch({}), ENV, REPO, BRANCH, "3.0.0")).toEqual({
+      deferred: false,
+    });
+  });
+  test("a major still fails closed when the lookup fails", async () => {
+    await expect(
+      decide(
+        fakeFetch({ pending: { status: 500 } }),
+        ENV,
+        REPO,
+        BRANCH,
+        "3.0.0",
+      ),
+    ).rejects.toBeInstanceOf(LookupError);
+  });
   test("HTTP error fails closed", async () => {
     await expect(
       decide(
@@ -227,4 +281,12 @@ describe("decide account scope", () => {
     await decide(fakeFetch({}, calls), ENV, REPO, BRANCH);
     for (const u of calls) expect(u.searchParams.has("accountId")).toBe(false);
   });
+});
+
+test("isMajorVersion is true only for X.0.0", () => {
+  expect(isMajorVersion("2.0.0")).toBe(true);
+  expect(isMajorVersion("2.1.0")).toBe(false);
+  expect(isMajorVersion("2.0.1")).toBe(false);
+  expect(isMajorVersion("garbage")).toBe(false);
+  expect(isMajorVersion(undefined)).toBe(false);
 });
