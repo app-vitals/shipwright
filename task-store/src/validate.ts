@@ -53,3 +53,28 @@ export function causedByPrError(value: unknown): string | null {
   }
   return null;
 }
+
+export const SPEC_COMPLIANCE_RESULTS = ["met", "partial", "not_met"] as const;
+
+/**
+ * Task.specComplianceResult is a JSON array of `{ criterion, result }` where
+ * result is met | partial | not_met. Returns an error message or null.
+ */
+export function specComplianceResultError(value: unknown): string | null {
+  const shape =
+    "specComplianceResult must be an array of { criterion: string, result: 'met' | 'partial' | 'not_met' }";
+  if (!Array.isArray(value)) return shape;
+  for (const e of value) {
+    if (
+      typeof e !== "object" ||
+      e === null ||
+      typeof (e as { criterion?: unknown }).criterion !== "string" ||
+      !(SPEC_COMPLIANCE_RESULTS as readonly unknown[]).includes(
+        (e as { result?: unknown }).result,
+      )
+    ) {
+      return shape;
+    }
+  }
+  return null;
+}

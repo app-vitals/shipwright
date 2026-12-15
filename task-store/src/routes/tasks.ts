@@ -139,7 +139,12 @@ import {
   UNBLOCK_TARGETS,
   type UnblockTarget,
 } from "../task-service.ts";
-import { causedByPrError, isOrgRepo, normalizePr } from "../validate.ts";
+import {
+  causedByPrError,
+  isOrgRepo,
+  normalizePr,
+  specComplianceResultError,
+} from "../validate.ts";
 import { moveReasonCode } from "./reason-code-field.ts";
 
 // Fields that gate task claim ownership. Agent tokens must go through the
@@ -260,6 +265,9 @@ export const TASK_PATCH_FIELDS: ReadonlySet<string> = new Set([
   "originKind",
   "originRef",
   "causedByPr",
+  "docsSkipReason",
+  "specComplianceResult",
+  "ciGateResult",
   "skipCount",
   "lastSkippedAt",
   "lastSkipReason",
@@ -373,6 +381,15 @@ export function assertTaskFieldTypes(body: Record<string, unknown>): void {
   // quality-recording 7.1: the defect-source PR, `org/repo#number` (or null).
   if (body.causedByPr != null) {
     const err = causedByPrError(body.causedByPr);
+    if (err) throw new BadRequestError(err);
+  }
+  // dev-task hand-off fields: free strings (or null) plus a validated JSON array.
+  for (const f of ["docsSkipReason", "ciGateResult"] as const) {
+    const v = body[f];
+    if (v != null && typeof v !== "string") bad(f, "a string or null");
+  }
+  if (body.specComplianceResult != null) {
+    const err = specComplianceResultError(body.specComplianceResult);
     if (err) throw new BadRequestError(err);
   }
   for (const f of TASK_STRING_ARRAY_FIELDS) {
