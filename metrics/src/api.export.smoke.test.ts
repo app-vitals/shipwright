@@ -53,6 +53,7 @@ function buildApp(
     prs?: unknown[];
     findings?: unknown[];
     adherence?: AdminMetricsClient["adherenceSummary"];
+    adherenceRuns?: AdminMetricsClient["adherenceRuns"];
   } = {},
 ) {
   const accounts = {
@@ -82,7 +83,13 @@ function buildApp(
       undefined,
       (quality.findings ?? []) as never,
     ),
-    quality.adherence ? { ...admin, adherenceSummary: quality.adherence } : admin,
+    {
+      ...admin,
+      ...(quality.adherence ? { adherenceSummary: quality.adherence } : {}),
+      ...(quality.adherenceRuns
+        ? { adherenceRuns: quality.adherenceRuns }
+        : {}),
+    },
     FixedClock(ANCHOR),
     undefined,
     0,
@@ -527,8 +534,7 @@ describe("quality plan export group", () => {
 // ─── Quality export group: adherence (metrics-quality-tab-6.2) ──────────────
 
 const ADHERENCE_PATH = "/metrics/export/quality/adherence?preset=7d";
-const ADHERENCE_HEADER =
-  "command,step,proof_kind,followed,skipped,unmeasured";
+const ADHERENCE_HEADER = "command,step,proof_kind,followed,skipped,unmeasured";
 
 function adherenceApp(enabled = true) {
   return buildApp(DATA.tasks, DATA.cronTasks, undefined, {
@@ -574,9 +580,7 @@ describe("quality adherence export group", () => {
     });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/csv");
-    expect(res.headers.get("content-disposition") ?? "").toContain(
-      "adherence",
-    );
+    expect(res.headers.get("content-disposition") ?? "").toContain("adherence");
     const text = await res.text();
     expect(text.split("\r\n")[0]).toBe(ADHERENCE_HEADER);
     expect(dataLines(text)).toEqual([
@@ -614,5 +618,93 @@ describe("quality adherence export group", () => {
       })
     ).text();
     expect(text.split("\r\n")[0]).toBe(`account,${ADHERENCE_HEADER}`);
+  });
+});
+
+// ─── Quality export group: skipped steps per run (adherence-reasons-3.2) ─────
+
+const SKIPPED_PATH = "/metrics/export/quality/adherence-skipped?preset=7d";
+const SKIPPED_HEADER =
+  "command,run_id,started_at,repo,pr_number,step,step_title,reason";
+
+function skippedApp(enabled = true, calls: unknown[] = []) {
+  return buildApp(DATA.tasks, DATA.cronTasks, undefined, {
+    enabled,
+    adherenceRuns: async (params) => {
+      calls.push(params);
+      if (params.command !== "dev-task") return [];
+      return [
+        {
+          runId: "run-1",
+          command: "dev-task",
+          startedAt: "2026-06-09T10:00:00.000Z",
+          pr: { repo: "org/repo", number: 7 },
+          state: "counted",
+          steps: [
+            { stepNumber: "6", title: "Simplify", status: "ran" },
+            {
+              stepNumber: "8.5",
+              title: "Docs, refresh",
+              status: "skipped",
+              reason: "not recorded",
+            },
+          ],
+        },
+        {
+          runId: "run-2",
+          command: "dev-task",
+          startedAt: null,
+          pr: null,
+          state: "did nothing",
+          steps: [],
+          reason: "nothing ready",
+        },
+      ];
+    },
+  });
+}
+
+describe("quality adherence-skipped export group", () => {
+  test("header and one line per run and skipped step", async () => {
+    const res = await skippedApp().request(SKIPPED_PATH, {
+      headers: await session(),
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/csv");
+    const text = await res.text();
+    expect(text.split("\r\n")[0]).toBe(SKIPPED_HEADER);
+    expect(dataLines(text)).toEqual([
+      'dev-task,run-1,2026-06-09T10:00:00.000Z,org/repo,7,8.5,"Docs, refresh",not recorded',
+    ]);
+  });
+
+  test("switch off: 404 for a session", async () => {
+    const res = await skippedApp(false).request(SKIPPED_PATH, {
+      headers: await session(),
+    });
+    expect(res.status).toBe(404);
+  });
+
+  test("reads each command scoped to the caller's account", async () => {
+    const calls: { command: string; accountId?: string }[] = [];
+    await (
+      await skippedApp(true, calls).request(SKIPPED_PATH, {
+        headers: await session(),
+      })
+    ).text();
+    expect(calls.map((c) => c.command)).toEqual([
+      "dev-task",
+      "review",
+      "patch",
+    ]);
+    expect(calls.every((c) => c.accountId === ACC_A)).toBe(true);
+  });
+
+  test("another account is 403 for a member", async () => {
+    const res = await skippedApp().request(
+      `${SKIPPED_PATH}&accountId=${ACC_B}`,
+      { headers: await session() },
+    );
+    expect(res.status).toBe(403);
   });
 });

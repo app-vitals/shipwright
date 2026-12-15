@@ -1564,6 +1564,11 @@ export interface AdherenceReportOptions {
    * runs, counted in the rates as before, labelled `exempt` on their row.
    */
   itemId?: string;
+  /**
+   * Detailed report only: build `itemRuns` for every run in the window, not
+   * one item's (the metrics CSV export reads it). Ignored when `itemId` is set.
+   */
+  allItemRuns?: boolean;
 }
 
 /** The result of one bulk task-store read for a window. */
@@ -1997,6 +2002,7 @@ export class DevTaskAdherenceService {
       facts,
       skipCost = false,
       itemId,
+      allItemRuns = false,
     } = options;
     const steps = COMMAND_STEPS[command] ?? this.steps;
     const itemIds = itemId
@@ -2117,7 +2123,7 @@ export class DevTaskAdherenceService {
       ),
     );
     const report = buildReport(steps, runs, enrichments, command, rawRows);
-    if (itemIds) {
+    if (itemIds || allItemRuns) {
       report.itemRuns = await this.buildItemRuns({
         command,
         steps,
