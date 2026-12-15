@@ -1,8 +1,8 @@
 /**
  * Periodic pass: delete stale review artifact files from `state/reviews/`.
  *
- * Only `PR_REVIEW_{pr}.md` and `pr_review_{pr}.json` are ever considered, and
- * only when their modification time is older than `reviewRetentionDays`.
+ * Only the per-PR files the review skill writes are ever considered (see
+ * `REVIEW_FILE_RE`), and only when their modification time is older than `reviewRetentionDays`.
  * Files of a PR the task store still marks `staged` are kept (the
  * staged-review walkthrough and the review-posting guide read them). If the
  * staged lookup fails nothing is deleted this tick. Period 0 disables the
@@ -17,7 +17,29 @@ import { reviewRetentionDaysRef } from "./review-retention-days-ref.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PAGE_LIMIT = 1000;
-const REVIEW_FILE_RE = /^(?:PR_REVIEW_(\d+)\.md|pr_review_(\d+)\.json)$/;
+/**
+ * Every per-PR artifact under state/reviews/. One anchored alternative per
+ * name (no wildcard); exactly one capture group matches, holding the PR number.
+ * `{type}` in reviewer files is limited to `A-Za-z0-9._-` by the review skill.
+ */
+export const REVIEW_FILE_RE = new RegExp(
+  `^(?:${[
+    "PR_REVIEW_(\\d+)\\.md",
+    "pr_review_(\\d+)\\.json",
+    "pr_(\\d+)_reviewer_[A-Za-z0-9._-]+\\.json",
+    "pr_(\\d+)_verifier\\.json",
+    "pr_(\\d+)\\.diff",
+    "pr_(\\d+)_files\\.txt",
+    "pr_(\\d+)_claude_md\\.md",
+  ].join("|")})$`,
+);
+
+/** PR number a review artifact belongs to, or null if it is not one. */
+export function reviewFilePrNumber(name: string): number | null {
+  const m = REVIEW_FILE_RE.exec(name);
+  const digits = m?.slice(1).find((g) => g !== undefined);
+  return digits === undefined ? null : Number(digits);
+}
 
 export interface ReviewFileRetentionDeps {
   clock: Clock;
@@ -46,9 +68,8 @@ export async function sweepReviewFiles(
 
     const candidates = deps
       .listFiles()
-      .map((name) => ({ name, m: REVIEW_FILE_RE.exec(name) }))
-      .filter((c) => c.m !== null)
-      .map((c) => ({ name: c.name, pr: Number(c.m?.[1] ?? c.m?.[2]) }));
+      .map((name) => ({ name, pr: reviewFilePrNumber(name) }))
+      .filter((c): c is { name: string; pr: number } => c.pr !== null);
     if (candidates.length === 0) return summary;
 
     let staged: Set<number>;
