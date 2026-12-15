@@ -1,6 +1,6 @@
 ---
 description: Human-facing triage tool for blocked tasks and PRs — discovers escalations, infers which phase raised them, and lets you retry, redirect, or abandon each one
-argument-hint: "[repo ...]"
+argument-hint: "[task-id | org/repo#N | repo ...]"
 ---
 
 # Unblock
@@ -25,13 +25,31 @@ decision before acting on it — do not batch-act or assume a default choice.**
 
 ## Step 1: Parse Arguments
 
-`$ARGUMENTS` is an optional, space-separated list of `org/repo` filters:
+`$ARGUMENTS` is an optional, space-separated list. Each token is one of three forms,
+classified by its shape:
+
+- **Task id** — a task id with no `/` and no `#` (e.g. `task-123`). Targets one task.
+- **PR target** — `org/repo#N` (contains `#`). Targets one PR.
+- **org/repo filter** — `org/repo` (contains `/` and no `#`). Narrows discovery.
 
 ```bash
-read -ra REPO_ARGS <<< "$ARGUMENTS"
+read -ra ARG_TOKENS <<< "$ARGUMENTS"
+TARGETS=(); REPO_ARGS=()
+for t in "${ARG_TOKENS[@]}"; do
+  case "$t" in
+    *#*) TARGETS+=("$t") ;;
+    */*) REPO_ARGS+=("$t") ;;
+    *)   TARGETS+=("$t") ;;
+  esac
+done
 ```
 
-If `REPO_ARGS` is empty, **do not filter by repo** — discover across every repo the
+If `TARGETS` is non-empty, run in **target mode**: handle each target in order and skip
+discovery (Steps 2-3) entirely. Repo filters are ignored in target mode. Target fetch is
+described below.
+
+If `TARGETS` is empty (no argument, or only `org/repo` filters are given), run discovery as
+before, narrowed by any `org/repo` filters. If `REPO_ARGS` is empty, **do not filter by repo** — discover across every repo the
 token's scope allows (an admin token sees all repos; an agent token is limited to its own
 repo scope server-side, same as every other list endpoint in this plugin). If one or more
 repos are given, pass each as a repeated `?repo=` query param (both `GET /tasks` and
@@ -46,6 +64,37 @@ for r in "${REPO_ARGS[@]}"; do
   REPO_QS="$REPO_QS&repo=$r"
 done
 ```
+
+---
+
+### Target mode (task id or org/repo#N)
+
+**Task id** — fetch the task directly with `GET /tasks/{id}`:
+
+```bash
+TASK_JSON=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+  "$SHIPWRIGHT_TASK_STORE_URL/tasks/$TARGET_ID")
+```
+
+If its `status` is not `blocked`, print `✓ {task-id} is not blocked — nothing to triage.`
+and stop. Otherwise go straight to Step 5 for that task.
+
+**PR target `org/repo#N`** — split into `PR_REPO` and `PR_NUMBER`, then look the PR up with
+the same `/prs` pattern as Step 3:
+
+```bash
+PR_JSON=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+  "$SHIPWRIGHT_TASK_STORE_URL/prs?repo=${PR_REPO}&prNumber=${PR_NUMBER}")
+PR=$(echo "$PR_JSON" | jq -c '.prs[0] // empty')
+LINKED_TASKS=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+  "$SHIPWRIGHT_TASK_STORE_URL/tasks?repo=${PR_REPO}&pr=${PR_NUMBER}" | jq -c '.tasks[]')
+```
+
+If no PR is returned, print `✓ {org/repo#N} — no PR record found.` and stop. Otherwise
+collect the blocked linked tasks (`status === 'blocked'`) and present each one in Step 5
+(task.pr path). If there are none and `PR.blocked` is true, present the PR-only record. If
+the PR is not blocked and no linked task is blocked, print `✓ {org/repo#N} is not blocked —
+nothing to triage.` and stop.
 
 ---
 
@@ -196,6 +245,12 @@ counters atomically, so there is no follow-up PATCH or reset step:
   `to` was given.
 - **PR-only record** (no linked task) → `POST /prs/:id/unblock`. Returns `409` if the PR
   isn't currently blocked.
+
+**Retry clears both the PR and its linked tasks.** Unblocking through either endpoint also clears the other side:
+`POST /tasks/:id/unblock` clears a blocked linked PR record, and `POST /prs/:id/unblock`
+unblocks every blocked task linked to that PR (all tasks of a bundle). So one retry on a
+bundle PR can clear its sibling tasks too. Before presenting the next item for the same PR,
+re-check its status and skip it if it is already cleared.
 
 ### 6a. Retry — task
 
