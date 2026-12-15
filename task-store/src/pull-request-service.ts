@@ -476,6 +476,45 @@ export interface PrOriginStamper {
     client: PullRequestTxClient | undefined,
     accountId: string,
   ): Promise<PullRequest>;
+  /**
+   * Optional: clear the block on the PR record keyed by (repo, prNumber,
+   * accountId) inside the caller's transaction. Used by TaskService.unblock
+   * so unblocking a task also clears its blocked PR record. Resolves null
+   * when no such record exists or it is not blocked. The caller must run
+   * `afterCommit` once its transaction has committed so the PR's
+   * onTransition callbacks (block episodes) fire.
+   */
+  unblockBlockedPrInTx?(
+    tx: Prisma.TransactionClient,
+    key: PrKey,
+  ): Promise<{ pr: PullRequest; afterCommit: () => Promise<void> } | null>;
+}
+
+/** (accountId, repo, prNumber) identity of a PR record, shared by both services. */
+export interface PrKey {
+  repo: string;
+  prNumber: number;
+  accountId: string;
+}
+
+/**
+ * The task-side half of a symmetric unblock. TaskService satisfies this
+ * structurally; main.ts hands it to PullRequestService after both are built
+ * (PullRequestService cannot take a TaskService in its constructor without a
+ * circular dependency).
+ */
+export interface LinkedTaskUnblocker {
+  /** Interactive-transaction options the caller's transaction must use. */
+  readonly txOptions: { timeout: number };
+  /**
+   * Unblock every blocked task linked to the PR (same repo, `pr`, accountId)
+   * inside the caller's transaction, inferring each destination. Run
+   * `afterCommit` once the caller's transaction has committed.
+   */
+  unblockLinkedTasksInTx(
+    tx: Prisma.TransactionClient,
+    key: PrKey,
+  ): Promise<{ tasks: unknown[]; afterCommit: () => Promise<void> }>;
 }
 
 /**
@@ -616,6 +655,7 @@ type QueuedTransition = [
 
 export class PullRequestService implements PullRequestServiceLike {
   private queues = new WeakMap<object, QueuedTransition[]>();
+  private linkedTasks?: LinkedTaskUnblocker;
 
   constructor(
     private prisma: PrismaClient,
@@ -628,6 +668,15 @@ export class PullRequestService implements PullRequestServiceLike {
      */
     private onTransition?: TransitionCallback<PullRequest>,
   ) {}
+
+  /**
+   * Wire the task side of a symmetric unblock. Set once after construction
+   * (TaskService is built with this service, so the reverse link can't be a
+   * constructor argument). Without it unblock() clears only the PR record.
+   */
+  setLinkedTaskUnblocker(unblocker: LinkedTaskUnblocker | undefined): void {
+    this.linkedTasks = unblocker;
+  }
 
   // ─── Reads ─────────────────────────────────────────────────────────────────
 
@@ -2012,47 +2061,107 @@ export class PullRequestService implements PullRequestServiceLike {
    * PullRequestEvent rows (method "unblock") in the same transaction.
    */
   async unblock(id: string): Promise<PullRequest> {
-    return await this.transact(async (tx) => {
+    let afterCommit: () => Promise<void> = async () => {};
+    const result = await this.transact(async (tx) => {
       const before = await tx.pullRequest.findUnique({ where: { id } });
       if (!before) {
         throw new NotFoundError("pr not found");
       }
-      const { count } = await tx.pullRequest.updateMany({
-        where: { id, blocked: true },
-        data: {
-          blocked: false,
-          blockedReason: null,
-          blockedHeadSha: null,
-          skipCount: 0,
-          lastSkippedAt: null,
-          consecutiveCiFailureCount: 0,
-          lastCiFailureSignature: null,
-        },
+      const cleared = before.blocked
+        ? await this.clearBlockInTx(tx, before)
+        : null;
+      // Linked tasks are resolved live (not via a stored id) so every task of
+      // a bundle is covered. A closed-unmerged PR with a blocked linked task
+      // fails the whole unblock with the task endpoint's 409 (explicit `to`
+      // required): nothing is half-applied, and the task can still be
+      // unblocked explicitly via POST /tasks/:id/unblock.
+      const linked = await this.linkedTasks?.unblockLinkedTasksInTx(tx, {
+        repo: before.repo,
+        prNumber: before.prNumber,
+        accountId: before.accountId,
       });
-      if (count === 0) {
+      if (!cleared && (linked?.tasks.length ?? 0) === 0) {
         throw new ConflictError("pr is not currently blocked");
       }
-      let after = await tx.pullRequest.findUnique({ where: { id } });
-      if (!after) {
-        throw new NotFoundError("pr not found");
-      }
-      // The block's reason code goes with it. A separate write, only when a
-      // code was stored, so a block without one costs nothing extra.
-      if (after.blockedReasonCode) {
-        after = await tx.pullRequest.update({
-          where: { id },
-          data: { blockedReasonCode: null },
-        });
-      }
-      await this.recordTransition(
-        tx,
-        before,
-        after,
-        "unblock",
-        before.claimedBy ?? "system",
-      );
-      return after;
+      if (linked) afterCommit = linked.afterCommit;
+      return cleared ?? before;
+    }, this.linkedTasks?.txOptions);
+    await afterCommit();
+    return result;
+  }
+
+  /**
+   * Clear the block on the PR record keyed by `key` inside the caller's
+   * transaction (the task-entry half of a symmetric unblock). Resolves null
+   * when there is no such record or it is not blocked. The caller must await
+   * `afterCommit` once its transaction has committed.
+   */
+  async unblockBlockedPrInTx(
+    tx: Prisma.TransactionClient,
+    key: PrKey,
+  ): Promise<{ pr: PullRequest; afterCommit: () => Promise<void> } | null> {
+    const before = await tx.pullRequest.findFirst({
+      where: {
+        repo: key.repo,
+        prNumber: key.prNumber,
+        accountId: key.accountId,
+        blocked: true,
+      },
     });
+    if (!before) return null;
+    const queue: QueuedTransition[] = [];
+    this.queues.set(tx, queue);
+    const pr = await this.clearBlockInTx(tx, before);
+    if (!pr) return null;
+    return {
+      pr,
+      afterCommit: async () => {
+        for (const [b, a, method, actor] of queue) {
+          await fireTransition(this.onTransition, b, a, method, actor);
+        }
+      },
+    };
+  }
+
+  /** unblock()'s PR write: reset the block columns, record the transition. Null when it lost a race. */
+  private async clearBlockInTx(
+    tx: Prisma.TransactionClient,
+    before: PullRequest,
+  ): Promise<PullRequest | null> {
+    const id = before.id;
+    const { count } = await tx.pullRequest.updateMany({
+      where: { id, blocked: true },
+      data: {
+        blocked: false,
+        blockedReason: null,
+        blockedHeadSha: null,
+        skipCount: 0,
+        lastSkippedAt: null,
+        consecutiveCiFailureCount: 0,
+        lastCiFailureSignature: null,
+      },
+    });
+    if (count === 0) return null;
+    let after = await tx.pullRequest.findUnique({ where: { id } });
+    if (!after) {
+      throw new NotFoundError("pr not found");
+    }
+    // The block's reason code goes with it. A separate write, only when a
+    // code was stored, so a block without one costs nothing extra.
+    if (after.blockedReasonCode) {
+      after = await tx.pullRequest.update({
+        where: { id },
+        data: { blockedReasonCode: null },
+      });
+    }
+    await this.recordTransition(
+      tx,
+      before,
+      after,
+      "unblock",
+      before.claimedBy ?? "system",
+    );
+    return after;
   }
 
   /**

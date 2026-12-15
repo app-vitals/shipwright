@@ -237,21 +237,24 @@ async function startServer(): Promise<void> {
 
   // Pipeline-friction 1.3: block episodes, recorded after each update commits.
   const episodes = createBlockEpisodeRecorder(prisma);
-  const taskService = new TaskService(
-    prisma,
-    undefined,
-    webhookDispatcher,
-    undefined,
-    principalLookup,
-    episodes.task,
-  );
-  const tokenService = new TaskTokenService(prisma);
   const pullRequestService = new PullRequestService(
     prisma,
     undefined,
     undefined,
     episodes.pr,
   );
+  const taskService = new TaskService(
+    prisma,
+    undefined,
+    webhookDispatcher,
+    pullRequestService,
+    principalLookup,
+    episodes.task,
+  );
+  // Symmetric unblock: POST /prs/:id/unblock also unblocks the PR's linked
+  // tasks. Wired after construction because the two services reference each other.
+  pullRequestService.setLinkedTaskUnblocker(taskService);
+  const tokenService = new TaskTokenService(prisma);
   const sessionService = new SessionService(
     prisma,
     undefined,
