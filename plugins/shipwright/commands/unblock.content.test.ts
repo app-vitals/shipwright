@@ -355,6 +355,21 @@ describe("unblock.md — argument forms (task id, org/repo#N, org/repo filters)"
     expect(step1()).toMatch(/\/prs\?repo=\$\{?PR_REPO\}?&prNumber=\$\{?PR_NUMBER\}?/);
   });
 
+  it("pins the org/repo#N decision tree: linked-task lookup, no-record stop, PR-only fallback, not-blocked stop", () => {
+    const start = content.indexOf("/tasks?repo=${PR_REPO}&pr=${PR_NUMBER}");
+    expect(start).toBeGreaterThan(-1);
+    const para = content.slice(
+      start,
+      content.indexOf("## Step 2: Discover Blocked Tasks"),
+    );
+    expect(para).toContain("/tasks?repo=${PR_REPO}&pr=${PR_NUMBER}");
+    expect(para).toContain("no PR record found");
+    expect(para).toContain("`status === 'blocked'`");
+    expect(para).toContain("`PR.blocked`");
+    expect(para).toContain("PR-only record");
+    expect(para).toContain("is not blocked");
+  });
+
   it("a target that is not blocked prints so and stops", () => {
     const s = step1();
     expect(s).toContain("is not blocked");
