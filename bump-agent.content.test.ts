@@ -509,6 +509,13 @@ describe("bump-agent.yml defers while a task owns the bump branch (RCR-5.5)", ()
     expect(defer.outputs?.deferred).toBe(gha("steps.check.outputs.deferred"));
   });
 
+  it("passes the bump version to the lookup, so a major is never waved through", () => {
+    // An empty $VERSION would make every major look like a non-major and
+    // bump over a blocked adoption task.
+    const check = defer.steps.find((s) => s.id === "check");
+    expect(check?.env?.VERSION).toBe(gha("inputs.version"));
+  });
+
   it("fails closed: the script exit code is not hidden behind a pipe", () => {
     const check = defer.steps.find((s) => s.id === "check");
     expect(check?.run).not.toMatch(/defer\.ts[^\n]*\|/);
