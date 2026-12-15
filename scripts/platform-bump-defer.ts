@@ -4,9 +4,13 @@
  * Defers the platform bump while a task owns the bump branch (RCR-5.5).
  * Consumer tasks use chore/platform-release as their branch, so a live task
  * on it means a developer owns the bump and a force-push would clobber their
- * work. Live means in_progress, pr_open, or pending and ready (no unmet
- * blockedBy); a pending task still waiting on dependencies is not live work
- * and does not hold the branch. bump-agent.yml runs this before it
+ * work. For a minor or patch, live means in_progress, pr_open, or pending and
+ * ready (no unmet blockedBy); a pending task still waiting on dependencies is
+ * not live work and does not hold the branch. For a major (X.0.0), any open
+ * task on the branch defers, pending with unmet dependencies included: an
+ * adoption task that depends on <id>@released can become ready minutes after
+ * the release is tagged, so a major waits only while such a task exists and
+ * bumps when none does. bump-agent.yml runs this before it
  * changes anything: on a hit it reports "deferred behind task X" through the
  * conductor's signal (an artifact named `bump-deferred-<task id>`, see the
  * release-conductor runbook's bump-workflows outcomes) and ends successfully.
@@ -16,7 +20,8 @@
  *
  * Usage (CI): TASK_STORE_URL=... TASK_STORE_TOKEN=... \
  *   [TASK_STORE_ACCOUNT_ID=...] \
- *   bun scripts/platform-bump-defer.ts <repo> <branch>
+ *   bun scripts/platform-bump-defer.ts <repo> <branch> [<version>]
+ * (a missing or non-X.Y.Z version is treated as a non-major: today's rule).
  * Prints `deferred=true|false` and `task=<id>` (when deferred) on stdout, in
  * GITHUB_OUTPUT format. Exit 0 = decision made, exit 1 = lookup failed.
  */
@@ -41,15 +46,26 @@ function isLive(t: TaskRef): boolean {
   return t.status === "in_progress" || t.status === "pr_open";
 }
 
-/** First live task on `repo`/`branch`, in the order returned; null when none. */
+/** A semver major release is X.0.0 (semantic-release cuts X.0.0 for breaking changes). */
+export function isMajorVersion(version: string | undefined): boolean {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(version?.trim() ?? "");
+  return m !== null && m[2] === "0" && m[3] === "0";
+}
+
+/**
+ * First deferring task on `repo`/`branch`, in the order returned; null when
+ * none. A major defers behind any open task (the lookup only returns open
+ * statuses); a minor or patch only behind a live one.
+ */
 export function findDeferringTask(
   tasks: readonly TaskRef[],
   repo: string,
   branch: string,
+  major = false,
 ): TaskRef | null {
   return (
     tasks.find(
-      (t) => t.branch === branch && t.repo === repo && isLive(t),
+      (t) => t.branch === branch && t.repo === repo && (major || isLive(t)),
     ) ?? null
   );
 }
@@ -115,6 +131,7 @@ export async function decide(
   env: Record<string, string | undefined>,
   repo: string,
   branch: string,
+  version?: string,
 ): Promise<{ deferred: false } | { deferred: true; taskId: string }> {
   const baseUrl = env.TASK_STORE_URL?.trim();
   const token = env.TASK_STORE_TOKEN?.trim();
@@ -134,7 +151,7 @@ export async function decide(
     branch,
     accountId,
   );
-  const hit = findDeferringTask(tasks, repo, branch);
+  const hit = findDeferringTask(tasks, repo, branch, isMajorVersion(version));
   if (!hit) return { deferred: false };
   if (!isSafeTaskId(hit.id)) {
     throw new LookupError(`task-store returned an unusable task id: ${hit.id}`);
@@ -143,13 +160,13 @@ export async function decide(
 }
 
 if (import.meta.main) {
-  const [repo, branch] = process.argv.slice(2);
+  const [repo, branch, version] = process.argv.slice(2);
   if (!repo || !branch) {
-    console.error("usage: platform-bump-defer.ts <repo> <branch>");
+    console.error("usage: platform-bump-defer.ts <repo> <branch> [<version>]");
     process.exit(2);
   }
   try {
-    const result = await decide(fetch, process.env, repo, branch);
+    const result = await decide(fetch, process.env, repo, branch, version);
     console.log(`deferred=${result.deferred}`);
     if (result.deferred) {
       console.log(`task=${result.taskId}`);
