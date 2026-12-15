@@ -37,6 +37,17 @@ The entropy, error, security and duplication patrols are no longer agent-level c
 
 `shipwright-site-docs-freshness` is not part of the default coding manifest above — its precheck (`check-site-docs-freshness.ts`) and downstream command are scoped to this one repo's own marketing site rather than being generically applicable to every agent's repo, so it isn't seeded by default. It's available to wire in per-agent as a [custom cron](./extending.md#custom-cron-jobs-for-scheduled-automation) using the schedule/prompt/preCheck documented in [`docs/site-docs-freshness.md`](./site-docs-freshness.md).
 
+## Start-up claim release
+
+When an agent pod is replaced (Recreate rollout), the in-progress run dies but its task or PR claim stays held until the stale-claim reaper frees it (about an hour, counting a skip). `agent/src/coding/startup-claim-release.ts` removes that wait: once per process, before the first `shipwright-loop` dispatch, the coding extension releases every claim this agent still holds from before the process started.
+
+- **Selection rule** (`isOrphanedClaim`): `claimedBy` is this agent's id (`SHIPWRIGHT_AGENT_ID`); a task is `in_progress` (a PR record just needs a claim); and `claimedAt` and `heartbeatAt` are both earlier than the process start time. A claim taken or heartbeated after start, and any claim held by another agent, is never touched. The record is re-read just before releasing.
+- **Lookup**: tasks via `GET /tasks?claimedBy=<agent>&status=in_progress`; PRs via `GET /prs?repo=<repo>&state=open` per scoped repo, filtered client-side (`GET /prs` has no `claimedBy` filter).
+- **Release**: `POST /tasks/{id}/release` and `POST /prs/{id}/release`. These clear only the claim fields (an `in_progress` task goes to `pending`; a PR's `reviewState` goes to `pending` unless it is `posted`/`approved`, which is kept). `skipCount`, `lastSkipReason`, `branch` and `pr` are unchanged, so a release is not a skip, and the saved `dev-task:{taskId}` session is kept so the next dispatch on this agent resumes it.
+- **Bounded and fail-soft**: the pass runs once (later ticks reuse the same result) and the first dispatch waits at most 20 seconds. Errors and timeouts are logged as `[startup-claim-release]` and never stop the agent from starting or dispatching.
+
+Out of scope: a platform shutdown hook, closing the interrupted cron-run record, and the claim TTL or reaper.
+
 ## Multi-repo scoping via `resolveScopedRepos`
 
 Docs freshness and test-readiness are no longer agent-level crons (SCR-1.5): the admin system-cron scheduler queues one task per repo. Both skills now **require** `--repo org/repo` (`/shipwright:research-docs --auto --repo org/repo`, `/shipwright:test-readiness --repo org/repo`) and print a usage message without it; there is no `repos/` scan or precheck fallback. The clone is found under `repos/` or cloned; each skill's own freshness gate still applies, so a fresh repo is a no-op. Each definition carries a `repoScope` (`all` or `selected` with a `repos` list, CRS-1.3) that narrows which repos the scheduler fans out to; see [task-store.md](./task-store.md#system-crons) and the admin system-crons settings page. Reconciliation deletes the previously seeded `shipwright-docs-freshness` and `shipwright-test-readiness` cron rows from existing coding agents.

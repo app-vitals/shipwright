@@ -63,6 +63,11 @@ import {
 import { reviewOnRequestRef } from "./review-on-request-ref.ts";
 import { reviewRetentionDaysRef } from "./review-retention-days-ref.ts";
 import {
+  buildProductionDeps as buildStartupClaimReleaseDeps,
+  releaseStartupClaims,
+  runOnceBounded,
+} from "./startup-claim-release.ts";
+import {
   HttpWorkQueueReporter,
   NoopWorkQueueReporter,
 } from "./work-queue-reporter.ts";
@@ -71,10 +76,29 @@ import {
   cleanupFinishedPrWorktrees,
 } from "./worktree-finished-pr-cleanup.ts";
 
+/** Upper bound on how long the first dispatch waits for the start-up claim release. */
+const STARTUP_CLAIM_RELEASE_TIMEOUT_MS = 20_000;
+
 export function createCodingExtension(
   ctx: AgentExtensionContext,
 ): AgentExtension<AgentConfigResponse> {
   const { config, runner, sessions, cronRunReporter, contextStamp } = ctx;
+
+  // Process start, taken before any dispatch can claim anything: a claim this
+  // agent holds from before it is an orphan of a replaced pod.
+  const startedAtMs = Date.now();
+  const agentId = config.shipwright.agentId;
+  const releaseStartupClaimsOnce = runOnceBounded(async (signal) => {
+    if (!agentId) return;
+    await releaseStartupClaims(
+      buildStartupClaimReleaseDeps({
+        agentId,
+        startedAtMs,
+        getScopedRepos: agentReposRef.get,
+      }),
+      signal,
+    );
+  }, STARTUP_CLAIM_RELEASE_TIMEOUT_MS);
 
   const workQueueReporter =
     config.shipwright.apiUrl &&
@@ -279,6 +303,9 @@ export function createCodingExtension(
     },
     classifyCronJobs: classifyCronJobsForScheduling,
     async dispatchLoop(loopCronId) {
+      // Once per process, bounded and fail-soft: orphaned claims from a
+      // replaced pod are freed before the first dispatch can see them.
+      await releaseStartupClaimsOnce();
       const orchestrator = await getLoopOrchestrator(loopCronId);
       await guardLoopTick(() => orchestrator(loopJobsRef.get()));
     },
