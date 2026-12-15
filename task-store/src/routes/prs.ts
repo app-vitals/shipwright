@@ -24,7 +24,7 @@
  *   POST   /prs/:id/complete  reviewState=posted
  *   POST   /prs/:id/patch     patchCycles++, reviewState=pending (conditionally on commitSha); optional ciFailureSignature tracks a CI-failure streak, auto-blocking at threshold
  *   POST   /prs/:id/release   unclaim → reviewState=pending
- *   POST   /prs/:id/skip      increment skipCount, auto-block at threshold
+ *   POST   /prs/:id/skip      increment skipCount (optional {reason} stored as lastSkipReason), auto-block at threshold
  *   POST   /prs/:id/skip/reset  reset skipCount back to 0; also clears blocked/blockedReason
  *                                but only when blockedReason matches the skip-auto-block pattern
  *   POST   /prs/:id/unblock   atomically clear any block + skip/CI-streak counters (409 unless blocked, 404 when missing)
@@ -105,6 +105,7 @@ import {
   ReviewPassListResponseSchema,
   ReviewPassSchema,
   SetReviewPassGithubReviewIdBodySchema,
+  SkipBodySchema,
   UpdatePrBodySchema,
 } from "../openapi-schemas.ts";
 import {
@@ -457,9 +458,13 @@ const skipRoute = createRoute({
   tags: ["PRs"],
   summary: "Record a skip — increments skipCount, auto-blocks at threshold",
   description:
-    'Increments `skipCount` and updates `lastSkippedAt` to now. When `skipCount` crosses the threshold (3), auto-sets `blocked=true` and `blockedReason="Auto-blocked after {skipCount} consecutive skips (dispatched but found nothing to do)"`. Mirrors `POST /tasks/:id/skip`. Records field-level transitions as PullRequestEvent rows.',
+    'Increments `skipCount` and updates `lastSkippedAt` to now. Optional body `{ reason: string }` is stored as `lastSkipReason` (cleared when omitted) but does not affect the streak, which is a plain increment. When `skipCount` crosses the threshold (3), auto-sets `blocked=true` and `blockedReason="Auto-blocked after {skipCount} consecutive skips: {reason}"` when a reason was given, else `"Auto-blocked after {skipCount} consecutive skips (dispatched but found nothing to do)"`. Records field-level transitions as PullRequestEvent rows.',
   request: {
     params: PrIdParamSchema,
+    body: {
+      content: { "application/json": { schema: SkipBodySchema } },
+      required: false,
+    },
   },
   responses: {
     200: {
@@ -505,7 +510,7 @@ const unblockRoute = createRoute({
   summary:
     "Unblock a blocked PR — atomically resets blocked, blockedReason, blockedHeadSha, skip tracking and the CI-failure streak",
   description:
-    "Human-driven unblock via a single conditional update (`WHERE blocked=true`) that sets `blocked=false` and resets `blockedReason`, `blockedHeadSha`, `skipCount`, `lastSkippedAt`, `consecutiveCiFailureCount` and `lastCiFailureSignature` — regardless of which mechanism set the block (unlike `POST /:id/skip/reset`, which only clears skip-mechanism blocks and leaves the CI-failure streak untouched). Resetting the CI-failure streak counter and signature means the next `POST /:id/patch` starts a fresh streak instead of re-blocking. Also unblocks every blocked task linked to the PR (same repo, `pr` and account; all tasks of a bundle) in the same transaction, inferring each destination as `POST /tasks/{id}/unblock` does (a linked task of a PR closed without merging fails the whole call with `409`). Returns `409` only if neither the PR nor any linked task is blocked (never a silent no-op). Records field-level transitions as PullRequestEvent rows.",
+    "Human-driven unblock via a single conditional update (`WHERE blocked=true`) that sets `blocked=false` and resets `blockedReason`, `blockedHeadSha`, `skipCount`, `lastSkippedAt`, `lastSkipReason`, `consecutiveCiFailureCount` and `lastCiFailureSignature` — regardless of which mechanism set the block (unlike `POST /:id/skip/reset`, which only clears skip-mechanism blocks and leaves the CI-failure streak untouched). Resetting the CI-failure streak counter and signature means the next `POST /:id/patch` starts a fresh streak instead of re-blocking. Also unblocks every blocked task linked to the PR (same repo, `pr` and account; all tasks of a bundle) in the same transaction, inferring each destination as `POST /tasks/{id}/unblock` does (a linked task of a PR closed without merging fails the whole call with `409`). Returns `409` only if neither the PR nor any linked task is blocked (never a silent no-op). Records field-level transitions as PullRequestEvent rows.",
   request: {
     params: PrIdParamSchema,
   },
@@ -1315,7 +1320,12 @@ export function createPrsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(skipRoute, async (c): Promise<any> => {
     await loadScopedPr(c);
-    const pr = await prService.recordSkip(c.req.param("id"));
+    const body = await readJson(c);
+    const reason =
+      typeof body.reason === "string" && body.reason !== ""
+        ? body.reason
+        : undefined;
+    const pr = await prService.recordSkip(c.req.param("id"), reason);
     return c.json(pr, 200);
   });
 

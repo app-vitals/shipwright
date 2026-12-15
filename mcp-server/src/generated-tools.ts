@@ -1428,6 +1428,10 @@ export const generatedTools: GeneratedTool[] = [
           type: "string",
           example: "clx0987654321",
         },
+        reason: {
+          type: "string",
+          example: "dev-task:deferred:unmet-hidden-requirement",
+        },
       },
       required: ["id"],
       additionalProperties: false,
@@ -1436,7 +1440,7 @@ export const generatedTools: GeneratedTool[] = [
     pathTemplate: "/prs/{id}/skip",
     queryParams: [],
     pathParams: ["id"],
-    hasBody: false,
+    hasBody: true,
   },
   {
     name: "prs_reset",

@@ -697,6 +697,11 @@ export const PullRequestSchema = z
       .nullable()
       .optional()
       .openapi({ example: "2026-01-02T00:00:00.000Z" }),
+    lastSkipReason: z.string().nullable().optional().openapi({
+      example: "no-progress",
+      description:
+        "Reason passed to the most recent POST /prs/:id/skip, named in the auto-block text. Informational: the PR skip streak is a plain increment, not reason-aware. Cleared by POST /prs/:id/skip/reset and POST /prs/:id/unblock.",
+    }),
     lastCiFailureSignature: z.string().nullable().optional().openapi({
       example: "npm-test-failed-foo.unit.test.ts",
       description:

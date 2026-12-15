@@ -411,6 +411,10 @@ model PullRequest {
   // agent/src/coding/loop-orchestrator.ts).
   skipCount     Int     @default(0)
   lastSkippedAt String?
+  // Reason passed to the most recent POST /prs/:id/skip, named in the
+  // auto-block text. Informational only: unlike Task.lastSkipReason it does
+  // not gate the streak (plain increment). Cleared by resetSkip()/unblock().
+  lastSkipReason String?
 
   // ─── CI-failure streak tracking (auto-block after repeated identical CI failures) ───
   // Tracks consecutive patch() calls that report the same ciFailureSignature

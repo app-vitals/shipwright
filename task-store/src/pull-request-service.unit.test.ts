@@ -941,6 +941,63 @@ describe("PullRequestService.recordSkip()", () => {
     expect(result.skipCount).toBe(3);
     expect(result.blocked).toBe(true);
   });
+
+  test("recordSkip(id, reason) stores lastSkipReason and keeps the plain increment", async () => {
+    const prisma = makeRecordSkipPrismaDouble(1);
+    const svc = new PullRequestService(prisma as never, clock);
+
+    const result = await svc.recordSkip("pr-1", "no-progress");
+
+    expect(prisma._updateCalls).toHaveLength(1);
+    const { data } = prisma._updateCalls[0];
+    expect(data.skipCount).toEqual({ increment: 1 });
+    expect(data.lastSkipReason).toBe("no-progress");
+    expect(result.skipCount).toBe(2);
+  });
+
+  test("recordSkip() without a reason stores lastSkipReason null", async () => {
+    const prisma = makeRecordSkipPrismaDouble(0);
+    const svc = new PullRequestService(prisma as never, clock);
+
+    await svc.recordSkip("pr-1");
+
+    expect(prisma._updateCalls[0].data.lastSkipReason).toBeNull();
+  });
+
+  test("a differing reason does not reset the streak (plain increment, not reason-aware)", async () => {
+    const prisma = makeRecordSkipPrismaDouble(2);
+    const svc = new PullRequestService(prisma as never, clock);
+
+    const result = await svc.recordSkip("pr-1", "other-reason");
+
+    expect(result.skipCount).toBe(3);
+    expect(result.blocked).toBe(true);
+  });
+
+  test("auto-block text names the reason when one is given", async () => {
+    const prisma = makeRecordSkipPrismaDouble(2);
+    const svc = new PullRequestService(prisma as never, clock);
+
+    const result = await svc.recordSkip("pr-1", "skip_spin:no-progress");
+
+    expect(result.blockedReason).toBe(
+      "Auto-blocked after 3 consecutive skips: skip_spin:no-progress",
+    );
+    expect(prisma._updateCalls[1].data.lastAutoBlockReason).toBe(
+      result.blockedReason,
+    );
+  });
+
+  test("auto-block text keeps the existing wording without a reason", async () => {
+    const prisma = makeRecordSkipPrismaDouble(2);
+    const svc = new PullRequestService(prisma as never, clock);
+
+    const result = await svc.recordSkip("pr-1");
+
+    expect(result.blockedReason).toBe(
+      "Auto-blocked after 3 consecutive skips (dispatched but found nothing to do)",
+    );
+  });
 });
 
 describe("PullRequestService.resetSkip()", () => {
@@ -963,6 +1020,7 @@ describe("PullRequestService.resetSkip()", () => {
     const { data } = prisma._updateCalls[0];
     expect(data.skipCount).toBe(0);
     expect(data.lastSkippedAt).toBeNull();
+    expect(data.lastSkipReason).toBeNull();
     expect(data.blocked).toBe(false);
     expect(data.blockedReason).toBeNull();
     expect(result.blocked).toBe(false);
@@ -3047,6 +3105,7 @@ describe("PullRequestService.unblock() (UBL-1.2)", () => {
       blockedHeadSha: null,
       skipCount: 0,
       lastSkippedAt: null,
+      lastSkipReason: null,
       consecutiveCiFailureCount: 0,
       lastCiFailureSignature: null,
     });

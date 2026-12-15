@@ -29,6 +29,12 @@ describe("deriveReasonCode", () => {
     expect(deriveReasonCode("post-merge ci failed")).toBe("unclassified");
   });
 
+  it("classifies a reason-bearing skip auto-block as skip_spin", () => {
+    expect(
+      deriveReasonCode("Auto-blocked after 3 consecutive skips: no-progress"),
+    ).toBe("skip_spin");
+  });
+
   it("requires the prefix, not just the substring, for prefixed rows", () => {
     expect(deriveReasonCode("note: main_red: x")).toBe("unclassified");
     expect(deriveReasonCode("Auto-blocked after 3 retries")).toBe("unclassified");

@@ -2644,7 +2644,7 @@
           "PRs"
         ],
         "summary": "Record a skip — increments skipCount, auto-blocks at threshold",
-        "description": "Increments `skipCount` and updates `lastSkippedAt` to now. When `skipCount` crosses the threshold (3), auto-sets `blocked=true` and `blockedReason=\"Auto-blocked after {skipCount} consecutive skips (dispatched but found nothing to do)\"`. Mirrors `POST /tasks/:id/skip`. Records field-level transitions as PullRequestEvent rows.",
+        "description": "Increments `skipCount` and updates `lastSkippedAt` to now. Optional body `{ reason: string }` is stored as `lastSkipReason` (cleared when omitted) but does not affect the streak, which is a plain increment. When `skipCount` crosses the threshold (3), auto-sets `blocked=true` and `blockedReason=\"Auto-blocked after {skipCount} consecutive skips: {reason}\"` when a reason was given, else `\"Auto-blocked after {skipCount} consecutive skips (dispatched but found nothing to do)\"`. Records field-level transitions as PullRequestEvent rows.",
         "parameters": [
           {
             "schema": {
@@ -2656,6 +2656,16 @@
             "in": "path"
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkipBody"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Updated PR",
@@ -2728,7 +2738,7 @@
           "PRs"
         ],
         "summary": "Unblock a blocked PR — atomically resets blocked, blockedReason, blockedHeadSha, skip tracking and the CI-failure streak",
-        "description": "Human-driven unblock via a single conditional update (`WHERE blocked=true`) that sets `blocked=false` and resets `blockedReason`, `blockedHeadSha`, `skipCount`, `lastSkippedAt`, `consecutiveCiFailureCount` and `lastCiFailureSignature` — regardless of which mechanism set the block (unlike `POST /:id/skip/reset`, which only clears skip-mechanism blocks and leaves the CI-failure streak untouched). Resetting the CI-failure streak counter and signature means the next `POST /:id/patch` starts a fresh streak instead of re-blocking. Also unblocks every blocked task linked to the PR (same repo, `pr` and account; all tasks of a bundle) in the same transaction, inferring each destination as `POST /tasks/{id}/unblock` does (a linked task of a PR closed without merging fails the whole call with `409`). Returns `409` only if neither the PR nor any linked task is blocked (never a silent no-op). Records field-level transitions as PullRequestEvent rows.",
+        "description": "Human-driven unblock via a single conditional update (`WHERE blocked=true`) that sets `blocked=false` and resets `blockedReason`, `blockedHeadSha`, `skipCount`, `lastSkippedAt`, `lastSkipReason`, `consecutiveCiFailureCount` and `lastCiFailureSignature` — regardless of which mechanism set the block (unlike `POST /:id/skip/reset`, which only clears skip-mechanism blocks and leaves the CI-failure streak untouched). Resetting the CI-failure streak counter and signature means the next `POST /:id/patch` starts a fresh streak instead of re-blocking. Also unblocks every blocked task linked to the PR (same repo, `pr` and account; all tasks of a bundle) in the same transaction, inferring each destination as `POST /tasks/{id}/unblock` does (a linked task of a PR closed without merging fails the whole call with `409`). Returns `409` only if neither the PR nor any linked task is blocked (never a silent no-op). Records field-level transitions as PullRequestEvent rows.",
         "parameters": [
           {
             "schema": {
@@ -8590,6 +8600,14 @@
               "null"
             ],
             "example": "2026-01-02T00:00:00.000Z"
+          },
+          "lastSkipReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "no-progress",
+            "description": "Reason passed to the most recent POST /prs/:id/skip, named in the auto-block text. Informational: the PR skip streak is a plain increment, not reason-aware. Cleared by POST /prs/:id/skip/reset and POST /prs/:id/unblock."
           },
           "lastCiFailureSignature": {
             "type": [
