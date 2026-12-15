@@ -132,7 +132,7 @@ const PER_PR_NAMES = [
   "PR_REVIEW_7.md",
   "pr_review_7.json",
   "pr_7_reviewer_code-reviewer.json",
-  "pr_7_reviewer_vitals-os_security.reviewer.json",
+  "pr_7_reviewer_acme_security.reviewer.json",
   "pr_7_verifier.json",
   "pr_7.diff",
   "pr_7_files.txt",
