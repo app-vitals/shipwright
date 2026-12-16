@@ -470,6 +470,7 @@ effect when `digest` is unset:
 ```yaml
 postgresql:
   image:
+    registry: docker.io              # or your mirror's registry
     repository: bitnami/postgresql
     digest: ""
     tag: "18.6.0-debian-12-rN"   # whatever concrete tag your source provides

@@ -229,11 +229,25 @@ the images without changing the chart, or bring your own database:
   alone. Only bare names (e.g., `shipwright-admin` or the whisper image
   `onerahmet/openai-whisper-asr-webservice`) receive the prefix.
 
+  The bundled PostgreSQL image defaults to the repository
+  `app-vitals/mirror/bitnami/postgresql`, so a registry override alone renders
+  `<your-mirror>/app-vitals/mirror/bitnami/postgresql@sha256:…`. If your mirror
+  holds the image under its upstream path, also set the repository (the same
+  applies when you override `postgresql.image.registry`):
+
+  ```yaml
+  postgresql:
+    image:
+      repository: bitnami/postgresql   # or the path your mirror uses
+  ```
+
 - **Override the pinned digest with an explicit tag** (e.g., if you have
   Bitnami Secure access to a concrete versioned tag, or maintain your own
   mirror with tagged builds) by clearing `postgresql.image.digest: ""` and
   setting `postgresql.image.tag` explicitly — a non-empty `tag` only takes
-  effect when `digest` is unset.
+  effect when `digest` is unset. Set `postgresql.image.registry` and
+  `postgresql.image.repository` to where that tag lives (e.g., `docker.io` and
+  `bitnami/postgresql`); the default registry is `ghcr.io`.
 
 - **Bring your own PostgreSQL:** set `postgresql.enabled=false` and point
   `externalDatabase.existingSecret` at a pre-created Kubernetes Secret holding
