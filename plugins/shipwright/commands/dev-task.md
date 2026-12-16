@@ -42,8 +42,10 @@ Work only in `worktrees/{repo-slug}-{branch-slug}`. Before creating it, run the 
 Reality Check against live git/GitHub state, regardless of task-store status. Mechanics:
 [worktree-recovery.md](../references/dev-task/worktree-recovery.md).
 
-Once the worktree exists, load the plan named by `task.source` from it (worktree, then
-`origin/docs/plan-{session}` of the session's home repo, else block). Never fetch the plan via
+Once the worktree exists, if the task has a `session` and `task.source` is a
+`planning/{session}/*.md` path, load that plan (worktree, then the home repo's
+`origin/docs/plan-{session}` branches, else block). Any other task (no session, or a non-plan
+`source` such as `docs-freshness`) has no plan: skip this. Never fetch the plan via
 `/documents/{id}`. Mechanics: "Loading the plan" in the same reference.
 
 ## Step 5: Dispatch Implementation Subagent

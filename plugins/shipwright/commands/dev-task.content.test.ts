@@ -1125,9 +1125,7 @@ describe("dev-task plan loading (credential-source-cleanup-4.1)", () => {
     expect(content).toContain("## Loading the plan");
     expect(content).toContain("`GET /sessions/{session}`");
     expect(content).toContain("homeRepo");
-    expect(content).toContain(
-      "git show origin/docs/plan-{session}:{source}",
-    );
+    expect(content).toContain("git show origin/{docs-branch}:{source}");
     expect(content).toContain("plan_source_not_found");
     expect(content.indexOf("**Worktree:**")).toBeLessThan(
       content.indexOf("**Docs branch:**"),
@@ -1135,6 +1133,29 @@ describe("dev-task plan loading (credential-source-cleanup-4.1)", () => {
     expect(content.indexOf("**Docs branch:**")).toBeLessThan(
       content.indexOf("**Neither:**"),
     );
+  });
+
+  it("only loads a plan for session tasks whose source is a planning path", () => {
+    expect(content).toContain("`planning/{session}/*.md`");
+    expect(content).toMatch(
+      /no session, or a non-plan\s+`source` such as `docs-freshness`/,
+    );
+    expect(content).toMatch(/skip this section entirely, never block them/);
+  });
+
+  it("tries the suffixed docs branches open-docs-pr.ts creates, highest first", () => {
+    expect(content).toContain("'docs/plan-{session}-*'");
+    expect(content).toMatch(/`docs\/plan-\{session\}-2`, `-3`/);
+    expect(content).toMatch(
+      /try the highest suffix first, then down to `docs\/plan-\{session\}`/,
+    );
+  });
+
+  it("uses the SHIPWRIGHT_REPO_DIR clone path for the home repo, cloning if absent", () => {
+    expect(content).toContain(
+      "clone at `${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{home-repo-slug}`; if absent, clone it there",
+    );
+    expect(content).not.toContain("repos/{home-repo-slug}");
   });
 
   it("covers cross-repo tasks", () => {
