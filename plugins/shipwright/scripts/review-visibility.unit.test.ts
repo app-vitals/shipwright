@@ -3,6 +3,7 @@ import {
   classifyPrRepo,
   classifySibling,
   decideSiblingAccess,
+  parseCrossRepository,
   type RepoLookup,
   type SiblingAccess,
 } from "./review-visibility.ts";
@@ -30,6 +31,20 @@ const CROSS: Array<[string, boolean | undefined, boolean]> = [
   ["fork", true, true],
   ["failed lookup", undefined, true],
 ];
+
+describe("parseCrossRepository", () => {
+  const CASES: Array<[string, string, boolean | undefined]> = [
+    ["true", "true", true],
+    ["false", "false", false],
+    ["empty", "", undefined],
+    ["null", "null", undefined],
+    ["uppercase TRUE", "TRUE", undefined],
+    ["garbage", "garbage", undefined],
+  ];
+  test.each(CASES)("%s", (_n, out, want) => {
+    expect(parseCrossRepository(out)).toBe(want);
+  });
+});
 
 describe("classifiers", () => {
   test.each(REPO_VIS)("PR repo %s", (_n, raw, want) => {

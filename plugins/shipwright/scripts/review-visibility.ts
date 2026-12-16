@@ -41,6 +41,11 @@ export interface RepoLookup {
   ): Promise<boolean | null | undefined>;
 }
 
+/** Parse `gh ... --jq .isCrossRepository` output; anything else is unknown. */
+export function parseCrossRepository(out: string): boolean | undefined {
+  return out === "true" ? true : out === "false" ? false : undefined;
+}
+
 const norm = (raw: string | null | undefined) => raw?.trim().toUpperCase();
 
 /** PR repo: private only when confirmed PRIVATE or INTERNAL. */
@@ -149,6 +154,6 @@ export const ghLookup: RepoLookup = {
       "--jq",
       ".isCrossRepository",
     ]);
-    return out === "true" ? true : out === "false" ? false : undefined;
+    return parseCrossRepository(out);
   },
 };
