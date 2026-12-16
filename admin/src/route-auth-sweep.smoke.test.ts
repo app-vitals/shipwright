@@ -59,7 +59,7 @@ const PUBLIC_ROUTES: PublicRoute[] = [
   ),
   pub(
     "GET",
-    "/admin/agents/:id/:section{general|automation|configuration|access|extensions}",
+    "/admin/agents/:id/:section{general|automation|environment|integrations|access|policy}",
     "requires a session; the sweep's placeholder segment does not match the section constraint, so it answers 404",
   ),
   pub("GET", "/public/tasks", "read-only public task board, repo-scoped"),
