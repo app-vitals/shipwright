@@ -191,7 +191,9 @@ for (const target of TARGETS) {
 
     it("accepts and passes statedReasons through; omitting them still succeeds", async () => {
       const { app, prCalls, taskCalls } = makeApp();
-      const statedReasons = [{ step: "shipwright:code-reviewer", reason: "skipped" }];
+      const statedReasons = [
+        { step: "shipwright:code-reviewer", reason: "skipped" },
+      ];
       const res = await post(app, `${target.base}/${target.ownId}/gate`, {
         ...MISS,
         statedReasons,

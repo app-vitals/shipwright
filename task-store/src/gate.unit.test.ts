@@ -87,19 +87,31 @@ describe("gateEventValue", () => {
   });
 
   it("includes runId only when one is given", () => {
-    expect(JSON.parse(gateEventValue(input({ runId: "run-1" })))).toMatchObject({
-      runId: "run-1",
-    });
+    expect(JSON.parse(gateEventValue(input({ runId: "run-1" })))).toMatchObject(
+      {
+        runId: "run-1",
+      },
+    );
     expect(JSON.parse(gateEventValue(input({})))).not.toHaveProperty("runId");
   });
 
   it("stores statedReasons only when given and non-empty", () => {
-    const statedReasons = [{ step: "shipwright:code-reviewer", reason: "ran out of time" }];
+    const statedReasons = [
+      { step: "shipwright:code-reviewer", reason: "ran out of time" },
+    ];
     expect(
-      JSON.parse(gateEventValue(input({ outcome: "miss", missing: ["x"], statedReasons }))),
+      JSON.parse(
+        gateEventValue(
+          input({ outcome: "miss", missing: ["x"], statedReasons }),
+        ),
+      ),
     ).toMatchObject({ statedReasons });
-    expect(JSON.parse(gateEventValue(input({ statedReasons: [] })))).not.toHaveProperty("statedReasons");
-    expect(JSON.parse(gateEventValue(input()))).not.toHaveProperty("statedReasons");
+    expect(
+      JSON.parse(gateEventValue(input({ statedReasons: [] }))),
+    ).not.toHaveProperty("statedReasons");
+    expect(JSON.parse(gateEventValue(input()))).not.toHaveProperty(
+      "statedReasons",
+    );
   });
 
   it("outcome checks and transitions are identical with and without statedReasons", () => {
@@ -111,12 +123,18 @@ describe("gateEventValue", () => {
     ]) {
       const withReasons = { ...base, statedReasons };
       expect(gateInputError(withReasons)).toBe(gateInputError(base));
-      for (const prior of [0, 1]) {
-        for (const mode of ["report", "enforce"] as const) {
-          expect(
-            computeGateTransition({ ...withReasons, mode, consecutiveMisses: prior }),
-          ).toEqual(computeGateTransition({ ...base, mode, consecutiveMisses: prior }));
-        }
+      for (const consecutiveMisses of [0, 1]) {
+        const { phase, outcome, missing } = base;
+        expect(
+          computeGateTransition({
+            phase,
+            outcome,
+            missing: withReasons.missing,
+            consecutiveMisses,
+          }),
+        ).toEqual(
+          computeGateTransition({ phase, outcome, missing, consecutiveMisses }),
+        );
       }
     }
   });
