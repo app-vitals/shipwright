@@ -73,6 +73,8 @@ export interface GateRun {
   markers: readonly string[];
   /** The dispatch's cron-run id, when one was created. */
   runId?: string;
+  /** A [silent] run whose PR record moved, i.e. it did real work. */
+  madeProgress?: boolean;
 }
 
 export interface GateRecorderDeps {
@@ -145,6 +147,8 @@ export function createGateRecorder(deps: GateRecorderDeps): GateRecorder {
           .filter((r) => r.kind === "agent")
           .map((r) => ({ subagent_type: r.name })),
         markers: run.markers,
+        // Report mode judges a silent run that worked; enforce keeps exempt.
+        silentMadeProgress: mode === "report" && run.madeProgress === true,
         configuredReviewTypes: parseReviewTypes(methodology.review),
         implementationType:
           methodology["dev-task"]?.trim() || DEFAULT_IMPLEMENTATION_TYPE,

@@ -1449,6 +1449,37 @@ export function createLoopOrchestrator(
       const { markers } = parseMarkers(runResult.result);
       const isSilent = markers.some((m) => m.type === "silent");
 
+      // Progress is read once, before the run is reported, so a [silent] run
+      // that moved the PR can be stored as completed and gate-judged as work.
+      // Only [silent] dispatches need it; a read failure leaves it falsy.
+      const skipReasonMarker = markers.find((m) => m.type === "skip-reason");
+      let madeProgress = false;
+      if (isSilent) {
+        const patchLive = patchLiveBefore.get(itemId);
+        const markerAllowsLiveState =
+          !skipReasonMarker ||
+          (skipReasonMarker.type === "skip-reason" &&
+            skipReasonMarker.reason.startsWith(
+              "patch:deferred:no-op-at-dispatch",
+            ));
+        const patchLiveAfter =
+          patchLive && markerAllowsLiveState && patchOutcome
+            ? await patchOutcome
+                .snapshot(itemId, patchLive.prAuthor)
+                .catch(() => null)
+            : null;
+        const prProgressAfter =
+          prProgressBefore && !skipReasonMarker
+            ? await snapshotPrProgress(recordId)
+            : null;
+        madeProgress = !!(patchLive?.before && patchLiveAfter
+          ? evaluatePatchOutcome(patchLive.before, patchLiveAfter).kind !==
+            "escalated"
+          : prProgressBefore &&
+            prProgressAfter &&
+            prMadeProgress(prProgressBefore, prProgressAfter));
+      }
+
       // review-dispatch-gate-3.4: record the gate outcome for review and
       // dev-task runs. Report-only and fail-soft — never alters the dispatch.
       if (gateRecorder && (phase === "review" || phase === "dev-task")) {
@@ -1459,6 +1490,7 @@ export function createLoopOrchestrator(
             recordId: itemType === "pr" ? recordId : itemId,
             telemetry: runResult.telemetry,
             runId: runId ?? undefined,
+            madeProgress: isSilent && madeProgress,
             markers: markers.flatMap((m) =>
               m.type === "silent"
                 ? ["[silent]"]
@@ -1482,7 +1514,6 @@ export function createLoopOrchestrator(
         // "command:no-work" literal. Falls back to that literal when the
         // command didn't tag a reason, leaving every other command's behavior
         // unchanged.
-        const skipReasonMarker = markers.find((m) => m.type === "skip-reason");
         const skipReason =
           skipReasonMarker?.type === "skip-reason"
             ? skipReasonMarker.reason
@@ -1494,23 +1525,39 @@ export function createLoopOrchestrator(
         // (unlike the other skip paths, e.g. a 409 pre-claim conflict) forward
         // that spend via buildTokenPayload rather than dropping it (see the
         // file's skipRun opts doc comment).
-        await cronRunReporter.skipRun(
-          loopCronId,
-          runId,
-          clock.now(),
-          skipReason,
-          {
-            ...buildTokenPayload(
-              runResult.usage,
-              runResult.modelUsage,
-              extras(runResult.telemetry),
-            ),
-            sessionId: runResult.sessionId,
-          },
-          phaseId ?? undefined,
-          itemType,
-          itemId,
-        );
+        const silentPayload = {
+          ...buildTokenPayload(
+            runResult.usage,
+            runResult.modelUsage,
+            extras(runResult.telemetry),
+          ),
+          sessionId: runResult.sessionId,
+        };
+        if (madeProgress && !skipReasonMarker) {
+          // The PR moved and no deliberate defer was tagged: the run did
+          // work, so store it as completed rather than "command:no-work".
+          await cronRunReporter.completeRun(
+            loopCronId,
+            runId,
+            clock.now(),
+            "completed",
+            silentPayload,
+            phaseId ?? undefined,
+            itemType,
+            itemId,
+          );
+        } else {
+          await cronRunReporter.skipRun(
+            loopCronId,
+            runId,
+            clock.now(),
+            skipReason,
+            silentPayload,
+            phaseId ?? undefined,
+            itemType,
+            itemId,
+          );
+        }
         // SRB-1.1: every skip-reason category now counts toward the
         // task-store's reason-aware skip-streak (recordSkip(id, reason)) —
         // the former isDeferredCategory/isSameBranchSiblingBusy exemption
@@ -1547,30 +1594,6 @@ export function createLoopOrchestrator(
         // though the head moved. Unchanged live state still records the
         // marker's reason via recordSkip below. Other markers (e.g.
         // waiting-on-author) remain deliberate defers.
-        const patchLive = patchLiveBefore.get(itemId);
-        const markerAllowsLiveState =
-          !skipReasonMarker ||
-          (skipReasonMarker.type === "skip-reason" &&
-            skipReasonMarker.reason.startsWith(
-              "patch:deferred:no-op-at-dispatch",
-            ));
-        const patchLiveAfter =
-          patchLive && markerAllowsLiveState && patchOutcome
-            ? await patchOutcome
-                .snapshot(itemId, patchLive.prAuthor)
-                .catch(() => null)
-            : null;
-        const prProgressAfter =
-          prProgressBefore && !skipReasonMarker
-            ? await snapshotPrProgress(recordId)
-            : null;
-        const madeProgress =
-          patchLive?.before && patchLiveAfter
-            ? evaluatePatchOutcome(patchLive.before, patchLiveAfter).kind !==
-              "escalated"
-            : prProgressBefore &&
-              prProgressAfter &&
-              prMadeProgress(prProgressBefore, prProgressAfter);
         if (madeProgress) {
           await callSkipTracker("resetSkip", () =>
             resetSkip(itemType, recordId),

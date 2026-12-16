@@ -35,6 +35,8 @@ export interface GateInput {
   telemetry: readonly SubagentRow[];
   /** Markers emitted in the run output, e.g. `[silent]`, `[skip-reason:x]`. */
   markers: readonly string[];
+  /** A [silent] run that made progress is judged as work, not exempt. */
+  silentMadeProgress?: boolean;
   /** Parsed review phaseMethodology types (review phase only). */
   configuredReviewTypes?: readonly string[];
   /** Configured dev-task implementation subagent type. */
@@ -99,8 +101,11 @@ export function requiredTypes(input: GateInput): string[] {
 }
 
 function exemptReason(input: GateInput): string | null {
-  if (input.markers.includes("[silent]")) return "silent";
   const skip = input.markers.find((m) => m.startsWith("[skip-reason:"));
+  if (input.markers.includes("[silent]")) {
+    if (input.silentMadeProgress && !skip) return null;
+    return "silent";
+  }
   if (skip) return skip.slice(1, -1);
   if (input.stoppedAs) return input.stoppedAs;
   if (input.taskOutcome === "blocked" || input.taskOutcome === "failed") {

@@ -86,6 +86,19 @@ describe("evaluateDispatchGate", () => {
     ).toMatchObject({ kind: "miss", missing: ["general-purpose"] });
   });
 
+  it("a silent run that made progress is judged as work, not exempt", () => {
+    const silent = ["[silent]"];
+    expect(evaluateDispatchGate(review({ markers: silent, silentMadeProgress: true })).kind).toBe("miss");
+    expect(
+      evaluateDispatchGate(
+        review({ markers: silent, silentMadeProgress: true, telemetry: rows("shipwright:code-reviewer") }),
+      ).kind,
+    ).toBe("pass");
+    expect(
+      evaluateDispatchGate(review({ markers: ["[silent]", "[skip-reason:x]"], silentMadeProgress: true })),
+    ).toEqual({ kind: "exempt", reason: "silent" });
+  });
+
   it("exempt on [silent] and skip-reason markers", () => {
     expect(evaluateDispatchGate(review({ markers: ["[silent]"] }))).toEqual({ kind: "exempt", reason: "silent" });
     expect(
