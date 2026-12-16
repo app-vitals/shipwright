@@ -687,9 +687,9 @@ describe("admin UI — phase methodology panel", () => {
     const rowFor = (phase: string) =>
       html.split("<tr>").find((r) => r.includes(`>${phase}<`)) ?? "";
     expect(rowFor("review")).toContain("tmpl-reviewer");
-    expect(rowFor("review")).toContain(">template<");
+    expect(rowFor("review")).toContain(">Template<");
     expect(rowFor("patch")).toContain("own-patcher");
-    expect(rowFor("patch")).toContain(">custom<");
+    expect(rowFor("patch")).toContain(">Custom<");
     expect(rowFor("deploy")).toContain(">disabled<");
     expect(rowFor("deploy")).not.toContain("removed-deployer");
     expect(rowFor("prd")).not.toContain("badge");
