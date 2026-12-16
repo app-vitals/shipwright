@@ -136,6 +136,7 @@ import {
   type ReasonSource,
   type StatedReason,
   type StoredCheck,
+  STEP_ID_ALIASES,
   skippedStepReason,
 } from "./dev-task-adherence-reasons.ts";
 import {
@@ -2193,6 +2194,14 @@ export class DevTaskAdherenceService {
                           command,
                           s.stepNumber,
                         ),
+                        aliases: STEP_ID_ALIASES[command]?.[s.stepNumber],
+                        // Task-level, so only for an item with a single run.
+                        docsSkipReason:
+                          command === "dev-task" &&
+                          s.stepNumber === "8.5" &&
+                          !shared
+                            ? task?.docsSkipReason
+                            : undefined,
                       },
                       {
                         checks: enrichment?.checks,

@@ -390,6 +390,63 @@ describe("stored skip reasons (adherence-reasons 4.1)", () => {
     expect(by("8.5")?.reasonSource).toBeUndefined();
   });
 
+  it("matches stated ids written in other forms, case-insensitively", async () => {
+    const svc = makeService([row("r1", "T-1", 5)], {
+      getTaskEvents: async () => [
+        gate("miss", {
+          runId: "r1",
+          missing: [
+            "shipwright:code-reviewer",
+            "shipwright:spec-compliance-reviewer",
+            "shipwright:docs-refresher",
+          ],
+          statedReasons: [
+            { step: "Step-5-Dispatch", reason: "inline build" },
+            { step: "step-6", reason: "wrong step" },
+            { step: "spec-compliance", reason: "trivial" },
+            { step: "unknown-thing", reason: "ignored" },
+          ],
+        }),
+      ],
+    });
+    const steps = (await run(svc)).itemRuns?.[0].steps ?? [];
+    const by = (n: string) => steps.find((s) => s.stepNumber === n);
+    expect(by("5")).toMatchObject({ reason: "inline build", reasonSource: "self-reported" });
+    expect(by("6.5")).toMatchObject({ reason: "trivial", reasonSource: "self-reported" });
+    expect(by("8.5")?.reason).toBe("no reason given");
+  });
+
+  it("step 8.5 shows docsSkipReason for a single run, else the stated reason, else not recorded", async () => {
+    const task = {
+      repo: "o/r",
+      startedAt: at(5).toISOString(),
+      pr: null,
+      prCreatedAt: null,
+      docsSkipReason: "no docs affected",
+    };
+    const events = (stated: object[]) => async () => [
+      gate("miss", {
+        runId: "r1",
+        missing: ["shipwright:docs-refresher"],
+        statedReasons: stated,
+      }),
+    ];
+    const s85 = async (svc: ReturnType<typeof makeService>) =>
+      ((await run(svc)).itemRuns?.[0].steps ?? []).find((s) => s.stepNumber === "8.5");
+    expect(
+      await s85(makeService([row("r1", "T-1", 5)], { getTask: async () => task, getTaskEvents: events([]) })),
+    ).toMatchObject({ reason: "no docs affected", reasonSource: "docs-skip" });
+    // Several runs: the task-level value cannot be attributed to this run.
+    expect(
+      await s85(
+        makeService([row("r1", "T-1", 5), row("r2", "T-1", 40)], {
+          getTask: async () => task,
+          getTaskEvents: events([{ step: "step-8.5-docs", reason: "stated" }]),
+        }),
+      ),
+    ).toMatchObject({ reason: "stated", reasonSource: "self-reported" });
+  });
+
   it("stated reasons never change the gate outcome or the step status", async () => {
     const mk = (statedReasons: object[]) =>
       makeService([row("r1", "T-1", 5)], {

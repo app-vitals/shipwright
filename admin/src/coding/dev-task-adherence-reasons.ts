@@ -14,7 +14,8 @@ export type ReasonSource =
   | "task-blocked"
   | "run-skip"
   | "task-skip"
-  | "self-reported";
+  | "self-reported"
+  | "docs-skip";
 
 /** Reason text of a gate miss for a step the run stated nothing about. */
 export const REASON_NO_REASON_GIVEN = "no reason given";
@@ -46,6 +47,53 @@ export function parseStatedReasons(raw: unknown): StatedReason[] {
     }
   }
   return out;
+}
+
+/**
+ * Aliases agents use for a step, besides its number, by command and step.
+ * Lower case, without the `step-` prefix. Short and fixed: an id that matches
+ * neither the number nor an alias is ignored, never guessed.
+ */
+export const STEP_ID_ALIASES: Record<string, Record<string, string[]>> = {
+  "dev-task": {
+    "5": ["implementation-dispatch", "dispatch-implementation-subagent"],
+    "6": ["simplify"],
+    "6.5": ["spec-compliance", "spec-compliance-check"],
+    "7": ["requirements-verification"],
+    "8": ["pre-ship-checks"],
+    "8.5": ["docs-refresh", "auto-refresh-docs", "docs-refresher"],
+    "9": ["push-and-pr"],
+    "9b": ["ci-gate"],
+    "10": ["update-queue", "handoff"],
+  },
+  review: {
+    "7": ["deep-review", "code-reviewer"],
+    "11b": ["mark-posted"],
+  },
+  patch: {
+    "4b": ["conflict-resolution"],
+    "5b": ["fix-dispatch"],
+    "6c": ["ci-fix-dispatch"],
+  },
+};
+
+const STEP_NUMBER_ID = /^(\d+[a-z]?(?:\.\d+[a-z]?)?)(?:-.+)?$/;
+
+/**
+ * Does a stated step id name this step? Case-insensitive; accepts the bare
+ * number, an optional `step-` prefix with an optional trailing name, and the
+ * step's fixed aliases. `step-6` is not `6.5`; `5` is not `8.5`.
+ */
+export function statedIdMatchesStep(
+  rawId: string,
+  stepNumber: string,
+  aliases: readonly string[] = [],
+): boolean {
+  const id = rawId.trim().toLowerCase().replace(/^step-/, "");
+  if (id === "") return false;
+  if (aliases.includes(id)) return true;
+  const m = STEP_NUMBER_ID.exec(id);
+  return m !== null && m[1] === stepNumber.toLowerCase();
 }
 
 export interface ReasonEntry {
@@ -85,6 +133,13 @@ export interface StepReasonInput {
   dispatchTypes?: (missing: string[]) => string[];
   /** The step is the verification (pre-ship checks) step. */
   verification?: boolean;
+  /** Aliases that name this step in a stated reason (STEP_ID_ALIASES). */
+  aliases?: readonly string[];
+  /**
+   * The task's docsSkipReason, passed only for step 8.5 and only when it can
+   * belong to this run (a single run of the item).
+   */
+  docsSkipReason?: string | null;
 }
 
 /** Reason entry for one skipped step from stored fields, in priority order. */
@@ -108,19 +163,24 @@ export function skippedStepReason(
       };
     }
   }
-  if (ctx.gate?.outcome === "miss" && step.dispatchTypes) {
-    const types = step.dispatchTypes(ctx.gate.missing ?? []);
-    if (types.length > 0) {
-      // Self-reported: labelled as such, never alters gate outcome or rates.
-      // A miss with no matching stated line reads "no reason given" (no
-      // source: nothing was reported, so there is nothing to attribute).
-      const stated = (ctx.gate.statedReasons ?? []).find(
-        (r) => r.step === step.stepNumber || types.includes(r.step),
-      );
-      if (stated) return { reason: stated.reason, source: "self-reported" };
-      return { reason: REASON_NO_REASON_GIVEN };
-    }
-  }
+  const docsSkip = step.docsSkipReason?.trim();
+  if (docsSkip) return { reason: docsSkip, source: "docs-skip" };
+  // Self-reported: labelled as such, never alters gate outcome or rates. A
+  // stated line that names this step is used for any skipped step.
+  const types =
+    ctx.gate?.outcome === "miss" && step.dispatchTypes
+      ? step.dispatchTypes(ctx.gate.missing ?? [])
+      : [];
+  const lowerTypes = types.map((t) => t.toLowerCase());
+  const stated = (ctx.gate?.statedReasons ?? []).find(
+    (r) =>
+      statedIdMatchesStep(r.step, step.stepNumber, step.aliases) ||
+      lowerTypes.includes(r.step.trim().toLowerCase()),
+  );
+  if (stated) return { reason: stated.reason, source: "self-reported" };
+  // A miss with no matching stated line reads "no reason given" (no source:
+  // nothing was reported, so there is nothing to attribute).
+  if (types.length > 0) return { reason: REASON_NO_REASON_GIVEN };
   if (ctx.blockedReason) {
     const code = ctx.blockedReasonCode ? ` [${ctx.blockedReasonCode}]` : "";
     return {
