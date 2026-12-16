@@ -110,6 +110,11 @@ import type { GeneratedTool } from "./generated-tools.ts";
  * `review-findings_list`, is excluded: it is a quality record kept off the
  * public surface.
  *
+ * adherence-reasons-3.5 added `GET /gate-events` (a paged, account-scoped
+ * list of PR gate events for the adherence summary). Its derived tool name,
+ * `gate-events_list`, is excluded: it is a quality record kept off the public
+ * surface.
+ *
  * metrics-quality-tab 4.2 added `GET /verification-checks/summary` (check
  * counts by name and status). Its derived tool name,
  * `verification-checks_summary`, is excluded.
@@ -186,6 +191,8 @@ export const EXCLUDED_TOOLS: readonly string[] = [
   "ci-results_summary",
   // review-findings: paged review-finding export list (metrics-quality-tab-6.3).
   "review-findings_list",
+  // gate-events: paged PR gate-event list (adherence-reasons-3.5).
+  "gate-events_list",
   // verification-checks: summary by check name and status (metrics-quality-tab
   // 4.2) — an aggregate read kept off the public surface.
   "verification-checks_summary",

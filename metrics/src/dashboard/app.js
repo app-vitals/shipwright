@@ -1105,7 +1105,7 @@
       if (notJudged) {
         notJudged.textContent =
           m.notJudged > 0
-            ? `${fmtInt(m.notJudged)} ${m.notJudged === 1 ? "run" : "runs"} not judged: run did not finish; no record`
+            ? `${fmtInt(m.notJudged)} ${m.notJudged === 1 ? "run" : "runs"} not judged: run did not finish, or the reviewer list at the time is not known`
             : "";
         notJudged.style.display = m.notJudged > 0 ? "" : "none";
       }

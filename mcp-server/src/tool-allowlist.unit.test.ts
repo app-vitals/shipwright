@@ -180,6 +180,19 @@ describe("CI result reads stay off the MCP surface (pipeline-friction-3.2)", () 
   });
 });
 
+describe("gate event list stays off the MCP surface (adherence-reasons-3.5)", () => {
+  it("excludes the list tool from the allowlist", () => {
+    expect(EXCLUDED_TOOLS).toContain("gate-events_list");
+    const tool = {
+      ...(generatedTools[0] as (typeof generatedTools)[number]),
+      name: "gate-events_list",
+      method: "GET",
+      pathTemplate: "/gate-events",
+    };
+    expect(allowedTools([tool])).toEqual([]);
+  });
+});
+
 describe("review finding list stays off the MCP surface (metrics-quality-tab-6.3)", () => {
   it("excludes the list tool from the allowlist", () => {
     expect(EXCLUDED_TOOLS).toContain("review-findings_list");
