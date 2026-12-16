@@ -238,7 +238,7 @@ describe("GET /admin/settings/system-crons", () => {
       `<a class="settings-nav-link" href="${PATH}" aria-current="page">System crons</a>`,
     );
     expect(html).not.toContain('href="/admin/settings/notifications"');
-    expect(html).toContain('<div class="settings-nav-label">Platform</div>');
+    expect(html).toContain('<div class="settings-nav-label">Account</div>');
     expect(html).not.toContain(
       '<div class="settings-nav-label">Personal</div>',
     );
