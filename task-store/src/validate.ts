@@ -78,3 +78,81 @@ export function specComplianceResultError(value: unknown): string | null {
   }
   return null;
 }
+
+export interface IgnoredHandoffField {
+  field: string;
+  reason: string;
+}
+
+const RESULT_SPELLINGS: Record<
+  string,
+  (typeof SPEC_COMPLIANCE_RESULTS)[number]
+> = { met: "met", partial: "partial", not_met: "not_met" };
+
+/** Maps `MET`, `Partial`, `NOT MET`, `not-met` ... to met | partial | not_met, or null. */
+function canonicalSpecResult(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  return (
+    RESULT_SPELLINGS[
+      value
+        .trim()
+        .toLowerCase()
+        .replace(/[\s-]+/g, "_")
+    ] ?? null
+  );
+}
+
+/**
+ * PATCH-only leniency for the three dev-task reporting fields
+ * (`specComplianceResult`, `ciGateResult`, `docsSkipReason`). A malformed value
+ * is removed from `body` (so the stored value is kept) and returned as
+ * `{ field, reason }`; the rest of the PATCH is applied. Inside a valid array
+ * the reviewer's own spellings of `result` are rewritten to the canonical form.
+ * An unusable value is never turned into a made-up result. `null` (clear) and
+ * absent fields are left alone.
+ */
+export function normalizeHandoffFields(
+  body: Record<string, unknown>,
+): IgnoredHandoffField[] {
+  const ignored: IgnoredHandoffField[] = [];
+  for (const f of ["ciGateResult", "docsSkipReason"] as const) {
+    const v = body[f];
+    if (v != null && typeof v !== "string") {
+      delete body[f];
+      ignored.push({ field: f, reason: `${f} must be a string or null` });
+    }
+  }
+  const spec = body.specComplianceResult;
+  if (spec != null) {
+    const shape =
+      "specComplianceResult must be an array of { criterion: string, result: 'met' | 'partial' | 'not_met' }";
+    let next: { criterion: string; result: string }[] | null = null;
+    if (Array.isArray(spec)) {
+      next = [];
+      for (const e of spec) {
+        const result =
+          typeof e === "object" && e !== null
+            ? canonicalSpecResult((e as { result?: unknown }).result)
+            : null;
+        if (
+          result === null ||
+          typeof (e as { criterion?: unknown }).criterion !== "string"
+        ) {
+          next = null;
+          break;
+        }
+        next.push({ ...(e as object), result } as {
+          criterion: string;
+          result: string;
+        });
+      }
+    }
+    if (next === null) {
+      delete body.specComplianceResult;
+      ignored.push({ field: "specComplianceResult", reason: shape });
+    } else {
+      body.specComplianceResult = next;
+    }
+  }
+  return ignored;
+}

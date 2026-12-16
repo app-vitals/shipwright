@@ -123,6 +123,13 @@ PATCH the task to `status: pr_open` with `pr`, `prCreatedAt`, `ciFixAttempts`, t
 the `DONE: {id}` handoff: a headline plus at most 3 bullets and the PR link; risk, breaking changes, and
 follow-ups are never trimmed. Format: [handoff.md](../references/dev-task/handoff.md).
 
+Shape of the three reporting fields:
+- `specComplianceResult`: a JSON array of `{criterion, result}`, `result` one of `met`, `partial`, `not_met`. Example: `[{"criterion":"PATCH accepts the field","result":"met"},{"criterion":"docs updated","result":"partial"}]`. A bare string such as `"MET"` is not accepted.
+- `ciGateResult`: a plain string (for example `passed`, `failed`, `none`).
+- `docsSkipReason`: a plain string, sent only when Step 8.5 was skipped.
+
+When the 2xx response names an `ignoredFields` entry, that field was not stored (the rest of the PATCH was applied). The run may resend that one field once in the right shape, then carries on either way. A problem with these three fields never stops the hand-off.
+
 **Proof:** `DONE: {id}` block printed after a 2xx PATCH.
 
 ## Non-retryable failures
