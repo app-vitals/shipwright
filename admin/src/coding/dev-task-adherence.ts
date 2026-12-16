@@ -130,9 +130,11 @@ import {
 import {
   didNothingReason,
   exemptRunReason,
+  parseStatedReasons,
   REASON_NOT_RECORDED,
   type ReasonEntry,
   type ReasonSource,
+  type StatedReason,
   type StoredCheck,
   skippedStepReason,
 } from "./dev-task-adherence-reasons.ts";
@@ -426,6 +428,8 @@ export interface GateMatch {
   reason?: string;
   /** Required dispatch types the gate recorded as missing. */
   missing?: string[];
+  /** Self-reported reasons the run stated for missed steps (never scored). */
+  statedReasons?: StatedReason[];
   by: "runId" | "time";
 }
 
@@ -453,6 +457,7 @@ export function matchGateEvent(
       reason?: unknown;
       runId?: unknown;
       missing?: unknown;
+      statedReasons?: unknown;
     };
     try {
       v = JSON.parse(e.newValue);
@@ -462,6 +467,7 @@ export function matchGateEvent(
     if (typeof v.outcome !== "string" || !GATE_OUTCOME_VALUES.has(v.outcome)) {
       continue;
     }
+    const statedReasons = parseStatedReasons(v.statedReasons);
     const match: GateMatch = {
       outcome: v.outcome as GateOutcomeValue,
       ...(typeof v.reason === "string" ? { reason: v.reason } : {}),
@@ -472,6 +478,7 @@ export function matchGateEvent(
             ),
           }
         : {}),
+      ...(statedReasons.length > 0 ? { statedReasons } : {}),
       by: "runId",
     };
     if (typeof v.runId === "string") {

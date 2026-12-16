@@ -264,6 +264,7 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "step",
     "step_title",
     "reason",
+    "reason_source",
   ],
 };
 

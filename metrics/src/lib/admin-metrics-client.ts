@@ -119,6 +119,8 @@ export interface AdherenceRunStep {
   status: "ran" | "skipped" | "unmeasured";
   /** Skipped steps only: the stored reason, or "not recorded". */
   reason?: string;
+  /** Where `reason` came from (e.g. "self-reported"); absent when unattributed. */
+  reasonSource?: string;
 }
 
 export interface AdherenceRunRow {

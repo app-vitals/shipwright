@@ -625,7 +625,7 @@ describe("quality adherence export group", () => {
 
 const SKIPPED_PATH = "/metrics/export/quality/adherence-skipped?preset=7d";
 const SKIPPED_HEADER =
-  "command,run_id,started_at,repo,pr_number,step,step_title,reason";
+  "command,run_id,started_at,repo,pr_number,step,step_title,reason,reason_source";
 
 function skippedApp(enabled = true, calls: unknown[] = []) {
   return buildApp(DATA.tasks, DATA.cronTasks, undefined, {
@@ -647,6 +647,13 @@ function skippedApp(enabled = true, calls: unknown[] = []) {
               title: "Docs, refresh",
               status: "skipped",
               reason: "not recorded",
+            },
+            {
+              stepNumber: "6.5",
+              title: "Spec check",
+              status: "skipped",
+              reason: "spec was trivial",
+              reasonSource: "self-reported",
             },
           ],
         },
@@ -697,8 +704,8 @@ describe("quality adherence-skipped export group", () => {
     });
     const res = await app.request(SKIPPED_PATH, { headers: await session() });
     expect(dataLines(await res.text())).toEqual([
-      "review,rv-2,2026-06-09T12:00:00.000Z,org/repo,7,7,Dispatch,not recorded",
-      "review,rv-3,2026-06-09T13:00:00.000Z,org/repo,7,7,Dispatch,not recorded",
+      "review,rv-2,2026-06-09T12:00:00.000Z,org/repo,7,7,Dispatch,not recorded,",
+      "review,rv-3,2026-06-09T13:00:00.000Z,org/repo,7,7,Dispatch,not recorded,",
     ]);
   });
 
@@ -711,7 +718,8 @@ describe("quality adherence-skipped export group", () => {
     const text = await res.text();
     expect(text.split("\r\n")[0]).toBe(SKIPPED_HEADER);
     expect(dataLines(text)).toEqual([
-      'dev-task,run-1,2026-06-09T10:00:00.000Z,org/repo,7,8.5,"Docs, refresh",not recorded',
+      'dev-task,run-1,2026-06-09T10:00:00.000Z,org/repo,7,8.5,"Docs, refresh",not recorded,',
+      "dev-task,run-1,2026-06-09T10:00:00.000Z,org/repo,7,6.5,Spec check,spec was trivial,self-reported",
     ]);
   });
 
