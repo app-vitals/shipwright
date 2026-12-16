@@ -390,6 +390,33 @@ export const TaskSchema = z
 
 export type Task = z.infer<typeof TaskSchema>;
 
+/** PATCH /tasks/:id response: the task, plus any reporting fields that were ignored. */
+export const UpdatedTaskSchema = TaskSchema.extend({
+  ignoredFields: z
+    .array(
+      z.object({
+        field: z.enum([
+          "specComplianceResult",
+          "ciGateResult",
+          "docsSkipReason",
+        ]),
+        reason: z.string(),
+      }),
+    )
+    .optional()
+    .openapi({
+      description:
+        "Present only when a reporting field (`specComplianceResult`, `ciGateResult`, `docsSkipReason`) in the PATCH was malformed. Each named field was ignored and keeps its stored value; the rest of the PATCH was applied.",
+      example: [
+        {
+          field: "specComplianceResult",
+          reason:
+            "specComplianceResult must be an array of { criterion: string, result: 'met' | 'partial' | 'not_met' }",
+        },
+      ],
+    }),
+}).openapi("UpdatedTask");
+
 // ─── PR Finding ───────────────────────────────────────────────────────────────
 // Defined ahead of PullRequestSchema so PullRequestSchema's `findings` field
 // can reference it directly (no z.lazy — there's no circular reference here,
@@ -1511,29 +1538,23 @@ export const UpdateTaskBodySchema = z
       example: "high",
       description: "`low | medium | high`; other values are rejected with 400.",
     }),
-    docsSkipReason: z.string().nullable().optional().openapi({
+    docsSkipReason: z.unknown().optional().openapi({
       example: "no docs affected",
       description:
-        "Why the dev-task docs-refresher was skipped, set at hand-off. Optional; null/omitted when it ran or was not recorded.",
+        "Why the dev-task docs-refresher was skipped, set at hand-off. Optional string (or null); null/omitted when it ran or was not recorded. On PATCH a non-string value is ignored and named in `ignoredFields`, not a 400.",
     }),
     specComplianceResult: z
-      .array(
-        z.object({
-          criterion: z.string(),
-          result: z.enum(["met", "partial", "not_met"]),
-        }),
-      )
-      .nullable()
+      .unknown()
       .optional()
       .openapi({
         example: [{ criterion: "accepts the fields", result: "met" }],
         description:
-          "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400.",
+          "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional array (or null). On PATCH a malformed value (not an array, or an entry without a string `criterion` and a `result` of met/partial/not_met in any case, e.g. `MET`, `NOT MET`) is ignored, not a 400: the stored value is kept and the field is named in `ignoredFields` on the response. Accepted spellings are stored as `met`, `partial`, `not_met`.",
       }),
-    ciGateResult: z.string().nullable().optional().openapi({
+    ciGateResult: z.unknown().optional().openapi({
       example: "passed",
       description:
-        "CI gate outcome recorded at hand-off (e.g. `passed`, `failed`, `none`). Optional free string.",
+        "CI gate outcome recorded at hand-off (e.g. `passed`, `failed`, `none`). Optional free string (string or null). On PATCH a non-string value is ignored and named in `ignoredFields`, not a 400.",
     }),
     causedByPr: z.string().nullable().optional().openapi({
       example: "org/repo#12",

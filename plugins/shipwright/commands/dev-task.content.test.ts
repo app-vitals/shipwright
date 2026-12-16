@@ -1050,6 +1050,22 @@ describe("dev-task — hand-off carries docs skip reason, spec compliance and CI
   const handoffRef = () =>
     readFileSync(join(REFERENCES_DIR, "handoff.md"), "utf-8");
 
+  it("Step 10 shows the specComplianceResult array inline and never stops the hand-off on a reporting field", () => {
+    const md = readFileSync(DEV_TASK_MD_PATH, "utf-8");
+    const step10 = md.slice(
+      md.indexOf("## Step 10:"),
+      md.indexOf("## Non-retryable failures"),
+    );
+    expect(step10).toContain('[{"criterion":');
+    expect(step10).toContain('"result":"met"');
+    expect(step10).toContain("`met`, `partial`, `not_met`");
+    expect(step10).toContain("`ignoredFields`");
+    expect(step10).toContain("resend that one field once");
+    expect(step10).toContain(
+      "A problem with these three fields never stops the hand-off.",
+    );
+  });
+
   it("Step 10 names the three fields and points at handoff.md for detail", () => {
     const step10 = readFileSync(DEV_TASK_MD_PATH, "utf-8").slice(
       readFileSync(DEV_TASK_MD_PATH, "utf-8").indexOf("## Step 10:"),

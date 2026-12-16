@@ -110,6 +110,15 @@ The MCP surface exposes `documents_list` only; `documents_create` and `documents
 
 `POST /tasks`, `POST /tasks/bulk` and `PATCH /tasks/:id` also type-check the non-string columns that the passthrough body schemas leave untyped (`assertTaskFieldTypes` in `task-store/src/routes/tasks.ts`): integer fields such as `complexity`, `skipCount` and the token counters must be an integer or `null`; `hours`, `coverageDelta` and `costUsd` a finite number or `null`; `hitl` a boolean or `null`; `acceptanceCriteria` and `dependencies` an array of strings. A mistyped value (e.g. `complexity: "S"`) is a `400` naming the field — there is no string-to-number coercion — rather than a Prisma `500`.
 
+#### Dev-task reporting fields (`specComplianceResult`, `ciGateResult`, `docsSkipReason`)
+
+These three optional fields ride the dev-task hand-off `PATCH`. `specComplianceResult` is an array of `{ criterion: string, result }` with `result` one of `met`, `partial`, `not_met`; `ciGateResult` and `docsSkipReason` are strings (or `null`, which clears).
+
+- On `PATCH /tasks/:id` a malformed value in any of the three never fails the request. The field is ignored (the stored value is kept, nothing is guessed), every other field is applied, and the `200` response carries `ignoredFields`: a list of `{ field, reason }`. The key is absent when nothing was ignored. This is so a reporting slip cannot refuse the status and PR number in the same hand-off.
+- Inside a valid `specComplianceResult` array the reviewer's own spellings of `result` (`MET`, `Partial`, `NOT MET`, any case) are stored as `met`, `partial`, `not_met`. An array with an unknown `result`, or an entry without a string `criterion`, is ignored as a whole; a bare string such as `"MET"` is ignored too.
+- `POST /tasks` and `POST /tasks/bulk` stay strict: a malformed value is a `400`. Every other field on `PATCH` is validated as before and still returns `400`, changing nothing.
+- Implemented by `normalizeHandoffFields` in `task-store/src/validate.ts`, called from the `PATCH /tasks/:id` handler before `assertTaskFieldTypes`.
+
 ### GET list query parameter validation
 
 `GET /tasks`, `GET /sessions` and `GET /documents` reject any query parameter the endpoint does not document with a `400` error, naming every unknown parameter and listing the accepted ones. This prevents typos (e.g., `?sesion=x` for `?session=x`) and stray parameters from silently widening results to the whole store. The accepted parameter set is derived from the same zod schema that generates the OpenAPI spec (`TaskListQuerySchema`, `SessionListQuerySchema`, `PlanDocumentListQuerySchema`), so the documented and validated sets cannot drift. The check is shared via the `rejectUnknownQuery()` helper in `task-store/src/lib/reject-unknown-query.ts`.

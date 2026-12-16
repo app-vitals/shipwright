@@ -123,6 +123,7 @@ import {
   TaskListQuerySchema,
   TaskListResponseSchema,
   TaskSchema,
+  UpdatedTaskSchema,
   UnblockBodySchema,
   UpdateTaskBodySchema,
   WriteAccountQuerySchema,
@@ -146,6 +147,7 @@ import {
   causedByPrError,
   isOrgRepo,
   normalizePr,
+  normalizeHandoffFields,
   specComplianceResultError,
 } from "../validate.ts";
 import { moveReasonCode } from "./reason-code-field.ts";
@@ -805,8 +807,9 @@ const updateRoute = createRoute({
   },
   responses: {
     200: {
-      description: "Updated task",
-      content: { "application/json": { schema: TaskSchema } },
+      description:
+        "Updated task; `ignoredFields` names any malformed reporting field that was ignored",
+      content: { "application/json": { schema: UpdatedTaskSchema } },
     },
     400: {
       description: "Bad request",
@@ -1608,6 +1611,9 @@ export function createTasksRoutes(
     }
     validateRepo(body.repo, agentId !== null ? repos : null);
     normalizePrField(body);
+    // A malformed reporting field never fails the hand-off: it is dropped
+    // (stored value kept) and named in the response; everything else applies.
+    const ignoredFields = normalizeHandoffFields(body);
     assertTaskFieldTypes(body);
     // Prevent agent tokens from reassigning tasks outside their ownership scope.
     // Only force-assign when the acting agent is the explicit assignee or claimedBy.
@@ -1626,7 +1632,10 @@ export function createTasksRoutes(
       task.id,
       body as Prisma.TaskUpdateInput,
     );
-    return c.json(updated, 200);
+    return c.json(
+      ignoredFields.length > 0 ? { ...updated, ignoredFields } : updated,
+      200,
+    );
   });
 
   // ─── Delete ────────────────────────────────────────────────────────────────
