@@ -128,6 +128,15 @@ describe("GET /metrics/quality/adherence", () => {
     expect((await res.json()).data.commands[0].notJudgedRuns).toBe(2);
   });
 
+  test("the panel explains the not-judged count for both causes", async () => {
+    const js = await Bun.file(
+      new URL("./dashboard/app.js", import.meta.url),
+    ).text();
+    expect(js).toContain(
+      "run did not finish, or the reviewer list at the time is not known",
+    );
+  });
+
   test("answers the 7-, 30- and 90-day presets from the recorded admin response", async () => {
     const { app, calls } = makeApp();
     for (const preset of ["7d", "30d", "90d"]) {
