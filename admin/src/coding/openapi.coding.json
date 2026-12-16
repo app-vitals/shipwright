@@ -195,11 +195,7 @@
           {
             "schema": {
               "type": "string",
-              "enum": [
-                "dev-task",
-                "patch",
-                "review"
-              ],
+              "enum": ["dev-task", "patch", "review"],
               "example": "patch",
               "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch` or `review`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion)."
             },
@@ -223,9 +219,7 @@
           {
             "schema": {
               "type": "string",
-              "enum": [
-                "all"
-              ],
+              "enum": ["all"],
               "description": "`all` adds `itemRuns` for every run in the window, in the shape the `itemId` lookup returns (one row per run; only runs sharing a session id merge). Ignored when `itemId` is set. Without `itemId`, this read also accepts a platform key (`platform.read` or `platform.ops`); every other read of this route stays admin-only."
             },
             "required": false,
@@ -424,11 +418,7 @@
           {
             "schema": {
               "type": "string",
-              "enum": [
-                "dev-task",
-                "patch",
-                "review"
-              ],
+              "enum": ["dev-task", "patch", "review"],
               "example": "patch",
               "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch` or `review`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion)."
             },
@@ -581,9 +571,7 @@
             }
           }
         },
-        "required": [
-          "phaseMethodology"
-        ]
+        "required": ["phaseMethodology"]
       },
       "AgentPhaseMethodology": {
         "type": "object",
@@ -609,18 +597,12 @@
             "example": "review"
           },
           "subagentType": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "example": "shipwright:code-reviewer"
           },
           "rowSource": {
             "type": "string",
-            "enum": [
-              "template",
-              "custom"
-            ],
+            "enum": ["template", "custom"],
             "example": "custom",
             "description": "`template` rows follow the agent template; `custom` rows are the agent's own (and tombstones)."
           },
@@ -653,9 +635,7 @@
             "example": "not found"
           }
         },
-        "required": [
-          "error"
-        ]
+        "required": ["error"]
       },
       "PhaseMethodologyWrapper": {
         "type": "object",
@@ -664,47 +644,31 @@
             "$ref": "#/components/schemas/AgentPhaseMethodology"
           }
         },
-        "required": [
-          "phaseMethodology"
-        ]
+        "required": ["phaseMethodology"]
       },
       "PutAgentPhaseMethodologyBody": {
         "type": "object",
         "properties": {
           "subagentType": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "minLength": 1,
             "example": "shipwright:code-reviewer",
             "description": "Subagent type for the phase, or null to clear. For the `review` phase only: a comma-separated list of up to 5 entries (trimmed, de-duplicated, no empty entries), each `subagent_type` or `subagent_type@model` with model `haiku`, `sonnet` or `opus`; other phases accept a single plain value with no `@model`."
           }
         },
-        "required": [
-          "subagentType"
-        ]
+        "required": ["subagentType"]
       },
       "AdherenceSummary": {
         "type": "object",
         "properties": {
           "from": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "to": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "accountId": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "commands": {
             "type": "array",
@@ -714,28 +678,17 @@
           },
           "truncated": {
             "type": "boolean",
-            "enum": [
-              true
-            ]
+            "enum": [true]
           }
         },
-        "required": [
-          "from",
-          "to",
-          "accountId",
-          "commands"
-        ]
+        "required": ["from", "to", "accountId", "commands"]
       },
       "AdherenceCommandSummary": {
         "type": "object",
         "properties": {
           "command": {
             "type": "string",
-            "enum": [
-              "dev-task",
-              "review",
-              "patch"
-            ]
+            "enum": ["dev-task", "review", "patch"]
           },
           "runs": {
             "type": "integer"
@@ -751,17 +704,10 @@
           },
           "truncated": {
             "type": "boolean",
-            "enum": [
-              true
-            ]
+            "enum": [true]
           }
         },
-        "required": [
-          "command",
-          "runs",
-          "adherentRuns",
-          "steps"
-        ]
+        "required": ["command", "runs", "adherentRuns", "steps"]
       },
       "AdherenceSummaryStep": {
         "type": "object",
@@ -774,12 +720,7 @@
           },
           "proofKind": {
             "type": "string",
-            "enum": [
-              "dispatch",
-              "apiCall",
-              "taskStoreState",
-              "unmeasured"
-            ]
+            "enum": ["dispatch", "apiCall", "taskStoreState", "unmeasured"]
           },
           "followed": {
             "type": "integer"
@@ -807,9 +748,7 @@
             "$ref": "#/components/schemas/AgentWorkQueueSnapshot"
           }
         },
-        "required": [
-          "snapshot"
-        ]
+        "required": ["snapshot"]
       },
       "AgentWorkQueueSnapshot": {
         "type": "object",
@@ -839,23 +778,14 @@
             "example": "2026-01-01T00:00:00.000Z"
           }
         },
-        "required": [
-          "id",
-          "agentId",
-          "computedAt",
-          "items",
-          "createdAt"
-        ]
+        "required": ["id", "agentId", "computedAt", "items", "createdAt"]
       },
       "RankedWorkItem": {
         "type": "object",
         "properties": {
           "type": {
             "type": "string",
-            "enum": [
-              "task",
-              "pr"
-            ],
+            "enum": ["task", "pr"],
             "example": "task"
           },
           "id": {
@@ -868,14 +798,7 @@
           },
           "phase": {
             "type": "string",
-            "enum": [
-              "dev-task",
-              "plan",
-              "command",
-              "review",
-              "patch",
-              "merge"
-            ],
+            "enum": ["dev-task", "plan", "command", "review", "patch", "merge"],
             "example": "dev-task"
           },
           "age": {
@@ -884,12 +807,7 @@
             "description": "ISO timestamp"
           }
         },
-        "required": [
-          "type",
-          "id",
-          "phase",
-          "age"
-        ]
+        "required": ["type", "id", "phase", "age"]
       },
       "PushWorkQueueSnapshotBody": {
         "type": "object",
@@ -906,10 +824,7 @@
             }
           }
         },
-        "required": [
-          "computedAt",
-          "items"
-        ]
+        "required": ["computedAt", "items"]
       }
     }
   }

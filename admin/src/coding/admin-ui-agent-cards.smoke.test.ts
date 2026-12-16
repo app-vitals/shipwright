@@ -860,7 +860,7 @@ describe("admin UI — phase methodology panel", () => {
     );
     expect(res.status).toBe(302);
     expect(res.headers.get("Location")).toBe(
-      `/admin/agents/${AGENT_ID}?error=invalid_phase`,
+      `/admin/agents/${AGENT_ID}/policy?error=invalid_phase`,
     );
     expect(upsertCalled).toBe(false);
   });
@@ -902,9 +902,7 @@ describe("admin UI — phase methodology panel", () => {
     );
     expect(post.status).toBe(302);
     const location = post.headers.get("Location") ?? "";
-    expect(location).toContain(
-      `/admin/agents/${AGENT_ID}/policy?error=`,
-    );
+    expect(location).toContain(`/admin/agents/${AGENT_ID}/policy?error=`);
 
     const page = await app.request(location, { headers });
     const html = await page.text();

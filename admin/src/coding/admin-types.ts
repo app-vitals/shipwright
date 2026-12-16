@@ -4,608 +4,626 @@
  */
 
 export interface paths {
-    "/agents/{id}/phase-methodology": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List phase-methodology overrides
-         * @description Returns every phase-methodology override configured for the agent — which subagent type handles each pipeline phase (prd, plan-session, review, patch, deploy, dev-task). A phase with no explicit override is simply absent from this list; see GET /agents/:id/config's `phaseMethodology` map for the full six-phase view with defaults filled in.
-         */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description List of phase-methodology overrides */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["PhaseMethodologyListWrapper"];
-                    };
-                };
-                /** @description Agent not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+  "/agents/{id}/phase-methodology": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/agents/{id}/phase-methodology/{phase}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
+    /**
+     * List phase-methodology overrides
+     * @description Returns every phase-methodology override configured for the agent — which subagent type handles each pipeline phase (prd, plan-session, review, patch, deploy, dev-task). A phase with no explicit override is simply absent from this list; see GET /agents/:id/config's `phaseMethodology` map for the full six-phase view with defaults filled in.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
         };
-        get?: never;
-        /**
-         * Set a phase's subagent-type override
-         * @description Upserts the `subagentType` override for one pipeline phase. Passing `subagentType: null` clears the override (the phase falls back to its default methodology). For the `review` phase only, `subagentType` may be a comma-separated list of up to 5 subagent types; each entry is `subagent_type` or `subagent_type@model` (model: haiku, sonnet or opus); entries are trimmed, identical duplicates dropped, the same type with different models rejected, and empty entries rejected. Any other phase rejects a multi-value list or an `@model` suffix with a 400. `phase` must be one of prd, plan-session, review, patch, deploy, dev-task.
-         */
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
-                    phase: "prd" | "plan-session" | "review" | "patch" | "deploy" | "dev-task";
-                };
-                cookie?: never;
-            };
-            requestBody?: {
-                content: {
-                    "application/json": components["schemas"]["PutAgentPhaseMethodologyBody"];
-                };
-            };
-            responses: {
-                /** @description Phase-methodology override upserted */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["PhaseMethodologyWrapper"];
-                    };
-                };
-                /** @description Bad request — invalid phase, or an invalid/disallowed subagentType list */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-                /** @description Agent not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-            };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description List of phase-methodology overrides */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["PhaseMethodologyListWrapper"];
+          };
         };
-        post?: never;
-        /**
-         * Remove a phase's subagent-type override
-         * @description Removes the agent's override for one pipeline phase. A template-sourced row is tombstoned (`enabled: false`, `rowSource: custom`) so a later template reconcile does not re-add it; a custom row is deleted. Returns 404 when the agent has no row for the phase.
-         */
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
-                    phase: "prd" | "plan-session" | "review" | "patch" | "deploy" | "dev-task";
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Override removed or tombstoned */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                /** @description Agent or phase override not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-            };
+        /** @description Agent not found */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
         };
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+      };
     };
-    "/agents/all/cron-runs/dev-task-adherence": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get dev-task adherence report
-         * @description Admin-only, except that `itemRuns=all` without `itemId` (the read the metrics CSV export makes) also accepts a platform key (`platform.read` or `platform.ops`). Per dev-task run, compares skill-usage subagent dispatches against the required-steps table and reports per-step ran/skipped, with per-step adherence rates overall, per variant (contextFingerprint) and per commandVariant (default vs alternate). Rates cover task-bearing runs only (dispatched against a work item); `counts` separates them from silent no-ready-task ticks. A dispatch proves a step started, not that it was done well. Each series also carries `outcomes` (DTA-8.2): PRs, mean patch/review cycles, share of tasks with 0 and 2+ patch cycles, CI first-pass rate and mean ciFixAttempts, computed over tasks whose runs all used one arm; tasks that ran in more than one commandVariant are excluded and reported as `counts.mixedTasks`. Each series also carries `cost` (DTA-9.3): mean cost per run and token totals summed from the run's model breakdown (arm series exclude mixed-arm tasks; overall keeps every run). Each series also carries `effort`: mean turns, mean duration (completedAt - startedAt, ms) and mean first-turn context tokens (baselineContextTokens), each as `{n, missing, mean}` where runs lacking a value (unrecorded turns, unfinished run, resumed run with no baseline) are excluded from the mean and counted in `missing`; merged stalled/resumed runs sum turns and duration, and arm series use the same single-arm filter as `cost`. The response also carries `abVerdict`, next to `byCommandVariant`: a default-vs-alternate verdict per metric (adherence rate, patch cycles, mean turns, mean first-turn context tokens, cost per run) over single-arm tasks. Each metric is `insufficient-data` unless both arms have at least 20 runs (and 20 contributing values for that metric) and, for the relative metrics, the default mean is nonzero (a zero baseline makes the relative change undefined); otherwise it is `regression` (significant and past the bar: adherence down 10 points, or patch cycles/turns/context/cost up 20% relative to default), `improvement` (significant, better direction) or `no-regression-detected-within-MDE`. Every metric reports the minimum detectable effect at 80% power (two-sided alpha 0.05, normal approximation; two-proportion z-test for adherence, Welch z-test on means otherwise) so a small trial cannot read as no difference; the wording never states that quality is unchanged. No LLM judge, no new data sources. With `command=patch`, each series also carries `patchGuardrails` — repeat-patch rate (patched again after a push), CI-green-after-patch rate (a proxy: patched PRs with no CI failure recorded) and mean patch cycles over single-arm PRs — and `counts.mixedPrs` reports PRs that ran in both arms. With `command=review`, each series also carries `reviewGuardrails` over single-arm PRs reviewed at least once — repeat-review rate (reviewCycles > 1), clean-first-pass-approve rate (reviewCycles == 1 and reviewState approved; a proxy, since the PR record keeps no per-review history) and mean review cycles — and `counts.mixedPrs` reports PRs that ran in both arms. Note: repeat-review rate may be confounded by the known false-positive in the unaddressed-findings gate (tracked in DTA-11.1) until that ships — a PR can show as needing re-review because of that gate, not because the review itself was wrong. For `command=dev-task` (default) and `command=review`, the report also carries `gate`: the recorded required-dispatch gate outcomes, read from the task-store gate events (task events for dev-task, PR events for review; the latest event wins) over task-bearing runs only. `gate.counts` is `{pass, miss, exempt, unrecorded}`; a run with no gate event, or whose events could not be fetched, is `unrecorded` and is never counted as pass. `gate.missRate` is miss / (pass + miss), null when that denominator is 0 (exempt and unrecorded are excluded). `gate.byPhase[]` and `gate.byAgent[]` (keyed by the cron run's agentId) carry the same `counts` and `missRate`. `gate.verifier` reports separately `ran` (the run dispatched shipwright:finding-verifier at least once), `notRan` and `multiReviewerRuns` (runs with more than one reviewer dispatch); it never changes pass or miss. The report only aggregates what the gate recorded; the required dispatch types are defined by the required-steps JSON, not here. `command=patch` carries no `gate`. With `command=review` the report also carries `postedComments` (adherence-platform 3.4): `rows[]`, one per run, scoring the review pass recorded in the task store (no GitHub request) — `comment.status` is `ran` when a pass was recorded with a verdict, by every configured reviewer, and every posted finding carries a comment id, `flagged` (in `flags[]`: `verdict`, `reviewers`, `commentId`) when the pass has gaps; the verdict-line wording, `Reviewers:` roster block and `Risk:` line live only in the posted body and read `unmeasured` — plus `reviewers[]` (type, model from run telemetry, dispatched, posted findings naming the reviewer) and `findingCount` (posted findings); `summary` counts posted and adherent runs and flags per check. Runs with no recorded review pass are `posted: false` with `comment.status` `unmeasured`. Optional `from`/`to` ISO datetime params bound startedAt. Optional `command` (`dev-task` default, `patch` or `review`) selects which phase to score: review runs are scored against the review required-steps table (Step 7 reviewer dispatch and Step 11b PR-record completion measured, other steps unmeasured); patch runs are scored against the patch required-steps table (lane-agnostic first cut; fix dispatch and PR-record push proof measured, other steps unmeasured) and grouped by commandVariant, with `command` echoed in the response.
-         */
-        get: {
-            parameters: {
-                query?: {
-                    from?: string;
-                    to?: string;
-                    /** @description Command to score by phase: `dev-task` (default; output unchanged), `patch` or `review`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion). */
-                    command?: "dev-task" | "patch" | "review";
-                    /** @description Task id or PR record id. Limits the report to that item's runs and adds `itemRuns`: one row per run, oldest first, covering dev-task, review and patch runs unless `command` is set (then only that command's rows). Runs merge into one row only when they share a session id (a stalled run and its resume); separate review passes, patch runs, or a re-run in a new session each get their own row with their own `runId`, `startedAt`, `steps` and gate match. A step proven by the task or PR record as a whole (verification checks, PR-record completion) cannot be tied to one run, so on an item with several rows it reads `unmeasured`, never `skipped`. The rates, counts and gate totals still merge every run of an item as before. Rows are shaped as follows: with `runId`, `command`, `startedAt`, `pr` when known, `state` (`counted`, `did nothing` or `exempt`), the required `steps` (`ran`, `skipped` or `unmeasured`; a skipped step carries a `reason`, `not recorded` when none is stored) and, for did-nothing and exempt runs, the stored `reason`. Did-nothing runs come from a separate read and are not counted in any rate; an exempt run is a scored run whose gate record is exempt, keeps its `steps` and is counted in the rates as before. */
-                    itemId?: string;
-                    /** @description `all` adds `itemRuns` for every run in the window, in the shape the `itemId` lookup returns (one row per run; only runs sharing a session id merge). Ignored when `itemId` is set. Without `itemId`, this read also accepts a platform key (`platform.read` or `platform.ops`); every other read of this route stays admin-only. */
-                    itemRuns?: "all";
-                    /** @description Only runs of this account's agents, and task-store reads narrowed to it. Omitted = every account. */
-                    accountId?: string;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Dev-task adherence report */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            [key: string]: unknown;
-                        };
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-                /** @description Forbidden — requires admin scope */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-                /** @description Adherence reporting not configured */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/agents/{id}/phase-methodology/{phase}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/agents/all/cron-runs/adherence-summary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
+    get?: never;
+    /**
+     * Set a phase's subagent-type override
+     * @description Upserts the `subagentType` override for one pipeline phase. Passing `subagentType: null` clears the override (the phase falls back to its default methodology). For the `review` phase only, `subagentType` may be a comma-separated list of up to 5 subagent types; each entry is `subagent_type` or `subagent_type@model` (model: haiku, sonnet or opus); entries are trimmed, identical duplicates dropped, the same type with different models rejected, and empty entries rejected. Any other phase rejects a multi-value list or an `@model` suffix with a 400. `phase` must be one of prd, plan-session, review, patch, deploy, dev-task.
+     */
+    put: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+          phase:
+            | "prd"
+            | "plan-session"
+            | "review"
+            | "patch"
+            | "deploy"
+            | "dev-task";
         };
-        /**
-         * Get the summarised, account-scoped adherence report
-         * @description Per command (dev-task, review, patch): `runs` judged (task-bearing runs started in the window), `adherentRuns` (runs that followed every measured, mandatory step) and, per required step, `title`, `proofKind` (dispatch, apiCall, taskStoreState or unmeasured) and the counts `followed`, `skipped` and `unmeasured` (runs where the step could not be measured). Returns no per-run rows; the detailed per-run report stays on GET /agents/all/cron-runs/dev-task-adherence. The window's task-store facts are read once per command in bulk, so the request count does not grow with the number of runs; `truncated: true` is set when that read hit its page cap and some runs were scored unenriched. Authorisation: an account caller is held to their own account (a request for another account is refused with 403); a platform admin may ask for any account, or every account by omitting `accountId`; the metrics service key (platform.read) is accepted and is trusted to pass the viewer's account. A dispatch proves a step started, not that it was done well. Not on the MCP allowlist.
-         */
-        get: {
-            parameters: {
-                query?: {
-                    /** @description Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account. */
-                    accountId?: string;
-                    /** @description Inclusive start of the window (bounds run startedAt). */
-                    from?: string;
-                    /** @description Exclusive end of the window. */
-                    to?: string;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Summarised adherence per command */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AdherenceSummary"];
-                    };
-                };
-                /** @description Bad request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-                /** @description Forbidden — the account is not one the caller may see */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-                /** @description Adherence reporting not configured */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-            };
+        cookie?: never;
+      };
+      requestBody?: {
+        content: {
+          "application/json": components["schemas"]["PutAgentPhaseMethodologyBody"];
         };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+      };
+      responses: {
+        /** @description Phase-methodology override upserted */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["PhaseMethodologyWrapper"];
+          };
+        };
+        /** @description Bad request — invalid phase, or an invalid/disallowed subagentType list */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Agent not found */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
     };
-    "/agents/{id}/dev-task-adherence": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
+    post?: never;
+    /**
+     * Remove a phase's subagent-type override
+     * @description Removes the agent's override for one pipeline phase. A template-sourced row is tombstoned (`enabled: false`, `rowSource: custom`) so a later template reconcile does not re-add it; a custom row is deleted. Returns 404 when the agent has no row for the phase.
+     */
+    delete: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+          phase:
+            | "prd"
+            | "plan-session"
+            | "review"
+            | "patch"
+            | "deploy"
+            | "dev-task";
         };
-        /**
-         * Get this agent's dev-task adherence report
-         * @description Self-serve variant of the fleet-wide dev-task adherence report, scoped to the agent in the path. Access is gated by the generic agent-route auth (an agent's own bearer token, an admin, or a member session) — no admin scope required. Same report shape and optional `from`/`to`/`command` params as GET /agents/all/cron-runs/dev-task-adherence.
-         */
-        get: {
-            parameters: {
-                query?: {
-                    from?: string;
-                    to?: string;
-                    /** @description Command to score by phase: `dev-task` (default; output unchanged), `patch` or `review`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion). */
-                    command?: "dev-task" | "patch" | "review";
-                };
-                header?: never;
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Dev-task adherence report for this agent's runs only */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            [key: string]: unknown;
-                        };
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-                /** @description Adherence reporting not configured */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-            };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Override removed or tombstoned */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
         };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+        /** @description Agent or phase override not found */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
     };
-    "/agents/{id}/work-queue": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get the latest work-queue snapshot
-         * @description Returns the most recently pushed work-queue snapshot, or 404 if the agent has never pushed one.
-         */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Latest work-queue snapshot */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["WorkQueueSnapshotWrapper"];
-                    };
-                };
-                /** @description No snapshot pushed yet */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        /**
-         * Push a work-queue snapshot
-         * @description Upserts the agent's single ranked work-queue snapshot (tasks/PRs across pipeline phases), overwriting any prior snapshot — there is no history.
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: {
-                content: {
-                    "application/json": components["schemas"]["PushWorkQueueSnapshotBody"];
-                };
-            };
-            responses: {
-                /** @description Snapshot upserted (overwrites any prior snapshot for this agent) */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["WorkQueueSnapshotWrapper"];
-                    };
-                };
-                /** @description Bad request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/agents/all/cron-runs/dev-task-adherence": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
+    /**
+     * Get dev-task adherence report
+     * @description Admin-only, except that `itemRuns=all` without `itemId` (the read the metrics CSV export makes) also accepts a platform key (`platform.read` or `platform.ops`). Per dev-task run, compares skill-usage subagent dispatches against the required-steps table and reports per-step ran/skipped, with per-step adherence rates overall, per variant (contextFingerprint) and per commandVariant (default vs alternate). Rates cover task-bearing runs only (dispatched against a work item); `counts` separates them from silent no-ready-task ticks. A dispatch proves a step started, not that it was done well. Each series also carries `outcomes` (DTA-8.2): PRs, mean patch/review cycles, share of tasks with 0 and 2+ patch cycles, CI first-pass rate and mean ciFixAttempts, computed over tasks whose runs all used one arm; tasks that ran in more than one commandVariant are excluded and reported as `counts.mixedTasks`. Each series also carries `cost` (DTA-9.3): mean cost per run and token totals summed from the run's model breakdown (arm series exclude mixed-arm tasks; overall keeps every run). Each series also carries `effort`: mean turns, mean duration (completedAt - startedAt, ms) and mean first-turn context tokens (baselineContextTokens), each as `{n, missing, mean}` where runs lacking a value (unrecorded turns, unfinished run, resumed run with no baseline) are excluded from the mean and counted in `missing`; merged stalled/resumed runs sum turns and duration, and arm series use the same single-arm filter as `cost`. The response also carries `abVerdict`, next to `byCommandVariant`: a default-vs-alternate verdict per metric (adherence rate, patch cycles, mean turns, mean first-turn context tokens, cost per run) over single-arm tasks. Each metric is `insufficient-data` unless both arms have at least 20 runs (and 20 contributing values for that metric) and, for the relative metrics, the default mean is nonzero (a zero baseline makes the relative change undefined); otherwise it is `regression` (significant and past the bar: adherence down 10 points, or patch cycles/turns/context/cost up 20% relative to default), `improvement` (significant, better direction) or `no-regression-detected-within-MDE`. Every metric reports the minimum detectable effect at 80% power (two-sided alpha 0.05, normal approximation; two-proportion z-test for adherence, Welch z-test on means otherwise) so a small trial cannot read as no difference; the wording never states that quality is unchanged. No LLM judge, no new data sources. With `command=patch`, each series also carries `patchGuardrails` — repeat-patch rate (patched again after a push), CI-green-after-patch rate (a proxy: patched PRs with no CI failure recorded) and mean patch cycles over single-arm PRs — and `counts.mixedPrs` reports PRs that ran in both arms. With `command=review`, each series also carries `reviewGuardrails` over single-arm PRs reviewed at least once — repeat-review rate (reviewCycles > 1), clean-first-pass-approve rate (reviewCycles == 1 and reviewState approved; a proxy, since the PR record keeps no per-review history) and mean review cycles — and `counts.mixedPrs` reports PRs that ran in both arms. Note: repeat-review rate may be confounded by the known false-positive in the unaddressed-findings gate (tracked in DTA-11.1) until that ships — a PR can show as needing re-review because of that gate, not because the review itself was wrong. For `command=dev-task` (default) and `command=review`, the report also carries `gate`: the recorded required-dispatch gate outcomes, read from the task-store gate events (task events for dev-task, PR events for review; the latest event wins) over task-bearing runs only. `gate.counts` is `{pass, miss, exempt, unrecorded}`; a run with no gate event, or whose events could not be fetched, is `unrecorded` and is never counted as pass. `gate.missRate` is miss / (pass + miss), null when that denominator is 0 (exempt and unrecorded are excluded). `gate.byPhase[]` and `gate.byAgent[]` (keyed by the cron run's agentId) carry the same `counts` and `missRate`. `gate.verifier` reports separately `ran` (the run dispatched shipwright:finding-verifier at least once), `notRan` and `multiReviewerRuns` (runs with more than one reviewer dispatch); it never changes pass or miss. The report only aggregates what the gate recorded; the required dispatch types are defined by the required-steps JSON, not here. `command=patch` carries no `gate`. With `command=review` the report also carries `postedComments` (adherence-platform 3.4): `rows[]`, one per run, scoring the review pass recorded in the task store (no GitHub request) — `comment.status` is `ran` when a pass was recorded with a verdict, by every configured reviewer, and every posted finding carries a comment id, `flagged` (in `flags[]`: `verdict`, `reviewers`, `commentId`) when the pass has gaps; the verdict-line wording, `Reviewers:` roster block and `Risk:` line live only in the posted body and read `unmeasured` — plus `reviewers[]` (type, model from run telemetry, dispatched, posted findings naming the reviewer) and `findingCount` (posted findings); `summary` counts posted and adherent runs and flags per check. Runs with no recorded review pass are `posted: false` with `comment.status` `unmeasured`. Optional `from`/`to` ISO datetime params bound startedAt. Optional `command` (`dev-task` default, `patch` or `review`) selects which phase to score: review runs are scored against the review required-steps table (Step 7 reviewer dispatch and Step 11b PR-record completion measured, other steps unmeasured); patch runs are scored against the patch required-steps table (lane-agnostic first cut; fix dispatch and PR-record push proof measured, other steps unmeasured) and grouped by commandVariant, with `command` echoed in the response.
+     */
+    get: {
+      parameters: {
+        query?: {
+          from?: string;
+          to?: string;
+          /** @description Command to score by phase: `dev-task` (default; output unchanged), `patch` or `review`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion). */
+          command?: "dev-task" | "patch" | "review";
+          /** @description Task id or PR record id. Limits the report to that item's runs and adds `itemRuns`: one row per run, oldest first, covering dev-task, review and patch runs unless `command` is set (then only that command's rows). Runs merge into one row only when they share a session id (a stalled run and its resume); separate review passes, patch runs, or a re-run in a new session each get their own row with their own `runId`, `startedAt`, `steps` and gate match. A step proven by the task or PR record as a whole (verification checks, PR-record completion) cannot be tied to one run, so on an item with several rows it reads `unmeasured`, never `skipped`. The rates, counts and gate totals still merge every run of an item as before. Rows are shaped as follows: with `runId`, `command`, `startedAt`, `pr` when known, `state` (`counted`, `did nothing` or `exempt`), the required `steps` (`ran`, `skipped` or `unmeasured`; a skipped step carries a `reason`, `not recorded` when none is stored) and, for did-nothing and exempt runs, the stored `reason`. Did-nothing runs come from a separate read and are not counted in any rate; an exempt run is a scored run whose gate record is exempt, keeps its `steps` and is counted in the rates as before. */
+          itemId?: string;
+          /** @description `all` adds `itemRuns` for every run in the window, in the shape the `itemId` lookup returns (one row per run; only runs sharing a session id merge). Ignored when `itemId` is set. Without `itemId`, this read also accepts a platform key (`platform.read` or `platform.ops`); every other read of this route stays admin-only. */
+          itemRuns?: "all";
+          /** @description Only runs of this account's agents, and task-store reads narrowed to it. Omitted = every account. */
+          accountId?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Dev-task adherence report */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              [key: string]: unknown;
+            };
+          };
+        };
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Forbidden — requires admin scope */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Adherence reporting not configured */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/agents/all/cron-runs/adherence-summary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get the summarised, account-scoped adherence report
+     * @description Per command (dev-task, review, patch): `runs` judged (task-bearing runs started in the window), `adherentRuns` (runs that followed every measured, mandatory step) and, per required step, `title`, `proofKind` (dispatch, apiCall, taskStoreState or unmeasured) and the counts `followed`, `skipped` and `unmeasured` (runs where the step could not be measured). Returns no per-run rows; the detailed per-run report stays on GET /agents/all/cron-runs/dev-task-adherence. The window's task-store facts are read once per command in bulk, so the request count does not grow with the number of runs; `truncated: true` is set when that read hit its page cap and some runs were scored unenriched. Authorisation: an account caller is held to their own account (a request for another account is refused with 403); a platform admin may ask for any account, or every account by omitting `accountId`; the metrics service key (platform.read) is accepted and is trusted to pass the viewer's account. A dispatch proves a step started, not that it was done well. Not on the MCP allowlist.
+     */
+    get: {
+      parameters: {
+        query?: {
+          /** @description Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account. */
+          accountId?: string;
+          /** @description Inclusive start of the window (bounds run startedAt). */
+          from?: string;
+          /** @description Exclusive end of the window. */
+          to?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Summarised adherence per command */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AdherenceSummary"];
+          };
+        };
+        /** @description Bad request */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Forbidden — the account is not one the caller may see */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Adherence reporting not configured */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/agents/{id}/dev-task-adherence": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get this agent's dev-task adherence report
+     * @description Self-serve variant of the fleet-wide dev-task adherence report, scoped to the agent in the path. Access is gated by the generic agent-route auth (an agent's own bearer token, an admin, or a member session) — no admin scope required. Same report shape and optional `from`/`to`/`command` params as GET /agents/all/cron-runs/dev-task-adherence.
+     */
+    get: {
+      parameters: {
+        query?: {
+          from?: string;
+          to?: string;
+          /** @description Command to score by phase: `dev-task` (default; output unchanged), `patch` or `review`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion). */
+          command?: "dev-task" | "patch" | "review";
+        };
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Dev-task adherence report for this agent's runs only */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              [key: string]: unknown;
+            };
+          };
+        };
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Adherence reporting not configured */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/agents/{id}/work-queue": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get the latest work-queue snapshot
+     * @description Returns the most recently pushed work-queue snapshot, or 404 if the agent has never pushed one.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Latest work-queue snapshot */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["WorkQueueSnapshotWrapper"];
+          };
+        };
+        /** @description No snapshot pushed yet */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    /**
+     * Push a work-queue snapshot
+     * @description Upserts the agent's single ranked work-queue snapshot (tasks/PRs across pipeline phases), overwriting any prior snapshot — there is no history.
+     */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: {
+        content: {
+          "application/json": components["schemas"]["PushWorkQueueSnapshotBody"];
+        };
+      };
+      responses: {
+        /** @description Snapshot upserted (overwrites any prior snapshot for this agent) */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["WorkQueueSnapshotWrapper"];
+          };
+        };
+        /** @description Bad request */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
-    schemas: {
-        PhaseMethodologyListWrapper: {
-            phaseMethodology: components["schemas"]["AgentPhaseMethodology"][];
-        };
-        AgentPhaseMethodology: {
-            /** @example clx1234567890 */
-            id: string;
-            /** @example clx1234567890 */
-            agentId: string;
-            /**
-             * @example review
-             * @enum {string}
-             */
-            phase: "prd" | "plan-session" | "review" | "patch" | "deploy" | "dev-task";
-            /** @example shipwright:code-reviewer */
-            subagentType: string | null;
-            /**
-             * @description `template` rows follow the agent template; `custom` rows are the agent's own (and tombstones).
-             * @example custom
-             * @enum {string}
-             */
-            rowSource: "template" | "custom";
-            /**
-             * @description false marks a tombstone: a removed template row that reconciles must not re-add.
-             * @example true
-             */
-            enabled: boolean;
-            /**
-             * Format: date-time
-             * @example 2026-01-01T00:00:00.000Z
-             */
-            updatedAt: string;
-        };
-        Error: {
-            /** @example not found */
-            error: string;
-        };
-        PhaseMethodologyWrapper: {
-            phaseMethodology: components["schemas"]["AgentPhaseMethodology"];
-        };
-        PutAgentPhaseMethodologyBody: {
-            /**
-             * @description Subagent type for the phase, or null to clear. For the `review` phase only: a comma-separated list of up to 5 entries (trimmed, de-duplicated, no empty entries), each `subagent_type` or `subagent_type@model` with model `haiku`, `sonnet` or `opus`; other phases accept a single plain value with no `@model`.
-             * @example shipwright:code-reviewer
-             */
-            subagentType: string | null;
-        };
-        AdherenceSummary: {
-            from: string | null;
-            to: string | null;
-            accountId: string | null;
-            commands: components["schemas"]["AdherenceCommandSummary"][];
-            /** @enum {boolean} */
-            truncated?: true;
-        };
-        AdherenceCommandSummary: {
-            /** @enum {string} */
-            command: "dev-task" | "review" | "patch";
-            runs: number;
-            adherentRuns: number;
-            steps: components["schemas"]["AdherenceSummaryStep"][];
-            /** @enum {boolean} */
-            truncated?: true;
-        };
-        AdherenceSummaryStep: {
-            stepNumber: string;
-            title: string;
-            /** @enum {string} */
-            proofKind: "dispatch" | "apiCall" | "taskStoreState" | "unmeasured";
-            followed: number;
-            skipped: number;
-            unmeasured: number;
-        };
-        WorkQueueSnapshotWrapper: {
-            snapshot: components["schemas"]["AgentWorkQueueSnapshot"];
-        };
-        AgentWorkQueueSnapshot: {
-            /** @example clx1234567890 */
-            id: string;
-            /** @example clx1234567890 */
-            agentId: string;
-            /**
-             * Format: date-time
-             * @example 2026-01-01T00:00:00.000Z
-             */
-            computedAt: string;
-            items: components["schemas"]["RankedWorkItem"][];
-            /**
-             * Format: date-time
-             * @example 2026-01-01T00:00:00.000Z
-             */
-            createdAt: string;
-        };
-        RankedWorkItem: {
-            /**
-             * @example task
-             * @enum {string}
-             */
-            type: "task" | "pr";
-            /** @example WLS-2.2 */
-            id: string;
-            /** @example Add work queue snapshot endpoints */
-            title?: string;
-            /**
-             * @example dev-task
-             * @enum {string}
-             */
-            phase: "dev-task" | "plan" | "command" | "review" | "patch" | "merge";
-            /**
-             * @description ISO timestamp
-             * @example 2026-01-01T00:00:00.000Z
-             */
-            age: string;
-        };
-        PushWorkQueueSnapshotBody: {
-            /**
-             * Format: date-time
-             * @example 2026-01-01T00:00:00.000Z
-             */
-            computedAt: string;
-            items: components["schemas"]["RankedWorkItem"][];
-        };
+  schemas: {
+    PhaseMethodologyListWrapper: {
+      phaseMethodology: components["schemas"]["AgentPhaseMethodology"][];
     };
-    responses: never;
-    parameters: never;
-    requestBodies: never;
-    headers: never;
-    pathItems: never;
+    AgentPhaseMethodology: {
+      /** @example clx1234567890 */
+      id: string;
+      /** @example clx1234567890 */
+      agentId: string;
+      /**
+       * @example review
+       * @enum {string}
+       */
+      phase:
+        | "prd"
+        | "plan-session"
+        | "review"
+        | "patch"
+        | "deploy"
+        | "dev-task";
+      /** @example shipwright:code-reviewer */
+      subagentType: string | null;
+      /**
+       * @description `template` rows follow the agent template; `custom` rows are the agent's own (and tombstones).
+       * @example custom
+       * @enum {string}
+       */
+      rowSource: "template" | "custom";
+      /**
+       * @description false marks a tombstone: a removed template row that reconciles must not re-add.
+       * @example true
+       */
+      enabled: boolean;
+      /**
+       * Format: date-time
+       * @example 2026-01-01T00:00:00.000Z
+       */
+      updatedAt: string;
+    };
+    Error: {
+      /** @example not found */
+      error: string;
+    };
+    PhaseMethodologyWrapper: {
+      phaseMethodology: components["schemas"]["AgentPhaseMethodology"];
+    };
+    PutAgentPhaseMethodologyBody: {
+      /**
+       * @description Subagent type for the phase, or null to clear. For the `review` phase only: a comma-separated list of up to 5 entries (trimmed, de-duplicated, no empty entries), each `subagent_type` or `subagent_type@model` with model `haiku`, `sonnet` or `opus`; other phases accept a single plain value with no `@model`.
+       * @example shipwright:code-reviewer
+       */
+      subagentType: string | null;
+    };
+    AdherenceSummary: {
+      from: string | null;
+      to: string | null;
+      accountId: string | null;
+      commands: components["schemas"]["AdherenceCommandSummary"][];
+      /** @enum {boolean} */
+      truncated?: true;
+    };
+    AdherenceCommandSummary: {
+      /** @enum {string} */
+      command: "dev-task" | "review" | "patch";
+      runs: number;
+      adherentRuns: number;
+      steps: components["schemas"]["AdherenceSummaryStep"][];
+      /** @enum {boolean} */
+      truncated?: true;
+    };
+    AdherenceSummaryStep: {
+      stepNumber: string;
+      title: string;
+      /** @enum {string} */
+      proofKind: "dispatch" | "apiCall" | "taskStoreState" | "unmeasured";
+      followed: number;
+      skipped: number;
+      unmeasured: number;
+    };
+    WorkQueueSnapshotWrapper: {
+      snapshot: components["schemas"]["AgentWorkQueueSnapshot"];
+    };
+    AgentWorkQueueSnapshot: {
+      /** @example clx1234567890 */
+      id: string;
+      /** @example clx1234567890 */
+      agentId: string;
+      /**
+       * Format: date-time
+       * @example 2026-01-01T00:00:00.000Z
+       */
+      computedAt: string;
+      items: components["schemas"]["RankedWorkItem"][];
+      /**
+       * Format: date-time
+       * @example 2026-01-01T00:00:00.000Z
+       */
+      createdAt: string;
+    };
+    RankedWorkItem: {
+      /**
+       * @example task
+       * @enum {string}
+       */
+      type: "task" | "pr";
+      /** @example WLS-2.2 */
+      id: string;
+      /** @example Add work queue snapshot endpoints */
+      title?: string;
+      /**
+       * @example dev-task
+       * @enum {string}
+       */
+      phase: "dev-task" | "plan" | "command" | "review" | "patch" | "merge";
+      /**
+       * @description ISO timestamp
+       * @example 2026-01-01T00:00:00.000Z
+       */
+      age: string;
+    };
+    PushWorkQueueSnapshotBody: {
+      /**
+       * Format: date-time
+       * @example 2026-01-01T00:00:00.000Z
+       */
+      computedAt: string;
+      items: components["schemas"]["RankedWorkItem"][];
+    };
+  };
+  responses: never;
+  parameters: never;
+  requestBodies: never;
+  headers: never;
+  pathItems: never;
 }
 export type $defs = Record<string, never>;
 export type operations = Record<string, never>;

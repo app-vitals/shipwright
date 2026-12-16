@@ -700,7 +700,10 @@ export function createCodingAdminUIApp(
         return new Response("Forbidden", { status: 403 });
       }
       if (!(AGENT_PHASES as readonly string[]).includes(phase)) {
-        return c.redirect(`/admin/agents/${agentId}/policy?error=invalid_phase`, 302);
+        return c.redirect(
+          `/admin/agents/${agentId}/policy?error=invalid_phase`,
+          302,
+        );
       }
       let subagentType: string | null = null;
       try {
