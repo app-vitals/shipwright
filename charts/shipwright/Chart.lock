@@ -4,15 +4,15 @@ dependencies:
   version: 0.6.0
 - name: postgresql
   repository: oci://registry-1.docker.io/bitnamicharts
-  version: 18.12.30
+  version: 18.12.34
 - name: ingress-nginx
   repository: https://kubernetes.github.io/ingress-nginx
   version: 4.15.1
 - name: traefik
   repository: https://traefik.github.io/charts
-  version: 43.0.0
+  version: 43.3.0
 - name: cert-manager
   repository: https://charts.jetstack.io
   version: v1.21.3
-digest: sha256:745b405c0b521443ff8032d80836fff169363c306b94f00557cd32c88b2ddd37
-generated: "2026-12-12T20:38:20.344243933Z"
+digest: sha256:80277599b0d9992d7d13a1c261490bf25915efbddc65488d55227bf75de54788
+generated: "2026-12-16T15:06:39.778816552Z"
