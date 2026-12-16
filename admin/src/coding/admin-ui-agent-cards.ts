@@ -44,7 +44,7 @@ function plural(n: number, noun: string): string {
 /**
  * Renders the "GitHub Installations" card on the agent's General tab as a
  * one-line summary (App count, installation count, stale flag) linking to the
- * Access tab, where the per-App installations live. Returns "" when there is
+ * Access & identity tab, where the per-App installations live. Returns "" when there is
  * no snapshot. Read-only: admin never calls GitHub or the agent for this.
  */
 export function renderGitHubInstallationsCard(
@@ -75,7 +75,7 @@ export function renderGitHubInstallationsCard(
   return `<div class="card" id="github-installations" style="margin-bottom:16px">
       <div class="card-title">GitHub Installations</div>
       ${staleHtml}
-      <div style="font-size:13px">${escapeHtml(summary)} · <a href="${escapeHtml(href)}">View on Access tab</a></div>
+      <div style="font-size:13px">${escapeHtml(summary)} · <a href="${escapeHtml(href)}">View on Access &amp; identity</a></div>
       <div style="font-size:11px;color:var(--vos-text-faint, #9ca3af);margin-top:8px">Reported ${escapeHtml(fmt)}</div>
     </div>`;
 }
@@ -237,7 +237,7 @@ export function codingAgentDetailCards(
     },
     {
       name: "phase-methodology",
-      placement: "configuration",
+      placement: "policy",
       render: async (ctx) => {
         const phaseMethodology =
           await deps.agentPhaseMethodologyService.listAll(ctx.agentId);

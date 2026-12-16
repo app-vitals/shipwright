@@ -1302,16 +1302,30 @@ describe("review adherence (DTA-10.2)", () => {
 
   it("falls back to shipwright:code-reviewer when no reviewers are configured", () => {
     for (const cfg of [undefined, null, "", " , "]) {
-      expect(status(review([agent("shipwright:code-reviewer")], undefined, cfg), "7")).toBe("ran");
+      expect(
+        status(
+          review([agent("shipwright:code-reviewer")], undefined, cfg),
+          "7",
+        ),
+      ).toBe("ran");
       const other = review([agent("x:security-reviewer")], undefined, cfg);
       expect(status(other, "7")).toBe("skipped");
       expect(other.missingReviewerTypes).toEqual(["shipwright:code-reviewer"]);
     }
-    expect(status(review([{ kind: "skill", name: "shipwright:review", invocations: 1 }]), "7")).toBe("skipped");
+    expect(
+      status(
+        review([{ kind: "skill", name: "shipwright:review", invocations: 1 }]),
+        "7",
+      ),
+    ).toBe("skipped");
   });
 
   it("scores a single configured reviewer adherent when it dispatched", () => {
-    const r = review([agent("x:security-reviewer")], undefined, "x:security-reviewer@opus");
+    const r = review(
+      [agent("x:security-reviewer")],
+      undefined,
+      "x:security-reviewer@opus",
+    );
     expect(status(r, "7")).toBe("ran");
     expect(r.missingReviewerTypes).toBeUndefined();
   });
@@ -1321,7 +1335,11 @@ describe("review adherence (DTA-10.2)", () => {
     expect(status(r, "7")).toBe("skipped");
     expect(r.missingSteps).toContain("7");
     expect(r.missingReviewerTypes).toEqual(["b:two"]);
-    const both = review([agent("a:one"), agent("b:two")], undefined, "a:one,b:two");
+    const both = review(
+      [agent("a:one"), agent("b:two")],
+      undefined,
+      "a:one,b:two",
+    );
     expect(status(both, "7")).toBe("ran");
   });
 
