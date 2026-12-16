@@ -1781,6 +1781,27 @@ export const UnblockBodySchema = z
   })
   .openapi("UnblockBody");
 
+/** Optional self-reported reasons, shared by the gate and closing-message bodies. */
+export const StatedReasonsSchema = z
+  .array(
+    z.object({
+      step: z.string().min(1).max(STATED_REASON_STEP_MAX_LENGTH).openapi({
+        example: "shipwright:code-reviewer",
+        description: "Id of the required step the reason is about.",
+      }),
+      reason: z.string().min(1).max(STATED_REASON_MAX_LENGTH).openapi({
+        description:
+          "Short self-reported reason, already scrubbed of secret patterns by the caller.",
+      }),
+    }),
+  )
+  .max(STATED_REASONS_MAX_ENTRIES)
+  .optional()
+  .openapi({
+    description:
+      "Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the event's JSON value only (gate event, or closing-message event for patch) and never changes a gate outcome.",
+  });
+
 /**
  * Request body for POST /prs/:id/gate and POST /tasks/:id/gate
  * (review-dispatch-gate-3.3): one required-dispatch gate outcome. The
@@ -1821,25 +1842,7 @@ export const GateBodySchema = z
       description:
         "Optional id of the run the outcome belongs to. Stored in the gate event's JSON value only; omit it and older records stay valid.",
     }),
-    statedReasons: z
-      .array(
-        z.object({
-          step: z.string().min(1).max(STATED_REASON_STEP_MAX_LENGTH).openapi({
-            example: "shipwright:code-reviewer",
-            description: "Id of the required step the reason is about.",
-          }),
-          reason: z.string().min(1).max(STATED_REASON_MAX_LENGTH).openapi({
-            description:
-              "Short self-reported reason, already scrubbed of secret patterns by the caller.",
-          }),
-        }),
-      )
-      .max(STATED_REASONS_MAX_ENTRIES)
-      .optional()
-      .openapi({
-        description:
-          "Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the gate event's JSON value only and never changes the gate outcome.",
-      }),
+    statedReasons: StatedReasonsSchema,
   })
   .openapi("GateBody");
 
@@ -1861,6 +1864,7 @@ export const ClosingMessageBodySchema = z
       description:
         "The run's final message, already scrubbed of secret patterns and capped by the caller.",
     }),
+    statedReasons: StatedReasonsSchema,
   })
   .openapi("ClosingMessageBody");
 

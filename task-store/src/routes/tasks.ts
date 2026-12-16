@@ -66,7 +66,7 @@
  *   POST   /tasks/:id/unblock   atomic unblock (409 unless status='blocked') —
  *                              clears blockedReason/blockedAt/claimedBy/claimedAt/
  *                              heartbeatAt and resets skipCount/lastSkippedAt
- *   POST   /tasks/:id/closing-message  record a run's closing message {runId, phase?, message}
+ *   POST   /tasks/:id/closing-message  record a run's closing message {runId, phase?, message, statedReasons?}
  *                              as a TaskEvent (field "closingMessage"); no other state changes
  *   POST   /tasks/:id/gate      record a required-dispatch gate outcome {phase, outcome, missing[], mode, reason?, runId?, statedReasons?}
  *                              as a TaskEvent (field "gate"); report mode changes no other state
@@ -1178,7 +1178,7 @@ const closingMessageRoute = createRoute({
   summary:
     "Record a run's closing message as one TaskEvent — no other state changes",
   description:
-    'Records the final message of a dev-task, review or patch dispatch as one `TaskEvent` row with `field: "closingMessage"`, `method: "recordClosingMessage"` and `{ runId, phase?, message }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the task unchanged.',
+    'Records the final message of a dev-task, review or patch dispatch as one `TaskEvent` row with `field: "closingMessage"`, `method: "recordClosingMessage"` and `{ runId, phase?, message, statedReasons? }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the task unchanged.',
   request: {
     params: TaskIdParamSchema,
     body: {

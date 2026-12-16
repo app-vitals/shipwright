@@ -191,6 +191,37 @@ for (const target of TARGETS) {
       expect(taskCalls).toHaveLength(0);
     });
 
+    it("passes optional statedReasons through to the service", async () => {
+      const { app, prCalls, taskCalls } = makeApp();
+      const statedReasons = [{ step: "6.5", reason: "nothing to verify" }];
+      const res = await post(app, url(target.ownId), {
+        ...BODY,
+        statedReasons,
+      });
+      expect(res.status).toBe(200);
+      const calls = target.name === "PR" ? prCalls : taskCalls;
+      expect(calls[0]?.input).toEqual({ ...BODY, statedReasons });
+    });
+
+    it("400 on malformed or oversized statedReasons", async () => {
+      const { app, prCalls, taskCalls } = makeApp();
+      for (const statedReasons of [
+        [{ step: "", reason: "r" }],
+        [{ step: "s", reason: "" }],
+        [{ step: "s".repeat(101), reason: "r" }],
+        [{ step: "s", reason: "r".repeat(301) }],
+        Array.from({ length: 21 }, (_, i) => ({ step: `s${i}`, reason: "r" })),
+      ]) {
+        const res = await post(app, url(target.ownId), {
+          ...BODY,
+          statedReasons,
+        });
+        expect(res.status).toBe(400);
+      }
+      expect(prCalls).toHaveLength(0);
+      expect(taskCalls).toHaveLength(0);
+    });
+
     it("404 on an unknown id", async () => {
       const { app } = makeApp();
       const res = await post(app, url("nope"), BODY);

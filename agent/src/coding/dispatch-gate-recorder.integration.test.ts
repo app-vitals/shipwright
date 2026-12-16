@@ -55,7 +55,11 @@ afterEach(() => {
   }
 });
 
-async function runLoop(opts: { mode: string; configOk: boolean }) {
+async function runLoop(opts: {
+  mode: string;
+  configOk: boolean;
+  message?: string;
+}) {
   const requests: { method: string; url: string; body?: unknown }[] = [];
   const fetchFn = (async (url: string, init?: RequestInit) => {
     requests.push({
@@ -109,7 +113,7 @@ async function runLoop(opts: { mode: string; configOk: boolean }) {
       consumed = true;
       // Reviewer was never dispatched: empty telemetry.
       return {
-        result: "done",
+        result: opts.message ?? "done",
         telemetry: { turns: 1, toolCalls: 0, skillUsage: [] },
       };
     },
@@ -163,5 +167,46 @@ describe("loop gate recording (injected clients)", () => {
     } finally {
       console.warn = warn;
     }
+  });
+});
+
+describe("loop gate recording: stated reasons (adherence-reasons-6.2)", () => {
+  test("a tagged line for a missed step lands on the gate record", async () => {
+    const requests = await runLoop({
+      mode: "report",
+      configOk: true,
+      message:
+        "done\n[missed-step:shipwright:code-reviewer] ran out of time ghp_abcdefghijklmnop",
+    });
+    const gate = requests.filter((r) => r.url.endsWith("/gate"));
+    expect(gate).toHaveLength(1);
+    const body = gate[0]?.body as {
+      outcome: string;
+      missing: string[];
+      statedReasons: { step: string; reason: string }[];
+    };
+    expect(body.outcome).toBe("miss");
+    expect(body.missing).toEqual(["shipwright:code-reviewer"]);
+    expect(body.statedReasons).toHaveLength(1);
+    expect(body.statedReasons[0]?.step).toBe("shipwright:code-reviewer");
+    expect(body.statedReasons[0]?.reason).toContain("ran out of time");
+    expect(body.statedReasons[0]?.reason).not.toContain("ghp_abcdefghijklmnop");
+  });
+
+  test("a malformed line is ignored; the gate record is still written", async () => {
+    const requests = await runLoop({
+      mode: "report",
+      configOk: true,
+      message: "done\n[missed-step:] \n[missed-step:x]",
+    });
+    const gate = requests.filter((r) => r.url.endsWith("/gate"));
+    expect(gate).toHaveLength(1);
+    expect(gate[0]?.body).toEqual({
+      phase: "review",
+      outcome: "miss",
+      missing: ["shipwright:code-reviewer"],
+      mode: "report",
+      runId: "run-1",
+    });
   });
 });

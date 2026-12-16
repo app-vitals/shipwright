@@ -30,6 +30,7 @@ import {
   type RequiredStep,
 } from "./dispatch-gate.ts";
 import type { GatedRecord, GateReaction } from "./dispatch-gate-reaction.ts";
+import { parseStatedReasons, type StatedReason } from "./stated-reasons.ts";
 
 export const DISPATCH_GATE_ENV = "SHIPWRIGHT_LOOP_DISPATCH_GATE";
 
@@ -55,6 +56,8 @@ export interface GateRequestBody {
   reason?: string;
   /** The dispatch's cron-run id, so a gate record links to its run. */
   runId?: string;
+  /** Self-reported reasons for missed steps (adherence-reasons-6.2); miss only. */
+  statedReasons?: StatedReason[];
 }
 
 export interface GateTarget {
@@ -75,6 +78,8 @@ export interface GateRun {
   runId?: string;
   /** A [silent] run whose PR record moved, i.e. it did real work. */
   madeProgress?: boolean;
+  /** The run's closing message; parsed for stated-reason lines on a miss. */
+  message?: string | null;
 }
 
 export interface GateRecorderDeps {
@@ -164,6 +169,16 @@ export function createGateRecorder(deps: GateRecorderDeps): GateRecorder {
           missing: result.missing,
           mode: bodyMode,
         };
+        // adherence-reasons-6.2: attach self-reported reasons. Display data
+        // only; a parser failure must still post the record without them.
+        try {
+          const statedReasons = parseStatedReasons(run.message);
+          if (statedReasons.length > 0) body.statedReasons = statedReasons;
+        } catch (err) {
+          console.warn(
+            `[dispatch-gate] stated-reason parse failed for ${run.recordId}: ${String(err)} — recording without`,
+          );
+        }
       } else if (result.kind === "exempt") {
         body = {
           phase,

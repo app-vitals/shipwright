@@ -136,6 +136,36 @@ describeOrSkip("closing-message routes (integration)", () => {
     expect(after).toEqual(task);
   });
 
+  it("stores statedReasons in the event value only", async () => {
+    const task = await prisma.task.create({
+      data: {
+        id: "cm-task-2",
+        accountId: ACCOUNT_A,
+        title: "t",
+        status: "pr_open",
+        repo: REPO,
+      },
+    });
+    const statedReasons = [{ step: "6.5", reason: "nothing to verify" }];
+    const res = await post(`/tasks/${task.id}/closing-message`, {
+      runId: "run-3",
+      phase: "patch",
+      message: "done",
+      statedReasons,
+    });
+    expect(res.status).toBe(200);
+    const events = await prisma.taskEvent.findMany({
+      where: { taskId: task.id },
+    });
+    expect(events).toHaveLength(1);
+    expect(JSON.parse(events[0]?.newValue ?? "null")).toEqual({
+      runId: "run-3",
+      phase: "patch",
+      message: "done",
+      statedReasons,
+    });
+  });
+
   it("404 on a missing PR or task, writing nothing", async () => {
     expect((await post("/prs/missing/closing-message", BODY)).status).toBe(404);
     expect((await post("/tasks/missing/closing-message", BODY)).status).toBe(

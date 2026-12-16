@@ -31,7 +31,7 @@
  *   POST   /prs/:id/findings  append a PrFinding row {ref, disposition, source, evidence, at?}
  *                              — source:"patch" may only submit disposition:"rejected" (400
  *                              otherwise); source:"review" may submit any disposition
- *   POST   /prs/:id/closing-message  record a run's closing message {runId, phase?, message}
+ *   POST   /prs/:id/closing-message  record a run's closing message {runId, phase?, message, statedReasons?}
  *                              as a PullRequestEvent (field "closingMessage"); no other state changes
  *   POST   /prs/:id/gate      record a required-dispatch gate outcome {phase, outcome, missing[], mode, reason?, runId?, statedReasons?}
  *                              as a PullRequestEvent (field "gate"); report mode changes no other state
@@ -608,7 +608,7 @@ const closingMessageRoute = createRoute({
   summary:
     "Record a run's closing message as one PullRequestEvent — no other state changes",
   description:
-    'Records the final message of a review or patch dispatch as one `PullRequestEvent` row with `field: "closingMessage"`, `method: "recordClosingMessage"` and `{ runId, phase?, message }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the PR record unchanged.',
+    'Records the final message of a review or patch dispatch as one `PullRequestEvent` row with `field: "closingMessage"`, `method: "recordClosingMessage"` and `{ runId, phase?, message, statedReasons? }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the PR record unchanged.',
   request: {
     params: PrIdParamSchema,
     body: {
