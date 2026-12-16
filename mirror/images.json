@@ -12,7 +12,7 @@
     { "source": "docker.io/curlimages/curl", "tag": "8.23.0", "digest": "sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93" },
     { "source": "docker.io/traefik/whoami", "tag": "v1.10.3", "digest": "sha256:43a68d10b9dfcfc3ffbfe4dd42100dc9aeaf29b3a5636c856337a5940f1b4f1c" },
     { "source": "docker.io/onerahmet/openai-whisper-asr-webservice", "tag": "v2.0.1", "digest": "sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b" },
-    { "source": "docker.io/bitnami/postgresql", "tag": "latest", "digest": "sha256:ba3a722cc92ac9117df59b3253734667e805fab90b01f4df50368f7964d44567" },
+    { "source": "docker.io/bitnami/postgresql", "tag": "latest", "digest": "sha256:b69d1fca390fb131639e86e820f248acfc5d911339dc884796f8009260c598d7" },
     { "source": "docker.io/bitnamicharts/postgresql", "tag": "18.12.30", "digest": "sha256:45e93eaaa1c3bdf3182dfe6c7ba42c50250266da05c5af08583cfca7b335dd63" }
   ]
 }

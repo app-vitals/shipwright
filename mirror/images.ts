@@ -69,3 +69,43 @@ export async function copyWithRetry(
     await sleep(backoffMs(attempt));
   }
 }
+
+export type CraneRunner = (...args: string[]) => Promise<CopyResult>;
+
+/**
+ * Copies each entry by digest (`source@digest`) to its GHCR destination, then
+ * checks `crane digest` on the destination matches. Returns the destinations
+ * that failed; an empty array means every image mirrored with its digest intact.
+ */
+export async function syncAll(
+  entries: MirrorEntry[],
+  crane: CraneRunner,
+  opts: {
+    sleep?: (ms: number) => Promise<void>;
+    log?: (msg: string) => void;
+    error?: (msg: string) => void;
+  } = {},
+): Promise<string[]> {
+  const log = opts.log ?? console.log;
+  const error = opts.error ?? console.error;
+  const retry = { sleep: opts.sleep };
+  const failures: string[] = [];
+  for (const entry of entries) {
+    const dest = destinationFor(entry);
+    try {
+      await copyWithRetry(() => crane("copy", `${entry.source}@${entry.digest}`, dest), retry);
+      let got = "";
+      await copyWithRetry(async () => {
+        const r = await crane("digest", dest);
+        got = r.output.trim();
+        return r;
+      }, retry);
+      if (got !== entry.digest) throw new Error(`digest mismatch: expected ${entry.digest}, got ${got}`);
+      log(`ok   ${dest} ${got}`);
+    } catch (e) {
+      failures.push(dest);
+      error(`FAIL ${dest}: ${(e as Error).message}`);
+    }
+  }
+  return failures;
+}

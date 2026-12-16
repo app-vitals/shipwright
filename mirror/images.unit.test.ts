@@ -8,6 +8,7 @@ import {
   destinationFor,
   isRetryable,
   parseManifest,
+  syncAll,
 } from "./images";
 
 const D = `sha256:${"a".repeat(64)}`;
@@ -44,24 +45,71 @@ describe("parseManifest", () => {
 
 describe("mirror/images.json", () => {
   const images = parseManifest(JSON.parse(readFileSync(join(import.meta.dir, "images.json"), "utf8")));
-  test("lists every seeded image", () => {
-    const keys = images.map((i) => `${i.source}:${i.tag}`);
-    for (const k of [
-      "docker.io/oven/bun:1.4.5-slim",
-      "docker.io/oven/bun:1.4.0",
-      "docker.io/oven/bun:1-slim",
-      "docker.io/library/node:26-trixie-slim",
-      "docker.io/library/postgres:18",
-      "docker.io/library/python:3.12-slim",
-      "docker.io/library/busybox:1.36",
-      "docker.io/pgvector/pgvector:pg18",
-      "docker.io/rhysd/actionlint:1.7.7",
-      "docker.io/curlimages/curl:8.23.0",
-      "docker.io/traefik/whoami:v1.10.3",
-      "docker.io/onerahmet/openai-whisper-asr-webservice:v2.0.1",
-    ]) expect(keys).toContain(k);
-    expect(images.some((i) => i.source === "docker.io/bitnami/postgresql")).toBe(true);
-    expect(images.some((i) => i.source === "docker.io/bitnamicharts/postgresql")).toBe(true);
+  test("lists every seeded image source", () => {
+    // Sources only: tags are bumped by Renovate and must not break this test.
+    const sources = new Set(images.map((i) => i.source));
+    for (const src of [
+      "docker.io/oven/bun",
+      "docker.io/library/node",
+      "docker.io/library/postgres",
+      "docker.io/library/python",
+      "docker.io/library/busybox",
+      "docker.io/pgvector/pgvector",
+      "docker.io/rhysd/actionlint",
+      "docker.io/curlimages/curl",
+      "docker.io/traefik/whoami",
+      "docker.io/onerahmet/openai-whisper-asr-webservice",
+      "docker.io/bitnami/postgresql",
+      "docker.io/bitnamicharts/postgresql",
+    ]) expect(sources.has(src)).toBe(true);
+  });
+  test("bitnami/postgresql is seeded at the digest the chart deploys", () => {
+    const values = readFileSync(join(import.meta.dir, "..", "charts/shipwright/values.yaml"), "utf8");
+    const chartDigest = values.match(/repository: bitnami\/postgresql\n\s*digest: (sha256:[0-9a-f]{64})/)?.[1];
+    expect(chartDigest).toBeDefined();
+    const pg = images.filter((i) => i.source === "docker.io/bitnami/postgresql").map((i) => i.digest);
+    expect(pg).toContain(chartDigest as string);
+  });
+});
+
+describe("syncAll", () => {
+  const D2 = `sha256:${"b".repeat(64)}`;
+  const quiet = { sleep: async () => {}, log: () => {}, error: () => {} };
+  const fakeCrane = (digestFor: (dest: string) => string, calls: string[][] = []) =>
+    async (...args: string[]) => {
+      calls.push(args);
+      if (args[0] === "digest") return { ok: true, output: `${digestFor(args[1] as string)}\n` };
+      return { ok: true, output: "" };
+    };
+
+  test("copies source@digest to the mirror destination and verifies it", async () => {
+    const calls: string[][] = [];
+    const failures = await syncAll([entry], fakeCrane(() => D, calls), quiet);
+    expect(failures).toEqual([]);
+    const dest = destinationFor(entry);
+    expect(calls).toEqual([
+      ["copy", `docker.io/library/node@${D}`, dest],
+      ["digest", dest],
+    ]);
+  });
+  test("reports a destination digest mismatch as a failure", async () => {
+    const failures = await syncAll([entry], fakeCrane(() => D2), quiet);
+    expect(failures).toEqual([destinationFor(entry)]);
+  });
+  test("returns every failure and keeps going past one", async () => {
+    const other = { source: "docker.io/oven/bun", tag: "1", digest: D2 };
+    const third = { source: "docker.io/library/busybox", tag: "1.36", digest: D };
+    const calls: string[][] = [];
+    const crane = async (...args: string[]) => {
+      calls.push(args);
+      if (args[0] === "copy" && args[2]?.includes("oven/bun")) return { ok: false, output: "status code 404" };
+      if (args[0] === "digest") return { ok: true, output: args[1]?.includes("busybox") ? D2 : D };
+      return { ok: true, output: "" };
+    };
+    const failures = await syncAll([entry, other, third], crane, quiet);
+    expect(failures).toEqual([destinationFor(other), destinationFor(third)]);
+    expect(failures.length).toBeGreaterThan(0);
+    expect(calls.filter((c) => c[0] === "copy")).toHaveLength(3);
   });
 });
 
