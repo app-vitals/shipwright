@@ -838,9 +838,9 @@ async function reconcileRecord(
   const newState = mapGhStateToPrState(ghState.state);
   if (newState === null) {
     // Still open on GitHub: the only write is the count at open.
-    const atOpen = await fetchCountAtOpen(deps, record);
-    if (atOpen !== null)
-      await deps.patchPrRecord(record.id, { commitsAtOpen: atOpen });
+    const telemetry = await derivePrTelemetry(deps, record);
+    if (Object.keys(telemetry).length > 0)
+      await deps.patchPrRecord(record.id, telemetry);
     return "no-op";
   }
 
@@ -863,8 +863,7 @@ async function reconcileRecord(
 
   const commits = await fetchCommitCount(deps, record);
   if (commits !== null) fields.commitsAtMerge = commits;
-  const atOpen = await fetchCountAtOpen(deps, record);
-  if (atOpen !== null) fields.commitsAtOpen = atOpen;
+  Object.assign(fields, await derivePrTelemetry(deps, record));
 
   await deps.patchPrRecord(record.id, fields);
 
@@ -893,30 +892,34 @@ async function fetchCommitCount(
 }
 
 /**
- * Count at open for a shipwright-origin record that has none yet, or null when
- * not applicable (other origin, already counted — first write wins, no GitHub
- * call) or when the fetch failed (left null, never 0; never fails the pass).
+ * Per-record telemetry hook: returns the fields to PATCH for a record, `{}`
+ * when nothing applies. Later per-record derivations plug in here.
+ *
+ * Today: `commitsAtOpen` for a shipwright-origin record that has none yet.
+ * Other origins and already-counted records (first write wins) make no
+ * GitHub call; a failed fetch leaves the field absent (never 0) and never
+ * fails the pass.
  */
-async function fetchCountAtOpen(
+export async function derivePrTelemetry(
   deps: PrStateReconcilerDeps,
   record: PrStateRecord,
-): Promise<number | null> {
-  if (record.origin !== "shipwright" || record.commitsAtOpen != null) {
-    return null;
+): Promise<Record<string, unknown>> {
+  const fields: Record<string, unknown> = {};
+  if (record.origin === "shipwright" && record.commitsAtOpen == null) {
+    try {
+      const { count } = await deps.ghPrOpenCommitCount(
+        record.repo,
+        record.prNumber,
+      );
+      if (Number.isInteger(count) && count >= 0) fields.commitsAtOpen = count;
+    } catch (err) {
+      console.error(
+        `[pr-state-reconciler] open-count fetch failed for ${record.repo}#${record.prNumber}:`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
   }
-  try {
-    const { count } = await deps.ghPrOpenCommitCount(
-      record.repo,
-      record.prNumber,
-    );
-    return Number.isInteger(count) && count >= 0 ? count : null;
-  } catch (err) {
-    console.error(
-      `[pr-state-reconciler] open-count fetch failed for ${record.repo}#${record.prNumber}:`,
-      err instanceof Error ? err.message : String(err),
-    );
-    return null;
-  }
+  return fields;
 }
 
 /** Max merged records examined per repo per tick by the count-backfill pass. */
@@ -963,8 +966,7 @@ async function backfillMergeCounts(
           const commits = await fetchCommitCount(deps, record);
           if (commits !== null) fields.commitsAtMerge = commits;
         }
-        const atOpen = await fetchCountAtOpen(deps, record);
-        if (atOpen !== null) fields.commitsAtOpen = atOpen;
+        Object.assign(fields, await derivePrTelemetry(deps, record));
         if (Object.keys(fields).length > 0) {
           await deps.patchPrRecord(record.id, fields);
         }
