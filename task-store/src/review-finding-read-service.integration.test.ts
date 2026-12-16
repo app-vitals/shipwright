@@ -99,6 +99,17 @@ describeOrSkip("ReviewFindingReadService (integration)", () => {
     await prisma.$disconnect();
   });
 
+  it("never returns originalText, even when the row stores it", async () => {
+    const made = await finding(ACCT_A, REPO_1, at(0));
+    await prisma.reviewFinding.update({
+      where: { id: made.id },
+      data: { originalText: "private code" },
+    });
+    const res = await service.list(OF_A, {});
+    expect(res.findings).toHaveLength(1);
+    expect("originalText" in (res.findings[0] as object)).toBe(false);
+  });
+
   it("returns every finding exactly once across pages, oldest first", async () => {
     const made = [];
     for (let i = 0; i < 7; i++) made.push(await finding(ACCT_A, REPO_1, at(i)));

@@ -9793,7 +9793,7 @@
           "findings": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ReviewFinding"
+              "$ref": "#/components/schemas/ReviewPassFinding"
             }
           }
         },
@@ -9908,6 +9908,29 @@
           "totalFindings",
           "githubReviewId",
           "createdAt"
+        ]
+      },
+      "ReviewPassFinding": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReviewFinding"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "originalText": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": null,
+                "description": "The finding's text before it was rewritten for privacy; null when not recorded. May hold private code, so only this route returns it."
+              }
+            },
+            "required": [
+              "originalText"
+            ]
+          }
         ]
       },
       "ReviewFinding": {
@@ -10191,6 +10214,16 @@
             "maxLength": 100,
             "example": "2400012345",
             "description": "GitHub id of the posted review comment, when posted."
+          },
+          "originalText": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 10000,
+            "example": "if (token == input) {",
+            "description": "The finding's text before it was rewritten for privacy; omit or null when it was not rewritten. At most 10000 characters. May hold private code: returned only by `GET /prs/:id/review-passes`, never by `GET /review-findings` or `GET /review-passes/summary`, and never logged."
           }
         },
         "required": [
