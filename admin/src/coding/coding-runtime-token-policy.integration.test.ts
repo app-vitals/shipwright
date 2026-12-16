@@ -105,9 +105,25 @@ describeOrSkip(
       expect(await prisma.agentWorkQueueSnapshot.count()).toBe(1);
     });
 
+    it("the investigate-stuck work-queue GET reads the stored snapshot", async () => {
+      const post = await root.request(`/agents/${agentId}/work-queue`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          computedAt: "2026-01-01T00:00:00.000Z",
+          items: [],
+        }),
+      });
+      expect(post.status).toBe(200);
+      const res = await root.request(`/agents/${agentId}/work-queue`, {
+        method: "GET",
+        headers,
+      });
+      expect(res.status).toBe(200);
+    });
+
     it("every other coding route is refused for the runtime token", async () => {
       const calls: [string, string][] = [
-        ["GET", `/agents/${agentId}/work-queue`],
         ["GET", `/agents/${agentId}/phase-methodology`],
         ["PUT", `/agents/${agentId}/phase-methodology/review`],
         ["DELETE", `/agents/${agentId}/phase-methodology/review`],

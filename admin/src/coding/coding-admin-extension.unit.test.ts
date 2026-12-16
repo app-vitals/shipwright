@@ -87,7 +87,7 @@ describe("codingAdminExtension runtimeTokenPolicy", () => {
   it("declares exactly the coding routes the runtime calls", () => {
     expect(
       CODING_RUNTIME_TOKEN_POLICY.map((r) => `${r.method} ${r.path}`),
-    ).toEqual(["POST /agents/{id}/work-queue"]);
+    ).toEqual(["POST /agents/{id}/work-queue", "GET /agents/{id}/work-queue"]);
   });
 
   it("leaves the tools-token declarations unchanged", () => {

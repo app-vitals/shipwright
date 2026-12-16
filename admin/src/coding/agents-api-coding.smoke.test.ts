@@ -715,10 +715,27 @@ describe("admin API — runtime-kind token policy (enforce)", () => {
     expect(res.status).toBe(200);
   });
 
+  it("allows the investigate-stuck skill's work-queue GET", async () => {
+    const app = composedApp();
+    const post = await app.request(`/agents/${AGENT_ID}/work-queue`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        computedAt: "2026-01-01T00:00:00.000Z",
+        items: [],
+      }),
+    });
+    expect(post.status).toBe(200);
+    const res = await app.request(`/agents/${AGENT_ID}/work-queue`, {
+      method: "GET",
+      headers,
+    });
+    expect(res.status).toBe(200);
+  });
+
   it("refuses every coding route the runtime does not call", async () => {
     const app = composedApp();
     const calls: [string, string][] = [
-      ["GET", `/agents/${AGENT_ID}/work-queue`],
       ["GET", `/agents/${AGENT_ID}/phase-methodology`],
       ["PUT", `/agents/${AGENT_ID}/phase-methodology/review`],
       ["DELETE", `/agents/${AGENT_ID}/phase-methodology/review`],
