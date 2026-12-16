@@ -1,1 +1,16 @@
-{{ include "agent-platform.whisper.deployment" . }}
+{{- /*
+The agent-platform library's whisper template prepends global.imageRegistry to
+agent.voice.whisper.image unconditionally. Apply the same rule as
+shipwright.imageRef (DCC-3.1): when the image's first "/"-delimited segment
+names a registry host (contains "." or ":", e.g. the ghcr.io mirror default),
+render it verbatim by clearing global.imageRegistry for this include only.
+Bare names (e.g. an "onerahmet/..." override) still receive the prefix.
+*/ -}}
+{{- $ctx := . }}
+{{- $host := first (splitList "/" .Values.agent.voice.whisper.image) }}
+{{- if and .Values.global.imageRegistry (or (contains "." $host) (contains ":" $host)) }}
+{{- $values := deepCopy .Values }}
+{{- $_ := set $values.global "imageRegistry" "" }}
+{{- $ctx = dict "Values" $values "Release" .Release "Chart" .Chart "Capabilities" .Capabilities "Template" .Template "Files" .Files }}
+{{- end }}
+{{ include "agent-platform.whisper.deployment" $ctx }}

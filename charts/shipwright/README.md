@@ -98,7 +98,7 @@ environment, set `postgresql.auth.existingSecret` to a pre-created Secret (or se
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `global.imageRegistry` | `""` | Override the registry for **all** images (chart + subcharts). Point at a mirror if Bitnami's default registry tags disappear. |
+| `global.imageRegistry` | `""` | Override the registry for **all** images (chart + subcharts). Point at a mirror if Bitnami's default registry tags disappear. Images that already name a registry host (the `ghcr.io/...` service and whisper defaults) are not re-prefixed; only bare repository names are. |
 | `global.imagePullSecrets` | `[]` | Global image pull secret names. |
 | `global.storageClass` | `""` | Global StorageClass for PVCs. |
 | `imagePullPolicy` | `IfNotPresent` | Default pull policy for shipwright service images. |

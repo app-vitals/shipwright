@@ -14,8 +14,8 @@ global:
   # -- Override the registry for ALL images (chart + subcharts) in one place.
   # Shipwright service images (admin, metrics, taskStore, chat) default to
   # fully-qualified ghcr.io/app-vitals/shipwright-<svc> repositories, so this is
-  # mainly relevant for the Bitnami PostgreSQL subchart and the whisper/cloud-sql
-  # sidecar images. Set this to a mirror registry if the pinned Bitnami
+  # mainly relevant for the Bitnami PostgreSQL subchart and the cloud-sql
+  # sidecar image. Set this to a mirror registry if the pinned Bitnami
   # PostgreSQL digest becomes unavailable. See README "Bitnami registry risk".
   #
   # Fully-qualified-repository detection (DCC-3.1): setting this does NOT
@@ -24,7 +24,9 @@ global:
   # "docker.io", "localhost:5000"). This avoids double-prefixing the
   # ghcr.io/app-vitals defaults (which would render registry/ghcr.io/...). Only
   # BARE repository names (no registry host, e.g. an override like
-  # "shipwright-admin", or the whisper "onerahmet/..." image) receive the prefix.
+  # "shipwright-admin") receive the prefix. The same rule applies to
+  # agent.voice.whisper.image: its ghcr.io mirror default renders verbatim, and
+  # only a bare override (e.g. "onerahmet/...") gets the prefix.
   imageRegistry: ""
   # -- Global image pull secrets (list of secret names) applied to all pods.
   imagePullSecrets: []

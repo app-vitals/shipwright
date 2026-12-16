@@ -226,8 +226,10 @@ the images without changing the chart, or bring your own database:
   (e.g., `registry/ghcr.io/...`). A repository's first `/`-delimited segment is
   checked: if it contains a `.` or `:` (e.g., `ghcr.io`, `docker.io`,
   `localhost:5000`), it's treated as a fully-qualified registry host and left
-  alone. Only bare names (e.g., `shipwright-admin` or the whisper image
-  `onerahmet/openai-whisper-asr-webservice`) receive the prefix.
+  alone. Only bare names (e.g., `shipwright-admin`) receive the prefix. The
+  whisper image follows the same rule: its default
+  (`ghcr.io/app-vitals/mirror/onerahmet/...`) is left alone, and only a bare
+  override such as `onerahmet/openai-whisper-asr-webservice:v2.0.1` is prefixed.
 
 - **Override the pinned digest with an explicit tag** (e.g., if you have
   Bitnami Secure access to a concrete versioned tag, or maintain your own
