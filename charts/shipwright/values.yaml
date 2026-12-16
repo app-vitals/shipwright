@@ -30,6 +30,11 @@ global:
   imagePullSecrets: []
   # -- Global storage class for PersistentVolumeClaims (chart + subcharts).
   storageClass: ""
+  # -- Bitnami subchart image verification. The default PostgreSQL image is the
+  # digest-identical copy under ghcr.io/app-vitals/mirror, which the Bitnami
+  # chart does not recognise as an original container, so the check is skipped.
+  security:
+    allowInsecureImages: true
 
 # -- Default image pull policy for shipwright service images.
 imagePullPolicy: IfNotPresent
@@ -873,8 +878,8 @@ postgresql:
   # target. See README "Bitnami registry risk" for the full explanation and how
   # to re-pin when bumping further.
   image:
-    registry: docker.io
-    repository: bitnami/postgresql
+    registry: ghcr.io
+    repository: app-vitals/mirror/bitnami/postgresql
     digest: sha256:b69d1fca390fb131639e86e820f248acfc5d911339dc884796f8009260c598d7
   auth:
     # -- Default database name created on first boot.

@@ -1,5 +1,5 @@
 suite: default image repositories and pull policy
-# HD-2.1 set the PostgreSQL image coordinates (docker.io/bitnami/postgresql,
+# HD-2.1 set the PostgreSQL image coordinates (ghcr.io/app-vitals/mirror/bitnami/postgresql,
 # pinned by digest — never `latest`) and the IfNotPresent default pull policy.
 # The shipwright service image repositories (shipwright-admin / -metrics /
 # -task-store / -chat) now DO have consuming workload templates (admin/metrics/
@@ -18,14 +18,23 @@ templates:
   - templates/chat-deployment.yaml
   - templates/whisper-deployment.yaml
 tests:
-  - it: renders the bitnami/postgresql image from the docker.io registry
+  - it: renders the mirrored bitnami/postgresql image from the GHCR mirror
     template: charts/postgresql/templates/primary/statefulset.yaml
     set:
       postgresql.enabled: true
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].image
-          pattern: "^docker\\.io/bitnami/postgresql@sha256:"
+          pattern: "^ghcr\\.io/app-vitals/mirror/bitnami/postgresql@sha256:"
+
+  - it: renders no docker.io image for the default PostgreSQL install
+    template: charts/postgresql/templates/primary/statefulset.yaml
+    set:
+      postgresql.enabled: true
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: "docker\\.io"
 
   - it: pins a concrete PostgreSQL image digest (never `latest`)
     template: charts/postgresql/templates/primary/statefulset.yaml
@@ -53,7 +62,7 @@ tests:
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].image
-          pattern: "^my-mirror\\.example\\.com/bitnami/postgresql@sha256:"
+          pattern: "^my-mirror\\.example\\.com/app-vitals/mirror/bitnami/postgresql@sha256:"
 
   # ── DCC-3.1: global.imageRegistry must NOT double-prefix fully-qualified
   # service repositories, but SHOULD still prefix bare repository names. The

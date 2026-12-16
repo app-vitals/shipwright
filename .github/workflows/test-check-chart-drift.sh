@@ -382,7 +382,7 @@ dependencies:
     repository: https://app-vitals.github.io/agent
   - name: postgresql
     version: "18.12.4"
-    repository: oci://registry-1.docker.io/bitnamicharts
+    repository: oci://ghcr.io/app-vitals/mirror/bitnamicharts
 EOF
   cat > "$LIB_DIR/Chart.lock" <<EOF
 dependencies:

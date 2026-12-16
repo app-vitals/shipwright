@@ -194,8 +194,8 @@ In `perAgent` mode run `POST /agents/reconcile` after each upgrade. See
 | `admin.podLabels` / `taskStore.podLabels` / `chat.podLabels` | `{}` | Extra labels for the pod template (`spec.template.metadata.labels`) — purely additive. The chart's own `app.kubernetes.io/*` selector labels always win. See [Opting a workload into a label-selecting cluster policy](#opting-a-workload-into-a-label-selecting-cluster-policy) below. |
 | `admin.podDisruptionBudget` / `taskStore.podDisruptionBudget` / `chat.podDisruptionBudget` | `{enabled: false, minAvailable: 1}` | Optional PodDisruptionBudget for the workload. Off by default — purely additive. See below. |
 | `postgresql.enabled` | `true` | Deploy the bundled Bitnami PostgreSQL subchart. |
-| `postgresql.image.registry` | `docker.io` | PostgreSQL image registry (repoint to a mirror — see below). |
-| `postgresql.image.repository` | `bitnami/postgresql` | PostgreSQL image repository. |
+| `postgresql.image.registry` | `ghcr.io` | PostgreSQL image registry (repoint to a mirror — see below). |
+| `postgresql.image.repository` | `app-vitals/mirror/bitnami/postgresql` | PostgreSQL image repository. |
 | `postgresql.auth.database` | `shipwright_admin` | Default database created on first boot. |
 | `postgresql.auth.username` | `shipwright` | Default application user. |
 | `postgresql.auth.password` | `shipwright` | Default password — **change for any non-throwaway env**, or use `existingSecret`. |
@@ -339,7 +339,7 @@ Besides the [`agent-platform` library](#library-dependency-agent-platform), the 
 
 | Subchart | Version | Repository | Condition | Default |
 |---|---|---|---|---|
-| `postgresql` | `18.11.3` | `oci://registry-1.docker.io/bitnamicharts` | `postgresql.enabled` | **on** |
+| `postgresql` | `18.11.3` | `oci://ghcr.io/app-vitals/mirror/bitnamicharts` | `postgresql.enabled` | **on** |
 | `ingress-nginx` | `4.15.1` | `https://kubernetes.github.io/ingress-nginx` | `ingress-nginx.enabled` | off |
 | `traefik` | `41.3.0` | `https://traefik.github.io/charts` | `traefik.enabled` | off |
 | `cert-manager` | `v1.21.1` | `https://charts.jetstack.io` | `cert-manager.enabled` | off |
@@ -430,7 +430,7 @@ pinned to chart version **`18.11.3`** (PostgreSQL app `18.6.0`) via OCI:
 dependencies:
   - name: postgresql
     version: "18.11.3"
-    repository: oci://registry-1.docker.io/bitnamicharts
+    repository: oci://ghcr.io/app-vitals/mirror/bitnamicharts
     condition: postgresql.enabled
 ```
 
@@ -445,7 +445,8 @@ all.
 
 With no concrete public tag available for Postgres 18, this chart pins
 **`postgresql.image.digest`** instead of a tag — an immutable `sha256:...`
-reference to a specific `bitnami/postgresql:latest` build (currently
+reference to a specific `bitnami/postgresql:latest` build, mirrored by digest to
+`ghcr.io/app-vitals/mirror/bitnami/postgresql` (currently
 `18.6.0`). The subchart's image helper renders `repository@digest` instead of
 `repository:tag` whenever `digest` is set, so the render stays deterministic
 even though the tag it was captured from keeps moving:
@@ -453,8 +454,8 @@ even though the tag it was captured from keeps moving:
 ```yaml
 postgresql:
   image:
-    registry: docker.io
-    repository: bitnami/postgresql
+    registry: ghcr.io
+    repository: app-vitals/mirror/bitnami/postgresql
     digest: sha256:b69d1fca390fb131639e86e820f248acfc5d911339dc884796f8009260c598d7
 ```
 
