@@ -133,6 +133,10 @@ never leave the task `in_progress` with only a prose explanation. Applies to SC-
 too. Retryable failures (timeouts, 408/429, 5xx) are retried, not blocked. Mechanics:
 [non-retryable-failures.md](../references/dev-task/non-retryable-failures.md).
 
+## Stated reasons
+
+End the run with one `[missed-step:<step-id>] <reason>` line per required step not done. A missing reason never blocks the run. Format: [stated-reasons.md](../references/stated-reasons.md).
+
 ## Intentionally Dropped
 
 See [dropped-details.md](../references/dev-task/dropped-details.md) for what was cut and why.
