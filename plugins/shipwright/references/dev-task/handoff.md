@@ -2,11 +2,34 @@
 
 Mechanics for `commands/dev-task.md`.
 
+Build the PATCH body with `jq` so free-text values (skip reason, criterion text) are escaped, then send it in the same single PATCH. No extra call or agent.
+
+- `DOCS_SKIP_REASON`: the skip reason when Step 8.5 did not commit a refresh (from the `AUTO_DOCS_METRICS` block, or `agent_error` when no block parsed). Empty string when the refresh ran; an empty value omits `docsSkipReason`.
+- `SPEC_JSON`: the Step 6.5 final per-criterion results as a JSON array, one entry per acceptance criterion, mapped `MET`→`"met"`, `PARTIAL`→`"partial"`, `NOT MET`→`"not_met"`. Build it with `jq` (`jq -n --arg c "$CRITERION" --arg r "$RESULT" '[{criterion:$c,result:$r}]'`, concatenated), never by hand-quoting criterion text. It replaces the stored array wholesale.
+- `CI_GATE_RESULT`: a free string from Step 9b, e.g. `passed`, `failed`, or `none` (no CI configured).
+
 ```bash
 PR_CREATED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+BODY=$(jq -n \
+  --argjson pr {pr_number} \
+  --arg prCreatedAt "$PR_CREATED_AT" \
+  --argjson ciFixAttempts {ci_attempt} \
+  --argjson simplifyTotal {simplify_total} \
+  --argjson simplifyDry {simplify_dry} \
+  --argjson simplifyDeadCode {simplify_dead_code} \
+  --argjson simplifyNaming {simplify_naming} \
+  --argjson simplifyComplexity {simplify_complexity} \
+  --argjson simplifyConsistency {simplify_consistency} \
+  --argjson coverageDelta {coverage_delta} \
+  --arg model "{EFFECTIVE_MODEL}" \
+  --argjson specComplianceResult "$SPEC_JSON" \
+  --arg ciGateResult "$CI_GATE_RESULT" \
+  --arg docsSkipReason "$DOCS_SKIP_REASON" \
+  '{status:"pr_open",pr:$pr,prCreatedAt:$prCreatedAt,ciFixAttempts:$ciFixAttempts,simplifyTotal:$simplifyTotal,simplifyDry:$simplifyDry,simplifyDeadCode:$simplifyDeadCode,simplifyNaming:$simplifyNaming,simplifyComplexity:$simplifyComplexity,simplifyConsistency:$simplifyConsistency,coverageDelta:$coverageDelta,model:$model,specComplianceResult:$specComplianceResult,ciGateResult:$ciGateResult}
+   + (if $docsSkipReason == "" then {} else {docsSkipReason:$docsSkipReason} end)')
 PATCH_CODE=$(curl -s -o /tmp/task_patch_10a.json -w '%{http_code}' -X PATCH -H "$AUTH" -H "Content-Type: application/json" \
   "$SHIPWRIGHT_TASK_STORE_URL/tasks/{id}" \
-  -d "{\"status\":\"pr_open\",\"pr\":{pr_number},\"prCreatedAt\":\"$PR_CREATED_AT\",\"ciFixAttempts\":{ci_attempt},\"simplifyTotal\":{simplify_total},\"simplifyDry\":{simplify_dry},\"simplifyDeadCode\":{simplify_dead_code},\"simplifyNaming\":{simplify_naming},\"simplifyComplexity\":{simplify_complexity},\"simplifyConsistency\":{simplify_consistency},\"coverageDelta\":{coverage_delta},\"model\":\"{EFFECTIVE_MODEL}\"}")
+  -d "$BODY")
 ```
 2xx → print the task and the handoff. Non-2xx → print `⚠ Step 10a PATCH failed with status $PATCH_CODE — handoff aborted.` and
 stop; the store would otherwise still show the task unclaimed with an open PR.
