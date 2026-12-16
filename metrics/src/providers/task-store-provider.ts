@@ -538,6 +538,7 @@ export class TaskStoreProvider implements MetricsProvider {
             step.stepNumber,
             step.title,
             step.reason ?? "",
+            step.reasonSource ?? "",
           ];
         }
       }

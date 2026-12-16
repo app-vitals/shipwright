@@ -3,6 +3,7 @@ import {
   didNothingReason,
   exemptRunReason,
   NOT_RECORDED,
+  parseStatedReasons,
   skippedStepReason,
 } from "./dev-task-adherence-reasons.ts";
 
@@ -48,10 +49,7 @@ describe("skippedStepReason", () => {
         },
         { gate },
       ),
-    ).toEqual({
-      reason: "missing shipwright:docs-refresher",
-      source: "gate",
-    });
+    ).toEqual({ reason: "no reason given" });
     // A different step with no matching missing type does not borrow it.
     expect(
       skippedStepReason(
@@ -59,6 +57,42 @@ describe("skippedStepReason", () => {
         { gate },
       ),
     ).toEqual(NOT_RECORDED);
+  });
+
+  it("gate miss: a stated reason matches by step number or dispatch type and is self-reported", () => {
+    const gate = {
+      outcome: "miss",
+      missing: ["shipwright:code-reviewer"],
+      statedReasons: [
+        { step: "6.5", reason: "trivial spec" },
+        { step: "shipwright:code-reviewer", reason: "tiny change" },
+      ],
+    };
+    const dt = (m: string[]) => m;
+    expect(
+      skippedStepReason(
+        { stepNumber: "6.5", dispatchTypes: () => ["x"] },
+        { gate },
+      ),
+    ).toEqual({ reason: "trivial spec", source: "self-reported" });
+    expect(
+      skippedStepReason({ stepNumber: "5", dispatchTypes: dt }, { gate }),
+    ).toEqual({ reason: "tiny change", source: "self-reported" });
+  });
+
+  it("a stated reason does not override a verification-check reason", () => {
+    expect(
+      skippedStepReason(
+        { stepNumber: "8", verification: true },
+        {
+          checks: [{ status: "skipped", reasonCategory: "sandbox_limit" }],
+          gate: {
+            outcome: "miss",
+            statedReasons: [{ step: "8", reason: "later" }],
+          },
+        },
+      ),
+    ).toEqual({ reason: "sandbox_limit", source: "verification-check" });
   });
 
   it("falls back to the task's blocked reason with its episode code", () => {
@@ -99,5 +133,22 @@ describe("run-level reasons", () => {
       source: "task-skip",
     });
     expect(didNothingReason(null, null)).toEqual(NOT_RECORDED);
+  });
+});
+
+describe("parseStatedReasons", () => {
+  it("keeps valid entries, trims, and never throws on malformed input", () => {
+    expect(parseStatedReasons(undefined)).toEqual([]);
+    expect(parseStatedReasons("x")).toEqual([]);
+    expect(
+      parseStatedReasons([
+        { step: "6.5", reason: " why " },
+        { step: "6.5" },
+        { step: 1, reason: "a" },
+        { step: "5", reason: "  " },
+        null,
+        7,
+      ]),
+    ).toEqual([{ step: "6.5", reason: "why" }]);
   });
 });

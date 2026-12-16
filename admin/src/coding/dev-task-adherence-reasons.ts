@@ -13,7 +13,40 @@ export type ReasonSource =
   | "gate"
   | "task-blocked"
   | "run-skip"
-  | "task-skip";
+  | "task-skip"
+  | "self-reported";
+
+/** Reason text of a gate miss for a step the run stated nothing about. */
+export const REASON_NO_REASON_GIVEN = "no reason given";
+
+/** One `[missed-step:<id>] <text>` line the run stated (parsed by the agent). */
+export interface StatedReason {
+  step: string;
+  reason: string;
+}
+
+/**
+ * Validate stored stated reasons: unknown shapes yield [] and malformed
+ * entries are dropped. Never throws.
+ */
+export function parseStatedReasons(raw: unknown): StatedReason[] {
+  if (!Array.isArray(raw)) return [];
+  const out: StatedReason[] = [];
+  for (const r of raw) {
+    if (r && typeof r === "object") {
+      const { step, reason } = r as { step?: unknown; reason?: unknown };
+      if (
+        typeof step === "string" &&
+        step !== "" &&
+        typeof reason === "string" &&
+        reason.trim() !== ""
+      ) {
+        out.push({ step, reason: reason.trim() });
+      }
+    }
+  }
+  return out;
+}
 
 export interface ReasonEntry {
   reason: string;
@@ -34,7 +67,13 @@ export interface StoredReasonContext {
   /** Verification checks recorded against the task. */
   checks?: StoredCheck[];
   /** Matched gate record of the run. */
-  gate?: { outcome: string; missing?: string[]; reason?: string } | null;
+  gate?: {
+    outcome: string;
+    missing?: string[];
+    reason?: string;
+    /** Reasons the run stated for steps it missed (self-reported). */
+    statedReasons?: StatedReason[];
+  } | null;
   /** Task blockedReason / blockedReasonCode (the block-episode code). */
   blockedReason?: string | null;
   blockedReasonCode?: string | null;
@@ -72,7 +111,14 @@ export function skippedStepReason(
   if (ctx.gate?.outcome === "miss" && step.dispatchTypes) {
     const types = step.dispatchTypes(ctx.gate.missing ?? []);
     if (types.length > 0) {
-      return { reason: `missing ${types.join(", ")}`, source: "gate" };
+      // Self-reported: labelled as such, never alters gate outcome or rates.
+      // A miss with no matching stated line reads "no reason given" (no
+      // source: nothing was reported, so there is nothing to attribute).
+      const stated = (ctx.gate.statedReasons ?? []).find(
+        (r) => r.step === step.stepNumber || types.includes(r.step),
+      );
+      if (stated) return { reason: stated.reason, source: "self-reported" };
+      return { reason: REASON_NO_REASON_GIVEN };
     }
   }
   if (ctx.blockedReason) {

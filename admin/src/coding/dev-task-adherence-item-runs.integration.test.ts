@@ -287,7 +287,7 @@ describe("stored skip reasons (adherence-reasons 4.1)", () => {
   const run = (svc: ReturnType<typeof makeService>) =>
     svc.report(undefined, undefined, undefined, "dev-task", opts);
 
-  it("attaches the verification category and gate-missing types to the matching steps", async () => {
+  it("attaches the verification category and no-reason-given for gate-missed steps", async () => {
     const svc = makeService([row("r1", "T-1", 5)], {
       getTask: async () => ({
         repo: "o/r",
@@ -311,8 +311,8 @@ describe("stored skip reasons (adherence-reasons 4.1)", () => {
     expect(s8?.reason).toBe("sandbox_limit");
     expect(s8?.reasonSource).toBe("verification-check");
     const s85 = steps.find((s) => s.stepNumber === "8.5");
-    expect(s85?.reason).toBe("missing shipwright:docs-refresher");
-    expect(s85?.reasonSource).toBe("gate");
+    expect(s85?.reason).toBe("no reason given");
+    expect(s85?.reasonSource).toBeUndefined();
     // A skipped step with nothing stored stays "not recorded".
     const s65 = steps.find((s) => s.stepNumber === "6.5");
     expect(s65?.reason).toBe("not recorded");
@@ -331,10 +331,10 @@ describe("stored skip reasons (adherence-reasons 4.1)", () => {
     const steps = (await run(svc)).itemRuns?.[0].steps ?? [];
     const s5 = steps.find((s) => s.stepNumber === "5");
     expect(s5?.status).toBe("skipped");
-    expect(s5?.reason).toBe("missing shipwright:code-reviewer");
-    expect(s5?.reasonSource).toBe("gate");
+    expect(s5?.reason).toBe("no reason given");
+    expect(s5?.reasonSource).toBeUndefined();
     const s85 = steps.find((s) => s.stepNumber === "8.5");
-    expect(s85?.reason).toBe("missing shipwright:docs-refresher");
+    expect(s85?.reason).toBe("no reason given");
   });
 
   it("step 6.5 takes only the spec reviewer; step 5 drops it", async () => {
@@ -352,12 +352,62 @@ describe("stored skip reasons (adherence-reasons 4.1)", () => {
     const steps = (await run(svc)).itemRuns?.[0].steps ?? [];
     const s65 = steps.find((s) => s.stepNumber === "6.5");
     expect(s65?.status).toBe("skipped");
-    expect(s65?.reason).toBe("missing shipwright:spec-compliance-reviewer");
-    expect(s65?.reasonSource).toBe("gate");
+    expect(s65?.reason).toBe("no reason given");
+    expect(s65?.reasonSource).toBeUndefined();
     const s5 = steps.find((s) => s.stepNumber === "5");
     expect(s5?.status).toBe("skipped");
-    expect(s5?.reason).toBe("missing shipwright:code-reviewer");
-    expect(s5?.reasonSource).toBe("gate");
+    expect(s5?.reason).toBe("no reason given");
+    expect(s5?.reasonSource).toBeUndefined();
+  });
+
+  it("labels a stated reason as self-reported, matched by step number or dispatch type", async () => {
+    const svc = makeService([row("r1", "T-1", 5)], {
+      getTaskEvents: async () => [
+        gate("miss", {
+          runId: "r1",
+          missing: [
+            "shipwright:code-reviewer",
+            "shipwright:spec-compliance-reviewer",
+            "shipwright:docs-refresher",
+          ],
+          statedReasons: [
+            { step: "6.5", reason: "spec was trivial" },
+            { step: "shipwright:code-reviewer", reason: "one-line change" },
+            { step: "bogus" },
+            "junk",
+          ],
+        }),
+      ],
+    });
+    const steps = (await run(svc)).itemRuns?.[0].steps ?? [];
+    const by = (n: string) => steps.find((s) => s.stepNumber === n);
+    expect(by("6.5")?.reason).toBe("spec was trivial");
+    expect(by("6.5")?.reasonSource).toBe("self-reported");
+    expect(by("5")?.reason).toBe("one-line change");
+    expect(by("5")?.reasonSource).toBe("self-reported");
+    // A miss the run said nothing about reads "no reason given".
+    expect(by("8.5")?.reason).toBe("no reason given");
+    expect(by("8.5")?.reasonSource).toBeUndefined();
+  });
+
+  it("stated reasons never change the gate outcome or the step status", async () => {
+    const mk = (statedReasons: object[]) =>
+      makeService([row("r1", "T-1", 5)], {
+        getTaskEvents: async () => [
+          gate("miss", {
+            runId: "r1",
+            missing: ["shipwright:docs-refresher"],
+            statedReasons,
+          }),
+        ],
+      });
+    const a = (await run(mk([]))).itemRuns?.[0];
+    const b = (await run(mk([{ step: "8.5", reason: "docs not needed" }])))
+      .itemRuns?.[0];
+    expect(b?.state).toBe(a?.state);
+    expect(b?.steps.map((s) => s.status)).toEqual(
+      a?.steps.map((s) => s.status),
+    );
   });
 
   it("falls back to the task's blocked reason and code with no checks or gate", async () => {
@@ -380,7 +430,7 @@ describe("stored skip reasons (adherence-reasons 4.1)", () => {
     }
   });
 
-  it("review step 7 lists every gate-missing type", async () => {
+  it("review step 7 reads no-reason-given for a gate miss with no stated line", async () => {
     const svc = makeService([row("r1", "o/r#7", 1)], {
       getPrById: async (id: string) =>
         id === "pr-rec-7" ? { repo: "o/r", prNumber: 7 } : null,
@@ -404,10 +454,8 @@ describe("stored skip reasons (adherence-reasons 4.1)", () => {
     });
     const s7 = report.itemRuns?.[0].steps.find((s) => s.stepNumber === "7");
     expect(s7?.status).toBe("skipped");
-    expect(s7?.reason).toBe(
-      "missing shipwright:code-reviewer, shipwright:docs-refresher",
-    );
-    expect(s7?.reasonSource).toBe("gate");
+    expect(s7?.reason).toBe("no reason given");
+    expect(s7?.reasonSource).toBeUndefined();
   });
 
   it("did-nothing run adds the item's last skip reason; exempt run returns the gate reason", async () => {
