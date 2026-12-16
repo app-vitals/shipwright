@@ -63,6 +63,7 @@ describe("mirror/images.json", () => {
       "docker.io/bitnamicharts/postgresql",
     ]) expect(sources.has(src)).toBe(true);
   });
+  // renovate.json disables Renovate bumps for this mirror entry; re-pin chart and mirror together by hand.
   test("bitnami/postgresql is seeded at the digest the chart deploys", () => {
     const values = readFileSync(join(import.meta.dir, "..", "charts/shipwright/values.yaml"), "utf8");
     const chartDigest = values.match(/repository: bitnami\/postgresql\n\s*digest: (sha256:[0-9a-f]{64})/)?.[1];
