@@ -1,0 +1,115 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  MIRROR_PREFIX,
+  backoffMs,
+  copyWithRetry,
+  destinationFor,
+  isRetryable,
+  parseManifest,
+} from "./images";
+
+const D = `sha256:${"a".repeat(64)}`;
+const entry = { source: "docker.io/library/node", tag: "26-trixie-slim", digest: D };
+
+describe("destinationFor", () => {
+  test("keeps the upstream path, including library/", () => {
+    expect(destinationFor(entry)).toBe(
+      "ghcr.io/app-vitals/mirror/library/node:26-trixie-slim",
+    );
+    expect(destinationFor({ ...entry, source: "docker.io/oven/bun", tag: "1" })).toBe(
+      `${MIRROR_PREFIX}/oven/bun:1`,
+    );
+  });
+  test("rejects sources that are not docker.io-qualified", () => {
+    expect(() => destinationFor({ ...entry, source: "oven/bun" })).toThrow();
+    expect(() => destinationFor({ ...entry, source: "ghcr.io/x/y" })).toThrow();
+  });
+});
+
+describe("parseManifest", () => {
+  test("accepts a valid manifest", () => {
+    expect(parseManifest({ images: [entry] })).toEqual([entry]);
+  });
+  test("rejects bad shapes, digests and duplicates", () => {
+    expect(() => parseManifest({})).toThrow();
+    expect(() => parseManifest({ images: [] })).toThrow();
+    expect(() => parseManifest({ images: [{ ...entry, digest: "sha256:abc" }] })).toThrow();
+    expect(() => parseManifest({ images: [{ ...entry, tag: "" }] })).toThrow();
+    expect(() => parseManifest({ images: [{ ...entry, source: "docker.io/a b" }] })).toThrow();
+    expect(() => parseManifest({ images: [entry, entry] })).toThrow();
+  });
+});
+
+describe("mirror/images.json", () => {
+  const images = parseManifest(JSON.parse(readFileSync(join(import.meta.dir, "images.json"), "utf8")));
+  test("lists every seeded image", () => {
+    const keys = images.map((i) => `${i.source}:${i.tag}`);
+    for (const k of [
+      "docker.io/oven/bun:1.4.5-slim",
+      "docker.io/oven/bun:1.4.0",
+      "docker.io/oven/bun:1-slim",
+      "docker.io/library/node:26-trixie-slim",
+      "docker.io/library/postgres:18",
+      "docker.io/library/python:3.12-slim",
+      "docker.io/library/busybox:1.36",
+      "docker.io/pgvector/pgvector:pg18",
+      "docker.io/rhysd/actionlint:1.7.7",
+      "docker.io/curlimages/curl:8.23.0",
+      "docker.io/traefik/whoami:v1.10.3",
+      "docker.io/onerahmet/openai-whisper-asr-webservice:v2.0.1",
+    ]) expect(keys).toContain(k);
+    expect(images.some((i) => i.source === "docker.io/bitnami/postgresql")).toBe(true);
+    expect(images.some((i) => i.source === "docker.io/bitnamicharts/postgresql")).toBe(true);
+  });
+});
+
+describe("retry", () => {
+  test("isRetryable matches 429 and 5xx only", () => {
+    expect(isRetryable("GET ...: unexpected status code 429 Too Many Requests")).toBe(true);
+    expect(isRetryable("received status 503")).toBe(true);
+    expect(isRetryable("toomanyrequests: rate limit")).toBe(true);
+    expect(isRetryable("unexpected status code 404 Not Found")).toBe(false);
+    expect(isRetryable("UNAUTHORIZED")).toBe(false);
+  });
+  test("backoff grows exponentially and is capped", () => {
+    expect(backoffMs(0)).toBe(2000);
+    expect(backoffMs(1)).toBe(4000);
+    expect(backoffMs(2)).toBe(8000);
+    expect(backoffMs(20)).toBe(60000);
+  });
+  test("retries transient failures then succeeds", async () => {
+    let n = 0;
+    const sleeps: number[] = [];
+    await copyWithRetry(
+      async () => {
+        if (++n < 3) return { ok: false, output: "status code 429" };
+        return { ok: true, output: "" };
+      },
+      { sleep: async (ms) => void sleeps.push(ms), attempts: 5 },
+    );
+    expect(n).toBe(3);
+    expect(sleeps).toEqual([2000, 4000]);
+  });
+  test("does not retry permanent failures", async () => {
+    let n = 0;
+    await expect(
+      copyWithRetry(async () => (n++, { ok: false, output: "status code 404" }), {
+        sleep: async () => {},
+        attempts: 5,
+      }),
+    ).rejects.toThrow();
+    expect(n).toBe(1);
+  });
+  test("gives up after the attempt budget", async () => {
+    let n = 0;
+    await expect(
+      copyWithRetry(async () => (n++, { ok: false, output: "status code 500" }), {
+        sleep: async () => {},
+        attempts: 3,
+      }),
+    ).rejects.toThrow();
+    expect(n).toBe(3);
+  });
+});

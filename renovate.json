@@ -16,6 +16,18 @@
     "labels": ["security"],
     "dependencyDashboardApproval": false
   },
+  "customManagers": [
+    {
+      "description": "Bump the tag and digest of each third-party image in mirror/images.json from its upstream registry; mirror-images.yml then copies it to GHCR",
+      "customType": "jsonata",
+      "fileFormat": "json",
+      "managerFilePatterns": ["/^mirror/images\\.json$/"],
+      "matchStrings": [
+        "images.{\"depName\": source, \"currentValue\": tag, \"currentDigest\": digest}"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
   "packageRules": [
     {
       "description": "Shipwright's own GHCR service images are stamped into the chart at publish time by chart-release.yml, not Renovate",
