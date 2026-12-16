@@ -233,6 +233,16 @@ describe("validateReviewVerdict — single verdict label", () => {
     });
     expect(result).toEqual({ valid: true });
   });
+
+  it("returns valid:true for one label followed by a one-line-per-reviewer roster block", () => {
+    const result = validateReviewVerdict({
+      selfReview: false,
+      unaddressedFindings: false,
+      currentPassHasBlockingFindings: false,
+      body: "Verdict: APPROVE — clean.\n\nReviewers:\n- shipwright:code-reviewer (sonnet, no findings)\n- security:reviewer (opus, 1 finding)",
+    });
+    expect(result).toEqual({ valid: true });
+  });
 });
 
 describe("VERDICT_APPROVE_LABEL / VERDICT_COMMENT_LABEL regex parity with check-helpers.ts", () => {

@@ -29,6 +29,12 @@ const BASE_URL = `http://localhost:${TEST_PORT}`;
  */
 const E2E_SESSION_SECRET = "e2e-test-session-secret-32b";
 
+/**
+ * Second test-server app with the Quality tab switch on (its public surface
+ * too); the default server at BASE_URL has it off. See test-server.ts.
+ */
+const QUALITY_URL = "http://localhost:3464";
+
 // ─── Server lifecycle ─────────────────────────────────────────────────────────
 
 let serverProcess: ChildProcess | null = null;
@@ -133,27 +139,28 @@ function makeSummaryResponse(overrides: Record<string, unknown> = {}) {
       tasksBlocked: 3,
       taskBlockedRate: 6.67,
       avgCycleTimeHours: 4.5,
-      avgActualHours: 3.8,
       avgEstimatedHours: 4.0,
-      avgRetries: 1.2,
-      avgFilesChanged: 8.5,
       ciGatesTotal: 120,
       ciFirstPass: 96,
       ciFirstPassRate: 80.0,
       avgFixAttempts: 1.1,
       simplifyTotal: 15,
       simplifyTotalFixes: 15,
-      simplifyAvgDry: 2.1,
-      simplifyAvgDeadCode: 1.8,
-      simplifyAvgNaming: 3.2,
-      simplifyAvgComplexity: 0.9,
-      simplifyAvgConsistency: 1.5,
-      reviewsTotal: 38,
-      reviewsShipIt: 30,
-      reviewShipItRate: 78.95,
+      simplifyTotalDry: 4,
+      simplifyTotalDeadCode: 3,
+      simplifyTotalNaming: 5,
+      simplifyTotalComplexity: 1,
+      simplifyTotalConsistency: 2,
+      cleanFirstReviewTotal: 38,
+      cleanFirstReviewClean: 30,
+      cleanFirstReviewRate: 78.95,
       shipwrightPrsMerged: 12,
+      mergedPrsTotal: 20,
+      shipwrightShare: 60,
+      shipwrightPrsMerged7d: 5,
+      cronTasksCreated: 9,
+      cronTasksShipped: 4,
       complexityDist: { c1: 10, c2: 15, c3: 12, c4: 4, c5: 1 },
-      avgFixCascadeDepth: null,
       ...overrides,
     },
     meta: {
@@ -174,22 +181,18 @@ function makeTrendsResponse(rowCount = 3) {
     simplifyPasses: 2,
     simplifyFixes: 3,
     tasksBlocked: 0,
-    reviews: 4,
+    cleanFirstReviewTotal: 4,
     tasksStarted: 6 + i,
-    reviewsShipIt: 3,
-    avgActualHours: 3.5,
+    cleanFirstReviewClean: 3,
     avgEstimatedHours: 4.0,
-    avgRetries: 1.0,
-    avgFilesChanged: 7.0,
     avgFixAttempts: 1.1,
     avgCycleTimeHours: 4.2,
     shipwrightPrsMerged: 1 + i,
-    simplifyAvgDry: 1.0,
-    simplifyAvgDeadCode: 1.0,
-    simplifyAvgNaming: 1.0,
-    simplifyAvgComplexity: 1.0,
-    simplifyAvgConsistency: 1.0,
-    avgReviewFindings: 2.0,
+    simplifyTotalDry: 1,
+    simplifyTotalDeadCode: 1,
+    simplifyTotalNaming: 1,
+    simplifyTotalComplexity: 1,
+    simplifyTotalConsistency: 1,
   }));
   return {
     data: { rows },
@@ -212,36 +215,140 @@ function makeFeaturesResponse(features: Array<Record<string, unknown>> = []) {
   };
 }
 
-function makeQueueResponse(overrides: Record<string, unknown> = {}) {
-  return {
-    data: {
-      tasksStarted: 50,
-      tasksMerged: 42,
-      tasksBlocked: 3,
-      tasksApproved: 40,
-      blockRate: 6.0,
-      avgCycleTimeDays: 1.8,
-      avgReviewFindings: 2.5,
-      ...overrides,
-    },
-    meta: {
-      dateRange: "today",
-      generatedAt: new Date().toISOString(),
-      queryTimeMs: 30,
-    },
-  };
-}
-
 /**
  * Set up Playwright route mocking for all metrics API endpoints.
  * Intercepts API calls so tests run without live data services.
  */
+function makePerfectPrResponse(
+  over: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const wk = (week: string, perfect: number, missed: number) => ({
+    week,
+    perfect,
+    missed,
+    final: perfect + missed,
+    blank: 0,
+    closedWithoutMerge: 0,
+  });
+  return {
+    from: "2026-11-02T08:00:00.000Z",
+    to: "2026-11-23T07:59:59.999Z",
+    headline: { perfect: 6, missed: 4, final: 10, rate: 0.6 },
+    parts: {
+      commits: { pass: 9, miss: 1, unknown: 2, rate: 0.9 },
+      ci: { pass: 8, miss: 2, unknown: 0, rate: 0.8 },
+      review: { pass: 7, miss: 3, unknown: 1, rate: 0.7 },
+    },
+    blank: 3,
+    closedWithoutMerge: 2,
+    strict: { perfect: 4, known: 5, rate: 0.8 },
+    trend: {
+      weeks: [
+        wk("2026-11-02", 2, 3),
+        wk("2026-11-09", 4, 1),
+        wk("2026-11-16", 5, 0),
+      ],
+      releases: [],
+    },
+    meta: { generatedAt: new Date().toISOString() },
+    ...over,
+  };
+}
+
+function makePlanResponse() {
+  const rate = (pass: number, known: number) => ({ pass, known });
+  const group = (key: string | null, tasks: number) => ({
+    key,
+    tasks,
+    commits: rate(8, 10),
+    ci: rate(5, 10),
+    review: rate(1, 3),
+    overall: rate(4, 10),
+  });
+  return {
+    from: "2026-12-01",
+    to: "2026-12-14",
+    byComplexity: [group("high", 12), group(null, 2)],
+    byModel: [group("opus", 9)],
+    plans: [
+      {
+        planDocumentId: "doc-1",
+        session: "SESSION-A",
+        pluginVersion: "1.2.3",
+        model: "opus",
+        ranBy: "dan",
+        stamped: true,
+        tasks: 14,
+        perfect: rate(3, 12),
+      },
+      {
+        planDocumentId: "doc-2",
+        session: null,
+        pluginVersion: null,
+        model: null,
+        ranBy: null,
+        stamped: false,
+        tasks: 10,
+        perfect: rate(2, 8),
+      },
+    ],
+    meta: { generatedAt: "2026-12-14T00:00:00Z", accountId: null },
+  };
+}
+
+const stageNum = (over: Record<string, unknown> = {}) => ({
+  value: 3,
+  unit: "count",
+  numerator: null,
+  denominator: null,
+  ...over,
+});
+
+function defaultStages(): Record<string, unknown> {
+  const na = stageNum({ value: null });
+  return {
+    prd: { specsRegistered: stageNum(), plannedTasksLinkedToSpec: na },
+    planSession: {
+      tasksPlanned: stageNum(),
+      cancelledOrBlocked: stageNum({
+        value: 0.2,
+        unit: "share",
+        numerator: 2,
+        denominator: 10,
+      }),
+      editedAfterPlanning: na,
+    },
+    devTask: {
+      zeroCiFixAttempts: na,
+      avgCiFixAttempts: stageNum({ value: 1.5, unit: "average" }),
+      verificationChecks: na,
+    },
+    review: {
+      cleanFirstReview: na,
+      timeToReviewHours: stageNum({ value: 2, unit: "hours" }),
+      findingsPerReview: na,
+    },
+    patch: { patchRoundsPerPr: na, blockedAfterRepeatedCiFailures: na },
+    ship: {
+      readyToMergeToMergedHours: na,
+      mergedToDeployedHours: stageNum({ value: 4, unit: "hours" }),
+    },
+  };
+}
+
 async function mockMetricsAPIs(
   page: Page,
   options: {
     summaryOverrides?: Record<string, unknown>;
     featureRows?: Array<Record<string, unknown>>;
-    queueOverrides?: Record<string, unknown>;
+    reviewerRows?: Array<Record<string, unknown>>;
+    reviewersStatus?: number;
+    adherence?: Record<string, unknown>;
+    adherenceStatus?: number;
+    perfectPr?: Record<string, unknown>;
+    perfectPrStatus?: number;
+    stages?: Record<string, unknown>;
+    stagesStatus?: number;
   } = {},
 ): Promise<void> {
   await page.route("**/metrics/summary**", (route) => {
@@ -268,37 +375,113 @@ async function mockMetricsAPIs(
     });
   });
 
-  await page.route("**/metrics/queue**", (route) => {
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(makeQueueResponse(options.queueOverrides)),
-    });
-  });
-
-  await page.route("**/metrics/tokens**", (route) => {
+  await page.route("**/metrics/quality/stages**", (route) => {
+    if (options.stagesStatus && options.stagesStatus !== 200) {
+      route.fulfill({
+        status: options.stagesStatus,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "unavailable" }),
+      });
+      return;
+    }
     route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        data: {
-          totals: {
-            input: 1_000_000,
-            output: 200_000,
-            cacheRead: 50_000,
-            cacheCreation: 10_000,
-            total: 1_260_000,
-          },
-          bySessionType: [],
-          byAgent: [],
-          trends: [],
+        from: "2026-11-11T08:00:00.000Z",
+        to: "2026-11-18T07:59:59.999Z",
+        stages: options.stages ?? defaultStages(),
+        meta: { generatedAt: new Date().toISOString() },
+      }),
+    });
+  });
+
+  await page.route("**/metrics/quality/adherence**", (route) => {
+    if (options.adherenceStatus && options.adherenceStatus !== 200) {
+      route.fulfill({
+        status: options.adherenceStatus,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "adherence not available" }),
+      });
+      return;
+    }
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        data: options.adherence ?? {
+          from: null,
+          to: null,
+          accountId: null,
+          commands: ["dev-task", "review", "patch"].map((command) => ({
+            command,
+            runs: 10,
+            adherentRuns: 7,
+            steps: [
+              {
+                stepNumber: "1",
+                title: `${command} claim`,
+                proofKind: "apiCall",
+                followed: 8,
+                skipped: 1,
+                unmeasured: 1,
+              },
+            ],
+          })),
         },
         meta: {
           dateRange: "today",
           generatedAt: new Date().toISOString(),
-          queryTimeMs: 20,
+          queryTimeMs: 1,
         },
       }),
+    });
+  });
+
+  await page.route("**/metrics/quality/reviewers**", (route) => {
+    if (options.reviewersStatus && options.reviewersStatus !== 200) {
+      route.fulfill({
+        status: options.reviewersStatus,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "unavailable" }),
+      });
+      return;
+    }
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        data: { reviewers: options.reviewerRows ?? [] },
+        meta: {
+          dateRange: "today",
+          generatedAt: new Date().toISOString(),
+          queryTimeMs: 1,
+        },
+      }),
+    });
+  });
+
+  await page.route("**/metrics/quality/perfect-pr**", (route) => {
+    if (options.perfectPrStatus && options.perfectPrStatus !== 200) {
+      route.fulfill({
+        status: options.perfectPrStatus,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "unavailable" }),
+      });
+      return;
+    }
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(options.perfectPr ?? makePerfectPrResponse()),
+    });
+  });
+
+  await page.route("**/metrics/quality/plan**", (route) => {
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(makePlanResponse()),
     });
   });
 
@@ -322,22 +505,18 @@ function makeTrendsResponseWithFullFields(rowCount = 7) {
     simplifyPasses: 2,
     simplifyFixes: 3,
     tasksBlocked: 1,
-    reviews: 4,
+    cleanFirstReviewTotal: 4,
     tasksStarted: 6 + i,
-    reviewsShipIt: 3,
-    avgActualHours: 3.5,
+    cleanFirstReviewClean: 3,
     avgEstimatedHours: 4.0,
-    avgRetries: 1.0,
-    avgFilesChanged: 7.0,
     avgFixAttempts: 1.1,
     avgCycleTimeHours: 4.2,
     shipwrightPrsMerged: 1 + i,
-    simplifyAvgDry: 1.0,
-    simplifyAvgDeadCode: 1.0,
-    simplifyAvgNaming: 1.0,
-    simplifyAvgComplexity: 1.0,
-    simplifyAvgConsistency: 1.0,
-    avgReviewFindings: 2.0,
+    simplifyTotalDry: 1,
+    simplifyTotalDeadCode: 1,
+    simplifyTotalNaming: 1,
+    simplifyTotalComplexity: 1,
+    simplifyTotalConsistency: 1,
   }));
   return {
     data: { rows },
@@ -371,47 +550,6 @@ async function mockMetricsAPIsWithFullTrends(page: Page): Promise<void> {
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(makeFeaturesResponse()),
-    });
-  });
-
-  await page.route("**/metrics/queue**", (route) => {
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(makeQueueResponse()),
-    });
-  });
-
-  await page.route("**/metrics/tokens**", (route) => {
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        data: {
-          totals: {
-            input: 500_000,
-            output: 100_000,
-            cacheRead: 0,
-            cacheCreation: 0,
-            total: 600_000,
-          },
-          bySessionType: [],
-          byAgent: [],
-          trends: makeTrendsResponseWithFullFields().data.rows.map((r) => ({
-            date: r.period,
-            input: 10000 + r.tasksCompleted * 1000,
-            output: 2000,
-            cacheRead: 500,
-            cacheCreation: 100,
-            total: 12600,
-          })),
-        },
-        meta: {
-          dateRange: "today",
-          generatedAt: new Date().toISOString(),
-          queryTimeMs: 20,
-        },
-      }),
     });
   });
 
@@ -464,19 +602,258 @@ test.describe("Dashboard — page load", () => {
 
     await expect(page.locator(".kpi-grid")).toBeVisible();
     const cards = page.locator(".kpi-card");
-    await expect(cards).toHaveCount(8);
+    await expect(cards).toHaveCount(4);
   });
 
-  test("renders pipeline quality panels", async ({ page }) => {
+  test("Operations renders none of the quality sections, switch off or on", async ({
+    page,
+  }) => {
     await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    for (const url of [BASE_URL, QUALITY_URL]) {
+      await page.goto(`${url}/dashboard`, { waitUntil: "networkidle" });
+      await expect(page.locator("#kpi-tasks")).toBeVisible();
+      await expect(page.locator("#pipeline-quality-section")).toHaveCount(0);
+      await expect(page.locator("#features-section")).toHaveCount(0);
+      await expect(page.locator("#trends-chart")).toHaveCount(0);
+    }
+  });
+
+  test("operations headline shows four tiles with merged, 7-day, cron and share figures", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page, { summaryOverrides: { tasksCompleted: 30 } });
     await injectSessionCookie(page);
     await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
 
-    await expect(page.locator('[aria-label="Pipeline quality"]')).toBeVisible();
-    const panels = page.locator(
-      '[aria-label="Pipeline quality"] .quality-panel',
+    await expect(page.locator(".kpi-card")).toHaveCount(4);
+    await expect(page.locator("#kpi-shipwright-prs")).toHaveText("12");
+    await expect(page.locator("#kpi-merged-7d")).toHaveText(
+      "5 in the last 7 days",
     );
-    await expect(panels).toHaveCount(5);
+    await expect(page.locator("#kpi-tasks")).toHaveText("30");
+    await expect(page.locator("#kpi-cron-created")).toHaveText("9");
+    await expect(page.locator("#kpi-cron-meta")).toHaveText("4 shipped a PR");
+    await expect(page.locator("#kpi-share")).toHaveText("60%");
+    await expect(page.locator("#kpi-share-meta")).toHaveText(
+      "12 of 20 merged PRs",
+    );
+    await expect(page.locator("#kpi-ci-rate")).toHaveCount(0);
+    await expect(page.locator("#kpi-review-rate")).toHaveCount(0);
+  });
+
+  test("operations headline shows -- for null share and cron counts", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page, {
+      summaryOverrides: {
+        shipwrightShare: null,
+        cronTasksCreated: null,
+        cronTasksShipped: null,
+      },
+    });
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+
+    await expect(page.locator("#kpi-share")).toHaveText("--");
+    await expect(page.locator("#kpi-cron-created")).toHaveText("--");
+  });
+
+  test("the 7-day figure does not change when the range changes", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await expect(page.locator("#kpi-merged-7d")).toHaveText(
+      "5 in the last 7 days",
+    );
+    await page.locator('.date-btn[data-range="30d"]').click();
+    await expect(page.locator(".date-btn.active")).toHaveText("30D");
+    await expect(page.locator("#kpi-merged-7d")).toHaveText(
+      "5 in the last 7 days",
+    );
+  });
+
+  test("public headline has exactly two tiles and none of the quality sections with the switch off", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await page.goto(`${BASE_URL}/public/dashboard`, {
+      waitUntil: "networkidle",
+    });
+
+    await expect(page.locator(".kpi-card")).toHaveCount(2);
+    for (const m of ["tasks-completed", "shipwright-prs-merged"]) {
+      await expect(page.locator(`.kpi-card[data-metric="${m}"]`)).toHaveCount(
+        1,
+      );
+    }
+    for (const id of [
+      "pipeline-quality-section",
+      "features-section",
+      "trends-chart",
+    ]) {
+      await expect(page.locator(`#${id}`)).toHaveCount(0);
+    }
+  });
+
+  test("public headline has exactly its four tiles, the quality sections and no operator sections with the switch on", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await page.goto(`${QUALITY_URL}/public/dashboard`, {
+      waitUntil: "networkidle",
+    });
+
+    for (const id of [
+      "pipeline-quality-section",
+      "features-section",
+      "trends-chart",
+    ]) {
+      await expect(page.locator(`#${id}`)).toHaveCount(1);
+    }
+
+    await expect(page.locator(".kpi-card")).toHaveCount(4);
+    for (const m of [
+      "tasks-completed",
+      "ci-first-pass",
+      "shipwright-prs-merged",
+      "clean-first-review",
+    ]) {
+      await expect(page.locator(`.kpi-card[data-metric="${m}"]`)).toHaveCount(
+        1,
+      );
+    }
+    await expect(page.locator("#kpi-review-rate")).toHaveText("79%");
+    await expect(page.locator("#kpi-review-meta")).toHaveText(
+      "30 of 38 reviewed merged PRs",
+    );
+    await expect(page.locator("#kpi-ci-meta")).toHaveText(
+      "96 of 120 tasks with a CI result",
+    );
+    await expect(page.locator("#kpi-cron-created")).toHaveCount(0);
+    for (const id of [
+      "coverage-section",
+      "readiness-section",
+      "system-crons-section",
+    ]) {
+      await expect(page.locator(`#${id}`)).toHaveCount(0);
+    }
+  });
+
+  test("public Pipeline Quality and Trends fill from the public routes with the switch on", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await page.route("**/chart.js**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/javascript",
+        body: "window.Chart = class Chart { constructor(ctx, config) { this.data = config && config.data; window.__publicChart = this; } destroy() {} update() {} }; Chart.defaults = {};",
+      }),
+    );
+    await page.goto(`${QUALITY_URL}/public/dashboard`, {
+      waitUntil: "networkidle",
+    });
+    await expect(page.locator("#ci-fix-avg")).toHaveText("1.1");
+    await expect(page.locator("#simplify-total")).toHaveText("15");
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (
+              window as unknown as {
+                __publicChart?: { data: { datasets: unknown[] } };
+              }
+            ).__publicChart?.data.datasets.length ?? 0,
+        ),
+      )
+      .toBeGreaterThanOrEqual(1);
+  });
+
+  test("public page reads summary and trends once and keeps the Tasks series after both sections scroll into view", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await page.route("**/chart.js**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/javascript",
+        body: "window.Chart = class Chart { constructor(ctx, config) { this.data = config && config.data; window.__publicChart = this; } destroy() {} update() {} }; Chart.defaults = {};",
+      }),
+    );
+    // Record every summary/trends read the page issues. Counted in the page at
+    // the fetch() call, so a lazy read triggered by an observer callback is
+    // recorded synchronously, before the barrier below resolves.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __readPaths: string[] };
+      w.__readPaths = [];
+      const orig = window.fetch.bind(window);
+      window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+        const raw =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.href
+              : input.url;
+        const path = new URL(raw, location.href).pathname;
+        if (/\/public\/metrics\/(summary|trends)$/.test(path)) {
+          w.__readPaths.push(path);
+        }
+        return orig(input, init);
+      };
+    });
+    // Waits for a fresh IntersectionObserver's first callback on the element.
+    // Observers are notified in creation order, so the page's own section
+    // observers have run (and issued any lazy read) by the time it resolves.
+    const observerBarrier = (selector: string) =>
+      page.evaluate(
+        (sel) =>
+          new Promise<void>((resolve) => {
+            const el = document.querySelector(sel);
+            if (!el) return resolve();
+            const io = new IntersectionObserver(() => {
+              io.disconnect();
+              resolve();
+            });
+            io.observe(el);
+          }),
+        selector,
+      );
+    const summaryRes = page.waitForResponse((r) =>
+      /\/public\/metrics\/summary(\?|$)/.test(r.url()),
+    );
+    const trendsRes = page.waitForResponse((r) =>
+      /\/public\/metrics\/trends(\?|$)/.test(r.url()),
+    );
+    await page.goto(`${QUALITY_URL}/public/dashboard`, {
+      waitUntil: "networkidle",
+    });
+    await summaryRes;
+    await trendsRes;
+    await page.locator("#pipeline-quality-section").scrollIntoViewIfNeeded();
+    await observerBarrier("#pipeline-quality-section");
+    await page.locator("#trends-section").scrollIntoViewIfNeeded();
+    await observerBarrier("#trends-section");
+    await page.waitForLoadState("networkidle");
+
+    const paths = await page.evaluate(
+      () => (window as unknown as { __readPaths: string[] }).__readPaths,
+    );
+    expect(paths.filter((p) => p.endsWith("/summary"))).toHaveLength(1);
+    expect(paths.filter((p) => p.endsWith("/trends"))).toHaveLength(1);
+    // The start-up chart (throughput series included) is the one on screen;
+    // a quality-only redraw would drop "Tasks".
+    const labels = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            __publicChart?: { data: { datasets: Array<{ label: string }> } };
+          }
+        ).__publicChart?.data.datasets.map((d) => d.label) ?? [],
+    );
+    expect(labels).toContain("Tasks");
   });
 
   test("renders efficiency stats section", async ({ page }) => {
@@ -486,16 +863,7 @@ test.describe("Dashboard — page load", () => {
 
     await expect(page.locator('[aria-label="Efficiency"]')).toBeVisible();
     const blocks = page.locator(".efficiency-grid .stat-block");
-    await expect(blocks).toHaveCount(4);
-  });
-
-  test("renders trends chart canvas", async ({ page }) => {
-    await mockMetricsAPIs(page);
-    await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
-
-    const canvas = page.locator("#trends-chart");
-    await expect(canvas).toBeVisible();
+    await expect(blocks).toHaveCount(2);
   });
 
   test("Chart.js instance is initialised on window", async ({ page }) => {
@@ -518,6 +886,48 @@ test.describe("Dashboard — page load", () => {
     const content = await page.content();
     expect(content).not.toContain("phx_");
     expect(content).not.toContain("sk_e2e_test_key");
+  });
+});
+
+// ─── Dashboard — CSV export buttons ───────────────────────────────────────────
+
+test.describe("Dashboard — CSV export buttons", () => {
+  const GROUPS = [
+    "headline",
+    "merged-prs",
+    "system-crons",
+    "coverage",
+    "readiness",
+  ];
+
+  test("each group's button downloads a file named for group, account and range", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await page.locator('.date-btn[data-range="30d"]').click();
+
+    for (const group of GROUPS) {
+      const button = page.locator(`a.export-btn[data-export="${group}"]`);
+      await expect(button).toHaveCount(1);
+      const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        button.click(),
+      ]);
+      const name = download.suggestedFilename();
+      expect(name).toContain(group);
+      expect(name).toContain(".csv");
+      expect(name).toMatch(/\d{4}-\d{2}-\d{2}_to_\d{4}-\d{2}-\d{2}/);
+    }
+  });
+
+  test("public dashboard has no export button", async ({ page }) => {
+    await mockMetricsAPIs(page);
+    await page.goto(`${BASE_URL}/public/dashboard`, {
+      waitUntil: "networkidle",
+    });
+    await expect(page.locator(".export-btn")).toHaveCount(0);
   });
 });
 
@@ -589,11 +999,36 @@ test.describe("Dashboard — date range picker", () => {
     await btn90d.click();
     await expect(btn90d).toHaveClass(/active/);
   });
+
+  for (const [range, groupBy] of [
+    ["today", "hour"],
+    ["90d", "week"],
+  ] as const) {
+    test(`${range} range requests ${groupBy}-grouped trends`, async ({
+      page,
+    }) => {
+      await mockMetricsAPIs(page);
+      await injectSessionCookie(page);
+      await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+
+      // Switch away first so clicking the target range always refetches.
+      const other = range === "today" ? "7d" : "today";
+      await page.locator(`[data-range="${other}"]`).click();
+      const requestPromise = page.waitForRequest(
+        (req) =>
+          req.url().includes("/metrics/trends") &&
+          req.url().includes(`preset=${range}`),
+      );
+      await page.locator(`[data-range="${range}"]`).click();
+      const url = new URL((await requestPromise).url());
+      expect(url.searchParams.get("groupBy")).toBe(groupBy);
+    });
+  }
 });
 
 // ─── Dashboard — feature breakdown panel ─────────────────────────────────────
 
-test.describe("Dashboard — feature breakdown panel", () => {
+test.describe("Dashboard — feature breakdown panel (Quality tab)", () => {
   test("renders 2 feature rows when API returns 2 features", async ({
     page,
   }) => {
@@ -603,19 +1038,25 @@ test.describe("Dashboard — feature breakdown panel", () => {
         tasksCompleted: 10,
         avgActualH: 3.5,
         ciFirstPassRate: 85.0,
-        reviewShipItRate: 90.0,
+        cleanFirstReviewTotal: 4,
+        cleanFirstReviewClean: 3,
+        cleanFirstReviewRate: 75,
       },
       {
         prefix: "MQ",
         tasksCompleted: 8,
         avgActualH: 4.2,
         ciFirstPassRate: 75.0,
-        reviewShipItRate: 80.0,
+        cleanFirstReviewTotal: 0,
+        cleanFirstReviewClean: 0,
+        cleanFirstReviewRate: null,
       },
     ];
     await mockMetricsAPIs(page, { featureRows });
     await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
     await scrollToSection(page, "#features-section");
 
     const rows = page.locator("#features-tbody tr");
@@ -625,7 +1066,9 @@ test.describe("Dashboard — feature breakdown panel", () => {
   test("shows empty state when no feature data", async ({ page }) => {
     await mockMetricsAPIs(page, { featureRows: [] });
     await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
     await scrollToSection(page, "#features-section");
 
     const emptyMsg = page.locator("#features-empty");
@@ -641,20 +1084,59 @@ test.describe("Dashboard — feature breakdown panel", () => {
         tasksCompleted: 10,
         avgActualH: 3.5,
         ciFirstPassRate: 85.0,
-        reviewShipItRate: 90.0,
       },
     ];
     await mockMetricsAPIs(page, { featureRows });
     await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
     await scrollToSection(page, "#features-section");
 
     const rows = page.locator("#features-tbody tr");
     const firstRow = rows.nth(0);
     // CI pass rate cell should contain "%"
     const cells = firstRow.locator("td");
-    const ciCell = cells.nth(3); // Feature, Tasks, Avg Hrs, CI Pass, Review
+    const ciCell = cells.nth(3); // Feature, Tasks, Avg Hrs, CI Pass
     await expect(ciCell).toContainText("%");
+  });
+
+  test("feature table has a Clean first review column, computed per feature", async ({
+    page,
+  }) => {
+    const featureRows = [
+      {
+        prefix: "SW",
+        tasksCompleted: 10,
+        avgActualH: 3.5,
+        ciFirstPassRate: 85.0,
+        cleanFirstReviewTotal: 4,
+        cleanFirstReviewClean: 3,
+        cleanFirstReviewRate: 75,
+      },
+      {
+        prefix: "MQ",
+        tasksCompleted: 8,
+        avgActualH: 4.2,
+        ciFirstPassRate: 75.0,
+        cleanFirstReviewTotal: 0,
+        cleanFirstReviewClean: 0,
+        cleanFirstReviewRate: null,
+      },
+    ];
+    await mockMetricsAPIs(page, { featureRows });
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await scrollToSection(page, "#features-section");
+
+    await expect(
+      page.locator(".features-table th", { hasText: "Clean first review" }),
+    ).toHaveCount(1);
+    const rows = page.locator("#features-tbody tr");
+    await expect(rows.nth(0).locator("td").nth(4)).toHaveText("75% (3 of 4)");
+    await expect(rows.nth(1).locator("td").nth(4)).toHaveText("--");
   });
 });
 
@@ -692,34 +1174,6 @@ test.describe("Dashboard — error handling", () => {
         body: JSON.stringify(makeFeaturesResponse()),
       }),
     );
-    await page.route("**/metrics/queue**", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(makeQueueResponse()),
-      }),
-    );
-    await page.route("**/metrics/tokens**", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          data: {
-            totals: {
-              input: 0,
-              output: 0,
-              cacheRead: 0,
-              cacheCreation: 0,
-              total: 0,
-            },
-            bySessionType: [],
-            byAgent: [],
-            trends: [],
-          },
-          meta: {},
-        }),
-      }),
-    );
     await page.route("**/chart.js**", (route) =>
       route.fulfill({
         status: 200,
@@ -744,34 +1198,6 @@ test.describe("Dashboard — error handling", () => {
         status: 200,
         contentType: "application/json",
         body: JSON.stringify(makeFeaturesResponse()),
-      }),
-    );
-    await page.route("**/metrics/queue**", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(makeQueueResponse()),
-      }),
-    );
-    await page.route("**/metrics/tokens**", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          data: {
-            totals: {
-              input: 0,
-              output: 0,
-              cacheRead: 0,
-              cacheCreation: 0,
-              total: 0,
-            },
-            bySessionType: [],
-            byAgent: [],
-            trends: [],
-          },
-          meta: {},
-        }),
       }),
     );
     await page.route("**/chart.js**", (route) =>
@@ -816,7 +1242,7 @@ test.describe("Dashboard — tablet viewport (1024px)", () => {
     await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
 
     const cards = page.locator(".kpi-card");
-    await expect(cards).toHaveCount(8);
+    await expect(cards).toHaveCount(4);
     await expect(page.locator(".kpi-grid")).toBeVisible();
   });
 });
@@ -952,7 +1378,9 @@ test.describe("Dashboard — MG-1.2 clickable metric graphs", () => {
   }) => {
     await mockMetricsAPIsWithFullTrends(page);
     await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await page.goto(`${QUALITY_URL}/public/dashboard`, {
+      waitUntil: "networkidle",
+    });
 
     const card = page.locator('[data-metric="ci-first-pass"]').first();
     await card.click();
@@ -981,31 +1409,65 @@ test.describe("Dashboard — MG-1.2 clickable metric graphs", () => {
     );
   });
 
-  test("clicking review-ship-it KPI card opens modal", async ({ page }) => {
+  test("clicking clean-first-review KPI card opens modal", async ({ page }) => {
     await mockMetricsAPIsWithFullTrends(page);
     await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await page.goto(`${QUALITY_URL}/public/dashboard`, {
+      waitUntil: "networkidle",
+    });
 
-    const card = page.locator('[data-metric="review-ship-it"]').first();
+    const card = page.locator('[data-metric="clean-first-review"]').first();
     await card.click();
 
     const modal = page.locator("#metric-modal");
     await expect(modal).not.toHaveAttribute("hidden");
     await expect(page.locator("#metric-modal-title")).toContainText(
-      "Review SHIP IT Rate",
+      "Clean first review",
     );
   });
 
-  test("clicking ci-gates stat opens modal", async ({ page }) => {
+  test("clean-first-review drill-down plots clean / total per period", async ({
+    page,
+  }) => {
+    // Full-trends mock rows: cleanFirstReviewTotal 4, cleanFirstReviewClean 3
+    // → 75% per period. A swapped numerator/denominator would plot 133.33.
     await mockMetricsAPIsWithFullTrends(page);
     await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await page.goto(`${QUALITY_URL}/public/dashboard`, {
+      waitUntil: "networkidle",
+    });
 
-    const el = page.locator('[data-metric="ci-gates"]').first();
-    await el.click();
+    // Record Chart instances so the modal chart's data can be inspected.
+    await page.evaluate(() => {
+      const Base = (
+        window as unknown as { Chart: new (...a: unknown[]) => unknown }
+      ).Chart;
+      const w = window as unknown as {
+        Chart: unknown;
+        __charts: Array<{ data: { datasets: Array<{ data: unknown[] }> } }>;
+      };
+      w.__charts = [];
+      w.Chart = class extends Base {
+        constructor(...args: unknown[]) {
+          super(...args);
+          w.__charts.push(this as never);
+        }
+      };
+    });
 
-    const modal = page.locator("#metric-modal");
-    await expect(modal).not.toHaveAttribute("hidden");
+    await page.locator('[data-metric="clean-first-review"]').first().click();
+    await expect(page.locator("#metric-modal")).not.toHaveAttribute("hidden");
+
+    const data = await page.evaluate(() => {
+      const charts = (
+        window as unknown as {
+          __charts: Array<{ data: { datasets: Array<{ data: unknown[] }> } }>;
+        }
+      ).__charts;
+      return charts[charts.length - 1]?.data.datasets[0]?.data ?? [];
+    });
+    expect(data.length).toBeGreaterThan(0);
+    for (const v of data) expect(v).toBe(75);
   });
 
   test("modal renders the metric-chart canvas", async ({ page }) => {
@@ -1283,7 +1745,7 @@ test.describe("Dashboard — Coverage by repo section", () => {
     expect(consoleErrors.filter((e) => /coverage|chart/i.test(e))).toEqual([]);
   });
 
-  test("public dashboard omits the section and keeps the Coverage delta panel", async ({
+  test("public dashboard omits the section and has no per-task Coverage panel", async ({
     page,
   }) => {
     await mockMetricsAPIs(page);
@@ -1293,11 +1755,11 @@ test.describe("Dashboard — Coverage by repo section", () => {
 
     await expect(page.locator("#coverage-section")).toHaveCount(0);
     await expect(page.locator("#coverage-trend-chart")).toHaveCount(0);
-    await expect(page.locator("#coverage-reports")).toHaveCount(1);
-    await expect(page.locator("#coverage-delta")).toHaveCount(1);
+    await expect(page.locator("#coverage-reports")).toHaveCount(0);
+    await expect(page.locator("#coverage-delta")).toHaveCount(0);
   });
 
-  test("existing per-task Coverage delta panel is unchanged on /dashboard", async ({
+  test("per-task Coverage delta panel is gone and corrected labels render on /dashboard", async ({
     page,
   }) => {
     await mockMetricsAPIs(page);
@@ -1306,61 +1768,508 @@ test.describe("Dashboard — Coverage by repo section", () => {
 
     await expect(
       page.locator(".quality-panel .panel-title", { hasText: /^Coverage$/ }),
-    ).toHaveCount(1);
-    await expect(page.locator("#coverage-reports")).toBeVisible();
-    await expect(page.locator("#coverage-delta")).toBeVisible();
+    ).toHaveCount(0);
+    await expect(page.locator("#coverage-reports")).toHaveCount(0);
+    await expect(page.locator("#coverage-delta")).toHaveCount(0);
+    const text = await page.locator("body").innerText();
+    for (const retired of [
+      "Total gates",
+      "Avg actual hours",
+      "Avg retries",
+      "Avg files changed",
+      "shipwright_task_completed events",
+    ]) {
+      expect(text).not.toContain(retired);
+    }
+    await expect(
+      page.locator('[data-metric="cycle-time"] .stat-block-value'),
+    ).toHaveText("4.5h");
   });
 });
 
-// ─── Dashboard — RDY-5.1 Readiness by repo section ───────────────────────────
+// ─── Dashboard — Readiness by repo section (level bars) ──────────────────────
 //
-// Like the coverage tests, these do NOT mock /metrics/readiness — requests fall
-// through to the test server's fixture provider: org/alpha (L4), org/beta (L2,
-// one failing check owned by a running cron and one with a non-running owner) and
-// a stale org/gamma; headline 50% of 2 repos.
+// /metrics/readiness is mocked per test so levels, level changes and cron
+// states are deterministic. The page's inline admin base URL is rewritten to a
+// fixed value in the served HTML where a test needs the admin links.
+
+const READINESS_ADMIN_BASE = "http://admin.test";
+
+function readinessCron(over: Record<string, unknown> = {}) {
+  return {
+    cron: "docs-freshness",
+    level: 2,
+    levelChange: 0,
+    cronOff: null,
+    failingAtNextLevel: false,
+    openTasks: 0,
+    waitingTasks: 0,
+    session: "docs-freshness-org-x",
+    ...over,
+  };
+}
+
+function readinessRepo(over: Record<string, unknown> = {}) {
+  return {
+    repo: "org/x",
+    level: 2,
+    failingChecks: [],
+    scoredAt: new Date().toISOString(),
+    stale: false,
+    cronLevels: {},
+    levelChange: 0,
+    anyOwnerRunning: true,
+    crons: [readinessCron()],
+    ...over,
+  };
+}
+
+const READINESS_REPOS = [
+  readinessRepo({
+    repo: "org/low",
+    level: 1,
+    levelChange: -1,
+    failingChecks: [
+      {
+        id: "lockfile",
+        level: 2,
+        owner: "test-readiness",
+        ownerRunning: true,
+        title: "Lockfile committed",
+        reason: "no lockfile found",
+      },
+      {
+        id: "no-reason-check",
+        level: 2,
+        owner: "test-readiness",
+        ownerRunning: true,
+        title: "Unexplained check",
+        reason: null,
+      },
+      {
+        id: "preview-env",
+        level: 3,
+        owner: "environments",
+        ownerRunning: true,
+        title: "Preview environment",
+        reason: "none configured",
+      },
+    ],
+    crons: [
+      readinessCron({ cron: "entropy-patrol", level: 1, cronOff: "disabled" }),
+      readinessCron({
+        cron: "environments",
+        level: 1,
+        cronOff: "out_of_scope",
+      }),
+    ],
+  }),
+  readinessRepo({
+    repo: "org/zero",
+    level: 0,
+    levelChange: null,
+    crons: [
+      readinessCron({
+        level: 0,
+        failingAtNextLevel: true,
+        waitingTasks: 1,
+        openTasks: 1,
+      }),
+    ],
+  }),
+  readinessRepo({
+    repo: "org/top",
+    level: 4,
+    levelChange: 2,
+    crons: [
+      readinessCron({ level: 4 }),
+      readinessCron({
+        cron: "test-readiness",
+        level: 4,
+        failingAtNextLevel: true,
+        openTasks: 2,
+        session: "test-readiness-org-top",
+      }),
+      readinessCron({
+        cron: "security-patrol",
+        level: 3,
+        failingAtNextLevel: true,
+      }),
+    ],
+  }),
+  readinessRepo({
+    repo: "org/hidden",
+    level: 3,
+    anyOwnerRunning: false,
+    crons: [readinessCron({ cronOff: "out_of_scope" })],
+  }),
+  readinessRepo({
+    repo: "org/stale",
+    level: 2,
+    stale: true,
+    levelChange: null,
+    anyOwnerRunning: false,
+    crons: [],
+  }),
+];
+
+const READINESS_CATALOGUE_CRONS = [
+  "docs-freshness",
+  "entropy-patrol",
+  "environments",
+  "test-readiness",
+  "security-patrol",
+];
+
+async function openReadiness(
+  page: Page,
+  opts: {
+    claims?: Record<string, unknown>;
+    adminBase?: string;
+    // Forces the viewer role the page script sees; the e2e user resolves to an
+    // owner, so a member view needs the served flag rewritten.
+    isAdmin?: boolean;
+    // "fail" makes the catalogue request answer 500.
+    catalogue?: "ok" | "fail";
+  } = {},
+): Promise<string[]> {
+  await mockMetricsAPIs(page);
+  const requested: string[] = [];
+  await page.route("**/metrics/readiness/catalogue**", (route) => {
+    if (opts.catalogue === "fail") {
+      route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "boom" }),
+      });
+      return;
+    }
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        data: {
+          version: 2,
+          levels: [],
+          checks: [],
+          systemCrons: [],
+          owners: READINESS_CATALOGUE_CRONS.map((id) => ({
+            id,
+            joinsAt: 1,
+            levels: [1, 2, 3, 4, 5].map((level) => ({
+              level,
+              description: `${id} description for level ${level}.`,
+              docsAnchor: `${id}-level-${level}`,
+              notYet: false,
+            })),
+          })),
+        },
+        meta: { generatedAt: new Date().toISOString(), queryTimeMs: 1 },
+      }),
+    });
+  });
+  await page.route("**/metrics/readiness?**", (route) => {
+    requested.push(route.request().url());
+    const win = Number(
+      new URL(route.request().url()).searchParams.get("changeWindowDays"),
+    );
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        data: {
+          changeWindowDays: win,
+          percentAtOrAboveFloor: 50,
+          repoCount: 4,
+          staleCount: 1,
+          levelDistribution: {},
+          repos: READINESS_REPOS.map((r) => ({
+            ...r,
+            levelChange:
+              r.levelChange === null
+                ? null
+                : r.levelChange * (win === 1 ? 1 : 2),
+          })),
+          trend: [],
+        },
+        meta: { generatedAt: new Date().toISOString(), queryTimeMs: 1 },
+      }),
+    });
+  });
+  if (opts.adminBase !== undefined || opts.isAdmin !== undefined) {
+    await page.route("**/dashboard", async (route) => {
+      const res = await route.fetch();
+      let html = await res.text();
+      if (opts.adminBase !== undefined) {
+        html = html.replace(
+          'window.__ADMIN_BASE__ = ""',
+          `window.__ADMIN_BASE__ = ${JSON.stringify(opts.adminBase)}`,
+        );
+      }
+      if (opts.isAdmin !== undefined) {
+        html = html.replace(
+          /window\.__IS_ADMIN__ = (true|false)/,
+          `window.__IS_ADMIN__ = ${opts.isAdmin}`,
+        );
+      }
+      await route.fulfill({ response: res, body: html });
+    });
+  }
+  await injectSessionCookie(page, opts.claims ?? {});
+  await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+  await scrollToSection(page, "#readiness-section");
+  await page.locator("#readiness-list .readiness-repo").first().waitFor();
+  return requested;
+}
 
 test.describe("Dashboard — Readiness by repo section", () => {
-  test("renders the headline, a level per repo and failing checks with owners", async ({
+  test("lists a bar per repo, highest level first, with no headline or trend chart", async ({
     page,
   }) => {
-    await mockMetricsAPIs(page);
-    await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
-
-    await expect(
-      page.locator('[aria-label="Readiness by repo"] .section-title'),
-    ).toHaveText("Readiness by repo");
-    await expect(page.locator("#readiness-headline")).toHaveText(
-      "50% of repos at Level 3+",
-    );
-    await expect(page.locator("#readiness-count")).toHaveText("2 repos");
-    await expect(page.locator("#readiness-tbody tr")).toHaveCount(3);
-
-    const beta = page.locator('#readiness-tbody tr[data-repo="org/beta"]');
-    await expect(beta).toContainText("L2");
-    await expect(beta.locator('[data-check="lockfile"]')).toContainText(
-      "test-readiness",
-    );
-    await expect(beta.locator('[data-check="preview-env"]')).toContainText(
-      "environments-scan not running",
+    await openReadiness(page);
+    await expect(page.locator("#readiness-headline")).toHaveCount(0);
+    await expect(page.locator("#readiness-trend-chart")).toHaveCount(0);
+    // org/hidden has no owning cron enabled, so it is not listed.
+    await expect(page.locator("#readiness-list .readiness-repo")).toHaveCount(
+      4,
     );
     await expect(
-      page.locator(
-        '#readiness-tbody tr[data-repo="org/gamma"] .coverage-stale-badge',
-      ),
+      page.locator("#readiness-list .readiness-repo-name"),
+    ).toHaveText(["org/top", "org/stale", "org/low", "org/zero"]);
+    await expect(page.locator('[data-repo="org/hidden"]')).toHaveCount(0);
+    const fill = (repo: string) =>
+      page.locator(`[data-repo="${repo}"] .readiness-bar-fill`);
+    await expect(fill("org/top")).toHaveCSS("width", /^[1-9]/);
+    // A Level 0 repo is listed with an empty bar.
+    await expect(
+      page.locator('[data-repo="org/zero"] .readiness-bar'),
+    ).toHaveAttribute("aria-valuenow", "0");
+    expect(
+      await fill("org/zero").evaluate((el) => el.getBoundingClientRect().width),
+    ).toBe(0);
+    await expect(
+      page.locator('[data-repo="org/stale"] .coverage-stale-badge'),
     ).toBeVisible();
   });
 
-  test("shows the empty state when no repo has been scored", async ({
+  test("expands to a row per cron with one status each, and collapses again", async ({
     page,
   }) => {
+    await openReadiness(page, { adminBase: READINESS_ADMIN_BASE });
+    const top = page.locator('[data-repo="org/top"]');
+    const toggle = top.locator(".readiness-repo-toggle");
+    const crons = top.locator(".readiness-crons");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(crons).toBeHidden();
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(crons).toBeVisible();
+    await expect(top.locator(".readiness-cron-row")).toHaveCount(3);
+    const status = (cron: string) =>
+      top.locator(`[data-cron="${cron}"] [data-status]`);
+    await expect(status("docs-freshness")).toHaveText("Passing");
+    await expect(status("test-readiness")).toHaveText("In progress");
+    await expect(status("test-readiness")).toHaveAttribute(
+      "href",
+      `${READINESS_ADMIN_BASE}/admin/sessions/test-readiness-org-top`,
+    );
+    await expect(status("security-patrol")).toHaveText("Not started");
+
+    const zero = page.locator('[data-repo="org/zero"]');
+    await zero.locator(".readiness-repo-toggle").click();
+    await expect(zero.locator("[data-status]")).toHaveText("Waiting on you");
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(crons).toBeHidden();
+  });
+
+  test("the detail table is collapsed on load, shows reasons when opened, and filters to next-level blockers until show all", async ({
+    page,
+  }) => {
+    await openReadiness(page);
+    const low = page.locator('[data-repo="org/low"]');
+    await low.locator(".readiness-repo-toggle").click();
+    const detail = low.locator("details.readiness-detail");
+    await expect(detail).not.toHaveAttribute("open", "");
+    await expect(detail.locator("table")).toBeHidden();
+
+    await detail.locator("summary").click();
+    await expect(
+      detail.getByRole("columnheader", {
+        name: "What's holding this repo back",
+      }),
+    ).toBeVisible();
+    const rows = detail.locator("tbody tr");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("Lockfile committed");
+    await expect(rows.nth(0)).toContainText("no lockfile found");
+    await expect(rows.nth(1)).toContainText("Unexplained check");
+    await expect(detail).not.toContainText("Preview environment");
+
+    await detail.getByRole("button", { name: "Show all" }).click();
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(2)).toContainText("Preview environment");
+    await expect(rows.nth(2)).toContainText("none configured");
+  });
+
+  test("a repo with no failing checks reads All checks passing", async ({
+    page,
+  }) => {
+    await openReadiness(page);
+    const zero = page.locator('[data-repo="org/zero"]');
+    await zero.locator(".readiness-repo-toggle").click();
+    await zero.locator("details.readiness-detail summary").click();
+    await expect(zero.locator("details.readiness-detail")).toContainText(
+      "All checks passing",
+    );
+  });
+
+  test("every cron-by-level cell opens a popover with the description and a docs link; Escape dismisses and restores focus", async ({
+    page,
+  }) => {
+    await openReadiness(page);
+    const top = page.locator('[data-repo="org/top"]');
+    await top.locator(".readiness-repo-toggle").click();
+    const triggers = top.locator(".readiness-cron-level button");
+    await expect(triggers).toHaveCount(3);
+    const popover = page.locator("#readiness-popover");
+    await expect(popover).toBeHidden();
+
+    const trigger = top.locator('[data-cron="test-readiness"] button');
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    await expect(popover).toBeVisible();
+    await expect(popover).toContainText(
+      "test-readiness description for level 4.",
+    );
+    await expect(
+      popover.getByRole("link", { name: "Learn more" }),
+    ).toHaveAttribute(
+      "href",
+      "https://shipwrightharness.com/docs/system-crons/#test-readiness-level-4",
+    );
+
+    await page.keyboard.press("Escape");
+    await expect(popover).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    // Outside click also dismisses.
+    await trigger.click();
+    await expect(popover).toBeVisible();
+    await page.locator("#readiness-section .section-title").click();
+    await expect(popover).toBeHidden();
+
+    // A Level 0 cell is a trigger too, describing Level 1.
+    const zero = page.locator('[data-repo="org/zero"]');
+    await zero.locator(".readiness-repo-toggle").click();
+    await zero.locator(".readiness-cron-level button").click();
+    await expect(popover).toContainText("level 1.");
+  });
+
+  test("when the catalogue cannot be loaded the bars, cron rows and detail table still render without popovers", async ({
+    page,
+  }) => {
+    await openReadiness(page, { catalogue: "fail" });
+    await expect(page.locator("#readiness-list .readiness-repo")).toHaveCount(
+      4,
+    );
+    await expect(
+      page.locator('[data-repo="org/top"] .readiness-bar-fill'),
+    ).toHaveCSS("width", /^[1-9]/);
+    const top = page.locator('[data-repo="org/top"]');
+    await top.locator(".readiness-repo-toggle").click();
+    await expect(top.locator(".readiness-cron-row")).toHaveCount(3);
+    await expect(top.locator(".readiness-cron-level button")).toHaveCount(0);
+    await expect(top.locator(".readiness-cron-level").first()).toHaveText("L4");
+    const low = page.locator('[data-repo="org/low"]');
+    await low.locator(".readiness-repo-toggle").click();
+    await low.locator("details.readiness-detail summary").click();
+    await expect(low.locator("details.readiness-detail tbody tr")).toHaveCount(
+      2,
+    );
+  });
+
+  test("switching the date range refetches with the matching window and updates the arrow", async ({
+    page,
+  }) => {
+    const requested = await openReadiness(page);
+    const arrow = page.locator('[data-repo="org/top"] .readiness-arrow');
+    // Default range is 1D: window of 1 day, change +2.
+    expect(requested.at(-1)).toContain("changeWindowDays=1");
+    await expect(arrow).toHaveText("▲ +2");
+
+    for (const [range, days] of [
+      ["7d", 7],
+      ["30d", 30],
+      ["90d", 90],
+    ] as const) {
+      const before = requested.length;
+      await page.locator(`.date-btn[data-range="${range}"]`).click();
+      await expect.poll(() => requested.length).toBeGreaterThan(before);
+      expect(requested.at(-1)).toContain(`changeWindowDays=${days}`);
+      await expect(arrow).toHaveText("▲ +4");
+    }
+  });
+
+  test("an admin viewer gets Enable and Add links to the system-crons page", async ({
+    page,
+  }) => {
+    await openReadiness(page, {
+      claims: { isAdmin: true },
+      adminBase: READINESS_ADMIN_BASE,
+    });
+    const low = page.locator('[data-repo="org/low"]');
+    await low.locator(".readiness-repo-toggle").click();
+    const enable = low.locator('[data-cron="entropy-patrol"] [data-status]');
+    await expect(enable).toHaveText("Enable entropy-patrol");
+    await expect(enable).toHaveAttribute(
+      "href",
+      `${READINESS_ADMIN_BASE}/admin/settings/system-crons?cron=entropy-patrol`,
+    );
+    const add = low.locator('[data-cron="environments"] [data-status]');
+    await expect(add).toHaveText("Add this repo to environments");
+    await expect(add).toHaveAttribute("href", /\?cron=environments$/);
+  });
+
+  test("a member viewer sees text, not a link, for a cron that is off", async ({
+    page,
+  }) => {
+    await openReadiness(page, {
+      adminBase: READINESS_ADMIN_BASE,
+      isAdmin: false,
+    });
+    const low = page.locator('[data-repo="org/low"]');
+    await low.locator(".readiness-repo-toggle").click();
+    const off = low.locator('[data-cron="entropy-patrol"] [data-status]');
+    await expect(off).toHaveText(
+      "entropy-patrol is not enabled for this repo; ask an admin",
+    );
+    await expect(off).not.toHaveAttribute("href", /.*/);
+    await expect(low.locator("a.readiness-status--cron-off")).toHaveCount(0);
+  });
+
+  test("with no admin base URL the cron-off status is text only for an admin", async ({
+    page,
+  }) => {
+    await openReadiness(page, { claims: { isAdmin: true }, adminBase: "" });
+    const low = page.locator('[data-repo="org/low"]');
+    await low.locator(".readiness-repo-toggle").click();
+    const off = low.locator('[data-cron="entropy-patrol"] [data-status]');
+    await expect(off).toHaveText("Enable entropy-patrol");
+    await expect(off).not.toHaveAttribute("href", /.*/);
+  });
+
+  test("shows the empty state when no repo is listed", async ({ page }) => {
     await mockMetricsAPIs(page);
-    await page.route("**/metrics/readiness**", (route) => {
+    await page.route("**/metrics/readiness?**", (route) => {
       route.fulfill({
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
           data: {
+            changeWindowDays: 1,
             percentAtOrAboveFloor: null,
             repoCount: 0,
             staleCount: 0,
@@ -1374,12 +2283,14 @@ test.describe("Dashboard — Readiness by repo section", () => {
     });
     await injectSessionCookie(page);
     await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
-
+    await scrollToSection(page, "#readiness-section");
     await expect(page.locator("#readiness-empty")).toBeVisible();
     await expect(page.locator("#readiness-empty")).toContainText(
       "agent-readiness",
     );
-    await expect(page.locator("#readiness-tbody tr")).toHaveCount(0);
+    await expect(page.locator("#readiness-list .readiness-repo")).toHaveCount(
+      0,
+    );
   });
 
   test("public dashboard omits the section", async ({ page }) => {
@@ -1397,15 +2308,8 @@ test.describe("Dashboard — staged section loading", () => {
   // A deliberately short viewport keeps the one-viewport lookahead (rootMargin
   // 100%) small, so only the sections at the very top count as "near".
   const SHORT_VIEWPORT = { width: 1280, height: 120 };
-  const DEFERRED = [
-    "features",
-    "merged-prs",
-    "tokens",
-    "coverage",
-    "readiness",
-    "system-crons",
-    "cost-efficiency",
-  ];
+  // The feature table is staged too, but only the Quality tab renders it.
+  const DEFERRED = ["merged-prs", "coverage", "readiness", "system-crons"];
 
   test("before scrolling only summary and trends are requested; scrolling a section requests its endpoint once", async ({
     page,
@@ -1421,23 +2325,24 @@ test.describe("Dashboard — staged section loading", () => {
     expect(seen.filter((e) => DEFERRED.includes(e))).toEqual([]);
     expect(seen).toContain("summary");
     expect(seen).toContain("trends");
-    await expect(page.locator("#features-section")).toHaveAttribute(
+    await expect(page.locator("#system-crons-section")).toHaveAttribute(
       "data-state",
       "idle",
     );
     await expect(
-      page.locator("#features-section [data-section-placeholder]"),
+      page.locator("#system-crons-section [data-section-placeholder]"),
     ).toBeVisible();
 
-    await scrollToSection(page, "#features-section");
-    await expect(page.locator("#features-section")).toHaveAttribute(
+    await scrollToSection(page, "#system-crons-section");
+    await expect(page.locator("#system-crons-section")).toHaveAttribute(
       "data-state",
       "loaded",
     );
     await expect(
-      page.locator("#features-section [data-section-placeholder]"),
+      page.locator("#system-crons-section [data-section-placeholder]"),
     ).toBeHidden();
-    expect(seen.filter((e) => e === "features")).toHaveLength(1);
+    expect(seen.filter((e) => e === "system-crons")).toHaveLength(1);
+    expect(seen).not.toContain("features");
   });
 
   test("changing the range without scrolling requests no never-seen sections", async ({
@@ -1468,8 +2373,8 @@ test.describe("Dashboard — staged section loading", () => {
     await injectSessionCookie(page);
     const seen = trackMetricsRequests(page);
     await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
-    await scrollToSection(page, "#features-section");
-    await expect(page.locator("#features-section")).toHaveAttribute(
+    await scrollToSection(page, "#system-crons-section");
+    await expect(page.locator("#system-crons-section")).toHaveAttribute(
       "data-state",
       "loaded",
     );
@@ -1478,14 +2383,12 @@ test.describe("Dashboard — staged section loading", () => {
     await page.locator('.date-btn[data-range="30d"]').click();
     await page.waitForLoadState("networkidle");
 
-    expect(seen.filter((e) => e === "features")).toHaveLength(1);
-    // Sections the page never scrolled near stay untouched.
-    for (const endpoint of ["tokens", "readiness", "system-crons"]) {
-      expect(seen).not.toContain(endpoint);
-    }
+    expect(seen.filter((e) => e === "system-crons")).toHaveLength(1);
+    // The feature table is not on Operations, so it is never requested.
+    expect(seen).not.toContain("features");
   });
 
-  test("a failed section shows an inline error with a keyboard-operable retry, without affecting other sections", async ({
+  test("a failed section on the Quality tab shows an inline error with a keyboard-operable retry", async ({
     page,
   }) => {
     await mockMetricsAPIs(page);
@@ -1509,14 +2412,15 @@ test.describe("Dashboard — staged section loading", () => {
               tasksCompleted: 10,
               avgActualH: 3.5,
               ciFirstPassRate: 85.0,
-              reviewShipItRate: 90.0,
             },
           ]),
         ),
       });
     });
     const seen = trackMetricsRequests(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
 
     const features = page.locator("#features-section");
@@ -1563,12 +2467,12 @@ test.describe("Dashboard — staged section loading", () => {
     expect(seen).toContain("summary");
     expect(seen).toContain("trends");
 
-    await scrollToSection(page, "#cost-efficiency-section");
-    await expect(page.locator("#cost-efficiency-section")).toHaveAttribute(
+    await scrollToSection(page, "#merged-prs-section");
+    await expect(page.locator("#merged-prs-section")).toHaveAttribute(
       "data-state",
       "loaded",
     );
-    expect(seen.filter((e) => e === "cost-efficiency")).toHaveLength(1);
+    expect(seen.filter((e) => e === "merged-prs")).toHaveLength(1);
   });
 });
 
@@ -1611,7 +2515,7 @@ test.describe("Dashboard — long table paging", () => {
   });
 });
 
-test.describe("Account picker (platform admin)", () => {
+test.describe("Navbar account selector (platform admin)", () => {
   async function openAs(page: Page, claims: Record<string, unknown>, qs = "") {
     await mockMetricsAPIs(page);
     await injectSessionCookie(page, claims);
@@ -1620,7 +2524,7 @@ test.describe("Account picker (platform admin)", () => {
     });
   }
 
-  test("pinned owner sees no picker", async ({ page }) => {
+  test("pinned owner sees no selector", async ({ page }) => {
     await openAs(page, {});
     await expect(page.locator("#account-select")).toHaveCount(0);
   });
@@ -1655,32 +2559,855 @@ test.describe("Account picker (platform admin)", () => {
     await openAs(page, { isAdmin: true });
     await scrollToSection(page, "#readiness-section");
     expect(requests.length).toBeGreaterThan(0);
-    for (const r of requests) expect(r).not.toContain("accountId");
+    // "All accounts" is sent explicitly so the API never falls back to the
+    // selector cookie.
+    for (const r of requests) expect(r).toContain("accountId=all");
 
     requests.length = 0;
     fromPage.length = 0;
+    // The navbar selector reloads with `?account=` (and writes the cookie);
+    // the page still sends `accountId=` to the metrics API.
     await Promise.all([
-      page.waitForURL(/accountId=acct_a/),
+      page.waitForURL(/[?&]account=acct_a/),
       page.locator("#account-select").selectOption("acct_a"),
     ]);
     await page.waitForLoadState("networkidle");
     await scrollToSection(page, "#readiness-section");
     await expect(page.locator("#account-select")).toHaveValue("acct_a");
     const switched = requests.filter((_, i) =>
-      fromPage[i].includes("accountId=acct_a"),
+      fromPage[i].includes("account=acct_a"),
     );
     expect(switched.length).toBeGreaterThan(0);
     for (const r of switched) expect(r).toContain("accountId=acct_a");
     expect(switched.some((r) => r.includes("/metrics/readiness"))).toBe(true);
 
     await Promise.all([
-      page.waitForURL((u) => !u.search.includes("accountId")),
+      page.waitForURL(/[?&]account=all/),
       page.locator("#account-select").selectOption("all"),
     ]);
   });
 
-  test("a shared URL preselects the account", async ({ page }) => {
+  test("cookie names an account but `?account=all` sends accountId=all on every fetch", async ({
+    page,
+  }) => {
+    const requests: string[] = [];
+    page.on("request", (req) => {
+      const u = new URL(req.url());
+      if (/\/metrics\/[\w-]+$/.test(u.pathname)) requests.push(req.url());
+    });
+    await page.context().addCookies([
+      {
+        name: "shipwright_account",
+        value: "acct_b",
+        domain: "localhost",
+        path: "/",
+      },
+    ]);
+    await openAs(page, { isAdmin: true }, "?account=all");
+    await expect(page.locator("#account-select")).toHaveValue("all");
+    await scrollToSection(page, "#readiness-section");
+    expect(requests.length).toBeGreaterThan(0);
+    for (const r of requests) {
+      expect(r).toContain("accountId=all");
+      expect(r).not.toContain("acct_b");
+    }
+  });
+
+  test("a shared URL preselects the account (`?account=` and legacy `?accountId=`)", async ({
+    page,
+  }) => {
+    await openAs(page, { isAdmin: true }, "?account=acct_b");
+    await expect(page.locator("#account-select")).toHaveValue("acct_b");
     await openAs(page, { isAdmin: true }, "?accountId=acct_b");
     await expect(page.locator("#account-select")).toHaveValue("acct_b");
+  });
+
+  test("switching from a legacy `?accountId=` URL drops it so the new account renders", async ({
+    page,
+  }) => {
+    await openAs(page, { isAdmin: true }, "?accountId=acct_b");
+    await expect(page.locator("#account-select")).toHaveValue("acct_b");
+    await Promise.all([
+      page.waitForURL(/[?&]account=acct_a/),
+      page.locator("#account-select").selectOption("acct_a"),
+    ]);
+    await page.waitForLoadState("networkidle");
+    expect(new URL(page.url()).searchParams.has("accountId")).toBe(false);
+    await expect(page.locator("#account-select")).toHaveValue("acct_a");
+  });
+});
+
+// ─── Dashboard — range in URL ────────────────────────────────────────────────
+
+test.describe("Dashboard — range in the URL", () => {
+  test("choosing a range updates the URL and a reload keeps it", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+
+    await page.locator('.date-btn[data-range="7d"]').click();
+    await expect(page).toHaveURL(/[?&]range=7d/);
+
+    await page.reload({ waitUntil: "networkidle" });
+    await expect(page.locator(".date-btn.active")).toHaveText("7D");
+  });
+
+  test("a range in the URL on first load is the active range", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard?range=30d`, {
+      waitUntil: "networkidle",
+    });
+    await expect(page.locator(".date-btn.active")).toHaveText("30D");
+  });
+
+  test("changing the range keeps the tab and account params in the URL", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard?tab=operations&account=all`, {
+      waitUntil: "networkidle",
+    });
+    await page.locator('.date-btn[data-range="90d"]').click();
+    await expect(page).toHaveURL(/tab=operations/);
+    await expect(page).toHaveURL(/account=all/);
+    await expect(page).toHaveURL(/range=90d/);
+  });
+
+  test("an unknown tab renders Operations with no tab bar", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    const res = await page.goto(`${BASE_URL}/dashboard?tab=unknown`, {
+      waitUntil: "networkidle",
+    });
+    expect(res?.status()).toBe(200);
+    await expect(page.locator("#kpi-tasks")).toBeVisible();
+    await expect(page.locator(".tab-bar")).toHaveCount(0);
+  });
+});
+
+// ─── System crons: fired / created columns and outcome bar ───────────────────
+
+test.describe("Dashboard — system crons outcome bar and no-coverage line", () => {
+  const fcount = (count: number, extra: Record<string, string> = {}) => ({
+    count,
+    filter: { originKind: "cron", originRef: "entropy", ...extra },
+  });
+  const cronRow = {
+    id: "entropy",
+    accountId: "default",
+    name: "Entropy patrol",
+    enabled: true,
+    schedule: "0 7 * * *",
+    fires: fcount(7, { kind: "fires" }),
+    tasksCreated: fcount(5, { kind: "created" }),
+    buckets: {
+      shipped: fcount(2, { bucket: "shipped" }),
+      inFlight: fcount(1, { bucket: "inFlight" }),
+      stuck: fcount(1, { bucket: "stuck" }),
+      failed: fcount(0, { bucket: "failed" }),
+      noOp: fcount(1, { bucket: "noOp" }),
+      pending: fcount(0, { bucket: "pending" }),
+    },
+    followOn: { created: fcount(0), shipped: fcount(0) },
+  };
+
+  async function openCrons(page: Page): Promise<void> {
+    await mockMetricsAPIs(page, {
+      summaryOverrides: { noCoverageRepos: ["org/bare", "org/none"] },
+    });
+    await page.route("**/metrics/system-crons**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          from: "2026-01-01T00:00:00.000Z",
+          to: "2026-01-02T00:00:00.000Z",
+          crons: [cronRow],
+          meta: {
+            generatedAt: new Date().toISOString(),
+            repoCount: 2,
+            accountId: null,
+          },
+        }),
+      }),
+    );
+    await page.route("**/dashboard", async (route) => {
+      const res = await route.fetch();
+      const html = (await res.text()).replace(
+        'window.__ADMIN_BASE__ = ""',
+        'window.__ADMIN_BASE__ = "http://admin.test"',
+      );
+      await route.fulfill({ response: res, body: html });
+    });
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await scrollToSection(page, "#system-crons-section");
+    await page.locator('#system-crons-tbody tr[data-cron="entropy"]').waitFor();
+  }
+
+  test("fired and tasks created link to the list behind each count", async ({
+    page,
+  }) => {
+    await openCrons(page);
+    const row = page.locator('tr[data-cron="entropy"]');
+    const fired = row.locator('a[data-field="fired"]');
+    await expect(fired).toHaveText("7");
+    await expect(fired).toHaveAttribute(
+      "href",
+      /^http:\/\/admin\.test\/admin\/tasks\?.*originRef=entropy.*kind=fires/,
+    );
+    const created = row.locator('a[data-field="tasksCreated"]');
+    await expect(created).toHaveText("5");
+    await expect(created).toHaveAttribute("href", /kind=created/);
+  });
+
+  test("outcome bar has a text legend with a value for every segment", async ({
+    page,
+  }) => {
+    await openCrons(page);
+    const legend = page.locator('tr[data-cron="entropy"] .outcome-legend li');
+    await expect(legend).toHaveText([
+      "Shipped 2",
+      "In flight 1",
+      "Stuck 1",
+      "Failed 0",
+      "No-op 1",
+      "Pending 0",
+    ]);
+    // Segments with no tasks are not drawn; the others are, with a width.
+    await expect(
+      page.locator('tr[data-cron="entropy"] .outcome-seg'),
+    ).toHaveCount(4);
+    await expect(
+      page.locator('tr[data-cron="entropy"] .outcome-seg-shipped').first(),
+    ).toHaveCSS("width", /^[1-9]/);
+  });
+
+  test("the no-coverage line names repos with merged PRs and no coverage", async ({
+    page,
+  }) => {
+    await openCrons(page);
+    await expect(page.locator("#no-coverage-line")).toHaveText(
+      "No coverage reported for repos with merged PRs in range: org/bare, org/none",
+    );
+  });
+
+  test("the no-coverage line is hidden when every repo has coverage", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page, { summaryOverrides: { noCoverageRepos: [] } });
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await expect(page.locator("#no-coverage-line")).toBeHidden();
+  });
+});
+
+// ─── Dashboard — Quality tab: back to the plan ───────────────────────────────
+
+test.describe("Dashboard — back to the plan (Quality tab)", () => {
+  test("renders the three tables with numerator/denominator and an unstamped label", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    const section = page.locator("#plan-section");
+    await expect(section).toHaveAttribute("data-state", "loaded");
+    await expect(page.locator("#plan-complexity-table")).toBeVisible();
+    await expect(page.locator("#plan-model-table")).toBeVisible();
+    await expect(page.locator("#plan-plans-table")).toBeVisible();
+    await expect(page.locator("#plan-complexity-tbody tr")).toHaveCount(2);
+    await expect(
+      page.locator("#plan-complexity-tbody tr").first(),
+    ).toContainText("5/10 (50%)");
+    await expect(page.locator("#plan-model-tbody tr")).toHaveCount(1);
+    const plans = page.locator("#plan-plans-tbody tr");
+    await expect(plans).toHaveCount(2);
+    await expect(plans.first()).toContainText("3/12 (25%)");
+    await expect(plans.nth(1)).toContainText("unstamped");
+  });
+
+  test("a failed read shows not available and leaves the rest of the tab intact", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await page.route("**/metrics/quality/plan**", (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "boom" }),
+      }),
+    );
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect(page.locator("#plan-section")).toHaveAttribute(
+      "data-state",
+      "error",
+    );
+    await expect(
+      page.locator("#plan-section [data-section-error]"),
+    ).toContainText("not available");
+    await expect(page.locator("#features-section")).toBeVisible();
+    await expect(page.locator("#pipeline-quality-section")).toBeVisible();
+    await expect(page.locator("#features-section")).toHaveAttribute(
+      "data-state",
+      "loaded",
+    );
+  });
+});
+
+// ─── Dashboard — Quality tab switch ──────────────────────────────────────────
+//
+// The default server (3461) has the switch off; test-server.ts serves a second
+// app with it on at port 3464.
+
+test.describe("Dashboard — Quality tab switch", () => {
+  test("off: ?tab=quality shows Operations and no tab bar", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await expect(page.locator(".tab-bar")).toHaveCount(0);
+    await expect(page.locator("#kpi-tasks")).toBeVisible();
+    await expect(page.locator("#quality-tab")).toHaveCount(0);
+  });
+
+  test("on: switching tabs shows Quality without Operations requests", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard`, { waitUntil: "networkidle" });
+    await expect(page.locator(".tab-bar a")).toHaveCount(2);
+    await expect(page.locator("#kpi-tasks")).toBeVisible();
+
+    const operationsRequests: string[] = [];
+    page.on("request", (req) => {
+      const path = new URL(req.url()).pathname;
+      if (/\/metrics\/(summary|trends)$/.test(path)) {
+        operationsRequests.push(path);
+      }
+    });
+    await page.locator(".tab-bar a", { hasText: "Quality" }).click();
+    await page.waitForLoadState("networkidle");
+    await expect(page).toHaveURL(/tab=quality/);
+    await expect(page.locator("#quality-tab")).toBeVisible();
+    await expect(page.locator("#kpi-tasks")).toHaveCount(0);
+    await expect(
+      page.locator(".tab-link.active", { hasText: "Quality" }),
+    ).toBeVisible();
+    // First paint makes no summary or trends request; each is read once, only
+    // when its section (Pipeline Quality, Trends) is scrolled into view.
+    expect(operationsRequests).toEqual([]);
+    await page.locator("#pipeline-quality-section").scrollIntoViewIfNeeded();
+    await page.locator("#trends-section").scrollIntoViewIfNeeded();
+    await page.waitForLoadState("networkidle");
+    expect(
+      operationsRequests.filter((p) => p.endsWith("/summary")),
+    ).toHaveLength(1);
+    expect(
+      operationsRequests.filter((p) => p.endsWith("/trends")),
+    ).toHaveLength(1);
+  });
+
+  test("on: Pipeline Quality fills from recorded data and Trends draws a quality series once scrolled into view", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.route("**/chart.js**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/javascript",
+        body: "window.Chart = class Chart { constructor(ctx, config) { this.config = config; this.data = config && config.data; window.__qualityChart = this; } destroy() {} update() {} }; Chart.defaults = {};",
+      }),
+    );
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "domcontentloaded",
+    });
+    await page.locator("#pipeline-quality-section").scrollIntoViewIfNeeded();
+    await expect(page.locator("#ci-fix-avg")).toHaveText("1.1");
+    await expect(page.locator("#simplify-total")).toHaveText("15");
+    await expect(page.locator("#val-dry")).toHaveText("4");
+    await page.locator("#trends-section").scrollIntoViewIfNeeded();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (
+              window as unknown as {
+                __qualityChart?: { data: { datasets: unknown[] } };
+              }
+            ).__qualityChart?.data.datasets.length ?? 0,
+        ),
+      )
+      .toBeGreaterThanOrEqual(1);
+    const labels = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __qualityChart: { data: { datasets: Array<{ label: string }> } };
+        }
+      ).__qualityChart.data.datasets.map((d) => d.label),
+    );
+    expect(labels).not.toContain("Tasks");
+  });
+
+  test("on: with no data in range the figures show the placeholder and the chart its empty state, without a console error", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await page.route("**/metrics/summary**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          makeSummaryResponse({
+            avgFixAttempts: null,
+            simplifyTotalFixes: null,
+            simplifyTotalDry: null,
+            simplifyTotalDeadCode: null,
+            simplifyTotalNaming: null,
+            simplifyTotalComplexity: null,
+            simplifyTotalConsistency: null,
+          }),
+        ),
+      }),
+    );
+    await page.route("**/metrics/trends**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ data: { rows: [] }, meta: {} }),
+      }),
+    );
+    await injectSessionCookie(page);
+    const errors: string[] = [];
+    page.on("console", (m) => {
+      if (m.type() === "error") errors.push(m.text());
+    });
+    // Both reads are lazy: register the waits before navigating so a section
+    // already in view on load is still caught.
+    const summaryRes = page.waitForResponse((r) =>
+      r.url().includes("/metrics/summary"),
+    );
+    const trendsRes = page.waitForResponse((r) =>
+      r.url().includes("/metrics/trends"),
+    );
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await page.locator("#pipeline-quality-section").scrollIntoViewIfNeeded();
+    await summaryRes;
+    // The server renders "--" too; the bar width is only set once the
+    // summary response has been rendered.
+    await expect(page.locator("#bar-dry")).toHaveAttribute(
+      "style",
+      /width:\s*0%/,
+    );
+    await expect(page.locator("#ci-fix-avg")).toHaveText("--");
+    await expect(page.locator("#simplify-total")).toHaveText("--");
+    await expect(page.locator("#val-dry")).toHaveText("--");
+    await page.locator("#trends-section").scrollIntoViewIfNeeded();
+    await trendsRes;
+    // The empty state is text drawn on the canvas with no chart instance; the
+    // canvas stays blank until the trends response is processed.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const c = document.getElementById(
+            "trends-chart",
+          ) as HTMLCanvasElement | null;
+          const ctx = c?.getContext("2d");
+          if (!c || !ctx || c.width === 0 || c.height === 0) return false;
+          const px = ctx.getImageData(0, 0, c.width, c.height).data;
+          for (let i = 3; i < px.length; i += 4) if (px[i] !== 0) return true;
+          return false;
+        }),
+      )
+      .toBe(true);
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { trendsChart?: unknown }).trendsChart,
+      ),
+    ).toBeFalsy();
+    expect(errors).toEqual([]);
+  });
+
+  test("on: navigating Operations to Quality and back keeps each tab's content separate", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard`, { waitUntil: "networkidle" });
+    await expect(page.locator("#kpi-tasks")).toBeVisible();
+
+    await page.locator(".tab-bar a", { hasText: "Quality" }).click();
+    await expect(page).toHaveURL(/tab=quality/);
+    await expect(page.locator("#quality-tab")).toBeVisible();
+    await expect(page.locator("#kpi-tasks")).toHaveCount(0);
+
+    await page.locator(".tab-bar a", { hasText: "Operations" }).click();
+    await expect(page).not.toHaveURL(/tab=quality/);
+    await expect(page.locator("#kpi-tasks")).toBeVisible();
+    await expect(page.locator("#quality-tab")).toHaveCount(0);
+    await expect(
+      page.locator(".tab-link.active", { hasText: "Operations" }),
+    ).toBeVisible();
+  });
+
+  test("on: the Quality tab renders Pipeline Quality, the feature table and the trends chart, and Operations renders none", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await expect(page.locator("#pipeline-quality-section")).toBeVisible();
+    await expect(page.locator("#features-section")).toBeVisible();
+    await expect(page.locator("#trends-chart")).toBeVisible();
+    // Pipeline Quality keeps only CI fix attempts, simplify fixes and commits
+    // per PR: no clean-first-review or CI-first-pass rate.
+    const panels = page.locator(
+      '[aria-label="Pipeline quality"] .quality-panel',
+    );
+    await expect(panels).toHaveCount(3);
+    await expect(page.locator("#cfr-rate")).toHaveCount(0);
+    await expect(page.locator("#ci-first")).toHaveCount(0);
+
+    await page.goto(`${QUALITY_URL}/dashboard`, { waitUntil: "networkidle" });
+    await expect(page.locator("#pipeline-quality-section")).toHaveCount(0);
+    await expect(page.locator("#features-section")).toHaveCount(0);
+    await expect(page.locator("#trends-chart")).toHaveCount(0);
+  });
+});
+
+// ─── Dashboard — reviewers table (Quality tab) ───────────────────────────────
+
+test.describe("Dashboard — reviewers table (Quality tab)", () => {
+  const reviewer = (over: Record<string, unknown> = {}) => ({
+    reviewerType: "security",
+    passes: 4,
+    returned: 10,
+    survived: 7,
+    posted: 6,
+    caughtAlone: 3,
+    alsoRaised: 2,
+    findingsPerPass: 2.5,
+    shareUpheld: { survived: 7, returned: 10, ratio: 0.7 },
+    ranWhenConfigured: { available: false, value: null },
+    ...over,
+  });
+
+  test("renders one row per reviewer with share upheld as numerator/denominator", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page, {
+      reviewerRows: [
+        reviewer(),
+        reviewer({
+          reviewerType: "tests",
+          returned: 0,
+          survived: 0,
+          findingsPerPass: null,
+          shareUpheld: { survived: 0, returned: 0, ratio: null },
+        }),
+      ],
+    });
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await scrollToSection(page, "#reviewers-section");
+
+    const rows = page.locator("#reviewers-tbody tr");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("7/10");
+    await expect(rows.nth(0)).toContainText("not available");
+    await expect(rows.nth(1).locator("td").nth(2)).toHaveText("not available");
+  });
+
+  test("shows an empty state when no reviewer ran", async ({ page }) => {
+    await mockMetricsAPIs(page, { reviewerRows: [] });
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await scrollToSection(page, "#reviewers-section");
+    await expect(page.locator("#reviewers-empty")).toBeVisible();
+  });
+
+  test("a failed fetch shows not available and leaves the tab intact", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page, { reviewersStatus: 500 });
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await scrollToSection(page, "#reviewers-section");
+    await expect(
+      page.locator("#reviewers-section [data-section-error]"),
+    ).toContainText("not available");
+    await expect(page.locator("#features-section")).toBeVisible();
+  });
+
+  test("Operations has no reviewers table", async ({ page }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard`, { waitUntil: "networkidle" });
+    await expect(page.locator("#reviewers-section")).toHaveCount(0);
+  });
+});
+
+// ─── Dashboard — adherence section (Quality tab) ─────────────────────────────
+
+test.describe("Dashboard — adherence section (Quality tab)", () => {
+  test("renders one rate and one step table per command", async ({ page }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await scrollToSection(page, "#adherence-section");
+    for (const command of ["dev-task", "review", "patch"]) {
+      await expect(page.locator(`#adherence-${command}-rate`)).toHaveText(
+        "7/10 (70%)",
+      );
+      const rows = page.locator(`#adherence-${command}-tbody tr`);
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first()).toContainText("8");
+    }
+    await expect(page.locator("#adherence-section")).not.toContainText(
+      /reason/i,
+    );
+  });
+
+  test("shows the not-judged count when above zero and nothing at zero", async ({
+    page,
+  }) => {
+    const step = {
+      stepNumber: "5",
+      title: "Dispatch",
+      proofKind: "dispatch",
+      followed: 3,
+      skipped: 0,
+      unmeasured: 1,
+    };
+    await mockMetricsAPIs(page, {
+      adherence: {
+        from: null,
+        to: null,
+        accountId: null,
+        commands: [
+          {
+            command: "dev-task",
+            runs: 4,
+            adherentRuns: 3,
+            notJudgedRuns: 2,
+            steps: [step],
+          },
+          {
+            command: "review",
+            runs: 4,
+            adherentRuns: 3,
+            notJudgedRuns: 0,
+            steps: [step],
+          },
+          { command: "patch", runs: 4, adherentRuns: 3, steps: [step] },
+        ],
+      },
+    });
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await scrollToSection(page, "#adherence-section");
+    await expect(page.locator("#adherence-dev-task-notjudged")).toHaveText(
+      "2 runs not judged: run did not finish, or the reviewer list at the time is not known",
+    );
+    await expect(page.locator("#adherence-review-notjudged")).toBeHidden();
+    await expect(page.locator("#adherence-patch-notjudged")).toBeHidden();
+  });
+
+  test("an admin error shows not available and other sections still render", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page, { adherenceStatus: 502 });
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await scrollToSection(page, "#adherence-section");
+    await expect(
+      page.locator("#adherence-section [data-section-error]"),
+    ).toContainText("not available");
+    await expect(page.locator("#features-section")).toBeVisible();
+    await expect(page.locator("#reviewers-section")).toBeVisible();
+  });
+
+  test("Operations has no adherence section", async ({ page }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard`, { waitUntil: "networkidle" });
+    await expect(page.locator("#adherence-section")).toHaveCount(0);
+  });
+});
+
+// ─── Dashboard — perfect-PR section (Quality tab) ────────────────────────────
+
+test.describe("Dashboard — perfect-PR section (Quality tab)", () => {
+  async function openQuality(page: Page) {
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await scrollToSection(page, "#perfect-pr-section");
+  }
+
+  test("renders the headline, parts, counts, strict figure and trend", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await openQuality(page);
+
+    await expect(page.locator("#perfect-pr-headline")).toHaveText("6/10 (60%)");
+    const rows = page.locator("#perfect-pr-parts-tbody tr");
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0)).toContainText("9/10 (90%)");
+    await expect(rows.nth(2)).toContainText("7/10 (70%)");
+    await expect(rows.nth(0).locator("td").nth(2)).toHaveText("2");
+    await expect(page.locator("#perfect-pr-blank")).toHaveText("3");
+    await expect(page.locator("#perfect-pr-closed")).toHaveText("2");
+    await expect(page.locator("#perfect-pr-strict")).toHaveText("4/5 (80%)");
+    await expect(page.locator("#perfect-pr-strict-note")).toContainText(
+      "Not yet known",
+    );
+    await expect(page.locator("#perfect-pr-trend svg")).toBeVisible();
+    await expect(page.locator("#perfect-pr-trend [data-series]")).toHaveCount(
+      2,
+    );
+    await expect(page.locator("#perfect-pr-trend [data-release]")).toHaveCount(
+      0,
+    );
+    await expect(page.locator("#perfect-pr-trend-tbody tr")).toHaveCount(3);
+  });
+
+  test("a release inside the range draws a marker", async ({ page }) => {
+    await mockMetricsAPIs(page, {
+      perfectPr: makePerfectPrResponse({
+        trend: {
+          weeks: [
+            {
+              week: "2026-11-02",
+              perfect: 1,
+              missed: 1,
+              final: 2,
+              blank: 0,
+              closedWithoutMerge: 0,
+            },
+            {
+              week: "2026-11-09",
+              perfect: 2,
+              missed: 0,
+              final: 2,
+              blank: 0,
+              closedWithoutMerge: 0,
+            },
+          ],
+          releases: [
+            { version: "v1.2.0", firstSeenAt: "2026-11-05T00:00:00.000Z" },
+          ],
+        },
+      }),
+    });
+    await openQuality(page);
+    await expect(
+      page.locator('#perfect-pr-trend [data-release="v1.2.0"]'),
+    ).toHaveCount(1);
+  });
+
+  test("a failed route shows not available and the rest of the tab renders", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page, { perfectPrStatus: 500 });
+    await openQuality(page);
+    await expect(page.locator("#perfect-pr-section")).toHaveAttribute(
+      "data-state",
+      "error",
+    );
+    await expect(
+      page.locator("#perfect-pr-section [data-section-error]"),
+    ).toContainText("not available");
+    await expect(page.locator("#features-section")).toBeVisible();
+    await expect(page.locator("#pipeline-quality-section")).toBeVisible();
+  });
+
+  test("Operations has no perfect-PR section", async ({ page }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard`, { waitUntil: "networkidle" });
+    await expect(page.locator("#perfect-pr-section")).toHaveCount(0);
+  });
+});
+
+// ─── Dashboard — stage cards (Quality tab) ───────────────────────────────────
+
+test.describe("Dashboard — stage cards (Quality tab)", () => {
+  test("renders six cards; missing numbers read not available, others unaffected", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await scrollToSection(page, "#stages-section");
+
+    await expect(page.locator("[data-stage-card]")).toHaveCount(6);
+    const value = (key: string) => page.locator(`[data-stage-value="${key}"]`);
+    await expect(value("prd.specsRegistered")).toHaveText("3");
+    await expect(value("planSession.cancelledOrBlocked")).toHaveText(
+      "2/10 (20%)",
+    );
+    await expect(value("ship.mergedToDeployedHours")).toHaveText("4.0h");
+    await expect(value("prd.plannedTasksLinkedToSpec")).toHaveText(
+      "not available",
+    );
+    await expect(
+      page.locator("#stages-section .info-icon").first(),
+    ).toHaveAttribute("data-tooltip", /.+/);
+  });
+
+  test("a failed fetch shows not available and leaves the tab intact", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page, { stagesStatus: 500 });
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await scrollToSection(page, "#stages-section");
+    await expect(
+      page.locator("#stages-section [data-section-error]"),
+    ).toContainText("not available");
+    await expect(page.locator("#features-section")).toBeVisible();
   });
 });

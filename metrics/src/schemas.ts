@@ -53,26 +53,53 @@ export const SummaryResultSchema = z
     tasksBlocked: z.number().int(),
     taskBlockedRate: z.number().nullable(),
     avgCycleTimeHours: z.number().nullable(),
-    avgActualHours: z.number().nullable(),
     avgEstimatedHours: z.number().nullable(),
-    avgRetries: z.number().nullable(),
-    avgFilesChanged: z.number().nullable(),
     ciGatesTotal: z.number().int(),
     ciFirstPass: z.number().int(),
     ciFirstPassRate: z.number().nullable(),
     avgFixAttempts: z.number().nullable(),
     simplifyTotal: z.number().int(),
     simplifyTotalFixes: z.number(),
-    simplifyAvgDry: z.number().nullable(),
-    simplifyAvgDeadCode: z.number().nullable(),
-    simplifyAvgNaming: z.number().nullable(),
-    simplifyAvgComplexity: z.number().nullable(),
-    simplifyAvgConsistency: z.number().nullable(),
-    reviewsTotal: z.number().int(),
-    reviewsShipIt: z.number().int(),
-    reviewShipItRate: z.number().nullable(),
-    avgReviewIterations: z.number().nullable(),
+    simplifyTotalDry: z.number(),
+    simplifyTotalDeadCode: z.number(),
+    simplifyTotalNaming: z.number(),
+    simplifyTotalComplexity: z.number(),
+    simplifyTotalConsistency: z.number(),
+    cleanFirstReviewTotal: z.number().int(),
+    cleanFirstReviewClean: z.number().int(),
+    cleanFirstReviewRate: z.number().nullable(),
     shipwrightPrsMerged: z.number().int(),
+    mergedPrsTotal: z.number().int().openapi({
+      description: "All merged PRs in range (the share denominator)",
+    }),
+    shipwrightShare: z.number().nullable().openapi({
+      description:
+        "shipwrightPrsMerged / mergedPrsTotal as a percentage; null when no PR merged in range",
+    }),
+    shipwrightPrsMerged7d: z.number().int().openapi({
+      description:
+        "Merged Shipwright PRs in the last 7 days, independent of the selected range",
+    }),
+    cronTasksCreated: z.number().int().nullable().openapi({
+      description:
+        "Tasks created by system crons in range (equals the system-crons table sum); null when unavailable or on the public surface",
+    }),
+    cronTasksShipped: z.number().int().nullable().openapi({
+      description: "Of cronTasksCreated, how many shipped a PR",
+    }),
+    avgMergeToDeployedHours: z.number().nullable().openapi({
+      description:
+        "Mean merge-to-deployed hours over tasks with both timestamps; null when none",
+    }),
+    mergeToDeployedTasks: z.number().int(),
+    waitingOnPersonCount: z.number().int().nullable().openapi({
+      description:
+        "Waiting tasks on the sessions waiting list. Session-scoped: waiting tasks with no session are not visible there. Null on the public surface or when unavailable",
+    }),
+    noCoverageRepos: z.array(z.string()).nullable().openapi({
+      description:
+        "Repos that merged PRs in range and have no coverage snapshot; null when coverage is unavailable",
+    }),
     complexityDist: z.object({
       c1: z.number().int(),
       c2: z.number().int(),
@@ -80,9 +107,6 @@ export const SummaryResultSchema = z
       c4: z.number().int(),
       c5: z.number().int(),
     }),
-    avgFixCascadeDepth: z.number().nullable(),
-    coverageReports: z.number().int(),
-    avgCoverageDelta: z.number().nullable(),
   })
   .openapi("SummaryResult");
 
@@ -95,24 +119,18 @@ const TrendsPeriodSchema = z.object({
   simplifyPasses: z.number().int(),
   simplifyFixes: z.number(),
   tasksBlocked: z.number().int(),
-  reviews: z.number().int(),
+  cleanFirstReviewTotal: z.number().int(),
   tasksStarted: z.number().int(),
-  reviewsShipIt: z.number().int(),
-  avgActualHours: z.number().nullable(),
+  cleanFirstReviewClean: z.number().int(),
   avgEstimatedHours: z.number().nullable(),
-  avgRetries: z.number().nullable(),
-  avgFilesChanged: z.number().nullable(),
   avgFixAttempts: z.number().nullable(),
   avgCycleTimeHours: z.number().nullable(),
   shipwrightPrsMerged: z.number().int(),
-  simplifyAvgDry: z.number().nullable(),
-  simplifyAvgDeadCode: z.number().nullable(),
-  simplifyAvgNaming: z.number().nullable(),
-  simplifyAvgComplexity: z.number().nullable(),
-  simplifyAvgConsistency: z.number().nullable(),
-  avgReviewFindings: z.number().nullable(),
-  coverageReports: z.number().int(),
-  avgCoverageDelta: z.number().nullable(),
+  simplifyTotalDry: z.number(),
+  simplifyTotalDeadCode: z.number(),
+  simplifyTotalNaming: z.number(),
+  simplifyTotalComplexity: z.number(),
+  simplifyTotalConsistency: z.number(),
 });
 
 export const TrendsResultSchema = z
@@ -128,7 +146,9 @@ const FeatureMetricSchema = z
     avgActualH: z.number().nullable().openapi({ example: 2.5 }),
     avgEstimatedH: z.number().nullable().openapi({ example: 3.0 }),
     ciFirstPassRate: z.number().nullable().openapi({ example: 75 }),
-    reviewShipItRate: z.number().nullable().openapi({ example: 100 }),
+    cleanFirstReviewTotal: z.number().int().openapi({ example: 4 }),
+    cleanFirstReviewClean: z.number().int().openapi({ example: 3 }),
+    cleanFirstReviewRate: z.number().nullable().openapi({ example: 75 }),
   })
   .openapi("FeatureMetric");
 
@@ -137,18 +157,6 @@ export const FeaturesResultSchema = z
     features: z.array(FeatureMetricSchema),
   })
   .openapi("FeaturesResult");
-
-export const QueueResultSchema = z
-  .object({
-    tasksStarted: z.number().int().openapi({ example: 12 }),
-    tasksMerged: z.number().int().openapi({ example: 9 }),
-    tasksBlocked: z.number().int().openapi({ example: 1 }),
-    tasksApproved: z.number().int().openapi({ example: 9 }),
-    blockRate: z.number().nullable().openapi({ example: 8.33 }),
-    avgCycleTimeDays: z.number().nullable().openapi({ example: 1.4 }),
-    avgReviewFindings: z.number().nullable().openapi({ example: 2.1 }),
-  })
-  .openapi("QueueResult");
 
 // ─── Merged-PRs-by-repo schemas (POM-2.1) ────────────────────────────────────
 
@@ -261,8 +269,35 @@ const ReadinessFailingCheckSchema = z
       description:
         "False when the owner cron is disabled, missing, or not scoped to the repo.",
     }),
+    title: z.string().openapi({
+      example: "CI required",
+      description: "Catalogue title; the check id when not in the catalogue.",
+    }),
+    reason: z.string().nullable().openapi({
+      example: "no required status checks",
+      description: "Reason recorded on the snapshot check; null when none.",
+    }),
   })
   .openapi("ReadinessFailingCheck");
+
+const ReadinessRepoCronSchema = z
+  .object({
+    cron: z.string().openapi({ example: "entropy-patrol" }),
+    level: z.number().int().openapi({ example: 2 }),
+    levelChange: z.number().int().nullable().openapi({
+      description:
+        "Level now minus the level at the change window start; null when unknown.",
+    }),
+    cronOff: z.enum(["disabled", "out_of_scope"]).nullable().openapi({
+      description:
+        "`disabled` when the cron is disabled or missing; `out_of_scope` when enabled but not covering the repo; null when it runs.",
+    }),
+    failingAtNextLevel: z.boolean(),
+    openTasks: z.number().int(),
+    waitingTasks: z.number().int(),
+    session: z.string().nullable().openapi({ example: "entropy-patrol-repo" }),
+  })
+  .openapi("ReadinessRepoCron");
 
 const ReadinessRepoSchema = z
   .object({
@@ -281,6 +316,17 @@ const ReadinessRepoSchema = z
         example: { "docs-freshness": 4, "entropy-patrol": 3 },
         description: "Level per system cron id; null for a stale repo.",
       }),
+    levelChange: z.number().int().nullable().openapi({
+      description:
+        "Current level minus the level at the change window start; null when unknown or stale.",
+    }),
+    anyOwnerRunning: z.boolean().openapi({
+      description:
+        "True when at least one owning system cron is enabled and covers the repo.",
+    }),
+    crons: z.array(ReadinessRepoCronSchema).openapi({
+      description: "One entry per owning cron; empty when the repo is stale.",
+    }),
   })
   .openapi("ReadinessRepo");
 
@@ -293,8 +339,22 @@ const ReadinessTrendPointSchema = z
   })
   .openapi("ReadinessTrendPoint");
 
+export const READINESS_CHANGE_WINDOW_VALUES = ["1", "7", "30", "90"] as const;
+
+export const ReadinessQuerySchema = AccountIdQuerySchema.extend({
+  changeWindowDays: z.enum(READINESS_CHANGE_WINDOW_VALUES).optional().openapi({
+    description:
+      "Window (days) for every levelChange. One of 1, 7, 30 or 90; default 30. Any other value is a 400.",
+    example: "30",
+  }),
+});
+
 export const ReadinessResultSchema = z
   .object({
+    changeWindowDays: z.number().int().openapi({
+      example: 30,
+      description: "The change window (days) used for every levelChange.",
+    }),
     percentAtOrAboveFloor: z.number().nullable().openapi({
       example: 50,
       description:
@@ -309,6 +369,111 @@ export const ReadinessResultSchema = z
     }),
   })
   .openapi("ReadinessResult");
+
+export const ReadinessCatalogueSchema = z
+  .object({
+    version: z.number().int().openapi({ example: 2 }),
+    levels: z.array(
+      z.object({ level: z.number().int(), question: z.string() }),
+    ),
+    checks: z.array(
+      z.object({
+        id: z.string(),
+        title: z.string(),
+        level: z.number().int(),
+        owner: z.string(),
+      }),
+    ),
+    systemCrons: z.array(
+      z.object({ id: z.string(), summary: z.string(), docsAnchor: z.string() }),
+    ),
+    owners: z.array(
+      z.object({
+        id: z.string(),
+        joinsAt: z.number().int(),
+        levels: z.array(
+          z.object({
+            level: z.number().int(),
+            description: z.string(),
+            docsAnchor: z.string(),
+            notYet: z.boolean(),
+          }),
+        ),
+      }),
+    ),
+  })
+  .openapi("ReadinessCatalogue");
+
+// ─── Reviewers schemas (metrics-quality-tab 5.6) ─────────────────────────────
+
+const ReviewerRowSchema = z
+  .object({
+    reviewerType: z.string().openapi({ example: "shipwright:code-reviewer" }),
+    passes: z.number().int().openapi({ example: 12 }),
+    returned: z.number().int().openapi({ example: 20 }),
+    survived: z.number().int().openapi({ example: 15 }),
+    posted: z.number().int().openapi({ example: 10 }),
+    caughtAlone: z.number().int().openapi({ example: 4 }),
+    alsoRaised: z.number().int().openapi({ example: 6 }),
+    findingsPerPass: z.number().nullable().openapi({
+      example: 1.67,
+      description: "returned / passes; null when the reviewer has no passes.",
+    }),
+    shareUpheld: z
+      .object({
+        survived: z.number().int(),
+        returned: z.number().int(),
+        ratio: z.number().nullable().openapi({
+          example: 0.75,
+          description: "survived / returned; null when nothing was returned.",
+        }),
+      })
+      .openapi({
+        description:
+          "Share of the reviewer's findings that survived verification.",
+      }),
+    ranWhenConfigured: z
+      .object({ available: z.literal(false), value: z.null() })
+      .openapi({
+        description:
+          "Not available: the adherence summary does not carry whether the reviewer ran when configured.",
+      }),
+  })
+  .openapi("ReviewerRow");
+
+export const ReviewersResultSchema = z
+  .object({ reviewers: z.array(ReviewerRowSchema) })
+  .openapi("ReviewersResult");
+
+// ─── Adherence schema (metrics-quality-tab 5.8) ──────────────────────────────
+
+const AdherenceStepSchema = z.object({
+  stepNumber: z.string().openapi({ example: "1" }),
+  title: z.string(),
+  proofKind: z.string().openapi({ example: "apiCall" }),
+  followed: z.number().int(),
+  skipped: z.number().int(),
+  unmeasured: z.number().int(),
+});
+
+export const AdherenceResultSchema = z
+  .object({
+    from: z.string().nullable(),
+    to: z.string().nullable(),
+    accountId: z.string().nullable(),
+    commands: z.array(
+      z.object({
+        command: z.string().openapi({ example: "dev-task" }),
+        runs: z.number().int(),
+        adherentRuns: z.number().int(),
+        notJudgedRuns: z.number().int().optional(),
+        steps: z.array(AdherenceStepSchema),
+        truncated: z.literal(true).optional(),
+      }),
+    ),
+    truncated: z.literal(true).optional(),
+  })
+  .openapi("AdherenceResult");
 
 // ─── PR outcomes schemas (PAU-1.8) ───────────────────────────────────────────
 
@@ -367,6 +532,11 @@ const FilteredCountSchema = z
 const SystemCronRowSchema = z
   .object({
     id: z.string().openapi({ example: "test-readiness" }),
+    accountId: z.string().openapi({
+      example: "default",
+      description:
+        "Account the cron belongs to. Crons are per account, so the same id in two accounts is two rows with separate counts.",
+    }),
     name: z.string().openapi({ example: "Test readiness" }),
     enabled: z.boolean(),
     schedule: z.string().openapi({ example: "0 7 * * *" }),
@@ -400,177 +570,197 @@ export const SystemCronsResultSchema = z
   })
   .openapi("SystemCronsResult");
 
-// ─── Tokens schemas ───────────────────────────────────────────────────────────
+// ─── Stage by stage (Quality tab) ─────────────────────────────────────────────
 
-const TokenTotalsSchema = z
+const StageNumberSchema = z
   .object({
-    input: z.number().openapi({ example: 1000 }),
-    output: z.number().openapi({ example: 500 }),
-    cacheRead: z.number().openapi({ example: 200 }),
-    cacheCreation: z.number().openapi({ example: 100 }),
-    total: z.number().openapi({ example: 1800 }),
-    cost: z.number().openapi({ example: 0.5 }),
+    value: z.number().nullable().openapi({
+      description:
+        "The number, or null when not available (source summary missing or empty denominator). Never 0 for unknown.",
+    }),
+    unit: z.enum(["count", "share", "average", "hours"]),
+    numerator: z.number().nullable(),
+    denominator: z.number().nullable(),
+    note: z.string().optional(),
   })
-  .openapi("TokenTotals");
+  .openapi("StageNumber");
 
-const TokensBySessionTypeSchema = z
+export const StageResultSchema = z
   .object({
-    sessionType: z.string().openapi({ example: "slack_dm" }),
-    input: z.number().openapi({ example: 400 }),
-    output: z.number().openapi({ example: 200 }),
-    cacheRead: z.number().openapi({ example: 80 }),
-    cacheCreation: z.number().openapi({ example: 40 }),
-    total: z.number().openapi({ example: 720 }),
-    cost: z.number().openapi({ example: 0.2 }),
-  })
-  .openapi("TokensBySessionType");
-
-const TokensByAgentSchema = z
-  .object({
-    agentId: z.string().openapi({ example: "agent-abc123" }),
-    agentName: z.string().optional().openapi({ example: "Bodhi" }),
-    input: z.number().openapi({ example: 1000 }),
-    output: z.number().openapi({ example: 500 }),
-    cacheRead: z.number().openapi({ example: 200 }),
-    cacheCreation: z.number().openapi({ example: 100 }),
-    total: z.number().openapi({ example: 1800 }),
-    cost: z.number().openapi({ example: 0.5 }),
-  })
-  .openapi("TokensByAgent");
-
-const TokenTrendSchema = z
-  .object({
-    date: z.string().openapi({ example: "2026-04-01" }),
-    input: z.number().openapi({ example: 300 }),
-    output: z.number().openapi({ example: 150 }),
-    cacheRead: z.number().openapi({ example: 60 }),
-    cacheCreation: z.number().openapi({ example: 30 }),
-    total: z.number().openapi({ example: 540 }),
-    cost: z.number().openapi({ example: 0.15 }),
-  })
-  .openapi("TokenTrend");
-
-const TokensByAgentBySessionTypeSchema = z
-  .object({
-    agentId: z.string(),
-    sessionType: z.string(),
-    input: z.number(),
-    output: z.number(),
-    cacheRead: z.number(),
-    cacheCreation: z.number(),
-    total: z.number(),
-    cost: z.number(),
-  })
-  .openapi("TokensByAgentBySessionType");
-
-const TokensByAgentByCronSchema = z
-  .object({
-    agentId: z.string(),
-    cronName: z.string(),
-    input: z.number(),
-    output: z.number(),
-    cacheRead: z.number(),
-    cacheCreation: z.number(),
-    total: z.number(),
-    cost: z.number(),
-  })
-  .openapi("TokensByAgentByCron");
-
-const TokensByAgentByModelSchema = z
-  .object({
-    agentId: z.string(),
-    model: z.string(),
-    input: z.number(),
-    output: z.number(),
-    cacheRead: z.number(),
-    cacheCreation: z.number(),
-    total: z.number(),
-    cost: z.number(),
-  })
-  .openapi("TokensByAgentByModel");
-
-const TokensByAgentByCronModelSchema = z
-  .object({
-    agentId: z.string(),
-    cronName: z.string(),
-    model: z.string(),
-    input: z.number(),
-    output: z.number(),
-    cacheRead: z.number(),
-    cacheCreation: z.number(),
-    total: z.number(),
-    cost: z.number(),
-  })
-  .openapi("TokensByAgentByCronModel");
-
-export const TokensResultSchema = z
-  .object({
-    totals: TokenTotalsSchema,
-    bySessionType: z.array(TokensBySessionTypeSchema),
-    byAgent: z.array(TokensByAgentSchema),
-    trends: z.array(TokenTrendSchema),
-    byAgentSessionType: z.array(TokensByAgentBySessionTypeSchema),
-    byAgentCron: z.array(TokensByAgentByCronSchema),
-    byAgentModel: z.array(TokensByAgentByModelSchema),
-    byAgentCronModel: z.array(TokensByAgentByCronModelSchema),
-  })
-  .openapi("TokensResult");
-
-// ─── Cost-efficiency schemas ──────────────────────────────────────────────────
-
-const CostEfficiencyModelRowSchema = z
-  .object({
-    modelFamily: z.string().openapi({ example: "claude-sonnet-4-6" }),
-    routedUsd: z.number().openapi({ example: 0.5 }),
-    counterfactualOpusUsd: z.number().openapi({ example: 1.2 }),
-    savingsUsd: z.number().openapi({ example: 0.7 }),
-  })
-  .openapi("CostEfficiencyModelRow");
-
-const CostEfficiencyFleetSchema = z
-  .object({
-    routedUsd: z.number().openapi({ example: 1.5 }),
-    counterfactualOpusUsd: z.number().openapi({ example: 2.3 }),
-    savingsUsd: z.number().openapi({ example: 0.8 }),
-    savingsPct: z.number().nullable().openapi({ example: 34.8 }),
-    byModel: z.array(CostEfficiencyModelRowSchema),
-  })
-  .openapi("CostEfficiencyFleet");
-
-const CostEfficiencyAgentModelRowSchema = z
-  .object({
-    agentId: z.string().openapi({ example: "agent-abc123" }),
-    modelFamily: z.string().openapi({ example: "claude-sonnet-4-6" }),
-    routedUsd: z.number().openapi({ example: 5.25 }),
-    counterfactualOpusUsd: z.number().openapi({ example: 12.5 }),
-    savingsUsd: z.number().openapi({ example: 7.25 }),
-    savingsPct: z.number().nullable().openapi({ example: 58.0 }),
-  })
-  .openapi("CostEfficiencyAgentModelRow");
-
-const CostEfficiencyCronRowSchema = z
-  .object({
-    cronKey: z.string().openapi({ example: "agent-a:morning-brief" }),
-    modelFamily: z.string().openapi({ example: "claude-sonnet-4-6" }),
-    routedUsd: z.number().openapi({ example: 0.3 }),
-    counterfactualOpusUsd: z.number().openapi({ example: 0.7 }),
-    savingsUsd: z.number().openapi({ example: 0.4 }),
-  })
-  .openapi("CostEfficiencyCronRow");
-
-export const CostEfficiencyResultSchema = z
-  .object({
-    fleet: CostEfficiencyFleetSchema,
-    byAgentModel: z.array(CostEfficiencyAgentModelRowSchema),
-    byCronModel: z.array(CostEfficiencyCronRowSchema),
-    runsWithCostData: z.number().int().openapi({ example: 10 }),
-    runsTotal: z.number().int().openapi({ example: 12 }),
-    note: z.string().openapi({
-      example:
-        "counterfactualOpusUsd is a hypothetical: what these runs would have cost if all models were claude-opus-4-8.",
+    from: z.string().openapi({ example: "2026-11-11T08:00:00.000Z" }),
+    to: z.string().openapi({ example: "2026-11-18T07:59:59.999Z" }),
+    stages: z.object({
+      prd: z.object({
+        specsRegistered: StageNumberSchema,
+        plannedTasksLinkedToSpec: StageNumberSchema,
+      }),
+      planSession: z.object({
+        tasksPlanned: StageNumberSchema,
+        cancelledOrBlocked: StageNumberSchema,
+        editedAfterPlanning: StageNumberSchema,
+      }),
+      devTask: z.object({
+        zeroCiFixAttempts: StageNumberSchema,
+        avgCiFixAttempts: StageNumberSchema,
+        verificationChecks: StageNumberSchema,
+      }),
+      review: z.object({
+        cleanFirstReview: StageNumberSchema,
+        timeToReviewHours: StageNumberSchema,
+        findingsPerReview: StageNumberSchema,
+      }),
+      patch: z.object({
+        patchRoundsPerPr: StageNumberSchema,
+        blockedAfterRepeatedCiFailures: StageNumberSchema,
+      }),
+      ship: z.object({
+        readyToMergeToMergedHours: StageNumberSchema,
+        mergedToDeployedHours: StageNumberSchema,
+      }),
+    }),
+    meta: z.object({
+      generatedAt: z.string().openapi({ example: "2026-11-18T12:00:00.000Z" }),
     }),
   })
-  .openapi("CostEfficiencyResult");
+  .openapi("StageResult");
+
+// ─── Perfect PR (Quality tab) ─────────────────────────────────────────────────
+
+const PartTallySchema = z
+  .object({
+    pass: z.number().int(),
+    miss: z.number().int(),
+    unknown: z.number().int().openapi({
+      description: "Reported separately; never counted as pass or miss.",
+    }),
+    rate: z.number().nullable().openapi({
+      description: "pass / (pass + miss); null when nothing is known.",
+    }),
+  })
+  .openapi("PerfectPrPart");
+
+const WeekBucketSchema = z
+  .object({
+    week: z.string().openapi({ example: "2026-11-09" }),
+    perfect: z.number().int(),
+    missed: z.number().int(),
+    final: z.number().int().openapi({ description: "perfect + missed" }),
+    blank: z.number().int(),
+    closedWithoutMerge: z.number().int(),
+  })
+  .openapi("PerfectPrWeek");
+
+export const PerfectPrResultSchema = z
+  .object({
+    from: z.string().openapi({ example: "2026-11-11T08:00:00.000Z" }),
+    to: z.string().openapi({ example: "2026-11-18T07:59:59.999Z" }),
+    headline: z.object({
+      perfect: z.number().int(),
+      missed: z.number().int(),
+      final: z.number().int(),
+      rate: z.number().nullable().openapi({
+        description:
+          "perfect / (perfect + missed); blank and closed-without-merge are in neither side.",
+      }),
+    }),
+    parts: z.object({
+      commits: PartTallySchema,
+      ci: PartTallySchema,
+      review: PartTallySchema,
+    }),
+    blank: z.number().int(),
+    closedWithoutMerge: z.number().int(),
+    strict: z.object({
+      perfect: z.number().int(),
+      known: z.number().int(),
+      rate: z.number().nullable(),
+    }),
+    trend: z.object({
+      weeks: z.array(WeekBucketSchema),
+      releases: z.array(
+        z.object({ version: z.string(), firstSeenAt: z.string() }),
+      ),
+    }),
+    meta: z.object({
+      generatedAt: z.string().openapi({ example: "2026-11-18T12:00:00.000Z" }),
+    }),
+  })
+  .openapi("PerfectPrResult");
+
+// ─── Back to the plan (metrics-quality-tab-5.10) ──────────────────────────────
+
+const RateSchema = z
+  .object({
+    pass: z.number().int().openapi({ example: 7 }),
+    known: z.number().int().openapi({ example: 9 }),
+  })
+  .openapi("PassOutOfKnown", {
+    description:
+      "A rate as its numerator and denominator: tasks that passed out of tasks with a known result.",
+  });
+
+const OutcomeGroupSchema = z
+  .object({
+    key: z.string().nullable().openapi({
+      example: "3",
+      description:
+        "The planned complexity or model; null for tasks that carry none.",
+    }),
+    tasks: z.number().int().openapi({
+      description:
+        "Every task in the group, including tasks with no pull request or no final verdict.",
+    }),
+    commits: RateSchema,
+    ci: RateSchema,
+    review: RateSchema,
+    overall: RateSchema,
+  })
+  .openapi("BackToThePlanGroup");
+
+const PlanRowSchema = z
+  .object({
+    planDocumentId: z.string(),
+    session: z.string().nullable(),
+    pluginVersion: z.string().nullable(),
+    model: z.string().nullable(),
+    ranBy: z.string().nullable(),
+    stamped: z.boolean().openapi({
+      description: "False when the plan carries no stamp (unstamped).",
+    }),
+    tasks: z.number().int(),
+    perfect: RateSchema,
+    editedAfterPlanning: z
+      .object({
+        edited: z.number().int().openapi({
+          example: 3,
+          description: "The plan's tasks edited after planning in the period.",
+        }),
+        tasks: z.number().int().openapi({
+          example: 12,
+          description: "The plan's tasks in the period (the denominator).",
+        }),
+      })
+      .nullable()
+      .openapi({
+        description:
+          "Edited after planning out of the plan's tasks; null when the task store's summary is missing or its call fails (not available).",
+      }),
+  })
+  .openapi("BackToThePlanPlan");
+
+export const BackToThePlanResultSchema = z
+  .object({
+    from: z.string().openapi({ example: "2026-11-11T08:00:00.000Z" }),
+    to: z.string().openapi({ example: "2026-11-18T07:59:59.999Z" }),
+    byComplexity: z.array(OutcomeGroupSchema),
+    byModel: z.array(OutcomeGroupSchema),
+    plans: z.array(PlanRowSchema),
+    meta: z.object({
+      generatedAt: z.string().openapi({ example: "2026-11-18T12:00:00.000Z" }),
+      accountId: z.string().nullable(),
+    }),
+  })
+  .openapi("BackToThePlanResult");
 
 // ─── Response envelope schema ─────────────────────────────────────────────────
 

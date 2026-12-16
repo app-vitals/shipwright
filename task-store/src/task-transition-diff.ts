@@ -90,6 +90,8 @@ export const TASK_AUDITED_FIELDS: ReadonlyArray<keyof Task> = [
   "skipCount",
   "lastSkippedAt",
   "lastSkipReason",
+  "docsSkipReason",
+  "ciGateResult",
   "claimedBy",
   "agentHint",
   "claimedAt",

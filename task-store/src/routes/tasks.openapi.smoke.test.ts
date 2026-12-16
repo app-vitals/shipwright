@@ -173,6 +173,12 @@ function fakeTaskService(
     async distinct() {
       return { sessions: [], repos: [], orgs: [] };
     },
+    async recordGate() {
+      throw new Error("not implemented");
+    },
+    async recordClosingMessage() {
+      throw new Error("not implemented");
+    },
     async getEvents(id, eventsOpts) {
       opts.getEventsCalls?.push({ id, opts: eventsOpts });
       if (opts.eventsResult !== undefined) {

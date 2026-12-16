@@ -8,6 +8,8 @@ It is for pre-release testing only. No agent does real work in a preview, no rea
 
 It is not a staging environment, not a deploy target, and not a required check.
 
+After the rollout the bring-up script upserts an `active` account with id `default` (agent quota 10) into the bundled PostgreSQL, because the platform refuses agent creation (403 "This account is not active.") for a missing or inactive account. The upsert is idempotent and runs before the canary and browser steps.
+
 ## The two jobs
 
 | | Automatic test (`preview-test.yml`) | On-request preview (`preview.yml`) |

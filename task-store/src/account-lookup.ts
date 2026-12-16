@@ -118,12 +118,11 @@ export interface AccountLookupConfig {
  * account-consistency-5.3: pick the account lookup from env.
  *   - admin URL + key set: the admin lookup (SHIPWRIGHT_TASK_STORE_ACCOUNT_ID
  *     is ignored);
- *   - otherwise SHIPWRIGHT_TASK_STORE_ACCOUNT_ID, when set: admin creates use it;
- *   - otherwise no lookup, so admin creates keep DEFAULT_ACCOUNT_ID and a
- *     warning is logged.
- *
- * TODO(account-consistency-7.1): the default-account fallback is removed; the
- * standalone account id becomes required and startup fails without it.
+ *   - otherwise SHIPWRIGHT_TASK_STORE_ACCOUNT_ID, when set: admin creates use
+ *     it, and agent tokens get it (no scope resolver in this mode);
+ *   - otherwise no lookup, and a warning is logged: admin-token writes must
+ *     pass ?accountId= (422 otherwise) and agent tokens have no access
+ *     (account-consistency-7.1 — never the default account).
  */
 export function resolveAccountLookupFromEnv(
   env: Record<string, string | undefined>,
@@ -144,7 +143,7 @@ export function resolveAccountLookupFromEnv(
     };
   }
   warn(
-    `[task-store] ${STANDALONE_ACCOUNT_ENV} is not set and no admin account lookup is configured; admin creates fall back to the default account. This fallback will be removed and the account will be required in a future release.`,
+    `[task-store] ${STANDALONE_ACCOUNT_ENV} is not set and no admin account lookup is configured; admin-token writes without ?accountId= are refused (422) and agent tokens have no access. Set ${STANDALONE_ACCOUNT_ENV} to name this store's account.`,
   );
   return { mode: "default", lookup: undefined };
 }

@@ -9,7 +9,8 @@
  *      header, and an invalid/unknown token
  *   2. Scope resolver integration:
  *      a. When resolver returns repos, c.get('repos') is populated for agent tokens
- *      b. No scope resolver (URL not set path) → repos defaults to []
+ *      b. No scope resolver (URL not set path) → repos defaults to [] and the
+ *         account is the standalone account, else no access
  *      c. Scope resolver throws → repos defaults to [] (no crash)
  *      d. Admin token (agentId null) → repos = null (unrestricted), resolver not called
  *      e. scopeDegraded distinguishes "the resolver call itself failed" from
@@ -31,6 +32,7 @@ import type {
 } from "./auth.ts";
 import { createBearerAuthMiddleware, NO_ACCESS_ACCOUNT_ID } from "./auth.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import { AccountChoiceRequiredError } from "./errors.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 // ─── Fakes ────────────────────────────────────────────────────────────────────
@@ -62,9 +64,17 @@ function fakeAgentTokenService(): Pick<TokenServiceLike, "validate"> {
 function makeAuthApp(
   tokenService: Pick<TokenServiceLike, "validate">,
   scopeResolver?: ScopeResolver,
+  standaloneAccountId?: string,
 ) {
   const app = new Hono<TaskStoreAuthEnv>();
-  app.use("*", createBearerAuthMiddleware({ tokenService, scopeResolver }));
+  app.use(
+    "*",
+    createBearerAuthMiddleware({
+      tokenService,
+      scopeResolver,
+      standaloneAccountId,
+    }),
+  );
   app.get("/whoami", (c) => {
     return c.json({
       tokenId: c.get("tokenId"),
@@ -316,14 +326,40 @@ describe("bearer auth middleware — account scope", () => {
     expect((await whoami(app, AGENT_TOKEN)).accountId).toBe("acct-x");
   });
 
-  it("maps a null agent accountId to the default account", async () => {
+  it("gives an unassigned agent (resolver accountId null) no access, not the default account", async () => {
     const app = makeAuthApp(fakeAgentTokenService(), async () => ({
-      repos: [],
+      repos: ["org/a"],
       accountId: null,
     }));
     const body = await whoami(app, AGENT_TOKEN);
-    expect(body.accountId).toBe(DEFAULT_ACCOUNT_ID);
+    expect(body.accountId).toBe(NO_ACCESS_ACCOUNT_ID);
+    expect(body.accountId).not.toBe(DEFAULT_ACCOUNT_ID);
     expect(body.scopeDegraded).toBe(false);
+  });
+
+  it("gives an agent no access when no resolver and no standalone account are configured", async () => {
+    const app = makeAuthApp(fakeAgentTokenService());
+    const body = await whoami(app, AGENT_TOKEN);
+    expect(body.accountId).toBe(NO_ACCESS_ACCOUNT_ID);
+    expect(body.accountId).not.toBe(DEFAULT_ACCOUNT_ID);
+    expect(body.repos).toEqual([]);
+    expect(body.scopeDegraded).toBe(false);
+  });
+
+  it("gives an agent the standalone account when no resolver is configured", async () => {
+    const app = makeAuthApp(fakeAgentTokenService(), undefined, "acct-solo");
+    expect((await whoami(app, AGENT_TOKEN)).accountId).toBe("acct-solo");
+  });
+
+  it("ignores the standalone account when a resolver is configured", async () => {
+    const app = makeAuthApp(
+      fakeAgentTokenService(),
+      async () => ({ repos: [], accountId: null }),
+      "acct-solo",
+    );
+    expect((await whoami(app, AGENT_TOKEN)).accountId).toBe(
+      NO_ACCESS_ACCOUNT_ID,
+    );
   });
 
   it("gives admin tokens accountId null (unrestricted)", async () => {
@@ -398,16 +434,27 @@ describe("bearer auth middleware — account scope", () => {
     expect(await res.json()).toEqual({ accountId: "acct-x" });
   });
 
-  it("resolveWriteAccountId: admin token → ?accountId=, else DEFAULT_ACCOUNT_ID", async () => {
+  it("resolveWriteAccountId: admin token → ?accountId=, else a 422 naming accountId", async () => {
     const app = makeAuthApp(fakeAdminTokenService());
+    app.onError((err, c) => {
+      if (err instanceof AccountChoiceRequiredError) {
+        return c.json(
+          { ...err.details, error: err.message },
+          err.statusCode as 422,
+        );
+      }
+      throw err;
+    });
     const headers = { Authorization: `Bearer ${ADMIN_TOKEN}` };
     expect(
       await (
         await app.request("/write-account?accountId=acct-y", { headers })
       ).json(),
     ).toEqual({ accountId: "acct-y" });
-    expect(
-      await (await app.request("/write-account", { headers })).json(),
-    ).toEqual({ accountId: DEFAULT_ACCOUNT_ID });
+    const res = await app.request("/write-account", { headers });
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string; reason: string };
+    expect(body.error).toContain("accountId");
+    expect(body.reason).toBe("account_required");
   });
 });

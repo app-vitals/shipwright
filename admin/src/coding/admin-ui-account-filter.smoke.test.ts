@@ -6,11 +6,11 @@
  */
 
 import { beforeAll, describe, expect, it } from "bun:test";
+import type { CallerScopeResolver } from "@app-vitals/agent-admin/auth";
 import {
   makeSessionCookie,
   SESSION_SECRET,
-} from "@app-vitals/agent-admin/admin-ui.fixtures";
-import type { CallerScopeResolver } from "@app-vitals/agent-admin/caller-scope";
+} from "@app-vitals/agent-admin/testing";
 import {
   type CodingMockDeps,
   createCodingTestApp,

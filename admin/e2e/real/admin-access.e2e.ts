@@ -22,10 +22,12 @@ const ADMIN = { ...USERS.admin, isAdmin: true };
  */
 const SETTINGS_URLS = [
   "/admin/settings/system-crons",
-  "/admin/settings/notifications",
   "/admin/settings/github-enterprise",
   "/admin/settings/slack-config-token",
   "/admin/settings/templates",
+  "/admin/settings/registries",
+  "/admin/settings/images",
+  "/admin/audit-events",
   "/admin/accounts",
 ];
 
@@ -94,10 +96,13 @@ test("every shipwright Settings item loads", async ({ page }) => {
   await page.goto("/admin/settings/system-crons");
   for (const label of [
     "System crons",
-    "Notifications",
     "GitHub Enterprise",
     "Slack config token",
     "Templates",
+    "Registries",
+    "Images",
+    "Allowed services",
+    "Audit events",
   ]) {
     await expect(
       page.getByRole("link", { name: label }).first(),

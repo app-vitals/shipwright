@@ -172,3 +172,110 @@ Additions only, plus one intended narrowing: after 4.3, owners and members who s
 - Repos appearing in two accounts merge in "All" (Dan); filter to one account for account-specific metrics.
 - Dependencies on the platform repo are already live, so no cross-repo edges (and no `@released` gates) are needed.
 - Admin-token caller inventory stays a phase 3 planning item.
+
+## Pass 5 — 2026-12-07 — phase 3 (remove the implicit default)
+
+Phase 3 of `ROADMAP.md`: nothing falls back to the `default` account any more. Passes 1-4 above are unchanged.
+
+### Design
+
+**Business logic.** Today a missing account silently becomes `default`: admin-token writes (`?accountId || DEFAULT_ACCOUNT_ID` in the readiness, patrol-finding, cron-run and coverage routes; `resolveWriteAccountId`, `resolveCreateAccountId`, `resolveSessionAccountId`), unassigned agent tokens in `auth.ts`, the system-cron seed, and about 15 `DEFAULT_ACCOUNT_ID` parameter defaults. After this phase a write with no resolvable account is a 422, an agent token with no account has no access, and nothing defaults. `default` stays a normal account, created at bootstrap on local and self-host installs; standalone task-store mode takes an explicit configured account. On the platform, null-account agents, templates, Slack config tokens and GitHub Enterprise apps are backfilled to `default`, then the columns become required with per-account unique indexes and the deployment-wide fallback and its guard are removed.
+
+**Views.** The templates, Slack token and GitHub Apps admin pages drop the "deployment-wide" option.
+
+**APIs.** Admin-token writes without an account change from 200 to 422 (breaking, deliberate). Every admin-token caller is moved to an explicit account first.
+
+**DB.** Two migrations in the platform repo (a required `Agent.accountId`; required template, Slack and GitHub App `accountId` with per-account uniques), both gated on a HITL backfill and failing closed on any remaining null. One migration in the task-store (drop `@default("default")` on the 11 account-scoped models; existing rows stay valid).
+
+**Tests.** Unit for the 422 and no-access paths, integration for the migrations (fail closed on nulls) and the bootstrap, smoke through `app.request()` for admin-token writes with and without an account.
+
+### Tasks
+
+| Task | Repo | Title | Depends on | Cx | Model | HITL |
+|---|---|---|---|---|---|---|
+| account-consistency-5.1 | shipwright | feat: pass an explicit account from repo and plugin scripts | — | 3 | sonnet | |
+| account-consistency-5.2 | shipwright | feat: pass an explicit account from the metrics token, provisioning client, e2e harness and seeds | — | 3 | sonnet | |
+| account-consistency-5.3 | shipwright | feat: create the default account at local bootstrap and take an explicit account in standalone task-store mode | — | 4 | sonnet | |
+| account-consistency-6.1 | agent | chore: pre-flight and backfill null-account agents, templates, Slack tokens and GitHub Apps to default | — | 3 | sonnet | ⚠ HITL |
+| account-consistency-6.2 | agent | feat: make Agent.accountId required | 6.1 | 4 | sonnet | |
+| account-consistency-6.3 | agent | feat: require accountId on templates, Slack tokens and GitHub Apps, drop the deployment-wide fallback and point the Helm template seed at the bootstrap account | 6.1 | 5 | opus | |
+| account-consistency-6.4 | agent | feat: drop the deployment-wide option from the templates, Slack and GitHub Apps admin pages | 6.3 | 3 | sonnet | |
+| account-consistency-6.5 | agent | fix: give the GitHub installation crawler an explicit account key | 6.3 | 2 | haiku | |
+| account-consistency-7.1 | shipwright | feat: refuse admin-token writes with no resolvable account and unassigned agent tokens, including the system-cron seed, the account-scope.ts fallbacks and the no-resolver agent-token branch in auth.ts | 5.1, 5.2, 5.3, 6.2 | 5 | opus | |
+| account-consistency-7.2 | shipwright | refactor: drop the DEFAULT_ACCOUNT_ID parameter defaults, the admin copy and its parity test (task-store-constants-parity.unit.test.ts) and the metrics fixtures' hard-coded account | 7.1 | 3 | sonnet | |
+| account-consistency-7.3 | shipwright | feat: drop the default account schema defaults on the account-scoped models | 7.2 | 5 | opus | |
+| account-consistency-7.4 | shipwright | docs: document the default-account removal and its migration notes | 7.3 | 1 | haiku | |
+
+### Dependency Map
+
+```
+[START]
+  ├─ 5.1 scripts, 5.2 metrics/provisioning/e2e, 5.3 bootstrap  (no deps)
+  ├─ 6.1 [agent] HITL pre-flight + backfill  (no deps)
+  │     ├─ 6.2 Agent.accountId required
+  │     └─ 6.3 template/Slack/GitHub App required
+  │           ├─ 6.4 admin pages
+  │           └─ 6.5 crawler key
+  └─ 7.1 hard cut (needs 5.1, 5.2, 5.3, 6.2)
+        └─ 7.2 drop parameter defaults
+              └─ 7.3 drop schema defaults
+                    └─ 7.4 docs
+```
+
+### Breaking Change Safety
+
+- 5.x are additions (explicit accounts, bootstrap). Safe to deploy standalone: yes.
+- 6.1 changes data only. 6.2 and 6.3 add constraints and so depend on the backfill, and fail closed if any null remains. 6.4 and 6.5 follow 6.3. Safe standalone once 6.1 has run.
+- 7.1 is the breaking change: admin-token callers without an account get 422, and agents without an account lose access. It lands only after every caller found in this pass (5.1, 5.2, 5.3) and the platform account requirement (6.2) are out; any caller missed is an expected 422, the signal that it needs an account.
+- 7.2 removes parameter defaults, and 7.3 removes the schema defaults (existing rows stay valid). Each is safe once the one before it is deployed.
+
+### Decision Log
+
+- Cut directly, no warn-first stage (Dan): a missed caller shows up as a 422 in prod.
+- The pre-flight and backfill are one HITL task (Dan); the constraint migrations depend on it and fail closed on any null.
+- Edges into the platform repo are plain, not `@released`: recent tasks there carry no `releasedAt`, so a flagged edge could block forever. 7.1 waits for the platform release and package bump manually.
+- Admin-token caller inventory was done during this pass from the code (scripts, plugin scripts, metrics, provisioning client, e2e harness, seeds), not queued as an investigation.
+- Roadmap said "about 15" parameter-default files; the code has fewer in task-store today, 7.2 removes whatever remains.
+- 5.1 was narrowed after dev-task blocked it (`requirements_not_met`): of the 17 scripts first listed, only cron-run-recorder, agent-readiness-scorer, coverage-summary and the leak-scan patrol write to the store with an admin token. The seed scripts write Postgres directly, hitl writes to the platform admin service, open-docs-pr and check-helpers PATCH by id, and the rest only read. Those need no change; that closes the admin-token caller inventory for scripts. 7.1's tests should confirm by-id PATCHes still work with an admin token.
+- Remaining fallbacks have owners: 7.1 removes the system-cron seed (`system-cron-service.ts:481`) the `account-scope.ts` fallbacks (lines 47, 75, 99, 101) and the no-resolver branch in `task-store/src/auth.ts:182` (sets `DEFAULT_ACCOUNT_ID` for every agent token; distinct from the unassigned-token fallback at `auth.ts:170`) as 422/no-access, since they are not parameter defaults and 7.2 would not reach them. The seed takes the account from the bootstrap (5.3) or the caller, and the `auth.ts` no-resolver branch reads it from the standalone config added in 5.3. 6.3 repoints the Helm template seed at the bootstrap account; 7.2 removes the metrics fixtures' hard-coded account and the admin copy's parity test together with the constant.
+
+## Pass 6 — 2026-12-09 — downstream consumer tasks for the breaking-change gate
+
+The breaking-change gate fails agent#618 (6.2), agent#617 (6.3) and agent#646
+(`security-audit-phase8-audit-trail-3.2`) with "2 downstream task(s) missing". Each PR was
+assessed against what the consumer repos actually import.
+
+### Design
+
+- 6.2 (`Agent.accountId` NOT NULL) and 6.3 (per-account templates, Slack tokens and GitHub Apps,
+  no deployment-wide fallback) are real breaks: both consumers import the changed admin modules
+  and the Prisma client.
+- 3.2 removes `AUDIT_BASELINE_*` and the sweep `baseline` option. No consumer imports them, but
+  `admin/package.json` exports `./*` so every `admin/src` file is public surface. The gate is
+  correct and is not patched; the removal is paired like the others.
+- One consumer task per downstream repo, depending on all three tasks `@released`. The repo and
+  branch of each come from the conductor's consumer lookup.
+
+### Tasks
+
+| Task | Repo | Depends on |
+|---|---|---|
+| account-consistency-8.1 | app-vitals/specialists | 6.2@released, 6.3@released, security-audit-phase8-audit-trail-3.2@released |
+| account-consistency-8.2 | app-vitals/shipwright | 6.2@released, 6.3@released, security-audit-phase8-audit-trail-3.2@released |
+
+Safe to deploy standalone: yes (adopt a release and adapt; adds no contract change).
+
+### Decision Log
+
+- Gate patch for 3.2: defaulted to no patch. The `./*` export makes every admin/src file public and
+  consumers import internal subpaths, so excluding internals would hide future breaks.
+- One task per repo covering all three PRs: defaulted to one, because a single release carries
+  all three and the gate accepts any task depending on each linked task `@released`.
+
+### Pass 6 addendum — 6.2 absorbs removal of agent unassign
+
+Rebasing agent#618 (6.2) onto main hit the admin "Unassign agent" action (added 2026-10-08, before
+this plan), which sets `Agent.accountId` to null and cannot coexist with a required account. The plan
+and 6.2's scope did not mention it. Decision (Dan): remove the action, its audit action
+(`account.agent.unassign`) and its tests as part of 6.2. Assign (reassign) stays and covers moving
+an agent between accounts.

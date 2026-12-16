@@ -61,6 +61,7 @@ describeOrSkip(
       // the CREATE branch — that's the whole point vs. the sibling file's test.
       await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo,
           prNumber,
           commitSha,
@@ -83,6 +84,13 @@ describeOrSkip(
           "agent-a",
           undefined,
           "review",
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          DEFAULT_ACCOUNT_ID,
         ),
         service.claim(
           repo,
@@ -91,6 +99,13 @@ describeOrSkip(
           "agent-b",
           undefined,
           "review",
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          DEFAULT_ACCOUNT_ID,
         ),
       ]);
 
@@ -144,7 +159,21 @@ describeOrSkip(
       const commitSha = "sha-sequential-guard";
 
       // First claim creates + claims the record for review.
-      const first = await service.claim(repo, prNumber, commitSha, "agent-a");
+      const first = await service.claim(
+        repo,
+        prNumber,
+        commitSha,
+        "agent-a",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
+      );
       expect(first.record.claimedBy).toBe("agent-a");
 
       // A second claim at the same commitSha/phase while still claimed must 409
@@ -159,6 +188,13 @@ describeOrSkip(
           "agent-b",
           undefined,
           "review",
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          DEFAULT_ACCOUNT_ID,
         );
       } catch (err) {
         caught = err;
@@ -189,6 +225,7 @@ describeOrSkip(
       // not the modern phase guard — is what must reject the claim.
       await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo,
           prNumber,
           commitSha,
@@ -210,6 +247,13 @@ describeOrSkip(
           "agent-y",
           undefined,
           "review",
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          DEFAULT_ACCOUNT_ID,
         );
       } catch (err) {
         caught = err;
@@ -251,7 +295,11 @@ describeOrSkip("PullRequestService.appendFinding() (integration)", () => {
 
   it("persists a finding via the service and a subsequent get() returns it in findings[]", async () => {
     const pr = await prisma.pullRequest.create({
-      data: { repo: "app-vitals/shipwright", prNumber: 6100 },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 6100,
+      },
     });
 
     const finding = await service.appendFinding(pr.id, {
@@ -284,7 +332,11 @@ describeOrSkip("PullRequestService.appendFinding() (integration)", () => {
       now: () => fixedNow,
     });
     const pr = await prisma.pullRequest.create({
-      data: { repo: "app-vitals/shipwright", prNumber: 6101 },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 6101,
+      },
     });
 
     const finding = await fixedService.appendFinding(pr.id, {
@@ -314,7 +366,11 @@ describeOrSkip("PullRequestService.appendFinding() (integration)", () => {
 
   it("allows concurrent appendFinding calls for the same PR (race-safe plain INSERT)", async () => {
     const pr = await prisma.pullRequest.create({
-      data: { repo: "app-vitals/shipwright", prNumber: 6102 },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 6102,
+      },
     });
 
     const results = await Promise.all(
@@ -376,7 +432,13 @@ describeOrSkip(
       const prNumber = 7000;
       const commitSha = "sha-claim-audit";
       await prisma.pullRequest.create({
-        data: { repo, prNumber, commitSha, reviewState: "pending" },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo,
+          prNumber,
+          commitSha,
+          reviewState: "pending",
+        },
       });
 
       const { record } = await service.claim(
@@ -386,6 +448,13 @@ describeOrSkip(
         "agent-a",
         undefined,
         "review",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
       );
 
       const rows = await events(record.id);
@@ -410,6 +479,15 @@ describeOrSkip(
         7001,
         "sha-new",
         "agent-a",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
       );
       expect(await events(record.id)).toHaveLength(0);
     });
@@ -417,6 +495,7 @@ describeOrSkip(
     it("claimNext() logs the claim transition with actor = agentId", async () => {
       const pr = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 7002,
           reviewState: "pending",
@@ -440,6 +519,7 @@ describeOrSkip(
     it("heartbeat() writes zero event rows", async () => {
       const pr = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 7003,
           claimedBy: "agent-a",
@@ -462,7 +542,13 @@ describeOrSkip(
       const prNumber = 7004;
       const commitSha = "sha-get-events";
       await prisma.pullRequest.create({
-        data: { repo, prNumber, commitSha, reviewState: "pending" },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo,
+          prNumber,
+          commitSha,
+          reviewState: "pending",
+        },
       });
 
       const { record } = await service.claim(
@@ -472,6 +558,13 @@ describeOrSkip(
         "agent-a",
         undefined,
         "review",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
       );
 
       const fetched = await service.get(record.id);
@@ -496,7 +589,13 @@ describeOrSkip(
       const prNumber = 7005;
       const commitSha = "sha-list-events";
       await prisma.pullRequest.create({
-        data: { repo, prNumber, commitSha, reviewState: "pending" },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo,
+          prNumber,
+          commitSha,
+          reviewState: "pending",
+        },
       });
 
       const { record } = await service.claim(
@@ -506,6 +605,13 @@ describeOrSkip(
         "agent-a",
         undefined,
         "review",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
       );
 
       const { prs } = await service.list({ repo, prNumber });
@@ -525,6 +631,7 @@ describeOrSkip(
     it("complete() logs the review-post transition, actor = prior claimant, no heartbeatAt row", async () => {
       const pr = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 7004,
           reviewState: "in_progress",
@@ -560,6 +667,7 @@ describeOrSkip(
     it("patch() logs the commitSha + reviewState transition", async () => {
       const pr = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 7005,
           commitSha: "old-sha",
@@ -588,6 +696,7 @@ describeOrSkip(
     it("release() logs the claim-clear transition, actor = prior claimant", async () => {
       const pr = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 7006,
           reviewState: "in_progress",
@@ -616,6 +725,7 @@ describeOrSkip(
     it("recordSkip() crossing the block threshold logs skipCount + blocked in one method", async () => {
       const pr = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 7007,
           skipCount: 2,
@@ -643,6 +753,7 @@ describeOrSkip(
     it("resetSkip() logs skipCount reset and block-clear", async () => {
       const pr = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 7008,
           skipCount: 3,
@@ -684,7 +795,9 @@ describeOrSkip("PullRequestService.list() repoScope (integration)", () => {
     await prisma.pullRequestEvent.deleteMany();
     await prisma.pullRequest.deleteMany();
     for (const [i, repo] of [A, B, C].entries()) {
-      await prisma.pullRequest.create({ data: { repo, prNumber: 7100 + i } });
+      await prisma.pullRequest.create({
+        data: { accountId: DEFAULT_ACCOUNT_ID, repo, prNumber: 7100 + i },
+      });
     }
   });
 
@@ -747,6 +860,7 @@ describeOrSkip(
     async function seedBlocked(prNumber: number, blockedReason: string) {
       return prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber,
           commitSha: `sha-${prNumber}`,
@@ -817,11 +931,21 @@ describeOrSkip(
 
     it("returns linked, unlinked and highest-of-multiple priority", async () => {
       for (const prNumber of [1, 2, 3]) {
-        await prisma.pullRequest.create({ data: { repo, prNumber } });
+        await prisma.pullRequest.create({
+          data: { accountId: DEFAULT_ACCOUNT_ID, repo, prNumber },
+        });
       }
       const mk = (id: string, pr: number, priority: string) =>
         prisma.task.create({
-          data: { id, title: id, status: "pr_open", repo, pr, priority },
+          data: {
+            accountId: DEFAULT_ACCOUNT_ID,
+            id,
+            title: id,
+            status: "pr_open",
+            repo,
+            pr,
+            priority,
+          },
         });
       await mk("pj-1", 1, "high");
       await mk("pj-3a", 3, "low");

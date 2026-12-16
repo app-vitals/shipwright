@@ -9,6 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { createStandaloneAccountLookup } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { SessionService } from "./session-service.ts";
@@ -35,6 +36,10 @@ describeOrSkip("initiative and idea task kinds (INI-1.1, integration)", () => {
       taskService: new TaskService(prisma),
       tokenService,
       sessionService: new SessionService(prisma),
+      // account-consistency-7.1: a standalone store's account (nothing
+      // defaults): admin creates and resolver-less agent tokens use it.
+      accountLookup: createStandaloneAccountLookup("default"),
+      standaloneAccountId: "default",
     });
   });
 

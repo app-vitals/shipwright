@@ -2,13 +2,11 @@
  * metrics/src/providers/task-store-provider.ts
  *
  * MetricsProvider backed by the Shipwright task store (tasks + PRs) and the
- * admin token-aggregation endpoints. Answers all 17 MetricQuery kinds by
+ * admin token-aggregation endpoints. Answers every MetricQuery kind by
  * aggregating client-side in TypeScript, emitting MetricTables. api.ts parses
  * the result positionally, so column shapes must remain stable across providers.
  *
- * Two token sources are combined with no double-counting (AC#2): cron-run
- * tokens (the "cron" session source) and chat-daily tokens (the "chat" session
- * source) are disjoint, so summing them field-wise is the correct total.
+ * Cron-run token aggregates feed the PR-outcome read.
  *
  * Where a metric genuinely has no task-store equivalent (e.g. files-changed,
  * retries, fix-cascade depth — those lived only in the now-removed PostHog
@@ -16,46 +14,58 @@
  * (null/0) rather than dropped: every kind must return a valid table (AC#1).
  */
 
-import {
-  calculateCost,
-  normalizeModelToRateKey,
-  OPUS_MODEL,
-} from "@app-vitals/agent-lib/pricing";
 import { resolveQueryRange } from "../formatters.ts";
 import {
+  type AdherenceSummary,
   type AdminMetricsClient,
   AdminMetricsClientError,
-  type ChatTokenStats,
   type CronRunTokenStats,
   type TokenAggregate,
 } from "../lib/admin-metrics-client.ts";
 import { type Clock, SystemClock } from "../lib/clock.ts";
 import { CoalescingCache } from "../lib/coalescing-cache.ts";
+import type { CsvCell } from "../lib/csv.ts";
+import { aggregatePerfectPrs, qualityPrAnchor } from "../lib/perfect-pr.ts";
+import { computeStageNumbers } from "../lib/stage-metrics.ts";
 import {
   CRON_BUCKETS,
   type CronBucket,
   classifyCronTask,
+  cronBucketKey,
   isShipped,
   slotOf,
 } from "../lib/system-cron-buckets.ts";
 import {
+  DEFAULT_READINESS_CHANGE_WINDOW,
   inWindow,
   type PrRecord,
   prAnchor,
+  prOpenedAt,
+  type ReadinessCatalogueRecord,
   type ReadinessSummaryRecord,
+  type ReviewPassSummaryRecord,
+  type SystemCronRecord,
   type TaskRecord,
   type TaskStoreClient,
+  taskAnchor,
 } from "../lib/task-store-client.ts";
 import type {
+  BackToThePlan,
   DrillDownFilter,
+  ExportGroup,
   FilteredCount,
   MetricQuery,
   MetricsProvider,
   MetricTable,
+  PerfectPrMetrics,
+  QualityExportGroup,
   QueryDateRange,
+  StageMetrics,
   SystemCronMetrics,
   SystemCronMetricsRow,
+  TrendsGroupBy,
 } from "../metrics-provider.ts";
+import { groupOutcomes, listPlans, verdictIndex } from "./plan-grouping.ts";
 import {
   accountScope,
   deriveSubset,
@@ -76,9 +86,29 @@ const COVERAGE_STALE_DAYS = 14;
 const COMPLETED_STATUSES = new Set(["merged", "done", "deployed", "released"]);
 const BLOCKED_STATUS = "blocked";
 
-// Task-store PR review-state that denotes an approved ("ship it") review. The
-// live task store records `reviewState` as one of `approved | posted | pending`.
-const SHIP_IT_REVIEW_STATE = "approved";
+/**
+ * Clean first review: the PR is merged, Shipwright-authored and was reviewed
+ * at least once. A merged PR's history is final, so the count does not drift;
+ * an open PR would count as clean until it is patched.
+ */
+function isReviewedShipwrightMerge(p: PrRecord): boolean {
+  return (
+    p.state === "merged" &&
+    p.origin === "shipwright" &&
+    (num(p.reviewCycles) ?? 0) >= 1
+  );
+}
+
+/** Of the reviewed merges, those that never needed a patch cycle. */
+function isCleanFirstReview(p: PrRecord): boolean {
+  return (num(p.patchCycles) ?? 0) === 0;
+}
+
+/** [denominator, numerator] of clean first review over `prs`. */
+function cleanFirstReviewCounts(prs: PrRecord[]): [number, number] {
+  const reviewed = prs.filter(isReviewedShipwrightMerge);
+  return [reviewed.length, reviewed.filter(isCleanFirstReview).length];
+}
 
 // Zero aggregates for graceful degradation when admin stats endpoints fail.
 const ZERO_AGG: TokenAggregate = {
@@ -99,12 +129,17 @@ const ZERO_CRON_STATS: CronRunTokenStats = {
   byPhase: [],
 };
 
-const ZERO_CHAT_STATS: ChatTokenStats = {
-  totals: ZERO_AGG,
-  byAgent: [],
-  byModel: [],
-  daily: [],
-};
+/** Summary columns appended by operationsFields(), in the same order. */
+const OPERATIONS_COLUMNS = [
+  "merged_prs_total",
+  "shipwright_prs_merged_7d",
+  "cron_tasks_created",
+  "cron_tasks_shipped",
+  "avg_merge_to_deployed_hours",
+  "merge_to_deployed_tasks",
+  "waiting_on_person",
+  "no_coverage_repos",
+];
 
 // ─── Value helpers ────────────────────────────────────────────────────────────
 
@@ -136,12 +171,35 @@ function dayBucket(ts: string): string {
   return Number.isNaN(d.getTime()) ? "Invalid Date" : DAY_FORMAT.format(d);
 }
 
+const HOUR_FORMAT = new Intl.DateTimeFormat("en-CA", {
+  timeZone: DASHBOARD_TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  hourCycle: "h23",
+});
+
+/**
+ * Hour bucket in DASHBOARD_TZ, formatted `YYYY-MM-DDTHH:00` (local wall-clock
+ * hour). Sorts lexicographically in chronological order.
+ */
+export function hourBucket(ts: string): string {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "Invalid Date";
+  const parts: Record<string, string> = {};
+  for (const { type, value } of HOUR_FORMAT.formatToParts(d)) {
+    parts[type] = value;
+  }
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:00`;
+}
+
 /**
  * Monday-anchored ISO-week bucket (YYYY-MM-DD of that week's Monday), derived
  * from the DASHBOARD_TZ calendar day. Pure string/UTC date arithmetic on the
  * already-resolved LA calendar date — no further timezone conversion needed.
  */
-function weekBucket(ts: string): string {
+export function weekBucket(ts: string): string {
   const day = dayBucket(ts);
   const d = new Date(`${day}T00:00:00.000Z`);
   const dow = d.getUTCDay(); // 0=Sun..6=Sat
@@ -197,38 +255,51 @@ function cycleHours(t: TaskRecord): number | null {
   return ms / (1000 * 60 * 60);
 }
 
+/**
+ * The single cycle-time calculation: mean of start-to-merge hours over tasks
+ * with a positive duration (null when none). Used by the summary cycle-time
+ * tile, the trends cycle-time series and the feature table hours column so
+ * they can never disagree.
+ */
+export function avgPositiveCycleHours(tasks: TaskRecord[]): number | null {
+  const positive = tasks
+    .map(cycleHours)
+    .filter((h): h is number => h !== null && h > 0);
+  return positive.length
+    ? positive.reduce((a, b) => a + b, 0) / positive.length
+    : null;
+}
+
+type SimplifyCategory = {
+  dry: number;
+  deadCode: number;
+  naming: number;
+  complexity: number;
+  consistency: number;
+  /** Sum of the five categories — the headline "fixes" total. */
+  total: number;
+};
+
+/** Per-category simplify fix totals (sums, not averages) for a task set. */
+export function simplifyCategoryTotals(tasks: TaskRecord[]): SimplifyCategory {
+  const dry = sum(tasks.map((t) => num(t.simplifyDry)));
+  const deadCode = sum(tasks.map((t) => num(t.simplifyDeadCode)));
+  const naming = sum(tasks.map((t) => num(t.simplifyNaming)));
+  const complexity = sum(tasks.map((t) => num(t.simplifyComplexity)));
+  const consistency = sum(tasks.map((t) => num(t.simplifyConsistency)));
+  return {
+    dry,
+    deadCode,
+    naming,
+    complexity,
+    consistency,
+    total: dry + deadCode + naming + complexity + consistency,
+  };
+}
+
 /** When a completed task lands, for day-bucketing. */
 function completionTs(t: TaskRecord): string | null {
   return t.completedAt ?? t.mergedAt ?? null;
-}
-
-// ─── Token column helpers ─────────────────────────────────────────────────────
-
-const TOKEN_BASE_COLUMNS = [
-  "input_tokens",
-  "output_tokens",
-  "cache_read_input_tokens",
-  "cache_creation_input_tokens",
-  "total_tokens",
-];
-
-function tokenColumns(groupCol?: string): string[] {
-  return groupCol ? [groupCol, ...TOKEN_BASE_COLUMNS] : TOKEN_BASE_COLUMNS;
-}
-
-function tokenCells(a: TokenAggregate): number[] {
-  return [a.input, a.output, a.cacheRead, a.cacheCreation, a.total];
-}
-
-function addAggregates(a: TokenAggregate, b: TokenAggregate): TokenAggregate {
-  return {
-    input: a.input + b.input,
-    output: a.output + b.output,
-    cacheRead: a.cacheRead + b.cacheRead,
-    cacheCreation: a.cacheCreation + b.cacheCreation,
-    total: a.total + b.total,
-    costUsd: (a.costUsd ?? 0) + (b.costUsd ?? 0),
-  };
 }
 
 // ─── Cross-account merge ──────────────────────────────────────────────────────
@@ -357,44 +428,16 @@ export class TaskStoreProvider implements MetricsProvider {
     switch (q.kind) {
       case "summary":
         return this.summary(win);
-      case "summaryCycleTime":
-        return this.summaryCycleTime(win);
       case "trends":
-        return this.trends(win);
+        return this.trends(win, q.groupBy);
       case "featuresTasks":
         return this.featuresTasks(win);
       case "featuresCi":
         return this.featuresCi(win);
-      case "featuresReviews":
-        return this.featuresReviews(win);
-      case "queueFunnel":
-        return this.queueFunnel(win);
-      case "queueCycleStarted":
-        return this.cycleRows(win, "started");
-      case "queueCycleMerged":
-        return this.cycleRows(win, "merged");
       case "mergedPrsByRepo":
         return this.mergedPrsByRepo(win, q.groupBy);
       case "prOutcomes":
         return this.prOutcomes(win);
-      case "tokensTotals":
-        return this.tokensTotals(win);
-      case "tokensBySessionType":
-        return this.tokensBySessionType(win);
-      case "tokensByAgent":
-        return this.tokensByAgent(win);
-      case "tokensTrends":
-        return this.tokensTrends(win);
-      case "tokensByAgentBySessionType":
-        return this.tokensByAgentBySessionType(win);
-      case "tokensByAgentByCron":
-        return this.tokensByAgentByCron(win);
-      case "tokensByAgentByModel":
-        return this.tokensByAgentByModel(win);
-      case "tokensByAgentByCronModel":
-        return this.tokensByAgentByCronModel(win);
-      case "costEfficiency":
-        return this.costEfficiency(win);
     }
   }
 
@@ -405,14 +448,25 @@ export class TaskStoreProvider implements MetricsProvider {
    * assignee=agent OR repo IN agent repos), never the repo-scoped public
    * provider — so `this.repo` is deliberately not applied.
    */
-  async readiness(account?: string | null): Promise<ReadinessSummaryRecord> {
+  async readiness(
+    account?: string | null,
+    changeWindowDays: number = DEFAULT_READINESS_CHANGE_WINDOW,
+  ): Promise<ReadinessSummaryRecord> {
     const view = this.forAccount(account);
-    if (view !== this) return view.readiness();
+    if (view !== this) return view.readiness(undefined, changeWindowDays);
     // Fleet-wide, read with the service's own account-wide token — like
     // systemCrons(), the repo scope of a public provider is not applied.
     const summary = await this.cache.get(
-      readKey({ kind: "readiness", scope: this.accountScope }),
-      () => this.taskStore.getReadinessSummary(this.scope()),
+      readKey({
+        kind: "readiness",
+        scope: this.accountScope,
+        changeWindowDays,
+      }),
+      () =>
+        this.taskStore.getReadinessSummary({
+          ...this.scope(),
+          changeWindowDays,
+        }),
     );
     // LIMITATION: `trend` is passed through unmerged. The store's trend points
     // are per-week aggregates (percent + repoCount) with no per-repo detail,
@@ -421,59 +475,759 @@ export class TaskStoreProvider implements MetricsProvider {
     return this.account ? summary : mergeReadinessRepos(summary);
   }
 
+  /**
+   * Export rows (metrics-operations-tab-6.2). Reads go straight to the task
+   * store, never through the coalescing cache, so a file reflects the store as
+   * of the request. Tasks are read a page at a time and yielded as they are
+   * read. Cron outcomes reuse classifyCronTask, the system-crons buckets.
+   */
+  exportRows(
+    group: ExportGroup | QualityExportGroup,
+    range: QueryDateRange,
+    account?: string | null,
+  ): AsyncIterable<CsvCell[]> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.exportRows(group, range);
+    const win = resolveQueryRange(range, this.clock);
+    switch (group) {
+      case "merged-prs":
+        return this.exportMergedPrs(win);
+      case "headline":
+        return this.exportHeadline(win);
+      case "system-crons":
+        return this.exportSystemCrons(win);
+      case "coverage":
+        return this.exportCoverage(win);
+      case "readiness":
+        return this.exportReadiness();
+      case "quality/perfect-pr":
+        return this.exportPerfectPrs(win);
+      case "quality/reviewers":
+        return this.exportReviewerFindings(win);
+      case "quality/plan":
+        return this.exportPlanTasks(win);
+      case "quality/adherence":
+        return this.exportAdherence(range);
+      case "quality/adherence-skipped":
+        return this.exportSkippedSteps(range);
+    }
+  }
+
+  /**
+   * One line per run and skipped step (and per unmeasured step with a stated reason), from the admin service's per-run rows
+   * for each command. Read fresh through the admin client, like
+   * exportAdherence; a failed call rejects and the stream errors.
+   */
+  private async *exportSkippedSteps(
+    range: QueryDateRange,
+  ): AsyncGenerator<CsvCell[]> {
+    const win = resolveQueryRange(range, this.clock);
+    const adherenceRuns = this.admin.adherenceRuns?.bind(this.admin);
+    if (!adherenceRuns) throw new Error("per-run adherence not available");
+    for (const command of ["dev-task", "review", "patch"]) {
+      const runs = await adherenceRuns({ command, ...win, ...this.scope() });
+      for (const run of runs) {
+        for (const step of run.steps) {
+          // Skipped steps, plus unmeasured ones that carry a reason (a run
+          // whose record was lost).
+          if (
+            step.status !== "skipped" &&
+            !(step.status === "unmeasured" && step.reason)
+          ) {
+            continue;
+          }
+          yield [
+            run.command,
+            run.runId,
+            run.startedAt ?? "",
+            run.pr?.repo ?? "",
+            run.pr?.number ?? "",
+            step.stepNumber,
+            step.title,
+            step.reason ?? "",
+            step.reasonSource ?? "",
+          ];
+        }
+      }
+    }
+  }
+
+  /**
+   * One line per command and step from the admin service's adherence summary
+   * (no per-run rows exist). Read fresh through the admin client, bypassing the
+   * coalescing cache; a failed call rejects and the stream errors, so the file
+   * lacks its `# end` line.
+   */
+  private async *exportAdherence(
+    range: QueryDateRange,
+  ): AsyncGenerator<CsvCell[]> {
+    const win = resolveQueryRange(range, this.clock);
+    const summary = await this.admin.adherenceSummary({
+      ...win,
+      ...this.scope(),
+    });
+    for (const cmd of summary.commands) {
+      for (const step of cmd.steps) {
+        yield [
+          cmd.command,
+          step.title,
+          step.proofKind,
+          step.followed,
+          step.skipped,
+          step.unmeasured,
+        ];
+      }
+    }
+  }
+
+  /**
+   * One line per review finding created in the range, read a page at a time
+   * and yielded as read. The store's findings carry the PR record id, so the
+   * PR number comes from a PR page walk (id -> number; null if unresolved).
+   */
+  private async *exportReviewerFindings(win: {
+    from: string;
+    to: string;
+  }): AsyncGenerator<CsvCell[]> {
+    const prNumbers = new Map<string, number>();
+    for await (const page of this.taskStore.exportPrPages({
+      repo: this.repo,
+      accountId: this.account,
+    })) {
+      for (const p of page) {
+        if (p.id && p.prNumber != null) prNumbers.set(p.id, p.prNumber);
+      }
+    }
+    // The reader's `to` is exclusive; the range's end is inclusive, so step
+    // one millisecond past it.
+    const to = new Date(Date.parse(win.to) + 1).toISOString();
+    for await (const page of this.taskStore.exportReviewFindingPages({
+      repo: this.repo,
+      accountId: this.account,
+      from: win.from,
+      to,
+    })) {
+      for (const f of page) {
+        if (this.repo && f.repo !== this.repo) continue;
+        yield [
+          f.repo,
+          prNumbers.get(f.prRecordId),
+          f.passKey,
+          f.reviewers.join(";"),
+          f.verification,
+          f.posted,
+          f.file,
+          f.line,
+          f.title,
+        ];
+      }
+    }
+  }
+
+  /**
+   * One line per Shipwright PR placed in the range by its verdict anchor.
+   * PRs are read a page at a time and yielded as read; linked tasks come from
+   * a task page walk (the PR record carries neither task ids nor CI attempts).
+   */
+  private async *exportPerfectPrs(win: {
+    from: string;
+    to: string;
+  }): AsyncGenerator<CsvCell[]> {
+    const linked = new Map<string, { ids: string[]; ciFix: number | null }>();
+    for await (const page of this.taskStore.exportTaskPages(this.scope())) {
+      for (const t of page) {
+        if (!t.repo || t.pr == null) continue;
+        const key = `${t.repo}#${t.pr}`;
+        const entry = linked.get(key) ?? { ids: [], ciFix: null };
+        entry.ids.push(t.id);
+        if (t.ciFixAttempts != null) {
+          entry.ciFix = (entry.ciFix ?? 0) + t.ciFixAttempts;
+        }
+        linked.set(key, entry);
+      }
+    }
+    for await (const page of this.taskStore.exportPrPages({
+      repo: this.repo,
+      accountId: this.account,
+      updatedSince: win.from,
+    })) {
+      for (const p of page) {
+        if (p.origin !== "shipwright") continue;
+        if (this.repo && p.repo !== this.repo) continue;
+        if (!inWindow(qualityPrAnchor(p), win)) continue;
+        const l = linked.get(`${p.repo}#${p.prNumber}`);
+        yield [
+          p.repo,
+          p.prNumber,
+          p.title,
+          p.createdAt,
+          p.mergedAt,
+          p.commitsAtOpen,
+          p.commitsAtMerge,
+          l?.ciFix,
+          p.reviewCycles,
+          p.patchCycles,
+          p.verdictCommits,
+          p.verdictCi,
+          p.verdictReview,
+          p.verdictOutcome,
+          p.verdictMissedParts?.join(";"),
+          l?.ids.join(";"),
+        ];
+      }
+    }
+  }
+
+  /**
+   * One line per task in the range (the back-to-the-plan window), with the
+   * verdict outcome of its pull request. PRs are read a page at a time and
+   * only their outcome is kept; a task with no PR or no verdict has a blank
+   * outcome.
+   */
+  private async *exportPlanTasks(win: {
+    from: string;
+    to: string;
+  }): AsyncGenerator<CsvCell[]> {
+    const outcomes = new Map<string, string>();
+    for await (const page of this.taskStore.exportPrPages({
+      repo: this.repo,
+      accountId: this.account,
+    })) {
+      for (const p of page) {
+        if (p.verdictOutcome) {
+          outcomes.set(`${p.repo}#${p.prNumber}`, p.verdictOutcome);
+        }
+      }
+    }
+    for await (const page of this.taskStore.exportTaskPages(this.scope())) {
+      for (const t of page) {
+        if (this.repo && t.repo !== this.repo) continue;
+        if (!inWindow(taskAnchor(t as TaskRecord), win)) continue;
+        yield [
+          t.id,
+          t.title,
+          t.session,
+          t.planDocumentId,
+          t.specDocumentId,
+          t.model,
+          t.complexity,
+          t.pr,
+          t.repo && t.pr != null
+            ? outcomes.get(`${t.repo}#${t.pr}`)
+            : undefined,
+        ];
+      }
+    }
+  }
+
+  private async *exportMergedPrs(win: {
+    from: string;
+    to: string;
+  }): AsyncGenerator<CsvCell[]> {
+    // Linked task: the task recording the PR (same repo and number).
+    const taskByPr = new Map<string, string>();
+    for await (const page of this.taskStore.exportTaskPages(this.scope())) {
+      for (const t of page) {
+        if (t.repo && t.pr != null) taskByPr.set(`${t.repo}#${t.pr}`, t.id);
+      }
+    }
+    const prs = await this.taskStore.listPrs({
+      ...win,
+      state: "merged",
+      repo: this.repo,
+      accountId: this.account,
+    });
+    const merged = prs
+      .filter((p) => p.mergedAt && inWindow(p.mergedAt, win))
+      .sort((a, b) => (a.mergedAt ?? "").localeCompare(b.mergedAt ?? ""));
+    for (const p of merged) {
+      yield [
+        p.repo,
+        p.prNumber,
+        p.title,
+        p.origin,
+        p.authorLogin,
+        p.mergedAt,
+        p.repo && p.prNumber != null
+          ? taskByPr.get(`${p.repo}#${p.prNumber}`)
+          : undefined,
+      ];
+    }
+  }
+
+  private async *exportHeadline(win: {
+    from: string;
+    to: string;
+  }): AsyncGenerator<CsvCell[]> {
+    for await (const page of this.taskStore.exportTaskPages(this.scope())) {
+      for (const t of page) {
+        if (!COMPLETED_STATUSES.has(t.status)) continue;
+        if (this.repo && t.repo !== this.repo) continue;
+        if (!inWindow(t.completedAt ?? t.mergedAt, win)) continue;
+        yield [
+          t.id,
+          t.title,
+          t.session,
+          t.repo,
+          t.source,
+          t.status,
+          t.model,
+          t.complexity,
+          t.startedAt,
+          t.prCreatedAt,
+          t.mergedAt,
+          t.deployedAt,
+          t.pr,
+        ];
+      }
+    }
+  }
+
+  private async *exportSystemCrons(win: {
+    from: string;
+    to: string;
+  }): AsyncGenerator<CsvCell[]> {
+    const nowMs = this.clock.now().getTime();
+    const prs = await this.taskStore.listPrsUpdatedSince(
+      win.from,
+      this.scope(),
+    );
+    const prByKey = new Map<string, PrRecord>();
+    for (const p of prs) prByKey.set(`${p.repo}#${p.prNumber}`, p);
+    for await (const page of this.taskStore.exportTaskPages(this.scope())) {
+      for (const t of page) {
+        if (t.source !== "system-cron" || !inWindow(t.createdAt, win)) continue;
+        const pr =
+          t.repo && t.pr != null ? prByKey.get(`${t.repo}#${t.pr}`) : undefined;
+        yield [
+          t.originRef,
+          t.repo,
+          classifyCronTask(t, pr, nowMs),
+          t.pr,
+          t.createdAt,
+        ];
+      }
+    }
+  }
+
+  private async *exportCoverage(win: {
+    from: string;
+    to: string;
+  }): AsyncGenerator<CsvCell[]> {
+    const snaps = await this.taskStore.listCoverageHistory({
+      repo: this.repo,
+      since: win.from,
+      accountId: this.account,
+    });
+    for (const s of snaps) {
+      if (!inWindow(s.measuredAt, win)) continue;
+      yield [
+        s.repo,
+        s.commitSha,
+        s.linesCovered,
+        s.linesTotal,
+        s.branchesCovered,
+        s.branchesTotal,
+        s.functionsCovered,
+        s.functionsTotal,
+        s.measuredAt,
+      ];
+    }
+  }
+
+  /** One line per repo and failing check; a repo with none gets one line with its level. */
+  private async *exportReadiness(): AsyncGenerator<CsvCell[]> {
+    const summary = await this.taskStore.getReadinessSummary(this.scope());
+    for (const r of summary.repos) {
+      if (r.failingChecks.length === 0) {
+        yield [r.repo, r.level, undefined, undefined];
+        continue;
+      }
+      for (const c of r.failingChecks) yield [r.repo, r.level, c.id, c.owner];
+    }
+  }
+
+  /** Static readiness catalogue; identical for every account, so one cache entry. */
+  async readinessCatalogue(): Promise<ReadinessCatalogueRecord> {
+    return this.cache.get(readKey({ kind: "readinessCatalogue" }), () =>
+      this.taskStore.getReadinessCatalogue(),
+    );
+  }
+
+  /**
+   * Perfect-PR figures from one windowed PR list read with the route's own
+   * field list; no per-PR request. Aggregation lives in lib/perfect-pr.ts.
+   */
+  async perfectPr(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<PerfectPrMetrics> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.perfectPr(range);
+    const win = resolveQueryRange(range, this.clock);
+    const prs = await this.cache.get(
+      readKey({
+        kind: "qualityPrs",
+        ...win,
+        scope: this.repo ?? null,
+        account: this.account,
+      }),
+      () =>
+        this.taskStore.listQualityPrs({
+          ...win,
+          repo: this.repo,
+          accountId: this.account,
+        }),
+    );
+    return {
+      from: win.from,
+      to: win.to,
+      ...aggregatePerfectPrs(prs, { ...win, weekOf: weekBucket }),
+      meta: { generatedAt: this.clock.now().toISOString() },
+    };
+  }
+
+  /**
+   * Edited-after-planning count for the window: one summary request. With
+   * `planDocumentId`, the count is that plan's tasks only. A missing summary
+   * (404) or a failed call resolves to null (unavailable), so the stage card
+   * and a plan's row degrade without failing the whole route.
+   */
+  private async editedAfterPlanningCount(
+    win: { from: string; to: string },
+    repo: string | undefined,
+    planDocumentId?: string,
+  ): Promise<number | null> {
+    try {
+      const summary = await this.cache.get(
+        readKey({
+          kind: "editedAfterPlanning",
+          from: win.from,
+          to: win.to,
+          scope: repo ?? null,
+          account: this.account,
+          planDocumentId,
+        }),
+        () =>
+          this.taskStore.getEditedAfterPlanning({
+            repo,
+            planDocumentId,
+            from: win.from,
+            to: win.to,
+            accountId: this.account,
+          }),
+      );
+      return typeof summary.editedAfterPlanning === "number"
+        ? summary.editedAfterPlanning
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Stage-by-stage numbers from list reads only: one paged read each of the
+   * created-in-range dev tasks, the PRs and the windowed tasks (ship times),
+   * plus one specs read and one edited-after-planning summary. No per-task and
+   * no per-PR request.
+   */
+  async stages(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<StageMetrics> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.stages(range);
+    const win = resolveQueryRange(range, this.clock);
+    const accountId = this.account;
+    const repo = this.repo;
+    const until = new Date(new Date(win.to).getTime() + 1).toISOString();
+    const [
+      plannedTasks,
+      prs,
+      shippedTasks,
+      allSpecs,
+      reviewPasses,
+      checks,
+      editedAfterPlanning,
+    ] = await Promise.all([
+      this.cache.get(
+        readKey({
+          kind: "stageTasks",
+          ...win,
+          scope: repo ?? null,
+          account: accountId,
+        }),
+        () => this.taskStore.listStageTasks({ ...win, repo, accountId }),
+      ),
+      this.cache.get(
+        readKey({
+          kind: "stagePrs",
+          ...win,
+          scope: repo ?? null,
+          account: accountId,
+        }),
+        () => this.taskStore.listStagePrs({ ...win, repo, accountId }),
+      ),
+      this.tasks(win),
+      this.cache.get(readKey({ kind: "specs", scope: this.accountScope }), () =>
+        this.taskStore.listSpecs(this.scope()),
+      ),
+      // A failed summary read leaves findings per review not available.
+      this.reviewPassSummary(range).catch((err: unknown) => {
+        console.warn("[metrics] stages: review pass summary unavailable", {
+          event: "stages_review_pass_summary_read_failed",
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return null;
+      }),
+      // One summary request for the window; a failure leaves the number not
+      // available rather than failing the whole section. The summary has no
+      // repo filter (account-wide only), so a repo-scoped provider skips it:
+      // account-wide counts must not sit beside repo-scoped numbers.
+      repo
+        ? null
+        : this.cache
+            .get(
+              readKey({
+                kind: "verificationCheckSummary",
+                since: win.from,
+                until,
+                account: accountId,
+              }),
+              () =>
+                this.taskStore.getVerificationCheckSummary({
+                  from: win.from,
+                  to: until,
+                  ...this.scope(),
+                }),
+            )
+            .then((r) => r.checks)
+            .catch((err: unknown) => {
+              console.warn(
+                "[metrics] stages: verification check summary unavailable",
+                {
+                  event: "stages_verification_summary_read_failed",
+                  error: err instanceof Error ? err.message : String(err),
+                },
+              );
+              return null;
+            }),
+      this.editedAfterPlanningCount(win, repo),
+    ]);
+    const specs = repo ? allSpecs.filter((s) => s.repo === repo) : allSpecs;
+    return {
+      from: win.from,
+      to: win.to,
+      stages: computeStageNumbers({
+        specs,
+        plannedTasks,
+        prs,
+        shippedTasks,
+        reviewPasses,
+        verificationChecks: checks,
+        from: win.from,
+        to: win.to,
+        editedAfterPlanning,
+      }),
+      meta: { generatedAt: this.clock.now().toISOString() },
+    };
+  }
+
+  /**
+   * Review-pass summary (metrics-quality-tab 5.6): the task store's
+   * GET /review-passes/summary for `range`, narrowed to this provider's repo
+   * and account. The resolved window ends at the last millisecond of the end
+   * day; the store's `until` is exclusive, so it is sent one millisecond on.
+   */
+  async reviewPassSummary(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<ReviewPassSummaryRecord> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.reviewPassSummary(range);
+    const win = resolveQueryRange(range, this.clock);
+    const until = new Date(new Date(win.to).getTime() + 1).toISOString();
+    return this.cache.get(
+      readKey({
+        kind: "reviewPassSummary",
+        since: win.from,
+        until,
+        scope: this.repo ?? null,
+        account: this.account,
+      }),
+      () =>
+        this.taskStore.getReviewPassSummary({
+          repo: this.repo,
+          since: win.from,
+          until,
+          ...this.scope(),
+        }),
+    );
+  }
+
+  /**
+   * Adherence summary (metrics-quality-tab 5.8): the admin service's summary
+   * for `range` and the account in scope, passed through. Failures propagate
+   * (and are never cached) so the route can answer "not available".
+   */
+  async adherenceSummary(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<AdherenceSummary> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.adherenceSummary(range);
+    const win = resolveQueryRange(range, this.clock);
+    return this.cache.get(
+      readKey({
+        kind: "adherenceSummary",
+        from: win.from,
+        to: win.to,
+        scope: this.accountScope,
+      }),
+      () => this.admin.adherenceSummary({ ...win, ...this.scope() }),
+    );
+  }
+
+  /**
+   * Back to the plan (metrics-quality-tab-5.10): tasks in range grouped by
+   * planned complexity and model, and plans with ten or more tasks. Tasks are
+   * read with the plan route's own field list, PRs with only their verdict
+   * fields (no window: a task can sit on an old PR), and plan documents in one
+   * unpaged read. The grouping lives in plan-grouping.ts.
+   */
+  async backToThePlan(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<BackToThePlan> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.backToThePlan(range);
+    const win = resolveQueryRange(range, this.clock);
+    const [tasks, prs, documents] = await Promise.all([
+      this.cache.get(
+        readKey({
+          kind: "planTasks",
+          from: win.from,
+          to: win.to,
+          scope: this.repo ?? null,
+          account: this.account,
+        }),
+        () =>
+          this.taskStore.listPlanTasks({
+            ...win,
+            repo: this.repo,
+            ...this.scope(),
+          }),
+      ),
+      this.cache.get(
+        readKey({ kind: "verdictPrs", scope: this.accountScope }),
+        () => this.taskStore.listVerdictPrs(this.scope()),
+      ),
+      this.cache.get(
+        readKey({ kind: "planDocuments", scope: this.accountScope }),
+        () => this.taskStore.listPlanDocuments(this.scope()),
+      ),
+    ]);
+    const index = verdictIndex(prs);
+    // One summary request per listed plan, in parallel (plans are few). A
+    // plan whose request fails keeps a null share; the others still show.
+    const plans = listPlans(tasks, documents, index);
+    const shares = await Promise.all(
+      plans.map((p) =>
+        this.editedAfterPlanningCount(win, this.repo, p.planDocumentId).then(
+          (edited) => (edited === null ? null : { edited, tasks: p.tasks }),
+        ),
+      ),
+    );
+    return {
+      from: win.from,
+      to: win.to,
+      byComplexity: groupOutcomes(tasks, index, (t) =>
+        t.complexity == null ? null : String(t.complexity),
+      ),
+      byModel: groupOutcomes(tasks, index, (t) => t.model ?? null),
+      plans: plans.map((p, i) => ({ ...p, editedAfterPlanning: shares[i] })),
+      meta: {
+        generatedAt: this.clock.now().toISOString(),
+        accountId: this.account ?? null,
+      },
+    };
+  }
+
   async systemCrons(
     range: QueryDateRange,
     account?: string | null,
   ): Promise<SystemCronMetrics> {
     const view = this.forAccount(account);
     if (view !== this) return view.systemCrons(range);
-    const win = resolveQueryRange(range, this.clock);
+    return this.systemCronsFor(resolveQueryRange(range, this.clock));
+  }
+
+  /** The system-crons table for a resolved window, in this provider's scope. */
+  private async systemCronsFor(win: {
+    from: string;
+    to: string;
+  }): Promise<SystemCronMetrics> {
     const now = this.clock.now();
     const nowMs = now.getTime();
 
-    const [defs, prs] = await Promise.all([
+    const [listed, prs] = await Promise.all([
       this.cache.get(
         readKey({ kind: "systemCrons", scope: this.accountScope }),
         () => this.taskStore.listSystemCrons(this.scope()),
       ),
       this.prsUpdatedSince(win.from),
     ]);
+    // SCPA-4.1: crons are per account, so an all-accounts listing repeats an
+    // id once per account. Each (accountId, id) is its own row, and its tasks
+    // are read and matched by (accountId, originRef), never by id alone.
+    const defs = perAccountCronDefs(listed);
     const prByKey = new Map<string, PrRecord>();
     for (const p of prs) prByKey.set(`${p.repo}#${p.prNumber}`, p);
     const prFor = (t: TaskRecord) =>
       t.repo && t.pr != null ? prByKey.get(`${t.repo}#${t.pr}`) : undefined;
 
-    // One cache entry for the whole fan-out (one listCronTasks per cron), so
-    // a fleet with many crons doesn't crowd the window reads out of the
-    // bounded cache.
-    const originRefs = defs.map((d) => d.id);
+    // One cache entry for the whole fan-out (one listCronTasks per account +
+    // cron), so a fleet with many crons doesn't crowd the window reads out of
+    // the bounded cache.
+    const cronKeys = defs.map((d) => cronBucketKey(d.accountId, d.id));
     const cronTasks = await this.cache.get(
       readKey({
         kind: "cronTasks",
-        originRefs,
+        cronKeys,
         createdFrom: win.from,
         createdTo: win.to,
         scope: this.accountScope,
       }),
       () =>
         Promise.all(
-          originRefs.map((originRef) =>
+          defs.map((def) =>
             this.taskStore.listCronTasks({
-              originRef,
+              accountId: def.accountId,
+              originRef: def.id,
               createdFrom: win.from,
               createdTo: win.to,
-              ...this.scope(),
             }),
           ),
         ),
     );
-    const perCron = defs.map((def, i) => ({ def, tasks: cronTasks[i] }));
+    // Defensive: a task carrying another account's id never counts here, even
+    // if the store returned it for this (account, originRef) read.
+    const perCron = defs.map((def, i) => ({
+      def,
+      tasks: cronTasks[i].filter((t) => {
+        // Unprojected cron reads carry accountId even though TaskRecord's
+        // projected field list omits it.
+        const owner = (t as { accountId?: string }).accountId;
+        return !owner || owner === def.accountId;
+      }),
+    }));
 
     const repos = new Set<string>();
     const crons: SystemCronMetricsRow[] = perCron.map(({ def, tasks }) => {
       const base: DrillDownFilter = {
         originKind: "cron",
         originRef: def.id,
+        accountId: def.accountId,
         createdFrom: win.from,
         createdTo: win.to,
       };
@@ -506,6 +1260,7 @@ export class TaskStoreProvider implements MetricsProvider {
 
       return {
         id: def.id,
+        accountId: def.accountId,
         name: def.name,
         enabled: def.enabled,
         schedule: def.schedule,
@@ -529,7 +1284,7 @@ export class TaskStoreProvider implements MetricsProvider {
       };
     });
 
-    const accounts = new Set(defs.map((d) => d.accountId));
+    const accounts = new Set(listed.map((d) => d.accountId));
     return {
       from: win.from,
       to: win.to,
@@ -634,6 +1389,7 @@ export class TaskStoreProvider implements MetricsProvider {
     to: string;
   }): Promise<MetricTable> {
     const [tasks, prs] = await Promise.all([this.tasks(win), this.prs(win)]);
+    const operations = await this.operationsFields(win, tasks, prs);
     const completed = tasks.filter(isCompleted);
     const blocked = tasks.filter((t) => t.status === BLOCKED_STATUS);
 
@@ -648,16 +1404,7 @@ export class TaskStoreProvider implements MetricsProvider {
     const complexityCount = (n: number) =>
       completed.filter((t) => num(t.complexity) === n).length;
 
-    const shipIt = prs.filter(
-      (p) => p.reviewState === SHIP_IT_REVIEW_STATE,
-    ).length;
-
-    // Interim proxy for true review-findings tracking (deferred — needs a
-    // schema decision): reviewCycles + patchCycles per PR, averaged. This is
-    // an iteration count, not a findings count.
-    const avgReviewIterations = avg(
-      prs.map((p) => (num(p.reviewCycles) ?? 0) + (num(p.patchCycles) ?? 0)),
-    );
+    const [cleanReviewTotal, cleanReviewClean] = cleanFirstReviewCounts(prs);
 
     // Shipwright-authored PRs merged in the period (POM-1.1/1.2/4.1 origin
     // tracking) — same origin/state predicate mergedPrsByRepo uses, just
@@ -666,75 +1413,167 @@ export class TaskStoreProvider implements MetricsProvider {
       (p) => p.state === "merged" && p.origin === "shipwright",
     ).length;
 
+    const simplifyTotals = simplifyCategoryTotals(completed);
+
     const columns = [
       "tasks_completed",
       "tasks_blocked",
-      "avg_actual_hours",
+      "avg_cycle_time_hours",
       "avg_estimated_hours",
-      "avg_retries",
-      "avg_files_changed",
       "ci_gates_total",
       "ci_first_pass",
       "avg_fix_attempts",
       "simplify_total",
       "simplify_total_fixes",
-      "simplify_avg_dry",
-      "simplify_avg_dead_code",
-      "simplify_avg_naming",
-      "simplify_avg_complexity",
-      "simplify_avg_consistency",
-      "reviews_total",
-      "reviews_ship_it",
-      "avg_review_iterations",
+      "simplify_total_dry",
+      "simplify_total_dead_code",
+      "simplify_total_naming",
+      "simplify_total_complexity",
+      "simplify_total_consistency",
+      "clean_first_review_total",
+      "clean_first_review_clean",
       "shipwright_prs_merged",
       "complexity_1",
       "complexity_2",
       "complexity_3",
       "complexity_4",
       "complexity_5",
-      "avg_fix_cascade_depth",
-      "coverage_reports",
-      "avg_coverage_delta",
+      ...OPERATIONS_COLUMNS,
     ];
 
     const row = [
       completed.length,
       blocked.length,
-      avg(completed.map(cycleHours)), // actual hours ≈ cycle time
+      avgPositiveCycleHours(completed), // shared cycle-time function
       avg(completed.map((t) => num(t.hours))), // estimated hours
-      null, // avg_retries — no task-store source
-      null, // avg_files_changed — no task-store source
       ciTasks.length,
       ciFirst,
       avg(ciTasks.map((t) => num(t.ciFixAttempts))),
       completed.filter((t) => num(t.simplifyTotal) !== null).length, // simplify_total = tasks with a simplify pass
-      sum(completed.map((t) => num(t.simplifyTotal))), // simplify_total_fixes
-      avg(completed.map((t) => num(t.simplifyDry))),
-      avg(completed.map((t) => num(t.simplifyDeadCode))),
-      avg(completed.map((t) => num(t.simplifyNaming))),
-      avg(completed.map((t) => num(t.simplifyComplexity))),
-      avg(completed.map((t) => num(t.simplifyConsistency))),
-      prs.length,
-      shipIt,
-      avgReviewIterations,
+      simplifyTotals.total, // simplify_total_fixes = sum of the categories
+      simplifyTotals.dry,
+      simplifyTotals.deadCode,
+      simplifyTotals.naming,
+      simplifyTotals.complexity,
+      simplifyTotals.consistency,
+      cleanReviewTotal,
+      cleanReviewClean,
       shipwrightPrsMerged,
       complexityCount(1),
       complexityCount(2),
       complexityCount(3),
       complexityCount(4),
       complexityCount(5),
-      null, // avg_fix_cascade_depth — no task-store source
-      completed.filter((t) => num(t.coverageDelta) !== null).length, // coverage_reports
-      avg(completed.map((t) => num(t.coverageDelta))), // avg_coverage_delta
+      ...operations,
     ];
 
     return table(columns, [row]);
   }
 
   /**
+   * Operations headline values (metrics-operations-tab-5.1), in
+   * OPERATIONS_COLUMNS order. Everything is read in this provider's account
+   * scope; the public (repo-scoped) provider leaves the two fleet-wide reads
+   * (cron table, sessions list) null because neither can be narrowed to a repo.
+   * A failing optional read degrades its own fields to null, never the summary.
+   */
+  private async operationsFields(
+    win: { from: string; to: string },
+    tasks: TaskRecord[],
+    prs: PrRecord[],
+  ): Promise<unknown[]> {
+    const merged = prs.filter((p) => p.state === "merged");
+
+    // Last 7 days, independent of the selected range (shares the read when the
+    // range is itself 7d).
+    const week = resolveQueryRange("7d", this.clock);
+    const weekPrs = await this.prs(week);
+    const shipwright7d = weekPrs.filter(
+      (p) => p.state === "merged" && p.origin === "shipwright",
+    ).length;
+
+    // Merge-to-deployed: only tasks carrying both timestamps.
+    const lags: number[] = [];
+    for (const t of tasks) {
+      if (!t.mergedAt || !t.deployedAt) continue;
+      const ms = Date.parse(t.deployedAt) - Date.parse(t.mergedAt);
+      if (!Number.isNaN(ms)) lags.push(ms / (1000 * 60 * 60));
+    }
+    const mergeToDeployed = lags.length
+      ? lags.reduce((a, b) => a + b, 0) / lags.length
+      : null;
+
+    const optional = async <T>(
+      what: string,
+      read: () => Promise<T>,
+    ): Promise<T | null> => {
+      try {
+        return await read();
+      } catch (err) {
+        console.warn(`[metrics] summary: ${what} unavailable`, {
+          event: "summary_operations_read_failed",
+          what,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return null;
+      }
+    };
+
+    const fleetWide = this.repo === undefined;
+    const [crons, waiting, coverage] = await Promise.all([
+      fleetWide
+        ? optional("system crons", () => this.systemCronsFor(win))
+        : null,
+      fleetWide
+        ? optional("waiting sessions", () =>
+            this.cache.get(
+              readKey({ kind: "sessionsWaiting", scope: this.accountScope }),
+              () => this.taskStore.listWaitingSessions(this.scope()),
+            ),
+          )
+        : null,
+      optional("coverage snapshots", () =>
+        this.cache.get(
+          readKey({
+            kind: "coverageLatest",
+            scope: this.repo ?? null,
+            account: this.account,
+          }),
+          () =>
+            this.taskStore.listLatestCoverage({
+              repo: this.repo,
+              ...this.scope(),
+            }),
+        ),
+      ),
+    ]);
+
+    let noCoverage: string[] | null = null;
+    if (coverage) {
+      const covered = new Set(coverage.map((c) => c.repo));
+      noCoverage = [
+        ...new Set(merged.map((p) => p.repo).filter((r): r is string => !!r)),
+      ]
+        .filter((r) => !covered.has(r))
+        .sort();
+    }
+
+    return [
+      merged.length,
+      shipwright7d,
+      crons ? sum(crons.crons.map((c) => c.tasksCreated.count)) : null,
+      crons ? sum(crons.crons.map((c) => c.buckets.shipped.count)) : null,
+      mergeToDeployed,
+      lags.length,
+      waiting ? sum(waiting.map((w) => w.waitingTasks.length)) : null,
+      noCoverage,
+    ];
+  }
+
+  /**
    * Structured diagnostic (STB-1.1): the window has completed tasks but the
    * PR read came back empty — the usual cause is a task-store token that is
-   * scoped such that GET /prs returns nothing, which renders the SHIP IT KPI
+   * scoped such that GET /prs returns nothing, which renders the clean-first-review KPI
    * as "--%". `prsPreWindow` is the raw updatedSince pre-filter count (before
    * client-side repo/window filtering); `prsPostWindow` is what summary() saw.
    * Logs only counts and the window — never tokens or URLs. Best-effort: a
@@ -763,33 +1602,22 @@ export class TaskStoreProvider implements MetricsProvider {
     });
   }
 
-  // ─ Summary cycle time ─
-
-  private async summaryCycleTime(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const tasks = await this.tasks(win);
-    const positive = tasks
-      .filter(isCompleted)
-      .map(cycleHours)
-      .filter((h): h is number => h !== null && h > 0);
-    const avgHours = positive.length
-      ? positive.reduce((a, b) => a + b, 0) / positive.length
-      : null;
-    return table(["avg_cycle_time_hours"], [[avgHours]]);
-  }
-
   // ─ Trends ─
 
-  private async trends(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
+  private async trends(
+    win: { from: string; to: string },
+    groupBy: TrendsGroupBy,
+  ): Promise<MetricTable> {
+    const bucketOf =
+      groupBy === "hour"
+        ? hourBucket
+        : groupBy === "week"
+          ? weekBucket
+          : dayBucket;
     const [tasks, prs] = await Promise.all([this.tasks(win), this.prs(win)]);
     const completed = tasks.filter(isCompleted);
 
-    // Bucket every row once: dayBucket formats a timezone date per call, so
+    // Bucket every row once: the bucket fn formats a timezone date per call, so
     // re-bucketing all rows for each period is O(periods x rows) and takes
     // minutes on a 90-day window.
     const completedByDay = new Map<string, TaskRecord[]>();
@@ -803,17 +1631,17 @@ export class TaskStoreProvider implements MetricsProvider {
     };
     for (const t of completed) {
       const ts = completionTs(t);
-      if (ts) push(completedByDay, dayBucket(ts), t);
+      if (ts) push(completedByDay, bucketOf(ts), t);
     }
     for (const t of tasks) {
       if (!t.startedAt) continue;
-      const day = dayBucket(t.startedAt);
+      const day = bucketOf(t.startedAt);
       push(startedByDay, day, t);
       if (t.status === BLOCKED_STATUS) push(blockedByDay, day, t);
     }
     for (const p of prs) {
       const ts = p.mergedAt ?? p.createdAt;
-      if (ts) push(prsByDay, dayBucket(ts), p);
+      if (ts) push(prsByDay, bucketOf(ts), p);
     }
     const periods = new Set<string>([
       ...completedByDay.keys(),
@@ -830,24 +1658,18 @@ export class TaskStoreProvider implements MetricsProvider {
       "simplify_passes",
       "simplify_fixes",
       "tasks_blocked",
-      "reviews",
+      "clean_first_review_total",
       "tasks_started",
-      "reviews_ship_it",
-      "avg_actual_hours",
+      "clean_first_review_clean",
       "avg_estimated_hours",
-      "avg_retries",
-      "avg_files_changed",
       "avg_fix_attempts",
       "avg_cycle_time_hours",
       "shipwright_prs_merged",
-      "simplify_avg_dry",
-      "simplify_avg_dead_code",
-      "simplify_avg_naming",
-      "simplify_avg_complexity",
-      "simplify_avg_consistency",
-      "avg_review_findings",
-      "coverage_reports",
-      "avg_coverage_delta",
+      "simplify_total_dry",
+      "simplify_total_dead_code",
+      "simplify_total_naming",
+      "simplify_total_complexity",
+      "simplify_total_consistency",
     ];
 
     const completedOn = (p: string) => completedByDay.get(p) ?? [];
@@ -861,15 +1683,12 @@ export class TaskStoreProvider implements MetricsProvider {
       const ciFirst = ciTasks.filter((t) => num(t.ciFixAttempts) === 0).length;
       const dayPrs = prsOn(p);
 
-      const positiveCycle = c
-        .map(cycleHours)
-        .filter((h): h is number => h !== null && h > 0);
-      const avgCycle = positiveCycle.length
-        ? positiveCycle.reduce((a, b) => a + b, 0) / positiveCycle.length
-        : null;
+      const simplifyTotals = simplifyCategoryTotals(c);
 
       // Shipwright-authored PRs merged in this period — bucketed the same
-      // way reviews_ship_it is (over dayPrs, keyed by mergedAt ?? createdAt).
+      // way clean_first_review is (over dayPrs, keyed by mergedAt ?? createdAt).
+      const [cleanTotalInPeriod, cleanInPeriod] =
+        cleanFirstReviewCounts(dayPrs);
       const shipwrightPrsMergedInPeriod = dayPrs.filter(
         (pr) => pr.state === "merged" && pr.origin === "shipwright",
       ).length;
@@ -881,26 +1700,20 @@ export class TaskStoreProvider implements MetricsProvider {
         ciFirst, // ci_first_pass (count of first-pass)
         ciFirst, // ci_first_pass_count
         c.filter((t) => num(t.simplifyTotal) !== null).length,
-        sum(c.map((t) => num(t.simplifyTotal))),
+        simplifyTotals.total,
         blockedOn(p).length,
-        dayPrs.length,
+        cleanTotalInPeriod,
         startedOn(p).length,
-        dayPrs.filter((pr) => pr.reviewState === SHIP_IT_REVIEW_STATE).length,
-        avg(c.map(cycleHours)), // avg_actual_hours ≈ cycle time
+        cleanInPeriod,
         avg(c.map((t) => num(t.hours))),
-        null, // avg_retries — no source
-        null, // avg_files_changed — no source
         avg(ciTasks.map((t) => num(t.ciFixAttempts))),
-        avgCycle,
+        avgPositiveCycleHours(c),
         shipwrightPrsMergedInPeriod,
-        avg(c.map((t) => num(t.simplifyDry))),
-        avg(c.map((t) => num(t.simplifyDeadCode))),
-        avg(c.map((t) => num(t.simplifyNaming))),
-        avg(c.map((t) => num(t.simplifyComplexity))),
-        avg(c.map((t) => num(t.simplifyConsistency))),
-        null, // avg_review_findings — task-store PR records carry no findings count
-        c.filter((t) => num(t.coverageDelta) !== null).length, // coverage_reports
-        avg(c.map((t) => num(t.coverageDelta))), // avg_coverage_delta
+        simplifyTotals.dry,
+        simplifyTotals.deadCode,
+        simplifyTotals.naming,
+        simplifyTotals.complexity,
+        simplifyTotals.consistency,
       ];
     });
 
@@ -921,62 +1734,49 @@ export class TaskStoreProvider implements MetricsProvider {
     return map;
   }
 
-  /**
-   * Groups PR records by feature prefix, originating from `tasks` rather than
-   * the since-removed stored `PullRequest.taskId` column — that field was
-   * populated only ~10% of the time (0% in several repos), so grouping from
-   * it silently dropped the large majority of PRs. Each task supplies its own id-derived prefix and its `.pr`
-   * field is matched against the fetched PR list by (repo, prNumber) to find
-   * the PR record to attach. Because the loop is per-task, a PR shared by
-   * multiple tasks (the bundle case) is attached under each of those tasks'
-   * own feature buckets rather than only one.
-   */
-  private groupPrsByPrefix(
-    tasks: TaskRecord[],
-    prs: PrRecord[],
-  ): Map<string, PrRecord[]> {
-    const map = new Map<string, PrRecord[]>();
-    for (const t of tasks) {
-      const prefix = featurePrefix(t.id);
-      if (!prefix) continue;
-      if (t.pr == null) continue;
-      // `Task.repo` is nullable (a legal state for unscoped tasks; see
-      // docs/task-store.md), whereas `PullRequest.repo` is always a non-null
-      // string. A strict `p.repo === t.repo` therefore silently drops every
-      // null-repo task's PR — the same silent-drop class this method exists to
-      // fix. Treat a null/undefined `t.repo` as unscoped and match on prNumber
-      // alone; otherwise require the repo to match so two PRs sharing a number
-      // across repos can't be confused.
-      const pr = prs.find(
-        (p) => (t.repo == null || p.repo === t.repo) && p.prNumber === t.pr,
-      );
-      if (!pr) continue;
-      const arr = map.get(prefix) ?? [];
-      arr.push(pr);
-      map.set(prefix, arr);
-    }
-    return map;
-  }
-
   private async featuresTasks(win: {
     from: string;
     to: string;
   }): Promise<MetricTable> {
-    const tasks = await this.tasks(win);
+    const [tasks, prs] = await Promise.all([this.tasks(win), this.prs(win)]);
     const groups = this.groupTasksByPrefix(tasks.filter(isCompleted));
+    // Join each feature's tasks to their PRs by repo#number, then apply the
+    // same clean-first-review rule the summary panel uses.
+    const prByKey = new Map<string, PrRecord>();
+    for (const p of prs) {
+      if (p.repo && p.prNumber != null) {
+        prByKey.set(`${p.repo}#${p.prNumber}`, p);
+      }
+    }
+    const featurePrs = (group: TaskRecord[]): PrRecord[] => {
+      const seen = new Set<PrRecord>();
+      for (const t of group) {
+        const p =
+          t.repo && t.pr != null ? prByKey.get(`${t.repo}#${t.pr}`) : undefined;
+        if (p) seen.add(p);
+      }
+      return [...seen];
+    };
     const columns = [
       "feature_prefix",
       "tasks_completed",
       "avg_actual_h",
       "avg_estimated_h",
+      "clean_first_review_total",
+      "clean_first_review_clean",
     ];
     const rows = [...groups.entries()]
-      .map(([prefix, group]) => [
-        prefix,
-        group.length,
-        avg(group.map(cycleHours)),
-        avg(group.map((t) => num(t.hours))),
-      ])
+      .map(([prefix, group]) => {
+        const [cfrTotal, cfrClean] = cleanFirstReviewCounts(featurePrs(group));
+        return [
+          prefix,
+          group.length,
+          avgPositiveCycleHours(group),
+          avg(group.map((t) => num(t.hours))),
+          cfrTotal,
+          cfrClean,
+        ];
+      })
       .sort((a, b) => Number(b[1]) - Number(a[1]));
     return table(columns, rows);
   }
@@ -997,50 +1797,6 @@ export class TaskStoreProvider implements MetricsProvider {
       group.filter((t) => num(t.ciFixAttempts) === 0).length,
     ]);
     return table(columns, rows);
-  }
-
-  private async featuresReviews(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const [tasks, prs] = await Promise.all([this.tasks(win), this.prs(win)]);
-    const groups = this.groupPrsByPrefix(tasks, prs);
-    const columns = ["feature_prefix", "reviews_total", "reviews_ship_it"];
-    const rows = [...groups.entries()].map(([prefix, group]) => [
-      prefix,
-      group.length,
-      group.filter((p) => p.reviewState === SHIP_IT_REVIEW_STATE).length,
-    ]);
-    return table(columns, rows);
-  }
-
-  // ─ Queue ─
-
-  private async queueFunnel(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const [tasks, prs] = await Promise.all([this.tasks(win), this.prs(win)]);
-    const started = tasks.filter((t) => t.startedAt != null);
-    const merged = tasks.filter(isCompleted);
-    const blocked = tasks.filter((t) => t.status === BLOCKED_STATUS);
-    const approved = prs.filter((p) => p.reviewState === SHIP_IT_REVIEW_STATE);
-
-    const columns = [
-      "tasks_started",
-      "tasks_approved",
-      "tasks_merged",
-      "tasks_blocked",
-      "avg_review_findings",
-    ];
-    const row = [
-      started.length,
-      approved.length,
-      merged.length,
-      blocked.length,
-      null, // avg_review_findings — task-store PR records carry no findings count
-    ];
-    return table(columns, [row]);
   }
 
   /**
@@ -1287,245 +2043,6 @@ export class TaskStoreProvider implements MetricsProvider {
     return table(columns, rows);
   }
 
-  private async cycleRows(
-    win: { from: string; to: string },
-    which: "started" | "merged",
-  ): Promise<MetricTable> {
-    const tasks = await this.tasks(win);
-    const columns = ["task_id", "timestamp"];
-    const rows: unknown[][] = [];
-    for (const t of tasks) {
-      if (which === "started") {
-        if (t.startedAt) rows.push([t.id, t.startedAt]);
-      } else {
-        const ts = completionTs(t);
-        if (isCompleted(t) && ts) rows.push([t.id, ts]);
-      }
-    }
-    return table(columns, rows);
-  }
-
-  // ─ Tokens ─
-
-  private async tokensTotals(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const [cron, chat] = await Promise.all([
-      this.safeCronStats(win),
-      this.safeChatStats(win),
-    ]);
-    // Disjoint sources — summing field-wise is correct, no double count.
-    const total = addAggregates(cron.totals, chat.totals);
-    return table(
-      [...tokenColumns(), "cost_usd"],
-      [[...tokenCells(total), total.costUsd ?? 0]],
-    );
-  }
-
-  private async tokensBySessionType(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const [cron, chat] = await Promise.all([
-      this.safeCronStats(win),
-      this.safeChatStats(win),
-    ]);
-    const rows = [
-      ["cron", ...tokenCells(cron.totals), cron.totals.costUsd ?? 0],
-      ["chat", ...tokenCells(chat.totals), chat.totals.costUsd ?? 0],
-    ].sort((a, b) => Number(b[5]) - Number(a[5]));
-    return table([...tokenColumns("session_type"), "cost_usd"], rows);
-  }
-
-  private async tokensByAgent(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const [cron, chat] = await Promise.all([
-      this.safeCronStats(win),
-      this.safeChatStats(win),
-    ]);
-    const byAgent = new Map<string, TokenAggregate>();
-    for (const a of [...cron.byAgent, ...chat.byAgent]) {
-      const prev = byAgent.get(a.key);
-      byAgent.set(a.key, prev ? addAggregates(prev, a) : a);
-    }
-    const rows = [...byAgent.entries()]
-      .map(([key, a]) => [key, ...tokenCells(a), a.costUsd ?? 0])
-      .sort((x, y) => Number(y[5]) - Number(x[5]));
-    return table([...tokenColumns("agent_id"), "cost_usd"], rows);
-  }
-
-  private async tokensTrends(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const [cron, chat] = await Promise.all([
-      this.safeCronStats(win),
-      this.safeChatStats(win),
-    ]);
-    const byDay = new Map<string, TokenAggregate>();
-    for (const d of [...cron.daily, ...chat.daily]) {
-      const prev = byDay.get(d.period);
-      byDay.set(d.period, prev ? addAggregates(prev, d) : d);
-    }
-    const rows = [...byDay.entries()]
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([period, a]) => [period, ...tokenCells(a)]);
-    return table(tokenColumns("period"), rows);
-  }
-
-  private async tokensByAgentBySessionType(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const [cron, chat] = await Promise.all([
-      this.safeCronStats(win),
-      this.safeChatStats(win),
-    ]);
-    const rows: unknown[][] = [];
-    for (const a of cron.byAgent) {
-      rows.push([a.key, "cron", ...tokenCells(a), a.costUsd ?? 0]);
-    }
-    for (const a of chat.byAgent) {
-      rows.push([a.key, "chat", ...tokenCells(a), a.costUsd ?? 0]);
-    }
-    rows.sort((a, b) => Number(b[6]) - Number(a[6]));
-    return table(
-      ["agent_id", "session_type", ...tokenColumns(), "cost_usd"],
-      rows,
-    );
-  }
-
-  private async tokensByAgentByCron(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    // Cron-only: chat has no cron name. Grouped by (cronId, phase) at the
-    // admin layer (WL-3.5) — a row's `phase` is null for legacy runs, so
-    // this is a straight pass-through, not a re-group.
-    const cron = await this.safeCronStats(win);
-    const rows = cron.byCron
-      .map((a) => [
-        a.key1,
-        a.key2,
-        a.phase ?? null,
-        ...tokenCells(a),
-        a.costUsd ?? 0,
-      ])
-      .sort((a, b) => Number(b[7]) - Number(a[7]));
-    return table(
-      ["agent_id", "cron_name", "phase", ...tokenColumns(), "cost_usd"],
-      rows,
-    );
-  }
-
-  private async tokensByAgentByModel(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const [cron, chat] = await Promise.all([
-      this.safeCronStats(win),
-      this.safeChatStats(win),
-    ]);
-
-    // Merge cron byModel + chat byModel into a single (agentId, model) map,
-    // summing token counts across the two disjoint session sources.
-    type Cells = {
-      input: number;
-      output: number;
-      cacheRead: number;
-      cacheCreation: number;
-      costUsd: number;
-    };
-    const merged = new Map<string, Cells>();
-    const add = (
-      key1: string,
-      key2: string,
-      a: {
-        input: number;
-        output: number;
-        cacheRead: number;
-        cacheCreation: number;
-        costUsd?: number;
-      },
-    ) => {
-      const k = `${key1}\0${key2}`;
-      const existing = merged.get(k) ?? {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheCreation: 0,
-        costUsd: 0,
-      };
-      merged.set(k, {
-        input: existing.input + a.input,
-        output: existing.output + a.output,
-        cacheRead: existing.cacheRead + a.cacheRead,
-        cacheCreation: existing.cacheCreation + a.cacheCreation,
-        costUsd: existing.costUsd + (a.costUsd ?? 0),
-      });
-    };
-
-    for (const a of cron.byModel) add(a.key1, a.key2, a);
-    for (const a of chat.byModel) add(a.key1, a.key2, a);
-
-    const rows = [...merged.entries()]
-      .map(([k, v]) => {
-        const [key1, key2] = k.split("\0") as [string, string];
-        return [
-          key1,
-          key2,
-          v.input,
-          v.output,
-          v.cacheRead,
-          v.cacheCreation,
-          v.input + v.output + v.cacheRead + v.cacheCreation,
-          v.costUsd,
-        ];
-      })
-      .sort((a, b) => Number(b[7]) - Number(a[7]));
-
-    return table(["agent_id", "model", ...tokenColumns(), "cost_usd"], rows);
-  }
-
-  private async tokensByAgentByCronModel(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    // Cron-only: chat has no cron dimension (same reasoning as
-    // tokensByAgentByCron). Grouped by (cronId, phase, model) at the admin
-    // layer (WL-3.5) — a straight pass-through of the `phase` field.
-    const cron = await this.safeCronStats(win);
-    const rows = cron.byCronModel
-      .map((a) => {
-        const sepIdx = a.key1.indexOf(":");
-        const agentId = sepIdx === -1 ? a.key1 : a.key1.slice(0, sepIdx);
-        const cronName = sepIdx === -1 ? "" : a.key1.slice(sepIdx + 1);
-        return [
-          agentId,
-          cronName,
-          a.key2,
-          a.phase ?? null,
-          ...tokenCells(a),
-          a.costUsd ?? 0,
-        ];
-      })
-      .sort((a, b) => Number(b[8]) - Number(a[8]));
-    return table(
-      [
-        "agent_id",
-        "cron_name",
-        "model",
-        "phase",
-        ...tokenColumns(),
-        "cost_usd",
-      ],
-      rows,
-    );
-  }
-
   /**
    * prOutcomes (PAU-1.8) — read-only PR outcome aggregates per context
    * fingerprint, derived from existing PullRequest fields. Each fingerprint's
@@ -1590,8 +2107,9 @@ export class TaskStoreProvider implements MetricsProvider {
     const rows = [...windows].map(([fingerprint, w]) => {
       const inWin = prs.filter((p) => inWindow(prAnchor(p), w));
       const timesToMerge = inWin.flatMap((p) => {
-        if (!p.mergedAt || !p.createdAt) return [];
-        const ms = Date.parse(p.mergedAt) - Date.parse(p.createdAt);
+        const opened = prOpenedAt(p);
+        if (!p.mergedAt || !opened) return [];
+        const ms = Date.parse(p.mergedAt) - Date.parse(opened);
         return Number.isNaN(ms) || ms < 0 ? [] : [ms];
       });
       const count = (state: string) =>
@@ -1643,156 +2161,23 @@ export class TaskStoreProvider implements MetricsProvider {
         throw e;
       });
   }
+}
 
-  private async safeChatStats(win: {
-    from: string;
-    to: string;
-  }): Promise<ChatTokenStats> {
-    return this.cache
-      .get(
-        readKey({
-          kind: "chatTokenStats",
-          from: win.from,
-          to: win.to,
-          scope: this.accountScope,
-        }),
-        () => this.admin.chatTokenStats({ ...win, ...this.scope() }),
-      )
-      .catch((e) => {
-        if (e instanceof AdminMetricsClientError) {
-          console.error(
-            `[metrics] chatTokenStats failed: ${e.message}; falling back to zero aggregates`,
-          );
-          return ZERO_CHAT_STATS;
-        }
-        throw e;
-      });
+/**
+ * One definition per (accountId, cron id), first seen wins, `enabled` when any
+ * duplicate listing enables it. Crons are per account, so the same id in two
+ * accounts stays two definitions.
+ */
+export function perAccountCronDefs(
+  defs: SystemCronRecord[],
+): SystemCronRecord[] {
+  const byKey = new Map<string, SystemCronRecord>();
+  for (const d of defs) {
+    const key = cronBucketKey(d.accountId, d.id);
+    const seen = byKey.get(key);
+    if (!seen) byKey.set(key, d);
+    else if (d.enabled && !seen.enabled)
+      byKey.set(key, { ...seen, enabled: true });
   }
-
-  // ─ Cost efficiency ─
-
-  /**
-   * costEfficiency() — reads run-level cost data from admin cronRunTokenStats.
-   *
-   * Computes routedUsd (actual cost from admin aggregate) and opusUsd (all-Opus
-   * counterfactual via calculateCost) for each model family at three scopes.
-   * No Task or TaskRecord dependency.
-   *
-   * Columns: scope, model_family, routed_usd, opus_usd, savings_usd
-   *   - scope="fleet"          → fleet-wide totals from byModel (summed across agents)
-   *   - scope="agent:<agentId>"→ per-agent/per-model from byModel (individual agent rows)
-   *   - scope="cron:<key1>"   → per-cron×model from byCronModel
-   */
-  private async costEfficiency(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const columns = [
-      "scope",
-      "model_family",
-      "routed_usd",
-      "opus_usd",
-      "savings_usd",
-    ];
-
-    const cronStats = await this.safeCronStats(win);
-
-    const rows: unknown[][] = [];
-
-    // ── Fleet-wide rows (byModel aggregated across all agents) ────────────────
-    // Collapse multiple agents' byModel rows into a single per-model-family total.
-    const fleetByModel = new Map<
-      string,
-      {
-        input: number;
-        output: number;
-        cacheRead: number;
-        cacheCreation: number;
-        costUsd: number;
-      }
-    >();
-
-    for (const entry of cronStats.byModel) {
-      const modelFamily = normalizeModelToRateKey(entry.key2) ?? entry.key2;
-      const existing = fleetByModel.get(modelFamily);
-      if (existing) {
-        existing.input += entry.input;
-        existing.output += entry.output;
-        existing.cacheRead += entry.cacheRead;
-        existing.cacheCreation += entry.cacheCreation;
-        existing.costUsd += entry.costUsd ?? 0;
-      } else {
-        fleetByModel.set(modelFamily, {
-          input: entry.input,
-          output: entry.output,
-          cacheRead: entry.cacheRead,
-          cacheCreation: entry.cacheCreation,
-          costUsd: entry.costUsd ?? 0,
-        });
-      }
-    }
-
-    for (const [modelFamily, agg] of fleetByModel) {
-      const routedUsd = agg.costUsd;
-      const opusUsd = calculateCost(
-        {
-          input_tokens: agg.input,
-          output_tokens: agg.output,
-          cache_read_input_tokens: agg.cacheRead,
-          cache_creation_input_tokens: agg.cacheCreation,
-        },
-        OPUS_MODEL,
-      );
-      const savingsUsd = opusUsd - routedUsd;
-      rows.push(["fleet", modelFamily, routedUsd, opusUsd, savingsUsd]);
-    }
-
-    // ── Per-agent/per-model rows (byModel, individual agent entries) ─────────
-    for (const entry of cronStats.byModel) {
-      const modelFamily = normalizeModelToRateKey(entry.key2) ?? entry.key2;
-      const routedUsd = entry.costUsd ?? 0;
-      const opusUsd = calculateCost(
-        {
-          input_tokens: entry.input,
-          output_tokens: entry.output,
-          cache_read_input_tokens: entry.cacheRead,
-          cache_creation_input_tokens: entry.cacheCreation,
-        },
-        OPUS_MODEL,
-      );
-      const savingsUsd = opusUsd - routedUsd;
-      rows.push([
-        `agent:${entry.key1}`,
-        modelFamily,
-        routedUsd,
-        opusUsd,
-        savingsUsd,
-      ]);
-    }
-
-    // ── Per-cron×model rows (byCronModel) ────────────────────────────────────
-    for (const entry of cronStats.byCronModel) {
-      const modelFamily = normalizeModelToRateKey(entry.key2) ?? entry.key2;
-      const routedUsd = entry.costUsd ?? 0;
-      const opusUsd = calculateCost(
-        {
-          input_tokens: entry.input,
-          output_tokens: entry.output,
-          cache_read_input_tokens: entry.cacheRead,
-          cache_creation_input_tokens: entry.cacheCreation,
-        },
-        OPUS_MODEL,
-      );
-      const savingsUsd = opusUsd - routedUsd;
-      rows.push([
-        `cron:${entry.key1}`,
-        modelFamily,
-        routedUsd,
-        opusUsd,
-        savingsUsd,
-      ]);
-    }
-
-    return table(columns, rows);
-  }
+  return [...byKey.values()];
 }

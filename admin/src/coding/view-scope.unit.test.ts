@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { CallerScope } from "@app-vitals/agent-admin/caller-scope";
+import type { CallerScope } from "@app-vitals/agent-admin/auth";
 import {
   resolveRoleViewScope,
   roleViewScope,

@@ -59,7 +59,11 @@ export interface DiagnoseDeps {
     repo: string,
     prNumber: number,
   ) => Promise<LinkedTaskInfo | null>;
-  isBundleComplete: (branch: string, repo: string) => Promise<boolean>;
+  isBundleComplete: (
+    branch: string,
+    repo: string,
+    prNumber?: number,
+  ) => Promise<boolean>;
   fetchPrReviews: (
     org: string,
     repo: string,
@@ -132,7 +136,11 @@ export async function diagnoseReviewCandidacy(
 
   let isBundleComplete: boolean | undefined;
   try {
-    isBundleComplete = await deps.isBundleComplete(pr.headRefName, fullRepo);
+    isBundleComplete = await deps.isBundleComplete(
+      pr.headRefName,
+      fullRepo,
+      prNumber,
+    );
   } catch {
     isBundleComplete = true;
   }
@@ -213,8 +221,8 @@ async function buildDiagnoseDeps(): Promise<DiagnoseDeps> {
     queryPrRecord: productionDeps.queryPrRecord,
     queryTaskStatus: async (repo: string, prNumber: number) =>
       (await productionDeps.queryTaskStatus?.(repo, prNumber)) ?? null,
-    isBundleComplete: async (branch: string, repo: string) =>
-      (await productionDeps.isBundleComplete?.(branch, repo)) ?? true,
+    isBundleComplete: async (branch: string, repo: string, prNumber?: number) =>
+      (await productionDeps.isBundleComplete?.(branch, repo, prNumber)) ?? true,
     fetchPrReviews: productionDeps.fetchPrReviews,
   };
 }

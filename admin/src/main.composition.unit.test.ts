@@ -9,7 +9,7 @@ const entrySource = await Bun.file(join(import.meta.dir, "main.ts")).text();
 
 describe("main.ts composition root (coding)", () => {
   it("composes the platform with the coding extension and nothing else", () => {
-    expect(entrySource).toContain('from "@app-vitals/agent-admin/admin-boot"');
+    expect(entrySource).toContain('from "@app-vitals/agent-admin/boot"');
     expect(entrySource).toContain('from "./coding/coding-admin-extension.ts"');
     expect(entrySource).toContain("startAdmin(adminExtensions)");
     expect(entrySource).toContain(

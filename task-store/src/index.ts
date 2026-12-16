@@ -7,6 +7,7 @@
  */
 
 export type {
+  CiCheckResult,
   CoverageSnapshot,
   PatrolFinding,
   PlanDocument,
@@ -15,6 +16,8 @@ export type {
   PullRequestEvent,
   ReadinessSnapshot,
   RepoCronRun,
+  ReviewerOutcome,
+  ReviewFinding,
   Session,
   SystemCronDefinition,
   SystemCronTrigger,
@@ -25,6 +28,7 @@ export type {
 } from "../prisma/client/client.ts";
 export {
   PlanDocumentKind,
+  PlanDocumentRanBy,
   PrFindingDisposition,
   PrFindingSource,
   Prisma,
@@ -33,6 +37,7 @@ export {
   PrPhase,
   PrReviewState,
   PrState,
+  ReviewFindingVerification,
   TaskKind,
   TaskStatus,
   VerificationCheckReasonCategory,

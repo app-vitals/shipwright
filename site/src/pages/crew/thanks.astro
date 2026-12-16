@@ -1,0 +1,20 @@
+---
+// Crew application confirmation (CRW-3.3). Kit redirects here after the form
+// on /crew/ is submitted. Zero runtime JS.
+import BaseLayout from "../../layouts/BaseLayout.astro";
+---
+
+<BaseLayout
+  title="Application received | Shipwright Harness"
+  description="Thanks for applying to the Shipwright crew."
+  pagefindIgnore={true}
+>
+  <section class="relative z-10 pt-16 pb-20">
+    <h1 class="sw-h1 max-w-3xl">Application received.</h1>
+    <p class="mt-5 max-w-2xl text-lg">
+      Check your inbox for a confirmation email from Dave &amp; Dan and click
+      the link in it. We read every application and reply within a week or so.
+      In the meantime, keep building.
+    </p>
+  </section>
+</BaseLayout>

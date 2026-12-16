@@ -1,0 +1,6 @@
+[
+  { "id": 601, "body": "rename this", "user": { "login": "alice", "type": "User" } },
+  { "id": 602, "body": "and this", "user": { "login": "bob", "type": "User" } },
+  { "id": 603, "body": "bot note", "user": { "login": "lint-helper[bot]", "type": "Bot" } },
+  { "id": 604, "body": "agent note", "user": { "login": "the-agent", "type": "User" } }
+]

@@ -611,3 +611,42 @@ tests:
       - equal:
           path: spec.template.spec.initContainers[0].securityContext.runAsUser
           value: 65534
+
+  - it: does not set SHIPWRIGHT_METRICS_QUALITY_TAB_ENABLED in the default render (qualityTab off)
+    template: templates/metrics-deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_METRICS_QUALITY_TAB_ENABLED
+            value: "true"
+
+  - it: does not set SHIPWRIGHT_METRICS_QUALITY_TAB_ENABLED when metrics.qualityTab.enabled is false
+    template: templates/metrics-deployment.yaml
+    set:
+      metrics.qualityTab.enabled: false
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_METRICS_QUALITY_TAB_ENABLED
+            value: "true"
+
+  - it: sets SHIPWRIGHT_METRICS_QUALITY_TAB_ENABLED=true when metrics.qualityTab.enabled is true
+    template: templates/metrics-deployment.yaml
+    set:
+      metrics.qualityTab.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_METRICS_QUALITY_TAB_ENABLED
+            value: "true"
+
+  - it: rejects a non-boolean metrics.qualityTab.enabled via the values schema
+    template: templates/metrics-deployment.yaml
+    set:
+      metrics.qualityTab.enabled: "yes"
+    asserts:
+      - failedTemplate:
+          errorPattern: "qualityTab"

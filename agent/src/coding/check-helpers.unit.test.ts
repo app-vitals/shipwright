@@ -29,6 +29,7 @@ import {
   isTaskBlockedForDispatch,
   isTerminalReviewLabel,
   parseCandidateId,
+  readUnbundledBranches,
   redactBodySnippet,
   resolveAllRepos,
   resolveRepos,
@@ -1260,6 +1261,19 @@ describe("createTaskStoreClient query()", () => {
     );
   });
 
+  test("recordSkip() forwards a supplied reason to /prs/:id/skip for itemType 'pr'", async () => {
+    let capturedBody: unknown;
+    const fakeFetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      capturedBody = init?.body;
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    }) as unknown as typeof fetch;
+
+    const client = createTaskStoreClient({ fetchFn: fakeFetch });
+    await client.recordSkip("pr", "clx-record-id", "no-progress");
+
+    expect(capturedBody).toBe(JSON.stringify({ reason: "no-progress" }));
+  });
+
   test("resetSkip() POSTs to /tasks/:id/skip/reset for itemType 'task'", async () => {
     let capturedUrl: string | undefined;
     let capturedInit: RequestInit | undefined;
@@ -1338,6 +1352,62 @@ describe("createTaskStoreClient query()", () => {
     await expect(
       client.resetSkip("pr", "clx-record-id"),
     ).resolves.toBeUndefined();
+  });
+
+  test("recordClosingMessage() POSTs to /tasks/:id/closing-message for kind 'task'", async () => {
+    let capturedUrl: string | undefined;
+    let capturedInit: RequestInit | undefined;
+    const fakeFetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(url);
+      capturedInit = init;
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    }) as unknown as typeof fetch;
+
+    const client = createTaskStoreClient({ fetchFn: fakeFetch });
+    const body = { runId: "r", phase: "dev-task", message: "m" };
+    await client.recordClosingMessage("task", "t1", body);
+
+    expect(capturedUrl).toBe(
+      "https://task-store.example.com/tasks/t1/closing-message",
+    );
+    expect(capturedInit?.method).toBe("POST");
+    expect(JSON.parse(String(capturedInit?.body))).toEqual(body);
+  });
+
+  test("recordClosingMessage() POSTs to /prs/:id/closing-message for kind 'pr'", async () => {
+    let capturedUrl: string | undefined;
+    let capturedInit: RequestInit | undefined;
+    const fakeFetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(url);
+      capturedInit = init;
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    }) as unknown as typeof fetch;
+
+    const client = createTaskStoreClient({ fetchFn: fakeFetch });
+    await client.recordClosingMessage("pr", "clx-record-id", {
+      runId: "r",
+      phase: "review",
+      message: "m",
+    });
+
+    expect(capturedUrl).toBe(
+      "https://task-store.example.com/prs/clx-record-id/closing-message",
+    );
+    expect(capturedInit?.method).toBe("POST");
+  });
+
+  test("recordClosingMessage() throws on a non-ok response", async () => {
+    const fakeFetch = (async () =>
+      ({
+        ok: false,
+        status: 404,
+        json: async () => ({}),
+      }) as Response) as unknown as typeof fetch;
+
+    const client = createTaskStoreClient({ fetchFn: fakeFetch });
+    await expect(
+      client.recordClosingMessage("task", "t1", { message: "m" }),
+    ).rejects.toThrow("task-store POST /tasks/t1/closing-message → 404");
   });
 });
 
@@ -1858,6 +1928,110 @@ describe("createBundleCompleteQuery", () => {
     const query = createBundleCompleteQuery({ fetchFn: fakeFetch });
     expect(await query("feat/x", "org/repo")).toBe(true);
     expect(await query("feat/x", "org/other")).toBe(false);
+  });
+
+  describe("unbundled branches", () => {
+    const tasks = [
+      { id: "A", repo: "org/repo", branch: "feat/x", status: "pr_open", pr: 7 },
+      {
+        id: "B",
+        repo: "org/repo",
+        branch: "feat/x",
+        status: "blocked",
+        pr: null,
+      },
+      {
+        id: "C",
+        repo: "org/repo",
+        branch: "feat/x",
+        status: "pending",
+        pr: null,
+      },
+    ];
+    const fakeFetch = (async () =>
+      ({
+        ok: true,
+        json: async () => ({ tasks }),
+      }) as Response) as unknown as typeof fetch;
+
+    test("without the config, siblings still hold the PR (gate unchanged)", async () => {
+      const query = createBundleCompleteQuery({
+        fetchFn: fakeFetch,
+        isUnbundled: () => false,
+      });
+      expect(await query("feat/x", "org/repo", 7)).toBe(false);
+    });
+
+    test("with the branch listed, only the PR-owning task gates", async () => {
+      const query = createBundleCompleteQuery({
+        fetchFn: fakeFetch,
+        isUnbundled: (repo, branch) =>
+          repo === "org/repo" && branch === "feat/x",
+      });
+      expect(await query("feat/x", "org/repo", 7)).toBe(true);
+    });
+
+    test("with the branch listed, a not-ready owning task still holds", async () => {
+      const query = createBundleCompleteQuery({
+        fetchFn: fakeFetch,
+        isUnbundled: () => true,
+      });
+      expect(await query("feat/x", "org/repo", 9)).toBe(true); // no owner found
+      tasks[0] = { ...tasks[0], status: "in_progress" };
+      expect(await query("feat/x", "org/repo", 7)).toBe(false);
+      tasks[0] = { ...tasks[0], status: "pr_open" };
+    });
+
+    test("a listed branch is ignored when no PR number is given", async () => {
+      const query = createBundleCompleteQuery({
+        fetchFn: fakeFetch,
+        isUnbundled: () => true,
+      });
+      expect(await query("feat/x", "org/repo")).toBe(false);
+    });
+  });
+
+  test("readUnbundledBranches reads the repo checkout config, ignoring bad files", () => {
+    const ws = mkdtempSync(join(tmpdir(), "ub-"));
+    const dir = join(ws, "repos", "repo", ".shipwright");
+    mkdirSync(dir, { recursive: true });
+    expect(readUnbundledBranches(ws, "org/repo").size).toBe(0);
+    writeFileSync(join(dir, "branches.json"), '{"unbundled":["b1"]}');
+    expect([...readUnbundledBranches(ws, "org/repo")]).toEqual(["b1"]);
+    writeFileSync(join(dir, "branches.json"), "{nope");
+    expect(readUnbundledBranches(ws, "org/repo").size).toBe(0);
+    writeFileSync(join(dir, "branches.json"), '{"unbundled":[1]}');
+    expect(readUnbundledBranches(ws, "org/repo").size).toBe(0);
+  });
+
+  test("default lookup reads branches.json under the injected workspace root", async () => {
+    const ws = mkdtempSync(join(tmpdir(), "ub-default-"));
+    const dir = join(ws, "repos", "repo", ".shipwright");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "branches.json"), '{"unbundled":["feat/listed"]}');
+    const fakeFetch = (async (u: string) => {
+      const branch = new URL(String(u)).searchParams.get("branch");
+      return {
+        ok: true,
+        json: async () => ({
+          tasks: [
+            { id: "A", branch, status: "pr_open", pr: 7 },
+            { id: "B", branch, status: "pending", pr: null },
+          ],
+        }),
+      } as Response;
+    }) as unknown as typeof fetch;
+    const query = createBundleCompleteQuery({
+      fetchFn: fakeFetch,
+      workspacePath: ws,
+    });
+    // Listed branch: unbundled, so only the PR-owning task gates.
+    expect(await query("feat/listed", "org/repo", 7)).toBe(true);
+    // Unlisted branch: bundled, so the pending sibling still holds the PR.
+    expect(await query("feat/unlisted", "org/repo", 7)).toBe(false);
+    // Same branch name in a repo with no config: bundled.
+    expect(await query("feat/listed", "org/other", 7)).toBe(false);
+    rmSync(ws, { recursive: true, force: true });
   });
 
   test("returns true when the branch has zero tasks", async () => {

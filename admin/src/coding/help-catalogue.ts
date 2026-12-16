@@ -7,7 +7,7 @@
  * kebab-case anchors of the glossary sections. The site docs are never imported.
  */
 
-import { renderInfoTip } from "@app-vitals/agent-admin/admin-ui-info-tip";
+import { renderInfoTip } from "@app-vitals/agent-admin/ui";
 
 export interface HelpEntry {
   summary: string;
@@ -142,7 +142,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "queue-upcoming": {
     summary:
-      "The ranked list of work the agent will pick up next, highest priority first.",
+      "The ranked list of work the agent will pick up next, highest priority first, then oldest first. A low-priority item older than 7 days ranks as medium (SHIPWRIGHT_PRIORITY_LOW_AGING_DAYS).",
     anchor: "queue-upcoming",
   },
   "queue-past": {
@@ -313,11 +313,6 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "Where the session stands: Waiting needs a person, Active has work moving, Closed has every task finished, and Empty has no tasks yet.",
     anchor: "session-state",
   },
-  "session-follow": {
-    summary:
-      "Follow a session to get notified when it starts waiting on you. Following does not change the session for anyone else.",
-    anchor: "session-follow",
-  },
   "session-needs-you": {
     summary:
       "The tasks in this session that are waiting on a person before the agents can continue.",
@@ -348,11 +343,6 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "Shows which tasks must finish before others can start, so you can see what is blocking what.",
     anchor: "session-dependency-graph",
   },
-  "session-archive": {
-    summary:
-      "Hides the session from the main sessions list. Nothing is deleted, and you can unarchive it later.",
-    anchor: "session-archive",
-  },
   "session-assign-to-me": {
     summary:
       "Makes you the owner of this session, so it appears under Mine in the sessions list.",
@@ -367,21 +357,6 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
     summary:
       "Whether the pull request that adds or changes the document is open, merged, or closed. Blank means no pull request is tracked.",
     anchor: "session-documents-pr-status",
-  },
-  "notification-push": {
-    summary:
-      "Browser notifications on this device, sent when a session you follow needs you. You must turn them on for each device or browser.",
-    anchor: "notification-push",
-  },
-  "notification-auto-follow": {
-    summary:
-      "Follows every new session in the agents and repos you can access, so you do not have to follow them one by one.",
-    anchor: "notification-auto-follow",
-  },
-  "notification-reminder-hour": {
-    summary:
-      "The hour of the day, in your time zone, after which a session that is still waiting on you sends a daily reminder.",
-    anchor: "notification-reminder-hour",
   },
   "prs-overview": {
     summary:
@@ -516,7 +491,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "system-crons": {
     summary:
-      "The settings page where an admin turns per-repo system crons on or off, picks the repositories each one covers, and checks what its recent runs did. The default crons start disabled, and each time one fires it queues one task per covered repository.",
+      "The settings page where an admin or account owner turns per-repo system crons on or off, adds custom ones, picks the repositories each covers, and checks what its recent runs did. The default crons start disabled, and each time one fires it queues one task per covered repository.",
     anchor: "system-crons",
   },
   notifications: {
@@ -539,6 +514,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "Settings groups your own preferences, your account's members and invites, and platform-wide configuration in a sidebar of three sections: Personal, Account and Platform. It lists only the pages your role may open, so a member sees fewer than an owner or a platform admin.",
     anchor: "settings-overview",
   },
+  "cron-stranded": {
+    summary:
+      "These crons are switched on in the default account, which no agent can see, so the tasks they file go unseen. Moving them switches each one on in your account and off in the default account.",
+    anchor: "cron-stranded",
+  },
   "cron-schedule": {
     summary:
       "When the job fires: a cron expression (minute, hour, day, month, weekday) read in the timezone shown next to it, so the same expression fires at different absolute times in different zones.",
@@ -551,7 +531,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "cron-repositories": {
     summary:
-      "Whether the job runs against every repository the GitHub lookup App can see, including ones added later, or only the repositories you tick. Archived repositories are skipped when all are covered.",
+      "Whether the job runs against every repository this account has, including ones added later, or only the repositories you tick. Without the GitHub lookup App, they come from this account's agents; with it, archived ones are skipped.",
     anchor: "cron-repositories",
   },
   "cron-title-template": {
@@ -563,6 +543,36 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
     summary:
       "The body given to each task the job creates. The repo placeholder is replaced with the organisation and repository name; nothing else in the template is evaluated.",
     anchor: "cron-description-template",
+  },
+  "cron-built-in": {
+    summary:
+      "A cron the platform ships and keeps current for every account. Its name, schedule and templates come from the platform and cannot be edited; the account only chooses whether it is enabled and which repositories it covers.",
+    anchor: "cron-built-in",
+  },
+  "cron-custom": {
+    summary:
+      "A cron created for this account alone, rather than shipped by the platform. It starts disabled, and you can edit its name, schedule and templates, or delete it.",
+    anchor: "cron-custom",
+  },
+  "cron-add": {
+    summary:
+      "Creates a custom cron for this account. It starts disabled, so nothing fires until you enable it, and its schedule is read in UTC.",
+    anchor: "cron-add",
+  },
+  "cron-id": {
+    summary:
+      "The permanent identifier of a custom cron: lowercase letters, digits and hyphens, unique in the account. It becomes part of the ID of every task the cron files, so it cannot be changed later.",
+    anchor: "cron-id",
+  },
+  "cron-name": {
+    summary:
+      "The name shown on the cron's card. You can change it on a custom cron; built-in names come from the platform.",
+    anchor: "cron-name",
+  },
+  "cron-delete": {
+    summary:
+      "Removes a custom cron and its record of past fires after you confirm. Tasks it already filed stay in the queue; built-in crons cannot be deleted, only disabled.",
+    anchor: "cron-delete",
   },
   "cron-repo-archived": {
     summary:
@@ -631,7 +641,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "phase-methodology-subagent-type": {
     summary:
-      "The kind of helper agent that handles the phase; Default means the built-in choice. Only the review phase accepts a comma-separated list of up to five.",
+      "The kind of helper agent that handles the phase; Default means the built-in choice. Use subagent_type, or subagent_type@model (haiku, sonnet or opus) on review, which also accepts up to five.",
     anchor: "phase-methodology-subagent-type",
   },
 };

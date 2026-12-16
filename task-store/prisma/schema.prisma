@@ -73,7 +73,7 @@ enum TaskKind {
 
 model Task {
   id        String     @id @default(cuid())
-  accountId String     @default("default") // SSP-6.1: tenant scope; DEFAULT_ACCOUNT_ID in lib/default-account.ts
+  accountId String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
   title     String
   status    TaskStatus
 
@@ -92,6 +92,7 @@ model Task {
   mergedAt           String?
   blockedAt          String?
   blockedReason      String?
+  blockedReasonCode  String? // optional explicit block reason code (open string); set with blockedReason, cleared on unblock
   note               String?
   type               String?
   priority           String?
@@ -108,6 +109,24 @@ model Task {
   complexity         Int?
   hitl               Boolean?
   kind               TaskKind @default(dev)
+
+  // ─── Defect source (quality-recording 7.1) ───
+  // Nullable `org/repo#number` naming the PR this task was filed to fix a
+  // defect from. NOT the same as `pr`, which is the PR this task itself
+  // produces. Written by the filer (never inferred); first write wins - once
+  // set it is not changed. Additive, no default. Counted on the named PR's
+  // read as `linkedDefects` (non-cancelled tasks, never a task for its own PR).
+  causedByPr String?
+
+  // ─── dev-task hand-off fields ───
+  // Optional, nullable, default-free: written by /dev-task at hand-off so the
+  // adherence view can show why a step was skipped or how it scored.
+  // docsSkipReason: why the docs-refresher was skipped. specComplianceResult:
+  // per-criterion JSON array of {criterion, result: met|partial|not_met}.
+  // ciGateResult: CI gate outcome (e.g. passed|failed|none).
+  docsSkipReason       String?
+  specComplianceResult Json?
+  ciGateResult         String?
 
   // ─── Planning provenance (PLU-2.1) ───
   // All nullable and default-free so existing rows are untouched. A task has no
@@ -217,6 +236,30 @@ model TaskEvent {
 // ─── Pull Request State ───────────────────────────────────────────────────────
 // Lifecycle of a PR through the review/patch/merge pipeline.
 
+enum PrVerdictOutcome {
+  perfect
+  missed
+  closed_without_merge
+  blank
+}
+
+enum PrVerdictPart {
+  pass
+  miss
+  unknown
+}
+
+enum CiPhase {
+  pre_merge
+  post_merge
+}
+
+enum CiVerdict {
+  flake
+  real
+  unknown
+}
+
 enum PrState {
   open
   merged
@@ -278,7 +321,7 @@ enum PrOrigin {
 
 model PullRequest {
   id                String        @id @default(cuid())
-  accountId         String        @default("default") // SSP-6.1: tenant scope; DEFAULT_ACCOUNT_ID in lib/default-account.ts
+  accountId         String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
   repo              String // org/repo format
   prNumber          Int
   staged            Boolean       @default(false) // true = review written but not yet posted
@@ -302,6 +345,7 @@ model PullRequest {
   readyForMergeAt   String? // MPD-1.1: stamped on first phase=merge claim
   blocked           Boolean       @default(false)
   blockedReason     String?
+  blockedReasonCode String? // optional explicit block reason code (open string); set with blockedReason, cleared on unblock
 
   // ─── Origin metrics (POM-1.1) ───
   // All four nullable, purely additive columns. `origin` is written exactly
@@ -331,12 +375,56 @@ model PullRequest {
   commitsCiFix          Int?
   commitsImplementation Int?
 
+  // ─── Commits after open (quality-recording 1.1) ───
+  // Both nullable, purely additive. commitsAtOpen is the PR's commit total
+  // right after creation; commitsAtMerge is its total when observed merged or
+  // closed. Written only via PATCH /prs/:id and only when a value is actually
+  // supplied — a missing count is never stored as 0. "Commits after open" is
+  // derived on read (commitsAfterOpen), not stored.
+  commitsAtOpen  Int?
+  commitsAtMerge Int?
+
+  // ─── Human friction (quality-recording 6.3) ───
+  // All four nullable, purely additive, and written together or not at all
+  // (PATCH /prs/:id rejects a partial set with 400; see human-friction.ts).
+  // A PR with none recorded reads all four as null, never 0.
+  humanReviewComments     Int?
+  humanChangeRequests     Int?
+  approvalsDismissed      Int?
+  humanFrictionRecordedAt String? // ISO timestamp of when the counts were recorded
+
+  // ─── Quality verdict (quality-recording 3.1) ───
+  // Computed by PullRequestService.update() on the merged/closed transition
+  // (and again when commitsAtMerge arrives while the outcome is blank); only
+  // origin=shipwright PRs get one. Null = never evaluated. perfect / missed /
+  // closed_without_merge are final and never rewritten. See pr-verdict.ts.
+  verdictOutcome     PrVerdictOutcome?
+  verdictCommits     PrVerdictPart?
+  verdictCi          PrVerdictPart?
+  verdictReview      PrVerdictPart?
+  verdictMissedParts String[]         @default([])
+  verdictEvaluatedAt String? // ISO timestamp of the evaluation that last wrote the verdict
+
+  // ─── CI results (pipeline-friction 2.2) ───
+  // Both nullable, purely additive. ciCheckedAt is stamped when the PR's CI
+  // workflow results are complete (every run terminal, or the agent
+  // finalized), so a complete PR is not fetched again. ciBaseRed is whether
+  // the base branch was red after merge: null = provisional (a post-merge run
+  // is pending) or never evaluated, false = green or no CI, true = red.
+  ciCheckedAt String?
+  ciBaseRed   Boolean?
+  ciResults   CiCheckResult[]
+
   // ─── Skip tracking (auto-block after repeated no-op dispatches) ───
   // Mirrors Task.skipCount/lastSkippedAt — see comment there for the
   // threshold rationale (3, matching SPIN_DETECTION_THRESHOLD in
   // agent/src/coding/loop-orchestrator.ts).
   skipCount     Int     @default(0)
   lastSkippedAt String?
+  // Reason passed to the most recent POST /prs/:id/skip, named in the
+  // auto-block text. Informational only: unlike Task.lastSkipReason it does
+  // not gate the streak (plain increment). Cleared by resetSkip()/unblock().
+  lastSkipReason String?
 
   // ─── CI-failure streak tracking (auto-block after repeated identical CI failures) ───
   // Tracks consecutive patch() calls that report the same ciFailureSignature
@@ -370,6 +458,8 @@ model PullRequest {
   findings           PrFinding[]
   events             PullRequestEvent[]
   verificationChecks VerificationCheck[]
+  reviewerOutcomes   ReviewerOutcome[]
+  reviewFindings     ReviewFinding[]
 
   @@unique([accountId, repo, prNumber])
   @@index([accountId])
@@ -428,6 +518,87 @@ model PrFinding {
 
   @@index([prRecordId, ref])
   @@index([prRecordId, source])
+}
+
+// ─── Review pass records (quality-recording-2.1) ──────────────────────────────
+// One review pass on a PR = one row per configured reviewer (ReviewerOutcome)
+// plus one row per merged finding (ReviewFinding), written together in one
+// transaction by POST /prs/:id/review-passes. Separate from PrFinding (the
+// findings ledger that drives re-review decisions), which this path never
+// writes.
+//
+// A pass is keyed by (prRecordId, passKey): passKey is `commit:<sha>` for the
+// reviewed commit, or `cycle:<n>` when only the review cycle is known. A
+// re-sent pass replaces its rows (no duplicates); a new commit is a new pass.
+// The pass verdict and total findings are repeated on each outcome row so a
+// pass needs no parent table.
+//
+// accountId and repo are copied from the parent PullRequest at write time
+// (accountId required, no default; repo lets the data-move tool move the rows
+// with their repo). Unlike PrFinding these cascade on PR delete: they are
+// derived measurements with no meaning without their PR.
+
+enum ReviewFindingVerification {
+  verified
+  dropped
+  unverified // the verifier did not run or failed
+}
+
+model ReviewerOutcome {
+  id          String      @id @default(cuid())
+  accountId   String // tenant scope; required, no default — copied from the PR
+  prRecordId  String
+  pullRequest PullRequest @relation(fields: [prRecordId], references: [id], onDelete: Cascade)
+  repo        String
+
+  passKey     String
+  commitSha   String?
+  reviewCycle Int?
+
+  reviewerType  String
+  model         String?
+  returnedCount Int // findings the reviewer returned
+  survivedCount Int // of those, findings that survived verification
+  postedCount   Int // of those, findings posted after the confidence floor and cap
+
+  verdict       String // pass verdict: APPROVE | COMMENT | REQUEST_CHANGES
+  totalFindings Int // pass findings after merge and verification
+
+  // GitHub id of the posted review; set after posting, repeated on each row of the pass.
+  githubReviewId String?
+
+  createdAt DateTime @default(now())
+
+  @@unique([prRecordId, passKey, reviewerType])
+  @@index([accountId])
+  @@index([repo, reviewerType])
+}
+
+model ReviewFinding {
+  id          String      @id @default(cuid())
+  accountId   String // tenant scope; required, no default — copied from the PR
+  prRecordId  String
+  pullRequest PullRequest @relation(fields: [prRecordId], references: [id], onDelete: Cascade)
+  repo        String
+
+  passKey     String
+  commitSha   String?
+  reviewCycle Int?
+  position    Int // index in the pass's findings array; unique per pass
+
+  reviewers    String[]
+  verification ReviewFindingVerification
+  posted       Boolean
+  file         String?
+  line         Int?
+  title        String
+  commentId    String? // GitHub id of the posted comment, when posted
+  originalText String? // text before a privacy rewrite; may hold private code, read only by GET /prs/:id/review-passes
+
+  createdAt DateTime @default(now())
+
+  @@unique([prRecordId, passKey, position])
+  @@index([accountId])
 }
 
 // ─── Pull Request Event ───────────────────────────────────────────────────────
@@ -566,7 +737,7 @@ enum VerificationCheckReasonCategory {
 
 model VerificationCheck {
   id        String @id @default(cuid())
-  accountId String @default("default") // SSP-6.1: tenant scope; DEFAULT_ACCOUNT_ID in lib/default-account.ts
+  accountId String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
 
   taskId String?
   task   Task?   @relation(fields: [taskId], references: [id])
@@ -607,7 +778,7 @@ model VerificationCheck {
 
 model CoverageSnapshot {
   id        String @id @default(cuid())
-  accountId String @default("default") // SSP-6.1: tenant scope
+  accountId String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
 
   repo      String
   branch    String
@@ -645,7 +816,7 @@ model CoverageSnapshot {
 
 model ReadinessSnapshot {
   id        String @id @default(cuid())
-  accountId String @default("default") // SSP-6.1: tenant scope
+  accountId String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
 
   repo      String
   commitSha String
@@ -675,7 +846,7 @@ model ReadinessSnapshot {
 
 model RepoCronRun {
   id        String @id @default(cuid())
-  accountId String @default("default") // SSP-6.1: tenant scope
+  accountId String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
 
   cronId       String
   repo         String
@@ -706,7 +877,7 @@ model RepoCronRun {
 
 model PatrolFinding {
   id        String @id @default(cuid())
-  accountId String @default("default") // SSP-6.1: tenant scope
+  accountId String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
 
   cronId          String
   repo            String
@@ -743,7 +914,7 @@ model Session {
   updatedAt  DateTime  @updatedAt
   archivedAt DateTime?
   archivedBy String?
-  accountId  String    @default("default") // SSP-6.1: tenant scope; DEFAULT_ACCOUNT_ID in lib/default-account.ts
+  accountId  String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
 
   // ─── Planning (PLU-2.1) ───
   // All nullable and default-free so existing rows are untouched. The owner is
@@ -786,6 +957,13 @@ model Session {
 // tasks carrying specDocumentId (session-documents-simplify). The owner lives
 // on the Session only.
 
+// quality-recording 4.1: who ran the planning session that wrote a document.
+enum PlanDocumentRanBy {
+  person
+  agent_with_person
+  agent_autonomous
+}
+
 enum PlanDocumentKind {
   spec
   plan
@@ -793,17 +971,24 @@ enum PlanDocumentKind {
 
 model PlanDocument {
   id        String @id @default(cuid())
-  accountId String @default("default") // SSP-6.1: tenant scope; DEFAULT_ACCOUNT_ID in lib/default-account.ts
+  accountId String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
 
-  session   String // session slug
-  kind      PlanDocumentKind
-  number    Int // specs: 1, 2, 3… within the session; plans: always 1
-  repo      String // home repo (org/repo) the file lives in
-  path      String // repo-relative path, e.g. planning/{session}/SPEC-0002.md
-  repos     String[]         @default([]) // target repos (org/repo) this document covers
+  session String // session slug
+  kind    PlanDocumentKind
+  number  Int // specs: 1, 2, 3… within the session; plans: always 1
+  repo    String // home repo (org/repo) the file lives in
+  path    String // repo-relative path, e.g. planning/{session}/SPEC-0002.md
+  repos   String[]         @default([]) // target repos (org/repo) this document covers
 
   prUrl        String? // docs PR carrying the file; its PR status is derived (document-derived.ts)
   originTaskId String? // the prd/initiative task this document came from
+
+  // quality-recording 4.1: the stamp of the run that wrote the document. All
+  // three are NULL for documents registered by older plugins. First stamp wins:
+  // re-registering never overwrites (document-service.ts).
+  pluginVersion String?
+  model         String?
+  ranBy         PlanDocumentRanBy?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -826,8 +1011,8 @@ model PlanDocument {
 // else in a template is ever evaluated.
 
 model SystemCronDefinition {
-  id                  String    @id
-  accountId           String    @default("default") // SSP-6.1: tenant scope; generated tasks inherit it
+  id                  String
+  accountId           String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3); generated tasks inherit it
   name                String
   schedule            String // 5-field cron expression, interpreted by the external scheduler
   timezone            String    @default("UTC") // IANA zone the schedule is evaluated in
@@ -848,6 +1033,8 @@ model SystemCronDefinition {
 
   triggers SystemCronTrigger[]
 
+  // SCPA-1.2: the same cron id may exist in several accounts.
+  @@id([accountId, id])
   @@index([accountId])
 }
 
@@ -867,16 +1054,16 @@ model SystemCronDefinition {
 
 model SystemCronTrigger {
   id           String               @id @default(cuid())
-  accountId    String               @default("default")
+  accountId    String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
   cronId       String
-  definition   SystemCronDefinition @relation(fields: [cronId], references: [id])
+  definition   SystemCronDefinition @relation(fields: [accountId, cronId], references: [accountId, id])
   scheduledFor DateTime
   slot         String
   taskCount    Int
 
   createdAt DateTime @default(now())
 
-  @@unique([cronId, scheduledFor])
+  @@unique([accountId, cronId, scheduledFor])
   @@index([accountId])
 }
 
@@ -892,4 +1079,87 @@ model TaskToken {
   createdAt DateTime  @default(now())
   revokedAt DateTime?
   readOnly  Boolean   @default(false) // true = GET/HEAD/OPTIONS only; every write gets 403
+}
+
+// ─── CiCheckResult ────────────────────────────────────────────────────────────
+// pipeline-friction 2.2: one result per (account, repo, commit, workflow name).
+// A workflow with several jobs or a matrix is one result. Written idempotently
+// (upsert on the unique key) through PATCH /prs/:id; prRecordId links the
+// latest writer's PR and is set null if that PR row is deleted. A pending run
+// has a null finalConclusion. `verdict` is derived server-side from the
+// attempts by ci-verdict.ts (null when the first attempt did not fail).
+// `classification` (infra-flake | real-failure) is stored as sent, validated
+// in the app (the hyphenated values cannot be Prisma enum identifiers).
+// failedJobNames is a JSON array of job names, set only when finalConclusion
+// is a failure and null when not read.
+
+model CiCheckResult {
+  id           String       @id @default(cuid())
+  accountId    String // tenant scope; required, no default (account-consistency-7.3)
+  prRecordId   String?
+  pullRequest  PullRequest? @relation(fields: [prRecordId], references: [id], onDelete: SetNull)
+  repo         String
+  commitSha    String
+  workflowName String
+
+  phase           CiPhase
+  firstConclusion String?
+  finalConclusion String?
+  attemptCount    Int
+  verdict         CiVerdict?
+  classification  String?
+  failedJobNames  Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([accountId, repo, commitSha, workflowName])
+  @@index([prRecordId])
+  @@index([repo, commitSha])
+}
+
+// ─── Block Episode ────────────────────────────────────────────────────────────
+// pipeline-friction 1.2: one row per time a task or PR record was blocked. Opens
+// when the record becomes blocked, closes (endTime + endedBy) when it stops being
+// blocked; re-blocking opens a new row. Duration is endTime - startTime, computed
+// on read, never stored. subjectId is a plain string (task id or PullRequest id),
+// not a foreign key, so an episode outlives its subject. Records already blocked
+// before the migration have no episode (no backfill).
+
+enum BlockSubjectKind {
+  task
+  pull_request
+}
+
+enum BlockEpisodeEndedBy {
+  auto
+  human
+  merged
+  cancelled
+}
+
+model BlockEpisode {
+  id        String @id @default(cuid())
+  accountId String // tenant scope; required, no default
+
+  subjectKind BlockSubjectKind
+  subjectId   String
+  repo        String // org/repo
+
+  reasonCode String // open string; "none" / "unclassified" are valid
+  reasonText String? // raw reason at open
+  checkName  String? // failing check when the text names one
+  resolver   String // human | automation | either | unknown, as derived at open
+  hitl       Boolean // the record's hitl flag when it blocked
+  groupKey   String? // main_red: base commit + check, shared by every PR it blocks
+
+  startTime DateTime
+  endTime   DateTime? // null while open
+  endedBy   BlockEpisodeEndedBy? // null while open
+
+  createdAt DateTime @default(now())
+
+  @@index([accountId, subjectKind, subjectId, endTime])
+  @@index([groupKey])
+  @@index([accountId, repo, startTime])
 }

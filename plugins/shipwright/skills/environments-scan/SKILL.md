@@ -75,6 +75,25 @@ lockfile and manifest recognition (`references/toolchain-patterns.md`). The outp
 Write the findings and planned tasks to `.environments-patrol/findings.json` in the worktree
 (local scratch for `/environments-fix`, never committed).
 
+## Waiving a check
+
+A repo can waive checks that do not apply to it (for example a markdown-only repo with no
+running service). Commit `docs/patrols/environments-waivers.json` to the scanned repo:
+
+```json
+{ "waivers": [{ "check": "staged-canary", "reason": "docs-only repo, nothing is deployed" }] }
+```
+
+- `check` — one of `lockfile`, `tool-versions`, `preview-environment`, `structured-logging`,
+  `error-tracking`, `tracing-metrics`, `staged-canary`
+- `reason` — required, human-written, non-empty
+
+A waived check produces no finding, no task and no metric count. `docs/patrols/environments.md`
+lists it under `## Waived checks` with its reason, and adding or removing a waiver is a material
+doc change. A missing file means no waivers. An invalid file (bad JSON, unknown check id, missing
+reason) fails the scan with an error naming the file and entry. Cancelling a fix task is **not** a
+waiver: the next weekly run files the finding again.
+
 ## Step 4: Write docs/patrols/environments.md
 
 Skip under `--summary`. Write `doc` from Step 3 to a temp file and validate it:

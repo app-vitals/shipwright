@@ -18,8 +18,12 @@ import * as Sentry from "@sentry/bun";
 import { resolveAccountLookupFromEnv } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { createScopeResolver } from "./auth.ts";
+import { BlockEpisodeService } from "./block-episode-service.ts";
+import { EditedAfterPlanningService } from "./edited-after-planning-service.ts";
+import { CiResultReadService } from "./ci-result-read-service.ts";
 import { checkClaimTtlBuffer } from "./claim-ttl-buffer-check.ts";
 import { CoverageSnapshotService } from "./coverage-snapshot-service.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { DocumentService } from "./document-service.ts";
 import { createPrincipalLookup } from "./owner-sync.ts";
 import { PatrolFindingService } from "./patrol-finding-service.ts";
@@ -27,10 +31,15 @@ import {
   createPrismaClientWithPool,
   enablePoolObservability,
 } from "./prisma-client.ts";
+import { createBlockEpisodeRecorder } from "./block-episode-recorder.ts";
 import { PullRequestService } from "./pull-request-service.ts";
+import { GateEventReadService } from "./gate-event-read-service.ts";
 import { ReadinessSnapshotService } from "./readiness-snapshot-service.ts";
 import { ReadinessSummaryService } from "./readiness-summary-service.ts";
 import { RepoCronRunService } from "./repo-cron-run-service.ts";
+import { ReviewFindingReadService } from "./review-finding-read-service.ts";
+import { ReviewPassService } from "./review-pass-service.ts";
+import { ReviewPassSummaryService } from "./review-pass-summary-service.ts";
 import { SessionPlanService } from "./session-plan-service.ts";
 import { SessionRetentionReaper } from "./session-retention-reaper.ts";
 import { SessionService } from "./session-service.ts";
@@ -227,15 +236,26 @@ async function startServer(): Promise<void> {
       ? createPrincipalLookup(principalLookupUrl, principalLookupKey)
       : undefined;
 
+  // Pipeline-friction 1.3: block episodes, recorded after each update commits.
+  const episodes = createBlockEpisodeRecorder(prisma);
+  const pullRequestService = new PullRequestService(
+    prisma,
+    undefined,
+    undefined,
+    episodes.pr,
+  );
   const taskService = new TaskService(
     prisma,
     undefined,
     webhookDispatcher,
-    undefined,
+    pullRequestService,
     principalLookup,
+    episodes.task,
   );
+  // Symmetric unblock: POST /prs/:id/unblock also unblocks the PR's linked
+  // tasks. Wired after construction because the two services reference each other.
+  pullRequestService.setLinkedTaskUnblocker(taskService);
   const tokenService = new TaskTokenService(prisma);
-  const pullRequestService = new PullRequestService(prisma);
   const sessionService = new SessionService(
     prisma,
     undefined,
@@ -250,24 +270,44 @@ async function startServer(): Promise<void> {
     documentService,
   );
   const coverageSnapshotService = new CoverageSnapshotService(prisma);
+  const blockEpisodeService = new BlockEpisodeService(prisma);
+  const editedAfterPlanningService = new EditedAfterPlanningService(prisma);
   const readinessSnapshotService = new ReadinessSnapshotService(prisma);
+  const reviewPassService = new ReviewPassService(prisma);
   const repoCronRunService = new RepoCronRunService(prisma);
   const patrolFindingService = new PatrolFindingService(prisma);
+  // multi-account-3.2: account lookup by repo for admin-created work (same
+  // admin URL and key as the scope resolver). account-consistency-5.3/7.1:
+  // without the admin URL/key, a standalone store uses
+  // SHIPWRIGHT_TASK_STORE_ACCOUNT_ID; with neither, admin-token writes must
+  // pass ?accountId= (422 otherwise) and agent tokens have no access.
+  const accountConfig = resolveAccountLookupFromEnv(process.env);
+  const accountLookup = accountConfig.lookup;
+  if (accountConfig.mode === "standalone") {
+    console.log(
+      `[task-store] standalone account configured (${accountConfig.accountId})`,
+    );
+  }
+
   const systemCronService = new SystemCronService(
     prisma,
     undefined,
     webhookDispatcher,
+    accountConfig.accountId ?? DEFAULT_ACCOUNT_ID,
   );
+
+  const ciResultReadService = new CiResultReadService(prisma);
+  const reviewFindingReadService = new ReviewFindingReadService(prisma);
+  const gateEventReadService = new GateEventReadService(prisma);
+  const reviewPassSummaryService = new ReviewPassSummaryService(prisma);
 
   const readinessSummaryService = new ReadinessSummaryService(
     prisma,
     systemCronService,
   );
 
-  // SCR-1.3: the default system-cron definitions: insert missing (disabled),
-  // re-apply system-owned fields on drift, never touch operator-owned fields.
-  await systemCronService.reconcileDefaults();
-  console.log("[task-store] default system-cron definitions reconciled");
+  // SCPA-1.3: built-in system crons are resolved from code per account on
+  // every read; nothing is seeded at boot.
 
   const seedToken = process.env.TASK_STORE_SEED_ADMIN_TOKEN;
   if (seedToken) {
@@ -284,18 +324,6 @@ async function startServer(): Promise<void> {
     agentsServiceUrl && agentsServiceApiKey
       ? createScopeResolver(agentsServiceUrl, agentsServiceApiKey)
       : undefined;
-  // multi-account-3.2: account lookup by repo for admin-created work (same
-  // admin URL and key). account-consistency-5.3: without the admin URL/key, a
-  // standalone store uses SHIPWRIGHT_TASK_STORE_ACCOUNT_ID when set; with
-  // neither, admin creates keep the default account (removed in 7.1).
-  const accountConfig = resolveAccountLookupFromEnv(process.env);
-  const accountLookup = accountConfig.lookup;
-  if (accountConfig.mode === "standalone") {
-    console.log(
-      `[task-store] standalone account configured (${accountConfig.accountId})`,
-    );
-  }
-
   if (scopeResolver) {
     console.log(`[task-store] scope resolver configured (${agentsServiceUrl})`);
   } else {
@@ -314,18 +342,28 @@ async function startServer(): Promise<void> {
     taskService,
     tokenService,
     pullRequestService,
+    reviewPassService,
     sessionService,
     sessionPlanService,
     verificationCheckService,
     documentService,
     coverageSnapshotService,
+    blockEpisodeService,
+    editedAfterPlanningService,
     readinessSnapshotService,
     readinessSummaryService,
+    ciResultReadService,
+    reviewFindingReadService,
+    gateEventReadService,
+    reviewPassSummaryService,
     repoCronRunService,
     patrolFindingService,
     systemCronService,
     scopeResolver,
     accountLookup,
+    // Agent tokens fall back to the standalone account only when no scope
+    // resolver is configured (auth.ts); otherwise they have no access.
+    standaloneAccountId: accountConfig.accountId,
     sentryClient: process.env.SENTRY_DSN ? Sentry : undefined,
     pool,
     // Once a shutdown signal has been received, fail readiness immediately
@@ -335,7 +373,12 @@ async function startServer(): Promise<void> {
       isShuttingDown() ? Promise.resolve(false) : checkDbReady(prisma),
   });
 
-  const reaper = new StaleClaimReaper(prisma);
+  const reaper = new StaleClaimReaper(
+    prisma,
+    undefined,
+    undefined,
+    episodes.task,
+  );
 
   // Opt-in sanity check: task-store and the agent are separate deployables
   // with independent env surfaces, so task-store can't read the agent's

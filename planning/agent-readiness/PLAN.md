@@ -231,3 +231,83 @@ Not carried: spec Success Criteria and the phase 4 and 5 sequencing statements (
 - Trivy dropped from the recognised scanner list (the patrol excludes it); Grype kept so an image-scan-only repo still passes `cve-scan-ci`. Logged as defaults.
 - The stale-scan posture finding is recorded but not routed, like the other posture rules that are not a single mechanical fix.
 - No `@released` or `@deployed` edges.
+
+## Pass 4 — 2026-12-08 — specs 2
+
+**Scope**: SPEC-0002 phases 4 and 5 without Feature 8: Features 9, 11, 10 and 12. Feature 8 (per-account and per-repo check settings) is excluded by decision and stays unplanned. Phases 1 to 3 are deployed (RDY-6.1 to RDY-12.6), as are SCU-1.1, SCU-1.2, SCU-2.1 and SCU-2.2. Feature 11 is partly built already (cards collapse by default and the edited card reopens on a validation error), so only its remaining behaviours are planned. Task ids continue the `RDY` stem from milestone 13.
+
+### Technical design
+
+**Shared text (Feature 9).** The cron summaries in `admin/src/coding/system-cron-docs.ts` move to a new module in the plugin directory beside `readiness-catalogue.ts` (13.1), and gain one description per owning cron per level, including the "not yet" cells below a cron's joins-at level. The move is atomic: the admin page, its smoke test, the drift guard and `site/docs-source-map.json` switch to the new module in the same pull request and the old file is deleted. The task store serves the ladder, check titles, summaries, anchors and per-level descriptions from one read endpoint, `GET /readiness/catalogue` (13.2). The public system-crons page gains a sub-section and anchor per level under each cron, and the drift guard is extended to the per-level text (13.3).
+
+**System-crons page (Feature 11, remaining).** Cron cards share one exclusive group so opening one closes the others; `?cron=<id>` opens that card; save, enable and disable redirect back with the edited card open; the collapsible wrapper around run history is removed while the counts line, the filter controls and the hidden never-run rows stay; the closed card also shows schedule and scope (14.1).
+
+**Readiness by repo (Feature 10).** `GET /readiness/summary` gains additive fields (15.1): per repo, a level change over a caller-chosen window and whether any owning cron covers the repo; per repo and cron, its level, level change, whether the cron is off or out of scope, open and waiting task counts and the cron's session slug; per failing check, its title and reason. The metrics service passes these through, forwards the change window from the page's date range, exposes the catalogue, and tells the client script whether the viewer is an admin (15.2). The dashboard section becomes one row per repo with a level bar on a fixed 0 to 5 scale, a change arrow and a stale marker, expanding to one row per cron with its level and exactly one status link (15.3). The collapsed "What's holding this repo back" table and the per-cell popovers follow (15.4).
+
+**README badge (Feature 12).** Six static badge images and a pure README badge-line rewrite script live in the plugin (16.1). `docs-freshness` runs the badge step only inside a docs pull request it is already opening, after the material-change decision, and adds the badge files to both the staged set and the discard path (16.2).
+
+**Breaking change scan.** One move: `admin/src/coding/system-cron-docs.ts` (13.1), updated atomically with every importer. One consumer cannot be updated by an agent: the repo's own feature-help skill and workflow under `.claude/` name the old path, so a human step follows (13.4). The dashboard drops the percentage headline and trend chart from the page only; the API keeps `percentAtOrAboveFloor` and `trend`. Every other change is additive. No `@app-vitals/agent-*` export is needed, so there is no cross-repo producer task and no release gate.
+
+**Testing.** Unit for the catalogue module, the drift guard, the status and row builders and the badge rewrite; integration against a real database for the summary's new fields; smoke for the catalogue route, the metrics routes and the system-crons page markup; e2e for the dashboard expand, collapse and admin-only link; a site test for anchors; a content test for the docs-freshness badge step.
+
+### Tasks
+
+| Task | Title | Layer | Model | Complexity | Depends on | HITL |
+|------|-------|-------|-------|-----------|------------|------|
+| RDY-13.1 | refactor: move system cron summaries beside the readiness catalogue and add per-level descriptions | Shared | sonnet | 3 | — | |
+| RDY-13.2 | feat: add GET /readiness/catalogue | API | sonnet | 3 | 13.1 | |
+| RDY-13.3 | docs: add per-level sections to the system crons page and extend the drift guard | Shared | sonnet | 3 | 13.1 | |
+| RDY-13.4 | chore: point the feature-help skill at the moved catalogue | Shared | haiku | 1 | 13.1 | ⚠ HITL |
+| RDY-14.1 | feat: open one system cron card at a time, open by link, show run history inline | Frontend | sonnet | 3 | 13.1 | |
+| RDY-15.1 | feat: add per-cron status inputs and level change to the readiness summary | API | sonnet | 4 | — | |
+| RDY-15.2 | feat: pass readiness status fields, catalogue and viewer role to the dashboard | API | sonnet | 3 | 13.2, 15.1 | |
+| RDY-15.3 | feat: show readiness by repo as level bars with a row per cron | Frontend | sonnet | 4 | 14.1, 15.2 | |
+| RDY-15.4 | feat: add the "what's holding this repo back" table and level popovers | Frontend | sonnet | 3 | 15.3 | |
+| RDY-16.1 | feat: add readiness badge images and the README badge line script | Shared | sonnet | 3 | — | |
+| RDY-16.2 | feat: docs-freshness updates the readiness badge inside its docs pull request | CLI | sonnet | 3 | 16.1 | |
+
+### Dependency Map
+
+```
+[START]
+  ├─ RDY-13.1 shared summaries and per-level descriptions
+  │     ├─ RDY-13.2 catalogue endpoint
+  │     ├─ RDY-13.3 docs page per-level sections and drift guard
+  │     ├─ RDY-13.4 feature-help skill path (HITL)
+  │     └─ RDY-14.1 system-crons page: exclusive cards, open by link
+  ├─ RDY-15.1 summary: per-cron status inputs and level change
+  │     └─ RDY-15.2 metrics pass-through, catalogue, viewer role (needs 13.2, 15.1)
+  │           └─ RDY-15.3 level bars and per-cron rows (needs 14.1, 15.2)
+  │                 └─ RDY-15.4 detail table and popovers
+  └─ RDY-16.1 badge images and rewrite script
+        └─ RDY-16.2 docs-freshness badge step
+```
+
+| Task | Depends on | Blocks | HITL |
+|------|-----------|--------|------|
+| RDY-13.1 | — | 13.2, 13.3, 13.4, 14.1 | |
+| RDY-13.2 | 13.1 | 15.2 | |
+| RDY-13.3 | 13.1 | — | |
+| RDY-13.4 | 13.1 | — | ⚠ HITL |
+| RDY-14.1 | 13.1 | 15.3 | |
+| RDY-15.1 | — | 15.2 | |
+| RDY-15.2 | 13.2, 15.1 | 15.3 | |
+| RDY-15.3 | 14.1, 15.2 | 15.4 | |
+| RDY-15.4 | 15.3 | — | |
+| RDY-16.1 | — | 16.2 | |
+| RDY-16.2 | 16.1 | — | |
+
+Not carried:
+- Feature 8 and everything that depends on it: the settings model, routes and page, the `checks_disabled` run metric, the "Turned off for this account" state and the rule that the badge reflects an account's own settings. Excluded by decision.
+- "Feature 11, then Features 10 and 12": kept for Feature 10 (15.3 depends on 14.1). Not kept for Feature 12, which shares no code with Feature 11.
+- "Task SCU-1.2 is rewritten before it starts": SCU-1.2 is already deployed; 14.1 moves its controls out of the inner collapse instead.
+
+## Pass 4 Decision Log
+
+- Deviation from spec: the level change arrow follows the dashboard's date range (1, 7, 30 or 90 days) instead of a fixed 30 days. The summary takes the window as a parameter and defaults to 30.
+- Deviation from spec: the admin system-crons page imports the shared summaries directly from the plugin directory instead of reading the catalogue endpoint, so its tooltips need no network call. The dashboard reads the endpoint. There is still one copy of the text.
+- The dashboard gets its own small popover instead of reusing the admin one, which lives in a platform package the metrics service does not depend on. This avoids a cross-repo task and a release gate.
+- The percentage headline and the 12-week trend chart are removed from the page as the spec says; the API fields stay.
+- Status is derived in the dashboard script from inputs the summary provides, as the spec's source map lays out, so the five statuses are unit-tested from fixtures.
+- 14.1 depends on 13.1 only because both edit the system-crons page and its smoke test.
+- No `@released` or `@deployed` edges.

@@ -66,6 +66,10 @@
  *   POST   /tasks/:id/unblock   atomic unblock (409 unless status='blocked') —
  *                              clears blockedReason/blockedAt/claimedBy/claimedAt/
  *                              heartbeatAt and resets skipCount/lastSkippedAt
+ *   POST   /tasks/:id/closing-message  record a run's closing message {runId, phase?, message, statedReasons?}
+ *                              as a TaskEvent (field "closingMessage"); no other state changes
+ *   POST   /tasks/:id/gate      record a required-dispatch gate outcome {phase, outcome, missing[], mode, reason?, runId?, statedReasons?}
+ *                              as a TaskEvent (field "gate"); report mode changes no other state
  *   GET    /tasks/:id/events    fetch a TaskEvent audit trail (?limit, ?cursor; returns nextCursor)
  */
 
@@ -89,6 +93,7 @@ import {
   ForbiddenError,
   NotFoundError,
 } from "../errors.ts";
+import { gateInputError } from "../gate.ts";
 import type { Prisma, TaskKind } from "../index.ts";
 import {
   assertProjectedLimit,
@@ -103,10 +108,12 @@ import {
   BulkInsertBodySchema,
   BulkInsertResponseSchema,
   ClaimBodySchema,
+  ClosingMessageBodySchema,
   CreateTaskBodySchema,
   DistinctResponseSchema,
   ErrorSchema,
   FailBodySchema,
+  GateBodySchema,
   PatchTasksByPrBodySchema,
   PatchTasksByPrResponseSchema,
   SkipBodySchema,
@@ -116,6 +123,7 @@ import {
   TaskListQuerySchema,
   TaskListResponseSchema,
   TaskSchema,
+  UpdatedTaskSchema,
   UnblockBodySchema,
   UpdateTaskBodySchema,
   WriteAccountQuerySchema,
@@ -125,7 +133,7 @@ import {
   ORIGIN_KINDS,
   type OriginKind,
 } from "../origin-kinds.ts";
-import { normalizePriority } from "../priority.ts";
+import { normalizePriority, PRIORITIES } from "../priority.ts";
 import { CLOSED_STATUSES, OPEN_STATUSES } from "../statuses.ts";
 import {
   MAX_BULK_TASKS,
@@ -135,7 +143,14 @@ import {
   UNBLOCK_TARGETS,
   type UnblockTarget,
 } from "../task-service.ts";
-import { isOrgRepo, normalizePr } from "../validate.ts";
+import {
+  causedByPrError,
+  isOrgRepo,
+  normalizePr,
+  normalizeHandoffFields,
+  specComplianceResultError,
+} from "../validate.ts";
+import { moveReasonCode } from "./reason-code-field.ts";
 
 // Fields that gate task claim ownership. Agent tokens must go through the
 // dedicated /claim and /release routes to change these — never generic PATCH.
@@ -204,6 +219,7 @@ function stripRemovedFields(body: Record<string, unknown>): void {
   for (const key of ["owner", "ownerId", "ownerType"]) {
     delete body[key];
   }
+  moveReasonCode(body);
 }
 
 // Every Task scalar column a PATCH body may carry. Any other key (e.g. `notes`
@@ -232,6 +248,7 @@ export const TASK_PATCH_FIELDS: ReadonlySet<string> = new Set([
   "mergedAt",
   "blockedAt",
   "blockedReason",
+  "blockedReasonCode",
   "note",
   "type",
   "priority",
@@ -252,6 +269,10 @@ export const TASK_PATCH_FIELDS: ReadonlySet<string> = new Set([
   "specDocumentId",
   "originKind",
   "originRef",
+  "causedByPr",
+  "docsSkipReason",
+  "specComplianceResult",
+  "ciGateResult",
   "skipCount",
   "lastSkippedAt",
   "lastSkipReason",
@@ -339,6 +360,15 @@ export function assertTaskFieldTypes(body: Record<string, unknown>): void {
       bad(f, "a number or null");
     }
   }
+  // Strict enum: null/absent stay allowed (create defaults to medium).
+  if (
+    body.priority != null &&
+    !(PRIORITIES as readonly unknown[]).includes(body.priority)
+  ) {
+    throw new BadRequestError(
+      `invalid priority: '${String(body.priority)}' (accepted: ${PRIORITIES.join(", ")})`,
+    );
+  }
   if (body.hitl != null && typeof body.hitl !== "boolean") {
     bad("hitl", "a boolean or null");
   }
@@ -352,6 +382,20 @@ export function assertTaskFieldTypes(body: Record<string, unknown>): void {
     throw new BadRequestError(
       `invalid originKind: '${String(body.originKind)}' (accepted: ${ORIGIN_KINDS.join(", ")})`,
     );
+  }
+  // quality-recording 7.1: the defect-source PR, `org/repo#number` (or null).
+  if (body.causedByPr != null) {
+    const err = causedByPrError(body.causedByPr);
+    if (err) throw new BadRequestError(err);
+  }
+  // dev-task hand-off fields: free strings (or null) plus a validated JSON array.
+  for (const f of ["docsSkipReason", "ciGateResult"] as const) {
+    const v = body[f];
+    if (v != null && typeof v !== "string") bad(f, "a string or null");
+  }
+  if (body.specComplianceResult != null) {
+    const err = specComplianceResultError(body.specComplianceResult);
+    if (err) throw new BadRequestError(err);
   }
   for (const f of TASK_STRING_ARRAY_FIELDS) {
     const v = body[f];
@@ -763,8 +807,9 @@ const updateRoute = createRoute({
   },
   responses: {
     200: {
-      description: "Updated task",
-      content: { "application/json": { schema: TaskSchema } },
+      description:
+        "Updated task; `ignoredFields` names any malformed reporting field that was ignored",
+      content: { "application/json": { schema: UpdatedTaskSchema } },
     },
     400: {
       description: "Bad request",
@@ -1051,7 +1096,7 @@ const unblockRoute = createRoute({
   summary:
     "Atomically unblock a task to pending, pr_open, merged, deployed or released",
   description:
-    "Atomically unblocks a task via a single conditional `UPDATE ... WHERE status='blocked'`, clearing `blockedReason`, `blockedAt`, `claimedBy`, `claimedAt`, and `heartbeatAt`, and resetting `skipCount` to `0`, `lastSkippedAt` and `lastSkipReason` to `null` — all in one round-trip, for every target. The optional body `{to}` picks the resulting status (`pending`, `pr_open`, `merged`, `deployed` or `released`); every target other than `pending` requires the task to have a non-null `pr` (`400` otherwise), and terminal targets stamp `mergedAt`/`deployedAt`/`releasedAt` when still empty (`deployed` stamps `releasedAt` too). When `to` is omitted the target is inferred: no `pr` → `pending`; PR record open (or absent) → `pr_open`; PR record merged → `merged`; PR record closed without merging → `409` requiring an explicit `to`. Inference never yields `deployed` or `released`. Returns `409` if the task is not currently in `blocked` status (never a silent no-op, unlike `/release` on a non-`in_progress` task). `hitl` is never touched.",
+    "Atomically unblocks a task via a single conditional `UPDATE ... WHERE status='blocked'`, clearing `blockedReason`, `blockedAt`, `claimedBy`, `claimedAt`, and `heartbeatAt`, and resetting `skipCount` to `0`, `lastSkippedAt` and `lastSkipReason` to `null` — all in one round-trip, for every target. The optional body `{to}` picks the resulting status (`pending`, `pr_open`, `merged`, `deployed` or `released`); every target other than `pending` requires the task to have a non-null `pr` (`400` otherwise), and terminal targets stamp `mergedAt`/`deployedAt`/`releasedAt` when still empty (`deployed` stamps `releasedAt` too). When `to` is omitted the target is inferred: no `pr` → `pending`; PR record open (or absent) → `pr_open`; PR record merged → `merged`; PR record closed without merging → `409` requiring an explicit `to`. Inference never yields `deployed` or `released`. If the task's PR record (same repo, `pr` and account) is blocked it is cleared in the same transaction, recording PullRequestEvent rows. Returns `409` if the task is not currently in `blocked` status (never a silent no-op, unlike `/release` on a non-`in_progress` task). `hitl` is never touched.",
   request: {
     params: TaskIdParamSchema,
     body: {
@@ -1084,6 +1129,85 @@ const unblockRoute = createRoute({
     409: {
       description:
         "Conflict — task is not currently blocked, or its PR is closed without merging and no explicit `to` was given",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+const gateRoute = createRoute({
+  method: "post",
+  path: "/:id/gate",
+  tags: ["tasks"],
+  summary:
+    "Record a required-dispatch gate outcome for a dev-task run — report mode writes only an event; enforce mode also applies block transitions",
+  description:
+    'Records one gate outcome `{ phase, outcome, missing, mode, reason?, runId?, statedReasons? }` for the task as a `TaskEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates state in the same transaction, with one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the task (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears a block on the task PullRequest (matched by `repo` + `pr`) only when its `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` for a `dev-task` phase sets `blocked=true`, `blockedReason` (`gate: dev-task missing <types>`) and `blockedAt` on the task PullRequest (a task with no PR yet only gets events); a second consecutive `miss` sets the task to `status: blocked` with a `blockedReason` naming the phase and missing types (a closed task keeps its status) and blocks the PR the same way. Concurrent gate calls on one task serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token\'s agentId, or `system` for an admin token. Returns the task.',
+  request: {
+    params: TaskIdParamSchema,
+    body: {
+      content: { "application/json": { schema: GateBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: "Task (unchanged in report mode; updated in enforce mode)",
+      content: { "application/json": { schema: TaskSchema } },
+    },
+    400: {
+      description:
+        "Bad request — unknown phase/outcome/mode, or missing types inconsistent with the outcome",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    403: {
+      description: "Forbidden",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    404: {
+      description: "Not found",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+const closingMessageRoute = createRoute({
+  method: "post",
+  path: "/:id/closing-message",
+  tags: ["tasks"],
+  summary:
+    "Record a run's closing message as one TaskEvent — no other state changes",
+  description:
+    'Records the final message of a dev-task, review or patch dispatch as one `TaskEvent` row with `field: "closingMessage"`, `method: "recordClosingMessage"` and `{ runId, phase?, message, statedReasons? }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the task unchanged.',
+  request: {
+    params: TaskIdParamSchema,
+    body: {
+      content: { "application/json": { schema: ClosingMessageBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: "Task (unchanged)",
+      content: { "application/json": { schema: TaskSchema } },
+    },
+    400: {
+      description: "Bad request — invalid body",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    403: {
+      description: "Forbidden",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    404: {
+      description: "Not found",
       content: { "application/json": { schema: ErrorSchema } },
     },
   },
@@ -1487,6 +1611,9 @@ export function createTasksRoutes(
     }
     validateRepo(body.repo, agentId !== null ? repos : null);
     normalizePrField(body);
+    // A malformed reporting field never fails the hand-off: it is dropped
+    // (stored value kept) and named in the response; everything else applies.
+    const ignoredFields = normalizeHandoffFields(body);
     assertTaskFieldTypes(body);
     // Prevent agent tokens from reassigning tasks outside their ownership scope.
     // Only force-assign when the acting agent is the explicit assignee or claimedBy.
@@ -1505,7 +1632,10 @@ export function createTasksRoutes(
       task.id,
       body as Prisma.TaskUpdateInput,
     );
-    return c.json(updated, 200);
+    return c.json(
+      ignoredFields.length > 0 ? { ...updated, ignoredFields } : updated,
+      200,
+    );
   });
 
   // ─── Delete ────────────────────────────────────────────────────────────────
@@ -1598,7 +1728,11 @@ export function createTasksRoutes(
     );
     const body = await readJson(c);
     const reason = typeof body.reason === "string" ? body.reason : undefined;
-    const task = await taskService.fail(owned.id, reason);
+    const reasonCode =
+      typeof body.reasonCode === "string" && body.reasonCode.trim() !== ""
+        ? body.reasonCode.trim()
+        : undefined;
+    const task = await taskService.fail(owned.id, reason, reasonCode);
     return c.json(task, 200);
   });
 
@@ -1688,6 +1822,47 @@ export function createTasksRoutes(
       to = result.data.to;
     }
     const task = await taskService.unblock(owned.id, { to });
+    return c.json(task, 200);
+  });
+
+  // ─── Gate ──────────────────────────────────────────────────────────────────
+  // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
+  app.openapi(gateRoute, async (c): Promise<any> => {
+    const agentId = c.get("agentId");
+    const owned = await requireOwnership(
+      taskService,
+      c.req.param("id"),
+      agentId,
+      c.get("repos") ?? [],
+      resolveAccountScope(c),
+    );
+    const input = c.req.valid("json");
+    const error = gateInputError(input);
+    if (error) throw new BadRequestError(error);
+    const task = await taskService.recordGate(
+      owned.id,
+      input,
+      agentId ?? "system",
+    );
+    return c.json(task, 200);
+  });
+
+  // ─── Closing message ───────────────────────────────────────────────────────
+  // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
+  app.openapi(closingMessageRoute, async (c): Promise<any> => {
+    const agentId = c.get("agentId");
+    const owned = await requireOwnership(
+      taskService,
+      c.req.param("id"),
+      agentId,
+      c.get("repos") ?? [],
+      resolveAccountScope(c),
+    );
+    const task = await taskService.recordClosingMessage(
+      owned.id,
+      c.req.valid("json"),
+      agentId ?? "system",
+    );
     return c.json(task, 200);
   });
 

@@ -1,11 +1,13 @@
 import { describe, expect, it } from "bun:test";
-import { buildProvisioner } from "@app-vitals/agent-admin/admin-boot-config";
-import { collectServiceIntegrations } from "@app-vitals/agent-admin/admin-extension";
 import type {
   AgentProvisioner,
   KubernetesAgentProvisionerConfig,
-} from "@app-vitals/agent-admin/agent-provisioner";
-import type { AgentTokenService } from "@app-vitals/agent-admin/agent-tokens";
+} from "@app-vitals/agent-admin/boot";
+import {
+  buildProvisioner,
+  collectServiceIntegrations,
+} from "@app-vitals/agent-admin/boot";
+import type { AgentTokenService } from "@app-vitals/agent-admin/services";
 import { adminExtensions } from "../main.ts";
 
 /** Stub token service — buildProvisioner only threads it through, never calls it. */

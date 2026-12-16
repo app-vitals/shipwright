@@ -15,16 +15,20 @@
  * Account/scope rules mirror /cron-runs: agent tokens read and write their own
  * account only (so any in-scope agent sees another agent's findings), and an
  * out-of-scope repo is a 403 on both read and write; admin tokens are
- * unrestricted and may pass `accountId`.
+ * unrestricted and must name the account on writes (body `accountId` or
+ * `?accountId=`; 422 without one, never the default account).
  */
 
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { resolveAccountScope } from "../account-scope.ts";
-import type { TaskStoreAuthEnv } from "../auth.ts";
-import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
 import {
+  resolveAccountScope,
+  resolveWriteAccountId,
+} from "../account-scope.ts";
+import type { TaskStoreAuthEnv } from "../auth.ts";
+import {
+  ACCOUNT_REQUIRED_RESPONSE,
   ErrorSchema,
   PatrolFindingListQuerySchema,
   PatrolFindingListResponseSchema,
@@ -45,7 +49,7 @@ const upsertRoute = createRoute({
   tags: ["Patrol Findings"],
   summary: "Batch-upsert patrol findings for one cron + repo",
   description:
-    "Upserts findings keyed by `(account, cronId, repo, fingerprint)`. New fingerprints are created (`occurrenceCount` 1, `firstSeen = lastSeen = observedAt`). Continued ones get `occurrenceCount + 1`, `lastSeen = observedAt`, the new `status`, and a new `history` entry appended — earlier history entries are never rewritten. A finding whose `lastSeen` is already >= `observedAt` is a replay and is returned unchanged, so retrying an identical request does not corrupt history. `detail` / `taskId`, when omitted, keep their existing values. `400` when `repo` is not `owner/repo`, `cronId`/`fingerprint` is empty, `status` is not one of `tracking | ready_to_propose | open | resolved | suppressed`, `observedAt` is not ISO, fingerprints repeat, or more than 500 findings are sent. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).",
+    "Upserts findings keyed by `(account, cronId, repo, fingerprint)`. New fingerprints are created (`occurrenceCount` 1, `firstSeen = lastSeen = observedAt`). Continued ones get `occurrenceCount + 1`, `lastSeen = observedAt`, the new `status`, and a new `history` entry appended — earlier history entries are never rewritten. A finding whose `lastSeen` is already >= `observedAt` is a replay and is returned unchanged, so retrying an identical request does not corrupt history. `detail` / `taskId`, when omitted, keep their existing values. `400` when `repo` is not `owner/repo`, `cronId`/`fingerprint` is empty, `status` is not one of `tracking | ready_to_propose | open | resolved | suppressed`, `observedAt` is not ISO, fingerprints repeat, or more than 500 findings are sent. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and must pass `accountId` (body or `?accountId=`; `422` without one).",
   request: {
     body: {
       content: {
@@ -55,6 +59,7 @@ const upsertRoute = createRoute({
     },
   },
   responses: {
+    ...ACCOUNT_REQUIRED_RESPONSE,
     200: {
       content: {
         "application/json": { schema: UpsertPatrolFindingsResponseSchema },
@@ -119,11 +124,9 @@ export function createPatrolFindingsRoutes(
     const body = await readJson(c);
     const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
-    const callerAccount = c.get("accountId");
-    const accountId =
-      callerAccount !== null
-        ? callerAccount
-        : str(body.accountId) || c.req.query("accountId") || DEFAULT_ACCOUNT_ID;
+    // Agent tokens are pinned to their account; admins pick one (body, then
+    // ?accountId=) — none is a 422, never the default account.
+    const accountId = resolveWriteAccountId(c, body.accountId);
 
     // findings pass through untouched so the service's validation, not a
     // silent coercion, rejects bad shapes with a 400.

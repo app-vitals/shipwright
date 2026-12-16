@@ -17,6 +17,9 @@
  * taskId/prId in the body, GET takes them as alternative query params.
  *
  * Routes:
+ *   GET  /verification-checks/summary  counts by checkName and status over a
+ *                              from/to window (registered before any
+ *                              parameterised path; off the MCP surface)
  *   POST /verification-checks  record one outcome
  *                              {taskId? | prId?, repo, checkName, status,
  *                               reasonCategory?, learnedFromCategory?,
@@ -53,6 +56,8 @@ import {
   VerificationCheckListQuerySchema,
   VerificationCheckListResponseSchema,
   VerificationCheckSchema,
+  VerificationCheckSummaryQuerySchema,
+  VerificationCheckSummaryResponseSchema,
 } from "../openapi-schemas.ts";
 import type {
   VerificationCheckScope,
@@ -103,9 +108,9 @@ const listRoute = createRoute({
   path: "/",
   tags: ["Verification Checks"],
   summary:
-    "List verification checks for a task, a PR, or a repo+checkName pair",
+    "List verification checks for a task, a PR, a repo+checkName pair, or a time window",
   description:
-    "Returns `{ checks, total, limit, nextCursor }` for exactly one of three mutually-exclusive modes: `?taskId=`, `?prId=`, or `?repo=`+`?checkName=` together (supplying none, or more than one mode, or only half of the repo+checkName pair, is `400`). The `?taskId=`/`?prId=` modes are ordered by `at` ascending (oldest first, default `limit=50`) and `404` if the referenced task/pr doesn't exist. The `?repo=`+`?checkName=` mode (LVB-4.4) spans every task/PR that recorded that repo+check — there's no single parent to `404` on, so an unmatched pair returns `200` with an empty list — and is ordered by `at` DESCENDING (most recent first) so a caller can walk backward from the latest outcome to detect a consecutive skipped/timed_out streak. Agent tokens only see rows in their own account; an out-of-scope `?taskId=`/`?prId=` is `404`, and an out-of-scope `?repo=` returns an empty list. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400.",
+    "Returns `{ checks, total, limit, nextCursor }` for exactly one of four mutually-exclusive modes: `?taskId=`, `?prId=`, `?repo=`+`?checkName=` together, or `?since=` (supplying none, or more than one mode, or only half of the repo+checkName pair, is `400`). The `?taskId=`/`?prId=` modes are ordered by `at` ascending (oldest first, default `limit=50`) and `404` if the referenced task/pr doesn't exist. The `?repo=`+`?checkName=` mode (LVB-4.4) spans every task/PR that recorded that repo+check — there's no single parent to `404` on, so an unmatched pair returns `200` with an empty list — and is ordered by `at` DESCENDING (most recent first) so a caller can walk backward from the latest outcome to detect a consecutive skipped/timed_out streak. The `?since=` mode returns every check whose `at` is at or after that ISO timestamp, across all tasks and PRs, ordered by `at` ascending (oldest first); a malformed `since` is `400`. It lets a reader collect a window's checks in a few pages rather than one read per task. Agent tokens only see rows in their own account; an out-of-scope `?taskId=`/`?prId=` is `404`, and an out-of-scope `?repo=` returns an empty list; `?since=` returns only rows in the token's account and repos. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400.",
   request: {
     query: VerificationCheckListQuerySchema,
   },
@@ -119,12 +124,34 @@ const listRoute = createRoute({
     400: {
       content: { "application/json": { schema: ErrorSchema } },
       description:
-        "Bad request — none, or more than one, of ?taskId=/?prId=/(?repo=+?checkName=) supplied, or only one half of the ?repo=/?checkName= pair given",
+        "Bad request — none, or more than one, of ?taskId=/?prId=/(?repo=+?checkName=)/?since= supplied, only one half of the ?repo=/?checkName= pair given, or a malformed ?since=",
     },
     404: {
       content: { "application/json": { schema: ErrorSchema } },
       description:
         "Not found (?taskId=/?prId= modes only — the referenced task/pr doesn't exist)",
+    },
+  },
+});
+
+const summaryRoute = createRoute({
+  method: "get",
+  path: "/summary",
+  tags: ["Verification Checks"],
+  summary: "Count verification checks by check name and status over a range",
+  description:
+    "Returns `{ from, to, checks: [{ checkName, status, count }] }` for checks whose `at` is in `[from, to)`, from one grouped query. Both `from` and `to` are required ISO timestamps; a malformed value, or `from` not earlier than `to`, is `400`. Rows are sorted by checkName then status; pairs with no checks are omitted. Agent tokens only count rows in their own account and in the token's repos; admin tokens are unrestricted and may narrow with `?accountId=`. Kept off the MCP tool surface.",
+  request: { query: VerificationCheckSummaryQuerySchema },
+  responses: {
+    200: {
+      content: {
+        "application/json": { schema: VerificationCheckSummaryResponseSchema },
+      },
+      description: "Verification check counts",
+    },
+    400: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description: "Bad request — missing, malformed or inverted from/to",
     },
   },
 });
@@ -140,6 +167,20 @@ export function createVerificationChecksRoutes(
   service: VerificationCheckServiceLike,
 ): OpenAPIHono<TaskStoreAuthEnv> {
   const app = new OpenAPIHono<TaskStoreAuthEnv>();
+
+  // ─── Summary ───────────────────────────────────────────────────────────────
+  // Registered first so a future "/:id" route can never shadow it; "/summary"
+  // does not collide with the "/" list route.
+  // biome-ignore lint/suspicious/noExplicitAny: handler returns plain JSON; matches sibling handlers
+  app.openapi(summaryRoute, async (c): Promise<any> => {
+    const from = c.req.query("from");
+    const to = c.req.query("to");
+    if (!from || !to) {
+      throw new BadRequestError("from and to are required");
+    }
+    const result = await service.summary({ from, to }, callerScope(c));
+    return c.json({ from, to, checks: result.checks }, 200);
+  });
 
   // ─── Record ────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
@@ -179,9 +220,11 @@ export function createVerificationChecksRoutes(
     const prId = c.req.query("prId");
     const repo = c.req.query("repo");
     const checkName = c.req.query("checkName");
+    const since = c.req.query("since");
 
     const hasTask = Boolean(taskId);
     const hasPr = Boolean(prId);
+    const hasSince = Boolean(since);
     const hasRepoCheck = Boolean(repo) && Boolean(checkName);
     const hasPartialRepoCheck =
       (Boolean(repo) || Boolean(checkName)) && !hasRepoCheck;
@@ -192,15 +235,17 @@ export function createVerificationChecksRoutes(
       );
     }
 
-    const modeCount = [hasTask, hasPr, hasRepoCheck].filter(Boolean).length;
+    const modeCount = [hasTask, hasPr, hasRepoCheck, hasSince].filter(
+      Boolean,
+    ).length;
     if (modeCount === 0) {
       throw new BadRequestError(
-        "exactly one of ?taskId=, ?prId=, or (?repo=+?checkName=) is required — none was provided",
+        "exactly one of ?taskId=, ?prId=, (?repo=+?checkName=) or ?since= is required — none was provided",
       );
     }
     if (modeCount > 1) {
       throw new BadRequestError(
-        "exactly one of ?taskId=, ?prId=, or (?repo=+?checkName=) is required — more than one was provided",
+        "exactly one of ?taskId=, ?prId=, (?repo=+?checkName=) or ?since= is required — more than one was provided",
       );
     }
 
@@ -216,12 +261,14 @@ export function createVerificationChecksRoutes(
       ? await service.listForTask(taskId as string, { limit, cursor }, scope)
       : hasPr
         ? await service.listForPr(prId as string, { limit, cursor }, scope)
-        : await service.listByRepoAndCheck(
-            repo as string,
-            checkName as string,
-            { limit, cursor },
-            scope,
-          );
+        : hasSince
+          ? await service.listSince(since as string, { limit, cursor }, scope)
+          : await service.listByRepoAndCheck(
+              repo as string,
+              checkName as string,
+              { limit, cursor },
+              scope,
+            );
 
     return c.json(
       {

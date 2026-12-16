@@ -178,6 +178,49 @@ only thing that no longer exists is a mode where the command scans for its own c
 
 ---
 
+## Phase-First, Promote-When-Proven
+
+**New business logic defaults to phase-owned code.** Logic that decides what a phase does
+belongs to that phase: its command in `commands/`, its candidate provider in `agent/src`
+(`check-*.ts`), or a dedicated phase-owned module. It does not go into `loop-orchestrator.ts`
+by default. The orchestrator is the shared dispatch spine; phase decisions written into it
+couple every phase to one phase's rules.
+
+**Promotion requires proof across phases.** Logic moves into `loop-orchestrator.ts` only after
+it has proven useful across two or more phases, and what moves is a generic, phase-agnostic
+capability, not a phase-specific decision. Until then it stays with the phase, even if a second
+phase is already planned.
+
+**Worked example: the required-dispatch gate.**
+- The generic post-run evaluation hook (telemetry -> pass / miss / exempt) is a legitimate
+  shared capability. Every gated phase needs the same evaluation, so it may live in the
+  orchestrator path.
+- What a miss means, and what to do about it (dismiss a review, hold a PR, mark blocked), is
+  phase-specific. It stays in `check-review.ts` / `check-merge.ts` or a dedicated phase-owned
+  reaction module, and is never written inline into `loop-orchestrator.ts`.
+- A miss never adds a hold state of its own. It blocks the item through the one blocking
+  mechanism below: a task gets `status: blocked`, a PR gets `blocked=true`, each with a
+  `blockedReason` such as `gate: dev-task missing <types>`.
+
+---
+
+## Single Blocking Mechanism
+
+**Tasks and PRs have exactly one way to be stopped from dispatch: blocked.** A task is blocked
+with `status: blocked` and a `blockedReason`; a PR is blocked with `blocked=true` and a
+`blockedReason`. Both are cleared the same way, via `/unblock`. No feature may add a parallel
+hold, pause, or freeze state (a new column, field, or status that keeps an item out of
+dispatch). Reuse `blocked` and give it a distinct `blockedReason` prefix instead.
+
+`hitl` is a separate concept: it marks work that needs a human to execute it. It is not a
+second way to block, and does not replace `blocked`.
+
+Worked example: the required-dispatch gate originally added a hold field on the PR. It
+was removed in favor of `blocked=true` with a `gate:` `blockedReason`, so `/unblock` and every
+candidate provider already handle it.
+
+---
+
 ## System Cron Changes
 
 System crons are the crons declared by a specialty's defaults — for the `coding` type, the `crons` array in `admin/src/coding/coding-specialty-defaults.ts`, supplied through the coding admin extension's `specialtyDefaults()` hook — they cover both the core shipwright loop (dev-task, plan, review, patch, merge) and maintenance tasks (entropy patrol, docs freshness, etc.). Those defaults are the source of truth: `AgentCronJobService.reconcileSystemCrons()` resolves an agent's `specialty` to them through the extension hook and seeds/updates each agent's system crons from it. When a shipwright change adds, removes, or restructures any system cron, flag two questions during planning:

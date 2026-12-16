@@ -350,7 +350,7 @@ relevant status transition.
 | `session` | string? | — | Planning session slug for grouping related tasks |
 | `source` | string? | — | Origin label (e.g. plan session name) |
 | `type` | string? | — | Task category (e.g. `feature`, `fix`, `test`) |
-| `priority` | string? | — | Priority hint for ordering |
+| `priority` | string? | — | `low`, `medium` (default) or `high`; ranks queue order (see [Task priority](https://github.com/app-vitals/shipwright/blob/main/docs/task-store.md#task-priority)) |
 | `hours` | float? | — | Estimated effort in hours |
 | `issue` | string? | — | Linked GitHub issue URL or ID |
 | `model` | string? | — | Preferred Claude model: `haiku`, `sonnet`, or `opus` |

@@ -22,6 +22,10 @@ import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import type { Prisma, PrismaClient, Task } from "./index.ts";
 import { computeSkipStreak, NO_PROGRESS_SKIP_REASON } from "./task-service.ts";
+import {
+  fireTransition,
+  type TransitionCallback,
+} from "./block-episode-recorder.ts";
 import { writeTaskEvents } from "./task-transition-diff.ts";
 
 /**
@@ -47,6 +51,11 @@ export class StaleClaimReaper {
     private readonly prisma: PrismaClient,
     private readonly clock: Clock = SystemClock(),
     ttlMs?: number,
+    /**
+     * Optional after-commit hook (pipeline-friction 1.3), called once per reaped
+     * task after the reap transaction commits. Errors are logged and swallowed.
+     */
+    private readonly onTransition?: TransitionCallback<Task>,
   ) {
     this.ttlMs =
       ttlMs ??
@@ -82,6 +91,7 @@ export class StaleClaimReaper {
     const cutoff = new Date(now - this.ttlMs).toISOString();
     const at = this.clock.now().toISOString();
 
+    const reaped: Array<[Task | null, Task]> = [];
     const tasksAffected = await this.prisma.$transaction(async (tx) => {
       const staleTasks = await tx.task.findMany({
         where: {
@@ -165,10 +175,15 @@ export class StaleClaimReaper {
         after = { ...after, ...skipUpdated };
 
         await writeTaskEvents(tx, before, after, "reap", null, at);
+        reaped.push([before, after]);
       }
 
       return reapedTasks.length;
     });
+
+    for (const [before, after] of reaped) {
+      await fireTransition(this.onTransition, before, after, "reap", null);
+    }
 
     // A stale PR claim always releases its claim fields, but reviewState only
     // regresses to 'pending' when it is still 'pending'/'in_progress' (an

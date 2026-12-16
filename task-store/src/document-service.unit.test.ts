@@ -57,7 +57,7 @@ describe("DocumentService.register shared transaction (unit)", () => {
       },
     } as unknown as PrismaClient;
 
-    const doc = await new DocumentService(root).register(PLAN);
+    const doc = await new DocumentService(root).register(PLAN, "default");
     expect(doc.id).toBe("doc-1");
     expect(opened).toBe(1);
     expect(calls.every((c) => c.startsWith("own-tx:"))).toBe(true);

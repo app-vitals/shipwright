@@ -148,6 +148,18 @@ inline fixing in place of the dispatch counts as skipping the step — there is 
     > /dev/null 2>&1 || echo "⚠ verification-check POST for {checkName} failed — continuing"
   ```
 
+  **Environment integration.** When the agent has injected services, also run the
+  `environment-integration` check, the same check and the same helper as dev-task (do not fork
+  the logic): `bun run "${CLAUDE_PLUGIN_ROOT}/scripts/environment-check.ts"` (`detect`,
+  `db-name`, `task-url`, `outcome`). Follow "Environment integration" in
+  [pre-ship-checks.md](../dev-task/pre-ship-checks.md) for readiness, the task-scoped database
+  (name it with the PR's task id, or `pr-{pr}` when none matched), the single-Bash-call snippet
+  with its `trap ... EXIT` `DROP DATABASE`, which drops it including when tests fail, and the
+  outcome → `status` / `reasonCategory` mapping. Record against the PR: POST `prId` (the PR
+  Record ID) in place of `taskId`, same `checkName`, `status` and `reasonCategory` rules. Fail
+  soft: a skipped, failed or timed-out environment check never blocks, escalates, or sets
+  BLOCKED, and never stops the commit/push.
+
   **Learned skip.** Before running a check, fetch its recent history:
 
   ```bash

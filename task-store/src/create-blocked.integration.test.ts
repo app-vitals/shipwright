@@ -10,6 +10,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { FixedClock } from "./clock.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TaskService } from "./task-service.ts";
 
@@ -35,6 +36,7 @@ describeOrSkip("create-as-blocked (integration, PCR-1.3)", () => {
 
   const base = (id: string) => ({
     id,
+    accountId: DEFAULT_ACCOUNT_ID,
     title: id,
     status: "blocked" as const,
     blockedReason: "needs review",
@@ -71,6 +73,7 @@ describeOrSkip("create-as-blocked (integration, PCR-1.3)", () => {
   it("create() does not stamp blockedAt for non-blocked tasks", async () => {
     const task = await service.create({
       id: "PCR-T3",
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "t3",
       repo: "app-vitals/shipwright",
       branch: "feat/t3",

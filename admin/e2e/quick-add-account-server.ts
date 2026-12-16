@@ -14,7 +14,7 @@
  *   GET /e2e/cookie  → an admin session cookie value for the fixtures' secret
  */
 
-import { makeSessionCookie } from "@app-vitals/agent-admin/admin-ui.fixtures";
+import { makeSessionCookie } from "@app-vitals/agent-admin/testing";
 import { Hono } from "hono";
 import {
   createCodingTestApp,

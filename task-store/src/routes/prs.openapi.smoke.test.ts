@@ -60,6 +60,9 @@ function fakePrService(
   const store = opts.store ?? new Map<string, PullRequest>();
 
   return {
+    async listCiResults() {
+      return [];
+    },
     async list(
       filters?: PullRequestListFilters,
     ): Promise<PullRequestListResult> {
@@ -170,13 +173,14 @@ function fakePrService(
       return updated;
     },
 
-    async recordSkip(id: string): Promise<PullRequest> {
+    async recordSkip(id: string, reason?: string): Promise<PullRequest> {
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       const updated = {
         ...existing,
         skipCount: (existing.skipCount ?? 0) + 1,
         lastSkippedAt: new Date().toISOString(),
+        lastSkipReason: reason ?? null,
         updatedAt: new Date(),
       } as PullRequest;
       store.set(id, updated);
@@ -196,6 +200,7 @@ function fakePrService(
         blockedHeadSha: null,
         skipCount: 0,
         lastSkippedAt: null,
+        lastSkipReason: null,
         consecutiveCiFailureCount: 0,
         lastCiFailureSignature: null,
         updatedAt: new Date(),
@@ -211,6 +216,7 @@ function fakePrService(
         ...existing,
         skipCount: 0,
         lastSkippedAt: null,
+        lastSkipReason: null,
         updatedAt: new Date(),
       } as PullRequest;
       store.set(id, updated);
@@ -232,6 +238,12 @@ function fakePrService(
       return {} as never;
     },
 
+    async recordGate() {
+      throw new Error("not implemented");
+    },
+    async recordClosingMessage() {
+      throw new Error("not implemented");
+    },
     async getEvents() {
       return { events: [], total: 0 };
     },

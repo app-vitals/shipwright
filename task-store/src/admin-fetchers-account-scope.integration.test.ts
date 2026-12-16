@@ -22,11 +22,13 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createTaskStoreFetchers } from "@shipwright/admin/coding/task-store-fetchers";
 import { createTaskStoreApp } from "./app.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import { GateEventReadService } from "./gate-event-read-service.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
 import { SessionService } from "./session-service.ts";
 import { TaskService } from "./task-service.ts";
 import { TaskTokenService } from "./token-service.ts";
+import { VerificationCheckService } from "./verification-check-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -62,6 +64,8 @@ describeOrSkip(
         tokenService,
         sessionService,
         pullRequestService: new PullRequestService(prisma),
+        verificationCheckService: new VerificationCheckService(prisma),
+        gateEventReadService: new GateEventReadService(prisma),
       });
       fetchers = createTaskStoreFetchers({
         url: "http://task-store.test",
@@ -98,6 +102,9 @@ describeOrSkip(
     });
 
     afterEach(async () => {
+      // Leftover VerificationCheck rows would block other integration
+      // files' task deleteMany() via VerificationCheck_taskId_fkey.
+      await prisma.verificationCheck.deleteMany();
       await prisma.$disconnect();
     });
 
@@ -152,18 +159,20 @@ describeOrSkip(
         [ACCT_A, ACCT_B, DEFAULT_ACCOUNT_ID].sort(),
       );
 
+      // homeRepo is a persisted, directly observable column (cast past the
+      // narrowed owner-only fetcher type).
       await fetchers.patchTaskStoreSession(
         SLUG,
-        { title: "A renamed" },
+        { homeRepo: "org/a-home" } as { owner?: string },
         ACCT_A,
       );
       const rows = await prisma.session.findMany({
         orderBy: { accountId: "asc" },
       });
       expect(
-        Object.fromEntries(rows.map((r) => [r.accountId, r.title ?? null])),
+        Object.fromEntries(rows.map((r) => [r.accountId, r.homeRepo ?? null])),
       ).toEqual({
-        [ACCT_A]: "A renamed",
+        [ACCT_A]: "org/a-home",
         [ACCT_B]: null,
         [DEFAULT_ACCOUNT_ID]: null,
       });
@@ -185,6 +194,81 @@ describeOrSkip(
       expect(
         (await fetchers.fetchDistinctTaskValues(ACCT_B)).repos.sort(),
       ).toEqual(["org/b-only", REPO].sort());
+    });
+
+    it("bulk adherence facts carry only the requested account's tasks, PRs and checks", async () => {
+      for (const [taskId, accountId] of [
+        ["A-1", ACCT_A],
+        ["B-1", ACCT_B],
+      ] as const) {
+        await prisma.verificationCheck.create({
+          data: {
+            taskId,
+            accountId,
+            repo: REPO,
+            checkName: "unit",
+            status: "ran_passed",
+            at: "2026-01-05T00:00:00.000Z",
+          },
+        });
+      }
+      // Recorded before the window: excluded by `since`.
+      await prisma.verificationCheck.create({
+        data: {
+          taskId: "A-1",
+          accountId: ACCT_A,
+          repo: REPO,
+          checkName: "lint",
+          status: "ran_passed",
+          at: "2025-12-01T00:00:00.000Z",
+        },
+      });
+
+      // Gate events of both accounts' PRs (same repo and number).
+      for (const accountId of [ACCT_A, ACCT_B]) {
+        const pr = await prisma.pullRequest.findFirstOrThrow({
+          where: { accountId, repo: REPO, prNumber: 1 },
+        });
+        await prisma.pullRequestEvent.create({
+          data: {
+            prRecordId: pr.id,
+            field: "gate",
+            method: "recordGate",
+            newValue: JSON.stringify({ outcome: "pass", runId: accountId }),
+            at: "2026-01-05T00:00:00.000Z",
+          },
+        });
+        await prisma.pullRequestEvent.create({
+          data: {
+            prRecordId: pr.id,
+            field: "reviewState",
+            method: "patch",
+            newValue: "approved",
+            at: "2026-01-05T00:00:00.000Z",
+          },
+        });
+      }
+
+      const since = "2026-01-01T00:00:00.000Z";
+      const a = await fetchers.getAdherenceFacts({ since }, ACCT_A);
+      expect(
+        a.gateEvents.map((e) => [
+          e.repo,
+          e.prNumber,
+          JSON.parse(e.newValue ?? "{}").runId,
+        ]),
+      ).toEqual([[REPO, 1, ACCT_A]]);
+      expect(a.tasks.map((t) => t.id)).toEqual(["A-1"]);
+      expect(a.prs.map((p) => p.accountId)).toEqual([ACCT_A]);
+      expect(a.checks.map((c) => [c.taskId, c.checkName])).toEqual([
+        ["A-1", "unit"],
+      ]);
+      expect(a.truncated).toBe(false);
+
+      const all = await fetchers.getAdherenceFacts({ since });
+      expect(all.tasks.map((t) => t.id).sort()).toEqual(["A-1", "B-1", "D-1"]);
+      expect(all.checks.map((c) => c.taskId).sort()).toEqual(["A-1", "B-1"]);
+      expect(all.gateEvents).toHaveLength(2);
     });
   },
 );

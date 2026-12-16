@@ -126,8 +126,8 @@ describeOrSkip("drop PullRequest.taskId migration (integration)", () => {
 
   it("drops the column without error when historical rows carry non-null taskId data", async () => {
     await prisma.$executeRawUnsafe(
-      `INSERT INTO "PullRequest" ("id","repo","prNumber","taskId","state","reviewState","updatedAt")
-       VALUES ('pr-historical', 'app-vitals/shipwright', 9301, 'PTL-1.1', 'open', 'posted', now());`,
+      `INSERT INTO "PullRequest" ("accountId","id","repo","prNumber","taskId","state","reviewState","updatedAt")
+       VALUES ('default', 'pr-historical', 'app-vitals/shipwright', 9301, 'PTL-1.1', 'open', 'posted', now());`,
     );
 
     for (const statement of migrationStatements()) {
@@ -139,8 +139,8 @@ describeOrSkip("drop PullRequest.taskId migration (integration)", () => {
 
   it("preserves every other field on a row that had a non-null taskId", async () => {
     await prisma.$executeRawUnsafe(
-      `INSERT INTO "PullRequest" ("id","repo","prNumber","taskId","state","reviewState","commitSha","patchCycles","reviewCycles","blocked","updatedAt")
-       VALUES ('pr-keepfields', 'app-vitals/shipwright', 9302, 'PTL-1.2', 'merged', 'approved', 'abc123def456', 2, 3, true, now());`,
+      `INSERT INTO "PullRequest" ("accountId","id","repo","prNumber","taskId","state","reviewState","commitSha","patchCycles","reviewCycles","blocked","updatedAt")
+       VALUES ('default', 'pr-keepfields', 'app-vitals/shipwright', 9302, 'PTL-1.2', 'merged', 'approved', 'abc123def456', 2, 3, true, now());`,
     );
 
     for (const statement of migrationStatements()) {
@@ -162,9 +162,9 @@ describeOrSkip("drop PullRequest.taskId migration (integration)", () => {
 
   it("keeps mixed null and non-null taskId rows — no row is dropped", async () => {
     await prisma.$executeRawUnsafe(
-      `INSERT INTO "PullRequest" ("id","repo","prNumber","taskId","updatedAt")
-       VALUES ('pr-with-task', 'app-vitals/shipwright', 9303, 'PTL-2.1', now()),
-              ('pr-without-task', 'app-vitals/shipwright', 9304, NULL, now());`,
+      `INSERT INTO "PullRequest" ("accountId","id","repo","prNumber","taskId","updatedAt")
+       VALUES ('default', 'pr-with-task', 'app-vitals/shipwright', 9303, 'PTL-2.1', now()),
+              ('default', 'pr-without-task', 'app-vitals/shipwright', 9304, NULL, now());`,
     );
 
     for (const statement of migrationStatements()) {

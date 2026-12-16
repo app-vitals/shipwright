@@ -99,25 +99,25 @@ describeOrSkip(
 
     async function seed(): Promise<void> {
       await client.query(
-        `INSERT INTO "Task" ("id","title","status","deployingAt","updatedAt") VALUES
-         ('t-deploying-1', 'mid-deploy 1', 'deploying', '2026-07-01T00:00:00.000Z', now()),
-         ('t-deploying-2', 'mid-deploy 2', 'deploying', NULL, now()),
-         ('t-deployed',    'live',         'deployed',  '2026-07-01T00:00:00.000Z', now()),
-         ('t-pending',     'queued',       'pending',   NULL, now());`,
+        `INSERT INTO "Task" ("accountId","id","title","status","deployingAt","updatedAt") VALUES
+         ('default', 't-deploying-1', 'mid-deploy 1', 'deploying', '2026-07-01T00:00:00.000Z', now()),
+         ('default', 't-deploying-2', 'mid-deploy 2', 'deploying', NULL, now()),
+         ('default', 't-deployed',    'live',         'deployed',  '2026-07-01T00:00:00.000Z', now()),
+         ('default', 't-pending',     'queued',       'pending',   NULL, now());`,
       );
       await client.query(
         `INSERT INTO "PullRequest"
-         ("id","repo","prNumber","state","phase","claimedBy","claimedAt","heartbeatAt",
+         ("accountId","id","repo","prNumber","state","phase","claimedBy","claimedAt","heartbeatAt",
           "readyForReviewAt","readyForMergeAt","readyForDeployAt","updatedAt") VALUES
-         ('pr-deploy-claimed', 'o/r', 1, 'open', 'deploy', 'agent-a',
+         ('default', 'pr-deploy-claimed', 'o/r', 1, 'open', 'deploy', 'agent-a',
           '2026-07-01T01:00:00.000Z', '2026-07-01T01:05:00.000Z',
           NULL, NULL, '2026-07-01T01:00:00.000Z', now()),
-         ('pr-deploy-stale', 'o/r', 2, 'open', 'deploy', NULL, NULL, NULL,
+         ('default', 'pr-deploy-stale', 'o/r', 2, 'open', 'deploy', NULL, NULL, NULL,
           NULL, NULL, '2026-07-01T02:00:00.000Z', now()),
-         ('pr-review-claimed', 'o/r', 3, 'open', 'review', 'agent-b',
+         ('default', 'pr-review-claimed', 'o/r', 3, 'open', 'review', 'agent-b',
           '2026-07-01T03:00:00.000Z', '2026-07-01T03:05:00.000Z',
           '2026-07-01T03:00:00.000Z', NULL, NULL, now()),
-         ('pr-both-ready', 'o/r', 4, 'merged', NULL, NULL, NULL, NULL,
+         ('default', 'pr-both-ready', 'o/r', 4, 'merged', NULL, NULL, NULL, NULL,
           NULL, '2026-07-02T00:00:00.000Z', '2026-07-01T04:00:00.000Z', now());`,
       );
     }
@@ -208,8 +208,8 @@ describeOrSkip(
 
       await expect(
         client.query(
-          `INSERT INTO "Task" ("id","title","status","claimedBy","updatedAt")
-         VALUES ('t-bad', 'bad', 'pending', 'agent-x', now())`,
+          `INSERT INTO "Task" ("accountId","id","title","status","claimedBy","updatedAt")
+         VALUES ('default', 't-bad', 'bad', 'pending', 'agent-x', now())`,
         ),
       ).rejects.toThrow(/task_pending_claimed_by_invariant/);
     });
@@ -219,14 +219,14 @@ describeOrSkip(
 
       await expect(
         client.query(
-          `INSERT INTO "Task" ("id","title","status","updatedAt")
-         VALUES ('t-x', 'x', 'deploying', now())`,
+          `INSERT INTO "Task" ("accountId","id","title","status","updatedAt")
+         VALUES ('default', 't-x', 'x', 'deploying', now())`,
         ),
       ).rejects.toThrow(/invalid input value for enum/);
       await expect(
         client.query(
-          `INSERT INTO "PullRequest" ("id","repo","prNumber","state","phase","updatedAt")
-         VALUES ('pr-x', 'o/r', 9, 'open', 'deploy', now())`,
+          `INSERT INTO "PullRequest" ("accountId","id","repo","prNumber","state","phase","updatedAt")
+         VALUES ('default', 'pr-x', 'o/r', 9, 'open', 'deploy', now())`,
         ),
       ).rejects.toThrow(/invalid input value for enum/);
     });

@@ -7,21 +7,18 @@
   const REFRESH_INTERVAL = 60;
 
   let currentRange = "today";
-  // Selected account (null = all). Set once at boot from `?accountId=`; a
-  // change reloads the page, so it never varies within a page view.
+  // Selected account (null = no param; "all" = explicit every account). Set once at boot from the server-resolved
+  // marker, else `?account=` / `?accountId=`, else the navbar selector's
+  // cookie; a change reloads the page, so it never varies within a page view.
   let currentAccount = null;
   let trendsChart = null;
   let lastTrendsRows = [];
-  let lastTokensTrends = [];
-  let tokenTrendsChart = null;
-  let activeTokenSeries = "input";
   let modalChart = null;
   let mergedPrsBarChart = null;
   let mergedPrsTrendChart = null;
   let lastMergedPrsTrend = [];
   let coverageTrendChart = null;
   let lastCoverageTrend = [];
-  let readinessTrendChart = null;
 
   // ─── Theme ───────────────────────────────────────────────────────────────
 
@@ -72,7 +69,6 @@
     if (btn) btn.setAttribute("aria-pressed", String(theme === "dark"));
     for (const chart of [
       trendsChart,
-      tokenTrendsChart,
       modalChart,
       mergedPrsBarChart,
       mergedPrsTrendChart,
@@ -152,11 +148,45 @@
     return v === "" || v.toLowerCase() === "all" ? null : v;
   }
 
-  function accountSearch(search) {
-    return normalizeAccountId(new URLSearchParams(search).get("accountId"));
+  /**
+   * The account a page URL / cookie names. `?accountId=` (legacy alias) and
+   * `?account=` (the navbar selector's param) beat the persisted
+   * `shipwright_account` cookie; `accountId` wins when both are present, the
+   * same precedence the server uses. null = all accounts.
+   */
+  function accountSearch(search, cookieHeader) {
+    const params = new URLSearchParams(search);
+    const explicit = params.get("accountId") ?? params.get("account");
+    if (explicit !== null) return normalizeAccountId(explicit);
+    const m = /(?:^|;\s*)shipwright_account=([^;]*)/.exec(cookieHeader || "");
+    if (!m) return null;
+    try {
+      return normalizeAccountId(decodeURIComponent(m[1]));
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Explicit "every account" selection. Sent as `accountId=all` so the API
+   * does not fall back to the `shipwright_account` cookie (which it does when
+   * no param is present). Only the navbar selector's marker produces it.
+   */
+  const ALL_ACCOUNTS = "all";
+
+  /**
+   * The account to scope `/metrics/*` calls to, from the server-rendered
+   * `#dashboard-account` marker value. No marker (null: pinned owners,
+   * members, public, or a failed account list) sends no param; a marker that
+   * resolves to all sends the explicit {@link ALL_ACCOUNTS}.
+   */
+  function bootAccount(markerValue) {
+    if (markerValue === null || markerValue === undefined) return null;
+    return normalizeAccountId(markerValue) ?? ALL_ACCOUNTS;
   }
 
   function accountParam(accountId) {
+    if (accountId === ALL_ACCOUNTS) return `accountId=${ALL_ACCOUNTS}`;
     const id = normalizeAccountId(accountId);
     return id ? `accountId=${encodeURIComponent(id)}` : "";
   }
@@ -168,6 +198,30 @@
         : `from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`;
     const acct = accountParam(accountId);
     return acct ? `${base}&${acct}` : base;
+  }
+
+  /**
+   * Href for one export button: the group's route under the metrics base with
+   * the selected range and account (same params the reads use). A custom
+   * range is not offered by the picker, but is handled like buildQuery does.
+   */
+  function buildExportHref(metricsBase, group, range, accountId) {
+    return `${metricsBase}/export/${group}?${buildQuery(range, accountId)}`;
+  }
+
+  // Point every export button at the current range and account.
+  function updateExportLinks() {
+    for (const a of document.querySelectorAll("a.export-btn[data-export]")) {
+      a.setAttribute(
+        "href",
+        buildExportHref(
+          getApiBase(),
+          a.getAttribute("data-export"),
+          currentRange,
+          currentAccount,
+        ),
+      );
+    }
   }
 
   function groupByForRange(range) {
@@ -463,7 +517,16 @@
     return body;
   }
 
-  function buildCoreUrls(apiBase, range, accountId) {
+  // The tab the server rendered (`window.__ACTIVE_TAB__`); the Operations
+  // summary and trends are requested only there.
+  function activeTab() {
+    return (
+      (typeof window !== "undefined" && window.__ACTIVE_TAB__) || "operations"
+    );
+  }
+
+  function buildCoreUrls(apiBase, range, accountId, tab = "operations") {
+    if (tab !== "operations") return [];
     const q = buildQuery(range, accountId);
     return [
       `${apiBase}/summary?${q}`,
@@ -476,10 +539,14 @@
   async function fetchAll(range, signal) {
     const fetchImpl = (url) => fetch(url, { signal });
     const entry = (url) => ({ url, parse: (r) => r.json() });
-    const [summary, trends] = await fetchConcurrent(
-      buildCoreUrls(getApiBase(), range, currentAccount).map(entry),
-      fetchImpl,
+    const urls = buildCoreUrls(
+      getApiBase(),
+      range,
+      currentAccount,
+      activeTab(),
     );
+    if (urls.length === 0) return { summary: null, trends: null };
+    const [summary, trends] = await fetchConcurrent(urls.map(entry), fetchImpl);
     return { summary, trends };
   }
 
@@ -493,24 +560,19 @@
   // element isn't on the page (e.g. coverage on the public dashboard) is
   // never requested.
 
+  // One viewport height of lookahead above and below.
+  const LOOKAHEAD = "100% 0px";
+
   const SECTION_REGISTRY = {
     features: {
       elId: "features-section",
       path: (q) => `/features?${q}`,
       render: (res) => updateFeatures(res.data?.features ?? []),
     },
-    tokens: {
-      elId: "token-section",
-      path: (q) => `/tokens?${q}`,
-      render: (res) => {
-        if (res.data) lastTokensTrends = res.data.trends ?? [];
-        updateTokens(res);
-        renderTokenTrendsChart(lastTokensTrends, activeTokenSeries);
-      },
-    },
     mergedPrs: {
       elId: "merged-prs-section",
-      // The Pipeline Quality "commits per PR" stats derive from this feed.
+      // The Pipeline Quality "commits per PR" stats derive from this feed
+      // where both sections share a page (the public dashboard, switch on).
       triggerIds: ["merged-prs-section", "pipeline-quality-section"],
       path: (q, range) =>
         `/merged-prs?${q}&groupBy=${mergedPrsGroupByForRange(range)}`,
@@ -523,6 +585,69 @@
         );
       },
     },
+    // Quality tab: Pipeline Quality's commits per PR, from the same feed. Not
+    // used where the Merged PRs section is on the page (it feeds both).
+    pipelineCommits: {
+      elId: "pipeline-quality-section",
+      path: (q, range) =>
+        `/merged-prs?${q}&groupBy=${mergedPrsGroupByForRange(range)}`,
+      render: (res) =>
+        updatePRCommits(
+          res.data
+            ? computeFleetWeightedAvgCommits(res.data.repos ?? [])
+            : null,
+        ),
+    },
+    // Quality tab: Pipeline Quality's CI fix attempts and simplify figures,
+    // from the existing summary route, requested when the section comes into
+    // view. Where the summary already loads on start (Operations layout, the
+    // public page) it is not registered.
+    qualitySummary: {
+      elId: "pipeline-quality-section",
+      // No lookahead: requested only once the section is actually in view.
+      rootMargin: "0px",
+      path: (q) => `/summary?${q}`,
+      render: (res) => updateQuality(res.data ?? {}),
+    },
+    // Quality tab: the trends chart (quality series only), from the existing
+    // trends route, requested when the section comes into view.
+    qualityTrends: {
+      elId: "trends-section",
+      rootMargin: "0px",
+      path: (q, range) => `/trends?${q}&groupBy=${groupByForRange(range)}`,
+      render: (res) => drawChart(res.data?.rows ?? [], true),
+    },
+    // Quality tab only (authenticated route): the perfect-PR section.
+    perfectPr: {
+      elId: "perfect-pr-section",
+      path: (q) => `/quality/perfect-pr?${q}`,
+      render: (res) => updatePerfectPr(res),
+    },
+    // Quality tab only (authenticated route): the six stage cards.
+    stages: {
+      elId: "stages-section",
+      path: (q) => `/quality/stages?${q}`,
+      render: (res) => updateStages(res),
+    },
+    // Quality tab only (authenticated route): the reviewers table.
+    reviewers: {
+      elId: "reviewers-section",
+      path: (q) => `/quality/reviewers?${q}`,
+      render: (res) => updateReviewers(res.data?.reviewers ?? []),
+    },
+    // Quality tab only (authenticated route): the adherence section. A 502
+    // from the route rejects the load, which shows the section's own error.
+    adherence: {
+      elId: "adherence-section",
+      path: (q) => `/quality/adherence?${q}`,
+      render: (res) => updateAdherence(res.data),
+    },
+    // Quality tab only: back to the plan (authenticated route).
+    plan: {
+      elId: "plan-section",
+      path: (q) => `/quality/plan?${q}`,
+      render: (res) => updatePlan(res),
+    },
     coverage: {
       elId: "coverage-section",
       path: (q) => `/coverage?${q}`,
@@ -530,10 +655,12 @@
     },
     readiness: {
       elId: "readiness-section",
-      // Not range-scoped (fixed 12-week trend) but refetched with the rest.
-      path: (q, range, accountId) => {
+      // The level-change window follows the date range, so a range switch
+      // refetches with the matching window.
+      path: (_q, range, accountId) => {
         const acct = accountParam(accountId);
-        return acct ? `/readiness?${acct}` : "/readiness";
+        const win = `changeWindowDays=${readinessWindowDays(range)}`;
+        return acct ? `/readiness?${win}&${acct}` : `/readiness?${win}`;
       },
       render: (res) => updateReadiness(res),
     },
@@ -542,12 +669,11 @@
       path: (q) => `/system-crons?${q}`,
       render: (res) => updateSystemCrons(res),
     },
-    costEfficiency: {
-      elId: "cost-efficiency-section",
-      path: (q) => `/cost-efficiency?${q}`,
-      render: (res) => updateCostEfficiency(res),
-    },
   };
+
+  // Sections whose data the Operations layout (and the public page) already
+  // gets from the start-up summary and trends reads.
+  const QUALITY_TAB_ONLY = new Set(["qualitySummary", "qualityTrends"]);
 
   function sectionEl(key) {
     return document.getElementById(SECTION_REGISTRY[key].elId);
@@ -592,13 +718,27 @@
   }
 
   function initSections() {
-    const keys = Object.keys(SECTION_REGISTRY).filter((key) => sectionEl(key));
-    const byTrigger = new Map();
+    const keys = Object.keys(SECTION_REGISTRY).filter(
+      (key) =>
+        sectionEl(key) &&
+        (key !== "pipelineCommits" || !sectionEl("mergedPrs")) &&
+        (!QUALITY_TAB_ONLY.has(key) || activeTab() === "quality"),
+    );
+    // Observed element -> the keys it triggers, grouped by lookahead margin.
+    const groups = new Map();
     for (const key of keys) {
-      const { elId, triggerIds = [elId] } = SECTION_REGISTRY[key];
+      const {
+        elId,
+        triggerIds = [elId],
+        rootMargin = LOOKAHEAD,
+      } = SECTION_REGISTRY[key];
+      if (!groups.has(rootMargin)) groups.set(rootMargin, new Map());
+      const byTrigger = groups.get(rootMargin);
       for (const id of triggerIds) {
         const el = document.getElementById(id);
-        if (el) byTrigger.set(el, key);
+        if (!el) continue;
+        if (!byTrigger.has(el)) byTrigger.set(el, []);
+        byTrigger.get(el).push(key);
       }
       // Retry is a native <button>: Enter/Space and Tab work without extra
       // key handling.
@@ -613,18 +753,19 @@
       for (const key of keys) loadSection(key);
       return;
     }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (!e.isIntersecting) continue;
-          observer.unobserve(e.target);
-          loadSection(byTrigger.get(e.target));
-        }
-      },
-      // One viewport height of lookahead above and below.
-      { rootMargin: "100% 0px" },
-    );
-    for (const el of byTrigger.keys()) observer.observe(el);
+    for (const [rootMargin, byTrigger] of groups) {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries) {
+            if (!e.isIntersecting) continue;
+            observer.unobserve(e.target);
+            for (const key of byTrigger.get(e.target)) loadSection(key);
+          }
+        },
+        { rootMargin },
+      );
+      for (const el of byTrigger.keys()) observer.observe(el);
+    }
   }
 
   // ─── Formatters ───────────────────────────────────────────────────────────
@@ -647,17 +788,23 @@
     return v != null ? `${fmtNum(v)}h` : "--";
   }
 
-  function fmtTokens(v) {
-    if (v === null || v === undefined) return "--";
-    const n = Math.round(Number(v));
-    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-    if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-    return String(n);
-  }
-
-  function fmtCost(v) {
-    if (v === null || v === undefined) return "$0.00";
-    return `$${Number(v).toFixed(2)}`;
+  // Speed and waiting row text from the summary. Merge-to-deployed shows no
+  // value (not zero) when no task has both timestamps.
+  function buildSpeedRow(data) {
+    const n = Number(data.mergeToDeployedTasks) || 0;
+    const hasM2d =
+      n > 0 &&
+      data.avgMergeToDeployedHours !== null &&
+      data.avgMergeToDeployedHours !== undefined;
+    return {
+      cycleTime: fmtHours(data.avgCycleTimeHours),
+      mergeToDeployed: hasM2d ? fmtHours(data.avgMergeToDeployedHours) : "--",
+      mergeToDeployedMeta:
+        n > 0
+          ? `based on ${n} ${n === 1 ? "task" : "tasks"}`
+          : "no tasks with both timestamps",
+      waiting: fmtInt(data.waitingOnPersonCount),
+    };
   }
 
   // ─── Update KPI Cards ────────────────────────────────────────────────────
@@ -665,10 +812,46 @@
   function updateKPIs(data) {
     const $ = (id) => document.getElementById(id);
 
-    $("kpi-tasks").textContent = fmtInt(data.tasksCompleted);
-    $("kpi-ci-rate").textContent = fmtPct(data.ciFirstPassRate);
-    $("kpi-shipwright-prs").textContent = fmtInt(data.shipwrightPrsMerged);
-    $("kpi-review-rate").textContent = fmtPct(data.reviewShipItRate);
+    // The operator and public headlines carry different tiles; skip absent ones.
+    const set = (id, text) => {
+      const el = $(id);
+      if (el) el.textContent = text;
+    };
+    set("kpi-tasks", fmtInt(data.tasksCompleted));
+    set("kpi-shipwright-prs", fmtInt(data.shipwrightPrsMerged));
+    // Public tiles
+    set("kpi-ci-rate", fmtPct(data.ciFirstPassRate));
+    set("kpi-review-rate", fmtPct(data.cleanFirstReviewRate));
+    set(
+      "kpi-ci-meta",
+      `${fmtInt(data.ciFirstPass)} of ${fmtInt(data.ciGatesTotal)} tasks with a CI result`,
+    );
+    set(
+      "kpi-review-meta",
+      `${fmtInt(data.cleanFirstReviewClean)} of ${fmtInt(data.cleanFirstReviewTotal)} reviewed merged PRs`,
+    );
+    // Operations tiles. The 7-day figure is independent of the range.
+    set(
+      "kpi-merged-7d",
+      `${fmtInt(data.shipwrightPrsMerged7d)} in the last 7 days`,
+    );
+    set("kpi-cron-created", fmtInt(data.cronTasksCreated));
+    set("kpi-cron-meta", `${fmtInt(data.cronTasksShipped)} shipped a PR`);
+    set(
+      "kpi-share",
+      data.shipwrightShare === null || data.shipwrightShare === undefined
+        ? "--"
+        : fmtPct(data.shipwrightShare),
+    );
+    set(
+      "kpi-share-meta",
+      `${fmtInt(data.shipwrightPrsMerged)} of ${fmtInt(data.mergedPrsTotal)} merged PRs`,
+    );
+    const speed = buildSpeedRow(data);
+    set("kpi-cycle-time", speed.cycleTime);
+    set("kpi-merge-to-deployed", speed.mergeToDeployed);
+    set("kpi-merge-to-deployed-meta", speed.mergeToDeployedMeta);
+    set("kpi-waiting", speed.waiting);
     $("task-count-badge").textContent = `${fmtInt(data.tasksCompleted)} tasks`;
   }
 
@@ -677,42 +860,27 @@
   function updateQuality(data) {
     const $ = (id) => document.getElementById(id);
 
-    // CI
-    $("ci-total").textContent = fmtInt(data.ciGatesTotal);
-    $("ci-first").textContent = fmtInt(data.ciFirstPass);
+    // The section is absent on Operations; only the Quality tab and the
+    // public page with its switch on render it.
+    if (!$("pipeline-quality-section")) return;
+
+    // CI fix attempts
     $("ci-fix-avg").textContent = fmtNum(data.avgFixAttempts);
 
     // Simplify
     $("simplify-total").textContent = fmtInt(data.simplifyTotalFixes);
     const cats = [
-      ["dry", data.simplifyAvgDry],
-      ["dead", data.simplifyAvgDeadCode],
-      ["naming", data.simplifyAvgNaming],
-      ["complexity", data.simplifyAvgComplexity],
-      ["consistency", data.simplifyAvgConsistency],
+      ["dry", data.simplifyTotalDry],
+      ["dead", data.simplifyTotalDeadCode],
+      ["naming", data.simplifyTotalNaming],
+      ["complexity", data.simplifyTotalComplexity],
+      ["consistency", data.simplifyTotalConsistency],
     ];
     const maxCat = Math.max(...cats.map(([, v]) => Number(v) || 0), 0.01);
     for (const [key, val] of cats) {
       const n = Number(val) || 0;
-      $(`val-${key}`).textContent = fmtNum(val);
+      $(`val-${key}`).textContent = fmtInt(val);
       $(`bar-${key}`).style.width = `${Math.round((n / maxCat) * 100)}%`;
-    }
-
-    // Reviews
-    $("review-total").textContent = fmtInt(data.reviewsTotal);
-    $("review-ship-it").textContent = fmtInt(data.reviewsShipIt);
-    $("review-iterations").textContent = fmtNum(data.avgReviewIterations);
-
-    // Coverage
-    $("coverage-reports").textContent = fmtInt(data.coverageReports);
-    const delta = data.avgCoverageDelta;
-    const deltaEl = $("coverage-delta");
-    if (delta !== null && delta !== undefined) {
-      const sign = delta > 0 ? "+" : "";
-      deltaEl.textContent = `${sign}${fmtNum(delta)}%`;
-      deltaEl.className = `stat-value ${delta > 0 ? "good" : delta < 0 ? "critical" : ""}`;
-    } else {
-      deltaEl.textContent = "--";
     }
   }
 
@@ -720,6 +888,7 @@
 
   function updatePRCommits(fleetStats) {
     const $ = (id) => document.getElementById(id);
+    if (!$("pr-commits-total")) return; // section not on this page
 
     if (!fleetStats || fleetStats.avgCommitCount === null) {
       $("pr-commits-total").textContent = "--";
@@ -767,14 +936,11 @@
 
   function updateEfficiency(data) {
     const $ = (id) => document.getElementById(id);
-    $("eff-avg-hours").textContent =
-      data.avgActualHours !== null ? `${fmtNum(data.avgActualHours)}h` : "--";
+    $("eff-avg-hours").textContent = fmtHours(data.avgCycleTimeHours);
     $("eff-est-hours").textContent =
       data.avgEstimatedHours !== null
         ? `${fmtNum(data.avgEstimatedHours)}h`
         : "--";
-    $("eff-retries").textContent = fmtNum(data.avgRetries);
-    $("eff-files").textContent = fmtNum(data.avgFilesChanged);
   }
 
   // ─── Table paging ────────────────────────────────────────────────────────
@@ -828,6 +994,157 @@
 
   // ─── Update Feature Breakdown ────────────────────────────────────────────
 
+  const NOT_AVAILABLE = "not available";
+
+  // Text for one stage number. A missing number (null value, or no source at
+  // all) reads "not available"; a ratio shows numerator/denominator and an
+  // average or hours figure shows its unit. Never throws, so one bad number
+  // leaves the rest of the card intact.
+  function fmtStageNumber(n) {
+    if (!n || n.value == null) return NOT_AVAILABLE;
+    switch (n.unit) {
+      case "share": {
+        const pct = `${Math.round(Number(n.value) * 100)}%`;
+        return n.numerator != null && n.denominator != null
+          ? `${fmtInt(n.numerator)}/${fmtInt(n.denominator)} (${pct})`
+          : pct;
+      }
+      case "hours":
+        return fmtHours(n.value);
+      case "average":
+        return fmtNum(n.value);
+      default:
+        return fmtInt(n.value);
+    }
+  }
+
+  function stageNumberAt(stages, key) {
+    let cur = stages;
+    for (const part of key.split(".")) {
+      if (cur == null) return undefined;
+      cur = cur[part];
+    }
+    return cur;
+  }
+
+  function updateStages(res) {
+    if (!res || res.error || !res.stages) {
+      throw new Error(String(res?.error ?? "no data"));
+    }
+    for (const el of document.querySelectorAll("[data-stage-value]")) {
+      const n = stageNumberAt(res.stages, el.dataset.stageValue);
+      el.textContent = fmtStageNumber(n);
+      if (n?.note) el.title = n.note;
+      else el.removeAttribute("title");
+    }
+  }
+
+  // One array of cell texts per reviewer row. A null findingsPerPass or ratio
+  // (a reviewer that returned nothing) and ranWhenConfigured read "not
+  // available"; share upheld is shown as survived/returned.
+  function buildReviewerRows(reviewers) {
+    return (reviewers ?? []).map((r) => [
+      r.reviewerType,
+      r.findingsPerPass == null ? NOT_AVAILABLE : fmtNum(r.findingsPerPass),
+      r.shareUpheld?.ratio == null
+        ? NOT_AVAILABLE
+        : `${fmtInt(r.shareUpheld.survived)}/${fmtInt(r.shareUpheld.returned)}`,
+      fmtInt(r.caughtAlone),
+      fmtInt(r.alsoRaised),
+      r.ranWhenConfigured?.available
+        ? fmtInt(r.ranWhenConfigured.value)
+        : NOT_AVAILABLE,
+    ]);
+  }
+
+  const ADHERENCE_COMMANDS = ["dev-task", "review", "patch"];
+
+  // One model per command, always in the fixed order. The rate is
+  // adherentRuns/runs; a command with no runs reads "not available". Rows are
+  // step, title, proof, followed, skipped, unmeasured. No skip reasons (not
+  // recorded) and no run-list link (no run list exists to link to).
+  function buildAdherenceModel(data) {
+    return ADHERENCE_COMMANDS.map((command) => {
+      const c = (data?.commands ?? []).find((x) => x.command === command);
+      const runs = c?.runs ?? 0;
+      return {
+        command,
+        rate:
+          runs === 0
+            ? NOT_AVAILABLE
+            : fmtPlanRate({ pass: c.adherentRuns ?? 0, known: runs }),
+        truncated: c?.truncated === true,
+        notJudged: c?.notJudgedRuns ?? 0,
+        rows: runs === 0
+          ? []
+          : (c.steps ?? []).map((s) => [
+              String(s.stepNumber),
+              s.title,
+              s.proofKind,
+              fmtInt(s.followed),
+              fmtInt(s.skipped),
+              fmtInt(s.unmeasured),
+            ]),
+      };
+    });
+  }
+
+  function updateAdherence(data) {
+    for (const m of buildAdherenceModel(data)) {
+      const rate = document.getElementById(`adherence-${m.command}-rate`);
+      const tbody = document.getElementById(`adherence-${m.command}-tbody`);
+      const empty = document.getElementById(`adherence-${m.command}-empty`);
+      const table = document.getElementById(`adherence-${m.command}-table`);
+      const note = document.getElementById(`adherence-${m.command}-truncated`);
+      if (!tbody) continue;
+      if (rate) rate.textContent = m.rate;
+      if (note) note.style.display = m.truncated ? "" : "none";
+      const notJudged = document.getElementById(
+        `adherence-${m.command}-notjudged`,
+      );
+      if (notJudged) {
+        notJudged.textContent =
+          m.notJudged > 0
+            ? `${fmtInt(m.notJudged)} ${m.notJudged === 1 ? "run" : "runs"} not judged: run did not finish, or the reviewer list at the time is not known`
+            : "";
+        notJudged.style.display = m.notJudged > 0 ? "" : "none";
+      }
+      if (table) table.style.display = m.rows.length === 0 ? "none" : "";
+      if (empty) empty.style.display = m.rows.length === 0 ? "" : "none";
+      tbody.innerHTML = "";
+      for (const cells of m.rows) {
+        const tr = document.createElement("tr");
+        for (const text of cells) {
+          const td = document.createElement("td");
+          td.textContent = text;
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+    }
+  }
+
+  function updateReviewers(reviewers) {
+    const tbody = document.getElementById("reviewers-tbody");
+    const emptyMsg = document.getElementById("reviewers-empty");
+    const content = document.getElementById("reviewers-content");
+    if (!tbody) return;
+    tbody.innerHTML = "";
+    const rows = buildReviewerRows(reviewers);
+    if (content) content.style.display = rows.length === 0 ? "none" : "";
+    if (emptyMsg) emptyMsg.style.display = rows.length === 0 ? "" : "none";
+    for (const cells of rows) {
+      const tr = document.createElement("tr");
+      cells.forEach((text, i) => {
+        const td = document.createElement("td");
+        td.textContent = text;
+        if (i === 0) td.className = "features-prefix";
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    }
+  }
+
   function updateFeatures(features) {
     const tbody = document.getElementById("features-tbody");
     const emptyMsg = document.getElementById("features-empty");
@@ -864,8 +1181,9 @@
         },
         {
           text:
-            f.reviewShipItRate !== null && f.reviewShipItRate !== undefined
-              ? fmtPct(f.reviewShipItRate)
+            f.cleanFirstReviewRate !== null &&
+            f.cleanFirstReviewRate !== undefined
+              ? `${fmtPct(f.cleanFirstReviewRate)} (${fmtInt(f.cleanFirstReviewClean)} of ${fmtInt(f.cleanFirstReviewTotal)})`
               : "--",
         },
       ];
@@ -877,224 +1195,6 @@
       }
       return tr;
     });
-  }
-
-  // ─── Update Token Usage ──────────────────────────────────────────────────
-
-  function updateTokens(res) {
-    const $ = (id) => document.getElementById(id);
-    // Read-only/public dashboard omits the token-usage section entirely, so its
-    // elements don't exist — skip rather than crash on a null textContent set.
-    if (!$("token-input")) return;
-    if (!res || res.error || !res.data) {
-      $("token-input").textContent = "--";
-      $("token-output").textContent = "--";
-      $("token-cache").textContent = "--";
-      $("token-cost").textContent = "$0.00";
-      return;
-    }
-    const {
-      totals,
-      byAgent,
-      byAgentCron,
-      byAgentCronModel,
-      byAgentSessionType,
-    } = res.data;
-    $("token-input").textContent = fmtTokens(totals.input);
-    $("token-output").textContent = fmtTokens(totals.output);
-    $("token-cache").textContent = fmtTokens(
-      (totals.cacheRead || 0) + (totals.cacheCreation || 0),
-    );
-    $("token-cost").textContent = fmtCost(totals.cost);
-
-    const agentTbody = $("token-agent-tbody");
-    const agentEmpty = $("token-agent-empty");
-    if (agentTbody) {
-      agentTbody.innerHTML = "";
-      if (!byAgent || byAgent.length === 0) {
-        if (agentEmpty) agentEmpty.style.display = "";
-      } else {
-        if (agentEmpty) agentEmpty.style.display = "none";
-        for (const agent of byAgent) {
-          const agentCronRows = (byAgentCron || []).filter(
-            (r) => r.agentId === agent.agentId,
-          );
-          const agentSessionRows = (byAgentSessionType || []).filter(
-            (r) => r.agentId === agent.agentId,
-          );
-
-          const cronTotal = agentCronRows.reduce(
-            (sum, r) => sum + (r.total || 0),
-            0,
-          );
-          let dmTotal;
-          if (agentSessionRows.length > 0) {
-            dmTotal = agentSessionRows
-              .filter((r) => r.sessionType !== "cron")
-              .reduce((sum, r) => sum + (r.total || 0), 0);
-          } else {
-            dmTotal = (agent.total || 0) - cronTotal;
-          }
-
-          const agentLabel = agent.agentName ?? agent.agentId.slice(0, 8);
-
-          // Agent header row
-          const headerTr = document.createElement("tr");
-          headerTr.className = "agent-header-row";
-          const cells = [
-            agentLabel,
-            fmtTokens(cronTotal),
-            fmtTokens(dmTotal),
-            fmtTokens(agent.total),
-            fmtCost(agent.cost),
-          ];
-          for (const text of cells) {
-            const td = document.createElement("td");
-            td.textContent = text;
-            headerTr.appendChild(td);
-          }
-          agentTbody.appendChild(headerTr);
-
-          // Cron sub-rows. byAgentCron is grouped by (agentId, cronId, phase)
-          // server-side: a legacy (no-phase) cron yields exactly one row here,
-          // identical to before WL-3.5; a phase-tagged cron (e.g. the unified
-          // shipwright-loop) yields one row per phase, so the per-phase
-          // breakdown falls out of this same loop with no extra grouping.
-          for (const cronRow of agentCronRows) {
-            const tr = document.createElement("tr");
-            tr.className = "agent-cron-row";
-            const cronLabel = cronRow.phase
-              ? `› ${cronRow.cronName} — ${cronRow.phase}`
-              : `› ${cronRow.cronName}`;
-            const cronCells = [
-              cronLabel,
-              fmtTokens(cronRow.total),
-              "--",
-              fmtTokens(cronRow.total),
-              fmtCost(cronRow.cost),
-            ];
-            for (const text of cronCells) {
-              const td = document.createElement("td");
-              td.textContent = text;
-              tr.appendChild(td);
-            }
-            agentTbody.appendChild(tr);
-
-            // Model sub-rows nested under this cron (+ phase) sub-row. Both
-            // byAgentCronModel and byAgentCron are mapped through
-            // cronDisplayNameMap in api.ts before reaching the client, so
-            // comparing cronName here is safe — keep both sides mapped
-            // consistently if this logic changes. Phase must also match so a
-            // phase-tagged cron's model rows aren't double-counted under
-            // every one of its phase sub-rows.
-            const cronModelRows = (byAgentCronModel || []).filter(
-              (r) =>
-                r.agentId === agent.agentId &&
-                r.cronName === cronRow.cronName &&
-                (r.phase ?? null) === (cronRow.phase ?? null),
-            );
-            for (const modelRow of cronModelRows) {
-              const modelTr = document.createElement("tr");
-              modelTr.className = "agent-cron-model-row";
-              const modelCells = [
-                `  ◦ ${modelRow.model}`,
-                "--",
-                "--",
-                fmtTokens(modelRow.total),
-                fmtCost(modelRow.cost),
-              ];
-              for (const text of modelCells) {
-                const td = document.createElement("td");
-                td.textContent = text;
-                modelTr.appendChild(td);
-              }
-              agentTbody.appendChild(modelTr);
-            }
-          }
-        }
-      }
-    }
-  }
-
-  // ─── Update Cost Efficiency ──────────────────────────────────────────────
-
-  function updateCostEfficiency(res) {
-    const $ = (id) => document.getElementById(id);
-    // Read-only/public dashboard renders this section; authenticated page does not.
-    if (!$("cost-efficiency-section")) return;
-
-    const data = res && !res.error ? res.data : null;
-    const emptyEl = $("ce-empty");
-    const limitedEl = $("ce-limited");
-
-    if (!data || data.runsWithCostData === 0) {
-      if (emptyEl) emptyEl.style.display = "";
-      if ($("ce-routed")) $("ce-routed").textContent = "--";
-      if ($("ce-opus")) $("ce-opus").textContent = "--";
-      if ($("ce-savings-text")) $("ce-savings-text").textContent = "--";
-      return;
-    }
-
-    if (emptyEl) emptyEl.style.display = "none";
-
-    const fleet = data.fleet;
-    const smallN = data.runsWithCostData > 0 && data.runsWithCostData < 3;
-
-    // Routed/Opus KPIs
-    if ($("ce-routed"))
-      $("ce-routed").textContent = smallN ? "--" : fmtCost(fleet.routedUsd);
-    if ($("ce-opus"))
-      $("ce-opus").textContent = smallN
-        ? "--"
-        : fmtCost(fleet.counterfactualOpusUsd);
-
-    // Savings line
-    if ($("ce-savings-text")) {
-      if (
-        smallN &&
-        fleet.savingsPct !== null &&
-        fleet.savingsPct !== undefined
-      ) {
-        $("ce-savings-text").textContent =
-          `${Math.round(fleet.savingsPct)}% saved`;
-        if (limitedEl) limitedEl.style.display = "";
-      } else if (
-        !smallN &&
-        fleet.savingsUsd !== null &&
-        fleet.savingsPct !== null
-      ) {
-        $("ce-savings-text").textContent =
-          `${fmtCost(fleet.savingsUsd)} saved · ${Math.round(fleet.savingsPct)}%`;
-        if (limitedEl) limitedEl.style.display = "none";
-      } else {
-        $("ce-savings-text").textContent = "--";
-      }
-    }
-
-    // Model-mix bar: classify by modelFamily
-    const byModel = fleet.byModel || [];
-    let haikuUsd = 0;
-    let sonnetUsd = 0;
-    let opusUsd = 0;
-    for (const m of byModel) {
-      const mf = m.modelFamily || "";
-      if (mf.includes("haiku")) haikuUsd += m.routedUsd;
-      else if (mf.includes("opus")) opusUsd += m.routedUsd;
-      else sonnetUsd += m.routedUsd;
-    }
-    const total = haikuUsd + sonnetUsd + opusUsd || 1;
-    const pct = (v) => `${Math.round((v / total) * 100)}%`;
-
-    if ($("ce-bar-haiku")) $("ce-bar-haiku").style.flexBasis = pct(haikuUsd);
-    if ($("ce-bar-sonnet")) $("ce-bar-sonnet").style.flexBasis = pct(sonnetUsd);
-    if ($("ce-bar-opus")) $("ce-bar-opus").style.flexBasis = pct(opusUsd);
-
-    if ($("ce-legend-haiku"))
-      $("ce-legend-haiku").textContent = `Haiku ${pct(haikuUsd)}`;
-    if ($("ce-legend-sonnet"))
-      $("ce-legend-sonnet").textContent = `Sonnet ${pct(sonnetUsd)}`;
-    if ($("ce-legend-opus"))
-      $("ce-legend-opus").textContent = `Opus ${pct(opusUsd)}`;
   }
 
   // ─── Update Merged PRs by Repo ───────────────────────────────────────────
@@ -1552,180 +1652,471 @@
     });
   }
 
-  // ─── Readiness by Repo (RDY-5.1) ─────────────────────────────────────────
+  // ─── Readiness by Repo (RDY-5.1, RDY-15.3) ───────────────────────────────
 
-  // "N% of repos at Level 3+" plus the count of repos behind it.
-  function fmtReadinessHeadline(summary) {
-    const n = summary.repoCount ?? 0;
-    const count = `${n} ${n === 1 ? "repo" : "repos"}`;
-    const pct = summary.percentAtOrAboveFloor;
-    if (pct === null || pct === undefined) {
-      return { headline: "No up-to-date repos scored", count };
+  const READINESS_DOCS_URL = "https://shipwrightharness.com/docs/system-crons/";
+  const READINESS_MAX_LEVEL = 5;
+
+  // The level-change window follows the page's date range (1, 7, 30 or 90
+  // days); a custom range falls back to the API default of 30.
+  function readinessWindowDays(range) {
+    if (range === "today") return 1;
+    if (range === "7d") return 7;
+    if (range === "30d") return 30;
+    if (range === "90d") return 90;
+    return 30;
+  }
+
+  function readinessDocsHref(cron, level) {
+    const n = Math.min(Math.max(level, 1), READINESS_MAX_LEVEL);
+    return `${READINESS_DOCS_URL}#${cron}-level-${n}`;
+  }
+
+  function readinessAdminHref(adminBase, path) {
+    return `${String(adminBase ?? "").replace(/\/+$/, "")}${path}`;
+  }
+
+  // Exactly one status per owning cron, derived from the summary's inputs:
+  // { status, label, href } where href is null for text-only statuses.
+  function deriveCronStatus(c, opts = {}) {
+    const base = opts.adminBase || "";
+    const sessionHref = c.session
+      ? readinessAdminHref(
+          base,
+          `/admin/sessions/${encodeURIComponent(c.session)}`,
+        )
+      : null;
+    if (c.cronOff) {
+      if (!opts.isAdmin) {
+        return {
+          status: "cron-off",
+          label: `${c.cron} is not enabled for this repo; ask an admin`,
+          href: null,
+        };
+      }
+      return {
+        status: "cron-off",
+        label:
+          c.cronOff === "out_of_scope"
+            ? `Add this repo to ${c.cron}`
+            : `Enable ${c.cron}`,
+        href: base
+          ? readinessAdminHref(
+              base,
+              `/admin/settings/system-crons?cron=${encodeURIComponent(c.cron)}`,
+            )
+          : null,
+      };
     }
-    return { headline: `${pct}% of repos at Level 3+`, count };
-  }
-
-  // Lowest level first, ties by id. Returns a copy.
-  function sortFailingChecks(checks) {
-    return [...(checks || [])].sort(
-      (a, b) => a.level - b.level || String(a.id).localeCompare(String(b.id)),
-    );
-  }
-
-  function fmtFailingCheck(check) {
-    const noOwner = check.ownerRunning === false;
+    if (!c.failingAtNextLevel) {
+      return {
+        status: "passing",
+        label: "Passing",
+        href: readinessDocsHref(c.cron, c.level + 1),
+      };
+    }
+    if ((c.waitingTasks ?? 0) > 0) {
+      return { status: "waiting", label: "Waiting on you", href: sessionHref };
+    }
+    if ((c.openTasks ?? 0) > 0) {
+      return { status: "in-progress", label: "In progress", href: sessionHref };
+    }
     return {
-      id: check.id,
-      level: check.level,
-      ownerText: noOwner ? `${check.owner} not running` : check.owner,
-      noOwner,
+      status: "not-started",
+      label: "Not started",
+      href: readinessDocsHref(c.cron, c.level + 1),
     };
   }
 
-  function buildReadinessRows(repos) {
-    return (repos || []).map((r) => ({
-      repo: r.repo,
-      level: r.level,
-      stale: r.stale === true,
-      checks: sortFailingChecks(r.failingChecks).map(fmtFailingCheck),
-    }));
+  function fmtLevelChange(change) {
+    if (change === null || change === undefined) return null;
+    if (change > 0) return { dir: "up", text: `+${change}` };
+    if (change < 0) return { dir: "down", text: String(change) };
+    return { dir: "flat", text: "0" };
   }
 
-  // Weekly points, oldest first; weeks with no scored repo stay null (gap).
-  function buildReadinessTrend(trend) {
-    const points = trend || [];
+  // One row per listed repo, highest level first. A fresh repo with no owning
+  // cron enabled for it is not listed; a stale repo (no cron data) is.
+  function buildReadinessRows(repos, opts = {}) {
+    return (repos || [])
+      .filter((r) => r.stale === true || r.anyOwnerRunning === true)
+      .map((r) => ({
+        repo: r.repo,
+        level: r.level,
+        barPct: Math.round((r.level / READINESS_MAX_LEVEL) * 100),
+        stale: r.stale === true,
+        arrow: fmtLevelChange(r.levelChange),
+        failingChecks: r.failingChecks || [],
+        crons: (r.crons || []).map((c) => ({
+          cron: c.cron,
+          level: c.level,
+          status: deriveCronStatus(c, opts),
+        })),
+      }))
+      .sort((a, b) => b.level - a.level || a.repo.localeCompare(b.repo));
+  }
+
+  // The checks blocking a repo's next level (level + 1), or every failing
+  // check when `showAll` is set (RDY-15.4).
+  function filterReadinessBlockers(failingChecks, repoLevel, showAll) {
+    const checks = failingChecks || [];
+    if (showAll) return checks.slice();
+    return checks.filter((c) => c.level === repoLevel + 1);
+  }
+
+  // Popover content for a cron-by-level cell from the catalogue (RDY-15.4).
+  // A Level 0 cell describes Level 1, the level it is working towards. Null
+  // when the catalogue or the matching description is unavailable. The docs
+  // link uses the catalogue anchor when it has the `<cron>-level-<n>` format.
+  function buildLevelPopoverContent(catalogue, cron, level) {
+    const owner = (catalogue?.owners ?? []).find((o) => o.id === cron);
+    const n = Math.min(Math.max(level, 1), READINESS_MAX_LEVEL);
+    const entry = (owner?.levels ?? []).find((l) => l.level === n);
+    if (!entry || !entry.description) return null;
+    const anchor =
+      entry.docsAnchor === `${cron}-level-${n}`
+        ? `${READINESS_DOCS_URL}#${entry.docsAnchor}`
+        : readinessDocsHref(cron, n);
     return {
-      labels: points.map((p) => String(p.weekStart).slice(0, 10)),
-      data: points.map((p) => p.percentAtOrAboveFloor ?? null),
+      cron,
+      level: n,
+      description: entry.description,
+      href: anchor,
     };
   }
 
-  function destroyReadinessChart() {
-    if (readinessTrendChart) {
-      readinessTrendChart.destroy();
-      readinessTrendChart = window.readinessTrendChart = null;
+  // One shared popover for the section: a button trigger opens it, Escape or
+  // an outside click closes it and returns focus to the trigger.
+  let readinessPopover = null;
+  let readinessPopoverTrigger = null;
+
+  function closeReadinessPopover(restoreFocus) {
+    if (!readinessPopover || readinessPopover.hidden) return;
+    readinessPopover.hidden = true;
+    const trigger = readinessPopoverTrigger;
+    readinessPopoverTrigger = null;
+    if (trigger) {
+      trigger.setAttribute("aria-expanded", "false");
+      if (restoreFocus) trigger.focus();
     }
   }
 
-  function renderReadinessTable(repos) {
-    const tbody = document.getElementById("readiness-tbody");
-    if (!tbody) return;
-    tbody.innerHTML = "";
-    pageTableRows(tbody, buildReadinessRows(repos), (row) => {
-      const tr = document.createElement("tr");
-      tr.dataset.repo = row.repo;
-      if (row.stale) tr.classList.add("coverage-row-stale");
-      const repoTd = document.createElement("td");
-      repoTd.textContent = row.repo;
-      tr.appendChild(repoTd);
-      const levelTd = document.createElement("td");
-      levelTd.textContent = `L${row.level}`;
-      if (row.stale) {
-        const badge = document.createElement("span");
-        badge.className = "coverage-stale-badge";
-        badge.textContent = "stale";
-        badge.title = "Last scored more than 7 days ago";
-        levelTd.appendChild(badge);
-      }
-      tr.appendChild(levelTd);
-      const checksTd = document.createElement("td");
-      if (row.checks.length === 0) {
-        checksTd.textContent = "—";
-      }
-      for (const c of row.checks) {
-        const line = document.createElement("span");
-        line.className = "readiness-check";
-        line.dataset.check = c.id;
-        line.append(`${c.id} (L${c.level}) · `);
-        const owner = document.createElement("span");
-        owner.className = c.noOwner ? "readiness-no-owner" : "readiness-owner";
-        owner.textContent = c.ownerText;
-        line.appendChild(owner);
-        checksTd.appendChild(line);
-      }
-      tr.appendChild(checksTd);
-      return tr;
+  function ensureReadinessPopover() {
+    if (readinessPopover) return readinessPopover;
+    const pop = document.createElement("div");
+    pop.id = "readiness-popover";
+    pop.className = "readiness-popover";
+    pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", "Level description");
+    pop.hidden = true;
+    document.body.appendChild(pop);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeReadinessPopover(true);
     });
+    document.addEventListener("click", (e) => {
+      if (!readinessPopover || readinessPopover.hidden) return;
+      if (readinessPopover.contains(e.target)) return;
+      if (readinessPopoverTrigger?.contains(e.target)) return;
+      closeReadinessPopover(false);
+    });
+    readinessPopover = pop;
+    return pop;
   }
 
-  function drawReadinessTrendChart(trend) {
-    const canvas = document.getElementById("readiness-trend-chart");
-    if (!canvas) return;
-    destroyReadinessChart();
-    const { labels, data } = buildReadinessTrend(trend);
-    const hasData = data.some((v) => v !== null);
-    if (canvas.parentElement) {
-      canvas.parentElement.style.display = hasData ? "" : "none";
+  function openReadinessPopover(trigger, content) {
+    const pop = ensureReadinessPopover();
+    closeReadinessPopover(false);
+    pop.innerHTML = "";
+    const title = document.createElement("p");
+    title.className = "readiness-popover-title";
+    title.textContent = `${content.cron} · Level ${content.level}`;
+    const text = document.createElement("p");
+    text.className = "readiness-popover-text";
+    text.textContent = content.description;
+    const link = document.createElement("a");
+    link.className = "readiness-popover-link";
+    link.href = content.href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "Learn more";
+    pop.append(title, text, link);
+    const rect = trigger.getBoundingClientRect();
+    pop.style.top = `${rect.bottom + window.scrollY + 4}px`;
+    pop.style.left = `${Math.max(8, rect.left + window.scrollX)}px`;
+    pop.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+    readinessPopoverTrigger = trigger;
+  }
+
+  let readinessCatalogue = null;
+  let readinessCataloguePromise = null;
+
+  // Loaded once per page; a failure leaves the cells without popovers and is
+  // retried on the next section load.
+  function loadReadinessCatalogue() {
+    if (readinessCatalogue) return Promise.resolve(readinessCatalogue);
+    if (!readinessCataloguePromise) {
+      readinessCataloguePromise = fetch(`${getApiBase()}/readiness/catalogue`)
+        .then(parseMetricsResponse)
+        .then((res) => {
+          readinessCatalogue = res?.data ?? null;
+          return readinessCatalogue;
+        })
+        .catch((err) => {
+          console.error("readiness catalogue failed to load:", err);
+          return null;
+        })
+        .finally(() => {
+          readinessCataloguePromise = null;
+        });
     }
-    if (!hasData) return;
-    const tickStyle = {
-      color: themeColor("--text-dim"),
-      font: { family: "'JetBrains Mono', monospace", size: 10 },
-    };
-    try {
-      readinessTrendChart = window.readinessTrendChart = new Chart(
-        canvas.getContext("2d"),
-        {
-          type: "line",
-          data: {
-            labels,
-            datasets: [
-              {
-                ...makeDataset(
-                  "% of repos at Level 3+",
-                  data,
-                  COVERAGE_COLORS[0],
-                ),
-                spanGaps: true,
-              },
-            ],
-          },
-          options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: { legend: { display: false } },
-            scales: {
-              x: {
-                ticks: { ...tickStyle, maxRotation: 45 },
-                grid: { color: themeColor("--surface-raised") },
-              },
-              y: {
-                min: 0,
-                max: 100,
-                ticks: tickStyle,
-                grid: { color: themeColor("--surface-raised") },
-              },
-            },
-          },
-        },
+    return readinessCataloguePromise;
+  }
+
+  // Turns each cron-by-level cell into a popover trigger; idempotent.
+  function attachLevelPopovers(root, catalogue) {
+    if (!root || !catalogue) return;
+    for (const cell of root.querySelectorAll(".readiness-cron-level")) {
+      if (cell.querySelector("button")) continue;
+      const cron = cell.dataset.cron;
+      const level = Number(cell.dataset.level);
+      const content = buildLevelPopoverContent(catalogue, cron, level);
+      if (!content) continue;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "readiness-level-trigger";
+      btn.setAttribute("aria-haspopup", "dialog");
+      btn.setAttribute("aria-expanded", "false");
+      btn.setAttribute("aria-label", `${cron} Level ${level}: what this means`);
+      btn.textContent = cell.textContent;
+      btn.addEventListener("click", () => {
+        if (readinessPopoverTrigger === btn) closeReadinessPopover(true);
+        else openReadinessPopover(btn, content);
+      });
+      cell.textContent = "";
+      cell.appendChild(btn);
+    }
+  }
+
+  // Collapsed-by-default table of failing checks for one repo (RDY-15.4).
+  function renderReadinessDetailTable(row) {
+    const details = document.createElement("details");
+    details.className = "readiness-detail";
+    const summary = document.createElement("summary");
+    summary.textContent = "Details";
+    details.appendChild(summary);
+    const body = document.createElement("div");
+    details.appendChild(body);
+
+    let showAll = false;
+    function paint() {
+      body.innerHTML = "";
+      if (row.failingChecks.length === 0) {
+        const ok = document.createElement("p");
+        ok.className = "readiness-detail-empty";
+        ok.textContent = "All checks passing";
+        body.appendChild(ok);
+        return;
+      }
+      const checks = filterReadinessBlockers(
+        row.failingChecks,
+        row.level,
+        showAll,
       );
-    } catch (_err) {
-      showError("Failed to render readiness trend chart");
+      const table = document.createElement("table");
+      table.className = "readiness-detail-table";
+      const head = document.createElement("tr");
+      for (const text of ["What's holding this repo back", "Reason"]) {
+        const th = document.createElement("th");
+        th.scope = "col";
+        th.textContent = text;
+        head.appendChild(th);
+      }
+      const thead = document.createElement("thead");
+      thead.appendChild(head);
+      const tbody = document.createElement("tbody");
+      for (const c of checks) {
+        const tr = document.createElement("tr");
+        tr.dataset.check = c.id;
+        const title = document.createElement("td");
+        title.textContent = c.title;
+        const reason = document.createElement("td");
+        reason.className = "readiness-detail-reason";
+        reason.textContent = c.reason || "No reason recorded";
+        tr.append(title, reason);
+        tbody.appendChild(tr);
+      }
+      table.append(thead, tbody);
+      if (checks.length === 0) {
+        const none = document.createElement("p");
+        none.className = "readiness-detail-empty";
+        none.textContent = "No checks are blocking the next level.";
+        body.appendChild(none);
+      } else {
+        body.appendChild(table);
+      }
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "readiness-show-all";
+      toggle.setAttribute("aria-pressed", String(showAll));
+      toggle.textContent = showAll ? "Show next level only" : "Show all";
+      toggle.addEventListener("click", () => {
+        showAll = !showAll;
+        paint();
+        body.querySelector(".readiness-show-all")?.focus();
+      });
+      body.appendChild(toggle);
     }
+    paint();
+    return details;
+  }
+
+  function statusNode(status) {
+    const node = document.createElement(status.href ? "a" : "span");
+    node.className = `readiness-status readiness-status--${status.status}`;
+    node.dataset.status = status.status;
+    node.textContent = status.label;
+    if (status.href) node.href = status.href;
+    return node;
+  }
+
+  function renderReadinessRow(row, windowDays) {
+    const item = document.createElement("div");
+    item.className = "readiness-repo";
+    item.dataset.repo = row.repo;
+    if (row.stale) item.classList.add("readiness-repo--stale");
+
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "readiness-repo-toggle";
+    toggle.setAttribute("aria-expanded", "false");
+    const name = document.createElement("span");
+    name.className = "readiness-repo-name";
+    name.textContent = row.repo;
+    const bar = document.createElement("span");
+    bar.className = "readiness-bar";
+    bar.setAttribute("role", "meter");
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", String(READINESS_MAX_LEVEL));
+    bar.setAttribute("aria-valuenow", String(row.level));
+    bar.setAttribute(
+      "aria-label",
+      `Level ${row.level} of ${READINESS_MAX_LEVEL}`,
+    );
+    const fill = document.createElement("span");
+    fill.className = "readiness-bar-fill";
+    fill.style.width = `${row.barPct}%`;
+    bar.appendChild(fill);
+    const level = document.createElement("span");
+    level.className = "readiness-level";
+    level.textContent = `L${row.level}`;
+    toggle.append(name, bar, level);
+    if (row.arrow) {
+      const arrow = document.createElement("span");
+      arrow.className = `readiness-arrow readiness-arrow--${row.arrow.dir}`;
+      arrow.dataset.dir = row.arrow.dir;
+      const glyph = { up: "▲", down: "▼", flat: "▬" }[row.arrow.dir];
+      arrow.textContent = `${glyph} ${row.arrow.text}`;
+      arrow.title = `Level change over the last ${windowDays} ${windowDays === 1 ? "day" : "days"}`;
+      toggle.appendChild(arrow);
+    }
+    if (row.stale) {
+      const badge = document.createElement("span");
+      badge.className = "coverage-stale-badge";
+      badge.textContent = "stale";
+      badge.title = "Last scored more than 7 days ago";
+      toggle.appendChild(badge);
+    }
+    item.appendChild(toggle);
+
+    const detail = document.createElement("div");
+    detail.className = "readiness-crons";
+    detail.hidden = true;
+    if (row.crons.length === 0) {
+      const none = document.createElement("p");
+      none.className = "readiness-crons-empty";
+      none.textContent =
+        "Not scored recently, so no per-cron status is available.";
+      detail.appendChild(none);
+    }
+    for (const c of row.crons) {
+      const line = document.createElement("div");
+      line.className = "readiness-cron-row";
+      line.dataset.cron = c.cron;
+      const cronName = document.createElement("span");
+      cronName.className = "readiness-cron-name";
+      cronName.textContent = c.cron;
+      const cronLevel = document.createElement("span");
+      cronLevel.className = "readiness-cron-level";
+      cronLevel.dataset.cron = c.cron;
+      cronLevel.dataset.level = String(c.level);
+      cronLevel.textContent = `L${c.level}`;
+      line.append(cronName, cronLevel, statusNode(c.status));
+      detail.appendChild(line);
+    }
+    detail.appendChild(renderReadinessDetailTable(row));
+    item.appendChild(detail);
+
+    toggle.addEventListener("click", () => {
+      const open = toggle.getAttribute("aria-expanded") === "true";
+      toggle.setAttribute("aria-expanded", open ? "false" : "true");
+      detail.hidden = open;
+    });
+    return item;
   }
 
   function updateReadiness(res) {
     const contentEl = document.getElementById("readiness-content");
     const emptyEl = document.getElementById("readiness-empty");
-    if (!contentEl) return;
+    const listEl = document.getElementById("readiness-list");
+    if (!contentEl || !listEl) return;
     const data = res && !res.error ? res.data : null;
-    const repos = data?.repos ?? [];
-    if (!data || repos.length === 0) {
+    const rows = buildReadinessRows(data?.repos ?? [], {
+      adminBase: window.__ADMIN_BASE__ || "",
+      isAdmin: window.__IS_ADMIN__ === true,
+    });
+    listEl.innerHTML = "";
+    if (rows.length === 0) {
       contentEl.style.display = "none";
       if (emptyEl) emptyEl.style.display = "";
-      destroyReadinessChart();
       return;
     }
     contentEl.style.display = "";
     if (emptyEl) emptyEl.style.display = "none";
-    const { headline, count } = fmtReadinessHeadline(data);
-    document.getElementById("readiness-headline").textContent = headline;
-    document.getElementById("readiness-count").textContent = count;
-    renderReadinessTable(repos);
-    drawReadinessTrendChart(data.trend);
+    const windowDays = data?.changeWindowDays ?? 30;
+    for (const row of rows)
+      listEl.appendChild(renderReadinessRow(row, windowDays));
+    // Popovers are an enhancement: the section is complete without them.
+    attachLevelPopovers(listEl, readinessCatalogue);
+    loadReadinessCatalogue().then((catalogue) => {
+      attachLevelPopovers(listEl, catalogue);
+    });
   }
 
-  function drawChart(rows) {
+  // The quality series of the trends chart (the throughput series belong to
+  // Operations): CI first pass, clean first review and simplify fixes.
+  function buildQualityTrendSeries(rows) {
+    if (!rows || rows.length === 0) return [];
+    return [
+      {
+        label: "CI first pass",
+        values: rows.map((r) => r.ciFirstPassCount || 0),
+        color: "#00cc88",
+      },
+      {
+        label: "Clean first review",
+        values: rows.map((r) => r.cleanFirstReviewClean || 0),
+        color: "#4488ff",
+      },
+      {
+        label: "Simplify fixes",
+        values: rows.map((r) => r.simplifyFixes || 0),
+        color: "#00ccaa",
+      },
+    ];
+  }
+
+  function drawChart(rows, qualityOnly = false) {
     const canvas = document.getElementById("trends-chart");
     if (!canvas) return;
 
@@ -1753,23 +2144,27 @@
         type: "line",
         data: {
           labels: rows.map((r) => r.period),
-          datasets: [
-            makeDataset(
-              "Tasks",
-              rows.map((r) => r.tasksCompleted),
-              "#00ccaa",
-            ),
-            makeDataset(
-              "CI Gates",
-              rows.map((r) => r.ciGates),
-              "#4488ff",
-            ),
-            makeDataset(
-              "CI Pass",
-              rows.map((r) => r.ciFirstPass || 0),
-              "#00cc88",
-            ),
-          ],
+          datasets: qualityOnly
+            ? buildQualityTrendSeries(rows).map((s) =>
+                makeDataset(s.label, s.values, s.color),
+              )
+            : [
+                makeDataset(
+                  "Tasks",
+                  rows.map((r) => r.tasksCompleted),
+                  "#00ccaa",
+                ),
+                makeDataset(
+                  "Tasks with a CI result",
+                  rows.map((r) => r.ciGates),
+                  "#4488ff",
+                ),
+                makeDataset(
+                  "CI Pass",
+                  rows.map((r) => r.ciFirstPass || 0),
+                  "#00cc88",
+                ),
+              ],
         },
         options: {
           responsive: true,
@@ -1807,110 +2202,6 @@
     }
   }
 
-  // ─── Token Trends Chart ───────────────────────────────────────────────────
-
-  function renderTokenTrendsChart(rows, series) {
-    const canvas = document.getElementById("token-trends-chart");
-    if (!canvas) return;
-
-    const ctx = canvas.getContext("2d");
-
-    if (tokenTrendsChart) {
-      tokenTrendsChart.destroy();
-      tokenTrendsChart = window.tokenTrendsChart = null;
-    }
-
-    if (!rows || rows.length === 0) {
-      ctx.font = "14px var(--mono)";
-      ctx.fillStyle = themeColor("--text-dim");
-      ctx.textAlign = "center";
-      ctx.fillText(
-        "No data for this period",
-        canvas.width / 2,
-        canvas.height / 2,
-      );
-      return;
-    }
-
-    const labels = rows.map((r) => r.date ?? "");
-    const SERIES_CONFIG = {
-      input: {
-        label: "Input",
-        color: "#00ccaa",
-        getValue: (r) => r.input ?? 0,
-      },
-      output: {
-        label: "Output",
-        color: "#4488ff",
-        getValue: (r) => r.output ?? 0,
-      },
-      total: {
-        label: "Total",
-        color: "#cc44aa",
-        getValue: (r) => r.total ?? (r.input ?? 0) + (r.output ?? 0),
-      },
-    };
-    const seriesKeys =
-      series === "all" ? ["input", "output", "total"] : [series];
-    const datasets = seriesKeys.map((key) => {
-      const { label, color, getValue } = SERIES_CONFIG[key];
-      return makeDataset(label, rows.map(getValue), color);
-    });
-
-    try {
-      tokenTrendsChart = window.tokenTrendsChart = new Chart(ctx, {
-        type: "line",
-        data: { labels, datasets },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: {
-              labels: {
-                color: themeColor("--text"),
-                font: { family: "'JetBrains Mono', monospace", size: 11 },
-                boxWidth: 12,
-              },
-            },
-          },
-          scales: {
-            x: {
-              ticks: {
-                color: themeColor("--text-dim"),
-                font: { family: "'JetBrains Mono', monospace", size: 10 },
-                maxRotation: 45,
-              },
-              grid: { color: themeColor("--surface-raised") },
-            },
-            y: {
-              ticks: {
-                color: themeColor("--text-dim"),
-                font: { family: "'JetBrains Mono', monospace", size: 10 },
-              },
-              grid: { color: themeColor("--surface-raised") },
-            },
-          },
-        },
-      });
-    } catch (_err) {
-      showError("Failed to render token trends chart");
-    }
-  }
-
-  function initTokenTrendsToggles() {
-    const group = document.querySelector(".token-trends-toggles");
-    if (!group) return;
-    group.addEventListener("click", (e) => {
-      const btn = e.target.closest(".token-series-btn");
-      if (!btn) return;
-      for (const b of group.querySelectorAll(".token-series-btn"))
-        b.classList.remove("active");
-      btn.classList.add("active");
-      activeTokenSeries = btn.dataset.tokenSeries;
-      renderTokenTrendsChart(lastTokensTrends, activeTokenSeries);
-    });
-  }
-
   // ─── Metric Registry ─────────────────────────────────────────────────────
 
   const METRIC_REGISTRY = {
@@ -1930,15 +2221,19 @@
       series: (r) => r.shipwrightPrsMerged,
       fmt: fmtInt,
     },
-    "review-ship-it": {
-      label: "Review SHIP IT Rate",
-      numerator: (r) => r.reviewsShipIt,
-      denominator: (r) => r.reviews,
+    "clean-first-review": {
+      label: "Clean first review",
+      numerator: (r) => r.cleanFirstReviewClean,
+      denominator: (r) => r.cleanFirstReviewTotal,
       fmt: fmtPct,
     },
-    "ci-gates": { label: "CI Gates", series: (r) => r.ciGates, fmt: fmtInt },
+    "ci-gates": {
+      label: "Tasks with a CI result",
+      series: (r) => r.ciGates,
+      fmt: fmtInt,
+    },
     "ci-first-pass-count": {
-      label: "CI First-Pass Count",
+      label: "CI First-Pass Tasks",
       series: (r) => r.ciFirstPassCount,
       fmt: fmtInt,
     },
@@ -1954,76 +2249,38 @@
     },
     "simplify-dry": {
       label: "Simplify: DRY",
-      series: (r) => r.simplifyAvgDry,
+      series: (r) => r.simplifyTotalDry,
       fmt: fmtNum,
     },
     "simplify-dead": {
       label: "Simplify: Dead Code",
-      series: (r) => r.simplifyAvgDeadCode,
+      series: (r) => r.simplifyTotalDeadCode,
       fmt: fmtNum,
     },
     "simplify-naming": {
       label: "Simplify: Naming",
-      series: (r) => r.simplifyAvgNaming,
+      series: (r) => r.simplifyTotalNaming,
       fmt: fmtNum,
     },
     "simplify-complexity": {
       label: "Simplify: Complexity",
-      series: (r) => r.simplifyAvgComplexity,
+      series: (r) => r.simplifyTotalComplexity,
       fmt: fmtNum,
     },
     "simplify-consistency": {
       label: "Simplify: Consistency",
-      series: (r) => r.simplifyAvgConsistency,
+      series: (r) => r.simplifyTotalConsistency,
       fmt: fmtNum,
     },
-    "reviews-total": {
-      label: "Total Reviews",
-      series: (r) => r.reviews,
-      fmt: fmtInt,
-    },
-    "reviews-ship-it": {
-      label: "Reviews SHIP IT",
-      series: (r) => r.reviewsShipIt,
-      fmt: fmtInt,
-    },
-    "avg-actual-hours": {
-      label: "Avg Actual Hours",
-      series: (r) => r.avgActualHours,
+    "cycle-time": {
+      label: "Cycle time (start to merge)",
+      series: (r) => r.avgCycleTimeHours,
       fmt: fmtHours,
     },
     "avg-estimated-hours": {
       label: "Avg Estimated Hours",
       series: (r) => r.avgEstimatedHours,
       fmt: fmtHours,
-    },
-    "avg-retries": {
-      label: "Avg Retries",
-      series: (r) => r.avgRetries,
-      fmt: fmtNum,
-    },
-    "avg-files-changed": {
-      label: "Avg Files Changed",
-      series: (r) => r.avgFilesChanged,
-      fmt: fmtNum,
-    },
-    "token-input": {
-      label: "Input Tokens",
-      source: "tokens",
-      series: (r) => r.input,
-      fmt: fmtTokens,
-    },
-    "token-output": {
-      label: "Output Tokens",
-      source: "tokens",
-      series: (r) => r.output,
-      fmt: fmtTokens,
-    },
-    "token-cache": {
-      label: "Cache Tokens",
-      source: "tokens",
-      series: (r) => (r.cacheRead || 0) + (r.cacheCreation || 0),
-      fmt: fmtTokens,
     },
   };
 
@@ -2032,7 +2289,7 @@
   function getSeriesData(metricKey) {
     const entry = METRIC_REGISTRY[metricKey];
     if (!entry) return { labels: [], data: [] };
-    const rows = entry.source === "tokens" ? lastTokensTrends : lastTrendsRows;
+    const rows = lastTrendsRows;
     const labels = rows.map((r) => r.period ?? r.date ?? "");
     let data;
     if (entry.numerator && entry.denominator) {
@@ -2175,17 +2432,113 @@
     return a;
   }
 
+  // Outcome segments, in bar order. Colour comes from palette classes in
+  // styles.css; the label and count are always rendered as text too.
+  const OUTCOME_SEGMENTS = [
+    ["shipped", "Shipped"],
+    ["inFlight", "In flight"],
+    ["stuck", "Stuck"],
+    ["failed", "Failed"],
+    ["noOp", "No-op"],
+    ["pending", "Pending"],
+  ];
+
+  /** Pure: one segment per outcome with its count and share (0-100) of the cron's tasks. */
+  function buildOutcomeSegments(buckets) {
+    const counts = OUTCOME_SEGMENTS.map(([key]) => buckets?.[key]?.count ?? 0);
+    const total = counts.reduce((a, n) => a + n, 0);
+    return OUTCOME_SEGMENTS.map(([key, label], i) => ({
+      key,
+      label,
+      count: counts[i],
+      pct: total > 0 ? (counts[i] / total) * 100 : 0,
+      filter: buckets?.[key]?.filter,
+    }));
+  }
+
+  /** Pure: the repo-health line naming repos with merged PRs and no coverage. */
+  function buildNoCoverageLine(repos) {
+    if (!Array.isArray(repos) || repos.length === 0) return "";
+    return `No coverage reported for repos with merged PRs in range: ${repos.join(", ")}`;
+  }
+
+  function updateNoCoverage(data) {
+    const el = document.getElementById("no-coverage-line");
+    if (!el) return;
+    const text = buildNoCoverageLine(data?.noCoverageRepos);
+    el.textContent = text;
+    el.style.display = text ? "" : "none";
+  }
+
+  function renderOutcomeBar(buckets) {
+    const segs = buildOutcomeSegments(buckets);
+    const wrap = document.createElement("div");
+    wrap.className = "outcome-cell";
+    const bar = document.createElement("div");
+    bar.className = "outcome-bar";
+    bar.setAttribute("role", "img");
+    bar.setAttribute(
+      "aria-label",
+      segs.map((s) => `${s.label} ${s.count}`).join(", "),
+    );
+    for (const s of segs) {
+      if (s.count === 0) continue;
+      const seg = document.createElement("span");
+      seg.className = `outcome-seg outcome-seg-${s.key}`;
+      seg.dataset.segment = s.key;
+      seg.style.width = `${s.pct}%`;
+      seg.title = `${s.label}: ${s.count}`;
+      bar.appendChild(seg);
+    }
+    wrap.appendChild(bar);
+    const legend = document.createElement("ul");
+    legend.className = "outcome-legend";
+    for (const s of segs) {
+      const li = document.createElement("li");
+      li.dataset.segment = s.key;
+      const swatch = document.createElement("span");
+      swatch.className = `outcome-swatch outcome-seg-${s.key}`;
+      swatch.setAttribute("aria-hidden", "true");
+      li.appendChild(swatch);
+      li.appendChild(document.createTextNode(`${s.label} ${s.count}`));
+      legend.appendChild(li);
+    }
+    wrap.appendChild(legend);
+    return wrap;
+  }
+
   function renderSystemCronsTable(crons) {
     const tbody = document.getElementById("system-crons-tbody");
     if (!tbody) return;
     tbody.innerHTML = "";
+    // Crons are per account; label each row with its account only when the
+    // rows span more than one (a single account would just be noise).
+    const multiAccount =
+      new Set(crons.map((c) => c.accountId).filter(Boolean)).size > 1;
     pageTableRows(tbody, crons, (c) => {
       const tr = document.createElement("tr");
       tr.dataset.cron = c.id;
+      if (c.accountId) tr.dataset.account = c.accountId;
       const nameTd = document.createElement("td");
       nameTd.textContent = c.name || c.id;
       if (!c.enabled) nameTd.title = "disabled";
+      if (multiAccount && c.accountId) {
+        const acct = document.createElement("span");
+        acct.className = "stat-label";
+        acct.dataset.field = "account";
+        acct.textContent = ` (${c.accountId})`;
+        nameTd.appendChild(acct);
+      }
       tr.appendChild(nameTd);
+
+      for (const [label, fc, field] of [
+        ["Fired", c.fires, "fired"],
+        ["Tasks created", c.tasksCreated, "tasksCreated"],
+      ]) {
+        const td = document.createElement("td");
+        td.appendChild(countLink(label, fc, "stat-value", field));
+        tr.appendChild(td);
+      }
 
       const lead = document.createElement("td");
       lead.appendChild(
@@ -2231,6 +2584,11 @@
         other.appendChild(countLink(label, c.buckets[key], "stat-label", key));
       });
       tr.appendChild(other);
+
+      const outcome = document.createElement("td");
+      outcome.className = "outcome-col";
+      outcome.appendChild(renderOutcomeBar(c.buckets));
+      tr.appendChild(outcome);
       return tr;
     });
   }
@@ -2260,15 +2618,364 @@
     renderSystemCronsTable(res.crons);
   }
 
+  // ─── Back to the plan (Quality tab) ───────────────────────────────────────
+
+  // A rate always shows its numerator and denominator; the percentage is an
+  // addition, never a replacement. No known verdicts reads "0/0".
+  function fmtPlanRate(rate) {
+    const pass = rate?.pass ?? 0;
+    const known = rate?.known ?? 0;
+    if (known === 0) return `${pass}/${known}`;
+    return `${pass}/${known} (${Math.round((pass / known) * 100)}%)`;
+  }
+
+  // Row models for the by-complexity and by-model tables. `none` labels the
+  // group of tasks that carry no value for the key.
+  function buildPlanOutcomeRows(groups, none) {
+    return (groups ?? []).map((g) => ({
+      label: g.key == null ? none : String(g.key),
+      cells: [
+        String(g.tasks ?? 0),
+        fmtPlanRate(g.commits),
+        fmtPlanRate(g.ci),
+        fmtPlanRate(g.review),
+        fmtPlanRate(g.overall),
+      ],
+    }));
+  }
+
+  // Edited after planning as edited out of the plan's tasks; a missing share
+  // (no summary, or its call failed) reads "not available".
+  function fmtEditedShare(share) {
+    if (!share) return "not available";
+    return `${share.edited ?? 0}/${share.tasks ?? 0}`;
+  }
+
+  // Row models for the plans table. A plan with no stamp is labelled
+  // "unstamped" and its missing stamp fields read "--".
+  function buildPlanRows(plans) {
+    return (plans ?? []).map((p) => {
+      const stamped = p.stamped !== false;
+      return {
+        unstamped: !stamped,
+        label: p.session || p.planDocumentId,
+        cells: [
+          p.pluginVersion || "--",
+          p.model || "--",
+          p.ranBy || "--",
+          String(p.tasks ?? 0),
+          fmtPlanRate(p.perfect),
+          fmtEditedShare(p.editedAfterPlanning),
+        ],
+      };
+    });
+  }
+
+  function fillPlanTable(tbodyId, rows) {
+    const tbody = document.getElementById(tbodyId);
+    if (!tbody) return;
+    tbody.innerHTML = "";
+    for (const row of rows) {
+      const tr = document.createElement("tr");
+      if (row.unstamped) tr.dataset.unstamped = "true";
+      const head = document.createElement("td");
+      head.textContent = row.label;
+      if (row.unstamped) {
+        const badge = document.createElement("span");
+        badge.className = "stat-label";
+        badge.dataset.field = "unstamped";
+        badge.textContent = " (unstamped)";
+        head.appendChild(badge);
+      }
+      tr.appendChild(head);
+      for (const text of row.cells) {
+        const td = document.createElement("td");
+        td.textContent = text;
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+  }
+
+  function updatePlan(res) {
+    if (!res || res.error) {
+      // Surfaces through the section's error state ("not available").
+      throw new Error(String(res?.error ?? "no data"));
+    }
+    fillPlanTable(
+      "plan-complexity-tbody",
+      buildPlanOutcomeRows(res.byComplexity, "None set"),
+    );
+    fillPlanTable(
+      "plan-model-tbody",
+      buildPlanOutcomeRows(res.byModel, "None set"),
+    );
+    const plans = buildPlanRows(res.plans);
+    fillPlanTable("plan-plans-tbody", plans);
+    const empty = document.getElementById("plan-plans-empty");
+    if (empty) empty.style.display = plans.length === 0 ? "" : "none";
+  }
+
+  // ─── Perfect PR ──────────────────────────────────────────────────────────
+
+  const PERFECT_PR_PARTS = [
+    ["commits", "Commits"],
+    ["ci", "CI"],
+    ["review", "Review"],
+  ];
+
+  // Pure: every figure as text. Rates show numerator and denominator (the
+  // percentage is an addition); unknown is its own column, never in the rate.
+  function buildPerfectPrFigures(data) {
+    const h = data?.headline;
+    return {
+      headline: fmtPlanRate({ pass: h?.perfect, known: h?.final }),
+      parts: PERFECT_PR_PARTS.map(([key, label]) => {
+        const p = data?.parts?.[key];
+        return {
+          key,
+          label,
+          rate: fmtPlanRate({
+            pass: p?.pass ?? 0,
+            known: (p?.pass ?? 0) + (p?.miss ?? 0),
+          }),
+          unknown: String(p?.unknown ?? 0),
+        };
+      }),
+      blank: String(data?.blank ?? 0),
+      closedWithoutMerge: String(data?.closedWithoutMerge ?? 0),
+      strict: fmtPlanRate({
+        pass: data?.strict?.perfect,
+        known: data?.strict?.known,
+      }),
+      strictNote:
+        "Not yet known: PRs whose 30 days have not elapsed are left out; strict counts known-perfect out of PRs with a known 30-day outcome.",
+    };
+  }
+
+  const PP_CHART = { width: 640, height: 260, l: 40, r: 76, t: 18, b: 34 };
+
+  // Pure: the weekly trend chart as geometry. Two series that differ by dash
+  // and marker shape (and carry direct end labels), so colour is never the
+  // only cue; release markers only for releases inside the plotted weeks.
+  function buildPerfectPrTrend(trend) {
+    const weeks = trend?.weeks ?? [];
+    const { width, height, l, r, t, b } = PP_CHART;
+    if (weeks.length === 0)
+      return { empty: true, series: [], releases: [], rows: [] };
+    const plotW = width - l - r;
+    const plotH = height - t - b;
+    const max = Math.max(1, ...weeks.flatMap((w) => [w.perfect, w.missed]));
+    const xAt = (i) =>
+      weeks.length === 1 ? l + plotW / 2 : l + (plotW * i) / (weeks.length - 1);
+    const yAt = (v) => t + plotH - (v / max) * plotH;
+    const mk = (key, label, cls, dashed, marker) => {
+      const points = weeks.map((w, i) => ({
+        week: w.week,
+        value: w[key],
+        x: xAt(i),
+        y: yAt(w[key]),
+      }));
+      return {
+        key,
+        label,
+        cls,
+        dashed,
+        marker,
+        points,
+        path: points
+          .map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+          .join(" "),
+      };
+    };
+    const t0 = Date.parse(weeks[0].week);
+    const t1 = Date.parse(weeks[weeks.length - 1].week);
+    const releases = [];
+    for (const rel of trend?.releases ?? []) {
+      const at = Date.parse(rel.firstSeenAt);
+      if (!(at >= t0)) continue;
+      const frac = t1 > t0 ? Math.min(1, (at - t0) / (t1 - t0)) : 0.5;
+      releases.push({ version: rel.version, x: l + plotW * frac });
+    }
+    return {
+      empty: false,
+      width,
+      height,
+      plot: { l, t, w: plotW, h: plotH },
+      max,
+      series: [
+        mk("perfect", "Perfect", "pp-series-perfect", false, "circle"),
+        mk("missed", "Missed", "pp-series-missed", true, "square"),
+      ],
+      releases,
+      rows: weeks.map((w) => [
+        w.week,
+        String(w.perfect),
+        String(w.missed),
+        String(w.final),
+        String(w.blank),
+        String(w.closedWithoutMerge),
+      ]),
+      ariaLabel: `Perfect and missed PRs per week over ${weeks.length} ${weeks.length === 1 ? "week" : "weeks"}; the weekly data table lists every value`,
+    };
+  }
+
+  function svgEl(name, attrs, text) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [k, v] of Object.entries(attrs ?? {}))
+      el.setAttribute(k, String(v));
+    if (text != null) el.textContent = text;
+    return el;
+  }
+
+  function renderPerfectPrChart(container, model) {
+    container.innerHTML = "";
+    if (model.empty) return;
+    const { l, t, w, h } = model.plot;
+    const svg = svgEl("svg", {
+      viewBox: `0 0 ${model.width} ${model.height}`,
+      class: "pp-chart",
+      role: "img",
+      "aria-label": model.ariaLabel,
+    });
+    svg.appendChild(
+      svgEl("line", {
+        class: "pp-axis",
+        x1: l,
+        y1: t + h,
+        x2: l + w,
+        y2: t + h,
+      }),
+    );
+    svg.appendChild(
+      svgEl("line", { class: "pp-axis", x1: l, y1: t, x2: l, y2: t + h }),
+    );
+    svg.appendChild(
+      svgEl(
+        "text",
+        { class: "pp-tick", x: l - 6, y: t + 4, "text-anchor": "end" },
+        String(model.max),
+      ),
+    );
+    svg.appendChild(
+      svgEl(
+        "text",
+        { class: "pp-tick", x: l - 6, y: t + h, "text-anchor": "end" },
+        "0",
+      ),
+    );
+    const first = model.series[0].points;
+    for (const i of new Set([0, first.length - 1])) {
+      svg.appendChild(
+        svgEl(
+          "text",
+          {
+            class: "pp-tick",
+            x: first[i].x,
+            y: t + h + 16,
+            "text-anchor": i === 0 && first.length > 1 ? "start" : "middle",
+          },
+          first[i].week,
+        ),
+      );
+    }
+    for (const rel of model.releases) {
+      const g = svgEl("g", {
+        class: "pp-release",
+        "data-release": rel.version,
+      });
+      g.appendChild(svgEl("line", { x1: rel.x, y1: t, x2: rel.x, y2: t + h }));
+      g.appendChild(svgEl("text", { x: rel.x + 3, y: t + 10 }, rel.version));
+      svg.appendChild(g);
+    }
+    for (const s of model.series) {
+      const g = svgEl("g", { class: s.cls, "data-series": s.key });
+      g.appendChild(svgEl("path", { class: "pp-line", d: s.path }));
+      for (const p of s.points) {
+        const m =
+          s.marker === "square"
+            ? svgEl("rect", {
+                class: "pp-point",
+                x: p.x - 3.5,
+                y: p.y - 3.5,
+                width: 7,
+                height: 7,
+              })
+            : svgEl("circle", { class: "pp-point", cx: p.x, cy: p.y, r: 4 });
+        m.appendChild(
+          svgEl("title", {}, `${s.label}, week of ${p.week}: ${p.value}`),
+        );
+        g.appendChild(m);
+      }
+      const end = s.points[s.points.length - 1];
+      g.appendChild(
+        svgEl(
+          "text",
+          { class: "pp-label", x: end.x + 10, y: end.y + 4 },
+          s.label,
+        ),
+      );
+      svg.appendChild(g);
+    }
+    container.appendChild(svg);
+  }
+
+  function fillRows(tbodyId, rows) {
+    const tbody = document.getElementById(tbodyId);
+    if (!tbody) return;
+    tbody.innerHTML = "";
+    for (const cells of rows) {
+      const tr = document.createElement("tr");
+      cells.forEach((text, i) => {
+        const td = document.createElement("td");
+        td.textContent = text;
+        if (i === 0) td.className = "features-prefix";
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    }
+  }
+
+  function updatePerfectPr(res) {
+    if (!res || res.error || !res.headline) {
+      // Surfaces through the section's error state ("not available").
+      throw new Error(String(res?.error ?? "no data"));
+    }
+    const f = buildPerfectPrFigures(res);
+    const set = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+    set("perfect-pr-headline", f.headline);
+    set("perfect-pr-blank", f.blank);
+    set("perfect-pr-closed", f.closedWithoutMerge);
+    set("perfect-pr-strict", f.strict);
+    set("perfect-pr-strict-note", f.strictNote);
+    fillRows(
+      "perfect-pr-parts-tbody",
+      f.parts.map((p) => [p.label, p.rate, p.unknown]),
+    );
+    const trend = buildPerfectPrTrend(res.trend);
+    const chart = document.getElementById("perfect-pr-trend");
+    if (chart) renderPerfectPrChart(chart, trend);
+    fillRows("perfect-pr-trend-tbody", trend.rows);
+    const empty = document.getElementById("perfect-pr-trend-empty");
+    if (empty) empty.style.display = trend.empty ? "" : "none";
+    const data = document.getElementById("perfect-pr-trend-data");
+    if (data) data.style.display = trend.empty ? "none" : "";
+  }
+
   // ─── Main Refresh ─────────────────────────────────────────────────────────
 
   function renderDashboard(data) {
     const { summary, trends } = data;
+    if (!summary || !trends) return; // Quality tab: no Operations render
     const firstError = summary.error || trends.error;
     if (firstError) {
       showError(`Metrics error: ${firstError}`);
     } else {
       updateKPIs(summary.data);
+      updateNoCoverage(summary.data);
       updateQuality(summary.data);
       updateEfficiency(summary.data);
       drawChart(trends.data?.rows ?? []);
@@ -2312,10 +3019,24 @@
 
   // Start a fresh load of the current range, superseding any in-flight one.
   function refresh() {
+    updateExportLinks();
     return refreshScheduler.loadNow(currentRange);
   }
 
   // ─── Date Range Picker ────────────────────────────────────────────────────
+
+  // Keep the range in the page URL (reload-safe) and in the tab links.
+  function persistRangeInUrl(range) {
+    if (typeof history === "undefined" || !history.replaceState) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("range", range);
+    history.replaceState(null, "", url);
+    for (const a of document.querySelectorAll(".tab-bar a")) {
+      const href = new URL(a.getAttribute("href"), window.location.href);
+      href.searchParams.set("range", range);
+      a.setAttribute("href", href.pathname + href.search);
+    }
+  }
 
   function initDateRangePicker() {
     const picker = document.querySelector(".date-range-picker");
@@ -2327,29 +3048,8 @@
         b.classList.remove("active");
       btn.classList.add("active");
       currentRange = rangeFromButton(btn);
+      persistRangeInUrl(currentRange);
       refresh();
-    });
-  }
-
-  // ─── Account Picker (platform admins) ─────────────────────────────────────
-
-  // The picker only exists for platform admins. Choosing an account puts it
-  // in the URL (`?accountId=`, "all" removes it) and reloads, so every fetch
-  // and drill-down link starts from the shared, bookmarkable URL.
-  function initAccountPicker() {
-    const select = document.getElementById("account-select");
-    if (!select) return;
-    // An account the picker doesn't list falls back to all, so the URL can't
-    // drive fetches the picker doesn't show.
-    const known = [...select.options].some((o) => o.value === currentAccount);
-    if (!known) currentAccount = null;
-    select.value = currentAccount ?? "all";
-    select.addEventListener("change", () => {
-      const url = new URL(window.location.href);
-      const next = normalizeAccountId(select.value);
-      if (next) url.searchParams.set("accountId", next);
-      else url.searchParams.delete("accountId");
-      window.location.assign(url.toString());
     });
   }
 
@@ -2425,15 +3125,16 @@
     document.addEventListener("DOMContentLoaded", () => {
       const activeBtn = document.querySelector(".date-btn.active");
       if (activeBtn) currentRange = rangeFromButton(activeBtn);
-      // No picker (pinned owner/member, public) means no client-side choice.
-      currentAccount = document.getElementById("account-select")
-        ? accountSearch(window.location.search)
-        : null;
-      initAccountPicker();
+      // Only platform admins get the navbar selector (and the server-rendered
+      // `#dashboard-account` marker); pinned owners, members and the public
+      // have no client-side choice.
+      const accountMarker = document.getElementById("dashboard-account");
+      currentAccount = bootAccount(
+        accountMarker ? accountMarker.getAttribute("data-account") : null,
+      );
       initThemeToggle();
       initDateRangePicker();
-      initMetricClicks();
-      initTokenTrendsToggles();
+      if (activeTab() === "operations") initMetricClicks();
       initMergedPrsRepoSelect();
       initCoverageRepoSelect();
       initSections();
@@ -2457,20 +3158,36 @@
       computeFleetWeightedAvgCommits,
       buildCoverageTrend,
       fmtCoverageDelta,
-      fmtReadinessHeadline,
-      sortFailingChecks,
-      fmtFailingCheck,
       buildReadinessRows,
-      buildReadinessTrend,
+      deriveCronStatus,
+      filterReadinessBlockers,
+      buildLevelPopoverContent,
+      readinessWindowDays,
       buildAdminTasksHref,
+      buildOutcomeSegments,
+      buildNoCoverageLine,
+      buildSpeedRow,
       normalizeAccountId,
       accountSearch,
+      bootAccount,
       buildQuery,
+      buildExportHref,
       buildCoreUrls,
       buildSectionPath,
+      buildQualityTrendSeries,
+      buildReviewerRows,
+      buildAdherenceModel,
+      buildPerfectPrFigures,
+      buildPerfectPrTrend,
+      fmtStageNumber,
+      fmtPlanRate,
+      buildPlanOutcomeRows,
+      buildPlanRows,
+      fmtEditedShare,
       fmtAsOfMeta,
       resolveTheme,
       nextTheme,
+      METRIC_REGISTRY,
     };
   }
 })();

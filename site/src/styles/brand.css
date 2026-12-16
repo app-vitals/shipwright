@@ -179,6 +179,15 @@ code,
   border: 1px solid var(--sw-color-border-strong);
 }
 
+.sw-field {
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--sw-radius-md);
+  background: var(--sw-color-bg-raised);
+  color: var(--sw-color-text-heading);
+  border: 1px solid var(--sw-color-border-strong);
+  font-family: var(--sw-font-body);
+}
+
 .sw-card {
   background: var(--sw-color-bg-raised);
   border: 1px solid var(--sw-color-border-muted);

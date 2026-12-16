@@ -240,6 +240,108 @@ assert_eq "conflicting tag is not moved" "$SHA2" "$(git -C "$BARE" rev-parse 'ch
 assert_eq "other missing versions are still tagged after a failure" "$SHA3" "$(git -C "$BARE" rev-parse 'chart-1.32.308^{commit}' 2>/dev/null)"
 assert_fails "unreadable gh-pages index fails" tag_missing_chart_versions "$T/nope" 1.32.306 origin
 
+# --- retention (gh-pages size limit) -----------------------------------------
+echo "=== select_versions_to_keep / prune_chart_site (retention) ==="
+make_index() {  # make_index <file> <patch-count>: shipwright 1.32.0..N-1, newest first
+  local f="$1" n="$2" i
+  { echo "apiVersion: v1"; echo "entries:"; echo "  shipwright:"
+    for ((i = n - 1; i >= 0; i--)); do
+      printf '  - apiVersion: v2\n    dependencies:\n    - name: agent-platform\n      version: 0.9.0\n    name: shipwright\n    urls:\n    - https://app-vitals.github.io/shipwright/shipwright-1.32.%d.tgz\n    version: 1.32.%d\n' "$i" "$i"
+    done
+    echo "generated: \"2026-12-01T00:00:00Z\""; } > "$f"
+}
+RI="$T/ret-index.yaml"; make_index "$RI" 12
+assert_eq "keeps the newest N, newest first (numeric sort, not lexical)" "1.32.11 1.32.10 1.32.9" "$(select_versions_to_keep "$RI" 3 | paste -sd' ' -)"
+assert_eq "a pinned older version is kept alongside the newest N" "1.32.11 1.32.10 1.32.2" "$(select_versions_to_keep "$RI" 2 1.32.2 | paste -sd' ' -)"
+assert_eq "an unpublished pin is ignored" "1.32.11 1.32.10" "$(select_versions_to_keep "$RI" 2 9.9.9 | paste -sd' ' -)"
+assert_eq "keep larger than the index keeps everything" "13" "$(( $(select_versions_to_keep "$INDEX" 50 | wc -l) + 10 ))"
+assert_eq "fixture: legacy release-asset entry is dropped only when over retention" "1.32.304 1.32.9" "$(select_versions_to_keep "$INDEX" 2 | paste -sd' ' -)"
+assert_fails "keep-count must be a positive integer" select_versions_to_keep "$RI" 0
+assert_fails "unreadable index fails" select_versions_to_keep "$T/nope.yaml" 3
+printf '# comment\n1.32.2  # inline\n\n 1.32.5\n' > "$T/pins.txt"
+assert_eq "read_retention_pins strips comments and blanks" "1.32.2 1.32.5" "$(read_retention_pins "$T/pins.txt" | paste -sd' ' -)"
+assert_eq "read_retention_pins on a missing file is empty" "" "$(read_retention_pins "$T/none.txt")"
+
+SITE="$T/site"; mkdir -p "$SITE"; make_index "$SITE/index.yaml" 12
+for i in $(seq 0 11) 20; do echo x > "$SITE/shipwright-1.32.$i.tgz"; done   # 1.32.20 = new, not yet indexed
+echo keep > "$SITE/other-0.1.0.tgz"; echo page > "$SITE/index.html"
+prune_chart_site "$SITE" 3 1.32.20 1.32.2 >/dev/null
+assert_eq "prune keeps the newest 3 (incl. the new version) + pin on disk" "1.32.2 1.32.10 1.32.11 1.32.20" "$(cd "$SITE" && ls shipwright-*.tgz | sed 's/shipwright-//; s/\.tgz//' | sort -V | paste -sd' ' -)"
+assert_eq "prune leaves unrelated files alone" "yes" "$([ -f "$SITE/other-0.1.0.tgz" ] && [ -f "$SITE/index.html" ] && echo yes)"
+assert_eq "index lists exactly the kept indexed packages, newest first" "1.32.11 1.32.10 1.32.2" "$(_index_versions "$SITE/index.yaml" | paste -sd' ' -)"
+assert_eq "index keeps whole entries (dependency version lines intact)" "3" "$(grep -c '^      version: 0.9.0' "$SITE/index.yaml")"
+assert_eq "index keeps the generated trailer" "1" "$(grep -c '^generated:' "$SITE/index.yaml")"
+LEG="$T/leg"; mkdir -p "$LEG"; cp "$INDEX" "$LEG/index.yaml"
+prune_chart_site "$LEG" 200 >/dev/null
+assert_eq "a legacy entry with no local .tgz is kept inside the window" "1.32.304 1.32.9 1.31.77" "$(_index_versions "$LEG/index.yaml" | paste -sd' ' -)"
+BIG="$T/big"; mkdir -p "$BIG"; make_index "$BIG/index.yaml" 260
+for i in $(seq 0 259); do : > "$BIG/shipwright-1.32.$i.tgz"; done
+prune_chart_site "$BIG" 200 >/dev/null
+assert_eq "260 versions prune to 200 packages" "200" "$(ls "$BIG"/shipwright-*.tgz | wc -l | tr -d ' ')"
+assert_eq "260 versions prune to 200 index entries" "200" "$(_index_versions "$BIG/index.yaml" | wc -l | tr -d ' ')"
+assert_eq "newest version survives, oldest is gone" "1.32.259 1.32.60" "$(_index_versions "$BIG/index.yaml" | sed -n '1p;$p' | paste -sd' ' -)"
+
+echo "=== wait_for_live_index ==="
+printf 'entries:\n  shipwright:\n  - name: shipwright\n    version: 1.32.7\n' > "$T/live.yaml"
+assert_eq "returns 0 when the live index lists the version" "0" "$(wait_for_live_index "file://$T/live.yaml" 1.32.7 1 0 >/dev/null 2>&1; echo $?)"
+assert_fails "fails when the live index never lists the version" wait_for_live_index "file://$T/live.yaml" 1.32.8 2 0
+assert_fails "fails when the live index is unreachable" wait_for_live_index "file://$T/missing.yaml" 1.32.7 1 0
+# A large index with the match near the top: a `curl | grep -q` pipe exits 23
+# (SIGPIPE) under pipefail once grep stops reading, so this guards the capture.
+{ printf 'entries:\n  shipwright:\n  - name: shipwright\n    version: 1.32.999\n'
+  for i in $(seq 0 100000); do printf '  - name: shipwright\n    version: 1.31.%d\n    digest: %064d\n' "$i" "$i"; done
+} > "$T/live-big.yaml"
+assert_eq "returns 0 for a large index listing the version first" "0" "$(wait_for_live_index "file://$T/live-big.yaml" 1.32.999 1 0 >/dev/null 2>&1; echo $?)"
+
+# Live index behind a 301 (PAGES_URL now redirects to the custom domain).
+RD="$T/redirect"; mkdir -p "$RD"
+cp "$T/live.yaml" "$RD/new-index.yaml"
+cat > "$RD/server.py" <<'PY'
+import http.server, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/old/index.yaml":
+            self.send_response(301); self.send_header("Location", "/new/index.yaml"); self.end_headers()
+        elif self.path == "/new/index.yaml":
+            body = open(sys.argv[1], "rb").read()
+            self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+        else:
+            self.send_response(404); self.end_headers()
+    def log_message(self, *a): pass
+srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+print(srv.server_address[1], flush=True)
+srv.serve_forever()
+PY
+python3 "$RD/server.py" "$RD/new-index.yaml" > "$RD/port" &
+RD_PID=$!
+trap 'kill $RD_PID 2>/dev/null || true; rm -rf "$T"' EXIT
+for _ in $(seq 50); do [ -s "$RD/port" ] && break; sleep 0.1; done
+RD_URL="http://127.0.0.1:$(cat "$RD/port")/old/index.yaml"
+assert_eq "returns 0 when the live index sits behind a 301 redirect" "0" "$(wait_for_live_index "$RD_URL" 1.32.7 1 0 >/dev/null 2>&1; echo $?)"
+assert_fails "still fails for a missing version through the redirect" wait_for_live_index "$RD_URL" 1.32.8 2 0
+kill $RD_PID 2>/dev/null || true
+
+echo "=== compact_gh_pages_history (guarded) ==="
+CB="$T/cbare.git"; git init -q --bare "$CB"
+CW="$T/cwork"; git clone -q "$CB" "$CW" 2>/dev/null
+git -C "$CW" checkout -q -b gh-pages
+echo 1 > "$CW/a.tgz"; git -C "$CW" add -A; git -C "$CW" -c user.name=t -c user.email=t@t commit -q -m "chart: publish shipwright 1.32.1"
+echo 2 > "$CW/b.tgz"; git -C "$CW" add -A; git -C "$CW" -c user.name=t -c user.email=t@t commit -q -m "chart: publish shipwright 1.32.2"
+git -C "$CW" push -q origin gh-pages
+git -C "$CW" -c user.name=t -c user.email=t@t config user.name t; git -C "$CW" config user.email t@t
+compact_gh_pages_history "$CW" 1000 origin >/dev/null
+assert_eq "history is left alone under the size threshold" "2" "$(git -C "$CW" rev-list --count HEAD)"
+compact_gh_pages_history "$CW" 0 origin >/dev/null
+assert_eq "history is squashed to one commit above the threshold" "1" "$(git -C "$CB" rev-list --count gh-pages)"
+assert_eq "squash keeps the tree" "a.tgz b.tgz" "$(git -C "$CB" ls-tree --name-only gh-pages | paste -sd' ' -)"
+git -C "$CW" fetch -q origin; git -C "$CW" reset -q --hard origin/gh-pages
+echo 3 > "$CW/c.tgz"; git -C "$CW" add -A; git -C "$CW" commit -q -m "chart: publish shipwright 1.32.3"
+CW2="$T/cwork2"; git clone -q -b gh-pages "$CB" "$CW2" 2>/dev/null; git -C "$CW2" config user.name t; git -C "$CW2" config user.email t@t
+echo 4 > "$CW2/d.tgz"; git -C "$CW2" add -A; git -C "$CW2" commit -q -m "chart: publish shipwright 1.32.4"; git -C "$CW2" push -q origin gh-pages
+git -C "$CW" fetch -q origin   # lease expectation: local tip, but remote moved
+assert_fails "a concurrent push makes the force-push fail (lease)" compact_gh_pages_history "$CW" 0 origin
+assert_eq "the concurrent commit survives" "d.tgz" "$(git -C "$CB" ls-tree --name-only gh-pages | grep d.tgz)"
+
 # --- every lib function a chart-release.yml step calls is defined by the libs
 # that step sources (RCN-9.18: publish called latest_chart_version without
 # sourcing chart-drift-check.sh -> exit 127 in CI). Each step is checked in a

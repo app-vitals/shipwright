@@ -222,6 +222,19 @@ describe("getMergeCandidates", () => {
     ).toHaveLength(1);
   });
 
+  test("passes the PR's branch, repo and number to isBundleComplete", async () => {
+    const calls: Array<[string, string, number | undefined]> = [];
+    const deps: CheckMergeDeps = {
+      ...makeDeps({ prs: [makeGhPr({ number: 77, headRefName: "feat/x" })] }),
+      isBundleComplete: async (branch, repo, prNumber) => {
+        calls.push([branch, repo, prNumber]);
+        return true;
+      },
+    };
+    await getMergeCandidates(deps);
+    expect(calls).toEqual([["feat/x", REPO, 77]]);
+  });
+
   test("excludes PRs with a claimedBy record", async () => {
     const deps = makeDeps({ record: { claimedBy: "agent-2" } });
     expect(await getMergeCandidates(deps)).toEqual([]);
@@ -229,6 +242,13 @@ describe("getMergeCandidates", () => {
 
   test("excludes PRs whose PR record is blocked", async () => {
     const deps = makeDeps({ record: { blocked: true } });
+    expect(await getMergeCandidates(deps)).toEqual([]);
+  });
+
+  test("excludes PRs blocked with a gate:-prefixed blockedReason", async () => {
+    const deps = makeDeps({
+      record: { blocked: true, blockedReason: "gate: dev-task missing spec" },
+    });
     expect(await getMergeCandidates(deps)).toEqual([]);
   });
 

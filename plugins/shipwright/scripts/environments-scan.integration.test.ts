@@ -133,3 +133,48 @@ describe("environments-fix routing (planned tasks)", () => {
     expect(t?.description).not.toContain("preview-env");
   });
 });
+
+describe("environments waivers", () => {
+  const waive = (checks: string[]) =>
+    put(
+      "docs/patrols/environments-waivers.json",
+      JSON.stringify({
+        waivers: checks.map((check) => ({ check, reason: "markdown-only repo" })),
+      }),
+    );
+
+  it("does not create a waived finding, and creates it again once the waiver is removed", () => {
+    bareRepo();
+    waive(["preview-environment", "error-tracking"]);
+    const waived = run(null);
+    const ids = waived.tasks.map((t) => t.id);
+    expect(ids.some((i) => i.startsWith("environments-preview-environment-"))).toBe(false);
+    expect(ids.some((i) => i.startsWith("environments-error-tracking-"))).toBe(false);
+    expect(ids.some((i) => i.startsWith("environments-lockfile-"))).toBe(true);
+    expect(waived.findings.some((f) => f.id === "error-tracking")).toBe(false);
+    expect(waived.doc).toContain("## Waived checks");
+    expect(waived.doc).toContain("markdown-only repo");
+
+    rmSync(join(root, "docs/patrols/environments-waivers.json"));
+    const after = run(waived.doc);
+    expect(after.materiallyChanged).toBe(true);
+    expect(
+      after.tasks.some((t) => t.id.startsWith("environments-error-tracking-")),
+    ).toBe(true);
+    expect(after.findings.length).toBe(waived.findings.length + 2);
+  });
+
+  it("changing only the waiver list is a material change", () => {
+    bareRepo();
+    waive(["error-tracking"]);
+    const first = run(null);
+    waive(["error-tracking", "staged-canary"]);
+    expect(run(first.doc).materiallyChanged).toBe(true);
+  });
+
+  it("fails the scan on an invalid waiver file", () => {
+    bareRepo();
+    put("docs/patrols/environments-waivers.json", "{bad");
+    expect(() => run(null)).toThrow(/environments-waivers\.json/);
+  });
+});

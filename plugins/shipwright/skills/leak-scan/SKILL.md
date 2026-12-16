@@ -52,7 +52,10 @@ The script:
 
 1. Calls `GET $SHIPWRIGHT_API_URL/agents/$SHIPWRIGHT_AGENT_ID/envs` (bearer
    `$SHIPWRIGHT_AGENT_API_KEY`) and reads `secretKeys`. The response is masked; values come from
-   `process.env`, and short or low-entropy values are skipped.
+   `process.env`, and short or low-entropy values are skipped. Credentials served by the
+   credential broker (`GH_TOKEN`, `SHIPWRIGHT_AGENT_API_KEY`, `SHIPWRIGHT_TASK_STORE_TOKEN`,
+   `SHIPWRIGHT_CHAT_SERVICE_TOKEN`) hold a placeholder in the session env, so the scan cannot
+   match their real values and they are not reported as leaked.
 2. Scans transcripts for lines newer than `SINCE` (`scanTranscripts`; the cron run-log lookup above).
 3. Groups findings per env var (earliest `firstSeen`, unique `sessions`).
 4. Dedups against active leak tasks (see below).

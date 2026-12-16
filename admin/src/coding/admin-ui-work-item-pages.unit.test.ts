@@ -5411,49 +5411,16 @@ describe("renderSessionDetailPage", () => {
     expect(html).toContain(">1<"); // 1 total task
   });
 
-  // ─── Admin actions: archive/unarchive/rename (SESH-5.2) ─────────────────────
+  // ─── Removed admin actions (SAR-1.1) ───────────────────────────────────────
 
-  test("isAdmin=false (default): no archive/unarchive/rename controls are present", () => {
+  test("no archive/unarchive/rename controls or Admin actions card are rendered", () => {
     const html = renderSessionDetailPage(SESSION_ID, MIXED_TASKS, USER_NAME);
     expect(html).not.toContain(`/admin/sessions/${SESSION_ID}/archive`);
     expect(html).not.toContain(`/admin/sessions/${SESSION_ID}/unarchive`);
     expect(html).not.toContain(`/admin/sessions/${SESSION_ID}/rename`);
     expect(html).not.toContain("newTitle");
-  });
-
-  test("isAdmin=true: archive, unarchive, and rename forms are present", () => {
-    const html = renderSessionDetailPage(
-      SESSION_ID,
-      MIXED_TASKS,
-      USER_NAME,
-      false,
-      "/admin/tasks",
-      {},
-      true,
-    );
-    expect(html).toContain(`action="/admin/sessions/${SESSION_ID}/archive"`);
-    expect(html).toContain(`action="/admin/sessions/${SESSION_ID}/unarchive"`);
-    expect(html).toContain(`action="/admin/sessions/${SESSION_ID}/rename"`);
-    expect(html).toContain('name="newTitle"');
-  });
-
-  test("a session id with characters needing escaping is URL-encoded in admin action form action attributes", () => {
-    const xssSession = "session<script>";
-    const html = renderSessionDetailPage(
-      xssSession,
-      [],
-      USER_NAME,
-      false,
-      "/admin/tasks",
-      {},
-      true,
-    );
-    expect(html).not.toContain(
-      `action="/admin/sessions/${xssSession}/archive"`,
-    );
-    expect(html).toContain(
-      `action="/admin/sessions/${encodeURIComponent(xssSession)}/archive"`,
-    );
+    expect(html).not.toContain("Admin actions");
+    expect(html).not.toContain("help-session-archive");
   });
 
   test("notice: a success notice renders an alert-success banner with the message", () => {
@@ -5464,11 +5431,10 @@ describe("renderSessionDetailPage", () => {
       false,
       "/admin/tasks",
       {},
-      true,
-      { kind: "success", message: "Session archived." },
+      { kind: "success", message: "Session notice." },
     );
     expect(html).toContain('class="alert alert-success"');
-    expect(html).toContain("Session archived.");
+    expect(html).toContain("Session notice.");
   });
 
   test("notice: an error notice renders an alert-error banner with the message", () => {
@@ -5479,11 +5445,10 @@ describe("renderSessionDetailPage", () => {
       false,
       "/admin/tasks",
       {},
-      true,
-      { kind: "error", message: "Failed to archive the session." },
+      { kind: "error", message: "Something failed." },
     );
     expect(html).toContain('class="alert alert-error"');
-    expect(html).toContain("Failed to archive the session.");
+    expect(html).toContain("Something failed.");
   });
 
   test("no notice: no alert-success/alert-error banner is rendered", () => {
@@ -7391,9 +7356,7 @@ describe("renderSessionDetailPage — help tooltips (admin-ui-tooltips-6.1)", ()
     false,
     "/admin/tasks",
     {},
-    true,
     undefined,
-    false,
     "",
     {
       documents: [
@@ -7418,14 +7381,12 @@ describe("renderSessionDetailPage — help tooltips (admin-ui-tooltips-6.1)", ()
 
   test.each([
     "session-state",
-    "session-follow",
     "session-needs-you",
     "session-needs-you-kind",
     "session-needs-you-command",
     "session-est-hours",
     "session-layers",
     "session-dependency-graph",
-    "session-archive",
     "session-assign-to-me",
     "session-documents-kind",
     "session-documents-pr-status",

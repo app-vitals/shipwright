@@ -7,7 +7,7 @@
  * those tables first, so it is re-runnable against the same databases.
  */
 
-import { createAdminPrismaClient } from "@app-vitals/agent-admin/prisma-client";
+import { createAdminPrismaClient } from "@app-vitals/agent-admin/services";
 import { createPrismaClient } from "../../../task-store/src/prisma-client.ts";
 import { legacyEmailKey } from "../../src/platform-row-mocks.fixtures.ts";
 import {

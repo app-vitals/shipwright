@@ -58,7 +58,7 @@ const registerRoute = createRoute({
   tags: ["documents"],
   summary: "Register a planning document",
   description:
-    "Idempotent on `(accountId, session, kind, number)`: registering the same key again updates `repo`, `path`, `prUrl`, `repos` and `originTaskId` on the one row. Ensures the session row exists, sets the session's `owner` from the first document that carries one (never overwritten by later documents; the document itself stores no owner) and sets its `homeRepo` when empty. PR status and planned-ness are derived on read, never stored: `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. Plans are always number 1. Optional `originTaskId` on a spec: when that task is an open initiative/idea/prd task it is closed (`done`, `source` = the spec path) and its `specDocumentId` linked; an already-closed one is only linked; any other task is left alone (never an error). Agent tokens: `repo` — and the repo of any existing document at that key — must be in the token's repo scope, else `403`. Admin tokens may pass `?accountId=`; without it the document goes to the deployment's only account, else to the one account its `repo` and `repos` resolve to — otherwise `422` listing the choices, or `503` when the account lookup fails (never the default account).",
+    "Idempotent on `(accountId, session, kind, number)`: registering the same key again updates `repo`, `path`, `prUrl`, `repos` and `originTaskId` on the one row. Ensures the session row exists, sets the session's `owner` from the first document that carries one (never overwritten by later documents; the document itself stores no owner) and sets its `homeRepo` when empty. PR status and planned-ness are derived on read, never stored: `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. The `pluginVersion`, `model` and `ranBy` stamp is optional and first-write-wins: a document that already has a stamp keeps it, and a request that omits it stores null (older plugins). Plans are always number 1. Optional `originTaskId` on a spec: when that task is an open initiative/idea/prd task it is closed (`done`, `source` = the spec path) and its `specDocumentId` linked; an already-closed one is only linked; any other task is left alone (never an error). Agent tokens: `repo` — and the repo of any existing document at that key — must be in the token's repo scope, else `403`. Admin tokens may pass `?accountId=`; without it the document goes to the deployment's only account, else to the one account its `repo` and `repos` resolve to — otherwise `422` listing the choices, or `503` when the account lookup fails (never the default account).",
   request: {
     query: WriteAccountQuerySchema,
     body: {
@@ -188,6 +188,9 @@ export function createDocumentsRoutes(
       ownerType: optOwnerType(body),
       prUrl: optString(body, "prUrl"),
       originTaskId: optString(body, "originTaskId"),
+      pluginVersion: optString(body, "pluginVersion"),
+      model: optString(body, "model"),
+      ranBy: optString(body, "ranBy") as RegisterDocumentInput["ranBy"],
     };
     if (body.kind !== "spec" && body.kind !== "plan") {
       throw new BadRequestError("kind must be 'spec' or 'plan'");

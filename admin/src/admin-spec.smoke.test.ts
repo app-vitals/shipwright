@@ -20,15 +20,13 @@ import { resolve } from "node:path";
 import {
   applyOpenApiContributions,
   collectOpenApiContributions,
-  mountRouteContributions,
-  resolveAdminExtensions,
-} from "@app-vitals/agent-admin/admin-extension";
-import { NoopAgentProvisioner } from "@app-vitals/agent-admin/agent-provisioner";
-import { parseAdminApiKeys } from "@app-vitals/agent-admin/agents-api";
-import {
   mountPlatformApis,
+  mountRouteContributions,
+  NoopAgentProvisioner,
   type PlatformApiDeps,
-} from "@app-vitals/agent-admin/platform-routes";
+  resolveAdminExtensions,
+} from "@app-vitals/agent-admin/boot";
+import { parseAdminApiKeys } from "@app-vitals/agent-admin/openapi";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { adminExtensions } from "./main.ts";
 import {
@@ -366,6 +364,21 @@ function buildSpecApp() {
     },
     auditEvents: {
       reader: {} as never,
+      sessionSecret: SESSION_SECRET,
+      adminApiKeys,
+      agentTokenService: { validate: async () => null },
+    },
+    accountImages: {
+      registries: {} as never,
+      images: {} as never,
+      registration: {} as never,
+      sessionSecret: SESSION_SECRET,
+      adminApiKeys,
+      agentTokenService: { validate: async () => null },
+    },
+    accountAllowedServices: {
+      allowlist: {} as never,
+      adder: {} as never,
       sessionSecret: SESSION_SECRET,
       adminApiKeys,
       agentTokenService: { validate: async () => null },

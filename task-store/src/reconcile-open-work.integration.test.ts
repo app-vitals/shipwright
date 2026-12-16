@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createTaskStoreOpenWorkPort } from "@shipwright/admin/coding/reconcile-open-work";
 import { createTaskStoreApp } from "./app.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
 import { SessionService } from "./session-service.ts";
@@ -63,6 +64,7 @@ describeOrSkip("reconcile open-work port (integration)", () => {
     ) =>
       prisma.task.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           id,
           title: id,
           status,
@@ -82,6 +84,7 @@ describeOrSkip("reconcile open-work port (integration)", () => {
     await task("T-other-agent", "pending", { assignee: OTHER_AGENT });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "T-already-blocked",
         title: "T-already-blocked",
         status: "blocked",
@@ -102,6 +105,7 @@ describeOrSkip("reconcile open-work port (integration)", () => {
     ) =>
       prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo,
           prNumber,
           state: extra.state ?? "open",

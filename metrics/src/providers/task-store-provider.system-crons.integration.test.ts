@@ -17,6 +17,15 @@ import {
   type TaskRecord,
 } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
+import {
+  ACC_A,
+  ACC_B,
+  twoAccountDataset,
+} from "../fixtures/two-account-fixtures.ts";
+import {
+  CallCountingTaskStoreClient,
+  RecordedTaskStoreClient,
+} from "./task-store-recorded.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 
 const NOW = "2026-11-18T12:00:00.000Z";
@@ -277,5 +286,67 @@ describe("TaskStoreProvider.systemCrons (account-wide token)", () => {
   test("the agent token cannot read the registry (403) — why the service uses its own token", async () => {
     const { p } = provider(AGENT);
     await expect(p.systemCrons("7d")).rejects.toThrow(/403/);
+  });
+});
+
+describe("TaskStoreProvider.systemCrons (same cron id in two accounts, SCPA-4.1)", () => {
+  const ANCHOR = "2026-06-10T12:00:00.000Z";
+  const DATA = twoAccountDataset(ANCHOR);
+  const make = (client: RecordedTaskStoreClient) =>
+    new TaskStoreProvider(
+      client,
+      // biome-ignore lint/suspicious/noExplicitAny: admin client unused by systemCrons
+      {} as any,
+      FixedClock(ANCHOR),
+      undefined,
+      0,
+    );
+  const recorded = () =>
+    new RecordedTaskStoreClient(
+      DATA.tasks,
+      DATA.prs,
+      [],
+      DATA.systemCrons,
+      DATA.cronTasks,
+    );
+
+  test("emits one row per account, matched by (accountId, originRef)", async () => {
+    const r = await make(recorded()).systemCrons("7d");
+    const shared = r.crons.filter((c) => c.id === "cron-shared");
+    expect(shared.map((c) => c.accountId).sort()).toEqual([ACC_A, ACC_B]);
+    const count = (a: string) =>
+      shared.find((c) => c.accountId === a)?.tasksCreated.count;
+    expect(count(ACC_A)).toBe(1);
+    expect(count(ACC_B)).toBe(2);
+    expect(shared.reduce((n, c) => n + c.tasksCreated.count, 0)).toBe(3);
+  });
+
+  test("reads tasks per (account, originRef) with accountId on the query", async () => {
+    const client = new CallCountingTaskStoreClient(recorded());
+    await make(client as unknown as RecordedTaskStoreClient).systemCrons("7d");
+    const reads = client.calls
+      .filter((c) => c.method === "listCronTasks")
+      .map((c) => c.params as { accountId?: string; originRef: string });
+    expect(
+      reads
+        .filter((q) => q.originRef === "cron-shared")
+        .map((q) => q.accountId),
+    ).toEqual([ACC_A, ACC_B]);
+  });
+
+  test("a task stamped with another account never counts, even if returned", async () => {
+    const stray = {
+      ...DATA.cronTasks[3],
+      id: "SC-cron-shared-20260610T040000Z-o-n",
+      accountId: ACC_B,
+    };
+    const client = Object.assign(Object.create(recorded()), {
+      listCronTasks: async () => [stray],
+    }) as RecordedTaskStoreClient;
+    const r = await make(client).systemCrons("7d");
+    const a = r.crons.find(
+      (c) => c.id === "cron-shared" && c.accountId === ACC_A,
+    );
+    expect(a?.tasksCreated.count).toBe(0);
   });
 });

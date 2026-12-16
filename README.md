@@ -1,5 +1,7 @@
 # Shipwright Harness -- autonomous software factory for Claude Code
 
+![agent readiness: Level 1](docs/readiness-badges/level-1.svg)
+
 By [App Vitals](https://app-vitals.com) · [shipwrightharness.com](https://shipwrightharness.com) · not affiliated with other projects named "Shipwright".
 
 [![release](https://img.shields.io/github/v/release/app-vitals/shipwright?sort=semver&label=release&color=34C77B)](https://github.com/app-vitals/shipwright/releases)

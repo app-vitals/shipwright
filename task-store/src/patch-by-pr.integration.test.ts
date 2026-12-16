@@ -12,6 +12,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createTaskStoreApp } from "./app.ts";
 import { FixedClock } from "./clock.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import type { TaskStatus } from "./index.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { SessionService } from "./session-service.ts";
@@ -68,7 +69,14 @@ describeOrSkip("PATCH /tasks/by-pr (MPD-1.2, integration)", () => {
 
   function mk(id: string, status: TaskStatus, pr: number | null, repo = REPO) {
     return prisma.task.create({
-      data: { id, title: id, status: status as TaskStatus, pr, repo },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        id,
+        title: id,
+        status: status as TaskStatus,
+        pr,
+        repo,
+      },
     });
   }
 

@@ -103,8 +103,8 @@ describeOrSkip("split-hitl/blocked data migration (integration)", () => {
 
   it("a hitl:true + non-null blockedReason task with non-terminal status ends up status:blocked, hitl:false", async () => {
     await prisma.$executeRawUnsafe(
-      `INSERT INTO "Task" ("id","title","status","hitl","blockedReason","hitlNotifiedAt","updatedAt")
-       VALUES ('t-open', 'open escalated', 'in_progress', true, 'spin detected', NULL, now());`,
+      `INSERT INTO "Task" ("accountId","id","title","status","hitl","blockedReason","hitlNotifiedAt","updatedAt")
+       VALUES ('default', 't-open', 'open escalated', 'in_progress', true, 'spin detected', NULL, now());`,
     );
 
     await runDataMigration(prisma);
@@ -118,8 +118,8 @@ describeOrSkip("split-hitl/blocked data migration (integration)", () => {
 
   it("a hitl:true + null blockedReason task is untouched", async () => {
     await prisma.$executeRawUnsafe(
-      `INSERT INTO "Task" ("id","title","status","hitl","blockedReason","hitlNotifiedAt","updatedAt")
-       VALUES ('t-genuine', 'genuine hitl', 'pending', true, NULL, NULL, now());`,
+      `INSERT INTO "Task" ("accountId","id","title","status","hitl","blockedReason","hitlNotifiedAt","updatedAt")
+       VALUES ('default', 't-genuine', 'genuine hitl', 'pending', true, NULL, NULL, now());`,
     );
 
     await runDataMigration(prisma);
@@ -133,8 +133,8 @@ describeOrSkip("split-hitl/blocked data migration (integration)", () => {
 
   it("a terminal-status hitl:true + non-null blockedReason task has hitl cleared but status untouched", async () => {
     await prisma.$executeRawUnsafe(
-      `INSERT INTO "Task" ("id","title","status","hitl","blockedReason","hitlNotifiedAt","updatedAt")
-       VALUES ('t-terminal', 'terminal escalated', 'cancelled', true, 'spin detected', NULL, now());`,
+      `INSERT INTO "Task" ("accountId","id","title","status","hitl","blockedReason","hitlNotifiedAt","updatedAt")
+       VALUES ('default', 't-terminal', 'terminal escalated', 'cancelled', true, 'spin detected', NULL, now());`,
     );
 
     await runDataMigration(prisma);
@@ -149,8 +149,8 @@ describeOrSkip("split-hitl/blocked data migration (integration)", () => {
 
   it("an open PR with hitl:true ends up blocked:true", async () => {
     await prisma.$executeRawUnsafe(
-      `INSERT INTO "PullRequest" ("id","repo","prNumber","state","hitl","hitlNotifiedAt","updatedAt")
-       VALUES ('pr-open', 'app-vitals/shipwright', 9101, 'open', true, NULL, now());`,
+      `INSERT INTO "PullRequest" ("accountId","id","repo","prNumber","state","hitl","hitlNotifiedAt","updatedAt")
+       VALUES ('default', 'pr-open', 'app-vitals/shipwright', 9101, 'open', true, NULL, now());`,
     );
 
     await runDataMigration(prisma);
@@ -163,8 +163,8 @@ describeOrSkip("split-hitl/blocked data migration (integration)", () => {
 
   it("a closed PR with hitl:true is NOT carried forward (blocked stays false)", async () => {
     await prisma.$executeRawUnsafe(
-      `INSERT INTO "PullRequest" ("id","repo","prNumber","state","hitl","hitlNotifiedAt","updatedAt")
-       VALUES ('pr-closed', 'app-vitals/shipwright', 9102, 'closed', true, NULL, now());`,
+      `INSERT INTO "PullRequest" ("accountId","id","repo","prNumber","state","hitl","hitlNotifiedAt","updatedAt")
+       VALUES ('default', 'pr-closed', 'app-vitals/shipwright', 9102, 'closed', true, NULL, now());`,
     );
 
     await runDataMigration(prisma);

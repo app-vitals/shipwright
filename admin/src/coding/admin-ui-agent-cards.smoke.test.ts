@@ -9,18 +9,33 @@
  */
 
 import { beforeAll, describe, expect, it } from "bun:test";
+import type { CallerScope } from "@app-vitals/agent-admin/auth";
+import { BadRequestError } from "@app-vitals/agent-admin/auth";
 import {
   AGENT_ID,
   CRON_ID,
   MOCK_CRON,
   makeSessionCookie,
   SESSION_SECRET,
-} from "@app-vitals/agent-admin/admin-ui.fixtures";
-import type { CallerScope } from "@app-vitals/agent-admin/caller-scope";
+} from "@app-vitals/agent-admin/testing";
 import {
   createCodingTestApp,
   makeCodingMockDeps,
 } from "./admin-ui-coding.fixtures.ts";
+
+/** Overrides so the mock agent belongs to an account (the rollup reads only the agent's own account). */
+function agentInAccount(accountId = "acct-a") {
+  const base = makeCodingMockDeps();
+  return {
+    agentService: {
+      ...base.agentService,
+      getDetail: async (id: string) => {
+        const detail = await base.agentService.getDetail(id);
+        return detail ? { ...detail, accountId } : null;
+      },
+    },
+  };
+}
 
 describe("admin UI — authenticated pages", () => {
   let cookie: string;
@@ -86,6 +101,7 @@ describe("admin UI — authenticated pages", () => {
     const rollupLimits: number[] = [];
     const app = createCodingTestApp(
       makeCodingMockDeps({
+        ...agentInAccount(),
         agentCronRunService: {
           listForAgent: async () => ({
             items: [
@@ -251,6 +267,7 @@ describe("admin UI — authenticated pages", () => {
   it("authenticated GET /admin/agents/:id renders per-repo and environmental-issue breakdowns from multi-repo, mixed-reasonCategory verification checks", async () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
+        ...agentInAccount(),
         agentCronRunService: {
           listForAgent: async () => ({
             items: [
@@ -509,6 +526,7 @@ describe("admin UI — authenticated pages", () => {
   it("authenticated GET /admin/agents/:id renders the Recent Verification Activity empty state when no recent runs carry a dispatch target", async () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
+        ...agentInAccount(),
         agentCronRunService: {
           listForAgent: async () => ({
             items: [
@@ -584,12 +602,14 @@ describe("admin UI — phase methodology panel", () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
         agentPhaseMethodologyService: {
-          list: async () => [
+          listAll: async () => [
             {
               id: "pm1",
               agentId: AGENT_ID,
               phase: "review",
               subagentType: "shipwright:code-reviewer",
+              rowSource: "custom",
+              enabled: true,
               updatedAt: new Date("2024-01-01"),
             },
           ],
@@ -602,12 +622,14 @@ describe("admin UI — phase methodology panel", () => {
             agentId,
             phase,
             subagentType,
+            rowSource: "custom",
+            enabled: true,
             updatedAt: new Date("2024-01-01"),
           }),
         },
       }),
     );
-    const res = await app.request(`/admin/agents/${AGENT_ID}/configuration`, {
+    const res = await app.request(`/admin/agents/${AGENT_ID}/policy`, {
       headers: { Cookie: `admin_session=${cookie}` },
     });
     expect(res.status).toBe(200);
@@ -630,9 +652,52 @@ describe("admin UI — phase methodology panel", () => {
     expect(html).toContain(">default<");
   });
 
+  it("GET /admin/agents/:id shows template, custom and disabled states on the methodology card", async () => {
+    const row = (
+      phase: string,
+      subagentType: string | null,
+      rowSource: "template" | "custom",
+      enabled: boolean,
+    ) => ({
+      id: `pm-${phase}`,
+      agentId: AGENT_ID,
+      phase,
+      subagentType,
+      rowSource,
+      enabled,
+      updatedAt: new Date("2024-01-01"),
+    });
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        agentPhaseMethodologyService: {
+          listAll: async () => [
+            row("review", "tmpl-reviewer", "template", true),
+            row("patch", "own-patcher", "custom", true),
+            row("deploy", "removed-deployer", "custom", false),
+          ],
+          upsert: async () => row("review", null, "custom", true),
+        },
+      }),
+    );
+    const res = await app.request(`/admin/agents/${AGENT_ID}/policy`, {
+      headers: { Cookie: `admin_session=${cookie}` },
+    });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    const rowFor = (phase: string) =>
+      html.split("<tr>").find((r) => r.includes(`>${phase}<`)) ?? "";
+    expect(rowFor("review")).toContain("tmpl-reviewer");
+    expect(rowFor("review")).toContain(">Template<");
+    expect(rowFor("patch")).toContain("own-patcher");
+    expect(rowFor("patch")).toContain(">Custom<");
+    expect(rowFor("deploy")).toContain(">disabled<");
+    expect(rowFor("deploy")).not.toContain("removed-deployer");
+    expect(rowFor("prd")).not.toContain("badge");
+  });
+
   it("GET /admin/agents/:id Phase Methodology card help text mentions the comma-separated list for review", async () => {
     const app = createCodingTestApp(makeCodingMockDeps());
-    const res = await app.request(`/admin/agents/${AGENT_ID}/configuration`, {
+    const res = await app.request(`/admin/agents/${AGENT_ID}/policy`, {
       headers: { Cookie: `admin_session=${cookie}` },
     });
     const html = await res.text();
@@ -649,7 +714,7 @@ describe("admin UI — phase methodology panel", () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
         agentPhaseMethodologyService: {
-          list: async () => [],
+          listAll: async () => [],
           upsert: async (
             agentId: string,
             phase: string,
@@ -663,6 +728,8 @@ describe("admin UI — phase methodology panel", () => {
               agentId,
               phase,
               subagentType,
+              rowSource: "custom",
+              enabled: true,
               updatedAt: new Date("2024-01-01"),
             };
           },
@@ -701,12 +768,14 @@ describe("admin UI — phase methodology panel", () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
         agentPhaseMethodologyService: {
-          list: async () => [
+          listAll: async () => [
             {
               id: "pm1",
               agentId: AGENT_ID,
               phase: "review",
               subagentType: "shipwright:code-reviewer",
+              rowSource: "custom",
+              enabled: true,
               updatedAt: new Date("2024-01-01"),
             },
           ],
@@ -723,6 +792,8 @@ describe("admin UI — phase methodology panel", () => {
               agentId,
               phase,
               subagentType,
+              rowSource: "custom",
+              enabled: true,
               updatedAt: new Date("2024-01-01"),
             };
           },
@@ -755,7 +826,7 @@ describe("admin UI — phase methodology panel", () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
         agentPhaseMethodologyService: {
-          list: async () => [],
+          listAll: async () => [],
           upsert: async (
             agentId: string,
             phase: string,
@@ -767,6 +838,8 @@ describe("admin UI — phase methodology panel", () => {
               agentId,
               phase,
               subagentType,
+              rowSource: "custom",
+              enabled: true,
               updatedAt: new Date("2024-01-01"),
             };
           },
@@ -787,13 +860,59 @@ describe("admin UI — phase methodology panel", () => {
     );
     expect(res.status).toBe(302);
     expect(res.headers.get("Location")).toBe(
-      `/admin/agents/${AGENT_ID}?error=invalid_phase`,
+      `/admin/agents/${AGENT_ID}/policy?error=invalid_phase`,
     );
     expect(upsertCalled).toBe(false);
   });
+
+  it("a rejected save redirects with the message, the page shows it, and the stored value is unchanged", async () => {
+    const stored = new Map<string, string | null>([["review", "stored-type"]]);
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        agentPhaseMethodologyService: {
+          listAll: async () =>
+            [...stored].map(([phase, subagentType]) => ({
+              id: "pm1",
+              agentId: AGENT_ID,
+              phase,
+              subagentType,
+              rowSource: "custom",
+              enabled: true,
+              updatedAt: new Date("2024-01-01"),
+            })),
+          upsert: async () => {
+            throw new BadRequestError(
+              "Unknown model 'gpt' for the review phase",
+            );
+          },
+        },
+      }),
+    );
+    const headers = { Cookie: `admin_session=${cookie}` };
+    const post = await app.request(
+      `/admin/agents/${AGENT_ID}/phase-methodology/review`,
+      {
+        method: "POST",
+        body: new URLSearchParams({ subagentType: "a@gpt" }).toString(),
+        headers: {
+          ...headers,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+      },
+    );
+    expect(post.status).toBe(302);
+    const location = post.headers.get("Location") ?? "";
+    expect(location).toContain(`/admin/agents/${AGENT_ID}/policy?error=`);
+
+    const page = await app.request(location, { headers });
+    const html = await page.text();
+    expect(html).toContain("Unknown model &#39;gpt&#39; for the review phase");
+    expect(html).toContain("stored-type");
+    expect(html).not.toContain("a@gpt");
+  });
 });
 
-// ─── phase-methodology POST: owner or platform admin only ────────────────────
+// ─── phase-methodology POST: members, owner or platform admin ────────────────────
 
 describe("POST /admin/agents/:id/phase-methodology/:phase — access", () => {
   const AGENT_ACCOUNT = "acct-a";
@@ -817,7 +936,7 @@ describe("POST /admin/agents/:id/phase-methodology/:phase — access", () => {
           },
         },
         agentPhaseMethodologyService: {
-          list: async () => [],
+          listAll: async () => [],
           upsert: async (_agentId: string, phase: string) => {
             upserted.push(phase);
             return {
@@ -825,6 +944,8 @@ describe("POST /admin/agents/:id/phase-methodology/:phase — access", () => {
               agentId: AGENT_ID,
               phase,
               subagentType: "shipwright:code-reviewer",
+              rowSource: "custom",
+              enabled: true,
               updatedAt: new Date("2024-01-01"),
             };
           },
@@ -853,11 +974,22 @@ describe("POST /admin/agents/:id/phase-methodology/:phase — access", () => {
     return { status: res.status, upserted };
   }
 
-  it("a plain agent member gets 403 and nothing is written", async () => {
+  it("a member of the agent succeeds", async () => {
     const result = await postAs("member@example.com", false, {
       kind: "scoped",
       accountId: AGENT_ACCOUNT,
       agentIds: [AGENT_ID],
+      role: "member",
+    });
+    expect(result.status).toBe(302);
+    expect(result.upserted).toEqual(["review"]);
+  });
+
+  it("a member of a different agent in the account gets 403 and nothing is written", async () => {
+    const result = await postAs("non-member@example.com", false, {
+      kind: "scoped",
+      accountId: AGENT_ACCOUNT,
+      agentIds: ["some-other-agent"],
       role: "member",
     });
     expect(result.status).toBe(403);

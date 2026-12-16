@@ -69,6 +69,18 @@ describe("normalize embedded manifests", () => {
   });
 });
 
+describe("normalize SHIPWRIGHT_VERSIONS", () => {
+  const env = (chart: string, admin: string) => ({
+    value: `{"chart":"${chart}","images":{"admin":"${admin}"}}`,
+  });
+  test("ignores the chart version but still diffs image tags", () => {
+    expect(normalize(env("1.0.0", "a"))).toEqual(normalize(env("2.0.0", "a")));
+    expect(normalize(env("1.0.0", "a"))).not.toEqual(
+      normalize(env("1.0.0", "b")),
+    );
+  });
+});
+
 describe("normalize embedded manifests (same-string changes)", () => {
   const embedded = (label: string, image: string) => ({
     spec: {

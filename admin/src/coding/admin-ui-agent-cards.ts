@@ -6,18 +6,19 @@
  * admin-ui-pages.ts / admin-ui.ts's agent detail route (AEP-3.2).
  */
 
-import type { AgentDetailCardSlot } from "@app-vitals/agent-admin/admin-extension";
-import { escapeHtml } from "@app-vitals/agent-admin/admin-ui-styles";
-import type { AgentCronRunService } from "@app-vitals/agent-admin/agent-cron-runs";
-import type { AgentGitHubInstallationsService } from "@app-vitals/agent-admin/agent-github-installations";
-import { AGENT_PHASES } from "@app-vitals/agent-admin/openapi-schemas";
+import type { AgentDetailCardSlot } from "@app-vitals/agent-admin/boot";
+import { AGENT_PHASES } from "@app-vitals/agent-admin/openapi";
+import type {
+  AgentCronRunService,
+  AgentGitHubInstallationsService,
+} from "@app-vitals/agent-admin/services";
+import { escapeHtml, sourceLabel } from "@app-vitals/agent-admin/ui";
 import {
   renderVerificationActivityCard,
   type VerificationCheckItem,
 } from "./admin-ui-verification-cards.ts";
 import type { PrListItem } from "./admin-ui-work-item-pages.ts";
 import type { AgentPhaseMethodologyService } from "./agent-phase-methodology.ts";
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { renderHelpTip } from "./help-catalogue.ts";
 import { buildVerificationActivityRollup } from "./verification-checks.ts";
 
@@ -43,7 +44,7 @@ function plural(n: number, noun: string): string {
 /**
  * Renders the "GitHub Installations" card on the agent's General tab as a
  * one-line summary (App count, installation count, stale flag) linking to the
- * Access tab, where the per-App installations live. Returns "" when there is
+ * Access & identity tab, where the per-App installations live. Returns "" when there is
  * no snapshot. Read-only: admin never calls GitHub or the agent for this.
  */
 export function renderGitHubInstallationsCard(
@@ -74,7 +75,7 @@ export function renderGitHubInstallationsCard(
   return `<div class="card" id="github-installations" style="margin-bottom:16px">
       <div class="card-title">GitHub Installations</div>
       ${staleHtml}
-      <div style="font-size:13px">${escapeHtml(summary)} · <a href="${escapeHtml(href)}">View on Access tab</a></div>
+      <div style="font-size:13px">${escapeHtml(summary)} · <a href="${escapeHtml(href)}">View on Access &amp; identity</a></div>
       <div style="font-size:11px;color:var(--vos-text-faint, #9ca3af);margin-top:8px">Reported ${escapeHtml(fmt)}</div>
     </div>`;
 }
@@ -88,6 +89,10 @@ export function renderGitHubInstallationsCard(
 export interface PhaseMethodologyItem {
   phase: string;
   subagentType: string | null;
+  /** "template" rows come from the account template; "custom" are the agent's own. Defaults to custom. */
+  rowSource?: "template" | "custom";
+  /** false marks a tombstone: a template row the agent removed. Defaults to true. */
+  enabled?: boolean;
 }
 
 /**
@@ -101,13 +106,24 @@ export function renderPhaseMethodologyCard(
   phaseMethodology: readonly PhaseMethodologyItem[],
 ): string {
   const phaseMethodologyByPhase = new Map(
-    phaseMethodology.map((pm) => [pm.phase, pm.subagentType]),
+    phaseMethodology.map((pm) => [pm.phase, pm]),
   );
   const phaseMethodologyRows = AGENT_PHASES.map((phase) => {
-    const subagentType = phaseMethodologyByPhase.get(phase) ?? null;
+    const row = phaseMethodologyByPhase.get(phase);
+    const disabled = row?.enabled === false;
+    // A tombstone keeps its old value server-side, but the phase runs the
+    // default, so the card shows no value and the Save form starts empty.
+    const subagentType = disabled ? null : (row?.subagentType ?? null);
+    const badge = disabled
+      ? ' <span class="badge badge-red" title="Removed from this agent; the account template will not re-add it">disabled</span>'
+      : row?.rowSource === "template" && subagentType
+        ? ` <span class="badge badge-blue" title="Set by the account template">${sourceLabel({ source: "template" })}</span>`
+        : row?.rowSource === "custom" && subagentType
+          ? ` <span class="badge badge-gray" title="Set on this agent">${sourceLabel({ source: "custom" })}</span>`
+          : "";
     return `<tr>
       <td class="mono">${escapeHtml(phase)}</td>
-      <td>${subagentType ? escapeHtml(subagentType) : '<span style="color:var(--vos-text-faint, #9ca3af)">default</span>'}</td>
+      <td>${subagentType ? escapeHtml(subagentType) : '<span style="color:var(--vos-text-faint, #9ca3af)">default</span>'}${badge}</td>
       <td style="white-space:nowrap">
         <form method="POST" action="/admin/agents/${escapeHtml(agentId)}/phase-methodology/${escapeHtml(phase)}" style="display:flex;gap:4px">
           <input name="subagentType" type="text" class="form-input" style="font-size:11px;padding:3px 6px" placeholder="default" value="${subagentType ? escapeHtml(subagentType) : ""}" />
@@ -120,7 +136,7 @@ export function renderPhaseMethodologyCard(
   return `<div class="card">
       <div class="card-title">Phase Methodology</div>
       <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin-bottom:12px">
-        Override which subagent type handles each pipeline phase. The review phase also accepts a comma-separated list (up to 5, duplicates dropped); other phases take a single value. Clear the field and Save to fall back to the default.
+        Override which subagent type handles each pipeline phase. Each entry is <code>subagent_type</code> or <code>subagent_type@model</code> (model: haiku, sonnet or opus). The review phase also accepts a comma-separated list (up to 5, duplicates dropped); other phases take a single plain value with no @model. Clear the field and Save to fall back to the default.
       </p>
       <div class="data-table-wrapper">
         <table class="data-table">
@@ -142,7 +158,7 @@ export function renderPhaseMethodologyCard(
 /** Deps for the coding extension's agent detail card slots. */
 export interface CodingAgentDetailCardDeps {
   agentCronRunService: Pick<AgentCronRunService, "listForAgent">;
-  agentPhaseMethodologyService: Pick<AgentPhaseMethodologyService, "list">;
+  agentPhaseMethodologyService: Pick<AgentPhaseMethodologyService, "listAll">;
   /** Absent → the GitHub installations card renders nothing. */
   agentGitHubInstallationsService?: Pick<
     AgentGitHubInstallationsService,
@@ -182,14 +198,18 @@ export function codingAgentDetailCards(
           ctx.agentId,
           { limit: 20 },
         );
-        const accountId = ctx.accountId ?? DEFAULT_ACCOUNT_ID;
+        // An agent with no account has no account-scoped checks or PRs to
+        // read, so the rollup skips the fetchers rather than guessing one.
+        const accountId = ctx.accountId;
         const { fetchVerificationChecks, fetchTaskStorePrs } = deps;
         const verificationActivity = await buildVerificationActivityRollup(
           recentRuns.items,
-          fetchVerificationChecks &&
-            ((params) => fetchVerificationChecks(params, accountId)),
-          fetchTaskStorePrs &&
-            ((params) => fetchTaskStorePrs(params, accountId)),
+          accountId !== null && fetchVerificationChecks
+            ? (params) => fetchVerificationChecks(params, accountId)
+            : undefined,
+          accountId !== null && fetchTaskStorePrs
+            ? (params) => fetchTaskStorePrs(params, accountId)
+            : undefined,
         );
         return renderVerificationActivityCard(verificationActivity);
       },
@@ -217,16 +237,17 @@ export function codingAgentDetailCards(
     },
     {
       name: "phase-methodology",
-      placement: "configuration",
+      placement: "policy",
       render: async (ctx) => {
-        const phaseMethodology = await deps.agentPhaseMethodologyService.list(
-          ctx.agentId,
-        );
+        const phaseMethodology =
+          await deps.agentPhaseMethodologyService.listAll(ctx.agentId);
         return renderPhaseMethodologyCard(
           ctx.agentId,
           phaseMethodology.map((pm) => ({
             phase: pm.phase,
             subagentType: pm.subagentType,
+            rowSource: pm.rowSource === "template" ? "template" : "custom",
+            enabled: pm.enabled,
           })),
         );
       },

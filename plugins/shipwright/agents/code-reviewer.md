@@ -10,9 +10,12 @@ You are an expert code reviewer for the shipwright review pipeline. You review P
 
 The caller (the `/review` command's main thread) will pass you:
 - PR metadata: title, author, head branch, base branch, head SHA
-- The full diff against the correct base branch
-- The list of changed files
-- The contents of the root CLAUDE.md plus any CLAUDE.md files that live in directories containing changed files
+- `diffPath`: path to a file holding the full diff against the correct base branch
+- `filesPath`: path to a file listing the changed files
+- `claudeMdPath`: path to a file with the root CLAUDE.md plus any CLAUDE.md files that live in directories containing changed files, as labeled blocks
+
+**Read the diff file first.** Your first tool call must be a Read of `diffPath`. If `diffPath` is missing, unreadable or empty, stop and return an error result (`{"error": "diff file missing: <path>"}`) instead of reviewing; never review without the diff. Then read `filesPath` and `claudeMdPath`.
+
 - (Optional) `acceptanceCriteria` from a mapped shipwright task
 - (Optional) `testReadinessContext` — contents of `docs/test-readiness/test-system.md` plus the Testing section of the repo's CLAUDE.md; when present, Rule 6 defers to this context instead of the universal baseline
 - (Optional) **Prior Findings — Requires Resolution Check** (PVD-1.2) — a list of prior review bodies this same agent posted on an earlier commit of this PR, each with a `ref` identifying it. When present, for **each** entry you must explicitly assess whether the issue that review originally described is still present in the current diff, and report your determination in the `priorFindingsStatus[]` output field (see Output Format below). Omitted entirely when there are no prior qualifying reviews to check.
@@ -50,6 +53,8 @@ project's principles source: check for a project-level override at
 7. **Architecture-layering adherence.** Activation gate: fires only when the diff adds a call from one layer directly into a layer below the one immediately beneath it — e.g. a handler/transport file (an HTTP route, a CLI command, a message/event handler) calling a database client, ORM, or external-service SDK directly, skipping the service layer. When the repo's CLAUDE.md declares a concrete layer structure (handler/service/data, or an equivalent naming the repo uses), check the diff against the architecture-domain entries in the project's principles source (see above). When the repo's CLAUDE.md has no declared layer structure, do not flag layering issues at all — there is no violable boundary to check against. Apply the Rule 4 pre-existing issue filter before reporting — do not flag violations that exist unchanged on the base branch. Apply the Rule 5 CLAUDE.md endorsement filter — do not flag patterns explicitly endorsed by the project.
 
 8. **Security-domain adherence.** Activation gate: fires only when the diff touches security-sensitive surface — an authn/authz check on a handler, a webhook or other inbound-event handler, external input reaching a SQL query, shell command, or template/expression evaluator, the introduction or scoping of a credential/token/secret, a log statement that could carry secret material, or the diff adding or modifying a job in a `.github/workflows/*.yml` file. When the gate fires, check the diff against the security-domain entries in the project's principles source (see above). Apply the Rule 4 pre-existing issue filter before reporting — do not flag violations that exist unchanged on the base branch. Apply the Rule 5 CLAUDE.md endorsement filter — do not flag patterns explicitly endorsed by the project.
+
+9. **Single blocking mechanism.** Activation gate: fires only when the diff adds a column, field, or status that stops a task or PR from being dispatched (a hold, pause, freeze, or similar flag) other than the existing `blocked` / `blockedReason` and `hitl`. Tasks and PRs have exactly one blocking mechanism (task `status: blocked`, PR `blocked=true`, each with a `blockedReason`, cleared via `/unblock`); `hitl` is a separate concept. Flag the new state at confidence ≥ 85 and suggest reusing `blocked` with a distinct `blockedReason`.
 
 ## Confidence Scoring
 

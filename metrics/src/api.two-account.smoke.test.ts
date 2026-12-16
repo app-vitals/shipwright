@@ -48,6 +48,9 @@ const tokensFor = (accountId?: string) =>
   accountId ? TOKENS[accountId] : TOKENS[ACC_A] + TOKENS[ACC_B];
 
 const admin: AdminMetricsClient = {
+  adherenceSummary: async () => {
+    throw new Error("adherence summary is not read here");
+  },
   cronRunTokenStats: async (p): Promise<CronRunTokenStats> => ({
     totals: stats(tokensFor(p.accountId)),
     byAgent: [],
@@ -56,12 +59,6 @@ const admin: AdminMetricsClient = {
     daily: [],
     byCronModel: [],
     byPhase: [],
-  }),
-  chatTokenStats: async () => ({
-    totals: stats(0),
-    byAgent: [],
-    byModel: [],
-    daily: [],
   }),
 };
 
@@ -151,9 +148,9 @@ const SUMMARY = {
     ciGatesTotal: 1,
     ciFirstPass: 1,
     ciFirstPassRate: 100,
-    reviewsTotal: 2,
-    reviewsShipIt: 1,
-    reviewShipItRate: 50,
+    cleanFirstReviewTotal: 1,
+    cleanFirstReviewClean: 1,
+    cleanFirstReviewRate: 100,
   },
   [ACC_B]: {
     tasksCompleted: 3,
@@ -161,9 +158,9 @@ const SUMMARY = {
     ciGatesTotal: 3,
     ciFirstPass: 1,
     ciFirstPassRate: 33.33,
-    reviewsTotal: 4,
-    reviewsShipIt: 3,
-    reviewShipItRate: 75,
+    cleanFirstReviewTotal: 3,
+    cleanFirstReviewClean: 1,
+    cleanFirstReviewRate: 33.33,
   },
   all: {
     tasksCompleted: 4,
@@ -171,32 +168,16 @@ const SUMMARY = {
     ciGatesTotal: 4,
     ciFirstPass: 2,
     ciFirstPassRate: 50,
-    reviewsTotal: 6,
-    reviewsShipIt: 4,
-    reviewShipItRate: 66.67,
+    cleanFirstReviewTotal: 4,
+    cleanFirstReviewClean: 2,
+    cleanFirstReviewRate: 50,
   },
-} as const;
-const QUEUE = {
-  [ACC_A]: {
-    tasksStarted: 2,
-    tasksMerged: 1,
-    tasksBlocked: 1,
-    tasksApproved: 1,
-  },
-  [ACC_B]: {
-    tasksStarted: 4,
-    tasksMerged: 3,
-    tasksBlocked: 1,
-    tasksApproved: 3,
-  },
-  all: { tasksStarted: 6, tasksMerged: 4, tasksBlocked: 2, tasksApproved: 4 },
 } as const;
 const FEATURES = {
-  [ACC_A]: { tasksCompleted: 1, ciFirstPassRate: 100, reviewShipItRate: 100 },
-  [ACC_B]: { tasksCompleted: 3, ciFirstPassRate: 33.33, reviewShipItRate: 75 },
-  all: { tasksCompleted: 4, ciFirstPassRate: 50, reviewShipItRate: 80 },
+  [ACC_A]: { tasksCompleted: 1, ciFirstPassRate: 100 },
+  [ACC_B]: { tasksCompleted: 3, ciFirstPassRate: 33.33 },
+  all: { tasksCompleted: 4, ciFirstPassRate: 50 },
 } as const;
-const TOKEN_TOTAL = { [ACC_A]: 10, [ACC_B]: 30, all: 40 } as const;
 
 type Scope = typeof ACC_A | typeof ACC_B | "all";
 /** The scope each caller lands on for a given `accountId` query. */
@@ -212,14 +193,7 @@ const SCOPES: Array<{ caller: Caller; query: string; scope: Scope }> = [
   { caller: "bearer", query: `accountId=${ACC_B}`, scope: ACC_B },
 ];
 
-const ROUTES = [
-  "summary",
-  "features",
-  "queue",
-  "tokens",
-  "merged-prs",
-  "system-crons",
-] as const;
+const ROUTES = ["summary", "features", "merged-prs", "system-crons"] as const;
 
 describe("fixture shape", () => {
   test("two accounts share a repo name and have unequal counts", () => {
@@ -245,12 +219,6 @@ describe("scoping per caller", () => {
       expect(r.body.data).toMatchObject(SUMMARY[scope]);
     });
 
-    test(`queue: ${label}`, async () => {
-      const r = await get(buildApp(recorded()), "queue", caller, query);
-      expect(r.status).toBe(200);
-      expect(r.body.data).toMatchObject(QUEUE[scope]);
-    });
-
     test(`features: ${label}`, async () => {
       const r = await get(buildApp(recorded()), "features", caller, query);
       expect(r.status).toBe(200);
@@ -261,12 +229,6 @@ describe("scoping per caller", () => {
       });
     });
 
-    test(`tokens: ${label}`, async () => {
-      const r = await get(buildApp(recorded()), "tokens", caller, query);
-      expect(r.status).toBe(200);
-      expect(r.body.data.totals.total).toBe(TOKEN_TOTAL[scope]);
-    });
-
     test(`merged-prs: ${label}`, async () => {
       const r = await get(buildApp(recorded()), "merged-prs", caller, query);
       expect(r.status).toBe(200);
@@ -275,8 +237,8 @@ describe("scoping per caller", () => {
       );
       const expected = {
         [ACC_A]: { [SHARED_REPO]: 1 },
-        [ACC_B]: { [SHARED_REPO]: 2, "org/only-b": 1 },
-        all: { [SHARED_REPO]: 3, "org/only-b": 1 },
+        [ACC_B]: { [SHARED_REPO]: 2, "org/only-b": 3 },
+        all: { [SHARED_REPO]: 3, "org/only-b": 3 },
       }[scope];
       expect(totals).toEqual(expected);
     });
@@ -286,21 +248,73 @@ describe("scoping per caller", () => {
       expect(r.status).toBe(200);
       expect(r.body.meta.accountId).toBe(echoed);
       const created = Object.fromEntries(
-        r.body.crons.map((c: Body) => [c.id, c.tasksCreated.count]),
+        r.body.crons.map((c: Body) => [
+          `${c.accountId}/${c.id}`,
+          c.tasksCreated.count,
+        ]),
       );
+      const a = { [`${ACC_A}/cron-a`]: 1, [`${ACC_A}/cron-shared`]: 1 };
+      const b = { [`${ACC_B}/cron-b`]: 2, [`${ACC_B}/cron-shared`]: 2 };
       expect(created).toEqual(
-        {
-          [ACC_A]: { "cron-a": 1 },
-          [ACC_B]: { "cron-b": 2 },
-          all: { "cron-a": 1, "cron-b": 2 },
-        }[scope],
+        { [ACC_A]: a, [ACC_B]: b, all: { ...a, ...b } }[scope],
       );
+      // A shared id is one row per account; counts sum to the total.
+      const shared = r.body.crons.filter((c: Body) => c.id === "cron-shared");
+      expect(shared).toHaveLength(scope === "all" ? 2 : 1);
+      if (scope !== "all") expect(shared[0].accountId).toBe(scope);
       // One shared repo is one repo, not one per account.
       expect(r.body.meta.repoCount).toBe(
         { [ACC_A]: 1, [ACC_B]: 2, all: 2 }[scope],
       );
     });
   }
+});
+
+describe("system-crons: a cron id shared by two accounts (SCPA-4.1)", () => {
+  const sharedRows = async (query: string) => {
+    const r = await get(buildApp(recorded()), "system-crons", "bearer", query);
+    expect(r.status).toBe(200);
+    return r.body.crons.filter((c: Body) => c.id === "cron-shared");
+  };
+
+  test("no account selected: two rows, counts match each account's tasks and sum to the total", async () => {
+    const rows = await sharedRows("");
+    expect(rows).toHaveLength(2);
+    const byAccount = Object.fromEntries(
+      rows.map((c: Body) => [c.accountId, c.tasksCreated.count]),
+    );
+    const expected = (a: string) =>
+      DATA.cronTasks.filter(
+        (t) => t.accountId === a && t.originRef === "cron-shared",
+      ).length;
+    expect(byAccount).toEqual({
+      [ACC_A]: expected(ACC_A),
+      [ACC_B]: expected(ACC_B),
+    });
+    const total = DATA.cronTasks.filter(
+      (t) => t.originRef === "cron-shared",
+    ).length;
+    expect(
+      rows.reduce((n: number, c: Body) => n + c.tasksCreated.count, 0),
+    ).toBe(total);
+    // Drill-down is per account too.
+    for (const c of rows)
+      expect(c.tasksCreated.filter.accountId).toBe(c.accountId);
+  });
+
+  test("?accountId=A returns only account A's rows", async () => {
+    const r = await get(
+      buildApp(recorded()),
+      "system-crons",
+      "bearer",
+      `accountId=${ACC_A}`,
+    );
+    expect(r.body.crons.every((c: Body) => c.accountId === ACC_A)).toBe(true);
+    expect(r.body.crons.map((c: Body) => c.id).sort()).toEqual([
+      "cron-a",
+      "cron-shared",
+    ]);
+  });
 });
 
 describe("403 outside the allowed set", () => {
@@ -332,7 +346,11 @@ describe("aggregation in all accounts", () => {
     ]);
     for (const [rate, num, den] of [
       ["ciFirstPassRate", "ciFirstPass", "ciGatesTotal"],
-      ["reviewShipItRate", "reviewsShipIt", "reviewsTotal"],
+      [
+        "cleanFirstReviewRate",
+        "cleanFirstReviewClean",
+        "cleanFirstReviewTotal",
+      ],
     ] as const) {
       const mean = (a.body.data[rate] + b.body.data[rate]) / 2;
       const fromSums =
@@ -344,19 +362,6 @@ describe("aggregation in all accounts", () => {
       expect(all.body.data[rate]).toBe(fromSums);
       expect(Math.abs(all.body.data[rate] - mean)).toBeGreaterThan(1);
     }
-  });
-
-  test("the same ratio on features is recomputed from merged counts", async () => {
-    const app = buildApp(recorded());
-    const all = await get(app, "features", "bearer");
-    const a = await get(app, "features", "bearer", `accountId=${ACC_A}`);
-    const b = await get(app, "features", "bearer", `accountId=${ACC_B}`);
-    const mean =
-      (a.body.data.features[0].reviewShipItRate +
-        b.body.data.features[0].reviewShipItRate) /
-      2;
-    expect(all.body.data.features[0].reviewShipItRate).toBe(80);
-    expect(mean).toBe(87.5);
   });
 
   test("a repo present in both accounts is one merged-prs row", async () => {
@@ -379,13 +384,11 @@ describe("over the task-store stand-in (HTTP)", () => {
   const http = () => new HttpTaskStoreClient(standIn.url, standIn.token);
 
   for (const { caller, query, scope } of SCOPES) {
-    test(`summary + queue: ${caller} ${query || "(none)"} -> ${scope}`, async () => {
+    test(`summary: ${caller} ${query || "(none)"} -> ${scope}`, async () => {
       const app = buildApp(http());
       const s = await get(app, "summary", caller, query);
-      const q = await get(app, "queue", caller, query);
       expect(s.status).toBe(200);
       expect(s.body.data).toMatchObject(SUMMARY[scope]);
-      expect(q.body.data).toMatchObject(QUEUE[scope]);
     });
   }
 });

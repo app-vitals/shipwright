@@ -110,7 +110,7 @@ describe("public surface — no cookie, no bearer", () => {
 
   for (const path of [
     "/public/metrics/summary",
-    "/public/metrics/queue",
+    "/public/metrics/features",
     "/public/dashboard",
     "/public/dashboard/app.js",
   ]) {

@@ -9,9 +9,12 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  type StandIn,
+  startTaskStoreStandIn,
+} from "../fixtures/task-store-standin.ts";
 import type {
   AdminMetricsClient,
-  ChatTokenStats,
   CronRunTokenStats,
 } from "../lib/admin-metrics-client.ts";
 import {
@@ -19,10 +22,6 @@ import {
   HttpTaskStoreClient,
 } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
-import {
-  type StandIn,
-  startTaskStoreStandIn,
-} from "../fixtures/task-store-standin.ts";
 import type { MetricTable } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 
@@ -42,6 +41,9 @@ afterAll(() => standIn.stop());
 function capturingAdmin() {
   const calls: Array<{ method: string; params: unknown }> = [];
   const client: AdminMetricsClient = {
+    adherenceSummary: async () => {
+      throw new Error("adherence summary is not read here");
+    },
     cronRunTokenStats: async (params) => {
       calls.push({ method: "cronRunTokenStats", params });
       return {
@@ -53,15 +55,6 @@ function capturingAdmin() {
         byCronModel: [],
         byPhase: [],
       } satisfies CronRunTokenStats;
-    },
-    chatTokenStats: async (params) => {
-      calls.push({ method: "chatTokenStats", params });
-      return {
-        totals: ZERO,
-        byAgent: [],
-        byModel: [],
-        daily: [],
-      } satisfies ChatTokenStats;
     },
   };
   return { client, calls };
@@ -107,16 +100,15 @@ describe("single account", () => {
     expect(Number(a.tasks_completed)).toBeLessThan(Number(all.tasks_completed));
   });
 
-  test("platform token stats read passes accountId", async () => {
+  test("platform cron-run stats read passes accountId", async () => {
     const { provider, admin } = build();
     await provider.query({
-      kind: "tokensTotals",
+      kind: "prOutcomes",
       range: "7d",
       account: "acc-b",
     });
     const sent = admin.calls.map((c) => c.params as { accountId?: string });
     expect(admin.calls.map((c) => c.method).sort()).toEqual([
-      "chatTokenStats",
       "cronRunTokenStats",
     ]);
     for (const p of sent) expect(p.accountId).toBe("acc-b");
@@ -124,7 +116,7 @@ describe("single account", () => {
 
   test("the constructor account scopes queries that name none", async () => {
     const { provider, admin } = build("acc-a");
-    await provider.query({ kind: "tokensTotals", range: "7d" });
+    await provider.query({ kind: "prOutcomes", range: "7d" });
     for (const c of admin.calls) {
       expect((c.params as { accountId?: string }).accountId).toBe("acc-a");
     }
@@ -136,7 +128,11 @@ describe("all accounts", () => {
     const { provider, admin } = build();
     standIn.resetRequestCounts();
     await provider.query({ kind: "summary", range: "30d", account: null });
-    await provider.query({ kind: "tokensTotals", range: "30d", account: null });
+    await provider.query({
+      kind: "prOutcomes",
+      range: "30d",
+      account: null,
+    });
     for (const q of standIn.requestQueries()) {
       expect(new URLSearchParams(q).has("accountId")).toBe(false);
     }
@@ -157,8 +153,8 @@ describe("all accounts", () => {
       "tasks_blocked",
       "ci_gates_total",
       "ci_first_pass",
-      "reviews_total",
-      "reviews_ship_it",
+      "clean_first_review_total",
+      "clean_first_review_clean",
     ]) {
       expect(Number(all[k])).toBe(Number(a[k]) + Number(b[k]));
     }

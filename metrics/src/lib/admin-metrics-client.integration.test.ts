@@ -1,8 +1,7 @@
 /**
  * metrics/src/lib/admin-metrics-client.integration.test.ts
- * Integration: HttpAdminMetricsClient builds correct URLs/headers for the two
- * admin token-stats endpoints, slices ISO datetimes to date-only for the
- * chat-tokens endpoint, and throws a typed error on non-2xx. Exercises the
+ * Integration: HttpAdminMetricsClient builds correct URLs/headers for the
+ * admin cron-run stats endpoint and throws a typed error on non-2xx. Exercises the
  * real external-HTTP-client boundary via an injected `FetchLike` double
  * (recorded-response fixture, not a mock) — no global override (Bun shares
  * the test process), mirroring task-store-client.unit.test.ts's FetchLike
@@ -15,8 +14,10 @@
 
 import { describe, expect, test } from "bun:test";
 import {
+  ADMIN_REQUEST_TIMEOUT_MS,
+  type AdherenceRunRow,
   AdminMetricsClientError,
-  type ChatTokenStats,
+  AdminMetricsTimeoutError,
   type CronRunTokenStats,
   type FetchLike,
   HttpAdminMetricsClient,
@@ -63,13 +64,6 @@ const emptyCronStats: CronRunTokenStats = {
   daily: [],
   byCronModel: [],
   byPhase: [],
-};
-
-const emptyChatStats: ChatTokenStats = {
-  totals: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, total: 0 },
-  byAgent: [],
-  byModel: [],
-  daily: [],
 };
 
 describe("HttpAdminMetricsClient construction", () => {
@@ -129,51 +123,6 @@ describe("HttpAdminMetricsClient cronRunTokenStats", () => {
   });
 });
 
-describe("HttpAdminMetricsClient chatTokenStats", () => {
-  test("hits the chat-tokens daily stats endpoint", async () => {
-    const { fetch, calls } = jsonFetch(emptyChatStats);
-    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
-
-    const got = await client.chatTokenStats({});
-    expect(got).toEqual(emptyChatStats);
-    expect(calls[0]).toBe("http://admin/agents/chat-tokens/daily/stats");
-  });
-
-  test("slices ISO datetime from/to down to the date portion (YYYY-MM-DD)", async () => {
-    const { fetch, calls } = jsonFetch(emptyChatStats);
-    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
-
-    await client.chatTokenStats({
-      from: "2026-06-01T12:34:56.000Z",
-      to: "2026-06-30T23:59:59.000Z",
-    });
-
-    const url = new URL(calls[0] as string);
-    expect(url.searchParams.get("from")).toBe("2026-06-01");
-    expect(url.searchParams.get("to")).toBe("2026-06-30");
-  });
-
-  test("passes already date-only from/to through unchanged", async () => {
-    const { fetch, calls } = jsonFetch(emptyChatStats);
-    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
-
-    await client.chatTokenStats({ from: "2026-06-01", to: "2026-06-30" });
-
-    const url = new URL(calls[0] as string);
-    expect(url.searchParams.get("from")).toBe("2026-06-01");
-    expect(url.searchParams.get("to")).toBe("2026-06-30");
-  });
-
-  test("omits from/to entirely when both are undefined", async () => {
-    const { fetch, calls } = jsonFetch(emptyChatStats);
-    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
-
-    await client.chatTokenStats({});
-
-    expect(calls[0]).toBe("http://admin/agents/chat-tokens/daily/stats");
-  });
-});
-
 describe("HttpAdminMetricsClient error handling", () => {
   test("throws a typed AdminMetricsClientError on non-2xx with the response body as message", async () => {
     const { fetch } = failingFetch(503, "admin service unavailable");
@@ -183,8 +132,8 @@ describe("HttpAdminMetricsClient error handling", () => {
       AdminMetricsClientError,
     );
     try {
-      await client.chatTokenStats({});
-      throw new Error("expected chatTokenStats to reject");
+      await client.cronRunTokenStats({});
+      throw new Error("expected cronRunTokenStats to reject");
     } catch (err) {
       expect(err).toBeInstanceOf(AdminMetricsClientError);
       expect((err as AdminMetricsClientError).statusCode).toBe(503);
@@ -203,9 +152,7 @@ describe("HttpAdminMetricsClient error handling", () => {
     });
     const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
 
-    await expect(client.cronRunTokenStats({})).rejects.toThrow(
-      "unknown error",
-    );
+    await expect(client.cronRunTokenStats({})).rejects.toThrow("unknown error");
   });
 });
 
@@ -215,5 +162,180 @@ describe("HttpAdminMetricsClient default fetch", () => {
     // platform fetch (verified indirectly: construction succeeds).
     const client = new HttpAdminMetricsClient("http://admin", "tok");
     expect(client).toBeInstanceOf(HttpAdminMetricsClient);
+  });
+});
+
+describe("HttpAdminMetricsClient adherenceSummary", () => {
+  const summary = {
+    from: "2026-06-01T07:00:00.000Z",
+    to: "2026-06-08T06:59:59.999Z",
+    accountId: "acct-1",
+    commands: [],
+  };
+
+  test("calls the adherence summary route with the window and account, Bearer-authed", async () => {
+    const seen: { url: string; auth?: string }[] = [];
+    const fetch: FetchLike = async (input, init) => {
+      seen.push({ url: input, auth: init?.headers?.Authorization });
+      return {
+        ok: true,
+        status: 200,
+        text: async () => "",
+        json: async () => summary,
+      };
+    };
+    const client = new HttpAdminMetricsClient("http://admin", "svc-key", fetch);
+
+    const got = await client.adherenceSummary({
+      from: summary.from,
+      to: summary.to,
+      accountId: "acct-1",
+    });
+
+    expect(got).toEqual(summary);
+    const url = new URL(seen[0]?.url ?? "");
+    expect(url.pathname).toBe("/agents/all/cron-runs/adherence-summary");
+    expect(url.searchParams.get("from")).toBe(summary.from);
+    expect(url.searchParams.get("to")).toBe(summary.to);
+    expect(url.searchParams.get("accountId")).toBe("acct-1");
+    expect(seen[0]?.auth).toBe("Bearer svc-key");
+  });
+
+  test("omits accountId when none is given", async () => {
+    const { fetch, calls } = jsonFetch(summary);
+    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
+    await client.adherenceSummary({ from: "a", to: "b" });
+    expect(calls[0]).not.toContain("accountId");
+  });
+
+  test("throws a typed error on a non-2xx response", async () => {
+    const { fetch } = failingFetch(403, "forbidden");
+    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
+    await expect(client.adherenceSummary({})).rejects.toBeInstanceOf(
+      AdminMetricsClientError,
+    );
+  });
+});
+
+describe("HttpAdminMetricsClient adherenceRuns", () => {
+  const row: AdherenceRunRow = {
+    runId: "run-1",
+    command: "review",
+    startedAt: "2026-06-02T00:00:00.000Z",
+    pr: { repo: "acme/widgets", number: 7 },
+    state: "counted",
+    steps: [
+      { stepNumber: "7", title: "Dispatch", status: "skipped", reason: "x" },
+    ],
+  };
+
+  test("calls the detailed route with itemRuns=all, command, window and account, and returns itemRuns", async () => {
+    const seen: { url: string; auth?: string }[] = [];
+    const fetch: FetchLike = async (input, init) => {
+      seen.push({ url: input, auth: init?.headers?.Authorization });
+      return {
+        ok: true,
+        status: 200,
+        text: async () => "",
+        json: async () => ({ runs: [], itemRuns: [row] }),
+      };
+    };
+    const client = new HttpAdminMetricsClient("http://admin", "svc-key", fetch);
+
+    const got = await client.adherenceRuns({
+      command: "review",
+      from: "2026-06-01T07:00:00.000Z",
+      to: "2026-06-08T06:59:59.999Z",
+      accountId: "acct-1",
+    });
+
+    expect(got).toEqual([row]);
+    const url = new URL(seen[0]?.url ?? "");
+    expect(url.pathname).toBe("/agents/all/cron-runs/dev-task-adherence");
+    expect(url.searchParams.get("itemRuns")).toBe("all");
+    expect(url.searchParams.get("command")).toBe("review");
+    expect(url.searchParams.get("from")).toBe("2026-06-01T07:00:00.000Z");
+    expect(url.searchParams.get("to")).toBe("2026-06-08T06:59:59.999Z");
+    expect(url.searchParams.get("accountId")).toBe("acct-1");
+    expect(seen[0]?.auth).toBe("Bearer svc-key");
+  });
+
+  test("returns [] when the report carries no itemRuns, and omits accountId when none is given", async () => {
+    const { fetch, calls } = jsonFetch({ runs: [] });
+    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
+    expect(await client.adherenceRuns({ command: "patch" })).toEqual([]);
+    expect(calls[0]).not.toContain("accountId");
+  });
+
+  test("throws a typed error on a non-2xx response", async () => {
+    const { fetch } = failingFetch(403, "forbidden");
+    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
+    await expect(
+      client.adherenceRuns({ command: "dev-task" }),
+    ).rejects.toBeInstanceOf(AdminMetricsClientError);
+  });
+});
+
+describe("HttpAdminMetricsClient timeouts and dropped connections", () => {
+  test("an admin that never answers fails with a timeout error naming the limit", async () => {
+    const neverAnswers: FetchLike = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(new Error("aborted")),
+        );
+      });
+    const client = new HttpAdminMetricsClient(
+      "http://admin.test",
+      "k",
+      neverAnswers,
+      20,
+    );
+    const err = await client.adherenceSummary({}).catch((e) => e);
+    expect(err).toBeInstanceOf(AdminMetricsTimeoutError);
+    expect(err.message).toContain("timed out after 20ms");
+    expect(err.statusCode).toBe(504);
+  });
+
+  test("a fetch that ignores the abort signal still times out", async () => {
+    const client = new HttpAdminMetricsClient(
+      "http://admin.test",
+      "k",
+      () => new Promise(() => {}),
+      20,
+    );
+    const err = await client.cronRunTokenStats({}).catch((e) => e);
+    expect(err).toBeInstanceOf(AdminMetricsTimeoutError);
+  });
+
+  test("a dropped connection becomes a typed 502 error, not a raw TypeError", async () => {
+    const client = new HttpAdminMetricsClient("http://admin.test", "k", () =>
+      Promise.reject(
+        new TypeError("socket connection was closed unexpectedly"),
+      ),
+    );
+    const err = await client.adherenceSummary({}).catch((e) => e);
+    expect(err).toBeInstanceOf(AdminMetricsClientError);
+    expect(err).not.toBeInstanceOf(AdminMetricsTimeoutError);
+    expect(err.statusCode).toBe(502);
+  });
+
+  test("the request carries an abort signal and the default timeout is under the server's 10s idle timeout", async () => {
+    let signal: AbortSignal | undefined;
+    const client = new HttpAdminMetricsClient(
+      "http://admin.test",
+      "k",
+      async (_url, init) => {
+        signal = init?.signal;
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => ({ commands: [] }),
+        };
+      },
+    );
+    await client.adherenceSummary({});
+    expect(signal).toBeDefined();
+    expect(ADMIN_REQUEST_TIMEOUT_MS).toBeLessThan(10_000);
   });
 });

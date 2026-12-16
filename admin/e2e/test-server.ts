@@ -17,9 +17,9 @@
  *   GET /admin/agents/:id     → agent detail (requires admin_session cookie)
  */
 
-import { withExtensionAgentTypes } from "@app-vitals/agent-admin/admin-extension";
-import type { AdminUIDeps } from "@app-vitals/agent-admin/admin-ui";
-import { createAdminUIApp } from "@app-vitals/agent-admin/admin-ui";
+import { withExtensionAgentTypes } from "@app-vitals/agent-admin/boot";
+import type { AdminUIDeps } from "@app-vitals/agent-admin/ui";
+import { createAdminUIApp } from "@app-vitals/agent-admin/ui";
 import { Hono } from "hono";
 import { adminExtensions, applyShipwrightDefaults } from "../src/main.ts";
 

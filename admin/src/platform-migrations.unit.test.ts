@@ -4,11 +4,12 @@
  * AGR-4.2: the admin's Prisma schema and its single migration history come
  * from @app-vitals/agent-admin. Pins that history against the one Shipwright
  * shipped before the swap: every pre-swap migration is present byte-for-byte
- * (sha256 of migration.sql), and every other migration the package ships is
- * an addition that must pass the additive-only SQL check. Additions are
- * derived (shipped minus PRE_SWAP), so a platform release that adds a safe
- * migration needs no edit here, while one that edits an applied migration,
- * drops one, or ships destructive SQL fails.
+ * (sha256 of migration.sql). Every other migration the package ships is an
+ * addition, derived as shipped minus PRE_SWAP, so a platform release that adds
+ * a migration needs no edit here, while one that edits an applied migration or
+ * drops one fails. Whether an addition is safe SQL is not checked here: the
+ * agent repo gates every Prisma migration with squawk in its required CI
+ * (scripts/check-breaking-change.ts).
  */
 
 import { describe, expect, it } from "bun:test";
@@ -126,128 +127,12 @@ function hashOf(name: string): string {
   return `sha256:${hex}`;
 }
 
-/**
- * Reviewed destructive platform migrations exempt from the additive check.
- * 20261030000000 is the AGR-6.3 REMOVE step of the typeName -> specialty
- * rename (backfill, SET NOT NULL, DROP COLUMN "typeName"); the dev-task and
- * coding code no longer read typeName (AXG-1.1), so dropping it is safe.
- * 20261030100000 (PCD-3.4) is default-only: ALTER COLUMN "specialty" SET
- * DEFAULT 'specialist', no row rewrites. POST /admin/agents, the admin UI and
- * self-serve all require/force specialty, and seed-dev-agent sets it
- * explicitly, so no create path relies on the column default.
- * 20261116000000 (LKP-1.2, app-vitals/agent#241) swaps GitHubEnterpriseApp's
- * primary key from role to a surrogate id, allowing rows per-account (DROP
- * pkey, id backfill 'ghe_' || role, SET NOT NULL, FK on accountId); existing
- * rows keep deterministic ids, no data loss.
- * 20261129000000 (app-vitals/agent#342) drops AgentCronRunTranscript and the
- * AgentTranscriptRead audit table with the cron-run transcript API; deleting
- * the stored transcripts was approved, and agents keep their local transcripts.
- * 20261130000000 (ACM-5.1, app-vitals/agent#369) drops the per-user email key
- * columns (AgentMember.email, ChatThreadWatch.userEmail,
- * PushSubscription.userEmail, UserNotificationPrefs.userEmail) and re-keys
- * those tables on memberId. Safe: no shipwright production code reads or
- * writes them (members resolve through the AccountMember id; ACM-9.x); only
- * test fixtures and the e2e seed did, and those are now version-tolerant.
- * 20261201000000 (admin-user-timezone-1.1) renames UserNotificationPrefs to
- * UserPrefs (ALTER TABLE ... RENAME, no data copy, no rows lost). Shipwright
- * reads the table through the platform service and the session-alert sweeper,
- * which admin-user-timezone-3.1 updates to the new name.
- * 20261203000000 (account-consistency-3.1, app-vitals/agent#446) adds a
- * nullable accountId plus unique indexes to SessionFollow and
- * SessionAlertState, backfills it from AccountMember (UPDATE ... FROM, only
- * rows where accountId IS NULL) and logs the remaining NULL count. Removes
- * nothing; old shipwright code reads only the existing key.
- */
-const REVIEWED_REMOVALS = new Set([
-  "20261030000000_drop_agent_type_name",
-  "20261030100000_set_agent_specialty_default_specialist",
-  "20261116000000_github_enterprise_app_account_id",
-  "20261129000000_drop_cron_run_transcripts",
-  "20261130000000_drop_email_key_columns",
-  "20261201000000_rename_user_notification_prefs_to_user_prefs",
-  "20261203000000_add_account_id_to_session_follow_and_alert_state",
-]);
-
 const shipped = readdirSync(MIGRATIONS_DIR)
   .filter((name) => statSync(join(MIGRATIONS_DIR, name)).isDirectory())
   .sort();
 
 const preSwapNames = new Set(PRE_SWAP.map(([name]) => name));
 const additions = shipped.filter((name) => !preSwapNames.has(name));
-
-/**
- * Splits migration SQL into statements and returns a violation message for
- * each one that is not additive: only CREATE TABLE / CREATE [UNIQUE] INDEX /
- * ALTER TABLE ADD COLUMN, no DROP/DELETE/UPDATE/TRUNCATE/RENAME, and no NOT
- * NULL column without a DEFAULT on an existing table.
- *
- * One narrow exception: an unconditional backfill of a column this same
- * migration adds (`UPDATE "T" SET "new" = "other"`), as 20261029000000 does
- * for the typeName -> specialty rename. It writes only the new, still-empty
- * column, so no applied data is lost. Any other UPDATE still fails.
- *
- * A second narrow exception: Prisma emits a new table's foreign key as a
- * separate `ALTER TABLE "T" ADD CONSTRAINT ... FOREIGN KEY`. That is accepted
- * only when `T` is created by a CREATE TABLE in the same migration (no
- * existing rows or constraints are touched). Referential actions
- * (`ON DELETE`/`ON UPDATE`) are stripped before the destructive-keyword
- * check, so `ON DELETE CASCADE` is not mistaken for a DELETE statement.
- */
-function additiveViolations(sql: string): string[] {
-  const statements = sql
-    .split("\n")
-    .filter((line) => !line.trimStart().startsWith("--"))
-    .join("\n")
-    .split(";")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const addedColumns = new Set(
-    [...statements.join(";").matchAll(/ADD COLUMN "(\w+)"/g)].map((m) => m[1]),
-  );
-  const createdTables = new Set(
-    statements.flatMap((s) => {
-      const m = s.match(/^CREATE TABLE "(\w+)"/);
-      return m ? [m[1]] : [];
-    }),
-  );
-  const violations: string[] = [];
-  for (const statement of statements) {
-    const backfill = statement.match(/^UPDATE "\w+" SET "(\w+)" = "\w+"$/);
-    if (backfill && addedColumns.has(backfill[1] as string)) continue;
-    const foreignKey = statement.match(
-      /^ALTER TABLE "(\w+)" ADD CONSTRAINT "\w+" FOREIGN KEY/,
-    );
-    const newTableForeignKey =
-      foreignKey && createdTables.has(foreignKey[1] as string);
-    if (
-      !newTableForeignKey &&
-      !/^(CREATE TABLE|CREATE (UNIQUE )?INDEX|ALTER TABLE "\w+" ADD COLUMN)/.test(
-        statement,
-      )
-    ) {
-      violations.push(`unexpected statement: ${statement}`);
-    }
-    const withoutReferentialActions = statement.replace(
-      /\bON (DELETE|UPDATE) (CASCADE|RESTRICT|NO ACTION|SET NULL|SET DEFAULT)/gi,
-      "",
-    );
-    if (
-      /\b(DROP|DELETE|UPDATE|TRUNCATE|RENAME)\b/i.test(
-        withoutReferentialActions,
-      )
-    ) {
-      violations.push(`destructive statement: ${statement}`);
-    }
-    if (statement.startsWith("ALTER TABLE")) {
-      for (const column of statement.split(/,\s*ADD COLUMN/)) {
-        if (/NOT NULL/.test(column) && !/DEFAULT/.test(column)) {
-          violations.push(`NOT NULL without DEFAULT: ${column}`);
-        }
-      }
-    }
-  }
-  return violations;
-}
 
 describe("admin migration history (AGR-4.2)", () => {
   it("ships every pre-swap migration plus sorted, unique additions", () => {
@@ -263,110 +148,5 @@ describe("admin migration history (AGR-4.2)", () => {
     for (const [name, sha] of PRE_SWAP) {
       expect(hashOf(name), name).toBe(sha);
     }
-  });
-
-  it("platform additions are additive: no DROP/RENAME, no data change, no NOT NULL column on an existing table", () => {
-    for (const name of additions) {
-      if (REVIEWED_REMOVALS.has(name)) continue;
-      const sql = readFileSync(
-        join(MIGRATIONS_DIR, name, "migration.sql"),
-        "utf8",
-      );
-      expect(additiveViolations(sql), name).toEqual([]);
-    }
-  });
-
-  it("additive check rejects destructive and unsafe migrations", () => {
-    const bad = [
-      'DROP TABLE "Agent";',
-      'ALTER TABLE "Agent" DROP COLUMN "name";',
-      'ALTER TABLE "Agent" RENAME COLUMN "a" TO "b";',
-      'UPDATE "Agent" SET "name" = \'x\';',
-      'DELETE FROM "Agent";',
-      'TRUNCATE TABLE "Agent";',
-      'ALTER TABLE "Agent" ADD COLUMN "x" TEXT NOT NULL;',
-    ];
-    for (const sql of bad) {
-      expect(additiveViolations(sql), sql).not.toEqual([]);
-    }
-    // A backfill is only exempt for a column the same migration adds.
-    expect(
-      additiveViolations('UPDATE "Agent" SET "specialty" = "typeName";'),
-    ).not.toEqual([]);
-    expect(
-      additiveViolations(
-        'ALTER TABLE "Agent" ADD COLUMN "specialty" TEXT;\nUPDATE "Agent" SET "specialty" = "typeName";',
-      ),
-    ).toEqual([]);
-    expect(
-      additiveViolations(
-        'ALTER TABLE "Agent" ADD COLUMN "specialty" TEXT;\nUPDATE "Agent" SET "name" = "typeName";',
-      ),
-    ).not.toEqual([]);
-    expect(
-      additiveViolations(
-        'ALTER TABLE "Agent" ADD COLUMN "x" TEXT NOT NULL DEFAULT \'\';\nCREATE INDEX "i" ON "Agent"("x");',
-      ),
-    ).toEqual([]);
-  });
-
-  it("accepts a foreign key on a table created in the same migration", () => {
-    const sql = `-- CreateTable
-CREATE TABLE "AgentMarketplace" (
-    "id" TEXT NOT NULL,
-    "agentId" TEXT NOT NULL,
-    CONSTRAINT "AgentMarketplace_pkey" PRIMARY KEY ("id")
-);
-
--- CreateIndex
-CREATE UNIQUE INDEX "AgentMarketplace_agentId_key" ON "AgentMarketplace"("agentId");
-
--- AddForeignKey
-ALTER TABLE "AgentMarketplace" ADD CONSTRAINT "AgentMarketplace_agentId_fkey" FOREIGN KEY ("agentId") REFERENCES "Agent"("id") ON DELETE CASCADE ON UPDATE CASCADE;`;
-    expect(additiveViolations(sql)).toEqual([]);
-  });
-
-  it("still rejects constraints and destructive SQL around the foreign-key exception", () => {
-    const fk =
-      'ADD CONSTRAINT "A_fkey" FOREIGN KEY ("agentId") REFERENCES "Agent"("id") ON DELETE CASCADE ON UPDATE CASCADE';
-    // A foreign key on a table the migration did not create.
-    expect(additiveViolations(`ALTER TABLE "Agent" ${fk};`)).not.toEqual([]);
-    expect(
-      additiveViolations(
-        `CREATE TABLE "Other" ("id" TEXT NOT NULL);\nALTER TABLE "Agent" ${fk};`,
-      ),
-    ).not.toEqual([]);
-    // Any other constraint on a new table is still unexpected.
-    expect(
-      additiveViolations(
-        'CREATE TABLE "New" ("id" TEXT NOT NULL);\nALTER TABLE "New" ADD CONSTRAINT "c" CHECK ("id" <> \'\');',
-      ),
-    ).not.toEqual([]);
-    // Stripping referential actions must not hide real destructive SQL.
-    expect(
-      additiveViolations(
-        `CREATE TABLE "New" ("id" TEXT NOT NULL);\nALTER TABLE "New" ${fk};\nDROP TABLE "Agent";`,
-      ),
-    ).not.toEqual([]);
-    expect(
-      additiveViolations(
-        `CREATE TABLE "New" ("id" TEXT NOT NULL);\nALTER TABLE "New" ${fk};\nDELETE FROM "Agent";`,
-      ),
-    ).not.toEqual([]);
-    expect(
-      additiveViolations(
-        `CREATE TABLE "New" ("id" TEXT NOT NULL);\nALTER TABLE "New" ${fk};\nUPDATE "Agent" SET "name" = 'x';`,
-      ),
-    ).not.toEqual([]);
-    expect(
-      additiveViolations(
-        `CREATE TABLE "New" ("id" TEXT NOT NULL);\nALTER TABLE "New" ${fk};\nTRUNCATE TABLE "Agent";`,
-      ),
-    ).not.toEqual([]);
-    expect(
-      additiveViolations(
-        `CREATE TABLE "New" ("id" TEXT NOT NULL);\nALTER TABLE "New" ${fk};\nALTER TABLE "Agent" RENAME TO "A2";`,
-      ),
-    ).not.toEqual([]);
   });
 });

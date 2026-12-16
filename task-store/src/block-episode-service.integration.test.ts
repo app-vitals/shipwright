@@ -1,0 +1,450 @@
+/**
+ * task-store/src/block-episode-service.integration.test.ts
+ *
+ * Real-database tests for the block-episode service and its migration
+ * (pipeline-friction 1.2). Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
+ * skips otherwise.
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { episodeAction } from "./block-episode.ts";
+import {
+  BlockEpisodeService,
+  episodeDurationMs,
+} from "./block-episode-service.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
+
+const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
+const describeOrSkip = TEST_DB ? describe : describe.skip;
+
+const SQL = readFileSync(
+  join(
+    import.meta.dir,
+    "..",
+    "prisma",
+    "migrations",
+    "20261212030000_add_block_episode",
+    "migration.sql",
+  ),
+  "utf8",
+);
+
+describe("add_block_episode migration SQL", () => {
+  it("is additive only: creates the new table and enums, touches nothing else", () => {
+    const code = SQL.split("\n")
+      .filter((l) => !l.trimStart().startsWith("--"))
+      .join("\n");
+    expect(code).not.toMatch(/DROP|DELETE|UPDATE|ALTER TABLE|RENAME|TRUNCATE/i);
+    expect(code).toContain('CREATE TABLE "BlockEpisode"');
+    expect(code).toContain('CREATE TYPE "BlockSubjectKind"');
+    expect(code).toContain('CREATE TYPE "BlockEpisodeEndedBy"');
+    expect(code).toContain('"accountId" TEXT NOT NULL,');
+    expect(code).not.toMatch(/"accountId" TEXT NOT NULL DEFAULT/);
+    const created = code.match(/CREATE TABLE "([^"]+)"/g) ?? [];
+    expect(created).toEqual(['CREATE TABLE "BlockEpisode"']);
+  });
+});
+
+const MAIN_RED_A = "main_red: main @ abc1234 is failing build, test";
+
+describeOrSkip("BlockEpisodeService (integration)", () => {
+  let prisma: PrismaClient;
+  let svc: BlockEpisodeService;
+  const base = { accountId: DEFAULT_ACCOUNT_ID, repo: "org/r", hitl: false };
+
+  beforeEach(async () => {
+    prisma = createPrismaClient(TEST_DB as string);
+    svc = new BlockEpisodeService(prisma);
+    await prisma.blockEpisode.deleteMany();
+  });
+  afterEach(async () => {
+    await prisma.blockEpisode.deleteMany();
+    await prisma.$disconnect();
+  });
+
+  it("opens an episode with derived code, resolver and open end", async () => {
+    const e = await svc.open({
+      ...base,
+      subjectKind: "task",
+      subjectId: "T-1",
+      reasonText: "gate: review missing x",
+      hitl: true,
+      at: new Date("2026-01-01T00:00:00Z"),
+    });
+    expect(e.reasonCode).toBe("gate");
+    expect(e.resolver).toBe("human");
+    expect(e.hitl).toBe(true);
+    expect(e.endTime).toBeNull();
+    expect(e.endedBy).toBeNull();
+    expect(e.groupKey).toBeNull();
+  });
+
+  it("stores an explicit unseeded code with resolver unknown", async () => {
+    const e = await svc.open({
+      ...base,
+      subjectKind: "task",
+      subjectId: "T-2",
+      reasonText: "x",
+      reasonCode: "custom_code",
+    });
+    expect([e.reasonCode, e.resolver]).toEqual(["custom_code", "unknown"]);
+  });
+
+  it("close sets end and endedBy; duration is computed", async () => {
+    const t0 = new Date("2026-01-01T00:00:00Z");
+    await svc.open({
+      ...base,
+      subjectKind: "task",
+      subjectId: "T-1",
+      reasonText: "x",
+      at: t0,
+    });
+    const n = await svc.close(
+      base.accountId,
+      "task",
+      "T-1",
+      "human",
+      new Date(t0.getTime() + 60_000),
+    );
+    expect(n).toBe(1);
+    const [e] = await svc.listForSubject(base.accountId, "task", "T-1");
+    expect(e?.endedBy).toBe("human");
+    expect(episodeDurationMs(e as never)).toBe(60_000);
+  });
+
+  it("re-blocking after a close opens a second episode", async () => {
+    await svc.open({
+      ...base,
+      subjectKind: "pull_request",
+      subjectId: "p1",
+      reasonText: "x",
+    });
+    await svc.close(base.accountId, "pull_request", "p1", "auto");
+    await svc.open({
+      ...base,
+      subjectKind: "pull_request",
+      subjectId: "p1",
+      reasonText: "y",
+    });
+    const all = await svc.listForSubject(base.accountId, "pull_request", "p1");
+    expect(all.length).toBe(2);
+    expect(all.map((e) => e.endedBy)).toEqual(["auto", null]);
+  });
+
+  it("a replayed open while one is open does not add a second", async () => {
+    await svc.open({
+      ...base,
+      subjectKind: "task",
+      subjectId: "T-3",
+      reasonText: "x",
+    });
+    await svc.open({
+      ...base,
+      subjectKind: "task",
+      subjectId: "T-3",
+      reasonText: "x",
+    });
+    expect(
+      (await svc.listForSubject(base.accountId, "task", "T-3")).length,
+    ).toBe(1);
+  });
+
+  it("two PRs blocked by the same main_red base commit and check share a group key", async () => {
+    const a = await svc.open({
+      ...base,
+      subjectKind: "pull_request",
+      subjectId: "p1",
+      reasonText: MAIN_RED_A,
+    });
+    const b = await svc.open({
+      ...base,
+      subjectKind: "pull_request",
+      subjectId: "p2",
+      reasonText: MAIN_RED_A,
+    });
+    const c = await svc.open({
+      ...base,
+      subjectKind: "pull_request",
+      subjectId: "p3",
+      reasonText: "main_red: main @ def5678 is failing build, test",
+    });
+    expect(a.groupKey).not.toBeNull();
+    expect(a.groupKey).toBe(b.groupKey as string);
+    expect(c.groupKey).not.toBe(a.groupKey as string);
+    expect(a.checkName).toBe("build, test");
+    expect(
+      await prisma.blockEpisode.count({ where: { groupKey: a.groupKey } }),
+    ).toBe(2);
+  });
+
+  it("closing a record that was blocked before the migration (no episode) is a no-op", async () => {
+    await expect(
+      svc.close(base.accountId, "task", "T-old", "auto"),
+    ).resolves.toBe(0);
+    expect(await prisma.blockEpisode.count()).toBe(0);
+  });
+
+  it("a later update to a record blocked before the migration does not fail", async () => {
+    const act = episodeAction(
+      { status: "blocked" },
+      { status: "pending" },
+      "unblock",
+      "someone@example.com",
+    );
+    expect(act).toEqual({ action: "close", endedBy: "human" });
+    if (act.action !== "close") throw new Error("expected close");
+    await expect(
+      svc.close(base.accountId, "task", "T-pre", act.endedBy),
+    ).resolves.toBe(0);
+    const e = await svc.open({
+      ...base,
+      subjectKind: "task",
+      subjectId: "T-pre",
+      reasonText: "x",
+    });
+    expect(e.endTime).toBeNull();
+  });
+
+  it("the migration leaves existing tables readable and the new table empty", async () => {
+    expect(await prisma.blockEpisode.count()).toBe(0);
+    expect(await prisma.task.count()).toBeGreaterThanOrEqual(0);
+    expect(await prisma.pullRequest.count()).toBeGreaterThanOrEqual(0);
+  });
+
+  it("is scoped by account", async () => {
+    await svc.open({
+      ...base,
+      subjectKind: "task",
+      subjectId: "T-9",
+      reasonText: "x",
+    });
+    expect(await svc.close("other-account", "task", "T-9", "auto")).toBe(0);
+    expect(await svc.findOpen(base.accountId, "task", "T-9")).not.toBeNull();
+  });
+
+  it("rejects an insert with no accountId (required, no default)", async () => {
+    await expect(
+      (async () =>
+        prisma.$executeRawUnsafe(
+          `INSERT INTO "BlockEpisode" ("id","subjectKind","subjectId","repo","reasonCode","resolver","hitl","startTime")
+         VALUES ('x','task','t','org/r','none','unknown',false, now())`,
+        ))(),
+    ).rejects.toThrow();
+  });
+});
+
+// ─── Reads: list + summary (pipeline-friction 3.1) ────────────────────────────
+
+const T0 = new Date("2026-02-01T00:00:00Z");
+const MIN = 60_000;
+const ACCT_B = "acct-other";
+
+describeOrSkip("BlockEpisodeService reads (integration)", () => {
+  let prisma: PrismaClient;
+  let svc: BlockEpisodeService;
+  const now = new Date(T0.getTime() + 100 * MIN);
+
+  /** Seed one episode; `mins` closes it after that many minutes, null leaves it open. */
+  async function seed(o: {
+    subjectId: string;
+    reasonText: string;
+    mins: number | null;
+    accountId?: string;
+    repo?: string;
+    hitl?: boolean;
+    startMin?: number;
+    reasonCode?: string;
+  }) {
+    const accountId = o.accountId ?? DEFAULT_ACCOUNT_ID;
+    const at = new Date(T0.getTime() + (o.startMin ?? 0) * MIN);
+    const writer = new BlockEpisodeService(prisma);
+    await writer.open({
+      accountId,
+      subjectKind: "task",
+      subjectId: o.subjectId,
+      repo: o.repo ?? "org/r",
+      reasonText: o.reasonText,
+      reasonCode: o.reasonCode,
+      hitl: o.hitl ?? false,
+      at,
+    });
+    if (o.mins !== null) {
+      await writer.close(
+        accountId,
+        "task",
+        o.subjectId,
+        "auto",
+        new Date(at.getTime() + o.mins * MIN),
+      );
+    }
+  }
+
+  beforeEach(async () => {
+    prisma = createPrismaClient(TEST_DB as string);
+    svc = new BlockEpisodeService(prisma, { now: () => new Date(now) });
+    await prisma.blockEpisode.deleteMany();
+    // gate (human): 10, 20, 30, open since start (elapsed 100)
+    await seed({ subjectId: "g1", reasonText: "gate: a", mins: 10 });
+    await seed({ subjectId: "g2", reasonText: "gate: b", mins: 20 });
+    await seed({ subjectId: "g3", reasonText: "gate: c", mins: 30 });
+    await seed({ subjectId: "g4", reasonText: "gate: d", mins: null });
+    // main_red (either): two share a group key, one other key
+    await seed({ subjectId: "m1", reasonText: MAIN_RED_A, mins: 5 });
+    await seed({ subjectId: "m2", reasonText: MAIN_RED_A, mins: 15 });
+    await seed({
+      subjectId: "m3",
+      reasonText: "main_red: main @ def5678 is failing lint",
+      mins: 25,
+    });
+    // explicit codes: automation / unknown buckets
+    await seed({
+      subjectId: "e1",
+      reasonText: "x",
+      reasonCode: "superseded",
+      mins: 8,
+    });
+    await seed({
+      subjectId: "u1",
+      reasonText: "x",
+      reasonCode: "weird",
+      mins: 2,
+    });
+    // another account and another repo
+    await seed({
+      subjectId: "o1",
+      reasonText: "gate: z",
+      mins: 99,
+      accountId: ACCT_B,
+    });
+    await seed({
+      subjectId: "r1",
+      reasonText: "gate: other repo",
+      mins: 40,
+      repo: "org/other",
+      startMin: 200,
+    });
+  });
+  afterEach(async () => {
+    await prisma.blockEpisode.deleteMany();
+    await prisma.$disconnect();
+  });
+
+  const scope = { accountId: DEFAULT_ACCOUNT_ID, repos: null };
+
+  it("summary groups by reason code with counts, open count and durations", async () => {
+    const s = await svc.summary({ repo: "org/r" }, scope);
+    const gate = s.byReasonCode.find((g) => g.key === "gate");
+    // durations: 10, 20, 30 min and open 100 min elapsed (injected clock)
+    expect(gate).toEqual({
+      key: "gate",
+      episodes: 4,
+      groupKeys: 0,
+      open: 1,
+      totalDurationMs: 160 * MIN,
+      medianDurationMs: 25 * MIN,
+      p90DurationMs: 100 * MIN,
+    });
+    const mr = s.byReasonCode.find((g) => g.key === "main_red");
+    expect(mr).toEqual({
+      key: "main_red",
+      episodes: 3,
+      groupKeys: 2,
+      open: 0,
+      totalDurationMs: 45 * MIN,
+      medianDurationMs: 15 * MIN,
+      p90DurationMs: 25 * MIN,
+    });
+  });
+
+  it("summary by resolver reports either and unknown as their own buckets", async () => {
+    const s = await svc.summary({ repo: "org/r" }, scope);
+    const keys = s.byResolver.map((g) => g.key).sort();
+    expect(keys).toEqual(["automation", "either", "human", "unknown"]);
+    const by = Object.fromEntries(s.byResolver.map((g) => [g.key, g]));
+    expect(by.human?.episodes).toBe(4);
+    expect(by.automation?.episodes).toBe(1);
+    expect(by.either?.episodes).toBe(3);
+    expect(by.unknown?.episodes).toBe(1);
+    expect(by.unknown?.totalDurationMs).toBe(2 * MIN);
+  });
+
+  it("open episodes use the injected clock", async () => {
+    const later = new BlockEpisodeService(prisma, {
+      now: () => new Date(now.getTime() + 10 * MIN),
+    });
+    const s = await later.summary({ repo: "org/r" }, scope);
+    const gate = s.byReasonCode.find((g) => g.key === "gate");
+    expect(gate?.totalDurationMs).toBe(170 * MIN);
+    expect(gate?.p90DurationMs).toBe(110 * MIN);
+  });
+
+  it("summary honours the start-time window", async () => {
+    const s = await svc.summary(
+      { from: new Date(T0.getTime() + 150 * MIN) },
+      scope,
+    );
+    expect(s.byReasonCode.map((g) => g.key)).toEqual(["gate"]);
+    expect(s.byReasonCode[0]?.episodes).toBe(1);
+  });
+
+  it("list returns only the caller's account and honours each filter", async () => {
+    const all = await svc.list({}, scope);
+    expect(all.total).toBe(10);
+    expect(all.episodes.every((e) => e.accountId === DEFAULT_ACCOUNT_ID)).toBe(
+      true,
+    );
+    const other = await svc.list({}, { accountId: ACCT_B, repos: null });
+    expect(other.episodes.map((e) => e.subjectId)).toEqual(["o1"]);
+
+    const ids = async (q: Parameters<BlockEpisodeService["list"]>[0]) =>
+      (await svc.list(q, scope)).episodes.map((e) => e.subjectId).sort();
+    expect(await ids({ repo: "org/other" })).toEqual(["r1"]);
+    expect(await ids({ reasonCode: "main_red" })).toEqual(["m1", "m2", "m3"]);
+    expect(await ids({ resolver: "unknown" })).toEqual(["u1"]);
+    expect(await ids({ state: "open" })).toEqual(["g4"]);
+    expect((await ids({ state: "closed" })).length).toBe(9);
+    expect(
+      await ids({
+        from: new Date(T0.getTime() + 100 * MIN),
+        to: new Date(T0.getTime() + 300 * MIN),
+      }),
+    ).toEqual(["r1"]);
+  });
+
+  it("list reports elapsed duration for open rows and respects repo scope and limit", async () => {
+    const open = (await svc.list({ state: "open" }, scope)).episodes[0];
+    expect(open?.durationMs).toBe(100 * MIN);
+    const limited = await svc.list({ limit: 2 }, scope);
+    expect(limited.episodes.length).toBe(2);
+    expect(limited.total).toBe(10);
+    const scoped = await svc.list(
+      {},
+      { accountId: DEFAULT_ACCOUNT_ID, repos: ["org/other"] },
+    );
+    expect(scoped.episodes.map((e) => e.subjectId)).toEqual(["r1"]);
+    const none = await svc.list(
+      {},
+      { accountId: DEFAULT_ACCOUNT_ID, repos: [] },
+    );
+    expect(none).toEqual({ episodes: [], total: 0, nextCursor: null });
+  });
+
+  it("list pages with a keyset cursor and ends with a null nextCursor", async () => {
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const page = await svc.list({ limit: 4, cursor }, scope);
+      seen.push(...page.episodes.map((e) => e.id));
+      cursor = page.nextCursor ?? undefined;
+      pages++;
+    } while (cursor && pages < 10);
+    expect(pages).toBe(3);
+    expect(seen.length).toBe(10);
+    expect(new Set(seen).size).toBe(10);
+    await expect(svc.list({ cursor: "not-a-cursor" }, scope)).rejects.toThrow();
+  });
+});

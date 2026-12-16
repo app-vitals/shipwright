@@ -209,6 +209,9 @@ describe("RDY-3.1 — built-in tooling baseline routing", () => {
     expect(c).toMatch(/\*\*No network calls\*\*/);
     expect(c).toMatch(/Pre-push type check recommended/);
     expect(c).toMatch(/Tests stay in CI/);
+    expect(c).toMatch(/\*\*CI parity:\*\*/);
+    expect(c).toMatch(/Every check a hook runs must also run in\s+CI/);
+    expect(c).toMatch(/adds any missing CI step/);
     expect(c).not.toMatch(/adding pre-commit hooks,/);
   });
 

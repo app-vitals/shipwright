@@ -75,7 +75,7 @@ function makeDeps(
   getScopedRepos: () => string[] = () => [
     ...new Set(prs.map((pr) => pr.repo ?? "")),
   ],
-  isBundleComplete?: (branch: string) => Promise<boolean>,
+  isBundleComplete?: CheckReviewDeps["isBundleComplete"],
   fetchPrReviews: (
     org: string,
     repo: string,
@@ -139,6 +139,20 @@ describe("getReviewCandidates", () => {
       title: "Add feature X",
       commitSha: "abc123def456",
     });
+  });
+
+  test("excludes a PR whose record is blocked, including a gate: blockedReason", async () => {
+    for (const blockedReason of [null, "gate: review missing reviewers"]) {
+      const result = await getReviewCandidates(
+        makeDeps([makePr()], async () => ({
+          commitSha: null,
+          reviewState: "pending",
+          blocked: true,
+          blockedReason,
+        })),
+      );
+      expect(result).toEqual([]);
+    }
   });
 
   // POF-1.2: forwards authorIsBot/hasAutomatedLabel/hasShipwrightLabel from
@@ -1133,6 +1147,154 @@ describe("getReviewCandidates", () => {
     expect(result).toEqual([]);
   });
 
+  // ─── reviewOnRequest flag gates the requested-reviewer bypass ────────────
+
+  const withFlag = (
+    deps: CheckReviewDeps,
+    enabled: boolean,
+  ): CheckReviewDeps => ({
+    ...deps,
+    isReviewOnRequestEnabled: async () => enabled,
+  });
+
+  test("reviewOnRequest off: a self-authored PR is excluded even when currentUser is a requested reviewer", async () => {
+    const pr = makePr({
+      author: { login: "bodhi-agent" },
+      reviewRequests: [{ login: "bodhi-agent" }],
+    });
+    const deps = withFlag(
+      makeDeps([pr], async () => null, "bodhi-agent", false),
+      false,
+    );
+    expect(await getReviewCandidates(deps)).toEqual([]);
+  });
+
+  test("reviewOnRequest on: a self-authored PR is included when currentUser is a requested reviewer", async () => {
+    const pr = makePr({
+      author: { login: "bodhi-agent" },
+      reviewRequests: [{ login: "bodhi-agent" }],
+    });
+    const deps = withFlag(
+      makeDeps([pr], async () => null, "bodhi-agent", false),
+      true,
+    );
+    expect(await getReviewCandidates(deps)).toHaveLength(1);
+  });
+
+  test("reviewOnRequest off: a non-allowlisted author's PR is excluded even when currentUser is a requested reviewer", async () => {
+    const pr = makePr({
+      author: { login: "danmcaulay" },
+      reviewRequests: [{ login: "bodhi-agent" }],
+    });
+    const deps = withFlag(
+      {
+        ...makeDeps([pr], async () => null),
+        isAuthorAllowed: (login: string) => login === "someone-else",
+      },
+      false,
+    );
+    expect(await getReviewCandidates(deps)).toEqual([]);
+  });
+
+  test("reviewOnRequest on: a non-allowlisted author's PR is included when currentUser is a requested reviewer", async () => {
+    const pr = makePr({
+      author: { login: "danmcaulay" },
+      reviewRequests: [{ login: "bodhi-agent" }],
+    });
+    const deps = withFlag(
+      {
+        ...makeDeps([pr], async () => null),
+        isAuthorAllowed: (login: string) => login === "someone-else",
+      },
+      true,
+    );
+    expect(await getReviewCandidates(deps)).toHaveLength(1);
+  });
+
+  test("reviewOnRequest off: a non-allowlisted author's PR the agent already reviewed (reviewedByMe) stays included", async () => {
+    const pr = makePr({
+      author: { login: "example-author" },
+      headRefOid: "new-commit-sha",
+      reviewRequests: [],
+    });
+    const deps = withFlag(
+      {
+        ...makeDeps(
+          [pr],
+          async () => null,
+          "bodhi-agent",
+          false,
+          undefined,
+          undefined,
+          undefined,
+          async () =>
+            makeReviewData({
+              headRefOid: "new-commit-sha",
+              reviews: {
+                nodes: [
+                  makeReviewNode({
+                    author: { login: "bodhi-agent" },
+                    commit: { oid: "old-commit-sha" },
+                  }),
+                ],
+              },
+            }),
+        ),
+        isAuthorAllowed: (login: string) => login === "someone-else",
+      },
+      false,
+    );
+    expect(await getReviewCandidates(deps)).toHaveLength(1);
+  });
+
+  test("reviewOnRequest on: a non-allowlisted author's PR the agent already reviewed (reviewedByMe) stays included", async () => {
+    const pr = makePr({
+      author: { login: "example-author" },
+      headRefOid: "new-commit-sha",
+      reviewRequests: [],
+    });
+    const deps = withFlag(
+      {
+        ...makeDeps(
+          [pr],
+          async () => null,
+          "bodhi-agent",
+          false,
+          undefined,
+          undefined,
+          undefined,
+          async () =>
+            makeReviewData({
+              headRefOid: "new-commit-sha",
+              reviews: {
+                nodes: [
+                  makeReviewNode({
+                    author: { login: "bodhi-agent" },
+                    commit: { oid: "old-commit-sha" },
+                  }),
+                ],
+              },
+            }),
+        ),
+        isAuthorAllowed: (login: string) => login === "someone-else",
+      },
+      true,
+    );
+    expect(await getReviewCandidates(deps)).toHaveLength(1);
+  });
+
+  test("omitted isReviewOnRequestEnabled defaults to the bypass being enabled", async () => {
+    const pr = makePr({
+      author: { login: "bodhi-agent" },
+      reviewRequests: [{ login: "bodhi-agent" }],
+    });
+    expect(
+      await getReviewCandidates(
+        makeDeps([pr], async () => null, "bodhi-agent", false),
+      ),
+    ).toHaveLength(1);
+  });
+
   // ─── bundle completeness gate (RBG-1.1) ──────────────────────────────────
 
   test("excludes a PR when isBundleComplete resolves false for its branch", async () => {
@@ -1166,6 +1328,26 @@ describe("getReviewCandidates", () => {
     );
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe("example-org/example-repo#42");
+  });
+
+  test("passes the PR's branch, repo and number to isBundleComplete", async () => {
+    const calls: Array<[string, string, number | undefined]> = [];
+    const pr = makePr({ number: 77, headRefName: "feat/x" });
+    await getReviewCandidates(
+      makeDeps(
+        [pr],
+        async () => null,
+        "bodhi-agent",
+        false,
+        async () => null,
+        undefined,
+        async (branch, repo, prNumber) => {
+          calls.push([branch, repo, prNumber]);
+          return true;
+        },
+      ),
+    );
+    expect(calls).toEqual([["feat/x", "example-org/example-repo", 77]]);
   });
 
   test("includes a PR when isBundleComplete rejects for its branch (fail-open)", async () => {
@@ -2453,6 +2635,18 @@ describe("traceReviewCandidacyDecision", () => {
     };
     const trace = traceReviewCandidacyDecision(baseArgs({ record }));
     expect(trace).toEqual({ check: "pr-record-blocked" });
+  });
+
+  test("pr-record-blocked: a gate:-prefixed blockedReason excludes", () => {
+    const record: PrRecord = {
+      commitSha: null,
+      reviewState: "pending",
+      blocked: true,
+      blockedReason: "gate: review missing reviewers",
+    };
+    expect(traceReviewCandidacyDecision(baseArgs({ record }))).toEqual({
+      check: "pr-record-blocked",
+    });
   });
 
   test("already-reviewed-terminal: matching reviewedCommitSha and non-pending reviewState excludes", () => {

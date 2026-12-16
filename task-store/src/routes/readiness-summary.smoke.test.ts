@@ -75,7 +75,25 @@ type Row = {
   catalogueVersion?: string;
 };
 
-function makePrismaDouble(rows: Row[]): PrismaClient {
+type RunRow = {
+  accountId: string;
+  repo: string;
+  finishedAt: Date;
+  metrics: Record<string, number>;
+};
+type TaskRow = {
+  accountId: string;
+  repo: string;
+  originRef: string;
+  status: string;
+  hitl: boolean;
+};
+
+function makePrismaDouble(
+  rows: Row[],
+  runs: RunRow[] = [],
+  tasks: TaskRow[] = [],
+): PrismaClient {
   function matches(r: Row, where: Record<string, unknown>): boolean {
     for (const [k, v] of Object.entries(where)) {
       if (k === "measuredAt") {
@@ -87,7 +105,35 @@ function makePrismaDouble(rows: Row[]): PrismaClient {
     }
     return true;
   }
+  const inScope = (
+    r: { accountId: string; repo: string },
+    where: Record<string, unknown>,
+  ) =>
+    (where.accountId === undefined || r.accountId === where.accountId) &&
+    (where.repo as { in: string[] }).in.includes(r.repo);
   return {
+    repoCronRun: {
+      findMany({ where }: { where: Record<string, unknown> }) {
+        const lte = (where.finishedAt as { lte: Date }).lte;
+        const seen = new Set<string>();
+        return Promise.resolve(
+          runs
+            .filter((r) => inScope(r, where) && r.finishedAt <= lte)
+            .sort((a, b) => b.finishedAt.getTime() - a.finishedAt.getTime())
+            .filter((r) => {
+              const k = `${r.accountId}|${r.repo}`;
+              if (seen.has(k)) return false;
+              seen.add(k);
+              return true;
+            }),
+        );
+      },
+    },
+    task: {
+      findMany({ where }: { where: Record<string, unknown> }) {
+        return Promise.resolve(tasks.filter((t) => inScope(t, where)));
+      },
+    },
     readinessSnapshot: {
       findMany({
         where = {},
@@ -158,6 +204,8 @@ function makeApp(
   rows: Row[],
   crons: SystemCronDefinition[] = [],
   scopeResolver?: ScopeResolver,
+  runs: RunRow[] = [],
+  tasks: TaskRow[] = [],
 ) {
   const systemCrons = {
     async list({ accountId }: { accountId: string | null }) {
@@ -171,7 +219,7 @@ function makeApp(
     tokenService: fakeTokenService(),
     sessionService: proxyService<SessionServiceLike>(),
     readinessSummaryService: new ReadinessSummaryService(
-      makePrismaDouble(rows),
+      makePrismaDouble(rows, runs, tasks),
       systemCrons,
       FixedClock(NOW),
     ),
@@ -316,10 +364,38 @@ describe("GET /readiness/summary (smoke)", () => {
       repos: { failingChecks: unknown[] }[];
     };
     expect(body.repos[0]?.failingChecks).toEqual([
-      { id: "c1", level: 1, owner: "entropy-patrol", ownerRunning: true },
-      { id: "c2", level: 2, owner: "docs-freshness", ownerRunning: false },
-      { id: "c3", level: 2, owner: "environments", ownerRunning: false },
-      { id: "c4", level: 5, owner: "operator", ownerRunning: true },
+      {
+        id: "c1",
+        level: 1,
+        owner: "entropy-patrol",
+        ownerRunning: true,
+        title: "c1",
+        reason: null,
+      },
+      {
+        id: "c2",
+        level: 2,
+        owner: "docs-freshness",
+        ownerRunning: false,
+        title: "c2",
+        reason: null,
+      },
+      {
+        id: "c3",
+        level: 2,
+        owner: "environments",
+        ownerRunning: false,
+        title: "c3",
+        reason: null,
+      },
+      {
+        id: "c4",
+        level: 5,
+        owner: "operator",
+        ownerRunning: true,
+        title: "c4",
+        reason: null,
+      },
     ]);
   });
 
@@ -389,5 +465,140 @@ describe("GET /readiness/summary (smoke)", () => {
     expect(body.repoCount).toBe(0);
     expect(body.repos).toEqual([]);
     expect(body.trend).toHaveLength(12);
+  });
+
+  it("changeWindowDays defaults to 30, is echoed, and drives levelChange", async () => {
+    const runs: RunRow[] = [
+      {
+        accountId: "default",
+        repo: "org/d",
+        finishedAt: new Date(NOW.getTime() - 40 * DAY),
+        metrics: { level: 1 },
+      },
+      {
+        accountId: "default",
+        repo: "org/d",
+        finishedAt: new Date(NOW.getTime() - 3 * DAY),
+        metrics: { level: 3 },
+      },
+    ];
+    const get = async (qs = "") => {
+      const res = await makeApp(FOUR, [], undefined, runs).request(
+        `/readiness/summary${qs}`,
+        { headers: admin },
+      );
+      return {
+        status: res.status,
+        body: (await res.json()) as {
+          changeWindowDays: number;
+          repos: { repo: string; levelChange: number | null }[];
+        },
+      };
+    };
+    const d = (b: Awaited<ReturnType<typeof get>>["body"]) =>
+      b.repos.find((r) => r.repo === "org/d")?.levelChange;
+    const def = await get();
+    expect(def.body.changeWindowDays).toBe(30);
+    expect(d(def.body)).toBe(3);
+    const one = await get("?changeWindowDays=1");
+    expect(one.body.changeWindowDays).toBe(1);
+    expect(d(one.body)).toBe(1);
+    expect(d((await get("?changeWindowDays=90")).body)).toBeNull(); // no run that old
+    expect(d((await get("?changeWindowDays=7")).body)).toBe(3);
+    // a repo with no run record has no change
+    expect(
+      (await get()).body.repos.find((r) => r.repo === "org/a")?.levelChange,
+    ).toBeNull();
+  });
+
+  it("rejects an unsupported changeWindowDays with 400", async () => {
+    for (const v of ["0", "14", "abc", "-7", ""]) {
+      const res = await makeApp(FOUR).request(
+        `/readiness/summary?changeWindowDays=${v}`,
+        { headers: admin },
+      );
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it("returns per-cron entries and check title/reason; agent token counts only its repos", async () => {
+    const checks = [
+      {
+        id: "linter-configured",
+        level: 1,
+        result: "fail",
+        owner: "entropy-patrol",
+        reason: "no linter",
+      },
+    ];
+    const rows = [
+      snap("org/a", 0, DAY, { checks }),
+      snap("org/b", 0, DAY, { checks }),
+    ];
+    const tasks: TaskRow[] = [
+      {
+        accountId: "default",
+        repo: "org/a",
+        originRef: "entropy-patrol",
+        status: "pending",
+        hitl: false,
+      },
+      {
+        accountId: "default",
+        repo: "org/a",
+        originRef: "entropy-patrol",
+        status: "blocked",
+        hitl: false,
+      },
+      {
+        accountId: "default",
+        repo: "org/b",
+        originRef: "entropy-patrol",
+        status: "pending",
+        hitl: false,
+      },
+    ];
+    const crons = [
+      cron({ id: "entropy-patrol" }),
+      cron({ id: "docs-freshness", enabled: false }),
+      cron({ id: "environments", repoScope: "selected", repos: ["org/zzz"] }),
+    ];
+    type Body = {
+      repos: {
+        repo: string;
+        anyOwnerRunning: boolean;
+        failingChecks: { title: string; reason: string | null }[];
+        crons: Record<string, unknown>[];
+      }[];
+    };
+    const scope: ScopeResolver = async () => ({
+      repos: ["org/a"],
+      accountId: "default",
+    });
+    const res = await makeApp(rows, crons, scope, [], tasks).request(
+      "/readiness/summary",
+      { headers: agent },
+    );
+    const body = (await res.json()) as Body;
+    expect(body.repos.map((r) => r.repo)).toEqual(["org/a"]);
+    const a = body.repos[0];
+    expect(a?.anyOwnerRunning).toBe(true);
+    expect(a?.failingChecks[0]).toMatchObject({
+      title: "Linter configured",
+      reason: "no linter",
+    });
+    const by = Object.fromEntries((a?.crons ?? []).map((c) => [c.cron, c]));
+    expect(by["entropy-patrol"]).toEqual({
+      cron: "entropy-patrol",
+      level: 0,
+      levelChange: null,
+      cronOff: null,
+      failingAtNextLevel: true,
+      openTasks: 2,
+      waitingTasks: 1,
+      session: "entropy-patrol-a",
+    });
+    expect(by["docs-freshness"]?.cronOff).toBe("disabled");
+    expect(by.environments?.cronOff).toBe("out_of_scope");
   });
 });

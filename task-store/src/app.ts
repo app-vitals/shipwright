@@ -15,8 +15,14 @@
  *   * /tokens/*        — token create/list/revoke
  *   * /documents/* — register/list/patch planning documents (PLU-2.2)
  *   * /verification-checks/* — record/list structured per-check verification outcomes
+ *   * /block-episodes/* — read block episodes and their summary
+ *   * /review-findings — paged review-finding list for export
+ *   * /task-summaries/* — task summaries (edited after planning)
  *   * /coverage-snapshots/* — record/list per-commit test-coverage snapshots
  *   * /readiness/summary — fleet readiness roll-up (RDY-4.1)
+ *   * /readiness/catalogue — static readiness catalogue text (RDY-13.2)
+ *   * /prs/:id/review-passes — record/list per-reviewer review outcomes and findings
+ *   * /review-passes/summary — per-reviewer-type review-pass summary
  *   * /readiness-snapshots/* — record/list per-commit agent-readiness snapshots
  *   * /cron-runs/* — append/list per-repo system-cron run records
  *   * /patrol-findings/* — batch-upsert/list cross-run patrol findings
@@ -47,27 +53,41 @@ import {
   type ScopeResolver,
   type TaskStoreAuthEnv,
 } from "./auth.ts";
+import type { BlockEpisodeReadServiceLike } from "./block-episode-service.ts";
+import type { CiResultReadServiceLike } from "./ci-result-read-service.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
+import type { EditedAfterPlanningServiceLike } from "./edited-after-planning-service.ts";
 import {
   AccountChoiceRequiredError,
   ApiError,
   ConflictError,
 } from "./errors.ts";
+import type { GateEventReadServiceLike } from "./gate-event-read-service.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
 import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts";
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
+import type { ReviewFindingReadServiceLike } from "./review-finding-read-service.ts";
+import type { ReviewPassServiceLike } from "./review-pass-service.ts";
+import type { ReviewPassSummaryServiceLike } from "./review-pass-summary-service.ts";
+import { createBlockEpisodesRoutes } from "./routes/block-episodes.ts";
+import { createCiResultReadRoutes } from "./routes/ci-result-reads.ts";
 import { createCoverageSnapshotsRoutes } from "./routes/coverage-snapshots.ts";
 import { createCronRunsRoutes } from "./routes/cron-runs.ts";
 import { createDocumentsRoutes } from "./routes/documents.ts";
+import { createGateEventsRoutes } from "./routes/gate-events.ts";
 import { createPatrolFindingsRoutes } from "./routes/patrol-findings.ts";
 import { createPrsRoutes } from "./routes/prs.ts";
+import { createReadinessCatalogueRoutes } from "./routes/readiness-catalogue.ts";
 import { createReadinessSnapshotsRoutes } from "./routes/readiness-snapshots.ts";
 import { createReadinessSummaryRoutes } from "./routes/readiness-summary.ts";
+import { createReviewFindingsRoutes } from "./routes/review-findings.ts";
+import { createReviewPassSummaryRoutes } from "./routes/review-pass-summary.ts";
 import { createSessionsRoutes } from "./routes/sessions.ts";
 import { createSystemCronsRoutes } from "./routes/system-crons.ts";
+import { createTaskSummariesRoutes } from "./routes/task-summaries.ts";
 import { createTasksRoutes } from "./routes/tasks.ts";
 import { createTokensRoutes } from "./routes/tokens.ts";
 import { createVerificationChecksRoutes } from "./routes/verification-checks.ts";
@@ -85,6 +105,9 @@ const noopPrService: PullRequestServiceLike = {
   },
   async get() {
     return null;
+  },
+  async listCiResults() {
+    return [];
   },
   async update(_id, _data) {
     return {} as never;
@@ -119,6 +142,12 @@ const noopPrService: PullRequestServiceLike = {
   async appendFinding(_prId, _data) {
     return {} as never;
   },
+  async recordGate() {
+    return {} as never;
+  },
+  async recordClosingMessage() {
+    return {} as never;
+  },
   async getEvents(_prId, _opts?) {
     return { events: [], total: 0 };
   },
@@ -149,6 +178,12 @@ const noopVerificationCheckService: VerificationCheckServiceLike = {
   },
   async listByRepoAndCheck(_repo, _checkName, _opts?) {
     return { checks: [], total: 0 };
+  },
+  async listSince(_since, _opts?) {
+    return { checks: [], total: 0 };
+  },
+  async summary() {
+    return { checks: [] };
   },
 };
 
@@ -191,6 +226,37 @@ const noopPatrolFindingService: PatrolFindingServiceLike = {
   },
 };
 
+/** No-op block-episode reads used when the feature is not wired up in a test context. */
+const noopBlockEpisodeService: BlockEpisodeReadServiceLike = {
+  async list() {
+    return { episodes: [], total: 0, nextCursor: null };
+  },
+  async summary() {
+    return { byReasonCode: [], byResolver: [] };
+  },
+};
+
+/** Empty ReviewFindingReadService used when the feature is not wired up in a test context. */
+const noopReviewFindingReadService: ReviewFindingReadServiceLike = {
+  async list() {
+    return { findings: [], total: 0, nextCursor: null };
+  },
+};
+
+/** Empty GateEventReadService used when the feature is not wired up in a test context. */
+const noopGateEventReadService: GateEventReadServiceLike = {
+  async list() {
+    return { events: [], nextCursor: null };
+  },
+};
+
+/** No-op task summary reads used when the feature is not wired up in a test context. */
+const noopEditedAfterPlanningService: EditedAfterPlanningServiceLike = {
+  async summary() {
+    return { editedAfterPlanning: 0 };
+  },
+};
+
 /** No-op CoverageSnapshotService used when the feature is not wired up in a test context. */
 const noopCoverageSnapshotService: CoverageSnapshotServiceLike = {
   async record(_data) {
@@ -217,6 +283,23 @@ const noopReadinessSnapshotService: ReadinessSnapshotServiceLike = {
   },
 };
 
+/** Empty CiResultReadService used when the feature is not wired up in a test context. */
+const noopCiResultReadService: CiResultReadServiceLike = {
+  async list() {
+    return { results: [], total: 0, nextCursor: null };
+  },
+  async summary() {
+    return { groups: [] };
+  },
+};
+
+/** Empty ReviewPassSummaryService used when the feature is not wired up in a test context. */
+const noopReviewPassSummaryService: ReviewPassSummaryServiceLike = {
+  async summary() {
+    return { reviewers: [] };
+  },
+};
+
 /** Empty ReadinessSummaryService used when the feature is not wired up in a test context. */
 const noopReadinessSummaryService: ReadinessSummaryServiceLike = {
   async summary() {
@@ -229,6 +312,7 @@ const noopReadinessSummaryService: ReadinessSummaryServiceLike = {
       "5": 0,
     };
     return {
+      changeWindowDays: 30,
       percentAtOrAboveFloor: null,
       repoCount: 0,
       staleCount: 0,
@@ -253,6 +337,9 @@ const unwiredSystemCronService: SystemCronServiceLike = {
   async setEnabled() {
     throw new Error("system crons are not configured");
   },
+  async delete() {
+    throw new Error("system crons are not configured");
+  },
   async fire() {
     throw new Error("system crons are not configured");
   },
@@ -271,11 +358,24 @@ export interface TaskStoreDeps {
   /** PWE-3.1: POST /sessions/{slug}/plan. Unwired (throws) when omitted. */
   sessionPlanService?: SessionPlanServiceLike;
   pullRequestService?: PullRequestServiceLike;
+  /** quality-recording-2.1: POST/GET /prs/:id/review-passes. Unwired (throws) when omitted. */
+  reviewPassService?: ReviewPassServiceLike;
   verificationCheckService?: VerificationCheckServiceLike;
   documentService?: DocumentServiceLike;
   coverageSnapshotService?: CoverageSnapshotServiceLike;
+  /** pipeline-friction-3.1: GET /block-episodes[/summary]. */
+  blockEpisodeService?: BlockEpisodeReadServiceLike;
+  /** metrics-quality-tab-4.1: GET /task-summaries/edited-after-planning. */
+  editedAfterPlanningService?: EditedAfterPlanningServiceLike;
   readinessSnapshotService?: ReadinessSnapshotServiceLike;
   readinessSummaryService?: ReadinessSummaryServiceLike;
+  /** metrics-quality-tab-4.3: GET /review-passes/summary. */
+  reviewPassSummaryService?: ReviewPassSummaryServiceLike;
+  /** pipeline-friction-3.2: GET /ci-results and /ci-results/summary. */
+  ciResultReadService?: CiResultReadServiceLike;
+  /** metrics-quality-tab-6.3: GET /review-findings. */
+  reviewFindingReadService?: ReviewFindingReadServiceLike;
+  gateEventReadService?: GateEventReadServiceLike;
   repoCronRunService?: RepoCronRunServiceLike;
   patrolFindingService?: PatrolFindingServiceLike;
   systemCronService?: SystemCronServiceLike;
@@ -285,9 +385,16 @@ export interface TaskStoreDeps {
    * multi-account-3.2: the admin account lookup by repo, used to choose the
    * account for admin-token creates of tasks, plans and planning documents
    * sent without `?accountId=` (see account-lookup.ts). Absent (no admin
-   * service configured) → those creates keep the default account.
+   * service and no standalone account) → those creates are a 422 asking for
+   * `?accountId=` (account-consistency-7.1; never the default account).
    */
   accountLookup?: AccountLookup;
+  /**
+   * account-consistency-7.1: the standalone account
+   * (SHIPWRIGHT_TASK_STORE_ACCOUNT_ID) agent tokens get when no scope
+   * resolver is configured. Absent → such agents have no access.
+   */
+  standaloneAccountId?: string;
   /**
    * Optional Sentry client for reporting unhandled errors. Undefined means
    * Sentry is not initialized (SENTRY_DSN unset) — onError simply skips the
@@ -406,13 +513,20 @@ export function createTaskStoreApp(
     createBearerAuthMiddleware({
       tokenService: deps.tokenService,
       scopeResolver: deps.scopeResolver,
+      standaloneAccountId: deps.standaloneAccountId,
     }),
   );
 
   const accountLookup = deps.accountLookup;
   app.route("/tasks", createTasksRoutes(deps.taskService, { accountLookup }));
   app.route("/tokens", createTokensRoutes(deps.tokenService));
-  app.route("/prs", createPrsRoutes(deps.pullRequestService ?? noopPrService));
+  app.route(
+    "/prs",
+    createPrsRoutes(
+      deps.pullRequestService ?? noopPrService,
+      deps.reviewPassService,
+    ),
+  );
   app.route(
     "/sessions",
     createSessionsRoutes(deps.sessionService, deps.sessionPlanService, {
@@ -432,6 +546,18 @@ export function createTaskStoreApp(
     ),
   );
   app.route(
+    "/block-episodes",
+    createBlockEpisodesRoutes(
+      deps.blockEpisodeService ?? noopBlockEpisodeService,
+    ),
+  );
+  app.route(
+    "/task-summaries",
+    createTaskSummariesRoutes(
+      deps.editedAfterPlanningService ?? noopEditedAfterPlanningService,
+    ),
+  );
+  app.route(
     "/coverage-snapshots",
     createCoverageSnapshotsRoutes(
       deps.coverageSnapshotService ?? noopCoverageSnapshotService,
@@ -447,6 +573,31 @@ export function createTaskStoreApp(
     "/readiness",
     createReadinessSummaryRoutes(
       deps.readinessSummaryService ?? noopReadinessSummaryService,
+    ),
+  );
+  app.route("/readiness", createReadinessCatalogueRoutes());
+  app.route(
+    "/ci-results",
+    createCiResultReadRoutes(
+      deps.ciResultReadService ?? noopCiResultReadService,
+    ),
+  );
+  app.route(
+    "/review-findings",
+    createReviewFindingsRoutes(
+      deps.reviewFindingReadService ?? noopReviewFindingReadService,
+    ),
+  );
+  app.route(
+    "/gate-events",
+    createGateEventsRoutes(
+      deps.gateEventReadService ?? noopGateEventReadService,
+    ),
+  );
+  app.route(
+    "/review-passes",
+    createReviewPassSummaryRoutes(
+      deps.reviewPassSummaryService ?? noopReviewPassSummaryService,
     ),
   );
   app.route(

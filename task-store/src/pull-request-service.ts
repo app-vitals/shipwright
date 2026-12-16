@@ -16,8 +16,8 @@
  *      @@unique([repo, prNumber]), a cross-account INSERT for an existing
  *      repo#prNumber also lands here as a 409.)
  *
- * Every write that creates a row stamps `accountId` (DEFAULT_ACCOUNT_ID when
- * the caller omits it — never NULL), and every repo+prNumber lookup is also
+ * Every write that creates a row stamps the caller-supplied `accountId`
+ * (required — never NULL), and every repo+prNumber lookup is also
  * keyed by accountId (SSP-6.3).
  *
  * Timestamp fields are stored as ISO strings to match the application contract;
@@ -25,11 +25,41 @@
  */
 
 import { isAccountScoped } from "./account-scope.ts";
+import {
+  fireTransition,
+  type TransitionCallback,
+} from "./block-episode-recorder.ts";
+import { isUnbundledBranch, type UnbundledLookup } from "./branches-config.ts";
+import { type CiResultInput, normalizeCiResult } from "./ci-results.ts";
+import {
+  baseRedAfterMerge,
+  isFailure,
+  type WorkflowResult,
+} from "./ci-verdict.ts";
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import { type Clock, SystemClock } from "./clock.ts";
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import {
+  CLOSING_MESSAGE_EVENT_FIELD,
+  CLOSING_MESSAGE_EVENT_METHOD,
+  type ClosingMessageInput,
+  closingMessageEventValue,
+} from "./closing-message.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import {
+  computeGateTransition,
+  consecutiveGateMisses,
+  GATE_EVENT_FIELD,
+  GATE_EVENT_LOOKBACK,
+  GATE_EVENT_METHOD,
+  GATE_PR_BLOCK_FIELDS,
+  type GateOutcomeInput,
+  gateEventValue,
+  gateFieldChanges,
+  gateMissCountAfter,
+  gatePrBlockChange,
+} from "./gate.ts";
+import {
+  type CiCheckResult,
   type PrFinding,
   type PrFindingDisposition,
   type PrFindingSource,
@@ -53,8 +83,10 @@ import {
 } from "./lib/cursor.ts";
 import type { FieldsProjection } from "./lib/fields-projection.ts";
 import { buildRepoOrgWhere } from "./lib/repo-org-filter.ts";
+import { deriveOutcomeFields, type OutcomeFields } from "./outcome-fields.ts";
 import { deriveOrigin } from "./pr-origin-derivation.ts";
 import { computePrTransitionDiff } from "./pr-transition-diff.ts";
+import { computePrVerdict } from "./pr-verdict.ts";
 import {
   DEFAULT_PRIORITY,
   normalizePriority,
@@ -77,6 +109,9 @@ type PrismaTxClient = Pick<
   "pullRequest" | "pullRequestEvent"
 >;
 type PullRequestTxClient = PrismaTxClient;
+
+/** PR columns an enforce-mode gate call can change; each gets an event row. */
+const GATE_PR_FIELDS = ["reviewState", ...GATE_PR_BLOCK_FIELDS] as const;
 
 /**
  * Parses an `updatedSince` filter value into a Date, matching the
@@ -104,6 +139,27 @@ function toArray(value: string | string[] | undefined): string[] | undefined {
 /** Minimal shape of a joined Task row needed to evaluate the blocked signal. */
 interface LinkedTaskBlockedInfo {
   status: string;
+  branch?: string | null;
+  createdAt?: Date | string | null;
+}
+
+/**
+ * The tasks whose status feeds a PR's block rollup. Normally every task
+ * linked to the PR (a bundle). When the PR's branch is listed as unbundled in
+ * the repo's .shipwright/branches.json, only the task that owns the PR counts
+ * — the most recently created linked task — so a blocked sibling does not
+ * block another task's PR.
+ */
+function rollupTasks(
+  repo: string,
+  tasks: readonly LinkedTaskBlockedInfo[],
+  isUnbundled: UnbundledLookup,
+): readonly LinkedTaskBlockedInfo[] {
+  if (tasks.length < 2) return tasks;
+  if (!tasks.some((t) => isUnbundled(repo, t.branch))) return tasks;
+  const time = (t: LinkedTaskBlockedInfo) =>
+    t.createdAt ? new Date(t.createdAt).getTime() : 0;
+  return [tasks.reduce((a, b) => (time(b) >= time(a) ? b : a))];
 }
 
 /**
@@ -205,9 +261,11 @@ export function isPatchPhaseBlockReason(
 const CLEARED_BLOCK_FIELDS = {
   blocked: false,
   blockedReason: null,
+  blockedReasonCode: null,
   blockedHeadSha: null,
   skipCount: 0,
   lastSkippedAt: null,
+  lastSkipReason: null,
   consecutiveCiFailureCount: 0,
   lastCiFailureSignature: null,
 } as const;
@@ -234,6 +292,18 @@ export interface PullRequestListFilters {
   state?: string;
   reviewState?: string;
   staged?: boolean;
+  /**
+   * Attach the derived `linkedDefects` count to each returned PR. Ignored
+   * when `fields` projects the record.
+   */
+  withLinkedDefects?: boolean;
+  /**
+   * Attach the list-safe derived outcome fields (`mainGreen`, `held`,
+   * `strictPerfect`) and `coverageLinesDelta: null` (quality-recording 8.2).
+   * Ignored when `fields` projects the record. Coverage is never looked up
+   * on a list.
+   */
+  withOutcomeFields?: boolean;
   limit?: number;
   /**
    * Opaque keyset cursor (see lib/cursor.ts): return PRs strictly after the
@@ -254,6 +324,11 @@ export interface PullRequestListFilters {
    * duplicate that logic, it just reads the current claimedBy column.
    */
   ready?: boolean;
+  /**
+   * CI completeness: false = only PRs whose CI results are not complete
+   * (ciCheckedAt IS NULL), true = only complete ones. Unset = no filter.
+   */
+  ciChecked?: boolean;
   /**
    * When true, only return PRs considered "blocked" — mirroring the combined
    * dispatch-gating signal agent/src/coding/check-helpers.ts uses (
@@ -308,8 +383,25 @@ export interface PullRequestListFilters {
 }
 
 /** Paginated list result from PullRequestService.list. */
+/**
+ * A PR record plus the derived `linkedDefects` count (quality-recording 7.1),
+ * present only when the read asked for it.
+ */
+export type PullRequestWithLinkedDefects = PullRequest & {
+  linkedDefects?: number;
+} & Partial<OutcomeFields>;
+
+/** Options for PullRequestService.get. */
+export interface GetPullRequestOptions {
+  withLinkedDefects?: boolean;
+  /** Attach mainGreen, held, strictPerfect and coverageLinesDelta. */
+  withOutcomeFields?: boolean;
+  /** With withOutcomeFields: look up coverageLinesDelta from snapshots. */
+  withCoverage?: boolean;
+}
+
 export interface PullRequestListResult {
-  prs: PullRequest[];
+  prs: PullRequestWithLinkedDefects[];
   total: number;
   limit: number;
   /** Cursor for the next page; null on the last page. Route coerces undefined to null. */
@@ -388,9 +480,48 @@ export interface PrOriginStamper {
     repo: string,
     prNumber: number,
     data: StampOriginInput,
-    client?: PullRequestTxClient,
-    accountId?: string,
+    client: PullRequestTxClient | undefined,
+    accountId: string,
   ): Promise<PullRequest>;
+  /**
+   * Optional: clear the block on the PR record keyed by (repo, prNumber,
+   * accountId) inside the caller's transaction. Used by TaskService.unblock
+   * so unblocking a task also clears its blocked PR record. Resolves null
+   * when no such record exists or it is not blocked. The caller must run
+   * `afterCommit` once its transaction has committed so the PR's
+   * onTransition callbacks (block episodes) fire.
+   */
+  unblockBlockedPrInTx?(
+    tx: Prisma.TransactionClient,
+    key: PrKey,
+  ): Promise<{ pr: PullRequest; afterCommit: () => Promise<void> } | null>;
+}
+
+/** (accountId, repo, prNumber) identity of a PR record, shared by both services. */
+export interface PrKey {
+  repo: string;
+  prNumber: number;
+  accountId: string;
+}
+
+/**
+ * The task-side half of a symmetric unblock. TaskService satisfies this
+ * structurally; main.ts hands it to PullRequestService after both are built
+ * (PullRequestService cannot take a TaskService in its constructor without a
+ * circular dependency).
+ */
+export interface LinkedTaskUnblocker {
+  /** Interactive-transaction options the caller's transaction must use. */
+  readonly txOptions: { timeout: number };
+  /**
+   * Unblock every blocked task linked to the PR (same repo, `pr`, accountId)
+   * inside the caller's transaction, inferring each destination. Run
+   * `afterCommit` once the caller's transaction has committed.
+   */
+  unblockLinkedTasksInTx(
+    tx: Prisma.TransactionClient,
+    key: PrKey,
+  ): Promise<{ tasks: unknown[]; afterCommit: () => Promise<void> }>;
 }
 
 /**
@@ -416,25 +547,39 @@ interface AppendFindingInput {
   agentId?: string;
 }
 
+/**
+ * What update() accepts: PullRequest columns plus the CI results to record
+ * (pipeline-friction 2.2). ciFinalize completes the PR even while a run is
+ * still pending (the agent's time cap passed).
+ */
+export type PullRequestUpdate = Partial<PullRequest> & {
+  ciResults?: CiResultInput[];
+  ciFinalize?: boolean;
+};
+
 /** The subset of PullRequestService the routes depend on. */
 export interface PullRequestServiceLike {
   list(filters?: PullRequestListFilters): Promise<PullRequestListResult>;
-  get(id: string): Promise<PullRequest | null>;
-  update(id: string, data: Partial<PullRequest>): Promise<PullRequest>;
+  get(
+    id: string,
+    opts?: GetPullRequestOptions,
+  ): Promise<PullRequestWithLinkedDefects | null>;
+  update(id: string, data: PullRequestUpdate): Promise<PullRequest>;
+  listCiResults(id: string): Promise<CiCheckResult[]>;
   claim(
     repo: string,
     prNumber: number,
     commitSha: string,
     claimedBy: string,
-    phase?: PrPhase,
-    prCreatedAt?: string,
-    authorLogin?: string | null,
-    headRef?: string | null,
-    title?: string | null,
-    authorIsBot?: boolean,
-    hasAutomatedLabel?: boolean,
-    hasShipwrightLabel?: boolean,
-    accountId?: string,
+    phase: PrPhase | undefined,
+    prCreatedAt: string | undefined,
+    authorLogin: string | null | undefined,
+    headRef: string | null | undefined,
+    title: string | null | undefined,
+    authorIsBot: boolean | undefined,
+    hasAutomatedLabel: boolean | undefined,
+    hasShipwrightLabel: boolean | undefined,
+    accountId: string,
   ): Promise<{ status: 200 | 201; record: PullRequest }>;
   heartbeat(id: string): Promise<PullRequest>;
   complete(id: string): Promise<PullRequest>;
@@ -444,9 +589,30 @@ export interface PullRequestServiceLike {
     ciFailureSignature?: string,
   ): Promise<PullRequest>;
   release(id: string): Promise<PullRequest>;
-  recordSkip(id: string): Promise<PullRequest>;
+  recordSkip(id: string, reason?: string): Promise<PullRequest>;
   resetSkip(id: string): Promise<PullRequest>;
   unblock(id: string): Promise<PullRequest>;
+  /**
+   * Record one required-dispatch gate outcome (review-dispatch-gate-3.3):
+   * appends a PullRequestEvent with field "gate" and returns the PR. Report
+   * mode changes no other state; enforce mode also applies the gate
+   * transition (see gate.ts). 404 (NotFoundError) when the PR is missing.
+   */
+  recordGate(
+    id: string,
+    input: GateOutcomeInput,
+    actor: string,
+  ): Promise<PullRequest>;
+  /**
+   * Record a run's closing message (adherence-reasons-5.3): appends one
+   * PullRequestEvent (field "closingMessage") and changes nothing else. 404
+   * (NotFoundError) when the PR is missing.
+   */
+  recordClosingMessage(
+    id: string,
+    input: ClosingMessageInput,
+    actor: string,
+  ): Promise<PullRequest>;
   claimNext(
     agentId: string,
     maxConcurrent: number,
@@ -466,14 +632,14 @@ export interface PullRequestServiceLike {
    * directly (no nested transaction) so a caller — e.g. TaskService.update()
    * — can fold this into its own $transaction; when omitted, wraps the write
    * in its own transaction. Keyed by (accountId, repo, prNumber);
-   * `accountId` defaults to DEFAULT_ACCOUNT_ID.
+   * `accountId` is required.
    */
   stampOrigin(
     repo: string,
     prNumber: number,
     data: StampOriginInput,
-    client?: PullRequestTxClient,
-    accountId?: string,
+    client: PullRequestTxClient | undefined,
+    accountId: string,
   ): Promise<PullRequest>;
   /**
    * Batch upsert for POST /prs/census (max MAX_CENSUS_ENTRIES per call, all
@@ -481,31 +647,215 @@ export interface PullRequestServiceLike {
    * fields; new rows get phase=null, reviewState='pending', staged=false.
    * The five commit-count fields (CPP-1.1) are written unconditionally
    * whenever supplied, same as authorLogin/headRef/title. Every entry is
-   * keyed/stamped with `accountId` (default DEFAULT_ACCOUNT_ID).
+   * keyed/stamped with `accountId`.
    */
   census(
     entries: CensusEntryInput[],
-    accountId?: string,
+    accountId: string,
   ): Promise<PullRequest[]>;
   /**
    * Max `mergedAt` (ISO string) among rows scoped to `repo` whose `origin`
    * is not null, or null when no such row exists — the incremental search
    * window POM-4.1's census sweep reads via GET /prs/census/cursor. Only rows
-   * in `accountId` (default DEFAULT_ACCOUNT_ID) are considered.
+   * in `accountId` are considered.
    */
-  getCensusCursor(repo: string, accountId?: string): Promise<string | null>;
+  getCensusCursor(repo: string, accountId: string): Promise<string | null>;
 }
 
+/** A transition waiting for its transaction to commit: before, after, method, actor. */
+type QueuedTransition = [
+  PullRequest | null,
+  PullRequest,
+  string,
+  string | null,
+];
+
 export class PullRequestService implements PullRequestServiceLike {
+  private queues = new WeakMap<object, QueuedTransition[]>();
+  private linkedTasks?: LinkedTaskUnblocker;
+
   constructor(
     private prisma: PrismaClient,
     private clock: Clock = SystemClock(),
+    private isUnbundled: UnbundledLookup = isUnbundledBranch,
+    /**
+     * Optional after-commit hook (pipeline-friction 1.3), called once per
+     * recorded transition after the update has committed, never inside the
+     * transaction. Errors it throws are logged as warnings and swallowed.
+     */
+    private onTransition?: TransitionCallback<PullRequest>,
   ) {}
+
+  /**
+   * Wire the task side of a symmetric unblock. Set once after construction
+   * (TaskService is built with this service, so the reverse link can't be a
+   * constructor argument). Without it unblock() clears only the PR record.
+   */
+  setLinkedTaskUnblocker(unblocker: LinkedTaskUnblocker | undefined): void {
+    this.linkedTasks = unblocker;
+  }
 
   // ─── Reads ─────────────────────────────────────────────────────────────────
 
   async list(
     filters: PullRequestListFilters = {},
+  ): Promise<PullRequestListResult> {
+    const result = await this.listRows(filters);
+    if (filters.fields) {
+      // Opt-in: only a projection naming `strictPerfect` pays for the two
+      // derivation queries. The rows already carry its stored inputs
+      // (PR_FIELDS_SPEC.derived); the route emits only the requested keys.
+      if (!filters.fields.derived.has("strictPerfect")) return result;
+      const withDefects = await this.withLinkedDefects(
+        result.prs as PullRequest[],
+      );
+      return {
+        ...result,
+        prs: (await this.withOutcomeFields(
+          withDefects,
+          false,
+        )) as typeof result.prs,
+      };
+    }
+    let prs: PullRequestWithLinkedDefects[] = result.prs;
+    if (filters.withLinkedDefects || filters.withOutcomeFields) {
+      prs = await this.withLinkedDefects(prs);
+    }
+    if (filters.withOutcomeFields) {
+      prs = await this.withOutcomeFields(prs, false);
+    }
+    return { ...result, prs };
+  }
+
+  /**
+   * quality-recording 8.2: attach the derived outcome fields. Needs each row's
+   * `linkedDefects` (see withLinkedDefects). `ciFailures` is the number of
+   * pre-merge workflow results whose first attempt failed; null (unknown)
+   * until the PR's CI has been checked. All inputs are batched, so a list
+   * costs one extra CiCheckResult query. With `withCoverage` (single read
+   * only) each row also gets `coverageLinesDelta`.
+   */
+  private async withOutcomeFields<
+    T extends PullRequest & { linkedDefects?: number },
+  >(rows: T[], withCoverage: boolean): Promise<(T & OutcomeFields)[]> {
+    if (rows.length === 0) return [];
+    const results = await this.prisma.ciCheckResult.findMany({
+      where: {
+        prRecordId: { in: rows.map((r) => r.id) },
+        phase: "pre_merge",
+      },
+      select: { prRecordId: true, firstConclusion: true },
+    });
+    const ciFailures = new Map<string, number>();
+    for (const r of results) {
+      if (r.prRecordId === null || !isFailure(r.firstConclusion)) continue;
+      ciFailures.set(r.prRecordId, (ciFailures.get(r.prRecordId) ?? 0) + 1);
+    }
+    const now = this.clock.now();
+    return Promise.all(
+      rows.map(async (r) => {
+        const coverage = withCoverage ? await this.coverageForMerge(r) : null;
+        const fields = deriveOutcomeFields({
+          verdictOutcome: r.verdictOutcome,
+          mergedAt: r.mergedAt ? new Date(r.mergedAt) : null,
+          baseRed: r.ciBaseRed,
+          linkedDefects: r.linkedDefects,
+          frictionCounts: {
+            ciFailures:
+              r.ciCheckedAt == null ? null : (ciFailures.get(r.id) ?? 0),
+            changeRequests: r.humanChangeRequests,
+          },
+          coverageAtMerge: coverage?.atMerge,
+          priorDefaultBranchCoverage: coverage?.prior,
+          now,
+        });
+        return { ...r, ...fields };
+      }),
+    );
+  }
+
+  /**
+   * Lines coverage at the PR's merge commit and the latest earlier snapshot
+   * on the same branch. The merge commit comes from the linked task's
+   * `mergeCommit`; the default branch is the branch that merge-commit
+   * snapshot was measured on (the store keeps no repo-level default branch).
+   */
+  private async coverageForMerge(
+    pr: PullRequest,
+  ): Promise<{ atMerge: number; prior: number | null } | null> {
+    const task = await this.prisma.task.findFirst({
+      where: {
+        accountId: pr.accountId,
+        repo: pr.repo,
+        pr: pr.prNumber,
+        mergeCommit: { not: null },
+      },
+      orderBy: { updatedAt: "desc" },
+      select: { mergeCommit: true },
+    });
+    if (!task?.mergeCommit) return null;
+    const atMerge = await this.prisma.coverageSnapshot.findUnique({
+      where: {
+        accountId_repo_commitSha: {
+          accountId: pr.accountId,
+          repo: pr.repo,
+          commitSha: task.mergeCommit,
+        },
+      },
+    });
+    if (!atMerge) return null;
+    const prior = await this.prisma.coverageSnapshot.findFirst({
+      where: {
+        accountId: pr.accountId,
+        repo: pr.repo,
+        branch: atMerge.branch,
+        commitSha: { not: atMerge.commitSha },
+        measuredAt: { lt: atMerge.measuredAt },
+      },
+      orderBy: [{ measuredAt: "desc" }, { id: "desc" }],
+    });
+    return { atMerge: atMerge.linesPct, prior: prior?.linesPct ?? null };
+  }
+
+  /**
+   * quality-recording 7.1: attach `linkedDefects` - the number of non-cancelled
+   * tasks (same account) whose `causedByPr` names the PR, never counting a task
+   * for that same PR (its own repo + pr). Derived on read, one batched query.
+   */
+  private async withLinkedDefects<T extends PullRequest>(
+    rows: T[],
+  ): Promise<(T & { linkedDefects: number })[]> {
+    if (rows.length === 0) return [];
+    const refs = rows.map((r) => `${r.repo}#${r.prNumber}`);
+    const tasks = await this.prisma.task.findMany({
+      where: {
+        accountId: { in: [...new Set(rows.map((r) => r.accountId))] },
+        causedByPr: { in: refs },
+        status: { not: "cancelled" },
+      },
+      select: { accountId: true, causedByPr: true, repo: true, pr: true },
+    });
+    const counts = new Map<string, number>();
+    for (const t of tasks) {
+      if (t.causedByPr === null) continue;
+      // A task never counts as a defect of the PR it itself produces.
+      if (
+        t.pr !== null &&
+        t.repo !== null &&
+        t.causedByPr === `${t.repo}#${t.pr}`
+      )
+        continue;
+      const key = `${t.accountId}|${t.causedByPr}`;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return rows.map((r) => ({
+      ...r,
+      linkedDefects: counts.get(`${r.accountId}|${r.repo}#${r.prNumber}`) ?? 0,
+    }));
+  }
+
+  private async listRows(
+    filters: PullRequestListFilters,
   ): Promise<PullRequestListResult> {
     const callerWhere: Prisma.PullRequestWhereInput = {};
     if (typeof filters.repo === "string" && filters.org === undefined) {
@@ -528,6 +878,9 @@ export class PullRequestService implements PullRequestServiceLike {
         filters.reviewState as PullRequest["reviewState"];
     if (filters.staged !== undefined) callerWhere.staged = filters.staged;
     if (filters.ready) callerWhere.claimedBy = null;
+    if (filters.ciChecked !== undefined) {
+      callerWhere.ciCheckedAt = filters.ciChecked ? { not: null } : null;
+    }
     if (filters.origin && filters.origin.length > 0) {
       callerWhere.origin = { in: filters.origin };
     }
@@ -590,7 +943,14 @@ export class PullRequestService implements PullRequestServiceLike {
               repo: { in: repos },
               pr: { in: prNumbers },
             },
-            select: { accountId: true, repo: true, pr: true, status: true },
+            select: {
+              accountId: true,
+              repo: true,
+              pr: true,
+              status: true,
+              branch: true,
+              createdAt: true,
+            },
           })
         : [];
 
@@ -606,7 +966,11 @@ export class PullRequestService implements PullRequestServiceLike {
       const blockedPrs = candidates.filter((pr) =>
         isPrBlocked(
           pr,
-          tasksByPr.get(prKey(pr.accountId, pr.repo, pr.prNumber)) ?? [],
+          rollupTasks(
+            pr.repo,
+            tasksByPr.get(prKey(pr.accountId, pr.repo, pr.prNumber)) ?? [],
+            this.isUnbundled,
+          ),
         ),
       );
 
@@ -694,18 +1058,157 @@ export class PullRequestService implements PullRequestServiceLike {
     })) as unknown as PullRequest[];
   }
 
-  async get(id: string): Promise<PullRequest | null> {
-    return this.prisma.pullRequest.findUnique({
+  async get(
+    id: string,
+    opts: GetPullRequestOptions = {},
+  ): Promise<PullRequestWithLinkedDefects | null> {
+    const row = await this.prisma.pullRequest.findUnique({
       where: { id },
       include: { findings: true, events: true },
     });
+    if (!row || !(opts.withLinkedDefects || opts.withOutcomeFields)) return row;
+    const withDefects = (await this.withLinkedDefects([row]))[0] ?? row;
+    if (!opts.withOutcomeFields) return withDefects;
+    return (
+      (
+        await this.withOutcomeFields([withDefects], opts.withCoverage ?? false)
+      )[0] ?? withDefects
+    );
   }
 
   // ─── Writes ────────────────────────────────────────────────────────────────
 
-  async update(id: string, data: Partial<PullRequest>): Promise<PullRequest> {
+  async listCiResults(id: string): Promise<CiCheckResult[]> {
+    return this.prisma.ciCheckResult.findMany({
+      where: { prRecordId: id },
+      orderBy: [{ commitSha: "asc" }, { workflowName: "asc" }],
+    });
+  }
+
+  async update(id: string, input: PullRequestUpdate): Promise<PullRequest> {
+    const { ciResults, ciFinalize, ...data } = input;
     try {
+      // Pipeline-friction 1.3: the pre-write snapshot the after-commit callback
+      // needs. Skipped without a callback so the default path is unchanged.
+      const before = this.onTransition
+        ? await this.prisma.pullRequest.findUnique({ where: { id } })
+        : null;
+      const after =
+        ciResults !== undefined
+          ? // Results and the PR's own columns commit together.
+            await this.prisma.$transaction((tx) =>
+              this.applyUpdate(tx, id, data, {
+                results: ciResults,
+                finalize: ciFinalize === true,
+              }),
+            )
+          : await this.applyUpdate(this.prisma, id, data);
+      // Fired after the write (and any CI-results transaction) has committed.
+      if (before) {
+        await fireTransition(
+          this.onTransition,
+          before,
+          after,
+          "update",
+          before.claimedBy ?? "system",
+        );
+      }
+      return after;
+    } catch (err: unknown) {
+      throw this.translateNotFound(err, "pr not found");
+    }
+  }
+
+  /**
+   * Upserts the batch (one row per account, repo, commit and workflow name),
+   * then derives the PR-level result from every result stored for the PR:
+   * base-red per baseRedAfterMerge, and checked-at once none is pending (or
+   * the caller finalizes). While a post-merge run is pending and the caller
+   * has not finalized, base-red stays null and checked-at is left unset.
+   */
+  private async ciFields(
+    db: Prisma.TransactionClient,
+    id: string,
+    results: CiResultInput[],
+    finalize: boolean,
+  ): Promise<Prisma.PullRequestUpdateInput> {
+    const pr = await db.pullRequest.findUnique({
+      where: { id },
+      select: { accountId: true, repo: true },
+    });
+    if (!pr) throw new NotFoundError("pr not found");
+    for (const input of results) {
+      const r = normalizeCiResult(input);
+      const key = {
+        accountId_repo_commitSha_workflowName: {
+          accountId: pr.accountId,
+          repo: pr.repo,
+          commitSha: r.commitSha,
+          workflowName: r.workflowName,
+        },
+      };
+      const fields = {
+        prRecordId: id,
+        phase: r.phase,
+        firstConclusion: r.firstConclusion,
+        finalConclusion: r.finalConclusion,
+        attemptCount: r.attemptCount,
+        verdict: r.verdict,
+        classification: r.classification,
+        failedJobNames: r.failedJobNames ?? Prisma.DbNull,
+      };
+      await db.ciCheckResult.upsert({
+        where: key,
+        create: {
+          accountId: pr.accountId,
+          repo: pr.repo,
+          commitSha: r.commitSha,
+          workflowName: r.workflowName,
+          ...fields,
+        },
+        update: fields,
+      });
+    }
+
+    const stored = await db.ciCheckResult.findMany({
+      where: { prRecordId: id },
+    });
+    const pending = stored.some((r) => r.finalConclusion === null);
+    const provisional = pending && !finalize;
+    // A finalized PR judges only the runs that finished: a pending run is
+    // stored as pending and is not a block.
+    const judged: WorkflowResult[] = stored
+      .filter((r) => !finalize || r.finalConclusion !== null)
+      .map((r) => ({
+        phase: r.phase,
+        finalConclusion: r.finalConclusion,
+        verdict: r.verdict,
+      }));
+    return {
+      ciBaseRed: provisional ? null : baseRedAfterMerge(judged),
+      ...(provisional ? {} : { ciCheckedAt: this.clock.now().toISOString() }),
+    };
+  }
+
+  private async applyUpdate(
+    db: Prisma.TransactionClient,
+    id: string,
+    data: Partial<PullRequest>,
+    ci?: { results: CiResultInput[]; finalize: boolean },
+  ): Promise<PullRequest> {
+    {
       const updateData: Prisma.PullRequestUpdateInput = { ...data };
+
+      // Lifting a block drops its code unless the caller sets one in the same write.
+      if (data.blocked === false && data.blockedReasonCode === undefined) {
+        updateData.blockedReasonCode = null;
+      }
+
+      // Quality recording 1.1: a commit count is written only when actually
+      // supplied. null/undefined means "not fetched" — never overwrite a
+      // stored count with it (and never coerce it to 0).
+      if (updateData.commitsAtOpen == null) delete updateData.commitsAtOpen;
+      if (updateData.commitsAtMerge == null) delete updateData.commitsAtMerge;
 
       // When a caller transitions reviewState to 'approved' and hasn't already
       // supplied readyForMergeAt, stamp it now rather than leaving it to be
@@ -717,7 +1220,7 @@ export class PullRequestService implements PullRequestServiceLike {
         data.reviewState === "approved" &&
         data.readyForMergeAt === undefined
       ) {
-        const existing = await this.prisma.pullRequest.findUnique({
+        const existing = await db.pullRequest.findUnique({
           where: { id },
           select: { readyForMergeAt: true },
         });
@@ -763,7 +1266,7 @@ export class PullRequestService implements PullRequestServiceLike {
           if (data.state === "closed") {
             Object.assign(updateData, CLEARED_BLOCK_FIELDS);
           } else {
-            const existing = await this.prisma.pullRequest.findUnique({
+            const existing = await db.pullRequest.findUnique({
               where: { id },
               select: { blocked: true, blockedReason: true },
             });
@@ -777,13 +1280,90 @@ export class PullRequestService implements PullRequestServiceLike {
         }
       }
 
-      return await this.prisma.pullRequest.update({
+      // Quality recording 3.1: stamp the verdict in the same write as the
+      // transition (or the late commit count) that triggers it.
+      Object.assign(updateData, await this.verdictFields(id, data));
+
+      if (ci) {
+        Object.assign(
+          updateData,
+          await this.ciFields(db, id, ci.results, ci.finalize),
+        );
+      }
+
+      return await db.pullRequest.update({
         where: { id },
         data: updateData,
       });
-    } catch (err: unknown) {
-      throw this.translateNotFound(err, "pr not found");
     }
+  }
+
+  /**
+   * Verdict columns to write alongside an update() (quality recording 3.1), or
+   * {} when nothing should change. Evaluates when the PR transitions to
+   * merged/closed, and again when a commit count (open or merge) arrives for an already
+   * terminal PR whose outcome is still blank. Only origin=shipwright PRs get a
+   * verdict, and perfect/missed/closed_without_merge are final: later activity
+   * never rewrites the outcome, the parts or the missed list.
+   */
+  private async verdictFields(
+    id: string,
+    data: Partial<PullRequest>,
+  ): Promise<Prisma.PullRequestUpdateInput> {
+    const transition = data.state === "merged" || data.state === "closed";
+    const lateCount = data.commitsAtMerge != null || data.commitsAtOpen != null;
+    if (!transition && !lateCount) return {};
+
+    const existing = await this.prisma.pullRequest.findUnique({
+      where: { id },
+    });
+    if (!existing || existing.origin !== "shipwright") return {};
+
+    const state = data.state ?? existing.state;
+    if (state !== "merged" && state !== "closed") return {};
+    const prior = existing.verdictOutcome;
+    // Final outcomes (perfect, missed, closed_without_merge) never change.
+    if (prior != null && prior !== "blank") return {};
+    // A late count only re-evaluates a blank verdict; it never creates one
+    // for a PR that was never evaluated (no backfill).
+    if (!transition && prior !== "blank") return {};
+
+    // Effective post-update values: the incoming write over the stored row.
+    const pick = <K extends keyof PullRequest>(key: K): PullRequest[K] =>
+      key in data && data[key] !== undefined
+        ? (data[key] as PullRequest[K])
+        : existing[key];
+    const reviewState = pick("reviewState");
+
+    const tasks = await this.prisma.task.findMany({
+      where: {
+        accountId: existing.accountId,
+        repo: existing.repo,
+        pr: existing.prNumber,
+      },
+      select: { ciFixAttempts: true },
+    });
+
+    const verdict = computePrVerdict({
+      merged: state === "merged",
+      commitsAtOpen: pick("commitsAtOpen"),
+      commitsAtMerge: pick("commitsAtMerge"),
+      linkedTaskCiFixAttempts: tasks.map((t) => t.ciFixAttempts),
+      reviewed:
+        pick("reviewedAt") != null ||
+        pick("reviewCycles") > 0 ||
+        reviewState === "posted" ||
+        reviewState === "approved",
+      patchCycles: pick("patchCycles"),
+    });
+    return {
+      verdictOutcome: verdict.outcome,
+      verdictCommits: verdict.commits,
+      verdictCi: verdict.ci,
+      verdictReview: verdict.review,
+      verdictMissedParts: verdict.missedParts,
+      verdictEvaluatedAt: this.clock.now().toISOString(),
+    };
   }
 
   // ─── Claim / liveness ─────────────────────────────────────────────────────
@@ -826,18 +1406,18 @@ export class PullRequestService implements PullRequestServiceLike {
     commitSha: string,
     claimedBy: string,
     phase: PrPhase = "review",
-    prCreatedAt?: string,
-    authorLogin?: string | null,
-    headRef?: string | null,
-    title?: string | null,
-    authorIsBot?: boolean,
-    hasAutomatedLabel?: boolean,
-    hasShipwrightLabel?: boolean,
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    prCreatedAt: string | undefined,
+    authorLogin: string | null | undefined,
+    headRef: string | null | undefined,
+    title: string | null | undefined,
+    authorIsBot: boolean | undefined,
+    hasAutomatedLabel: boolean | undefined,
+    hasShipwrightLabel: boolean | undefined,
+    accountId: string,
   ): Promise<{ status: 200 | 201; record: PullRequest }> {
     const now = this.clock.now().toISOString();
 
-    const result = await this.prisma.$transaction(async (tx) => {
+    const result = await this.transact(async (tx) => {
       const existing = await tx.pullRequest.findUnique({
         where: { accountId_repo_prNumber: { accountId, repo, prNumber } },
       });
@@ -1032,7 +1612,7 @@ export class PullRequestService implements PullRequestServiceLike {
   async complete(id: string): Promise<PullRequest> {
     const now = this.clock.now().toISOString();
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         // Capture the before-state up front — the actor is the current
         // claimant, which the same update clears to null.
         const before = await tx.pullRequest.findUnique({ where: { id } });
@@ -1126,7 +1706,7 @@ export class PullRequestService implements PullRequestServiceLike {
     // "before" snapshot to diff against, and reading it inside the tx keeps the
     // audit atomic with the update. When neither optional arg is provided the
     // read also stands in for the update's own existence check.
-    return await this.prisma.$transaction(async (tx) => {
+    return await this.transact(async (tx) => {
       const existing = await tx.pullRequest.findUnique({ where: { id } });
 
       // A missing record is a NotFoundError regardless of which args were
@@ -1201,7 +1781,7 @@ export class PullRequestService implements PullRequestServiceLike {
     );
     const cutoff = new Date(now.getTime() - cutoffMs).toISOString();
 
-    return this.prisma.$transaction(async (tx) => {
+    return this.transact(async (tx) => {
       // Step 1: Count active claims by this agent
       const activeCount = await tx.pullRequest.count({
         where: {
@@ -1330,7 +1910,7 @@ export class PullRequestService implements PullRequestServiceLike {
     }
 
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         const existing = await tx.pullRequest.findUnique({ where: { id } });
         if (!existing) {
           throw new NotFoundError("pr not found");
@@ -1374,17 +1954,27 @@ export class PullRequestService implements PullRequestServiceLike {
    * contained, no linked-task lookup needed. Every call increments
    * regardless of current count (not a guard), and re-checks the threshold
    * each time in case a prior resetSkip() brought the count back down.
+   *
+   * `reason` (optional) is stored as lastSkipReason and named in the
+   * auto-block text (`Auto-blocked after N consecutive skips: {reason}`). The
+   * streak stays a plain increment — unlike TaskService.recordSkip(), a
+   * differing reason does not reset it. Without a reason, lastSkipReason is
+   * cleared and the generic text is used.
    */
-  async recordSkip(id: string): Promise<PullRequest> {
+  async recordSkip(id: string, reason?: string): Promise<PullRequest> {
     const now = this.clock.now().toISOString();
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         // Snapshot before the first update so the audit diff spans the whole
         // recordSkip (both the increment and any threshold auto-block).
         const before = await tx.pullRequest.findUnique({ where: { id } });
         let updated = await tx.pullRequest.update({
           where: { id },
-          data: { skipCount: { increment: 1 }, lastSkippedAt: now },
+          data: {
+            skipCount: { increment: 1 },
+            lastSkippedAt: now,
+            lastSkipReason: reason ?? null,
+          },
         });
         if (updated.skipCount >= SKIP_BLOCK_THRESHOLD) {
           const latestReview = await tx.prFinding.findFirst({
@@ -1392,7 +1982,9 @@ export class PullRequestService implements PullRequestServiceLike {
             orderBy: { createdAt: "desc" },
             select: { id: true },
           });
-          const blockedReason = `Auto-blocked after ${updated.skipCount} consecutive skips (dispatched but found nothing to do)`;
+          const blockedReason = reason
+            ? `Auto-blocked after ${updated.skipCount} consecutive skips: ${reason}`
+            : `Auto-blocked after ${updated.skipCount} consecutive skips (dispatched but found nothing to do)`;
           updated = await tx.pullRequest.update({
             where: { id },
             data: {
@@ -1448,7 +2040,7 @@ export class PullRequestService implements PullRequestServiceLike {
     }
 
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         const existing = await tx.pullRequest.findUnique({ where: { id } });
         if (!existing) {
           throw new NotFoundError("pr not found");
@@ -1457,6 +2049,7 @@ export class PullRequestService implements PullRequestServiceLike {
         const updateData: Prisma.PullRequestUpdateInput = {
           skipCount: 0,
           lastSkippedAt: null,
+          lastSkipReason: null,
         };
         if (
           existing.blocked &&
@@ -1465,6 +2058,7 @@ export class PullRequestService implements PullRequestServiceLike {
         ) {
           updateData.blocked = false;
           updateData.blockedReason = null;
+          updateData.blockedReasonCode = null;
         }
 
         const record = await tx.pullRequest.update({
@@ -1497,38 +2091,225 @@ export class PullRequestService implements PullRequestServiceLike {
    * PullRequestEvent rows (method "unblock") in the same transaction.
    */
   async unblock(id: string): Promise<PullRequest> {
-    return await this.prisma.$transaction(async (tx) => {
+    let afterCommit: () => Promise<void> = async () => {};
+    const result = await this.transact(async (tx) => {
       const before = await tx.pullRequest.findUnique({ where: { id } });
       if (!before) {
         throw new NotFoundError("pr not found");
       }
-      const { count } = await tx.pullRequest.updateMany({
-        where: { id, blocked: true },
-        data: {
-          blocked: false,
-          blockedReason: null,
-          blockedHeadSha: null,
-          skipCount: 0,
-          lastSkippedAt: null,
-          consecutiveCiFailureCount: 0,
-          lastCiFailureSignature: null,
-        },
+      const cleared = before.blocked
+        ? await this.clearBlockInTx(tx, before)
+        : null;
+      // Linked tasks are resolved live (not via a stored id) so every task of
+      // a bundle is covered. A closed-unmerged PR with a blocked linked task
+      // fails the whole unblock with the task endpoint's 409 (explicit `to`
+      // required): nothing is half-applied, and the task can still be
+      // unblocked explicitly via POST /tasks/:id/unblock.
+      const linked = await this.linkedTasks?.unblockLinkedTasksInTx(tx, {
+        repo: before.repo,
+        prNumber: before.prNumber,
+        accountId: before.accountId,
       });
-      if (count === 0) {
+      if (!cleared && (linked?.tasks.length ?? 0) === 0) {
         throw new ConflictError("pr is not currently blocked");
       }
-      const after = await tx.pullRequest.findUnique({ where: { id } });
-      if (!after) {
+      if (linked) afterCommit = linked.afterCommit;
+      return cleared ?? before;
+    }, this.linkedTasks?.txOptions);
+    await afterCommit();
+    return result;
+  }
+
+  /**
+   * Clear the block on the PR record keyed by `key` inside the caller's
+   * transaction (the task-entry half of a symmetric unblock). Resolves null
+   * when there is no such record or it is not blocked. The caller must await
+   * `afterCommit` once its transaction has committed.
+   */
+  async unblockBlockedPrInTx(
+    tx: Prisma.TransactionClient,
+    key: PrKey,
+  ): Promise<{ pr: PullRequest; afterCommit: () => Promise<void> } | null> {
+    const before = await tx.pullRequest.findFirst({
+      where: {
+        repo: key.repo,
+        prNumber: key.prNumber,
+        accountId: key.accountId,
+        blocked: true,
+      },
+    });
+    if (!before) return null;
+    const queue: QueuedTransition[] = [];
+    this.queues.set(tx, queue);
+    const pr = await this.clearBlockInTx(tx, before);
+    if (!pr) return null;
+    return {
+      pr,
+      afterCommit: async () => {
+        for (const [b, a, method, actor] of queue) {
+          await fireTransition(this.onTransition, b, a, method, actor);
+        }
+      },
+    };
+  }
+
+  /** unblock()'s PR write: reset the block columns, record the transition. Null when it lost a race. */
+  private async clearBlockInTx(
+    tx: Prisma.TransactionClient,
+    before: PullRequest,
+  ): Promise<PullRequest | null> {
+    const id = before.id;
+    const { count } = await tx.pullRequest.updateMany({
+      where: { id, blocked: true },
+      data: {
+        blocked: false,
+        blockedReason: null,
+        blockedHeadSha: null,
+        skipCount: 0,
+        lastSkippedAt: null,
+        lastSkipReason: null,
+        consecutiveCiFailureCount: 0,
+        lastCiFailureSignature: null,
+      },
+    });
+    if (count === 0) return null;
+    let after = await tx.pullRequest.findUnique({ where: { id } });
+    if (!after) {
+      throw new NotFoundError("pr not found");
+    }
+    // The block's reason code goes with it. A separate write, only when a
+    // code was stored, so a block without one costs nothing extra.
+    if (after.blockedReasonCode) {
+      after = await tx.pullRequest.update({
+        where: { id },
+        data: { blockedReasonCode: null },
+      });
+    }
+    await this.recordTransition(
+      tx,
+      before,
+      after,
+      "unblock",
+      before.claimedBy ?? "system",
+    );
+    return after;
+  }
+
+  /**
+   * Record a required-dispatch gate outcome as one PullRequestEvent row
+   * (`field: "gate"`, `newValue` = gateEventValue(input)). In `report` mode
+   * that is the only write. In `enforce` mode (review-dispatch-gate-4.1) the
+   * PR row is also updated per computeGateTransition() and each changed
+   * field gets its own event row (method "recordGate"), all in the same
+   * transaction so history shows why a review was withdrawn or a PR held /
+   * blocked. The read and the writes share a transaction so a missing PR is a
+   * clean 404 rather than a P2003 FK violation.
+   */
+  async recordClosingMessage(
+    id: string,
+    input: ClosingMessageInput,
+    actor: string,
+  ): Promise<PullRequest> {
+    return await this.transact(async (tx) => {
+      const pr = await tx.pullRequest.findUnique({ where: { id } });
+      if (!pr) throw new NotFoundError("pr not found");
+      await tx.pullRequestEvent.create({
+        data: {
+          prRecordId: id,
+          field: CLOSING_MESSAGE_EVENT_FIELD,
+          oldValue: null,
+          newValue: closingMessageEventValue(input),
+          actor,
+          method: CLOSING_MESSAGE_EVENT_METHOD,
+          at: this.clock.now().toISOString(),
+        },
+      });
+      return pr;
+    });
+  }
+
+  async recordGate(
+    id: string,
+    input: GateOutcomeInput,
+    actor: string,
+  ): Promise<PullRequest> {
+    return await this.transact(async (tx) => {
+      const enforce = input.mode === "enforce";
+      if (enforce) {
+        // Serialize concurrent gate calls on this PR so the event-derived miss
+        // count below cannot miss a concurrent call's event.
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "PullRequest" WHERE id = ${id} FOR UPDATE
+        `;
+        if (locked.length === 0) throw new NotFoundError("pr not found");
+      }
+      const pr = await tx.pullRequest.findUnique({ where: { id } });
+      if (!pr) {
         throw new NotFoundError("pr not found");
       }
-      await this.recordTransition(
-        tx,
-        before,
-        after,
-        "unblock",
-        before.claimedBy ?? "system",
-      );
-      return after;
+      const at = this.clock.now().toISOString();
+      // Derived before this call's own event is written.
+      const priorMisses = enforce
+        ? consecutiveGateMisses(
+            await tx.pullRequestEvent.findMany({
+              where: {
+                prRecordId: id,
+                field: GATE_EVENT_FIELD,
+                method: GATE_EVENT_METHOD,
+              },
+              orderBy: [{ at: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+              take: GATE_EVENT_LOOKBACK,
+              select: { newValue: true },
+            }),
+          )
+        : 0;
+      await tx.pullRequestEvent.create({
+        data: {
+          prRecordId: id,
+          field: GATE_EVENT_FIELD,
+          oldValue: null,
+          newValue: gateEventValue(input),
+          actor,
+          method: GATE_EVENT_METHOD,
+          at,
+        },
+      });
+      if (!enforce) return pr;
+
+      // The response carries the derived count as `gateMissCount` (the
+      // column is no longer written); the agent's reaction reads it.
+      const gateMissCount = gateMissCountAfter(input.outcome, priorMisses);
+      const t = computeGateTransition({
+        phase: input.phase,
+        outcome: input.outcome,
+        missing: input.missing,
+        consecutiveMisses: priorMisses,
+      });
+      const data: Prisma.PullRequestUpdateManyMutationInput =
+        t.action === "withdraw-review"
+          ? { reviewState: "pending" }
+          : (gatePrBlockChange(pr, t, at) ?? {});
+      if (Object.keys(data).length === 0) return { ...pr, gateMissCount };
+
+      // A gate block or clear never carries a reason code, and a stale one must not outlive the block.
+      if ("blocked" in data) {
+        (data as Prisma.PullRequestUpdateManyMutationInput).blockedReasonCode =
+          null;
+      }
+      const after = await tx.pullRequest.update({ where: { id }, data });
+      this.queueTransition(tx, pr, after, "recordGate", actor);
+      for (const change of gateFieldChanges(pr, after, GATE_PR_FIELDS)) {
+        await tx.pullRequestEvent.create({
+          data: {
+            prRecordId: id,
+            ...change,
+            actor,
+            method: GATE_EVENT_METHOD,
+            at,
+          },
+        });
+      }
+      return { ...after, gateMissCount };
     });
   }
 
@@ -1725,8 +2506,8 @@ export class PullRequestService implements PullRequestServiceLike {
     repo: string,
     prNumber: number,
     data: StampOriginInput,
-    client?: PullRequestTxClient,
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    client: PullRequestTxClient | undefined,
+    accountId: string,
   ): Promise<PullRequest> {
     const entry: CensusEntryInput = { repo, prNumber, ...data };
     if (client) {
@@ -1739,7 +2520,7 @@ export class PullRequestService implements PullRequestServiceLike {
 
   async census(
     entries: CensusEntryInput[],
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    accountId: string,
   ): Promise<PullRequest[]> {
     if (entries.length > MAX_CENSUS_ENTRIES) {
       throw new BadRequestError(
@@ -1757,7 +2538,7 @@ export class PullRequestService implements PullRequestServiceLike {
 
   async getCensusCursor(
     repo: string,
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    accountId: string,
   ): Promise<string | null> {
     const row = await this.prisma.pullRequest.findFirst({
       where: {
@@ -1909,6 +2690,7 @@ export class PullRequestService implements PullRequestServiceLike {
     method: string,
     actor: string | null,
   ): Promise<void> {
+    this.queueTransition(tx, before, after, method, actor);
     const changes = computePrTransitionDiff(before, after);
     if (changes.length === 0) return;
     const at = this.clock.now().toISOString();
@@ -1925,6 +2707,39 @@ export class PullRequestService implements PullRequestServiceLike {
         },
       });
     }
+  }
+
+  /**
+   * Run `fn` in a `$transaction`, then, only once it has committed, hand each
+   * transition queued on its `tx` to `onTransition`. A rollback queues nothing
+   * and fires nothing. Callback failures never reach the caller (see
+   * fireTransition).
+   */
+  private async transact<T>(
+    fn: (tx: Prisma.TransactionClient) => Promise<T>,
+    opts?: { timeout?: number },
+  ): Promise<T> {
+    const queue: QueuedTransition[] = [];
+    const result = await this.prisma.$transaction(async (tx) => {
+      this.queues.set(tx, queue);
+      return fn(tx);
+    }, opts);
+    for (const [before, after, method, actor] of queue) {
+      await fireTransition(this.onTransition, before, after, method, actor);
+    }
+    return result;
+  }
+
+  /** Queue a transition for `transact` to fire after commit; no-op with no callback. */
+  private queueTransition(
+    tx: object,
+    before: PullRequest | null,
+    after: PullRequest,
+    method: string,
+    actor: string | null,
+  ): void {
+    if (!this.onTransition) return;
+    this.queues.get(tx)?.push([before, after, method, actor]);
   }
 
   /** Map Prisma's P2025 (record not found) to a NotFoundError; re-throw the rest. */

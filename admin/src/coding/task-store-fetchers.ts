@@ -16,6 +16,8 @@
  * inline `res.json()` returns were; admin-ui.ts's AdminUIDeps pins the shapes.
  */
 
+import type { ReviewPassRecord } from "./review-posted-comment.ts";
+
 interface TaskStoreFetchersConfig {
   url: string;
   adminToken: string;
@@ -67,8 +69,19 @@ export interface TaskLifecycle {
   simplifyTotal?: number | null;
 }
 
+/** A task/PR audit event row (GET /tasks|prs/:id/events). */
+interface EventRow {
+  field: string;
+  method: string;
+  oldValue: string | null;
+  newValue: string | null;
+  at: string;
+}
+
 /** The CI/outcome fields of a PR record (GET /prs?repo=&prNumber=). */
 export interface PrOutcome {
+  /** PR record id; keys GET /prs/:id/events. */
+  id?: string;
   state: string;
   mergedAt: string | null;
   prCreatedAt: string | null;
@@ -84,6 +97,98 @@ export interface PrOutcome {
   reviewState?: string | null;
   reviewedCommitSha?: string | null;
   agentId?: string | null;
+}
+
+/** Page size of the bulk adherence reads (getAdherenceFacts). */
+export const ADHERENCE_FACTS_PAGE_LIMIT = 1000;
+
+/**
+ * Columns of the bulk task / PR reads (`?fields=` projection, which lifts the
+ * page limit to 1000): only what enrichmentsFromFacts and the outcome metrics
+ * read, so a long window moves a fraction of the bytes in a fifth of the pages.
+ */
+export const ADHERENCE_FACT_TASK_FIELDS = [
+  "repo",
+  "startedAt",
+  "pr",
+  "prCreatedAt",
+  "mergedAt",
+  "deployedAt",
+  "ciFixAttempts",
+  "simplifyTotal",
+  "docsSkipReason",
+  "specComplianceResult",
+  "ciGateResult",
+].join(",");
+export const ADHERENCE_FACT_PR_FIELDS = [
+  "repo",
+  "prNumber",
+  "accountId",
+  "state",
+  "mergedAt",
+  "prCreatedAt",
+  "commitCount",
+  "commitsCiFix",
+  "patchCycles",
+  "reviewCycles",
+  "commitSha",
+  "consecutiveCiFailureCount",
+  "reviewState",
+  "reviewedCommitSha",
+  "agentId",
+].join(",");
+/**
+ * Max pages per bulk adherence read. Bounds the request count of one report
+ * (four reads, so at most 4 × this) whatever the number of runs; a window
+ * with more rows than fit is flagged `truncated` and the rest go unenriched.
+ */
+export const ADHERENCE_FACTS_MAX_PAGES = 25;
+
+/** A task row of the bulk adherence read (GET /tasks). */
+export type AdherenceFactTask = TaskLifecycle & { id: string };
+/** A PR record row of the bulk adherence read (GET /prs). */
+export type AdherenceFactPr = PrOutcome & {
+  repo: string;
+  prNumber: number;
+  accountId?: string;
+};
+/** A verification-check row of the bulk adherence read. */
+export interface AdherenceFactCheck {
+  taskId: string | null;
+  status: string;
+  checkName?: string;
+}
+
+/**
+ * A PR gate event of the bulk adherence read (GET /gate-events), keyed to its
+ * PR by repo and number.
+ */
+export interface AdherenceFactGateEvent {
+  repo: string;
+  prNumber: number;
+  field: string;
+  method: string | null;
+  newValue: string | null;
+  at: string | null;
+}
+
+/**
+ * Task-store facts the adherence report needs for a window, read in bulk:
+ * tasks and PR records updated since the window start, verification
+ * checks recorded since it and the PR gate events recorded since it.
+ */
+export interface AdherenceFacts {
+  tasks: AdherenceFactTask[];
+  prs: AdherenceFactPr[];
+  checks: AdherenceFactCheck[];
+  /**
+   * Gate events of PR records. Empty when the task store has no such route
+   * (404, admin deployed first) or the read failed: the report then judges
+   * review dispatch without them.
+   */
+  gateEvents: AdherenceFactGateEvent[];
+  /** True when a read hit ADHERENCE_FACTS_MAX_PAGES with more pages left. */
+  truncated: boolean;
 }
 
 /**
@@ -123,6 +228,31 @@ async function accountChoiceError(
   );
 }
 
+/** A system-cron write the task store refused: carries its status and message. */
+export class SystemCronRejectedError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "SystemCronRejectedError";
+  }
+}
+
+async function systemCronRejection(
+  res: Response,
+  what: string,
+): Promise<SystemCronRejectedError> {
+  const body = (await res.json().catch(() => null)) as {
+    error?: unknown;
+  } | null;
+  const detail = typeof body?.error === "string" ? `: ${body.error}` : "";
+  return new SystemCronRejectedError(
+    res.status,
+    `task-store ${what} → ${res.status}${detail}`,
+  );
+}
+
 export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
   const doFetch = config.fetch ?? ((input, init) => fetch(input, init));
   const auth = { Authorization: `Bearer ${config.adminToken}` };
@@ -154,7 +284,124 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     return res.json() as Promise<T>;
   }
 
+  const EVENT_PAGE_LIMIT = "200";
+  const EVENT_MAX_PAGES = 10;
+
+  /** Pages a `{events, nextCursor}` listing, bounded; oldest first. */
+  async function getAllEvents(
+    p: string,
+    accountId: string | undefined,
+  ): Promise<EventRow[]> {
+    const out: EventRow[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < EVENT_MAX_PAGES; page++) {
+      const params = new URLSearchParams({ limit: EVENT_PAGE_LIMIT });
+      if (cursor) params.set("cursor", cursor);
+      const body: {
+        events: EventRow[];
+        nextCursor?: string | null;
+      } = await getJson(p, params, accountId, p);
+      out.push(...body.events);
+      cursor = body.nextCursor ?? null;
+      if (!cursor) break;
+    }
+    return out;
+  }
+
+  /**
+   * Pages a list route by nextCursor up to ADHERENCE_FACTS_MAX_PAGES;
+   * `truncated` when the cap stopped it with pages left.
+   */
+  async function getPagedRows<T>(
+    p: string,
+    key: string,
+    params: URLSearchParams,
+    accountId: string | undefined,
+  ): Promise<{ rows: T[]; truncated: boolean }> {
+    const rows: T[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < ADHERENCE_FACTS_MAX_PAGES; page++) {
+      const next = new URLSearchParams(params);
+      next.set("limit", String(ADHERENCE_FACTS_PAGE_LIMIT));
+      if (cursor) next.set("cursor", cursor);
+      const body = await getJson<Record<string, unknown>>(
+        p,
+        next,
+        accountId,
+        p,
+      );
+      rows.push(...((body[key] as T[] | undefined) ?? []));
+      cursor = (body.nextCursor as string | null | undefined) ?? null;
+      if (!cursor) return { rows, truncated: false };
+    }
+    return { rows, truncated: true };
+  }
+
   return {
+    /**
+     * Bulk adherence reads for a window (metrics-quality-tab 4.4): tasks and
+     * PR records updated since `since`, and verification checks recorded
+     * since it, and PR gate events recorded since it (optional), each paged and capped, so the request count does not grow
+     * with the number of runs. A run in the window updates its task or PR
+     * record (claim) at or after its start, so `updatedSince` covers it.
+     * No `since` reads every row (checks since the epoch). Throws on any
+     * failed read.
+     */
+    getAdherenceFacts: async (
+      window: { since?: string },
+      accountId?: string,
+    ): Promise<AdherenceFacts> => {
+      const updated = (fields: string) =>
+        new URLSearchParams({
+          ...(window.since ? { updatedSince: window.since } : {}),
+          fields,
+        });
+      const [tasks, prs, checks, gateEvents] = await Promise.all([
+        getPagedRows<AdherenceFactTask>(
+          "/tasks",
+          "tasks",
+          updated(ADHERENCE_FACT_TASK_FIELDS),
+          accountId,
+        ),
+        getPagedRows<AdherenceFactPr>(
+          "/prs",
+          "prs",
+          updated(ADHERENCE_FACT_PR_FIELDS),
+          accountId,
+        ),
+        getPagedRows<AdherenceFactCheck>(
+          "/verification-checks",
+          "checks",
+          new URLSearchParams({
+            since: window.since ?? new Date(0).toISOString(),
+          }),
+          accountId,
+        ),
+        // Optional: a missing route (404) or a failed read leaves the report
+        // without gate events, never without the report.
+        getPagedRows<AdherenceFactGateEvent>(
+          "/gate-events",
+          "events",
+          new URLSearchParams(window.since ? { since: window.since } : {}),
+          accountId,
+        ).catch(() => ({
+          rows: [] as AdherenceFactGateEvent[],
+          truncated: false,
+        })),
+      ]);
+      return {
+        tasks: tasks.rows,
+        prs: prs.rows,
+        checks: checks.rows,
+        gateEvents: gateEvents.rows,
+        truncated:
+          tasks.truncated ||
+          prs.truncated ||
+          checks.truncated ||
+          gateEvents.truncated,
+      };
+    },
+
     fetchTaskStoreTasks: <T>(params: URLSearchParams, accountId?: string) =>
       getJson<T>("/tasks", params, accountId, "/tasks"),
 
@@ -270,6 +517,35 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
       return prs[0] ?? null;
     },
 
+    /** Recorded review passes of a PR record, oldest first. */
+    getReviewPasses: async (
+      prId: string,
+      accountId?: string,
+    ): Promise<ReviewPassRecord[]> => {
+      const { passes } = await getJson<{ passes: ReviewPassRecord[] }>(
+        `/prs/${encodeURIComponent(prId)}/review-passes`,
+        new URLSearchParams(),
+        accountId,
+        "/prs/:id/review-passes",
+      );
+      return passes;
+    },
+
+    /** Every audit event of a task, oldest first (follows nextCursor). */
+    getTaskEvents: (itemId: string, accountId?: string) =>
+      getAllEvents(`/tasks/${encodeURIComponent(itemId)}/events`, accountId),
+
+    /** A PR record's repo and number by record id; null when absent. */
+    getPrById: (prId: string, accountId?: string) =>
+      getJsonOrNull<{ repo: string; prNumber: number }>(
+        `/prs/${encodeURIComponent(prId)}`,
+        accountId,
+      ),
+
+    /** Every audit event of a PR record, oldest first (follows nextCursor). */
+    getPrEvents: (prId: string, accountId?: string) =>
+      getAllEvents(`/prs/${encodeURIComponent(prId)}/events`, accountId),
+
     /** Verification-check rows recorded against a task, oldest first. */
     getVerificationChecks: async <T = unknown>(
       itemId: string,
@@ -296,7 +572,7 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
      */
     patchTaskStoreSession: async (
       slug: string,
-      patch: { title?: string | null; archived?: boolean; owner?: string },
+      patch: { owner?: string },
       accountId?: string,
     ): Promise<unknown> => {
       const res = await doFetch(
@@ -368,8 +644,47 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
       );
       if (res.status === 404) return null;
       if (!res.ok)
-        throw new Error(`task-store PATCH /system-crons/${id} → ${res.status}`);
+        throw await systemCronRejection(res, `PATCH /system-crons/${id}`);
       return res.json();
+    },
+
+    /**
+     * POST /system-crons — resolves the created definition; throws a
+     * SystemCronRejectedError (status + the store's message) on any non-2xx.
+     */
+    createSystemCron: async (
+      body: Record<string, unknown>,
+      accountId?: string,
+    ): Promise<unknown> => {
+      const res = await doFetch(
+        path("/system-crons", new URLSearchParams(), accountId),
+        {
+          method: "POST",
+          headers: { ...auth, "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      );
+      if (!res.ok) throw await systemCronRejection(res, "POST /system-crons");
+      return res.json();
+    },
+
+    /** DELETE /system-crons/:id — true on success, null on 404; throws on other non-2xx. */
+    deleteSystemCron: async (
+      id: string,
+      accountId?: string,
+    ): Promise<true | null> => {
+      const res = await doFetch(
+        path(
+          `/system-crons/${encodeURIComponent(id)}`,
+          new URLSearchParams(),
+          accountId,
+        ),
+        { method: "DELETE", headers: auth },
+      );
+      if (res.status === 404) return null;
+      if (!res.ok)
+        throw await systemCronRejection(res, `DELETE /system-crons/${id}`);
+      return true;
     },
 
     /** POST /system-crons/:id/{enable,disable} — null on 404. */

@@ -5,7 +5,10 @@
  */
 
 import { createMetricsApp, createPublicMetricsApp } from "../src/api.ts";
-import { createFixtureTaskStoreProvider } from "../src/fixtures/task-store-fixtures.ts";
+import {
+  createFixtureTaskStoreProvider,
+  FIXTURE_ACCOUNT_ID,
+} from "../src/fixtures/task-store-fixtures.ts";
 import { startTaskStoreStandIn } from "../src/fixtures/task-store-standin.ts";
 import type {
   AdminMetricsClient,
@@ -27,7 +30,7 @@ const noopAccountsClient = {
   ...makeAccountsClientMock(async () => []),
   lookupPrincipal: async (id: string) => ({
     id,
-    accountId: "default",
+    accountId: FIXTURE_ACCOUNT_ID,
     role: "owner" as const,
   }),
   // Platform-admin sessions (isAdmin claim) get an account picker fed by this.
@@ -86,12 +89,6 @@ const emptyAdmin: AdminMetricsClient = {
     byCronModel: [],
     byPhase: [],
   }),
-  chatTokenStats: async () => ({
-    totals: zero,
-    byAgent: [],
-    byModel: [],
-    daily: [],
-  }),
 };
 const budgetApp = createMetricsApp(apiKeys, noopAccountsClient, {
   sessionSecret,
@@ -122,3 +119,30 @@ const longApp = createMetricsApp(apiKeys, noopAccountsClient, {
 longApp.get("/health", (c) => c.json({ status: "ok" }, 200));
 Bun.serve({ port: longPort, fetch: longApp.fetch });
 console.log(`[metrics-e2e] Long-table server running on :${longPort}`);
+
+// ─── Quality-tab-on server ───────────────────────────────────────────────────
+// Same fixture provider with the Quality tab switch on, alongside the default
+// (switch off) server so the existing tab tests keep their meaning.
+const qualityPort = Number.parseInt(
+  process.env.METRICS_E2E_QUALITY_PORT ?? "3464",
+  10,
+);
+const qualityApp = createMetricsApp(apiKeys, noopAccountsClient, {
+  sessionSecret,
+  provider: createFixtureTaskStoreProvider(),
+  qualityTabEnabled: true,
+});
+// Public surface with the same switch on: four tiles plus the quality sections.
+qualityApp.route(
+  "/",
+  createPublicMetricsApp(
+    createFixtureTaskStoreProvider("org/alpha"),
+    "",
+    undefined,
+    undefined,
+    true,
+  ),
+);
+qualityApp.get("/health", (c) => c.json({ status: "ok" }, 200));
+Bun.serve({ port: qualityPort, fetch: qualityApp.fetch });
+console.log(`[metrics-e2e] Quality-tab server running on :${qualityPort}`);

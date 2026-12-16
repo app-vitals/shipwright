@@ -718,6 +718,13 @@ export const generatedTools: GeneratedTool[] = [
           example: "50",
           description: "Max records to return",
         },
+        ciChecked: {
+          type: "string",
+          enum: ["true", "false"],
+          example: "false",
+          description:
+            "CI completeness filter on `ciCheckedAt`: false returns only PRs whose CI results are not complete (ciCheckedAt is null), true only complete ones. Omit for no filter. Compose with `state=merged` to list merged PRs still needing a CI check.",
+        },
         ready: {
           type: "string",
           enum: ["true", "false"],
@@ -777,6 +784,7 @@ export const generatedTools: GeneratedTool[] = [
       "reviewState",
       "staged",
       "limit",
+      "ciChecked",
       "ready",
       "blocked",
       "fields",
@@ -1282,7 +1290,7 @@ export const generatedTools: GeneratedTool[] = [
   },
   {
     name: "sessions_update",
-    description: "Update a session (title, archive, owner, homeRepo, repos)",
+    description: "Update a session (owner, homeRepo)",
     inputSchema: {
       type: "object",
       properties: {
@@ -1290,17 +1298,35 @@ export const generatedTools: GeneratedTool[] = [
           type: "string",
           example: "shipwright-may-launch",
         },
-        title: {
-          type: ["string", "null"],
+        accountId: {
+          type: "string",
+          example: "acme-a",
           description:
-            "Omitted: title untouched. A string: set. null: clears the title.",
-          example: "May launch prep",
+            "Admin tokens only: the account whose session to address. When omitted, the one account holding the slug (several accounts: 422 listing them; none: 404). For POST /sessions/{slug}/plan, when omitted the account every repo involved resolves to (see AccountChoiceError). Ignored for agent tokens, which are pinned to their own account.",
         },
-        archived: {
-          type: "boolean",
+        owner: {
+          type: ["string", "null"],
+          example: "dev@example.com",
           description:
-            "Omitted: archive fields untouched. true: stamps archivedAt/archivedBy. false: clears both.",
-          example: true,
+            "Owner email, resolved to ownerId/ownerType and not stored. Omitted: untouched. A string: sets the principal when it resolves (an unmatched email changes nothing). null: clears.",
+        },
+        ownerId: {
+          type: ["string", "null"],
+          example: "cm0member0001",
+          description:
+            "ACM-3.1: the owner principal — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until set. Wins over an `owner` email when both are sent.",
+        },
+        ownerType: {
+          type: ["string", "null"],
+          enum: ["user", "agent", null],
+          example: "user",
+          description: "ACM-3.1: kind of principal `ownerId` names.",
+        },
+        homeRepo: {
+          type: ["string", "null"],
+          example: "org/repo",
+          description:
+            "Owner email, resolved to ownerId/ownerType and not stored. Omitted: untouched. A string: sets the principal when it resolves (an unmatched email changes nothing). null: clears.",
         },
       },
       required: ["slug"],
@@ -1308,7 +1334,7 @@ export const generatedTools: GeneratedTool[] = [
     },
     method: "PATCH",
     pathTemplate: "/sessions/{slug}",
-    queryParams: [],
+    queryParams: ["accountId"],
     pathParams: ["slug"],
     hasBody: true,
   },

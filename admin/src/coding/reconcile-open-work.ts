@@ -17,10 +17,7 @@
  * Dependency-free (only `fetch`, injectable) like task-store-fetchers.ts.
  */
 
-import type {
-  OpenWorkItem,
-  OpenWorkPort,
-} from "@app-vitals/agent-admin/reconcile-open-work";
+import type { OpenWorkItem, OpenWorkPort } from "@app-vitals/agent-admin/boot";
 
 interface OpenWorkPortConfig {
   url: string;

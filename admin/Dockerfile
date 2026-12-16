@@ -86,7 +86,7 @@ RUN bun agent/scripts/check-lib-resolution.ts --require @app-vitals/agent-lib ad
 # Platform package guard (AGR-4.2): the composition root imports the platform
 # admin from @app-vitals/agent-admin, so fail the build if it does not resolve
 # from admin/ in the shipped filesystem.
-RUN cd admin && bun -e 'import.meta.resolve("@app-vitals/agent-admin/admin-boot")'
+RUN cd admin && bun -e 'import.meta.resolve("@app-vitals/agent-admin/boot")'
 
 # startAdmin() reads the app version (the service worker's cache name) from
 # version.txt two levels above its own src/ — inside node_modules now that it

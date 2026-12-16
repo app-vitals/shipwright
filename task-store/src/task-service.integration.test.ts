@@ -17,6 +17,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import {
   BadRequestError,
   ConflictError,
@@ -58,7 +59,11 @@ describeOrSkip(
     it("concurrent claims against the SAME seeded pending row: exactly one wins, the other gets ConflictError", async () => {
       // Seed a single pending, unclaimed task row.
       const task = await prisma.task.create({
-        data: { title: "concurrent-claim-race", status: "pending" },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: "concurrent-claim-race",
+          status: "pending",
+        },
       });
 
       // Race two simultaneous claim() calls for the same task id. Both read
@@ -112,7 +117,11 @@ describeOrSkip(
 
     it("sequential claim after a claim on the same task still returns ConflictError (guard preserved)", async () => {
       const task = await prisma.task.create({
-        data: { title: "sequential-claim-guard", status: "pending" },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: "sequential-claim-guard",
+          status: "pending",
+        },
       });
 
       // First claim wins outright.
@@ -139,7 +148,11 @@ describeOrSkip(
 
     it("claim() writes exactly the expected TaskEvent rows atomically (TCS-1.1)", async () => {
       const task = await prisma.task.create({
-        data: { title: "claim-writes-task-events", status: "pending" },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: "claim-writes-task-events",
+          status: "pending",
+        },
       });
 
       const claimed = await service.claim(task.id, "agent-a");
@@ -187,7 +200,11 @@ describeOrSkip(
 
     it("remove() deletes a task that has TaskEvent rows, without a foreign-key violation (TCS-1.1)", async () => {
       const task = await prisma.task.create({
-        data: { title: "remove-with-events", status: "pending" },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: "remove-with-events",
+          status: "pending",
+        },
       });
       await service.claim(task.id, "agent-a");
 
@@ -212,7 +229,11 @@ describeOrSkip(
 
     it("getEvents() returns rows from both a claim() and a subsequent release(), ordered oldest-first (TCS-1.2)", async () => {
       const task = await prisma.task.create({
-        data: { title: "claim-then-release-events", status: "pending" },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: "claim-then-release-events",
+          status: "pending",
+        },
       });
 
       await service.claim(task.id, "agent-x");
@@ -287,7 +308,11 @@ describeOrSkip("TaskService dispatcher wiring (TSW-1.2, integration)", () => {
     const service = new TaskService(prisma, undefined, throwingDispatcher());
 
     await expect(
-      service.create({ title: "should-not-persist", status: "pending" }),
+      service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "should-not-persist",
+        status: "pending",
+      }),
     ).rejects.toBeInstanceOf(WebhookDeliveryError);
 
     const rows = await prisma.task.findMany({
@@ -298,7 +323,11 @@ describeOrSkip("TaskService dispatcher wiring (TSW-1.2, integration)", () => {
 
   it("update(): a dispatcher failure rolls back the update (task unchanged)", async () => {
     const seeded = await prisma.task.create({
-      data: { title: "original-title", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "original-title",
+        status: "pending",
+      },
     });
     const service = new TaskService(prisma, undefined, throwingDispatcher());
 
@@ -312,7 +341,11 @@ describeOrSkip("TaskService dispatcher wiring (TSW-1.2, integration)", () => {
 
   it("claim(): a dispatcher failure rolls back the claim (task remains pending, unclaimed)", async () => {
     const seeded = await prisma.task.create({
-      data: { title: "claim-rollback", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "claim-rollback",
+        status: "pending",
+      },
     });
     const service = new TaskService(prisma, undefined, throwingDispatcher());
 
@@ -328,7 +361,11 @@ describeOrSkip("TaskService dispatcher wiring (TSW-1.2, integration)", () => {
 
   it("complete(): dispatcher is called with ('task.write', [theCompletedTask]) right before returning", async () => {
     const seeded = await prisma.task.create({
-      data: { title: "dispatch-payload-shape", status: "in_progress" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "dispatch-payload-shape",
+        status: "in_progress",
+      },
     });
 
     const calls: Array<{ type: string; data: unknown }> = [];
@@ -382,6 +419,7 @@ describeOrSkip("TaskService colliding pr link warning (integration)", () => {
   async function seedHolder(over: Record<string, unknown> = {}): Promise<void> {
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "HOLDER-1",
         title: "holder",
         status: "pr_open",
@@ -397,6 +435,7 @@ describeOrSkip("TaskService colliding pr link warning (integration)", () => {
     await seedHolder();
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "NEW-1",
         title: "new",
         status: "in_progress",
@@ -413,6 +452,7 @@ describeOrSkip("TaskService colliding pr link warning (integration)", () => {
   it("create() with a colliding pr warns and still succeeds", async () => {
     await seedHolder();
     const created = await service.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       id: "NEW-2",
       title: "new",
       status: "pr_open",
@@ -428,6 +468,7 @@ describeOrSkip("TaskService colliding pr link warning (integration)", () => {
     await seedHolder();
     const res = await service.bulk([
       {
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "NEW-3",
         title: "new",
         status: "pr_open",
@@ -443,6 +484,7 @@ describeOrSkip("TaskService colliding pr link warning (integration)", () => {
   it("does not warn for same-branch bundle-mates", async () => {
     await seedHolder();
     await service.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       id: "NEW-4",
       title: "mate",
       status: "pr_open",
@@ -456,6 +498,7 @@ describeOrSkip("TaskService colliding pr link warning (integration)", () => {
   it("does not warn when the holder is terminal", async () => {
     await seedHolder({ status: "merged" });
     await service.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       id: "NEW-5",
       title: "new",
       status: "pr_open",
@@ -469,6 +512,7 @@ describeOrSkip("TaskService colliding pr link warning (integration)", () => {
   it("does not warn for a different repo", async () => {
     await seedHolder();
     await service.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       id: "NEW-6",
       title: "new",
       status: "pr_open",
@@ -516,13 +560,19 @@ describeOrSkip("TaskService cron session derivation (integration)", () => {
   });
 
   it("create() derives the session and creates the Session row", async () => {
-    const t = await service.create({ id: "CS-1", title: "t", ...cron });
+    const t = await service.create({
+      accountId: DEFAULT_ACCOUNT_ID,
+      id: "CS-1",
+      title: "t",
+      ...cron,
+    });
     expect(t.session).toBe("error-patrol-shipwright");
     expect(await sessionRow("error-patrol-shipwright")).not.toBeNull();
   });
 
   it("create() keeps an explicit session", async () => {
     const t = await service.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       id: "CS-2",
       title: "t",
       session: "mine",
@@ -534,12 +584,14 @@ describeOrSkip("TaskService cron session derivation (integration)", () => {
 
   it("create() derives nothing for non-cron origin or blank repo", async () => {
     const a = await service.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       id: "CS-3",
       title: "t",
       ...cron,
       originKind: "document",
     });
     const b = await service.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       id: "CS-4",
       title: "t",
       ...cron,
@@ -551,6 +603,7 @@ describeOrSkip("TaskService cron session derivation (integration)", () => {
 
   it("create() with an invalid-slug originRef succeeds with no session", async () => {
     const t = await service.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       id: "CS-5",
       title: "t",
       ...cron,
@@ -561,8 +614,14 @@ describeOrSkip("TaskService cron session derivation (integration)", () => {
 
   it("bulk() derives sessions and keeps explicit ones", async () => {
     await service.bulk([
-      { id: "CS-6", title: "t", ...cron },
-      { id: "CS-7", title: "t", session: "explicit", ...cron },
+      { accountId: DEFAULT_ACCOUNT_ID, id: "CS-6", title: "t", ...cron },
+      {
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "CS-7",
+        title: "t",
+        session: "explicit",
+        ...cron,
+      },
     ]);
     expect(
       (await prisma.task.findUnique({ where: { id: "CS-6" } }))?.session,
@@ -575,7 +634,12 @@ describeOrSkip("TaskService cron session derivation (integration)", () => {
   });
 
   it("update() with a non-blank session creates the Session row", async () => {
-    await service.create({ id: "CS-8", title: "t", status: "pending" });
+    await service.create({
+      accountId: DEFAULT_ACCOUNT_ID,
+      id: "CS-8",
+      title: "t",
+      status: "pending",
+    });
     expect(await sessionRow("patched-session")).toBeNull();
     await service.update("CS-8", { session: "patched-session" });
     expect(await sessionRow("patched-session")).not.toBeNull();
@@ -600,7 +664,12 @@ describeOrSkip(
     });
 
     it("merges nested objects, null deletes a key, arrays replace", async () => {
-      await service.create({ id: "MP-1", title: "t", status: "pending" });
+      await service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "MP-1",
+        title: "t",
+        status: "pending",
+      });
       await service.update("MP-1", { metadata: { a: { b: 1 }, list: [1, 2] } });
       const merged = await service.update("MP-1", {
         metadata: { a: { c: 2 }, list: [3] },
@@ -611,13 +680,23 @@ describeOrSkip(
     });
 
     it("creates the object when the stored metadata is null", async () => {
-      await service.create({ id: "MP-2", title: "t", status: "pending" });
+      await service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "MP-2",
+        title: "t",
+        status: "pending",
+      });
       const updated = await service.update("MP-2", { metadata: { k: "v" } });
       expect(updated.metadata).toEqual({ k: "v" });
     });
 
     it("rejects a non-object metadata body with BadRequestError", async () => {
-      await service.create({ id: "MP-3", title: "t", status: "pending" });
+      await service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "MP-3",
+        title: "t",
+        status: "pending",
+      });
       for (const bad of [[1], "str", 5, null]) {
         await expect(
           (async () =>
@@ -629,14 +708,24 @@ describeOrSkip(
     });
 
     it("leaves metadata untouched when the PATCH omits it", async () => {
-      await service.create({ id: "MP-4", title: "t", status: "pending" });
+      await service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "MP-4",
+        title: "t",
+        status: "pending",
+      });
       await service.update("MP-4", { metadata: { keep: 1 } });
       const updated = await service.update("MP-4", { note: "x" });
       expect(updated.metadata).toEqual({ keep: 1 });
     });
 
     it("concurrent writers of different top-level keys both survive", async () => {
-      await service.create({ id: "MP-5", title: "t", status: "pending" });
+      await service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "MP-5",
+        title: "t",
+        status: "pending",
+      });
       await Promise.all(
         Array.from({ length: 8 }, (_, i) =>
           service.update("MP-5", { metadata: { [`writer${i}`]: { n: i } } }),
@@ -649,7 +738,12 @@ describeOrSkip(
     });
 
     it("records a metadata change in the task-transition audit event", async () => {
-      await service.create({ id: "MP-6", title: "t", status: "pending" });
+      await service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "MP-6",
+        title: "t",
+        status: "pending",
+      });
       await service.update("MP-6", { metadata: { a: 1 } });
       await service.update("MP-6", { metadata: { b: 2 } });
       const events = await prisma.taskEvent.findMany({
@@ -680,8 +774,14 @@ describeOrSkip(
     });
 
     it("get() resolves ID@released against the bare dependency id", async () => {
-      await service.create({ id: "FD-B", title: "dep", status: "merged" });
       await service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "FD-B",
+        title: "dep",
+        status: "merged",
+      });
+      await service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "FD-A",
         title: "a",
         status: "pending",
@@ -698,8 +798,14 @@ describeOrSkip(
     });
 
     it("list(state=blocked) resolves flagged dependency entries", async () => {
-      await service.create({ id: "FD-D", title: "dep", status: "pr_open" });
       await service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "FD-D",
+        title: "dep",
+        status: "pr_open",
+      });
+      await service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "FD-C",
         title: "c",
         status: "pending",

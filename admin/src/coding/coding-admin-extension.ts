@@ -9,7 +9,7 @@
  *   services            — the agent detail page's coding `?error=` messages
  *   apiRoutes           — work-queue snapshots, phase-methodology overrides and
  *                         dev-task adherence (coding/agents-api-coding.ts)
- *   adminUiRoutes       — Queue & Activity, tasks, sessions (+ follow, actions,
+ *   adminUiRoutes       — Queue & Activity, tasks, sessions (+ actions,
  *                         notification and system-cron settings), PRs, the phase-methodology
  *                         form and the public task board
  *                         (coding/admin-ui-coding.ts)
@@ -17,12 +17,12 @@
  *                         and Phase Methodology (coding/admin-ui-agent-cards.ts)
  *   openApi             — the coding API routes' fragment of admin/openapi.json,
  *                         placed where they sat before the split
- *   backgroundPasses    — the session alert sweeper and the system-cron
- *                         scheduler (coding/system-cron-scheduler.ts)
+ *   backgroundPasses    — the system-cron scheduler
+ *                         (coding/system-cron-scheduler.ts)
  *   specialtyDefaults   — the coding specialty's default crons, tools and
  *                         plugin (coding/coding-specialty-defaults.ts)
- *   settingsNavItems    — System crons (Platform, admin only) and Notifications
- *                         (Personal) in the settings sidebar
+ *   settingsNavItems    — System crons (Platform, admins and owners)
+ *                         in the settings sidebar
  *                         (coding/coding-settings-nav.ts)
  *   toolbarSlot         — the navbar account selector (platform admins;
  *                         coding/account-selector.ts)
@@ -37,22 +37,17 @@
  */
 
 import { fileURLToPath } from "node:url";
-import {
-  DEFAULT_PORT,
-  resolvePublicRepo,
-  resolveSessionAlertIntervalMs,
-  SESSION_ALERT_FETCH_TIMEOUT_MS,
-} from "@app-vitals/agent-admin/admin-boot-config";
+import { PrincipalLookupService } from "@app-vitals/agent-admin/auth";
 import type {
   AdminBackgroundPass,
   AdminExtension,
   AdminExtensionContext,
+  OpenWorkPort,
+  ServiceIntegration,
   ToolbarSlotResolver,
-} from "@app-vitals/agent-admin/admin-extension";
-import { PrincipalLookupService } from "@app-vitals/agent-admin/principal-lookup";
-import type { OpenWorkPort } from "@app-vitals/agent-admin/reconcile-open-work";
-import type { ServiceIntegration } from "@app-vitals/agent-admin/service-integration";
-import { renderAccountSelector } from "./account-selector.ts";
+} from "@app-vitals/agent-admin/boot";
+import { DEFAULT_PORT, resolvePublicRepo } from "@app-vitals/agent-admin/boot";
+import { ACCOUNT_COOKIE, renderAccountSelector } from "./account-selector.ts";
 import { codingAgentDetailCards } from "./admin-ui-agent-cards.ts";
 import {
   CODING_AGENT_DETAIL_ERROR_MESSAGES,
@@ -60,7 +55,9 @@ import {
 } from "./admin-ui-coding.ts";
 import { AgentPhaseMethodologyService } from "./agent-phase-methodology.ts";
 import { AgentWorkQueueService } from "./agent-work-queue.ts";
+import { listAccountCoveredRepos } from "./agent-work-queue-merge.ts";
 import {
+  CODING_RUNTIME_TOKEN_POLICY,
   CODING_TOOLS_TOKEN_POLICY,
   codingAdminOpenApi,
   createCodingAdminApiApp,
@@ -73,14 +70,6 @@ import {
 } from "./coding-task-store-provisioning-client.ts";
 import { DevTaskAdherenceService } from "./dev-task-adherence.ts";
 import { createTaskStoreOpenWorkPort } from "./reconcile-open-work.ts";
-import {
-  SessionAlertSweeper,
-  type SessionForAlert,
-} from "./session-alert-sweeper.ts";
-import {
-  type SessionFollowPrismaLike,
-  SessionFollowService,
-} from "./session-follow-service.ts";
 import { ShipwrightLoopJobService } from "./shipwright-loop-jobs.ts";
 import {
   createHttpSystemCronStore,
@@ -119,84 +108,35 @@ export function taskStoreServiceIntegration(
 }
 
 /** Defined beside the routes it governs; re-exported for existing importers. */
-export { CODING_TOOLS_TOKEN_POLICY };
-
-/**
- * The session alert sweeper (SESH-7.4). Gated on BOTH push being enabled and
- * the task-store client being configured: without either, every tick would be
- * a guaranteed no-op (or a guaranteed error log), so no pass is registered.
- */
-function sessionAlertPass(
-  ctx: AdminExtensionContext,
-): AdminBackgroundPass | undefined {
-  const taskStoreUrl = ctx.env.SHIPWRIGHT_TASK_STORE_URL;
-  const taskStoreAdminToken = ctx.env.SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN;
-  if (!ctx.push || !taskStoreUrl || !taskStoreAdminToken) return undefined;
-  const { agentMemberService, agentService, callerScopeResolver } =
-    ctx.services;
-  // Deployment default only: each user's own timezone wins inside the sweeper.
-  const adminTz = ctx.timezone ?? ctx.env.SHIPWRIGHT_ADMIN_TZ;
-  const sweeper = new SessionAlertSweeper({
-    prisma: ctx.prisma as never,
-    pushService: ctx.push.service,
-    agentMemberService,
-    agentService,
-    // SSP-6.8: account users are alerted only for their own account's
-    // sessions (fetchSessions below lists every account's).
-    callerScopeResolver,
-    fetchSessions: async (state) => {
-      const res = await fetch(
-        `${taskStoreUrl}/sessions?state=${state}&limit=500`,
-        {
-          headers: { Authorization: `Bearer ${taskStoreAdminToken}` },
-          // Bound the call so a hung task-store can't hold a sweep open past
-          // the tick interval — tick()'s in-flight guard would then skip
-          // every subsequent tick for as long as the socket stayed open.
-          signal: AbortSignal.timeout(SESSION_ALERT_FETCH_TIMEOUT_MS),
-        },
-      );
-      if (!res.ok) {
-        throw new Error(
-          `task-store GET /sessions?state=${state} → ${res.status}`,
-        );
-      }
-      const body = (await res.json()) as { sessions?: SessionForAlert[] };
-      return body.sessions ?? [];
-    },
-    // Same operator ceiling PushService got — without this the sweeper would
-    // cap session pushes at DEFAULT_MAX_DETAIL ("title"), silently ignoring a
-    // SHIPWRIGHT_ADMIN_PUSH_MAX_DETAIL=preview configuration.
-    detailLevel: ctx.push.maxDetail,
-    // Same allowlist createAdminUIApp gates on — an operator listed here sees
-    // (and is alerted for) every session, membership or not.
-    adminAllowedEmails: ctx.adminAllowedEmails,
-    ...(adminTz ? { timezone: adminTz } : {}),
-  });
-  return {
-    name: "session alert sweeper",
-    logPrefix: "[session-alert-sweeper]",
-    intervalMs: resolveSessionAlertIntervalMs(ctx.env),
-    tick: () => sweeper.tick(),
-  };
-}
+export { CODING_RUNTIME_TOKEN_POLICY, CODING_TOOLS_TOKEN_POLICY };
 
 /**
  * The system-cron scheduler (SCR-1.3): fires due system-cron slots every 60s.
- * Needs the task-store (definitions, triggers, /fire) and the platform's
- * lookup-App repo lister; without either there is nothing it could do, so no
- * pass is registered. An unconfigured lookup App is a per-tick skip instead —
- * it can be configured at runtime from the settings page.
+ * Needs the task-store (definitions, triggers, /fire); without it there is
+ * nothing it could do, so no pass is registered. The lookup App is optional:
+ * where it is absent or unconfigured the account's loop-enabled agents' repos
+ * are used (system-cron-repo-source.ts).
  */
+function accountCoveredRepos(
+  ctx: AdminExtensionContext,
+): (accountId: string) => Promise<string[]> {
+  return (accountId) =>
+    listAccountCoveredRepos(accountId, {
+      agentService: ctx.services.agentService,
+      shipwrightLoopJobService: new ShipwrightLoopJobService(ctx.prisma),
+    });
+}
+
 function systemCronSchedulerPass(
   ctx: AdminExtensionContext,
 ): AdminBackgroundPass | undefined {
   const url = ctx.env.SHIPWRIGHT_TASK_STORE_URL;
   const adminToken = ctx.env.SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN;
-  const lookup = ctx.services.githubLookup;
-  if (!url || !adminToken || !lookup) return undefined;
+  if (!url || !adminToken) return undefined;
   const scheduler = new SystemCronScheduler({
     store: createHttpSystemCronStore({ url, adminToken }),
-    lookup,
+    ...(ctx.services.githubLookup ? { lookup: ctx.services.githubLookup } : {}),
+    coveredRepos: accountCoveredRepos(ctx),
   });
   return {
     name: "system-cron-scheduler",
@@ -290,6 +230,7 @@ export const codingAdminExtension: AdminExtension = {
       queueActivityLinks: true,
       pwaAssetsDir: CODING_PWA_ASSETS_DIR,
       headerLogoUrl: CODING_HEADER_LOGO_URL,
+      accountCookieName: ACCOUNT_COOKIE,
     },
     agentPhaseMethodologyService: phaseMethodologyService(ctx),
     ...openWorkService(ctx.env),
@@ -304,10 +245,13 @@ export const codingAdminExtension: AdminExtension = {
         devTaskAdherenceService: new DevTaskAdherenceService(
           ctx.prisma,
           undefined,
-          taskStoreFetchers(ctx.env),
-        ),
-        sessionFollowService: new SessionFollowService(
-          ctx.prisma as unknown as SessionFollowPrismaLike,
+          {
+            ...taskStoreFetchers(ctx.env),
+            getReviewSubagentType: async (agentId) =>
+              (await phaseMethodologyService(ctx).list(agentId)).find(
+                (r) => r.phase === "review",
+              )?.subagentType ?? null,
+          },
         ),
         agentTokenService: ctx.services.agentTokenService,
         agentMemberService: ctx.services.agentMemberService,
@@ -351,6 +295,7 @@ export const codingAdminExtension: AdminExtension = {
         // When set, the board renders unauthenticated, scoped to this repo;
         // when absent the route stays in degraded mode (no tasks).
         publicRepo: resolvePublicRepo(ctx.env),
+        shipwrightVersions: ctx.env.SHIPWRIGHT_VERSIONS,
         // The extension context doesn't expose the platform's GHE API app, so
         // the system-crons page reaches /github-enterprise/apps over loopback
         // (it forwards the caller's session cookie, so the API's own admin
@@ -358,17 +303,12 @@ export const codingAdminExtension: AdminExtension = {
         ...(ctx.services.githubLookup
           ? { githubLookup: ctx.services.githubLookup }
           : {}),
+        coveredRepos: accountCoveredRepos(ctx),
         githubEnterpriseApi: (path, init) =>
           fetch(
             `http://127.0.0.1:${Number(ctx.env.PORT ?? DEFAULT_PORT)}${path}`,
             init,
           ),
-        ...(ctx.push
-          ? {
-              pushService: ctx.push.service,
-              vapidPublicKey: ctx.push.vapidPublicKey,
-            }
-          : {}),
       }),
     },
   ],
@@ -387,10 +327,11 @@ export const codingAdminExtension: AdminExtension = {
   },
   openApi: codingAdminOpenApi,
   toolsTokenPolicy: () => CODING_TOOLS_TOKEN_POLICY,
+  runtimeTokenPolicy: () => CODING_RUNTIME_TOKEN_POLICY,
   specialtyDefaults: codingSpecialtyDefaults,
   agentTypes: () => [{ name: "coding", displayName: "Coding Agent" }],
   backgroundPasses: (ctx) =>
-    [sessionAlertPass(ctx), systemCronSchedulerPass(ctx)].filter(
+    [systemCronSchedulerPass(ctx)].filter(
       (pass): pass is AdminBackgroundPass => pass !== undefined,
     ),
 };

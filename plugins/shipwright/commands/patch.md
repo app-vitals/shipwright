@@ -20,7 +20,7 @@ An optional trailing `[preclaim:{recordId}:{commitSha}]` marker (loop orchestrat
 
 ## Steps 1–2.5: Own Login, Target PR, BEHIND / DIRTY
 
-Step 1: `CURRENT_USER=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/login-identity.ts")`; fetch `PATCH_AUTHOR_ALLOWLIST` (`.patchAuthorAllowlist // []`
+Step 1: `CURRENT_USER=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/login-identity.ts" {org}/{repo})`; fetch `PATCH_AUTHOR_ALLOWLIST` (`.patchAuthorAllowlist // []`
 from `GET /agents/{id}/config`) as a JSON array, fail-closed to `[]`. Mechanics: [classification.md](../references/patch/classification.md).
 Step 2: `gh pr view {number} --repo {org}/{repo} --json number,title,headRefName,headRefOid,additions,deletions,mergeStateStatus,state,author`;
 capture `PR_AUTHOR`, `PR_TITLE`, `PR_HEAD_REF`. In scope iff the canonical author equals `CURRENT_USER` or **exactly** equals an
@@ -68,7 +68,7 @@ releases the claim (`POST /prs/{id}/release`) before moving on.
    claim call; else `POST /prs/claim` with `phase: "patch"` (+ `authorLogin`/`headRef`/`title`). `409` → print
    `⏸ PR #{pr} is already claimed by another patch run — skipping.` and skip the lane.
 4. **Dispatch** — renew `POST /prs/{id}/heartbeat`, then dispatch `PATCH_SUBAGENT_TYPE` via the Agent tool with `model: PATCH_MODEL` and
-   `run_in_background: false`, using the lane's prompt. Never apply the fix inline instead.
+   `run_in_background: false`, using the lane's prompt. Never apply the fix inline instead. The prompt's [C] also runs the fail-soft `environment-integration` check.
 5. **Status** — no parseable `STATUS:` → retry once, then built-in fallback or BLOCKED (model-resolution.md). DONE → upsert.
    DONE_WITH_CONCERNS → upsert if pushed (lane 5 always upserts). BLOCKED → escalate via
    [escalation-pattern.md](references/escalation-pattern.md) with the lane's `{blockedReason}`/`{comment_body}`/slug; skip upsert.
@@ -118,7 +118,7 @@ Logs, prompt and upsert body: [lane-ci.md](../references/patch/lane-ci.md); guar
   `TASK_BLOCKED` = ANY task with `hitl == true` OR `status == "blocked"`; `PR_TASK_ID` = first match (reused by 6d). Either true →
   release, print `⏸ PR #{pr} already has an unresolved HITL escalation — skipping CI-fix dispatch.`, end the lane.
   **Proof:** both GETs run; that `⏸` line, or print `6b.6 escalation check: none`.
-- **6b.7** Bundle gate (PH-1.1): `GET /tasks?branch={branch}&repo={org}/{repo}`; any task `pending`/`in_progress`/`blocked` → release, print the
+- **6b.7** Bundle gate (PH-1.1): `GET /tasks?branch={branch}&repo={org}/{repo}` (for a branch listed under `unbundled` in `.shipwright/branches.json`, only the task that owns this PR is checked); any task `pending`/`in_progress`/`blocked` → release, print the
   `⏸ Bundle gate:` list, and stop the whole command with `[silent]` and `[skip-reason:patch:deferred:bundle-incomplete:{branch}]`.
   **Proof:** the branch query runs; the skip-reason marker, or the bundle is complete.
 - **6b.8** Rerun-first (PCC-1.1), only when `CI_HAS_CANCELLED=true` and `CI_HAS_FAILING` is not true: `gh run rerun "$CANCELLED_RUN_ID"`,
@@ -146,4 +146,4 @@ Still red after the window → exactly one bonus CI-fix subagent (6c prompt, fre
 
 Print the `PATCH COMPLETE` summary from verify-ci.md's template: per PR a headline plus at most 3 bullets and the PR
 link(s); blockers and concerns are never trimmed. Comment replies posted to PRs lead with the resolution.
-**Proof:** the `PATCH COMPLETE` block.
+**Proof:** the `PATCH COMPLETE` block. End the run with one `[missed-step:<step-id>] <reason>` line per required step not done; a missing reason never blocks the run ([stated-reasons.md](../references/stated-reasons.md)).

@@ -518,6 +518,7 @@ interface MakeDepsOptions {
   // dispatch. Undefined by default (production-optional), so existing tests
   // are unaffected.
   getPrProgress?: LoopOrchestratorDeps["getPrProgress"];
+  gateRecorder?: LoopOrchestratorDeps["gateRecorder"];
   // SLS-1.1: live patch-state reader/escalator. Undefined by default.
   patchOutcome?: LoopOrchestratorDeps["patchOutcome"];
   // PRL-1.3: live PR claim reader + release hook. Undefined by default.
@@ -614,6 +615,7 @@ function makeDeps(options: MakeDepsOptions = {}): LoopOrchestratorDeps {
     getTaskState: options.getTaskState ?? (async () => null),
     getTaskProgress: options.getTaskProgress,
     getPrProgress: options.getPrProgress,
+    gateRecorder: options.gateRecorder,
     patchOutcome: options.patchOutcome,
     getPrState: options.getPrState,
     releasePr: options.releasePr,
@@ -1216,6 +1218,36 @@ describe("createLoopOrchestrator", () => {
     expectDispatchedCommands(messages, [
       "/shipwright:review acme/x#1 [preclaim:acme/x#1:acme/x#1-sha]",
     ]);
+  });
+
+  test("appends a queued gate retry prompt to the dev-task command only", async () => {
+    const consumed = new Set<string>();
+    const devTaskCandidates = [task("SWC-1.1", "2026-01-01T00:00:00Z")];
+    const reviewCandidates = [pr("acme/x#1", "2026-01-02T00:00:00Z", "review")];
+    const { runner, messages } = makeDrainingRunner(
+      { devTask: devTaskCandidates, review: reviewCandidates },
+      consumed,
+    );
+    const asked: string[] = [];
+    const loop = createLoopOrchestrator({
+      ...makeDeps({ devTaskCandidates, reviewCandidates, runner, consumed }),
+      takeGateRetryPrompt: (id) => {
+        asked.push(id);
+        return id === "SWC-1.1" ? "[gate-retry] MARKER" : undefined;
+      },
+    });
+
+    await loop([
+      job("shipwright-dev-task", true),
+      job("shipwright-review", true),
+    ]);
+
+    expectDispatchedCommands(messages, [
+      "/shipwright:dev-task SWC-1.1 [gate-retry] MARKER",
+      "/shipwright:review acme/x#1 [preclaim:acme/x#1:acme/x#1-sha]",
+    ]);
+    // Only the dev-task dispatch consults the retry prompt.
+    expect(asked).toEqual(["SWC-1.1"]);
   });
 
   test("dispatches /shipwright:patch for a winning patch PR", async () => {
@@ -1981,7 +2013,7 @@ describe("createLoopOrchestrator", () => {
       getPrProgress?: LoopOrchestratorDeps["getPrProgress"];
     }) => {
       const consumed = new Set<string>();
-      const { reporter } = makeRecordingReporter();
+      const { reporter, completes, skips } = makeRecordingReporter();
       const { recordSkip, resetSkip, recordCalls, resetCalls } =
         makeRecordingSkipTracker();
       const patchCandidates = [pr("acme/x#9", "2026-01-01T00:00:00Z", "patch")];
@@ -2010,8 +2042,26 @@ describe("createLoopOrchestrator", () => {
         }),
       });
       await createLoopOrchestrator(deps)([job("shipwright-patch", true)]);
-      return { recordCalls, resetCalls };
+      return { completes, skips, recordCalls, resetCalls };
     };
+
+    test("silent patch run whose live state moved is stored completed, not skipped", async () => {
+      const { completes, skips } = await silentPatchRun({
+        snapshots: [live(), live({ headSha: "bbbbbbb2" })],
+      });
+      expect(skips).toEqual([]);
+      expect(completes).toHaveLength(1);
+      expect(completes[0]?.outcome).toBe("completed");
+    });
+
+    test("silent patch run with identical live state is skipped command:no-work", async () => {
+      const { completes, skips } = await silentPatchRun({
+        snapshots: [live(), live()],
+      });
+      expect(completes).toEqual([]);
+      expect(skips).toHaveLength(1);
+      expect(skips[0]?.skipReason).toBe("command:no-work");
+    });
 
     test("update-branch-style push (head changed, record fields unchanged) calls resetSkip", async () => {
       const { recordCalls, resetCalls } = await silentPatchRun({
@@ -2144,9 +2194,10 @@ describe("createLoopOrchestrator", () => {
       getPrProgress?: LoopOrchestratorDeps["getPrProgress"];
       itemType?: "pr" | "task";
       result?: string;
+      gateRecorder?: LoopOrchestratorDeps["gateRecorder"];
     }) => {
       const consumed = new Set<string>();
-      const { reporter, skips } = makeRecordingReporter();
+      const { reporter, skips, completes } = makeRecordingReporter();
       const { recordSkip, resetSkip, recordCalls, resetCalls } =
         makeRecordingSkipTracker();
       const reviewCandidates = [
@@ -2165,13 +2216,14 @@ describe("createLoopOrchestrator", () => {
         recordSkip,
         resetSkip,
         getPrProgress: opts.getPrProgress,
+        gateRecorder: opts.gateRecorder,
         claimPr: async (c: WorkPrCandidate) => ({
           id: "pr-record-cuid-xyz",
           commitSha: c.commitSha,
         }),
       });
       await createLoopOrchestrator(deps)([job("shipwright-review", true)]);
-      return { skips, recordCalls, resetCalls };
+      return { skips, completes, recordCalls, resetCalls };
     };
 
     const sequencedGetPrState = (
@@ -2194,8 +2246,8 @@ describe("createLoopOrchestrator", () => {
 
     // The "before" snapshot is taken after claimPr, so it models the claimed
     // record (reviewState=in_progress); "after" models a real review post.
-    test("claimed in_progress -> posted (no skip-reason) calls resetSkip (not recordSkip) and still reports skipRun", async () => {
-      const { skips, recordCalls, resetCalls } = await silentPrRun({
+    test("claimed in_progress -> posted (no skip-reason) calls resetSkip (not recordSkip) and is stored completed", async () => {
+      const { skips, completes, recordCalls, resetCalls } = await silentPrRun({
         getPrProgress: sequencedGetPrState([
           {
             reviewState: "in_progress",
@@ -2205,11 +2257,93 @@ describe("createLoopOrchestrator", () => {
           { reviewState: "posted", reviewedCommitSha: "a", commitSha: "a" },
         ]),
       });
-      expect(skips).toHaveLength(1);
+      // A silent run that moved the PR is stored completed, not skipped.
+      expect(skips).toEqual([]);
+      expect(completes).toHaveLength(1);
       expect(recordCalls).toEqual([]);
       expect(resetCalls).toEqual([
         { itemType: "pr", recordId: "pr-record-cuid-xyz" },
       ]);
+    });
+
+    test("silent review that moved the PR with no skip-reason is stored completed, not skipped", async () => {
+      const { skips, completes, recordCalls, resetCalls } = await silentPrRun({
+        getPrProgress: sequencedGetPrState([
+          {
+            reviewState: "in_progress",
+            reviewedCommitSha: null,
+            commitSha: "a",
+          },
+          { reviewState: "posted", reviewedCommitSha: "a", commitSha: "a" },
+        ]),
+      });
+      expect(skips).toEqual([]);
+      expect(completes).toHaveLength(1);
+      expect(completes[0]?.outcome).toBe("completed");
+      expect(recordCalls).toEqual([]);
+      expect(resetCalls).toHaveLength(1);
+    });
+
+    test("silent review with no progress is still skipped command:no-work", async () => {
+      const { skips, completes } = await silentPrRun({
+        getPrProgress: sequencedGetPrState([
+          { reviewState: "pending", reviewedCommitSha: null, commitSha: "a" },
+        ]),
+      });
+      expect(completes).toEqual([]);
+      expect(skips).toHaveLength(1);
+      expect(skips[0]?.skipReason).toBe("command:no-work");
+    });
+
+    test("silent review with a skip-reason stays skipped with that reason even if the PR moved", async () => {
+      const reason = "review:deferred:unresolved-human-feedback:9";
+      const { skips, completes } = await silentPrRun({
+        result: `Deferring.\n[skip-reason:${reason}]\n[silent]`,
+        getPrProgress: sequencedGetPrState([
+          {
+            reviewState: "in_progress",
+            reviewedCommitSha: null,
+            commitSha: "a",
+          },
+          { reviewState: "posted", reviewedCommitSha: "a", commitSha: "a" },
+        ]),
+      });
+      expect(completes).toEqual([]);
+      expect(skips[0]?.skipReason).toBe(reason);
+    });
+
+    test("progress read failure keeps today's behaviour: skipped command:no-work", async () => {
+      const { skips, completes } = await silentPrRun({
+        getPrProgress: sequencedGetPrState([
+          { reviewState: "in_progress", commitSha: "a" },
+          new Error("boom"),
+        ]),
+      });
+      expect(completes).toEqual([]);
+      expect(skips[0]?.skipReason).toBe("command:no-work");
+    });
+
+    test("the gate recorder is told a silent run made progress, and only then", async () => {
+      const seen: Array<boolean | undefined> = [];
+      const gateRecorder: LoopOrchestratorDeps["gateRecorder"] = async (
+        run,
+      ) => {
+        seen.push(run.madeProgress);
+      };
+      await silentPrRun({
+        gateRecorder,
+        getPrProgress: sequencedGetPrState([
+          { reviewState: "in_progress", commitSha: "a" },
+          { reviewState: "posted", reviewedCommitSha: "a", commitSha: "a" },
+        ]),
+      });
+      await silentPrRun({
+        gateRecorder,
+        getPrProgress: sequencedGetPrState([
+          { reviewState: "pending", commitSha: "a" },
+        ]),
+      });
+      expect(seen).toEqual([true, false]);
     });
 
     test("changed commitSha alone counts as progress", async () => {
@@ -4588,97 +4722,6 @@ describe("createLoopOrchestrator", () => {
     );
   });
 
-  // ─── SHIPWRIGHT_GH_OWNER hint (GOR-1.3) ───────────────────────────────────
-
-  describe("SHIPWRIGHT_GH_OWNER spawn hint (GOR-1.3)", () => {
-    function captureEnvRunner() {
-      const envs: Array<Record<string, string> | undefined> = [];
-      const runner = async (
-        _message: string,
-        _onProgress?: ProgressCallback,
-        _sessionKey?: string,
-        _onEarlySessionId?: unknown,
-        extraEnv?: Record<string, string>,
-      ): Promise<ClaudeRunResult> => {
-        envs.push(extraEnv);
-        return { result: "done" };
-      };
-      return { runner, envs };
-    }
-
-    async function withWarns<T>(fn: () => Promise<T>): Promise<string[]> {
-      const warns: string[] = [];
-      const original = console.warn;
-      console.warn = (...args: unknown[]) => {
-        warns.push(args.map(String).join(" "));
-      };
-      try {
-        await fn();
-      } finally {
-        console.warn = original;
-      }
-      return warns;
-    }
-
-    test("a dispatched PR carries the org of its repo; nothing is logged", async () => {
-      const consumed = new Set<string>();
-      const prCandidate = pr(
-        "acme-org/widgets#7",
-        "2026-01-01T00:00:00Z",
-        "review",
-      );
-      const { runner, envs } = captureEnvRunner();
-      const deps = makeDeps({
-        reviewCandidates: [prCandidate],
-        runner,
-        consumed,
-        claimPr: async (p: WorkPrCandidate) => {
-          consumed.add(p.id);
-          return { id: "rec", commitSha: "sha" };
-        },
-      });
-      const warns = await withWarns(() =>
-        createLoopOrchestrator(deps)([job("shipwright-review", true)]),
-      );
-      expect(envs).toEqual([{ SHIPWRIGHT_GH_OWNER: "acme-org" }]);
-      expect(warns.filter((w) => w.includes("[spawn-env]"))).toEqual([]);
-    });
-
-    test("a dispatched task carries the org of its repo", async () => {
-      const consumed = new Set<string>();
-      const { runner, envs } = captureEnvRunner();
-      const deps = makeDeps({
-        devTaskCandidates: [
-          task("GOR-T-1", "2026-01-01T00:00:00Z", { repo: "task-org/svc" }),
-        ],
-        claimTask: consumingClaimTask(consumed),
-        consumed,
-        runner,
-      });
-      await createLoopOrchestrator(deps)([job("shipwright-dev-task", true)]);
-      expect(envs).toEqual([{ SHIPWRIGHT_GH_OWNER: "task-org" }]);
-    });
-
-    test("a dispatched task with no repo has no hint and warns once naming loop + task id", async () => {
-      const consumed = new Set<string>();
-      const { runner, envs } = captureEnvRunner();
-      const deps = makeDeps({
-        devTaskCandidates: [task("GOR-T-2", "2026-01-01T00:00:00Z")],
-        claimTask: consumingClaimTask(consumed),
-        consumed,
-        runner,
-      });
-      const warns = await withWarns(() =>
-        createLoopOrchestrator(deps)([job("shipwright-dev-task", true)]),
-      );
-      expect(envs).toEqual([undefined]);
-      const spawnWarns = warns.filter((w) => w.includes("[spawn-env]"));
-      expect(spawnWarns).toHaveLength(1);
-      expect(spawnWarns[0]).toContain("loop");
-      expect(spawnWarns[0]).toContain("GOR-T-2");
-    });
-  });
-
   // ─── Progress push + partial-usage-on-failure tests (CSU-3.1) ─────────────
 
   function usage(inputTokens = 100): ModelUsage {
@@ -6302,8 +6345,8 @@ describe("command variant switch (DTA-1.3)", () => {
 });
 
 describe("resolvePhaseCommand default existence check (DTA-1.3)", () => {
-  const KEY = "SHIPWRIGHT_LOOP_REVIEW_ALT_COMMAND";
-  const SHARE = "SHIPWRIGHT_LOOP_REVIEW_ALT_SHARE";
+  const KEY = "SHIPWRIGHT_LOOP_PATCH_ALT_COMMAND";
+  const SHARE = "SHIPWRIGHT_LOOP_PATCH_ALT_SHARE";
 
   function withEnv(command: string, fn: () => void): void {
     const saved = [process.env[KEY], process.env[SHARE]];
@@ -6324,7 +6367,7 @@ describe("resolvePhaseCommand default existence check (DTA-1.3)", () => {
 
   test("accepts a real plugin command", () => {
     withEnv("/shipwright:merge", () => {
-      expect(resolvePhaseCommand("review", () => 0)).toEqual({
+      expect(resolvePhaseCommand("patch", () => 0)).toEqual({
         command: "/shipwright:merge",
         variant: "alternate",
       });
@@ -6334,8 +6377,8 @@ describe("resolvePhaseCommand default existence check (DTA-1.3)", () => {
   test("rejects a nonexistent or malformed command", () => {
     for (const bad of ["/shipwright:does-not-exist", "merge", "/other:merge"]) {
       withEnv(bad, () => {
-        expect(resolvePhaseCommand("review", () => 0)).toEqual({
-          command: "/shipwright:review",
+        expect(resolvePhaseCommand("patch", () => 0)).toEqual({
+          command: "/shipwright:patch",
           variant: "default",
         });
       });

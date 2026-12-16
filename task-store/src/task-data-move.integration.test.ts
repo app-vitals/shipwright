@@ -22,6 +22,7 @@ import {
   type MoveReceipt,
   MoveRefusedError,
   parseMapping,
+  parseReceipt,
   planMove,
   planReverse,
 } from "./task-data-move.ts";
@@ -38,6 +39,10 @@ const STAYS = "example-org/stays-put";
 const MAPPING: MappingEntry[] = [{ repo: MOVED, toAccountId: TARGET }];
 
 const TABLES = [
+  "CiCheckResult",
+  "BlockEpisode",
+  "ReviewFinding",
+  "ReviewerOutcome",
   "PlanDocument",
   "PatrolFinding",
   "RepoCronRun",
@@ -95,6 +100,24 @@ async function seed(db: PrismaClient): Promise<void> {
     STAYS,
   );
   await db.$executeRawUnsafe(
+    `INSERT INTO "CiCheckResult" ("id","accountId","prRecordId","repo","commitSha","workflowName","phase","attemptCount","updatedAt")
+     VALUES ('ci-one',$1,'pr-one',$2,'abc123','CI','post_merge',1,now());`,
+    SOURCE,
+    MOVED,
+  );
+  await db.$executeRawUnsafe(
+    `INSERT INTO "ReviewerOutcome" ("id","accountId","prRecordId","repo","passKey","commitSha","reviewerType","returnedCount","survivedCount","postedCount","verdict","totalFindings")
+     VALUES ('ro-one',$1,'pr-one',$2,'commit:abc123','abc123','example:reviewer',1,1,1,'COMMENT',1);`,
+    SOURCE,
+    MOVED,
+  );
+  await db.$executeRawUnsafe(
+    `INSERT INTO "ReviewFinding" ("id","accountId","prRecordId","repo","passKey","commitSha","position","reviewers","verification","posted","title")
+     VALUES ('rf-one',$1,'pr-one',$2,'commit:abc123','abc123',0,ARRAY['example:reviewer']::TEXT[],'verified',true,'Example finding');`,
+    SOURCE,
+    MOVED,
+  );
+  await db.$executeRawUnsafe(
     `INSERT INTO "VerificationCheck" ("id","accountId","taskId","prRecordId","repo","checkName","status","at")
      VALUES ('vc-one',$1,'T-ONE-1','pr-one',$2,'test','ran_passed','2026-01-01T00:00:00.000Z');`,
     SOURCE,
@@ -124,6 +147,12 @@ async function seed(db: PrismaClient): Promise<void> {
     SOURCE,
     MOVED,
   );
+  await db.$executeRawUnsafe(
+    `INSERT INTO "BlockEpisode" ("id","accountId","subjectKind","subjectId","repo","reasonCode","resolver","hitl","startTime")
+     VALUES ('be-one',$1,'pull_request','pr-one',$2,'main_red','automation',false,now());`,
+    SOURCE,
+    MOVED,
+  );
 }
 
 async function accountOf(
@@ -150,6 +179,10 @@ async function snapshot(db: PrismaClient): Promise<Record<string, unknown>> {
     "ReadinessSnapshot",
     "RepoCronRun",
     "PatrolFinding",
+    "ReviewerOutcome",
+    "ReviewFinding",
+    "CiCheckResult",
+    "BlockEpisode",
     "PlanDocument",
     "SystemCronDefinition",
   ]) {
@@ -208,6 +241,10 @@ describeOrSkip("task data move (integration)", () => {
       ReadinessSnapshot: 1,
       RepoCronRun: 1,
       PatrolFinding: 1,
+      ReviewerOutcome: 1,
+      ReviewFinding: 1,
+      CiCheckResult: 1,
+      BlockEpisode: 1,
       SystemCronDefinition: 0,
       SystemCronTrigger: 0,
     });
@@ -217,7 +254,7 @@ describeOrSkip("task data move (integration)", () => {
   it("apply moves exactly the repo's records and leaves everything else", async () => {
     const receipt = await applyMove(db, MAPPING);
 
-    expect(receipt.rows).toHaveLength(11);
+    expect(receipt.rows).toHaveLength(15);
     for (const [table, id] of [
       ["Task", "T-ONE-1"],
       ["Task", "T-ONE-2"],
@@ -228,6 +265,10 @@ describeOrSkip("task data move (integration)", () => {
       ["ReadinessSnapshot", "rdy-one"],
       ["RepoCronRun", "run-one"],
       ["PatrolFinding", "pf-one"],
+      ["ReviewerOutcome", "ro-one"],
+      ["ReviewFinding", "rf-one"],
+      ["CiCheckResult", "ci-one"],
+      ["BlockEpisode", "be-one"],
       ["PlanDocument", "doc-one"],
     ] as const) {
       expect(await accountOf(db, table, "id", id)).toBe(TARGET);
@@ -273,6 +314,114 @@ describeOrSkip("task data move (integration)", () => {
     const second = await applyMove(db, MAPPING);
     expect(second.rows).toEqual([]);
     expect(await snapshot(db)).toEqual(after);
+  });
+
+  describe("system cron selections", () => {
+    const insertCron = (
+      accountId: string,
+      id: string,
+      repos: string[],
+      enabled: boolean,
+      scope = "selected",
+    ) =>
+      db.$executeRawUnsafe(
+        `INSERT INTO "SystemCronDefinition" ("id","accountId","name","schedule","titleTemplate","descriptionTemplate","repoScope","repos","enabled","updatedAt")
+         VALUES ($1,$2,'Example','0 * * * *','t {repo}','d {repo}',$3,$4::TEXT[],$5,now());`,
+        id,
+        accountId,
+        scope,
+        repos,
+        enabled,
+      );
+    const crons = () =>
+      db.$queryRawUnsafe<
+        Array<{
+          id: string;
+          accountId: string;
+          repos: string[];
+          enabled: boolean;
+        }>
+      >(
+        `SELECT "id","accountId","repos","enabled" FROM "SystemCronDefinition" ORDER BY "accountId","id";`,
+      );
+
+    it("moves the repo between selected lists without touching anything else", async () => {
+      await insertCron(SOURCE, "example-cron", [MOVED, STAYS], true);
+      await insertCron(TARGET, "example-cron", ["example-org/other"], false);
+      await insertCron(TARGET, "all-cron", [], true, "all");
+      const before = await crons();
+
+      const preview = await planMove(db, MAPPING);
+      expect(preview.cronSelections.map((c) => c.accountId).sort()).toEqual(
+        [TARGET, SOURCE].sort(),
+      );
+      expect(await crons()).toEqual(before);
+
+      const receipt = await applyMove(db, MAPPING);
+      const after = await crons();
+      const pick = (acct: string, id: string) =>
+        after.find((c) => c.accountId === acct && c.id === id);
+      expect(pick(SOURCE, "example-cron")?.repos).toEqual([STAYS]);
+      expect(pick(TARGET, "example-cron")?.repos).toEqual([
+        "example-org/other",
+        MOVED,
+      ]);
+      expect(pick(TARGET, "all-cron")?.repos).toEqual([]);
+      expect(after.map((c) => [c.accountId, c.id, c.enabled])).toEqual(
+        before.map((c) => [c.accountId, c.id, c.enabled]),
+      );
+
+      await applyReverse(db, receipt);
+      expect(await crons()).toEqual(before);
+    });
+
+    it("never creates a cron in the target and keeps an emptied one enabled", async () => {
+      await insertCron(SOURCE, "example-cron", [MOVED], true);
+      const receipt = await applyMove(db, MAPPING);
+      const after = await crons();
+      expect(after).toEqual([
+        { id: "example-cron", accountId: SOURCE, repos: [], enabled: true },
+      ]);
+      await applyReverse(db, receipt);
+      expect((await crons())[0]?.repos).toEqual([MOVED]);
+    });
+
+    it("swaps repos moving in opposite directions within the same cron id", async () => {
+      const INBOUND = "example-org/app-two";
+      await insertCron(SOURCE, "example-cron", [MOVED, STAYS], true);
+      await insertCron(
+        TARGET,
+        "example-cron",
+        [INBOUND, "example-org/other"],
+        true,
+      );
+      const before = await crons();
+      const swap: MappingEntry[] = [
+        { repo: MOVED, toAccountId: TARGET },
+        { repo: INBOUND, toAccountId: SOURCE },
+      ];
+
+      const preview = await planMove(db, swap);
+      expect(preview.cronSelections).toHaveLength(2);
+      expect(await crons()).toEqual(before);
+
+      const receipt = await applyMove(db, swap);
+      const after = await crons();
+      const pick = (acct: string) =>
+        after.find((c) => c.accountId === acct && c.id === "example-cron");
+      expect(pick(SOURCE)?.repos).toEqual([STAYS, INBOUND]);
+      expect(pick(TARGET)?.repos).toEqual(["example-org/other", MOVED]);
+
+      await applyReverse(db, receipt);
+      expect(await crons()).toEqual(before);
+    });
+
+    it("reverses a receipt written before cron selections existed", async () => {
+      const receipt = await applyMove(db, MAPPING);
+      const { cronSelections: _omit, ...legacy } = receipt;
+      await applyReverse(db, parseReceipt(JSON.parse(JSON.stringify(legacy))));
+      expect(await accountOf(db, "Task", "id", "T-ONE-1")).toBe(SOURCE);
+    });
   });
 
   it("reverse puts back exactly what was moved, and only that", async () => {
@@ -406,21 +555,6 @@ describeOrSkip("task data move (integration)", () => {
       expect(await snapshot(db)).toEqual(before);
     });
 
-    it("refuses a system cron that targets a moved repo", async () => {
-      await db.$executeRawUnsafe(
-        `INSERT INTO "SystemCronDefinition" ("id","accountId","name","schedule","titleTemplate","descriptionTemplate","repoScope","repos","updatedAt")
-         VALUES ('example-cron',$1,'Example','0 * * * *','t {repo}','d {repo}','selected',ARRAY[$2]::TEXT[],now());`,
-        SOURCE,
-        MOVED,
-      );
-      const before = await snapshot(db);
-      await expectRefusal(
-        () => applyMove(db, MAPPING),
-        /system cron "example-cron"/,
-      );
-      expect(await snapshot(db)).toEqual(before);
-    });
-
     it("refuses when the database has an account-scoped table it does not handle", async () => {
       await db.$executeRawUnsafe(
         `CREATE TABLE "ExampleScopedThing" ("id" TEXT PRIMARY KEY, "accountId" TEXT NOT NULL);`,
@@ -487,7 +621,7 @@ describeOrSkip("task data move (integration)", () => {
       const receipt = JSON.parse(
         readFileSync(receiptPath, "utf8"),
       ) as MoveReceipt;
-      expect(receipt.rows).toHaveLength(11);
+      expect(receipt.rows).toHaveLength(15);
       expect(await accountOf(db, "Task", "id", "T-ONE-1")).toBe(TARGET);
 
       // An existing receipt is never overwritten.

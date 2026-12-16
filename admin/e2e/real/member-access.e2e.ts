@@ -34,6 +34,12 @@ const OUTSIDE_IDS = {
 
 const REFUSED = [403, 404];
 
+/** Seeded agent ids (seed.ts): the member belongs to A1; A2 is in the same account. */
+const AGENTS = {
+  a1: { id: "e2e-agent-a1" },
+  a2: { id: "e2e-agent-a2" },
+};
+
 /** Text of every list view the member can open, with the filters worth trying. */
 const LIST_URLS = [
   "/admin/tasks",
@@ -93,6 +99,25 @@ test.describe("member with a repo-scoped agent", () => {
     );
   });
 
+  test("the Follow concept is gone: no button, and follow routes and API 404", async ({
+    context,
+    page,
+  }) => {
+    await page.goto(`${ADMIN_URL}/admin/sessions`);
+    expect(await page.content()).not.toContain("session-follow-btn");
+    for (const action of ["follow", "unfollow"]) {
+      const res = await context.request.post(
+        `${ADMIN_URL}/admin/sessions/${OUTSIDE_IDS.session}/${action}`,
+        { maxRedirects: 0 },
+      );
+      expect(res.status(), action).toBe(404);
+    }
+    const api = await context.request.get(`${ADMIN_URL}/session-follows`, {
+      maxRedirects: 0,
+    });
+    expect(api.status()).toBe(404);
+  });
+
   test("Queue & Activity shows only the member's agents' queue items", async ({
     page,
   }) => {
@@ -135,7 +160,6 @@ test.describe("member with a repo-scoped agent", () => {
       `/admin/tasks/${OUTSIDE_IDS.task}/promote`,
       `/admin/tasks/${OUTSIDE_IDS.task}/release`,
       `/admin/tasks/${OUTSIDE_IDS.otherTask}/promote`,
-      `/admin/sessions/${OUTSIDE_IDS.session}/follow`,
       `/admin/sessions/${OUTSIDE_IDS.session}/archive`,
       `/admin/sessions/${OUTSIDE_IDS.session}/rename`,
       `/admin/sessions/${OUTSIDE_IDS.session}/assign-to-me`,
@@ -163,21 +187,51 @@ test.describe("member with a repo-scoped agent", () => {
     expect(body).not.toContain("hijacked");
   });
 
-  test("Settings shows only Notifications, and a setting saves and persists", async ({
+  test("a member can set phase methodology on their own agent but not on another agent", async ({
+    context,
+  }) => {
+    const post = (agentId: string, subagentType: string) =>
+      context.request.post(
+        `${ADMIN_URL}/admin/agents/${agentId}/phase-methodology/review`,
+        { form: { subagentType }, maxRedirects: 0 },
+      );
+    const own = await post(AGENTS.a1.id, "shipwright:code-reviewer");
+    expect(own.status()).toBe(302);
+    const cleared = await post(AGENTS.a1.id, "");
+    expect(cleared.status()).toBe(302);
+    const other = await post(AGENTS.a2.id, "shipwright:code-reviewer");
+    expect(other.status()).toBe(403);
+  });
+
+  test("Settings shows only Preferences, and the removed Notifications page is gone", async ({
     page,
     context,
   }) => {
-    await page.goto("/admin/settings/notifications");
-    const nav = page.locator("nav, aside").filter({ hasText: "Notifications" });
+    await page.goto("/admin/settings/preferences");
+    const nav = page.locator("nav, aside").filter({ hasText: "Preferences" });
     await expect(nav.first()).toBeVisible();
-    for (const label of ["System crons", "Users", "Tokens", "Templates"]) {
+    await expect(page.getByRole("link", { name: "Notifications" })).toHaveCount(
+      0,
+    );
+    for (const label of [
+      "System crons",
+      "Users",
+      "Tokens",
+      "Templates",
+      "Registries",
+      "Images",
+      "Allowed services",
+      "GitHub Enterprise",
+      "Audit events",
+    ]) {
       await expect(page.getByRole("link", { name: label })).toHaveCount(0);
     }
 
-    await page.getByLabel("Reminder hour").fill("7");
-    await page.getByRole("button", { name: "Save" }).click();
-    await page.goto("/admin/settings/notifications");
-    await expect(page.getByLabel("Reminder hour")).toHaveValue("7");
+    const gone = await context.request.get(
+      `${ADMIN_URL}/admin/settings/notifications`,
+      { maxRedirects: 0 },
+    );
+    expect(gone.status()).toBe(404);
 
     for (const url of [
       "/admin/settings/system-crons",

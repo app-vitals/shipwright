@@ -20,9 +20,22 @@ Insert a RELEASE GATE between the **Expand** (step 1) and **Migrate** (step 2) t
 
 1. The producer PR merges in `app-vitals/agent` (the task reaches `merged`/`deployed`).
 2. The agent `build-agent` workflow cuts `vX.Y.Z` (this needs a `feat:`/`fix:`/`perf:` commit — otherwise **no release is cut**), publishes the three npm packages and three images, then runs `Consumer smoke`.
-3. The release conductor sees the agent release and dispatches `bump-agent.yml` in `app-vitals/shipwright` with the version and the release run id.
+3. The release conductor sees the agent release and, dispatches `bump-agent.yml` in `app-vitals/shipwright` with the version and the release run id. For a major, the workflow defers while an adoption task is open (see [Major releases](#major-releases-adoption-tasks)).
 4. `bump-agent.yml` (the standard bump workflow) opens or updates the bump PR (branch `chore/platform-release`), waits for required checks, and admin-merges it. If the required checks stay red it gives up and **leaves the PR open for a human to fix or merge**.
 5. **Done** when shipwright `main` pins `@app-vitals/agent-*` >= `X.Y.Z`.
+
+## Major releases: adoption tasks
+
+A breaking change ships as a semver major. Minor and patch releases auto-bump as described above. A major waits only while an adoption task exists. The decision is `bump-agent.yml`'s deferral (`scripts/platform-bump-defer.ts`): when any task is open on `chore/platform-release`, the bump defers and no bump PR is opened; when none is, the major bumps like any other release.
+
+A consumer **adoption task** owns the whole major bump: the pin, the `docs/platform/` snapshot, and the code changes the major needs. It runs through the normal dev-task, review and patch pipeline on `chore/platform-release`.
+
+- `chore/platform-release` is listed as unbundled in `.shipwright/branches.json` (see [unbundled branches](./task-store-pr-tracking.md#unbundled-branches-shipwrightbranchesjson)). Same-branch tasks do not bundle, so adoption tasks run one at a time, each with its own PR. The exclusivity guard serializes them.
+- For a **major**, any open task on the branch holds it: pending (even with unmet dependencies, since an adoption task that depends on `<id>@released` can become ready minutes after the release is tagged), in progress, or `pr_open`.
+- For a **minor or patch**, a pending task with unmet dependencies does **not** hold the branch; one that is in progress, `pr_open`, or pending with its dependencies met does, and the bump is deferred behind it.
+- A failed task lookup fails closed for every release.
+- The docs guard (`platform-docs-guard.yml`) only allows `docs/platform/` changes from `chore/platform-release`, so an adoption task is the one place that writes the snapshot.
+- A deferred major waits at `no-bump-pr` until an adoption task opens its PR; from then on the stage follows that PR.
 
 ## Gate behavior
 
@@ -57,9 +70,9 @@ scripts/check-platform-pin.sh <package> <minVersion>
   `gh workflow run bump-agent.yml -R app-vitals/shipwright -f version=X.Y.Z`
   A failed bump leaves the PR open; a human fixes or merges it, or re-dispatches once fixed.
 - **Bump PR `CONFLICTING`.** The workflow regenerates the bump once against the new `main`; after that, re-dispatch by hand with the command above.
-- **Manual fallback.** The conductor is the normal trigger. To run a bump by hand: `gh workflow run bump-agent.yml -R app-vitals/shipwright -f version=X.Y.Z`.
+- **Manual fallback.** The conductor is the normal trigger. For a minor or patch, run a bump by hand with `gh workflow run bump-agent.yml -R app-vitals/shipwright -f version=X.Y.Z`. Do not dispatch for a major while an adoption task is open; that task owns the bump.
 - **No release cut.** The producer commit lacked a `feat:`/`fix:`/`perf:` prefix.
 - **Force-push refused (non-bot commits).** The bump branch has an open PR and holds commits not authored by the bump bot (from a patch pass or a human fix). The bump workflow (`bump-agent.yml`) refuses to force-push over them to prevent data loss. Merge or rebase the PR by hand, then re-dispatch. (If the branch has no open PR — a stale leftover — the force-push proceeds.)
-- **Unblock with a target:** if a task's PR already merged and you need to unblock it, use `POST /tasks/:id/unblock { to: "deployed" }` (or `released`) to avoid resetting to `pending`. Omitting `to` infers the target from the task's `pr` and the linked PullRequest row (a task with no `pr` goes to `pending`; a closed-unmerged PR with no explicit `to` returns 409). Valid targets are `pending`, `pr_open`, `merged`, `deployed` and `released`; a non-`pending` target on a task with no `pr` returns 400.
+- **Unblock with a target:** if a task's PR already merged and you need to unblock it, use `POST /tasks/:id/unblock { to: "deployed" }` (or `released`) to avoid resetting to `pending`. Omitting `to` infers the target from the task's `pr` and the linked PullRequest row (a task with no `pr` goes to `pending`; a closed-unmerged PR with no explicit `to` returns 409). If the task's PR record is blocked it is cleared in the same transaction (and `POST /prs/:id/unblock` likewise unblocks the PR's blocked tasks). Valid targets are `pending`, `pr_open`, `merged`, `deployed` and `released`; a non-`pending` target on a task with no `pr` returns 400.
 
 See also [Local cross-repo development](./local-platform-development.md) for how the platform bump works.

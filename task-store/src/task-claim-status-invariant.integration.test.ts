@@ -27,8 +27,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { ConflictError } from "./errors.ts";
+import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TaskService } from "./task-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
@@ -67,7 +68,12 @@ describeOrSkip("Task pending/claimedBy DB invariant (integration)", () => {
 
   it("rejects an UPDATE that simulates AGH-3.4 (status=pending, claimedBy set on a previously-clean row)", async () => {
     await prisma.task.create({
-      data: { id: "t-agh34", title: "stuck pending claim", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "t-agh34",
+        title: "stuck pending claim",
+        status: "pending",
+      },
     });
 
     let error: unknown;
@@ -85,8 +91,8 @@ describeOrSkip("Task pending/claimedBy DB invariant (integration)", () => {
     let error: unknown;
     try {
       await prisma.$executeRawUnsafe(
-        `INSERT INTO "Task" ("id","title","status","claimedBy","updatedAt")
-         VALUES ('t-bad-insert', 'bad insert', 'pending', 'some-agent', now());`,
+        `INSERT INTO "Task" ("accountId","id","title","status","claimedBy","updatedAt")
+         VALUES ('default', 't-bad-insert', 'bad insert', 'pending', 'some-agent', now());`,
       );
     } catch (e) {
       error = e;
@@ -96,8 +102,8 @@ describeOrSkip("Task pending/claimedBy DB invariant (integration)", () => {
 
   it("allows a normal pending row with claimedBy null", async () => {
     await prisma.$executeRawUnsafe(
-      `INSERT INTO "Task" ("id","title","status","claimedBy","updatedAt")
-       VALUES ('t-ok-pending', 'ok pending', 'pending', NULL, now());`,
+      `INSERT INTO "Task" ("accountId","id","title","status","claimedBy","updatedAt")
+       VALUES ('default', 't-ok-pending', 'ok pending', 'pending', NULL, now());`,
     );
 
     const task = await prisma.task.findUniqueOrThrow({
@@ -109,8 +115,8 @@ describeOrSkip("Task pending/claimedBy DB invariant (integration)", () => {
 
   it("allows a normal in_progress row with claimedBy set", async () => {
     await prisma.$executeRawUnsafe(
-      `INSERT INTO "Task" ("id","title","status","claimedBy","updatedAt")
-       VALUES ('t-ok-claimed', 'ok claimed', 'in_progress', 'some-agent', now());`,
+      `INSERT INTO "Task" ("accountId","id","title","status","claimedBy","updatedAt")
+       VALUES ('default', 't-ok-claimed', 'ok claimed', 'in_progress', 'some-agent', now());`,
     );
 
     const task = await prisma.task.findUniqueOrThrow({
@@ -123,6 +129,7 @@ describeOrSkip("Task pending/claimedBy DB invariant (integration)", () => {
   it("TaskService.unblock()'s atomic UPDATE (status=blocked -> pending, claimedBy cleared) satisfies the invariant against a real DB (UNB-1.1)", async () => {
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "t-unb11-real-db",
         title: "blocked task, real claim",
         status: "blocked",
@@ -171,6 +178,7 @@ describeOrSkip("Task pending/claimedBy DB invariant (integration)", () => {
       const stamp = new Date().toISOString();
       await prisma.task.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           id,
           title: `blocked -> ${to}`,
           status: "blocked",
@@ -220,10 +228,16 @@ describeOrSkip("Task pending/claimedBy DB invariant (integration)", () => {
       ["closed", 9003],
     ] as const) {
       await prisma.pullRequest.create({
-        data: { repo: "org/repo", prNumber, state },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo: "org/repo",
+          prNumber,
+          state,
+        },
       });
       await prisma.task.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           id: `t-ubl11-infer-${state}`,
           title: "blocked",
           status: "blocked",

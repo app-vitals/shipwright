@@ -7,9 +7,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { BadRequestError } from "@app-vitals/agent-admin/errors";
+import { BadRequestError, NotFoundError } from "@app-vitals/agent-admin/auth";
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
-import { createAdminPrismaClient } from "@app-vitals/agent-admin/prisma-client";
+import { createAdminPrismaClient } from "@app-vitals/agent-admin/services";
 import {
   AgentPhaseMethodologyService,
   normalizeSubagentList,
@@ -28,7 +28,9 @@ async function createAgent(
   prisma: PrismaClient,
   name = "Test Agent",
 ): Promise<string> {
-  const agent = await prisma.agent.create({ data: { name } });
+  const agent = await prisma.agent.create({
+    data: { name, account: { create: { name: "Test Account" } } },
+  });
   return agent.id;
 }
 
@@ -147,6 +149,133 @@ describeOrSkip("AgentPhaseMethodologyService (integration)", () => {
     }
     const ok = await service.upsert(agentId, "review", "a,b,c,d,e");
     expect(ok.subagentType).toBe("a,b,c,d,e");
+  });
+
+  it("upsert() stamps the row custom and enabled", async () => {
+    const agentId = await createAgent(prisma);
+    const row = await service.upsert(agentId, "deploy", "d");
+    expect(row.rowSource).toBe("custom");
+    expect(row.enabled).toBe(true);
+  });
+
+  it("applyTemplate() creates missing rows as template and reports counts", async () => {
+    const agentId = await createAgent(prisma);
+    const result = await service.applyTemplate(agentId, [
+      { phase: "review", subagentType: "a,b@opus" },
+      { phase: "deploy", subagentType: "d" },
+    ]);
+    expect(result).toEqual({
+      created: 2,
+      updated: 0,
+      adopted: 0,
+      deleted: 0,
+      conflicts: [],
+    });
+    const rows = await service.list(agentId);
+    expect(rows.map((r) => [r.phase, r.subagentType, r.rowSource])).toEqual([
+      ["deploy", "d", "template"],
+      ["review", "a,b@opus", "template"],
+    ]);
+  });
+
+  it("applyTemplate() updates template rows in place and deletes ones the template dropped", async () => {
+    const agentId = await createAgent(prisma);
+    await service.applyTemplate(agentId, [
+      { phase: "review", subagentType: "a" },
+      { phase: "deploy", subagentType: "d" },
+    ]);
+    const result = await service.applyTemplate(agentId, [
+      { phase: "review", subagentType: "b" },
+    ]);
+    expect(result).toMatchObject({ created: 0, updated: 1, deleted: 1 });
+    const rows = await service.listAll(agentId);
+    expect(rows.map((r) => [r.phase, r.subagentType])).toEqual([
+      ["review", "b"],
+    ]);
+  });
+
+  it("applyTemplate() adopts an equal custom row and reports a conflict for a differing one, which keeps its value", async () => {
+    const agentId = await createAgent(prisma);
+    await service.upsert(agentId, "review", "same");
+    await service.upsert(agentId, "deploy", "mine");
+    const result = await service.applyTemplate(agentId, [
+      { phase: "review", subagentType: "same" },
+      { phase: "deploy", subagentType: "theirs" },
+    ]);
+    expect(result).toMatchObject({
+      adopted: 1,
+      conflicts: ["deploy"],
+      created: 0,
+    });
+    const byPhase = new Map(
+      (await service.list(agentId)).map((r) => [r.phase, r]),
+    );
+    expect(byPhase.get("review")?.rowSource).toBe("template");
+    expect(byPhase.get("deploy")?.subagentType).toBe("mine");
+    expect(byPhase.get("deploy")?.rowSource).toBe("custom");
+  });
+
+  it("remove() tombstones a template row and a later reconcile honors it", async () => {
+    const agentId = await createAgent(prisma);
+    const desired = [{ phase: "deploy", subagentType: "d" }];
+    await service.applyTemplate(agentId, desired);
+    await service.remove(agentId, "deploy");
+    expect(await service.list(agentId)).toEqual([]);
+    const [tomb] = await service.listAll(agentId);
+    expect(tomb).toMatchObject({ enabled: false, rowSource: "custom" });
+    const result = await service.applyTemplate(agentId, desired);
+    expect(result).toMatchObject({ created: 0, updated: 0, conflicts: [] });
+    expect(await service.list(agentId)).toEqual([]);
+  });
+
+  it("remove() deletes a custom row and 404s when there is none", async () => {
+    const agentId = await createAgent(prisma);
+    await service.upsert(agentId, "deploy", "d");
+    await service.remove(agentId, "deploy");
+    expect(await service.listAll(agentId)).toEqual([]);
+    await expect(service.remove(agentId, "deploy")).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+  });
+
+  it("validate() rejects unknown phases and invalid values with the shared validators", () => {
+    expect(() => service.validate("nope", "x")).toThrow(/unknown phase/);
+    expect(() => service.validate("deploy", "a,b")).toThrow(BadRequestError);
+    expect(() => service.validate("review", "a,b@opus")).not.toThrow();
+  });
+
+  it("applyTemplate() rejects an invalid entry before writing anything", async () => {
+    const agentId = await createAgent(prisma);
+    await expect(
+      service.applyTemplate(agentId, [
+        { phase: "review", subagentType: "ok" },
+        { phase: "deploy", subagentType: "a,b" },
+      ]),
+    ).rejects.toBeInstanceOf(BadRequestError);
+    expect(await service.listAll(agentId)).toEqual([]);
+  });
+
+  it("resetTemplate() drops custom rows (or only one phase) then re-applies", async () => {
+    const agentId = await createAgent(prisma);
+    const desired = [
+      { phase: "review", subagentType: "t1" },
+      { phase: "deploy", subagentType: "t2" },
+    ];
+    await service.upsert(agentId, "review", "mine");
+    await service.upsert(agentId, "deploy", "mine2");
+    await service.resetTemplate(agentId, desired, "review");
+    let byPhase = new Map(
+      (await service.list(agentId)).map((r) => [r.phase, r]),
+    );
+    expect(byPhase.get("review")).toMatchObject({
+      subagentType: "t1",
+      rowSource: "template",
+    });
+    expect(byPhase.get("deploy")?.subagentType).toBe("mine2");
+    const result = await service.resetTemplate(agentId, desired);
+    expect(result).toMatchObject({ created: 1, conflicts: [] });
+    byPhase = new Map((await service.list(agentId)).map((r) => [r.phase, r]));
+    expect(byPhase.get("deploy")?.subagentType).toBe("t2");
   });
 });
 

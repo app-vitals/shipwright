@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import type { CallerScopeResolver } from "@app-vitals/agent-admin/caller-scope";
+import type { CallerScopeResolver } from "@app-vitals/agent-admin/auth";
 import { sign } from "hono/jwt";
 import {
   type CodingMockDeps,

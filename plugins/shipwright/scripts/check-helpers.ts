@@ -13,6 +13,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { viewerQuery } from "./login-identity.ts";
 
 // ─── Task types ───────────────────────────────────────────────────────────────
 
@@ -421,14 +422,10 @@ export function ghRun(args: string[]): void {
 
 /**
  * Run a gh API graphql command and return the raw response.
- *
- * `owner` pins the repo owner for the `gh` wrapper's token routing by setting
- * SHIPWRIGHT_GH_OWNER in the spawned env; omitted, the env is untouched.
  */
-export function ghGraphql<T>(query: string, owner?: string): T {
+export function ghGraphql<T>(query: string): T {
   const result = spawnSync("gh", ["api", "graphql", "-f", `query=${query}`], {
     encoding: "utf-8",
-    env: owner ? { ...process.env, SHIPWRIGHT_GH_OWNER: owner } : process.env,
   });
   if (result.status !== 0) {
     throw new Error(
@@ -445,13 +442,16 @@ export function ghGraphql<T>(query: string, owner?: string): T {
  * GitHub Apps are rejected by /user with 403; the viewer query resolves to the
  * app's bot identity under both PAT and installation-token auth.
  *
+ * `repo` ("org/repo") is named in the query so the credential broker can pick
+ * the org from the request.
+ *
  * Normalises the bot identity format: GraphQL returns "name[bot]" but
  * pr.author.login (and gh pr list --author) use "app/name", so we convert
  * here once so every call-site sees a consistent format.
  */
-export function getCurrentUser(): string {
+export function getCurrentUser(repo: string): string {
   const result = ghGraphql<{ data: { viewer: { login: string } } }>(
-    "query { viewer { login } }",
+    viewerQuery(repo),
   );
   const login = result.data.viewer.login;
   return login.endsWith("[bot]") ? `app/${login.slice(0, -5)}` : login;

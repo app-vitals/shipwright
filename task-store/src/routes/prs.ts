@@ -14,7 +14,7 @@
  * Admin tokens (agentId null) have no restrictions.
  *
  * Routes:
- *   GET    /prs               list (?repo, ?org, ?prNumber, ?state, ?reviewState, ?staged, ?ready, ?blocked, ?fields, ?sort)
+ *   GET    /prs               list (?repo, ?org, ?prNumber, ?state, ?reviewState, ?staged, ?ready, ?ciChecked, ?blocked, ?fields, ?sort)
  *                              — ?repo and ?org accept repeated query params (e.g. ?repo=a&repo=b)
  *   POST   /prs/claim         atomic claim (201 new, 200 update, 409 conflict)
  *   POST   /prs/claim-next    atomic find-and-claim oldest eligible PR (200+{pr,phase} or 204)
@@ -24,15 +24,27 @@
  *   POST   /prs/:id/complete  reviewState=posted
  *   POST   /prs/:id/patch     patchCycles++, reviewState=pending (conditionally on commitSha); optional ciFailureSignature tracks a CI-failure streak, auto-blocking at threshold
  *   POST   /prs/:id/release   unclaim → reviewState=pending
- *   POST   /prs/:id/skip      increment skipCount, auto-block at threshold
+ *   POST   /prs/:id/skip      increment skipCount (optional {reason} stored as lastSkipReason), auto-block at threshold
  *   POST   /prs/:id/skip/reset  reset skipCount back to 0; also clears blocked/blockedReason
  *                                but only when blockedReason matches the skip-auto-block pattern
  *   POST   /prs/:id/unblock   atomically clear any block + skip/CI-streak counters (409 unless blocked, 404 when missing)
  *   POST   /prs/:id/findings  append a PrFinding row {ref, disposition, source, evidence, at?}
  *                              — source:"patch" may only submit disposition:"rejected" (400
  *                              otherwise); source:"review" may submit any disposition
+ *   POST   /prs/:id/closing-message  record a run's closing message {runId, phase?, message, statedReasons?}
+ *                              as a PullRequestEvent (field "closingMessage"); no other state changes
+ *   POST   /prs/:id/gate      record a required-dispatch gate outcome {phase, outcome, missing[], mode, reason?, runId?, statedReasons?}
+ *                              as a PullRequestEvent (field "gate"); report mode changes no other state
  *   GET    /prs/:id/events    fetch a PR's PullRequestEvent audit trail (?limit, ?cursor; returns nextCursor),
  *                              ordered by `at` ascending (oldest first)
+ *   GET    /prs/:id/ci-results  list the CI workflow results recorded for the PR (PATCH /prs/:id takes ciResults)
+ *   POST   /prs/:id/review-passes  record one review pass (an outcome row per reviewer + a row per
+ *                              finding) in one transaction, keyed by commitSha or reviewCycle;
+ *                              a resend replaces the pass (200), a new key is 201. Separate from
+ *                              the findings ledger; off the MCP surface.
+ *   GET    /prs/:id/review-passes  list the PR's passes, oldest first (?commitSha, ?reviewCycle)
+ *   PUT    /prs/:id/review-passes/:passKey/github-review-id  set the posted GitHub review id on an existing
+ *                              pass (idempotent; an id already set is kept; 404 when the pass is missing)
  */
 
 import { readJson } from "@app-vitals/agent-lib/http";
@@ -47,7 +59,14 @@ import {
   NO_ACCESS_ACCOUNT_ID,
   type TaskStoreAuthEnv,
 } from "../auth.ts";
+import { type CiResultInput, ciResultsInputError } from "../ci-results.ts";
+import { withCommitsAfterOpen } from "../commits-after-open.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../errors.ts";
+import { gateInputError } from "../gate.ts";
+import {
+  HUMAN_FRICTION_FIELDS,
+  humanFrictionInputError,
+} from "../human-friction.ts";
 import type {
   PrFindingDisposition,
   PrFindingSource,
@@ -62,15 +81,19 @@ import {
   projectRecord,
 } from "../lib/fields-projection.ts";
 import {
+  ACCOUNT_REQUIRED_RESPONSE,
   CensusBodySchema,
   CensusCursorQuerySchema,
   CensusCursorResponseSchema,
   CensusResponseSchema,
+  CiCheckResultListResponseSchema,
   ClaimNextBodySchema,
   ClaimNextResponseSchema,
   ClaimPrBodySchema,
+  ClosingMessageBodySchema,
   CreateFindingBodySchema,
   ErrorSchema,
+  GateBodySchema,
   PatchPrBodySchema,
   PrEventsQuerySchema,
   PrEventsResponseSchema,
@@ -79,14 +102,27 @@ import {
   PrListQuerySchema,
   PrListResponseSchema,
   PullRequestSchema,
+  RecordReviewPassBodySchema,
+  ReviewPassKeyParamSchema,
+  ReviewPassListQuerySchema,
+  ReviewPassListResponseSchema,
+  ReviewPassSchema,
+  SetReviewPassGithubReviewIdBodySchema,
+  SkipBodySchema,
   UpdatePrBodySchema,
 } from "../openapi-schemas.ts";
 import {
   type CensusEntryInput,
+  type GetPullRequestOptions,
   MAX_CENSUS_ENTRIES,
   type PullRequestServiceLike,
+  type PullRequestUpdate,
+  type PullRequestWithLinkedDefects,
 } from "../pull-request-service.ts";
+import { reviewPassInputError } from "../review-pass.ts";
+import type { ReviewPassServiceLike } from "../review-pass-service.ts";
 import { isOrgRepo } from "../validate.ts";
+import { moveReasonCode } from "./reason-code-field.ts";
 
 // repos === null means admin token — bypass scope check; still enforce format.
 function validateRepo(repo: unknown, repos: string[] | null): void {
@@ -163,7 +199,19 @@ export const PR_FIELDS_SPEC: FieldsSpec = {
     "findings",
     "events",
   ],
-  derived: {},
+  // strictPerfect needs the outcome inputs plus the PR ref linkedDefects keys on.
+  derived: {
+    strictPerfect: [
+      "accountId",
+      "repo",
+      "prNumber",
+      "verdictOutcome",
+      "mergedAt",
+      "ciBaseRed",
+      "ciCheckedAt",
+      "humanChangeRequests",
+    ],
+  },
   always: ["id"],
   sortFields: ["createdAt", "id"],
   maxLimit: 1000,
@@ -177,7 +225,7 @@ const listRoute = createRoute({
   tags: ["PRs"],
   summary: "List pull requests",
   description:
-    "Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?fields=a,b` projects each record to exactly `id` plus the named fields (unknown field: 400; `limit` up to 1000 only with `fields`) — see the `fields` parameter; it composes with `?ready` and `?blocked` and leaves cursors unchanged. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is). `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all.",
+    "Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?fields=a,b` projects each record to exactly `id` plus the named fields (unknown field: 400; `limit` up to 1000 only with `fields`) — see the `fields` parameter; it composes with `?ready` and `?blocked` and leaves cursors unchanged. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is). `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all. Each unprojected record also carries the derived `mainGreen`, `held` and `strictPerfect`. Under `?fields=` only `strictPerfect` is available, and only when named (derived with the service clock; it is `true`, `false` or `null` for unknown); `mainGreen` and `held` are not returned; `coverageLinesDelta` is always `null` on a list - read `GET /prs/:id` for it.",
   request: {
     query: PrListQuerySchema,
   },
@@ -203,6 +251,7 @@ const claimRoute = createRoute({
     },
   },
   responses: {
+    ...ACCOUNT_REQUIRED_RESPONSE,
     200: {
       content: { "application/json": { schema: PullRequestSchema } },
       description: "Updated existing claim",
@@ -261,7 +310,7 @@ const getOneRoute = createRoute({
   tags: ["PRs"],
   summary: "Fetch a single pull request",
   description:
-    "Fetches a single PR record by its ID. Returns `404` if not found or out of the token's repo scope. Agent tokens with `repos: []` have zero access.",
+    "Fetches a single PR record by its ID. Returns `404` if not found or out of the token's repo scope. Agent tokens with `repos: []` have zero access. Also returns the derived outcome fields `mainGreen`, `held`, `strictPerfect` and `coverageLinesDelta` (the only read that computes the coverage delta, from the merge commit's snapshot and the latest earlier snapshot on the same branch).",
   request: {
     params: PrIdParamSchema,
   },
@@ -284,7 +333,7 @@ const updateRoute = createRoute({
   tags: ["PRs"],
   summary: "Update pull request fields",
   description:
-    "Writable fields: `staged`, `commitSha`, `reviewedCommitSha`, `agentId`, `state`, `mergedAt`, `reviewState`, `reviewedAt`, `phase`, `readyForReviewAt`, `readyForPatchAt`, `readyForMergeAt`, `blocked`, `blockedReason`, `blockedHeadSha` (string or null; null clears it, omitting leaves it unchanged; any other type returns `400`) — every other field is managed by a lifecycle endpoint instead. Returns `400` if no writable field is provided. Unlike the lifecycle endpoints, PATCH does not record a PullRequestEvent audit row; it's meant for late-stage corrections (e.g. force-setting `state=merged` after GitHub confirms it) that don't need transactional field-diff auditing. Setting `state` to `merged`/`closed`, or `reviewState` to `posted`/`approved`, clears the claim fields (`claimedBy`, `claimedAt`, `heartbeatAt`, `phase`) as a side effect so a completed PR isn't left held by a stale claim. Setting `reviewState=posted` together with `reviewedCommitSha` records the commit-level dedup marker the review phase's staged-review guard reads to decide whether re-review is needed.",
+    "Writable fields: `staged`, `commitSha`, `reviewedCommitSha`, `agentId`, `state`, `mergedAt`, `reviewState`, `reviewedAt`, `phase`, `readyForReviewAt`, `readyForPatchAt`, `readyForMergeAt`, `blocked`, `blockedReason`, `reasonCode` (optional string or null; the block reason code, stored as `blockedReasonCode`, wins over parsing `blockedReason` when the block opens; an unseeded code is stored as given; omit it and the code is parsed from the text), `blockedHeadSha` (string or null; null clears it, omitting leaves it unchanged; any other type returns `400`), `commitsAtOpen`, `commitsAtMerge` (non-negative integers; written only when supplied — a null or omitted value changes nothing, and a non-integer or negative value returns `400`), `humanReviewComments`, `humanChangeRequests`, `approvalsDismissed` (non-negative integers) and `humanFrictionRecordedAt` (ISO 8601 string) — accepted together or not at all: some-but-not-all of the four returns `400` and writes nothing — `ciResults` (optional array of CI workflow results, at most 200 per call: `{commitSha, workflowName, phase: pre_merge|post_merge, firstConclusion?, finalConclusion?, attemptCount, attemptConclusions?, classification?: infra-flake|real-failure, failedJobNames?}` — one stored result per account, repo, commit and workflow name, upserted so a resend changes nothing; the verdict is derived server-side; a null `finalConclusion` is a pending run; the same call sets `ciCheckedAt` and `ciBaseRed`, which stay unset/null while a post-merge run is pending) and `ciFinalize` (boolean; with `ciResults`, completes the PR even though a run is still pending) — every other field is managed by a lifecycle endpoint instead. Returns `400` if no writable field is provided. Unlike the lifecycle endpoints, PATCH does not record a PullRequestEvent audit row; it's meant for late-stage corrections (e.g. force-setting `state=merged` after GitHub confirms it) that don't need transactional field-diff auditing. Setting `state` to `merged`/`closed`, or `reviewState` to `posted`/`approved`, clears the claim fields (`claimedBy`, `claimedAt`, `heartbeatAt`, `phase`) as a side effect so a completed PR isn't left held by a stale claim. Setting `reviewState=posted` together with `reviewedCommitSha` records the commit-level dedup marker the review phase's staged-review guard reads to decide whether re-review is needed.",
   request: {
     params: PrIdParamSchema,
     body: {
@@ -412,9 +461,13 @@ const skipRoute = createRoute({
   tags: ["PRs"],
   summary: "Record a skip — increments skipCount, auto-blocks at threshold",
   description:
-    'Increments `skipCount` and updates `lastSkippedAt` to now. When `skipCount` crosses the threshold (3), auto-sets `blocked=true` and `blockedReason="Auto-blocked after {skipCount} consecutive skips (dispatched but found nothing to do)"`. Mirrors `POST /tasks/:id/skip`. Records field-level transitions as PullRequestEvent rows.',
+    'Increments `skipCount` and updates `lastSkippedAt` to now. Optional body `{ reason: string }` is stored as `lastSkipReason` (cleared when omitted) but does not affect the streak, which is a plain increment. When `skipCount` crosses the threshold (3), auto-sets `blocked=true` and `blockedReason="Auto-blocked after {skipCount} consecutive skips: {reason}"` when a reason was given, else `"Auto-blocked after {skipCount} consecutive skips (dispatched but found nothing to do)"`. Records field-level transitions as PullRequestEvent rows.',
   request: {
     params: PrIdParamSchema,
+    body: {
+      content: { "application/json": { schema: SkipBodySchema } },
+      required: false,
+    },
   },
   responses: {
     200: {
@@ -460,7 +513,7 @@ const unblockRoute = createRoute({
   summary:
     "Unblock a blocked PR — atomically resets blocked, blockedReason, blockedHeadSha, skip tracking and the CI-failure streak",
   description:
-    "Human-driven unblock via a single conditional update (`WHERE blocked=true`) that sets `blocked=false` and resets `blockedReason`, `blockedHeadSha`, `skipCount`, `lastSkippedAt`, `consecutiveCiFailureCount` and `lastCiFailureSignature` — regardless of which mechanism set the block (unlike `POST /:id/skip/reset`, which only clears skip-mechanism blocks and leaves the CI-failure streak untouched). Resetting the CI-failure streak counter and signature means the next `POST /:id/patch` starts a fresh streak instead of re-blocking. Returns `409` if the PR is not currently blocked (never a silent no-op). Records field-level transitions as PullRequestEvent rows.",
+    "Human-driven unblock via a single conditional update (`WHERE blocked=true`) that sets `blocked=false` and resets `blockedReason`, `blockedHeadSha`, `skipCount`, `lastSkippedAt`, `lastSkipReason`, `consecutiveCiFailureCount` and `lastCiFailureSignature` — regardless of which mechanism set the block (unlike `POST /:id/skip/reset`, which only clears skip-mechanism blocks and leaves the CI-failure streak untouched). Resetting the CI-failure streak counter and signature means the next `POST /:id/patch` starts a fresh streak instead of re-blocking. Also unblocks every blocked task linked to the PR (same repo, `pr` and account; all tasks of a bundle) in the same transaction, inferring each destination as `POST /tasks/{id}/unblock` does (a linked task of a PR closed without merging fails the whole call with `409`). Returns `409` only if neither the PR nor any linked task is blocked (never a silent no-op). Records field-level transitions as PullRequestEvent rows.",
   request: {
     params: PrIdParamSchema,
   },
@@ -514,6 +567,72 @@ const findingsRoute = createRoute({
   },
 });
 
+const gateRoute = createRoute({
+  method: "post",
+  path: "/:id/gate",
+  tags: ["PRs"],
+  summary:
+    "Record a required-dispatch gate outcome for a review run — report mode writes only an event; enforce mode also applies withdraw/block transitions",
+  description:
+    'Records one gate outcome `{ phase, outcome, missing, mode, reason?, runId?, statedReasons? }` for the PR as a `PullRequestEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates the PR in the same transaction, writing one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the PR (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears `blocked` only when the `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` sets `reviewState` to `pending` for a `review` phase, or `blocked=true` with `blockedReason` `gate: dev-task missing <types>` and `blockedAt` for a `dev-task` phase; a second consecutive `miss` sets `blocked=true` with a `blockedReason` naming the phase and missing types (no third automatic attempt). Concurrent gate calls on one PR serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token\'s agentId, or `system` for an admin token. Returns the PR record.',
+  request: {
+    params: PrIdParamSchema,
+    body: {
+      content: { "application/json": { schema: GateBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      content: { "application/json": { schema: PullRequestSchema } },
+      description:
+        "PR record (unchanged in report mode; updated in enforce mode)",
+    },
+    400: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description:
+        "Bad request — unknown phase/outcome/mode, or missing types inconsistent with the outcome",
+    },
+    404: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description:
+        "Not found — the PR does not exist, or its repo is outside the token's scope (indistinguishable by design)",
+    },
+  },
+});
+
+const closingMessageRoute = createRoute({
+  method: "post",
+  path: "/:id/closing-message",
+  tags: ["PRs"],
+  summary:
+    "Record a run's closing message as one PullRequestEvent — no other state changes",
+  description:
+    'Records the final message of a review or patch dispatch as one `PullRequestEvent` row with `field: "closingMessage"`, `method: "recordClosingMessage"` and `{ runId, phase?, message, statedReasons? }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the PR record unchanged.',
+  request: {
+    params: PrIdParamSchema,
+    body: {
+      content: { "application/json": { schema: ClosingMessageBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      content: { "application/json": { schema: PullRequestSchema } },
+      description: "PR record (unchanged)",
+    },
+    400: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description: "Bad request — invalid body",
+    },
+    404: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description:
+        "Not found — the PR does not exist, or its repo is outside the token's scope (indistinguishable by design)",
+    },
+  },
+});
+
 const eventsRoute = createRoute({
   method: "get",
   path: "/:id/events",
@@ -552,6 +671,7 @@ const censusRoute = createRoute({
     },
   },
   responses: {
+    ...ACCOUNT_REQUIRED_RESPONSE,
     200: {
       content: { "application/json": { schema: CensusResponseSchema } },
       description: "Upserted PR rows, one per input entry",
@@ -579,6 +699,7 @@ const censusCursorRoute = createRoute({
     query: CensusCursorQuerySchema,
   },
   responses: {
+    ...ACCOUNT_REQUIRED_RESPONSE,
     200: {
       content: { "application/json": { schema: CensusCursorResponseSchema } },
       description: "Census cursor",
@@ -594,10 +715,146 @@ const censusCursorRoute = createRoute({
   },
 });
 
+const listCiResultsRoute = createRoute({
+  method: "get",
+  path: "/:id/ci-results",
+  tags: ["PRs"],
+  summary: "List the CI workflow results recorded for a PR",
+  description:
+    "Returns `{ results }`: every workflow result written for the PR through `PATCH /prs/:id` `ciResults` (phase, first and final conclusion, attempt count, verdict, classification, failed job names), ordered by commit then workflow name. Not part of the public MCP tool surface.",
+  request: { params: PrIdParamSchema },
+  responses: {
+    200: {
+      content: {
+        "application/json": { schema: CiCheckResultListResponseSchema },
+      },
+      description: "The PR's CI results",
+    },
+    404: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description:
+        "Not found — the PR does not exist, or its repo is outside the token's scope (indistinguishable by design)",
+    },
+  },
+});
+
+const recordReviewPassRoute = createRoute({
+  method: "post",
+  path: "/:id/review-passes",
+  tags: ["PRs"],
+  summary:
+    "Record one review pass: an outcome row per reviewer and a row per finding, in one transaction",
+  description:
+    "Stores one review pass on the PR: one `ReviewerOutcome` row per entry in `outcomes` (reviewer type, model, and the `returnedCount` / `survivedCount` / `postedCount` counts, zero stored as zero) carrying the pass `verdict` and `totalFindings`, and one `ReviewFinding` row per entry in `findings` (the reviewers that raised it, `verification` of `verified`, `dropped` or `unverified`, `posted`, `file`, `line`, `title`, `commentId`). The pass is keyed by the PR plus `commitSha`, or `reviewCycle` when no commit is sent (one is required). The whole pass is written in one transaction: re-sending a pass replaces its rows and returns `200`; a new key returns `201`. Rows take the PR's account and repo. Does not touch the findings ledger (`POST /prs/:id/findings`). Not part of the public MCP tool surface. `400` on a malformed body, no key, no outcomes, a reviewer type listed twice, or a finding with no reviewers.",
+  request: {
+    params: PrIdParamSchema,
+    body: {
+      content: { "application/json": { schema: RecordReviewPassBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    201: {
+      content: { "application/json": { schema: ReviewPassSchema } },
+      description: "New pass recorded",
+    },
+    200: {
+      content: { "application/json": { schema: ReviewPassSchema } },
+      description: "Existing pass replaced",
+    },
+    400: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description: "Bad request — malformed or inconsistent pass",
+    },
+    404: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description:
+        "Not found — the PR does not exist, or its repo is outside the token's scope (indistinguishable by design)",
+    },
+  },
+});
+
+const listReviewPassesRoute = createRoute({
+  method: "get",
+  path: "/:id/review-passes",
+  tags: ["PRs"],
+  summary: "List a PR's recorded review passes, oldest first",
+  description:
+    "Returns `{ passes }`: each pass with its key, `verdict`, `totalFindings`, the per-reviewer `outcomes` and the `findings`. Optional `?commitSha=` or `?reviewCycle=` narrow to one pass. Not part of the public MCP tool surface.",
+  request: {
+    params: PrIdParamSchema,
+    query: ReviewPassListQuerySchema,
+  },
+  responses: {
+    200: {
+      content: {
+        "application/json": { schema: ReviewPassListResponseSchema },
+      },
+      description: "The PR's review passes",
+    },
+    400: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description: "Bad request — `reviewCycle` is not a non-negative integer",
+    },
+    404: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description:
+        "Not found — the PR does not exist, or its repo is outside the token's scope (indistinguishable by design)",
+    },
+  },
+});
+
+const setReviewPassGithubReviewIdRoute = createRoute({
+  method: "put",
+  path: "/:id/review-passes/:passKey/github-review-id",
+  tags: ["PRs"],
+  summary: "Set the posted GitHub review id on an existing review pass",
+  description:
+    "Sets `githubReviewId` on every outcome row of the pass identified by the PR and `passKey` (`commit:<sha>` or `cycle:<n>`, URL-encoded). The review pass is written before the review is posted, so the id is added by this second write. Accepts only the id. Idempotent: re-sending the same id changes nothing, and a different id for a pass that already has one is ignored (the stored id is returned). Returns the pass. Not part of the public MCP tool surface. `400` on a malformed body; `404` when the PR or the pass does not exist (nothing is written).",
+  request: {
+    params: ReviewPassKeyParamSchema,
+    body: {
+      content: {
+        "application/json": { schema: SetReviewPassGithubReviewIdBodySchema },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      content: { "application/json": { schema: ReviewPassSchema } },
+      description: "The pass, carrying its stored review id",
+    },
+    400: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description: "Bad request — malformed body",
+    },
+    404: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description:
+        "Not found — the PR or the pass does not exist, or the PR's repo is outside the token's scope",
+    },
+  },
+});
+
 // ─── Factory ──────────────────────────────────────────────────────────────────
+
+/** Default when no review-pass service is wired: every call fails loudly. */
+const unwiredReviewPassService: ReviewPassServiceLike = {
+  async record() {
+    throw new Error("review passes are not configured");
+  },
+  async list() {
+    throw new Error("review passes are not configured");
+  },
+  async setGithubReviewId() {
+    throw new Error("review passes are not configured");
+  },
+};
 
 export function createPrsRoutes(
   prService: PullRequestServiceLike,
+  reviewPassService: ReviewPassServiceLike = unwiredReviewPassService,
 ): OpenAPIHono<TaskStoreAuthEnv> {
   const app = new OpenAPIHono<TaskStoreAuthEnv>();
 
@@ -609,8 +866,9 @@ export function createPrsRoutes(
   // its resolved account; admin: only when narrowed via ?accountId=).
   async function loadScopedPr(
     c: Context<TaskStoreAuthEnv>,
-  ): Promise<PullRequest> {
-    const pr = await prService.get(c.req.param("id") ?? "");
+    opts?: GetPullRequestOptions,
+  ): Promise<PullRequestWithLinkedDefects> {
+    const pr = await prService.get(c.req.param("id") ?? "", opts);
     const repos = c.get("repos");
     const accountScope = resolveAccountScope(c);
     if (
@@ -638,6 +896,13 @@ export function createPrsRoutes(
     const ready = c.req.query("ready") === "true" ? true : undefined;
     const blocked = c.req.query("blocked") === "true" ? true : undefined;
     const sort = c.req.query("sort") === "desc" ? "desc" : undefined;
+    const ciCheckedRaw = c.req.query("ciChecked");
+    const ciChecked =
+      ciCheckedRaw === "true"
+        ? true
+        : ciCheckedRaw === "false"
+          ? false
+          : undefined;
     const originRaw = c.req.query("origin");
     const origin = originRaw
       ? (originRaw
@@ -659,6 +924,7 @@ export function createPrsRoutes(
       reviewState: c.req.query("reviewState"),
       staged,
       ready,
+      ciChecked,
       blocked,
       sort,
       origin,
@@ -669,6 +935,8 @@ export function createPrsRoutes(
           ? Number.parseInt(limitRaw, 10) || undefined
           : undefined,
       updatedSince: c.req.query("updatedSince"),
+      withLinkedDefects: true,
+      withOutcomeFields: true,
     });
     return c.json(
       {
@@ -678,8 +946,15 @@ export function createPrsRoutes(
               ...projectRecord(p, fields),
               // Derived (not a column) so it survives ?fields projection.
               ...("priority" in p ? { priority: p.priority } : {}),
+              // Derived too; only computable when both raw counts are projected.
+              ...(fields.requested.includes("commitsAtOpen") &&
+              fields.requested.includes("commitsAtMerge")
+                ? {
+                    commitsAfterOpen: withCommitsAfterOpen(p).commitsAfterOpen,
+                  }
+                : {}),
             }))
-          : result.prs,
+          : result.prs.map(withCommitsAfterOpen),
         nextCursor: result.nextCursor ?? null,
       },
       200,
@@ -761,7 +1036,7 @@ export function createPrsRoutes(
       boolOrUndefined(hasAutomatedLabel),
       boolOrUndefined(hasShipwrightLabel),
       // SSP-6.3: key/stamp the PR by the caller's account (agent token:
-      // resolved account; admin token: ?accountId= or 'default').
+      // resolved account; admin token: ?accountId=, else a 422).
       resolveWriteAccountId(c),
     );
 
@@ -911,8 +1186,12 @@ export function createPrsRoutes(
   // ─── Get one ───────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(getOneRoute, async (c): Promise<any> => {
-    const pr = await loadScopedPr(c);
-    return c.json(pr, 200);
+    const pr = await loadScopedPr(c, {
+      withLinkedDefects: true,
+      withOutcomeFields: true,
+      withCoverage: true,
+    });
+    return c.json(withCommitsAfterOpen(pr), 200);
   });
 
   // ─── Update ────────────────────────────────────────────────────────────────
@@ -950,13 +1229,22 @@ export function createPrsRoutes(
     "readyForMergeAt",
     "blocked",
     "blockedReason",
+    "blockedReasonCode",
     "blockedHeadSha",
+    // Quality recording 1.1: commit totals at open and at merge/close.
+    "commitsAtOpen",
+    "commitsAtMerge",
+    // Quality recording 6.3: human-friction counts and their recorded-at time.
+    ...HUMAN_FRICTION_FIELDS,
   ];
 
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(updateRoute, async (c): Promise<any> => {
     const body = await readJson(c);
     await loadScopedPr(c);
+    // Pipeline-friction 1.3: optional explicit block reason code; stored on the
+    // record as blockedReasonCode. Absent changes nothing (older plugins).
+    moveReasonCode(body);
 
     // Apply field allowlist — silently drop any fields not in the list
     const filtered: Partial<PullRequest> = {};
@@ -972,6 +1260,32 @@ export function createPrsRoutes(
     ) {
       throw new BadRequestError("blockedHeadSha must be a string or null");
     }
+    // A count is written only when actually supplied: null is "not supplied"
+    // (dropped, never stored), anything else must be a non-negative integer.
+    for (const key of ["commitsAtOpen", "commitsAtMerge"] as const) {
+      if (!(key in filtered)) continue;
+      const value = filtered[key] as unknown;
+      if (value === null || value === undefined) {
+        delete filtered[key];
+      } else if (!Number.isInteger(value) || (value as number) < 0) {
+        throw new BadRequestError(`${key} must be a non-negative integer`);
+      }
+    }
+    // Human friction: all four together or none (null is "not supplied").
+    const frictionError = humanFrictionInputError(body);
+    if (frictionError) throw new BadRequestError(frictionError);
+    for (const key of HUMAN_FRICTION_FIELDS) {
+      if (key in filtered && filtered[key] == null) delete filtered[key];
+    }
+    let ciUpdate: Pick<PullRequestUpdate, "ciResults" | "ciFinalize"> = {};
+    if (body.ciResults !== undefined) {
+      const error = ciResultsInputError(body.ciResults);
+      if (error) throw new BadRequestError(error);
+      ciUpdate = {
+        ciResults: body.ciResults as CiResultInput[],
+        ciFinalize: body.ciFinalize === true,
+      };
+    }
     if (
       "phase" in filtered &&
       filtered.phase !== null &&
@@ -981,12 +1295,15 @@ export function createPrsRoutes(
         `invalid phase: '${String(filtered.phase)}' (expected one of ${[...PR_PHASE_VALUES].join(", ")} or null)`,
       );
     }
-    if (Object.keys(filtered).length === 0) {
+    if (Object.keys(filtered).length === 0 && !ciUpdate.ciResults) {
       throw new BadRequestError("no updatable fields provided");
     }
 
-    const updated = await prService.update(c.req.param("id"), filtered);
-    return c.json(updated, 200);
+    const updated = await prService.update(c.req.param("id"), {
+      ...filtered,
+      ...ciUpdate,
+    });
+    return c.json(withCommitsAfterOpen(updated), 200);
   });
 
   // ─── Heartbeat ─────────────────────────────────────────────────────────────
@@ -1038,7 +1355,12 @@ export function createPrsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(skipRoute, async (c): Promise<any> => {
     await loadScopedPr(c);
-    const pr = await prService.recordSkip(c.req.param("id"));
+    const body = await readJson(c);
+    const reason =
+      typeof body.reason === "string" && body.reason !== ""
+        ? body.reason
+        : undefined;
+    const pr = await prService.recordSkip(c.req.param("id"), reason);
     return c.json(pr, 200);
   });
 
@@ -1108,6 +1430,33 @@ export function createPrsRoutes(
     return c.json(finding, 201);
   });
 
+  // ─── Gate ──────────────────────────────────────────────────────────────────
+  // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
+  app.openapi(gateRoute, async (c): Promise<any> => {
+    await loadScopedPr(c);
+    const input = c.req.valid("json");
+    const error = gateInputError(input);
+    if (error) throw new BadRequestError(error);
+    const pr = await prService.recordGate(
+      c.req.param("id"),
+      input,
+      c.get("agentId") ?? "system",
+    );
+    return c.json(pr, 200);
+  });
+
+  // ─── Closing message ───────────────────────────────────────────────────────
+  // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
+  app.openapi(closingMessageRoute, async (c): Promise<any> => {
+    await loadScopedPr(c);
+    const pr = await prService.recordClosingMessage(
+      c.req.param("id"),
+      c.req.valid("json"),
+      c.get("agentId") ?? "system",
+    );
+    return c.json(pr, 200);
+  });
+
   // ─── Events ────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(eventsRoute, async (c): Promise<any> => {
@@ -1133,6 +1482,59 @@ export function createPrsRoutes(
       },
       200,
     );
+  });
+
+  // ─── CI results ────────────────────────────────────────────────────────────
+  // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
+  app.openapi(listCiResultsRoute, async (c): Promise<any> => {
+    await loadScopedPr(c);
+    const results = await prService.listCiResults(c.req.param("id"));
+    return c.json({ results }, 200);
+  });
+
+  // ─── Review passes ─────────────────────────────────────────────────────────
+  // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
+  app.openapi(recordReviewPassRoute, async (c): Promise<any> => {
+    await loadScopedPr(c);
+    const input = c.req.valid("json");
+    const error = reviewPassInputError(input);
+    if (error) throw new BadRequestError(error);
+    const { pass, created } = await reviewPassService.record(
+      c.req.param("id"),
+      input,
+    );
+    return c.json(pass, created ? 201 : 200);
+  });
+
+  // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
+  app.openapi(listReviewPassesRoute, async (c): Promise<any> => {
+    await loadScopedPr(c);
+    const commitSha = c.req.query("commitSha") || undefined;
+    const cycleRaw = c.req.query("reviewCycle");
+    let reviewCycle: number | undefined;
+    if (cycleRaw !== undefined && cycleRaw !== "") {
+      reviewCycle = Number(cycleRaw);
+      if (!Number.isInteger(reviewCycle) || reviewCycle < 0) {
+        throw new BadRequestError("reviewCycle must be a non-negative integer");
+      }
+    }
+    const passes = await reviewPassService.list(c.req.param("id"), {
+      commitSha,
+      reviewCycle,
+    });
+    return c.json({ passes }, 200);
+  });
+
+  // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
+  app.openapi(setReviewPassGithubReviewIdRoute, async (c): Promise<any> => {
+    await loadScopedPr(c);
+    const { githubReviewId } = c.req.valid("json");
+    const pass = await reviewPassService.setGithubReviewId(
+      c.req.param("id"),
+      c.req.valid("param").passKey,
+      githubReviewId,
+    );
+    return c.json(pass, 200);
   });
 
   return app;

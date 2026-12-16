@@ -17,22 +17,30 @@
  *          and the first fire is the first slot after enabling;
  *        - re-enabled after a disabled stretch → slots from while it was
  *          disabled aren't replayed;
- *        - otherwise the last claimed slot, so after the admin was down (or
- *          the lookup App unconfigured) only the latest missed slot is fired.
+ *        - otherwise the last claimed slot, so after the admin was down only
+ *          the latest missed slot is fired.
  *      enabledAt is null only for rows predating it; updatedAt stands in.
  *   3. Due definitions are grouped by their accountId (CRS-2.2); each
- *      account's repos are listed ONCE per tick via the platform's lookup App
- *      (AdminPlatformServices.githubLookup.listRepositories(accountId)).
- *      `configured: false` → log and skip that account's definitions only,
- *      recording nothing. The listing is cache-backed and per-account
+ *      account's repos are resolved ONCE per tick by the shared resolver
+ *      (system-cron-repo-source.ts): the platform's lookup App listing
+ *      (AdminPlatformServices.githubLookup.listRepositories(accountId)) when
+ *      configured, otherwise the repos of the account's loop-enabled agents
+ *      (no lookup App needed; archived repos are not filtered in that mode,
+ *      'all' fires on every covered repo re-read each tick, 'selected' on the
+ *      saved list narrowed to covered repos). With the lookup App the listing
+ *      is cache-backed and per-account
  *      failures are tolerated: a never-synced lookup (syncing, no repos) or a
  *      rejected listing skips that account only (logged, nothing recorded);
  *      a stale snapshot is used with its age logged. A lookup problem never
  *      rejects the tick or blocks other accounts. Archived repos are
- *      dropped; an account with none left is skipped likewise.
- *      The tick status is 'fired' unless EVERY due definition was skipped by
- *      its account's listing (then skipped-unconfigured when all were
- *      unconfigured, else skipped-no-repos).
+ *      dropped. The listing is then narrowed to repos covered by a
+ *      loop-enabled agent in the same account (deps.coveredRepos, once per
+ *      account per tick); a coverage error is logged with the account id and
+ *      skips that account's definitions only. An empty narrowed set still
+ *      fires, claiming the slot with taskCount 0 so agents added later cause
+ *      no backlog.
+ *      The tick status is 'fired' unless EVERY due definition was skipped
+ *      (skipped-unconfigured).
  *   4. POST /system-crons/:id/fire {scheduledFor, repos} for that slot. The
  *      task-store claims each (id, scheduledFor) exactly once and rolls a
  *      failed fire back, so N admin replicas firing the same slot create one
@@ -46,7 +54,11 @@
  * can drive it against the real task-store app in-process.
  */
 
-import type { Clock } from "@app-vitals/agent-admin/clock";
+import type { Clock } from "@app-vitals/agent-admin/services";
+import {
+  CoverageResolutionError,
+  resolveAccountRepos,
+} from "./system-cron-repo-source.ts";
 import { dueSlots, parseCronSchedule } from "./system-cron-schedule.ts";
 
 export const SYSTEM_CRON_SCHEDULER_INTERVAL_MS = 60_000;
@@ -71,9 +83,10 @@ export interface SystemCronDefinitionView {
 export interface SystemCronStore {
   listEnabled(): Promise<SystemCronDefinitionView[]>;
   /** Max claimed slot (ISO), or null when the definition never fired. */
-  lastTrigger(id: string): Promise<string | null>;
+  lastTrigger(id: string, accountId: string): Promise<string | null>;
   fire(
     id: string,
+    accountId: string,
     scheduledFor: string,
     repos: string[],
   ): Promise<{ claimed: boolean; taskIds: string[] }>;
@@ -105,7 +118,7 @@ export interface SystemCronTickResult {
     | "busy"
     | "idle"
     | "skipped-unconfigured"
-    | "skipped-no-repos"
+    | "skipped-no-repos" // retained for callers; no longer produced
     | "fired";
   fired: SystemCronFire[];
   errors: { cronId: string; error: string }[];
@@ -113,7 +126,10 @@ export interface SystemCronTickResult {
 
 export interface SystemCronSchedulerDeps {
   store: SystemCronStore;
-  lookup: LookupRepositoryLister;
+  /** Optional: with no lookup App the account's agent-covered repos are used. */
+  lookup?: LookupRepositoryLister;
+  /** Repos covered by a loop-enabled agent in the account (2.2). */
+  coveredRepos: (accountId: string) => Promise<string[]>;
   clock?: Clock;
   log?: (message: string) => void;
   error?: (message: string, err?: unknown) => void;
@@ -184,14 +200,20 @@ export class SystemCronScheduler {
 
     const due: {
       id: string;
-      accountId: string | null;
+      accountId: string;
       slots: Date[];
       scope: Pick<SystemCronDefinitionView, "repoScope" | "repos">;
     }[] = [];
     for (const def of await this.deps.store.listEnabled()) {
+      if (!def.accountId) {
+        this.log(
+          `${P} ${def.id}: definition has no accountId; skipping (nothing called)`,
+        );
+        continue;
+      }
       try {
         const spec = parseCronSchedule(def.schedule);
-        const last = await this.deps.store.lastTrigger(def.id);
+        const last = await this.deps.store.lastTrigger(def.id, def.accountId);
         const slots = dueSlots(
           spec,
           def.timezone,
@@ -201,7 +223,7 @@ export class SystemCronScheduler {
         if (slots.length > 0) {
           due.push({
             id: def.id,
-            accountId: def.accountId ?? null,
+            accountId: def.accountId,
             slots,
             scope: { repoScope: def.repoScope, repos: def.repos },
           });
@@ -212,34 +234,42 @@ export class SystemCronScheduler {
     }
     if (due.length === 0) return { status: "idle", fired, errors };
 
-    // One listing per distinct account. A problem with one account's lookup
-    // is a skip for that account only; it never rejects the tick.
+    // One repo source per distinct account (system-cron-repo-source.ts): the
+    // lookup App's listing when configured, else the account's agent-covered
+    // repos. A problem with one account's lookup is a skip for that account
+    // only; it never rejects the tick.
     const listings = new Map<
-      string | null,
-      { unconfigured: true } | { repos: string[] }
+      string,
+      | { unconfigured: true }
+      | { coverageError: unknown }
+      | { repos: string[]; covered?: Set<string> }
     >();
     for (const { accountId } of due) {
       if (listings.has(accountId)) continue;
-      const label = accountId ?? "deployment-wide";
-      let listing: Awaited<
-        ReturnType<LookupRepositoryLister["listRepositories"]>
-      >;
+      const label = accountId;
+      let source: Awaited<ReturnType<typeof resolveAccountRepos>>;
       try {
-        listing = await this.deps.lookup.listRepositories(accountId);
+        source = await resolveAccountRepos(accountId, this.deps);
       } catch (err) {
+        if (err instanceof CoverageResolutionError) {
+          listings.set(accountId, { coverageError: err.original });
+          continue;
+        }
         this.log(
           `${P} account ${label}: lookup listing failed (${message(err)}); skipping its definition(s) (nothing recorded)`,
         );
         listings.set(accountId, { unconfigured: true });
         continue;
       }
-      if (!listing.configured) {
-        this.log(
-          `${P} account ${label}: lookup App not configured; skipping its definition(s) (nothing recorded)`,
-        );
-        listings.set(accountId, { unconfigured: true });
+      if (source.source === "agents") {
+        // No lookup App: every covered repo is the account's repo list.
+        listings.set(accountId, {
+          repos: source.repos,
+          covered: new Set(source.repos),
+        });
         continue;
       }
+      const listing = source.listing;
       if (listing.syncState === "syncing" && listing.repos.length === 0) {
         this.log(
           `${P} account ${label}: lookup has not synced yet; skipping its definition(s) (nothing recorded)`,
@@ -255,44 +285,48 @@ export class SystemCronScheduler {
       const repos = listing.repos
         .filter((r) => !r.archived)
         .map((r) => r.fullName);
-      if (repos.length === 0) {
-        this.log(
-          `${P} account ${label}: lookup App lists no unarchived repos; skipping its definition(s)`,
-        );
-      }
       listings.set(accountId, { repos });
     }
 
     let skippedUnconfigured = 0;
-    let skippedNoRepos = 0;
     for (const { id, accountId, slots, scope } of due) {
       const listing = listings.get(accountId);
       if (!listing || "unconfigured" in listing) {
         skippedUnconfigured++;
         continue;
       }
-      const allRepos = listing.repos;
-      if (allRepos.length === 0) {
-        skippedNoRepos++;
+      if ("coverageError" in listing) {
+        fail(id, `account ${accountId} coverage`, listing.coverageError);
         continue;
       }
-      const visible = new Set(allRepos);
-      // 'selected' → intersect with the listing so archived or
-      // no-longer-visible repos drop out; 'all' (or an older task-store
-      // response without repoScope) uses every unarchived repo.
+      // Narrow to repos a loop-enabled agent in this account covers. An empty
+      // result still claims the slot (taskCount 0), so agents added later
+      // cause no backlog.
+      let covered = listing.covered;
+      if (!covered) {
+        try {
+          covered = new Set(await this.deps.coveredRepos(accountId));
+        } catch (err) {
+          fail(id, `account ${accountId} coverage`, err);
+          continue;
+        }
+        listing.covered = covered;
+      }
+      const visible = new Set(listing.repos.filter((r) => covered.has(r)));
+      // 'selected' → intersect with the narrowed listing; 'all' (or an older
+      // task-store response without repoScope) uses every covered repo.
       const repos =
         scope.repoScope === "selected"
           ? (scope.repos ?? []).filter((r) => visible.has(r))
-          : allRepos;
-      if (repos.length === 0) {
-        this.log(
-          `${P} ${id}: none of its selected repos is visible and unarchived; skipping (nothing recorded)`,
-        );
-        continue;
-      }
+          : [...visible];
       const scheduledFor = slots[slots.length - 1].toISOString();
       try {
-        const res = await this.deps.store.fire(id, scheduledFor, repos);
+        const res = await this.deps.store.fire(
+          id,
+          accountId,
+          scheduledFor,
+          repos,
+        );
         fired.push({
           cronId: id,
           scheduledFor,
@@ -311,13 +345,8 @@ export class SystemCronScheduler {
         fail(id, `fire @ ${scheduledFor}`, err);
       }
     }
-    if (skippedUnconfigured + skippedNoRepos === due.length) {
-      return {
-        status:
-          skippedNoRepos === 0 ? "skipped-unconfigured" : "skipped-no-repos",
-        fired,
-        errors,
-      };
+    if (skippedUnconfigured === due.length) {
+      return { status: "skipped-unconfigured", fired, errors };
     }
     return { status: "fired", fired, errors };
   }
@@ -337,9 +366,9 @@ export interface HttpSystemCronStoreConfig {
 }
 
 /**
- * The task-store system-cron routes over HTTP, with the admin token and no
- * ?accountId= (every account's definitions; each fire's tasks inherit their
- * definition's account). Any non-2xx throws — including /fire's 409 for a
+ * The task-store system-cron routes over HTTP, with the admin token.
+ * last-trigger and fire carry the definition's ?accountId=; the listing stays
+ * deployment-wide (every account's definitions). Any non-2xx throws — including /fire's 409 for a
  * definition disabled mid-tick. A client-side timeout on /fire is safe: if
  * the task-store committed anyway, the next tick's last-trigger read sees it.
  */
@@ -369,18 +398,18 @@ export function createHttpSystemCronStore(
       );
       return body.systemCrons ?? [];
     },
-    async lastTrigger(id) {
+    async lastTrigger(id, accountId) {
       const body = await call<{ scheduledFor: string | null }>(
         `GET /system-crons/${id}/last-trigger`,
-        `${base}/${encodeURIComponent(id)}/last-trigger`,
+        `${base}/${encodeURIComponent(id)}/last-trigger?accountId=${encodeURIComponent(accountId)}`,
         { headers, signal: AbortSignal.timeout(READ_TIMEOUT_MS) },
       );
       return body.scheduledFor;
     },
-    async fire(id, scheduledFor, repos) {
+    async fire(id, accountId, scheduledFor, repos) {
       const body = await call<{ claimed: boolean; taskIds: string[] }>(
         `POST /system-crons/${id}/fire`,
-        `${base}/${encodeURIComponent(id)}/fire`,
+        `${base}/${encodeURIComponent(id)}/fire?accountId=${encodeURIComponent(accountId)}`,
         {
           method: "POST",
           headers: { ...headers, "Content-Type": "application/json" },

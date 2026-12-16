@@ -9,12 +9,9 @@
  */
 
 import { beforeAll, describe, expect, it } from "bun:test";
-import type { AdminExtensionContext } from "@app-vitals/agent-admin/admin-extension";
-import { createAdminUIApp } from "@app-vitals/agent-admin/admin-ui";
-import {
-  AGENT_ID,
-  makeSessionCookie,
-} from "@app-vitals/agent-admin/admin-ui.fixtures";
+import type { AdminExtensionContext } from "@app-vitals/agent-admin/boot";
+import { AGENT_ID, makeSessionCookie } from "@app-vitals/agent-admin/testing";
+import { createAdminUIApp } from "@app-vitals/agent-admin/ui";
 import { makeCodingMockDeps } from "./admin-ui-coding.fixtures.ts";
 import { codingAdminExtension } from "./coding-admin-extension.ts";
 

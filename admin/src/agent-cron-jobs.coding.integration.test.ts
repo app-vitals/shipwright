@@ -9,10 +9,12 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { AgentCronJobService } from "@app-vitals/agent-admin/agent-cron-jobs";
-import { SystemClock } from "@app-vitals/agent-admin/clock";
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
-import { createAdminPrismaClient } from "@app-vitals/agent-admin/prisma-client";
+import {
+  AgentCronJobService,
+  createAdminPrismaClient,
+  SystemClock,
+} from "@app-vitals/agent-admin/services";
 import { codingSpecialtyDefaults } from "./coding/coding-specialty-defaults.ts";
 
 const TEST_DB = process.env.DATABASE_URL_ADMIN_TEST;
@@ -29,7 +31,9 @@ async function createAgent(
   name: string,
   specialty: string,
 ): Promise<string> {
-  const agent = await prisma.agent.create({ data: { name, specialty } });
+  const agent = await prisma.agent.create({
+    data: { name, specialty, account: { create: { name: "Test Account" } } },
+  });
   return agent.id;
 }
 

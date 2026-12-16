@@ -5,7 +5,11 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { canonicalLogin, getOwnCanonicalLogin } from "./login-identity.ts";
+import {
+  canonicalLogin,
+  getOwnCanonicalLogin,
+  viewerQuery,
+} from "./login-identity.ts";
 
 describe("canonicalLogin", () => {
   test("maps the three observed bot forms to the same value", () => {
@@ -22,7 +26,7 @@ describe("canonicalLogin", () => {
 describe("getOwnCanonicalLogin", () => {
   test("resolves via GraphQL viewer and canonicalizes", () => {
     const calls: string[][] = [];
-    const login = getOwnCanonicalLogin((args) => {
+    const login = getOwnCanonicalLogin("acme/widgets", (args) => {
       calls.push(args);
       return JSON.stringify({ data: { viewer: { login: "My-Bot[bot]" } } });
     });
@@ -30,11 +34,14 @@ describe("getOwnCanonicalLogin", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]).toContain("graphql");
     expect(calls.flat().join(" ")).not.toContain("/user");
+    expect(calls[0].join(" ")).toContain(
+      'repository(owner: "acme", name: "widgets")',
+    );
   });
 
   test("throws when viewer has no login", () => {
-    expect(() => getOwnCanonicalLogin(() => JSON.stringify({ data: {} }))).toThrow(
-      "no login",
-    );
+    expect(() =>
+      getOwnCanonicalLogin("acme/widgets", () => JSON.stringify({ data: {} })),
+    ).toThrow("no login");
   });
 });

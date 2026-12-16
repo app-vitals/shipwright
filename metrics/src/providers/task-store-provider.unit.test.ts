@@ -1,23 +1,18 @@
 /**
  * metrics/src/providers/task-store-provider.unit.test.ts
- * Unit: pure feature-grouping logic in TaskStoreProvider — specifically the
- * task-originated groupPrsByPrefix() replacement exercised via the
- * featuresReviews() query kind.
- *
- * PTL-2.2: the grouping mechanism moved off the since-removed stored
- * `PullRequest.taskId` column (populated ~10% of the time, 0% in several
- * repos — silently dropping most PRs from the dashboard's feature/session
- * groupings; dropped outright in PTL-3.1) to originating from `task`
- * records (task.id-derived prefix + task.pr), then attaching each task's PR
- * by matching (repo, pr) against the fetched PR list. This also naturally
- * handles the bundle case: multiple tasks pointing at the same PR each
- * attach it to their own feature bucket.
+ * Unit: pure grouping/aggregation logic in TaskStoreProvider (merged PRs by
+ * repo, commit counts, shipped-status counts).
  */
 
 import { describe, expect, test } from "bun:test";
 import type { PrRecord, TaskRecord } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
-import { TaskStoreProvider } from "./task-store-provider.ts";
+import {
+  avgPositiveCycleHours,
+  hourBucket,
+  simplifyCategoryTotals,
+  TaskStoreProvider,
+} from "./task-store-provider.ts";
 import {
   RecordedAdminMetricsClient,
   RecordedTaskStoreClient,
@@ -42,12 +37,6 @@ const EMPTY_CRON_STATS = {
   byCronModel: [],
   byPhase: [],
 };
-const EMPTY_CHAT_STATS = {
-  totals: ZERO_AGG,
-  byAgent: [],
-  byModel: [],
-  daily: [],
-};
 
 function colIndex(t: { columns: string[] }, name: string): number {
   return t.columns.indexOf(name);
@@ -55,167 +44,9 @@ function colIndex(t: { columns: string[] }, name: string): number {
 
 function buildProvider(tasks: TaskRecord[], prs: PrRecord[]) {
   const taskStore = new RecordedTaskStoreClient(tasks, prs);
-  const admin = new RecordedAdminMetricsClient(
-    EMPTY_CRON_STATS,
-    EMPTY_CHAT_STATS,
-  );
+  const admin = new RecordedAdminMetricsClient(EMPTY_CRON_STATS);
   return new TaskStoreProvider(taskStore, admin, CLOCK);
 }
-
-describe("TaskStoreProvider.featuresReviews (unit) — task-originated grouping", () => {
-  test("a PR with no stored task link but a matching task.pr groups correctly", async () => {
-    const tasks: TaskRecord[] = [
-      {
-        id: "QS-1.1",
-        status: "merged",
-        repo: "org/repo",
-        pr: 42,
-        startedAt: "2026-06-02T08:00:00.000Z",
-        completedAt: "2026-06-02T12:00:00.000Z",
-        mergedAt: "2026-06-02T12:00:00.000Z",
-        createdAt: "2026-06-01T08:00:00.000Z",
-      },
-    ];
-    const prs: PrRecord[] = [
-      {
-        prNumber: 42,
-        repo: "org/repo",
-        reviewState: "approved",
-        mergedAt: "2026-06-02T12:00:00.000Z",
-      },
-    ];
-
-    const provider = buildProvider(tasks, prs);
-    const t = await provider.query({ kind: "featuresReviews", range: RANGE });
-
-    const row = t.results.find(
-      (r) => r[colIndex(t, "feature_prefix")] === "QS",
-    );
-    expect(row).toBeDefined();
-    expect(row?.[colIndex(t, "reviews_total")]).toBe(1);
-    expect(row?.[colIndex(t, "reviews_ship_it")]).toBe(1);
-  });
-
-  test("a bundle PR shared by 2 tasks with different prefixes appears in both groupings", async () => {
-    const tasks: TaskRecord[] = [
-      {
-        id: "AA-1.1",
-        status: "merged",
-        repo: "org/repo",
-        pr: 99,
-        startedAt: "2026-06-02T08:00:00.000Z",
-        completedAt: "2026-06-02T12:00:00.000Z",
-        mergedAt: "2026-06-02T12:00:00.000Z",
-        createdAt: "2026-06-01T08:00:00.000Z",
-      },
-      {
-        id: "BB-2.1",
-        status: "merged",
-        repo: "org/repo",
-        pr: 99,
-        startedAt: "2026-06-03T08:00:00.000Z",
-        completedAt: "2026-06-03T12:00:00.000Z",
-        mergedAt: "2026-06-03T12:00:00.000Z",
-        createdAt: "2026-06-02T08:00:00.000Z",
-      },
-    ];
-    const prs: PrRecord[] = [
-      {
-        prNumber: 99,
-        repo: "org/repo",
-        reviewState: "approved",
-        mergedAt: "2026-06-03T12:00:00.000Z",
-      },
-    ];
-
-    const provider = buildProvider(tasks, prs);
-    const t = await provider.query({ kind: "featuresReviews", range: RANGE });
-
-    const rowAA = t.results.find(
-      (r) => r[colIndex(t, "feature_prefix")] === "AA",
-    );
-    const rowBB = t.results.find(
-      (r) => r[colIndex(t, "feature_prefix")] === "BB",
-    );
-    expect(rowAA).toBeDefined();
-    expect(rowBB).toBeDefined();
-    expect(rowAA?.[colIndex(t, "reviews_total")]).toBe(1);
-    expect(rowBB?.[colIndex(t, "reviews_total")]).toBe(1);
-    expect(rowAA?.[colIndex(t, "reviews_ship_it")]).toBe(1);
-    expect(rowBB?.[colIndex(t, "reviews_ship_it")]).toBe(1);
-  });
-
-  test("a task with repo null and a matching pr groups against a non-null-repo PR record", async () => {
-    const tasks: TaskRecord[] = [
-      {
-        id: "EE-1.1",
-        status: "merged",
-        repo: null,
-        pr: 55,
-        startedAt: "2026-06-02T08:00:00.000Z",
-        completedAt: "2026-06-02T12:00:00.000Z",
-        mergedAt: "2026-06-02T12:00:00.000Z",
-        createdAt: "2026-06-01T08:00:00.000Z",
-      },
-    ];
-    const prs: PrRecord[] = [
-      {
-        prNumber: 55,
-        repo: "org/repo",
-        reviewState: "approved",
-        mergedAt: "2026-06-02T12:00:00.000Z",
-      },
-    ];
-
-    const provider = buildProvider(tasks, prs);
-    const t = await provider.query({ kind: "featuresReviews", range: RANGE });
-
-    const row = t.results.find(
-      (r) => r[colIndex(t, "feature_prefix")] === "EE",
-    );
-    expect(row).toBeDefined();
-    expect(row?.[colIndex(t, "reviews_total")]).toBe(1);
-    expect(row?.[colIndex(t, "reviews_ship_it")]).toBe(1);
-  });
-
-  test("a task with no matching PR (missing .pr or no matching record) contributes nothing, no crash", async () => {
-    const tasks: TaskRecord[] = [
-      {
-        id: "CC-1.1",
-        status: "merged",
-        repo: "org/repo",
-        // no .pr field at all
-        startedAt: "2026-06-02T08:00:00.000Z",
-        completedAt: "2026-06-02T12:00:00.000Z",
-        mergedAt: "2026-06-02T12:00:00.000Z",
-        createdAt: "2026-06-01T08:00:00.000Z",
-      },
-      {
-        id: "DD-1.1",
-        status: "merged",
-        repo: "org/repo",
-        pr: 7, // points at a PR number that doesn't exist in the fetched PR list
-        startedAt: "2026-06-03T08:00:00.000Z",
-        completedAt: "2026-06-03T12:00:00.000Z",
-        mergedAt: "2026-06-03T12:00:00.000Z",
-        createdAt: "2026-06-02T08:00:00.000Z",
-      },
-    ];
-    const prs: PrRecord[] = [];
-
-    const provider = buildProvider(tasks, prs);
-    const t = await provider.query({ kind: "featuresReviews", range: RANGE });
-
-    expect(
-      t.results.find((r) => r[colIndex(t, "feature_prefix")] === "CC"),
-    ).toBeUndefined();
-    expect(
-      t.results.find((r) => r[colIndex(t, "feature_prefix")] === "DD"),
-    ).toBeUndefined();
-  });
-});
-
-// ─── mergedPrsByRepo (POM-2.1) ─────────────────────────────────────────────
 
 describe("TaskStoreProvider.mergedPrsByRepo (unit) — repo × origin × bucket grouping", () => {
   const RANGE_WIDE = { from: "2026-05-25", to: "2026-06-15" } as const;
@@ -542,5 +373,119 @@ describe("TaskStoreProvider.summary (unit) — released counts as shipped (MPD-1
     const provider = buildProvider(tasks, []);
     const t = await provider.query({ kind: "summary", range: RANGE });
     expect(t.results[0][colIndex(t, "tasks_completed")]).toBe(2);
+  });
+});
+
+describe("avgPositiveCycleHours (unit) — the single cycle-time function", () => {
+  const base = {
+    createdAt: "2026-06-01T00:00:00.000Z",
+    status: "merged" as const,
+  };
+  const task = (id: string, start: string, end: string): TaskRecord => ({
+    ...base,
+    id,
+    startedAt: start,
+    completedAt: end,
+  });
+
+  test("averages start-to-merge hours", () => {
+    const tasks = [
+      task("A-1.1", "2026-06-02T08:00:00.000Z", "2026-06-02T10:00:00.000Z"),
+      task("A-1.2", "2026-06-03T08:00:00.000Z", "2026-06-03T12:00:00.000Z"),
+    ];
+    expect(avgPositiveCycleHours(tasks)).toBe(3);
+  });
+
+  test("ignores zero, negative and unstarted durations", () => {
+    const tasks = [
+      task("A-1.1", "2026-06-02T08:00:00.000Z", "2026-06-02T10:00:00.000Z"),
+      task("A-1.2", "2026-06-03T08:00:00.000Z", "2026-06-03T08:00:00.000Z"),
+      task("A-1.3", "2026-06-04T12:00:00.000Z", "2026-06-04T08:00:00.000Z"),
+      { ...base, id: "A-1.4" },
+    ];
+    expect(avgPositiveCycleHours(tasks)).toBe(2);
+  });
+
+  test("is null when no task has a positive duration", () => {
+    expect(avgPositiveCycleHours([])).toBeNull();
+  });
+
+  test("speed-row cycle time and feature-table hours column come from the same function", async () => {
+    const tasks = [
+      task("FT-1.1", "2026-06-02T08:00:00.000Z", "2026-06-02T10:00:00.000Z"),
+      task("FT-1.2", "2026-06-03T08:00:00.000Z", "2026-06-03T12:00:00.000Z"),
+      task("FT-1.3", "2026-06-04T08:00:00.000Z", "2026-06-04T08:00:00.000Z"),
+      task("FT-1.4", "2026-06-05T12:00:00.000Z", "2026-06-05T08:00:00.000Z"),
+    ];
+    const provider = buildProvider(tasks, []);
+    const summary = await provider.query({ kind: "summary", range: RANGE });
+    const features = await provider.query({
+      kind: "featuresTasks",
+      range: RANGE,
+    });
+    const speedRow =
+      summary.results[0][colIndex(summary, "avg_cycle_time_hours")];
+    const featureHours =
+      features.results[0][colIndex(features, "avg_actual_h")];
+    expect(speedRow).toBe(3);
+    expect(featureHours).toBe(speedRow);
+    expect(speedRow).toBe(avgPositiveCycleHours(tasks));
+  });
+});
+
+describe("simplifyCategoryTotals (unit)", () => {
+  test("category totals sum to the headline total", () => {
+    const tasks = [
+      {
+        id: "S-1.1",
+        status: "merged",
+        simplifyDry: 2,
+        simplifyDeadCode: 1,
+        simplifyNaming: 0,
+        simplifyComplexity: 3,
+        simplifyConsistency: 1,
+      },
+      {
+        id: "S-1.2",
+        status: "merged",
+        simplifyDry: null,
+        simplifyDeadCode: 4,
+      },
+    ] as TaskRecord[];
+    const t = simplifyCategoryTotals(tasks);
+    expect(t).toEqual({
+      dry: 2,
+      deadCode: 5,
+      naming: 0,
+      complexity: 3,
+      consistency: 1,
+      total: 11,
+    });
+    expect(t.dry + t.deadCode + t.naming + t.complexity + t.consistency).toBe(
+      t.total,
+    );
+  });
+});
+
+describe("hourBucket", () => {
+  test("formats the dashboard-timezone wall-clock hour", () => {
+    // June: Pacific daylight time (UTC-7).
+    expect(hourBucket("2026-06-02T08:30:00.000Z")).toBe("2026-06-02T01:00");
+  });
+
+  test("rolls back across the date boundary", () => {
+    expect(hourBucket("2026-06-02T03:00:00.000Z")).toBe("2026-06-01T20:00");
+  });
+
+  test("uses standard time in winter", () => {
+    expect(hourBucket("2026-01-15T08:00:00.000Z")).toBe("2026-01-15T00:00");
+  });
+
+  test("midnight renders as 00, not 24", () => {
+    expect(hourBucket("2026-06-02T07:00:00.000Z")).toBe("2026-06-02T00:00");
+  });
+
+  test("unparseable timestamp matches dayBucket's fallback", () => {
+    expect(hourBucket("nope")).toBe("Invalid Date");
   });
 });

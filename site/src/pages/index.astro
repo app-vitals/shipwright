@@ -124,7 +124,7 @@ const METRICS_WINDOW_LABEL = "last 7 days";
 type ProofSummary = {
   tasksCompleted: number;
   avgCycleTimeHours: number | null;
-  reviewShipItRate: number | null;
+  cleanFirstReviewRate: number | null;
   shipwrightPrsMerged: number | null;
 };
 type ProofTrendPoint = { period: string; tasksCompleted: number };
@@ -133,7 +133,7 @@ type ProofTrendPoint = { period: string; tasksCompleted: number };
 const summaryFallback: ProofSummary = {
   tasksCompleted: 86,
   avgCycleTimeHours: 2.617,
-  reviewShipItRate: 65.31,
+  cleanFirstReviewRate: 65.31,
   shipwrightPrsMerged: 80,
 };
 const trendsFallback: ProofTrendPoint[] = [
@@ -221,9 +221,9 @@ const metricStats = [
     note: "task → shipped",
   },
   {
-    value: fmtPct(summary.reviewShipItRate),
-    label: "Review ship-it rate",
-    note: "approved on first review",
+    value: fmtPct(summary.cleanFirstReviewRate ?? null),
+    label: "Clean first review",
+    note: "merged with no patch cycle",
   },
   {
     value: fmtInt(summary.shipwrightPrsMerged),
@@ -674,7 +674,7 @@ const differentiators = [
       class="mt-10 overflow-hidden rounded-xl"
       style="background: var(--sw-color-bg-raised); border: 1px solid var(--sw-color-border-muted);"
       role="img"
-      aria-label="Live Shipwright metrics for this repo: tasks shipped, cycle time, review ship-it rate, Shipwright PRs merged, and a per-day throughput chart."
+      aria-label="Live Shipwright metrics for this repo: tasks shipped, cycle time, clean first review, Shipwright PRs merged, and a per-day throughput chart."
     >
       <!-- Window chrome -->
       <div

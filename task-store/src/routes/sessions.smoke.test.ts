@@ -16,9 +16,11 @@
 
 import { describe, expect, it } from "bun:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { createStandaloneAccountLookup } from "../account-lookup.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
 import {
+  AccountChoiceRequiredError,
   ApiError,
   ConflictError,
   ForbiddenError,
@@ -160,6 +162,15 @@ function fakeSessionService(records: FakeSessionRecord[]): SessionServiceLike {
       return { sessions: paged, total, limit };
     },
 
+    // Mirrors SessionService.accountsForSlug: the accounts holding the slug
+    // (case-insensitive) — admin single-session routes resolve through it.
+    async accountsForSlug(slug: string): Promise<string[]> {
+      return records
+        .filter((r) => r.slug.toLowerCase() === slug.toLowerCase())
+        .map((r) => r.accountId)
+        .sort();
+    },
+
     async get(
       slug: string,
       agentScope?: { agentId: string; repos: string[] },
@@ -183,18 +194,8 @@ function fakeSessionService(records: FakeSessionRecord[]): SessionServiceLike {
         (r) => r.slug === slug && r.accountId === accountId,
       );
       if (!record) throw new NotFoundError("session not found");
-      if ("title" in patch) record.title = patch.title ?? null;
       if ("owner" in patch) record.owner = patch.owner ?? null;
       if ("homeRepo" in patch) record.homeRepo = patch.homeRepo ?? null;
-      if (patch.archived === true) {
-        record.archivedAt = new Date("2026-02-01T00:00:00.000Z");
-        record.archivedBy = actor;
-        record.archived = true;
-      } else if (patch.archived === false) {
-        record.archivedAt = null;
-        record.archivedBy = null;
-        record.archived = false;
-      }
       return toItem(record);
     },
 
@@ -364,7 +365,12 @@ function makeParent(
   });
   parent.onError((err, c) => {
     if (err instanceof ApiError) {
-      const details = err instanceof ConflictError ? err.details : undefined;
+      // Mirrors app.ts: conflict and account-choice errors carry details.
+      const details =
+        err instanceof ConflictError ||
+        err instanceof AccountChoiceRequiredError
+          ? err.details
+          : undefined;
       return c.json({ ...details, error: err.message }, err.statusCode as 400);
     }
     return c.json({ error: "internal error" }, 500);
@@ -693,70 +699,51 @@ describe("GET /sessions/:slug (smoke)", () => {
 });
 
 describe("PATCH /sessions/:slug (smoke)", () => {
-  it("admin token, {archived: true} returns 200 and reflects archived state", async () => {
+  it.each([
+    ["title string", { title: "x" }],
+    ["title null", { title: null }],
+    ["archived true", { archived: true }],
+    ["archived false", { archived: false }],
+  ])(
+    "admin token, %s returns 400 (no longer supported) and writes nothing",
+    async (_name, payload) => {
+      const records = [makeRecord({ slug: "p-1", title: "keep" })];
+      const parent = makeAdminParent(makeApp(records));
+      const res = await parent.request("/p-1", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      expect(res.status).toBe(400);
+      const body = (await res.json()) as { error: string };
+      expect(body.error).toMatch(/no longer supported/);
+      expect(records[0]?.title).toBe("keep");
+      expect(records[0]?.archived).toBe(false);
+    },
+  );
+
+  it("title/archived are rejected even alongside valid owner/homeRepo", async () => {
     const parent = makeAdminParent(makeApp());
     const res = await parent.request("/active-1", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ archived: true }),
+      body: JSON.stringify({ owner: "a@example.com", archived: true }),
     });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as SessionListItem;
-    expect(body.archived).toBe(true);
-    expect(body.archivedBy).toBe("admin");
-    expect(body.archivedAt).not.toBeNull();
-  });
-
-  it("admin token, {archived: false} returns 200 and clears archive fields", async () => {
-    const parent = makeAdminParent(makeApp());
-    const res = await parent.request("/archived-1", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ archived: false }),
-    });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as SessionListItem;
-    expect(body.archived).toBe(false);
-    expect(body.archivedBy).toBeNull();
-    expect(body.archivedAt).toBeNull();
-  });
-
-  it("admin token, {title: 'x'} returns 200 with title updated", async () => {
-    const parent = makeAdminParent(makeApp());
-    const res = await parent.request("/active-1", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: "x" }),
-    });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as SessionListItem;
-    expect(body.title).toBe("x");
-  });
-
-  it("admin token, {title: null} returns 200 with title cleared", async () => {
-    const parent = makeAdminParent(makeApp());
-    const res = await parent.request("/active-2", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: null }),
-    });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as SessionListItem;
-    expect(body.title).toBeNull();
+    expect(res.status).toBe(400);
   });
 
   // The full agent write-scope matrix (real DB) lives in
   // sessions.write-scope.integration.test.ts; these cover the route wiring.
-  it("agent-scoped token with the session's repo in scope can patch and is recorded as the actor", async () => {
+  it("agent-scoped token with the session's repo in scope can patch homeRepo", async () => {
     const parent = makeAgentParent(makeApp(), "agent-1", ["org/a"]);
     const res = await parent.request("/active-1", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ archived: true }),
+      body: JSON.stringify({ homeRepo: "org/a" }),
     });
     expect(res.status).toBe(200);
     const body = (await res.json()) as SessionListItem;
-    expect(body.archivedBy).toBe("agent-1");
+    expect(body.homeRepo).toBe("org/a");
   });
 
   it("agent-scoped token receives 404 for a nonexistent slug", async () => {
@@ -764,7 +751,7 @@ describe("PATCH /sessions/:slug (smoke)", () => {
     const res = await parent.request("/does-not-exist", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ archived: true }),
+      body: JSON.stringify({ homeRepo: "org/a" }),
     });
     expect(res.status).toBe(404);
   });
@@ -774,7 +761,7 @@ describe("PATCH /sessions/:slug (smoke)", () => {
     const res = await parent.request("/does-not-exist", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ archived: true }),
+      body: JSON.stringify({ homeRepo: "org/a" }),
     });
     expect(res.status).toBe(404);
   });
@@ -841,10 +828,30 @@ describe("/sessions account scoping (smoke, SSP-6.7)", () => {
     expect(body.title).toBe("A");
   });
 
-  it("GET /:slug with admin token and no ?accountId resolves the default account (unchanged behavior)", async () => {
+  it("GET /:slug with admin token and no ?accountId resolves the one account holding the slug; several is a 422", async () => {
     const parent = makeAdminParent(makeApp(accountFixtures()));
     expect((await parent.request("/legacy")).status).toBe(200);
-    expect((await parent.request("/shared")).status).toBe(404);
+    expect((await parent.request("/missing")).status).toBe(404);
+    const shared = await parent.request("/shared");
+    expect(shared.status).toBe(422);
+    expect(
+      ((await shared.json()) as { accountIds: string[] }).accountIds,
+    ).toEqual(["acct-a", "acct-b"]);
+  });
+
+  it("GET /:slug with admin token, no ?accountId and no slug lookup is a 422 naming accountId (never the default account)", async () => {
+    const { accountsForSlug: _omit, ...service } = fakeSessionService(
+      accountFixtures(),
+    );
+    const parent = makeAdminParent(createSessionsRoutes(service));
+    const res = await parent.request("/legacy");
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string; reason: string };
+    expect(body.error).toContain("accountId");
+    expect(body.reason).toBe("account_required");
+    expect((await parent.request("/legacy?accountId=default")).status).toBe(
+      200,
+    );
   });
 
   it("GET /:slug for an agent token resolves within its own account only", async () => {
@@ -865,28 +872,31 @@ describe("/sessions account scoping (smoke, SSP-6.7)", () => {
     const res = await parent.request("/shared?accountId=acct-b", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ archived: true, title: "B renamed" }),
+      body: JSON.stringify({ homeRepo: "org/b-home" }),
     });
     expect(res.status).toBe(200);
     const body = (await res.json()) as SessionListItem;
     expect(body.accountId).toBe("acct-b");
-    expect(body.title).toBe("B renamed");
+    expect(body.homeRepo).toBe("org/b-home");
 
     const a = records.find(
       (r) => r.slug === "shared" && r.accountId === "acct-a",
     );
-    expect(a?.title).toBe("A");
-    expect(a?.archived).toBe(false);
+    expect(a?.homeRepo).not.toBe("org/b-home");
   });
 
-  it("PATCH /:slug with admin token and no ?accountId targets the default account", async () => {
-    const parent = makeAdminParent(makeApp(accountFixtures()));
+  it("PATCH /:slug with admin token and no ?accountId on a slug in several accounts is a 422 and writes nothing", async () => {
+    const records = accountFixtures();
+    const parent = makeAdminParent(makeApp(records));
     const res = await parent.request("/shared", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ archived: true }),
+      body: JSON.stringify({ homeRepo: "org/x" }),
     });
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(422);
+    expect(
+      records.filter((r) => r.slug === "shared").map((r) => r.homeRepo),
+    ).not.toContain("org/x");
   });
 });
 
@@ -1128,7 +1138,9 @@ describe("POST /sessions/:slug/plan new-slug validation (smoke)", () => {
     };
     // biome-ignore lint/suspicious/noExplicitAny: minimal prisma double
     const planner = new SessionPlanService(prisma as any, {} as any, {} as any);
-    const app = createSessionsRoutes(fakeSessionService([]), planner);
+    const app = createSessionsRoutes(fakeSessionService([]), planner, {
+      accountLookup: createStandaloneAccountLookup("default"),
+    });
     const parent = makeAdminParent(app);
     parent.onError((err, c) => {
       if (err instanceof ApiError) {
@@ -1186,7 +1198,9 @@ describe("POST /sessions/:slug/plan request/response shapes (smoke)", () => {
       },
     };
     // biome-ignore lint/suspicious/noExplicitAny: minimal planner double
-    const app = createSessionsRoutes(fakeSessionService([]), planner as any);
+    const app = createSessionsRoutes(fakeSessionService([]), planner as any, {
+      accountLookup: createStandaloneAccountLookup("default"),
+    });
     const parent = makeAdminParent(app);
     parent.onError((err, c) => {
       if (err instanceof ApiError) {
@@ -1233,6 +1247,34 @@ describe("POST /sessions/:slug/plan request/response shapes (smoke)", () => {
     });
   });
 
+  it("forwards the plan's pluginVersion/model/ranBy stamp to the planner", async () => {
+    const { app, inputs } = recordingApp();
+    const stamp = {
+      pluginVersion: "1.2.3",
+      model: "m",
+      ranBy: "agent_with_person",
+    };
+    const res = await app.request("/s/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        plan: { repo: "org/home", path: "planning/s/PLAN.md", ...stamp },
+        tasks: [],
+      }),
+    });
+    expect(res.status).toBe(200);
+    expect((inputs[0] as { plan: object }).plan).toMatchObject(stamp);
+  });
+
+  it("an unknown plan ranBy is 400", async () => {
+    const { app, inputs } = recordingApp();
+    const res = await post(app, {
+      plan: { repo: "org/home", path: "planning/s/PLAN.md", ranBy: "robot" },
+    });
+    expect(res.status).toBe(400);
+    expect(inputs).toHaveLength(0);
+  });
+
   it("a malformed closes is 400", async () => {
     const { app, inputs } = recordingApp();
     const res = await post(app, { closes: { taskId: 3 } });
@@ -1269,6 +1311,89 @@ describe("session documents derived fields (smoke)", () => {
     expect(body.documents.map((d) => [d.id, d.prState, d.planned])).toEqual([
       ["d1", "merged", true],
       ["d2", null, null],
+    ]);
+  });
+});
+
+describe("POST /sessions/:slug/plan one-spec default link (smoke)", () => {
+  function linkApp(specCount: number) {
+    const bulked: Record<string, unknown>[][] = [];
+    const tx = {
+      session: {
+        findFirst: async () => ({ slug: "s" }),
+        createMany: async () => ({ count: 1 }),
+        updateMany: async () => ({ count: 1 }),
+      },
+      planDocument: {
+        findUnique: async ({
+          where,
+        }: {
+          where: { accountId_session_kind_number: { number: number } };
+        }) => ({ id: `spec-${where.accountId_session_kind_number.number}` }),
+      },
+    };
+    const prisma = {
+      $transaction: async (fn: (t: unknown) => unknown) => fn(tx),
+    };
+    const taskService = {
+      async bulk(rows: Record<string, unknown>[]) {
+        bulked.push(rows);
+        return { inserted: rows.length };
+      },
+    };
+    const docs = { register: async () => ({ id: "plan-doc" }) };
+    const planner = new SessionPlanService(
+      // biome-ignore lint/suspicious/noExplicitAny: minimal doubles
+      prisma as any,
+      // biome-ignore lint/suspicious/noExplicitAny: minimal doubles
+      taskService as any,
+      // biome-ignore lint/suspicious/noExplicitAny: minimal doubles
+      docs as any,
+    );
+    const app = createSessionsRoutes(fakeSessionService([]), planner, {
+      accountLookup: createStandaloneAccountLookup("default"),
+    });
+    const specs = Array.from({ length: specCount }, (_, i) => i + 1);
+    const post = (tasks: unknown[]) =>
+      makeAdminParent(app).request("/s/plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          plan: { repo: "org/home", path: "p.md" },
+          tasks,
+          specs,
+        }),
+      });
+    return { bulked, post };
+  }
+
+  const t = (id: string, extra = {}) => ({
+    id,
+    title: id,
+    status: "pending",
+    repo: "org/a",
+    ...extra,
+  });
+
+  it("links unnamed tasks to the only listed spec", async () => {
+    const { bulked, post } = linkApp(1);
+    const res = await post([t("A-1"), t("A-2", { specDocumentId: "x" })]);
+    expect(res.status).toBe(200);
+    expect(bulked[0].map((r) => r.specDocumentId)).toEqual(["spec-1", "x"]);
+  });
+
+  it("leaves unnamed tasks unlinked with several specs", async () => {
+    const { bulked, post } = linkApp(2);
+    const res = await post([
+      t("A-1", { specNumber: 1 }),
+      t("A-2", { specNumber: 2 }),
+      t("A-3"),
+    ]);
+    expect(res.status).toBe(200);
+    expect(bulked[0].map((r) => r.specDocumentId)).toEqual([
+      "spec-1",
+      "spec-2",
+      undefined,
     ]);
   });
 });

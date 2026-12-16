@@ -9,7 +9,9 @@
  * the migration come out as 'default', and that it is purely additive. This
  * test reverts the migration's effects via raw SQL, seeds pre-migration rows,
  * runs the exact SQL shipped in migration.sql (read off disk), then asserts
- * through raw queries and the Prisma client.
+ * through raw queries and the Prisma client. The later
+ * 20261209000000_drop_account_id_defaults migration removes the default again;
+ * afterEach re-applies it so sibling suites see the current shape.
  *
  * Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST to be set; skips otherwise.
  */
@@ -37,12 +39,22 @@ const MIGRATION_SQL_PATH = join(
 
 const TABLES = ["Task", "PullRequest", "Session", "VerificationCheck"] as const;
 
+/** account-consistency-7.3: the later migration that drops the default this one adds. */
+const DROP_DEFAULTS_SQL_PATH = join(
+  import.meta.dir,
+  "..",
+  "prisma",
+  "migrations",
+  "20261209000000_drop_account_id_defaults",
+  "migration.sql",
+);
+
 function makePrisma(): PrismaClient {
   return createPrismaClient(TEST_DB as string);
 }
 
-function migrationStatements(): string[] {
-  return readFileSync(MIGRATION_SQL_PATH, "utf8")
+function migrationStatements(path: string = MIGRATION_SQL_PATH): string[] {
+  return readFileSync(path, "utf8")
     .split(";")
     .map((statement) =>
       statement
@@ -103,6 +115,10 @@ describeOrSkip("add accountId migration (integration)", () => {
     await clear(prisma);
     await revert(prisma);
     await runMigration(prisma);
+    // The re-run puts DEFAULT 'default' back; 7.3 removed it again.
+    for (const statement of migrationStatements(DROP_DEFAULTS_SQL_PATH)) {
+      await prisma.$executeRawUnsafe(statement);
+    }
     await prisma.$disconnect();
   });
 
@@ -162,7 +178,7 @@ describeOrSkip("add accountId migration (integration)", () => {
     ).rejects.toThrow();
   });
 
-  it("enforces the new unique keys and exposes accountId through the client", async () => {
+  it("enforces the new unique keys", async () => {
     await runMigration(prisma);
 
     const indexes = await prisma.$queryRawUnsafe<Array<{ indexname: string }>>(
@@ -174,17 +190,20 @@ describeOrSkip("add accountId migration (integration)", () => {
       "PullRequest_accountId_repo_prNumber_key",
       "Session_accountId_slug_key",
     ]);
-
-    const task = await prisma.task.create({
-      data: { id: "t-new", title: "new", status: "pending", repo: "a/b" },
-    });
-    expect(task.accountId).toBe(DEFAULT_ACCOUNT_ID);
+    // The client-side default this test used to assert is gone: 7.3 dropped
+    // the column default (drop-account-id-defaults-migration test).
   });
 
   it("clear() removes Task rows even when TaskEvent rows reference them", async () => {
     await runMigration(prisma);
     await prisma.task.create({
-      data: { id: "t-evt", title: "evt", status: "pending", repo: "a/b" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "t-evt",
+        title: "evt",
+        status: "pending",
+        repo: "a/b",
+      },
     });
     await prisma.taskEvent.create({
       data: {

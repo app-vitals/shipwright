@@ -257,6 +257,24 @@ describe("scoreRepo", () => {
   });
 });
 
+describe("taskStoreClients.systemCrons", () => {
+  test("list sends accountId when configured", async () => {
+    const urls: string[] = [];
+    const fetchFn = (async (u: string) => {
+      urls.push(String(u));
+      return new Response(JSON.stringify({ systemCrons: [] }));
+    }) as unknown as typeof fetch;
+    const { systemCrons } = taskStoreClients({
+      fetchFn,
+      baseUrl: "http://store",
+      token: "t",
+      accountId: "acct-1",
+    });
+    await systemCrons.list();
+    expect(urls).toEqual(["http://store/system-crons?accountId=acct-1"]);
+  });
+});
+
 describe("taskStoreClients.listCronTasks", () => {
   test("asks for open tasks only and follows nextCursor across pages", async () => {
     const pages: Record<

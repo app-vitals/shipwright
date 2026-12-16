@@ -28,6 +28,8 @@ describe("renderHelpTip", () => {
 describe("cron settings and agent card entries (admin-ui-tooltips-8.1)", () => {
   test("every new id renders a tooltip", () => {
     for (const id of [
+      "cron-built-in",
+      "cron-custom",
       "cron-schedule",
       "cron-scope",
       "cron-repositories",

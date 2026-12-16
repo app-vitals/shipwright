@@ -59,7 +59,7 @@ const PUBLIC_ROUTES: PublicRoute[] = [
   ),
   pub(
     "GET",
-    "/admin/agents/:id/:section{general|automation|configuration|access|extensions}",
+    "/admin/agents/:id/:section{general|automation|environment|integrations|access|policy}",
     "requires a session; the sweep's placeholder segment does not match the section constraint, so it answers 404",
   ),
   pub("GET", "/public/tasks", "read-only public task board, repo-scoped"),
@@ -74,7 +74,6 @@ function makeApp(): SweepApp {
       agentPhaseMethodologyService: unreachable(),
       agentWorkQueueService: unreachable(),
       devTaskAdherenceService: unreachable(),
-      sessionFollowService: unreachable(),
       agentTokenService: { validate: async () => null } as never,
       agentMemberService: unreachable(),
       sessionSecret: "s".repeat(32),
@@ -92,5 +91,22 @@ describe("admin route authentication sweep", () => {
       publicRoutes: PUBLIC_ROUTES,
       loginPath: "/admin/login",
     });
+  });
+
+  it("GET /admin/version is swept and is not on the public list", () => {
+    const registered = makeApp().routes.map((r) => `${r.method} ${r.path}`);
+    expect(registered).toContain("GET /admin/version");
+    expect(PUBLIC_ROUTES.map((r) => r.path)).not.toContain("/admin/version");
+  });
+
+  it("the removed session-follow routes are not registered", () => {
+    const registered = makeApp().routes.map((r) => `${r.method} ${r.path}`);
+    expect(
+      registered.filter((r) =>
+        /session-follows|settings\/notifications|sessions\/:slug\/(un)?follow/.test(
+          r,
+        ),
+      ),
+    ).toEqual([]);
   });
 });

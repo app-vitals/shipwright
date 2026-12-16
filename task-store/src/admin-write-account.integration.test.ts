@@ -412,7 +412,7 @@ describeOrSkip("admin-created work account choice (integration)", () => {
     const res = await send(
       appWith(lookup),
       "POST",
-      "/system-crons/audit/fire",
+      `/system-crons/audit/fire?accountId=${ACME_B}`,
       {
         scheduledFor: "2026-11-20T09:00:00Z",
         repos: [REPO_A],

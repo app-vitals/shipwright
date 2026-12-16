@@ -77,6 +77,55 @@ import type { GeneratedTool } from "./generated-tools.ts";
  * they are write ops in the same "outside the agreed edit surface" category
  * as `sessions_update` / `prs_census` — document registration is driven by
  * the planning skills over HTTP, not by ad hoc MCP callers.
+ *
+ * pipeline-friction-3.1 added `GET /block-episodes` and
+ * `GET /block-episodes/summary` (block-episode list and summary reads); both
+ * are excluded, so regenerating the tool set never exposes them.
+ *
+ * quality-recording-2.1 added `POST /prs/{id}/review-passes` (record one
+ * review pass: per-reviewer outcomes and per-finding rows) and its read,
+ * `GET /prs/{id}/review-passes`. Both derive the same tool name,
+ * `prs_review_passes`, which is excluded: the write is recorded by the
+ * review command, not by ad hoc MCP callers, and the read is a quality
+ * record kept off the public surface with it.
+ *
+ * quality-recording-6.1 added `PUT /prs/{id}/review-passes/{passKey}/github-review-id`
+ * (set the posted review id on a pass). Its derived tool name,
+ * `prs_github_review_id`, is excluded: the review command writes it after
+ * posting, not ad hoc MCP callers.
+ *
+ * pipeline-friction-2.2 added `GET /prs/{id}/ci-results` (the CI workflow
+ * results recorded for a PR; they are written through `PATCH /prs/{id}`,
+ * which already has a tool). Its derived tool name, `prs_ci_results`, is
+ * excluded: the agent's PR-state pass writes them and the read is a quality
+ * record kept off the public surface.
+ *
+ * pipeline-friction-3.2 added `GET /ci-results` and `GET /ci-results/summary`
+ * (the CI result list and the flake summary by workflow and phase). Their
+ * derived tool names, `ci-results_list` and `ci-results_summary`, are
+ * excluded: they are quality records kept off the public surface.
+ *
+ * metrics-quality-tab-6.3 added `GET /review-findings` (a paged, account-scoped
+ * list of review findings for an export). Its derived tool name,
+ * `review-findings_list`, is excluded: it is a quality record kept off the
+ * public surface.
+ *
+ * adherence-reasons-3.5 added `GET /gate-events` (a paged, account-scoped
+ * list of PR gate events for the adherence summary). Its derived tool name,
+ * `gate-events_list`, is excluded: it is a quality record kept off the public
+ * surface.
+ *
+ * metrics-quality-tab 4.2 added `GET /verification-checks/summary` (check
+ * counts by name and status). Its derived tool name,
+ * `verification-checks_summary`, is excluded.
+ * metrics-quality-tab-4.1 added `GET /task-summaries/edited-after-planning`
+ * (count of tasks whose description or model changed after creation). Its
+ * derived tool name, `task-summaries_edited_after_planning`, is excluded: it
+ * is a quality record for the metrics dashboard, kept off the public surface.
+ *
+ * metrics-quality-tab-4.3 added `GET /review-passes/summary` (the review-pass
+ * summary by reviewer type). Its derived tool name, `review-passes_summary`,
+ * is excluded: it is a quality record kept off the public surface.
  */
 export const EXCLUDED_TOOLS: readonly string[] = [
   // tasks: pipeline-internal lifecycle
@@ -119,6 +168,38 @@ export const EXCLUDED_TOOLS: readonly string[] = [
   // sessions: the plan write op (PWE-3.1, POST /sessions/{slug}/plan) — a
   // planning-pipeline write in the same category as documents_create.
   "sessions_plan",
+  // tasks/prs: required-dispatch gate outcome writes (review-dispatch-gate-3.3,
+  // POST /tasks/{id}/gate and /prs/{id}/gate) — recorded by the loop, not by
+  // ad hoc MCP callers.
+  "tasks_gate",
+  "prs_gate",
+  // prs: review-pass records (quality-recording-2.1, POST and GET
+  // /prs/{id}/review-passes — one tool name for both).
+  "prs_review_passes",
+  // prs: CI workflow results (pipeline-friction-2.2, GET /prs/{id}/ci-results).
+  "prs_ci_results",
+  // prs: posted GitHub review id on a review pass (quality-recording-6.1,
+  // PUT /prs/{id}/review-passes/{passKey}/github-review-id).
+  "prs_github_review_id",
+  // block-episodes: read-only list and summary (pipeline-friction-3.1) —
+  // pipeline-friction analytics, not part of the agreed public surface. The
+  // generator names tools from the path, hyphen included.
+  "block-episodes_list",
+  "block-episodes_summary",
+  // ci-results: CI result list and summary reads (pipeline-friction-3.2).
+  "ci-results_list",
+  "ci-results_summary",
+  // review-findings: paged review-finding export list (metrics-quality-tab-6.3).
+  "review-findings_list",
+  // gate-events: paged PR gate-event list (adherence-reasons-3.5).
+  "gate-events_list",
+  // verification-checks: summary by check name and status (metrics-quality-tab
+  // 4.2) — an aggregate read kept off the public surface.
+  "verification-checks_summary",
+  // task-summaries: edited-after-planning count (metrics-quality-tab-4.1).
+  "task-summaries_edited_after_planning",
+  // review-passes: summary by reviewer type (metrics-quality-tab-4.3).
+  "review-passes_summary",
 ] as const;
 
 /**

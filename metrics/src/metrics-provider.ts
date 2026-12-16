@@ -8,7 +8,16 @@
  * No HogQL string ever crosses the handler↔provider boundary.
  */
 
-import type { ReadinessSummaryRecord } from "./lib/task-store-client.ts";
+import type { AdherenceSummary } from "./lib/admin-metrics-client.ts";
+import type { CsvCell } from "./lib/csv.ts";
+import type { PerfectPrResult } from "./lib/perfect-pr.ts";
+import type { StageNumbers } from "./lib/stage-metrics.ts";
+import type {
+  ReadinessCatalogueRecord,
+  ReadinessSummaryRecord,
+  ReviewPassSummaryRecord,
+} from "./lib/task-store-client.ts";
+import type { OutcomeGroup, PlanRow } from "./providers/plan-grouping.ts";
 import type { DatePreset, DateRange, HogQLResult } from "./types.ts";
 
 /** Preset or custom date range accepted by all metric queries. */
@@ -19,6 +28,21 @@ export type TrendsGroupBy = "day" | "week" | "hour";
 
 /** Grouping granularity for the merged-PRs-by-repo endpoint (no "hour" bucket — PR merges are sparse enough that day/week are the only useful buckets). */
 type MergedPrsGroupBy = "day" | "week";
+
+/** The stage-by-stage numbers over a resolved range (Quality tab). */
+export interface StageMetrics {
+  from: string;
+  to: string;
+  stages: StageNumbers;
+  meta: { generatedAt: string };
+}
+
+/** The perfect-PR figures over a resolved range (Quality tab). */
+export interface PerfectPrMetrics extends PerfectPrResult {
+  from: string;
+  to: string;
+  meta: { generatedAt: string };
+}
 
 /** Dashboard timezone — all date windows are anchored to LA wall clock. */
 export const DASHBOARD_TZ = "America/Los_Angeles";
@@ -38,14 +62,9 @@ export type MetricQuery = MetricQueryKind & {
 
 type MetricQueryKind =
   | { kind: "summary"; range: QueryDateRange }
-  | { kind: "summaryCycleTime"; range: QueryDateRange }
   | { kind: "trends"; range: QueryDateRange; groupBy: TrendsGroupBy }
   | { kind: "featuresTasks"; range: QueryDateRange }
   | { kind: "featuresCi"; range: QueryDateRange }
-  | { kind: "featuresReviews"; range: QueryDateRange }
-  | { kind: "queueFunnel"; range: QueryDateRange }
-  | { kind: "queueCycleStarted"; range: QueryDateRange }
-  | { kind: "queueCycleMerged"; range: QueryDateRange }
   | {
       kind: "mergedPrsByRepo";
       range: QueryDateRange;
@@ -54,16 +73,7 @@ type MetricQueryKind =
   // Latest coverage per repo (always "now") + a trend over `range`
   // (defaults to "today", like the other endpoints).
   | { kind: "coverage"; range?: QueryDateRange }
-  | { kind: "prOutcomes"; range: QueryDateRange }
-  | { kind: "tokensTotals"; range: QueryDateRange }
-  | { kind: "tokensBySessionType"; range: QueryDateRange }
-  | { kind: "tokensByAgent"; range: QueryDateRange }
-  | { kind: "tokensTrends"; range: QueryDateRange }
-  | { kind: "tokensByAgentBySessionType"; range: QueryDateRange }
-  | { kind: "tokensByAgentByCron"; range: QueryDateRange }
-  | { kind: "tokensByAgentByModel"; range: QueryDateRange }
-  | { kind: "tokensByAgentByCronModel"; range: QueryDateRange }
-  | { kind: "costEfficiency"; range: QueryDateRange };
+  | { kind: "prOutcomes"; range: QueryDateRange };
 
 // ─── System-cron work metrics (SCM-8.3) ─────────────────────────────────────
 
@@ -79,6 +89,8 @@ export interface FilteredCount {
 /** One registered system cron's work over the queried range. */
 export interface SystemCronMetricsRow {
   id: string;
+  /** Account the cron belongs to; the same id in two accounts is two rows. */
+  accountId: string;
   name: string;
   enabled: boolean;
   schedule: string;
@@ -111,6 +123,155 @@ export interface SystemCronMetrics {
   };
 }
 
+// ─── Back to the plan (metrics-quality-tab-5.10) ────────────────────────────
+
+/** Planning choices against outcomes, and the plans whose tasks miss most. */
+export interface BackToThePlan {
+  from: string;
+  to: string;
+  /** Tasks and verdict rates per planned complexity (key null = none set). */
+  byComplexity: OutcomeGroup[];
+  /** Tasks and verdict rates per planned model (key null = none set). */
+  byModel: OutcomeGroup[];
+  /** Plans with ten or more tasks in range, worst share perfect first. */
+  plans: PlanRow[];
+  meta: { generatedAt: string; accountId: string | null };
+}
+
+// ─── CSV exports (metrics-operations-tab-6.2) ───────────────────────────────
+
+/** The five export groups; the slug is the route suffix and file-name part. */
+export type ExportGroup =
+  | "merged-prs"
+  | "headline"
+  | "system-crons"
+  | "coverage"
+  | "readiness";
+
+/** Header row of each group's file (an `account` column is prepended for all-accounts exports). */
+export const EXPORT_COLUMNS: Record<ExportGroup, readonly string[]> = {
+  "merged-prs": [
+    "repo",
+    "number",
+    "title",
+    "opened_by",
+    "author",
+    "merged_at",
+    "task",
+  ],
+  headline: [
+    "id",
+    "title",
+    "session",
+    "repo",
+    "source",
+    "status",
+    "model",
+    "complexity",
+    "started_at",
+    "pr_opened_at",
+    "merged_at",
+    "deployed_at",
+    "pr_number",
+  ],
+  "system-crons": ["cron", "repo", "outcome", "pr_number", "created_at"],
+  coverage: [
+    "repo",
+    "commit",
+    "lines_covered",
+    "lines_total",
+    "branches_covered",
+    "branches_total",
+    "functions_covered",
+    "functions_total",
+    "measured_at",
+  ],
+  readiness: ["repo", "level", "check", "owning_cron"],
+};
+
+export const EXPORT_GROUPS = Object.keys(EXPORT_COLUMNS) as ExportGroup[];
+
+/**
+ * Quality export groups (metrics-quality-tab-6.1): their own list, registered
+ * only while the Quality tab switch is on. The slug is the route suffix under
+ * /metrics/export/.
+ */
+export type QualityExportGroup =
+  | "quality/perfect-pr"
+  | "quality/reviewers"
+  | "quality/plan"
+  | "quality/adherence"
+  | "quality/adherence-skipped";
+
+export const QUALITY_EXPORT_COLUMNS: Record<
+  QualityExportGroup,
+  readonly string[]
+> = {
+  "quality/perfect-pr": [
+    "repo",
+    "number",
+    "title",
+    "opened_at",
+    "merged_at",
+    "commits_at_open",
+    "commits_at_merge",
+    "ci_fix_attempts",
+    "review_rounds",
+    "patch_rounds",
+    "commits_verdict",
+    "ci_verdict",
+    "review_verdict",
+    "outcome",
+    "parts_missed",
+    "tasks",
+  ],
+  "quality/reviewers": [
+    "repo",
+    "pr_number",
+    "pass",
+    "reviewers",
+    "verification",
+    "posted",
+    "file",
+    "line",
+    "title",
+  ],
+  "quality/plan": [
+    "id",
+    "title",
+    "session",
+    "plan",
+    "spec",
+    "planned_model",
+    "planned_complexity",
+    "pr_number",
+    "outcome",
+  ],
+  "quality/adherence": [
+    "command",
+    "step",
+    "proof_kind",
+    "followed",
+    "skipped",
+    "unmeasured",
+  ],
+  "quality/adherence-skipped": [
+    "command",
+    "run_id",
+    "started_at",
+    "repo",
+    "pr_number",
+    "step",
+    "step_title",
+    "reason",
+    "reason_source",
+  ],
+};
+
+export const QUALITY_EXPORT_GROUPS = Object.keys(
+  QUALITY_EXPORT_COLUMNS,
+) as QualityExportGroup[];
+
 /**
  * Read seam: every backend serves every query kind.
  *
@@ -132,9 +293,76 @@ export interface MetricsProvider {
     account?: string | null,
   ): Promise<SystemCronMetrics>;
   /**
+   * Perfect-PR figures (Quality tab): headline, three parts, blank and
+   * closed-without-merge counts, the strict figure and the weekly trend.
+   * Optional: the /metrics/quality/perfect-pr route answers 501 otherwise.
+   */
+  perfectPr?(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<PerfectPrMetrics>;
+  /**
+   * Stage-by-stage numbers (Quality tab) from the existing task-store lists.
+   * Optional: the /metrics/quality/stages route answers 501 when a provider
+   * lacks it.
+   */
+  stages?(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<StageMetrics>;
+  /**
+   * Back-to-the-plan figures over `range` (metrics-quality-tab-5.10).
+   * Optional: the /metrics/quality/plan route answers 501 otherwise.
+   */
+  backToThePlan?(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<BackToThePlan>;
+  /**
+   * Rows behind one export group over `range`, read fresh (never from the read
+   * cache) and yielded as they are read. Cells follow EXPORT_COLUMNS[group].
+   * `account` is a single account id, or null/omitted for the provider's own
+   * scope. Optional: the export routes answer 501 when a provider lacks it.
+   */
+  exportRows?(
+    group: ExportGroup | QualityExportGroup,
+    range: QueryDateRange,
+    account?: string | null,
+  ): AsyncIterable<CsvCell[]>;
+  /**
    * Fleet agent-readiness roll-up (RDY-5.1), the task store's
    * GET /readiness/summary passed through. Optional: the
    * /metrics/readiness route answers 501 when a provider lacks it.
    */
-  readiness?(account?: string | null): Promise<ReadinessSummaryRecord>;
+  readiness?(
+    account?: string | null,
+    changeWindowDays?: number,
+  ): Promise<ReadinessSummaryRecord>;
+  /**
+   * The static readiness catalogue (RDY-15.2), the task store's
+   * GET /readiness/catalogue passed through. Optional: the
+   * /metrics/readiness/catalogue route answers 501 when a provider lacks it.
+   */
+  readinessCatalogue?(): Promise<ReadinessCatalogueRecord>;
+  /**
+   * Review-pass summary by reviewer type (metrics-quality-tab 5.6), the task
+   * store's GET /review-passes/summary passed through over `range`
+   * (since inclusive, until exclusive). Optional: the
+   * /metrics/quality/reviewers route answers 501 when a provider lacks it.
+   */
+  reviewPassSummary?(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<ReviewPassSummaryRecord>;
+  /**
+   * Adherence summary (metrics-quality-tab 5.8), the admin service's
+   * GET /agents/all/cron-runs/adherence-summary passed through over `range`
+   * for the account in scope. Throws AdminMetricsClientError when the admin
+   * call fails. Optional: the /metrics/quality/adherence route answers 501
+   * when a provider lacks it.
+   */
+  adherenceSummary?(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<AdherenceSummary>;
 }

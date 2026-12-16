@@ -3,7 +3,7 @@
  *
  * Standalone admin service entrypoint (Dockerfile ENTRYPOINT) and Shipwright's
  * admin composition root: the only file that imports both the platform admin
- * boot (@app-vitals/agent-admin/admin-boot) and the coding extension. The boot
+ * boot (@app-vitals/agent-admin/boot) and the coding extension. The boot
  * sequence itself — migrations, services, routes, sweepers, serve — lives in
  * the platform package's startAdmin().
  *
@@ -11,24 +11,22 @@
  * tests and scripts/generate-admin-spec.ts can import from it.
  */
 
-import { startAdmin } from "@app-vitals/agent-admin/admin-boot";
-import type { AdminExtension } from "@app-vitals/agent-admin/admin-extension";
+import type { AdminExtension } from "@app-vitals/agent-admin/boot";
+import { startAdmin } from "@app-vitals/agent-admin/boot";
 import { codingAdminExtension } from "./coding/coding-admin-extension.ts";
 
 // Re-exported so existing importers of main.ts keep working unchanged.
 export {
   buildProvisioner,
   checkDbReady,
-  DEFAULT_SESSION_ALERT_INTERVAL_MS,
   isAnthropicFederationEnabled,
   type ParsedAnthropicFederation,
   type PerAgentAnthropicFederation,
   parseAnthropicFederation,
   resolvePublicRepo,
-  resolveSessionAlertIntervalMs,
   resolveTrialExpiryWarningDays,
   runMigrations,
-} from "@app-vitals/agent-admin/admin-boot-config";
+} from "@app-vitals/agent-admin/boot";
 
 /** The extensions Shipwright's admin is composed of. */
 export const adminExtensions: readonly AdminExtension[] = [

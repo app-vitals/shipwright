@@ -34,7 +34,7 @@ List pull requests
 - **Method:** GET
 - **Path:** `/prs`
 - **Has body:** No
-- **Parameters:** `repo` (query), `repos` (query), `org` (query), `prNumber` (query), `state` (query), `reviewState` (query), `staged` (query), `limit` (query), `ready` (query), `blocked` (query), `fields` (query), `sort` (query), `updatedSince` (query), `origin` (query), `cursor` (query)
+- **Parameters:** `repo` (query), `repos` (query), `org` (query), `prNumber` (query), `state` (query), `reviewState` (query), `staged` (query), `limit` (query), `ciChecked` (query), `ready` (query), `blocked` (query), `fields` (query), `sort` (query), `updatedSince` (query), `origin` (query), `cursor` (query)
 
 ## `prs_update`
 

@@ -277,3 +277,115 @@ describe("unblock.md — concise presentation (CSM-2.4)", () => {
     expect(s).not.toContain("━━━");
   });
 });
+
+describe("unblock.md — dispatch gate reason (review-dispatch-gate-4.4)", () => {
+  it("lists the dispatch gate as an origin phase matched on the gate: prefix", () => {
+    expect(content).toContain("**dispatch gate**");
+    expect(content).toContain("gate: ${phase} missing ${types}");
+  });
+
+  it("shows the gate phase and missing types as evidence", () => {
+    expect(content).toContain("Dispatch-gate blocks");
+    expect(content).toContain("phase and the missing dispatch types");
+  });
+
+  it("includes dispatch gate in the origin phase list", () => {
+    expect(content).toContain("merge | dispatch gate | spin-detection");
+  });
+});
+
+describe("unblock.md — single blocking mechanism", () => {
+  it("does not mention a gate hold", () => {
+    expect(content).not.toContain("gateHold");
+  });
+});
+
+describe("unblock.md — argument forms (task id, org/repo#N, org/repo filters)", () => {
+  const step1 = () =>
+    content.slice(
+      content.indexOf("## Step 1: Parse Arguments"),
+      content.indexOf("## Step 2: Discover Blocked Tasks"),
+    );
+  const step6 = () =>
+    content.slice(
+      content.indexOf("## Step 6: Act on the Human's Choice"),
+      content.indexOf("### 6a. Retry"),
+    );
+
+  it("advertises all three argument forms in argument-hint", () => {
+    const frontmatter = content.slice(0, content.indexOf("---", 3));
+    expect(frontmatter).toContain("[task-id | org/repo#N | repo ...]");
+  });
+
+  it("Step 1 distinguishes a task id, an org/repo#N PR target, and org/repo filters", () => {
+    const s = step1();
+    expect(s).toContain("task id");
+    expect(s).toContain("org/repo#N");
+    expect(s).toMatch(/org\/repo\w* filter/);
+  });
+
+  it("Step 1 classifies a token containing # as a PR target and one containing / as a repo filter", () => {
+    const s = step1();
+    expect(s).toContain("contains `#`");
+    expect(s).toContain("contains `/`");
+  });
+
+  it("Step 1 case block checks *#* (TARGETS) before */* (REPO_ARGS), so org/repo#N is a PR target", () => {
+    // Must fail if the arms are swapped: org/repo#N would then match */* and
+    // land in REPO_ARGS (the original bug).
+    expect(step1()).toMatch(/\*#\*\)\s*TARGETS\+=[\s\S]*\*\/\*\)\s*REPO_ARGS\+=/);
+  });
+
+  it("Step 1 catch-all *) arm sends a bare task id to TARGETS, not REPO_ARGS", () => {
+    expect(step1()).toMatch(/\*\/\*\)\s*REPO_ARGS\+=[^\n]*\n\s*\*\)\s*TARGETS\+=/);
+  });
+
+  it("a target skips discovery (Steps 2-3) and goes straight to Step 5", () => {
+    const s = step1();
+    expect(s).toContain("Steps 2-3");
+    expect(s).toContain("straight to Step 5");
+  });
+
+  it("fetches a task-id target via GET /tasks/{id}", () => {
+    expect(step1()).toMatch(/\/tasks\/\$TARGET_ID/);
+    expect(step1()).toContain("GET /tasks/{id}");
+  });
+
+  it("looks up an org/repo#N target via GET /prs?repo=&prNumber= (same /prs pattern as Step 3)", () => {
+    expect(step1()).toMatch(/\/prs\?repo=\$\{?PR_REPO\}?&prNumber=\$\{?PR_NUMBER\}?/);
+  });
+
+  it("pins the org/repo#N decision tree: linked-task lookup, no-record stop, PR-only fallback, not-blocked stop", () => {
+    const start = content.indexOf("/tasks?repo=${PR_REPO}&pr=${PR_NUMBER}");
+    expect(start).toBeGreaterThan(-1);
+    const para = content.slice(
+      start,
+      content.indexOf("## Step 2: Discover Blocked Tasks"),
+    );
+    expect(para).toContain("/tasks?repo=${PR_REPO}&pr=${PR_NUMBER}");
+    expect(para).toContain("no PR record found");
+    expect(para).toContain("`status === 'blocked'`");
+    expect(para).toContain("`PR.blocked`");
+    expect(para).toContain("PR-only record");
+    expect(para).toContain("is not blocked");
+  });
+
+  it("a target that is not blocked prints so and stops", () => {
+    const s = step1();
+    expect(s).toContain("is not blocked");
+    expect(s).toContain("stop");
+  });
+
+  it("no argument or only org/repo filters keeps the discovery behaviour", () => {
+    const s = step1();
+    expect(s).toContain("If `REPO_ARGS` is empty");
+    expect(s).toMatch(/only `org\/repo` filters|only org\/repo filters/);
+  });
+
+  it("Step 6 notes unblocking clears both the PR and its linked tasks", () => {
+    const s = step6();
+    expect(s).toContain("clears both the PR and its linked tasks");
+    expect(s).toContain("POST /tasks/:id/unblock");
+    expect(s).toContain("POST /prs/:id/unblock");
+  });
+});

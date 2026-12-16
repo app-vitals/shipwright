@@ -12,9 +12,12 @@ import { join } from "node:path";
 import {
   ACCOUNT_SCOPED_TABLES,
   accountScopedModels,
+  type Db,
   formatCounts,
+  formatCronSelections,
   parseMapping,
   parseReceipt,
+  planMove,
 } from "./task-data-move.ts";
 
 const SCHEMA = readFileSync(
@@ -125,5 +128,138 @@ describe("formatCounts", () => {
     const text = formatCounts(counts);
     expect(text).toMatch(/Task\s+4/);
     expect(text).toMatch(/SystemCronDefinition\s+0\s+\(checked, never moved\)/);
+  });
+});
+
+describe("system cron selections", () => {
+  const receiptBase = {
+    kind: "shipwright-task-data-move" as const,
+    version: 1 as const,
+    appliedAt: "2026-01-01T00:00:00.000Z",
+    mapping: [],
+    rows: [],
+  };
+
+  it("still reads a receipt written before cron selections existed", () => {
+    expect(parseReceipt(receiptBase).cronSelections).toBeUndefined();
+  });
+
+  it("reads and validates recorded selections", () => {
+    const cronSelections = [
+      {
+        cronId: "example-cron",
+        accountId: "a",
+        before: ["example-org/app"],
+        after: [],
+      },
+    ];
+    expect(parseReceipt({ ...receiptBase, cronSelections })).toEqual({
+      ...receiptBase,
+      cronSelections,
+    });
+    expect(() =>
+      parseReceipt({ ...receiptBase, cronSelections: [{ cronId: "x" }] }),
+    ).toThrow(/cronSelections\[0\]/);
+  });
+
+  it("lists every change and warns about an emptied list", () => {
+    const lines = formatCronSelections([
+      {
+        cronId: "example-cron",
+        accountId: "a",
+        before: ["example-org/app"],
+        after: [],
+      },
+      {
+        cronId: "example-cron",
+        accountId: "b",
+        before: [],
+        after: ["example-org/app"],
+      },
+    ]).join("\n");
+    expect(lines).toMatch(
+      /"example-cron" in account a: remove example-org\/app/,
+    );
+    expect(lines).toMatch(/in account b: add example-org\/app/);
+    expect(lines).toMatch(/WARNING.*account a now selects no repos.*enabled/);
+  });
+
+  it("previews a repo named in a source selected list without refusing", async () => {
+    const db = {
+      $queryRawUnsafe: async (sql: string) => {
+        if (sql.includes("information_schema")) {
+          return ACCOUNT_SCOPED_TABLES.map((t) => ({ table_name: t }));
+        }
+        if (sql.includes('FROM "SystemCronDefinition"')) {
+          return sql.includes('"accountId" = $1')
+            ? []
+            : [
+                {
+                  id: "example-cron",
+                  accountId: "a",
+                  repos: ["example-org/app"],
+                },
+              ];
+        }
+        return [];
+      },
+      $executeRawUnsafe: async () => 0,
+    } as unknown as Db;
+    const plan = await planMove(db, [
+      { repo: "example-org/app", toAccountId: "b" },
+    ]);
+    expect(plan.cronSelections).toEqual([
+      {
+        cronId: "example-cron",
+        accountId: "a",
+        before: ["example-org/app"],
+        after: [],
+      },
+    ]);
+  });
+
+  it("accumulates opposite-direction moves of the same cron id", async () => {
+    const lists: Record<string, string[]> = {
+      a: ["example-org/one", "example-org/a-stays"],
+      b: ["example-org/two", "example-org/b-stays"],
+    };
+    const db = {
+      $queryRawUnsafe: async (sql: string, ...params: unknown[]) => {
+        if (sql.includes("information_schema")) {
+          return ACCOUNT_SCOPED_TABLES.map((t) => ({ table_name: t }));
+        }
+        if (sql.includes('FROM "SystemCronDefinition"')) {
+          if (sql.includes('"accountId" = $1')) {
+            const repos = lists[params[0] as string];
+            return repos === undefined ? [] : [{ repos }];
+          }
+          return Object.entries(lists).map(([accountId, repos]) => ({
+            id: "example-cron",
+            accountId,
+            repos,
+          }));
+        }
+        return [];
+      },
+      $executeRawUnsafe: async () => 0,
+    } as unknown as Db;
+    const plan = await planMove(db, [
+      { repo: "example-org/one", toAccountId: "b" },
+      { repo: "example-org/two", toAccountId: "a" },
+    ]);
+    expect(plan.cronSelections).toEqual([
+      {
+        cronId: "example-cron",
+        accountId: "a",
+        before: ["example-org/one", "example-org/a-stays"],
+        after: ["example-org/a-stays", "example-org/two"],
+      },
+      {
+        cronId: "example-cron",
+        accountId: "b",
+        before: ["example-org/two", "example-org/b-stays"],
+        after: ["example-org/b-stays", "example-org/one"],
+      },
+    ]);
   });
 });

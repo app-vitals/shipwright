@@ -171,3 +171,43 @@ export function annotateEligibility<T extends { repo: string }>(
     eligibleAgentIds: lookupEligibleAgents(index, item.repo),
   }));
 }
+
+// ─── Account coverage ───────────────────────────────────────────────────────
+
+/**
+ * Repos covered by at least one loop-enabled agent in `accountId`. Reuses
+ * buildEligibilityIndex(), so an agent with no shipwright-loop row or a
+ * disabled one covers nothing. Shared by the system-cron scheduler and the
+ * settings page.
+ */
+export async function listAccountCoveredRepos(
+  accountId: string,
+  deps: {
+    agentService: {
+      listAll(): Promise<
+        { id: string; accountId?: string | null; repos?: string[] | null }[]
+      >;
+    };
+    shipwrightLoopJobService: {
+      listShipwrightLoopJobs(
+        agentIds: string[],
+      ): Promise<{ agentId: string; enabled: boolean | null }[]>;
+    };
+  },
+): Promise<string[]> {
+  const agents = (await deps.agentService.listAll()).filter(
+    (a) => a.accountId === accountId,
+  );
+  const jobs = await deps.shipwrightLoopJobService.listShipwrightLoopJobs(
+    agents.map((a) => a.id),
+  );
+  const enabled = new Map(jobs.map((j) => [j.agentId, j.enabled === true]));
+  const index = buildEligibilityIndex(
+    agents.map((a) => ({
+      id: a.id,
+      repos: a.repos ?? [],
+      loopEnabled: enabled.get(a.id) ?? false,
+    })),
+  );
+  return [...index.keys()];
+}

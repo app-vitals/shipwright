@@ -35,6 +35,13 @@ describe("generatedTools", () => {
     expect(tool?.queryParams).toContain("status");
   });
 
+  it("surfaces the ciChecked query param on prs_list", () => {
+    const tool = generatedTools.find((t) => t.name === "prs_list");
+    expect(tool?.inputSchema.properties).toHaveProperty("ciChecked");
+    expect(tool?.queryParams).toContain("ciChecked");
+    expect(tool?.inputSchema.required ?? []).not.toContain("ciChecked");
+  });
+
   it("marks the id path param as required on tasks_claim", () => {
     const tool = generatedTools.find((t) => t.name === "tasks_claim");
     expect(tool).toBeDefined();

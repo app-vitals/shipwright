@@ -26,8 +26,8 @@ import { dirname, join } from "node:path";
 import {
   applyOpenApiContributions,
   collectOpenApiContributions,
-} from "@app-vitals/agent-admin/admin-extension";
-import { buildPlatformAdminSpec } from "@app-vitals/agent-admin/admin-spec";
+} from "@app-vitals/agent-admin/boot";
+import { buildPlatformAdminSpec } from "@app-vitals/agent-admin/openapi";
 import { adminExtensions } from "@shipwright/admin/main";
 
 /** The admin package directory (admin/ in this repo). */

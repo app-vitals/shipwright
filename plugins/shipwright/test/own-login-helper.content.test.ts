@@ -8,6 +8,7 @@ const FILES = [
   "commands/patch.md",
   "commands/merge.md",
   "skills/review-staged/SKILL.md",
+  "references/patch/classification.md",
 ];
 
 describe("own-login resolution uses the canonical login helper (MGI-1.3)", () => {
@@ -16,6 +17,12 @@ describe("own-login resolution uses the canonical login helper (MGI-1.3)", () =>
 
     it(`${file} resolves own login via login-identity.ts`, () => {
       expect(content).toContain("scripts/login-identity.ts");
+    });
+
+    it(`${file} passes the repo to login-identity.ts`, () => {
+      expect(content).toMatch(
+        /scripts\/login-identity\.ts"? \{org\}\/\{repo\}/,
+      );
     });
 
     it(`${file} does not call the REST user endpoint`, () => {

@@ -127,7 +127,7 @@ export function validateReviewVerdict(
   if (countVerdictLabels(input.body) > 1) {
     return {
       valid: false,
-      error: `More than one verdict label found in the review body. Keep exactly one "Verdict: ${expected}" label (a trailing "Reviewers:" roster line is fine) and remove the others before posting.`,
+      error: `More than one verdict label found in the review body. Keep exactly one "Verdict: ${expected}" label (a trailing "Reviewers:" roster block is fine) and remove the others before posting.`,
     };
   }
 

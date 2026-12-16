@@ -93,13 +93,16 @@ export type AccountChoiceReason =
   | "no_account"
   | "no_repos"
   | "lookup_failed"
-  | "session_in_several_accounts";
+  | "session_in_several_accounts"
+  | "account_required";
 
 /**
  * multi-account-3.2: an admin-token write (or session lookup) could not pick
  * an account on its own. 422 when the answer is unclear, 503 when the account
  * lookup failed. Never falls back to the default account: the caller retries
  * with `?accountId=` chosen from `details.accountIds`.
+ * account-consistency-7.1: `account_required` is the 422 for an admin-token
+ * write that names no account and has no way to resolve one.
  */
 export class AccountChoiceRequiredError extends ApiError {
   constructor(

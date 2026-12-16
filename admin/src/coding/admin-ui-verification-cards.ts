@@ -5,7 +5,7 @@
  * Moved out of admin-ui-pages.ts (AEP-3.2).
  */
 
-import { escapeHtml } from "@app-vitals/agent-admin/admin-ui-styles";
+import { escapeHtml } from "@app-vitals/agent-admin/ui";
 import { renderHelpTip } from "./help-catalogue.ts";
 
 // Inline type mirroring VerificationCheck fields (LVB-5.1,

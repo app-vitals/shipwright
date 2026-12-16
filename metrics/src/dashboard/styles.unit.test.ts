@@ -75,3 +75,39 @@ describe("dashboard themes", () => {
     );
   });
 });
+
+describe("system-cron outcome bar", () => {
+  const rules = [...css.matchAll(/(\.outcome-[\w-]+[^{]*)\{([^}]*)\}/g)];
+
+  it("is styled", () => {
+    expect(rules.length).toBeGreaterThan(0);
+  });
+
+  it("uses only palette variables for colour", () => {
+    for (const [, sel, body] of rules) {
+      expect(body, sel).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+      expect(body, sel).not.toMatch(/rgba?\(/);
+      for (const m of body.matchAll(/var\((--[\w-]+)\)/g)) {
+        expect(css, m[1]).toMatch(new RegExp(`${m[1]}:\\s*\\S`));
+      }
+    }
+  });
+});
+
+describe("perfect-PR trend chart", () => {
+  it("colours series and markers from palette variables only", () => {
+    for (const sel of [
+      ".pp-series-perfect",
+      ".pp-series-missed",
+      ".pp-release",
+    ]) {
+      const body = ruleBody(sel);
+      expect(body).toMatch(/var\(--[a-z-]+\)/);
+      expect(body).not.toMatch(/#[0-9a-fA-F]{3,8}|rgb\(/);
+    }
+  });
+
+  it("draws the missed series dashed so colour is not the only cue", () => {
+    expect(ruleBody(".pp-series-missed")).toMatch(/stroke-dasharray/);
+  });
+});

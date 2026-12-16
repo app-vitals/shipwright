@@ -97,6 +97,21 @@ checks out clean"), when actually the first case was mislabeled as the second. S
 Step 10 for the full worked example and why the mechanical decision logic was added to
 prevent this confusion.
 
+### Reviewer Attribution (multi-reviewer reviews only)
+
+Applies only when more than one reviewer was configured and more than one response merged;
+a single-reviewer review is written exactly as above.
+
+- **Source line.** Each inline comment ends with its own final line `Reported by: {types}`
+  (the subagent types that reported the finding, comma-separated, in configured order). A
+  finding moved into the body by diff-line mapping carries the same text.
+- **Roster block.** The body ends its findings with a `Reviewers:` line followed by one line
+  per reviewer, `- type (model, N findings|no findings)`, never joined onto one line. It
+  lists every configured reviewer in configured order, placed after the lead-in label line
+  and the findings and before any risk details block.
+- Attribution text states only who reported what: it never contains the word `verdict`,
+  never reports a reviewer's own recommendation, and never mentions config paths.
+
 ### Tone
 
 The `PR_REVIEW_<number>.md` file is a draft written for the agent's owner. The

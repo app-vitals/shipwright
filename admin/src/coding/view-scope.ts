@@ -18,7 +18,7 @@ import {
   type CallerScope,
   type CallerScopeResolver,
   resolveMemberRepoScope,
-} from "@app-vitals/agent-admin/caller-scope";
+} from "@app-vitals/agent-admin/auth";
 
 export type RoleViewScope =
   | { kind: "all" }

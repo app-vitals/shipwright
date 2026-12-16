@@ -12,6 +12,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { DocumentService } from "./document-service.ts";
 import type { PrincipalLookup } from "./owner-sync.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
@@ -159,6 +160,7 @@ describeOrSkip("session-derived task owners (integration)", () => {
   it("a list page resolves session owners in one query, not one per row", async () => {
     await prisma.session.createMany({
       data: Array.from({ length: 12 }, (_, i) => ({
+        accountId: DEFAULT_ACCOUNT_ID,
         slug: `s${i}`,
         ownerId: `mem_o${i}`,
       })),
@@ -209,10 +211,11 @@ describeOrSkip("session-derived task owners (integration)", () => {
 
   it("create and update ignore owner fields and respond with the session owner", async () => {
     await prisma.session.create({
-      data: { slug: "w", ownerId: "mem_w" },
+      data: { accountId: DEFAULT_ACCOUNT_ID, slug: "w", ownerId: "mem_w" },
     });
     const created = await service.create({
       id: "w-1",
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "w",
       status: "pending",
       repo: null,
@@ -234,6 +237,7 @@ describeOrSkip("session-derived task owners (integration)", () => {
     await service.bulk([
       {
         id: "w-2",
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "w2",
         status: "pending",
         repo: null,

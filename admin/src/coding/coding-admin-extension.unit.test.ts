@@ -1,14 +1,15 @@
 import { describe, expect, it } from "bun:test";
+import { toolsTokenDecision } from "@app-vitals/agent-admin/auth";
 import {
   type AdminExtensionContext,
   collectOpenApiContributions,
   collectServiceIntegrations,
   resolveAdminExtensions,
-} from "@app-vitals/agent-admin/admin-extension";
-import { toolsTokenDecision } from "@app-vitals/agent-admin/tools-token-policy";
+} from "@app-vitals/agent-admin/boot";
 import {
   CODING_HEADER_LOGO_URL,
   CODING_PWA_ASSETS_DIR,
+  CODING_RUNTIME_TOKEN_POLICY,
   CODING_TOOLS_TOKEN_POLICY,
   codingAdminExtension,
   taskStoreFetchers,
@@ -37,12 +38,14 @@ describe("codingAdminExtension toolsTokenPolicy", () => {
     ).sort();
     expect(table).toEqual(
       [
+        "DELETE /agents/{id}/phase-methodology/{phase} deny",
         "PUT /agents/{id}/phase-methodology/{phase} deny",
         "POST /agents/{id}/work-queue deny",
         "GET /agents/{id}/phase-methodology allow",
         "GET /agents/{id}/work-queue allow",
         "GET /agents/{id}/dev-task-adherence allow",
         "GET /agents/all/cron-runs/dev-task-adherence deny",
+        "GET /agents/all/cron-runs/adherence-summary deny",
       ].sort(),
     );
   });
@@ -70,6 +73,25 @@ describe("codingAdminExtension toolsTokenPolicy", () => {
         CODING_TOOLS_TOKEN_POLICY,
       ),
     ).toBe("deny");
+  });
+});
+
+describe("codingAdminExtension runtimeTokenPolicy", () => {
+  it("is contributed through the extension hook", () => {
+    const resolved = resolveAdminExtensions([codingAdminExtension], ctx);
+    expect(resolved.runtimeTokenPolicy).toEqual([
+      ...CODING_RUNTIME_TOKEN_POLICY,
+    ]);
+  });
+
+  it("declares exactly the coding routes the runtime calls", () => {
+    expect(
+      CODING_RUNTIME_TOKEN_POLICY.map((r) => `${r.method} ${r.path}`),
+    ).toEqual(["POST /agents/{id}/work-queue", "GET /agents/{id}/work-queue"]);
+  });
+
+  it("leaves the tools-token declarations unchanged", () => {
+    expect(CODING_TOOLS_TOKEN_POLICY).toHaveLength(8);
   });
 });
 
@@ -109,7 +131,7 @@ describe("codingAdminExtension", () => {
     ).toEqual([
       ["verification-activity", "header"],
       ["github-installations", "header"],
-      ["phase-methodology", "configuration"],
+      ["phase-methodology", "policy"],
     ]);
   });
 
@@ -120,12 +142,12 @@ describe("codingAdminExtension", () => {
       codingAdminExtension,
     ]);
     expect(Object.keys(paths).sort()).toEqual([
+      "/agents/all/cron-runs/adherence-summary",
       "/agents/all/cron-runs/dev-task-adherence",
       "/agents/{id}/dev-task-adherence",
       "/agents/{id}/phase-methodology",
       "/agents/{id}/phase-methodology/{phase}",
       "/agents/{id}/work-queue",
-      "/session-follows",
     ]);
     // Every contributed path has a placement, so the composed document keeps
     // the pre-split path order.
@@ -144,10 +166,14 @@ describe("codingAdminExtension", () => {
     } as unknown as AdminExtensionContext);
     expect(resolved.adminUiRoutes.map((route) => route.path)).toEqual(["/"]);
     expect(resolved.uiDeps).toEqual({
-      agentDetailErrorMessages: { invalid_phase: "Invalid pipeline phase." },
+      agentDetailErrorMessages: {
+        invalid_phase: "Invalid pipeline phase.",
+        phase_save_failed: "Could not save the phase methodology.",
+      },
       queueActivityLinks: true,
       pwaAssetsDir: CODING_PWA_ASSETS_DIR,
       headerLogoUrl: CODING_HEADER_LOGO_URL,
+      accountCookieName: "shipwright_account",
     });
   });
 
@@ -166,36 +192,25 @@ describe("codingAdminExtension", () => {
     expect(typeof configured.fetchTaskStoreTasks).toBe("function");
   });
 
-  it("starts the session alert sweeper only with push AND the task-store configured", () => {
-    const env = {
-      SHIPWRIGHT_TASK_STORE_URL: "http://task-store.svc:3002",
-      SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN: "admin",
-    };
-    const services = {
-      agentMemberService: {},
-      agentService: {},
-      callerScopeResolver: {},
-    };
-    const push = { service: {}, maxDetail: "title" };
-    const passes = (extra: Record<string, unknown>) =>
-      resolveAdminExtensions([codingAdminExtension], {
-        prisma: {},
-        adminAllowedEmails: [],
-        services,
-        ...extra,
-      } as unknown as AdminExtensionContext).backgroundPasses;
+  it("registers no session alert pass, even with push and the task-store configured", () => {
+    const passes = resolveAdminExtensions([codingAdminExtension], {
+      prisma: {},
+      adminAllowedEmails: [],
+      services: {},
+      env: {
+        SHIPWRIGHT_TASK_STORE_URL: "http://task-store.svc:3002",
+        SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN: "admin",
+      },
+      push: { service: {}, maxDetail: "title" },
+    } as unknown as AdminExtensionContext).backgroundPasses;
 
-    expect(passes({ env })).toEqual([]);
-    expect(passes({ env: {}, push })).toEqual([]);
-    const [pass] = passes({ env, push });
-    expect(pass).toMatchObject({
-      name: "session alert sweeper",
-      logPrefix: "[session-alert-sweeper]",
-    });
-    expect(passes({ env, push })).toHaveLength(1);
+    expect(passes.map((pass) => pass.name)).toEqual(["system-cron-scheduler"]);
+    expect(passes.map((pass) => pass.name)).not.toContain(
+      "session alert sweeper",
+    );
   });
 
-  it("starts the system-cron scheduler (60s) only with the task-store AND the platform's lookup lister", async () => {
+  it("starts the system-cron scheduler (60s) with the task-store alone, lookup App optional", async () => {
     const env = {
       SHIPWRIGHT_TASK_STORE_URL: "http://task-store.svc:3002",
       SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN: "admin",
@@ -214,8 +229,10 @@ describe("codingAdminExtension", () => {
         ...extra,
       } as unknown as AdminExtensionContext).backgroundPasses;
 
-    expect(passes({ env, services: {} })).toEqual([]);
     expect(passes({ env: {}, services: { githubLookup } })).toEqual([]);
+    expect(passes({ env, services: {} })[0]?.name).toBe(
+      "system-cron-scheduler",
+    );
     const [pass] = passes({ env, services: { githubLookup } });
     expect(pass).toMatchObject({
       name: "system-cron-scheduler",

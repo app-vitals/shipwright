@@ -14,16 +14,18 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { AgentCronJobService } from "@app-vitals/agent-admin/agent-cron-jobs";
-import { AgentEnvService } from "@app-vitals/agent-admin/agent-envs";
-import { AgentPluginService } from "@app-vitals/agent-admin/agent-plugins";
-import { AgentTokenService } from "@app-vitals/agent-admin/agent-tokens";
-import { AgentService } from "@app-vitals/agent-admin/agents";
-import { parseAdminApiKeys } from "@app-vitals/agent-admin/agents-api";
-import { createAgentRuntimeApp } from "@app-vitals/agent-admin/api";
+import { makeTokenCrypto } from "@app-vitals/agent-admin/auth";
+import { createAgentRuntimeApp } from "@app-vitals/agent-admin/boot";
+import { parseAdminApiKeys } from "@app-vitals/agent-admin/openapi";
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
-import { createAdminPrismaClient } from "@app-vitals/agent-admin/prisma-client";
-import { makeTokenCrypto } from "@app-vitals/agent-admin/token-crypto";
+import {
+  AgentCronJobService,
+  AgentEnvService,
+  AgentPluginService,
+  AgentService,
+  AgentTokenService,
+  createAdminPrismaClient,
+} from "@app-vitals/agent-admin/services";
 import { AgentPhaseMethodologyService } from "./agent-phase-methodology.ts";
 import { createCodingAdminApiApp } from "./agents-api-coding.ts";
 
@@ -43,7 +45,9 @@ async function createAgent(
   prisma: PrismaClient,
   name = "Test Agent",
 ): Promise<string> {
-  const agent = await prisma.agent.create({ data: { name } });
+  const agent = await prisma.agent.create({
+    data: { name, account: { create: { name: "Test Account" } } },
+  });
   return agent.id;
 }
 
@@ -180,6 +184,93 @@ describeOrSkip(
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.phaseMethodology.review).toBe("a,b@opus");
+    });
+
+    const adminCall = (method: string, path: string, body?: unknown) =>
+      adminApp.request(`/agents/${agentId}/phase-methodology${path}`, {
+        method,
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${ADMIN_API_KEY}`,
+        },
+      });
+    const configMap = async () => {
+      const res = await runtimeApp.request(`/${agentId}/config`, {
+        headers: { Authorization: `Bearer ${ADMIN_API_KEY}` },
+      });
+      return (await res.json()).phaseMethodology;
+    };
+
+    it("a template reconcile row appears in config with the exact value; a tombstoned row is absent", async () => {
+      const service = new AgentPhaseMethodologyService(prisma);
+      await service.applyTemplate(agentId, [
+        { phase: "review", subagentType: "a,b@opus" },
+        { phase: "deploy", subagentType: "deployer" },
+      ]);
+      expect((await configMap()).review).toBe("a,b@opus");
+
+      expect((await adminCall("DELETE", "/deploy")).status).toBe(204);
+      expect((await configMap()).deploy).toBeNull();
+      // Reconcile again: the tombstone is honored.
+      await service.applyTemplate(agentId, [
+        { phase: "review", subagentType: "a,b@opus" },
+        { phase: "deploy", subagentType: "deployer" },
+      ]);
+      expect((await configMap()).deploy).toBeNull();
+    });
+
+    it("list route exposes rowSource and enabled, tombstones included", async () => {
+      const service = new AgentPhaseMethodologyService(prisma);
+      await service.applyTemplate(agentId, [
+        { phase: "review", subagentType: "r" },
+        { phase: "deploy", subagentType: "d" },
+      ]);
+      await adminCall("DELETE", "/deploy");
+      const res = await adminCall("GET", "");
+      const rows = (await res.json()).phaseMethodology;
+      expect(
+        rows.map(
+          (r: { phase: string; rowSource: string; enabled: boolean }) => [
+            r.phase,
+            r.rowSource,
+            r.enabled,
+          ],
+        ),
+      ).toEqual([
+        ["deploy", "custom", false],
+        ["review", "template", true],
+      ]);
+    });
+
+    it("PUT over a template row makes it custom; DELETE tombstones a template row and removes a custom row", async () => {
+      const service = new AgentPhaseMethodologyService(prisma);
+      await service.applyTemplate(agentId, [
+        { phase: "review", subagentType: "t" },
+      ]);
+      const put = await adminCall("PUT", "/review", { subagentType: "mine" });
+      expect((await put.json()).phaseMethodology).toMatchObject({
+        rowSource: "custom",
+        enabled: true,
+        subagentType: "mine",
+      });
+      // A reconcile with a differing value reports a conflict; custom wins.
+      const result = await service.applyTemplate(agentId, [
+        { phase: "review", subagentType: "t" },
+      ]);
+      expect(result.conflicts).toEqual(["review"]);
+      expect((await configMap()).review).toBe("mine");
+
+      expect((await adminCall("DELETE", "/review")).status).toBe(204);
+      expect(await service.listAll(agentId)).toEqual([]);
+      expect((await adminCall("DELETE", "/review")).status).toBe(404);
+
+      await service.applyTemplate(agentId, [
+        { phase: "patch", subagentType: "p" },
+      ]);
+      await adminCall("DELETE", "/patch");
+      const [tomb] = await service.listAll(agentId);
+      expect(tomb).toMatchObject({ enabled: false, rowSource: "custom" });
     });
   },
 );

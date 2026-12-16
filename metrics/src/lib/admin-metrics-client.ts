@@ -2,26 +2,21 @@
  * metrics/src/lib/admin-metrics-client.ts
  * Slim read-only HTTP client for the admin token-aggregation endpoints.
  *
- * The metrics TaskStoreProvider sources its `tokens*` metric kinds from two
- * disjoint admin data sources:
- *   - cron-run tokens  (AgentCronRun)                      → the "cron"  session source
- *   - chat daily tokens (AgentChatTokenUsageDailyByModel)   → the "chat" session source
- * These two buckets never overlap, so summing them is the correct, no-double-
- * counting total. The admin server returns already-grouped aggregates; this
- * client just shuttles them. Mirrors accounts-client.ts (Bearer auth, trailing-
+ * The metrics TaskStoreProvider reads cron-run aggregates (AgentCronRun) for
+ * PR outcomes. The admin server returns already-grouped
+ * aggregates; this client just shuttles them. Mirrors accounts-client.ts (Bearer auth, trailing-
  * slash strip, typed error).
  */
 
 // ─── Token aggregate shapes ───────────────────────────────────────────────────
 
-/** A single rolled-up token aggregate. `costUsd` present where the source has it. */
+/** A single rolled-up token aggregate. */
 export interface TokenAggregate {
   input: number;
   output: number;
   cacheRead: number;
   cacheCreation: number;
   total: number;
-  costUsd?: number;
 }
 
 /** A token aggregate keyed by a grouping value (agent id, cron name, model, …). */
@@ -89,12 +84,55 @@ export interface ContextBaselineAggregate {
   lastSeen: string;
 }
 
-/** Chat-daily-sourced stats: per-agent + per-model + daily. */
-export interface ChatTokenStats {
-  totals: TokenAggregate;
-  byAgent: KeyedTokenAggregate[];
-  byModel: DoubleKeyedTokenAggregate[]; // key1=agentId, key2=model
-  daily: DailyTokenAggregate[];
+// ─── Adherence summary shapes (mirrors admin/src/coding/dev-task-adherence.ts) ─
+
+export interface AdherenceSummaryStep {
+  stepNumber: string;
+  title: string;
+  proofKind: string;
+  followed: number;
+  skipped: number;
+  unmeasured: number;
+}
+
+export interface AdherenceCommandSummary {
+  command: string;
+  runs: number;
+  adherentRuns: number;
+  /** Runs not judged because a run's record was lost; absent from older admin builds. */
+  notJudgedRuns?: number;
+  steps: AdherenceSummaryStep[];
+  truncated?: true;
+}
+
+export interface AdherenceSummary {
+  from: string | null;
+  to: string | null;
+  accountId: string | null;
+  commands: AdherenceCommandSummary[];
+  truncated?: true;
+}
+
+// ─── Per-run adherence rows (mirrors ItemRunRow in the admin service) ────────
+
+export interface AdherenceRunStep {
+  stepNumber: string;
+  title: string;
+  status: "ran" | "skipped" | "unmeasured";
+  /** Skipped steps only: the stored reason, or "not recorded". */
+  reason?: string;
+  /** Where `reason` came from (e.g. "self-reported"); absent when unattributed. */
+  reasonSource?: string;
+}
+
+export interface AdherenceRunRow {
+  runId: string;
+  command: string;
+  startedAt: string | null;
+  pr: { repo: string | null; number: number } | null;
+  state: "counted" | "did nothing" | "exempt";
+  steps: AdherenceRunStep[];
+  reason?: string;
 }
 
 // ─── Error type ───────────────────────────────────────────────────────────────
@@ -109,6 +147,25 @@ export class AdminMetricsClientError extends Error {
   }
 }
 
+/**
+ * The admin service did not answer within the client's timeout. Its own
+ * Bun.serve idle timeout is 10s (the default; the platform's startAdmin()
+ * does not set one) and it drops the socket silently, so the client gives up
+ * first and says so.
+ */
+export class AdminMetricsTimeoutError extends AdminMetricsClientError {
+  constructor(
+    public readonly timeoutMs: number,
+    path: string,
+  ) {
+    super(504, `admin request timed out after ${timeoutMs}ms: ${path}`);
+    this.name = "AdminMetricsTimeoutError";
+  }
+}
+
+/** Default client timeout; below the admin server's 10s idle timeout. */
+export const ADMIN_REQUEST_TIMEOUT_MS = 8000;
+
 // ─── Slim interface ───────────────────────────────────────────────────────────
 
 export interface AdminMetricsClient {
@@ -117,11 +174,21 @@ export interface AdminMetricsClient {
     to?: string;
     accountId?: string;
   }): Promise<CronRunTokenStats>;
-  chatTokenStats(params: {
+  adherenceSummary(params: {
     from?: string;
     to?: string;
     accountId?: string;
-  }): Promise<ChatTokenStats>;
+  }): Promise<AdherenceSummary>;
+  /**
+   * Per-run rows (with each run's steps) for one command, from the detailed
+   * report's `itemRuns=all`. Optional: only the HTTP client implements it.
+   */
+  adherenceRuns?(params: {
+    command: string;
+    from?: string;
+    to?: string;
+    accountId?: string;
+  }): Promise<AdherenceRunRow[]>;
 }
 
 // ─── HTTP implementation ──────────────────────────────────────────────────────
@@ -131,7 +198,7 @@ export interface AdminMetricsClient {
  * platform `fetch`. Mirrors task-store-client.ts's `FetchLike`. */
 export type FetchLike = (
   input: string,
-  init?: { headers?: Record<string, string> },
+  init?: { headers?: Record<string, string>; signal?: AbortSignal },
 ) => Promise<{
   ok: boolean;
   status: number;
@@ -143,10 +210,17 @@ export class HttpAdminMetricsClient implements AdminMetricsClient {
   private readonly baseUrl: string;
   private readonly apiKey: string;
   private readonly fetchImpl: FetchLike;
+  private readonly timeoutMs: number;
 
-  constructor(baseUrl: string, apiKey: string, fetchImpl?: FetchLike) {
+  constructor(
+    baseUrl: string,
+    apiKey: string,
+    fetchImpl?: FetchLike,
+    timeoutMs: number = ADMIN_REQUEST_TIMEOUT_MS,
+  ) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
     this.apiKey = apiKey;
+    this.timeoutMs = timeoutMs;
     this.fetchImpl = fetchImpl ?? (globalThis.fetch as unknown as FetchLike);
   }
 
@@ -158,16 +232,41 @@ export class HttpAdminMetricsClient implements AdminMetricsClient {
   }
 
   private async fetch<T>(path: string): Promise<T> {
-    const res = await this.fetchImpl(`${this.baseUrl}${path}`, {
-      headers: this.headers(),
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new AdminMetricsTimeoutError(this.timeoutMs, path));
+      }, this.timeoutMs);
     });
-    if (!res.ok) {
+    // The timer covers the body read too: a stalled body is a timeout.
+    const request = (async () => {
+      const res = await this.fetchImpl(`${this.baseUrl}${path}`, {
+        headers: this.headers(),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new AdminMetricsClientError(
+          res.status,
+          await res.text().catch(() => "unknown error"),
+        );
+      }
+      return (await res.json()) as T;
+    })();
+    request.catch(() => {}); // a late failure after the timeout is not unhandled
+    try {
+      return await Promise.race([request, timedOut]);
+    } catch (e) {
+      if (e instanceof AdminMetricsClientError) throw e;
+      // A dropped connection or refused socket: typed, so callers degrade.
       throw new AdminMetricsClientError(
-        res.status,
-        await res.text().catch(() => "unknown error"),
+        502,
+        `admin request failed: ${e instanceof Error ? e.message : String(e)}`,
       );
+    } finally {
+      clearTimeout(timer);
     }
-    return res.json() as Promise<T>;
   }
 
   private static query(params: Record<string, string | undefined>): string {
@@ -190,21 +289,25 @@ export class HttpAdminMetricsClient implements AdminMetricsClient {
     );
   }
 
-  async chatTokenStats(params: {
+  async adherenceSummary(params: {
     from?: string;
     to?: string;
     accountId?: string;
-  }): Promise<ChatTokenStats> {
-    // The chat-tokens endpoint uses z.string().date() (YYYY-MM-DD) — the
-    // underlying table is date-only. Slice any ISO datetime strings to the
-    // date portion before forwarding so the schema accepts them.
-    const dateParams = {
-      from: params.from ? params.from.slice(0, 10) : undefined,
-      to: params.to ? params.to.slice(0, 10) : undefined,
-      accountId: params.accountId,
-    };
-    return this.fetch<ChatTokenStats>(
-      `/agents/chat-tokens/daily/stats${HttpAdminMetricsClient.query(dateParams)}`,
+  }): Promise<AdherenceSummary> {
+    return this.fetch<AdherenceSummary>(
+      `/agents/all/cron-runs/adherence-summary${HttpAdminMetricsClient.query(params)}`,
     );
+  }
+
+  async adherenceRuns(params: {
+    command: string;
+    from?: string;
+    to?: string;
+    accountId?: string;
+  }): Promise<AdherenceRunRow[]> {
+    const report = await this.fetch<{ itemRuns?: AdherenceRunRow[] }>(
+      `/agents/all/cron-runs/dev-task-adherence${HttpAdminMetricsClient.query({ ...params, itemRuns: "all" })}`,
+    );
+    return report.itemRuns ?? [];
   }
 }

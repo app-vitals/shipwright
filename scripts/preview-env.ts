@@ -55,6 +55,15 @@ import {
 /** The one account in the throwaway preview store; canary writes name it. */
 export const PREVIEW_ACCOUNT_ID = "default";
 
+/** Agent quota of the seeded account: canary and browser e2e create a handful. */
+export const PREVIEW_ACCOUNT_MAX_AGENTS = 10;
+
+// The preview values pin these for the bundled PostgreSQL (see values-preview.yaml).
+const PG_WORKLOAD = "statefulset/shipwright-postgresql";
+const PG_USER = "shipwright";
+const PG_PASSWORD = "shipwright-preview";
+const PG_DATABASE = "shipwright_admin";
+
 const RELEASE = "shipwright";
 const NAMESPACE = "shipwright";
 const DEFAULT_TIMEOUT = "600s";
@@ -422,7 +431,49 @@ export function buildPreviewCommands(
     });
   }
 
+  // 6. The canary and e2e create agents under PREVIEW_ACCOUNT_ID, which the
+  //    platform rejects (403) unless that account exists and is active.
+  cmds.push({
+    kind: "kubectl",
+    label: `seed active account "${PREVIEW_ACCOUNT_ID}"`,
+    argv: kubectl(
+      "exec",
+      "--namespace",
+      NAMESPACE,
+      PG_WORKLOAD,
+      "--",
+      "env",
+      `PGPASSWORD=${PG_PASSWORD}`,
+      "psql",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-U",
+      PG_USER,
+      "-d",
+      PG_DATABASE,
+      "-c",
+      buildSeedAccountSql(),
+    ),
+  });
+
   return cmds;
+}
+
+/**
+ * SQL that makes the preview account exist, active and with room for the
+ * canary and e2e agents. Idempotent: re-running leaves one active row. The
+ * columns are stable across platform versions (id, name, status, maxAgents,
+ * updatedAt); other columns take their defaults.
+ */
+export function buildSeedAccountSql(): string {
+  const id = PREVIEW_ACCOUNT_ID;
+  return (
+    `INSERT INTO "Account" ("id", "name", "status", "maxAgents", "updatedAt") ` +
+    `VALUES ('${id}', '${id}', 'active', ${PREVIEW_ACCOUNT_MAX_AGENTS}, now()) ` +
+    `ON CONFLICT ("id") DO UPDATE SET "status" = 'active', ` +
+    `"maxAgents" = GREATEST("Account"."maxAgents", ${PREVIEW_ACCOUNT_MAX_AGENTS}), ` +
+    `"updatedAt" = now()`
+  );
 }
 
 /** metrics.provider.basePath from the preview values profile ("" when unset). */

@@ -47,6 +47,7 @@ on:
       - ".github/workflows/chart-release.yml"
       - ".github/workflows/lib/chart-release.sh"
       - ".github/workflows/lib/chart-tag-utils.sh"
+      - ".github/workflows/chart-retention-pins.txt"
   pull_request:
     paths:
       - "charts/shipwright/**"
@@ -54,6 +55,7 @@ on:
       - ".github/workflows/chart-release.yml"
       - ".github/workflows/lib/chart-release.sh"
       - ".github/workflows/lib/chart-tag-utils.sh"
+      - ".github/workflows/chart-retention-pins.txt"
   workflow_dispatch: {}
 
 # Least privilege at the workflow level; the publish job widens to contents:write.
@@ -67,6 +69,12 @@ env:
   # Last chart version published before chart-<version> tags began (RCN-9.10).
   # Must match check-chart-drift.yml's CHART_TAG_FLOOR.
   CHART_TAG_FLOOR: 1.32.313
+  # Retention (lib/chart-release.sh): keep the newest N versions of the chart
+  # plus the version being published plus those in chart-retention-pins.txt, so
+  # gh-pages stays under the 1 GB Pages limit.
+  CHART_RETENTION_KEEP: 200
+  # Only when the gh-pages .git exceeds this many MB is its history squashed.
+  GH_PAGES_HISTORY_MAX_MB: 300
 
 jobs:
   # Absorbs a burst of near-simultaneous release tags into one publish. Does no
@@ -105,7 +113,7 @@ jobs:
       ${{ !cancelled() && github.event_name != 'pull_request'
       && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
       && (needs.debounce.result == 'success' || needs.debounce.result == 'skipped') }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     runs-on: ubuntu-latest
     concurrency:
       group: chart-release
@@ -211,6 +219,20 @@ jobs:
           cp "$SCRATCH/out/shipwright-${VERSION}.tgz" gh-pages/
           echo "publish=true" >> "$GITHUB_OUTPUT"
 
+      # Runs after the new package is copied in and before the index merge, so
+      # the merge (which preserves every existing entry) only sees kept versions.
+      # Pinned = the version being published + chart-retention-pins.txt.
+      - name: Prune old chart versions
+        if: steps.package.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.derive.outputs.version }}
+        run: |
+          set -euo pipefail
+          source .github/workflows/lib/chart-release.sh
+          mapfile -t PINS < <(read_retention_pins .github/workflows/chart-retention-pins.txt)
+          prune_chart_site gh-pages "$CHART_RETENTION_KEEP" "$VERSION" "${PINS[@]}"
+          echo "gh-pages size after prune: $(du -sh gh-pages --exclude=.git | cut -f1)"
+
       - name: Merge repo index
         if: steps.package.outputs.publish == 'true'
         # --merge preserves every existing entry (including legacy entries whose
@@ -238,6 +260,18 @@ jobs:
           git commit -m "chart: publish shipwright ${VERSION}" -m "$RECORD"
           git push origin gh-pages
 
+      # A successful push is not a successful Pages deploy: a deploy that times
+      # out leaves the public index on the previous version while the push (and
+      # this workflow) stay green. Fail unless the live index lists the version.
+      - name: Verify the live index lists the new version
+        if: steps.package.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.derive.outputs.version }}
+        run: |
+          set -euo pipefail
+          source .github/workflows/lib/chart-release.sh
+          wait_for_live_index "${PAGES_URL}/index.yaml" "$VERSION" 20 30
+
       # LAST, after the gh-pages push: a tag implies a published version. Also
       # runs when nothing was published. Tags EVERY published version above
       # CHART_TAG_FLOOR still missing its chart-<version> tag (not just this
@@ -252,6 +286,10 @@ jobs:
           source .github/workflows/lib/chart-drift-check.sh
           source .github/workflows/lib/chart-release.sh
           tag_missing_chart_versions gh-pages "$CHART_TAG_FLOOR" origin
+          # Guarded history squash (only above the size threshold). Runs after
+          # tagging because the release records live in the commit bodies it
+          # discards; force-with-lease so a concurrent push is never clobbered.
+          compact_gh_pages_history gh-pages "$GH_PAGES_HISTORY_MAX_MB" origin "$CHART_TAG_FLOOR"
 
   # Dry-run validation: only on pull_request. Exercises derive + stamp + package
   # + the index merge with the production --url and checks the index diff is

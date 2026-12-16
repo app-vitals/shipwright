@@ -6,7 +6,7 @@
  * generated admin/openapi.json is too.
  */
 
-import { AGENT_PHASES } from "@app-vitals/agent-admin/openapi-schemas";
+import { AGENT_PHASES } from "@app-vitals/agent-admin/openapi";
 import { z } from "@hono/zod-openapi";
 
 // ─── AgentPhaseMethodology ──────────────────────────────────────────────────────
@@ -20,6 +20,16 @@ export const AgentPhaseMethodologySchema = z
       .string()
       .nullable()
       .openapi({ example: "shipwright:code-reviewer" }),
+    rowSource: z.enum(["template", "custom"]).openapi({
+      example: "custom",
+      description:
+        "`template` rows follow the agent template; `custom` rows are the agent's own (and tombstones).",
+    }),
+    enabled: z.boolean().openapi({
+      example: true,
+      description:
+        "false marks a tombstone: a removed template row that reconciles must not re-add.",
+    }),
     updatedAt: z
       .string()
       .datetime()
@@ -34,7 +44,7 @@ export const PutAgentPhaseMethodologyBodySchema = z
     subagentType: z.string().min(1).nullable().openapi({
       example: "shipwright:code-reviewer",
       description:
-        "Subagent type for the phase, or null to clear. For the `review` phase only, a comma-separated list of up to 5 types (trimmed, de-duplicated, no empty entries); other phases accept a single value.",
+        "Subagent type for the phase, or null to clear. For the `review` phase only: a comma-separated list of up to 5 entries (trimmed, de-duplicated, no empty entries), each `subagent_type` or `subagent_type@model` with model `haiku`, `sonnet` or `opus`; other phases accept a single plain value with no `@model`.",
     }),
   })
   .openapi("PutAgentPhaseMethodologyBody");

@@ -142,7 +142,6 @@ suite-wall-time deploy-gate budget.
 - **Eventual consistency:** this repo has several async/background paths that seeded state may
   need to wait on — `task-store/src/webhook-dispatcher.ts` (outbound `task.write` events),
   `task-store/src/stale-claim-reaper.ts` and `session-retention-reaper.ts` (periodic sweeps),
-  `admin/src/coding/session-alert-sweeper.ts` (push-notification sweep),
   `admin/src/coding/system-cron-scheduler.ts` (scheduler pass with catch-up), and the
   `shipwright-loop` cron dispatch cycle itself. Any test asserting on state produced by one of
   these must use a retry-with-backoff pattern on the assertion (5 retries, 500 ms base, 5 s hard

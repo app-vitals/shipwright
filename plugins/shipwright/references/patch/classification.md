@@ -11,7 +11,7 @@ from the shared login-identity helper, which resolves it via GraphQL `viewer` â€
 endpoint 403s under installation tokens:
 
 ```bash
-CURRENT_USER=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/login-identity.ts")
+CURRENT_USER=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/login-identity.ts" {org}/{repo})
 ```
 
 The allowlist is an additive list of GitHub logins, beyond `CURRENT_USER`, whose own open PRs this
@@ -105,7 +105,7 @@ The PR may land in several lists; all applicable fixes run in step order (C â†’ 
 ### 3a: Unaddressed review findings (List A)
 
 ```bash
-SHIPWRIGHT_GH_OWNER={org} gh api graphql -f query='
+gh api graphql -f query='
 {
   repository(owner: "{org}", name: "{repo}") {
     pullRequest(number: {pr}) {

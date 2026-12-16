@@ -10,7 +10,7 @@ Code duplication is normal — patterns emerge independently across a large code
 2. **Decision layer** — a human-edited registry (`docs/duplication-decisions.md`) records specific findings that were looked at and deliberately accepted as debt, so the system stops re-flagging them.
 3. **Action layer** — `duplication-fix` queues task-store tasks for promising candidates, using a strangler-fig execution plan (Build → Coexist → Eliminate) to safely extract and converge duplicates.
 
-The system is driven by the `duplication-patrol` system cron (seeded disabled, enabled and scoped by an operator).
+The system is driven by the `duplication-patrol` system cron (a built-in, disabled in every account until an operator enables and scopes it).
 
 ## What `duplication-scan` does
 
@@ -131,14 +131,14 @@ The registry is always re-checked live by `duplication-scan` before promotion, n
 
 ## The cron: `duplication-patrol`
 
-`duplication-patrol` is a system cron: the admin scheduler queues one task per repo (`/shipwright:duplication-scan --repo {repo}` then `/shipwright:duplication-fix --repo {repo}`) on a weekly schedule (Monday at 05:00 UTC, cron expr `0 5 * * 1`). It is seeded **disabled**; an operator enables it and scopes it to repos on the admin system-crons page. Each run appends one run record (outcome, commit, metrics) to the repo's run history. See the system-cron contract in [`docs/task-store.md`](./task-store.md#system-crons).
+`duplication-patrol` is a system cron: the admin scheduler queues one task per repo (`/shipwright:duplication-scan --repo {repo}` then `/shipwright:duplication-fix --repo {repo}`) on a weekly schedule (Monday at 05:00 UTC, cron expr `0 5 * * 1`). It is **disabled** by default in every account; an operator enables it and scopes it to repos on the admin system-crons page. Each run appends one run record (outcome, commit, metrics) to the repo's run history. See the system-cron contract in [`docs/task-store.md`](./task-store.md#system-crons).
 
 ## Renamed from the consolidation patrol (RDY-6.1)
 
 This patrol used to be the consolidation patrol. The cron id, the two skills and their commands, the decisions file (now `docs/duplication-decisions.md`, out of `.claude/`), the per-repo patrol doc (`docs/patrols/duplication.md`) and the task id prefix (`duplication-`) all changed in one release, with no forwarding stubs for the old names. See [`docs/migration.md`](./migration.md) for the full list.
 
 - **Pattern tracking restarts from zero.** No data is backfilled: a one-time task-store migration deleted the old definition and its triggers, runs and findings, so every candidate starts again at `occurrence_count` 1 and needs three fresh runs before it is `ready_to_propose`.
-- **Enable and scope the new cron.** `duplication-patrol` is seeded disabled even where the old cron was enabled. An operator must enable it and set its repo scope on the admin system-crons page.
+- **Enable and scope the new cron.** `duplication-patrol` is disabled by default in every account, even where the old cron was enabled. An operator must enable it and set its repo scope on the admin system-crons page.
 - The legacy agent-local import shape (`--legacy-shape consolidation-ledger`) keeps its old name.
 
 ## See also

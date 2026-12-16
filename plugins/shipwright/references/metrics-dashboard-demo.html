@@ -120,7 +120,7 @@
   .donut-legend { font-size: 13px; line-height: 2; }
   .legend-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
 
-  /* CI / Coverage mini cards */
+  /* CI mini cards */
   .mini-stack { display: flex; flex-direction: column; gap: 16px; }
   .mini-card { background: rgba(255,255,255,0.03); border-radius: 8px; padding: 16px; }
   .mini-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text-muted); margin-bottom: 8px; }
@@ -286,7 +286,7 @@
 
       <!-- B2: Simplify Breakdown -->
       <div class="card">
-        <div class="card-title">Simplify Breakdown</div>
+        <div class="card-title">Simplify Fixes (totals)</div>
         <div id="simplify-bars"></div>
       </div>
 
@@ -296,10 +296,10 @@
         <div class="donut-container" id="review-donut"></div>
       </div>
 
-      <!-- B4: CI & Coverage -->
+      <!-- B4: Tasks with a CI result -->
       <div class="card">
-        <div class="card-title">CI &amp; Coverage</div>
-        <div class="mini-stack" id="ci-coverage"></div>
+        <div class="card-title">Tasks with a CI result</div>
+        <div class="mini-stack" id="ci-result"></div>
       </div>
 
     </div>
@@ -377,103 +377,93 @@
 var DATA = [
   {
     task:"WS-1.1", title:"Add workspace model + migration", layer:"Database",
-    estimated_h:2, actual_h:1.5, complexity:3, retries:0, ci_fix_attempts:0,
-    pr:40, hotfixes:0, files_changed:4, ts:"2026-03-28T09:30:00Z", model:"sonnet",
+    estimated_h:2, actual_h:1.5, complexity:3, ci_fix_attempts:0,
+    pr:40, hotfixes:0, ts:"2026-03-28T09:30:00Z", model:"sonnet",
     simplify:{total:0,dry:0,dead_code:0,naming:0,complexity:0,consistency:0},
     requirements:{met:3,partial:0,not_met:0,unverifiable:0,total:3},
     review:{verdict:"SHIP IT",findings:0,fixes_applied:0,agents:["code-reviewer","silent-failure-hunter"]},
-    ci:{fix_attempts:0,failures:[]},
-    coverage:{before:82.1,after:84.5,delta:2.4}
+    ci:{fix_attempts:0,failures:[]}
   },
   {
     task:"WS-1.2", title:"Add workspace API routes", layer:"API",
-    estimated_h:3, actual_h:3.4, complexity:3, retries:0, ci_fix_attempts:1,
-    pr:41, hotfixes:0, files_changed:6, ts:"2026-03-28T13:15:00Z", model:"sonnet",
+    estimated_h:3, actual_h:3.4, complexity:3, ci_fix_attempts:1,
+    pr:41, hotfixes:0, ts:"2026-03-28T13:15:00Z", model:"sonnet",
     simplify:{total:2,dry:1,dead_code:0,naming:1,complexity:0,consistency:0},
     requirements:{met:5,partial:0,not_met:0,unverifiable:0,total:5},
     review:{verdict:"NEEDS FIXES",findings:3,fixes_applied:2,agents:["code-reviewer","silent-failure-hunter","test-analyzer"]},
-    ci:{fix_attempts:1,failures:["jest: 1 test suite failed \u2014 missing mock for workspace service"]},
-    coverage:{before:84.5,after:86.2,delta:1.7}
+    ci:{fix_attempts:1,failures:["jest: 1 test suite failed \u2014 missing mock for workspace service"]}
   },
   {
     task:"WS-1.3", title:"Workspace CRUD service layer", layer:"API",
-    estimated_h:4, actual_h:4.8, complexity:4, retries:0, ci_fix_attempts:0,
-    pr:42, hotfixes:0, files_changed:8, ts:"2026-03-28T18:30:00Z", model:"sonnet",
+    estimated_h:4, actual_h:4.8, complexity:4, ci_fix_attempts:0,
+    pr:42, hotfixes:0, ts:"2026-03-28T18:30:00Z", model:"sonnet",
     simplify:{total:3,dry:0,dead_code:1,naming:1,complexity:0,consistency:1},
     requirements:{met:4,partial:1,not_met:0,unverifiable:0,total:5},
     review:{verdict:"NEEDS FIXES",findings:4,fixes_applied:3,agents:["code-reviewer","silent-failure-hunter","test-analyzer","comment-analyzer"]},
-    ci:{fix_attempts:0,failures:[]},
-    coverage:{before:86.2,after:87.0,delta:0.8}
+    ci:{fix_attempts:0,failures:[]}
   },
   {
     task:"WS-2.1", title:"Switcher dropdown component", layer:"Frontend",
-    estimated_h:3, actual_h:2.9, complexity:3, retries:0, ci_fix_attempts:0,
-    pr:43, hotfixes:0, files_changed:5, ts:"2026-03-29T10:00:00Z", model:"sonnet",
+    estimated_h:3, actual_h:2.9, complexity:3, ci_fix_attempts:0,
+    pr:43, hotfixes:0, ts:"2026-03-29T10:00:00Z", model:"sonnet",
     simplify:{total:1,dry:1,dead_code:0,naming:0,complexity:0,consistency:0},
     requirements:{met:4,partial:0,not_met:0,unverifiable:0,total:4},
     review:{verdict:"SHIP IT",findings:1,fixes_applied:1,agents:["code-reviewer","silent-failure-hunter"]},
-    ci:{fix_attempts:0,failures:[]},
-    coverage:{before:87.0,after:88.5,delta:1.5}
+    ci:{fix_attempts:0,failures:[]}
   },
   {
     task:"WS-2.2", title:"Workspace context provider", layer:"Frontend",
-    estimated_h:1.5, actual_h:1.3, complexity:2, retries:0, ci_fix_attempts:0,
-    pr:44, hotfixes:0, files_changed:3, ts:"2026-03-29T12:00:00Z", model:"sonnet",
+    estimated_h:1.5, actual_h:1.3, complexity:2, ci_fix_attempts:0,
+    pr:44, hotfixes:0, ts:"2026-03-29T12:00:00Z", model:"sonnet",
     simplify:{total:0,dry:0,dead_code:0,naming:0,complexity:0,consistency:0},
     requirements:{met:3,partial:0,not_met:0,unverifiable:0,total:3},
     review:{verdict:"SHIP IT",findings:0,fixes_applied:0,agents:["code-reviewer","silent-failure-hunter"]},
-    ci:{fix_attempts:0,failures:[]},
-    coverage:{before:88.5,after:89.8,delta:1.3}
+    ci:{fix_attempts:0,failures:[]}
   },
   {
     task:"WS-2.3", title:"Workspace settings page", layer:"Frontend",
-    estimated_h:4, actual_h:4.6, complexity:4, retries:1, ci_fix_attempts:1,
-    pr:45, hotfixes:0, files_changed:7, ts:"2026-03-29T18:00:00Z", model:"sonnet",
+    estimated_h:4, actual_h:4.6, complexity:4, ci_fix_attempts:1,
+    pr:45, hotfixes:0, ts:"2026-03-29T18:00:00Z", model:"sonnet",
     simplify:{total:2,dry:0,dead_code:0,naming:1,complexity:1,consistency:0},
     requirements:{met:3,partial:1,not_met:1,unverifiable:0,total:5},
     review:{verdict:"NEEDS WORK",findings:5,fixes_applied:3,agents:["code-reviewer","silent-failure-hunter","test-analyzer","type-design-analyzer"]},
-    ci:{fix_attempts:1,failures:["jest: 2 test suites failed \u2014 settings form validation"]},
-    coverage:{before:89.8,after:87.8,delta:-2.0}
+    ci:{fix_attempts:1,failures:["jest: 2 test suites failed \u2014 settings form validation"]}
   },
   {
     task:"WS-2.T1", title:"Unit tests for switcher component", layer:"Test",
-    estimated_h:1.5, actual_h:1.4, complexity:2, retries:0, ci_fix_attempts:0,
-    pr:46, hotfixes:0, files_changed:3, ts:"2026-03-30T09:30:00Z", model:"sonnet",
+    estimated_h:1.5, actual_h:1.4, complexity:2, ci_fix_attempts:0,
+    pr:46, hotfixes:0, ts:"2026-03-30T09:30:00Z", model:"sonnet",
     simplify:{total:0,dry:0,dead_code:0,naming:0,complexity:0,consistency:0},
     requirements:{met:4,partial:0,not_met:0,unverifiable:0,total:4},
     review:{verdict:"SHIP IT",findings:0,fixes_applied:0,agents:["code-reviewer","test-analyzer"]},
-    ci:{fix_attempts:0,failures:[]},
-    coverage:{before:87.8,after:90.1,delta:2.3}
+    ci:{fix_attempts:0,failures:[]}
   },
   {
     task:"WS-1.T1", title:"Integration tests for workspace API", layer:"Test",
-    estimated_h:2.5, actual_h:2.8, complexity:3, retries:0, ci_fix_attempts:0,
-    pr:47, hotfixes:0, files_changed:4, ts:"2026-03-30T13:00:00Z", model:"sonnet",
+    estimated_h:2.5, actual_h:2.8, complexity:3, ci_fix_attempts:0,
+    pr:47, hotfixes:0, ts:"2026-03-30T13:00:00Z", model:"sonnet",
     simplify:{total:0,dry:0,dead_code:0,naming:0,complexity:0,consistency:0},
     requirements:{met:5,partial:0,not_met:0,unverifiable:0,total:5},
     review:{verdict:"SHIP IT",findings:1,fixes_applied:1,agents:["code-reviewer","silent-failure-hunter","test-analyzer"]},
-    ci:{fix_attempts:0,failures:[]},
-    coverage:{before:90.1,after:91.5,delta:1.4}
+    ci:{fix_attempts:0,failures:[]}
   },
   {
     task:"WS-2.4", title:"Workspace invitation flow", layer:"Full-stack",
-    estimated_h:3, actual_h:3.5, complexity:4, retries:0, ci_fix_attempts:0,
-    pr:48, hotfixes:0, files_changed:9, ts:"2026-03-31T11:00:00Z", model:"opus",
+    estimated_h:3, actual_h:3.5, complexity:4, ci_fix_attempts:0,
+    pr:48, hotfixes:0, ts:"2026-03-31T11:00:00Z", model:"opus",
     simplify:{total:1,dry:0,dead_code:0,naming:1,complexity:0,consistency:0},
     requirements:{met:6,partial:0,not_met:0,unverifiable:0,total:6},
     review:null,
-    ci:{fix_attempts:0,failures:[]},
-    coverage:{before:91.5,after:92.0,delta:0.5}
+    ci:{fix_attempts:0,failures:[]}
   },
   {
     task:"WS-2.T2", title:"E2E tests for invitation flow", layer:"Test",
-    estimated_h:1.5, actual_h:1.2, complexity:2, retries:0, ci_fix_attempts:0,
-    pr:49, hotfixes:0, files_changed:3, ts:"2026-03-31T13:30:00Z", model:"sonnet",
+    estimated_h:1.5, actual_h:1.2, complexity:2, ci_fix_attempts:0,
+    pr:49, hotfixes:0, ts:"2026-03-31T13:30:00Z", model:"sonnet",
     simplify:{total:0,dry:0,dead_code:0,naming:0,complexity:0,consistency:0},
     requirements:{met:3,partial:0,not_met:0,unverifiable:0,total:3},
     review:null,
-    ci:{fix_attempts:0,failures:[]},
-    coverage:{before:92.0,after:93.2,delta:1.2}
+    ci:{fix_attempts:0,failures:[]}
   }
 ];
 
@@ -483,7 +473,6 @@ var DATA = [
 var N = DATA.length;
 var totalEst = DATA.reduce((s,d)=> s + d.estimated_h, 0);
 var totalAct = DATA.reduce((s,d)=> s + d.actual_h, 0);
-var totalFiles = DATA.reduce((s,d)=> s + d.files_changed, 0);
 var ratio = totalAct / totalEst;
 
 // Two-phase write: tasks with review !== null have been through /review
@@ -513,9 +502,6 @@ DATA.forEach((d)=> {
 
 // CI first-pass (all tasks have CI data)
 var ciFirstPass = DATA.filter((d)=> d.ci_fix_attempts === 0).length;
-
-// Coverage
-var avgCovDelta = DATA.reduce((s,d)=> s + d.coverage.delta, 0) / N;
 
 // Estimation accuracy per complexity tier
 function tierDeviation(minC, maxC) {
@@ -578,10 +564,10 @@ function clearEl(el) { while (el.firstChild) el.removeChild(el.firstChild); }
 (() => {
   var container = document.getElementById('stat-cards');
   var cards = [
-    { value: String(N), label: 'Tasks Completed', sub: `${DATA.filter((d)=> d.retries>0).length} retried`, border: 'var(--green)' },
-    { value: `${totalEst.toFixed(1)}h`, label: 'Estimated Hours', sub: `${totalAct.toFixed(1)}h actual (${ratio.toFixed(2)}x)`, border: 'var(--blue)' },
+    { value: String(N), label: 'Tasks Completed', sub: 'merged, done, deployed or released', border: 'var(--green)' },
+    { value: `${totalEst.toFixed(1)}h`, label: 'Estimated Hours', sub: `${totalAct.toFixed(1)}h cycle time (start to merge), ${ratio.toFixed(2)}x`, border: 'var(--blue)' },
     { value: `${nReviewed}/${N}`, label: 'Reviewed', sub: unreviewedTasks.length > 0 ? `${unreviewedTasks.length} awaiting /review` : 'all reviewed', border: 'var(--purple)' },
-    { value: String(totalFiles), label: 'Files Changed', sub: `${(totalFiles/N).toFixed(1)} avg/task`, border: 'var(--text-muted)' }
+    { value: `${(totalAct/N).toFixed(1)}h`, label: 'Cycle time (start to merge)', sub: `mean over ${N} tasks`, border: 'var(--text-muted)' }
   ];
   cards.forEach((c) => {
     var card = h('div', { className: 'stat-card', style: { borderLeftColor: c.border } }, [
@@ -688,10 +674,10 @@ function clearEl(el) { while (el.firstChild) el.removeChild(el.firstChild); }
 })();
 
 // =====================================================================
-// RENDER — CI & Coverage
+// RENDER — Tasks with a CI result
 // =====================================================================
 (() => {
-  var container = document.getElementById('ci-coverage');
+  var container = document.getElementById('ci-result');
   var ciPct = ciFirstPass / N * 100;
   var ciColor = ciPct >= 80 ? 'var(--green)' : ciPct >= 60 ? 'var(--amber)' : 'var(--red)';
 
@@ -703,45 +689,9 @@ function clearEl(el) { while (el.firstChild) el.removeChild(el.firstChild); }
       h('div', { className: 'progress-fill', style: { width: `${ciPct}%`, background: ciColor } })
     ]),
     h('div', { style: { fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px', fontFamily: 'var(--mono)' } },
-      `${ciFirstPass}/${N} tasks passed CI on first try`)
+      `${ciFirstPass} of ${N} tasks with a CI result passed first try`)
   ]);
   container.appendChild(ciCard);
-
-  // Coverage card
-  var covPoints = DATA.map((d)=> d.coverage.after);
-  var minCov = Math.min.apply(null, covPoints) - 1;
-  var maxCov = Math.max.apply(null, covPoints) + 1;
-  var range = maxCov - minCov;
-  var sparkW = 180, sparkH = 35;
-
-  var polyPts = covPoints.map((v, i) => {
-    var x = (i / (covPoints.length - 1)) * sparkW;
-    var y = sparkH - ((v - minCov) / range) * sparkH;
-    return `${x},${y}`;
-  }).join(' ');
-
-  var sparkChildren = [svg('polyline', { points: polyPts, fill: 'none', stroke: 'var(--green)', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })];
-  covPoints.forEach((v, i) => {
-    var x = (i / (covPoints.length - 1)) * sparkW;
-    var y = sparkH - ((v - minCov) / range) * sparkH;
-    sparkChildren.push(svg('circle', { cx: x, cy: y, r: '3', fill: 'var(--green)' }));
-  });
-  var sparkSvg = svg('svg', { width: sparkW, height: sparkH, viewBox: `0 0 ${sparkW} ${sparkH}` }, sparkChildren);
-  sparkSvg.style.marginTop = '8px';
-
-  var valueRow = h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '8px' } }, [
-    h('div', { className: 'mini-value', style: { color: 'var(--green)' } }, `+${avgCovDelta.toFixed(1)}%`),
-    h('span', { style: { fontSize: '12px', color: 'var(--text-muted)', fontFamily: 'var(--mono)' } }, 'avg delta/task')
-  ]);
-
-  var covCard = h('div', { className: 'mini-card' }, [
-    h('div', { className: 'mini-label' }, 'Coverage Trend'),
-    valueRow,
-    sparkSvg,
-    h('div', { style: { fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px', fontFamily: 'var(--mono)' } },
-      `${covPoints[0].toFixed(1)}% \u2192 ${covPoints[covPoints.length-1].toFixed(1)}%`)
-  ]);
-  container.appendChild(covCard);
 })();
 
 // =====================================================================
@@ -838,8 +788,7 @@ function clearEl(el) { while (el.firstChild) el.removeChild(el.firstChild); }
       h('div', { className: 'detail-section' }, [ h('h4', null, 'Review'), h('p', null, reviewDetail) ]),
       h('div', { className: 'detail-section' }, [ h('h4', null, 'Requirements'), h('p', null, `${reqDetail} (${d.requirements.total} total AC)`) ]),
       h('div', { className: 'detail-section' }, [ h('h4', null, 'CI'), h('p', null, `${d.ci.fix_attempts} attempts \u2014 ${ciDetail}`) ]),
-      h('div', { className: 'detail-section' }, [ h('h4', null, 'Coverage'), h('p', null, `${d.coverage.before}% \u2192 ${d.coverage.after}% (${d.coverage.delta > 0 ? '+' : ''}${d.coverage.delta}%)`) ]),
-      h('div', { className: 'detail-section' }, [ h('h4', null, 'Meta'), h('p', null, `PR #${d.pr} \u00B7 ${d.files_changed} files \u00B7 ${d.model}${d.retries > 0 ? ` \u00B7 ${d.retries} retries` : ''}`) ])
+      h('div', { className: 'detail-section' }, [ h('h4', null, 'Meta'), h('p', null, `PR #${d.pr} \u00B7 ${d.model}`) ])
     ]);
     detailTd.appendChild(grid);
     detail.appendChild(detailTd);

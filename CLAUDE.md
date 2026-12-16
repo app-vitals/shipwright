@@ -31,6 +31,7 @@ task setup        # bun install across all workspaces
 task ci           # lint → check-strings → typecheck → check-config-docs → check-version-sync → test:coverage → secret-scan (the merge-blocking gate; CI runs this exact chain)
 task test         # bun test            (single file: bun test path/to/file.test.ts)
 task test:coverage  # bun test --coverage --coverage-reporter=lcov, then gate on aggregate 90/89 lines/functions (scripts/check-coverage.ts)
+bun run test:integration:env  # integration tests against a supplied DATABASE_URL (an empty scratch database on a server that allows CREATE DATABASE); needs no other setup
 task lint         # bunx biome lint .
 task format       # bunx biome format --write .
 task typecheck    # bun run --filter='*' --sequential typecheck
@@ -122,8 +123,7 @@ plus `approved`, `done`, `blocked`, `cancelled`.
 
 Tasks sharing a non-blank `session` field (set only by `/shipwright:plan-session`) roll up into a
 **Session** — browsable in the admin UI's Sessions tab (`/admin/sessions`), which shows per-session
-task status and follow/notification controls. A background alert sweeper pushes "waiting" / reminder /
-"completed" notifications to session followers; see [`docs/task-store.md`](./docs/task-store.md#sessions)
+task status. See [`docs/task-store.md`](./docs/task-store.md#sessions)
 and [`docs/agent-web-ui.md`](./docs/agent-web-ui.md) for the full model.
 
 ### Execution loop
@@ -208,8 +208,8 @@ To load additional context into a session, add `@docs/filename.md` entries here 
 - **docs/architecture.md** — the four-artifact A→B→C→D design (plugin / metrics / agent / task-store), supporting surfaces, and workspace layout
 - **docs/testing.md** — the five-layer test model (unit / integration / smoke / e2e / content), run commands, speed budgets, and the isolation contract
 - **docs/metrics.md** — metrics service (B): JSON endpoints, server-rendered dashboard, dual auth (Bearer / session), and environment
-- **docs/agent.md** — Shipwright agent (C): run modes, HTTP surfaces (runtime + admin CRUD APIs), the sixteen-model Prisma store, and encryption notes
-- **docs/agent-web-ui.md** — Shipwright agent (C) browser-facing surfaces: admin chat UI, sessions list UI, session alert sweeper, public read-only task board, dev auto-login, and PWA shell — split out of docs/agent.md to stay under the docs line-count threshold
+- **docs/agent.md** — Shipwright agent (C): run modes, HTTP surfaces (runtime + admin CRUD APIs), the fourteen-model Prisma store, and encryption notes
+- **docs/agent-web-ui.md** — Shipwright agent (C) browser-facing surfaces: admin chat UI, sessions list UI, public read-only task board, dev auto-login, and PWA shell — split out of docs/agent.md to stay under the docs line-count threshold
 - **docs/configuration-agent.md** — Shipwright agent (C) runtime env var reference (Claude/Anthropic, Slack, GitHub, Shipwright platform, server, database, provisioning, workspace/tooling, voice, dev-only) — split out of docs/configuration.md to stay under the docs line-count threshold
 - **docs/agent-ops.md** — Shipwright agent (C) operations: tool management/narrowing (floor vs. allowed tools), default system crons, environment variables, and baked marketplaces
 - **docs/local-platform-development.md** — working on app-vitals/agent and Shipwright together: `bun link` of `@app-vitals/agent-{runtime,admin,lib}`, which dev flows (`task dev`, `task hitl`, seed-dev-agent, `task stack`) pick the link up, running a local platform image, and how a platform release reaches Shipwright
@@ -221,12 +221,15 @@ To load additional context into a session, add `@docs/filename.md` entries here 
 - **docs/platform/github-enterprise-apps.md** — enterprise GitHub apps (optional, per deployment): the installer and lookup Apps, exact permissions, setup, why there is no shared published App, the admin isolation exception, key storage, and the admin settings page
 - **docs/extending.md** — extending Shipwright without forking it: installing a companion plugin, command namespacing, custom crons for repo-specific automation, and the lightweight `.claude/shipwright/` override pattern
 - **docs/task-store.md** — task store service (D): the sole HTTP-service backend — tasks, PR tracking, tokens — and troubleshooting
+- **docs/task-store-telemetry.md** — task store (D) coverage and readiness snapshots, repo cron runs, patrol findings and block episodes (with reads) — split out of docs/task-store.md to stay under the docs line-count threshold
 - **docs/task-data-move.md** — moving task-store data for repos between accounts: the `move-task-data` admin tool in the task-store image (preview, apply with receipt, reverse), its refusals, the order with the admin account move script, pausing scheduled work, and recovery when only one side succeeds
-- **docs/task-store-pr-tracking.md** — task store PR origin metrics, verification checks, skip tracking, same-branch exclusivity guard, and session archive sweep
+- **docs/task-store-pr-tracking.md** — task store PR origin metrics, commits after open, quality verdict, verification checks, skip tracking, same-branch exclusivity guard, and session archive sweep, and block reason codes
+- **docs/task-store-block-episodes.md** — task store block episodes: the `BlockEpisode` record, seeded reason codes and resolvers, the optional `reasonCode` request field, and the after-commit `onTransition` callback that records them — split out of docs/task-store.md to stay under the docs line-count threshold
+- **docs/task-store-quality-recording.md** — task store quality recording: commits after open, human friction, linked defects, quality verdict, outcome fields, review passes and the paged review-finding export list — split out of docs/task-store-pr-tracking.md to stay under the docs line-count threshold
+- **docs/task-store-ci-results.md** — task store CI workflow results: stored results, verdict and base-red, and the list and flake-summary reads — split out of docs/task-store-pr-tracking.md to stay under the docs line-count threshold
 - **docs/readiness.md** — the open agent-readiness model: five levels, the pass/fail check catalogue with one owning system cron per check, and how a repo's level is computed (mirrors `plugins/shipwright/scripts/readiness-catalogue.ts`)
 - **docs/mcp-tools.md** — generated MCP server tool reference (name, description, HTTP method/path, parameters, body) derived from task-store/openapi.json + the tool allowlist; regenerate with `bun run generate:mcp-docs`
 - **docs/chat.md** — pointer: the chat service now lives in the platform repo (`agent-chat` image); details in `docs/platform/chat-service.md`
-- **docs/session-notifications.md** — session-follow subsystem (C): the follow/mute + notification-prefs data model, the session-notification detail-level policy (operator ceiling × per-subscription opt-in × per-call ceiling), the `/admin/settings/notifications` page and follow/unfollow routes, and the `session-scope.ts` visibility model (not yet wired into most routes)
 - **docs/deploy-kubernetes.md** — Kubernetes deployment guide: auth modes, plus pointers to the networking model, cloud provider guides, agent provisioning model, and optional add-ons
 - **docs/deploy-kubernetes-networking.md** — Kubernetes networking model: `networking.type` modes, exposing the task-store externally, and the opt-in chat and MCP server services — split out of docs/deploy-kubernetes.md to stay under the docs line-count threshold
 - **docs/deploy-kubernetes-providers.md** — per-provider Kubernetes deployment walkthroughs: GKE (Gateway API + cert-manager), EKS (ALB), Traefik, and cloud-native (any cluster)
@@ -244,4 +247,5 @@ To load additional context into a session, add `@docs/filename.md` entries here 
 - **docs/suppressions.md** — finding suppressions: `.shipwright/suppressions.yml` match keys, `false_positive` vs `accepted_risk` expiry, which scan/fix skills honor it, how expired entries resurface, and the hitl proposal flow
 - **docs/site-docs-freshness.md** — site-docs-freshness (SDR): the `site/docs-source-map.json` format and its structural test enforcement, the page-scoped `check-site-docs-freshness.ts` precheck and its exit-code contract, and current cron-wiring status
 - **docs/test-readiness/** — the test-readiness pipeline: Phase 1 inventory (current test surface), Phase 2 ideal system design (blueprint), Phase 3 migration plan (from status quo to blueprint), Phase 4 executable roadmap (concrete tasks). The suite includes the **test-readiness decisions registry** (`.claude/shipwright/test-readiness-decisions.md`) — same tier as the duplication patrol's `docs/duplication-decisions.md` — for recording human-reviewed coverage decisions. `test-inventory` and `test-fix` both consume the registry to avoid re-flagging already-resolved ambiguous items — see Step 0 in `test-inventory/SKILL.md` and Step 4.5 in `test-fix/SKILL.md` for implementation details.
+- **docs/agent-environments.md** — agent environments: account images and registries, the service allowlist, per-agent compose-style services (supported and rejected keys), injected env vars, task-scoped databases, the security model, and how the `environment-integration` check maps to reason categories (later phases provisional)
 - **docs/platform/specialties.md** — authoring guide for Specialty manifests: field reference, blank template, worked examples, the FLOOR_TOOLS/no-secrets/crons-disabled rules, and a "Specified, not implemented" spec for GitHub-hosted custom Specialty source references

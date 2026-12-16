@@ -332,3 +332,60 @@ describe("computeBlockedBy flagged dependency edges", () => {
     ]);
   });
 });
+
+describe("computeBlockedBy with an unbundled branch config", () => {
+  const unbundled = (repo?: string | null, branch?: string | null) =>
+    repo === "org/mine" && branch === "rel";
+
+  for (const status of ["pr_open", "approved"]) {
+    it(`reports a same-branch ${status} dependency as blocking on an unbundled branch`, () => {
+      const dep = makeTask({
+        id: "dep-1",
+        status,
+        repo: "org/mine",
+        branch: "rel",
+      });
+      const task = makeTask({
+        id: "t1",
+        repo: "org/mine",
+        branch: "rel",
+        dependencies: ["dep-1"],
+      });
+      expect(computeBlockedBy(task, [task, dep], unbundled)).toEqual([
+        { type: "dependency", id: "dep-1", status },
+      ]);
+    });
+  }
+
+  it("treats a merged same-branch dependency as satisfied on an unbundled branch", () => {
+    const dep = makeTask({
+      id: "dep-1",
+      status: "merged",
+      repo: "org/mine",
+      branch: "rel",
+    });
+    const task = makeTask({
+      id: "t1",
+      repo: "org/mine",
+      branch: "rel",
+      dependencies: ["dep-1"],
+    });
+    expect(computeBlockedBy(task, [task, dep], unbundled)).toEqual([]);
+  });
+
+  it("still bundles on a branch that is not listed", () => {
+    const dep = makeTask({
+      id: "dep-1",
+      status: "pr_open",
+      repo: "org/mine",
+      branch: "feat/other",
+    });
+    const task = makeTask({
+      id: "t1",
+      repo: "org/mine",
+      branch: "feat/other",
+      dependencies: ["dep-1"],
+    });
+    expect(computeBlockedBy(task, [task, dep], unbundled)).toEqual([]);
+  });
+});

@@ -14,7 +14,7 @@ Every PR Shipwright opens carries the `shipwright` label; system-cron PRs also c
 - Task-less cron docs PRs keep the label step in the skill, with the literal system-cron id written in (never a placeholder, to avoid the agent substituting a database id): entropy-scan -> `cron:entropy-patrol`, duplication-scan -> `cron:duplication-patrol`, research-docs -> `cron:docs-freshness`, test-readiness -> `cron:test-readiness`.
 - hitl suppression PRs keep the manual `shipwright` label in `hitl.md`.
 - The deferred recorded-fixture refresh section in `repo-config/SKILL.md` is deleted; any future version should be a system cron.
-- Timing gap between PR open and the next reconciler sweep is acceptable. Paging beyond 100 open PRs is out of scope.
+- The open-to-merge timing gap is not accepted: a PR that merges before the next sweep would stay unlabeled. The reconciler also sweeps PRs merged in the last 24 hours, so a task-linked PR is labeled even if it merges between sweeps. Stale-label removal still applies to open PRs only. Paging beyond 100 open PRs is out of scope.
 
 ## Success criteria
 - dev-task text no longer instructs manual labeling.

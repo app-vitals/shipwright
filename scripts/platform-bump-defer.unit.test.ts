@@ -3,6 +3,7 @@ import {
   decide,
   deferralArtifactName,
   findDeferringTask,
+  isMajorVersion,
   isSafeTaskId,
   LookupError,
   type TaskRef,
@@ -22,6 +23,72 @@ describe("findDeferringTask", () => {
     expect(
       findDeferringTask([t({ id: "A-1", status })], REPO, BRANCH)?.id,
     ).toBe("A-1");
+  });
+  test("pending with an empty blockedBy (ready) defers", () => {
+    expect(
+      findDeferringTask(
+        [t({ id: "A-1", status: "pending", blockedBy: [] })],
+        REPO,
+        BRANCH,
+      )?.id,
+    ).toBe("A-1");
+  });
+  test("pending with unmet dependencies does not defer", () => {
+    expect(
+      findDeferringTask(
+        [
+          t({
+            id: "A-1",
+            status: "pending",
+            blockedBy: [{ type: "dependency", id: "X", status: "pending" }],
+          }),
+        ],
+        REPO,
+        BRANCH,
+      ),
+    ).toBeNull();
+  });
+  test("a major defers behind a pending task with unmet dependencies", () => {
+    const blocked = t({
+      id: "A-1",
+      status: "pending",
+      blockedBy: [{ type: "dependency", id: "X", status: "pending" }],
+    });
+    expect(findDeferringTask([blocked], REPO, BRANCH, true)?.id).toBe("A-1");
+  });
+  test("a major with no task on the branch does not defer", () => {
+    expect(findDeferringTask([], REPO, BRANCH, true)).toBeNull();
+    expect(
+      findDeferringTask(
+        [t({ id: "A-1", branch: "other" })],
+        REPO,
+        BRANCH,
+        true,
+      ),
+    ).toBeNull();
+  });
+  test("in_progress and pr_open defer even when blockedBy is non-empty", () => {
+    for (const status of ["in_progress", "pr_open"]) {
+      expect(
+        findDeferringTask(
+          [t({ id: "A-1", status, blockedBy: [{ type: "hitl" }] })],
+          REPO,
+          BRANCH,
+        )?.id,
+      ).toBe("A-1");
+    }
+  });
+  test("a blocked pending task is skipped in favour of a later live one", () => {
+    expect(
+      findDeferringTask(
+        [
+          t({ id: "A-1", status: "pending", blockedBy: [{ type: "hitl" }] }),
+          t({ id: "A-2", status: "in_progress" }),
+        ],
+        REPO,
+        BRANCH,
+      )?.id,
+    ).toBe("A-2");
   });
   test.each(["merged", "done", "deployed", "blocked", "cancelled"])(
     "%s does not defer",
@@ -97,6 +164,64 @@ describe("decide", () => {
     );
     expect(r).toEqual({ deferred: false });
   });
+  test("requests blockedBy and ignores a blocked pending task", async () => {
+    const calls: URL[] = [];
+    const r = await decide(
+      fakeFetch(
+        {
+          pending: {
+            tasks: [
+              t({
+                id: "T-1",
+                status: "pending",
+                blockedBy: [{ type: "dependency", id: "X", status: "pending" }],
+              }),
+            ],
+          },
+        },
+        calls,
+      ),
+      ENV,
+      REPO,
+      BRANCH,
+    );
+    expect(r).toEqual({ deferred: false });
+    expect(calls[0]?.searchParams.get("fields")).toContain("blockedBy");
+  });
+  test("a major defers behind a blocked pending task; a minor does not", async () => {
+    const blocked = t({
+      id: "T-1",
+      status: "pending",
+      blockedBy: [{ type: "dependency", id: "X", status: "pending" }],
+    });
+    const stub = () => fakeFetch({ pending: { tasks: [blocked] } });
+    expect(await decide(stub(), ENV, REPO, BRANCH, "2.0.0")).toEqual({
+      deferred: true,
+      taskId: "T-1",
+    });
+    expect(await decide(stub(), ENV, REPO, BRANCH, "2.1.0")).toEqual({
+      deferred: false,
+    });
+    expect(await decide(stub(), ENV, REPO, BRANCH, "2.0.1")).toEqual({
+      deferred: false,
+    });
+  });
+  test("a major with no task bumps", async () => {
+    expect(await decide(fakeFetch({}), ENV, REPO, BRANCH, "3.0.0")).toEqual({
+      deferred: false,
+    });
+  });
+  test("a major still fails closed when the lookup fails", async () => {
+    await expect(
+      decide(
+        fakeFetch({ pending: { status: 500 } }),
+        ENV,
+        REPO,
+        BRANCH,
+        "3.0.0",
+      ),
+    ).rejects.toBeInstanceOf(LookupError);
+  });
   test("HTTP error fails closed", async () => {
     await expect(
       decide(
@@ -156,4 +281,12 @@ describe("decide account scope", () => {
     await decide(fakeFetch({}, calls), ENV, REPO, BRANCH);
     for (const u of calls) expect(u.searchParams.has("accountId")).toBe(false);
   });
+});
+
+test("isMajorVersion is true only for X.0.0", () => {
+  expect(isMajorVersion("2.0.0")).toBe(true);
+  expect(isMajorVersion("2.1.0")).toBe(false);
+  expect(isMajorVersion("2.0.1")).toBe(false);
+  expect(isMajorVersion("garbage")).toBe(false);
+  expect(isMajorVersion(undefined)).toBe(false);
 });

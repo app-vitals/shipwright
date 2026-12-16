@@ -10,6 +10,7 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -19,7 +20,6 @@ import * as checkHelpers from "./check-helpers.ts";
 import {
   createTaskStoreClient,
   getCurrentUser,
-  ghGraphql,
   ghJson,
   ghRun,
   isMergeOnlyUpdate,
@@ -544,21 +544,36 @@ describe("getCurrentUser", () => {
   test("returns login as-is for a regular PAT user", async () => {
     writeFakeGhBinary(tmpDir, "dmcaulay");
     process.env.PATH = `${tmpDir}:${savedPath}`;
-    const result = await getCurrentUser();
+    const result = await getCurrentUser("acme/widgets");
     expect(result).toBe("dmcaulay");
+  });
+
+  test("names the repo in the viewer query", async () => {
+    const argsFile = join(tmpDir, "args.txt");
+    const binPath = join(tmpDir, "gh");
+    writeFileSync(
+      binPath,
+      `#!/bin/sh\nprintf '%s\\n' "$@" > '${argsFile}'\nprintf '%s\\n' '{"data":{"viewer":{"login":"x"}}}'\n`,
+    );
+    chmodSync(binPath, 0o755);
+    process.env.PATH = `${tmpDir}:${savedPath}`;
+    await getCurrentUser("acme/widgets");
+    expect(readFileSync(argsFile, "utf-8")).toContain(
+      'repository(owner: "acme", name: "widgets")',
+    );
   });
 
   test("normalises [bot] suffix to app/ prefix for GitHub App identity", async () => {
     writeFakeGhBinary(tmpDir, "my-app[bot]");
     process.env.PATH = `${tmpDir}:${savedPath}`;
-    const result = await getCurrentUser();
+    const result = await getCurrentUser("acme/widgets");
     expect(result).toBe("app/my-app");
   });
 
   test("handles hyphenated app name in [bot] normalisation", async () => {
     writeFakeGhBinary(tmpDir, "example-repo-agent[bot]");
     process.env.PATH = `${tmpDir}:${savedPath}`;
-    const result = await getCurrentUser();
+    const result = await getCurrentUser("acme/widgets");
     expect(result).toBe("app/example-repo-agent");
   });
 });
@@ -673,49 +688,6 @@ describe("removed exports", () => {
     expect(
       (checkHelpers as Record<string, unknown>).isCleanApproveBody,
     ).toBeUndefined();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// ghGraphql owner hint
-// ---------------------------------------------------------------------------
-
-describe("ghGraphql owner hint", () => {
-  let tmpDir: string;
-  let savedPath: string | undefined;
-  let savedOwner: string | undefined;
-
-  beforeEach(() => {
-    tmpDir = mkdtempSync(join(tmpdir(), "gh-graphql-owner-test-"));
-    savedPath = process.env.PATH;
-    savedOwner = process.env.SHIPWRIGHT_GH_OWNER;
-    delete process.env.SHIPWRIGHT_GH_OWNER;
-    // Fake gh that echoes the SHIPWRIGHT_GH_OWNER it was spawned with.
-    writeFileSync(
-      join(tmpDir, "gh"),
-      `#!/bin/sh\nprintf '{"owner":"%s"}\\n' "$SHIPWRIGHT_GH_OWNER"\n`,
-    );
-    chmodSync(join(tmpDir, "gh"), 0o755);
-    process.env.PATH = `${tmpDir}:${savedPath}`;
-  });
-
-  afterEach(() => {
-    process.env.PATH = savedPath;
-    if (savedOwner === undefined) delete process.env.SHIPWRIGHT_GH_OWNER;
-    else process.env.SHIPWRIGHT_GH_OWNER = savedOwner;
-    rmSync(tmpDir, { recursive: true, force: true });
-  });
-
-  test("with owner, the spawned env carries SHIPWRIGHT_GH_OWNER", () => {
-    expect(ghGraphql<{ owner: string }>("query { x }", "acme").owner).toBe(
-      "acme",
-    );
-  });
-
-  test("without owner, the spawned env is unchanged", () => {
-    expect(ghGraphql<{ owner: string }>("query { x }").owner).toBe("");
-    process.env.SHIPWRIGHT_GH_OWNER = "inherited";
-    expect(ghGraphql<{ owner: string }>("query { x }").owner).toBe("inherited");
   });
 });
 

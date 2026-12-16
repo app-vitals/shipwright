@@ -1,3 +1,4 @@
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 /**
  * task-store/src/owner-id-writes.integration.test.ts
  *
@@ -40,6 +41,7 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
     const svc = new TaskService(prisma);
     await svc.create({
       id: "t-own",
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "owned",
       status: "pending",
       repo: "a/b",
@@ -96,12 +98,15 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
   });
 
   it("SessionService.update sets ownerId/ownerType and returns them", async () => {
-    await prisma.session.create({ data: { slug: "s3" } });
+    await prisma.session.create({
+      data: { accountId: DEFAULT_ACCOUNT_ID, slug: "s3" },
+    });
     const svc = new SessionService(prisma);
     const updated = await svc.update(
       "s3",
       { ownerId: "mem_9", ownerType: "user" },
       "admin",
+      DEFAULT_ACCOUNT_ID,
     );
     expect(updated.ownerId).toBe("mem_9");
     expect(updated.ownerType).toBe("user");
@@ -191,40 +196,76 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
 
     it("PATCH path: a resolvable email sets the principal; an unmatched one changes nothing", async () => {
       await prisma.session.create({
-        data: { slug: "p1", ownerId: "mem_dev", ownerType: "user" },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          slug: "p1",
+          ownerId: "mem_dev",
+          ownerType: "user",
+        },
       });
       const svc = new SessionService(prisma, undefined, undefined, lookup);
-      let r = await svc.update("p1", { owner: "bot@example.com" }, "admin");
+      let r = await svc.update(
+        "p1",
+        { owner: "bot@example.com" },
+        "admin",
+        DEFAULT_ACCOUNT_ID,
+      );
       expect([r.ownerId, r.ownerType]).toEqual(["agt_bot", "agent"]);
-      r = await svc.update("p1", { owner: "stranger@example.com" }, "admin");
+      r = await svc.update(
+        "p1",
+        { owner: "stranger@example.com" },
+        "admin",
+        DEFAULT_ACCOUNT_ID,
+      );
       expect([r.ownerId, r.ownerType]).toEqual(["agt_bot", "agent"]);
       expect(r.owner).toBeNull();
     });
 
     it("PATCH path: explicit ownerId wins, owner null clears the principal, outage and no lookup change nothing", async () => {
       await prisma.session.create({
-        data: { slug: "p3", ownerId: "mem_dev", ownerType: "user" },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          slug: "p3",
+          ownerId: "mem_dev",
+          ownerType: "user",
+        },
       });
       const svc = new SessionService(prisma, undefined, undefined, lookup);
       let r = await svc.update(
         "p3",
         { owner: "bot@example.com", ownerId: "mine", ownerType: "agent" },
         "admin",
+        DEFAULT_ACCOUNT_ID,
       );
       expect([r.ownerId, r.ownerType]).toEqual(["mine", "agent"]);
-      r = await svc.update("p3", { owner: "outage@example.com" }, "admin");
+      r = await svc.update(
+        "p3",
+        { owner: "outage@example.com" },
+        "admin",
+        DEFAULT_ACCOUNT_ID,
+      );
       expect([r.ownerId, r.ownerType]).toEqual(["mine", "agent"]);
       const bare = new SessionService(prisma);
-      r = await bare.update("p3", { owner: "dev@example.com" }, "admin");
+      r = await bare.update(
+        "p3",
+        { owner: "dev@example.com" },
+        "admin",
+        DEFAULT_ACCOUNT_ID,
+      );
       expect([r.ownerId, r.ownerType]).toEqual(["mine", "agent"]);
-      r = await svc.update("p3", { owner: null }, "admin");
+      r = await svc.update("p3", { owner: null }, "admin", DEFAULT_ACCOUNT_ID);
       expect([r.ownerId, r.ownerType]).toEqual([null, null]);
     });
 
     it("PATCH path: an unknown session is a 404", async () => {
       const svc = new SessionService(prisma, undefined, undefined, lookup);
       await expect(
-        svc.update("nope", { owner: "dev@example.com" }, "admin"),
+        svc.update(
+          "nope",
+          { owner: "dev@example.com" },
+          "admin",
+          DEFAULT_ACCOUNT_ID,
+        ),
       ).rejects.toThrow("session not found");
     });
 

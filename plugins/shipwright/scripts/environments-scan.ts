@@ -42,6 +42,58 @@ export type EnvCheckId =
   | "tracing-metrics"
   | "staged-canary";
 
+export const ENV_CHECK_IDS: readonly EnvCheckId[] = [
+  "lockfile",
+  "tool-versions",
+  "preview-environment",
+  "structured-logging",
+  "error-tracking",
+  "tracing-metrics",
+  "staged-canary",
+];
+
+export const WAIVERS_PATH = "docs/patrols/environments-waivers.json";
+
+export interface Waiver {
+  check: EnvCheckId;
+  reason: string;
+}
+
+/**
+ * Read and validate the per-repo waiver file. Absent file -> no waivers.
+ * Any malformed content throws an Error naming the file and the entry.
+ */
+export function loadWaivers(io: RepoIO): Waiver[] {
+  const raw = io.readFile(WAIVERS_PATH);
+  if (raw === null) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (e) {
+    throw new Error(`${WAIVERS_PATH}: invalid JSON (${(e as Error).message})`);
+  }
+  const list = (parsed as { waivers?: unknown } | null)?.waivers;
+  if (!Array.isArray(list)) {
+    throw new Error(`${WAIVERS_PATH}: expected {"waivers": [...]}`);
+  }
+  return list.map((entry, i) => {
+    const e = entry as { check?: unknown; reason?: unknown } | null;
+    const where = `${WAIVERS_PATH}: waivers[${i}]`;
+    if (
+      typeof e?.check !== "string" ||
+      !ENV_CHECK_IDS.includes(e.check as EnvCheckId)
+    ) {
+      throw new Error(
+        `${where}: unknown check id ${JSON.stringify(e?.check)} (expected one of ${ENV_CHECK_IDS.join(", ")})`,
+      );
+    }
+    if (typeof e.reason !== "string" || e.reason.trim() === "") {
+      throw new Error(`${where} (${e.check}): missing reason`);
+    }
+    return { check: e.check as EnvCheckId, reason: e.reason.trim() };
+  });
+}
+
 export interface EnvFinding {
   id: EnvCheckId;
   title: string;
@@ -222,7 +274,10 @@ export function scanRepo(io: RepoIO): EnvFinding[] {
 
 // ─── Doc ──────────────────────────────────────────────────────────────────────
 
-export function renderEnvironmentsDoc(findings: EnvFinding[]): string {
+export function renderEnvironmentsDoc(
+  findings: EnvFinding[],
+  waivers: Waiver[] = [],
+): string {
   const doc = renderPatrolDoc({
     title: "Environments patrol",
     items: findings.map((f) => ({
@@ -232,7 +287,10 @@ export function renderEnvironmentsDoc(findings: EnvFinding[]): string {
       paths: f.paths.length > 0 ? f.paths : ["."],
     })),
   });
-  return findings.length === 0 ? `${doc}\nNo open items.\n` : doc;
+  const body = findings.length === 0 ? `${doc}\nNo open items.\n` : doc;
+  if (waivers.length === 0) return body;
+  const lines = waivers.map((w) => `- **${w.check}** — ${w.reason}`);
+  return `${body}\n## Waived checks\n\n${lines.join("\n")}\n`;
 }
 
 // ─── Tasks ────────────────────────────────────────────────────────────────────
@@ -340,6 +398,7 @@ export function planTasks(
 
 export interface RunResult {
   findings: EnvFinding[];
+  waivers: Waiver[];
   doc: string;
   violations: Violation[];
   materiallyChanged: boolean;
@@ -360,8 +419,10 @@ export function runEnvironmentsScan(opts: {
   currentDoc: string | null;
   activeTasks: ActiveTask[];
 }): RunResult {
-  const findings = scanRepo(opts.io);
-  const doc = renderEnvironmentsDoc(findings);
+  const waivers = loadWaivers(opts.io);
+  const waived = new Set<string>(waivers.map((w) => w.check));
+  const findings = scanRepo(opts.io).filter((f) => !waived.has(f.id));
+  const doc = renderEnvironmentsDoc(findings, waivers);
   const materiallyChanged = isMaterialChange(opts.currentDoc, doc);
   const tasks = planTasks(findings, opts.repo, opts.activeTasks, opts.clock);
   const count = (r: Route) =>
@@ -374,6 +435,7 @@ export function runEnvironmentsScan(opts: {
     ).length;
   return {
     findings,
+    waivers,
     doc,
     violations: validatePatrolDoc(doc),
     materiallyChanged,
@@ -406,13 +468,19 @@ if (import.meta.main) {
   }
   const docPath = join(root, flag("doc") ?? "docs/patrols/environments.md");
   const activePath = flag("active-tasks");
-  const result = runEnvironmentsScan({
+  let result: RunResult;
+  try {
+    result = runEnvironmentsScan({
     repo,
     io: dirIO(root),
     clock: SystemClock(),
     currentDoc: existsSync(docPath) ? readFileSync(docPath, "utf8") : null,
     activeTasks: activePath ? JSON.parse(readFileSync(activePath, "utf8")) : [],
-  });
+    });
+  } catch (e) {
+    console.error(`environments-scan: ${(e as Error).message}`);
+    process.exit(1);
+  }
   const json = JSON.stringify(result, null, 2);
   const out = flag("out");
   if (out) writeFileSync(out, json);

@@ -39,8 +39,9 @@ Setting `agent.provisioning.enabled=true` switches the admin service to the
 - A namespace-scoped **`Role`** + **`RoleBinding`** named
   `<admin>-agent-provisioner`, granting `create`, `get`, `list`, `patch`,
   `update`, and `delete` on `Deployments` (`apps`) and `create`, `get`,
-  `delete` on `Secrets`, `PersistentVolumeClaims` and `ServiceAccounts` (core)
-  — exactly the verbs the provisioner exercises (least privilege). The scope
+  `delete` on `Secrets`, `PersistentVolumeClaims` and `ServiceAccounts` (core),
+  and `create`, `get`, `list`, `patch`, `delete` on `Services` (core) and
+  `NetworkPolicies` (`networking.k8s.io`) — exactly the verbs the provisioner exercises (least privilege). The scope
   depends on `agent.provisioning.namespace`:
   - **Empty (default, same-namespace provisioning):** both live in the release
     namespace.
@@ -395,12 +396,13 @@ of agents that already have one.
 To move a cluster from `shared` to `perAgent`:
 
 1. Do the [bootstrap setup](#bootstrap-rule).
-2. Run `helm upgrade` with `identityMode: perAgent` and the values above.
-3. Make sure every agent has an owner (`ownerEmail`; `GET /agents/:id` shows
+2. Make sure every agent has an owner (`ownerEmail`; `GET /agents/:id` shows
    it). Agents without one are listed in `noOwner`.
-4. Run `POST /agents/reconcile?dryRun=true` and review the result.
-5. Run `POST /agents/reconcile`. Check `migrated` and `noOwner`. Set owners and
-   run reconcile again until `noOwner` is empty.
+3. Run `helm upgrade` with `identityMode: perAgent` and the values above.
+4. Run `POST /agents/reconcile?dryRun=true` (dry run is manual only) and
+   review the result.
+5. Run `POST /agents/reconcile` and check `migrated` and `noOwner` in the
+   response. Set owners and run it again until `noOwner` is empty.
 6. Once every agent has moved, no agent uses the shared federation rule or the
    shared service account. Archive them in Anthropic.
 
@@ -410,6 +412,30 @@ and the checklist names the identity pieces still live.
 
 To attribute Anthropic usage to agents and owners, see
 [Anthropic usage by agent](./platform/anthropic-usage-by-agent.md).
+
+### Reconciling agents on upgrade
+
+Admin's default startup reconcile is policy-only. To also bring agent
+Deployments in line with a new admin image or config on every admin start, set
+`SHIPWRIGHT_K8S_AGENT_STARTUP_RECONCILE=full` through `admin.extraEnv`:
+
+```yaml
+admin:
+  extraEnv:
+    - name: SHIPWRIGHT_K8S_AGENT_STARTUP_RECONCILE
+      value: full
+```
+
+Notes:
+
+- Shared identity mode only, and platform >= 1.215.0.
+- Agents whose Deployment changed restart, so upgrade in an idle window.
+- In `perAgent` mode run `POST /agents/reconcile` after each upgrade instead
+  (see [Migrating existing agents](#migrating-existing-agents)).
+
+Reconcile patches each agent's pod template and never sets `replicas`, so an
+agent scaled down to zero stays at zero. Replicas are only applied when a
+Deployment is created or recreated.
 
 ### Chat service provisioning (opt-in)
 

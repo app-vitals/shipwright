@@ -181,6 +181,12 @@ function fakeTaskService(
     async distinct(_agentId?) {
       return { sessions: [], repos: [], orgs: [] };
     },
+    async recordGate() {
+      throw new Error("not implemented");
+    },
+    async recordClosingMessage() {
+      throw new Error("not implemented");
+    },
     async getEvents(_id, _opts) {
       return { events: [], total: 0 };
     },

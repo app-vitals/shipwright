@@ -1600,9 +1600,9 @@ describe("plan-session.md — short call set (session-documents-simplify-1.4)", 
     expect(content).toContain('"$SHIPWRIGHT_TASK_STORE_URL/tasks?state=open"');
   });
 
-  it("only the autonomous spec materialization registers a document, with no owner or originTaskId", () => {
+  it("only the autonomous spec materialization registers a document, with no owner and no originTaskId at Step 1", () => {
     expect(content).toContain("SPEC-{NNNN}.md");
-    expect(content).toContain('{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}');
+    expect(content).toContain('{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}` (no `originTaskId` here)');
   });
 });
 
@@ -1751,5 +1751,114 @@ describe("plan-session.md — task priority (TP-1.4)", () => {
     const idx = content.indexOf("Priority is medium unless you ask for high");
     expect(idx).toBeGreaterThan(-1);
     expect(content.slice(idx, idx + 200)).toContain("high");
+  });
+});
+
+describe("plan-session.md — sufficiency claims need a verified call set", () => {
+  function step(md: string, from: string, to: string): string {
+    const a = md.indexOf(from);
+    const b = md.indexOf(to);
+    expect(a).toBeGreaterThan(-1);
+    expect(b).toBeGreaterThan(a);
+    return md.slice(a, b);
+  }
+
+  it("Step 2 requires enumerating the full call set against the real handler gate", () => {
+    const s = step(content, "## Step 2: Explore the Codebase", "## Step 3: Research");
+    expect(s).toContain("enumerated, verified call set");
+    expect(s).toContain("every path it requests");
+    expect(s).toContain("`file:line`");
+    expect(s).toContain("handler gate");
+    expect(s).toContain("middleware allowlist");
+    expect(s).toContain("never against route descriptions or docs");
+    expect(s).toContain("enumeration table");
+  });
+
+  it("Step 5 requires a verification acceptance criterion and a dependency edge", () => {
+    const s = step(content, "## Step 5: Task Breakdown", "## Step 5.5: HITL Detection");
+    expect(s).toContain("asserts sufficiency, equivalence or safe removal");
+    expect(s).toContain("evidence to record in the PR");
+    expect(s).toContain("must depend on the task that widens or verifies it");
+  });
+});
+
+describe("plan-session.md — autonomous spec registration sends originTaskId (originating-task-send)", () => {
+  function extractStep1Section(md: string): string {
+    const match = md.match(/## Step 1: Load Context[\s\S]*?(?=\n## Step 2: Explore the Codebase)/);
+    expect(match).not.toBeNull();
+    return match?.[0] ?? "";
+  }
+
+  function extractAutonomousSubsection(md: string): string {
+    const section = extractStep1Section(md);
+    const idx = section.indexOf("### `--autonomous` Mode");
+    expect(idx).toBeGreaterThan(-1);
+    return section.slice(idx);
+  }
+
+  function extractRegistrationItem(md: string): string {
+    const sub = extractAutonomousSubsection(md);
+    const start = sub.indexOf("Register it with `POST $SHIPWRIGHT_TASK_STORE_URL/documents");
+    const end = sub.indexOf("**Owner.**", start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    return sub.slice(start, end);
+  }
+
+  it("the Step 1 spec registration does not send originTaskId", () => {
+    const reg = extractRegistrationItem(content);
+    expect(reg).toContain('"kind": "spec"');
+    expect(reg).toContain("$SHIPWRIGHT_TASK_STORE_URL/documents{account-query}");
+    expect(reg).not.toContain('"originTaskId": "{task-id}"');
+    expect(reg).toContain("`originTaskId` is deliberately not sent here");
+  });
+
+  it("explains why: closing at registration would leave a failed run's task done with no plan", () => {
+    const sub = extractAutonomousSubsection(content);
+    expect(sub).toContain("would leave it `done` with a spec and no plan, which the loop never retries");
+    expect(sub).toContain("The task stays `pending` until Step 6b's `closes` closes it in the same transaction as the plan");
+    expect(sub).not.toContain("the task is already `done` before Steps 2–6 run");
+    expect(sub).not.toContain("it is no longer the close-out");
+  });
+
+  it("Step 6b re-registers the spec with originTaskId only after a successful plan POST, linking specDocumentId", () => {
+    const step6b = content.slice(
+      content.indexOf("**Step 6b — Write the plan, tasks and close-out in one call:**"),
+      content.indexOf("**Step 6c — Persist the docs to the repo"),
+    );
+    const idx = step6b.indexOf("**Under `--autonomous`, after a successful plan POST:**");
+    expect(idx).toBeGreaterThan(-1);
+    // Comes after the plan POST's failure/stop semantics, so a failed POST never reaches it.
+    expect(idx).toBeGreaterThan(step6b.indexOf("On any of them print the response body and stop"));
+    const after = step6b.slice(idx);
+    expect(after).toContain('"originTaskId": "{task-id}"');
+    expect(after).toContain("only links `specDocumentId`");
+    expect(after).toContain("the task is never closed before the plan exists");
+    expect(after).toContain("never blocks Step 6c");
+  });
+
+  it("the --autonomous flag doc names Step 6b closes as the close-out", () => {
+    expect(content).toContain("Step 6b's `closes` is the close-out: the task becomes `done` only when the plan POST succeeds");
+    expect(content).not.toContain("which already closes the task (`done`) at registration");
+  });
+
+  it("the empty-tasks guard again protects the PRD task from a premature close", () => {
+    expect(content).toContain("`closes` would then mark the originating PRD task `done`");
+    expect(content).not.toContain("this guard no longer protects the task's status");
+  });
+
+  it("reminds that each planned task must name its spec via specNumber in the Step 6b tasks file", () => {
+    const sub = extractAutonomousSubsection(content);
+    expect(sub).toContain("every task must name this spec in `specNumber`");
+    expect(sub).toContain("the `number` registered here");
+    expect(sub).toContain("Step 6b writes the tasks file");
+  });
+
+  it("Step 6b still sends closes with the --autonomous task id and the specNumber field", () => {
+    const step6b = content.slice(content.indexOf("**Step 6b — Write the plan, tasks and close-out in one call:**"));
+    expect(step6b).toContain("`closes`: `{\"taskId\": \"{task-id}\"}`");
+    expect(step6b).toContain("the `--autonomous` task id, else the `--initiative` id");
+    expect(step6b).toContain("`specNumber` is the number of the spec the task implements");
+    expect(step6b).toContain("closes: {taskId: $closes}");
   });
 });

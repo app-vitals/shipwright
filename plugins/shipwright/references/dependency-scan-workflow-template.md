@@ -1,7 +1,7 @@
 # Dependency Scan Workflow Template
 
 Copy-from template for `.github/workflows/dependency-scan.yml`: a workflow that runs a pinned
-osv-scanner over the repo's lockfiles on a schedule, on pull requests and on demand, and uploads
+osv-scanner over the repo's lockfiles on a schedule and on demand, and uploads
 one report as an artifact. The `security-scan` skill reads that artifact; this file is the
 contract between the two. Nothing here is executed from the plugin — copy the workflow into the
 target repo. The workflow uses no secrets.
@@ -11,7 +11,7 @@ target repo. The workflow uses no secrets.
 | Item | Value |
 |---|---|
 | Workflow file | `.github/workflows/dependency-scan.yml` |
-| Triggers | `schedule` + `pull_request` + `workflow_dispatch` |
+| Triggers | `schedule` + `workflow_dispatch` |
 | Artifact name | `dependency-scan-report` |
 | Report file | `osv-report.json` (one osv-scanner JSON report for the whole repo) |
 | Findings behaviour | the workflow **never fails on findings** |
@@ -46,7 +46,6 @@ name: dependency-scan
 on:
   schedule:
     - cron: "0 6 * * 1" # weekly
-  pull_request:
   workflow_dispatch:
 
 permissions:

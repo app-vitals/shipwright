@@ -610,6 +610,8 @@ describe("ensureHitlAgent", () => {
     const form = new URLSearchParams(calls[2].body ?? "");
     expect(form.get("name")).toBe("hitl");
     expect(form.get("type")).toBe("coding");
+    // The task store gives an agent with no account no access.
+    expect(form.get("accountId")).toBe("default");
     // No `runtime` field → self-hosted, matching the retired JSON body.
     expect(form.get("runtime")).toBeNull();
     expect(JSON.parse(calls[3].body ?? "{}")).toEqual({ repos: ["org/repo"] });
@@ -707,6 +709,78 @@ describe("ensureHitlAgent", () => {
     const id = await ensureHitlAgent(fetchDouble, ["org/repo"]);
 
     expect(id).toBe("agent-1");
+    const calls = (
+      fetchDouble as unknown as { calls: Array<{ method: string }> }
+    ).calls;
+    expect(calls.map((c) => c.method)).toEqual(["GET", "GET"]);
+  });
+
+  test("existing unassigned agent (accountId null) — PATCHes it onto the default account", async () => {
+    const fetchDouble = makeFetchDouble([
+      {
+        method: "GET",
+        match: (url) => url.endsWith("/agents"),
+        respond: () =>
+          json([{ id: "agent-1", name: "hitl", selfHosted: true }]),
+      },
+      {
+        method: "GET",
+        match: (url) => url.endsWith("/agents/agent-1"),
+        respond: () =>
+          json({
+            id: "agent-1",
+            name: "hitl",
+            repos: ["org/repo"],
+            reviewAuthorAllowlist: [],
+            accountId: null,
+          }),
+      },
+      {
+        method: "PATCH",
+        match: (url) => url.endsWith("/agents/agent-1"),
+        respond: () => json({ id: "agent-1", accountId: "default" }),
+      },
+    ]);
+
+    expect(await ensureHitlAgent(fetchDouble, ["org/repo"], [])).toBe(
+      "agent-1",
+    );
+    const calls = (
+      fetchDouble as unknown as {
+        calls: Array<{ method: string; body?: string }>;
+      }
+    ).calls;
+    expect(calls.map((c) => c.method)).toEqual(["GET", "GET", "PATCH"]);
+    expect(JSON.parse(calls[2].body ?? "{}")).toEqual({
+      accountId: "default",
+    });
+  });
+
+  test("existing agent already in an account — leaves the account alone", async () => {
+    const fetchDouble = makeFetchDouble([
+      {
+        method: "GET",
+        match: (url) => url.endsWith("/agents"),
+        respond: () =>
+          json([{ id: "agent-1", name: "hitl", selfHosted: true }]),
+      },
+      {
+        method: "GET",
+        match: (url) => url.endsWith("/agents/agent-1"),
+        respond: () =>
+          json({
+            id: "agent-1",
+            name: "hitl",
+            repos: ["org/repo"],
+            reviewAuthorAllowlist: [],
+            accountId: "acct-other",
+          }),
+      },
+    ]);
+
+    expect(await ensureHitlAgent(fetchDouble, ["org/repo"], [])).toBe(
+      "agent-1",
+    );
     const calls = (
       fetchDouble as unknown as { calls: Array<{ method: string }> }
     ).calls;

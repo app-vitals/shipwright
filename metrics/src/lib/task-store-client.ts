@@ -14,6 +14,7 @@
  */
 
 import type { components } from "../../../admin/src/coding/task-store-types.ts";
+import { qualityPrAnchor } from "./perfect-pr.ts";
 
 // ─── Record types derived from the generated task-store schema ───────────────
 //
@@ -30,6 +31,7 @@ import type { components } from "../../../admin/src/coding/task-store-types.ts";
 
 type TaskSchema = components["schemas"]["Task"];
 type PullRequestSchema = components["schemas"]["PullRequest"];
+type ReviewFindingSchema = components["schemas"]["ReviewFinding"];
 
 /** Fields required on the generated Task schema that TaskRecord treats as optional. */
 type TaskOptionalOverrides = Pick<TaskSchema, "createdAt">;
@@ -51,6 +53,7 @@ export type TaskRecord = Pick<
   | "startedAt"
   | "completedAt"
   | "mergedAt"
+  | "deployedAt"
   | "prCreatedAt"
   | "ciFixAttempts"
   | "simplifyTotal"
@@ -88,9 +91,9 @@ type PrOptionalOverrides = Pick<
 
 /**
  * Slim PR record — drives review-derived metrics. `reviewState` takes the live
- * task-store values `approved | posted | pending` (an `approved` review is the
- * "ship it" equivalent). The store records no per-PR findings count, so
- * `avg_review_findings` is emitted as null by this provider. `state`
+ * task-store values `approved | posted | pending`. `reviewCycles`/`patchCycles` drive the
+ * clean-first-review metric (merged shipwright PRs with `reviewCycles >= 1`;
+ * clean means `patchCycles = 0`). `state`
  * (`open | merged | closed`) and `origin` (POM-1.1's `shipwright | ci |
  * dependency_bot | human | unknown | null`) drive the merged-PRs-by-repo
  * metric (POM-2.1); `authorLogin`/`headRef`/`title` are carried through for
@@ -104,6 +107,7 @@ export type PrRecord = Pick<PullRequestSchema, "mergedAt"> &
     PrOptionalOverrides &
       Pick<
         PullRequestSchema,
+        | "prCreatedAt"
         | "commitCount"
         | "commitsDocsRefresh"
         | "commitsReviewPatch"
@@ -131,6 +135,7 @@ const TASK_RECORD_KEYS = {
   startedAt: true,
   completedAt: true,
   mergedAt: true,
+  deployedAt: true,
   prCreatedAt: true,
   ciFixAttempts: true,
   simplifyTotal: true,
@@ -163,12 +168,262 @@ const PR_RECORD_KEYS = {
   authorLogin: true,
   headRef: true,
   title: true,
+  prCreatedAt: true,
   commitCount: true,
   commitsDocsRefresh: true,
   commitsReviewPatch: true,
   commitsCiFix: true,
   commitsImplementation: true,
 } satisfies Record<keyof PrRecord, true>;
+
+// Export reads carry their own field list so the dashboard projections above
+// do not grow: exports need the human-readable `title`, which no metric reads.
+export type ExportTaskRecord = Pick<
+  TaskSchema,
+  | "id"
+  | "title"
+  | "status"
+  | "repo"
+  | "session"
+  | "layer"
+  | "hours"
+  | "complexity"
+  | "pr"
+  | "model"
+  | "createdAt"
+  | "startedAt"
+  | "completedAt"
+  | "mergedAt"
+  | "deployedAt"
+  | "prCreatedAt"
+  | "ciFixAttempts"
+  | "source"
+  | "originKind"
+  | "originRef"
+  | "planDocumentId"
+  | "specDocumentId"
+>;
+
+const EXPORT_TASK_KEYS = {
+  id: true,
+  title: true,
+  status: true,
+  repo: true,
+  session: true,
+  layer: true,
+  hours: true,
+  complexity: true,
+  pr: true,
+  model: true,
+  createdAt: true,
+  startedAt: true,
+  completedAt: true,
+  mergedAt: true,
+  deployedAt: true,
+  prCreatedAt: true,
+  ciFixAttempts: true,
+  source: true,
+  originKind: true,
+  originRef: true,
+  planDocumentId: true,
+  specDocumentId: true,
+} satisfies Record<keyof ExportTaskRecord, true>;
+
+/** Every ExportTaskRecord key — the `fields` for export task reads. */
+export const EXPORT_TASK_FIELDS = Object.keys(
+  EXPORT_TASK_KEYS,
+) as (keyof typeof EXPORT_TASK_KEYS)[];
+
+// ─── Stage reads (Quality tab, stage by stage) ───────────────────────────────
+//
+// The stage route reads tasks created in the range and PRs with their own field
+// lists: the windowed task read lacks the plan, spec, cancelled and blocked
+// fields, and the windowed PR read lacks the review/merge-ready timestamps and
+// the CI-failure counter. Each list is one paged request series, never one
+// request per task or per PR.
+
+export type StageTaskRecord = Pick<TaskSchema, "id" | "status" | "createdAt"> &
+  Partial<
+    Pick<
+      TaskSchema,
+      | "repo"
+      | "kind"
+      | "ciFixAttempts"
+      | "specDocumentId"
+      | "planDocumentId"
+      | "blockedAt"
+      | "cancelledAt"
+    >
+  >;
+
+const STAGE_TASK_KEYS = {
+  id: true,
+  status: true,
+  createdAt: true,
+  repo: true,
+  kind: true,
+  ciFixAttempts: true,
+  specDocumentId: true,
+  planDocumentId: true,
+  blockedAt: true,
+  cancelledAt: true,
+} satisfies Record<keyof StageTaskRecord, true>;
+
+/** Every StageTaskRecord key — the `fields` for the stage task read. */
+export const STAGE_TASK_FIELDS = Object.keys(
+  STAGE_TASK_KEYS,
+) as (keyof typeof STAGE_TASK_KEYS)[];
+
+export type StagePrRecord = Pick<
+  PullRequestSchema,
+  "id" | "repo" | "prNumber" | "state" | "createdAt" | "mergedAt"
+> &
+  Partial<
+    Pick<
+      PullRequestSchema,
+      | "origin"
+      | "reviewCycles"
+      | "patchCycles"
+      | "reviewedAt"
+      | "readyForReviewAt"
+      | "readyForMergeAt"
+      | "verdictReview"
+      | "consecutiveCiFailureCount"
+      | "lastAutoBlockedAt"
+    >
+  >;
+
+const STAGE_PR_KEYS = {
+  id: true,
+  repo: true,
+  prNumber: true,
+  state: true,
+  origin: true,
+  createdAt: true,
+  mergedAt: true,
+  reviewCycles: true,
+  patchCycles: true,
+  reviewedAt: true,
+  readyForReviewAt: true,
+  readyForMergeAt: true,
+  verdictReview: true,
+  consecutiveCiFailureCount: true,
+  lastAutoBlockedAt: true,
+} satisfies Record<keyof StagePrRecord, true>;
+
+/** Every StagePrRecord key — the `fields` for the stage PR read. */
+export const STAGE_PR_FIELDS = Object.keys(
+  STAGE_PR_KEYS,
+) as (keyof typeof STAGE_PR_KEYS)[];
+
+// ─── Perfect-PR read (Quality tab) ───────────────────────────────────────────
+//
+// The perfect-PR route reads PRs with its own field list (the verdict, its
+// evaluation time and the derived strictPerfect), so the windowed PR read the
+// Operations tab uses gains no fields.
+
+export type QualityPrRecord = Pick<
+  PullRequestSchema,
+  "id" | "repo" | "prNumber" | "state"
+> &
+  Partial<
+    Pick<
+      PullRequestSchema,
+      | "origin"
+      | "createdAt"
+      | "mergedAt"
+      | "verdictOutcome"
+      | "verdictCommits"
+      | "verdictCi"
+      | "verdictReview"
+      | "verdictEvaluatedAt"
+      | "strictPerfect"
+    >
+  >;
+
+const QUALITY_PR_KEYS = {
+  id: true,
+  repo: true,
+  prNumber: true,
+  state: true,
+  origin: true,
+  createdAt: true,
+  mergedAt: true,
+  verdictOutcome: true,
+  verdictCommits: true,
+  verdictCi: true,
+  verdictReview: true,
+  verdictEvaluatedAt: true,
+  strictPerfect: true,
+} satisfies Record<keyof QualityPrRecord, true>;
+
+/** Every QualityPrRecord key — the `fields` for the perfect-PR read. */
+export const QUALITY_PR_FIELDS = Object.keys(
+  QUALITY_PR_KEYS,
+) as (keyof typeof QUALITY_PR_KEYS)[];
+
+// ─── Perfect-PR export read (Quality tab export) ─────────────────────────────
+//
+// The export reads PRs a page at a time with the quality fields plus the
+// columns only the file shows; the dashboard reads gain no fields.
+
+export type ExportPrRecord = QualityPrRecord &
+  Partial<
+    Pick<
+      PullRequestSchema,
+      | "title"
+      | "commitsAtOpen"
+      | "commitsAtMerge"
+      | "reviewCycles"
+      | "patchCycles"
+      | "verdictMissedParts"
+    >
+  >;
+
+const EXPORT_PR_KEYS = {
+  ...QUALITY_PR_KEYS,
+  title: true,
+  commitsAtOpen: true,
+  commitsAtMerge: true,
+  reviewCycles: true,
+  patchCycles: true,
+  verdictMissedParts: true,
+} satisfies Record<keyof ExportPrRecord, true>;
+
+/** Every ExportPrRecord key — the `fields` for the perfect-PR export read. */
+export const EXPORT_PR_FIELDS = Object.keys(
+  EXPORT_PR_KEYS,
+) as (keyof typeof EXPORT_PR_KEYS)[];
+
+// ─── Reviewer findings export read (Quality tab export) ──────────────────────
+
+/**
+ * A review finding as GET /review-findings serves it. It carries the PR's
+ * record id (`prRecordId`), not its number: the export resolves the number
+ * from the PR pages.
+ */
+export type ReviewFindingRecord = Pick<
+  ReviewFindingSchema,
+  | "id"
+  | "prRecordId"
+  | "repo"
+  | "passKey"
+  | "reviewers"
+  | "verification"
+  | "posted"
+  | "file"
+  | "line"
+  | "title"
+  | "createdAt"
+>;
+
+/** A registered spec document (GET /documents?kind=spec) — what the stage route reads. */
+export interface SpecDocumentRecord {
+  id: string;
+  createdAt: string;
+  repo?: string | null;
+  accountId?: string;
+}
 
 /** Every TaskRecord key, in declaration order — the `fields` for task reads. */
 export const TASK_RECORD_FIELDS = Object.keys(
@@ -193,6 +448,85 @@ export function projectRows<T extends object>(
   });
 }
 
+// Back-to-the-plan reads carry their own field lists too: the plan route needs
+// the plan and spec links and the planned model, which no dashboard metric
+// reads, and the verdict fields of the PR rows its tasks join to.
+
+type PlanDocumentSchema = components["schemas"]["PlanDocument"];
+
+/** Task fields the back-to-the-plan route reads (own list, see above). */
+export type PlanTaskRecord = Pick<
+  TaskSchema,
+  | "id"
+  | "status"
+  | "session"
+  | "repo"
+  | "complexity"
+  | "model"
+  | "pr"
+  | "planDocumentId"
+  | "specDocumentId"
+  | "startedAt"
+  | "completedAt"
+  | "mergedAt"
+> &
+  Partial<TaskOptionalOverrides>;
+
+const PLAN_TASK_KEYS = {
+  id: true,
+  status: true,
+  session: true,
+  repo: true,
+  complexity: true,
+  model: true,
+  pr: true,
+  planDocumentId: true,
+  specDocumentId: true,
+  startedAt: true,
+  completedAt: true,
+  mergedAt: true,
+  createdAt: true,
+} satisfies Record<keyof PlanTaskRecord, true>;
+
+/** Every PlanTaskRecord key — the `fields` for the plan route's task read. */
+export const PLAN_TASK_FIELDS = Object.keys(
+  PLAN_TASK_KEYS,
+) as (keyof typeof PLAN_TASK_KEYS)[];
+
+/** PR fields the plan route joins on: the key and the quality verdict. */
+export type VerdictPrRecord = Partial<
+  Pick<
+    PullRequestSchema,
+    | "repo"
+    | "prNumber"
+    | "verdictOutcome"
+    | "verdictCommits"
+    | "verdictCi"
+    | "verdictReview"
+  >
+>;
+
+const VERDICT_PR_KEYS = {
+  repo: true,
+  prNumber: true,
+  verdictOutcome: true,
+  verdictCommits: true,
+  verdictCi: true,
+  verdictReview: true,
+} satisfies Record<keyof VerdictPrRecord, true>;
+
+/** Every VerdictPrRecord key — the `fields` for the plan route's PR read. */
+export const VERDICT_PR_FIELDS = Object.keys(
+  VERDICT_PR_KEYS,
+) as (keyof typeof VERDICT_PR_KEYS)[];
+
+/** One plan document (GET /documents?kind=plan): the stamp and its session. */
+export type PlanDocumentRecord = Pick<
+  PlanDocumentSchema,
+  "id" | "session" | "kind"
+> &
+  Partial<Pick<PlanDocumentSchema, "pluginVersion" | "model" | "ranBy">>;
+
 /**
  * Slim coverage snapshot record (CVT-3.1) — only the fields the metrics
  * coverage query reads from GET /coverage-snapshots[/latest]. The percentages
@@ -206,6 +540,25 @@ export interface CoverageSnapshotRecord {
   branchesPct: number | null;
   functionsPct: number | null;
   measuredAt: string;
+  /** Raw counts; present on the live store's snapshots, read by the export. */
+  linesCovered?: number;
+  linesTotal?: number;
+  branchesCovered?: number | null;
+  branchesTotal?: number | null;
+  functionsCovered?: number | null;
+  functionsTotal?: number | null;
+}
+
+/**
+ * One waiting session (GET /sessions?state=waiting) — only what the Operations
+ * headline reads. `waitingTasks` are the session's tasks waiting on a person.
+ * Session-scoped: waiting tasks with no session are not on this list.
+ */
+export interface WaitingSessionRecord {
+  id?: string;
+  accountId?: string;
+  state?: string;
+  waitingTasks: Array<{ id: string; kind: string; title?: string }>;
 }
 
 /**
@@ -218,7 +571,88 @@ export interface ReadinessFailingCheck {
   level: number;
   owner: string;
   ownerRunning: boolean;
+  /** Catalogue title; the check id when the check is not in the catalogue. */
+  title: string;
+  /** Reason recorded on the snapshot check; null when none was recorded. */
+  reason: string | null;
 }
+
+/** One owning system cron's status inputs for a repo (RDY-15.1). */
+export interface ReadinessRepoCron {
+  cron: string;
+  level: number;
+  /** Level now minus the level at the window start; null when unknown. */
+  levelChange: number | null;
+  /** `disabled`, `out_of_scope`, or null when the cron runs for the repo. */
+  cronOff: "disabled" | "out_of_scope" | null;
+  failingAtNextLevel: boolean;
+  openTasks: number;
+  waitingTasks: number;
+  session: string | null;
+}
+
+/**
+ * One reviewer type's row of the task store's GET /review-passes/summary
+ * (metrics-quality-tab 4.3), passed through unchanged.
+ */
+export interface ReviewerSummaryRecord {
+  reviewerType: string;
+  passes: number;
+  returned: number;
+  survived: number;
+  posted: number;
+  caughtAlone: number;
+  alsoRaised: number;
+}
+
+export interface ReviewPassSummaryRecord {
+  reviewers: ReviewerSummaryRecord[];
+}
+
+/** Query of GET /review-passes/summary: `since` inclusive, `until` exclusive. */
+export interface ReviewPassSummaryQuery extends AccountScope {
+  repo?: string;
+  since?: string;
+  until?: string;
+}
+
+/** One (checkName, status) count of GET /verification-checks/summary. */
+export interface VerificationCheckSummaryRow {
+  checkName: string;
+  status: "ran_passed" | "ran_failed" | "skipped" | "timed_out";
+  count: number;
+}
+
+export interface VerificationCheckSummaryRecord {
+  from: string;
+  to: string;
+  checks: VerificationCheckSummaryRow[];
+}
+
+/** GET /task-summaries/edited-after-planning: one count. */
+export interface EditedAfterPlanningRecord {
+  editedAfterPlanning: number;
+}
+
+/** Query of GET /task-summaries/edited-after-planning: `from` and `to` ISO, `to` inclusive. */
+export interface EditedAfterPlanningQuery extends AccountScope {
+  repo?: string;
+  /** Count only the tasks stamped with this plan document. */
+  planDocumentId?: string;
+  from: string;
+  to: string;
+}
+
+/** Query of GET /verification-checks/summary: `from` inclusive, `to` exclusive. */
+export interface VerificationCheckSummaryQuery extends AccountScope {
+  from: string;
+  to: string;
+}
+
+/** The change windows (days) GET /readiness/summary accepts. */
+export const READINESS_CHANGE_WINDOWS = [1, 7, 30, 90] as const;
+export type ReadinessChangeWindow = (typeof READINESS_CHANGE_WINDOWS)[number];
+export const DEFAULT_READINESS_CHANGE_WINDOW: ReadinessChangeWindow = 30;
 
 export interface ReadinessRepoRecord {
   repo: string;
@@ -228,6 +662,12 @@ export interface ReadinessRepoRecord {
   stale: boolean;
   /** Level (0-5) per system cron id; null for a stale repo. */
   cronLevels: Record<string, number> | null;
+  /** Level change over the change window; null when unknown or stale. */
+  levelChange: number | null;
+  /** True when at least one owning system cron is enabled and covers the repo. */
+  anyOwnerRunning: boolean;
+  /** One entry per owning cron; empty when the repo is stale. */
+  crons: ReadinessRepoCron[];
 }
 
 export interface ReadinessTrendPoint {
@@ -238,12 +678,35 @@ export interface ReadinessTrendPoint {
 }
 
 export interface ReadinessSummaryRecord {
+  /** The change window (days) used for every `levelChange`. */
+  changeWindowDays: number;
   percentAtOrAboveFloor: number | null;
   repoCount: number;
   staleCount: number;
   levelDistribution: Record<string, number>;
   repos: ReadinessRepoRecord[];
   trend: ReadinessTrendPoint[];
+}
+
+/**
+ * The task store's GET /readiness/catalogue body (RDY-13.2), passed through
+ * unchanged. Identical for every token and account.
+ */
+export interface ReadinessCatalogueRecord {
+  version: number;
+  levels: Array<{ level: number; question: string }>;
+  checks: Array<{ id: string; title: string; level: number; owner: string }>;
+  systemCrons: Array<{ id: string; summary: string; docsAnchor: string }>;
+  owners: Array<{
+    id: string;
+    joinsAt: number;
+    levels: Array<{
+      level: number;
+      description: string;
+      docsAnchor: string;
+      notYet: boolean;
+    }>;
+  }>;
 }
 
 /**
@@ -330,6 +793,52 @@ export interface TaskStoreClient {
     since: string,
     params?: AccountScope,
   ): Promise<PrRecord[]>;
+  /**
+   * Tasks in [from, to] with the plan route's own field list (plan and spec
+   * ids, planned model), every page, windowed like listTasks.
+   */
+  listPlanTasks(params: {
+    from?: string;
+    to?: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<PlanTaskRecord[]>;
+  /**
+   * Every PR with only its join key and verdict fields, every page and no
+   * window: a task in range can sit on a PR last touched long before it.
+   */
+  listVerdictPrs(params?: AccountScope): Promise<VerdictPrRecord[]>;
+  /**
+   * Plan documents (GET /documents?kind=plan). The route is unpaged and has
+   * no date filter, so it is one request, never a cursor walk.
+   */
+  listPlanDocuments(params?: AccountScope): Promise<PlanDocumentRecord[]>;
+  /**
+   * Export read of tasks, one store page at a time and never cached. The
+   * caller filters by window and status.
+   */
+  exportTaskPages(params?: AccountScope): AsyncIterable<ExportTaskRecord[]>;
+  /**
+   * Export read of PRs: one store page at a time (cursor-walked), export field
+   * list, never a cached read. `updatedSince` is a coarse pre-filter; the
+   * caller applies the exact window.
+   */
+  exportPrPages(params?: {
+    repo?: string;
+    accountId?: string;
+    updatedSince?: string;
+  }): AsyncIterable<ExportPrRecord[]>;
+  /**
+   * Export read of review findings: one store page at a time (cursor-walked),
+   * oldest first, never a cached read. `from` is inclusive and `to` exclusive
+   * (the store's `createdAt` window).
+   */
+  exportReviewFindingPages(params?: {
+    repo?: string;
+    accountId?: string;
+    from?: string;
+    to?: string;
+  }): AsyncIterable<ReviewFindingRecord[]>;
   /** Newest snapshot per repo (GET /coverage-snapshots/latest). */
   listLatestCoverage(params: {
     repo?: string;
@@ -345,8 +854,59 @@ export interface TaskStoreClient {
     limit?: number;
     accountId?: string;
   }): Promise<CoverageSnapshotRecord[]>;
+  /** Sessions waiting on a person (GET /sessions?state=waiting), every page. */
+  listWaitingSessions(params?: AccountScope): Promise<WaitingSessionRecord[]>;
+  /**
+   * Tasks created in [from, to] (GET /tasks?kind=&createdFrom=&createdTo=),
+   * every page, with the stage field list. Filtered server-side on createdAt.
+   */
+  listStageTasks(params: {
+    from: string;
+    to: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<StageTaskRecord[]>;
+  /**
+   * PRs for the stage numbers (GET /prs, every page, stage field list), with
+   * the same anchor windowing as listPrs.
+   */
+  listStagePrs(params: {
+    from?: string;
+    to?: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<StagePrRecord[]>;
+  /**
+   * PRs whose verdict places them in [from, to] (GET /prs, every page, quality
+   * field list): merged PRs by merge time, closed-without-merge by the
+   * verdict's evaluation time.
+   */
+  listQualityPrs(params: {
+    from: string;
+    to: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<QualityPrRecord[]>;
+  /** Registered specs (GET /documents?kind=spec), one request. */
+  listSpecs(params?: AccountScope): Promise<SpecDocumentRecord[]>;
   /** Fleet readiness roll-up (GET /readiness/summary). */
-  getReadinessSummary(params?: AccountScope): Promise<ReadinessSummaryRecord>;
+  getReadinessSummary(
+    params?: AccountScope & { changeWindowDays?: number },
+  ): Promise<ReadinessSummaryRecord>;
+  /** Static readiness catalogue (GET /readiness/catalogue). */
+  getReadinessCatalogue(): Promise<ReadinessCatalogueRecord>;
+  /** Review-pass summary by reviewer type (GET /review-passes/summary). */
+  getReviewPassSummary(
+    params?: ReviewPassSummaryQuery,
+  ): Promise<ReviewPassSummaryRecord>;
+  /** Verification checks counted by check name and status (GET /verification-checks/summary). */
+  getVerificationCheckSummary(
+    params: VerificationCheckSummaryQuery,
+  ): Promise<VerificationCheckSummaryRecord>;
+  /** Edited-after-planning count (GET /task-summaries/edited-after-planning). */
+  getEditedAfterPlanning(
+    params: EditedAfterPlanningQuery,
+  ): Promise<EditedAfterPlanningRecord>;
 }
 
 // ─── Window filtering ─────────────────────────────────────────────────────────
@@ -361,6 +921,16 @@ export interface TaskStoreClient {
 /** Pick the timestamp a task is "anchored" to for window filtering. */
 export function taskAnchor(t: TaskRecord): string | null {
   return t.completedAt ?? t.mergedAt ?? t.startedAt ?? t.createdAt ?? null;
+}
+
+/**
+ * When the PR was opened on GitHub: the PR's `prCreatedAt` when known, else the
+ * task-store record's `createdAt` (first recorded, which can lag the real open).
+ */
+export function prOpenedAt(
+  p: Pick<PrRecord, "prCreatedAt" | "createdAt">,
+): string | null {
+  return p.prCreatedAt ?? p.createdAt ?? null;
 }
 
 /** Pick the timestamp a PR is "anchored" to for window filtering. */
@@ -418,6 +988,8 @@ type PageEnvelope<T> = {
   tasks?: T[];
   prs?: T[];
   snapshots?: T[];
+  sessions?: T[];
+  findings?: T[];
 };
 
 /** Minimal `fetch` shape — injectable so the client is testable without
@@ -464,9 +1036,12 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     };
   }
 
-  private async fetch<T>(path: string): Promise<T> {
+  private async fetch<T>(
+    path: string,
+    extraHeaders?: Record<string, string>,
+  ): Promise<T> {
     const res = await this.fetchImpl(`${this.baseUrl}${path}`, {
-      headers: this.headers(),
+      headers: { ...this.headers(), ...extraHeaders },
     });
     if (!res.ok) {
       throw new TaskStoreClientError(
@@ -496,16 +1071,19 @@ export class HttpTaskStoreClient implements TaskStoreClient {
    */
   private async fetchAllPages<T>(
     path: string,
-    dataKey: "tasks" | "prs" | "snapshots",
+    dataKey: "tasks" | "prs" | "snapshots" | "sessions",
     baseParams: Record<string, string | undefined>,
+    fieldList?: readonly string[],
   ): Promise<T[]> {
     // Window reads (tasks/prs) are projected; coverage snapshots are not.
-    const fields =
-      dataKey === "tasks"
-        ? TASK_RECORD_FIELDS.join(",")
+    const fields = (
+      fieldList ??
+      (dataKey === "tasks"
+        ? TASK_RECORD_FIELDS
         : dataKey === "prs"
-          ? PR_RECORD_FIELDS.join(",")
-          : undefined;
+          ? PR_RECORD_FIELDS
+          : undefined)
+    )?.join(",");
     const all: T[] = [];
     let cursor: string | null = null;
     // Hard cap on iterations as a belt-and-suspenders guard against a server
@@ -525,6 +1103,97 @@ export class HttpTaskStoreClient implements TaskStoreClient {
       if (cursor === null) break;
     }
     return all;
+  }
+
+  /**
+   * Export read: yields one store page of tasks at a time (cursor-walked), so
+   * a caller can stream rows without holding the whole result. Uses the export
+   * field list and always goes to the store (`no-cache`) — never a cached
+   * dashboard read — so an export reflects the store as of the request.
+   */
+  async *exportTaskPages(
+    params: { status?: string; repo?: string; accountId?: string } = {},
+  ): AsyncGenerator<ExportTaskRecord[], void, undefined> {
+    let cursor: string | null = null;
+    for (let guard = 0; guard < 10_000; guard++) {
+      const qs = HttpTaskStoreClient.query({
+        status: params.status,
+        repo: params.repo,
+        accountId: this.account(params.accountId),
+        limit: String(PAGE_LIMIT),
+        fields: EXPORT_TASK_FIELDS.join(","),
+        cursor: cursor ?? undefined,
+      });
+      const res: PageEnvelope<ExportTaskRecord> = await this.fetch(
+        `/tasks${qs}`,
+        { "Cache-Control": "no-cache" },
+      );
+      const page = res.tasks ?? [];
+      if (page.length > 0) yield page;
+      cursor = res.nextCursor ?? null;
+      if (cursor === null) return;
+    }
+  }
+
+  /** PR counterpart of {@link exportTaskPages}: one store page per yield. */
+  async *exportPrPages(
+    params: { repo?: string; accountId?: string; updatedSince?: string } = {},
+  ): AsyncGenerator<ExportPrRecord[], void, undefined> {
+    let cursor: string | null = null;
+    for (let guard = 0; guard < 10_000; guard++) {
+      const qs = HttpTaskStoreClient.query({
+        repo: params.repo,
+        updatedSince: params.updatedSince,
+        accountId: this.account(params.accountId),
+        limit: String(PAGE_LIMIT),
+        fields: EXPORT_PR_FIELDS.join(","),
+        cursor: cursor ?? undefined,
+      });
+      const res: PageEnvelope<ExportPrRecord> = await this.fetch(`/prs${qs}`, {
+        "Cache-Control": "no-cache",
+      });
+      const page = res.prs ?? [];
+      if (page.length > 0) yield page;
+      cursor = res.nextCursor ?? null;
+      if (cursor === null) return;
+    }
+  }
+
+  /** Review-finding counterpart of {@link exportPrPages}: one store page per yield. */
+  async *exportReviewFindingPages(
+    params: {
+      repo?: string;
+      accountId?: string;
+      from?: string;
+      to?: string;
+    } = {},
+  ): AsyncGenerator<ReviewFindingRecord[], void, undefined> {
+    let cursor: string | null = null;
+    for (let guard = 0; guard < 10_000; guard++) {
+      const qs = HttpTaskStoreClient.query({
+        repo: params.repo,
+        from: params.from,
+        to: params.to,
+        accountId: this.account(params.accountId),
+        limit: "500",
+        cursor: cursor ?? undefined,
+      });
+      const res: PageEnvelope<ReviewFindingRecord> = await this.fetch(
+        `/review-findings${qs}`,
+        { "Cache-Control": "no-cache" },
+      );
+      const page = res.findings ?? [];
+      if (page.length > 0) yield page;
+      cursor = res.nextCursor ?? null;
+      if (cursor === null) return;
+    }
+  }
+
+  /** Flattened rows of {@link exportTaskPages}, each exactly once. */
+  async *exportTasks(
+    params: { status?: string; repo?: string; accountId?: string } = {},
+  ): AsyncGenerator<ExportTaskRecord, void, undefined> {
+    for await (const page of this.exportTaskPages(params)) yield* page;
   }
 
   async listTasks(params: {
@@ -573,6 +1242,127 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     return prs.filter(
       (p) => matchesRepo(p.repo, params.repo) && inWindow(prAnchor(p), params),
     );
+  }
+
+  async listStageTasks(params: {
+    from: string;
+    to: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<StageTaskRecord[]> {
+    const tasks = await this.fetchAllPages<StageTaskRecord>(
+      "/tasks",
+      "tasks",
+      {
+        kind: "dev",
+        createdFrom: params.from,
+        createdTo: params.to,
+        repo: params.repo,
+        accountId: this.account(params.accountId),
+      },
+      STAGE_TASK_FIELDS,
+    );
+    return tasks.filter((t) => matchesRepo(t.repo, params.repo));
+  }
+
+  async listStagePrs(params: {
+    from?: string;
+    to?: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<StagePrRecord[]> {
+    const prs = await this.fetchAllPages<StagePrRecord>(
+      "/prs",
+      "prs",
+      {
+        updatedSince: params.from,
+        repo: params.repo,
+        accountId: this.account(params.accountId),
+      },
+      STAGE_PR_FIELDS,
+    );
+    return prs.filter(
+      (p) =>
+        matchesRepo(p.repo, params.repo) &&
+        inWindow(p.mergedAt ?? p.createdAt ?? null, params),
+    );
+  }
+
+  async listQualityPrs(params: {
+    from: string;
+    to: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<QualityPrRecord[]> {
+    const prs = await this.fetchAllPages<QualityPrRecord>(
+      "/prs",
+      "prs",
+      {
+        updatedSince: params.from,
+        repo: params.repo,
+        accountId: this.account(params.accountId),
+      },
+      QUALITY_PR_FIELDS,
+    );
+    return prs.filter(
+      (p) =>
+        matchesRepo(p.repo, params.repo) &&
+        inWindow(qualityPrAnchor(p), params),
+    );
+  }
+
+  async listSpecs(params: AccountScope = {}): Promise<SpecDocumentRecord[]> {
+    const res = await this.fetch<{ documents?: SpecDocumentRecord[] }>(
+      `/documents${HttpTaskStoreClient.query({
+        kind: "spec",
+        accountId: this.account(params.accountId),
+      })}`,
+    );
+    return res.documents ?? [];
+  }
+
+  async listPlanTasks(params: {
+    from?: string;
+    to?: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<PlanTaskRecord[]> {
+    const tasks = await this.fetchAllPages<PlanTaskRecord>(
+      "/tasks",
+      "tasks",
+      {
+        updatedSince: params.from,
+        repo: params.repo,
+        accountId: this.account(params.accountId),
+      },
+      PLAN_TASK_FIELDS,
+    );
+    return tasks.filter(
+      (t) =>
+        matchesRepo(t.repo, params.repo) &&
+        inWindow(taskAnchor(t as TaskRecord), params),
+    );
+  }
+
+  async listVerdictPrs(params: AccountScope = {}): Promise<VerdictPrRecord[]> {
+    return this.fetchAllPages<VerdictPrRecord>(
+      "/prs",
+      "prs",
+      { accountId: this.account(params.accountId) },
+      VERDICT_PR_FIELDS,
+    );
+  }
+
+  async listPlanDocuments(
+    params: AccountScope = {},
+  ): Promise<PlanDocumentRecord[]> {
+    const res = await this.fetch<{ documents?: PlanDocumentRecord[] }>(
+      `/documents${HttpTaskStoreClient.query({
+        kind: "plan",
+        accountId: this.account(params.accountId),
+      })}`,
+    );
+    return res.documents ?? [];
   }
 
   async listSystemCrons(
@@ -644,11 +1434,69 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     );
   }
 
-  async getReadinessSummary(
+  async listWaitingSessions(
     params: AccountScope = {},
+  ): Promise<WaitingSessionRecord[]> {
+    return this.fetchAllPages<WaitingSessionRecord>("/sessions", "sessions", {
+      state: "waiting",
+      accountId: this.account(params.accountId),
+    });
+  }
+
+  async getReadinessSummary(
+    params: AccountScope & { changeWindowDays?: number } = {},
   ): Promise<ReadinessSummaryRecord> {
     return this.fetch<ReadinessSummaryRecord>(
-      `/readiness/summary${HttpTaskStoreClient.query({ accountId: this.account(params.accountId) })}`,
+      `/readiness/summary${HttpTaskStoreClient.query({
+        accountId: this.account(params.accountId),
+        changeWindowDays:
+          params.changeWindowDays === undefined
+            ? undefined
+            : String(params.changeWindowDays),
+      })}`,
+    );
+  }
+
+  async getReadinessCatalogue(): Promise<ReadinessCatalogueRecord> {
+    return this.fetch<ReadinessCatalogueRecord>("/readiness/catalogue");
+  }
+
+  async getReviewPassSummary(
+    params: ReviewPassSummaryQuery = {},
+  ): Promise<ReviewPassSummaryRecord> {
+    return this.fetch<ReviewPassSummaryRecord>(
+      `/review-passes/summary${HttpTaskStoreClient.query({
+        repo: params.repo,
+        since: params.since,
+        until: params.until,
+        accountId: this.account(params.accountId),
+      })}`,
+    );
+  }
+
+  async getEditedAfterPlanning(
+    params: EditedAfterPlanningQuery,
+  ): Promise<EditedAfterPlanningRecord> {
+    return this.fetch<EditedAfterPlanningRecord>(
+      `/task-summaries/edited-after-planning${HttpTaskStoreClient.query({
+        repo: params.repo,
+        planDocumentId: params.planDocumentId,
+        from: params.from,
+        to: params.to,
+        accountId: this.account(params.accountId),
+      })}`,
+    );
+  }
+
+  async getVerificationCheckSummary(
+    params: VerificationCheckSummaryQuery,
+  ): Promise<VerificationCheckSummaryRecord> {
+    return this.fetch<VerificationCheckSummaryRecord>(
+      `/verification-checks/summary${HttpTaskStoreClient.query({
+        from: params.from,
+        to: params.to,
+        accountId: this.account(params.accountId),
+      })}`,
     );
   }
 }

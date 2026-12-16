@@ -44,7 +44,7 @@ the description body (follow-up)".
 
 ## Non-goals
 
-- Owner-driven behaviour: notification routing, auto-follow, approval rights, permissions.
+- Owner-driven behaviour: notification routing, approval rights, permissions.
   The data is shaped so these can follow; none is built here.
 - A single task that changes two repos. A task still targets exactly one repo.
 - A dedicated planning repo per install, or copies of documents in every target repo.

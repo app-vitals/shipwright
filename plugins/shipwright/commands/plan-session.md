@@ -30,7 +30,7 @@ Parse `$ARGUMENTS` to extract:
 - **`--account id`** (optional): the account for admin-token writes; see Step 0.1a
 - **`--repos a,b`** (optional): extra `org/repo` targets for this pass; see Step 0.2
 - **`--owner {email}`** (optional): sent once as `plan.owner` when the session is new; when absent the owner is resolved per Step 0.4 (never from `git config user.email`)
-- **`--autonomous {task-id}`** (optional): the id of the originating PRD task in the task store — the one recorded as `kind: "prd"`. `{task-id}` is used by Step 4 and Step 5 for the hard-contradiction PATCH-to-blocked escape hatch, and by Step 6b as `closes` (the plan POST marks it done on success). **When `--autonomous` is present, `repo` and `session` are always passed explicitly by the machine dispatcher invoking this mode** — the single-argument auto-detect-and-confirm flow below does not apply and must not run in this mode.
+- **`--autonomous {task-id}`** (optional): the id of the originating PRD task in the task store — the one recorded as `kind: "prd"`. `{task-id}` is used by Step 4 and Step 5 for the hard-contradiction PATCH-to-blocked escape hatch, and by Step 6b as `closes`. Step 6b's `closes` is the close-out: the task becomes `done` only when the plan POST succeeds. Under `--autonomous` the spec is registered in Step 1 without `originTaskId` and re-registered with `originTaskId` after Step 6b succeeds, which on the already-closed task only links `specDocumentId`. **When `--autonomous` is present, `repo` and `session` are always passed explicitly by the machine dispatcher invoking this mode** — the single-argument auto-detect-and-confirm flow below does not apply and must not run in this mode.
 - **`--initiative {task-id}`** (optional): the id of an `initiative` or `idea` task in the task store that this planning session fulfils. Sent as `closes: {taskId}` in the Step 6b plan POST, which closes that task and links the plan. `--autonomous {task-id}` takes precedence when both are passed (`closes` names one task). Without either, nothing is closed.
 - _(no arguments)_: respond `[silent]` and stop immediately — no repo auto-detect, no
   task-store queries, no planning work. This command always targets one explicitly-named
@@ -181,7 +181,7 @@ When `--autonomous {task-id}` was passed, the spec arrives through the originati
    curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
      "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" | jq -r '.description // ""'
    ```
-   Submitters (e.g. an external `submit-prd` gateway) prefix the spec with the instruction line `Commit as PRODUCT-SPEC.md and run /shipwright:plan-session.` — strip that line and any blank lines that follow it. Write what remains as **the session's next spec file** in the docs worktree (Step 6c stages only what is already in `$DOCS_WT`): `$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` when the session has no spec yet (spec 1), otherwise `$DOCS_WT/planning/{session}/SPEC-{NNNN}.md` where `NNNN` is the highest existing spec number plus one, zero-padded (create the directory if needed; never overwrite an existing spec). Register it with `POST $SHIPWRIGHT_TASK_STORE_URL/documents{account-query}` and `{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}`, where `{spec path}` is the repo-relative `planning/{session}/…` path (no `$DOCS_WT` prefix, like the plan document's `path`); it is spec number `{N}` of this pass's `specs`. The originating task is closed later by the Step 6b `closes`, not here. From here on it is the primary input for Steps 2–5, exactly as if `/prd` had written it.
+   Submitters (e.g. an external `submit-prd` gateway) prefix the spec with the instruction line `Commit as PRODUCT-SPEC.md and run /shipwright:plan-session.` — strip that line and any blank lines that follow it. Write what remains as **the session's next spec file** in the docs worktree (Step 6c stages only what is already in `$DOCS_WT`): `$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` when the session has no spec yet (spec 1), otherwise `$DOCS_WT/planning/{session}/SPEC-{NNNN}.md` where `NNNN` is the highest existing spec number plus one, zero-padded (create the directory if needed; never overwrite an existing spec). Register it with `POST $SHIPWRIGHT_TASK_STORE_URL/documents{account-query}` and `{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}` (no `originTaskId` here) plus the run stamp from `bun run "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.ts" --autonomous` (merge its `pluginVersion`, `model` and `ranBy` into the body; if the script fails, register without it), where `{spec path}` is the repo-relative `planning/{session}/…` path (no `$DOCS_WT` prefix, like the plan document's `path`); it is spec number `{N}` of this pass's `specs`. `originTaskId` is deliberately not sent here: the store would close the open `prd` task (`done`) at registration, before any plan exists, and a later failure (crash, timeout, failed validation, failed plan POST) would leave it `done` with a spec and no plan, which the loop never retries. The task stays `pending` until Step 6b's `closes` closes it in the same transaction as the plan; Step 6b then re-registers this spec with `originTaskId` to link `specDocumentId` (see the end of Step 6b), so keep `{N}`, `{spec path}` and this body for that call. When Step 6b writes the tasks file, every task must name this spec in `specNumber` (the `number` registered here) so the store links each task to the right spec. From here on it is the primary input for Steps 2–5, exactly as if `/prd` had written it.
 
    **Owner.** Per Step 0.4 under `--autonomous`: the session's existing owner, else blank. Do not inherit from the originating task; a missing owner never blocks the run.
 3. If the description is missing, or blank after stripping, there is nothing to plan and no human to ask. Block the task and stop:
@@ -290,6 +290,8 @@ This is likely **HITL** — see the conditional judgment step in Step 5.5.
 
 List every consumer found. A task that drops the old interface while leaving consumers on the old code creates a broken intermediate state that cannot be deployed safely.
 
+**Sufficiency and safe-removal claims need an enumerated, verified call set.** When a spec or task claims that a narrower credential, scope or permission is sufficient, or that a caller or route can be removed, enumerate the consumer's full call set before accepting the claim: grep its client code for every path it requests (cite `file:line` for each), then check each call against the real handler gate and any middleware allowlist — never against route descriptions or docs, which can lag the code. Write the enumeration table (path, `file:line`, handler gate, allowlist result) into the plan.
+
 Additions (new tables, nullable columns, new endpoints, new optional fields, new methods) are safe. Flag only renames, removals, and substitutions that change behavior — and constraint additions (`NOT NULL`, foreign key, unique) on a column with existing rows, which behave like a breaking change even though they read like an addition.
 
 ---
@@ -367,8 +369,8 @@ For each task:
 - **Repo**: one of the session's target repos (Step 0.2), full `org/repo`; `{home}` when the task has no other target
 - **Title**: a Conventional-Commit subject, `type: verb-first summary` (e.g., "feat: add billing schema migration"). dev-task uses the title verbatim as the PR title, which the repo's pr-title-lint checks. `type` must be one of `feat`, `fix`, `perf`, `revert`, `docs`, `refactor`, `test`, `build`, `ci`, `chore`, chosen by the nature of the work: docs-only → `docs`; tests only → `test`; CI/workflow → `ci`; build/dependency → `build`; behavior change → `feat` or `fix`; refactor → `refactor`; otherwise `chore`
 - **Description**: what to build, not how
-- **Acceptance Criteria**: 2-5 bullet points — specific, testable. Every task **must** include at least one test decision bullet that names: (a) which test layers are affected, (b) what tests are added (layer + scenario, e.g., "add integration test for X"), and (c) what existing tests are retired and why (be specific — "remove mocked unit test Y because real integration test now covers this path", not just "update tests"). If no test change is needed, state that explicitly and justify it.
-- **Dependencies**: which tasks must complete before this task is ready — task IDs from this session or from prior open sessions (listed in Step 1.4); empty if none
+- **Acceptance Criteria**: 2-5 bullet points — specific, testable. Every task **must** include at least one test decision bullet that names: (a) which test layers are affected, (b) what tests are added (layer + scenario, e.g., "add integration test for X"), and (c) what existing tests are retired and why (be specific — "remove mocked unit test Y because real integration test now covers this path", not just "update tests"). If no test change is needed, state that explicitly and justify it. A task whose output asserts sufficiency, equivalence or safe removal must also carry an acceptance criterion naming the verification (the Step 2 call-set enumeration or equivalent check) and the evidence to record in the PR.
+- **Dependencies**: which tasks must complete before this task is ready — task IDs from this session or from prior open sessions (listed in Step 1.4); empty if none. A docs task that makes a sufficiency, equivalence or safe-removal claim must depend on the task that widens or verifies it
 - **Branch**: `feat/{id-lowered-dashes}-{first-3-words-kebab}` — or a shared branch name for bundled tasks (see below)
 - **Layer**: API | Frontend | Database | Shared | Background | CLI
 - **Hours**: rough estimate (1-8h; break tasks larger than 8h)
@@ -403,6 +405,8 @@ Tasks that are tightly coupled — where splitting into separate PRs would produ
 **When to bundle:** Changes across adjacent layers (e.g., DB migration + API + frontend for a single feature) where the reviewer needs all three in context, or tasks where sequential separate PRs would take longer than the coupling overhead.
 
 **Dependency semantics for bundles:** A downstream task that lists an upstream bundle-mate as a dependency only requires it to reach `pr_open` (code on the branch) — not `merged`. This allows the execution cron to queue bundle-mates sequentially on the same PR without waiting for a merge gate.
+
+**Unbundled branches:** A repo can list branches under `unbundled` in `.shipwright/branches.json` (`{"unbundled": ["branch", ...]}`). On a listed branch tasks are not a bundle: they serialize, one PR each. A same-branch `pr_open` dependency no longer satisfies a task (it must be merged), and the merge, patch and review gates check only the task that owns the PR, so a pending or blocked sibling does not hold it. Other branches keep the bundle gate. No branch is named in the plugin; it only reads the config.
 
 **Branch naming for bundles:** Use a shared branch that describes the whole bundle, not one task: `feat/{session-slug}-{short-feature-slug}` (e.g., `feat/billing-db-api-frontend`).
 
@@ -914,16 +918,18 @@ Set `"hitl": true` (and include the `## Human steps` section in `description`) f
 `POST /sessions/{session}/plan` is a single transaction and the only write: it ensures the session row, registers the plan document, creates the tasks, marks the listed specs planned, closes the `closes` task and — when `holder` is sent — releases the planning lock. The session's repos derive from its tasks and documents. Build the body with `jq`:
 
 - `plan`: `{"repo": "{home}", "path": "planning/{session}/PLAN.md", "repos": [{target repos}]}`, plus `"owner"` only for a **new** session (Step 0.4).
+- stamp: `STAMP_JSON` below, from `bun run "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.ts"` (add `--autonomous` under `--autonomous`), merged into `plan` as `pluginVersion`, `model` and `ranBy`. If the script fails, send the plan without it.
 - `tasks`: the file above. `specs`: the array of spec numbers this pass plans.
 - `holder`: `PLAN_LOCK_HOLDER` from Step 0.5 (omit when no lock was acquired).
 - `closes`: `{"taskId": "{task-id}"}` — the `--autonomous` task id, else the `--initiative` id (omit when neither was passed). The store closes an open `initiative`/`idea`/`prd` task (`done`, `source` = the plan path, `planDocumentId` linked), only links an already-closed one, and leaves anything else alone. There is no separate close-out call.
 
 ```bash
-jq -n --slurpfile tasks /tmp/new-tasks-{session}.json \
+STAMP_JSON=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.ts" 2>/dev/null || echo '{}')   # add --autonomous under --autonomous
+jq -n --argjson stamp "$STAMP_JSON" --slurpfile tasks /tmp/new-tasks-{session}.json \
   --arg home "{home}" --arg path "planning/{session}/PLAN.md" --arg owner "{owner}" \
   --arg holder "{PLAN_LOCK_HOLDER}" --arg closes "{task-id}" \
   --argjson repos '["{target-repo}"]' --argjson specs '[{spec numbers}]' \
-  '{plan: ({repo: $home, path: $path, repos: $repos} + (if $owner == "" then {} else {owner: $owner} end)),
+  '{plan: ({repo: $home, path: $path, repos: $repos} + $stamp + (if $owner == "" then {} else {owner: $owner} end)),
     tasks: $tasks[0], specs: $specs}
    + (if $holder == "" then {} else {holder: $holder} end)
    + (if $closes == "" then {} else {closes: {taskId: $closes}} end)' > /tmp/plan-body-{session}.json
@@ -935,6 +941,8 @@ curl -sf -X POST \
 ```
 
 The response is `{"planDocumentId": "...", "inserted": N}`; keep `planDocumentId` as `PLAN_DOC_ID`. The write is all-or-nothing: a `409` (the planning lock is held by someone else, or a task id is already taken), a `400` (an invalid task, or a listed spec no task references), a `403` (a repo outside the token's scope, or an agent without access to the session) or a `502` leaves the store untouched. On any of them print the response body and stop; do not run Step 6c. A `422` or `503` with `accountIds` (an admin token whose repos do not name one account, e.g. a plan spanning repos of different accounts) also writes nothing: choose the account as in Step 0.1a and resend with `{account-query}`. The lock simply expires. Re-sending the same plan is a `409` for task ids that now exist, so a retry after a success is not needed.
+
+**Under `--autonomous`, after a successful plan POST:** re-send the Step 1 spec registration (`POST $SHIPWRIGHT_TASK_STORE_URL/documents{account-query}`, same `session`, `kind`, `number`, `repo` and `path`) with `"originTaskId": "{task-id}"` added. Registration is idempotent on that key and the task is already closed by `closes`, so this only links `specDocumentId`; the task is never closed before the plan exists. A failure prints a warning and continues (only the spec link is missing); it never blocks Step 6c.
 
 **Step 6c — Persist the docs to the repo (additive — never blocks the plan):**
 

@@ -31,7 +31,6 @@
 
 import type { Clock } from "./clock.ts";
 import { SystemClock } from "./clock.ts";
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { dependencyIds } from "./dependency.ts";
 import type { PlanDocumentView } from "./document-derived.ts";
 import { withDerivedFields } from "./document-derived.ts";
@@ -174,14 +173,11 @@ export interface SessionListResult {
 
 /**
  * Patch accepted by SessionService.update() (SESH-3.1). Each field is
- * independently optional/omittable:
- *   - `title` omitted: untouched. `title: "x"`: set. `title: null`: cleared.
- *   - `archived` omitted: archive fields untouched. `true`: stamps
- *     archivedAt/archivedBy (from `actor`). `false`: clears both.
+ * independently optional/omittable. Title and archive state are no longer
+ * patchable (SAR-1.2): archiving belongs to the retention reaper, un-archiving
+ * to a task write (upsert).
  */
 export interface SessionUpdatePatch {
-  title?: string | null;
-  archived?: boolean;
   /** Owner email: resolved to ownerId/ownerType, never stored; null clears. */
   owner?: string | null;
   /** ACM-3.1: principal id for the owner; null clears. */
@@ -256,26 +252,26 @@ export interface SessionServiceLike {
   list(filters?: SessionListFilters): Promise<SessionListResult>;
   get(
     slug: string,
-    agentScope?: { agentId: string; repos: string[] },
-    accountId?: string,
+    agentScope: { agentId: string; repos: string[] } | undefined,
+    accountId: string,
   ): Promise<SessionListItem | null>;
   update(
     slug: string,
     patch: SessionUpdatePatch,
     actor: string,
-    accountId?: string,
+    accountId: string,
   ): Promise<SessionListItem>;
   /** PLU-2.4: take the session's planning lock; 409 when held and unexpired. */
   acquirePlanningLock(
     slug: string,
     holder: string,
-    accountId?: string,
+    accountId: string,
   ): Promise<PlanningLock>;
   /** PLU-2.4: release the lock; 403 when held (unexpired) by someone else. */
   releasePlanningLock(
     slug: string,
     holder: string,
-    accountId?: string,
+    accountId: string,
   ): Promise<void>;
   /**
    * multi-account-3.2: the accounts holding a session with this slug
@@ -632,8 +628,8 @@ export class SessionService implements SessionServiceLike {
    */
   async get(
     slug: string,
-    agentScope?: { agentId: string; repos: string[] },
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    agentScope: { agentId: string; repos: string[] } | undefined,
+    accountId: string,
   ): Promise<SessionListItem | null> {
     // Case-insensitive (STI-1.2): resolve to the canonical stored slug, then
     // use it for the exact-match task/document lookups below. The STI-1.1
@@ -693,7 +689,7 @@ export class SessionService implements SessionServiceLike {
   /**
    * Upsert the [accountId, slug] Session row implied by a task write's
    * `session` value. `accountId` is the writing task's own account
-   * (DEFAULT_ACCOUNT_ID when omitted — never null).
+   * (required — never null).
    *
    * - Blank (see isBlankSession): a pure no-op — does not touch the DB at
    *   all, so tasks with session: null/""/"   " never create a Session row.
@@ -729,7 +725,7 @@ export class SessionService implements SessionServiceLike {
   async upsert(
     client: PrismaTxClient,
     session: string | null | undefined,
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    accountId: string,
   ): Promise<void> {
     if (isBlankSession(session)) return;
     // Non-null/undefined per isBlankSession's guard above.
@@ -760,15 +756,10 @@ export class SessionService implements SessionServiceLike {
   // ─── Write (SESH-3.1) ────────────────────────────────────────────────────────
 
   /**
-   * Rename and/or archive/un-archive the [accountId, slug] session — another
+   * Update owner / home repo of the [accountId, slug] session — another
    * account's same-slug session is never touched. Scope-gated at the route
    * layer (routes/sessions.ts, PWE-1.1, which passes ?accountId or the default
    * account) — `actor` is the caller's identity (the agent id, or "admin").
-   *
-   * `archived: true` stamps `archivedAt: this.clock.now()` and
-   * `archivedBy: actor`; `archived: false` clears both; omitted leaves the
-   * archive fields untouched. `title` follows the same omit/set/null-clear
-   * shape (see SessionUpdatePatch).
    *
    * Throws NotFoundError when (accountId, slug) has no Session row — Prisma's own
    * P2025 (record not found) on the update is translated, mirroring
@@ -782,12 +773,9 @@ export class SessionService implements SessionServiceLike {
     slug: string,
     patch: SessionUpdatePatch,
     actor: string,
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    accountId: string,
   ): Promise<SessionListItem> {
     const data: Prisma.SessionUpdateInput = {};
-    if ("title" in patch) {
-      data.title = patch.title ?? null;
-    }
     if ("owner" in patch || "ownerId" in patch || "ownerType" in patch) {
       // ACM-8.1: resolve the owner email to ownerId/ownerType before the
       // write, outside any transaction (ACM-5.2: the email is not stored).
@@ -797,13 +785,6 @@ export class SessionService implements SessionServiceLike {
       );
     }
     if ("homeRepo" in patch) data.homeRepo = patch.homeRepo ?? null;
-    if (patch.archived === true) {
-      data.archivedAt = this.clock.now();
-      data.archivedBy = actor;
-    } else if (patch.archived === false) {
-      data.archivedAt = null;
-      data.archivedBy = null;
-    }
 
     try {
       await this.prisma.session.update({
@@ -849,7 +830,7 @@ export class SessionService implements SessionServiceLike {
   async acquirePlanningLock(
     slug: string,
     holder: string,
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    accountId: string,
   ): Promise<PlanningLock> {
     const now = this.clock.now();
     const expiresAt = new Date(now.getTime() + PLANNING_LOCK_TTL_MS);
@@ -874,7 +855,7 @@ export class SessionService implements SessionServiceLike {
   async releasePlanningLock(
     slug: string,
     holder: string,
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    accountId: string,
   ): Promise<void> {
     const now = this.clock.now();
     const { count } = await this.prisma.session.updateMany({

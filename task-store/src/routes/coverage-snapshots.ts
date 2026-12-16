@@ -16,21 +16,25 @@
  * A snapshot has no parent task/PR, so its account comes from the caller:
  * agent tokens write to (and read from) their own account only, and may write
  * only repos in their scope (403 otherwise); admin tokens are unrestricted and
- * may pass `accountId` (body for POST, query for GET).
+ * must name the account on POST (body `accountId` or `?accountId=`; 422
+ * without one, never the default account) and may narrow GET with it.
  */
 
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { resolveAccountScope } from "../account-scope.ts";
+import {
+  resolveAccountScope,
+  resolveWriteAccountId,
+} from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import type {
   CoverageSnapshotScope,
   CoverageSnapshotServiceLike,
 } from "../coverage-snapshot-service.ts";
-import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
 import { BadRequestError } from "../errors.ts";
 import {
+  ACCOUNT_REQUIRED_RESPONSE,
   CoverageSnapshotLatestQuerySchema,
   CoverageSnapshotLatestResponseSchema,
   CoverageSnapshotListQuerySchema,
@@ -48,7 +52,7 @@ const recordRoute = createRoute({
   tags: ["Coverage Snapshots"],
   summary: "Record (upsert) a coverage snapshot for a commit",
   description:
-    "Records the measured coverage for one commit. The body carries covered/total counts; the server computes `linesPct` (and `branchesPct`/`functionsPct` when those pairs are supplied). The row is unique on (account, `repo`, `commitSha`): the first POST returns `201`, a repeat POST for the same commit replaces the measurements and returns `200`. `400` when `linesTotal` is not > 0, any covered exceeds its total, `commitSha` is empty, or `repo` is not `owner/repo`. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).",
+    "Records the measured coverage for one commit. The body carries covered/total counts; the server computes `linesPct` (and `branchesPct`/`functionsPct` when those pairs are supplied). The row is unique on (account, `repo`, `commitSha`): the first POST returns `201`, a repeat POST for the same commit replaces the measurements and returns `200`. `400` when `linesTotal` is not > 0, any covered exceeds its total, `commitSha` is empty, or `repo` is not `owner/repo`. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and must pass `accountId` (body or `?accountId=`; `422` without one).",
   request: {
     body: {
       content: {
@@ -58,6 +62,7 @@ const recordRoute = createRoute({
     },
   },
   responses: {
+    ...ACCOUNT_REQUIRED_RESPONSE,
     201: {
       content: { "application/json": { schema: CoverageSnapshotSchema } },
       description: "Created coverage snapshot",
@@ -143,12 +148,8 @@ export function createCoverageSnapshotsRoutes(
     const num = (v: unknown) => (v === undefined || v === null ? undefined : v);
 
     // Agent tokens are pinned to their account; admins pick one (body, then
-    // ?accountId=), defaulting to the default account.
-    const callerAccount = c.get("accountId");
-    const accountId =
-      callerAccount !== null
-        ? callerAccount
-        : str(body.accountId) || c.req.query("accountId") || DEFAULT_ACCOUNT_ID;
+    // ?accountId=) — none is a 422, never the default account.
+    const accountId = resolveWriteAccountId(c, body.accountId);
 
     const { snapshot, created } = await service.record(
       {

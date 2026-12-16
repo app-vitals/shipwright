@@ -29,7 +29,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type BrowserContext, type Page, expect, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { sign } from "hono/jwt";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -322,6 +322,15 @@ test.describe("POST /admin/agents — create-with-type journey", () => {
 
     await page.fill('input[name="name"]', "My New Coding Agent");
     await page.selectOption('select[name="type"]', "coding");
+    // Agents require an account. The e2e server has no account list, so the
+    // form shows no account picker; submit the field the picker would send.
+    await page.locator('form[action="/admin/agents"]').evaluate((form) => {
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "accountId";
+      input.value = "acct-e2e";
+      form.appendChild(input);
+    });
     // Scoped to the new-agent form specifically — the page also has a
     // "Sign out" button[type="submit"] in the toolbar, and an unscoped
     // selector matches that one first (it's earlier in the DOM), which

@@ -13,31 +13,67 @@
  */
 
 import {
+  type AdherenceSummary,
   type AdminMetricsClient,
   AdminMetricsClientError,
-  type ChatTokenStats,
   type CronRunTokenStats,
 } from "../lib/admin-metrics-client.ts";
+import { qualityPrAnchor } from "../lib/perfect-pr.ts";
 import {
   type AccountScope,
   type CoverageSnapshotRecord,
   type CronTaskQuery,
+  type EditedAfterPlanningQuery,
+  type EditedAfterPlanningRecord,
+  EXPORT_PR_FIELDS,
+  EXPORT_TASK_FIELDS,
+  type ExportPrRecord,
+  type ExportTaskRecord,
   type FetchLike,
   inWindow,
   matchesRepo,
+  PLAN_TASK_FIELDS,
+  type PlanDocumentRecord,
+  type PlanTaskRecord,
   PR_RECORD_FIELDS,
   type PrRecord,
   prAnchor,
   projectRows,
+  QUALITY_PR_FIELDS,
+  type QualityPrRecord,
+  type ReadinessCatalogueRecord,
   type ReadinessSummaryRecord,
+  type ReviewFindingRecord,
+  type ReviewPassSummaryQuery,
+  type ReviewPassSummaryRecord,
+  type SpecDocumentRecord,
+  STAGE_PR_FIELDS,
+  STAGE_TASK_FIELDS,
+  type StagePrRecord,
+  type StageTaskRecord,
   type SystemCronRecord,
-  type TaskRecord,
   TASK_RECORD_FIELDS,
+  type TaskRecord,
   type TaskStoreClient,
+  TaskStoreClientError,
   taskAnchor,
+  VERDICT_PR_FIELDS,
+  type VerdictPrRecord,
+  type VerificationCheckSummaryQuery,
+  type VerificationCheckSummaryRecord,
+  type WaitingSessionRecord,
 } from "../lib/task-store-client.ts";
 
+const EMPTY_CATALOGUE: ReadinessCatalogueRecord = {
+  version: 2,
+  levels: [],
+  checks: [],
+  systemCrons: [],
+  owners: [],
+};
+
 const EMPTY_READINESS: ReadinessSummaryRecord = {
+  changeWindowDays: 30,
   percentAtOrAboveFloor: null,
   repoCount: 0,
   staleCount: 0,
@@ -84,7 +120,202 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
      * down to the TaskRecord/PrRecord keys. `false` serves full-width rows.
      */
     private readonly projected: boolean = true,
+    /** Canned GET /readiness/catalogue body (RDY-15.2). */
+    private readonly catalogue: ReadinessCatalogueRecord = EMPTY_CATALOGUE,
+    /** Canned GET /sessions?state=waiting rows (rows may carry accountId). */
+    private readonly waitingSessions: WaitingSessionRecord[] = [],
+    /** Rows per page served by exportTaskPages (small, to exercise paging). */
+    private readonly exportPageSize: number = 2,
+    /** Canned GET /documents rows (rows may carry accountId). */
+    private readonly documents: PlanDocumentRecord[] = [],
+    /** Canned GET /review-passes/summary body (metrics-quality-tab 5.6). */
+    private readonly reviewPasses: ReviewPassSummaryRecord = { reviewers: [] },
+    /** Canned GET /documents?kind=spec rows (rows may carry accountId). */
+    private readonly specs: SpecDocumentRecord[] = [],
+    /** Canned GET /verification-checks/summary rows (metrics-quality-tab 5.4). */
+    private readonly verificationChecks: VerificationCheckSummaryRecord["checks"] = [],
+    /**
+     * Canned GET /task-summaries/edited-after-planning body. An Error is
+     * thrown instead, to replay a failed call. The default replays a missing
+     * summary (the store's 404).
+     */
+    private readonly editedAfterPlanning:
+      | EditedAfterPlanningRecord
+      | Error = new TaskStoreClientError(
+      404,
+      "no edited-after-planning summary",
+    ),
+    /** Canned GET /review-findings rows (rows may carry accountId), oldest first. */
+    private readonly reviewFindings: ReviewFindingRecord[] = [],
+    /**
+     * Per-plan edited-after-planning bodies keyed by planDocumentId (an Error
+     * replays a failed call). A plan not listed here gets the window body.
+     */
+    private readonly editedAfterPlanningByPlan: Record<
+      string,
+      EditedAfterPlanningRecord | Error
+    > = {},
   ) {}
+
+  /** Tasks created in [from, to], like the live store's createdFrom/createdTo, stage-projected. */
+  async listStageTasks(params: {
+    from: string;
+    to: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<StageTaskRecord[]> {
+    const from = Date.parse(params.from);
+    const to = Date.parse(params.to);
+    const rows = this.tasks.filter((t) => {
+      if (!inAccount(t, params.accountId)) return false;
+      if (!matchesRepo(t.repo, params.repo)) return false;
+      if (((t as { kind?: string }).kind ?? "dev") !== "dev") return false;
+      const created = t.createdAt ? Date.parse(t.createdAt) : Number.NaN;
+      return created >= from && created <= to;
+    });
+    return (
+      this.projected ? projectRows(rows, STAGE_TASK_FIELDS) : rows
+    ) as StageTaskRecord[];
+  }
+
+  /** PRs in [from, to] by the listPrs anchor, stage-projected. */
+  async listStagePrs(params: {
+    from?: string;
+    to?: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<StagePrRecord[]> {
+    const rows = this.prs.filter(
+      (p) =>
+        inAccount(p, params.accountId) &&
+        matchesRepo(p.repo, params.repo) &&
+        inWindow(prAnchor(p), params),
+    );
+    return (
+      this.projected ? projectRows(rows, STAGE_PR_FIELDS) : rows
+    ) as StagePrRecord[];
+  }
+
+  /** PRs placed in [from, to] by their verdict anchor, quality-projected. */
+  async listQualityPrs(params: {
+    from: string;
+    to: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<QualityPrRecord[]> {
+    const rows = this.prs.filter(
+      (p) =>
+        inAccount(p, params.accountId) &&
+        matchesRepo(p.repo, params.repo) &&
+        inWindow(qualityPrAnchor(p as QualityPrRecord), params),
+    );
+    return (
+      this.projected ? projectRows(rows, QUALITY_PR_FIELDS) : rows
+    ) as QualityPrRecord[];
+  }
+
+  async listSpecs(params?: AccountScope): Promise<SpecDocumentRecord[]> {
+    return this.specs.filter((s) => inAccount(s, params?.accountId));
+  }
+
+  /**
+   * Plan route task read: windowed like listTasks and cut down to the plan
+   * route's own field list. Rows may carry planDocumentId/specDocumentId.
+   */
+  async listPlanTasks(params: {
+    from?: string;
+    to?: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<PlanTaskRecord[]> {
+    const rows = this.tasks.filter(
+      (t) =>
+        inAccount(t, params.accountId) &&
+        matchesRepo(t.repo, params.repo) &&
+        inWindow(taskAnchor(t), params),
+    );
+    return this.projected
+      ? (projectRows(rows, PLAN_TASK_FIELDS) as PlanTaskRecord[])
+      : (rows as PlanTaskRecord[]);
+  }
+
+  /** Every PR cut down to the join key and verdict fields; no window. */
+  async listVerdictPrs(params?: AccountScope): Promise<VerdictPrRecord[]> {
+    const rows = this.prs.filter((p) => inAccount(p, params?.accountId));
+    return (
+      this.projected ? projectRows(rows, VERDICT_PR_FIELDS) : rows
+    ) as VerdictPrRecord[];
+  }
+
+  /** All plan documents of the account, in one unpaged answer. */
+  async listPlanDocuments(
+    params?: AccountScope,
+  ): Promise<PlanDocumentRecord[]> {
+    return this.documents.filter((d) => inAccount(d, params?.accountId));
+  }
+
+  /**
+   * Export read double: every task plus the cron-origin tasks, narrowed to the
+   * account like the live store, projected to the export field list and cut
+   * into pages of `exportPageSize`.
+   */
+  async *exportTaskPages(
+    params?: AccountScope,
+  ): AsyncGenerator<ExportTaskRecord[], void, undefined> {
+    const seen = new Set<string>();
+    const rows = [...this.tasks, ...this.cronTasks].filter((t) => {
+      if (seen.has(t.id) || !inAccount(t, params?.accountId)) return false;
+      seen.add(t.id);
+      return true;
+    });
+    const projected = projectRows(
+      rows,
+      EXPORT_TASK_FIELDS,
+    ) as ExportTaskRecord[];
+    for (let i = 0; i < projected.length; i += this.exportPageSize) {
+      yield projected.slice(i, i + this.exportPageSize);
+    }
+  }
+
+  /** Export read double: the account's PRs projected and cut into pages of `exportPageSize`. */
+  async *exportPrPages(params?: {
+    repo?: string;
+    accountId?: string;
+    updatedSince?: string;
+  }): AsyncGenerator<ExportPrRecord[], void, undefined> {
+    const rows = this.prs.filter(
+      (p) =>
+        inAccount(p, params?.accountId) && matchesRepo(p.repo, params?.repo),
+    );
+    const projected = (
+      this.projected ? projectRows(rows, EXPORT_PR_FIELDS) : rows
+    ) as ExportPrRecord[];
+    for (let i = 0; i < projected.length; i += this.exportPageSize) {
+      yield projected.slice(i, i + this.exportPageSize);
+    }
+  }
+
+  /** Export read double: findings in [from, to) cut into pages of `exportPageSize`. */
+  async *exportReviewFindingPages(params?: {
+    repo?: string;
+    accountId?: string;
+    from?: string;
+    to?: string;
+  }): AsyncGenerator<ReviewFindingRecord[], void, undefined> {
+    const from = params?.from ? Date.parse(params.from) : undefined;
+    const to = params?.to ? Date.parse(params.to) : undefined;
+    const rows = this.reviewFindings.filter((f) => {
+      if (!inAccount(f, params?.accountId)) return false;
+      if (!matchesRepo(f.repo, params?.repo)) return false;
+      const t = Date.parse(f.createdAt);
+      if (from !== undefined && t < from) return false;
+      if (to !== undefined && t >= to) return false;
+      return true;
+    });
+    for (let i = 0; i < rows.length; i += this.exportPageSize) {
+      yield rows.slice(i, i + this.exportPageSize);
+    }
+  }
 
   private projectTasks(rows: TaskRecord[]): TaskRecord[] {
     return this.projected ? projectRows(rows, TASK_RECORD_FIELDS) : rows;
@@ -95,9 +326,52 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
   }
 
   async getReadinessSummary(
-    _params?: AccountScope,
+    params?: AccountScope & { changeWindowDays?: number },
   ): Promise<ReadinessSummaryRecord> {
-    return this.readiness;
+    // Like the live store, echo the requested window in the response.
+    return params?.changeWindowDays === undefined
+      ? this.readiness
+      : { ...this.readiness, changeWindowDays: params.changeWindowDays };
+  }
+
+  async getReadinessCatalogue(): Promise<ReadinessCatalogueRecord> {
+    return this.catalogue;
+  }
+
+  async getReviewPassSummary(
+    _params?: ReviewPassSummaryQuery,
+  ): Promise<ReviewPassSummaryRecord> {
+    return this.reviewPasses;
+  }
+
+  async getVerificationCheckSummary(
+    params: VerificationCheckSummaryQuery,
+  ): Promise<VerificationCheckSummaryRecord> {
+    return {
+      from: params.from,
+      to: params.to,
+      checks: this.verificationChecks,
+    };
+  }
+
+  async getEditedAfterPlanning(
+    params: EditedAfterPlanningQuery,
+  ): Promise<EditedAfterPlanningRecord> {
+    const planned =
+      params.planDocumentId === undefined
+        ? undefined
+        : this.editedAfterPlanningByPlan[params.planDocumentId];
+    if (planned instanceof Error) throw planned;
+    if (planned) return planned;
+    if (this.editedAfterPlanning instanceof Error)
+      throw this.editedAfterPlanning;
+    return this.editedAfterPlanning;
+  }
+
+  async listWaitingSessions(
+    params?: AccountScope,
+  ): Promise<WaitingSessionRecord[]> {
+    return this.waitingSessions.filter((s) => inAccount(s, params?.accountId));
   }
 
   async listSystemCrons(params?: AccountScope): Promise<SystemCronRecord[]> {
@@ -237,9 +511,61 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
     return this.inner.listTasks(params);
   }
 
+  listPlanTasks(params: Parameters<TaskStoreClient["listPlanTasks"]>[0]) {
+    this.record("listPlanTasks", params);
+    return this.inner.listPlanTasks(params);
+  }
+
+  listVerdictPrs(params?: AccountScope) {
+    this.record("listVerdictPrs", params);
+    return this.inner.listVerdictPrs(params);
+  }
+
+  listPlanDocuments(params?: AccountScope) {
+    this.record("listPlanDocuments", params);
+    return this.inner.listPlanDocuments(params);
+  }
+
+  exportTaskPages(params?: AccountScope) {
+    this.record("exportTaskPages", params);
+    return this.inner.exportTaskPages(params);
+  }
+
+  exportPrPages(params?: Parameters<TaskStoreClient["exportPrPages"]>[0]) {
+    this.record("exportPrPages", params);
+    return this.inner.exportPrPages(params);
+  }
+
+  exportReviewFindingPages(
+    params?: Parameters<TaskStoreClient["exportReviewFindingPages"]>[0],
+  ) {
+    this.record("exportReviewFindingPages", params);
+    return this.inner.exportReviewFindingPages(params);
+  }
+
   listPrs(params: Parameters<TaskStoreClient["listPrs"]>[0]) {
     this.record("listPrs", params);
     return this.inner.listPrs(params);
+  }
+
+  listStageTasks(params: Parameters<TaskStoreClient["listStageTasks"]>[0]) {
+    this.record("listStageTasks", params);
+    return this.inner.listStageTasks(params);
+  }
+
+  listStagePrs(params: Parameters<TaskStoreClient["listStagePrs"]>[0]) {
+    this.record("listStagePrs", params);
+    return this.inner.listStagePrs(params);
+  }
+
+  listQualityPrs(params: Parameters<TaskStoreClient["listQualityPrs"]>[0]) {
+    this.record("listQualityPrs", params);
+    return this.inner.listQualityPrs(params);
+  }
+
+  listSpecs(params?: AccountScope) {
+    this.record("listSpecs", params);
+    return this.inner.listSpecs(params);
   }
 
   listSystemCrons(params?: AccountScope) {
@@ -271,9 +597,34 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
     return this.inner.listCoverageHistory(params);
   }
 
-  getReadinessSummary(params?: AccountScope) {
+  listWaitingSessions(params?: AccountScope) {
+    this.record("listWaitingSessions", params);
+    return this.inner.listWaitingSessions(params);
+  }
+
+  getReadinessSummary(params?: AccountScope & { changeWindowDays?: number }) {
     this.record("getReadinessSummary", params);
     return this.inner.getReadinessSummary(params);
+  }
+
+  getReadinessCatalogue() {
+    this.record("getReadinessCatalogue", undefined);
+    return this.inner.getReadinessCatalogue();
+  }
+
+  getReviewPassSummary(params?: ReviewPassSummaryQuery) {
+    this.record("getReviewPassSummary", params);
+    return this.inner.getReviewPassSummary(params);
+  }
+
+  getVerificationCheckSummary(params: VerificationCheckSummaryQuery) {
+    this.record("getVerificationCheckSummary", params);
+    return this.inner.getVerificationCheckSummary(params);
+  }
+
+  getEditedAfterPlanning(params: EditedAfterPlanningQuery) {
+    this.record("getEditedAfterPlanning", params);
+    return this.inner.getEditedAfterPlanning(params);
   }
 }
 
@@ -282,57 +633,32 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
 export class RecordedAdminMetricsClient implements AdminMetricsClient {
   constructor(
     private readonly cron: CronRunTokenStats,
-    private readonly chat: ChatTokenStats,
+    private readonly adherence: AdherenceSummary = {
+      from: null,
+      to: null,
+      accountId: null,
+      commands: [],
+    },
   ) {}
 
   async cronRunTokenStats(): Promise<CronRunTokenStats> {
     return this.cron;
   }
 
-  async chatTokenStats(): Promise<ChatTokenStats> {
-    return this.chat;
+  async adherenceSummary(): Promise<AdherenceSummary> {
+    return this.adherence;
   }
 }
 
-// ─── Faulting doubles for graceful degradation tests ────────────────────────
+// ─── Faulting double for graceful degradation tests ─────────────────────────
 
 export class FaultingCronAdminMetricsClient implements AdminMetricsClient {
-  constructor(
-    _cron: CronRunTokenStats,
-    private readonly chat: ChatTokenStats,
-  ) {}
-
   async cronRunTokenStats(): Promise<CronRunTokenStats> {
     throw new AdminMetricsClientError(500, "cron stats endpoint failed");
   }
 
-  async chatTokenStats(): Promise<ChatTokenStats> {
-    return this.chat;
-  }
-}
-
-export class FaultingChatAdminMetricsClient implements AdminMetricsClient {
-  constructor(
-    private readonly cron: CronRunTokenStats,
-    _chat: ChatTokenStats,
-  ) {}
-
-  async cronRunTokenStats(): Promise<CronRunTokenStats> {
-    return this.cron;
-  }
-
-  async chatTokenStats(): Promise<ChatTokenStats> {
-    throw new AdminMetricsClientError(500, "chat stats endpoint failed");
-  }
-}
-
-export class FaultingBothAdminMetricsClient implements AdminMetricsClient {
-  async cronRunTokenStats(): Promise<CronRunTokenStats> {
-    throw new AdminMetricsClientError(500, "cron stats endpoint failed");
-  }
-
-  async chatTokenStats(): Promise<ChatTokenStats> {
-    throw new AdminMetricsClientError(500, "chat stats endpoint failed");
+  async adherenceSummary(): Promise<AdherenceSummary> {
+    throw new AdminMetricsClientError(500, "adherence endpoint failed");
   }
 }
 
@@ -379,74 +705,84 @@ export function createRecordedPrsFetch(
   return fn;
 }
 
-// ─── Recorded live-shape /prs pages (STB-1.1) ────────────────────────────────
+// ─── Recorded live-shape /prs pages (clean first review) ─────────────────────
 // Clock 2026-06-10T12:00Z. LA windows: today 2026-06-10T07:00Z..06-11T06:59Z,
 // 7d from 2026-06-04T07:00Z, 30d from 2026-05-12T07:00Z.
 
 const recordedPr = (
   id: string,
-  reviewState: NonNullable<PrRecord["reviewState"]>,
   createdAt: string,
   mergedAt: string | null,
+  opts: {
+    origin?: NonNullable<PrRecord["origin"]>;
+    reviewCycles: number;
+    patchCycles: number;
+  },
 ): PrRecord => ({
   id,
   repo: "org/alpha",
-  reviewState,
+  reviewState: "approved",
   createdAt,
   mergedAt,
   state: mergedAt ? "merged" : "open",
-  reviewCycles: 0,
-  patchCycles: 0,
+  origin: opts.origin ?? "shipwright",
+  reviewCycles: opts.reviewCycles,
+  patchCycles: opts.patchCycles,
 });
 
-/** Live-shape rows: merged rows carry mergedAt, open rows only createdAt. */
+/**
+ * Live-shape rows: merged rows carry mergedAt, open rows only createdAt.
+ * Clean-first-review denominator = merged + shipwright origin + reviewCycles>=1
+ * (p1, p3, p7); numerator additionally needs patchCycles = 0 (p1, p7).
+ */
 export const PAGE_1: RecordedPrsPage = {
   nextCursor: "cursor-2",
   prs: [
-    // merged today (created long before: anchor must be mergedAt)
-    recordedPr(
-      "p1",
-      "approved",
-      "2026-06-01T04:30:00.000Z",
-      "2026-06-10T15:00:00.000Z",
-    ),
-    // open, created today
-    recordedPr("p2", "pending", "2026-06-10T10:00:00.000Z", null),
-    // merged within 7d
-    recordedPr(
-      "p3",
-      "approved",
-      "2026-06-05T01:00:00.000Z",
-      "2026-06-06T05:00:00.000Z",
-    ),
-    recordedPr(
-      "p4",
-      "posted",
-      "2026-06-07T01:00:00.000Z",
-      "2026-06-08T05:00:00.000Z",
-    ),
+    // merged today (created long before: anchor must be mergedAt); clean
+    recordedPr("p1", "2026-06-01T04:30:00.000Z", "2026-06-10T15:00:00.000Z", {
+      reviewCycles: 1,
+      patchCycles: 0,
+    }),
+    // open, created today: excluded (not merged)
+    recordedPr("p2", "2026-06-10T10:00:00.000Z", null, {
+      reviewCycles: 1,
+      patchCycles: 0,
+    }),
+    // merged within 7d, reviewed then patched: denominator only
+    recordedPr("p3", "2026-06-05T01:00:00.000Z", "2026-06-06T05:00:00.000Z", {
+      reviewCycles: 2,
+      patchCycles: 1,
+    }),
+    // merged within 7d, human origin: excluded
+    recordedPr("p4", "2026-06-07T01:00:00.000Z", "2026-06-08T05:00:00.000Z", {
+      origin: "human",
+      reviewCycles: 1,
+      patchCycles: 0,
+    }),
   ],
 };
 export const PAGE_2: RecordedPrsPage = {
   nextCursor: null,
   prs: [
-    // open, created within 7d
-    recordedPr("p5", "approved", "2026-06-09T01:00:00.000Z", null),
-    // open, created within 30d only
-    recordedPr("p6", "pending", "2026-05-20T01:00:00.000Z", null),
-    // merged within 30d only
-    recordedPr(
-      "p7",
-      "approved",
-      "2026-05-15T01:00:00.000Z",
-      "2026-05-16T05:00:00.000Z",
-    ),
+    // merged within 7d, never reviewed: excluded
+    recordedPr("p5", "2026-06-09T01:00:00.000Z", "2026-06-09T05:00:00.000Z", {
+      reviewCycles: 0,
+      patchCycles: 0,
+    }),
+    // open, created within 30d only: excluded
+    recordedPr("p6", "2026-05-20T01:00:00.000Z", null, {
+      reviewCycles: 1,
+      patchCycles: 0,
+    }),
+    // merged within 30d only; clean
+    recordedPr("p7", "2026-05-15T01:00:00.000Z", "2026-05-16T05:00:00.000Z", {
+      reviewCycles: 1,
+      patchCycles: 0,
+    }),
     // outside every window
-    recordedPr(
-      "p8",
-      "approved",
-      "2026-04-01T01:00:00.000Z",
-      "2026-04-02T05:00:00.000Z",
-    ),
+    recordedPr("p8", "2026-04-01T01:00:00.000Z", "2026-04-02T05:00:00.000Z", {
+      reviewCycles: 1,
+      patchCycles: 0,
+    }),
   ],
 };

@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { CREW_APPLY_URL } from "../src/consts";
 import { expectNoRuntimeJsBeyondAnalytics } from "./helpers";
 
 // Fulfill external font CDN requests immediately so the page's 'load' event
@@ -22,33 +21,74 @@ test("crew route responds 200 with the h1", async ({ page }) => {
 
 test("crew page renders the three levels in order", async ({ page }) => {
   await page.goto("/crew/");
-  const levels = await page.getByRole("heading", { level: 3 }).allTextContents();
+  const levels = await page
+    .getByRole("heading", { level: 3 })
+    .allTextContents();
   expect(levels).toEqual(["Deckhand", "First Mate", "Master Builder"]);
 });
 
-test("Apply CTA links out with the crew_page UTM, or shows coming soon", async ({
-  page,
-}) => {
+test("crew page renders the apply form posting to Kit", async ({ page }) => {
   await page.goto("/crew/");
-  const cta = page.locator("main a", { hasText: "Apply to the Crew" });
-  if (CREW_APPLY_URL === null) {
-    await expect(cta).toHaveCount(0);
-    await expect(page.getByTestId("crew-apply-soon")).toHaveText(
-      "Applications open soon.",
+  const form = page.getByTestId("crew-apply-form");
+  await expect(form).toHaveAttribute(
+    "action",
+    "https://app.kit.com/forms/10334746/subscriptions",
+  );
+  await expect(form).toHaveAttribute("method", "post");
+  for (const name of [
+    "fields[first_name]",
+    "email_address",
+    "fields[link_to_public_build]",
+    "fields[what_did_you_build_and_what_happened]",
+  ]) {
+    await expect(form.locator(`[name="${name}"]`)).toHaveAttribute(
+      "required",
+      "",
     );
-    return;
   }
-  const href = await cta.getAttribute("href");
-  expect(href?.startsWith(CREW_APPLY_URL.split("?")[0])).toBe(true);
-  expect(href).toContain("utm_content=crew_page");
+  await expect(form.locator("input[type=email]")).toHaveCount(1);
+  await expect(form.locator("textarea")).toHaveCount(1);
+  await expect(
+    form.locator('[name="fields[github_profile]"]'),
+  ).not.toHaveAttribute("required", "");
+  await expect(
+    form.getByRole("button", { name: "Apply to join the crew" }),
+  ).toBeVisible();
 });
 
-test("crew page has no form and no email input (MESSAGING.md §4)", async ({
+test("thanks page responds 200 with the confirmation copy and no runtime JS", async ({
   page,
 }) => {
-  await page.goto("/crew/");
-  await expect(page.locator("form")).toHaveCount(0);
-  await expect(page.locator("input[type=email]")).toHaveCount(0);
+  const response = await page.goto("/crew/thanks/");
+  expect(response?.status()).toBe(200);
+  await expect(page.getByText("Application received.")).toBeVisible();
+  await expect(
+    page.getByText("click the link in it", { exact: false }),
+  ).toBeVisible();
+  await expectNoRuntimeJsBeyondAnalytics(page);
+});
+
+test("confirmed page responds 200 with the confirmation copy, Discussions link and no runtime JS", async ({
+  page,
+}) => {
+  const response = await page.goto("/crew/confirmed/");
+  expect(response?.status()).toBe(200);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "You're confirmed." }),
+  ).toBeVisible();
+  await expect(page.getByRole("main")).toContainText(
+    "Your application is in. We read every one and reply within a week or so.",
+  );
+  await expect(page.getByRole("main")).toContainText("and keep shipping.");
+  await expect(
+    page
+      .getByRole("main")
+      .getByRole("link", { name: "GitHub Discussions" }),
+  ).toHaveAttribute(
+    "href",
+    "https://github.com/app-vitals/shipwright/discussions",
+  );
+  await expectNoRuntimeJsBeyondAnalytics(page);
 });
 
 test("crew page ships no runtime JS beyond the analytics tag", async ({

@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, mock, test } from "bun:test";
-import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import {
   type AuthEnv,
@@ -82,9 +82,7 @@ describe("constantTimeEqual", () => {
   });
 
   test("returns false for a same-length mismatch", () => {
-    expect(constantTimeEqual("dt_secret_token", "dt_secret_tokeX")).toBe(
-      false,
-    );
+    expect(constantTimeEqual("dt_secret_token", "dt_secret_tokeX")).toBe(false);
   });
 
   test("returns false without throwing when lengths differ (shorter)", () => {

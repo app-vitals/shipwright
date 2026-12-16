@@ -39,7 +39,7 @@ describe("dependency-scan-workflow-template.md", () => {
   it("names the workflow file, triggers and artifact", () => {
     expect(content).toContain(".github/workflows/dependency-scan.yml");
     expect(content).toContain("workflow_dispatch");
-    expect(content).toContain("pull_request");
+    expect(content).not.toContain("pull_request");
     expect(content).toContain("schedule");
     expect(content).toContain("`dependency-scan-report`");
   });

@@ -1,6 +1,7 @@
 import { describe, expect, it, spyOn } from "bun:test";
 import { computeBlockedBy } from "./blocked-by.ts";
 import { FixedClock } from "./clock.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import type { PrismaClient, Task } from "./index.ts";
 import type {
@@ -2679,7 +2680,12 @@ describe("TaskService task.write transaction timeout (TSW-1.2)", () => {
     {
       name: "create",
       seed: makeTask(),
-      run: (s) => s.create({ title: "t", status: "pending" }),
+      run: (s) =>
+        s.create({
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: "t",
+          status: "pending",
+        }),
     },
     {
       name: "update",
@@ -3040,7 +3046,12 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
     };
     pullRequest: {
       findFirst(args: {
-        where: { repo: string; prNumber: number; accountId: string };
+        where: {
+          repo: string;
+          prNumber: number;
+          accountId: string;
+          blocked?: boolean;
+        };
       }): Promise<{ state: string } | null>;
     };
     $transaction<T>(fn: (tx: UnblockPrismaDouble) => Promise<T>): Promise<T>;
@@ -3106,7 +3117,13 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
         },
       },
       pullRequest: {
-        findFirst(): Promise<{ state: string } | null> {
+        findFirst(args: {
+          where: { blocked?: boolean };
+        }): Promise<{ state: string } | null> {
+          // The PR double is never blocked, so the linked-PR clear (which
+          // filters on blocked: true) finds nothing; the state lookup used
+          // for target inference carries no such filter.
+          if (args.where.blocked) return Promise.resolve(null);
           return Promise.resolve(prState ? { state: prState } : null);
         },
       },
@@ -3384,6 +3401,133 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
     );
     await new TaskService(prisma, clock()).unblock("task-1");
     expect(prisma.executed[0]?.strings).not.toMatch(/hitl/i);
+  });
+  // ─── Symmetric unblock: linked-task resolution and linked-PR clear ──────
+
+  it("unblockLinkedTasksInTx() resolves blocked tasks by repo + pr + account and unblocks each in order", async () => {
+    const t1 = makeFullTask({ id: "b-1", ...withPr });
+    const t2 = makeFullTask({ id: "b-2", ...withPr });
+    const rows = new Map([t1, t2].map((t) => [t.id, { ...t }]));
+    const findManyArgs: unknown[] = [];
+    const executedIds: string[] = [];
+    const tx = {
+      task: {
+        findMany(args: unknown) {
+          findManyArgs.push(args);
+          return Promise.resolve([{ id: "b-1" }, { id: "b-2" }]);
+        },
+        findUnique({ where }: { where: { id: string } }) {
+          return Promise.resolve(rows.get(where.id) ?? null);
+        },
+      },
+      taskEvent: { create: () => Promise.resolve() },
+      pullRequest: {
+        findFirst: () => Promise.resolve({ state: "open" }),
+      },
+      $executeRaw(_strings: TemplateStringsArray, ...values: unknown[]) {
+        const id = values[values.length - 1] as string;
+        executedIds.push(id);
+        const row = rows.get(id);
+        if (row) rows.set(id, { ...row, status: values[0] as Task["status"] });
+        return Promise.resolve(1);
+      },
+    };
+    const service = new TaskService(tx as never, clock());
+
+    const result = await service.unblockLinkedTasksInTx(tx as never, {
+      repo: "org/repo",
+      prNumber: 7,
+      accountId: DEFAULT_ACCOUNT_ID,
+    });
+
+    expect(findManyArgs).toEqual([
+      {
+        where: {
+          repo: "org/repo",
+          pr: 7,
+          accountId: DEFAULT_ACCOUNT_ID,
+          status: "blocked",
+        },
+        orderBy: { id: "asc" },
+        select: { id: true },
+      },
+    ]);
+    expect(executedIds).toEqual(["b-1", "b-2"]);
+    expect(result.tasks.map((t) => t.status)).toEqual(["pr_open", "pr_open"]);
+  });
+
+  it("unblockLinkedTasksInTx() with no blocked linked task resolves empty and writes nothing", async () => {
+    const tx = {
+      task: { findMany: () => Promise.resolve([]) },
+    };
+    const service = new TaskService(tx as never, clock());
+    const result = await service.unblockLinkedTasksInTx(tx as never, {
+      repo: "org/repo",
+      prNumber: 7,
+      accountId: DEFAULT_ACCOUNT_ID,
+    });
+    expect(result.tasks).toEqual([]);
+  });
+
+  it("unblock() also asks the PR service to clear the linked PR record in the same transaction", async () => {
+    const prisma = makeUnblockPrismaDouble(
+      makeFullTask({
+        status: "blocked",
+        repo: "org/repo",
+        pr: 7,
+        accountId: DEFAULT_ACCOUNT_ID,
+      }),
+      "open",
+    );
+    const calls: unknown[] = [];
+    let afterCommitRan = false;
+    const prService = {
+      stampOrigin: () => Promise.reject(new Error("unused")),
+      unblockBlockedPrInTx: (tx: unknown, key: unknown) => {
+        calls.push([tx === prisma, key]);
+        return Promise.resolve({
+          pr: {} as never,
+          afterCommit: async () => {
+            afterCommitRan = true;
+          },
+        });
+      },
+    };
+    const service = new TaskService(
+      prisma,
+      clock(),
+      undefined,
+      prService as never,
+    );
+
+    await service.unblock("task-1");
+
+    expect(calls).toEqual([
+      [true, { repo: "org/repo", prNumber: 7, accountId: DEFAULT_ACCOUNT_ID }],
+    ]);
+    expect(afterCommitRan).toBe(true);
+  });
+
+  it("unblock() of a task without a pr never touches the PR service", async () => {
+    const prisma = makeUnblockPrismaDouble(
+      makeFullTask({ status: "blocked", pr: null }),
+    );
+    let called = false;
+    const prService = {
+      stampOrigin: () => Promise.reject(new Error("unused")),
+      unblockBlockedPrInTx: () => {
+        called = true;
+        return Promise.resolve(null);
+      },
+    };
+    const service = new TaskService(
+      prisma,
+      clock(),
+      undefined,
+      prService as never,
+    );
+    await service.unblock("task-1");
+    expect(called).toBe(false);
   });
 });
 

@@ -6,6 +6,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { BadRequestError } from "./errors.ts";
 import { encodeCursor } from "./lib/cursor.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
@@ -43,7 +44,13 @@ describeOrSkip("TaskService.list keyset cursor (integration)", () => {
     await prisma.task.deleteMany();
     for (const [id, createdAt] of ROWS) {
       await prisma.task.create({
-        data: { id, title: id, status: "pending", createdAt },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          id,
+          title: id,
+          status: "pending",
+          createdAt,
+        },
       });
     }
     service = new TaskService(prisma);

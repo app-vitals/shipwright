@@ -1,6 +1,6 @@
 # Agent Readiness
 
-Shipwright scores each repo from Level 1 to Level 5 on how ready it is for agents to deliver changes autonomously. The org-wide number is the percentage of repos at Level 3 or above, the floor every repo aims for.
+Shipwright scores each repo from Level 1 to Level 5 on how ready it is for agents to deliver changes autonomously. Level 3 is the floor every repo aims for.
 
 The model is open and versioned (catalogue version 2). The source of truth is [`plugins/shipwright/scripts/readiness-catalogue.ts`](../plugins/shipwright/scripts/readiness-catalogue.ts); a content test keeps this page in sync with it.
 
@@ -119,6 +119,15 @@ The seven `<cron>-self-maintaining` checks apply one rule per cron: the cron is 
 - **environments** — lockfile, pinned tool versions, logging, preview environment, observability, staged/canary deploy
 - **error-patrol** — new or regressed errors left untriaged
 - **duplication-patrol** — long-ready duplication patterns
+
+## README badge
+
+docs-freshness stamps the repo's current level into its `README.md` as an `agent readiness: Level N` badge. The level comes from the latest `agent-readiness` run; with no run, no badge is written. The code is [`plugins/shipwright/scripts/readiness-badge.ts`](../plugins/shipwright/scripts/readiness-badge.ts).
+
+- **Images.** Six static SVGs, one per level 0 to 5, live in `plugins/shipwright/assets/readiness-badges/` (`level-N.svg`). `badgeAssets()` returns each image's plugin source path and its destination `docs/readiness-badges/level-N.svg`; docs-freshness copies any missing ones into the repo on first use. Nothing is fetched from outside the repo, and no file name or generated line carries an account or repo identifier.
+- **`badgeLine(level, dashboardUrl?)`** builds `![agent readiness: Level N](docs/readiness-badges/level-N.svg)`, wrapped in a link when a non-blank dashboard URL is given.
+- **`rewriteBadgeLine(readme, level, dashboardUrl?)`** is pure and idempotent. An existing badge is replaced in place (other content on its line, such as other badges, is kept) and extra copies are removed. With no badge, one is inserted after the first `# ` heading, or at the top when there is none. A `null` or `undefined` level returns the text untouched; a level that is not an integer from 0 to 5 throws. The README's line endings (LF or CRLF) are preserved.
+- **Materiality.** A badge-only change never opens a docs PR by itself; it is discarded in the no-material-change branch of docs-freshness (see `commands/research-docs.md`).
 
 ## Check reasons and unknown results
 

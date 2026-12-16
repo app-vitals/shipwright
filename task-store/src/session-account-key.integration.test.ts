@@ -4,7 +4,7 @@
  * SSP-6.7: Sessions are keyed by [accountId, slug]. Covers, against a real
  * Postgres DB:
  *   - TaskService create()/bulk() stamp the Session row with the task's own
- *     accountId (DEFAULT_ACCOUNT_ID when the task carries none)
+ *     accountId (every task names one; 7.3 dropped the column default)
  *   - SSP-6.9: the slug-only primary key is gone, so the same slug under two
  *     accounts succeeds while the same slug and account conflicts
  *   - with [accountId, slug] as the sole identity:
@@ -21,7 +21,6 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { FixedClock } from "./clock.ts";
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { SessionRetentionReaper } from "./session-retention-reaper.ts";
 import { SessionService } from "./session-service.ts";
@@ -73,19 +72,6 @@ describeOrSkip("Session accountId stamping (integration)", () => {
     });
     expect(row).not.toBeNull();
     expect(row?.accountId).toBe(ACCOUNT_A);
-  });
-
-  it("create() without an accountId stamps the Session row with DEFAULT_ACCOUNT_ID", async () => {
-    await taskService.create({
-      title: "default task",
-      status: "pending",
-      session: SLUG,
-    });
-
-    const row = await prisma.session.findUnique({
-      where: { accountId_slug: { accountId: DEFAULT_ACCOUNT_ID, slug: SLUG } },
-    });
-    expect(row?.accountId).toBe(DEFAULT_ACCOUNT_ID);
   });
 
   it("bulk() stamps each Session row with its own task's accountId", async () => {
@@ -205,44 +191,30 @@ describeOrSkip("Session [accountId, slug] isolation (integration)", () => {
     expect(rows.map((r) => r.accountId)).toEqual([ACCOUNT_A, ACCOUNT_B]);
   });
 
-  it("(AC1) renaming one account's session does not rename the other's", async () => {
+  it("(AC1) updating one account's session does not touch the other's", async () => {
     await seedBothAccounts();
 
     const updated = await sessionService.update(
       SLUG,
-      { title: "A's title" },
+      { homeRepo: "org/a-home" },
       "admin",
       ACCOUNT_A,
     );
     expect(updated.accountId).toBe(ACCOUNT_A);
-    expect(updated.title).toBe("A's title");
+    expect(updated.homeRepo).toBe("org/a-home");
 
     const b = await prisma.session.findUniqueOrThrow({
       where: { accountId_slug: { accountId: ACCOUNT_B, slug: SLUG } },
     });
-    expect(b.title).toBeNull();
-  });
-
-  it("(AC1) archiving one account's session does not archive the other's", async () => {
-    await seedBothAccounts();
-
-    await sessionService.update(SLUG, { archived: true }, "admin", ACCOUNT_B);
-
-    const a = await prisma.session.findUniqueOrThrow({
-      where: { accountId_slug: { accountId: ACCOUNT_A, slug: SLUG } },
-    });
-    const b = await prisma.session.findUniqueOrThrow({
-      where: { accountId_slug: { accountId: ACCOUNT_B, slug: SLUG } },
-    });
-    expect(a.archivedAt).toBeNull();
-    expect(b.archivedAt).not.toBeNull();
-    expect(b.archivedBy).toBe("admin");
+    expect(b.homeRepo).toBeNull();
   });
 
   it("a task write un-archives only its own account's session", async () => {
     await seedBothAccounts();
-    await sessionService.update(SLUG, { archived: true }, "admin", ACCOUNT_A);
-    await sessionService.update(SLUG, { archived: true }, "admin", ACCOUNT_B);
+    await prisma.session.updateMany({
+      where: { slug: SLUG },
+      data: { archivedAt: new Date(), archivedBy: "reaper" },
+    });
 
     await taskService.create({
       title: "a-2",
@@ -270,7 +242,7 @@ describeOrSkip("Session [accountId, slug] isolation (integration)", () => {
     });
 
     await expect(
-      sessionService.update(SLUG, { title: "x" }, "admin", ACCOUNT_B),
+      sessionService.update(SLUG, { homeRepo: "org/x" }, "admin", ACCOUNT_B),
     ).rejects.toThrow("session not found");
   });
 

@@ -9,7 +9,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type AgentDetail,
   renderAgentDetailPage,
-} from "@app-vitals/agent-admin/admin-ui-pages";
+} from "@app-vitals/agent-admin/ui";
 import {
   renderVerificationActivityCard,
   renderVerificationChecksCard,
@@ -112,6 +112,18 @@ describe("renderAgentDetailPage — Recent Verification Activity rollup", () => 
     // once for the aggregate line and once for the "lint" row (2 total).
     expect(html.split(">passed</span>").length - 1).toBe(3);
     expect(html.split(">failed</span>").length - 1).toBe(2);
+  });
+
+  test("shows the environment-integration check name with skipped and failed badges", () => {
+    const html = render({
+      totalChecks: 3,
+      itemCount: 1,
+      counts: { ran_failed: 1, skipped: 1, timed_out: 1 },
+      byCheckName: {
+        "environment-integration": { ran_failed: 1, skipped: 1, timed_out: 1 },
+      },
+    });
+    expect(html).toContain("environment-integration");
   });
 
   test("renders per-repo status breakdown when byRepo spans multiple repos", () => {

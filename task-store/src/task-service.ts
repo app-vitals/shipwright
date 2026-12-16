@@ -15,6 +15,12 @@
 import { isAccountScoped } from "./account-scope.ts";
 import { type BlockedByEntry, computeBlockedBy } from "./blocked-by.ts";
 import { type Clock, SystemClock } from "./clock.ts";
+import {
+  CLOSING_MESSAGE_EVENT_FIELD,
+  CLOSING_MESSAGE_EVENT_METHOD,
+  type ClosingMessageInput,
+  closingMessageEventValue,
+} from "./closing-message.ts";
 import { deriveCronSession } from "./cron-session.ts";
 import { dependencyIds } from "./dependency.ts";
 import {
@@ -23,12 +29,25 @@ import {
   NotFoundError,
   WebhookDeliveryError,
 } from "./errors.ts";
-import type {
+import {
+  computeGateTransition,
+  consecutiveGateMisses,
+  GATE_EVENT_FIELD,
+  GATE_EVENT_LOOKBACK,
+  GATE_EVENT_METHOD,
+  GATE_PR_BLOCK_FIELDS,
+  type GateOutcomeInput,
+  gateEventValue,
+  gateFieldChanges,
+  gateMissCountAfter,
+  gatePrBlockChange,
+} from "./gate.ts";
+import {
   Prisma,
-  PrismaClient,
-  Task,
-  TaskEvent,
-  TaskKind,
+  type PrismaClient,
+  type Task,
+  type TaskEvent,
+  type TaskKind,
 } from "./index.ts";
 import {
   cursorWhere,
@@ -45,6 +64,7 @@ import type { OriginKind } from "./origin-kinds.ts";
 import { type PrincipalLookup, resolveOwnerFilter } from "./owner-sync.ts";
 import { DEFAULT_PRIORITY } from "./priority.ts";
 import {
+  type PrKey,
   type PrOriginStamper,
   PullRequestService,
 } from "./pull-request-service.ts";
@@ -63,6 +83,10 @@ import { CLOSED_STATUSES, OPEN_STATUSES, type TaskColumn } from "./statuses.ts";
 
 export type { TaskColumn };
 
+import {
+  fireTransition,
+  type TransitionCallback,
+} from "./block-episode-recorder.ts";
 import { writeTaskEvents } from "./task-transition-diff.ts";
 import type { WebhookDispatcher } from "./webhook-dispatcher.ts";
 
@@ -218,7 +242,7 @@ export const WEBHOOK_TX_TIMEOUT_MS = 10_000;
  * so all eight write paths stay on one value — a per-call literal would let
  * them drift apart silently.
  */
-const WEBHOOK_TX_OPTIONS = { timeout: WEBHOOK_TX_TIMEOUT_MS } as const;
+export const WEBHOOK_TX_OPTIONS = { timeout: WEBHOOK_TX_TIMEOUT_MS } as const;
 
 /**
  * Per-task budget added on top of `WEBHOOK_TX_TIMEOUT_MS` for `bulk()`.
@@ -646,18 +670,52 @@ export interface TaskServiceLike {
   claim(id: string, claimedBy: string): Promise<Task>;
   heartbeat(id: string): Promise<Task>;
   complete(id: string): Promise<Task>;
-  fail(id: string, reason?: string): Promise<Task>;
+  fail(id: string, reason?: string, reasonCode?: string): Promise<Task>;
   release(id: string): Promise<Task>;
   recordSkip(id: string, reason?: string): Promise<Task>;
   resetSkip(id: string): Promise<Task>;
   unblock(id: string, opts?: { to?: UnblockTarget }): Promise<Task>;
+  /**
+   * Record one required-dispatch gate outcome (review-dispatch-gate-3.3):
+   * appends a TaskEvent with field "gate" and returns the task. Report mode
+   * changes no other state; enforce mode also applies the gate transition
+   * (see gate.ts). 404 (NotFoundError) when the task is missing.
+   */
+  recordGate(id: string, input: GateOutcomeInput, actor: string): Promise<Task>;
+  /**
+   * Record a run's closing message (adherence-reasons-5.3): appends one
+   * TaskEvent (field "closingMessage") and changes nothing else. 404
+   * (NotFoundError) when the task is missing.
+   */
+  recordClosingMessage(
+    id: string,
+    input: ClosingMessageInput,
+    actor: string,
+  ): Promise<Task>;
   getEvents(
     id: string,
     opts?: { limit?: number; cursor?: string },
   ): Promise<GetTaskEventsResult>;
 }
 
+/** Task columns an enforce-mode gate call can change; each gets an event row. */
+const GATE_TASK_FIELDS = ["status", "blockedReason", "blockedAt"] as const;
+
+/** A transition waiting for its transaction to commit: before, after, method, actor. */
+type QueuedTransition = [Task | null, Task, string, string | null];
+
+/**
+ * Prisma rejects a bare JSON `null` for a nullable Json column; it wants
+ * `Prisma.DbNull`. Rewrite the explicit-null case (in place) for the
+ * dedicated Json column(s) the API lets a caller clear.
+ */
+function nullJsonToDbNull(data: object): void {
+  const d = data as Record<string, unknown>;
+  if (d.specComplianceResult === null) d.specComplianceResult = Prisma.DbNull;
+}
+
 export class TaskService implements TaskServiceLike {
+  private queues = new WeakMap<object, QueuedTransition[]>();
   private sessionService: SessionService;
 
   constructor(
@@ -682,6 +740,12 @@ export class TaskService implements TaskServiceLike {
     ),
     /** ACM-5.2: resolves an `owner` email filter to a principal id. */
     private lookupPrincipal?: PrincipalLookup,
+    /**
+     * Optional after-commit hook (pipeline-friction 1.3), called once per
+     * recorded transition after the update has committed, never inside the
+     * transaction. Errors it throws are logged as warnings and swallowed.
+     */
+    private onTransition?: TransitionCallback<Task>,
   ) {
     this.sessionService = new SessionService(prisma, clock);
   }
@@ -1286,8 +1350,11 @@ export class TaskService implements TaskServiceLike {
     return withSessionOwner(this.prisma, await this.completeRow(id));
   }
 
-  async fail(id: string, reason?: string): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.failRow(id, reason));
+  async fail(id: string, reason?: string, reasonCode?: string): Promise<Task> {
+    return withSessionOwner(
+      this.prisma,
+      await this.failRow(id, reason, reasonCode),
+    );
   }
 
   async release(id: string): Promise<Task> {
@@ -1306,6 +1373,170 @@ export class TaskService implements TaskServiceLike {
     return withSessionOwner(this.prisma, await this.unblockRow(id, opts));
   }
 
+  /**
+   * Record a required-dispatch gate outcome as one TaskEvent row
+   * (`field: "gate"`, `newValue` = gateEventValue(input)). `report` mode is
+   * the event alone. `enforce` mode applies computeGateTransition() through
+   * the regular blocking columns, with the consecutive-miss count derived
+   * from this task's earlier gate events, all in one transaction with the
+   * event writes. The task row is locked (SELECT ... FOR UPDATE) first so
+   * concurrent gate calls on one task serialize and none loses a miss:
+   *   - first dev-task miss: blocked=true + blockedReason `gate: ...` +
+   *     blockedAt on the task's PullRequest (task.pr + repo + account). A task
+   *     with no PR yet has nowhere to block: only the events change.
+   *   - second consecutive miss: status 'blocked' + blockedReason + blockedAt
+   *     on the task (a closed task keeps its status) and the same on the PR.
+   *   - pass: clears the PR's block only when its blockedReason starts with
+   *     `gate:`.
+   *   - a `review` first miss has no task-level state (reviewState lives on
+   *     the PR; use POST /prs/:id/gate).
+   * Mirrors PullRequestService.recordGate().
+   */
+  async recordClosingMessage(
+    id: string,
+    input: ClosingMessageInput,
+    actor: string,
+  ): Promise<Task> {
+    return await this.transact(async (tx) => {
+      const found = await tx.task.findUnique({ where: { id } });
+      if (!found) throw new NotFoundError("task not found");
+      await tx.taskEvent.create({
+        data: {
+          taskId: id,
+          field: CLOSING_MESSAGE_EVENT_FIELD,
+          oldValue: null,
+          newValue: closingMessageEventValue(input),
+          actor,
+          method: CLOSING_MESSAGE_EVENT_METHOD,
+          at: this.clock.now().toISOString(),
+        },
+      });
+      return found;
+    });
+  }
+
+  async recordGate(
+    id: string,
+    input: GateOutcomeInput,
+    actor: string,
+  ): Promise<Task> {
+    const task = await this.transact(async (tx) => {
+      const enforce = input.mode === "enforce";
+      if (enforce) {
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "Task" WHERE id = ${id} FOR UPDATE
+        `;
+        if (locked.length === 0) throw new NotFoundError("task not found");
+      }
+      const found = await tx.task.findUnique({ where: { id } });
+      if (!found) throw new NotFoundError("task not found");
+      const at = this.clock.now().toISOString();
+      // Derived before this call's own event is written.
+      const priorMisses = enforce
+        ? consecutiveGateMisses(
+            await tx.taskEvent.findMany({
+              where: {
+                taskId: id,
+                field: GATE_EVENT_FIELD,
+                method: GATE_EVENT_METHOD,
+              },
+              orderBy: [{ at: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+              take: GATE_EVENT_LOOKBACK,
+              select: { newValue: true },
+            }),
+          )
+        : 0;
+      await tx.taskEvent.create({
+        data: {
+          taskId: id,
+          field: GATE_EVENT_FIELD,
+          oldValue: null,
+          newValue: gateEventValue(input),
+          actor,
+          method: GATE_EVENT_METHOD,
+          at,
+        },
+      });
+      if (!enforce) return found;
+
+      // The response carries the derived count as `gateMissCount` (the
+      // column is no longer written); the agent's reaction reads it.
+      const gateMissCount = gateMissCountAfter(input.outcome, priorMisses);
+      const t = computeGateTransition({
+        phase: input.phase,
+        outcome: input.outcome,
+        missing: input.missing,
+        consecutiveMisses: priorMisses,
+      });
+      if (t.action === "none" || t.action === "withdraw-review") {
+        return { ...found, gateMissCount };
+      }
+
+      let after = found;
+      if (
+        t.action === "block" &&
+        !(CLOSED_STATUSES as readonly string[]).includes(found.status)
+      ) {
+        after = await tx.task.update({
+          where: { id },
+          data: { status: "blocked", blockedReason: t.reason, blockedAt: at },
+        });
+        this.queueTransition(tx, found, after, "recordGate", actor);
+        for (const change of gateFieldChanges(found, after, GATE_TASK_FIELDS)) {
+          await tx.taskEvent.create({
+            data: {
+              taskId: id,
+              ...change,
+              actor,
+              method: GATE_EVENT_METHOD,
+              at,
+            },
+          });
+        }
+      }
+
+      // The PR-side block: set on a dev-task first miss or any later miss,
+      // cleared on a pass (only when a gate wrote it).
+      if (found.repo && found.pr !== null) {
+        const pr = await tx.pullRequest.findUnique({
+          where: {
+            accountId_repo_prNumber: {
+              accountId: found.accountId,
+              repo: found.repo,
+              prNumber: found.pr,
+            },
+          },
+        });
+        if (pr) {
+          const data = gatePrBlockChange(pr, t, at);
+          if (data) {
+            const prAfter = await tx.pullRequest.update({
+              where: { id: pr.id },
+              data,
+            });
+            for (const change of gateFieldChanges(
+              pr,
+              prAfter,
+              GATE_PR_BLOCK_FIELDS,
+            )) {
+              await tx.pullRequestEvent.create({
+                data: {
+                  prRecordId: pr.id,
+                  ...change,
+                  actor,
+                  method: GATE_EVENT_METHOD,
+                  at,
+                },
+              });
+            }
+          }
+        }
+      }
+      return { ...after, gateMissCount };
+    });
+    return withSessionOwner(this.prisma, task);
+  }
+
   // ─── Writes ────────────────────────────────────────────────────────────────
 
   /**
@@ -1321,6 +1552,7 @@ export class TaskService implements TaskServiceLike {
         this.withBlockedAtOnCreate(dropOwnerInput(input)),
       ),
     );
+    nullJsonToDbNull(data);
     const created = await this.prisma.$transaction(async (tx) => {
       let task: Task;
       await this.assertNoCaseOnlyIdCollision(tx, data.id);
@@ -1515,13 +1747,13 @@ export class TaskService implements TaskServiceLike {
       let created: Task;
       await this.assertNoCaseOnlyIdCollision(tx, task.id);
       try {
-        created = await tx.task.create({
-          data: this.withCronSession(
-            this.withDefaultPriority(
-              this.withBlockedAtOnCreate(dropOwnerInput(task)),
-            ),
+        const data = this.withCronSession(
+          this.withDefaultPriority(
+            this.withBlockedAtOnCreate(dropOwnerInput(task)),
           ),
-        });
+        );
+        nullJsonToDbNull(data);
+        created = await tx.task.create({ data });
       } catch (err: unknown) {
         // P2002 = unique constraint violation (id already exists) —
         // translate to ConflictError so it propagates uncaught and rolls
@@ -1582,7 +1814,7 @@ export class TaskService implements TaskServiceLike {
     }
     const stampField = status === "deployed" ? "deployedAt" : "releasedAt";
 
-    return this.prisma.$transaction(
+    return this.transact(
       async (tx) => {
         const matched = await tx.task.findMany({
           where: {
@@ -1653,17 +1885,24 @@ export class TaskService implements TaskServiceLike {
     // wrapper form), so reading fields off `data` as a loose record is safe
     // here, mirroring how routes/tasks.ts already treats PATCH bodies.
     const patch = data as Record<string, unknown>;
+    nullJsonToDbNull(data);
     let updated: Task;
     try {
-      updated = await this.prisma.$transaction(async (tx) => {
-        // Lock the row only when metadata is being merged: the
-        // read-merge-write below must not interleave with another writer's
-        // (each writer owns one top-level key, so merges commute only if
-        // serialized).
-        if (patch.metadata !== undefined) {
+      updated = await this.transact(async (tx) => {
+        // Lock the row when metadata is being merged (the read-merge-write
+        // below must not interleave with another writer's: each writer owns
+        // one top-level key, so merges commute only if serialized) or
+        // causedByPr is being written (first-write-wins, see below).
+        if (patch.metadata !== undefined || patch.causedByPr !== undefined) {
           await tx.$queryRaw`SELECT id FROM "Task" WHERE id = ${id} FOR UPDATE`;
         }
         const existing = await tx.task.findUnique({ where: { id } });
+        // quality-recording 7.1: causedByPr is first-write-wins — once set it
+        // is never changed (the rest of the PATCH still applies). The row lock
+        // above makes two concurrent first writes serialize.
+        if (patch.causedByPr !== undefined && existing?.causedByPr != null) {
+          delete data.causedByPr;
+        }
         if (patch.metadata !== undefined) {
           if (!isJsonObject(patch.metadata)) {
             throw new BadRequestError(
@@ -1721,6 +1960,15 @@ export class TaskService implements TaskServiceLike {
           ) {
             patch.deployedAt = stampNow;
           }
+        }
+
+        // Lifting a block drops its code unless the caller sets one in the same write.
+        if (
+          patch.status !== undefined &&
+          patch.status !== "blocked" &&
+          patch.blockedReasonCode === undefined
+        ) {
+          data.blockedReasonCode = null;
         }
 
         const record = await tx.task.update({
@@ -1834,7 +2082,7 @@ export class TaskService implements TaskServiceLike {
   private async claimRow(id: string, claimedBy: string): Promise<Task> {
     const now = this.clock.now().toISOString();
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         const before = await tx.task.findUnique({ where: { id } });
 
         const affected = await tx.$executeRaw`
@@ -1916,7 +2164,7 @@ export class TaskService implements TaskServiceLike {
   private async completeRow(id: string): Promise<Task> {
     const now = this.clock.now().toISOString();
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         // Capture the before-state up front — the actor is the current
         // claimant that completed the task. A missing task is caught by
         // update()'s own P2025 below, translated to NotFoundError.
@@ -1942,10 +2190,14 @@ export class TaskService implements TaskServiceLike {
   }
 
   /** Mark a task failed (status=blocked + reason). */
-  private async failRow(id: string, reason?: string): Promise<Task> {
+  private async failRow(
+    id: string,
+    reason?: string,
+    reasonCode?: string,
+  ): Promise<Task> {
     const now = this.clock.now().toISOString();
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         const before = await tx.task.findUnique({ where: { id } });
         const record = await tx.task.update({
           where: { id },
@@ -1953,6 +2205,7 @@ export class TaskService implements TaskServiceLike {
             status: "blocked",
             blockedAt: now,
             ...(reason ? { blockedReason: reason } : {}),
+            ...(reasonCode ? { blockedReasonCode: reasonCode } : {}),
           },
         });
         await this.recordTaskTransition(
@@ -1978,7 +2231,7 @@ export class TaskService implements TaskServiceLike {
    */
   private async releaseRow(id: string): Promise<Task> {
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         const before = await tx.task.findUnique({ where: { id } });
         const updateData: Prisma.TaskUpdateInput = {
           claimedBy: null,
@@ -2032,7 +2285,7 @@ export class TaskService implements TaskServiceLike {
     const effectiveReason = reason ?? "unspecified";
     const now = this.clock.now().toISOString();
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         // Snapshot before the update — both for the audit diff and to read
         // the current skipCount/lastSkipReason the streak computation needs.
         const before = await tx.task.findUnique({ where: { id } });
@@ -2076,7 +2329,7 @@ export class TaskService implements TaskServiceLike {
   /** Reset skip tracking — sets skipCount back to 0, lastSkippedAt/lastSkipReason back to null. */
   private async resetSkipRow(id: string): Promise<Task> {
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         const before = await tx.task.findUnique({ where: { id } });
         const record = await tx.task.update({
           where: { id },
@@ -2127,92 +2380,159 @@ export class TaskService implements TaskServiceLike {
         `invalid unblock target '${String(requested)}' — expected one of ${UNBLOCK_TARGETS.join(", ")}`,
       );
     }
-    return await this.prisma.$transaction(async (tx) => {
-      const before = await tx.task.findUnique({ where: { id } });
-      if (!before) throw new NotFoundError("task not found");
-      if (before.status !== "blocked") {
-        throw new ConflictError("task is not currently blocked");
+    let prAfterCommit: (() => Promise<void>) | undefined;
+    const task = await this.transact(async (tx) => {
+      const after = await this.unblockRowInTx(tx, id, requested);
+      // Symmetric unblock: a blocked PR record for the same (repo, pr,
+      // account) is cleared in this same transaction. A task without a pr, or
+      // a PR record that is absent or not blocked, changes nothing here.
+      if (after.repo && after.pr !== null) {
+        const cleared = await this.pullRequestService.unblockBlockedPrInTx?.(
+          tx,
+          { repo: after.repo, prNumber: after.pr, accountId: after.accountId },
+        );
+        prAfterCommit = cleared?.afterCommit;
       }
-
-      let target: UnblockTarget;
-      if (requested !== undefined) {
-        if (requested !== "pending" && before.pr === null) {
-          throw new BadRequestError(
-            `cannot unblock to '${requested}': task has no pr`,
-          );
-        }
-        target = requested;
-      } else if (before.pr === null) {
-        target = "pending";
-      } else {
-        const prRow = before.repo
-          ? await tx.pullRequest.findFirst({
-              where: {
-                repo: before.repo,
-                prNumber: before.pr,
-                accountId: before.accountId,
-              },
-              select: { state: true },
-            })
-          : null;
-        if (prRow?.state === "closed") {
-          throw new ConflictError(
-            "PR is closed without merging — pass an explicit `to` target",
-          );
-        }
-        target = prRow?.state === "merged" ? "merged" : "pr_open";
-      }
-
-      const now = this.clock.now().toISOString();
-      const stampMerged = ["merged", "deployed", "released"].includes(target)
-        ? now
-        : null;
-      const stampDeployed = ["deployed", "released"].includes(target)
-        ? now
-        : null;
-      const stampReleased = ["deployed", "released"].includes(target)
-        ? now
-        : null;
-
-      const affected = await tx.$executeRaw`
-        UPDATE "Task"
-        SET status = ${target}::"TaskStatus",
-            "blockedReason" = NULL,
-            "blockedAt" = NULL,
-            "claimedBy" = NULL,
-            "claimedAt" = NULL,
-            "heartbeatAt" = NULL,
-            "skipCount" = 0,
-            "lastSkippedAt" = NULL,
-            "lastSkipReason" = NULL,
-            "mergedAt" = COALESCE("mergedAt", ${stampMerged}),
-            "deployedAt" = COALESCE("deployedAt", ${stampDeployed}),
-            "releasedAt" = COALESCE("releasedAt", ${stampReleased}),
-            "updatedAt" = now()
-        WHERE id = ${id} AND status = 'blocked'
-      `;
-
-      if (affected === 0) {
-        // Lost a race between the read above and the guarded UPDATE.
-        throw new ConflictError("task is not currently blocked");
-      }
-
-      const after = await tx.task.findUnique({ where: { id } });
-      if (!after) throw new NotFoundError("task not found");
-
-      await this.recordTaskTransition(
-        tx,
-        before,
-        after,
-        "unblock",
-        before.claimedBy ?? "system",
-      );
-
-      // Same rollback-on-throw contract as create()/update()/claim() above.
-      await this.webhookDispatcher("task.write", [after]);
-
       return after;
     }, WEBHOOK_TX_OPTIONS);
+    await prAfterCommit?.();
+    return task;
+  }
+
+  /** Interactive-transaction options a caller of unblockLinkedTasksInTx must use. */
+  readonly txOptions = WEBHOOK_TX_OPTIONS;
+
+  /**
+   * Unblock every blocked task linked to a PR (same repo, `pr` and account;
+   * all tasks of a bundle) inside the caller's transaction — the PR-entry half
+   * of a symmetric unblock. Destinations are inferred (no explicit `to`), so a
+   * linked task of a PR closed without merging throws the same 409 as
+   * POST /tasks/:id/unblock and the caller's transaction rolls back. The
+   * caller must run its transaction with WEBHOOK_TX_OPTIONS (see
+   * `txOptions`) and await `afterCommit` once it has committed so the task
+   * onTransition callbacks (block episodes) fire.
+   */
+  async unblockLinkedTasksInTx(
+    tx: Prisma.TransactionClient,
+    key: PrKey,
+  ): Promise<{ tasks: Task[]; afterCommit: () => Promise<void> }> {
+    const queue: QueuedTransition[] = [];
+    this.queues.set(tx, queue);
+    const blocked = await tx.task.findMany({
+      where: {
+        repo: key.repo,
+        pr: key.prNumber,
+        accountId: key.accountId,
+        status: "blocked",
+      },
+      orderBy: { id: "asc" },
+      select: { id: true },
+    });
+    const tasks: Task[] = [];
+    for (const { id } of blocked) {
+      tasks.push(await this.unblockRowInTx(tx, id, undefined));
+    }
+    return {
+      tasks,
+      afterCommit: async () => {
+        for (const [before, after, method, actor] of queue) {
+          await fireTransition(this.onTransition, before, after, method, actor);
+        }
+      },
+    };
+  }
+
+  /** unblockRow()'s transaction body: guarded UPDATE, TaskEvent rows, webhook dispatch. */
+  private async unblockRowInTx(
+    tx: Prisma.TransactionClient,
+    id: string,
+    requested: UnblockTarget | undefined,
+  ): Promise<Task> {
+    const before = await tx.task.findUnique({ where: { id } });
+    if (!before) throw new NotFoundError("task not found");
+    if (before.status !== "blocked") {
+      throw new ConflictError("task is not currently blocked");
+    }
+
+    let target: UnblockTarget;
+    if (requested !== undefined) {
+      if (requested !== "pending" && before.pr === null) {
+        throw new BadRequestError(
+          `cannot unblock to '${requested}': task has no pr`,
+        );
+      }
+      target = requested;
+    } else if (before.pr === null) {
+      target = "pending";
+    } else {
+      const prRow = before.repo
+        ? await tx.pullRequest.findFirst({
+            where: {
+              repo: before.repo,
+              prNumber: before.pr,
+              accountId: before.accountId,
+            },
+            select: { state: true },
+          })
+        : null;
+      if (prRow?.state === "closed") {
+        throw new ConflictError(
+          "PR is closed without merging — pass an explicit `to` target",
+        );
+      }
+      target = prRow?.state === "merged" ? "merged" : "pr_open";
+    }
+
+    const now = this.clock.now().toISOString();
+    const stampMerged = ["merged", "deployed", "released"].includes(target)
+      ? now
+      : null;
+    const stampDeployed = ["deployed", "released"].includes(target)
+      ? now
+      : null;
+    const stampReleased = ["deployed", "released"].includes(target)
+      ? now
+      : null;
+
+    const affected = await tx.$executeRaw`
+      UPDATE "Task"
+      SET status = ${target}::"TaskStatus",
+          "blockedReason" = NULL,
+          "blockedReasonCode" = NULL,
+          "blockedAt" = NULL,
+          "claimedBy" = NULL,
+          "claimedAt" = NULL,
+          "heartbeatAt" = NULL,
+          "skipCount" = 0,
+          "lastSkippedAt" = NULL,
+          "lastSkipReason" = NULL,
+          "mergedAt" = COALESCE("mergedAt", ${stampMerged}),
+          "deployedAt" = COALESCE("deployedAt", ${stampDeployed}),
+          "releasedAt" = COALESCE("releasedAt", ${stampReleased}),
+          "updatedAt" = now()
+      WHERE id = ${id} AND status = 'blocked'
+    `;
+
+    if (affected === 0) {
+      // Lost a race between the read above and the guarded UPDATE.
+      throw new ConflictError("task is not currently blocked");
+    }
+
+    const after = await tx.task.findUnique({ where: { id } });
+    if (!after) throw new NotFoundError("task not found");
+
+    await this.recordTaskTransition(
+      tx,
+      before,
+      after,
+      "unblock",
+      before.claimedBy ?? "system",
+    );
+
+    // Same rollback-on-throw contract as create()/update()/claim() above.
+    await this.webhookDispatcher("task.write", [after]);
+
+    return after;
   }
 
   /**
@@ -2288,6 +2608,40 @@ export class TaskService implements TaskServiceLike {
   ): Promise<void> {
     const at = this.clock.now().toISOString();
     await writeTaskEvents(tx, before, after, method, actor, at);
+    this.queueTransition(tx, before, after, method, actor);
+  }
+
+  /**
+   * Run `fn` in a `$transaction`, then — only once it has committed — hand each
+   * transition queued on its `tx` to `onTransition`. A rollback queues nothing
+   * and fires nothing. Callback failures never reach the caller (see
+   * fireTransition).
+   */
+  private async transact<T>(
+    fn: (tx: Prisma.TransactionClient) => Promise<T>,
+    opts?: { timeout?: number },
+  ): Promise<T> {
+    const queue: QueuedTransition[] = [];
+    const result = await this.prisma.$transaction(async (tx) => {
+      this.queues.set(tx, queue);
+      return fn(tx);
+    }, opts);
+    for (const [before, after, method, actor] of queue) {
+      await fireTransition(this.onTransition, before, after, method, actor);
+    }
+    return result;
+  }
+
+  /** Queue a transition for `transact` to fire after commit; no-op with no callback. */
+  private queueTransition(
+    tx: object,
+    before: Task | null,
+    after: Task,
+    method: string,
+    actor: string | null,
+  ): void {
+    if (!this.onTransition) return;
+    this.queues.get(tx)?.push([before, after, method, actor]);
   }
 
   /** Map Prisma's P2025 (record not found) to a NotFoundError; re-throw the rest. */

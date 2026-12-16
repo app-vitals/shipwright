@@ -56,6 +56,7 @@ import {
   mapReposTolerant,
   ownerOfRepo,
   readAllowSelfReview,
+  readReviewOnRequest,
   resolveAllRepos,
   resolveWorkspacePath,
   splitOrgRepo,
@@ -437,6 +438,13 @@ export interface CheckReviewDeps {
    * readAllowSelfReview(workspacePath)` (check-helpers.ts).
    */
   isSelfReviewAllowed: () => Promise<boolean>;
+  /**
+   * Whether the requested-reviewer bypass is enabled (the `reviewOnRequest`
+   * policy field; defaults true until synced). A live getter, invoked fresh
+   * on every getReviewCandidates() call. Optional: omitted means enabled.
+   * buildProductionDeps() wires it as `readReviewOnRequest`.
+   */
+  isReviewOnRequestEnabled?: () => Promise<boolean>;
   listOpenPrs: (repo: string) => Promise<PrInfo[]>;
   queryPrRecord: (repo: string, prNumber: number) => Promise<PrRecord | null>;
   /**
@@ -475,7 +483,11 @@ export interface CheckReviewDeps {
   isAuthorAllowed?: (login: string) => boolean;
   // Bundle completeness gate: returns false if any bundle-mate task on the branch
   // is still pending/in_progress/blocked. PR is skipped when it returns false.
-  isBundleComplete?: (branch: string, repo: string) => Promise<boolean>;
+  isBundleComplete?: (
+    branch: string,
+    repo: string,
+    prNumber?: number,
+  ) => Promise<boolean>;
   /**
    * Fetch head commit + reviews + review threads for a single PR (RVD-1.1).
    * Used to dedup against LIVE GitHub review data, independent of the
@@ -513,6 +525,10 @@ export async function getReviewCandidates(
   if (firstScopedRepo === undefined) return [];
   const currentUser = await deps.getCurrentUser(ownerOfRepo(firstScopedRepo));
 
+  const reviewOnRequestEnabled = deps.isReviewOnRequestEnabled
+    ? await deps.isReviewOnRequestEnabled()
+    : true;
+
   const allPrs = await deps.listOpenPrs("default");
   const prs = allPrs.filter((pr) => scopedRepos.has(pr.repo ?? ""));
   const candidates: WorkPrCandidate[] = [];
@@ -528,7 +544,11 @@ export async function getReviewCandidates(
     }
 
     // Requested-reviewer bypass (RRR-1.1, extended to the allowlist by
-    // RRA-1.1) — an additive path layered on top of BOTH the self-review
+    // RRA-1.1), gated by the `reviewOnRequest` policy flag — when the flag
+    // is false the bypass is disabled everywhere below (isRequestedReviewer
+    // is forced false), so self-authored and non-allowlisted PRs are excluded
+    // even when the agent is a requested reviewer. The flag defaults to true.
+    // When enabled, it is an additive path layered on top of BOTH the self-review
     // exclusion AND the author-allowlist exclusion below: when the agent's
     // own GitHub identity is listed as a requested reviewer on this PR, it
     // stays eligible even if it would otherwise be excluded as self-authored
@@ -544,14 +564,16 @@ export async function getReviewCandidates(
     // to open a PR is sufficient to request the agent as a reviewer on it.
     // All other exclusions (draft, automated label above; live-review dedup,
     // task-store dedup, hitl/blocked, bundle-incomplete below) still apply
-    // unconditionally regardless of requested-reviewer status. Bot-authored
+    // unconditionally regardless of requested-reviewer status or the flag. Bot-authored
     // PRs (Dependabot, Renovate) are no longer unconditionally excluded here
     // either — DBR-3.3 removed that pre-filter, so they now fall through to
     // the isAuthorAllowed gate below like any other author.
     const isRequestedReviewer =
-      pr.reviewRequests?.some(
+      reviewOnRequestEnabled &&
+      (pr.reviewRequests?.some(
         (r) => canonicalLogin(r.login ?? "") === canonicalLogin(currentUser),
-      ) ?? false;
+      ) ??
+        false);
 
     if (
       !(await deps.isSelfReviewAllowed()) &&
@@ -697,7 +719,7 @@ export async function getReviewCandidates(
     let isBundleComplete: boolean | undefined;
     if (deps.isBundleComplete) {
       isBundleComplete = await deps
-        .isBundleComplete(pr.headRefName, pr.repo ?? "")
+        .isBundleComplete(pr.headRefName, pr.repo ?? "", pr.number)
         .catch(() => true);
     }
 
@@ -809,6 +831,7 @@ export async function buildProductionDeps(opts: {
   return {
     getCurrentUser,
     isSelfReviewAllowed: () => readAllowSelfReview(workspacePath),
+    isReviewOnRequestEnabled: () => readReviewOnRequest(),
     getScopedRepos: opts.getScopedRepos ?? agentReposRef.get,
     isAuthorAllowed:
       opts.isAuthorAllowed ??

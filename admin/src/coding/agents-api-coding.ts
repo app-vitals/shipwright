@@ -9,9 +9,9 @@
  *   PUT  /agents/{id}/phase-methodology/{phase}  — set/clear one phase's override
  *   GET  /agents/all/cron-runs/dev-task-adherence — fleet dev-task adherence (admin)
  *   GET  /agents/{id}/dev-task-adherence         — one agent's dev-task adherence
+ *   GET  /agents/all/cron-runs/adherence-summary — summarised, account-scoped adherence
  *   POST /agents/{id}/work-queue                 — push a work-queue snapshot
  *   GET  /agents/{id}/work-queue                 — latest work-queue snapshot
- *   GET  /session-follows                        — the signed-in user's non-muted followed session slugs
  *
  * Auth and errors match the platform API exactly: the same combined auth
  * middleware (admin key | per-agent bearer | session cookie) and the same
@@ -25,35 +25,35 @@
  * document byte-identical to the pre-split one.
  */
 
-import type { AdminOpenApiContribution } from "@app-vitals/agent-admin/admin-extension";
-import type { AgentMemberService } from "@app-vitals/agent-admin/agent-members";
-import type { AgentTokenService } from "@app-vitals/agent-admin/agent-tokens";
-import type { AgentService } from "@app-vitals/agent-admin/agents";
-import {
-  createAdminApiHono,
-  cronRunStatsQuerySchema,
-} from "@app-vitals/agent-admin/agents-api";
+import type { ToolsTokenPolicyRule } from "@app-vitals/agent-admin/auth";
 import {
   type AdminApiKey,
   type AdminAuthEnv,
-  createAdminAuthMiddleware,
-} from "@app-vitals/agent-admin/api-auth";
-import {
   type CallerScopeResolver,
+  createAdminAuthMiddleware,
+  ForbiddenError,
   memberOnlyCallerScopeResolver,
-} from "@app-vitals/agent-admin/caller-scope";
-import { ForbiddenError, NotFoundError } from "@app-vitals/agent-admin/errors";
+  NotFoundError,
+} from "@app-vitals/agent-admin/auth";
+import type {
+  AdminExtension,
+  AdminOpenApiContribution,
+} from "@app-vitals/agent-admin/boot";
 import {
   AgentIdParamSchema,
+  createAdminApiHono,
+  cronRunStatsQuerySchema,
   ErrorSchema,
-} from "@app-vitals/agent-admin/openapi-schemas";
-import type { ToolsTokenPolicyRule } from "@app-vitals/agent-admin/tools-token-policy";
+} from "@app-vitals/agent-admin/openapi";
+import type {
+  AgentMemberService,
+  AgentService,
+  AgentTokenService,
+} from "@app-vitals/agent-admin/services";
 import type { PoolLike } from "@app-vitals/agent-lib/pool-observability";
 import type { ErrorCapturingClient } from "@app-vitals/agent-lib/sentry";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import type { MiddlewareHandler } from "hono";
-import { getCookie } from "hono/cookie";
-import { verify } from "hono/jwt";
 import {
   type AgentPhaseMethodologyService,
   normalizeSubagentList,
@@ -62,6 +62,7 @@ import type { AgentWorkQueueService } from "./agent-work-queue.ts";
 import {
   ADHERENCE_COMMANDS,
   type AdherenceCommand,
+  adherenceSummary,
   type DevTaskAdherenceService,
 } from "./dev-task-adherence.ts";
 import {
@@ -71,10 +72,11 @@ import {
   PushWorkQueueSnapshotBodySchema,
   PutAgentPhaseMethodologyBodySchema,
 } from "./openapi-schemas-coding.ts";
-import {
-  nonMutedSessionSlugs,
-  type SessionFollowService,
-} from "./session-follow-service.ts";
+
+/** The rule shape runtimeTokenPolicy() returns (RoutePolicyRule isn't exported). */
+type RuntimeRoutePolicyRule = ReturnType<
+  NonNullable<AdminExtension["runtimeTokenPolicy"]>
+>[number];
 
 // ─── Tools-token policy ─────────────────────────────────────────────────────────
 
@@ -96,6 +98,12 @@ export const CODING_TOOLS_TOKEN_POLICY: readonly ToolsTokenPolicyRule[] = [
     note: "a tools token could repoint its own phases to another subagent type",
   },
   {
+    method: "DELETE",
+    path: "/agents/{id}/phase-methodology/{phase}",
+    decision: "deny",
+    note: "a tools token could drop its own phase override",
+  },
+  {
     method: "POST",
     path: "/agents/{id}/work-queue",
     decision: "deny",
@@ -106,6 +114,12 @@ export const CODING_TOOLS_TOKEN_POLICY: readonly ToolsTokenPolicyRule[] = [
     path: "/agents/all/cron-runs/dev-task-adherence",
     decision: "deny",
     note: "fleet-wide report is admin-only; no skill or script calls it with a tools token",
+  },
+  {
+    method: "GET",
+    path: "/agents/all/cron-runs/adherence-summary",
+    decision: "deny",
+    note: "summarised adherence is read by the metrics service key and admins; no skill or script calls it with a tools token",
   },
   {
     method: "GET",
@@ -125,19 +139,36 @@ export const CODING_TOOLS_TOKEN_POLICY: readonly ToolsTokenPolicyRule[] = [
   },
 ];
 
+// ─── Runtime-token policy ───────────────────────────────────────────────────────
+
+/**
+ * Runtime-kind token allow rules for the coding routes. The runtime calls two
+ * of them: its work-queue reporter POSTs the ranked snapshot
+ * (agent/src/coding/work-queue-reporter.ts), and the investigate-stuck skill
+ * reads it back with GET (plugins/shipwright/skills/investigate-stuck/SKILL.md,
+ * using $SHIPWRIGHT_AGENT_API_KEY). Phase-methodology overrides reach the
+ * runtime through the platform's GET /agents/{id}/config, and nothing in
+ * agent/ or plugins/ calls the adherence routes with a runtime token, so none
+ * of those are declared: in `enforce` mode (SHIPWRIGHT_RUNTIME_TOKEN_POLICY_MODE)
+ * they are refused for runtime tokens.
+ */
+export const CODING_RUNTIME_TOKEN_POLICY: ReadonlyArray<RuntimeRoutePolicyRule> =
+  [
+    { method: "POST", path: "/agents/{id}/work-queue" },
+    { method: "GET", path: "/agents/{id}/work-queue" },
+  ];
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export interface CodingAdminApiDeps {
   agentService: Pick<AgentService, "exists">;
   agentPhaseMethodologyService: Pick<
     AgentPhaseMethodologyService,
-    "list" | "upsert"
+    "listAll" | "upsert" | "remove"
   >;
   agentWorkQueueService: Pick<AgentWorkQueueService, "push" | "get">;
   /** DTA-1.2 — optional; the adherence routes 404 when absent. */
   devTaskAdherenceService?: Pick<DevTaskAdherenceService, "report">;
-  /** SIT-1.1 — optional; GET /session-follows 404s when absent. */
-  sessionFollowService?: Pick<SessionFollowService, "listByUser">;
   // Auth — the same deps the platform API's middleware is built from.
   agentTokenService: Pick<AgentTokenService, "validate">;
   agentMemberService: Pick<AgentMemberService, "listByEmail">;
@@ -220,6 +251,19 @@ const putPhaseMethodologyRoute = createRoute({
   },
 });
 
+const deletePhaseMethodologyRoute = createRoute({
+  method: "delete",
+  path: "/agents/{id}/phase-methodology/{phase}",
+  summary: "Remove a phase's subagent-type override",
+  description:
+    "Removes the agent's override for one pipeline phase. A template-sourced row is tombstoned (`enabled: false`, `rowSource: custom`) so a later template reconcile does not re-add it; a custom row is deleted. Returns 404 when the agent has no row for the phase.",
+  request: { params: PhaseParamSchema },
+  responses: {
+    204: { description: "Override removed or tombstoned" },
+    404: { description: "Agent or phase override not found", ...jsonError },
+  },
+});
+
 const pushWorkQueueSnapshotRoute = createRoute({
   method: "post",
   path: "/agents/{id}/work-queue",
@@ -276,14 +320,32 @@ const adherenceQuerySchema = cronRunStatsQuerySchema.extend({
     }),
 });
 
+/** Detailed route only: adds the per-item lookup and an account filter. */
+const detailedAdherenceQuerySchema = adherenceQuerySchema.extend({
+  itemId: z.string().min(1).optional().openapi({
+    example: "T-1.2",
+    description:
+      "Task id or PR record id. Limits the report to that item's runs and adds `itemRuns`: one row per run, oldest first, covering dev-task, review and patch runs unless `command` is set (then only that command's rows). Runs merge into one row only when they share a session id (a stalled run and its resume); separate review passes, patch runs, or a re-run in a new session each get their own row with their own `runId`, `startedAt`, `steps` and gate match. A step proven by the task or PR record as a whole (verification checks, PR-record completion) cannot be tied to one run, so on an item with several rows it reads `unmeasured`, never `skipped`. The rates, counts and gate totals still merge every run of an item as before. Rows are shaped as follows: with `runId`, `command`, `startedAt`, `pr` when known, `state` (`counted`, `did nothing` or `exempt`), the required `steps` (`ran`, `skipped` or `unmeasured`; a skipped step carries a `reason`, `not recorded` when none is stored) and, for did-nothing and exempt runs, the stored `reason`. Did-nothing runs come from a separate read and are not counted in any rate; an exempt run is a scored run whose gate record is exempt, keeps its `steps` and is counted in the rates as before.",
+  }),
+  itemRuns: z.enum(["all"]).optional().openapi({
+    description:
+      "`all` adds `itemRuns` for every run in the window, in the shape the `itemId` lookup returns (one row per run; only runs sharing a session id merge). Ignored when `itemId` is set. Without `itemId`, this read also accepts a platform key (`platform.read` or `platform.ops`); every other read of this route stays admin-only.",
+  }),
+  accountId: z.string().min(1).optional().openapi({
+    example: "acct_123",
+    description:
+      "Only runs of this account's agents, and task-store reads narrowed to it. Omitted = every account.",
+  }),
+});
+
 const devTaskAdherenceRoute = createRoute({
   method: "get",
   path: "/agents/all/cron-runs/dev-task-adherence",
   summary: "Get dev-task adherence report",
   description:
-    "Admin-only. Per dev-task run, compares skill-usage subagent dispatches against the required-steps table and reports per-step ran/skipped, with per-step adherence rates overall, per variant (contextFingerprint) and per commandVariant (default vs alternate). Rates cover task-bearing runs only (dispatched against a work item); `counts` separates them from silent no-ready-task ticks. A dispatch proves a step started, not that it was done well. Each series also carries `outcomes` (DTA-8.2): PRs, mean patch/review cycles, share of tasks with 0 and 2+ patch cycles, CI first-pass rate and mean ciFixAttempts, computed over tasks whose runs all used one arm; tasks that ran in more than one commandVariant are excluded and reported as `counts.mixedTasks`. Each series also carries `cost` (DTA-9.3): mean cost per run and token totals summed from the run's model breakdown (arm series exclude mixed-arm tasks; overall keeps every run). Each series also carries `effort`: mean turns, mean duration (completedAt - startedAt, ms) and mean first-turn context tokens (baselineContextTokens), each as `{n, missing, mean}` where runs lacking a value (unrecorded turns, unfinished run, resumed run with no baseline) are excluded from the mean and counted in `missing`; merged stalled/resumed runs sum turns and duration, and arm series use the same single-arm filter as `cost`. The response also carries `abVerdict`, next to `byCommandVariant`: a default-vs-alternate verdict per metric (adherence rate, patch cycles, mean turns, mean first-turn context tokens, cost per run) over single-arm tasks. Each metric is `insufficient-data` unless both arms have at least 20 runs (and 20 contributing values for that metric) and, for the relative metrics, the default mean is nonzero (a zero baseline makes the relative change undefined); otherwise it is `regression` (significant and past the bar: adherence down 10 points, or patch cycles/turns/context/cost up 20% relative to default), `improvement` (significant, better direction) or `no-regression-detected-within-MDE`. Every metric reports the minimum detectable effect at 80% power (two-sided alpha 0.05, normal approximation; two-proportion z-test for adherence, Welch z-test on means otherwise) so a small trial cannot read as no difference; the wording never states that quality is unchanged. No LLM judge, no new data sources. With `command=patch`, each series also carries `patchGuardrails` — repeat-patch rate (patched again after a push), CI-green-after-patch rate (a proxy: patched PRs with no CI failure recorded) and mean patch cycles over single-arm PRs — and `counts.mixedPrs` reports PRs that ran in both arms. With `command=review`, each series also carries `reviewGuardrails` over single-arm PRs reviewed at least once — repeat-review rate (reviewCycles > 1), clean-first-pass-approve rate (reviewCycles == 1 and reviewState approved; a proxy, since the PR record keeps no per-review history) and mean review cycles — and `counts.mixedPrs` reports PRs that ran in both arms. Note: repeat-review rate may be confounded by the known false-positive in the unaddressed-findings gate (tracked in DTA-11.1) until that ships — a PR can show as needing re-review because of that gate, not because the review itself was wrong. Optional `from`/`to` ISO datetime params bound startedAt. Optional `command` (`dev-task` default, `patch` or `review`) selects which phase to score: review runs are scored against the review required-steps table (Step 7 reviewer dispatch and Step 11b PR-record completion measured, other steps unmeasured); patch runs are scored against the patch required-steps table (lane-agnostic first cut; fix dispatch and PR-record push proof measured, other steps unmeasured) and grouped by commandVariant, with `command` echoed in the response.",
+    "Admin-only, except that `itemRuns=all` without `itemId` (the read the metrics CSV export makes) also accepts a platform key (`platform.read` or `platform.ops`). Per dev-task run, compares skill-usage subagent dispatches against the required-steps table and reports per-step ran/skipped, with per-step adherence rates overall, per variant (contextFingerprint) and per commandVariant (default vs alternate). Rates cover task-bearing runs only (dispatched against a work item); `counts` separates them from silent no-ready-task ticks. A dispatch proves a step started, not that it was done well. Each series also carries `outcomes` (DTA-8.2): PRs, mean patch/review cycles, share of tasks with 0 and 2+ patch cycles, CI first-pass rate and mean ciFixAttempts, computed over tasks whose runs all used one arm; tasks that ran in more than one commandVariant are excluded and reported as `counts.mixedTasks`. Each series also carries `cost` (DTA-9.3): mean cost per run and token totals summed from the run's model breakdown (arm series exclude mixed-arm tasks; overall keeps every run). Each series also carries `effort`: mean turns, mean duration (completedAt - startedAt, ms) and mean first-turn context tokens (baselineContextTokens), each as `{n, missing, mean}` where runs lacking a value (unrecorded turns, unfinished run, resumed run with no baseline) are excluded from the mean and counted in `missing`; merged stalled/resumed runs sum turns and duration, and arm series use the same single-arm filter as `cost`. The response also carries `abVerdict`, next to `byCommandVariant`: a default-vs-alternate verdict per metric (adherence rate, patch cycles, mean turns, mean first-turn context tokens, cost per run) over single-arm tasks. Each metric is `insufficient-data` unless both arms have at least 20 runs (and 20 contributing values for that metric) and, for the relative metrics, the default mean is nonzero (a zero baseline makes the relative change undefined); otherwise it is `regression` (significant and past the bar: adherence down 10 points, or patch cycles/turns/context/cost up 20% relative to default), `improvement` (significant, better direction) or `no-regression-detected-within-MDE`. Every metric reports the minimum detectable effect at 80% power (two-sided alpha 0.05, normal approximation; two-proportion z-test for adherence, Welch z-test on means otherwise) so a small trial cannot read as no difference; the wording never states that quality is unchanged. No LLM judge, no new data sources. With `command=patch`, each series also carries `patchGuardrails` — repeat-patch rate (patched again after a push), CI-green-after-patch rate (a proxy: patched PRs with no CI failure recorded) and mean patch cycles over single-arm PRs — and `counts.mixedPrs` reports PRs that ran in both arms. With `command=review`, each series also carries `reviewGuardrails` over single-arm PRs reviewed at least once — repeat-review rate (reviewCycles > 1), clean-first-pass-approve rate (reviewCycles == 1 and reviewState approved; a proxy, since the PR record keeps no per-review history) and mean review cycles — and `counts.mixedPrs` reports PRs that ran in both arms. Note: repeat-review rate may be confounded by the known false-positive in the unaddressed-findings gate (tracked in DTA-11.1) until that ships — a PR can show as needing re-review because of that gate, not because the review itself was wrong. For `command=dev-task` (default) and `command=review`, the report also carries `gate`: the recorded required-dispatch gate outcomes, read from the task-store gate events (task events for dev-task, PR events for review; the latest event wins) over task-bearing runs only. `gate.counts` is `{pass, miss, exempt, unrecorded}`; a run with no gate event, or whose events could not be fetched, is `unrecorded` and is never counted as pass. `gate.missRate` is miss / (pass + miss), null when that denominator is 0 (exempt and unrecorded are excluded). `gate.byPhase[]` and `gate.byAgent[]` (keyed by the cron run's agentId) carry the same `counts` and `missRate`. `gate.verifier` reports separately `ran` (the run dispatched shipwright:finding-verifier at least once), `notRan` and `multiReviewerRuns` (runs with more than one reviewer dispatch); it never changes pass or miss. The report only aggregates what the gate recorded; the required dispatch types are defined by the required-steps JSON, not here. `command=patch` carries no `gate`. With `command=review` the report also carries `postedComments` (adherence-platform 3.4): `rows[]`, one per run, scoring the review pass recorded in the task store (no GitHub request) — `comment.status` is `ran` when a pass was recorded with a verdict, by every configured reviewer, and every posted finding carries a comment id, `flagged` (in `flags[]`: `verdict`, `reviewers`, `commentId`) when the pass has gaps; the verdict-line wording, `Reviewers:` roster block and `Risk:` line live only in the posted body and read `unmeasured` — plus `reviewers[]` (type, model from run telemetry, dispatched, posted findings naming the reviewer) and `findingCount` (posted findings); `summary` counts posted and adherent runs and flags per check. Runs with no recorded review pass are `posted: false` with `comment.status` `unmeasured`. A run whose record was lost (`completedAt` null and no skill usage: cut off by an agent restart, or still running) is never scored as skipping a step. For dev-task, when any row of a task has a lost record, a dispatch-proven step with no dispatch in the surviving rows reads `unmeasured`; for review and patch the lost rows are ignored and the item is judged on its completed rows, or reads `unmeasured` when it has none. A run held back only by that is counted in `counts.notJudgedRuns` and left out of `runs`, `adherentRuns` and the rates; a run with another mandatory step really skipped stays non-adherent. Per-item rows show the cut-off row's dispatch-proven steps as `unmeasured` with reason `run did not finish; no record`. Review Step 7 is judged against the reviewer list in force when the review ran: each completed pass is matched to the gate event recorded on its PR record (run id first, then time), and the types recorded missing on any pass and not dispatched in any completed pass of the item are the misses; with no recorded `pass` or `miss`, every current type dispatched reads `ran`, no reviewer dispatched reads `skipped`, and anything between reads `unmeasured` (the list at the time is not known; the run is not judged, counted in `counts.notJudgedRuns`, and a per-item row shows reason `reviewer list at the time is not known`). Optional `from`/`to` ISO datetime params bound startedAt. Optional `command` (`dev-task` default, `patch` or `review`) selects which phase to score: review runs are scored against the review required-steps table (Step 7 reviewer dispatch and Step 11b PR-record completion measured, other steps unmeasured); patch runs are scored against the patch required-steps table (lane-agnostic first cut; fix dispatch and PR-record push proof measured, other steps unmeasured) and grouped by commandVariant, with `command` echoed in the response.",
   request: {
-    query: adherenceQuerySchema,
+    query: detailedAdherenceQuerySchema,
   },
   responses: {
     200: {
@@ -294,6 +356,78 @@ const devTaskAdherenceRoute = createRoute({
     },
     401: { description: "Unauthorized", ...jsonError },
     403: { description: "Forbidden — requires admin scope", ...jsonError },
+    404: { description: "Adherence reporting not configured", ...jsonError },
+  },
+});
+
+const adherenceSummaryQuerySchema = z.object({
+  accountId: z.string().min(1).optional().openapi({
+    example: "acct_123",
+    description:
+      "Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account.",
+  }),
+  from: z.string().datetime().optional().openapi({
+    example: "2026-01-01T00:00:00.000Z",
+    description: "Inclusive start of the window (bounds run startedAt).",
+  }),
+  to: z.string().datetime().optional().openapi({
+    example: "2026-02-01T00:00:00.000Z",
+    description: "Exclusive end of the window.",
+  }),
+});
+
+const AdherenceSummaryStepSchema = z
+  .object({
+    stepNumber: z.string(),
+    title: z.string(),
+    proofKind: z.enum(["dispatch", "apiCall", "taskStoreState", "unmeasured"]),
+    followed: z.number().int(),
+    skipped: z.number().int(),
+    unmeasured: z.number().int(),
+  })
+  .openapi("AdherenceSummaryStep");
+
+const AdherenceCommandSummarySchema = z
+  .object({
+    command: z.enum(["dev-task", "review", "patch"]),
+    runs: z.number().int(),
+    adherentRuns: z.number().int(),
+    notJudgedRuns: z.number().int(),
+    steps: z.array(AdherenceSummaryStepSchema),
+    truncated: z.literal(true).optional(),
+  })
+  .openapi("AdherenceCommandSummary");
+
+const AdherenceSummarySchema = z
+  .object({
+    from: z.string().nullable(),
+    to: z.string().nullable(),
+    accountId: z.string().nullable(),
+    commands: z.array(AdherenceCommandSummarySchema),
+    truncated: z.literal(true).optional(),
+  })
+  .openapi("AdherenceSummary");
+
+const adherenceSummaryRoute = createRoute({
+  method: "get",
+  path: "/agents/all/cron-runs/adherence-summary",
+  summary: "Get the summarised, account-scoped adherence report",
+  description:
+    "Per command (dev-task, review, patch): `runs` judged (task-bearing runs started in the window, not counting `notJudgedRuns`), `adherentRuns` (runs that followed every measured, mandatory step), `notJudgedRuns` (runs counted as neither adherent nor non-adherent because a run's record was lost (it never completed and has no skill usage, so its dispatches are unknown) or, for a review, because the reviewer list in force when it ran is not known (no recorded gate event and only some of the current reviewer types dispatched)) and, per required step, `title`, `proofKind` (dispatch, apiCall, taskStoreState or unmeasured) and the counts `followed`, `skipped` and `unmeasured` (runs where the step could not be measured). Returns no per-run rows; the detailed per-run report stays on GET /agents/all/cron-runs/dev-task-adherence. The window's task-store facts are read once per command in bulk, so the request count does not grow with the number of runs; `truncated: true` is set when that read hit its page cap and some runs were scored unenriched. Authorisation: an account caller is held to their own account (a request for another account is refused with 403); a platform admin may ask for any account, or every account by omitting `accountId`; the metrics service key (platform.read) is accepted and is trusted to pass the viewer's account. A dispatch proves a step started, not that it was done well. Not on the MCP allowlist.",
+  request: {
+    query: adherenceSummaryQuerySchema,
+  },
+  responses: {
+    200: {
+      description: "Summarised adherence per command",
+      content: { "application/json": { schema: AdherenceSummarySchema } },
+    },
+    400: { description: "Bad request", ...jsonError },
+    401: { description: "Unauthorized", ...jsonError },
+    403: {
+      description: "Forbidden — the account is not one the caller may see",
+      ...jsonError,
+    },
     404: { description: "Adherence reporting not configured", ...jsonError },
   },
 });
@@ -321,34 +455,6 @@ const selfDevTaskAdherenceRoute = createRoute({
   },
 });
 
-const SessionFollowsResponseSchema = z
-  .object({
-    sessionSlugs: z
-      .array(z.string())
-      .describe("Slugs of the sessions the caller follows and has not muted"),
-  })
-  .openapi("SessionFollowsResponse");
-
-const listSessionFollowsRoute = createRoute({
-  method: "get",
-  path: "/session-follows",
-  summary: "List the caller's followed sessions",
-  description:
-    "Returns the session slugs of the non-muted SessionFollow rows belonging to the signed-in user. The user is taken from the verified session token (`admin_session` cookie) — never from the request — so a caller can only read their own follows. Bearer credentials (agent tokens, admin API keys) carry no user identity and are rejected with 403.",
-  responses: {
-    200: {
-      description: "Non-muted followed session slugs",
-      content: { "application/json": { schema: SessionFollowsResponseSchema } },
-    },
-    401: { description: "Missing or invalid token", ...jsonError },
-    403: {
-      description: "Credential is not bound to a user (bearer token)",
-      ...jsonError,
-    },
-    404: { description: "Session follows not configured", ...jsonError },
-  },
-});
-
 // ─── App factory ──────────────────────────────────────────────────────────────
 
 export function createCodingAdminApiApp(
@@ -359,7 +465,6 @@ export function createCodingAdminApiApp(
     agentPhaseMethodologyService,
     agentWorkQueueService,
     devTaskAdherenceService,
-    sessionFollowService,
     agentTokenService,
     agentMemberService,
     sessionSecret,
@@ -380,6 +485,7 @@ export function createCodingAdminApiApp(
     agentMemberService,
     callerScopeResolver,
     toolsTokenPolicy: CODING_TOOLS_TOKEN_POLICY,
+    runtimeTokenPolicy: CODING_RUNTIME_TOKEN_POLICY,
   });
   // Skips when an earlier middleware in this request (the platform API's
   // `/agents/*` auth, same deps) already authenticated the caller.
@@ -392,43 +498,8 @@ export function createCodingAdminApiApp(
   app.use("/agents/:id/phase-methodology/:phase", auth);
   app.use("/agents/all/cron-runs/dev-task-adherence", auth);
   app.use("/agents/:id/dev-task-adherence", auth);
+  app.use("/agents/all/cron-runs/adherence-summary", auth);
   app.use("/agents/:id/work-queue", auth);
-
-  // /session-follows is user-scoped, not agent-scoped. The shared middleware
-  // 403s non-admin session cookies on any non-/agents path, which would lock
-  // out ordinary members from their own follows — so a session cookie is
-  // verified here directly (same cookie, secret and claims as the shared
-  // middleware). Any Authorization header goes through the shared middleware
-  // (401 if invalid); a valid bearer has no callerEmail and the handler 403s.
-  const userAuth: MiddlewareHandler<AdminAuthEnv> = async (c, next) => {
-    if (c.get("caller") !== undefined || c.req.header("Authorization")) {
-      return auth(c, next);
-    }
-    const token = getCookie(c, "admin_session");
-    if (!token) return c.json({ error: "Unauthorized" }, 401);
-    try {
-      const payload = (await verify(token, sessionSecret, "HS256")) as Record<
-        string,
-        unknown
-      >;
-      if (
-        typeof payload.userId !== "string" ||
-        !payload.userId ||
-        typeof payload.email !== "string" ||
-        !payload.email
-      ) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-      const email = payload.email.toLowerCase();
-      c.set("isAdmin", payload.isAdmin === true);
-      c.set("caller", { name: email, scope: "session" });
-      c.set("callerEmail", email);
-    } catch {
-      return c.json({ error: "Unauthorized" }, 401);
-    }
-    return next();
-  };
-  app.use("/session-follows", userAuth);
 
   // ─── Phase Methodology ───────────────────────────────────────────────────────
 
@@ -438,7 +509,7 @@ export function createCodingAdminApiApp(
     if (!(await agentService.exists(agentId))) {
       throw new NotFoundError(`agent ${agentId} not found`);
     }
-    const rows = await agentPhaseMethodologyService.list(agentId);
+    const rows = await agentPhaseMethodologyService.listAll(agentId);
     return c.json(
       { phaseMethodology: rows.map(serializePhaseMethodology) },
       200,
@@ -460,11 +531,30 @@ export function createCodingAdminApiApp(
     return c.json({ phaseMethodology: serializePhaseMethodology(row) }, 200);
   });
 
+  // DELETE /agents/:id/phase-methodology/:phase — remove a phase's override
+  app.openapi(deletePhaseMethodologyRoute, async (c) => {
+    const { id: agentId, phase } = c.req.valid("param");
+    if (!(await agentService.exists(agentId))) {
+      throw new NotFoundError(`agent ${agentId} not found`);
+    }
+    await agentPhaseMethodologyService.remove(agentId, phase);
+    return c.body(null, 204);
+  });
+
   // ─── Dev-task adherence ────────────────────────────────────────────────────
 
   // GET /agents/all/cron-runs/dev-task-adherence — per-step dev-task adherence
   app.openapi(devTaskAdherenceRoute, async (c) => {
-    if (c.get("isAdmin") !== true) {
+    const { from, to, command, itemId, itemRuns, accountId } =
+      c.req.valid("query");
+    // The all-runs read (the metrics CSV export) also takes a platform key,
+    // as adherence-summary does; every other read stays admin-only.
+    const scopeKind = (c.get("scope") as { kind?: string } | undefined)?.kind;
+    const platformRead =
+      itemRuns === "all" &&
+      !itemId &&
+      (scopeKind === "platform-read" || scopeKind === "platform-ops");
+    if (c.get("isAdmin") !== true && !platformRead) {
       throw new ForbiddenError(
         "Only admin bearers and session users can access cross-agent stats",
       );
@@ -472,14 +562,51 @@ export function createCodingAdminApiApp(
     if (!devTaskAdherenceService) {
       return c.json({ error: "Adherence reporting not configured" }, 404);
     }
-    const { from, to, command } = c.req.valid("query");
     const report = await devTaskAdherenceService.report(
       from,
       to,
       undefined,
       command as AdherenceCommand | undefined,
+      {
+        ...(itemId ? { itemId } : {}),
+        ...(itemRuns === "all" ? { allItemRuns: true } : {}),
+        ...(accountId ? { accountId } : {}),
+      },
     );
     return c.json(report, 200);
+  });
+
+  // GET /agents/all/cron-runs/adherence-summary — counts per command, no runs.
+  // Admins and platform keys (the metrics service key) may name any account;
+  // everyone else is held to their own, resolved from their session email.
+  app.openapi(adherenceSummaryRoute, async (c) => {
+    const scopeKind = (c.get("scope") as { kind?: string } | undefined)?.kind;
+    const platform =
+      c.get("isAdmin") === true ||
+      scopeKind === "platform-read" ||
+      scopeKind === "platform-ops";
+    const { accountId: requested, from, to } = c.req.valid("query");
+    let accountId = requested;
+    if (!platform) {
+      const email = c.get("callerEmail");
+      const scope = email ? await callerScopeResolver(email, false) : null;
+      const own = scope?.kind === "scoped" ? scope.accountId : null;
+      if (!own || (requested && requested !== own)) {
+        throw new ForbiddenError("Account not accessible");
+      }
+      accountId = own;
+    }
+    if (!devTaskAdherenceService) {
+      return c.json({ error: "Adherence reporting not configured" }, 404);
+    }
+    return c.json(
+      await adherenceSummary(devTaskAdherenceService, {
+        from,
+        to,
+        accountId,
+      }),
+      200,
+    );
   });
 
   // GET /agents/{id}/dev-task-adherence — same report scoped to one agent.
@@ -523,24 +650,6 @@ export function createCodingAdminApiApp(
       throw new NotFoundError(`no work-queue snapshot for agent ${agentId}`);
     }
     return c.json({ snapshot: serializeWorkQueueSnapshot(snapshot) }, 200);
-  });
-
-  // ─── Session follows ───────────────────────────────────────────────────────
-
-  // GET /session-follows — the signed-in user's non-muted followed slugs
-  app.openapi(listSessionFollowsRoute, async (c) => {
-    // Identity comes only from the verified token, never from the request.
-    const email = c.get("callerEmail");
-    if (!email) {
-      throw new ForbiddenError(
-        "Session follows are per-user; this credential is not bound to a user",
-      );
-    }
-    if (!sessionFollowService) {
-      return c.json({ error: "Session follows not configured" }, 404);
-    }
-    const rows = await sessionFollowService.listByUser(email);
-    return c.json({ sessionSlugs: nonMutedSessionSlugs(rows) }, 200);
   });
 
   return app;
@@ -589,8 +698,11 @@ export function codingAdminOpenApi(): AdminOpenApiContribution {
   const doc = createCodingAdminApiApp({
     agentService: { exists: async () => false },
     agentPhaseMethodologyService: {
-      list: async () => [],
+      listAll: async () => [],
       upsert: async () => {
+        throw new Error("spec generation only");
+      },
+      remove: async () => {
         throw new Error("spec generation only");
       },
     },
@@ -617,10 +729,11 @@ export function codingAdminOpenApi(): AdminOpenApiContribution {
           "/agents/{id}/phase-methodology",
         "/agents/all/cron-runs/dev-task-adherence":
           "/agents/{id}/cron-runs/outcomes",
-        "/agents/{id}/dev-task-adherence":
+        "/agents/all/cron-runs/adherence-summary":
           "/agents/all/cron-runs/dev-task-adherence",
+        "/agents/{id}/dev-task-adherence":
+          "/agents/all/cron-runs/adherence-summary",
         "/agents/{id}/work-queue": "/agents/{id}/chat-tokens/daily",
-        "/session-follows": "/agents/{id}/work-queue",
       },
       schemas: {
         PhaseMethodologyListWrapper: "PatchAgentPluginBody",
@@ -631,7 +744,9 @@ export function codingAdminOpenApi(): AdminOpenApiContribution {
         AgentWorkQueueSnapshot: "WorkQueueSnapshotWrapper",
         RankedWorkItem: "AgentWorkQueueSnapshot",
         PushWorkQueueSnapshotBody: "RankedWorkItem",
-        SessionFollowsResponse: "PushWorkQueueSnapshotBody",
+        AdherenceSummary: "ChatTokenModelEntry",
+        AdherenceCommandSummary: "AdherenceSummary",
+        AdherenceSummaryStep: "AdherenceCommandSummary",
       },
     },
   };

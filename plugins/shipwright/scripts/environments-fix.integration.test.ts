@@ -8,19 +8,20 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import {
-  dirIO,
-  planTasks,
-  runEnvironmentsScan,
-} from "./environments-scan.ts";
+import { dirIO, planTasks, runEnvironmentsScan } from "./environments-scan.ts";
 import { FixedClock } from "../../../task-store/src/clock.ts";
-import { createPrismaClient, type PrismaClient } from "../../../task-store/src/prisma-client.ts";
+import {
+  createPrismaClient,
+  type PrismaClient,
+} from "../../../task-store/src/prisma-client.ts";
 import { TaskService } from "../../../task-store/src/task-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
 const NOW = new Date("2026-11-28T12:00:00.000Z");
 const REPO = "acme/widgets";
+// The task store has no column default for accountId; name the account.
+const ACCOUNT_ID = "acc-env-fix";
 
 describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
   let prisma: PrismaClient;
@@ -62,7 +63,9 @@ describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
       activeTasks: active,
     });
     const planned = planTasks(findings, REPO, active, { now: () => NOW });
-    if (planned.length) await service.bulk(planned);
+    if (planned.length) {
+      await service.bulk(planned.map((t) => ({ ...t, accountId: ACCOUNT_ID })));
+    }
     return planned;
   }
 

@@ -127,6 +127,23 @@ describe("systemCronTaskId", () => {
     ).toBe("SC-dep-audit-20261114T090000Z-acme-widgets");
   });
 
+  it("inserts the account id after the slot when one is given", () => {
+    expect(
+      systemCronTaskId(
+        "dep-audit",
+        "20261114T090000Z",
+        "acme/widgets",
+        "acct-2",
+      ),
+    ).toBe("SC-dep-audit-20261114T090000Z-acct-2-acme-widgets");
+  });
+
+  it("gives different accounts different ids for the same cron, slot and repo", () => {
+    const a = systemCronTaskId("c", "20261114T090000Z", "o/r", "a");
+    const b = systemCronTaskId("c", "20261114T090000Z", "o/r", "b");
+    expect(a).not.toBe(b);
+  });
+
   it("is deterministic for the same inputs", () => {
     const a = systemCronTaskId("c", "20261114T090000Z", "o/r");
     const b = systemCronTaskId("c", "20261114T090000Z", "o/r");
@@ -137,6 +154,13 @@ describe("systemCronTaskId", () => {
 describe("systemCronTaskBranch", () => {
   it("lowercases the task id under feat/", () => {
     expect(systemCronTaskBranch("SC-Foo-1")).toBe("feat/sc-foo-1");
+  });
+
+  it("carries the account segment into the branch", () => {
+    const id = systemCronTaskId("c", "20261114T090000Z", "o/r", "Acct-2");
+    expect(systemCronTaskBranch(id)).toBe(
+      "feat/sc-c-20261114t090000z-acct-2-o-r",
+    );
   });
 
   it("matches the SC-{cron}-{slot}-{owner}-{repo} production shape", () => {

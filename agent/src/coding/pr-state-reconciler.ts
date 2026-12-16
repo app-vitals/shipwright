@@ -152,6 +152,25 @@ import {
 } from "./check-helpers.ts";
 import type { PrReviewData } from "./check-patch.ts";
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
+import {
+  buildCiResult,
+  CI_MAX_PAGES,
+  CI_RECENCY_WINDOW_MS,
+  CI_SETTLE_WINDOW_MS,
+  CI_TIME_CAP_MS,
+  type CiPhase,
+  type CiResultPayload,
+  type GhWorkflowRun,
+  latestRunPerWorkflow,
+  needsAttemptRead,
+} from "./pr-ci-results.ts";
+import {
+  countHumanFriction,
+  type FrictionComment,
+  type FrictionReview,
+  parseAgentLogins,
+  type RecordedIds,
+} from "./pr-human-friction.ts";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -163,6 +182,12 @@ export interface PrStateRecord {
   state: string;
   /** Merge commit SHA. */
   commitSha?: string | null;
+  /** Commit total recorded when the PR was observed merged/closed; null until fetched. */
+  commitsAtMerge?: number | null;
+  /** Commit total at PR creation; null until recorded (first write wins). */
+  commitsAtOpen?: number | null;
+  /** PR origin (task-store PrOrigin); only `shipwright` records get a count at open. */
+  origin?: string | null;
 }
 
 /** Result of `gh pr view <n> --json state,mergedAt`. */
@@ -211,7 +236,81 @@ export interface CursorPage<T> {
   nextCursor: string | null;
 }
 
+/** Minimal shape of a merged task-store PR record the CI-results pass needs. */
+export interface CiPrRecord {
+  id: string;
+  repo: string;
+  prNumber: number;
+  mergedAt?: string | null;
+}
+
+/** Deps for the CI-results pass. Absent on `PrStateReconcilerDeps` means the pass is off. */
+export interface CiResultsDeps {
+  /** SHIPWRIGHT_AGENT_PR_CI_RESULTS_ENABLED, read once at construction; false = zero calls. */
+  enabled: boolean;
+  /** SHIPWRIGHT_AGENT_PR_CI_RESULTS_INTERVAL_MS; undefined = no throttle beyond the tick. */
+  intervalMs?: number;
+  /** One page of merged PR records with no checked-at time, updated since `updatedSince`. */
+  listUncheckedMergedPrs: (
+    repo: string,
+    limit: number,
+    cursor: string | null,
+    updatedSince: string,
+  ) => Promise<CursorPage<CiPrRecord>>;
+  /** The PR's final head commit and its merge commit. Throws on lookup failure. */
+  ghPrShas: (
+    repo: string,
+    prNumber: number,
+  ) => Promise<{ headSha: string; mergeSha: string | null }>;
+  /** Workflow runs on a commit (latest attempt of each run). Throws on failure. */
+  ghListRuns: (repo: string, sha: string) => Promise<GhWorkflowRun[]>;
+  /** One attempt's conclusion (null while it has not completed). Throws on failure. */
+  ghRunAttemptConclusion: (
+    repo: string,
+    runId: number,
+    attempt: number,
+  ) => Promise<string | null>;
+}
+
+/** Minimal shape of a merged task-store PR record the human-friction pass needs. */
+export interface HumanFrictionPrRecord {
+  id: string;
+  repo: string;
+  prNumber: number;
+  mergedAt?: string | null;
+  /** Set once the three counts are stored; the pass skips a PR that has it. */
+  humanFrictionRecordedAt?: string | null;
+}
+
+/** Deps for the human-friction pass. Absent on `PrStateReconcilerDeps` means the pass is off. */
+export interface HumanFrictionDeps {
+  /** SHIPWRIGHT_AGENT_PR_HUMAN_FRICTION_ENABLED, read once at construction; false = zero calls. */
+  enabled: boolean;
+  /** Canonical logins from SHIPWRIGHT_AGENT_GITHUB_LOGINS (fallback for reviews posted before id capture). */
+  agentLogins: ReadonlySet<string>;
+  /** One page of merged PR records updated since `updatedSince`. */
+  listMergedPrs: (
+    repo: string,
+    limit: number,
+    cursor: string | null,
+    updatedSince: string,
+  ) => Promise<CursorPage<HumanFrictionPrRecord>>;
+  /** Every review on the PR (all pages). Throws on failure. */
+  ghListReviews: (repo: string, prNumber: number) => Promise<FrictionReview[]>;
+  /** Every inline review comment on the PR (all pages). Throws on failure. */
+  ghListReviewComments: (
+    repo: string,
+    prNumber: number,
+  ) => Promise<FrictionComment[]>;
+  /** Review and comment ids Shipwright recorded when posting on the PR. Throws on failure. */
+  getRecordedIds: (prId: string) => Promise<RecordedIds>;
+}
+
 export interface PrStateReconcilerDeps {
+  /** CI-results pass deps; the pass is skipped when omitted. */
+  ci?: CiResultsDeps;
+  /** Human-friction pass deps; the pass is skipped when omitted. */
+  humanFriction?: HumanFrictionDeps;
   /**
    * Returns the local-clone repo list, read fresh on every call so repos
    * cloned after startup are visible to the long-lived reconciler passes
@@ -242,6 +341,31 @@ export interface PrStateReconcilerDeps {
   ) => Promise<CursorPage<PrStateRecord>>;
   /** PATCH a task-store PR record's fields. */
   patchPrRecord: (id: string, fields: Record<string, unknown>) => Promise<void>;
+  /**
+   * GitHub's reported commit total for a PR (the PR's own `commits` count —
+   * NOT the length of a capped `commits` array). Throws on lookup failure.
+   */
+  ghPrCommitCount: (repo: string, prNumber: number) => Promise<number>;
+  /**
+   * Number of the PR's commits whose committer date is at or before the PR's
+   * GitHub creation time (the count at open). Commits pushed later (CI fix
+   * loop) are excluded. Throws on lookup failure.
+   */
+  ghPrOpenCommitCount: (
+    repo: string,
+    prNumber: number,
+  ) => Promise<{ count: number }>;
+  /**
+   * List one page of state:"merged" PR records for a repo updated since
+   * `updatedSince` (ISO), projected to include `commitsAtMerge`. Used by the
+   * bounded count-backfill pass.
+   */
+  listMergedPrRecords: (
+    repo: string,
+    limit: number,
+    cursor: string | null,
+    updatedSince: string,
+  ) => Promise<CursorPage<PrStateRecord>>;
   /** Fetch live GitHub state for a single PR. Throws on lookup failure. */
   ghViewPr: (repo: string, prNumber: number) => Promise<GhPrView>;
   /**
@@ -712,7 +836,13 @@ async function reconcileRecord(
     return "closed-orphaned";
   }
   const newState = mapGhStateToPrState(ghState.state);
-  if (newState === null) return "no-op"; // still open on GitHub — no-op
+  if (newState === null) {
+    // Still open on GitHub: the only write is the count at open.
+    const atOpen = await fetchCountAtOpen(deps, record);
+    if (atOpen !== null)
+      await deps.patchPrRecord(record.id, { commitsAtOpen: atOpen });
+    return "no-op";
+  }
 
   // claimedBy/claimedAt/heartbeatAt aren't in routes/prs.ts's PATCH
   // allowlist, so including them here is documentation-of-intent rather than
@@ -731,9 +861,353 @@ async function reconcileRecord(
     fields.mergedAt = ghState.mergedAt;
   }
 
+  const commits = await fetchCommitCount(deps, record);
+  if (commits !== null) fields.commitsAtMerge = commits;
+  const atOpen = await fetchCountAtOpen(deps, record);
+  if (atOpen !== null) fields.commitsAtOpen = atOpen;
+
   await deps.patchPrRecord(record.id, fields);
 
   return "patched";
+}
+
+/**
+ * Fetch GitHub's commit total for a PR, or null on any failure — a failed
+ * fetch must leave `commitsAtMerge` unwritten (never 0) and must not fail
+ * the reconcile pass.
+ */
+async function fetchCommitCount(
+  deps: PrStateReconcilerDeps,
+  record: PrStateRecord,
+): Promise<number | null> {
+  try {
+    const n = await deps.ghPrCommitCount(record.repo, record.prNumber);
+    return Number.isInteger(n) && n >= 0 ? n : null;
+  } catch (err) {
+    console.error(
+      `[pr-state-reconciler] commit-count fetch failed for ${record.repo}#${record.prNumber}:`,
+      err instanceof Error ? err.message : String(err),
+    );
+    return null;
+  }
+}
+
+/**
+ * Count at open for a shipwright-origin record that has none yet, or null when
+ * not applicable (other origin, already counted — first write wins, no GitHub
+ * call) or when the fetch failed (left null, never 0; never fails the pass).
+ */
+async function fetchCountAtOpen(
+  deps: PrStateReconcilerDeps,
+  record: PrStateRecord,
+): Promise<number | null> {
+  if (record.origin !== "shipwright" || record.commitsAtOpen != null) {
+    return null;
+  }
+  try {
+    const { count } = await deps.ghPrOpenCommitCount(
+      record.repo,
+      record.prNumber,
+    );
+    return Number.isInteger(count) && count >= 0 ? count : null;
+  } catch (err) {
+    console.error(
+      `[pr-state-reconciler] open-count fetch failed for ${record.repo}#${record.prNumber}:`,
+      err instanceof Error ? err.message : String(err),
+    );
+    return null;
+  }
+}
+
+/** Max merged records examined per repo per tick by the count-backfill pass. */
+const MERGE_COUNT_BACKFILL_MAX_PAGES = Number(
+  process.env.SHIPWRIGHT_RECONCILER_MERGE_COUNT_MAX_PAGES ?? 4,
+);
+/** Recency window for the count-backfill pass (merged records updated within it). */
+const MERGE_COUNT_BACKFILL_WINDOW_MS = Number(
+  process.env.SHIPWRIGHT_RECONCILER_MERGE_COUNT_WINDOW_MS ??
+    48 * 60 * 60 * 1000,
+);
+
+/**
+ * Second pass: PRs merged by an agent are PATCHed to merged before the
+ * open-record scan sees them, so backfill `commitsAtMerge` for recently
+ * merged records where it is still null. Bounded (recency window + page cap)
+ * and paged; records that already carry a count are never re-fetched, and a
+ * record drops out of the pass once its count is written.
+ */
+async function backfillMergeCounts(
+  deps: PrStateReconcilerDeps,
+  repo: string,
+): Promise<void> {
+  const limit = deps.pageLimit ?? DEFAULT_PAGE_LIMIT;
+  const updatedSince = new Date(
+    Date.parse(deps.now()) - MERGE_COUNT_BACKFILL_WINDOW_MS,
+  ).toISOString();
+  let cursor: string | null = null;
+  for (let page = 0; page < MERGE_COUNT_BACKFILL_MAX_PAGES; page++) {
+    const result: CursorPage<PrStateRecord> = await deps.listMergedPrRecords(
+      repo,
+      limit,
+      cursor,
+      updatedSince,
+    );
+    for (const record of result.items) {
+      const needsMerge = record.commitsAtMerge == null;
+      const needsOpen =
+        record.origin === "shipwright" && record.commitsAtOpen == null;
+      if (!needsMerge && !needsOpen) continue;
+      try {
+        const fields: Record<string, unknown> = {};
+        if (needsMerge) {
+          const commits = await fetchCommitCount(deps, record);
+          if (commits !== null) fields.commitsAtMerge = commits;
+        }
+        const atOpen = await fetchCountAtOpen(deps, record);
+        if (atOpen !== null) fields.commitsAtOpen = atOpen;
+        if (Object.keys(fields).length > 0) {
+          await deps.patchPrRecord(record.id, fields);
+        }
+      } catch (err) {
+        console.error(
+          `[pr-state-reconciler] failed to record merge count for ${repo}#${record.prNumber}:`,
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+      await deps.delay(DEFAULT_RECONCILER_DELAY_MS);
+    }
+    cursor = result.nextCursor;
+    if (cursor === null) break;
+  }
+}
+
+// ─── CI results pass ──────────────────────────────────────────────────────────
+
+/** Wall-clock time of the last completed CI-results tick (in-process; resets on restart). */
+let ciLastRunAtMs: number | null = null;
+
+/** Test-only: clear the CI-results throttle state. */
+export function __resetCiResultsThrottleForTests(): void {
+  ciLastRunAtMs = null;
+}
+
+/** Read the runs on one commit and build their results, reading attempts where the rule says. */
+async function collectCiResults(
+  ci: CiResultsDeps,
+  repo: string,
+  sha: string,
+  phase: CiPhase,
+): Promise<CiResultPayload[]> {
+  const runs = latestRunPerWorkflow(await ci.ghListRuns(repo, sha));
+  const results: CiResultPayload[] = [];
+  for (const run of runs) {
+    const earlier: Array<string | null> = [];
+    if (needsAttemptRead(run)) {
+      // The listing already carries the latest attempt; read the ones before it.
+      for (let attempt = 1; attempt < run.run_attempt; attempt++) {
+        earlier.push(await ci.ghRunAttemptConclusion(repo, run.id, attempt));
+      }
+    }
+    results.push(buildCiResult(run, sha, phase, earlier));
+  }
+  return results;
+}
+
+/** Record one PR's results. A failed fetch throws before anything is written. */
+async function recordCiResultsForPr(
+  deps: PrStateReconcilerDeps,
+  ci: CiResultsDeps,
+  record: CiPrRecord,
+  ageMs: number,
+): Promise<void> {
+  const { headSha, mergeSha } = await ci.ghPrShas(record.repo, record.prNumber);
+  const results: CiResultPayload[] = [];
+  if (headSha !== mergeSha) {
+    results.push(
+      ...(await collectCiResults(ci, record.repo, headSha, "pre_merge")),
+    );
+  }
+  const atCap = ageMs >= CI_TIME_CAP_MS;
+  if (mergeSha) {
+    const post = await collectCiResults(
+      ci,
+      record.repo,
+      mergeSha,
+      "post_merge",
+    );
+    // No post-merge run yet: stay provisional until the cap rather than
+    // recording a PR as complete before its workflows have started.
+    if (post.length === 0 && !atCap) return;
+    results.push(...post);
+  }
+  await deps.patchPrRecord(record.id, {
+    ciResults: results,
+    ciFinalize: atCap,
+  });
+}
+
+/**
+ * Third pass: for recently merged PRs with no checked-at time, once the settle
+ * window has passed, read the workflow runs on the PR's final head commit and
+ * its merge commit and send them to the task store. Bounded (recency window +
+ * page cap), paged, optionally throttled, and killable with
+ * SHIPWRIGHT_AGENT_PR_CI_RESULTS_ENABLED=false (zero GitHub/task-store calls).
+ * A PR the store marks checked drops out of the listing, so it is not fetched
+ * again; a failed fetch or write logs and moves on to the next PR.
+ */
+async function recordCiResults(
+  deps: PrStateReconcilerDeps,
+  repo: string,
+  ci: CiResultsDeps,
+): Promise<void> {
+  const limit = deps.pageLimit ?? DEFAULT_PAGE_LIMIT;
+  const nowMs = Date.parse(deps.now());
+  const updatedSince = new Date(nowMs - CI_RECENCY_WINDOW_MS).toISOString();
+  let cursor: string | null = null;
+  for (let page = 0; page < CI_MAX_PAGES; page++) {
+    const result: CursorPage<CiPrRecord> = await ci.listUncheckedMergedPrs(
+      repo,
+      limit,
+      cursor,
+      updatedSince,
+    );
+    for (const record of result.items) {
+      const mergedMs = Date.parse(record.mergedAt ?? "");
+      if (Number.isNaN(mergedMs)) continue;
+      const ageMs = nowMs - mergedMs;
+      if (ageMs < CI_SETTLE_WINDOW_MS || ageMs > CI_RECENCY_WINDOW_MS) continue;
+      try {
+        await recordCiResultsForPr(deps, ci, record, ageMs);
+      } catch (err) {
+        console.warn(
+          `[pr-state-reconciler] CI results skipped for ${repo}#${record.prNumber}:`,
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+      await deps.delay(DEFAULT_RECONCILER_DELAY_MS);
+    }
+    cursor = result.nextCursor;
+    if (cursor === null) break;
+  }
+}
+
+async function runCiResultsPass(
+  deps: PrStateReconcilerDeps,
+  repos: string[],
+): Promise<void> {
+  const ci = deps.ci;
+  if (!ci?.enabled) return;
+  const nowMs = Date.parse(deps.now());
+  if (
+    ci.intervalMs !== undefined &&
+    ciLastRunAtMs !== null &&
+    nowMs - ciLastRunAtMs < ci.intervalMs
+  ) {
+    return;
+  }
+  for (const repo of repos) {
+    try {
+      await recordCiResults(deps, repo, ci);
+    } catch (err) {
+      console.warn(
+        `[pr-state-reconciler] CI results pass failed for ${repo}:`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+  }
+  ciLastRunAtMs = nowMs;
+}
+
+// ─── Human friction pass ──────────────────────────────────────────────────────
+
+/** Max merged-record pages examined per repo per tick by the human-friction pass. */
+const HUMAN_FRICTION_MAX_PAGES = 4;
+/** Recency window for the human-friction pass (merged records updated within it). */
+const HUMAN_FRICTION_WINDOW_MS = 48 * 60 * 60 * 1000;
+
+/**
+ * Record one PR's human friction counts. Every fetch happens before the write,
+ * so a failed fetch throws with nothing stored and the PR is retried next tick.
+ */
+async function recordHumanFrictionForPr(
+  deps: PrStateReconcilerDeps,
+  hf: HumanFrictionDeps,
+  record: HumanFrictionPrRecord,
+): Promise<void> {
+  const reviews = await hf.ghListReviews(record.repo, record.prNumber);
+  const comments = await hf.ghListReviewComments(record.repo, record.prNumber);
+  const recorded = await hf.getRecordedIds(record.id);
+  const counts = countHumanFriction({
+    reviews,
+    comments,
+    recorded,
+    agentLogins: hf.agentLogins,
+  });
+  await deps.patchPrRecord(record.id, {
+    ...counts,
+    humanFrictionRecordedAt: deps.now(),
+  });
+}
+
+/**
+ * Fourth pass: for recently merged PRs with no human-friction recorded-at
+ * time, count human comments, change requests and dismissed approvals from
+ * GitHub (minus Shipwright's own recorded ids and non-human actors) and store
+ * them. Bounded (recency window + page cap), paged, and killable with
+ * SHIPWRIGHT_AGENT_PR_HUMAN_FRICTION_ENABLED=false (zero GitHub/task-store
+ * calls). A recorded PR is skipped; a failed fetch or write logs a warning,
+ * leaves the counts null, and moves on.
+ */
+async function recordHumanFriction(
+  deps: PrStateReconcilerDeps,
+  repo: string,
+  hf: HumanFrictionDeps,
+): Promise<void> {
+  const limit = deps.pageLimit ?? DEFAULT_PAGE_LIMIT;
+  const updatedSince = new Date(
+    Date.parse(deps.now()) - HUMAN_FRICTION_WINDOW_MS,
+  ).toISOString();
+  let cursor: string | null = null;
+  for (let page = 0; page < HUMAN_FRICTION_MAX_PAGES; page++) {
+    const result: CursorPage<HumanFrictionPrRecord> = await hf.listMergedPrs(
+      repo,
+      limit,
+      cursor,
+      updatedSince,
+    );
+    for (const record of result.items) {
+      if (record.humanFrictionRecordedAt) continue;
+      try {
+        await recordHumanFrictionForPr(deps, hf, record);
+      } catch (err) {
+        console.warn(
+          `[pr-state-reconciler] human friction skipped for ${repo}#${record.prNumber}:`,
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+      await deps.delay(DEFAULT_RECONCILER_DELAY_MS);
+    }
+    cursor = result.nextCursor;
+    if (cursor === null) break;
+  }
+}
+
+async function runHumanFrictionPass(
+  deps: PrStateReconcilerDeps,
+  repos: string[],
+): Promise<void> {
+  const hf = deps.humanFriction;
+  if (!hf?.enabled) return;
+  for (const repo of repos) {
+    try {
+      await recordHumanFriction(deps, repo, hf);
+    } catch (err) {
+      console.warn(
+        `[pr-state-reconciler] human friction pass failed for ${repo}:`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+  }
 }
 
 /**
@@ -1005,6 +1479,21 @@ export async function reconcilePrState(
   }
 
   logPassSummary("[pr-state-reconciler]", "pass", summary);
+
+  for (const repo of scopedRepos) {
+    try {
+      await backfillMergeCounts(deps, repo);
+    } catch (err) {
+      console.error(
+        `[pr-state-reconciler] merge-count backfill failed for ${repo}:`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+  }
+
+  await runCiResultsPass(deps, scopedRepos);
+
+  await runHumanFrictionPass(deps, scopedRepos);
 
   await reconcilePrOpenTasks(deps);
 }
@@ -1428,6 +1917,12 @@ function makeListTasksByBranch(opts: {
   };
 }
 
+/** GitHub's PR commits endpoint returns at most 250 commits: 3 pages of 100. */
+const OPEN_COUNT_MAX_PAGES = 3;
+
+/** Max 100-item pages read from a GitHub list endpoint per PR. */
+const GH_LIST_MAX_PAGES = 20;
+
 export function buildProductionDeps(opts: {
   ghJson: <T>(args: string[], owner: string) => Promise<T>;
   fetchFn?: (url: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -1527,7 +2022,142 @@ export function buildProductionDeps(opts: {
   // so `listAllTasksForBranchImpl` above can close over `deps.delay` by
   // reference — see its doc comment for why that matters for post-construction
   // test overrides of the delay dep.
+  const ciEnabled =
+    (process.env.SHIPWRIGHT_AGENT_PR_CI_RESULTS_ENABLED ?? "")
+      .trim()
+      .toLowerCase() !== "false";
+  const ciIntervalRaw = process.env.SHIPWRIGHT_AGENT_PR_CI_RESULTS_INTERVAL_MS;
+  const ciIntervalMs =
+    ciIntervalRaw !== undefined && ciIntervalRaw.trim() !== ""
+      ? Number(ciIntervalRaw)
+      : undefined;
+
+  const humanFrictionEnabled =
+    (process.env.SHIPWRIGHT_AGENT_PR_HUMAN_FRICTION_ENABLED ?? "")
+      .trim()
+      .toLowerCase() !== "false";
+
+  /** Page a GitHub list endpoint (100 per page, capped) into one array. */
+  const ghListAll = async <T>(repo: string, path: string): Promise<T[]> => {
+    const all: T[] = [];
+    for (let page = 1; page <= GH_LIST_MAX_PAGES; page++) {
+      const items = await ghJson<T[]>(
+        ["api", `${path}?per_page=100&page=${page}`],
+        ownerOfRepo(repo),
+      );
+      all.push(...items);
+      if (items.length < 100) break;
+    }
+    return all;
+  };
+
   const deps: PrStateReconcilerDeps = {
+    humanFriction: {
+      enabled: humanFrictionEnabled,
+      agentLogins: parseAgentLogins(process.env.SHIPWRIGHT_AGENT_GITHUB_LOGINS),
+      listMergedPrs: async (repo, limit, cursor, updatedSince) => {
+        const params = new URLSearchParams({
+          repo,
+          state: "merged",
+          limit: String(limit),
+          fields: "id,repo,prNumber,mergedAt,humanFrictionRecordedAt",
+          updatedSince,
+          ...(cursor !== null ? { cursor } : {}),
+        });
+        const res = await doFetch(`${baseUrl}/prs?${params}`, { headers });
+        if (!res.ok) {
+          throw new Error(`task-store GET /prs?${params} → ${res.status}`);
+        }
+        const data = (await res.json()) as {
+          prs: HumanFrictionPrRecord[];
+          nextCursor?: string | null;
+        };
+        return { items: data.prs, nextCursor: data.nextCursor ?? null };
+      },
+      ghListReviews: (repo, prNumber) =>
+        ghListAll<FrictionReview>(
+          repo,
+          `repos/${repo}/pulls/${prNumber}/reviews`,
+        ),
+      ghListReviewComments: (repo, prNumber) =>
+        ghListAll<FrictionComment>(
+          repo,
+          `repos/${repo}/pulls/${prNumber}/comments`,
+        ),
+      getRecordedIds: async (prId) => {
+        const res = await doFetch(`${baseUrl}/prs/${prId}/review-passes`, {
+          headers,
+        });
+        if (!res.ok) {
+          throw new Error(
+            `task-store GET /prs/${prId}/review-passes → ${res.status}`,
+          );
+        }
+        const data = (await res.json()) as {
+          passes: Array<{
+            githubReviewId?: string | null;
+            findings?: Array<{ commentId?: string | null }>;
+          }>;
+        };
+        const reviewIds = new Set<string>();
+        const commentIds = new Set<string>();
+        for (const pass of data.passes) {
+          if (pass.githubReviewId) reviewIds.add(pass.githubReviewId);
+          for (const f of pass.findings ?? []) {
+            if (f.commentId) commentIds.add(f.commentId);
+          }
+        }
+        return { reviewIds, commentIds };
+      },
+    },
+    ci: {
+      enabled: ciEnabled,
+      intervalMs: ciIntervalMs,
+      listUncheckedMergedPrs: async (repo, limit, cursor, updatedSince) => {
+        const params = new URLSearchParams({
+          repo,
+          state: "merged",
+          ciChecked: "false",
+          limit: String(limit),
+          fields: "id,repo,prNumber,mergedAt",
+          updatedSince,
+          ...(cursor !== null ? { cursor } : {}),
+        });
+        const res = await doFetch(`${baseUrl}/prs?${params}`, { headers });
+        if (!res.ok) {
+          throw new Error(`task-store GET /prs?${params} → ${res.status}`);
+        }
+        const data = (await res.json()) as {
+          prs: CiPrRecord[];
+          nextCursor?: string | null;
+        };
+        return { items: data.prs, nextCursor: data.nextCursor ?? null };
+      },
+      ghPrShas: async (repo, prNumber) => {
+        const pr = await ghJson<{
+          head: { sha: string };
+          merge_commit_sha: string | null;
+        }>(["api", `repos/${repo}/pulls/${prNumber}`], ownerOfRepo(repo));
+        return { headSha: pr.head.sha, mergeSha: pr.merge_commit_sha };
+      },
+      ghListRuns: async (repo, sha) => {
+        const data = await ghJson<{ workflow_runs: GhWorkflowRun[] }>(
+          ["api", `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`],
+          ownerOfRepo(repo),
+        );
+        return data.workflow_runs;
+      },
+      ghRunAttemptConclusion: async (repo, runId, attempt) => {
+        const data = await ghJson<{
+          status: string;
+          conclusion: string | null;
+        }>(
+          ["api", `repos/${repo}/actions/runs/${runId}/attempts/${attempt}`],
+          ownerOfRepo(repo),
+        );
+        return data.status === "completed" ? data.conclusion : null;
+      },
+    },
     getRepos: () => resolveAllRepos(workspacePath),
     getScopedRepos: opts.getScopedRepos,
     listOpenPrRecords: async (
@@ -1551,6 +2181,63 @@ export function buildProductionDeps(opts: {
       return { items: data.prs, nextCursor: data.nextCursor ?? null };
     },
     patchPrRecord: makePatchPrRecord({ baseUrl, headers, doFetch }),
+    listMergedPrRecords: async (
+      repo: string,
+      limit: number,
+      cursor: string | null,
+      updatedSince: string,
+    ) => {
+      const params = new URLSearchParams({
+        repo,
+        state: "merged",
+        limit: String(limit),
+        fields: "id,repo,prNumber,state,commitsAtMerge,commitsAtOpen,origin",
+        updatedSince,
+        ...(cursor !== null ? { cursor } : {}),
+      });
+      const res = await doFetch(`${baseUrl}/prs?${params}`, { headers });
+      if (!res.ok) {
+        throw new Error(`task-store GET /prs?${params} → ${res.status}`);
+      }
+      const data = (await res.json()) as PrListResponseJson;
+      return { items: data.prs, nextCursor: data.nextCursor ?? null };
+    },
+    ghPrCommitCount: async (repo: string, prNumber: number) => {
+      const pr = await ghJson<{ commits: number }>(
+        ["api", `repos/${repo}/pulls/${prNumber}`],
+        ownerOfRepo(repo),
+      );
+      return pr.commits;
+    },
+    ghPrOpenCommitCount: async (repo: string, prNumber: number) => {
+      const owner = ownerOfRepo(repo);
+      const pr = await ghJson<{ created_at: string }>(
+        ["api", `repos/${repo}/pulls/${prNumber}`],
+        owner,
+      );
+      const createdMs = Date.parse(pr.created_at);
+      if (Number.isNaN(createdMs)) {
+        throw new Error(`no created_at for ${repo}#${prNumber}`);
+      }
+      let count = 0;
+      for (let page = 1; page <= OPEN_COUNT_MAX_PAGES; page++) {
+        const commits = await ghJson<
+          Array<{ commit: { committer: { date: string } | null } }>
+        >(
+          [
+            "api",
+            `repos/${repo}/pulls/${prNumber}/commits?per_page=100&page=${page}`,
+          ],
+          owner,
+        );
+        for (const c of commits) {
+          const d = Date.parse(c.commit.committer?.date ?? "");
+          if (!Number.isNaN(d) && d <= createdMs) count += 1;
+        }
+        if (commits.length < 100) break;
+      }
+      return { count };
+    },
     ghViewPr: async (repo: string, prNumber: number) => {
       return await ghJson<GhPrView>(
         [

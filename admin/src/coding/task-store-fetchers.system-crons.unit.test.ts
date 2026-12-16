@@ -25,7 +25,9 @@ function make(status = 200, body: unknown = { ok: true }) {
         auth: new Headers(init?.headers).get("Authorization"),
         ...(typeof init?.body === "string" ? { body: init.body } : {}),
       });
-      return new Response(JSON.stringify(body), { status });
+      return new Response(status === 204 ? null : JSON.stringify(body), {
+        status,
+      });
     },
   });
   return { fetchers, calls };
@@ -52,7 +54,9 @@ describe("system-cron fetchers", () => {
     await fetchers.fetchLatestCronRunsByRepo("c1", "acct-a");
     await fetchers.patchSystemCron("c1", {}, "acct-a");
     await fetchers.setSystemCronEnabled("c1", true, "acct-a");
-    expect(calls).toHaveLength(5);
+    await fetchers.createSystemCron({ id: "c1" }, "acct-a");
+    await fetchers.deleteSystemCron("c1", "acct-a");
+    expect(calls).toHaveLength(7);
     for (const c of calls)
       expect(c.url.searchParams.get("accountId")).toBe("acct-a");
   });
@@ -105,5 +109,38 @@ describe("system-cron fetchers", () => {
     await expect(
       make(500).fetchers.setSystemCronEnabled("c1", false),
     ).rejects.toThrow(/POST \/system-crons\/c1\/disable → 500/);
+  });
+});
+
+describe("create and delete system-cron fetchers", () => {
+  it("createSystemCron POSTs the JSON body and returns the created cron", async () => {
+    const { fetchers, calls } = make(201, { id: "c1" });
+    expect(await fetchers.createSystemCron({ id: "c1" }, "a")).toEqual({
+      id: "c1",
+    });
+    expect(calls[0]?.method).toBe("POST");
+    expect(calls[0]?.url.pathname).toBe("/system-crons");
+    expect(calls[0]?.body).toBe('{"id":"c1"}');
+  });
+
+  it("createSystemCron throws a rejection carrying status and message", async () => {
+    const { fetchers } = make(409, { error: "already exists" });
+    const err = await fetchers
+      .createSystemCron({ id: "c1" }, "a")
+      .catch((e: unknown) => e);
+    expect((err as { status?: number }).status).toBe(409);
+    expect((err as Error).message).toContain("already exists");
+  });
+
+  it("deleteSystemCron DELETEs, resolves true on 204, null on 404, throws otherwise", async () => {
+    const ok = make(204, null);
+    expect(await ok.fetchers.deleteSystemCron("a/b", "x")).toBe(true);
+    expect(ok.calls[0]?.method).toBe("DELETE");
+    expect(ok.calls[0]?.url.pathname).toBe("/system-crons/a%2Fb");
+    expect(await make(404).fetchers.deleteSystemCron("c1")).toBeNull();
+    const err = await make(409, { error: "built in" })
+      .fetchers.deleteSystemCron("c1")
+      .catch((e: unknown) => e);
+    expect((err as { status?: number }).status).toBe(409);
   });
 });

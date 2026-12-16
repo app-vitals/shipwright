@@ -17,6 +17,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
@@ -124,9 +125,9 @@ describeOrSkip("drop email owner columns migration (integration)", () => {
               ('s2','default','bot@example.com',NULL,NULL,NULL, now());`,
     );
     await prisma.$executeRawUnsafe(
-      `INSERT INTO "Task" ("id","title","status","repo","session","owner","ownerId","ownerType","updatedAt")
-       VALUES ('t1','one','pending','org/a','s1','dev@example.com','mem_1','user', now()),
-              ('t2','two','done','org/a',NULL,NULL,NULL,NULL, now());`,
+      `INSERT INTO "Task" ("accountId","id","title","status","repo","session","owner","ownerId","ownerType","updatedAt")
+       VALUES ('default', 't1','one','pending','org/a','s1','dev@example.com','mem_1','user', now()),
+              ('default', 't2','two','done','org/a',NULL,NULL,NULL,NULL, now());`,
     );
     await prisma.$executeRawUnsafe(
       `INSERT INTO "PlanDocument" ("id","accountId","session","kind","number","repo","path","ownerId","ownerType","repos","updatedAt")
@@ -170,16 +171,28 @@ describeOrSkip("drop email owner columns migration (integration)", () => {
   it("leaves the reduced shape the Prisma client reads and writes", async () => {
     await runMigration(prisma);
     const session = await prisma.session.create({
-      data: { slug: "s3", ownerId: "mem_3", ownerType: "user" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        slug: "s3",
+        ownerId: "mem_3",
+        ownerType: "user",
+      },
     });
     expect(session).not.toHaveProperty("owner");
     expect(session.ownerId).toBe("mem_3");
     const task = await prisma.task.create({
-      data: { id: "t3", title: "x", status: "pending", session: "s3" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "t3",
+        title: "x",
+        status: "pending",
+        session: "s3",
+      },
     });
     for (const c of DROPPED.Task) expect(task).not.toHaveProperty(c);
     const doc = await prisma.planDocument.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         session: "s3",
         kind: "plan",
         number: 1,

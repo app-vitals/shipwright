@@ -25,9 +25,24 @@ export const STANDIN_DEFAULT_SEED = 20260101;
 export type StandInTask = TaskRecord & { updatedAt: string };
 export type StandInPr = PrRecord & { updatedAt: string };
 
+/** A plan document as GET /documents lists it (stamp fields may be null). */
+export interface StandInDocument {
+  id: string;
+  accountId?: string;
+  session: string;
+  kind: "plan";
+  number: 1;
+  repo: string;
+  pluginVersion: string | null;
+  model: string | null;
+  ranBy: "person" | "agent_with_person" | "agent_autonomous" | null;
+}
+
 export interface StandInDataset {
   tasks: StandInTask[];
   prs: StandInPr[];
+  /** Plan documents served by GET /documents; none when omitted. */
+  documents?: StandInDocument[];
 }
 
 const HOUR_MS = 3_600_000;
@@ -102,6 +117,10 @@ export function generateDataset(
       completedAt: completed === null ? null : iso(completed),
       mergedAt:
         status === "merged" && completed !== null ? iso(completed) : null,
+      deployedAt:
+        status === "deployed" && completed !== null
+          ? iso(completed + Math.floor((1 + rand() * 5) * HOUR_MS))
+          : null,
       prCreatedAt: prCreated === null ? null : iso(prCreated),
       ciFixAttempts: Math.floor(rand() * 3),
       simplifyTotal: Math.floor(rand() * 6),
@@ -117,6 +136,8 @@ export function generateDataset(
       source: "planning/standin/PLAN.md",
       originKind: "document",
       originRef: `doc-${Math.floor(i / 40)}`,
+      planDocumentId: `doc-${Math.floor(i / 40)}`,
+      specDocumentId: null,
       createdAt: iso(created),
       updatedAt: iso(completed ?? started),
     } as StandInTask);
@@ -143,6 +164,7 @@ export function generateDataset(
       headRef: `feat/standin-${i + 1}`,
       title: `Stand-in change ${i + 1}`,
       createdAt: iso(created),
+      prCreatedAt: iso(created),
       mergedAt: mergedMs === null ? null : iso(mergedMs),
       reviewCycles: Math.floor(rand() * 4),
       patchCycles: Math.floor(rand() * 3),
@@ -151,6 +173,9 @@ export function generateDataset(
       commitsReviewPatch: Math.floor(rand() * 2),
       commitsCiFix: Math.floor(rand() * 2),
       commitsImplementation: commitCount,
+      // Verdict fields derive from the index, not the random stream, so the
+      // rest of the data set is unchanged by their presence.
+      ...standInVerdict(i, merged),
       updatedAt: iso(mergedMs ?? created),
     } as StandInPr);
   }
@@ -165,7 +190,60 @@ export function generateDataset(
       (p as Record<string, unknown>).accountId = owner(i);
     });
   }
-  return { tasks, prs };
+  // One plan document per 40 tasks (the originRef above); every third is
+  // unstamped, like plans registered before stamping shipped.
+  const documents: StandInDocument[] = [];
+  for (let n = 0; n < Math.ceil(STANDIN_TASK_COUNT / 40); n++) {
+    const stamped = n % 3 !== 2;
+    documents.push({
+      id: `doc-${n}`,
+      ...(accounts?.length
+        ? { accountId: accounts[(n * 40) % accounts.length] }
+        : {}),
+      session: `session-${n}`,
+      kind: "plan",
+      number: 1,
+      repo: REPOS[n % REPOS.length],
+      pluginVersion: stamped ? `1.${n % 5}.0` : null,
+      model: stamped ? MODELS[n % MODELS.length] : null,
+      ranBy: stamped ? "person" : null,
+    });
+  }
+  return { tasks, prs, documents };
+}
+
+/** Deterministic quality verdict for PR `i` (merged PRs get a final one). */
+function standInVerdict(i: number, merged: boolean) {
+  const none = {
+    verdictOutcome: null,
+    verdictCommits: null,
+    verdictCi: null,
+    verdictReview: null,
+  };
+  if (!merged)
+    return i % 4 === 0
+      ? { ...none, verdictOutcome: "closed_without_merge" }
+      : none;
+  switch (i % 5) {
+    case 0:
+    case 1:
+    case 2:
+      return {
+        verdictOutcome: "perfect",
+        verdictCommits: "pass",
+        verdictCi: "pass",
+        verdictReview: "pass",
+      };
+    case 3:
+      return {
+        verdictOutcome: "missed",
+        verdictCommits: "miss",
+        verdictCi: "pass",
+        verdictReview: "unknown",
+      };
+    default:
+      return { ...none, verdictOutcome: "blank", verdictCommits: "unknown" };
+  }
 }
 
 /** Canonical serialisation, used to compare two generations byte for byte. */
@@ -348,6 +426,22 @@ export function startTaskStoreStandIn(opts: StandInOptions = {}): StandIn {
       if (url.pathname === "/health") return json({ status: "ok" });
       if (req.headers.get("authorization") !== `Bearer ${token}`)
         return json({ error: "Unauthorized" }, 401);
+      // The summary's optional operations reads: served empty, uncounted.
+      if (url.pathname === "/sessions")
+        return json({ sessions: [], total: 0, nextCursor: null });
+      if (url.pathname === "/system-crons") return json({ systemCrons: [] });
+      if (url.pathname === "/documents") {
+        const kind = url.searchParams.get("kind");
+        const account = url.searchParams.get("accountId");
+        const documents = (dataset.documents ?? []).filter(
+          (d) =>
+            (!kind || d.kind === kind) &&
+            (!account || !d.accountId || d.accountId === account),
+        );
+        return json({ documents, total: documents.length });
+      }
+      if (url.pathname === "/coverage-snapshots/latest")
+        return json({ snapshots: [] });
       if (url.pathname === "/tasks" || url.pathname === "/prs") {
         const kind = url.pathname === "/tasks" ? "tasks" : "prs";
         counts[kind]++;

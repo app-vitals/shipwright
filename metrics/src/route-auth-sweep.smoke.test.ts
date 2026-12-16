@@ -7,7 +7,7 @@
  * to it without a declaration fails too.
  */
 
-import { describe, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import {
   assertRoutesAuthenticated,
   type PublicRoute,
@@ -16,6 +16,7 @@ import { createMetricsApp, createPublicMetricsApp } from "./api.ts";
 import { parseApiKeys } from "./lib/api-auth.ts";
 import { makeAccountsClientMock } from "./lib/test-helpers.ts";
 import type { MetricsProvider } from "./metrics-provider.ts";
+import { EXPORT_GROUPS, QUALITY_EXPORT_GROUPS } from "./metrics-provider.ts";
 
 /** A provider that fails the test if an unauthenticated request reaches it. */
 const unreachableProvider: MetricsProvider = {
@@ -36,15 +37,8 @@ const PUBLIC_APP_ROUTES: PublicRoute[] = [
     "/public/metrics/summary",
     "/public/metrics/trends",
     "/public/metrics/features",
-    "/public/metrics/queue",
-    "/public/metrics/cost-efficiency",
     "/public/metrics/merged-prs",
   ].map((path) => ({ method: "GET", path, reason: PUBLIC_REASON })),
-  {
-    method: "GET",
-    path: "/public/metrics/tokens",
-    reason: "token usage is hidden; always answers 404",
-  },
   ...["/public/dashboard", "/public/dashboard/"].map((path) => ({
     method: "GET",
     path,
@@ -61,13 +55,14 @@ const PUBLIC_APP_ROUTES: PublicRoute[] = [
   })),
 ];
 
-function makeMetricsApp() {
+function makeMetricsApp(qualityTabEnabled = false) {
   return createMetricsApp(
     parseApiKeys("admin:sk_sweep_key:*"),
     makeAccountsClientMock(async () => []),
     {
       provider: unreachableProvider,
       sessionSecret: "sweep-session-secret-32-bytes-min",
+      qualityTabEnabled,
     },
   );
 }
@@ -80,10 +75,68 @@ describe("metrics route authentication sweep", () => {
     });
   });
 
+  it("authenticated app with the Quality tab on: Quality routes are mounted and reject unauthenticated requests", async () => {
+    const app = makeMetricsApp(true);
+    expect(
+      app.routes.some(
+        (r) => r.method === "GET" && r.path.startsWith("/metrics/quality/"),
+      ),
+    ).toBe(true);
+    expect(
+      app.routes.some(
+        (r) => r.method === "GET" && r.path === "/metrics/quality/reviewers",
+      ),
+    ).toBe(true);
+    expect(
+      app.routes.some(
+        (r) => r.method === "GET" && r.path === "/metrics/quality/adherence",
+      ),
+    ).toBe(true);
+    await assertRoutesAuthenticated(app, {
+      publicRoutes: PUBLIC_ROUTES,
+      loginPath: "/admin/login",
+    });
+  });
+
   it("public app: every route is declared public on purpose", async () => {
     await assertRoutesAuthenticated(
       createPublicMetricsApp(unreachableProvider),
       { publicRoutes: PUBLIC_APP_ROUTES },
     );
+  });
+
+  it("export routes are mounted, reject unauthenticated requests and are not on the public app", async () => {
+    const app = makeMetricsApp();
+    const registered = new Set(app.routes.map((r) => `${r.method} ${r.path}`));
+    for (const group of EXPORT_GROUPS) {
+      const path = `/metrics/export/${group}`;
+      expect(registered.has(`GET ${path}`)).toBe(true);
+      expect((await app.request(path)).status).toBe(401);
+      const bearer = await app.request(path, {
+        headers: { Authorization: "Bearer sk_sweep_key" },
+      });
+      expect([401, 403]).toContain(bearer.status);
+      const pub = createPublicMetricsApp(unreachableProvider);
+      expect((await pub.request(`/public${path}`)).status).toBe(404);
+    }
+  });
+
+  it("Quality export routes are mounted only with the switch on and reject unauthenticated and bearer-only requests", async () => {
+    const off = makeMetricsApp(false);
+    const on = makeMetricsApp(true);
+    const registered = (a: typeof on) =>
+      new Set(a.routes.map((r) => `${r.method} ${r.path}`));
+    for (const group of QUALITY_EXPORT_GROUPS) {
+      const path = `/metrics/export/${group}`;
+      expect(registered(off).has(`GET ${path}`)).toBe(false);
+      expect(registered(on).has(`GET ${path}`)).toBe(true);
+      expect((await on.request(path)).status).toBe(401);
+      const bearer = await on.request(path, {
+        headers: { Authorization: "Bearer sk_sweep_key" },
+      });
+      expect([401, 403]).toContain(bearer.status);
+      const pub = createPublicMetricsApp(unreachableProvider);
+      expect((await pub.request(`/public${path}`)).status).toBe(404);
+    }
   });
 });

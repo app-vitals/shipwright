@@ -15,6 +15,8 @@ import type { AccountsClient } from "./accounts-client.ts";
 import { ForbiddenError } from "./errors.ts";
 
 export const ALL_ACCOUNTS = "all";
+/** Cookie the admin navbar account selector writes (Path=/), see admin/src/coding/account-selector-ui.ts. */
+export const ACCOUNT_COOKIE = "shipwright_account";
 
 export type AllowedAccounts =
   | { kind: "all" }
@@ -82,4 +84,33 @@ export async function resolveAccountSelection(
     throw new AccountSelectionError(400, "Unknown account");
   }
   return wanted;
+}
+
+/**
+ * The account a request addresses: an explicit `?accountId=` (legacy) or
+ * `?account=` param wins (an empty value means "all") and keeps the strict
+ * 400/403 of {@link resolveAccountSelection}; only when neither is present
+ * does a platform admin's persisted selector cookie apply, and a cookie that
+ * names an unknown account is ignored silently (all accounts).
+ */
+export async function resolveAccountSelectionWithCookie(
+  allowed: AllowedAccounts,
+  params: { accountId?: string; account?: string },
+  cookie: string | undefined,
+  listAccounts: () => Promise<Array<{ id: string }>>,
+): Promise<string | null> {
+  const explicit = params.accountId ?? params.account;
+  if (explicit !== undefined) {
+    return resolveAccountSelection(allowed, explicit, listAccounts);
+  }
+  // Pinned callers (and anyone without a cookie) resolve as if no param.
+  if (allowed.kind !== "all" || !cookie) {
+    return resolveAccountSelection(allowed, undefined, listAccounts);
+  }
+  try {
+    return await resolveAccountSelection(allowed, cookie, listAccounts);
+  } catch (err) {
+    if (err instanceof AccountSelectionError) return null;
+    throw err;
+  }
 }

@@ -53,14 +53,27 @@ so there are no empty versions.
    `artifacthub.io/changes` annotation lists them. A service without a release
    tag keeps its default pin and a warning is logged.
 5. Runs `helm package <scratch> --version <derived>`.
-6. Regenerates the repo index with
+6. **Prunes** old versions (before the index step) so `gh-pages` stays under
+   GitHub Pages' 1 GB limit: the newest 200 versions (`sort -V`) plus every
+   *pinned* version are kept; older `shipwright-<version>.tgz` files are
+   deleted and their `index.yaml` entries removed. Pinned = the version being
+   published plus the versions listed in
+   `.github/workflows/chart-retention-pins.txt` (one `X.Y.Z` per line). Legacy
+   entries whose urls point at old GitHub Release assets (no `.tgz` on
+   `gh-pages`) follow the same rule: kept inside the window or pinned, dropped
+   once older, never dropped merely for lacking a local file.
+7. Regenerates the repo index with
    `helm repo index gh-pages/ --merge gh-pages/index.yaml --url https://app-vitals.github.io/shipwright`.
    `--merge` preserves every existing `index.yaml` entry; only the new version
    gains a `https://app-vitals.github.io/shipwright/<name>-<version>.tgz` URL.
    The index format is unchanged.
-7. Commits the `.tgz` and `index.yaml` to `gh-pages`; the commit body is the
+8. Commits the `.tgz` and `index.yaml` to `gh-pages`; the commit body is the
    release record (version, source SHA, stamped pins, library pin, run URL).
-8. **Last**, creates and pushes the annotated tag `chart-<version>` on the
+9. Waits up to ~10 minutes (20 x 30s) for the **live** index
+   (`https://app-vitals.github.io/shipwright/index.yaml`) to list the new
+   version and fails the run otherwise: a push whose Pages deploy timed out is
+   not a published chart.
+10. **Last**, creates and pushes the annotated tag `chart-<version>` on the
    source commit with that release record as its message. A tag implies a
    published version. A re-run is idempotent: an existing tag at the same SHA
    exits 0, at a different SHA the run fails, and a tag is never moved. Every
@@ -68,7 +81,13 @@ so there are no empty versions.
    missing its `chart-<version>` tag and has a release record, not only its own
    version. So if the push to `gh-pages` succeeded but tagging failed, the next
    run (a re-run, or a later run that publishes a newer version) creates the
-   missing tag from the record in the gh-pages commit.
+   missing tag from the record in the gh-pages commit. Finally, only if the
+   `gh-pages` `.git` exceeds 300 MB (`GH_PAGES_HISTORY_MAX_MB`), its history is
+   squashed to one commit and force-pushed with `--force-with-lease` (the
+   publish concurrency group serializes writers). Trade-off: release records
+   live in the discarded commit bodies, so every recorded version above the tag
+   floor is tagged first and the squash is aborted if any tag fails; a version
+   that has neither a tag nor a record was already unrecoverable.
 
 The publish job declares a `concurrency: { group: chart-release }` guard with
 `cancel-in-progress: false`. Two chart releases can therefore never run at once,
@@ -91,7 +110,7 @@ message and the published package. For example `admin-v0.156.2` is stamped into
 `agent.provisioning.image.tag`.
 
 The `mcpServer` block has the same shape, but `service_for_tag` and
-`values_paths_for_service` (`lib/chart-tag-utils.sh`) have no `mcp-server-v*`
+`values_paths_for_service` (`.github/workflows/lib/chart-tag-utils.sh`) have no `mcp-server-v*`
 entry, so its tag is not stamped. This is not a live-cluster risk, since
 `mcpServer` is disabled by default (`mcpServer.enabled=false`).
 
@@ -120,7 +139,7 @@ On receipt, `library-chart-release.yml`:
 
 1. Validates the version is strict `X.Y.Z` format.
 2. Waits for the version to appear in the agent-platform's published Helm index.
-3. Runs `lib/library-pin.sh` to re-pin the dependency in `charts/shipwright/Chart.yaml` and `Chart.lock` (no chart version bump: that is derived at publish time).
+3. Runs `.github/workflows/lib/library-pin.sh` to re-pin the dependency in `charts/shipwright/Chart.yaml` and `Chart.lock` (no chart version bump: that is derived at publish time).
 4. Swaps the vendored agent-platform chart tarballs in `charts/shipwright/charts/`.
 5. Opens (or updates) a PR on the fixed branch `chore/library-chart-release`.
 
@@ -154,6 +173,9 @@ the vendored `.tgz` committed) and stays the one **deployable** chart.
 - **Where templates live.** The platform templates are named templates in the
   library. The matching files under `charts/shipwright/templates/` are
   one-line includes, e.g. `{{ include "agent-platform.admin.service" . }}`.
+  The exception is `admin-deployment.yaml`, which prepends a
+  `SHIPWRIGHT_VERSIONS` entry to `admin.extraEnv` before including the library
+  template (see [`platform/library-chart.md`](platform/library-chart.md#consuming-it)).
   Shared templates (httproute, ingress, health checks, tenant network policy,
   PostgreSQL initdb and db-bootstrap) take an *extension list* from
   `shipwright.platformExtensions`, which is how Shipwright adds its own

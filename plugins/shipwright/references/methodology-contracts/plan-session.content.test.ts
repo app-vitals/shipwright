@@ -181,3 +181,22 @@ describe("plan-session.md — task priority (TP-1.4)", () => {
     expect(bullet.toLowerCase()).toContain("explicitly");
   });
 });
+
+describe("plan-session.md — sufficiency claims need a verified call set", () => {
+  const flat = () => content.replace(/\s+/g, " ");
+  it("states the call-set enumeration rule", () => {
+    expect(flat()).toContain("enumerated, verified call set");
+    expect(flat()).toContain("every path it requests");
+    expect(flat()).toContain("`file:line`");
+    expect(flat()).toContain("handler gate");
+    expect(flat()).toContain("middleware allowlist");
+    expect(flat()).toContain("never against route descriptions or docs");
+    expect(flat()).toContain("enumeration table");
+  });
+
+  it("states the verification acceptance-criterion and dependency rule", () => {
+    expect(flat()).toContain("asserts sufficiency, equivalence or safe removal");
+    expect(flat()).toContain("evidence to record in the PR");
+    expect(flat()).toContain("must depend on the task that widens or verifies it");
+  });
+});

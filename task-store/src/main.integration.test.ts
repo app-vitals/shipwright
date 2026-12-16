@@ -13,8 +13,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { checkDbReady } from "./main.ts";
-import { type PrismaClient, createPrismaClient } from "./prisma-client.ts";
+import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 
@@ -43,7 +44,12 @@ describeOrSkip("createPrismaClient (integration)", () => {
     const title = `adapter round-trip ${crypto.randomUUID()}`;
 
     const created = await prisma.task.create({
-      data: { title, status: "pending", source: "integration-test" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title,
+        status: "pending",
+        source: "integration-test",
+      },
     });
 
     try {

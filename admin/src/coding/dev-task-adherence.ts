@@ -1,6 +1,7 @@
 /**
  * admin/src/coding/dev-task-adherence.ts
- * Dev-task adherence report (DTA-1.2). For each non-skipped dev-task run,
+ * Command adherence report (originally the dev-task adherence report, DTA-1.2;
+ * dev-task remains the default command). For each non-skipped dev-task run,
  * compares the run's AgentCronRunSkillUsage rows (subagents appear as
  * kind="agent", name=<subagent_type>) against the required-steps table
  * (plugins/shipwright/references/required-steps/dev-task.json, DTA-2.1) and
@@ -23,9 +24,12 @@
  * Task-store join (DTA-6.2): steps 2, 6, 8, 9 and 9b are proven by task-store
  * data rather than a dispatch — task.startedAt (2), task.simplifyTotal (6, the
  * lean dev-task PATCHes the Simplify counts at Step 10; DTA-8.3), verification-check rows
- * (8), task.pr/prCreatedAt (9) and the PR record's CI outcome (9b). They are
+ * (8), task.pr/prCreatedAt (9) and task.ciFixAttempts (9b, 0 counts as ran). They are
  * measured only when the caller supplies a RunEnrichment for the run;
  * otherwise (no fetchers, task 404, fetch failure) they stay "unmeasured".
+ * Any step whose stored proof is absent reads "unmeasured", never "skipped";
+ * only a present record showing the step did not happen (e.g. checks that
+ * all failed to run) reads "skipped".
  *
  * Per-arm outcomes (DTA-8.2): each series (overall, byVariant,
  * byCommandVariant) also carries `outcomes` — PRs, mean patch/review cycles,
@@ -46,7 +50,8 @@
  * are merged into one logical run judged on the union of their skill usage
  * (see mergeRunRows); it is counted once, attributed to the latest row.
  * Step 6 caveat: simplifyTotal is task-level, so a null means "never recorded
- * by Step 10" (including runs that stalled before Step 10) and reads as skipped.
+ * by Step 10" (including runs that stalled before Step 10) and reads as
+ * unmeasured.
  *
  * Patch scoring (DTA-9.2): `command: "patch"` scores the phase cron
  * shipwright-patch against patch.json. First cut is lane-agnostic: the run's
@@ -92,26 +97,91 @@
  * unaddressed-findings gate's false positive can force a re-review, inflating
  * repeatReviewRate without the review itself having been wrong.
  *
+ * Account filter and bulk enrichment (metrics-quality-tab 4.4): report()
+ * takes optional AdherenceReportOptions. `accountId` keeps only runs whose
+ * cron belongs to that account's agents and passes the account to every
+ * task-store read. `bulk` reads the window's task-store facts once
+ * (getAdherenceFacts: tasks and PRs updated since `from`, checks recorded
+ * since it, paged and capped) instead of per run, so requests do not grow
+ * with the run count; step scoring is the same, and the per-run gate and
+ * posted-review reads are skipped (no `gate`/`postedComments`). With no
+ * options the detailed report is unchanged.
+ *
+ * Lost run records: a run's skill usage is written only when it completes,
+ * so a row with completedAt null and no skill usage (a run cut off by an agent
+ * restart, or one still running) lost everything it dispatched. Absent proof
+ * reads unmeasured, never skipped, so this is applied at read time (no
+ * backfill): for dev-task, when any row of a merged task has a lost record, a
+ * dispatch-proven step with no dispatch in the surviving rows reads
+ * unmeasured (a step dispatched in a surviving row still reads ran). For
+ * review and patch each pass stands alone: lost rows are ignored, and an item
+ * with only lost rows reads unmeasured. A run held back only by that is
+ * notJudged: neither adherent nor non-adherent, left out of the run counts and
+ * rates and reported as counts.notJudgedRuns; another mandatory step really
+ * skipped keeps it non-adherent. Per-item rows show such steps unmeasured with
+ * reason "run did not finish; no record"; for dev-task a later run of the same
+ * task reads them unmeasured too (keeping a self-reported reason).
+ *
+ * Review dispatch (adherence-reasons 3.5): step 7 is judged against the
+ * reviewer list in force when the review ran, not the list configured now.
+ * Each completed pass is matched (matchGateEvent) to the gate event recorded
+ * on the PR record when it ended. With a recorded pass or miss on any pass,
+ * the types recorded missing and not dispatched in any completed pass of the
+ * merged item are the misses (none = ran). With none recorded: every current
+ * type dispatched = ran, no reviewer dispatched = skipped, otherwise
+ * unmeasured (the list at the time is not known) and the run is notJudged.
+ * The bulk path reads the window's gate events once (facts.gateEvents, from
+ * GET /gate-events); a missing route or failed read leaves the no-record rule.
+ *
  * IMPORTANT: a dispatch proves a step *started*, not that it was done well.
  * Steps with neither a dispatch nor task-store proof (7, 10) are reported
  * as "unmeasured" and excluded from adherence rates.
  */
 
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
-import {
-  type AbArmSample,
-  type AbVerdictReport,
-  computeAbVerdict,
-} from "./ab-verdict.ts";
 import requiredStepsFile from "../../../plugins/shipwright/references/required-steps/dev-task.json" with {
-  type: "json",
-};
-import reviewStepsFile from "../../../plugins/shipwright/references/required-steps/review.json" with {
   type: "json",
 };
 import patchStepsFile from "../../../plugins/shipwright/references/required-steps/patch.json" with {
   type: "json",
 };
+import reviewStepsFile from "../../../plugins/shipwright/references/required-steps/review.json" with {
+  type: "json",
+};
+import {
+  type AbArmSample,
+  type AbVerdictReport,
+  computeAbVerdict,
+} from "./ab-verdict.ts";
+import {
+  didNothingReason,
+  exemptRunReason,
+  parseStatedReasons,
+  REASON_LOST_RECORD,
+  REASON_NOT_RECORDED,
+  REASON_REVIEWER_LIST_UNKNOWN,
+  type ReasonEntry,
+  type ReasonSource,
+  STEP_ID_ALIASES,
+  type StatedReason,
+  type StepReasonInput,
+  type StoredCheck,
+  type StoredReasonContext,
+  skippedStepReason,
+} from "./dev-task-adherence-reasons.ts";
+import {
+  type PostedCommentFlag,
+  type PostedCommentScore,
+  type ReviewPassRecord,
+  scorePostedComment,
+  selectReviewPass,
+} from "./review-posted-comment.ts";
+
+export type ProofKind =
+  | "dispatch"
+  | "apiCall"
+  | "taskStoreState"
+  | "unmeasured";
 
 export interface RequiredStep {
   stepNumber: string;
@@ -119,6 +189,13 @@ export interface RequiredStep {
   mandatory: boolean;
   proofOfRunning: string;
   measurable: boolean;
+  /**
+   * How the step is proven (adherence-platform 2.1): "dispatch" = agent
+   * dispatch row in skill usage; "apiCall" = a task-store/API call the step
+   * makes; "taskStoreState" = task-store data/enrichment; "unmeasured" = no
+   * durable proof (measurable: false).
+   */
+  proofKind: ProofKind;
   /** Patch only: any | review | conflict | ci. */
   lane?: string;
 }
@@ -127,6 +204,14 @@ export interface SkillUsageRow {
   kind: string;
   name: string;
   invocations: number;
+  /** Model the dispatch ran on (run telemetry); null/absent when unrecorded. */
+  model?: string | null;
+}
+
+/** One per-criterion spec-compliance outcome recorded at dev-task hand-off. */
+export interface SpecComplianceEntry {
+  criterion: string;
+  result: "met" | "partial" | "not_met";
 }
 
 /** Task-store data joined onto a run (DTA-6.2). */
@@ -140,10 +225,20 @@ export interface RunEnrichment {
     ciFixAttempts?: number | null;
     /** Simplify fix count PATCHed at Step 10; null/absent when never recorded. */
     simplifyTotal?: number | null;
+    /** Stored block / skip reasons (read-only, for per-item reason entries). */
+    blockedReason?: string | null;
+    blockedReasonCode?: string | null;
+    lastSkipReason?: string | null;
+    /** dev-task hand-off values (read-only, for per-item run rows). */
+    docsSkipReason?: string | null;
+    specComplianceResult?: SpecComplianceEntry[] | null;
+    ciGateResult?: string | null;
   };
-  checks: { status: string }[];
+  checks: StoredCheck[];
   /** PR record outcome; null when the task has no PR / it wasn't found. */
   pr: {
+    /** PR record id; keys GET /prs/:id/events for gate outcomes. */
+    id?: string | null;
     commitsCiFix: number | null;
     /** Per-arm outcomes (DTA-8.2) and patch scoring (DTA-9.2). */
     patchCycles?: number | null;
@@ -159,7 +254,13 @@ export interface RunEnrichment {
   } | null;
 }
 
-/** Commands the report can score; dev-task is the default. */
+/**
+ * Commands the command-adherence report can score; dev-task is the default.
+ *
+ * Disambiguation: "command adherence" (this system) and the `command` LoopPhase
+ * value (dev-command, which executes command-kind tasks) are unrelated despite
+ * the shared word.
+ */
 export type AdherenceCommand = "dev-task" | "patch" | "review";
 export const ADHERENCE_COMMANDS: readonly AdherenceCommand[] = [
   "dev-task",
@@ -167,13 +268,345 @@ export const ADHERENCE_COMMANDS: readonly AdherenceCommand[] = [
   "review",
 ];
 
-/** Subset of the task-store fetchers the report uses; all optional. */
+/**
+ * Task-store facts for a whole window, read in bulk (see
+ * AdherenceFetchers.getAdherenceFacts). Rows not keyed by an itemId of the
+ * window are ignored.
+ */
+export interface AdherenceFactsInput {
+  tasks: (RunEnrichment["task"] & { id: string; repo?: string | null })[];
+  prs: (NonNullable<RunEnrichment["pr"]> & {
+    repo: string;
+    prNumber: number;
+  })[];
+  checks: { taskId: string | null; status: string }[];
+  /**
+   * Gate events of PR records (GET /gate-events), keyed by repo and number.
+   * Absent or empty when the task store has none or lacks the route.
+   */
+  gateEvents?: (GateEventRow & { repo: string; prNumber: number })[];
+  /**
+   * True when a read stopped at its page cap with rows left; runs whose facts
+   * fell past the cap are scored unenriched (see DevTaskAdherenceReport).
+   */
+  truncated?: boolean;
+}
+
+/**
+ * Subset of the task-store fetchers the report uses; all optional. The
+ * per-run reads take a trailing `accountId`, passed only when the report is
+ * filtered to an account (the task store then answers for that account only).
+ */
 export interface AdherenceFetchers {
   getTask?: (
     itemId: string,
+    accountId?: string,
   ) => Promise<(RunEnrichment["task"] & { repo?: string | null }) | null>;
-  getPrByNumber?: (repo: string, pr: number) => Promise<RunEnrichment["pr"]>;
-  getVerificationChecks?: (itemId: string) => Promise<{ status: string }[]>;
+  getPrByNumber?: (
+    repo: string,
+    pr: number,
+    accountId?: string,
+  ) => Promise<RunEnrichment["pr"]>;
+  getVerificationChecks?: (
+    itemId: string,
+    accountId?: string,
+  ) => Promise<{ status: string }[]>;
+  /** Task audit events, oldest first (GET /tasks/:id/events); gate outcomes. */
+  getTaskEvents?: (
+    taskId: string,
+    accountId?: string,
+  ) => Promise<GateEventRow[]>;
+  /** PR record by id (GET /prs/:id); null when absent or out of scope. */
+  getPrById?: (
+    prId: string,
+    accountId?: string,
+  ) => Promise<{ repo: string; prNumber: number } | null>;
+  /** PR audit events, oldest first (GET /prs/:id/events); gate outcomes. */
+  getPrEvents?: (prId: string, accountId?: string) => Promise<GateEventRow[]>;
+  /**
+   * Bulk mode: every task-store fact the step scoring needs for a window, in
+   * a bounded number of requests that does not grow with the run count.
+   */
+  getAdherenceFacts?: (
+    window: { since?: string },
+    accountId?: string,
+  ) => Promise<AdherenceFactsInput>;
+  /** The agent's phaseMethodology.review value; null/absent = default reviewer. */
+  getReviewSubagentType?: (agentId: string) => Promise<string | null>;
+  /**
+   * Recorded review passes of a PR record (`GET /prs/:id/review-passes`),
+   * oldest first. The posted-comment check reads only this.
+   */
+  getReviewPasses?: (
+    prId: string,
+    accountId?: string,
+  ) => Promise<ReviewPassRecord[]>;
+}
+
+/** The slice of a task/PR audit event the gate section reads. */
+export interface GateEventRow {
+  field: string;
+  method?: string | null;
+  newValue: string | null;
+  /** When the event was recorded (ISO); used for the pre-runId fallback. */
+  at?: string | null;
+}
+
+const CLOSING_MESSAGE_FIELD = "closingMessage";
+const CLOSING_MESSAGE_METHOD = "recordClosingMessage";
+
+/**
+ * Closing message of a run: the latest closing-message event whose runId is
+ * one of the run's ids. Malformed payloads never match.
+ */
+export function matchClosingMessage(
+  events: GateEventRow[] | undefined,
+  ids: string[],
+): string | null {
+  return matchClosingEvent(events, ids)?.message ?? null;
+}
+
+/**
+ * Latest closing-message event of a run: its message and the stated reasons
+ * it carries (patch records them here, having no gate record).
+ */
+export function matchClosingEvent(
+  events: GateEventRow[] | undefined,
+  ids: string[],
+): { message: string; statedReasons: StatedReason[] } | null {
+  let found: { message: string; statedReasons: StatedReason[] } | null = null;
+  for (const e of events ?? []) {
+    if (
+      e.field !== CLOSING_MESSAGE_FIELD ||
+      e.method !== CLOSING_MESSAGE_METHOD ||
+      !e.newValue
+    ) {
+      continue;
+    }
+    try {
+      const v = JSON.parse(e.newValue) as {
+        runId?: unknown;
+        message?: unknown;
+        statedReasons?: unknown;
+      };
+      if (
+        typeof v.runId === "string" &&
+        ids.includes(v.runId) &&
+        typeof v.message === "string" &&
+        v.message !== ""
+      ) {
+        found = {
+          message: v.message,
+          statedReasons: parseStatedReasons(v.statedReasons),
+        };
+      }
+    } catch {}
+  }
+  return found;
+}
+
+/** Recorded gate outcome, or `unrecorded` when no (valid) event exists. */
+export type GateOutcomeValue = "pass" | "miss" | "exempt" | "unrecorded";
+
+export interface GateCounts {
+  pass: number;
+  miss: number;
+  exempt: number;
+  unrecorded: number;
+}
+
+export interface GateRunInput {
+  agentId: string | null;
+  phase: string;
+  outcome: GateOutcomeValue;
+  /** finding-verifier ran (reported separately; never alters pass/miss). */
+  verifierRan: boolean;
+  /** Reviewer agent dispatches in the run. */
+  reviewerDispatches: number;
+}
+
+interface GateGroup {
+  counts: GateCounts;
+  /** miss / (pass + miss); null with no denominator. Exempt/unrecorded excluded. */
+  missRate: number | null;
+}
+
+interface GateReport extends GateGroup {
+  byPhase: (GateGroup & { phase: string })[];
+  byAgent: (GateGroup & { agentId: string | null })[];
+  /** Verifier / multi-reviewer reporting; independent of pass and miss. */
+  verifier: { ran: number; notRan: number; multiReviewerRuns: number };
+}
+
+const GATE_FIELD = "gate";
+const GATE_METHOD = "recordGate";
+const FINDING_VERIFIER = "shipwright:finding-verifier";
+const GATE_OUTCOME_VALUES = new Set(["pass", "miss", "exempt"]);
+
+/**
+ * Latest recorded gate outcome from a task/PR event list (oldest first).
+ * Absent, malformed or unknown payloads are `unrecorded`, never pass.
+ */
+export function latestGateOutcome(events?: GateEventRow[]): {
+  outcome: GateOutcomeValue;
+  phase?: string;
+} {
+  const last = [...(events ?? [])]
+    .reverse()
+    .find((e) => e.field === GATE_FIELD && e.method === GATE_METHOD);
+  if (!last?.newValue) return { outcome: "unrecorded" };
+  try {
+    const v = JSON.parse(last.newValue) as {
+      outcome?: unknown;
+      phase?: unknown;
+    };
+    if (typeof v.outcome !== "string" || !GATE_OUTCOME_VALUES.has(v.outcome)) {
+      return { outcome: "unrecorded" };
+    }
+    return {
+      outcome: v.outcome as GateOutcomeValue,
+      ...(typeof v.phase === "string" ? { phase: v.phase } : {}),
+    };
+  } catch {
+    return { outcome: "unrecorded" };
+  }
+}
+
+/** True when the finding-verifier agent was dispatched at least once. */
+/** A gate event matched to a run. */
+export interface GateMatch {
+  outcome: GateOutcomeValue;
+  reason?: string;
+  /** Required dispatch types the gate recorded as missing. */
+  missing?: string[];
+  /** Self-reported reasons the run stated for missed steps (never scored). */
+  statedReasons?: StatedReason[];
+  by: "runId" | "time";
+}
+
+/** Slack after a run's completion within which a runId-less gate still matches. */
+const GATE_TIME_GRACE_MS = 10 * 60_000;
+
+/**
+ * Gate record of one run. Events carrying a runId match on it alone (the
+ * latest wins). Older events without a runId match by time: recorded between
+ * the run's start and its completion plus a grace window. Malformed payloads
+ * never match.
+ */
+export function matchGateEvent(
+  events: GateEventRow[] | undefined,
+  run: { ids: string[]; startedAt: Date | null; completedAt: Date | null },
+): GateMatch | null {
+  let byId: GateMatch | null = null;
+  let byTime: GateMatch | null = null;
+  for (const e of events ?? []) {
+    if (e.field !== GATE_FIELD || e.method !== GATE_METHOD || !e.newValue) {
+      continue;
+    }
+    let v: {
+      outcome?: unknown;
+      reason?: unknown;
+      runId?: unknown;
+      missing?: unknown;
+      statedReasons?: unknown;
+    };
+    try {
+      v = JSON.parse(e.newValue);
+    } catch {
+      continue;
+    }
+    if (typeof v.outcome !== "string" || !GATE_OUTCOME_VALUES.has(v.outcome)) {
+      continue;
+    }
+    const statedReasons = parseStatedReasons(v.statedReasons);
+    const match: GateMatch = {
+      outcome: v.outcome as GateOutcomeValue,
+      ...(typeof v.reason === "string" ? { reason: v.reason } : {}),
+      ...(Array.isArray(v.missing)
+        ? {
+            missing: v.missing.filter(
+              (m): m is string => typeof m === "string",
+            ),
+          }
+        : {}),
+      ...(statedReasons.length > 0 ? { statedReasons } : {}),
+      by: "runId",
+    };
+    if (typeof v.runId === "string") {
+      if (run.ids.includes(v.runId)) byId = match;
+      continue;
+    }
+    const at = e.at ? new Date(e.at).getTime() : Number.NaN;
+    if (!run.startedAt || Number.isNaN(at) || at < run.startedAt.getTime()) {
+      continue;
+    }
+    const end = run.completedAt
+      ? run.completedAt.getTime() + GATE_TIME_GRACE_MS
+      : Number.POSITIVE_INFINITY;
+    if (at <= end) byTime = { ...match, by: "time" };
+  }
+  return byId ?? byTime;
+}
+
+export function findingVerifierRan(usage: SkillUsageRow[]): boolean {
+  return usage.some(
+    (r) =>
+      r.kind === "agent" && r.name === FINDING_VERIFIER && r.invocations > 0,
+  );
+}
+
+/** Reviewer agent dispatches (code-reviewer / reviewer*), verifier excluded. */
+export function reviewerDispatchCount(usage: SkillUsageRow[]): number {
+  return usage
+    .filter(
+      (r) =>
+        r.kind === "agent" &&
+        r.name !== FINDING_VERIFIER &&
+        /reviewer/i.test(r.name),
+    )
+    .reduce((n, r) => n + r.invocations, 0);
+}
+
+const emptyGateCounts = (): GateCounts => ({
+  pass: 0,
+  miss: 0,
+  exempt: 0,
+  unrecorded: 0,
+});
+
+function gateGroup(runs: GateRunInput[]): GateGroup {
+  const counts = emptyGateCounts();
+  for (const r of runs) counts[r.outcome]++;
+  const denom = counts.pass + counts.miss;
+  return { counts, missRate: denom === 0 ? null : counts.miss / denom };
+}
+
+/**
+ * Pure aggregation of recorded gate outcomes. It decides nothing about which
+ * dispatches are required (that lives in the gate and required-steps JSON).
+ */
+export function aggregateGate(runs: GateRunInput[]): GateReport {
+  const byPhase = new Map<string, GateRunInput[]>();
+  const byAgent = new Map<string | null, GateRunInput[]>();
+  for (const r of runs) {
+    byPhase.set(r.phase, [...(byPhase.get(r.phase) ?? []), r]);
+    byAgent.set(r.agentId, [...(byAgent.get(r.agentId) ?? []), r]);
+  }
+  const ran = runs.filter((r) => r.verifierRan).length;
+  return {
+    ...gateGroup(runs),
+    byPhase: [...byPhase]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([phase, rs]) => ({ phase, ...gateGroup(rs) })),
+    byAgent: [...byAgent]
+      .sort(([a], [b]) => (a ?? "\uffff").localeCompare(b ?? "\uffff"))
+      .map(([agentId, rs]) => ({ agentId, ...gateGroup(rs) })),
+    verifier: {
+      ran,
+      notRan: runs.length - ran,
+      multiReviewerRuns: runs.filter((r) => r.reviewerDispatches > 1).length,
+    },
+  };
 }
 
 type StepStatus = "ran" | "skipped" | "unmeasured";
@@ -201,7 +634,41 @@ interface RunAdherence {
   steps: RunStepResult[];
   /** True when every mandatory, dispatch-measurable step ran. */
   adherent: boolean;
+  /** True when the run's record was lost (see hasLostRecord). */
+  lostRecord?: true;
+  /**
+   * True when a mandatory dispatch-proven step is unmeasured only because the
+   * record was lost and nothing else was really skipped: the run is neither
+   * adherent nor non-adherent and is left out of the run counts and rates.
+   */
+  notJudged?: true;
   missingSteps: string[];
+  /** Review only: configured reviewer types that never dispatched (Step 7 miss). */
+  missingReviewerTypes?: string[];
+  /** Cron run's agent; null when unknown. */
+  agentId?: string | null;
+  /** Gate outcome (dev-task / review only); set by the service. */
+  gate?: GateOutcomeValue;
+  gatePhase?: string;
+  verifierRan?: boolean;
+  reviewerDispatches?: number;
+  /** Review only: posted-comment / reviewer scoring (adherence-platform 3.4). */
+  postedComment?: PostedCommentScore;
+}
+
+/** One row of the review report's posted-comment table. */
+export interface PostedCommentRow extends PostedCommentScore {
+  runId: string;
+  itemId: string | null;
+  agentId: string | null;
+}
+
+/** Counts over the posted-comment table (posted runs only, per check). */
+interface PostedCommentSummary {
+  runs: number;
+  posted: number;
+  adherent: number;
+  flagged: { verdict: number; reviewers: number; commentId: number };
 }
 
 interface StepAdherenceRate {
@@ -326,9 +793,82 @@ interface RunCounts {
   mixedTasks: number;
   /** Patch and review commands: mixedTasks, where the item is a PR. */
   mixedPrs?: number;
+  /** Task-bearing runs not judged because a run's record was lost. */
+  notJudgedRuns: number;
 }
 
+/** One required step on a per-item run row. */
+export interface ItemRunStep {
+  stepNumber: string;
+  title: string;
+  status: StepStatus;
+  /** Skipped steps only: the stored reason, or "not recorded". */
+  reason?: string;
+  /** Where the stored reason came from; absent for "not recorded". */
+  reasonSource?: ReasonSource;
+}
+
+/**
+ * One run on the requested item (detailed route `itemId`). `counted` and
+ * `exempt` runs are the scored runs the adherence rates are computed over
+ * (`exempt` = its gate record is exempt; it keeps its steps and counts in the
+ * rates as before). "did nothing" (skipped) runs come from a separate
+ * uncounted read and never move a rate.
+ */
+export interface ItemRunRow {
+  runId: string;
+  command: AdherenceCommand;
+  startedAt: string | null;
+  /** PR the run worked on, when known. */
+  pr: { repo: string | null; number: number } | null;
+  state: "counted" | "did nothing" | "exempt";
+  steps: ItemRunStep[];
+  /** did-nothing / exempt runs: the stored reason, or "not recorded". */
+  reason?: string;
+  /** Where the stored reason came from; absent for "not recorded". */
+  reasonSource?: ReasonSource;
+  /** How the gate record was matched to the run, when one was. */
+  gateMatch?: "runId" | "time";
+  /** Counted/exempt runs: the run's closing message, or "not recorded". */
+  closingMessage?: string;
+  /** dev-task counted/exempt runs: hand-off values, or "not recorded". */
+  docsSkipReason?: string;
+  specComplianceResult?: SpecComplianceEntry[] | string;
+  ciGateResult?: string;
+}
+
+export { REASON_NOT_RECORDED };
+
+/** Gate-missing dispatch types that belong to one step, by command. */
+function dispatchTypesForStep(
+  command: AdherenceCommand,
+  stepNumber: string,
+): ((missing: string[]) => string[]) | undefined {
+  if (command === "review") {
+    return stepNumber === REVIEW_DISPATCH_STEP ? (m) => m : undefined;
+  }
+  if (command !== "dev-task") return undefined;
+  const aux = new Set([SPEC_COMPLIANCE_REVIEWER, DOCS_REFRESHER]);
+  switch (stepNumber) {
+    case "5":
+      return (m) => m.filter((t) => !aux.has(t));
+    case "6.5":
+      return (m) => m.filter((t) => t === SPEC_COMPLIANCE_REVIEWER);
+    case "8.5":
+      return (m) => m.filter((t) => t === DOCS_REFRESHER);
+    default:
+      return undefined;
+  }
+}
+
+const reasonFields = (e: ReasonEntry) => ({
+  reason: e.reason,
+  ...(e.source ? { reasonSource: e.source } : {}),
+});
+
 interface DevTaskAdherenceReport {
+  /** Set only when the request named an item: that item's runs, oldest first. */
+  itemRuns?: ItemRunRow[];
   disclaimer: string;
   counts: RunCounts;
   runs: RunAdherence[];
@@ -342,14 +882,27 @@ interface DevTaskAdherenceReport {
   abVerdict: AbVerdictReport;
   /** Set only for non-default commands (patch); absent for dev-task. */
   command?: AdherenceCommand;
+  /** Gate outcomes (dev-task and review only); see aggregateGate. */
+  gate?: GateReport;
+  /** Review only: per-run posted-comment/dispatch adherence table. */
+  postedComments?: { rows: PostedCommentRow[]; summary: PostedCommentSummary };
+  /**
+   * Bulk mode only: true when the window's task-store facts read hit its page
+   * cap, so some runs are scored unenriched rather than measured. Absent
+   * otherwise (including every non-bulk report).
+   */
+  truncated?: true;
 }
 
 export const ADHERENCE_DISCLAIMER =
   "A dispatch proves a step started, not that it was done well. Steps proven by neither a dispatch nor task-store data are unmeasured and excluded from rates.";
 
-export const REQUIRED_STEPS: RequiredStep[] = requiredStepsFile.steps;
-export const PATCH_REQUIRED_STEPS: RequiredStep[] = patchStepsFile.steps;
-export const REVIEW_REQUIRED_STEPS: RequiredStep[] = reviewStepsFile.steps;
+export const REQUIRED_STEPS: RequiredStep[] =
+  requiredStepsFile.steps as RequiredStep[];
+export const PATCH_REQUIRED_STEPS: RequiredStep[] =
+  patchStepsFile.steps as RequiredStep[];
+export const REVIEW_REQUIRED_STEPS: RequiredStep[] =
+  reviewStepsFile.steps as RequiredStep[];
 
 /** Required-steps table per non-default command. */
 const COMMAND_STEPS: Partial<Record<AdherenceCommand, RequiredStep[]>> = {
@@ -395,10 +948,12 @@ export const ENRICHMENT_CONCURRENCY = 4;
 
 const DOCS_REFRESHER = "shipwright:docs-refresher";
 const GENERAL_PURPOSE = "general-purpose";
+const SPEC_COMPLIANCE_REVIEWER = "shipwright:spec-compliance-reviewer";
 // Auxiliary subagents dispatched inside or around Step 5 that don't count as
 // the implementation dispatch.
 const NON_IMPLEMENTER_AGENTS = new Set([
   DOCS_REFRESHER,
+  SPEC_COMPLIANCE_REVIEWER,
   "shipwright:researcher",
   "shipwright:code-reviewer",
 ]);
@@ -409,6 +964,23 @@ function isDispatchStep(step: RequiredStep): boolean {
 
 // Steps proven by task-store data instead of an agent dispatch.
 const ENRICHMENT_STEPS = new Set(["2", "6", "8", "9", "9b"]);
+
+/**
+ * Steps whose proof is the task or PR record as a whole (enrichment), not one
+ * run's skill usage; the per-item rows cannot attribute them to a single run.
+ */
+function itemProofSteps(
+  command: AdherenceCommand,
+  steps: RequiredStep[],
+): Set<string> {
+  if (command === "patch") return new Set([PATCH_PUSH_STEP]);
+  if (command === "review") return new Set([REVIEW_RECORD_STEP]);
+  return new Set(
+    steps
+      .filter((s) => !isDispatchStep(s) && ENRICHMENT_STEPS.has(s.stepNumber))
+      .map((s) => s.stepNumber),
+  );
+}
 
 function isMeasuredStep(
   step: RequiredStep,
@@ -431,18 +1003,20 @@ function evaluateEnrichedStep(
   e: RunEnrichment,
 ): boolean | null {
   switch (stepNumber) {
+    // Absent stored proof reads unmeasured (null), never skipped.
     case "2":
-      return e.task.startedAt != null;
+      return e.task.startedAt != null ? true : null;
     case "6":
-      return e.task.simplifyTotal != null;
+      return e.task.simplifyTotal != null ? true : null;
     case "8":
+      if (e.checks.length === 0) return null;
       return e.checks.some(
         (c) => c.status === "ran_passed" || c.status === "ran_failed",
       );
     case "9":
-      return e.task.pr != null || e.task.prCreatedAt != null;
+      return e.task.pr != null || e.task.prCreatedAt != null ? true : null;
     case "9b":
-      return e.pr?.commitsCiFix != null;
+      return e.task.ciFixAttempts != null ? true : null;
     default:
       return null;
   }
@@ -456,9 +1030,10 @@ function invocationsOf(rows: SkillUsageRow[], name: string): number {
 
 /**
  * Evaluates one run's per-step status from its skill-usage rows.
- * Step 5 ran = any implementer-type agent dispatch. Step 6.5 ran = a further
- * general-purpose dispatch beyond the one Step 5 consumed (when Step 5 used
- * the built-in implementer). Step 8.5 ran = a docs-refresher dispatch.
+ * Step 5 ran = any implementer-type agent dispatch. Step 6.5 ran = a
+ * spec-compliance-reviewer dispatch, or (legacy runs recorded before that
+ * agent existed) a further general-purpose dispatch beyond the one Step 5
+ * consumed (when Step 5 used the built-in implementer). Step 8.5 ran = a docs-refresher dispatch.
  */
 function evaluateRun(
   steps: RequiredStep[],
@@ -496,7 +1071,9 @@ function evaluateRun(
         ran = step5Ran;
         break;
       case "6.5":
-        ran = gp >= step5ConsumedGp + 1;
+        ran =
+          invocationsOf(usage, SPEC_COMPLIANCE_REVIEWER) >= 1 ||
+          gp >= step5ConsumedGp + 1;
         break;
       case "8.5":
         ran = invocationsOf(usage, DOCS_REFRESHER) >= 1;
@@ -541,23 +1118,118 @@ function evaluatePatchRun(
   });
 }
 
+export const DEFAULT_REVIEWER_TYPE = "shipwright:code-reviewer";
+
 /**
- * Review evaluation (DTA-10.2): Step 7 = any agent dispatch (the configured
- * REVIEW_SUBAGENT_TYPE, or any reviewer of a comma-separated multi-reviewer
- * list — one dispatch is enough); 11b = the PR record carries reviewState,
+ * Reviewer subagent types a review run must dispatch, from the agent's
+ * phaseMethodology.review value (comma-separated, entries may carry an
+ * `@model` suffix). Unset/blank falls back to the default code-reviewer.
+ */
+export function requiredReviewerTypes(configured?: string | null): string[] {
+  const types = (configured ?? "")
+    .split(",")
+    .map((e) =>
+      e
+        .trim()
+        .replace(/@[^@]*$/, "")
+        .trim(),
+    )
+    .filter((e) => e !== "");
+  return types.length > 0 ? [...new Set(types)] : [DEFAULT_REVIEWER_TYPE];
+}
+
+/** Required reviewer types with no recorded dispatch, in configured order. */
+export function missingReviewerTypes(
+  required: string[],
+  usage: SkillUsageRow[],
+): string[] {
+  return required.filter(
+    (t) =>
+      !usage.some(
+        (r) => r.kind === "agent" && r.name === t && r.invocations > 0,
+      ),
+  );
+}
+
+/** One completed review pass: what a gate event is matched against. */
+export interface ReviewPassKey {
+  ids: string[];
+  startedAt: Date | null;
+  completedAt: Date | null;
+}
+
+/** Step 7 result of a review: ran / skipped / unmeasured (list not known). */
+export interface ReviewDispatchScore {
+  status: "ran" | "skipped" | "unmeasured";
+  /** Reviewer types missing when skipped; empty otherwise. */
+  missing: string[];
+}
+
+/**
+ * Review dispatch (step 7) judged against the reviewer list in force when the
+ * review ran (adherence-reasons 3.5). Each completed pass is matched to the
+ * gate event recorded when it ended, which was judged against that list.
+ * With at least one recorded pass or miss, the types recorded missing on any
+ * pass and not dispatched in any pass of the item are missing. With none
+ * recorded the list in force is not known: every current type dispatched
+ * reads ran, no reviewer dispatched reads skipped, anything between reads
+ * unmeasured.
+ */
+export function scoreReviewDispatch(input: {
+  passes: ReviewPassKey[];
+  events: GateEventRow[] | undefined;
+  /** Skill usage summed over the passes. */
+  usage: SkillUsageRow[];
+  /** Types of the list as configured now. */
+  currentTypes: string[];
+}): ReviewDispatchScore {
+  const { passes, events, usage, currentTypes } = input;
+  const recorded = passes
+    .map((p) => matchGateEvent(events, p))
+    .filter(
+      (m): m is GateMatch =>
+        m !== null && (m.outcome === "pass" || m.outcome === "miss"),
+    );
+  if (recorded.length > 0) {
+    const recordedMissing = [
+      ...new Set(
+        recorded.flatMap((m) =>
+          m.outcome === "miss" ? (m.missing ?? []) : [],
+        ),
+      ),
+    ];
+    const missing = missingReviewerTypes(recordedMissing, usage);
+    return missing.length === 0
+      ? { status: "ran", missing: [] }
+      : { status: "skipped", missing };
+  }
+  const missingNow = missingReviewerTypes(currentTypes, usage);
+  if (missingNow.length === 0) return { status: "ran", missing: [] };
+  if (reviewerDispatchCount(usage) === 0) {
+    return { status: "skipped", missing: missingNow };
+  }
+  return { status: "unmeasured", missing: [] };
+}
+
+/**
+ * Review evaluation (DTA-10.2, per-type since adherence-platform 3.3): Step 7
+ * = the review dispatched the reviewer list in force when it ran (see
+ * scoreReviewDispatch); 11b = the PR record carries reviewState,
  * reviewedCommitSha and agentId, unmeasured without PR enrichment. Everything
  * else unmeasured.
  */
 function evaluateReviewRun(
   steps: RequiredStep[],
-  usage: SkillUsageRow[],
+  dispatch: ReviewDispatchScore,
   enrichment?: RunEnrichment,
 ): RunStepResult[] {
-  const dispatched = usage.some((r) => r.kind === "agent" && r.invocations > 0);
   return steps.map((step) => {
     let ran: boolean | null = null;
     if (step.measurable && step.stepNumber === REVIEW_DISPATCH_STEP) {
-      ran = dispatched;
+      return {
+        stepNumber: step.stepNumber,
+        status: dispatch.status,
+      };
     } else if (
       step.measurable &&
       step.stepNumber === REVIEW_RECORD_STEP &&
@@ -579,7 +1251,10 @@ function evaluateReviewRun(
 
 export interface CronRunRow {
   id: string;
+  agentId?: string | null;
   itemId: string | null;
+  /** Claude session id of the run; a stalled run and its resume share one. */
+  sessionId?: string | null;
   contextFingerprint: string | null;
   commandVariant?: string | null;
   skillUsage: SkillUsageRow[];
@@ -592,6 +1267,20 @@ export interface CronRunRow {
   baselineContextTokens?: number | null;
   /** Wall-clock ms; derived from startedAt/completedAt, summed on merge. */
   durationMs?: number | null;
+  /** Set by mergeRunRows: how many merged rows had a lost record. */
+  lostRecordRows?: number;
+  /** Set by mergeRunRows: how many rows were merged into this one. */
+  mergedRows?: number;
+}
+
+/**
+ * A row whose record was lost: it never completed (completedAt null) and has
+ * no skill usage, so whatever it dispatched is unknown. Covers a run cut off
+ * by an agent restart and one still running. Strict `=== null`: a row that
+ * does not carry completedAt at all is not judged lost.
+ */
+export function hasLostRecord(row: CronRunRow): boolean {
+  return row.completedAt === null && row.skillUsage.length === 0;
 }
 
 function rowDurationMs(row: CronRunRow): number | null {
@@ -616,32 +1305,70 @@ function sumKnown(a: number | null | undefined, b: number | null | undefined) {
  * Output preserves first-appearance order.
  */
 export function mergeRunRows(rows: CronRunRow[]): CronRunRow[] {
-  const out: CronRunRow[] = [];
-  const byItem = new Map<string, number>();
+  return groupRunRows(rows, (r) => r.itemId).map(mergeRunGroup);
+}
+
+/**
+ * Per-item rows merge only runs of one session: a stalled run and its resume
+ * share a sessionId; separate passes, patch runs or a re-run in a new session
+ * do not. Rows with no sessionId (or no item) stay on their own.
+ */
+function sessionKey(r: CronRunRow): string | null {
+  return r.itemId != null && r.sessionId ? `${r.itemId}\0${r.sessionId}` : null;
+}
+
+/** Groups rows by key, first-appearance order; a null key is its own group. */
+function groupRunRows(
+  rows: CronRunRow[],
+  keyOf: (r: CronRunRow) => string | null,
+): CronRunRow[][] {
+  const out: CronRunRow[][] = [];
+  const byKey = new Map<string, number>();
   for (const row of rows) {
-    const idx = row.itemId == null ? undefined : byItem.get(row.itemId);
+    const key = keyOf(row);
+    const idx = key == null ? undefined : byKey.get(key);
     if (idx === undefined) {
-      if (row.itemId != null) byItem.set(row.itemId, out.length);
-      out.push({
-        ...row,
-        skillUsage: [...row.skillUsage],
-        modelBreakdown: [...(row.modelBreakdown ?? [])],
-        durationMs: rowDurationMs(row),
-      });
-      continue;
+      if (key != null) byKey.set(key, out.length);
+      out.push([row]);
+    } else {
+      out[idx].push(row);
     }
-    const prev = out[idx];
+  }
+  return out;
+}
+
+/** Folds one group (startedAt-ascending) into a single logical run. */
+function mergeRunGroup(group: CronRunRow[]): CronRunRow {
+  return {
+    ...foldRunGroup(group),
+    lostRecordRows: group.filter(hasLostRecord).length,
+    mergedRows: group.length,
+  };
+}
+
+function foldRunGroup(group: CronRunRow[]): CronRunRow {
+  const first = group[0];
+  let cur: CronRunRow = {
+    ...first,
+    skillUsage: [...first.skillUsage],
+    modelBreakdown: [...(first.modelBreakdown ?? [])],
+    durationMs: rowDurationMs(first),
+  };
+  for (const row of group.slice(1)) {
+    const prev = cur;
     const usage = new Map<string, SkillUsageRow>();
     for (const u of [...prev.skillUsage, ...row.skillUsage]) {
       const k = `${u.kind}\0${u.name}`;
-      const cur = usage.get(k);
+      const have = usage.get(k);
       usage.set(k, {
         ...u,
-        invocations: (cur?.invocations ?? 0) + u.invocations,
+        model: u.model ?? have?.model ?? null,
+        invocations: (have?.invocations ?? 0) + u.invocations,
       });
     }
-    out[idx] = {
+    cur = {
       id: row.id,
+      agentId: row.agentId ?? prev.agentId ?? null,
       itemId: row.itemId,
       contextFingerprint: row.contextFingerprint ?? prev.contextFingerprint,
       commandVariant: row.commandVariant ?? prev.commandVariant ?? null,
@@ -657,7 +1384,7 @@ export function mergeRunRows(rows: CronRunRow[]): CronRunRow[] {
         prev.baselineContextTokens ?? row.baselineContextTokens ?? null,
     };
   }
-  return out;
+  return cur;
 }
 
 function sumUsage(rows?: ModelBreakdownRow[]): ModelBreakdownRow | null {
@@ -679,10 +1406,43 @@ function sumUsage(rows?: ModelBreakdownRow[]): ModelBreakdownRow | null {
   return t;
 }
 
+/**
+ * Whether a merged run's record was lost for this command. dev-task: any row
+ * lost (the work may have been done there, and a later run found it done).
+ * review and patch: every pass stands alone, so lost rows are ignored and the
+ * item is lost only when all of its rows are.
+ */
+function runLostRecord(
+  command: AdherenceCommand,
+  run: { lostRecordRows?: number; mergedRows?: number },
+): boolean {
+  const lostRows = run.lostRecordRows ?? 0;
+  if (lostRows === 0) return false;
+  return command === "dev-task" || lostRows === (run.mergedRows ?? lostRows);
+}
+
+/** Is this step proven by an agent dispatch (the proof a lost record erases)? */
+export function isDispatchProvenStep(
+  steps: RequiredStep[],
+  stepNumber: string,
+  command: AdherenceCommand,
+): boolean {
+  const step = steps.find((s) => s.stepNumber === stepNumber);
+  if (!step) return false;
+  if (command === "patch") {
+    return step.measurable && stepNumber === PATCH_FIX_DISPATCH_STEP;
+  }
+  if (command === "review") {
+    return step.measurable && stepNumber === REVIEW_DISPATCH_STEP;
+  }
+  return isDispatchStep(step);
+}
+
 export function buildRunAdherence(
   steps: RequiredStep[],
   run: {
     id: string;
+    agentId?: string | null;
     itemId: string | null;
     contextFingerprint: string | null;
     commandVariant?: string | null;
@@ -690,17 +1450,67 @@ export function buildRunAdherence(
     turns?: number | null;
     durationMs?: number | null;
     baselineContextTokens?: number | null;
+    lostRecordRows?: number;
+    mergedRows?: number;
   },
   usage: SkillUsageRow[],
   enrichment?: RunEnrichment,
   command: AdherenceCommand = "dev-task",
+  /** phaseMethodology.review for the run's agent; review scoring only. */
+  configuredReviewers?: string | null,
+  /**
+   * Review only: the item's gate events and the completed passes they are
+   * matched to. Without it the run is its own single pass and no events are
+   * known.
+   */
+  reviewContext?: { passes: ReviewPassKey[]; events: GateEventRow[] },
 ): RunAdherence {
-  const results =
+  const requiredTypes = requiredReviewerTypes(configuredReviewers);
+  const dispatch: ReviewDispatchScore | undefined =
+    command === "review"
+      ? scoreReviewDispatch({
+          passes: reviewContext?.passes ?? [
+            {
+              ids: [run.id],
+              startedAt: null,
+              completedAt: null,
+            },
+          ],
+          events: reviewContext?.events,
+          usage,
+          currentTypes: requiredTypes,
+        })
+      : undefined;
+  const evaluated =
     command === "patch"
       ? evaluatePatchRun(steps, usage, enrichment)
-      : command === "review"
-        ? evaluateReviewRun(steps, usage, enrichment)
+      : dispatch
+        ? evaluateReviewRun(steps, dispatch, enrichment)
         : evaluateRun(steps, usage, enrichment);
+  const lostRecord = runLostRecord(command, run);
+  const results = lostRecord
+    ? evaluated.map((r) =>
+        r.status === "skipped" &&
+        isDispatchProvenStep(steps, r.stepNumber, command)
+          ? { ...r, status: "unmeasured" as const }
+          : r,
+      )
+    : evaluated;
+  const unmeasuredByLoss = lostRecord
+    ? evaluated.filter(
+        (r, i) =>
+          r.status === "skipped" &&
+          results[i].status === "unmeasured" &&
+          steps.find((s) => s.stepNumber === r.stepNumber)?.mandatory,
+      ).length
+    : 0;
+  // A review whose step 7 could not be judged (list at the time not known).
+  const unmeasuredByList =
+    dispatch?.status === "unmeasured" &&
+    steps.find((s) => s.stepNumber === REVIEW_DISPATCH_STEP)?.mandatory
+      ? 1
+      : 0;
+  const notJudgedSteps = unmeasuredByLoss + unmeasuredByList;
   const missingSteps = results
     .filter(
       (r) =>
@@ -710,6 +1520,7 @@ export function buildRunAdherence(
     .map((r) => r.stepNumber);
   return {
     runId: run.id,
+    agentId: run.agentId ?? null,
     itemId: run.itemId,
     contextFingerprint: run.contextFingerprint,
     commandVariant: run.commandVariant ?? null,
@@ -719,8 +1530,15 @@ export function buildRunAdherence(
     durationMs: run.durationMs ?? null,
     contextTokens: run.baselineContextTokens ?? null,
     steps: results,
-    adherent: missingSteps.length === 0,
+    adherent: missingSteps.length === 0 && notJudgedSteps === 0,
     missingSteps,
+    ...(lostRecord ? { lostRecord: true as const } : {}),
+    ...(notJudgedSteps > 0 && missingSteps.length === 0
+      ? { notJudged: true as const }
+      : {}),
+    ...(command === "review" && missingSteps.includes(REVIEW_DISPATCH_STEP)
+      ? { missingReviewerTypes: dispatch?.missing ?? [] }
+      : {}),
   };
 }
 
@@ -882,12 +1700,15 @@ function summarize(
   reviewGuardrails: ReviewGuardrails | undefined,
   command: AdherenceCommand = "dev-task",
 ): AdherenceSeries {
-  const adherentRuns = runs.filter((r) => r.adherent).length;
+  // Runs not judged (a lost record) are neither adherent nor non-adherent:
+  // they stay out of the run counts, but their other steps still count below.
+  const judged = runs.filter((r) => !r.notJudged);
+  const adherentRuns = judged.filter((r) => r.adherent).length;
   return {
     variant,
-    runs: runs.length,
+    runs: judged.length,
     adherentRuns,
-    adherenceRate: runs.length === 0 ? null : adherentRuns / runs.length,
+    adherenceRate: judged.length === 0 ? null : adherentRuns / judged.length,
     outcomes,
     cost,
     effort,
@@ -926,6 +1747,32 @@ function groupBy(
     groups.set(key(r), g);
   }
   return groups;
+}
+
+function postedCommentTable(runs: RunAdherence[]) {
+  const rows: PostedCommentRow[] = runs
+    .filter((r) => r.postedComment)
+    .map((r) => ({
+      runId: r.runId,
+      itemId: r.itemId,
+      agentId: r.agentId ?? null,
+      ...(r.postedComment as PostedCommentScore),
+    }));
+  const flagged = (check: PostedCommentFlag["check"]) =>
+    rows.filter((r) => r.flags.some((f) => f.check === check)).length;
+  return {
+    rows,
+    summary: {
+      runs: rows.length,
+      posted: rows.filter((r) => r.posted).length,
+      adherent: rows.filter((r) => r.adherent === true).length,
+      flagged: {
+        verdict: flagged("verdict"),
+        reviewers: flagged("reviewers"),
+        commentId: flagged("commentId"),
+      },
+    },
+  };
 }
 
 export function buildReport(
@@ -999,9 +1846,10 @@ export function buildReport(
     }
     const known = (vs: (number | null | undefined)[]) =>
       vs.filter((v): v is number => v != null);
+    const judged = rs.filter((r) => !r.notJudged);
     return {
-      runs: rs.length,
-      adherentRuns: rs.filter((r) => r.adherent).length,
+      runs: judged.length,
+      adherentRuns: judged.filter((r) => r.adherent).length,
       patchCycles,
       turns: known(rs.map((r) => r.turns)),
       contextTokens: known(rs.map((r) => r.contextTokens)),
@@ -1017,6 +1865,7 @@ export function buildReport(
       taskBearingRuns: taskBearing.length,
       silentTicks: runs.length - taskBearing.length,
       mixedTasks,
+      notJudgedRuns: taskBearing.filter((r) => r.notJudged).length,
       ...(isPatch || isReview ? { mixedPrs: mixedTasks } : {}),
     },
     runs,
@@ -1063,7 +1912,174 @@ export function buildReport(
         return { commandVariant, ...series };
       }),
     abVerdict: computeAbVerdict(armSample("default"), armSample("alternate")),
+    ...(isReview ? { postedComments: postedCommentTable(runs) } : {}),
+    ...(command === "patch"
+      ? {}
+      : {
+          gate: aggregateGate(
+            taskBearing.map((r) => ({
+              agentId: r.agentId ?? null,
+              phase: r.gatePhase ?? command,
+              outcome: r.gate ?? "unrecorded",
+              verifierRan: r.verifierRan ?? false,
+              reviewerDispatches: r.reviewerDispatches ?? 0,
+            })),
+          ),
+        }),
   };
+}
+
+/** Options of DevTaskAdherenceService.report; omitted = the detailed report. */
+export interface AdherenceReportOptions {
+  /**
+   * Only runs of this account's agents, and every task-store read narrowed to
+   * the account. Omitted = every account, exactly as before.
+   */
+  accountId?: string;
+  /**
+   * Read the task-store facts once for the window (getAdherenceFacts) instead
+   * of per run, so requests stay bounded. Step scoring is unchanged; the
+   * per-run gate and posted-review reads are skipped, so the report carries
+   * no `gate` or `postedComments`.
+   */
+  bulk?: boolean;
+  /**
+   * With `bulk`: the window's facts, already read (DevTaskAdherenceService
+   * .readFacts), instead of reading them again. The summary reads them once
+   * and shares them across its commands. `null` = the read failed.
+   */
+  facts?: BulkFacts | null;
+  /**
+   * Leave out the per-model token breakdown (cost inputs), one fewer
+   * relation read over every run in the window. For callers that reduce the
+   * report to step counts (the summary), which never read cost.
+   */
+  skipCost?: boolean;
+  /**
+   * Detailed report only: an item id (task id or PR record id). The report is
+   * limited to that item's runs and gains `itemRuns`, oldest first, which also
+   * lists did-nothing runs (never counted in a rate). Exempt runs are scored
+   * runs, counted in the rates as before, labelled `exempt` on their row.
+   */
+  itemId?: string;
+  /**
+   * Detailed report only: build `itemRuns` for every run in the window, not
+   * one item's (the metrics CSV export reads it). Ignored when `itemId` is set.
+   */
+  allItemRuns?: boolean;
+}
+
+/** The result of one bulk task-store read for a window. */
+export interface BulkFacts {
+  facts: AdherenceFactsInput;
+  truncated: boolean;
+}
+
+/** Trailing accountId argument for a per-run fetcher; empty when unfiltered. */
+function accountArg(accountId: string | undefined): [] | [string] {
+  return accountId ? [accountId] : [];
+}
+
+/**
+ * Enrichment per itemId built from bulk facts, matching what the per-run
+ * reads would return: the first task / PR record seen for an id (the per-run
+ * PR lookup takes the first row of the same list), a task's checks, and for
+ * patch/review the PR named by the itemId (or by its task).
+ */
+/** Completed passes among a review item's raw rows (lost records excluded). */
+export function reviewPassKeys(rows: CronRunRow[]): ReviewPassKey[] {
+  return rows
+    .filter((r) => !hasLostRecord(r))
+    .map((r) => ({
+      ids: [r.id],
+      startedAt: r.startedAt ?? null,
+      completedAt: r.completedAt ?? null,
+    }));
+}
+
+/** Key of a PR in the bulk gate-event map: the run's PR ref, else its item id. */
+function gateEventKey(
+  itemId: string,
+  enrichment: RunEnrichment | undefined,
+): string {
+  const t = enrichment?.task;
+  return t?.repo && t.pr != null ? `${t.repo}#${t.pr}` : itemId;
+}
+
+/** Gate events of the bulk read grouped by `repo#number`. */
+export function gateEventsByPr(
+  facts: AdherenceFactsInput,
+): Map<string, GateEventRow[]> {
+  const out = new Map<string, GateEventRow[]>();
+  for (const e of facts.gateEvents ?? []) {
+    const key = `${e.repo}#${e.prNumber}`;
+    const list = out.get(key) ?? [];
+    list.push(e);
+    out.set(key, list);
+  }
+  return out;
+}
+
+export function enrichmentsFromFacts(
+  itemIds: Iterable<string>,
+  facts: AdherenceFactsInput,
+  command: AdherenceCommand,
+): Map<string, RunEnrichment | undefined> {
+  const tasks = new Map<string, AdherenceFactsInput["tasks"][number]>();
+  for (const t of facts.tasks) if (!tasks.has(t.id)) tasks.set(t.id, t);
+  const prs = new Map<string, AdherenceFactsInput["prs"][number]>();
+  for (const p of facts.prs) {
+    const key = `${p.repo}#${p.prNumber}`;
+    if (!prs.has(key)) prs.set(key, p);
+  }
+  const checks = new Map<string, { status: string }[]>();
+  for (const c of facts.checks) {
+    if (!c.taskId) continue;
+    const list = checks.get(c.taskId) ?? [];
+    list.push(c);
+    checks.set(c.taskId, list);
+  }
+  const prFor = (repo: string, pr: number) => prs.get(`${repo}#${pr}`) ?? null;
+
+  const out = new Map<string, RunEnrichment | undefined>();
+  for (const itemId of itemIds) {
+    if (command === "dev-task") {
+      const task = tasks.get(itemId);
+      out.set(
+        itemId,
+        task
+          ? {
+              task,
+              checks: checks.get(itemId) ?? [],
+              pr:
+                task.repo && task.pr != null ? prFor(task.repo, task.pr) : null,
+            }
+          : undefined,
+      );
+      continue;
+    }
+    let ref = parsePrRef(itemId);
+    if (!ref) {
+      const t = tasks.get(itemId);
+      if (t?.repo && t.pr != null) ref = { repo: t.repo, pr: t.pr };
+    }
+    out.set(
+      itemId,
+      ref
+        ? {
+            task: {
+              repo: ref.repo,
+              startedAt: null,
+              pr: ref.pr,
+              prCreatedAt: null,
+            },
+            checks: [],
+            pr: prFor(ref.repo, ref.pr),
+          }
+        : undefined,
+    );
+  }
+  return out;
 }
 
 export class DevTaskAdherenceService {
@@ -1081,15 +2097,90 @@ export class DevTaskAdherenceService {
     itemId: string | null,
     cache: Map<string, Promise<RunEnrichment | undefined>>,
     command: AdherenceCommand,
+    accountId: string | undefined,
   ): Promise<RunEnrichment | undefined> {
     if (!itemId) return Promise.resolve(undefined);
     let pending = cache.get(itemId);
     if (!pending) {
       pending =
         command !== "dev-task"
-          ? this.fetchPatchEnrichment(itemId)
-          : this.fetchEnrichment(itemId);
+          ? this.fetchPatchEnrichment(itemId, accountId)
+          : this.fetchEnrichment(itemId, accountId);
       cache.set(itemId, pending);
+    }
+    return pending;
+  }
+
+  /**
+   * Recorded gate outcome for one run; any failure or missing fetcher is
+   * `unrecorded`. Memoised per target like enrichment.
+   */
+  private gateOutcome(
+    command: AdherenceCommand,
+    itemId: string | null,
+    enrichment: RunEnrichment | undefined,
+    cache: Map<string, Promise<ReturnType<typeof latestGateOutcome>>>,
+    accountId: string | undefined,
+  ): Promise<ReturnType<typeof latestGateOutcome>> {
+    const unrecorded = { outcome: "unrecorded" as const };
+    const { getTaskEvents, getPrEvents } = this.fetchers;
+    const target =
+      command === "review"
+        ? { kind: "pr", id: enrichment?.pr?.id, get: getPrEvents }
+        : { kind: "task", id: itemId, get: getTaskEvents };
+    if (command === "patch" || !target.id || !target.get) {
+      return Promise.resolve(unrecorded);
+    }
+    const key = `${target.kind}:${target.id}`;
+    let pending = cache.get(key);
+    if (!pending) {
+      const get = target.get;
+      const id = target.id;
+      pending = (async () => {
+        try {
+          return latestGateOutcome(await get(id, ...accountArg(accountId)));
+        } catch {
+          return unrecorded;
+        }
+      })();
+      cache.set(key, pending);
+    }
+    return pending;
+  }
+
+  /** Configured review types for the run's agent; null on any failure. */
+  private configuredReviewers(
+    command: AdherenceCommand,
+    agentId: string | null | undefined,
+    cache: Map<string, Promise<string | null>>,
+  ): Promise<string | null> {
+    const get = this.fetchers.getReviewSubagentType;
+    if (command !== "review" || !agentId || !get) return Promise.resolve(null);
+    let pending = cache.get(agentId);
+    if (!pending) {
+      pending = get(agentId).catch(() => null);
+      cache.set(agentId, pending);
+    }
+    return pending;
+  }
+
+  /** Recorded review pass for a review run's PR; null on any failure/absence. */
+  private async reviewPass(
+    enrichment: RunEnrichment | undefined,
+    accountId: string | undefined,
+    cache: Map<string, Promise<ReviewPassRecord | null>>,
+  ): Promise<ReviewPassRecord | null> {
+    const get = this.fetchers.getReviewPasses;
+    const prId = enrichment?.pr?.id;
+    if (!get || !prId) return null;
+    let pending = cache.get(prId);
+    if (!pending) {
+      pending = get(prId, ...accountArg(accountId))
+        .then((passes) =>
+          selectReviewPass(passes, enrichment?.pr?.reviewedCommitSha),
+        )
+        .catch(() => null);
+      cache.set(prId, pending);
     }
     return pending;
   }
@@ -1097,17 +2188,19 @@ export class DevTaskAdherenceService {
   /** PR-record enrichment for a patch or review run; undefined on any failure. */
   private async fetchPatchEnrichment(
     itemId: string,
+    accountId: string | undefined,
   ): Promise<RunEnrichment | undefined> {
     const { getTask, getPrByNumber } = this.fetchers;
     if (!getPrByNumber) return undefined;
+    const acct = accountArg(accountId);
     try {
       let ref = parsePrRef(itemId);
       if (!ref && getTask) {
-        const t = await getTask(itemId);
+        const t = await getTask(itemId, ...acct);
         if (t?.repo && t.pr != null) ref = { repo: t.repo, pr: t.pr };
       }
       if (!ref) return undefined;
-      const pr = await getPrByNumber(ref.repo, ref.pr);
+      const pr = await getPrByNumber(ref.repo, ref.pr, ...acct);
       return {
         task: {
           repo: ref.repo,
@@ -1125,18 +2218,20 @@ export class DevTaskAdherenceService {
 
   private async fetchEnrichment(
     itemId: string,
+    accountId: string | undefined,
   ): Promise<RunEnrichment | undefined> {
     const { getTask, getVerificationChecks, getPrByNumber } = this.fetchers;
     if (!getTask) return undefined;
+    const acct = accountArg(accountId);
     try {
-      const task = await getTask(itemId);
+      const task = await getTask(itemId, ...acct);
       if (!task) return undefined;
       const checks = getVerificationChecks
-        ? await getVerificationChecks(itemId)
+        ? await getVerificationChecks(itemId, ...acct)
         : [];
       const pr =
         getPrByNumber && task.repo && task.pr != null
-          ? await getPrByNumber(task.repo, task.pr)
+          ? await getPrByNumber(task.repo, task.pr, ...acct)
           : null;
       return { task, checks, pr };
     } catch {
@@ -1145,71 +2240,180 @@ export class DevTaskAdherenceService {
   }
 
   /**
-   * Report over non-skipped runs of `command`'s phase cron (default
-   * dev-task) with startedAt in [from, to). When `agentId` is given, only that
-   * agent's runs are included; omitted is fleet-wide. For patch the steps come
-   * from patch.json (the service's own `steps` are dev-task's).
+   * Bulk enrichment: one getAdherenceFacts read for the window, mapped per
+   * itemId. No task-bearing runs = no read; a missing fetcher or a failed
+   * read leaves every run unenriched (its task-store steps unmeasured), like
+   * a failed per-run read. `truncated` carries the read's page-cap flag.
    */
-  async report(
-    from?: string,
-    to?: string,
-    agentId?: string,
-    command: AdherenceCommand = "dev-task",
-  ): Promise<DevTaskAdherenceReport> {
-    const steps = COMMAND_STEPS[command] ?? this.steps;
-    const startedAt: { gte?: Date; lt?: Date } = {};
-    if (from) startedAt.gte = new Date(from);
-    if (to) startedAt.lt = new Date(to);
+  private async bulkEnrichments(
+    rows: CronRunRow[],
+    command: AdherenceCommand,
+    from: string | undefined,
+    accountId: string | undefined,
+    preread?: BulkFacts | null,
+  ): Promise<{
+    enrichments: Map<string, RunEnrichment | undefined>;
+    gateEvents: Map<string, GateEventRow[]>;
+    truncated: boolean;
+  }> {
+    const none = {
+      enrichments: new Map<string, RunEnrichment | undefined>(),
+      gateEvents: new Map<string, GateEventRow[]>(),
+      truncated: false,
+    };
+    const itemIds = new Set(rows.flatMap((r) => (r.itemId ? [r.itemId] : [])));
+    if (itemIds.size === 0) return none;
+    const read =
+      preread !== undefined ? preread : await this.readFacts(from, accountId);
+    if (!read) return none;
+    return {
+      enrichments: enrichmentsFromFacts(itemIds, read.facts, command),
+      gateEvents: gateEventsByPr(read.facts),
+      truncated: read.truncated,
+    };
+  }
 
-    const rawRows = await this.prisma.agentCronRun.findMany({
-      where: {
-        skipped: false,
-        phaseCron: { name: PHASE_CRON_NAME[command] },
-        ...(agentId ? { agentId } : {}),
-        ...(from || to ? { startedAt } : {}),
-      },
-      select: {
-        id: true,
-        itemId: true,
-        contextFingerprint: true,
-        commandVariant: true,
-        startedAt: true,
-        completedAt: true,
-        turns: true,
-        baselineContextTokens: true,
-        skillUsage: { select: { kind: true, name: true, invocations: true } },
-        modelBreakdown: {
-          select: {
-            inputTokens: true,
-            outputTokens: true,
-            cacheReadTokens: true,
-            cacheCreationTokens: true,
-            costUsd: true,
-          },
-        },
-      },
-      orderBy: { startedAt: "asc" },
-    });
-    const rows = mergeRunRows(rawRows);
+  /**
+   * One bulk getAdherenceFacts read for the window; null when there is no
+   * fetcher or the read failed (every run is then unenriched, like a failed
+   * per-run read).
+   */
+  async readFacts(
+    from: string | undefined,
+    accountId: string | undefined,
+  ): Promise<BulkFacts | null> {
+    const get = this.fetchers.getAdherenceFacts;
+    if (!get) return null;
+    try {
+      const facts = await get(
+        from ? { since: from } : {},
+        ...accountArg(accountId),
+      );
+      return { facts, truncated: facts.truncated === true };
+    } catch {
+      return null;
+    }
+  }
 
-    // Per-request memo: runs sharing an itemId share one set of lookups.
-    const cache = new Map<string, Promise<RunEnrichment | undefined>>();
-    const enrichments = new Map<string, RunEnrichment | undefined>();
+  /**
+   * Run `itemId` values an item id stands for: itself, plus `repo#N` when it
+   * is a PR record id (review/patch runs are keyed by the PR ref). Account
+   * scoped, so another account's PR record resolves to nothing.
+   */
+  private async candidateItemIds(
+    itemId: string,
+    accountId: string | undefined,
+  ): Promise<string[]> {
+    const get = this.fetchers.getPrById;
+    if (!get) return [itemId];
+    try {
+      const pr = await get(itemId, ...accountArg(accountId));
+      return pr ? [itemId, `${pr.repo}#${pr.prNumber}`] : [itemId];
+    } catch {
+      return [itemId];
+    }
+  }
+
+  /**
+   * Gate and closing-message events of the run's task (dev-task) or PR record
+   * (review, patch; patch rows read only the closing message).
+   */
+  private async gateEvents(
+    command: AdherenceCommand,
+    itemId: string | null,
+    enrichment: RunEnrichment | undefined,
+    accountId: string | undefined,
+  ): Promise<GateEventRow[]> {
+    const { getTaskEvents, getPrEvents } = this.fetchers;
+    const prEvents = command !== "dev-task";
+    const id = prEvents ? enrichment?.pr?.id : itemId;
+    const get = prEvents ? getPrEvents : getTaskEvents;
+    if (!id || !get) return [];
+    try {
+      return await get(id, ...accountArg(accountId));
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Per-item rows, oldest first: one per run, plus the uncounted did-nothing
+   * runs. Unlike the rates, which merge every run of an item, only runs
+   * sharing a sessionId (a stalled run and its resume) merge here; every
+   * other run keeps its own run id, start time, steps, gate match and
+   * reasons, scored on its own skill usage. A step proven by the task or PR
+   * record as a whole cannot be tied to one run, so on an item with several
+   * rows it reads "unmeasured" rather than "skipped". A scored run whose gate
+   * record is exempt is labelled "exempt" but keeps its steps; nothing here
+   * feeds a rate.
+   */
+  private async buildItemRuns(input: {
+    command: AdherenceCommand;
+    steps: RequiredStep[];
+    rawRows: CronRunRow[];
+    enrichments: Map<string, RunEnrichment | undefined>;
+    score: (
+      row: CronRunRow,
+      enrichment: RunEnrichment | undefined,
+      /** The raw rows merged into `row`. */
+      group: CronRunRow[],
+      /** The item's gate events (review scoring). */
+      events: GateEventRow[],
+    ) => Promise<RunAdherence>;
+    skippedRows: {
+      id: string;
+      itemId: string | null;
+      startedAt: Date | null;
+      skipReason: string | null;
+    }[];
+    accountId: string | undefined;
+  }): Promise<ItemRunRow[]> {
+    const { command, steps, rawRows, enrichments, accountId } = input;
+    const titles = new Map(steps.map((s) => [s.stepNumber, s.title]));
+    const groups = groupRunRows(rawRows, sessionKey);
+    const rows = groups.map(mergeRunGroup);
+    const rowsPerItem = new Map<string, number>();
+    for (const r of rows) {
+      if (r.itemId)
+        rowsPerItem.set(r.itemId, (rowsPerItem.get(r.itemId) ?? 0) + 1);
+    }
+    const wholeItemSteps = itemProofSteps(command, steps);
+    // dev-task: rows after an earlier row of the same item that lost its record.
+    const afterLostRecord = rows.map(
+      (r, i) =>
+        command === "dev-task" &&
+        r.itemId != null &&
+        rows
+          .slice(0, i)
+          .some((p) => p.itemId === r.itemId && (p.lostRecordRows ?? 0) > 0),
+    );
+    // Gate events per item, fetched with bounded concurrency: the all-runs
+    // read (allItemRuns) covers the whole window.
+    const eventCache = new Map<string, Promise<GateEventRow[]>>();
+    const events: GateEventRow[][] = new Array(rows.length);
     const runs: RunAdherence[] = new Array(rows.length);
     let next = 0;
     const worker = async () => {
       while (next < rows.length) {
         const i = next++;
-        const row = rows[i];
-        const enrichment = await this.enrich(row.itemId, cache, command);
-        if (row.itemId) enrichments.set(row.itemId, enrichment);
-        runs[i] = buildRunAdherence(
-          steps,
-          row,
-          row.skillUsage,
-          enrichment,
-          command,
-        );
+        const itemId = rows[i].itemId;
+        const enrichment = itemId ? enrichments.get(itemId) : undefined;
+        if (!itemId) {
+          events[i] = await this.gateEvents(
+            command,
+            itemId,
+            enrichment,
+            accountId,
+          );
+        } else {
+          let pending = eventCache.get(itemId);
+          if (!pending) {
+            pending = this.gateEvents(command, itemId, enrichment, accountId);
+            eventCache.set(itemId, pending);
+          }
+          events[i] = await pending;
+        }
+        runs[i] = await input.score(rows[i], enrichment, groups[i], events[i]);
       }
     };
     await Promise.all(
@@ -1218,6 +2422,501 @@ export class DevTaskAdherenceService {
         worker,
       ),
     );
-    return buildReport(steps, runs, enrichments, command, rawRows);
+    const out: { at: number; row: ItemRunRow }[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      const itemId = rows[i].itemId;
+      const mine = groups[i];
+      const first = mine[0]?.startedAt ?? null;
+      const last = mine[mine.length - 1]?.completedAt ?? null;
+      const enrichment = itemId ? enrichments.get(itemId) : undefined;
+      const ids = mine.map((r) => r.id);
+      const match =
+        command === "patch"
+          ? null
+          : matchGateEvent(events[i], {
+              ids,
+              startedAt: first,
+              completedAt: last,
+            });
+      const closing = matchClosingEvent(events[i], ids);
+      const task = enrichment?.task;
+      const exempt = match?.outcome === "exempt";
+      const ref = itemId ? parsePrRef(itemId) : null;
+      const prNumber = enrichment?.task.pr ?? ref?.pr ?? null;
+      const shared = itemId != null && (rowsPerItem.get(itemId) ?? 0) > 1;
+      out.push({
+        at: first?.getTime() ?? 0,
+        row: {
+          runId: runs[i].runId,
+          command,
+          startedAt: first ? first.toISOString() : null,
+          pr:
+            prNumber != null
+              ? {
+                  repo: enrichment?.task.repo ?? ref?.repo ?? null,
+                  number: prNumber,
+                }
+              : null,
+          state: exempt ? "exempt" : "counted",
+          steps: runs[i].steps.map((r) => {
+            const dispatchProven = isDispatchProvenStep(
+              steps,
+              r.stepNumber,
+              command,
+            );
+            // A later dev-task run of an item whose earlier run lost its
+            // record: its missing dispatch may belong to that run.
+            const afterLost = afterLostRecord[i] && dispatchProven;
+            const s =
+              (shared && wholeItemSteps.has(r.stepNumber)) ||
+              (afterLost && r.status === "skipped")
+                ? { ...r, status: "unmeasured" as const }
+                : r;
+            const reasonCtx = (): [StepReasonInput, StoredReasonContext] => [
+              {
+                stepNumber: s.stepNumber,
+                verification: command === "dev-task" && s.stepNumber === "8",
+                dispatchTypes: dispatchTypesForStep(command, s.stepNumber),
+                aliases: STEP_ID_ALIASES[command]?.[s.stepNumber],
+                // Task-level, so only for an item with a single run.
+                docsSkipReason:
+                  command === "dev-task" && s.stepNumber === "8.5" && !shared
+                    ? task?.docsSkipReason
+                    : undefined,
+              },
+              {
+                checks: enrichment?.checks,
+                gate: match,
+                // Patch has no gate record: its stated reasons ride
+                // on the closing-message event.
+                statedReasons:
+                  command === "patch" ? closing?.statedReasons : undefined,
+                blockedReason: enrichment?.task.blockedReason,
+                blockedReasonCode: enrichment?.task.blockedReasonCode,
+              },
+            ];
+            let reason: ReturnType<typeof reasonFields> | undefined;
+            if (s.status === "skipped") {
+              reason = reasonFields(skippedStepReason(...reasonCtx()));
+            } else if (s.status === "unmeasured" && dispatchProven) {
+              if (runs[i].lostRecord) {
+                reason = reasonFields({ reason: REASON_LOST_RECORD });
+              } else if (command === "review") {
+                reason = reasonFields({ reason: REASON_REVIEWER_LIST_UNKNOWN });
+              } else if (afterLost) {
+                // Keep a reason the run itself stated; invent none.
+                const e = skippedStepReason(...reasonCtx());
+                if (e.source === "self-reported") reason = reasonFields(e);
+              }
+            }
+            return {
+              stepNumber: s.stepNumber,
+              title: titles.get(s.stepNumber) ?? "",
+              status: s.status,
+              ...(reason ?? {}),
+            };
+          }),
+          ...(exempt ? reasonFields(exemptRunReason(match?.reason)) : {}),
+          ...(match ? { gateMatch: match.by } : {}),
+          closingMessage: closing?.message ?? REASON_NOT_RECORDED,
+          ...(command === "dev-task"
+            ? {
+                docsSkipReason: task?.docsSkipReason || REASON_NOT_RECORDED,
+                specComplianceResult: task?.specComplianceResult?.length
+                  ? task.specComplianceResult
+                  : REASON_NOT_RECORDED,
+                ciGateResult: task?.ciGateResult || REASON_NOT_RECORDED,
+              }
+            : {}),
+        },
+      });
+    }
+    const lastSkips = new Map<string, string | null>();
+    for (const s of input.skippedRows) {
+      const ref = s.itemId ? parsePrRef(s.itemId) : null;
+      let lastSkip: string | null = null;
+      if (s.itemId && command === "dev-task") {
+        if (!lastSkips.has(s.itemId)) {
+          const e =
+            enrichments.get(s.itemId) ??
+            (await this.fetchEnrichment(s.itemId, accountId));
+          lastSkips.set(s.itemId, e?.task.lastSkipReason ?? null);
+        }
+        lastSkip = lastSkips.get(s.itemId) ?? null;
+      }
+      out.push({
+        at: s.startedAt?.getTime() ?? 0,
+        row: {
+          runId: s.id,
+          command,
+          startedAt: s.startedAt ? s.startedAt.toISOString() : null,
+          pr: ref ? { repo: ref.repo, number: ref.pr } : null,
+          state: "did nothing",
+          steps: [],
+          ...reasonFields(didNothingReason(s.skipReason, lastSkip)),
+        },
+      });
+    }
+    return out.sort((a, b) => a.at - b.at).map((o) => o.row);
   }
+
+  /**
+   * Report over non-skipped runs of `command`'s phase cron (default
+   * dev-task) with startedAt in [from, to). When `agentId` is given, only that
+   * agent's runs are included; omitted is fleet-wide. For patch the steps come
+   * from patch.json (the service's own `steps` are dev-task's). `options`
+   * adds an account filter and bulk enrichment (AdherenceReportOptions);
+   * omitted, the report is the detailed one, unchanged.
+   */
+  async report(
+    from?: string,
+    to?: string,
+    agentId?: string,
+    command?: AdherenceCommand,
+    options: AdherenceReportOptions = {},
+  ): Promise<DevTaskAdherenceReport> {
+    if (command !== undefined || !options.itemId) {
+      return this.reportCommand(from, to, agentId, command, options);
+    }
+    // An item lookup with no `command` lists the item's runs of every
+    // command; the report itself stays the default (dev-task) one.
+    const report = await this.reportCommand(
+      from,
+      to,
+      agentId,
+      undefined,
+      options,
+    );
+    const rest = await Promise.all(
+      (["review", "patch"] as const).map((c) =>
+        this.reportCommand(from, to, agentId, c, options),
+      ),
+    );
+    const at = (r: ItemRunRow) => (r.startedAt ? Date.parse(r.startedAt) : 0);
+    report.itemRuns = [report, ...rest]
+      .flatMap((r) => r.itemRuns ?? [])
+      .sort((a, b) => at(a) - at(b));
+    return report;
+  }
+
+  private async reportCommand(
+    from: string | undefined,
+    to: string | undefined,
+    agentId: string | undefined,
+    commandArg: AdherenceCommand | undefined,
+    options: AdherenceReportOptions,
+  ): Promise<DevTaskAdherenceReport> {
+    const command = commandArg ?? "dev-task";
+    const {
+      accountId,
+      bulk = false,
+      facts,
+      skipCost = false,
+      itemId,
+      allItemRuns = false,
+    } = options;
+    const steps = COMMAND_STEPS[command] ?? this.steps;
+    const itemIds = itemId
+      ? await this.candidateItemIds(itemId, accountId)
+      : undefined;
+    const startedAt: { gte?: Date; lt?: Date } = {};
+    if (from) startedAt.gte = new Date(from);
+    if (to) startedAt.lt = new Date(to);
+
+    const where = (skipped: boolean) => ({
+      skipped,
+      phaseCron: { name: PHASE_CRON_NAME[command] },
+      ...(agentId ? { agentId } : {}),
+      ...(accountId ? { cron: { agent: { accountId } } } : {}),
+      ...(itemIds ? { itemId: { in: itemIds } } : {}),
+      ...(from || to ? { startedAt } : {}),
+    });
+    const rawRows = await this.prisma.agentCronRun.findMany({
+      where: where(false),
+      select: {
+        id: true,
+        agentId: true,
+        itemId: true,
+        sessionId: true,
+        contextFingerprint: true,
+        commandVariant: true,
+        startedAt: true,
+        completedAt: true,
+        turns: true,
+        baselineContextTokens: true,
+        skillUsage: {
+          select: { kind: true, name: true, invocations: true, model: true },
+        },
+        ...(skipCost
+          ? {}
+          : {
+              modelBreakdown: {
+                select: {
+                  inputTokens: true,
+                  outputTokens: true,
+                  cacheReadTokens: true,
+                  cacheCreationTokens: true,
+                  costUsd: true,
+                },
+              },
+            }),
+      },
+      orderBy: { startedAt: "asc" },
+    });
+    const rows = mergeRunRows(rawRows);
+
+    // Per-request memo: runs sharing an itemId share one set of lookups.
+    const cache = new Map<string, Promise<RunEnrichment | undefined>>();
+    const gateCache = new Map<
+      string,
+      Promise<ReturnType<typeof latestGateOutcome>>
+    >();
+    const reviewerCache = new Map<string, Promise<string | null>>();
+    const passCache = new Map<string, Promise<ReviewPassRecord | null>>();
+    const bulkRead = bulk
+      ? await this.bulkEnrichments(rows, command, from, accountId, facts)
+      : undefined;
+    const bulkFacts = bulkRead?.enrichments;
+    const enrichments = new Map<string, RunEnrichment | undefined>();
+    // Review: the completed passes of each item, and its gate events.
+    const passRows = new Map<string, CronRunRow[]>();
+    for (const r of rawRows) {
+      if (!r.itemId) continue;
+      const list = passRows.get(r.itemId) ?? [];
+      list.push(r);
+      passRows.set(r.itemId, list);
+    }
+    const eventsCache = new Map<string, Promise<GateEventRow[]>>();
+    const reviewContext = async (
+      row: CronRunRow,
+      enrichment: RunEnrichment | undefined,
+    ) => {
+      if (command !== "review") return undefined;
+      const group = row.itemId ? (passRows.get(row.itemId) ?? [row]) : [row];
+      let events: GateEventRow[] = [];
+      if (row.itemId && bulkRead) {
+        events =
+          bulkRead.gateEvents.get(gateEventKey(row.itemId, enrichment)) ?? [];
+      } else if (row.itemId && enrichment?.pr?.id) {
+        const key = enrichment.pr.id;
+        let pending = eventsCache.get(key);
+        if (!pending) {
+          pending = this.gateEvents(command, row.itemId, enrichment, accountId);
+          eventsCache.set(key, pending);
+        }
+        events = await pending;
+      }
+      return { passes: reviewPassKeys(group), events };
+    };
+    const runs: RunAdherence[] = new Array(rows.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < rows.length) {
+        const i = next++;
+        const row = rows[i];
+        const enrichment = bulkFacts
+          ? row.itemId
+            ? bulkFacts.get(row.itemId)
+            : undefined
+          : await this.enrich(row.itemId, cache, command, accountId);
+        if (row.itemId) enrichments.set(row.itemId, enrichment);
+        const configured = await this.configuredReviewers(
+          command,
+          row.agentId,
+          reviewerCache,
+        );
+        runs[i] = buildRunAdherence(
+          steps,
+          row,
+          row.skillUsage,
+          enrichment,
+          command,
+          configured,
+          await reviewContext(row, enrichment),
+        );
+        // Bulk mode stops at step scoring: the gate and posted-review reads
+        // are per run, so they are skipped and their sections omitted.
+        if (bulk) continue;
+        if (command === "review") {
+          runs[i].postedComment = scorePostedComment({
+            reviewerTypes: requiredReviewerTypes(configured),
+            usage: row.skillUsage,
+            pass: await this.reviewPass(enrichment, accountId, passCache),
+          });
+        }
+        if (command !== "patch" && row.itemId) {
+          const gate = await this.gateOutcome(
+            command,
+            row.itemId,
+            enrichment,
+            gateCache,
+            accountId,
+          );
+          runs[i].gate = gate.outcome;
+          if (gate.phase) runs[i].gatePhase = gate.phase;
+          runs[i].verifierRan = findingVerifierRan(row.skillUsage);
+          runs[i].reviewerDispatches = reviewerDispatchCount(row.skillUsage);
+        }
+      }
+    };
+    await Promise.all(
+      Array.from(
+        { length: Math.min(ENRICHMENT_CONCURRENCY, rows.length) },
+        worker,
+      ),
+    );
+    const report = buildReport(steps, runs, enrichments, command, rawRows);
+    if (itemIds || allItemRuns) {
+      report.itemRuns = await this.buildItemRuns({
+        command,
+        steps,
+        rawRows,
+        enrichments,
+        score: async (row, enrichment, group, events) =>
+          buildRunAdherence(
+            steps,
+            row,
+            row.skillUsage,
+            enrichment,
+            command,
+            await this.configuredReviewers(command, row.agentId, reviewerCache),
+            command === "review"
+              ? { passes: reviewPassKeys(group), events }
+              : undefined,
+          ),
+        // Did-nothing runs: a separate, uncounted read; never reaches buildReport.
+        skippedRows: await this.prisma.agentCronRun.findMany({
+          where: where(true),
+          select: {
+            id: true,
+            itemId: true,
+            startedAt: true,
+            skipReason: true,
+          },
+          orderBy: { startedAt: "asc" },
+        }),
+        accountId,
+      });
+    }
+    if (!bulk) return report;
+    const { gate: _gate, postedComments: _posted, ...stepsOnly } = report;
+    return bulkRead?.truncated ? { ...stepsOnly, truncated: true } : stepsOnly;
+  }
+}
+
+// ─── Summarised, account-scoped report (metrics-quality-tab 4.5) ─────────────
+
+/** One required step's counts across the judged runs of a command. */
+export interface AdherenceSummaryStep {
+  stepNumber: string;
+  title: string;
+  proofKind: ProofKind;
+  followed: number;
+  skipped: number;
+  unmeasured: number;
+}
+
+export interface AdherenceCommandSummary {
+  command: AdherenceCommand;
+  /** Task-bearing runs judged in the window. */
+  runs: number;
+  /** Runs that followed every measured, mandatory step. */
+  adherentRuns: number;
+  /** Task-bearing runs not judged because a run's record was lost. */
+  notJudgedRuns: number;
+  steps: AdherenceSummaryStep[];
+  /** Set only when the window's task-store facts hit their page cap. */
+  truncated?: true;
+}
+
+export interface AdherenceSummary {
+  from: string | null;
+  to: string | null;
+  /** The account the summary covers; null = every account. */
+  accountId: string | null;
+  commands: AdherenceCommandSummary[];
+  truncated?: true;
+}
+
+/** Commands in the order the summary lists them. */
+const SUMMARY_COMMANDS: readonly AdherenceCommand[] = [
+  "dev-task",
+  "review",
+  "patch",
+];
+
+/**
+ * Collapse one command's (bulk) report to counts: no per-run rows survive.
+ * Silent ticks are not judged. A step a run has no result for counts as
+ * unmeasured.
+ */
+export function buildAdherenceSummary(
+  command: AdherenceCommand,
+  report: Pick<DevTaskAdherenceReport, "runs" | "overall" | "truncated">,
+): AdherenceCommandSummary {
+  const steps = COMMAND_STEPS[command] ?? REQUIRED_STEPS;
+  const judged = report.runs.filter((r) => r.taskBearing);
+  return {
+    command,
+    runs: report.overall.runs,
+    adherentRuns: report.overall.adherentRuns,
+    notJudgedRuns: judged.filter((r) => r.notJudged).length,
+    steps: steps.map((step) => {
+      let followed = 0;
+      let skipped = 0;
+      for (const run of judged) {
+        const status = run.steps.find(
+          (s) => s.stepNumber === step.stepNumber,
+        )?.status;
+        if (status === "ran") followed++;
+        else if (status === "skipped") skipped++;
+      }
+      return {
+        stepNumber: step.stepNumber,
+        title: step.title,
+        proofKind: step.proofKind,
+        followed,
+        skipped,
+        unmeasured: judged.length - followed - skipped,
+      };
+    }),
+    ...(report.truncated ? { truncated: true as const } : {}),
+  };
+}
+
+/**
+ * The summary for a window: each command read in bulk (a bounded number of
+ * task-store requests, whatever the run count), scoped to `accountId` when
+ * given, then reduced to counts.
+ */
+export async function adherenceSummary(
+  service: Pick<DevTaskAdherenceService, "report"> &
+    Partial<Pick<DevTaskAdherenceService, "readFacts">>,
+  window: { from?: string; to?: string; accountId?: string },
+): Promise<AdherenceSummary> {
+  const { from, to, accountId } = window;
+  // The three commands read the same window of task-store facts: read once.
+  const facts = service.readFacts
+    ? await service.readFacts(from, accountId)
+    : undefined;
+  const commands = await Promise.all(
+    SUMMARY_COMMANDS.map(async (command) =>
+      buildAdherenceSummary(
+        command,
+        await service.report(from, to, undefined, command, {
+          ...(accountId ? { accountId } : {}),
+          bulk: true,
+          skipCost: true,
+          ...(facts !== undefined ? { facts } : {}),
+        }),
+      ),
+    ),
+  );
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    accountId: accountId ?? null,
+    commands,
+    ...(commands.some((c) => c.truncated) ? { truncated: true as const } : {}),
+  };
 }

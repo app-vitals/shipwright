@@ -1,0 +1,13 @@
+{
+  "passes": [
+    {
+      "passKey": "commit:abc1234",
+      "githubReviewId": "701",
+      "findings": [
+        { "position": 0, "posted": true, "commentId": "801" },
+        { "position": 1, "posted": false, "commentId": null }
+      ]
+    },
+    { "passKey": "commit:def5678", "githubReviewId": null, "findings": [] }
+  ]
+}

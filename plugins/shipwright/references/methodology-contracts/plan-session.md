@@ -127,15 +127,18 @@ A single JSON object:
   - `description` — what to build, not how; carries the injected `## Human steps` section for
     HITL-flagged tasks (see `hitl` below). Maps to `Task.description` (`String?`).
   - `acceptanceCriteria` — 2-5 specific, testable bullets, always including at least one test
-    decision bullet (layers affected, tests added, tests retired and why). Maps to
-    `Task.acceptanceCriteria` (`String[]`).
+    decision bullet (layers affected, tests added, tests retired and why). A task whose output
+    asserts sufficiency, equivalence or safe removal must also carry an acceptance criterion
+    naming the verification (the call-set enumeration or an equivalent check) and the evidence to
+    record in the PR. Maps to `Task.acceptanceCriteria` (`String[]`).
   - `layer` — one of `API | Frontend | Database | Shared | Background | CLI`. Maps to
     `Task.layer` (`String?`).
   - `branch` — `feat/{id-lowered-dashes}-{first-3-words-kebab}`, or a shared branch name for
     bundled tasks. Maps to `Task.branch` (`String?`).
   - `dependencies` — task ids (from this session or from `openCrossSessionTasks`) that must
     complete before this task is ready; empty array if none. Maps to `Task.dependencies`
-    (`String[]`).
+    (`String[]`). A docs task that makes a sufficiency, equivalence or safe-removal claim must
+    depend on the task that widens or verifies it.
   - `status` — always `"pending"` for newly-decomposed tasks; the caller/executor owns every
     later transition. Maps to `Task.status` (`TaskStatus`, required by the bulk endpoint).
   - `hitl` — `true` for a Type-A HITL task (see reference implementation Step 5.5), `false`
@@ -170,6 +173,17 @@ A single JSON object:
   there is no `taskId` to PATCH and no automated escape hatch to trigger — an interactive
   subagent instead keeps iterating with the human as the reference implementation's Step 4/5
   "iterate until approved" loop does.
+
+## Sufficiency claims
+
+When a spec or task claims that a narrower credential, scope or permission is sufficient, or that
+a caller or route can be removed, the decomposition must first build an enumerated, verified call
+set: enumerate the consumer's full call set by grepping its client code for every path it requests
+(citing `file:line` for each), then check each call against the real handler gate and any
+middleware allowlist — never against route descriptions or docs, which can lag the code. The
+enumeration table (path, `file:line`, handler gate, allowlist result) goes into `planMarkdown`.
+This changes only the obligations on the decomposition; the output shape and Schema Validation
+are unchanged.
 
 ## Scope
 

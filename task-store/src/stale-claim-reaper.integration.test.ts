@@ -55,6 +55,7 @@ describeOrSkip("StaleClaimReaper Task reaping (integration)", () => {
   it("(TCS-1.3) reaps a stale in_progress task and writes the expected TaskEvent rows", async () => {
     const staleTask = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "stale-in-progress-task",
         status: "in_progress",
         claimedBy: "agent-stale",
@@ -66,6 +67,7 @@ describeOrSkip("StaleClaimReaper Task reaping (integration)", () => {
 
     const freshTask = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "fresh-in-progress-task",
         status: "in_progress",
         claimedBy: "agent-fresh",
@@ -167,6 +169,7 @@ describeOrSkip("StaleClaimReaper Task reaping (integration)", () => {
   it("(TCS-1.3) reaps 0 tasks and writes 0 TaskEvent rows when nothing is stale", async () => {
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "fresh-task",
         status: "in_progress",
         claimedBy: "agent-fresh",
@@ -186,6 +189,7 @@ describeOrSkip("StaleClaimReaper Task reaping (integration)", () => {
   it("(SRB-1.1) three consecutive stale-claim reaps of the same task auto-block it", async () => {
     const task = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "repeatedly-stale-task",
         status: "in_progress",
         claimedBy: "agent-stale",
@@ -246,6 +250,7 @@ describeOrSkip("StaleClaimReaper Task reaping (integration)", () => {
   it("alternating reaps and no-progress dispatch skips share one streak and auto-block at 3", async () => {
     const task = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "alternating-no-progress-task",
         status: "in_progress",
         claimedBy: "agent-stale",
@@ -312,6 +317,7 @@ describeOrSkip("StaleClaimReaper PR reaping (integration)", () => {
     await prisma.pullRequest.createMany({
       data: [
         {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 2001,
           reviewState: "pending",
@@ -321,6 +327,7 @@ describeOrSkip("StaleClaimReaper PR reaping (integration)", () => {
           heartbeatAt: STALE,
         },
         {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 2002,
           reviewState: "in_progress",
@@ -330,6 +337,7 @@ describeOrSkip("StaleClaimReaper PR reaping (integration)", () => {
           heartbeatAt: STALE,
         },
         {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 2003,
           reviewState: "posted",
@@ -339,6 +347,7 @@ describeOrSkip("StaleClaimReaper PR reaping (integration)", () => {
           heartbeatAt: STALE,
         },
         {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 2004,
           reviewState: "approved",
@@ -348,6 +357,7 @@ describeOrSkip("StaleClaimReaper PR reaping (integration)", () => {
           heartbeatAt: STALE,
         },
         {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 2005,
           reviewState: "in_progress",

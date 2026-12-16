@@ -20,9 +20,11 @@ wire shape, not review policy or grading logic.
 - **PR metadata** — `title`, `author`, `headRefName` (the PR's head branch), `baseRefName`
   (the PR's base branch), `headRefOid` (the head commit SHA). Also included alongside these:
   the PR `number`.
-- **`diff`** — the full diff against the base branch (e.g. `git diff "origin/$base"...HEAD`).
-- **Changed files** — the list of files touched by the diff.
-- **CLAUDE.md content** — the contents of the root CLAUDE.md plus any directory-scoped
+- **`diffPath`** — path to a file holding the full diff against the base branch (e.g. `git diff "origin/$base"...HEAD`),
+  written by `scripts/build-review-inputs.ts`. The caller passes the path, never the pasted diff; the subagent reads the
+  file first and stops with an error result if it is missing.
+- **`filesPath`** — path to a file listing the files touched by the diff, one per line.
+- **`claudeMdPath`** — path to a file with the CLAUDE.md content: the contents of the root CLAUDE.md plus any directory-scoped
   CLAUDE.md files that live in directories containing changed files. Each should be
   identifiable (e.g. labeled by its directory) so the subagent knows which directory each
   block governs.
@@ -139,9 +141,17 @@ reviewers:
   count used only as a `max_findings` cap tie-break. `priorFindingsStatus[]` is merged
   conservatively: a prior finding is `resolved` only if every reporting reviewer attests it.
   Thresholds (`min_confidence`, `max_findings`) are applied after the merge, not per reviewer.
+- **Model** — each reviewer runs on the model resolved in `references/review/step7-dispatch.md`: the entry's own
+  `model` when it names one (an explicit `haiku` is honored), otherwise `TASK_MODEL` raised to `sonnet` when it is
+  `haiku`, otherwise `sonnet`. The contract itself does not depend on the model.
 - **Verifier** — when more than one reviewer's response was merged, the caller runs the fixed
   built-in `shipwright:finding-verifier`, which can only drop findings it cannot substantiate
   against the diff. It is not configurable (no phase key) and its failure is non-fatal.
+
+- **Attribution** — the caller tracks which reviewers reported each finding and adds a roster
+  block (a `Reviewers:` line, then one line per reviewer) and a source line (`Reported by: ...`) to the posted review and the
+  review file. These apply only to multi-reviewer reviews; a single-reviewer review is
+  unchanged, and the output shape above is unchanged.
 
 A compliant reviewer needs no awareness of any of this; the merged result conforms to the
 output shape above. See `commands/review.md` Step 7 for the full procedure.

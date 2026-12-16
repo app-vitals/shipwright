@@ -234,6 +234,10 @@ false positives to suppress), **skip suppression** and go straight to marking th
      --label shipwright
    ```
 
+   Right after it opens, record the PR's commit total as `commitsAtOpen`: `gh api repos/{org}/{repo}/pulls/{N} --jq .commits`, then
+   ensure the row exists (hitl never reaches `pr_open`) with `POST /prs/census` body
+   `[{"repo":"{org}/{repo}","prNumber":{N},"state":"open"}]`, take the id from `.prs[0].id` on its response, then `PATCH /prs/{id}` `{"commitsAtOpen":COUNT}`. A failed write prints `⚠ commitsAtOpen not recorded` and never blocks.
+
 5. Then proceed to mark the task done as normal (below).
 
 **If the human declines suppression** (still deciding, or all findings were rotated rather

@@ -1,3 +1,4 @@
+import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
 /**
  * task-store/src/routes/sessions.write-scope.integration.test.ts
  *
@@ -117,21 +118,17 @@ describeOrSkip("PATCH /sessions/:slug write scope (integration)", () => {
       where: { accountId_slug: { accountId, slug } },
     });
 
-  it("agent with every task repo in scope can patch; archivedBy records the agent", async () => {
+  it("agent with every task repo in scope can patch", async () => {
     await seed("s", { taskRepos: [{ repo: "org/a" }, { repo: "org/b" }] });
     const res = await patch(
       appFor("agent-1", ["org/a", "org/b", "org/c"]),
       "s",
-      {
-        title: "renamed",
-        archived: true,
-      },
+      { homeRepo: "org/a" },
     );
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { title: string; archivedBy: string };
-    expect(body.title).toBe("renamed");
-    expect(body.archivedBy).toBe("agent-1");
-    expect((await row("s"))?.archivedBy).toBe("agent-1");
+    const body = (await res.json()) as { homeRepo: string };
+    expect(body.homeRepo).toBe("org/a");
+    expect((await row("s"))?.homeRepo).toBe("org/a");
   });
 
   it("document repos (home and target) count toward the session's repos", async () => {
@@ -140,13 +137,13 @@ describeOrSkip("PATCH /sessions/:slug write scope (integration)", () => {
       docRepo: { repo: "org/docs", repos: ["org/a"] },
     });
     const partial = await patch(appFor("agent-1", ["org/a"]), "s", {
-      title: "x",
+      homeRepo: "org/x",
     });
     expect(partial.status).toBe(403);
-    expect((await row("s"))?.title).toBeNull();
+    expect((await row("s"))?.homeRepo).toBeNull();
 
     const full = await patch(appFor("agent-1", ["org/a", "org/docs"]), "s", {
-      title: "x",
+      homeRepo: "org/x",
     });
     expect(full.status).toBe(200);
   });
@@ -154,10 +151,10 @@ describeOrSkip("PATCH /sessions/:slug write scope (integration)", () => {
   it("visible but only partly in scope is 403 and writes nothing", async () => {
     await seed("s", { taskRepos: [{ repo: "org/a" }, { repo: "org/b" }] });
     const res = await patch(appFor("agent-1", ["org/a"]), "s", {
-      archived: true,
+      homeRepo: "org/a",
     });
     expect(res.status).toBe(403);
-    expect((await row("s"))?.archivedAt).toBeNull();
+    expect((await row("s"))?.homeRepo).toBeNull();
   });
 
   it("applies to owner and homeRepo too", async () => {
@@ -181,16 +178,16 @@ describeOrSkip("PATCH /sessions/:slug write scope (integration)", () => {
     });
     const app = appFor(null, null);
     const res = await patch(app, "s", {
-      title: "kept",
+      homeRepo: "org/kept",
       repos: ["org/ghost", "org/secret"],
     });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { title: string; repos: string[] };
-    expect(body.title).toBe("kept");
+    const body = (await res.json()) as { homeRepo: string; repos: string[] };
+    expect(body.homeRepo).toBe("org/kept");
     expect(body.repos).toEqual(["org/a"]);
     expect(body.repos).not.toContain("org/ghost");
 
-    const got = await sessions.get("s");
+    const got = await sessions.get("s", undefined, DEFAULT_ACCOUNT_ID);
     expect(got?.repos).toEqual(["org/a"]);
     expect(got?.documents.map((d) => d.repo)).toEqual(["org/docs"]);
 
@@ -203,13 +200,15 @@ describeOrSkip("PATCH /sessions/:slug write scope (integration)", () => {
 
   it("a session the agent cannot see is 404, not 403 (no existence leak)", async () => {
     await seed("s", { taskRepos: [{ repo: "org/other" }] });
-    const res = await patch(appFor("agent-1", ["org/a"]), "s", { title: "x" });
+    const res = await patch(appFor("agent-1", ["org/a"]), "s", {
+      homeRepo: "org/x",
+    });
     expect(res.status).toBe(404);
     const missing = await patch(appFor("agent-1", ["org/a"]), "nope", {
-      title: "x",
+      homeRepo: "org/x",
     });
     expect(missing.status).toBe(404);
-    expect((await row("s"))?.title).toBeNull();
+    expect((await row("s"))?.homeRepo).toBeNull();
   });
 
   it("a session in another account is 404 for an agent, and untouched", async () => {
@@ -217,9 +216,11 @@ describeOrSkip("PATCH /sessions/:slug write scope (integration)", () => {
       accountId: "acct-b",
       taskRepos: [{ repo: "org/a" }],
     });
-    const res = await patch(appFor("agent-1", ["org/a"]), "s", { title: "x" });
+    const res = await patch(appFor("agent-1", ["org/a"]), "s", {
+      homeRepo: "org/x",
+    });
     expect(res.status).toBe(404);
-    expect((await row("s", "acct-b"))?.title).toBeNull();
+    expect((await row("s", "acct-b"))?.homeRepo).toBeNull();
   });
 
   it("an agent's client-supplied ?accountId= cannot reach another account", async () => {
@@ -227,20 +228,22 @@ describeOrSkip("PATCH /sessions/:slug write scope (integration)", () => {
     const res = await patch(
       appFor("agent-1", ["org/a"]),
       "s",
-      { title: "x" },
+      { homeRepo: "org/x" },
       "?accountId=acct-b",
     );
     expect(res.status).toBe(404);
-    expect((await row("s", "acct-b"))?.title).toBeNull();
+    expect((await row("s", "acct-b"))?.homeRepo).toBeNull();
   });
 
   it("same slug in two accounts: only the caller's account row changes", async () => {
     await seed("s", { accountId: "default", taskRepos: [{ repo: "org/a" }] });
     await seed("s", { accountId: "acct-b", taskRepos: [{ repo: "org/a" }] });
-    const res = await patch(appFor("agent-1", ["org/a"]), "s", { title: "x" });
+    const res = await patch(appFor("agent-1", ["org/a"]), "s", {
+      homeRepo: "org/x",
+    });
     expect(res.status).toBe(200);
-    expect((await row("s"))?.title).toBe("x");
-    expect((await row("s", "acct-b"))?.title).toBeNull();
+    expect((await row("s"))?.homeRepo).toBe("org/x");
+    expect((await row("s", "acct-b"))?.homeRepo).toBeNull();
   });
 
   it("a visible zero-repo session is 403 for an agent", async () => {
@@ -248,6 +251,7 @@ describeOrSkip("PATCH /sessions/:slug write scope (integration)", () => {
     await prisma.session.create({ data: { slug: "s", accountId: "default" } });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "t0",
         title: "t",
         status: "pending",
@@ -256,26 +260,29 @@ describeOrSkip("PATCH /sessions/:slug write scope (integration)", () => {
         assignee: "agent-1",
       },
     });
-    const res = await patch(appFor("agent-1", ["org/a"]), "s", { title: "x" });
+    const res = await patch(appFor("agent-1", ["org/a"]), "s", {
+      homeRepo: "org/x",
+    });
     expect(res.status).toBe(403);
-    expect((await row("s"))?.title).toBeNull();
+    expect((await row("s"))?.homeRepo).toBeNull();
   });
 
   it("an assignee-visible session with an out-of-scope repo is 403", async () => {
     await seed("s", { taskRepos: [{ repo: "org/z", assignee: "agent-1" }] });
-    const res = await patch(appFor("agent-1", []), "s", { title: "x" });
+    const res = await patch(appFor("agent-1", []), "s", { homeRepo: "org/x" });
     expect(res.status).toBe(403);
   });
 
-  it("admin is unrestricted, including zero-repo sessions; archivedBy is 'admin'", async () => {
+  it("admin is unrestricted, including zero-repo sessions", async () => {
     await seed("s", { taskRepos: [{ repo: "org/a" }, { repo: "org/b" }] });
     await seed("empty");
-    const res = await patch(appFor(null, null), "s", { archived: true });
+    const res = await patch(appFor(null, null), "s", {
+      homeRepo: "org/a",
+    });
     expect(res.status).toBe(200);
-    expect(((await res.json()) as { archivedBy: string }).archivedBy).toBe(
-      "admin",
-    );
-    const empty = await patch(appFor(null, null), "empty", { title: "e" });
+    const empty = await patch(appFor(null, null), "empty", {
+      homeRepo: "org/e",
+    });
     expect(empty.status).toBe(200);
   });
 
@@ -284,15 +291,15 @@ describeOrSkip("PATCH /sessions/:slug write scope (integration)", () => {
     const res = await patch(
       appFor(null, null),
       "s",
-      { title: "x" },
+      { homeRepo: "org/x" },
       "?accountId=acct-b",
     );
     expect(res.status).toBe(200);
-    expect((await row("s", "acct-b"))?.title).toBe("x");
+    expect((await row("s", "acct-b"))?.homeRepo).toBe("org/x");
     // multi-account-3.2: with no ?accountId= the admin addresses the only
     // account holding the slug (previously the default account → 404).
-    const noQuery = await patch(appFor(null, null), "s", { title: "y" });
+    const noQuery = await patch(appFor(null, null), "s", { homeRepo: "org/y" });
     expect(noQuery.status).toBe(200);
-    expect((await row("s", "acct-b"))?.title).toBe("y");
+    expect((await row("s", "acct-b"))?.homeRepo).toBe("org/y");
   });
 });

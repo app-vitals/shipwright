@@ -664,6 +664,68 @@ describe("PullRequestService.list({ blocked: true }) / isPrBlocked()", () => {
     expect(result.prs.map((p) => p.id)).toEqual(["pr-1"]);
   });
 
+  /** Two tasks sharing PR 7 on `branch`; `first` is the older (non-owner). */
+  function sharedPrDouble(branch: string, first: string, second: string) {
+    return makeBlockedListPrismaDouble(
+      [
+        {
+          id: "pr-1",
+          repo: REPO,
+          prNumber: 7,
+          blocked: false,
+        } as Partial<PullRequest>,
+      ],
+      [
+        {
+          repo: REPO,
+          pr: 7,
+          status: first,
+          branch,
+          createdAt: new Date("2026-07-01T00:00:00Z"),
+        },
+        {
+          repo: REPO,
+          pr: 7,
+          status: second,
+          branch,
+          createdAt: new Date("2026-07-02T00:00:00Z"),
+        },
+      ] as unknown as BlockedJoinTask[],
+    );
+  }
+  const unbundledRel = (repo?: string | null, branch?: string | null) =>
+    repo === REPO && branch === "rel";
+
+  test("list({ blocked: true }) on an unbundled branch looks only at the owning task, not every task sharing the PR", async () => {
+    const svc = new PullRequestService(
+      sharedPrDouble("rel", "blocked", "pr_open") as never,
+      clock,
+      unbundledRel,
+    );
+    const result = await svc.list({ blocked: true });
+    expect(result.prs).toHaveLength(0);
+  });
+
+  test("list({ blocked: true }) on an unbundled branch still blocks when the owning task is blocked", async () => {
+    const svc = new PullRequestService(
+      sharedPrDouble("rel", "pr_open", "blocked") as never,
+      clock,
+      unbundledRel,
+    );
+    const result = await svc.list({ blocked: true });
+    expect(result.prs.map((p) => p.id)).toEqual(["pr-1"]);
+  });
+
+  test("list({ blocked: true }) keeps the every-task rollup for a branch that is not listed", async () => {
+    const svc = new PullRequestService(
+      sharedPrDouble("feat/x", "blocked", "pr_open") as never,
+      clock,
+      unbundledRel,
+    );
+    const result = await svc.list({ blocked: true });
+    expect(result.prs.map((p) => p.id)).toEqual(["pr-1"]);
+  });
+
   test("list({ blocked: true }) does not match a same-numbered task in a different repo", async () => {
     const prisma = makeBlockedListPrismaDouble(
       [
@@ -879,6 +941,63 @@ describe("PullRequestService.recordSkip()", () => {
     expect(result.skipCount).toBe(3);
     expect(result.blocked).toBe(true);
   });
+
+  test("recordSkip(id, reason) stores lastSkipReason and keeps the plain increment", async () => {
+    const prisma = makeRecordSkipPrismaDouble(1);
+    const svc = new PullRequestService(prisma as never, clock);
+
+    const result = await svc.recordSkip("pr-1", "no-progress");
+
+    expect(prisma._updateCalls).toHaveLength(1);
+    const { data } = prisma._updateCalls[0];
+    expect(data.skipCount).toEqual({ increment: 1 });
+    expect(data.lastSkipReason).toBe("no-progress");
+    expect(result.skipCount).toBe(2);
+  });
+
+  test("recordSkip() without a reason stores lastSkipReason null", async () => {
+    const prisma = makeRecordSkipPrismaDouble(0);
+    const svc = new PullRequestService(prisma as never, clock);
+
+    await svc.recordSkip("pr-1");
+
+    expect(prisma._updateCalls[0].data.lastSkipReason).toBeNull();
+  });
+
+  test("a differing reason does not reset the streak (plain increment, not reason-aware)", async () => {
+    const prisma = makeRecordSkipPrismaDouble(2);
+    const svc = new PullRequestService(prisma as never, clock);
+
+    const result = await svc.recordSkip("pr-1", "other-reason");
+
+    expect(result.skipCount).toBe(3);
+    expect(result.blocked).toBe(true);
+  });
+
+  test("auto-block text names the reason when one is given", async () => {
+    const prisma = makeRecordSkipPrismaDouble(2);
+    const svc = new PullRequestService(prisma as never, clock);
+
+    const result = await svc.recordSkip("pr-1", "skip_spin:no-progress");
+
+    expect(result.blockedReason).toBe(
+      "Auto-blocked after 3 consecutive skips: skip_spin:no-progress",
+    );
+    expect(prisma._updateCalls[1].data.lastAutoBlockReason).toBe(
+      result.blockedReason,
+    );
+  });
+
+  test("auto-block text keeps the existing wording without a reason", async () => {
+    const prisma = makeRecordSkipPrismaDouble(2);
+    const svc = new PullRequestService(prisma as never, clock);
+
+    const result = await svc.recordSkip("pr-1");
+
+    expect(result.blockedReason).toBe(
+      "Auto-blocked after 3 consecutive skips (dispatched but found nothing to do)",
+    );
+  });
 });
 
 describe("PullRequestService.resetSkip()", () => {
@@ -901,6 +1020,7 @@ describe("PullRequestService.resetSkip()", () => {
     const { data } = prisma._updateCalls[0];
     expect(data.skipCount).toBe(0);
     expect(data.lastSkippedAt).toBeNull();
+    expect(data.lastSkipReason).toBeNull();
     expect(data.blocked).toBe(false);
     expect(data.blockedReason).toBeNull();
     expect(result.blocked).toBe(false);
@@ -2000,12 +2120,18 @@ describe("PullRequestService.stampOrigin() (POM-1.1)", () => {
     const prisma = makeOriginPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    const record = await svc.stampOrigin("org/repo", 42, {
-      origin: "shipwright",
-      authorLogin: "octocat",
-      headRef: "feat/x",
-      title: "Add X",
-    });
+    const record = await svc.stampOrigin(
+      "org/repo",
+      42,
+      {
+        origin: "shipwright",
+        authorLogin: "octocat",
+        headRef: "feat/x",
+        title: "Add X",
+      },
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
 
     expect(record.origin).toBe("shipwright" as never);
     expect(prisma._createCalls).toHaveLength(1);
@@ -2030,9 +2156,15 @@ describe("PullRequestService.stampOrigin() (POM-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const record = await svc.stampOrigin("org/repo", 42, {
-      origin: "shipwright",
-    });
+    const record = await svc.stampOrigin(
+      "org/repo",
+      42,
+      {
+        origin: "shipwright",
+      },
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
 
     // No other field was supplied, and origin is blocked by first-write-wins
     // — the update payload is empty, so no write happens at all (a pure
@@ -2050,9 +2182,15 @@ describe("PullRequestService.stampOrigin() (POM-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const record = await svc.stampOrigin("org/repo", 42, {
-      origin: "ci",
-    });
+    const record = await svc.stampOrigin(
+      "org/repo",
+      42,
+      {
+        origin: "ci",
+      },
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
 
     expect(record.origin).toBe("ci" as never);
     expect(prisma._updateCalls[0].data.origin).toBe("ci");
@@ -2072,7 +2210,13 @@ describe("PullRequestService.stampOrigin() (POM-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.stampOrigin("org/repo", 42, { authorLogin: "new-login" });
+    await svc.stampOrigin(
+      "org/repo",
+      42,
+      { authorLogin: "new-login" },
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
 
     const { data } = prisma._updateCalls[0];
     expect(data.authorLogin).toBe("new-login");
@@ -2095,7 +2239,13 @@ describe("PullRequestService.stampOrigin() (POM-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.stampOrigin("org/repo", 42, { authorLogin: null });
+    await svc.stampOrigin(
+      "org/repo",
+      42,
+      { authorLogin: null },
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
 
     expect(prisma._rows.get("default|org/repo#42")?.authorLogin).toBeNull();
   });
@@ -2113,7 +2263,13 @@ describe("PullRequestService.stampOrigin() (POM-1.1)", () => {
       return originalTransaction(fn as never);
     };
 
-    await svc.stampOrigin("org/repo", 7, { origin: "unknown" }, txSpy as never);
+    await svc.stampOrigin(
+      "org/repo",
+      7,
+      { origin: "unknown" },
+      txSpy as never,
+      DEFAULT_ACCOUNT_ID,
+    );
 
     expect(transactionCalls).toBe(0);
     expect(prisma._rows.get("default|org/repo#7")?.origin).toBe(
@@ -2130,16 +2286,19 @@ describe("PullRequestService.census() (POM-1.1)", () => {
     const prisma = makeOriginPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    const [record] = await svc.census([
-      {
-        repo: "org/repo",
-        prNumber: 100,
-        origin: "ci",
-        authorLogin: "renovate[bot]",
-        state: "merged",
-        mergedAt: "2026-01-05T00:00:00.000Z",
-      },
-    ]);
+    const [record] = await svc.census(
+      [
+        {
+          repo: "org/repo",
+          prNumber: 100,
+          origin: "ci",
+          authorLogin: "renovate[bot]",
+          state: "merged",
+          mergedAt: "2026-01-05T00:00:00.000Z",
+        },
+      ],
+      DEFAULT_ACCOUNT_ID,
+    );
 
     expect(record.origin).toBe("ci" as never);
     const created = prisma._createCalls[0];
@@ -2172,18 +2331,21 @@ describe("PullRequestService.census() (POM-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const [record] = await svc.census([
-      {
-        repo: "org/repo",
-        prNumber: 42,
-        authorLogin: "new-login",
-        headRef: "feat/y",
-        title: "New title",
-        state: "merged",
-        mergedAt: "2026-02-01T00:00:00.000Z",
-        prCreatedAt: "2026-01-01T00:00:00.000Z",
-      },
-    ]);
+    const [record] = await svc.census(
+      [
+        {
+          repo: "org/repo",
+          prNumber: 42,
+          authorLogin: "new-login",
+          headRef: "feat/y",
+          title: "New title",
+          state: "merged",
+          mergedAt: "2026-02-01T00:00:00.000Z",
+          prCreatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+      DEFAULT_ACCOUNT_ID,
+    );
 
     expect(record.authorLogin).toBe("new-login");
     expect(record.headRef).toBe("feat/y");
@@ -2214,7 +2376,9 @@ describe("PullRequestService.census() (POM-1.1)", () => {
       prNumber: i + 1,
     }));
 
-    await expect(svc.census(entries)).rejects.toThrow(BadRequestError);
+    await expect(svc.census(entries, DEFAULT_ACCOUNT_ID)).rejects.toThrow(
+      BadRequestError,
+    );
     expect(prisma._createCalls).toHaveLength(0);
   });
 
@@ -2222,10 +2386,13 @@ describe("PullRequestService.census() (POM-1.1)", () => {
     const prisma = makeOriginPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    const records = await svc.census([
-      { repo: "org/repo", prNumber: 1, origin: "human" },
-      { repo: "org/repo", prNumber: 2, origin: "ci" },
-    ]);
+    const records = await svc.census(
+      [
+        { repo: "org/repo", prNumber: 1, origin: "human" },
+        { repo: "org/repo", prNumber: 2, origin: "ci" },
+      ],
+      DEFAULT_ACCOUNT_ID,
+    );
 
     expect(records).toHaveLength(2);
     expect(prisma._rows.get("default|org/repo#1")?.origin).toBe(
@@ -2243,17 +2410,20 @@ describe("PullRequestService.census() commit-count fields (CPP-1.1)", () => {
     const prisma = makeOriginPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    const [record] = await svc.census([
-      {
-        repo: "org/repo",
-        prNumber: 100,
-        commitCount: 12,
-        commitsDocsRefresh: 1,
-        commitsReviewPatch: 3,
-        commitsCiFix: 2,
-        commitsImplementation: 6,
-      },
-    ]);
+    const [record] = await svc.census(
+      [
+        {
+          repo: "org/repo",
+          prNumber: 100,
+          commitCount: 12,
+          commitsDocsRefresh: 1,
+          commitsReviewPatch: 3,
+          commitsCiFix: 2,
+          commitsImplementation: 6,
+        },
+      ],
+      DEFAULT_ACCOUNT_ID,
+    );
 
     const created = prisma._createCalls[0];
     expect(created.commitCount).toBe(12);
@@ -2283,17 +2453,20 @@ describe("PullRequestService.census() commit-count fields (CPP-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const [record] = await svc.census([
-      {
-        repo: "org/repo",
-        prNumber: 42,
-        commitCount: 20,
-        commitsDocsRefresh: 2,
-        commitsReviewPatch: 5,
-        commitsCiFix: 4,
-        commitsImplementation: 9,
-      },
-    ]);
+    const [record] = await svc.census(
+      [
+        {
+          repo: "org/repo",
+          prNumber: 42,
+          commitCount: 20,
+          commitsDocsRefresh: 2,
+          commitsReviewPatch: 5,
+          commitsCiFix: 4,
+          commitsImplementation: 9,
+        },
+      ],
+      DEFAULT_ACCOUNT_ID,
+    );
 
     expect(record.commitCount).toBe(20 as never);
     expect(record.commitsDocsRefresh).toBe(2 as never);
@@ -2320,13 +2493,16 @@ describe("PullRequestService.census() commit-count fields (CPP-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const [record] = await svc.census([
-      {
-        repo: "org/repo",
-        prNumber: 42,
-        authorLogin: "new-login",
-      },
-    ]);
+    const [record] = await svc.census(
+      [
+        {
+          repo: "org/repo",
+          prNumber: 42,
+          authorLogin: "new-login",
+        },
+      ],
+      DEFAULT_ACCOUNT_ID,
+    );
 
     const { data } = prisma._updateCalls[0];
     expect(data.commitCount).toBeUndefined();
@@ -2365,7 +2541,7 @@ describe("PullRequestService.getCensusCursor() (POM-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const cursor = await svc.getCensusCursor("org/repo");
+    const cursor = await svc.getCensusCursor("org/repo", DEFAULT_ACCOUNT_ID);
 
     expect(cursor).toBe("2026-03-01T00:00:00.000Z");
   });
@@ -2382,7 +2558,7 @@ describe("PullRequestService.getCensusCursor() (POM-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const cursor = await svc.getCensusCursor("org/repo");
+    const cursor = await svc.getCensusCursor("org/repo", DEFAULT_ACCOUNT_ID);
 
     expect(cursor).toBeNull();
   });
@@ -2691,6 +2867,10 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
       "octocat",
       "feat/x",
       "Add X",
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
 
     expect(status).toBe(201);
@@ -2712,6 +2892,12 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
       "review",
       undefined,
       "github-actions[bot]",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
 
     expect(record.origin).toBe("shipwright" as never);
@@ -2726,6 +2912,15 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
       7,
       "sha1",
       "agent-a",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
 
     expect(status).toBe(201);
@@ -2764,6 +2959,10 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
       "github-actions[bot]",
       "new-ref",
       "new title",
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
 
     expect(status).toBe(200);
@@ -2793,6 +2992,9 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
       "renovate/some-branch",
       "Bump some dependency",
       true,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
 
     expect(record.origin).toBe("dependency_bot" as never);
@@ -2815,6 +3017,7 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
       undefined,
       undefined,
       true,
+      DEFAULT_ACCOUNT_ID,
     );
 
     expect(record.origin).toBe("shipwright" as never);
@@ -2836,6 +3039,8 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
       "Add X",
       undefined,
       true,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
 
     expect(record.origin).toBe("ci" as never);
@@ -2900,6 +3105,7 @@ describe("PullRequestService.unblock() (UBL-1.2)", () => {
       blockedHeadSha: null,
       skipCount: 0,
       lastSkippedAt: null,
+      lastSkipReason: null,
       consecutiveCiFailureCount: 0,
       lastCiFailureSignature: null,
     });
@@ -2928,6 +3134,84 @@ describe("PullRequestService.unblock() (UBL-1.2)", () => {
 
     await expect(svc.unblock("pr-1")).rejects.toBeInstanceOf(ConflictError);
     expect(prisma._eventCalls).toHaveLength(0);
+  });
+
+  describe("with a linked-task unblocker (symmetric unblock)", () => {
+    function makeUnblocker(tasks: unknown[]) {
+      const calls: unknown[] = [];
+      let afterCommit = 0;
+      return {
+        calls,
+        afterCommitCount: () => afterCommit,
+        unblocker: {
+          txOptions: { timeout: 1234 },
+          unblockLinkedTasksInTx: (_tx: unknown, key: unknown) => {
+            calls.push(key);
+            return Promise.resolve({
+              tasks,
+              afterCommit: async () => {
+                afterCommit++;
+              },
+            });
+          },
+        },
+      };
+    }
+
+    test("passes the PR key to the unblocker and runs its after-commit hook", async () => {
+      const prisma = makeUnblockDouble({
+        ...blockedPr,
+        repo: "org/repo",
+        prNumber: 7,
+        accountId: "acct",
+      });
+      const svc = new PullRequestService(prisma as never, clock);
+      const { unblocker, calls, afterCommitCount } = makeUnblocker([{}]);
+      svc.setLinkedTaskUnblocker(unblocker as never);
+
+      const result = await svc.unblock("pr-1");
+
+      expect(result.blocked).toBe(false);
+      expect(calls).toEqual([
+        { repo: "org/repo", prNumber: 7, accountId: "acct" },
+      ]);
+      expect(afterCommitCount()).toBe(1);
+    });
+
+    test("an unblocked PR with a blocked linked task succeeds without touching the PR row", async () => {
+      const prisma = makeUnblockDouble({
+        id: "pr-1",
+        blocked: false,
+        repo: "org/repo",
+        prNumber: 7,
+        accountId: "acct",
+      });
+      const svc = new PullRequestService(prisma as never, clock);
+      const { unblocker, afterCommitCount } = makeUnblocker([{}, {}]);
+      svc.setLinkedTaskUnblocker(unblocker as never);
+
+      const result = await svc.unblock("pr-1");
+
+      expect(result.id).toBe("pr-1");
+      expect(prisma._updateManyCalls).toHaveLength(0);
+      expect(afterCommitCount()).toBe(1);
+    });
+
+    test("is a ConflictError when neither the PR nor any linked task is blocked", async () => {
+      const prisma = makeUnblockDouble({
+        id: "pr-1",
+        blocked: false,
+        repo: "org/repo",
+        prNumber: 7,
+        accountId: "acct",
+      });
+      const svc = new PullRequestService(prisma as never, clock);
+      const { unblocker, afterCommitCount } = makeUnblocker([]);
+      svc.setLinkedTaskUnblocker(unblocker as never);
+
+      await expect(svc.unblock("pr-1")).rejects.toBeInstanceOf(ConflictError);
+      expect(afterCommitCount()).toBe(0);
+    });
   });
 
   test("throws NotFoundError when the PR is missing", async () => {

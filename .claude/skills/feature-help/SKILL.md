@@ -5,7 +5,7 @@ description: >-
   its tooltip, its entry on the docs site, or its narrated reel. Triggers on "add a tooltip",
   "write the docs entry for this cron", "make a reel", "sizzle reel for", "bring this up to the
   tooltip standard", "feature help", "review this reel", or any edit under `site/reels/`,
-  `site/public/reels/`, `admin/src/coding/loop-cron-docs.ts`, `admin/src/coding/system-cron-docs.ts`, an area overview
+  `site/public/reels/`, `admin/src/coding/loop-cron-docs.ts`, `plugins/shipwright/scripts/system-cron-text.ts`, an area overview
   in `admin/src/coding/help-catalogue.ts` or `admin-console-glossary.mdx`, or the cron reference
   sections of `site/src/content/docs/cron-jobs.mdx` and `system-crons.mdx`.
   It holds the four-part standard, the exact procedure and commands, the tone and brand rules,
@@ -34,7 +34,7 @@ feature's page.
 
 | Kind | Tooltip catalogue | Docs entry | Entry format |
 |---|---|---|---|
-| **Cron** (agent cron or per-repo system cron) | `loop-cron-docs.ts` or `system-cron-docs.ts` | its `<h3 id>` on `cron-jobs.mdx` or `<h2 id>` on `system-crons.mdx` | Schedule, Produces, Outcomes, turning it off, Extending it, Learn more |
+| **Cron** (agent cron or per-repo system cron) | `loop-cron-docs.ts` or `system-cron-text.ts` | its `<h3 id>` on `cron-jobs.mdx` or `<h2 id>` on `system-crons.mdx` | Schedule, Produces, Outcomes, turning it off, Extending it, Learn more |
 | **Console area** (a page or card of the admin console) | `help-catalogue.ts` | an overview `<h3 id>` at the top of the area's group on `admin-console-glossary.mdx` | see [references/console-area.md](references/console-area.md) |
 
 The procedure below is written for crons. For a console area, read
@@ -56,7 +56,7 @@ says where the header tooltip goes.
    Before any later push, confirm the pull request is still open (`gh pr view <n> --json state`);
    a push to a merged branch is silently lost.
 2. **Tooltip.** Add or adjust the catalogue entry (`loop-cron-docs.ts` for an agent cron,
-   `system-cron-docs.ts` for a per-repo system cron). Say what it does and what turning it off does.
+   `system-cron-text.ts` for a per-repo system cron). Say what it does and what turning it off does.
 3. **Docs entry.** In the feature's section (`<h3 id>` on `cron-jobs.mdx`, `<h2 id>` on
    `system-crons.mdx`), make the first paragraph the tooltip verbatim, then the labelled parts in
    the table above. Add `<Reel name="<id>" title="..." length="3 to 4 min" />` directly after the

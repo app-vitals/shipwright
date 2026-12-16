@@ -221,7 +221,7 @@ const SETUPS: Record<string, Setup> = {
     readCursor: (calls) => (calls[0] as { cursor?: string }).cursor,
   },
   "GET /system-crons/:id/triggers": {
-    path: "/system-crons/c-1/triggers",
+    path: "/system-crons/c-1/triggers?accountId=acct-1",
     key: "triggers",
     build: (calls, nextCursor) =>
       app({
@@ -229,7 +229,7 @@ const SETUPS: Record<string, Setup> = {
           async recentTriggers(
             _id: string,
             _limit: number,
-            _acct: string | null,
+            _acct: string,
             cursor?: string,
           ) {
             calls.push({ cursor });

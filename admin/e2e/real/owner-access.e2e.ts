@@ -128,25 +128,24 @@ test("writes against other-account items are refused and change nothing", async 
   expect(JSON.stringify(await sessions.json())).not.toContain("hijacked");
 });
 
-test("Settings shows the owner's items and refuses the platform-admin ones", async ({
+test("Settings shows the owner's items (incl. GitHub Enterprise, 5.16.0+) and refuses the platform-admin ones", async ({
   context,
 }) => {
   for (const url of [
-    "/admin/settings/notifications",
+    "/admin/settings/preferences",
     "/admin/settings/templates",
     "/admin/settings/slack-config-token",
     "/admin/account",
+    "/admin/settings/system-crons",
+    // Owners configure their own account's Apps since agent 5.16.0.
+    "/admin/settings/github-enterprise",
   ]) {
     const res = await context.request.get(`${ADMIN_URL}${url}`, {
       maxRedirects: 0,
     });
     expect(res.status(), url).toBe(200);
   }
-  for (const url of [
-    "/admin/settings/system-crons",
-    "/admin/settings/github-enterprise",
-    "/admin/accounts",
-  ]) {
+  for (const url of ["/admin/accounts"]) {
     const res = await context.request.get(`${ADMIN_URL}${url}`, {
       maxRedirects: 0,
     });

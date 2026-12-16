@@ -11,7 +11,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { type PrismaClient, createPrismaClient } from "./prisma-client.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 
@@ -42,6 +43,7 @@ describeOrSkip("PrFinding model (integration)", () => {
   it("round-trips a PrFinding row end to end, including the FK relation to PullRequest", async () => {
     const pr = await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 4200,
       },
@@ -70,16 +72,18 @@ describeOrSkip("PrFinding model (integration)", () => {
     expect(read.ref).toBe("src/foo.ts:42");
     expect(read.disposition).toBe("resolved");
     expect(read.source).toBe("review");
-    expect(read.evidence).toBe(
-      "Fixed the null check in the follow-up commit.",
-    );
+    expect(read.evidence).toBe("Fixed the null check in the follow-up commit.");
     expect(read.at).toBe(at);
     expect(read.createdAt).toBeInstanceOf(Date);
   });
 
   it("accepts all disposition and source enum values", async () => {
     const pr = await prisma.pullRequest.create({
-      data: { repo: "app-vitals/shipwright", prNumber: 4201 },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 4201,
+      },
     });
 
     const dispositions = ["resolved", "superseded", "rejected"] as const;
@@ -105,7 +109,11 @@ describeOrSkip("PrFinding model (integration)", () => {
 
   it("supports multiple findings per PR, queryable by (prRecordId, ref)", async () => {
     const pr = await prisma.pullRequest.create({
-      data: { repo: "app-vitals/shipwright", prNumber: 4202 },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 4202,
+      },
     });
 
     await prisma.prFinding.create({
@@ -143,7 +151,11 @@ describeOrSkip("PrFinding model (integration)", () => {
 
   it("supports querying by (prRecordId, source)", async () => {
     const pr = await prisma.pullRequest.create({
-      data: { repo: "app-vitals/shipwright", prNumber: 4203 },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 4203,
+      },
     });
 
     await prisma.prFinding.create({
@@ -182,7 +194,11 @@ describeOrSkip("PrFinding model (integration)", () => {
 
   it("allows concurrent inserts for the same PR without a read-modify-write race", async () => {
     const pr = await prisma.pullRequest.create({
-      data: { repo: "app-vitals/shipwright", prNumber: 4204 },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 4204,
+      },
     });
 
     const results = await Promise.all(
@@ -210,7 +226,11 @@ describeOrSkip("PrFinding model (integration)", () => {
 
   it("enforces the PullRequest FK — findings must be deleted before their parent PR", async () => {
     const pr = await prisma.pullRequest.create({
-      data: { repo: "app-vitals/shipwright", prNumber: 4205 },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 4205,
+      },
     });
 
     await prisma.prFinding.create({

@@ -1,7 +1,9 @@
 name: Install Playwright browser
 description: >-
-  Refreshes the apt indexes, then installs a Playwright browser with its OS
-  dependencies, retrying up to 3 times. Works around intermittent runner
+  Drops any apt source pointing at packages.microsoft.com (nothing here needs
+  it, and its 403s break apt-get update), refreshes the apt indexes, then
+  installs a Playwright browser with its OS dependencies, retrying up to 3
+  times. Works around intermittent runner
   failures where the Playwright `install --with-deps` hits "E: Unable to locate
   package" because the Ubuntu archive indexes were not fetched. Only run
   steps, so no third-party actions to pin.
@@ -21,6 +23,18 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Drop Microsoft apt source
+      shell: bash
+      run: |
+        set -uo pipefail
+        # Remove deb822/list files that point at packages.microsoft.com. Nothing
+        # here needs that source, and its 403s fail apt-get update. Must stay
+        # before the apt-get update below. Never fails when none exist.
+        { grep -l -r -Z 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null || true; } \
+          | xargs -r -0 -t sudo rm -f
+        if [ -f /etc/apt/sources.list ]; then
+          sudo sed -i '/packages\.microsoft\.com/d' /etc/apt/sources.list
+        fi
     - name: Install Playwright ${{ inputs.browser }}
       shell: bash
       working-directory: ${{ inputs.working-directory }}

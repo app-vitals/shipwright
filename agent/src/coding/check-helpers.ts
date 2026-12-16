@@ -23,12 +23,17 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { resolveWorkspacePath } from "@app-vitals/agent-runtime/workspace-paths";
 import { canonicalLogin } from "../../../plugins/shipwright/scripts/login-identity.ts";
 import {
   type AllowSelfReviewRef,
   allowSelfReviewRef,
 } from "./allow-self-review-ref.ts";
 import type { PrReviewData } from "./check-patch.ts";
+import {
+  type ReviewOnRequestRef,
+  reviewOnRequestRef,
+} from "./review-on-request-ref.ts";
 import { highestPriority } from "./work-selector.ts";
 
 // ─── Task types ───────────────────────────────────────────────────────────────
@@ -280,6 +285,17 @@ export async function readAllowSelfReview(
   return configRef.hasSynced() ? configRef.get() : false;
 }
 
+/**
+ * Read the `reviewOnRequest` policy field: whether being listed as a
+ * requested reviewer lets a PR bypass the self-review and author-allowlist
+ * exclusions. Defaults to `true` until the ref has synced.
+ */
+export async function readReviewOnRequest(
+  configRef: ReviewOnRequestRef = reviewOnRequestRef,
+): Promise<boolean> {
+  return configRef.hasSynced() ? configRef.get() : true;
+}
+
 // ─── Repos resolution ────────────────────────────────────────────────────────
 
 export function resolveAllRepos(workspacePath: string): string[] {
@@ -468,11 +484,19 @@ const BODY_SECRET_PATTERNS: readonly {
  * Exported for direct unit testing; callers should prefer `query()`.
  */
 export function redactBodySnippet(body: string): string {
-  let redacted = body.slice(0, BODY_SCAN_LIMIT);
+  return scrubSecrets(body.slice(0, BODY_SCAN_LIMIT)).slice(
+    0,
+    BODY_SNIPPET_LIMIT,
+  );
+}
+
+/** Masks secret-shaped material (BODY_SECRET_PATTERNS) in `text`; no truncation. */
+export function scrubSecrets(text: string): string {
+  let redacted = text;
   for (const { re, replacement } of BODY_SECRET_PATTERNS) {
     redacted = redacted.replace(re, replacement);
   }
-  return redacted.slice(0, BODY_SNIPPET_LIMIT);
+  return redacted;
 }
 
 /**
@@ -567,6 +591,22 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
     reason: string,
     blockedHeadSha?: string,
   ): Promise<void>;
+  /**
+   * review-dispatch-gate-3.4 — records a required-dispatch gate outcome
+   * (POST /prs/{id}/gate for `pr`, POST /tasks/{id}/gate for `task`). Throws
+   * on a non-ok status; the gate recorder swallows and logs it.
+   */
+  recordGate(kind: "pr" | "task", id: string, body: object): Promise<unknown>;
+  /**
+   * adherence-reasons-5.3 — records a run's closing message as one event
+   * (POST /prs/{id}/closing-message for `pr`, /tasks/{id}/closing-message for
+   * `task`). Throws on a non-ok status; the recorder swallows and logs it.
+   */
+  recordClosingMessage(
+    kind: "pr" | "task",
+    id: string,
+    body: object,
+  ): Promise<unknown>;
 } {
   const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
   const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
@@ -688,6 +728,34 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
       if (!res.ok)
         throw new Error(`task-store POST /prs/${id}/heartbeat → ${res.status}`);
     },
+    async recordGate(
+      kind: "pr" | "task",
+      id: string,
+      body: object,
+    ): Promise<unknown> {
+      const path = `${kind === "pr" ? "prs" : "tasks"}/${id}/gate`;
+      const res = await doFetch(`${baseUrl}/${path}`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(`task-store POST /${path} → ${res.status}`);
+      return res.json().catch(() => null);
+    },
+    async recordClosingMessage(
+      kind: "pr" | "task",
+      id: string,
+      body: object,
+    ): Promise<unknown> {
+      const path = `${kind === "pr" ? "prs" : "tasks"}/${id}/closing-message`;
+      const res = await doFetch(`${baseUrl}/${path}`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(`task-store POST /${path} → ${res.status}`);
+      return res.json().catch(() => null);
+    },
     async releasePr(id: string): Promise<void> {
       const res = await doFetch(`${baseUrl}/prs/${id}/release`, {
         method: "POST",
@@ -766,10 +834,11 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
         itemType === "task"
           ? `${baseUrl}/tasks/${id}/skip`
           : `${baseUrl}/prs/${id}/skip`;
-      // reason is forwarded regardless of itemType — the task-store's PR
-      // skip route (unlike /tasks/:id/skip, SRB-1.1) declares no body
-      // schema, so an extra `reason` field is simply ignored there, not
-      // rejected.
+      // reason is forwarded regardless of itemType. Both skip routes accept
+      // an optional `{reason}` body: /tasks/:id/skip uses it for its
+      // reason-aware streak (SRB-1.1); /prs/:id/skip stores it as
+      // lastSkipReason and names it in the auto-block text (the PR streak
+      // stays a plain increment).
       await postFireAndForget(url, reason === undefined ? {} : { reason });
     },
     async blockPr(
@@ -1220,12 +1289,23 @@ const INCOMPLETE_BUNDLE_STATUSES: ReadonlySet<TaskStatus> = new Set([
  */
 export function createBundleCompleteQuery(opts?: {
   fetchFn?: FetchFn;
-}): (branch: string, repo: string) => Promise<boolean> {
+  /** Override for the `.shipwright/branches.json` lookup (tests). */
+  isUnbundled?: UnbundledBranchLookup;
+  /** Workspace root for the default lookup (tests); defaults to resolveWorkspacePath(). */
+  workspacePath?: string;
+}): (branch: string, repo: string, prNumber?: number) => Promise<boolean> {
   const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
   const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
   const doFetch: FetchFn = opts?.fetchFn ?? fetch;
 
-  return async (branch: string, repo: string): Promise<boolean> => {
+  const isUnbundled =
+    opts?.isUnbundled ?? defaultUnbundledLookup(opts?.workspacePath);
+
+  return async (
+    branch: string,
+    repo: string,
+    prNumber?: number,
+  ): Promise<boolean> => {
     if (!taskStoreUrl || !taskStoreToken) {
       throw new Error(
         "SHIPWRIGHT_TASK_STORE_URL/SHIPWRIGHT_TASK_STORE_TOKEN not configured",
@@ -1257,9 +1337,56 @@ export function createBundleCompleteQuery(opts?: {
         `Unexpected task-store response format: ${JSON.stringify(data)}`,
       );
     }
-    return !tasks.some((task) => INCOMPLETE_BUNDLE_STATUSES.has(task.status));
+    // An unbundled branch serializes tasks with one PR each: only the task
+    // that owns this PR gates it, not its siblings.
+    const gating =
+      prNumber !== undefined && isUnbundled(repo, branch)
+        ? tasks.filter((task) => task.pr === prNumber)
+        : tasks;
+    return !gating.some((task) => INCOMPLETE_BUNDLE_STATUSES.has(task.status));
   };
 }
+
+/** True when `branch` of `repo` is listed under `unbundled` in `.shipwright/branches.json`. */
+export type UnbundledBranchLookup = (repo: string, branch: string) => boolean;
+
+/**
+ * Reads `<workspace>/repos/<slug>/.shipwright/branches.json` (`{"unbundled": [...]}`).
+ * The plugin names no branch: it only reads the config. A missing, empty or
+ * malformed file means nothing is unbundled (today's gate).
+ */
+export function readUnbundledBranches(
+  workspacePath: string,
+  repo: string,
+): ReadonlySet<string> {
+  const slug = repo.split("/").pop() ?? "";
+  if (!slug) return new Set();
+  try {
+    const data: unknown = JSON.parse(
+      readFileSync(
+        join(workspacePath, "repos", slug, ".shipwright", "branches.json"),
+        "utf8",
+      ),
+    );
+    const list = (data as { unbundled?: unknown } | null)?.unbundled;
+    if (
+      !Array.isArray(list) ||
+      !list.every((e) => typeof e === "string" && e !== "")
+    ) {
+      return new Set();
+    }
+    return new Set(list as string[]);
+  } catch {
+    return new Set();
+  }
+}
+
+const defaultUnbundledLookup =
+  (workspacePath?: string): UnbundledBranchLookup =>
+  (repo, branch) =>
+    readUnbundledBranches(workspacePath ?? resolveWorkspacePath(), repo).has(
+      branch,
+    );
 
 // ─── Repo-tolerant candidate collection ───────────────────────────────────────
 

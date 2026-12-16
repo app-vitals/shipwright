@@ -18,19 +18,35 @@ let computeFleetWeightedAvgCommits;
 let buildCoverageTrend;
 let fmtCoverageDelta;
 let buildAdminTasksHref;
+let buildOutcomeSegments;
+let buildNoCoverageLine;
+let buildSpeedRow;
 let fmtAsOfMeta;
 let resolveTheme;
 let nextTheme;
-let fmtReadinessHeadline;
-let sortFailingChecks;
-let fmtFailingCheck;
 let buildReadinessRows;
-let buildReadinessTrend;
+let deriveCronStatus;
+let filterReadinessBlockers;
+let buildLevelPopoverContent;
+let readinessWindowDays;
 let normalizeAccountId;
 let buildQuery;
+let buildExportHref;
 let buildCoreUrls;
 let buildSectionPath;
+let buildQualityTrendSeries;
+let buildReviewerRows;
+let buildPerfectPrFigures;
+let buildPerfectPrTrend;
+let fmtStageNumber;
 let accountSearch;
+let bootAccount;
+let fmtPlanRate;
+let buildAdherenceModel;
+let buildPlanOutcomeRows;
+let buildPlanRows;
+let fmtEditedShare;
+let METRIC_REGISTRY;
 
 beforeAll(async () => {
   await import("./app.js");
@@ -43,19 +59,35 @@ beforeAll(async () => {
     buildCoverageTrend,
     fmtCoverageDelta,
     buildAdminTasksHref,
+    buildOutcomeSegments,
+    buildNoCoverageLine,
+    buildSpeedRow,
     fmtAsOfMeta,
     resolveTheme,
     nextTheme,
-    fmtReadinessHeadline,
-    sortFailingChecks,
-    fmtFailingCheck,
     buildReadinessRows,
-    buildReadinessTrend,
+    deriveCronStatus,
+    filterReadinessBlockers,
+    buildLevelPopoverContent,
+    readinessWindowDays,
     normalizeAccountId,
     buildQuery,
+    buildExportHref,
     buildCoreUrls,
     buildSectionPath,
+    buildQualityTrendSeries,
+    buildReviewerRows,
+    buildPerfectPrFigures,
+    buildPerfectPrTrend,
+    fmtStageNumber,
     accountSearch,
+    bootAccount,
+    fmtPlanRate,
+    buildAdherenceModel,
+    buildPlanOutcomeRows,
+    buildPlanRows,
+    fmtEditedShare,
+    METRIC_REGISTRY,
   } = globalThis.__dashboardAppTestExports);
 });
 
@@ -191,7 +223,7 @@ describe("fetchConcurrent", () => {
     const errors = [];
     const entries = [
       {
-        url: "/queue",
+        url: "/features",
         parse: (r) => r.json(),
         onError: (err) => {
           errors.push(err);
@@ -588,118 +620,184 @@ describe("nextTheme", () => {
   });
 });
 
-describe("readiness formatters (RDY-5.1)", () => {
-  test("fmtReadinessHeadline renders the percentage and repo count", () => {
-    expect(
-      fmtReadinessHeadline({ percentAtOrAboveFloor: 50, repoCount: 2 }),
-    ).toEqual({
-      headline: "50% of repos at Level 3+",
-      count: "2 repos",
-    });
-    expect(
-      fmtReadinessHeadline({ percentAtOrAboveFloor: 33.3, repoCount: 1 }),
-    ).toEqual({
-      headline: "33.3% of repos at Level 3+",
-      count: "1 repo",
-    });
+describe("readiness by repo rows and statuses (RDY-15.3)", () => {
+  const ADMIN = { adminBase: "http://admin.test", isAdmin: true };
+  const MEMBER = { adminBase: "http://admin.test", isAdmin: false };
+  const cron = (over = {}) => ({
+    cron: "docs-freshness",
+    level: 2,
+    levelChange: 0,
+    cronOff: null,
+    failingAtNextLevel: false,
+    openTasks: 0,
+    waitingTasks: 0,
+    session: "docs-freshness-org-repo",
+    ...over,
+  });
+  const repo = (over = {}) => ({
+    repo: "org/repo",
+    level: 2,
+    stale: false,
+    levelChange: 0,
+    anyOwnerRunning: true,
+    crons: [cron()],
+    ...over,
   });
 
-  test("fmtReadinessHeadline handles no fresh repos", () => {
-    expect(
-      fmtReadinessHeadline({ percentAtOrAboveFloor: null, repoCount: 0 }),
-    ).toEqual({
-      headline: "No up-to-date repos scored",
-      count: "0 repos",
-    });
+  test("passing links to the docs for the next level", () => {
+    const s = deriveCronStatus(cron(), ADMIN);
+    expect(s.status).toBe("passing");
+    expect(s.label).toBe("Passing");
+    expect(s.href).toBe(
+      "https://shipwrightharness.com/docs/system-crons/#docs-freshness-level-3",
+    );
   });
 
-  test("sortFailingChecks orders lowest level first, then by id, without mutating", () => {
-    const checks = [
-      { id: "b", level: 3, owner: "x", ownerRunning: true },
-      { id: "z", level: 2, owner: "x", ownerRunning: true },
-      { id: "a", level: 3, owner: "x", ownerRunning: true },
-    ];
-    expect(sortFailingChecks(checks).map((c) => c.id)).toEqual(["z", "a", "b"]);
-    expect(checks.map((c) => c.id)).toEqual(["b", "z", "a"]);
+  test("passing at Level 5 links to the Level 5 docs", () => {
+    const s = deriveCronStatus(cron({ level: 5 }), ADMIN);
+    expect(s.href).toEndWith("#docs-freshness-level-5");
   });
 
-  test("fmtFailingCheck names the owner cron, or '<owner> not running'", () => {
-    expect(
-      fmtFailingCheck({
-        id: "lockfile",
-        level: 2,
-        owner: "test-readiness",
-        ownerRunning: true,
-      }),
-    ).toEqual({
-      id: "lockfile",
-      level: 2,
-      ownerText: "test-readiness",
-      noOwner: false,
-    });
-    expect(
-      fmtFailingCheck({
-        id: "preview-env",
-        level: 3,
-        owner: "environments-scan",
-        ownerRunning: false,
-      }),
-    ).toEqual({
-      id: "preview-env",
-      level: 3,
-      ownerText: "environments-scan not running",
-      noOwner: true,
-    });
+  test("in progress links to the cron's session for the repo", () => {
+    const s = deriveCronStatus(
+      cron({ failingAtNextLevel: true, openTasks: 2 }),
+      ADMIN,
+    );
+    expect(s.status).toBe("in-progress");
+    expect(s.label).toBe("In progress");
+    expect(s.href).toBe(
+      "http://admin.test/admin/sessions/docs-freshness-org-repo",
+    );
   });
 
-  test("buildReadinessRows maps repos to level plus sorted failing checks and stale flag", () => {
-    const rows = buildReadinessRows([
-      {
-        repo: "org/beta",
-        level: 2,
-        stale: true,
-        failingChecks: [
-          {
-            id: "preview-env",
-            level: 3,
-            owner: "environments-scan",
-            ownerRunning: false,
-          },
-          {
-            id: "lockfile",
-            level: 2,
-            owner: "test-readiness",
-            ownerRunning: true,
-          },
-        ],
-      },
+  test("waiting on you wins over in progress and links to the session", () => {
+    const s = deriveCronStatus(
+      cron({ failingAtNextLevel: true, openTasks: 2, waitingTasks: 1 }),
+      ADMIN,
+    );
+    expect(s.status).toBe("waiting");
+    expect(s.label).toBe("Waiting on you");
+    expect(s.href).toBe(
+      "http://admin.test/admin/sessions/docs-freshness-org-repo",
+    );
+  });
+
+  test("not started links to the docs for the failing level", () => {
+    const s = deriveCronStatus(cron({ failingAtNextLevel: true }), ADMIN);
+    expect(s.status).toBe("not-started");
+    expect(s.label).toBe("Not started");
+    expect(s.href).toEndWith("#docs-freshness-level-3");
+  });
+
+  test("cron off, disabled: admin gets an Enable link to the cron", () => {
+    const s = deriveCronStatus(cron({ cronOff: "disabled" }), ADMIN);
+    expect(s.status).toBe("cron-off");
+    expect(s.label).toBe("Enable docs-freshness");
+    expect(s.href).toBe(
+      "http://admin.test/admin/settings/system-crons?cron=docs-freshness",
+    );
+  });
+
+  test("cron off, out of scope: admin gets an Add this repo link", () => {
+    const s = deriveCronStatus(cron({ cronOff: "out_of_scope" }), ADMIN);
+    expect(s.label).toBe("Add this repo to docs-freshness");
+    expect(s.href).toEndWith("?cron=docs-freshness");
+  });
+
+  test("cron off for a member is text only", () => {
+    const s = deriveCronStatus(cron({ cronOff: "disabled" }), MEMBER);
+    expect(s.label).toBe(
+      "docs-freshness is not enabled for this repo; ask an admin",
+    );
+    expect(s.href).toBeNull();
+  });
+
+  test("cron off with no admin base is text only", () => {
+    const s = deriveCronStatus(cron({ cronOff: "disabled" }), {
+      adminBase: "",
+      isAdmin: true,
+    });
+    expect(s.label).toBe("Enable docs-freshness");
+    expect(s.href).toBeNull();
+  });
+
+  test("window days follow the page range, defaulting to 30", () => {
+    expect(readinessWindowDays("today")).toBe(1);
+    expect(readinessWindowDays("7d")).toBe(7);
+    expect(readinessWindowDays("30d")).toBe(30);
+    expect(readinessWindowDays("90d")).toBe(90);
+    expect(readinessWindowDays({ from: "a", to: "b" })).toBe(30);
+  });
+
+  test("rows sort highest level first, ties by repo", () => {
+    const rows = buildReadinessRows(
+      [
+        repo({ repo: "org/b", level: 2 }),
+        repo({ repo: "org/c", level: 4 }),
+        repo({ repo: "org/a", level: 2 }),
+      ],
+      ADMIN,
+    );
+    expect(rows.map((r) => r.repo)).toEqual(["org/c", "org/a", "org/b"]);
+  });
+
+  test("a repo with no owning cron enabled is not listed", () => {
+    const rows = buildReadinessRows(
+      [repo({ anyOwnerRunning: false }), repo({ repo: "org/ok" })],
+      ADMIN,
+    );
+    expect(rows.map((r) => r.repo)).toEqual(["org/ok"]);
+  });
+
+  test("a Level 0 repo in scope is listed with an empty bar", () => {
+    const [row] = buildReadinessRows([repo({ level: 0 })], ADMIN);
+    expect(row.level).toBe(0);
+    expect(row.barPct).toBe(0);
+  });
+
+  test("bar fills on a fixed 0 to 5 scale", () => {
+    const rows = buildReadinessRows(
+      [repo({ level: 5 }), repo({ repo: "org/x", level: 2 })],
+      ADMIN,
+    );
+    expect(rows.map((r) => r.barPct)).toEqual([100, 40]);
+  });
+
+  test("arrow reflects the level change; none when unknown", () => {
+    const arrows = [3, -1, 0, null].map(
+      (levelChange) =>
+        buildReadinessRows([repo({ levelChange })], ADMIN)[0].arrow,
+    );
+    expect(arrows).toEqual([
+      { dir: "up", text: "+3" },
+      { dir: "down", text: "-1" },
+      { dir: "flat", text: "0" },
+      null,
     ]);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].repo).toBe("org/beta");
-    expect(rows[0].level).toBe(2);
-    expect(rows[0].stale).toBe(true);
-    expect(rows[0].checks.map((c) => c.id)).toEqual([
-      "lockfile",
-      "preview-env",
-    ]);
-    expect(rows[0].checks[1].ownerText).toBe("environments-scan not running");
   });
 
-  test("buildReadinessTrend labels weeks and keeps null gaps", () => {
-    const t = buildReadinessTrend([
-      {
-        weekStart: "2026-06-01T00:00:00.000Z",
-        percentAtOrAboveFloor: null,
-        repoCount: 0,
-      },
-      {
-        weekStart: "2026-06-08T00:00:00.000Z",
-        percentAtOrAboveFloor: 50,
-        repoCount: 2,
-      },
+  test("a stale repo is listed with the stale marker and no cron rows", () => {
+    const [row] = buildReadinessRows(
+      [repo({ stale: true, anyOwnerRunning: false, crons: [] })],
+      ADMIN,
+    );
+    expect(row.stale).toBe(true);
+    expect(row.crons).toEqual([]);
+  });
+
+  test("each repo row carries one status row per cron", () => {
+    const [row] = buildReadinessRows(
+      [
+        repo({
+          crons: [cron(), cron({ cron: "environments", cronOff: "disabled" })],
+        }),
+      ],
+      ADMIN,
+    );
+    expect(row.crons.map((c) => [c.cron, c.status.status])).toEqual([
+      ["docs-freshness", "passing"],
+      ["environments", "cron-off"],
     ]);
-    expect(t.labels).toEqual(["2026-06-01", "2026-06-08"]);
-    expect(t.data).toEqual([null, 50]);
   });
 });
 
@@ -962,7 +1060,7 @@ describe("createSectionLoader", () => {
     expect(fetches).toHaveLength(1);
     expect(rendered).toEqual([["features", { rows: 1 }]]);
     expect(loader.isRequested("features")).toBe(true);
-    expect(loader.isRequested("tokens")).toBe(false);
+    expect(loader.isRequested("coverage")).toBe(false);
   });
 
   test("reloadLoaded refetches only sections that were requested", async () => {
@@ -970,13 +1068,13 @@ describe("createSectionLoader", () => {
     const p = loader.ensureLoaded("features", "7d");
     fetches[0].d.resolve({});
     await p;
-    loader.ensureLoaded("tokens", "7d");
+    loader.ensureLoaded("coverage", "7d");
     fetches[1].d.resolve({});
     fetches.length = 0;
     loader.reloadLoaded("30d");
     expect(fetches.map((f) => [f.key, f.range])).toEqual([
       ["features", "30d"],
-      ["tokens", "30d"],
+      ["coverage", "30d"],
     ]);
   });
 
@@ -989,13 +1087,13 @@ describe("createSectionLoader", () => {
   test("a failing section reports only its own error; others still render", async () => {
     const { loader, fetches, rendered, errors } = setup();
     const a = loader.ensureLoaded("features", "7d");
-    const b = loader.ensureLoaded("tokens", "7d");
+    const b = loader.ensureLoaded("coverage", "7d");
     fetches[0].d.reject(new Error("boom"));
     fetches[1].d.resolve({ ok: true });
     expect((await a).status).toBe("error");
     expect((await b).status).toBe("rendered");
     expect(errors).toEqual([["features", "boom"]]);
-    expect(rendered).toEqual([["tokens", { ok: true }]]);
+    expect(rendered).toEqual([["coverage", { ok: true }]]);
   });
 
   test("a throwing render is isolated to its section as an error", async () => {
@@ -1007,7 +1105,7 @@ describe("createSectionLoader", () => {
       onError: (key, err) => errors.push([key, err.message]),
     });
     const a = loader.ensureLoaded("features", "7d");
-    const b = loader.ensureLoaded("tokens", "7d");
+    const b = loader.ensureLoaded("coverage", "7d");
     fetches[0].d.resolve({});
     fetches[1].d.resolve({});
     expect((await a).status).toBe("error");
@@ -1045,14 +1143,14 @@ describe("createSectionLoader", () => {
     const a = loader.ensureLoaded("features", "7d");
     fetches[0].d.resolve({});
     await a;
-    const b = loader.ensureLoaded("tokens", "7d");
+    const b = loader.ensureLoaded("coverage", "7d");
     fetches[1].d.reject(new Error("x"));
     await b;
     expect(states).toEqual([
       ["features", "loading"],
       ["features", "loaded"],
-      ["tokens", "loading"],
-      ["tokens", "error"],
+      ["coverage", "loading"],
+      ["coverage", "error"],
     ]);
   });
 });
@@ -1063,6 +1161,19 @@ describe("account param handling", () => {
       expect(normalizeAccountId(v)).toBeNull();
     }
     expect(normalizeAccountId(" acct_1 ")).toBe("acct_1");
+  });
+
+  test("accountSearch prefers ?accountId=, then ?account=, then the cookie", () => {
+    expect(accountSearch("?account=acct_1")).toBe("acct_1");
+    expect(accountSearch("?account=all")).toBeNull();
+    // matches the server: the legacy accountId wins when both are present
+    expect(accountSearch("?account=a&accountId=b")).toBe("b");
+    expect(accountSearch("", "x=1; shipwright_account=acct_c")).toBe("acct_c");
+    expect(accountSearch("", "shipwright_account=all")).toBeNull();
+    expect(accountSearch("", "shipwright_account=%E0%A4%A")).toBeNull();
+    // an explicit param overrides the cookie, including an explicit "all"
+    expect(accountSearch("?account=a", "shipwright_account=c")).toBe("a");
+    expect(accountSearch("?accountId=all", "shipwright_account=c")).toBeNull();
   });
 
   test("accountSearch reads accountId from a location search string", () => {
@@ -1081,6 +1192,18 @@ describe("account param handling", () => {
     );
   });
 
+  test("buildExportHref carries the group, range and account", () => {
+    expect(buildExportHref("/metrics", "coverage", "30d", null)).toBe(
+      "/metrics/export/coverage?preset=30d",
+    );
+    expect(buildExportHref("/metrics", "merged-prs", "7d", "acct_1")).toBe(
+      "/metrics/export/merged-prs?preset=7d&accountId=acct_1",
+    );
+    expect(buildExportHref("/m/metrics", "headline", "today", "all")).toBe(
+      "/m/metrics/export/headline?preset=today&accountId=all",
+    );
+  });
+
   test("core fetches (summary, trends) carry accountId; all omits it", () => {
     const [summary, trends] = buildCoreUrls("/metrics", "30d", "acct_1");
     expect(summary).toBe("/metrics/summary?preset=30d&accountId=acct_1");
@@ -1092,15 +1215,81 @@ describe("account param handling", () => {
     }
   });
 
-  test("all seven staged sections, incl. range-less readiness, carry accountId", () => {
-    const keys = [
+  test("core fetches are Operations-only: the Quality tab requests no summary or trends", () => {
+    expect(buildCoreUrls("/metrics", "30d", null, "quality")).toEqual([]);
+    expect(buildCoreUrls("/metrics", "30d", null, "operations")).toHaveLength(
+      2,
+    );
+    expect(buildCoreUrls("/metrics", "30d", null)).toHaveLength(2);
+  });
+
+  test("Quality tab lazy sections read the existing summary and trends routes", () => {
+    expect(buildSectionPath("qualitySummary", "30d", "acct_1")).toBe(
+      "/summary?preset=30d&accountId=acct_1",
+    );
+    expect(buildSectionPath("qualityTrends", "30d", null)).toBe(
+      "/trends?preset=30d&groupBy=day",
+    );
+  });
+
+  test("buildQualityTrendSeries carries only quality series, never throughput", () => {
+    const rows = [
+      {
+        period: "2026-01-01",
+        tasksCompleted: 5,
+        ciGates: 4,
+        ciFirstPassCount: 3,
+        cleanFirstReviewClean: 2,
+        simplifyFixes: 7,
+      },
+    ];
+    const series = buildQualityTrendSeries(rows);
+    expect(series.map((s) => s.label)).toEqual([
+      "CI first pass",
+      "Clean first review",
+      "Simplify fixes",
+    ]);
+    expect(series.map((s) => s.values)).toEqual([[3], [2], [7]]);
+    expect(buildQualityTrendSeries([])).toEqual([]);
+  });
+
+  test("bootAccount: a selector marker resolving to all sends an explicit accountId=all", () => {
+    // No marker (pinned owner/member, public, failed account list): no param.
+    expect(bootAccount(null)).toBeNull();
+    expect(bootAccount(undefined)).toBeNull();
+    // Marker present and resolving to all: explicit "all", so the API does
+    // not fall back to the shipwright_account cookie.
+    for (const v of ["all", "ALL", ""]) expect(bootAccount(v)).toBe("all");
+    expect(bootAccount("acct_1")).toBe("acct_1");
+
+    const all = bootAccount("all");
+    expect(buildQuery("7d", all)).toBe("preset=7d&accountId=all");
+    for (const u of buildCoreUrls("/metrics", "7d", all)) {
+      expect(u).toContain("accountId=all");
+    }
+    for (const key of [
       "features",
-      "tokens",
       "mergedPrs",
       "coverage",
       "readiness",
       "systemCrons",
-      "costEfficiency",
+    ]) {
+      expect(buildSectionPath(key, "7d", all)).toContain("accountId=all");
+    }
+    expect(buildSectionPath("readiness", "7d", all)).toBe(
+      "/readiness?changeWindowDays=7&accountId=all",
+    );
+    // the admin tasks link keeps omitting `account` for all
+    expect(buildAdminTasksHref("", {}, all)).not.toContain("account=");
+  });
+
+  test("all five staged sections carry accountId", () => {
+    const keys = [
+      "features",
+      "mergedPrs",
+      "coverage",
+      "readiness",
+      "systemCrons",
     ];
     for (const key of keys) {
       expect(buildSectionPath(key, "7d", "acct_1")).toContain(
@@ -1109,9 +1298,14 @@ describe("account param handling", () => {
       expect(buildSectionPath(key, "7d", null)).not.toContain("accountId");
     }
     expect(buildSectionPath("readiness", "7d", "acct_1")).toBe(
-      "/readiness?accountId=acct_1",
+      "/readiness?changeWindowDays=7&accountId=acct_1",
     );
-    expect(buildSectionPath("readiness", "7d", null)).toBe("/readiness");
+    expect(buildSectionPath("readiness", "90d", null)).toBe(
+      "/readiness?changeWindowDays=90",
+    );
+    expect(buildSectionPath("readiness", "today", null)).toBe(
+      "/readiness?changeWindowDays=1",
+    );
   });
 
   test("buildAdminTasksHref carries the account as the admin `account` param", () => {
@@ -1122,5 +1316,583 @@ describe("account param handling", () => {
     expect(url.searchParams.get("account")).toBe("acct_1");
     expect(url.searchParams.get("source")).toBe("system-cron");
     expect(buildAdminTasksHref("", {}, null)).not.toContain("account");
+  });
+});
+
+describe("filterReadinessBlockers (RDY-15.4)", () => {
+  const checks = [
+    { id: "a", level: 3, title: "A", reason: null },
+    { id: "b", level: 4, title: "B", reason: "why" },
+    { id: "c", level: 3, title: "C", reason: "x" },
+  ];
+
+  test("lists only the checks at the repo's next level by default", () => {
+    expect(filterReadinessBlockers(checks, 2).map((c) => c.id)).toEqual([
+      "a",
+      "c",
+    ]);
+  });
+
+  test("show all returns every failing check", () => {
+    expect(filterReadinessBlockers(checks, 2, true)).toHaveLength(3);
+  });
+
+  test("empty input yields an empty list", () => {
+    expect(filterReadinessBlockers([], 2)).toEqual([]);
+    expect(filterReadinessBlockers(undefined, 2, true)).toEqual([]);
+  });
+
+  test("a repo with failures only above the next level has no blockers", () => {
+    expect(filterReadinessBlockers(checks, 0)).toEqual([]);
+  });
+});
+
+describe("buildLevelPopoverContent (RDY-15.4)", () => {
+  const catalogue = {
+    owners: [
+      {
+        id: "docs-freshness",
+        levels: [
+          {
+            level: 1,
+            description: "One.",
+            docsAnchor: "docs-freshness-level-1",
+            notYet: false,
+          },
+          {
+            level: 2,
+            description: "Two.",
+            docsAnchor: "odd-anchor",
+            notYet: true,
+          },
+        ],
+      },
+    ],
+  };
+
+  test("returns the description and a docs link on the catalogue anchor", () => {
+    const c = buildLevelPopoverContent(catalogue, "docs-freshness", 1);
+    expect(c.description).toBe("One.");
+    expect(c.href).toBe(
+      "https://shipwrightharness.com/docs/system-crons/#docs-freshness-level-1",
+    );
+  });
+
+  test("falls back to the cron-level anchor when the catalogue anchor differs", () => {
+    const c = buildLevelPopoverContent(catalogue, "docs-freshness", 2);
+    expect(c.href).toMatch(/#docs-freshness-level-2$/);
+  });
+
+  test("level 0 describes level 1", () => {
+    expect(buildLevelPopoverContent(catalogue, "docs-freshness", 0).level).toBe(
+      1,
+    );
+  });
+
+  test("returns null without a catalogue or a matching cron or level", () => {
+    expect(buildLevelPopoverContent(null, "docs-freshness", 1)).toBeNull();
+    expect(buildLevelPopoverContent(catalogue, "nope", 1)).toBeNull();
+    expect(buildLevelPopoverContent(catalogue, "docs-freshness", 4)).toBeNull();
+  });
+});
+
+describe("metric registry covers every rendered metric key", () => {
+  test("every data-metric in the rendered page has a registry entry", async () => {
+    const { renderDashboardPage } = await import("./dashboard-page.ts");
+    const html = renderDashboardPage({
+      userName: "T",
+      isOwner: true,
+      audience: "member",
+      basePath: "",
+    });
+    const keys = [...html.matchAll(/data-metric="([^"]+)"/g)].map((m) => m[1]);
+    expect(keys.length).toBeGreaterThan(0);
+    for (const key of keys) {
+      expect(Object.keys(METRIC_REGISTRY)).toContain(key);
+    }
+  });
+});
+
+const fc = (count, bucket) => ({
+  count,
+  filter: { originKind: "cron", originRef: "c1", bucket },
+});
+
+describe("buildOutcomeSegments", () => {
+  const buckets = {
+    shipped: fc(6, "shipped"),
+    inFlight: fc(1, "inFlight"),
+    stuck: fc(1, "stuck"),
+    failed: fc(0, "failed"),
+    noOp: fc(2, "noOp"),
+    pending: fc(0, "pending"),
+  };
+
+  test("returns one segment per outcome with label, value and share of the total", () => {
+    const segs = buildOutcomeSegments(buckets);
+    expect(segs.map((s) => s.key)).toEqual([
+      "shipped",
+      "inFlight",
+      "stuck",
+      "failed",
+      "noOp",
+      "pending",
+    ]);
+    expect(segs.map((s) => s.label)).toEqual([
+      "Shipped",
+      "In flight",
+      "Stuck",
+      "Failed",
+      "No-op",
+      "Pending",
+    ]);
+    expect(segs.map((s) => s.count)).toEqual([6, 1, 1, 0, 2, 0]);
+    expect(segs[0].pct).toBe(60);
+    expect(segs[3].pct).toBe(0);
+    expect(segs.reduce((a, s) => a + s.pct, 0)).toBeCloseTo(100);
+  });
+
+  test("an all-zero cron yields zero shares, not NaN", () => {
+    const zero = Object.fromEntries(
+      Object.keys(buckets).map((k) => [k, fc(0, k)]),
+    );
+    expect(buildOutcomeSegments(zero).every((s) => s.pct === 0)).toBe(true);
+  });
+
+  test("tolerates missing buckets", () => {
+    const segs = buildOutcomeSegments({ shipped: fc(2, "shipped") });
+    expect(segs.find((s) => s.key === "shipped").count).toBe(2);
+    expect(segs.find((s) => s.key === "stuck").count).toBe(0);
+  });
+});
+
+describe("buildNoCoverageLine", () => {
+  test("names the repos with merged PRs and no coverage", () => {
+    expect(buildNoCoverageLine(["org/a", "org/b"])).toBe(
+      "No coverage reported for repos with merged PRs in range: org/a, org/b",
+    );
+  });
+  test("is empty when every repo has coverage or the read is unavailable", () => {
+    expect(buildNoCoverageLine([])).toBe("");
+    expect(buildNoCoverageLine(null)).toBe("");
+    expect(buildNoCoverageLine(undefined)).toBe("");
+  });
+});
+
+describe("buildSpeedRow", () => {
+  test("formats cycle time, merge-to-deployed with its task count, and waiting", () => {
+    expect(
+      buildSpeedRow({
+        avgCycleTimeHours: 5.25,
+        avgMergeToDeployedHours: 2,
+        mergeToDeployedTasks: 7,
+        waitingOnPersonCount: 3,
+      }),
+    ).toEqual({
+      cycleTime: "5.3h",
+      mergeToDeployed: "2.0h",
+      mergeToDeployedMeta: "based on 7 tasks",
+      waiting: "3",
+    });
+  });
+
+  test("merge-to-deployed shows no value (not zero) when no task qualifies", () => {
+    const r = buildSpeedRow({
+      avgCycleTimeHours: null,
+      avgMergeToDeployedHours: null,
+      mergeToDeployedTasks: 0,
+      waitingOnPersonCount: 0,
+    });
+    expect(r.cycleTime).toBe("--");
+    expect(r.mergeToDeployed).toBe("--");
+    expect(r.mergeToDeployedMeta).toBe("no tasks with both timestamps");
+    expect(r.waiting).toBe("0");
+  });
+
+  test("singular task count and null waiting count", () => {
+    const r = buildSpeedRow({
+      avgMergeToDeployedHours: 1.5,
+      mergeToDeployedTasks: 1,
+      waitingOnPersonCount: null,
+    });
+    expect(r.mergeToDeployedMeta).toBe("based on 1 task");
+    expect(r.waiting).toBe("--");
+  });
+});
+
+describe("fmtStageNumber", () => {
+  const num = (over) => ({
+    value: 1,
+    unit: "count",
+    numerator: null,
+    denominator: null,
+    ...over,
+  });
+
+  test("a ratio shows numerator/denominator and percentage", () => {
+    expect(
+      fmtStageNumber(
+        num({ value: 0.5, unit: "share", numerator: 5, denominator: 10 }),
+      ),
+    ).toBe("5/10 (50%)");
+  });
+
+  test("count, average and hours units", () => {
+    expect(fmtStageNumber(num({ value: 12 }))).toBe("12");
+    expect(fmtStageNumber(num({ value: 1.25, unit: "average" }))).toBe("1.3");
+    expect(fmtStageNumber(num({ value: 2.5, unit: "hours" }))).toBe("2.5h");
+  });
+
+  test("a zero value is a number, not not available", () => {
+    expect(fmtStageNumber(num({ value: 0 }))).toBe("0");
+  });
+
+  test("null value or missing number reads not available", () => {
+    expect(fmtStageNumber(num({ value: null, unit: "share" }))).toBe(
+      "not available",
+    );
+    expect(fmtStageNumber(undefined)).toBe("not available");
+    expect(fmtStageNumber(null)).toBe("not available");
+  });
+
+  test("the stages section path carries the range and account", () => {
+    expect(buildSectionPath("stages", "7d", "acct_1")).toBe(
+      "/quality/stages?preset=7d&accountId=acct_1",
+    );
+  });
+});
+
+describe("buildReviewerRows", () => {
+  const row = (over = {}) => ({
+    reviewerType: "security",
+    passes: 4,
+    returned: 10,
+    survived: 7,
+    posted: 6,
+    caughtAlone: 3,
+    alsoRaised: 2,
+    findingsPerPass: 2.5,
+    shareUpheld: { survived: 7, returned: 10, ratio: 0.7 },
+    ranWhenConfigured: { available: false, value: null },
+    ...over,
+  });
+
+  test("one row per reviewer type with share upheld as numerator/denominator", () => {
+    const rows = buildReviewerRows([row(), row({ reviewerType: "tests" })]);
+    expect(rows).toEqual([
+      ["security", "2.5", "7/10", "3", "2", "not available"],
+      ["tests", "2.5", "7/10", "3", "2", "not available"],
+    ]);
+  });
+
+  test("null ratio and null findings per pass show not available", () => {
+    const [cells] = buildReviewerRows([
+      row({
+        returned: 0,
+        survived: 0,
+        findingsPerPass: null,
+        shareUpheld: { survived: 0, returned: 0, ratio: null },
+      }),
+    ]);
+    expect(cells[1]).toBe("not available");
+    expect(cells[2]).toBe("not available");
+  });
+
+  test("empty or missing input yields no rows", () => {
+    expect(buildReviewerRows([])).toEqual([]);
+    expect(buildReviewerRows(undefined)).toEqual([]);
+  });
+
+  test("the reviewers section path carries the range and account", () => {
+    expect(buildSectionPath("reviewers", "7d", "acct_1")).toBe(
+      "/quality/reviewers?preset=7d&accountId=acct_1",
+    );
+  });
+});
+
+describe("perfect-PR figures", () => {
+  const part = (pass, miss, unknown) => ({
+    pass,
+    miss,
+    unknown,
+    rate: pass + miss ? pass / (pass + miss) : null,
+  });
+  const data = (over = {}) => ({
+    headline: { perfect: 6, missed: 4, final: 10, rate: 0.6 },
+    parts: {
+      commits: part(9, 1, 2),
+      ci: part(8, 2, 0),
+      review: part(7, 3, 1),
+    },
+    blank: 3,
+    closedWithoutMerge: 2,
+    strict: { perfect: 4, known: 5, rate: 0.8 },
+    ...over,
+  });
+
+  test("headline and each part show numerator and denominator", () => {
+    const f = buildPerfectPrFigures(data());
+    expect(f.headline).toBe("6/10 (60%)");
+    expect(f.parts).toEqual([
+      { key: "commits", label: "Commits", rate: "9/10 (90%)", unknown: "2" },
+      { key: "ci", label: "CI", rate: "8/10 (80%)", unknown: "0" },
+      { key: "review", label: "Review", rate: "7/10 (70%)", unknown: "1" },
+    ]);
+  });
+
+  test("blank and closed counts are separate from the headline", () => {
+    const f = buildPerfectPrFigures(data());
+    expect(f.blank).toBe("3");
+    expect(f.closedWithoutMerge).toBe("2");
+  });
+
+  test("strict is known-perfect out of known with a not-yet-known note", () => {
+    const f = buildPerfectPrFigures(data());
+    expect(f.strict).toBe("4/5 (80%)");
+    expect(f.strictNote).toContain("Not yet known");
+  });
+
+  test("no verdicts reads 0/0 rather than a percentage", () => {
+    const f = buildPerfectPrFigures(
+      data({
+        headline: { perfect: 0, missed: 0, final: 0, rate: null },
+        strict: { perfect: 0, known: 0, rate: null },
+      }),
+    );
+    expect(f.headline).toBe("0/0");
+    expect(f.strict).toBe("0/0");
+  });
+
+  test("the section path carries the range and account", () => {
+    expect(buildSectionPath("perfectPr", "7d", "acct_1")).toBe(
+      "/quality/perfect-pr?preset=7d&accountId=acct_1",
+    );
+  });
+});
+
+describe("perfect-PR weekly trend", () => {
+  const week = (w, perfect, missed) => ({
+    week: w,
+    perfect,
+    missed,
+    final: perfect + missed,
+    blank: 0,
+    closedWithoutMerge: 0,
+  });
+  const trend = (releases = []) => ({
+    weeks: [
+      week("2026-11-02", 2, 3),
+      week("2026-11-09", 4, 1),
+      week("2026-11-16", 5, 0),
+    ],
+    releases,
+  });
+
+  test("two series differ by dash and marker shape, not only colour", () => {
+    const t = buildPerfectPrTrend(trend());
+    expect(t.empty).toBe(false);
+    const [perfect, missed] = t.series;
+    expect(perfect.label).toBe("Perfect");
+    expect(missed.label).toBe("Missed");
+    expect(perfect.dashed).toBe(false);
+    expect(missed.dashed).toBe(true);
+    expect(perfect.marker).not.toBe(missed.marker);
+    expect(perfect.points).toHaveLength(3);
+    // higher count plots higher (smaller y)
+    expect(perfect.points[2].y).toBeLessThan(perfect.points[0].y);
+  });
+
+  test("series use palette classes only", () => {
+    const t = buildPerfectPrTrend(trend());
+    for (const s of t.series) expect(s.cls).toMatch(/^pp-series-/);
+  });
+
+  test("a data table row exists for every week", () => {
+    const t = buildPerfectPrTrend(trend());
+    expect(t.rows).toEqual([
+      ["2026-11-02", "2", "3", "5", "0", "0"],
+      ["2026-11-09", "4", "1", "5", "0", "0"],
+      ["2026-11-16", "5", "0", "5", "0", "0"],
+    ]);
+    expect(t.ariaLabel).toContain("3 weeks");
+  });
+
+  test("no releases means no markers and no error", () => {
+    expect(buildPerfectPrTrend(trend([])).releases).toEqual([]);
+    expect(buildPerfectPrTrend({ weeks: trend().weeks }).releases).toEqual([]);
+  });
+
+  test("a release inside the range gets a marker; one before it is dropped", () => {
+    const t = buildPerfectPrTrend(
+      trend([
+        { version: "v1.2.0", firstSeenAt: "2026-11-10T12:00:00.000Z" },
+        { version: "v0.9.0", firstSeenAt: "2026-10-01T00:00:00.000Z" },
+      ]),
+    );
+    expect(t.releases.map((r) => r.version)).toEqual(["v1.2.0"]);
+    const x = t.releases[0].x;
+    expect(x).toBeGreaterThan(t.series[0].points[1].x);
+    expect(x).toBeLessThan(t.series[0].points[2].x);
+  });
+
+  test("no weeks is empty, with no series", () => {
+    expect(buildPerfectPrTrend({ weeks: [], releases: [] }).empty).toBe(true);
+    expect(buildPerfectPrTrend(undefined).empty).toBe(true);
+  });
+
+  test("a single week plots without dividing by zero", () => {
+    const t = buildPerfectPrTrend({
+      weeks: [week("2026-11-02", 1, 1)],
+      releases: [],
+    });
+    for (const p of t.series[0].points) expect(Number.isFinite(p.x)).toBe(true);
+  });
+});
+
+describe("back to the plan row models", () => {
+  const rate = (pass, known) => ({ pass, known });
+
+  test("every rate shows numerator and denominator, even with none known", () => {
+    expect(fmtPlanRate(rate(8, 10))).toBe("8/10 (80%)");
+    expect(fmtPlanRate(rate(0, 0))).toBe("0/0");
+    expect(fmtPlanRate(undefined)).toBe("0/0");
+  });
+
+  test("outcome rows label the no-value group and carry all four rates", () => {
+    const rows = buildPlanOutcomeRows(
+      [
+        {
+          key: "high",
+          tasks: 12,
+          commits: rate(9, 10),
+          ci: rate(5, 10),
+          review: rate(1, 3),
+          overall: rate(4, 10),
+        },
+        {
+          key: null,
+          tasks: 2,
+          commits: rate(0, 0),
+          ci: rate(0, 0),
+          review: rate(0, 0),
+          overall: rate(0, 0),
+        },
+      ],
+      "None set",
+    );
+    expect(rows[0]).toEqual({
+      label: "high",
+      cells: ["12", "9/10 (90%)", "5/10 (50%)", "1/3 (33%)", "4/10 (40%)"],
+    });
+    expect(rows[1].label).toBe("None set");
+    expect(rows[1].cells.slice(1)).toEqual(["0/0", "0/0", "0/0", "0/0"]);
+  });
+
+  test("plan rows flag unstamped plans and show share perfect as n/d", () => {
+    const rows = buildPlanRows([
+      {
+        planDocumentId: "doc-1",
+        session: "SESSION-A",
+        pluginVersion: "1.2.3",
+        model: "opus",
+        ranBy: "dan",
+        stamped: true,
+        tasks: 14,
+        perfect: rate(3, 12),
+        editedAfterPlanning: { edited: 5, tasks: 14 },
+      },
+      {
+        planDocumentId: "doc-2",
+        session: null,
+        pluginVersion: null,
+        model: null,
+        ranBy: null,
+        stamped: false,
+        tasks: 10,
+        perfect: rate(2, 8),
+        editedAfterPlanning: null,
+      },
+    ]);
+    expect(rows[0]).toEqual({
+      unstamped: false,
+      label: "SESSION-A",
+      cells: ["1.2.3", "opus", "dan", "14", "3/12 (25%)", "5/14"],
+    });
+    expect(rows[1].unstamped).toBe(true);
+    expect(rows[1].label).toBe("doc-2");
+    expect(rows[1].cells).toEqual([
+      "--",
+      "--",
+      "--",
+      "10",
+      "2/8 (25%)",
+      "not available",
+    ]);
+  });
+
+  test("the edited-after-planning share is numerator over the plan's tasks, or not available", () => {
+    expect(fmtEditedShare({ edited: 3, tasks: 12 })).toBe("3/12");
+    expect(fmtEditedShare({ edited: 0, tasks: 10 })).toBe("0/10");
+    expect(fmtEditedShare(null)).toBe("not available");
+    expect(fmtEditedShare(undefined)).toBe("not available");
+  });
+});
+
+describe("buildAdherenceModel", () => {
+  const step = (over = {}) => ({
+    stepNumber: "1",
+    title: "Claim the task",
+    proofKind: "apiCall",
+    followed: 8,
+    skipped: 1,
+    unmeasured: 1,
+    ...over,
+  });
+
+  test("always yields dev-task, review and patch in that order", () => {
+    const m = buildAdherenceModel({
+      commands: [{ command: "patch", runs: 2, adherentRuns: 1, steps: [] }],
+    });
+    expect(m.map((c) => c.command)).toEqual(["dev-task", "review", "patch"]);
+  });
+
+  test("rate is adherentRuns/runs with numerator and denominator", () => {
+    const [dev] = buildAdherenceModel({
+      commands: [
+        { command: "dev-task", runs: 10, adherentRuns: 7, steps: [step()] },
+      ],
+    });
+    expect(dev.rate).toBe("7/10 (70%)");
+    expect(dev.rows).toEqual([
+      ["1", "Claim the task", "apiCall", "8", "1", "1"],
+    ]);
+  });
+
+  test("a command with no runs shows not available and no rows", () => {
+    const [dev, review] = buildAdherenceModel({
+      commands: [{ command: "dev-task", runs: 0, adherentRuns: 0, steps: [] }],
+    });
+    expect(dev.rate).toBe("not available");
+    expect(dev.rows).toEqual([]);
+    expect(review.rate).toBe("not available");
+  });
+
+  test("a truncated command is flagged", () => {
+    const [dev] = buildAdherenceModel({
+      commands: [
+        {
+          command: "dev-task",
+          runs: 3,
+          adherentRuns: 3,
+          steps: [],
+          truncated: true,
+        },
+      ],
+    });
+    expect(dev.truncated).toBe(true);
+  });
+
+  test("missing data yields three empty commands", () => {
+    expect(buildAdherenceModel(null)).toHaveLength(3);
   });
 });

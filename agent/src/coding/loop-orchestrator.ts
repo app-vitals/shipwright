@@ -89,10 +89,12 @@ import {
   type TokenPayloadExtras,
 } from "@app-vitals/agent-runtime/cron-handler";
 import type { CronRunReporter } from "@app-vitals/agent-runtime/cron-run-reporter";
-import { ownerOfRepo } from "@app-vitals/agent-runtime/gh-helpers";
 import { parseMarkers } from "@app-vitals/agent-runtime/markers";
 import type { RunTelemetry } from "@app-vitals/agent-runtime/run-telemetry";
-import { buildSpawnEnv } from "@app-vitals/agent-runtime/spawn-env";
+import {
+  buildProductionDeps as buildCommandDeps,
+  getCommandCandidates,
+} from "./check-command.ts";
 import {
   buildProductionDeps as buildDevTaskDeps,
   getDevTaskCandidates,
@@ -102,15 +104,12 @@ import {
   getCurrentUser,
   ghGraphql,
   ghJson,
+  ghRun,
   parseCandidateId,
   readCleanupMergedWorktrees,
   resolveWorkspacePath,
   splitOrgRepo,
 } from "./check-helpers.ts";
-import {
-  buildProductionDeps as buildCommandDeps,
-  getCommandCandidates,
-} from "./check-command.ts";
 import {
   buildProductionDeps as buildMergeDeps,
   getMergeCandidates,
@@ -128,6 +127,19 @@ import {
   getReviewCandidates,
 } from "./check-review.ts";
 import { startClaimHeartbeat } from "./claim-heartbeat.ts";
+import {
+  type ClosingMessageRecorder,
+  createClosingMessageRecorder,
+} from "./closing-message-recorder.ts";
+import {
+  createGateGithubClient,
+  createGateReaction,
+} from "./dispatch-gate-reaction.ts";
+import {
+  createGateRecorder,
+  type GateAgentConfig,
+  type GateRecorder,
+} from "./dispatch-gate-recorder.ts";
 import {
   type CronJobLike,
   LOOP_PHASE_JOB_NAMES,
@@ -279,15 +291,12 @@ export interface LoopOrchestratorDeps {
    *   - `onEarlySessionId` — fires as soon as a session id is known (even for
    *     a call that started fresh), wired to cronRunReporter.recordSessionId
    *     so the cron-run log carries it before the run reaches a terminal state.
-   *   - `extraEnv` (GOR-1.3) — carries SHIPWRIGHT_GH_OWNER, the org of the
-   *     dispatched task or PR's repo.
    */
   runner: (
     message: string,
     onProgress?: ProgressCallback,
     sessionKey?: string,
     onEarlySessionId?: EarlySessionIdCallback,
-    extraEnv?: Record<string, string>,
   ) => Promise<ClaudeRunResult>;
   /**
    * DTW-1.3 — fetches a task's live state from the task store, used by the
@@ -510,6 +519,23 @@ export interface LoopOrchestratorDeps {
    * dispatch-only noise guard — see the file's top doc comment.
    */
   workQueueReporter: WorkQueueReporter;
+  /**
+   * review-dispatch-gate-3.4 — records the required-dispatch gate outcome
+   * after every review and dev-task run (see dispatch-gate-recorder.ts).
+   * Optional and fail-soft: absent → nothing is recorded.
+   */
+  gateRecorder?: GateRecorder;
+  /**
+   * adherence-reasons-5.3 — saves each dev-task / review / patch run's capped,
+   * scrubbed closing message as an event on the item. Optional and fail-soft.
+   */
+  closingMessageRecorder?: ClosingMessageRecorder;
+  /**
+   * review-dispatch-gate-4.3 — phase-owned retry prompt for a dev-task whose
+   * previous run missed a required dispatch (see dispatch-gate-reaction.ts).
+   * Read once, on the next dispatch of that task.
+   */
+  takeGateRetryPrompt?: (taskId: string) => string | undefined;
   /** The shipwright-loop cron id — shared by every dispatch's run row. */
   loopCronId: string;
   /** Clock for deterministic run timestamps. Defaults to SystemClock(). */
@@ -922,6 +948,9 @@ export function createLoopOrchestrator(
     runner,
     cronRunReporter,
     workQueueReporter,
+    gateRecorder,
+    closingMessageRecorder,
+    takeGateRetryPrompt,
     loopCronId,
     clock = SystemClock(),
     contextStamp,
@@ -1123,13 +1152,6 @@ export function createLoopOrchestrator(
    * still-held pre-claim needs releasing.
    */
   const silentPatchItems = new Set<string>();
-  /**
-   * GOR-1.3: repo ("org/repo") of the task being dispatched, keyed by itemId.
-   * Set by the drain loop around dispatch() so dispatchItem() can derive the
-   * gh owner hint; a PR item's repo is already in its "org/repo#n" itemId.
-   */
-  const taskRepoByItem = new Map<string, string>();
-
   async function dispatchItem(
     phase: LoopPhase,
     phaseId: string | null,
@@ -1151,9 +1173,14 @@ export function createLoopOrchestrator(
     // attempt of one run uses the same variant, and recorded on the run row.
     const { command: phaseCommand, variant: commandVariant } =
       resolvePhaseCommand(phase, random, commandExists);
-    const command = preClaimMarker
-      ? `${phaseCommand} ${args} ${preClaimMarker}`
-      : `${phaseCommand} ${args}`;
+    const gateRetry =
+      itemType === "task" && phase === "dev-task"
+        ? takeGateRetryPrompt?.(recordId)
+        : undefined;
+    const command =
+      (preClaimMarker
+        ? `${phaseCommand} ${args} ${preClaimMarker}`
+        : `${phaseCommand} ${args}`) + (gateRetry ? ` ${gateRetry}` : "");
     const message = formatCronMessage(loopCronId, command);
 
     // DTW-1.3/DTR-1.1/CRT-1.3: a session identity, so a follow-up attempt
@@ -1325,18 +1352,6 @@ export function createLoopOrchestrator(
         contextStamp: stamp,
       });
 
-      // GOR-1.3: the dispatched item's org, as the gh owner hint. Undefined
-      // (and warned about once per dispatch) when the repo is missing/unparseable.
-      let owner: string | undefined;
-      try {
-        const repo =
-          itemType === "pr" ? itemId.split("#")[0] : taskRepoByItem.get(itemId);
-        owner = repo ? ownerOfRepo(repo) : undefined;
-      } catch {
-        owner = undefined;
-      }
-      const spawnEnv = buildSpawnEnv({ kind: "loop", id: itemId, owner });
-
       // DBH-1.1: renew the task claim from the runtime while a dev-task
       // attempt runs; the in-session prompt step alone was observed not to
       // advance heartbeatAt (TSP-1.1).
@@ -1352,7 +1367,6 @@ export function createLoopOrchestrator(
           onProgress,
           sessionKey,
           onEarlySessionId,
-          spawnEnv,
         );
         stopClaimHeartbeat?.();
         if (runResult.streamIncomplete) {
@@ -1445,6 +1459,83 @@ export function createLoopOrchestrator(
       const { markers } = parseMarkers(runResult.result);
       const isSilent = markers.some((m) => m.type === "silent");
 
+      // Progress is read once, before the run is reported, so a [silent] run
+      // that moved the PR can be stored as completed and gate-judged as work.
+      // Only [silent] dispatches need it; a read failure leaves it falsy.
+      const skipReasonMarker = markers.find((m) => m.type === "skip-reason");
+      let madeProgress = false;
+      if (isSilent) {
+        const patchLive = patchLiveBefore.get(itemId);
+        const markerAllowsLiveState =
+          !skipReasonMarker ||
+          (skipReasonMarker.type === "skip-reason" &&
+            skipReasonMarker.reason.startsWith(
+              "patch:deferred:no-op-at-dispatch",
+            ));
+        const patchLiveAfter =
+          patchLive && markerAllowsLiveState && patchOutcome
+            ? await patchOutcome
+                .snapshot(itemId, patchLive.prAuthor)
+                .catch(() => null)
+            : null;
+        const prProgressAfter =
+          prProgressBefore && !skipReasonMarker
+            ? await snapshotPrProgress(recordId)
+            : null;
+        madeProgress = !!(patchLive?.before && patchLiveAfter
+          ? evaluatePatchOutcome(patchLive.before, patchLiveAfter).kind !==
+            "escalated"
+          : prProgressBefore &&
+            prProgressAfter &&
+            prMadeProgress(prProgressBefore, prProgressAfter));
+      }
+
+      // review-dispatch-gate-3.4: record the gate outcome for review and
+      // dev-task runs. Report-only and fail-soft — never alters the dispatch.
+      if (gateRecorder && (phase === "review" || phase === "dev-task")) {
+        try {
+          await gateRecorder({
+            phase,
+            itemType,
+            recordId: itemType === "pr" ? recordId : itemId,
+            telemetry: runResult.telemetry,
+            runId: runId ?? undefined,
+            message: runResult.result,
+            madeProgress: isSilent && madeProgress,
+            markers: markers.flatMap((m) =>
+              m.type === "silent"
+                ? ["[silent]"]
+                : m.type === "skip-reason"
+                  ? [`[skip-reason:${m.reason}]`]
+                  : [],
+            ),
+          });
+        } catch (err) {
+          console.warn(
+            `[loop-orchestrator] gate recording failed for ${itemId}: ${String(err)} — swallowing`,
+          );
+        }
+      }
+
+      // adherence-reasons-5.3: save the closing message (silent runs too). The
+      // recorder scrubs, caps and swallows its own errors; the guard below is
+      // belt-and-braces so the dispatch result can never change.
+      if (closingMessageRecorder) {
+        try {
+          await closingMessageRecorder({
+            phase,
+            itemType,
+            recordId: itemType === "pr" ? recordId : itemId,
+            runId: runId ?? undefined,
+            message: runResult.result,
+          });
+        } catch (err) {
+          console.warn(
+            `[closing-message] recording failed for ${itemId}: ${String(err)} — swallowing`,
+          );
+        }
+      }
+
       if (isSilent) {
         // DBV-1.1: a command can tag its own silent dispatch with a specific,
         // machine-readable [skip-reason:text] marker (e.g. merge's bundle
@@ -1453,7 +1544,6 @@ export function createLoopOrchestrator(
         // "command:no-work" literal. Falls back to that literal when the
         // command didn't tag a reason, leaving every other command's behavior
         // unchanged.
-        const skipReasonMarker = markers.find((m) => m.type === "skip-reason");
         const skipReason =
           skipReasonMarker?.type === "skip-reason"
             ? skipReasonMarker.reason
@@ -1465,23 +1555,39 @@ export function createLoopOrchestrator(
         // (unlike the other skip paths, e.g. a 409 pre-claim conflict) forward
         // that spend via buildTokenPayload rather than dropping it (see the
         // file's skipRun opts doc comment).
-        await cronRunReporter.skipRun(
-          loopCronId,
-          runId,
-          clock.now(),
-          skipReason,
-          {
-            ...buildTokenPayload(
-              runResult.usage,
-              runResult.modelUsage,
-              extras(runResult.telemetry),
-            ),
-            sessionId: runResult.sessionId,
-          },
-          phaseId ?? undefined,
-          itemType,
-          itemId,
-        );
+        const silentPayload = {
+          ...buildTokenPayload(
+            runResult.usage,
+            runResult.modelUsage,
+            extras(runResult.telemetry),
+          ),
+          sessionId: runResult.sessionId,
+        };
+        if (madeProgress && !skipReasonMarker) {
+          // The PR moved and no deliberate defer was tagged: the run did
+          // work, so store it as completed rather than "command:no-work".
+          await cronRunReporter.completeRun(
+            loopCronId,
+            runId,
+            clock.now(),
+            "completed",
+            silentPayload,
+            phaseId ?? undefined,
+            itemType,
+            itemId,
+          );
+        } else {
+          await cronRunReporter.skipRun(
+            loopCronId,
+            runId,
+            clock.now(),
+            skipReason,
+            silentPayload,
+            phaseId ?? undefined,
+            itemType,
+            itemId,
+          );
+        }
         // SRB-1.1: every skip-reason category now counts toward the
         // task-store's reason-aware skip-streak (recordSkip(id, reason)) —
         // the former isDeferredCategory/isSameBranchSiblingBusy exemption
@@ -1518,30 +1624,6 @@ export function createLoopOrchestrator(
         // though the head moved. Unchanged live state still records the
         // marker's reason via recordSkip below. Other markers (e.g.
         // waiting-on-author) remain deliberate defers.
-        const patchLive = patchLiveBefore.get(itemId);
-        const markerAllowsLiveState =
-          !skipReasonMarker ||
-          (skipReasonMarker.type === "skip-reason" &&
-            skipReasonMarker.reason.startsWith(
-              "patch:deferred:no-op-at-dispatch",
-            ));
-        const patchLiveAfter =
-          patchLive && markerAllowsLiveState && patchOutcome
-            ? await patchOutcome
-                .snapshot(itemId, patchLive.prAuthor)
-                .catch(() => null)
-            : null;
-        const prProgressAfter =
-          prProgressBefore && !skipReasonMarker
-            ? await snapshotPrProgress(recordId)
-            : null;
-        const madeProgress =
-          patchLive?.before && patchLiveAfter
-            ? evaluatePatchOutcome(patchLive.before, patchLiveAfter).kind !==
-              "escalated"
-            : prProgressBefore &&
-              prProgressAfter &&
-              prMadeProgress(prProgressBefore, prProgressAfter);
         if (madeProgress) {
           await callSkipTracker("resetSkip", () =>
             resetSkip(itemType, recordId),
@@ -2459,9 +2541,6 @@ export function createLoopOrchestrator(
         // tick. Logged so repeated dispatch failures stay observable
         // (Sentry-eligible) instead of being silently swallowed, matching
         // the CBD-2.1 pre-claim catch blocks' style/wording above.
-        if (item.type === "task" && item.task.repo) {
-          taskRepoByItem.set(itemId, item.task.repo.trim());
-        }
         try {
           await dispatch(
             phase,
@@ -2490,8 +2569,6 @@ export function createLoopOrchestrator(
               `${err instanceof Error ? err.message : String(err)}`,
           );
           continue;
-        } finally {
-          taskRepoByItem.delete(itemId);
         }
         // Not re-marking candidatesSeenThisTick here — a successful dispatch
         // is only reachable after this iteration already found tasks/prs
@@ -2557,7 +2634,6 @@ interface LoopOrchestratorGetterDeps {
     onProgress?: ProgressCallback,
     sessionKey?: string,
     onEarlySessionId?: EarlySessionIdCallback,
-    extraEnv?: Record<string, string>,
   ) => Promise<ClaudeRunResult>;
   cronRunReporter: CronRunReporter;
   workQueueReporter: WorkQueueReporter;
@@ -2568,6 +2644,8 @@ interface LoopOrchestratorGetterDeps {
   clearSessionKey?: (key: string) => Promise<void>;
   /** See LoopOrchestratorDeps's contextStamp doc comment. */
   contextStamp?: () => RunContextStamp | null;
+  /** GET /agents/:id/config for the dispatch gate; see dispatch-gate-recorder.ts. */
+  fetchAgentConfig?: () => Promise<GateAgentConfig | null>;
 }
 
 /**
@@ -2605,6 +2683,7 @@ export function createLoopOrchestratorGetter(
         sentryClient: deps.sentryClient,
         clearSessionKey: deps.clearSessionKey,
         contextStamp: deps.contextStamp,
+        fetchAgentConfig: deps.fetchAgentConfig,
       })
         .then((orch) => {
           orchestrator = orch;
@@ -2630,7 +2709,6 @@ export interface LoopOrchestratorProductionOptions {
     onProgress?: ProgressCallback,
     sessionKey?: string,
     onEarlySessionId?: EarlySessionIdCallback,
-    extraEnv?: Record<string, string>,
   ) => Promise<ClaudeRunResult>;
   cronRunReporter: CronRunReporter;
   workQueueReporter: WorkQueueReporter;
@@ -2642,6 +2720,8 @@ export interface LoopOrchestratorProductionOptions {
   clearSessionKey?: (key: string) => Promise<void>;
   /** See LoopOrchestratorDeps's contextStamp doc comment. */
   contextStamp?: () => RunContextStamp | null;
+  /** GET /agents/:id/config for the dispatch gate; absent → gate defaults. */
+  fetchAgentConfig?: () => Promise<GateAgentConfig | null>;
 }
 
 /**
@@ -2718,6 +2798,11 @@ async function createProductionLoopOrchestrator(
   const patchDeps = await buildPatchDeps({ ghJson, ghGraphql, getCurrentUser });
   const mergeDeps = await buildMergeDeps({ ghJson });
   const taskStoreClient = createTaskStoreClient();
+  // Owner-routed gh helpers (like patchDeps/mergeDeps): works under GitHub
+  // App auth and the GH_TOKEN PAT fallback alike.
+  const gateReaction = createGateReaction({
+    github: createGateGithubClient({ ghJson, ghRun, getCurrentUser }),
+  });
 
   return createLoopOrchestrator({
     getDevTaskCandidates: () => getDevTaskCandidates(devTaskDeps),
@@ -2837,6 +2922,17 @@ async function createProductionLoopOrchestrator(
     runner: opts.runner,
     cronRunReporter: opts.cronRunReporter,
     workQueueReporter: opts.workQueueReporter,
+    gateRecorder: createGateRecorder({
+      fetchConfig: opts.fetchAgentConfig,
+      postGate: (target, body) =>
+        taskStoreClient.recordGate(target.kind, target.id, body),
+      reaction: gateReaction,
+    }),
+    closingMessageRecorder: createClosingMessageRecorder({
+      postClosingMessage: (target, body) =>
+        taskStoreClient.recordClosingMessage(target.kind, target.id, body),
+    }),
+    takeGateRetryPrompt: (id) => gateReaction.takeRetryPrompt(id),
     loopCronId: opts.loopCronId ?? "shipwright-loop",
     clock: opts.clock ?? SystemClock(),
     sentryClient: opts.sentryClient,

@@ -12,6 +12,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
@@ -60,6 +61,7 @@ async function seedCron(
 ): Promise<void> {
   await prisma.systemCronDefinition.create({
     data: {
+      accountId: DEFAULT_ACCOUNT_ID,
       id,
       name: id,
       schedule: "0 5 * * 1",
@@ -71,6 +73,7 @@ async function seedCron(
   if (withTrigger) {
     await prisma.systemCronTrigger.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         cronId: id,
         scheduledFor: new Date("2026-11-23T05:00:00.000Z"),
         slot: "20261123T050000Z",
@@ -80,6 +83,7 @@ async function seedCron(
   }
   await prisma.repoCronRun.create({
     data: {
+      accountId: DEFAULT_ACCOUNT_ID,
       cronId: id,
       repo: "app-vitals/shipwright",
       startedAt: new Date("2026-11-23T05:00:00.000Z"),
@@ -92,6 +96,7 @@ async function seedCron(
   const seen = new Date("2026-11-23T05:00:00.000Z");
   await prisma.patrolFinding.create({
     data: {
+      accountId: DEFAULT_ACCOUNT_ID,
       cronId: id,
       repo: "app-vitals/shipwright",
       fingerprint: `fp-${id}`,

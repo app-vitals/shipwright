@@ -76,6 +76,7 @@ import {
   realLogFileTeeTarget,
   type WriteFn,
 } from "./hitl-log-file-tee-target.ts";
+import { DEV_ACCOUNT_ID } from "./seed-dev-account.ts";
 
 // ---------------------------------------------------------------------------
 // Allowed tools — FLOOR_TOOLS + web access, minus Bash/Agent (both can
@@ -555,6 +556,21 @@ export function buildMigrationSteps(cfg: HitlConfig): HitlStep[] {
       cwd: join(cfg.repoRoot, "admin"),
       env: { DATABASE_URL_SHIPWRIGHT_ADMIN: cfg.adminDatabaseUrl },
     },
+    // The task store gives an agent with no account no access, so the hitl
+    // agent needs an active account to be assigned to (ensureHitlAgent).
+    {
+      kind: "exec",
+      label: "admin account seed failed",
+      startLabel: `seeding admin account "${DEV_ACCOUNT_ID}"...`,
+      argv: [
+        "bun",
+        "run",
+        join(cfg.repoRoot, "scripts", "seed-dev-account.ts"),
+        "--db-url",
+        cfg.adminDatabaseUrl,
+      ],
+      cwd: cfg.repoRoot,
+    },
   ];
 }
 
@@ -798,7 +814,16 @@ interface AgentRecord {
   name: string;
   repos: string[];
   reviewAuthorAllowlist: string[];
+  /** null = unassigned: the task store gives such an agent no access. */
+  accountId?: string | null;
 }
+
+/** Fields ensureHitlAgent() may PATCH onto the hitl agent. */
+type HitlAgentPatch = {
+  repos?: string[];
+  reviewAuthorAllowlist?: string[];
+  accountId?: string;
+};
 
 /** Injectable fetch type so tests can supply a double instead of real network calls. */
 type FetchLike = typeof fetch;
@@ -872,6 +897,7 @@ async function createHitlAgent(fetchImpl: FetchLike): Promise<string | null> {
     body: new URLSearchParams({
       name: HITL_AGENT_NAME,
       type: HITL_AGENT_TYPE,
+      accountId: DEV_ACCOUNT_ID,
     }).toString(),
     redirect: "manual",
   });
@@ -899,7 +925,7 @@ function sameMembers(a: string[], b: string[]): boolean {
  */
 async function patchHitlAgent(
   agentId: string,
-  fields: { repos?: string[]; reviewAuthorAllowlist?: string[] },
+  fields: HitlAgentPatch,
   fetchImpl: FetchLike,
   headers: Record<string, string>,
 ): Promise<void> {
@@ -916,6 +942,9 @@ async function patchHitlAgent(
       log(
         `updated hitl agent reviewAuthorAllowlist: ${fields.reviewAuthorAllowlist.join(", ")}`,
       );
+    }
+    if (fields.accountId !== undefined) {
+      log(`assigned hitl agent to account "${fields.accountId}"`);
     }
   } else {
     log(`warning: failed to update hitl agent (${patchRes.status})`);
@@ -962,13 +991,13 @@ export async function ensureHitlAgent(
       authors,
     );
 
-    const patchFields: {
-      repos?: string[];
-      reviewAuthorAllowlist?: string[];
-    } = {};
+    const patchFields: HitlAgentPatch = {};
     if (!reposMatch && repos.length > 0) patchFields.repos = repos;
     if (!authorsMatch && authors.length > 0)
       patchFields.reviewAuthorAllowlist = authors;
+    // An agent created before accounts were required has none; an account
+    // someone chose on purpose is left alone.
+    if (existing.accountId === null) patchFields.accountId = DEV_ACCOUNT_ID;
 
     if (Object.keys(patchFields).length > 0) {
       await patchHitlAgent(existing.id, patchFields, fetchImpl, headers);
@@ -986,10 +1015,7 @@ export async function ensureHitlAgent(
   // The create form only carries `name`/`type` — persist
   // `repos`/`reviewAuthorAllowlist` via a follow-up PATCH (mirrors the
   // existing-agent-mismatch branch above).
-  const patchFields: {
-    repos?: string[];
-    reviewAuthorAllowlist?: string[];
-  } = {};
+  const patchFields: HitlAgentPatch = {};
   if (repos.length > 0) patchFields.repos = repos;
   if (authors.length > 0) patchFields.reviewAuthorAllowlist = authors;
   if (Object.keys(patchFields).length > 0) {

@@ -204,7 +204,7 @@ function fakeAgentTokenService(): TokenServiceLike {
 function makeScopeResolver(repos: string[]): ScopeResolver {
   return async (agentId: string) => ({
     repos: agentId === "agent-1" ? repos : [],
-    accountId: null,
+    accountId: DEFAULT_ACCOUNT_ID,
   });
 }
 
@@ -260,6 +260,9 @@ function fakePrService(
   const store = opts.store ?? new Map<string, PullRequest>();
 
   return {
+    async listCiResults() {
+      return [];
+    },
     async list(
       filters?: PullRequestListFilters,
     ): Promise<PullRequestListResult> {
@@ -430,13 +433,14 @@ function fakePrService(
       return updated;
     },
 
-    async recordSkip(id: string): Promise<PullRequest> {
+    async recordSkip(id: string, reason?: string): Promise<PullRequest> {
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       const updated = {
         ...existing,
         skipCount: (existing.skipCount ?? 0) + 1,
         lastSkippedAt: new Date().toISOString(),
+        lastSkipReason: reason ?? null,
         updatedAt: new Date(),
       } as PullRequest;
       store.set(id, updated);
@@ -456,6 +460,7 @@ function fakePrService(
         blockedHeadSha: null,
         skipCount: 0,
         lastSkippedAt: null,
+        lastSkipReason: null,
         consecutiveCiFailureCount: 0,
         lastCiFailureSignature: null,
         updatedAt: new Date(),
@@ -478,6 +483,7 @@ function fakePrService(
         ...existing,
         skipCount: 0,
         lastSkippedAt: null,
+        lastSkipReason: null,
         ...(clearsBlock ? { blocked: false, blockedReason: null } : {}),
         updatedAt: new Date(),
       } as PullRequest;
@@ -528,6 +534,12 @@ function fakePrService(
       });
     },
 
+    async recordGate() {
+      throw new Error("not implemented");
+    },
+    async recordClosingMessage() {
+      throw new Error("not implemented");
+    },
     async getEvents(
       prId: string,
       eventsOpts?: { limit?: number },
@@ -701,6 +713,12 @@ function fakeTaskService(): TaskServiceLike {
     async distinct() {
       return { sessions: [], repos: [], orgs: [] };
     },
+    async recordGate() {
+      throw new Error("not implemented");
+    },
+    async recordClosingMessage() {
+      throw new Error("not implemented");
+    },
     async getEvents() {
       return { events: [], total: 0 };
     },
@@ -720,6 +738,9 @@ function makeApp(
     pullRequestService: deps.prService ?? fakePrService(),
     sessionService: fakeSessionService(),
     scopeResolver: deps.scopeResolver,
+    // account-consistency-7.1: resolver-less agent tokens need a configured
+    // account (nothing defaults); admin writes pass ?accountId=.
+    standaloneAccountId: DEFAULT_ACCOUNT_ID,
   });
 }
 
@@ -738,7 +759,7 @@ describe("/prs routes (smoke)", () => {
 
   it("POST /prs/claim creates new record (201) when no record exists", async () => {
     const app = makeApp();
-    const res = await app.request("/prs/claim", {
+    const res = await app.request("/prs/claim?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify({
@@ -761,7 +782,7 @@ describe("/prs routes (smoke)", () => {
         claimResult: new ConflictError("already claimed with same commitSha"),
       }),
     });
-    const res = await app.request("/prs/claim", {
+    const res = await app.request("/prs/claim?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify({
@@ -785,7 +806,7 @@ describe("/prs routes (smoke)", () => {
         claimResult: { status: 200, record: updatedPr },
       }),
     });
-    const res = await app.request("/prs/claim", {
+    const res = await app.request("/prs/claim?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify({
@@ -802,7 +823,7 @@ describe("/prs routes (smoke)", () => {
 
   it("POST /prs/claim returns 400 when repo is missing", async () => {
     const app = makeApp();
-    const res = await app.request("/prs/claim", {
+    const res = await app.request("/prs/claim?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify({
@@ -816,7 +837,7 @@ describe("/prs routes (smoke)", () => {
 
   it("POST /prs/claim returns 400 when repo is not in org/repo format", async () => {
     const app = makeApp();
-    const res = await app.request("/prs/claim", {
+    const res = await app.request("/prs/claim?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify({
@@ -836,7 +857,7 @@ describe("/prs routes (smoke)", () => {
       tokenService: fakeAgentTokenService(),
       scopeResolver: makeScopeResolver([SCOPED_REPO]),
     });
-    const res = await app.request("/prs/claim", {
+    const res = await app.request("/prs/claim?accountId=default", {
       method: "POST",
       headers: { ...agentAuth(), "content-type": "application/json" },
       body: JSON.stringify({
@@ -879,7 +900,7 @@ describe("/prs routes (smoke)", () => {
       tokenService: fakeAgentTokenService(),
       scopeResolver: makeScopeResolver([SCOPED_REPO]),
     });
-    const res = await app.request("/prs/claim", {
+    const res = await app.request("/prs/claim?accountId=default", {
       method: "POST",
       headers: { ...agentAuth(), "content-type": "application/json" },
       body: JSON.stringify({
@@ -895,7 +916,7 @@ describe("/prs routes (smoke)", () => {
   it('POST /prs/claim forwards phase:"patch" from the request body to service.claim()', async () => {
     const claimCalls: CapturedClaimCall[] = [];
     const app = makeApp({ prService: fakePrService({ claimCalls }) });
-    const res = await app.request("/prs/claim", {
+    const res = await app.request("/prs/claim?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify({
@@ -914,7 +935,7 @@ describe("/prs routes (smoke)", () => {
   it('POST /prs/claim accepts and forwards phase:"merge" to service.claim() (MPD-1.1)', async () => {
     const claimCalls: CapturedClaimCall[] = [];
     const app = makeApp({ prService: fakePrService({ claimCalls }) });
-    const res = await app.request("/prs/claim", {
+    const res = await app.request("/prs/claim?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify({
@@ -935,7 +956,7 @@ describe("/prs routes (smoke)", () => {
   it("POST /prs/claim rejects an unknown phase value with 400", async () => {
     const claimCalls: CapturedClaimCall[] = [];
     const app = makeApp({ prService: fakePrService({ claimCalls }) });
-    const res = await app.request("/prs/claim", {
+    const res = await app.request("/prs/claim?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify({
@@ -953,7 +974,7 @@ describe("/prs routes (smoke)", () => {
   it("POST /prs/claim rejects the dropped phase=deploy with 400 (MPD-3.5)", async () => {
     const claimCalls: CapturedClaimCall[] = [];
     const app = makeApp({ prService: fakePrService({ claimCalls }) });
-    const res = await app.request("/prs/claim", {
+    const res = await app.request("/prs/claim?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify({
@@ -971,7 +992,7 @@ describe("/prs routes (smoke)", () => {
   it("POST /prs/claim without a phase field leaves phase undefined (service default applies)", async () => {
     const claimCalls: CapturedClaimCall[] = [];
     const app = makeApp({ prService: fakePrService({ claimCalls }) });
-    const res = await app.request("/prs/claim", {
+    const res = await app.request("/prs/claim?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify({
@@ -989,7 +1010,7 @@ describe("/prs routes (smoke)", () => {
   it("POST /prs/claim forwards prCreatedAt from the request body to service.claim() and returns it in the response", async () => {
     const claimCalls: CapturedClaimCall[] = [];
     const app = makeApp({ prService: fakePrService({ claimCalls }) });
-    const res = await app.request("/prs/claim", {
+    const res = await app.request("/prs/claim?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify({
@@ -1010,7 +1031,7 @@ describe("/prs routes (smoke)", () => {
   it("POST /prs/claim without prCreatedAt leaves it undefined (not persisted)", async () => {
     const claimCalls: CapturedClaimCall[] = [];
     const app = makeApp({ prService: fakePrService({ claimCalls }) });
-    const res = await app.request("/prs/claim", {
+    const res = await app.request("/prs/claim?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify({
@@ -1028,7 +1049,7 @@ describe("/prs routes (smoke)", () => {
   it("POST /prs/claim forwards authorLogin/headRef/title from the request body to service.claim() (POM-1.2)", async () => {
     const claimCalls: CapturedClaimCall[] = [];
     const app = makeApp({ prService: fakePrService({ claimCalls }) });
-    const res = await app.request("/prs/claim", {
+    const res = await app.request("/prs/claim?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify({
@@ -1055,7 +1076,7 @@ describe("/prs routes (smoke)", () => {
   it("POST /prs/claim forwards authorIsBot/hasAutomatedLabel/hasShipwrightLabel from the request body to service.claim() (POF-1.1)", async () => {
     const claimCalls: CapturedClaimCall[] = [];
     const app = makeApp({ prService: fakePrService({ claimCalls }) });
-    const res = await app.request("/prs/claim", {
+    const res = await app.request("/prs/claim?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify({
@@ -1079,7 +1100,7 @@ describe("/prs routes (smoke)", () => {
   it("POST /prs/claim omits authorIsBot/hasAutomatedLabel/hasShipwrightLabel when not supplied (leaves them undefined, not coerced to false)", async () => {
     const claimCalls: CapturedClaimCall[] = [];
     const app = makeApp({ prService: fakePrService({ claimCalls }) });
-    const res = await app.request("/prs/claim", {
+    const res = await app.request("/prs/claim?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify({
@@ -1099,7 +1120,7 @@ describe("/prs routes (smoke)", () => {
   it("POST /prs/claim passes an explicit null authorLogin/headRef/title through as null (not undefined)", async () => {
     const claimCalls: CapturedClaimCall[] = [];
     const app = makeApp({ prService: fakePrService({ claimCalls }) });
-    const res = await app.request("/prs/claim", {
+    const res = await app.request("/prs/claim?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify({
@@ -1122,7 +1143,7 @@ describe("/prs routes (smoke)", () => {
   it("POST /prs/claim without authorLogin/headRef/title leaves them undefined (not persisted)", async () => {
     const claimCalls: CapturedClaimCall[] = [];
     const app = makeApp({ prService: fakePrService({ claimCalls }) });
-    const res = await app.request("/prs/claim", {
+    const res = await app.request("/prs/claim?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify({
@@ -2161,6 +2182,22 @@ describe("/prs routes (smoke)", () => {
     expect(body.lastSkippedAt).not.toBeNull();
   });
 
+  it("POST /prs/:id/skip stores an optional {reason} as lastSkipReason", async () => {
+    const store = new Map<string, PullRequest>();
+    store.set("pr-1", makePr({ id: "pr-1", skipCount: 0 }));
+    const app = makeApp({ prService: fakePrService({ store }) });
+
+    const res = await app.request("/prs/pr-1/skip", {
+      method: "POST",
+      headers: { ...adminAuth(), "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "no-progress" }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as PullRequest;
+    expect(body.skipCount).toBe(1);
+    expect(body.lastSkipReason).toBe("no-progress");
+  });
+
   it("POST /prs/:id/skip/reset resets skipCount to 0", async () => {
     const store = new Map<string, PullRequest>();
     store.set(
@@ -2859,7 +2896,7 @@ describe("/prs routes (smoke)", () => {
 
   it("POST /prs/census creates a new row with phase=null, reviewState=pending, staged=false, and the supplied fields", async () => {
     const app = makeApp();
-    const res = await app.request("/prs/census", {
+    const res = await app.request("/prs/census?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify([
@@ -2911,7 +2948,7 @@ describe("/prs routes (smoke)", () => {
     );
     const app = makeApp({ prService: fakePrService({ store }) });
 
-    const res = await app.request("/prs/census", {
+    const res = await app.request("/prs/census?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify([
@@ -2946,7 +2983,7 @@ describe("/prs routes (smoke)", () => {
       repo: ADMIN_REPO,
       prNumber: i + 1,
     }));
-    const res = await app.request("/prs/census", {
+    const res = await app.request("/prs/census?accountId=default", {
       method: "POST",
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify(entries),
@@ -2959,7 +2996,7 @@ describe("/prs routes (smoke)", () => {
       tokenService: fakeAgentTokenService(),
       scopeResolver: makeScopeResolver([SCOPED_REPO]),
     });
-    const res = await app.request("/prs/census", {
+    const res = await app.request("/prs/census?accountId=default", {
       method: "POST",
       headers: { ...agentAuth(), "content-type": "application/json" },
       body: JSON.stringify([{ repo: "other-org/other-repo", prNumber: 1 }]),
@@ -2972,7 +3009,7 @@ describe("/prs routes (smoke)", () => {
       tokenService: fakeAgentTokenService(),
       scopeResolver: makeScopeResolver([SCOPED_REPO]),
     });
-    const res = await app.request("/prs/census", {
+    const res = await app.request("/prs/census?accountId=default", {
       method: "POST",
       headers: { ...agentAuth(), "content-type": "application/json" },
       body: JSON.stringify([{ repo: SCOPED_REPO, prNumber: 1 }]),
@@ -3018,7 +3055,7 @@ describe("/prs routes (smoke)", () => {
     const app = makeApp({ prService: fakePrService({ store }) });
 
     const res = await app.request(
-      `/prs/census/cursor?repo=${encodeURIComponent(ADMIN_REPO)}`,
+      `/prs/census/cursor?repo=${encodeURIComponent(ADMIN_REPO)}&accountId=default`,
       { headers: adminAuth() },
     );
     expect(res.status).toBe(200);
@@ -3029,7 +3066,7 @@ describe("/prs routes (smoke)", () => {
   it("GET /prs/census/cursor returns { cursor: null } when no origin-stamped row exists", async () => {
     const app = makeApp();
     const res = await app.request(
-      `/prs/census/cursor?repo=${encodeURIComponent(ADMIN_REPO)}`,
+      `/prs/census/cursor?repo=${encodeURIComponent(ADMIN_REPO)}&accountId=default`,
       { headers: adminAuth() },
     );
     expect(res.status).toBe(200);

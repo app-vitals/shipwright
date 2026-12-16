@@ -131,13 +131,19 @@ and does nothing if
 invoked with no target. In production, none of the five self-discovers work: the
 `shipwright-loop` cron is the sole dispatcher. Each tick it reads which phases are enabled,
 asks each enabled phase's candidate provider for ready work, merges tasks and PRs into one
-list, picks the single oldest-ready item via a strict FIFO work-selector (no phase-priority
-bias — a stale PR can win over a newer task and vice versa), pre-claims it, and dispatches the
+list, picks the single highest-ranked ready item via the work-selector (task priority `high` >
+`medium` > `low`, then oldest first; no phase bias — a stale PR can win over a newer task and
+vice versa), pre-claims it, and dispatches the
 matching command — then repeats immediately until the queue drains dry. `dev-task`, `review`,
 and `patch` ship enabled by default; `merge`, `plan`, and `shipwright-loop` itself ship
 disabled, opt-in from the agent's Cron Jobs card — and `plan` is double-gated, additionally
 requiring the `SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED` env var before the loop will
 collect or dispatch a single plan candidate.
+
+Priority: tasks default to `medium`; patrols set `low`, and `plan-session` sets `high` on request.
+A PR inherits the highest priority of its linked tasks. A `low` item older than 7 days ranks as
+`medium` (override with `SHIPWRIGHT_PRIORITY_LOW_AGING_DAYS`); `high` never ages. See
+[`task-store.md`](../../../docs/task-store.md#task-priority).
 
 Full mechanics: [`the-shipwright-loop.mdx`](../../../site/src/content/docs/the-shipwright-loop.mdx).
 Ramp-up guidance on which phases to enable when: [`configuring-autonomy.mdx`](../../../site/src/content/docs/configuring-autonomy.mdx).

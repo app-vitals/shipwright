@@ -369,6 +369,7 @@ describe("HttpTaskStoreClient readiness summary (RDY-5.1)", () => {
   test("getReadinessSummary reads GET /readiness/summary with the bearer token", async () => {
     const calls: { url: string; auth?: string }[] = [];
     const body = {
+      changeWindowDays: 30,
       percentAtOrAboveFloor: 50,
       repoCount: 2,
       staleCount: 0,
@@ -397,6 +398,149 @@ describe("HttpTaskStoreClient readiness summary (RDY-5.1)", () => {
     expect(calls[0]?.url).toBe("http://store/readiness/summary");
     expect(calls[0]?.auth).toBe("Bearer tok");
     expect(got).toEqual(body);
+  });
+
+  test("getReadinessSummary forwards changeWindowDays as a query param", async () => {
+    const urls: string[] = [];
+    const client = new HttpTaskStoreClient(
+      "http://store",
+      "tok",
+      async (input) => {
+        urls.push(input);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => ({}),
+        };
+      },
+    );
+    await client.getReadinessSummary({ changeWindowDays: 7 });
+    expect(urls[0]).toBe("http://store/readiness/summary?changeWindowDays=7");
+  });
+
+  test("getReadinessCatalogue reads GET /readiness/catalogue", async () => {
+    const urls: string[] = [];
+    const catalogue = {
+      version: 2,
+      levels: [],
+      checks: [],
+      systemCrons: [],
+      owners: [],
+    };
+    const client = new HttpTaskStoreClient(
+      "http://store",
+      "tok",
+      async (input) => {
+        urls.push(input);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => catalogue,
+        };
+      },
+    );
+    expect(await client.getReadinessCatalogue()).toEqual(catalogue);
+    expect(urls[0]).toBe("http://store/readiness/catalogue");
+  });
+
+  test("getReviewPassSummary reads GET /review-passes/summary with range, repo and account", async () => {
+    const urls: string[] = [];
+    const body = { reviewers: [] };
+    const client = new HttpTaskStoreClient(
+      "http://store",
+      "tok",
+      async (input) => {
+        urls.push(input);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => body,
+        };
+      },
+    );
+    expect(
+      await client.getReviewPassSummary({
+        repo: "o/r",
+        since: "2026-06-01T00:00:00.000Z",
+        until: "2026-06-02T00:00:00.000Z",
+        accountId: "acc1",
+      }),
+    ).toEqual(body);
+    const url = new URL(urls[0] as string);
+    expect(url.pathname).toBe("/review-passes/summary");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      repo: "o/r",
+      since: "2026-06-01T00:00:00.000Z",
+      until: "2026-06-02T00:00:00.000Z",
+      accountId: "acc1",
+    });
+    await client.getReviewPassSummary();
+    expect(urls[1]).toBe("http://store/review-passes/summary");
+  });
+
+  test("getEditedAfterPlanning reads GET /task-summaries/edited-after-planning with repo, range and account", async () => {
+    const urls: string[] = [];
+    const body = { editedAfterPlanning: 3 };
+    const client = new HttpTaskStoreClient(
+      "http://store",
+      "tok",
+      async (input) => {
+        urls.push(input);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => body,
+        };
+      },
+    );
+    expect(
+      await client.getEditedAfterPlanning({
+        repo: "o/r",
+        from: "2026-06-01T00:00:00.000Z",
+        to: "2026-06-02T00:00:00.000Z",
+        accountId: "acc1",
+      }),
+    ).toEqual(body);
+    const url = new URL(urls[0] as string);
+    expect(url.pathname).toBe("/task-summaries/edited-after-planning");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      repo: "o/r",
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-02T00:00:00.000Z",
+      accountId: "acc1",
+    });
+  });
+
+  test("getEditedAfterPlanning passes planDocumentId to narrow to one plan", async () => {
+    const urls: string[] = [];
+    const client = new HttpTaskStoreClient(
+      "http://store",
+      "tok",
+      async (input) => {
+        urls.push(input);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => ({ editedAfterPlanning: 2 }),
+        };
+      },
+    );
+    await client.getEditedAfterPlanning({
+      planDocumentId: "doc-7",
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-02T00:00:00.000Z",
+    });
+    const url = new URL(urls[0] as string);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      planDocumentId: "doc-7",
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-02T00:00:00.000Z",
+    });
   });
 
   test("a non-2xx response throws TaskStoreClientError", async () => {

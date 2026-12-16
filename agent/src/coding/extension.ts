@@ -26,6 +26,7 @@ import {
   buildProductionDeps as buildClaimInvariantReconcilerDeps,
   reconcileClaimInvariant,
 } from "./claim-invariant-reconciler.ts";
+import { createAgentConfigFetcher } from "./dispatch-gate-recorder.ts";
 import { withGhAuthGuard } from "./gh-auth-guard.ts";
 import {
   type CronJobLike,
@@ -56,6 +57,17 @@ import {
   reviewAuthorAllowlistRef,
 } from "./review-author-allowlist-ref.ts";
 import {
+  buildReviewFileRetentionDeps,
+  sweepReviewFiles,
+} from "./review-file-retention-sweep.ts";
+import { reviewOnRequestRef } from "./review-on-request-ref.ts";
+import { reviewRetentionDaysRef } from "./review-retention-days-ref.ts";
+import {
+  buildProductionDeps as buildStartupClaimReleaseDeps,
+  releaseStartupClaims,
+  runOnceBounded,
+} from "./startup-claim-release.ts";
+import {
   HttpWorkQueueReporter,
   NoopWorkQueueReporter,
 } from "./work-queue-reporter.ts";
@@ -64,10 +76,35 @@ import {
   cleanupFinishedPrWorktrees,
 } from "./worktree-finished-pr-cleanup.ts";
 
+/** Upper bound on how long the first dispatch waits for the start-up claim release. */
+const STARTUP_CLAIM_RELEASE_TIMEOUT_MS = 20_000;
+
 export function createCodingExtension(
   ctx: AgentExtensionContext,
+  /** Test seam: swap the loop orchestrator factory; defaults to production. */
+  seams: {
+    createOrchestrator?: Parameters<
+      typeof createLoopOrchestratorGetter
+    >[0]["createOrchestrator"];
+  } = {},
 ): AgentExtension<AgentConfigResponse> {
   const { config, runner, sessions, cronRunReporter, contextStamp } = ctx;
+
+  // Process start, taken before any dispatch can claim anything: a claim this
+  // agent holds from before it is an orphan of a replaced pod.
+  const startedAtMs = Date.now();
+  const agentId = config.shipwright.agentId;
+  const releaseStartupClaimsOnce = runOnceBounded(async (signal) => {
+    if (!agentId) return;
+    await releaseStartupClaims(
+      buildStartupClaimReleaseDeps({
+        agentId,
+        startedAtMs,
+        getScopedRepos: agentReposRef.get,
+      }),
+      signal,
+    );
+  }, STARTUP_CLAIM_RELEASE_TIMEOUT_MS);
 
   const workQueueReporter =
     config.shipwright.apiUrl &&
@@ -96,6 +133,10 @@ export function createCodingExtension(
   let prCronLabelsDeps: ReturnType<typeof buildPrCronLabelsDeps> | undefined;
   let worktreeCleanupDeps:
     | ReturnType<typeof buildWorktreeFinishedPrCleanupDeps>
+    | undefined;
+
+  let reviewRetentionDeps:
+    | ReturnType<typeof buildReviewFileRetentionDeps>
     | undefined;
 
   const periodicPasses: PeriodicPass[] = [
@@ -165,6 +206,14 @@ export function createCodingExtension(
         await cleanupFinishedPrWorktrees(worktreeCleanupDeps);
       },
     },
+    {
+      name: "review-file-retention",
+      logPrefix: "[review-file-retention]",
+      run: async () => {
+        reviewRetentionDeps ??= buildReviewFileRetentionDeps();
+        await sweepReviewFiles(reviewRetentionDeps);
+      },
+    },
   ];
 
   // ─── Loop wiring ────────────────────────────────────────────────────────────
@@ -194,25 +243,33 @@ export function createCodingExtension(
     // `dev-task:{taskId}` session key for dev-task dispatches and a
     // per-dispatch nonce `{phase}:{itemId}:{uuid}` key for review/patch/deploy
     // (nothing for plan), plus an onEarlySessionId callback — see
-    // loop-orchestrator.ts's sessionKey doc comment. GOR-1.3: extraEnv carries
-    // SHIPWRIGHT_GH_OWNER for the dispatched item's org.
+    // loop-orchestrator.ts's sessionKey doc comment.
     runner: (
       message: string,
       onProgress?: ProgressCallback,
       sessionKey?: string,
       onEarlySessionId?: EarlySessionIdCallback,
-      extraEnv?: Record<string, string>,
     ) =>
       runner(
         message,
         sessionKey,
         onProgress,
         undefined,
-        extraEnv,
+        undefined,
         onEarlySessionId,
       ),
     cronRunReporter: cronRunReporter ?? new NoopCronRunReporter(),
     workQueueReporter,
+    fetchAgentConfig:
+      config.shipwright.apiUrl &&
+      config.shipwright.apiKey &&
+      config.shipwright.agentId
+        ? createAgentConfigFetcher({
+            apiUrl: config.shipwright.apiUrl,
+            agentId: config.shipwright.agentId,
+            apiKey: config.shipwright.apiKey,
+          })
+        : undefined,
     // DTW-1.3/DTR-1.1/CRT-1.3: lets the resume loops drop their session keys —
     // dev-task only once the task reaches a terminal status, review/patch/
     // deploy unconditionally on every exit. Keeps sessions.json from
@@ -220,6 +277,7 @@ export function createCodingExtension(
     clearSessionKey: (key: string) => sessions.clear(key),
     contextStamp,
     sentryClient: ctx.sentryClient,
+    createOrchestrator: seams.createOrchestrator,
   });
 
   return {
@@ -237,8 +295,14 @@ export function createCodingExtension(
       // Sync the agent's allow-self-review live ref (APM-1.4)
       allowSelfReviewRef.set(bundle.allowSelfReview);
 
+      // Sync the agent's review-on-request live ref (defaults true when omitted)
+      reviewOnRequestRef.set(bundle.reviewOnRequest);
+
       // Sync the agent's cleanup-merged-worktrees live ref (APM-1.6)
       cleanupMergedWorktreesRef.set(bundle.cleanupMergedWorktrees);
+
+      // Sync the review-file retention period (0 disables the sweep)
+      reviewRetentionDaysRef.set(bundle.reviewRetentionDays);
     },
     periodicPasses,
     onCronJobs(jobs) {
@@ -246,6 +310,9 @@ export function createCodingExtension(
     },
     classifyCronJobs: classifyCronJobsForScheduling,
     async dispatchLoop(loopCronId) {
+      // Once per process, bounded and fail-soft: orphaned claims from a
+      // replaced pod are freed before the first dispatch can see them.
+      await releaseStartupClaimsOnce();
       const orchestrator = await getLoopOrchestrator(loopCronId);
       await guardLoopTick(() => orchestrator(loopJobsRef.get()));
     },
