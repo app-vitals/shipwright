@@ -677,3 +677,86 @@ describe("PR-wide steps on items with several rows (adherence-reasons 3.3)", () 
     });
   }
 });
+
+describe("hand-off fields and closing message (adherence-reasons 5.4)", () => {
+  const closing = (runId: string, message: string, extra: object = {}) => ({
+    field: "closingMessage",
+    method: "recordClosingMessage",
+    at: at(4).toISOString(),
+    newValue: JSON.stringify({ runId, phase: "dev-task", message, ...extra }),
+  });
+  const task = (o: object = {}) => ({
+    repo: "o/r",
+    startedAt: at(5).toISOString(),
+    pr: null,
+    prCreatedAt: null,
+    ...o,
+  });
+
+  it("a dev-task run returns its hand-off values and its own closing message", async () => {
+    const svc = makeService([row("r1", "T-1", 5), row("r2", "T-1", 40)], {
+      getTask: async () =>
+        task({
+          docsSkipReason: "no docs affected",
+          specComplianceResult: [{ criterion: "c1", result: "met" }],
+          ciGateResult: "passed",
+        }),
+      getTaskEvents: async () => [
+        closing("r1", "first done"),
+        closing("r2", "second done"),
+        closing("other", "not mine"),
+      ],
+    });
+    const rows =
+      (
+        await svc.report(undefined, undefined, undefined, "dev-task", {
+          itemId: "T-1",
+        })
+      ).itemRuns ?? [];
+    expect(rows.map((r) => r.closingMessage)).toEqual([
+      "first done",
+      "second done",
+    ]);
+    expect(rows[0]).toMatchObject({
+      docsSkipReason: "no docs affected",
+      specComplianceResult: [{ criterion: "c1", result: "met" }],
+      ciGateResult: "passed",
+    });
+  });
+
+  it("a run without them returns 'not recorded'", async () => {
+    const svc = makeService([row("r1", "T-1", 5)], {
+      getTask: async () => task(),
+      getTaskEvents: async () => [],
+    });
+    const r = (
+      await svc.report(undefined, undefined, undefined, "dev-task", {
+        itemId: "T-1",
+      })
+    ).itemRuns?.[0];
+    expect(r).toMatchObject({
+      docsSkipReason: "not recorded",
+      specComplianceResult: "not recorded",
+      ciGateResult: "not recorded",
+      closingMessage: "not recorded",
+    });
+  });
+
+  it("review and patch rows carry the closing message from PR events and no hand-off fields", async () => {
+    for (const command of ["review", "patch"] as const) {
+      const svc = makeService([row("x1", "o/r#7", 1, { phase: command })], {
+        getPrById: async () => ({ repo: "o/r", prNumber: 7 }),
+        getPrByNumber: async () => ({ id: "pr-rec-7", commitsCiFix: null }),
+        getPrEvents: async () => [closing("x1", `${command} done`)],
+      });
+      const r = (
+        await svc.report(undefined, undefined, undefined, command, {
+          itemId: "pr-rec-7",
+        })
+      ).itemRuns?.[0];
+      expect(r?.closingMessage).toBe(`${command} done`);
+      expect(r?.state).toBe("counted");
+      expect(r && "docsSkipReason" in r).toBe(false);
+    }
+  });
+});

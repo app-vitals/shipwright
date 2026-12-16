@@ -175,6 +175,12 @@ export interface SkillUsageRow {
   model?: string | null;
 }
 
+/** One per-criterion spec-compliance outcome recorded at dev-task hand-off. */
+export interface SpecComplianceEntry {
+  criterion: string;
+  result: "met" | "partial" | "not_met";
+}
+
 /** Task-store data joined onto a run (DTA-6.2). */
 export interface RunEnrichment {
   task: {
@@ -190,6 +196,10 @@ export interface RunEnrichment {
     blockedReason?: string | null;
     blockedReasonCode?: string | null;
     lastSkipReason?: string | null;
+    /** dev-task hand-off values (read-only, for per-item run rows). */
+    docsSkipReason?: string | null;
+    specComplianceResult?: SpecComplianceEntry[] | null;
+    ciGateResult?: string | null;
   };
   checks: StoredCheck[];
   /** PR record outcome; null when the task has no PR / it wasn't found. */
@@ -302,6 +312,44 @@ export interface GateEventRow {
   newValue: string | null;
   /** When the event was recorded (ISO); used for the pre-runId fallback. */
   at?: string | null;
+}
+
+const CLOSING_MESSAGE_FIELD = "closingMessage";
+const CLOSING_MESSAGE_METHOD = "recordClosingMessage";
+
+/**
+ * Closing message of a run: the latest closing-message event whose runId is
+ * one of the run's ids. Malformed payloads never match.
+ */
+export function matchClosingMessage(
+  events: GateEventRow[] | undefined,
+  ids: string[],
+): string | null {
+  let found: string | null = null;
+  for (const e of events ?? []) {
+    if (
+      e.field !== CLOSING_MESSAGE_FIELD ||
+      e.method !== CLOSING_MESSAGE_METHOD ||
+      !e.newValue
+    ) {
+      continue;
+    }
+    try {
+      const v = JSON.parse(e.newValue) as {
+        runId?: unknown;
+        message?: unknown;
+      };
+      if (
+        typeof v.runId === "string" &&
+        ids.includes(v.runId) &&
+        typeof v.message === "string" &&
+        v.message !== ""
+      ) {
+        found = v.message;
+      }
+    } catch {}
+  }
+  return found;
 }
 
 /** Recorded gate outcome, or `unrecorded` when no (valid) event exists. */
@@ -713,6 +761,12 @@ export interface ItemRunRow {
   reasonSource?: ReasonSource;
   /** How the gate record was matched to the run, when one was. */
   gateMatch?: "runId" | "time";
+  /** Counted/exempt runs: the run's closing message, or "not recorded". */
+  closingMessage?: string;
+  /** dev-task counted/exempt runs: hand-off values, or "not recorded". */
+  docsSkipReason?: string;
+  specComplianceResult?: SpecComplianceEntry[] | string;
+  ciGateResult?: string;
 }
 
 export { REASON_NOT_RECORDED };
@@ -1982,7 +2036,10 @@ export class DevTaskAdherenceService {
     }
   }
 
-  /** Gate events of the run's task (dev-task) or PR record (review). */
+  /**
+   * Gate and closing-message events of the run's task (dev-task) or PR record
+   * (review, patch; patch rows read only the closing message).
+   */
   private async gateEvents(
     command: AdherenceCommand,
     itemId: string | null,
@@ -1990,9 +2047,10 @@ export class DevTaskAdherenceService {
     accountId: string | undefined,
   ): Promise<GateEventRow[]> {
     const { getTaskEvents, getPrEvents } = this.fetchers;
-    const id = command === "review" ? enrichment?.pr?.id : itemId;
-    const get = command === "review" ? getPrEvents : getTaskEvents;
-    if (command === "patch" || !id || !get) return [];
+    const prEvents = command !== "dev-task";
+    const id = prEvents ? enrichment?.pr?.id : itemId;
+    const get = prEvents ? getPrEvents : getTaskEvents;
+    if (!id || !get) return [];
     try {
       return await get(id, ...accountArg(accountId));
     } catch {
@@ -2080,11 +2138,16 @@ export class DevTaskAdherenceService {
       const first = mine[0]?.startedAt ?? null;
       const last = mine[mine.length - 1]?.completedAt ?? null;
       const enrichment = itemId ? enrichments.get(itemId) : undefined;
-      const match = matchGateEvent(events[i], {
-        ids: mine.map((r) => r.id),
-        startedAt: first,
-        completedAt: last,
-      });
+      const ids = mine.map((r) => r.id);
+      const match =
+        command === "patch"
+          ? null
+          : matchGateEvent(events[i], {
+              ids,
+              startedAt: first,
+              completedAt: last,
+            });
+      const task = enrichment?.task;
       const exempt = match?.outcome === "exempt";
       const ref = itemId ? parsePrRef(itemId) : null;
       const prNumber = enrichment?.task.pr ?? ref?.pr ?? null;
@@ -2137,6 +2200,17 @@ export class DevTaskAdherenceService {
           }),
           ...(exempt ? reasonFields(exemptRunReason(match?.reason)) : {}),
           ...(match ? { gateMatch: match.by } : {}),
+          closingMessage:
+            matchClosingMessage(events[i], ids) ?? REASON_NOT_RECORDED,
+          ...(command === "dev-task"
+            ? {
+                docsSkipReason: task?.docsSkipReason || REASON_NOT_RECORDED,
+                specComplianceResult: task?.specComplianceResult?.length
+                  ? task.specComplianceResult
+                  : REASON_NOT_RECORDED,
+                ciGateResult: task?.ciGateResult || REASON_NOT_RECORDED,
+              }
+            : {}),
         },
       });
     }
