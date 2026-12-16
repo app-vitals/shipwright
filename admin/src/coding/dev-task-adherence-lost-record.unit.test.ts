@@ -178,4 +178,26 @@ describe("lost run record scoring", () => {
     const s5 = summary.steps.find((s) => s.stepNumber === "5");
     expect(s5).toMatchObject({ followed: 1, skipped: 0, unmeasured: 1 });
   });
+
+  it("abVerdict excludes a not-judged run from the arm's adherence sample", () => {
+    const arm = (row: CronRunRow, commandVariant: string): CronRunRow => ({
+      ...row,
+      commandVariant,
+    });
+    const runs = score([
+      arm(done("a", "T-1", [IMPLEMENTER]), "default"),
+      arm(done("b", "T-2", [IMPLEMENTER]), "alternate"),
+      arm(lost("c", "T-3"), "alternate"),
+      arm(done("d", "T-3", []), "alternate"),
+    ]);
+    expect(runs.find((r) => r.itemId === "T-3")?.notJudged).toBe(true);
+    const { abVerdict } = buildReport(REQUIRED_STEPS, runs);
+    expect(abVerdict.defaultRuns).toBe(1);
+    expect(abVerdict.alternateRuns).toBe(1);
+    expect(abVerdict.metrics.adherenceRate).toMatchObject({
+      defaultN: 1,
+      alternateN: 1,
+      alternateValue: 1,
+    });
+  });
 });
