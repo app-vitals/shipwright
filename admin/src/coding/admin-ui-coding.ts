@@ -700,7 +700,7 @@ export function createCodingAdminUIApp(
         return new Response("Forbidden", { status: 403 });
       }
       if (!(AGENT_PHASES as readonly string[]).includes(phase)) {
-        return c.redirect(`/admin/agents/${agentId}?error=invalid_phase`, 302);
+        return c.redirect(`/admin/agents/${agentId}/policy?error=invalid_phase`, 302);
       }
       let subagentType: string | null = null;
       try {
@@ -713,13 +713,13 @@ export function createCodingAdminUIApp(
       try {
         await agentPhaseMethodologyService.upsert(agentId, phase, subagentType);
       } catch (err) {
-        // The Environment section (home of the card) shows an unrecognised ?error= value verbatim, so a
+        // The Policy section (home of the card) shows an unrecognised ?error= value verbatim, so a
         // validation rejection's message reaches the user; the stored value
         // is untouched because upsert threw before writing.
         const error =
           err instanceof BadRequestError ? err.message : "phase_save_failed";
         return c.redirect(
-          `/admin/agents/${agentId}/environment?error=${encodeURIComponent(error)}`,
+          `/admin/agents/${agentId}/policy?error=${encodeURIComponent(error)}`,
           302,
         );
       }

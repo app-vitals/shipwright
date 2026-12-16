@@ -629,7 +629,7 @@ describe("admin UI — phase methodology panel", () => {
         },
       }),
     );
-    const res = await app.request(`/admin/agents/${AGENT_ID}/environment`, {
+    const res = await app.request(`/admin/agents/${AGENT_ID}/policy`, {
       headers: { Cookie: `admin_session=${cookie}` },
     });
     expect(res.status).toBe(200);
@@ -679,7 +679,7 @@ describe("admin UI — phase methodology panel", () => {
         },
       }),
     );
-    const res = await app.request(`/admin/agents/${AGENT_ID}/environment`, {
+    const res = await app.request(`/admin/agents/${AGENT_ID}/policy`, {
       headers: { Cookie: `admin_session=${cookie}` },
     });
     expect(res.status).toBe(200);
@@ -697,7 +697,7 @@ describe("admin UI — phase methodology panel", () => {
 
   it("GET /admin/agents/:id Phase Methodology card help text mentions the comma-separated list for review", async () => {
     const app = createCodingTestApp(makeCodingMockDeps());
-    const res = await app.request(`/admin/agents/${AGENT_ID}/environment`, {
+    const res = await app.request(`/admin/agents/${AGENT_ID}/policy`, {
       headers: { Cookie: `admin_session=${cookie}` },
     });
     const html = await res.text();
@@ -903,7 +903,7 @@ describe("admin UI — phase methodology panel", () => {
     expect(post.status).toBe(302);
     const location = post.headers.get("Location") ?? "";
     expect(location).toContain(
-      `/admin/agents/${AGENT_ID}/environment?error=`,
+      `/admin/agents/${AGENT_ID}/policy?error=`,
     );
 
     const page = await app.request(location, { headers });
