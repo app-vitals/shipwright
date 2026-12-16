@@ -713,7 +713,7 @@ agent:
       # `audio_file`, query task=transcribe&output=txt). Pinned to v2.0.1 — do
       # not float to :latest; the plain-text /asr contract is tightly coupled to
       # this tag and a silent image update on helm upgrade can break it.
-      image: onerahmet/openai-whisper-asr-webservice:v2.0.1
+      image: ghcr.io/app-vitals/mirror/onerahmet/openai-whisper-asr-webservice:v2.0.1@sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b
       # -- Service exposing the Whisper pod in-cluster. The container listens on
       # 9000 (the image default); the Service port becomes WHISPER_SERVICE_URL.
       service:
@@ -947,6 +947,10 @@ ingress-nginx:
 # controller subchart (ingress-nginx OR traefik) should be enabled at a time;
 # enabling both fails the render (templates/_validation.tpl).
 traefik:
+  # NOTE: the subchart's default image (docker.io/traefik/traefik) stays on Docker
+  # Hub on purpose — mirror/images.json lists only traefik/whoami, not
+  # traefik/traefik, so there is no mirrored digest to point at. Revisit once
+  # traefik/traefik is added to the mirror manifest.
   # -- Deploy the bundled Traefik subchart.
   enabled: false
   ingressClass:

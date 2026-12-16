@@ -78,7 +78,7 @@ agent:
     enabled: true
     provider: whisper            # "whisper" (self-hosted pod) | "groq" (cloud STT)
     whisper:
-      image: onerahmet/openai-whisper-asr-webservice:v2.0.1  # default; do not float to :latest — the plain-text /asr contract is tightly coupled to this tag
+      image: ghcr.io/app-vitals/mirror/onerahmet/openai-whisper-asr-webservice:v2.0.1@sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b  # default; do not float to :latest — the plain-text /asr contract is tightly coupled to this tag
       service:
         port: 9000               # in-cluster Service port → WHISPER_SERVICE_URL
       model: ""                  # ASR model name → ASR_MODEL (e.g. tiny, base, small, medium, large-v3, tiny.en); empty = image default

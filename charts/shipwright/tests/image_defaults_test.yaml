@@ -109,18 +109,24 @@ tests:
           path: spec.template.spec.containers[0].image
           value: mirror.example.com/shipwright-admin:local
 
-  # ── whisper: bare-ish repo (onerahmet — no "." or ":" before first "/"), so
-  # global.imageRegistry STILL prefixes it (unchanged existing behavior). The
-  # whisper image is a single combined string and does NOT use the helper, but
-  # its prefix behavior is asserted here as the bare-repo regression guard. ───
+  # ── default init/whisper images come from the GHCR mirror, never Docker Hub ──
 
-  - it: still prefixes the bare whisper image with global.imageRegistry
+  - it: renders the whisper default from the GHCR mirror with its digest
     template: templates/whisper-deployment.yaml
     set:
       agent.voice.enabled: true
       agent.voice.provider: whisper
-      global.imageRegistry: mirror.example.com
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: mirror.example.com/onerahmet/openai-whisper-asr-webservice:v2.0.1
+          value: ghcr.io/app-vitals/mirror/onerahmet/openai-whisper-asr-webservice:v2.0.1@sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b
+
+  - it: renders the metrics wait-for-postgres init container from the GHCR mirror
+    template: templates/metrics-deployment.yaml
+    set:
+      metrics.enabled: true
+      postgresql.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].image
+          value: ghcr.io/app-vitals/mirror/library/busybox:1.36@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
