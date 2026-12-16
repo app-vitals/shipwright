@@ -32,6 +32,12 @@
       "enabled": false
     },
     {
+      "description": "agent/package.json playwright must equal the version @app-vitals/agent-runtime pins, or CI's browser install and launchBrowser() use different builds; it moves with the agent-runtime bump",
+      "matchPackageNames": ["playwright"],
+      "matchFileNames": ["agent/package.json"],
+      "enabled": false
+    },
+    {
       "description": "Group routine (non-security) minor/patch bumps to cut down PR noise",
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "routine dependency updates"
