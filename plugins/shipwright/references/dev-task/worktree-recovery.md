@@ -22,3 +22,18 @@ green CI (Actions API on the head SHA).
 - Present on remote with a merged PR (stale bundle branch): `git push origin --delete {branch}`, then fresh start.
 - Present with an open PR or none (bundled task): `fetch origin`, then `worktree add {path} origin/{branch} --track -b {branch}`.
 - Worktree already on disk: `worktree remove --force` first, then add.
+
+## Loading the plan
+After the worktree exists, load the plan file named by `task.source` (e.g. `planning/{session}/PLAN.md`).
+The plan usually lives only on the unmerged `docs/plan-{session}` branch of the session's home repo, so
+look in this order:
+1. **Worktree:** read `{worktree}/{source}`.
+2. **Docs branch:** if missing, resolve the home repo from `GET /sessions/{session}` (`homeRepo`), then in
+   that repo's clone (`repos/{home-repo-slug}`) run `git fetch origin docs/plan-{session}` and
+   `git show origin/docs/plan-{session}:{source}`.
+   **Cross-repo tasks:** when `task.repo` is not the home repo, the task's own repo has no docs branch;
+   read the plan from the home repo's clone, never from the task repo.
+3. **Neither:** PATCH `{"status":"blocked","blockedReason":"plan_source_not_found: {source} is on neither main nor origin/docs/plan-{session}"}`, release the claim, and stop. Do not improvise another route.
+
+Never read the plan through `GET /documents/{id}` (including `planDocumentId`): the task-store credential
+route policy rejects it with 403. Only `GET /documents` and `PATCH /documents/*` are allowed.

@@ -1119,3 +1119,30 @@ describe("dev-task — hand-off carries docs skip reason, spec compliance and CI
     expect(ref).toMatch(/none/);
   });
 });
+
+describe("dev-task plan loading (credential-source-cleanup-4.1)", () => {
+  it("documents the lookup order: worktree, docs branch of the home repo, then block", () => {
+    expect(content).toContain("## Loading the plan");
+    expect(content).toContain("`GET /sessions/{session}`");
+    expect(content).toContain("homeRepo");
+    expect(content).toContain(
+      "git show origin/docs/plan-{session}:{source}",
+    );
+    expect(content).toContain("plan_source_not_found");
+    expect(content.indexOf("**Worktree:**")).toBeLessThan(
+      content.indexOf("**Docs branch:**"),
+    );
+    expect(content.indexOf("**Docs branch:**")).toBeLessThan(
+      content.indexOf("**Neither:**"),
+    );
+  });
+
+  it("covers cross-repo tasks", () => {
+    expect(content).toMatch(/Cross-repo tasks/);
+    expect(content).toMatch(/task's own repo has no docs branch/);
+  });
+
+  it("forbids reading the plan via /documents/{id}", () => {
+    expect(content).toMatch(/Never (fetch the plan via|read the plan through)[^\n]*\/documents\/\{id\}/);
+  });
+});
