@@ -146,4 +146,4 @@ Still red after the window → exactly one bonus CI-fix subagent (6c prompt, fre
 
 Print the `PATCH COMPLETE` summary from verify-ci.md's template: per PR a headline plus at most 3 bullets and the PR
 link(s); blockers and concerns are never trimmed. Comment replies posted to PRs lead with the resolution.
-**Proof:** the `PATCH COMPLETE` block.
+**Proof:** the `PATCH COMPLETE` block. End the run with one `[missed-step:<step-id>] <reason>` line per required step not done; a missing reason never blocks the run ([stated-reasons.md](../references/stated-reasons.md)).
