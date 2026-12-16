@@ -119,7 +119,7 @@ attempts, each a fresh subagent given prior attempts). Exhausted → PATCH `stat
 ## Step 10: Update Queue & Handoff
 
 PATCH the task to `status: pr_open` with `pr`, `prCreatedAt`, `ciFixAttempts`, the `simplify*` counts,
-`coverageDelta`, and `model` (capture the HTTP code; non-2xx → abort, do not report success). Then print
+`coverageDelta`, `model`, `specComplianceResult`, `ciGateResult`, and `docsSkipReason` (only when Step 8.5 was skipped) (capture the HTTP code; non-2xx → abort, do not report success). Then print
 the `DONE: {id}` handoff: a headline plus at most 3 bullets and the PR link; risk, breaking changes, and
 follow-ups are never trimmed. Format: [handoff.md](../references/dev-task/handoff.md).
 
