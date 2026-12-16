@@ -57,6 +57,7 @@ import { AgentPhaseMethodologyService } from "./agent-phase-methodology.ts";
 import { AgentWorkQueueService } from "./agent-work-queue.ts";
 import { listAccountCoveredRepos } from "./agent-work-queue-merge.ts";
 import {
+  CODING_RUNTIME_TOKEN_POLICY,
   CODING_TOOLS_TOKEN_POLICY,
   codingAdminOpenApi,
   createCodingAdminApiApp,
@@ -107,7 +108,7 @@ export function taskStoreServiceIntegration(
 }
 
 /** Defined beside the routes it governs; re-exported for existing importers. */
-export { CODING_TOOLS_TOKEN_POLICY };
+export { CODING_RUNTIME_TOKEN_POLICY, CODING_TOOLS_TOKEN_POLICY };
 
 /**
  * The system-cron scheduler (SCR-1.3): fires due system-cron slots every 60s.
@@ -326,6 +327,7 @@ export const codingAdminExtension: AdminExtension = {
   },
   openApi: codingAdminOpenApi,
   toolsTokenPolicy: () => CODING_TOOLS_TOKEN_POLICY,
+  runtimeTokenPolicy: () => CODING_RUNTIME_TOKEN_POLICY,
   specialtyDefaults: codingSpecialtyDefaults,
   agentTypes: () => [{ name: "coding", displayName: "Coding Agent" }],
   backgroundPasses: (ctx) =>

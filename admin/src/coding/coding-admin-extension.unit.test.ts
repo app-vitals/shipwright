@@ -9,6 +9,7 @@ import {
 import {
   CODING_HEADER_LOGO_URL,
   CODING_PWA_ASSETS_DIR,
+  CODING_RUNTIME_TOKEN_POLICY,
   CODING_TOOLS_TOKEN_POLICY,
   codingAdminExtension,
   taskStoreFetchers,
@@ -72,6 +73,25 @@ describe("codingAdminExtension toolsTokenPolicy", () => {
         CODING_TOOLS_TOKEN_POLICY,
       ),
     ).toBe("deny");
+  });
+});
+
+describe("codingAdminExtension runtimeTokenPolicy", () => {
+  it("is contributed through the extension hook", () => {
+    const resolved = resolveAdminExtensions([codingAdminExtension], ctx);
+    expect(resolved.runtimeTokenPolicy).toEqual([
+      ...CODING_RUNTIME_TOKEN_POLICY,
+    ]);
+  });
+
+  it("declares exactly the coding routes the runtime calls", () => {
+    expect(
+      CODING_RUNTIME_TOKEN_POLICY.map((r) => `${r.method} ${r.path}`),
+    ).toEqual(["POST /agents/{id}/work-queue"]);
+  });
+
+  it("leaves the tools-token declarations unchanged", () => {
+    expect(CODING_TOOLS_TOKEN_POLICY).toHaveLength(8);
   });
 });
 
