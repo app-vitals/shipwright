@@ -6,6 +6,7 @@
  * stored. Fail-soft: every error is logged and swallowed.
  */
 import { scrubSecrets } from "./check-helpers.ts";
+import { parseStatedReasons, type StatedReason } from "./stated-reasons.ts";
 
 /** Max characters of closing message kept (before the truncation marker). */
 export const CLOSING_MESSAGE_CAP = 4000;
@@ -39,7 +40,12 @@ export type ClosingMessageRecorder = (run: ClosingMessageRun) => Promise<void>;
 export function createClosingMessageRecorder(deps: {
   postClosingMessage: (
     target: { kind: "pr" | "task"; id: string },
-    body: { runId: string; phase: string; message: string },
+    body: {
+      runId: string;
+      phase: string;
+      message: string;
+      statedReasons?: StatedReason[];
+    },
   ) => Promise<unknown>;
 }): ClosingMessageRecorder {
   return async (run) => {
@@ -49,9 +55,25 @@ export function createClosingMessageRecorder(deps: {
       if (!run.message || run.message.trim() === "") return;
       const message = capClosingMessage(run.message);
       if (message === "") return;
+      const body: Parameters<typeof deps.postClosingMessage>[1] = {
+        runId: run.runId,
+        phase: run.phase,
+        message,
+      };
+      // adherence-reasons-6.2: patch has no gate record, so its stated
+      // reasons ride on the closing-message event. Review/dev-task reasons
+      // live on their gate record instead.
+      if (run.phase === "patch") {
+        try {
+          const statedReasons = parseStatedReasons(run.message);
+          if (statedReasons.length > 0) body.statedReasons = statedReasons;
+        } catch {
+          // best-effort: record the message without reasons
+        }
+      }
       await deps.postClosingMessage(
         { kind: run.itemType === "pr" ? "pr" : "task", id: run.recordId },
-        { runId: run.runId, phase: run.phase, message },
+        body,
       );
     } catch (err) {
       console.warn(

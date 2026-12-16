@@ -247,6 +247,70 @@ describe("gate recorder", () => {
   });
 });
 
+describe("gate recorder stated reasons (adherence-reasons-6.2)", () => {
+  const MSG = "done\n[missed-step:shipwright:code-reviewer] ran out of time";
+
+  test("a miss with a tagged line carries statedReasons", async () => {
+    const h = harness({ mode: "report" });
+    await h.record(reviewRun({ message: MSG }));
+    expect(h.posts[0]?.body.statedReasons).toEqual([
+      { step: "shipwright:code-reviewer", reason: "ran out of time" },
+    ]);
+  });
+
+  test("a malformed line is ignored and the miss is still written", async () => {
+    const h = harness({ mode: "report" });
+    await h.record(reviewRun({ message: "[missed-step:] \n[missed-step:x]" }));
+    expect(h.posts).toHaveLength(1);
+    expect(h.posts[0]?.body.outcome).toBe("miss");
+    expect(h.posts[0]?.body).not.toHaveProperty("statedReasons");
+  });
+
+  test("a miss with no line is written with no statedReasons", async () => {
+    const h = harness({ mode: "report" });
+    await h.record(reviewRun({ message: "all good" }));
+    expect(h.posts[0]?.body).not.toHaveProperty("statedReasons");
+  });
+
+  test("outcome and missing are identical with and without the line", async () => {
+    const a = harness({ mode: "report" });
+    const b = harness({ mode: "report" });
+    await a.record(reviewRun({ message: MSG }));
+    await b.record(reviewRun());
+    const { statedReasons: _s, ...withReasons } = a.posts[0]?.body ?? {};
+    expect(withReasons).toEqual(b.posts[0]?.body ?? {});
+  });
+
+  test("pass and exempt never carry statedReasons", async () => {
+    const pass = harness({ mode: "report" });
+    await pass.record(
+      reviewRun({
+        message: MSG,
+        telemetry: telemetry("shipwright:code-reviewer"),
+      }),
+    );
+    expect(pass.posts[0]?.body.outcome).toBe("pass");
+    expect(pass.posts[0]?.body).not.toHaveProperty("statedReasons");
+    const ex = harness({ mode: "report" });
+    await ex.record(reviewRun({ message: MSG, markers: ["[silent]"] }));
+    expect(ex.posts[0]?.body.outcome).toBe("exempt");
+    expect(ex.posts[0]?.body).not.toHaveProperty("statedReasons");
+  });
+
+  test("a parser failure still posts the gate record without reasons", async () => {
+    const h = harness({ mode: "report" });
+    // A message whose property access throws makes the guard path observable.
+    const message = {
+      get length(): number {
+        throw new Error("boom");
+      },
+    } as unknown as string;
+    await h.record(reviewRun({ message }));
+    expect(h.posts).toHaveLength(1);
+    expect(h.posts[0]?.body).not.toHaveProperty("statedReasons");
+  });
+});
+
 describe("createAgentConfigFetcher", () => {
   test("GETs /agents/:id/config with the bearer key", async () => {
     const calls: { url: string; auth: string | undefined }[] = [];

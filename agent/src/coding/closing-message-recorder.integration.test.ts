@@ -24,6 +24,12 @@ const jobs: CronJobLike[] = [
     enabled: true,
     parentCronId: "shipwright-loop",
   },
+  {
+    id: "shipwright-patch",
+    name: "shipwright-patch",
+    enabled: true,
+    parentCronId: "shipwright-loop",
+  },
 ];
 
 const reporter: CronRunReporter = {
@@ -55,7 +61,11 @@ afterEach(() => {
   }
 });
 
-async function runLoop(opts: { message: string; storeStatus?: number }) {
+async function runLoop(opts: {
+  message: string;
+  storeStatus?: number;
+  phase?: "review" | "patch";
+}) {
   const requests: { method: string; url: string; body?: unknown }[] = [];
   const fetchFn = (async (url: string, init?: RequestInit) => {
     requests.push({
@@ -73,7 +83,7 @@ async function runLoop(opts: { message: string; storeStatus?: number }) {
   const loop = createLoopOrchestrator({
     getDevTaskCandidates: async () => [],
     getReviewCandidates: async () =>
-      consumed
+      consumed || opts.phase === "patch"
         ? []
         : [
             {
@@ -83,7 +93,17 @@ async function runLoop(opts: { message: string; storeStatus?: number }) {
               commitSha: "sha",
             },
           ],
-    getPatchCandidates: async () => [],
+    getPatchCandidates: async () =>
+      consumed || opts.phase !== "patch"
+        ? []
+        : [
+            {
+              id: "acme/x#9",
+              age: "2026-01-01T00:00:00Z",
+              phase: "patch" as const,
+              commitSha: "sha",
+            },
+          ],
     claimTask: async () => true,
     claimPr: async () => ({ id: "pr-rec-9", commitSha: "sha" }),
     recordSkip: async () => {},
@@ -127,6 +147,30 @@ describe("loop closing-message recording (injected clients)", () => {
     expect(body.phase).toBe("review");
     expect(body.message).not.toContain("ghp_abcdefghijklmnop");
     expect(body.message.endsWith(CLOSING_MESSAGE_TRUNCATION_MARKER)).toBe(true);
+  });
+
+  test("patch: tagged lines are scrubbed and saved on the closing-message event", async () => {
+    const requests = await runLoop({
+      phase: "patch",
+      message:
+        "fixed\n[missed-step:6.5] skipped ghp_abcdefghijklmnop\n[missed-step:] bad",
+    });
+    const writes = requests.filter((r) => r.method !== "GET");
+    expect(writes).toHaveLength(1);
+    const body = writes[0]?.body as {
+      phase: string;
+      statedReasons: { step: string; reason: string }[];
+    };
+    expect(body.phase).toBe("patch");
+    expect(body.statedReasons).toHaveLength(1);
+    expect(body.statedReasons[0]?.step).toBe("6.5");
+    expect(body.statedReasons[0]?.reason).not.toContain("ghp_abcdefghijklmnop");
+  });
+
+  test("review: the closing message carries no statedReasons (gate owns them)", async () => {
+    const requests = await runLoop({ message: "x\n[missed-step:a] why" });
+    const writes = requests.filter((r) => r.method !== "GET");
+    expect(writes[0]?.body).not.toHaveProperty("statedReasons");
   });
 
   test("no closing message: nothing is posted", async () => {

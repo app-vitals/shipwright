@@ -64,6 +64,29 @@ describe("createClosingMessageRecorder", () => {
     });
     expect(post.mock.calls[0]?.[0]).toEqual({ kind: "pr", id: "t1" });
   });
+  test("patch: tagged lines ride on the closing-message body", async () => {
+    const post = mock(async (_t: unknown, _b: unknown) => ({}));
+    await createClosingMessageRecorder({ postClosingMessage: post })({
+      ...base,
+      phase: "patch",
+      itemType: "pr",
+      message: "fixed\n[missed-step:6.5] nothing to verify",
+    });
+    expect(post.mock.calls[0]?.[1]).toEqual({
+      runId: "r1",
+      phase: "patch",
+      message: "fixed\n[missed-step:6.5] nothing to verify",
+      statedReasons: [{ step: "6.5", reason: "nothing to verify" }],
+    });
+  });
+  test("patch without tagged lines, and gated phases, omit statedReasons", async () => {
+    const post = mock(async (_t: unknown, _b: unknown) => ({}));
+    const rec = createClosingMessageRecorder({ postClosingMessage: post });
+    await rec({ ...base, phase: "patch", itemType: "pr", message: "fixed" });
+    await rec({ ...base, message: "x\n[missed-step:a] why" });
+    for (const call of post.mock.calls)
+      expect(call[1]).not.toHaveProperty("statedReasons");
+  });
   test("no post for empty message, missing runId or other phases", async () => {
     const post = mock(async () => ({}));
     const rec = createClosingMessageRecorder({ postClosingMessage: post });
