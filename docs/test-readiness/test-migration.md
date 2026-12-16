@@ -11,19 +11,19 @@
 
 | Bucket | Test count | Infra count | Effort |
 |---|---|---|---|
-| Reuse as-is | 651 (of 651 test files) | 8 | — |
+| Reuse as-is | 764 (of 764 test files) | 8 | — |
 | Promote / deepen | 0 | 0 | — |
 | Rebuild | 0 | 0 | — |
 | Delete (redundant) | 0 | 0 | — |
-| Net-new | 1 | 3 (all deferred / optional) | small each |
+| Net-new | 0 | 3 (all deferred / optional) | small each |
 
 **Test files discovered (ground truth from `git ls-files`, cross-checked against the live CI run's
-own scan report):** 276 unit + 118 integration + 100 smoke + 105 content + 1
-`*.behavior.test.ts` + 1 unsuffixed (`error-patrol/cluster.test.ts`) = **601 `bun test`-scanned
+own scan report):** 312 unit + 163 integration + 127 smoke + 110 content + 1
+`*.behavior.test.ts` + 1 unsuffixed (`error-patrol/cluster.test.ts`) = **714 `bun test`-scanned
 files**, plus 6 `*.canary.test.ts` (preview suite, excluded from the default walk), 32
 `site/tests/*.spec.ts` and 12 Playwright `*.e2e.ts` (5 fake-data specs in `admin/e2e/` and
 `metrics/e2e/`, 4 real-stack specs in `admin/e2e/real/`, 3 preview specs in `preview/e2e/`; and
-one hidden-directory content test run via `find-hidden-dir-tests.ts`) = **651 test files** (the hidden-directory content test is counted in the content total),
+one hidden-directory content test run via `find-hidden-dir-tests.ts`) = **764 test files** (the hidden-directory content test is counted in the content total),
 plus 4 bash assertion suites (`.github/workflows/test-*.sh`) and 1 Python suite
 (`whisper/test_ci_run.py`) outside the Bun runner.
 
@@ -123,9 +123,8 @@ None. See Delete (redundant assertion) analysis above.
 
 ### Net-new
 
-| ID | Unit | Layer | Why |
-|---|---|---|---|
-| T-093 | `admin/src/coding/system-cron-repo-source.ts` (`resolveAccountRepos`) | unit | New since the last refresh and has no direct test. Its three branches (lookup configured, lookup unconfigured, coverage failure wrapped in `CoverageResolutionError`) are only reached through the scheduler and settings-page wiring. |
+None. T-093 (`system-cron-repo-source.unit.test.ts`) is implemented.
+
 
 The `blocked-by-type-parity.check.ts` compile-time guard is intentionally test-less (enforced by
 `task typecheck`) and is not a Net-new item. No new user journeys.
