@@ -298,6 +298,30 @@ describeOrSkip("ReviewPassSummaryService (integration)", () => {
     ).toHaveLength(3);
   });
 
+  it("never carries a finding's originalText into the summary", async () => {
+    const prId = await pr(ACCOUNT_A, 1);
+    await passes.record(prId, {
+      commitSha: "s1",
+      verdict: "COMMENT",
+      totalFindings: 1,
+      outcomes: [
+        {
+          reviewerType: CODE,
+          returnedCount: 1,
+          survivedCount: 1,
+          postedCount: 1,
+        },
+      ],
+      findings: [
+        { ...finding([CODE], "a"), originalText: "private code SECRET-TEXT" },
+      ],
+    });
+    const out = await service.summary(OF_A, {});
+    expect(out.reviewers).toHaveLength(1);
+    expect(JSON.stringify(out)).not.toContain("originalText");
+    expect(JSON.stringify(out)).not.toContain("SECRET-TEXT");
+  });
+
   it("filters on the range: since inclusive, until exclusive", async () => {
     await seedMain();
     await prisma.reviewerOutcome.updateMany({
