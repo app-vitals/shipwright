@@ -139,7 +139,7 @@ export const ADHERENCE_FACT_PR_FIELDS = [
 ].join(",");
 /**
  * Max pages per bulk adherence read. Bounds the request count of one report
- * (three reads, so at most 3 × this) whatever the number of runs; a window
+ * (four reads, so at most 4 × this) whatever the number of runs; a window
  * with more rows than fit is flagged `truncated` and the rest go unenriched.
  */
 export const ADHERENCE_FACTS_MAX_PAGES = 25;
@@ -160,14 +160,33 @@ export interface AdherenceFactCheck {
 }
 
 /**
+ * A PR gate event of the bulk adherence read (GET /gate-events), keyed to its
+ * PR by repo and number.
+ */
+export interface AdherenceFactGateEvent {
+  repo: string;
+  prNumber: number;
+  field: string;
+  method: string | null;
+  newValue: string | null;
+  at: string | null;
+}
+
+/**
  * Task-store facts the adherence report needs for a window, read in bulk:
- * tasks and PR records updated since the window start and verification
- * checks recorded since it.
+ * tasks and PR records updated since the window start, verification
+ * checks recorded since it and the PR gate events recorded since it.
  */
 export interface AdherenceFacts {
   tasks: AdherenceFactTask[];
   prs: AdherenceFactPr[];
   checks: AdherenceFactCheck[];
+  /**
+   * Gate events of PR records. Empty when the task store has no such route
+   * (404, admin deployed first) or the read failed: the report then judges
+   * review dispatch without them.
+   */
+  gateEvents: AdherenceFactGateEvent[];
   /** True when a read hit ADHERENCE_FACTS_MAX_PAGES with more pages left. */
   truncated: boolean;
 }
@@ -322,7 +341,7 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     /**
      * Bulk adherence reads for a window (metrics-quality-tab 4.4): tasks and
      * PR records updated since `since`, and verification checks recorded
-     * since it, each paged and capped, so the request count does not grow
+     * since it, and PR gate events recorded since it (optional), each paged and capped, so the request count does not grow
      * with the number of runs. A run in the window updates its task or PR
      * record (claim) at or after its start, so `updatedSince` covers it.
      * No `since` reads every row (checks since the epoch). Throws on any
@@ -337,7 +356,7 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
           ...(window.since ? { updatedSince: window.since } : {}),
           fields,
         });
-      const [tasks, prs, checks] = await Promise.all([
+      const [tasks, prs, checks, gateEvents] = await Promise.all([
         getPagedRows<AdherenceFactTask>(
           "/tasks",
           "tasks",
@@ -358,12 +377,28 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
           }),
           accountId,
         ),
+        // Optional: a missing route (404) or a failed read leaves the report
+        // without gate events, never without the report.
+        getPagedRows<AdherenceFactGateEvent>(
+          "/gate-events",
+          "events",
+          new URLSearchParams(window.since ? { since: window.since } : {}),
+          accountId,
+        ).catch(() => ({
+          rows: [] as AdherenceFactGateEvent[],
+          truncated: false,
+        })),
       ]);
       return {
         tasks: tasks.rows,
         prs: prs.rows,
         checks: checks.rows,
-        truncated: tasks.truncated || prs.truncated || checks.truncated,
+        gateEvents: gateEvents.rows,
+        truncated:
+          tasks.truncated ||
+          prs.truncated ||
+          checks.truncated ||
+          gateEvents.truncated,
       };
     },
 

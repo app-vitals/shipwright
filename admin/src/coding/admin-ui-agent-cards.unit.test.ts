@@ -23,7 +23,7 @@ describe("renderGitHubInstallationsCard", () => {
     expect(renderGitHubInstallationsCard("a1", undefined, NOW, "UTC")).toBe("");
   });
 
-  test("renders a one-line summary linking to the Access tab, with no table", () => {
+  test("renders a one-line summary linking to Access & identity, with no table", () => {
     const html = renderGitHubInstallationsCard(
       "agent 1",
       {
@@ -39,6 +39,7 @@ describe("renderGitHubInstallationsCard", () => {
     );
     expect(html).toContain("2 Apps, 3 installations");
     expect(html).toContain('href="/admin/agents/agent%201/access"');
+    expect(html).toContain("View on Access &amp; identity");
     expect(html).not.toContain("<table");
     expect(html).not.toContain("o1");
     expect(html).not.toContain("Stale");

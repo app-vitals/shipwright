@@ -5,7 +5,9 @@ import {
   resolveAccountRepos,
 } from "./system-cron-repo-source.ts";
 
-const listing = (o: Partial<LookupListingResult> = {}): LookupListingResult => ({
+const listing = (
+  o: Partial<LookupListingResult> = {},
+): LookupListingResult => ({
   configured: true,
   repos: [{ fullName: "acme/api", archived: false }],
   ...o,

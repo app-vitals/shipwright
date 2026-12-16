@@ -1340,8 +1340,8 @@ describe("role access to the system crons page (system-crons-per-account 3.1)", 
         headers: { Cookie: await adminCookie() },
       })
     ).text();
-    expect(html).toContain('data-cron-kind="built-in"');
-    expect(html).toContain('data-cron-kind="custom"');
+    expect(html).toContain('data-cron-kind="built-in">Built-in</span>');
+    expect(html).toContain('data-cron-kind="custom">Custom</span>');
     expect(html).toContain('id="cron-kind-dep-audit"');
     expect(html).toContain('id="cron-kind-mine"');
   });

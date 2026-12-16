@@ -629,7 +629,7 @@ describe("admin UI — phase methodology panel", () => {
         },
       }),
     );
-    const res = await app.request(`/admin/agents/${AGENT_ID}/environment`, {
+    const res = await app.request(`/admin/agents/${AGENT_ID}/policy`, {
       headers: { Cookie: `admin_session=${cookie}` },
     });
     expect(res.status).toBe(200);
@@ -679,7 +679,7 @@ describe("admin UI — phase methodology panel", () => {
         },
       }),
     );
-    const res = await app.request(`/admin/agents/${AGENT_ID}/environment`, {
+    const res = await app.request(`/admin/agents/${AGENT_ID}/policy`, {
       headers: { Cookie: `admin_session=${cookie}` },
     });
     expect(res.status).toBe(200);
@@ -687,9 +687,9 @@ describe("admin UI — phase methodology panel", () => {
     const rowFor = (phase: string) =>
       html.split("<tr>").find((r) => r.includes(`>${phase}<`)) ?? "";
     expect(rowFor("review")).toContain("tmpl-reviewer");
-    expect(rowFor("review")).toContain(">template<");
+    expect(rowFor("review")).toContain(">Template<");
     expect(rowFor("patch")).toContain("own-patcher");
-    expect(rowFor("patch")).toContain(">custom<");
+    expect(rowFor("patch")).toContain(">Custom<");
     expect(rowFor("deploy")).toContain(">disabled<");
     expect(rowFor("deploy")).not.toContain("removed-deployer");
     expect(rowFor("prd")).not.toContain("badge");
@@ -697,7 +697,7 @@ describe("admin UI — phase methodology panel", () => {
 
   it("GET /admin/agents/:id Phase Methodology card help text mentions the comma-separated list for review", async () => {
     const app = createCodingTestApp(makeCodingMockDeps());
-    const res = await app.request(`/admin/agents/${AGENT_ID}/environment`, {
+    const res = await app.request(`/admin/agents/${AGENT_ID}/policy`, {
       headers: { Cookie: `admin_session=${cookie}` },
     });
     const html = await res.text();
@@ -860,7 +860,7 @@ describe("admin UI — phase methodology panel", () => {
     );
     expect(res.status).toBe(302);
     expect(res.headers.get("Location")).toBe(
-      `/admin/agents/${AGENT_ID}?error=invalid_phase`,
+      `/admin/agents/${AGENT_ID}/policy?error=invalid_phase`,
     );
     expect(upsertCalled).toBe(false);
   });
@@ -902,9 +902,7 @@ describe("admin UI — phase methodology panel", () => {
     );
     expect(post.status).toBe(302);
     const location = post.headers.get("Location") ?? "";
-    expect(location).toContain(
-      `/admin/agents/${AGENT_ID}/environment?error=`,
-    );
+    expect(location).toContain(`/admin/agents/${AGENT_ID}/policy?error=`);
 
     const page = await app.request(location, { headers });
     const html = await page.text();

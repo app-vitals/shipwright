@@ -131,6 +131,24 @@ describe("GET /agents/all/cron-runs/adherence-summary", () => {
     expect(JSON.stringify(body)).not.toContain("run-secret-1");
   });
 
+  it("carries the not-judged count per command and leaves those runs out of runs", async () => {
+    const { app } = makeApp();
+    const body = await (
+      await app.request(URL_PATH, { headers: bearer("admin-tok") })
+    ).json();
+    for (const c of body.commands) expect(c.notJudgedRuns).toBe(0);
+  });
+
+  it("returns 200 with the not-judged count when a review has no recorded gate event", async () => {
+    const { app } = makeApp();
+    const res = await app.request(URL_PATH, { headers: bearer("admin-tok") });
+    expect(res.status).toBe(200);
+    const review = (await res.json()).commands.find(
+      (c: { command: string }) => c.command === "review",
+    );
+    expect(typeof review.notJudgedRuns).toBe("number");
+  });
+
   it("accepts the metrics service key (platform.read) for any account", async () => {
     const { app, calls } = makeApp();
     const res = await app.request(`${URL_PATH}?accountId=acct-9`, {

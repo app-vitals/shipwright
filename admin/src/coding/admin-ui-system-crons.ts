@@ -30,6 +30,7 @@ import {
   renderInfoTip,
   renderSettingsLayout,
   type SettingsNav,
+  sourceLabel,
 } from "@app-vitals/agent-admin/ui";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import {
@@ -639,7 +640,10 @@ const CRON_PARAM = "cron";
 function renderCronKind(c: SystemCronItem): string {
   const kind = c.builtIn === true ? "cron-built-in" : "cron-custom";
   const entry = lookupHelp(kind);
-  const label = c.builtIn === true ? "Built-in" : "Custom";
+  const label = sourceLabel({
+    source: "custom",
+    system: c.builtIn === true,
+  });
   const tip = entry
     ? renderInfoTip({
         id: `cron-kind-${c.id}`,

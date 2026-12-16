@@ -99,6 +99,8 @@ export interface AdherenceCommandSummary {
   command: string;
   runs: number;
   adherentRuns: number;
+  /** Runs not judged because a run's record was lost; absent from older admin builds. */
+  notJudgedRuns?: number;
   steps: AdherenceSummaryStep[];
   truncated?: true;
 }

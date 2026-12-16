@@ -13,6 +13,8 @@
 /** Upper bounds on one pass's request body. */
 export const MAX_REVIEW_PASS_OUTCOMES = 50;
 export const MAX_REVIEW_PASS_FINDINGS = 500;
+/** Cap on one finding's original (pre-rewrite) text, in characters. */
+export const MAX_ORIGINAL_TEXT_LENGTH = 10000;
 
 export const REVIEW_VERDICTS = [
   "APPROVE",
@@ -51,6 +53,11 @@ export interface ReviewFindingInput {
   file?: string | null;
   line?: number | null;
   title: string;
+  /**
+   * The finding's text before it was rewritten for privacy. May hold private
+   * code: returned only by GET /prs/:id/review-passes, never logged.
+   */
+  originalText?: string | null;
   /** GitHub id of the posted comment, when posted. */
   commentId?: string | null;
 }

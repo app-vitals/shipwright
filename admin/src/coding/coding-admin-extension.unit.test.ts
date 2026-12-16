@@ -131,7 +131,7 @@ describe("codingAdminExtension", () => {
     ).toEqual([
       ["verification-activity", "header"],
       ["github-installations", "header"],
-      ["phase-methodology", "configuration"],
+      ["phase-methodology", "policy"],
     ]);
   });
 

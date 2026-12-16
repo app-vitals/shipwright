@@ -5,6 +5,8 @@ import {
   NOT_RECORDED,
   parseStatedReasons,
   skippedStepReason,
+  STEP_ID_ALIASES,
+  statedIdMatchesStep,
 } from "./dev-task-adherence-reasons.ts";
 
 describe("skippedStepReason", () => {
@@ -150,5 +152,60 @@ describe("parseStatedReasons", () => {
         7,
       ]),
     ).toEqual([{ step: "6.5", reason: "why" }]);
+  });
+});
+
+describe("statedIdMatchesStep", () => {
+  const al = STEP_ID_ALIASES["dev-task"];
+  it("accepts the bare number, step- prefix with a trailing name, and aliases", () => {
+    for (const id of ["5", "step-5", "step-5-dispatch", "STEP-5", "implementation-dispatch"]) {
+      expect(statedIdMatchesStep(id, "5", al["5"])).toBe(true);
+    }
+    for (const id of ["6.5", "step-6.5-spec-compliance", "spec-compliance"]) {
+      expect(statedIdMatchesStep(id, "6.5", al["6.5"])).toBe(true);
+    }
+  });
+  it("never matches a neighbouring step or an unknown id", () => {
+    expect(statedIdMatchesStep("step-6", "6.5", al["6.5"])).toBe(false);
+    expect(statedIdMatchesStep("5", "8.5", al["8.5"])).toBe(false);
+    expect(statedIdMatchesStep("8.5", "5", al["5"])).toBe(false);
+    expect(statedIdMatchesStep("bogus", "5", al["5"])).toBe(false);
+    expect(statedIdMatchesStep("", "5", al["5"])).toBe(false);
+  });
+});
+
+describe("skippedStepReason with stated ids and docs skip", () => {
+  const stated = (step: string) => ({
+    gate: { outcome: "exempt", statedReasons: [{ step, reason: "why" }] },
+  });
+  it("uses a stated reason for any skipped step, not only on a gate miss", () => {
+    expect(
+      skippedStepReason(
+        { stepNumber: "7", aliases: STEP_ID_ALIASES["dev-task"]["7"] },
+        stated("step-7-verify"),
+      ),
+    ).toEqual({ reason: "why", source: "self-reported" });
+  });
+  it("8.5: docsSkipReason first, then stated reason, then not recorded", () => {
+    const step = { stepNumber: "8.5", aliases: STEP_ID_ALIASES["dev-task"]["8.5"] };
+    expect(
+      skippedStepReason({ ...step, docsSkipReason: "no docs" }, stated("8.5")).reason,
+    ).toBe("no docs");
+    expect(skippedStepReason(step, stated("docs-refresh"))).toEqual({
+      reason: "why",
+      source: "self-reported",
+    });
+    expect(skippedStepReason(step, {})).toEqual(NOT_RECORDED);
+  });
+  it("verification-check reasons keep priority", () => {
+    expect(
+      skippedStepReason(
+        { stepNumber: "8", verification: true },
+        {
+          checks: [{ status: "skipped", reasonCategory: "sandbox_limit" }],
+          ...stated("8"),
+        },
+      ).source,
+    ).toBe("verification-check");
   });
 });

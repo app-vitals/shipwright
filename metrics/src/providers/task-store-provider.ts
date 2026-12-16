@@ -514,7 +514,7 @@ export class TaskStoreProvider implements MetricsProvider {
   }
 
   /**
-   * One line per run and skipped step, from the admin service's per-run rows
+   * One line per run and skipped step (and per unmeasured step with a stated reason), from the admin service's per-run rows
    * for each command. Read fresh through the admin client, like
    * exportAdherence; a failed call rejects and the stream errors.
    */
@@ -528,7 +528,14 @@ export class TaskStoreProvider implements MetricsProvider {
       const runs = await adherenceRuns({ command, ...win, ...this.scope() });
       for (const run of runs) {
         for (const step of run.steps) {
-          if (step.status !== "skipped") continue;
+          // Skipped steps, plus unmeasured ones that carry a reason (a run
+          // whose record was lost).
+          if (
+            step.status !== "skipped" &&
+            !(step.status === "unmeasured" && step.reason)
+          ) {
+            continue;
+          }
           yield [
             run.command,
             run.runId,

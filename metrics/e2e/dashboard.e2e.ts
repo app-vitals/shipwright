@@ -3200,6 +3200,53 @@ test.describe("Dashboard — adherence section (Quality tab)", () => {
     );
   });
 
+  test("shows the not-judged count when above zero and nothing at zero", async ({
+    page,
+  }) => {
+    const step = {
+      stepNumber: "5",
+      title: "Dispatch",
+      proofKind: "dispatch",
+      followed: 3,
+      skipped: 0,
+      unmeasured: 1,
+    };
+    await mockMetricsAPIs(page, {
+      adherence: {
+        from: null,
+        to: null,
+        accountId: null,
+        commands: [
+          {
+            command: "dev-task",
+            runs: 4,
+            adherentRuns: 3,
+            notJudgedRuns: 2,
+            steps: [step],
+          },
+          {
+            command: "review",
+            runs: 4,
+            adherentRuns: 3,
+            notJudgedRuns: 0,
+            steps: [step],
+          },
+          { command: "patch", runs: 4, adherentRuns: 3, steps: [step] },
+        ],
+      },
+    });
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await scrollToSection(page, "#adherence-section");
+    await expect(page.locator("#adherence-dev-task-notjudged")).toHaveText(
+      "2 runs not judged: run did not finish, or the reviewer list at the time is not known",
+    );
+    await expect(page.locator("#adherence-review-notjudged")).toBeHidden();
+    await expect(page.locator("#adherence-patch-notjudged")).toBeHidden();
+  });
+
   test("an admin error shows not available and other sections still render", async ({
     page,
   }) => {

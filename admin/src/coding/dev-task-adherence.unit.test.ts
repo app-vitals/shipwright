@@ -2,26 +2,26 @@ import { describe, expect, it } from "bun:test";
 import {
   ADHERENCE_DISCLAIMER,
   aggregateGate,
-  findingVerifierRan,
-  type GateOutcomeValue,
-  type GateRunInput,
-  latestGateOutcome,
-  matchGateEvent,
-  reviewerDispatchCount,
   buildReport,
   buildRunAdherence,
   type CronRunRow,
   DevTaskAdherenceService,
   ENRICHMENT_CONCURRENCY,
   enrichmentsFromFacts,
+  findingVerifierRan,
+  type GateOutcomeValue,
+  type GateRunInput,
+  latestGateOutcome,
   type ModelBreakdownRow,
+  matchGateEvent,
   mergeRunRows,
   PATCH_REQUIRED_STEPS,
-  REVIEW_REQUIRED_STEPS,
   parsePrRef,
   REQUIRED_STEPS,
+  REVIEW_REQUIRED_STEPS,
   type RequiredStep,
   type RunEnrichment,
+  reviewerDispatchCount,
   type SkillUsageRow,
 } from "./dev-task-adherence.ts";
 
@@ -172,6 +172,7 @@ describe("dev-task adherence", () => {
       taskBearingRuns: 4,
       silentTicks: 1,
       mixedTasks: 0,
+      notJudgedRuns: 0,
     });
     expect(report.overall.runs).toBe(4);
     expect(
@@ -363,6 +364,7 @@ describe("dev-task adherence", () => {
         // Arm membership uses the raw rows: stalled (null) + resumed
         // (alternate) spans two commandVariant values, so it is mixed.
         mixedTasks: 1,
+        notJudgedRuns: 0,
       });
       const r = report.runs[0];
       expect(r.steps.find((s) => s.stepNumber === "5")?.status).toBe("ran");
@@ -869,6 +871,7 @@ describe("patch adherence (DTA-9.2)", () => {
       silentTicks: 1,
       mixedTasks: 0,
       mixedPrs: 0,
+      notJudgedRuns: 0,
     });
     const rate = (s: {
       steps: { stepNumber: string; rate: number | null }[];
@@ -960,6 +963,7 @@ describe("patch adherence (DTA-9.2)", () => {
         silentTicks: 1,
         mixedTasks: 0,
         mixedPrs: 0,
+        notJudgedRuns: 0,
       });
       expect(status(report.runs[0], "5b")).toBe("ran");
       expect(status(report.runs[0], "4c.5")).toBe("ran");
@@ -1302,16 +1306,36 @@ describe("review adherence (DTA-10.2)", () => {
 
   it("falls back to shipwright:code-reviewer when no reviewers are configured", () => {
     for (const cfg of [undefined, null, "", " , "]) {
-      expect(status(review([agent("shipwright:code-reviewer")], undefined, cfg), "7")).toBe("ran");
+      expect(
+        status(
+          review([agent("shipwright:code-reviewer")], undefined, cfg),
+          "7",
+        ),
+      ).toBe("ran");
+      // Another reviewer ran and nothing recorded the list of the time: the
+      // run is not judged (adherence-reasons 3.5), not skipped.
       const other = review([agent("x:security-reviewer")], undefined, cfg);
-      expect(status(other, "7")).toBe("skipped");
-      expect(other.missingReviewerTypes).toEqual(["shipwright:code-reviewer"]);
+      expect(status(other, "7")).toBe("unmeasured");
+      expect(other.notJudged).toBe(true);
+      expect(other.missingReviewerTypes).toBeUndefined();
+      const none = review([{ kind: "skill", name: "x", invocations: 1 }]);
+      expect(status(none, "7")).toBe("skipped");
+      expect(none.missingReviewerTypes).toEqual(["shipwright:code-reviewer"]);
     }
-    expect(status(review([{ kind: "skill", name: "shipwright:review", invocations: 1 }]), "7")).toBe("skipped");
+    expect(
+      status(
+        review([{ kind: "skill", name: "shipwright:review", invocations: 1 }]),
+        "7",
+      ),
+    ).toBe("skipped");
   });
 
   it("scores a single configured reviewer adherent when it dispatched", () => {
-    const r = review([agent("x:security-reviewer")], undefined, "x:security-reviewer@opus");
+    const r = review(
+      [agent("x:security-reviewer")],
+      undefined,
+      "x:security-reviewer@opus",
+    );
     expect(status(r, "7")).toBe("ran");
     expect(r.missingReviewerTypes).toBeUndefined();
   });
@@ -1321,7 +1345,11 @@ describe("review adherence (DTA-10.2)", () => {
     expect(status(r, "7")).toBe("skipped");
     expect(r.missingSteps).toContain("7");
     expect(r.missingReviewerTypes).toEqual(["b:two"]);
-    const both = review([agent("a:one"), agent("b:two")], undefined, "a:one,b:two");
+    const both = review(
+      [agent("a:one"), agent("b:two")],
+      undefined,
+      "a:one,b:two",
+    );
     expect(status(both, "7")).toBe("ran");
   });
 

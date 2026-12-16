@@ -466,6 +466,7 @@ export const AdherenceResultSchema = z
         command: z.string().openapi({ example: "dev-task" }),
         runs: z.number().int(),
         adherentRuns: z.number().int(),
+        notJudgedRuns: z.number().int().optional(),
         steps: z.array(AdherenceStepSchema),
         truncated: z.literal(true).optional(),
       }),
