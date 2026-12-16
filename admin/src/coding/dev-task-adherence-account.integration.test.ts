@@ -161,6 +161,11 @@ describeOrSkip(
         phaseId: agent.phases[command],
         itemId,
       });
+      // Completed: a run with no completedAt and no usage is a lost record.
+      await prisma.agentCronRun.update({
+        where: { id: run.id },
+        data: { completedAt: new Date(Date.UTC(2026, 0, day, 10)) },
+      });
       for (const name of usage) {
         await prisma.agentCronRunSkillUsage.create({
           data: { cronRunId: run.id, kind: "agent", name, invocations: 1 },

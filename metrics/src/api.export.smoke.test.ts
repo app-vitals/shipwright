@@ -712,6 +712,41 @@ describe("quality adherence-skipped export group", () => {
     ]);
   });
 
+  test("a cut-off run's unmeasured steps carry their reason; plain unmeasured steps are left out", async () => {
+    const app = buildApp(DATA.tasks, DATA.cronTasks, undefined, {
+      enabled: true,
+      adherenceRuns: async (params) =>
+        params.command !== "dev-task"
+          ? []
+          : [
+              {
+                runId: "cut",
+                command: "dev-task",
+                startedAt: "2026-06-09T10:00:00.000Z",
+                pr: null,
+                state: "counted" as const,
+                steps: [
+                  {
+                    stepNumber: "5",
+                    title: "Dispatch",
+                    status: "unmeasured" as const,
+                    reason: "run did not finish; no record",
+                  },
+                  {
+                    stepNumber: "7",
+                    title: "Verify",
+                    status: "unmeasured" as const,
+                  },
+                ],
+              },
+            ],
+    });
+    const res = await app.request(SKIPPED_PATH, { headers: await session() });
+    expect(dataLines(await res.text())).toEqual([
+      "dev-task,cut,2026-06-09T10:00:00.000Z,,,5,Dispatch,run did not finish; no record,",
+    ]);
+  });
+
   test("header and one line per run and skipped step", async () => {
     const res = await skippedApp().request(SKIPPED_PATH, {
       headers: await session(),

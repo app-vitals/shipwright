@@ -117,6 +117,17 @@ describe("GET /metrics/quality/adherence", () => {
     expect(body.meta.dateRange).toBeDefined();
   });
 
+  test("passes the not-judged count through", async () => {
+    const withCount: AdherenceSummary = {
+      ...SUMMARY,
+      commands: [{ ...SUMMARY.commands[0], notJudgedRuns: 2 }],
+    };
+    const { app } = makeApp({ adherence: async () => withCount });
+    const res = await app.request("/metrics/quality/adherence?preset=7d", AUTH);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.commands[0].notJudgedRuns).toBe(2);
+  });
+
   test("answers the 7-, 30- and 90-day presets from the recorded admin response", async () => {
     const { app, calls } = makeApp();
     for (const preset of ["7d", "30d", "90d"]) {

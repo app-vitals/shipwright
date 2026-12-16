@@ -1464,6 +1464,17 @@ describe("renderDashboardPage — adherence section", () => {
     }
   });
 
+  test("each command has a hidden not-judged line, filled by the page script", () => {
+    const s = section(renderDashboardPage(QUALITY_OPTS));
+    for (const command of ["dev-task", "review", "patch"]) {
+      expect(s).toMatch(
+        new RegExp(
+          `id="adherence-${command}-notjudged"[^>]*style="display:none"></p>`,
+        ),
+      );
+    }
+  });
+
   test("shows no skip reason column", () => {
     expect(section(renderDashboardPage(QUALITY_OPTS))).not.toMatch(/reason/i);
   });

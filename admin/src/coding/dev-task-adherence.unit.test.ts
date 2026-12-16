@@ -172,6 +172,7 @@ describe("dev-task adherence", () => {
       taskBearingRuns: 4,
       silentTicks: 1,
       mixedTasks: 0,
+      notJudgedRuns: 0,
     });
     expect(report.overall.runs).toBe(4);
     expect(
@@ -363,6 +364,7 @@ describe("dev-task adherence", () => {
         // Arm membership uses the raw rows: stalled (null) + resumed
         // (alternate) spans two commandVariant values, so it is mixed.
         mixedTasks: 1,
+        notJudgedRuns: 0,
       });
       const r = report.runs[0];
       expect(r.steps.find((s) => s.stepNumber === "5")?.status).toBe("ran");
@@ -869,6 +871,7 @@ describe("patch adherence (DTA-9.2)", () => {
       silentTicks: 1,
       mixedTasks: 0,
       mixedPrs: 0,
+      notJudgedRuns: 0,
     });
     const rate = (s: {
       steps: { stepNumber: string; rate: number | null }[];
@@ -960,6 +963,7 @@ describe("patch adherence (DTA-9.2)", () => {
         silentTicks: 1,
         mixedTasks: 0,
         mixedPrs: 0,
+        notJudgedRuns: 0,
       });
       expect(status(report.runs[0], "5b")).toBe("ran");
       expect(status(report.runs[0], "4c.5")).toBe("ran");

@@ -1074,6 +1074,7 @@
             ? NOT_AVAILABLE
             : fmtPlanRate({ pass: c.adherentRuns ?? 0, known: runs }),
         truncated: c?.truncated === true,
+        notJudged: c?.notJudgedRuns ?? 0,
         rows: runs === 0
           ? []
           : (c.steps ?? []).map((s) => [
@@ -1098,6 +1099,16 @@
       if (!tbody) continue;
       if (rate) rate.textContent = m.rate;
       if (note) note.style.display = m.truncated ? "" : "none";
+      const notJudged = document.getElementById(
+        `adherence-${m.command}-notjudged`,
+      );
+      if (notJudged) {
+        notJudged.textContent =
+          m.notJudged > 0
+            ? `${fmtInt(m.notJudged)} ${m.notJudged === 1 ? "run" : "runs"} not judged: run did not finish; no record`
+            : "";
+        notJudged.style.display = m.notJudged > 0 ? "" : "none";
+      }
       if (table) table.style.display = m.rows.length === 0 ? "none" : "";
       if (empty) empty.style.display = m.rows.length === 0 ? "" : "none";
       tbody.innerHTML = "";

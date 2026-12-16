@@ -7,6 +7,9 @@
 
 export const REASON_NOT_RECORDED = "not recorded";
 
+/** Reason of a dispatch-proven step on a run whose record was lost. */
+export const REASON_LOST_RECORD = "run did not finish; no record";
+
 /** Where a reason came from. */
 export type ReasonSource =
   | "verification-check"

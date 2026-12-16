@@ -1801,6 +1801,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs Quality tab snap
         <div class="adherence-command" data-command="dev-task">
           <h3 class="panel-title">Dev task</h3>
           <p class="pp-headline"><span class="pp-headline-value" id="adherence-dev-task-rate" data-field="rate">--</span> <span class="pp-headline-label">of runs followed every measured step<span class="info-icon" data-tooltip="Runs that followed every measured required step, out of runs judged" tabindex="0" aria-label="Runs that followed every measured required step, out of runs judged">i</span></span></p>
+          <p class="pp-note" id="adherence-dev-task-notjudged" data-field="notjudged" style="display:none"></p>
           <p class="pp-note" id="adherence-dev-task-truncated" style="display:none">Some runs in this range were scored without their task details.</p>
           <div class="features-table-wrapper">
             <table class="features-table" id="adherence-dev-task-table">
@@ -1822,6 +1823,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs Quality tab snap
         <div class="adherence-command" data-command="review">
           <h3 class="panel-title">Review</h3>
           <p class="pp-headline"><span class="pp-headline-value" id="adherence-review-rate" data-field="rate">--</span> <span class="pp-headline-label">of runs followed every measured step<span class="info-icon" data-tooltip="Runs that followed every measured required step, out of runs judged" tabindex="0" aria-label="Runs that followed every measured required step, out of runs judged">i</span></span></p>
+          <p class="pp-note" id="adherence-review-notjudged" data-field="notjudged" style="display:none"></p>
           <p class="pp-note" id="adherence-review-truncated" style="display:none">Some runs in this range were scored without their task details.</p>
           <div class="features-table-wrapper">
             <table class="features-table" id="adherence-review-table">
@@ -1843,6 +1845,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs Quality tab snap
         <div class="adherence-command" data-command="patch">
           <h3 class="panel-title">Patch</h3>
           <p class="pp-headline"><span class="pp-headline-value" id="adherence-patch-rate" data-field="rate">--</span> <span class="pp-headline-label">of runs followed every measured step<span class="info-icon" data-tooltip="Runs that followed every measured required step, out of runs judged" tabindex="0" aria-label="Runs that followed every measured required step, out of runs judged">i</span></span></p>
+          <p class="pp-note" id="adherence-patch-notjudged" data-field="notjudged" style="display:none"></p>
           <p class="pp-note" id="adherence-patch-truncated" style="display:none">Some runs in this range were scored without their task details.</p>
           <div class="features-table-wrapper">
             <table class="features-table" id="adherence-patch-table">
