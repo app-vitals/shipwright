@@ -593,6 +593,7 @@ model ReviewFinding {
   line         Int?
   title        String
   commentId    String? // GitHub id of the posted comment, when posted
+  originalText String? // text before a privacy rewrite; may hold private code, read only by GET /prs/:id/review-passes
 
   createdAt DateTime @default(now())
 
