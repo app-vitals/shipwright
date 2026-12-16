@@ -335,7 +335,10 @@ export function matchClosingMessage(
       continue;
     }
     try {
-      const v = JSON.parse(e.newValue) as { runId?: unknown; message?: unknown };
+      const v = JSON.parse(e.newValue) as {
+        runId?: unknown;
+        message?: unknown;
+      };
       if (
         typeof v.runId === "string" &&
         ids.includes(v.runId) &&

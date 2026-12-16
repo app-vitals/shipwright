@@ -744,14 +744,11 @@ describe("hand-off fields and closing message (adherence-reasons 5.4)", () => {
 
   it("review and patch rows carry the closing message from PR events and no hand-off fields", async () => {
     for (const command of ["review", "patch"] as const) {
-      const svc = makeService(
-        [row("x1", "o/r#7", 1, { phase: command })],
-        {
-          getPrById: async () => ({ repo: "o/r", prNumber: 7 }),
-          getPrByNumber: async () => ({ id: "pr-rec-7", commitsCiFix: null }),
-          getPrEvents: async () => [closing("x1", `${command} done`)],
-        },
-      );
+      const svc = makeService([row("x1", "o/r#7", 1, { phase: command })], {
+        getPrById: async () => ({ repo: "o/r", prNumber: 7 }),
+        getPrByNumber: async () => ({ id: "pr-rec-7", commitsCiFix: null }),
+        getPrEvents: async () => [closing("x1", `${command} done`)],
+      });
       const r = (
         await svc.report(undefined, undefined, undefined, command, {
           itemId: "pr-rec-7",
