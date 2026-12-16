@@ -484,11 +484,19 @@ const BODY_SECRET_PATTERNS: readonly {
  * Exported for direct unit testing; callers should prefer `query()`.
  */
 export function redactBodySnippet(body: string): string {
-  let redacted = body.slice(0, BODY_SCAN_LIMIT);
+  return scrubSecrets(body.slice(0, BODY_SCAN_LIMIT)).slice(
+    0,
+    BODY_SNIPPET_LIMIT,
+  );
+}
+
+/** Masks secret-shaped material (BODY_SECRET_PATTERNS) in `text`; no truncation. */
+export function scrubSecrets(text: string): string {
+  let redacted = text;
   for (const { re, replacement } of BODY_SECRET_PATTERNS) {
     redacted = redacted.replace(re, replacement);
   }
-  return redacted.slice(0, BODY_SNIPPET_LIMIT);
+  return redacted;
 }
 
 /**
@@ -589,6 +597,16 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
    * on a non-ok status; the gate recorder swallows and logs it.
    */
   recordGate(kind: "pr" | "task", id: string, body: object): Promise<unknown>;
+  /**
+   * adherence-reasons-5.3 — records a run's closing message as one event
+   * (POST /prs/{id}/closing-message for `pr`, /tasks/{id}/closing-message for
+   * `task`). Throws on a non-ok status; the recorder swallows and logs it.
+   */
+  recordClosingMessage(
+    kind: "pr" | "task",
+    id: string,
+    body: object,
+  ): Promise<unknown>;
 } {
   const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
   const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
@@ -716,6 +734,20 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
       body: object,
     ): Promise<unknown> {
       const path = `${kind === "pr" ? "prs" : "tasks"}/${id}/gate`;
+      const res = await doFetch(`${baseUrl}/${path}`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(`task-store POST /${path} → ${res.status}`);
+      return res.json().catch(() => null);
+    },
+    async recordClosingMessage(
+      kind: "pr" | "task",
+      id: string,
+      body: object,
+    ): Promise<unknown> {
+      const path = `${kind === "pr" ? "prs" : "tasks"}/${id}/closing-message`;
       const res = await doFetch(`${baseUrl}/${path}`, {
         method: "POST",
         headers,

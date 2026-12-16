@@ -14,10 +14,10 @@
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { BlockEpisodeReadServiceLike } from "./block-episode-service.ts";
-import type { EditedAfterPlanningServiceLike } from "./edited-after-planning-service.ts";
 import type { CiResultReadServiceLike } from "./ci-result-read-service.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
+import type { EditedAfterPlanningServiceLike } from "./edited-after-planning-service.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
@@ -26,7 +26,6 @@ import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
 import type { ReviewFindingReadServiceLike } from "./review-finding-read-service.ts";
 import type { ReviewPassSummaryServiceLike } from "./review-pass-summary-service.ts";
 import { createBlockEpisodesRoutes } from "./routes/block-episodes.ts";
-import { createTaskSummariesRoutes } from "./routes/task-summaries.ts";
 import { createCiResultReadRoutes } from "./routes/ci-result-reads.ts";
 import { createCoverageSnapshotsRoutes } from "./routes/coverage-snapshots.ts";
 import { createCronRunsRoutes } from "./routes/cron-runs.ts";
@@ -40,6 +39,7 @@ import { createReviewFindingsRoutes } from "./routes/review-findings.ts";
 import { createReviewPassSummaryRoutes } from "./routes/review-pass-summary.ts";
 import { createSessionsRoutes } from "./routes/sessions.ts";
 import { createSystemCronsRoutes } from "./routes/system-crons.ts";
+import { createTaskSummariesRoutes } from "./routes/task-summaries.ts";
 import { createTasksRoutes } from "./routes/tasks.ts";
 import { createTokensRoutes } from "./routes/tokens.ts";
 import { createVerificationChecksRoutes } from "./routes/verification-checks.ts";
@@ -105,6 +105,9 @@ const stubTaskService: TaskServiceLike = {
     return {} as never;
   },
   async recordGate() {
+    return {} as never;
+  },
+  async recordClosingMessage() {
     return {} as never;
   },
   async getEvents() {
@@ -174,6 +177,9 @@ const stubPrService: PullRequestServiceLike = {
     return {} as never;
   },
   async recordGate() {
+    return {} as never;
+  },
+  async recordClosingMessage() {
     return {} as never;
   },
   async getEvents() {

@@ -174,6 +174,9 @@ function fakeTaskService(
     async recordGate() {
       throw new Error("not implemented");
     },
+    async recordClosingMessage() {
+      throw new Error("not implemented");
+    },
     async getEvents() {
       return { events: [], total: 0 };
     },

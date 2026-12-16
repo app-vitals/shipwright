@@ -9,6 +9,7 @@
 import { z } from "@hono/zod-openapi";
 
 import { CI_CLASSIFICATIONS, CI_PHASES } from "./ci-results.ts";
+import { CLOSING_MESSAGE_MAX_LENGTH } from "./closing-message.ts";
 import { GATE_MODES, GATE_OUTCOMES, GATE_PHASES } from "./gate.ts";
 import { ORIGIN_KINDS } from "./origin-kinds.ts";
 import { PRIORITIES } from "./priority.ts";
@@ -1815,6 +1816,27 @@ export const GateBodySchema = z
     }),
   })
   .openapi("GateBody");
+
+/**
+ * Body of POST /tasks/:id/closing-message and POST /prs/:id/closing-message
+ * (adherence-reasons-5.3).
+ */
+export const ClosingMessageBodySchema = z
+  .object({
+    runId: z.string().min(1).max(200).openapi({
+      example: "cmrchtve8000bcf0182orcsbb",
+      description: "Id of the loop run whose closing message this is.",
+    }),
+    phase: z.string().min(1).max(50).optional().openapi({
+      example: "dev-task",
+      description: "Phase the run executed (dev-task, review or patch).",
+    }),
+    message: z.string().min(1).max(CLOSING_MESSAGE_MAX_LENGTH).openapi({
+      description:
+        "The run's final message, already scrubbed of secret patterns and capped by the caller.",
+    }),
+  })
+  .openapi("ClosingMessageBody");
 
 // ─── PR Route Schemas ─────────────────────────────────────────────────────────
 

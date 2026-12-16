@@ -15,6 +15,12 @@
 import { isAccountScoped } from "./account-scope.ts";
 import { type BlockedByEntry, computeBlockedBy } from "./blocked-by.ts";
 import { type Clock, SystemClock } from "./clock.ts";
+import {
+  CLOSING_MESSAGE_EVENT_FIELD,
+  CLOSING_MESSAGE_EVENT_METHOD,
+  type ClosingMessageInput,
+  closingMessageEventValue,
+} from "./closing-message.ts";
 import { deriveCronSession } from "./cron-session.ts";
 import { dependencyIds } from "./dependency.ts";
 import {
@@ -77,11 +83,11 @@ import { CLOSED_STATUSES, OPEN_STATUSES, type TaskColumn } from "./statuses.ts";
 
 export type { TaskColumn };
 
-import { writeTaskEvents } from "./task-transition-diff.ts";
 import {
   fireTransition,
   type TransitionCallback,
 } from "./block-episode-recorder.ts";
+import { writeTaskEvents } from "./task-transition-diff.ts";
 import type { WebhookDispatcher } from "./webhook-dispatcher.ts";
 
 /**
@@ -676,6 +682,16 @@ export interface TaskServiceLike {
    * (see gate.ts). 404 (NotFoundError) when the task is missing.
    */
   recordGate(id: string, input: GateOutcomeInput, actor: string): Promise<Task>;
+  /**
+   * Record a run's closing message (adherence-reasons-5.3): appends one
+   * TaskEvent (field "closingMessage") and changes nothing else. 404
+   * (NotFoundError) when the task is missing.
+   */
+  recordClosingMessage(
+    id: string,
+    input: ClosingMessageInput,
+    actor: string,
+  ): Promise<Task>;
   getEvents(
     id: string,
     opts?: { limit?: number; cursor?: string },
@@ -1376,6 +1392,29 @@ export class TaskService implements TaskServiceLike {
    *     the PR; use POST /prs/:id/gate).
    * Mirrors PullRequestService.recordGate().
    */
+  async recordClosingMessage(
+    id: string,
+    input: ClosingMessageInput,
+    actor: string,
+  ): Promise<Task> {
+    return await this.transact(async (tx) => {
+      const found = await tx.task.findUnique({ where: { id } });
+      if (!found) throw new NotFoundError("task not found");
+      await tx.taskEvent.create({
+        data: {
+          taskId: id,
+          field: CLOSING_MESSAGE_EVENT_FIELD,
+          oldValue: null,
+          newValue: closingMessageEventValue(input),
+          actor,
+          method: CLOSING_MESSAGE_EVENT_METHOD,
+          at: this.clock.now().toISOString(),
+        },
+      });
+      return found;
+    });
+  }
+
   async recordGate(
     id: string,
     input: GateOutcomeInput,

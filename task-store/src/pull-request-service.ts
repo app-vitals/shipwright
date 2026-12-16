@@ -38,6 +38,12 @@ import {
 } from "./ci-verdict.ts";
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import { type Clock, SystemClock } from "./clock.ts";
+import {
+  CLOSING_MESSAGE_EVENT_FIELD,
+  CLOSING_MESSAGE_EVENT_METHOD,
+  type ClosingMessageInput,
+  closingMessageEventValue,
+} from "./closing-message.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import {
   computeGateTransition,
@@ -595,6 +601,16 @@ export interface PullRequestServiceLike {
   recordGate(
     id: string,
     input: GateOutcomeInput,
+    actor: string,
+  ): Promise<PullRequest>;
+  /**
+   * Record a run's closing message (adherence-reasons-5.3): appends one
+   * PullRequestEvent (field "closingMessage") and changes nothing else. 404
+   * (NotFoundError) when the PR is missing.
+   */
+  recordClosingMessage(
+    id: string,
+    input: ClosingMessageInput,
     actor: string,
   ): Promise<PullRequest>;
   claimNext(
@@ -2189,6 +2205,29 @@ export class PullRequestService implements PullRequestServiceLike {
    * blocked. The read and the writes share a transaction so a missing PR is a
    * clean 404 rather than a P2003 FK violation.
    */
+  async recordClosingMessage(
+    id: string,
+    input: ClosingMessageInput,
+    actor: string,
+  ): Promise<PullRequest> {
+    return await this.transact(async (tx) => {
+      const pr = await tx.pullRequest.findUnique({ where: { id } });
+      if (!pr) throw new NotFoundError("pr not found");
+      await tx.pullRequestEvent.create({
+        data: {
+          prRecordId: id,
+          field: CLOSING_MESSAGE_EVENT_FIELD,
+          oldValue: null,
+          newValue: closingMessageEventValue(input),
+          actor,
+          method: CLOSING_MESSAGE_EVENT_METHOD,
+          at: this.clock.now().toISOString(),
+        },
+      });
+      return pr;
+    });
+  }
+
   async recordGate(
     id: string,
     input: GateOutcomeInput,

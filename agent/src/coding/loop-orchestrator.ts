@@ -128,6 +128,10 @@ import {
 } from "./check-review.ts";
 import { startClaimHeartbeat } from "./claim-heartbeat.ts";
 import {
+  type ClosingMessageRecorder,
+  createClosingMessageRecorder,
+} from "./closing-message-recorder.ts";
+import {
   createGateGithubClient,
   createGateReaction,
 } from "./dispatch-gate-reaction.ts";
@@ -521,6 +525,11 @@ export interface LoopOrchestratorDeps {
    * Optional and fail-soft: absent → nothing is recorded.
    */
   gateRecorder?: GateRecorder;
+  /**
+   * adherence-reasons-5.3 — saves each dev-task / review / patch run's capped,
+   * scrubbed closing message as an event on the item. Optional and fail-soft.
+   */
+  closingMessageRecorder?: ClosingMessageRecorder;
   /**
    * review-dispatch-gate-4.3 — phase-owned retry prompt for a dev-task whose
    * previous run missed a required dispatch (see dispatch-gate-reaction.ts).
@@ -940,6 +949,7 @@ export function createLoopOrchestrator(
     cronRunReporter,
     workQueueReporter,
     gateRecorder,
+    closingMessageRecorder,
     takeGateRetryPrompt,
     loopCronId,
     clock = SystemClock(),
@@ -1502,6 +1512,25 @@ export function createLoopOrchestrator(
         } catch (err) {
           console.warn(
             `[loop-orchestrator] gate recording failed for ${itemId}: ${String(err)} — swallowing`,
+          );
+        }
+      }
+
+      // adherence-reasons-5.3: save the closing message (silent runs too). The
+      // recorder scrubs, caps and swallows its own errors; the guard below is
+      // belt-and-braces so the dispatch result can never change.
+      if (closingMessageRecorder) {
+        try {
+          await closingMessageRecorder({
+            phase,
+            itemType,
+            recordId: itemType === "pr" ? recordId : itemId,
+            runId: runId ?? undefined,
+            message: runResult.result,
+          });
+        } catch (err) {
+          console.warn(
+            `[closing-message] recording failed for ${itemId}: ${String(err)} — swallowing`,
           );
         }
       }
@@ -2897,6 +2926,10 @@ async function createProductionLoopOrchestrator(
       postGate: (target, body) =>
         taskStoreClient.recordGate(target.kind, target.id, body),
       reaction: gateReaction,
+    }),
+    closingMessageRecorder: createClosingMessageRecorder({
+      postClosingMessage: (target, body) =>
+        taskStoreClient.recordClosingMessage(target.kind, target.id, body),
     }),
     takeGateRetryPrompt: (id) => gateReaction.takeRetryPrompt(id),
     loopCronId: opts.loopCronId ?? "shipwright-loop",

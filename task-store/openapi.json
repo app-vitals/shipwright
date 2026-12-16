@@ -1575,6 +1575,88 @@
         }
       }
     },
+    "/tasks/{id}/closing-message": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Record a run's closing message as one TaskEvent — no other state changes",
+        "description": "Records the final message of a dev-task, review or patch dispatch as one `TaskEvent` row with `field: \"closingMessage\"`, `method: \"recordClosingMessage\"` and `{ runId, phase?, message }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token's agentId, or `system` for an admin token. Returns the task unchanged.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClosingMessageBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Task (unchanged)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request — invalid body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tasks/{id}/events": {
       "get": {
         "tags": [
@@ -2887,6 +2969,68 @@
           },
           "400": {
             "description": "Bad request — unknown phase/outcome/mode, or missing types inconsistent with the outcome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found — the PR does not exist, or its repo is outside the token's scope (indistinguishable by design)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/prs/{id}/closing-message": {
+      "post": {
+        "tags": [
+          "PRs"
+        ],
+        "summary": "Record a run's closing message as one PullRequestEvent — no other state changes",
+        "description": "Records the final message of a review or patch dispatch as one `PullRequestEvent` row with `field: \"closingMessage\"`, `method: \"recordClosingMessage\"` and `{ runId, phase?, message }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token's agentId, or `system` for an admin token. Returns the PR record unchanged.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx0987654321"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClosingMessageBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "PR record (unchanged)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PullRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request — invalid body",
             "content": {
               "application/json": {
                 "schema": {
@@ -8080,6 +8224,35 @@
         "required": [
           "phase",
           "outcome"
+        ]
+      },
+      "ClosingMessageBody": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "example": "cmrchtve8000bcf0182orcsbb",
+            "description": "Id of the loop run whose closing message this is."
+          },
+          "phase": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50,
+            "example": "dev-task",
+            "description": "Phase the run executed (dev-task, review or patch)."
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 6000,
+            "description": "The run's final message, already scrubbed of secret patterns and capped by the caller."
+          }
+        },
+        "required": [
+          "runId",
+          "message"
         ]
       },
       "TaskEventsResponse": {
