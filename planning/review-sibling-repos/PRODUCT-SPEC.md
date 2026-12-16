@@ -8,7 +8,7 @@
 
 ## Overview
 
-Before `/shipwright:review` dispatches its reviewers, it brings a worktree of each of the agent's other repos up to date and tells every reviewer where they are. Reviewers can then check whether both sides of an interface agree when the other side lives in another repo. Private code never reaches a public review, and a failed refresh never blocks one.
+Before `/shipwright:review` dispatches its reviewers, it brings the agent's clones of its other repos up to date and tells every reviewer where they are. Reviewers can then check whether both sides of an interface agree when the other side lives in another repo. Private code never reaches a public review, and a failed refresh never blocks one.
 
 ## Problem Statement
 
@@ -41,10 +41,10 @@ Sharing sibling code also creates a risk that does not exist today: the pull req
 
 ## Features
 
-### Feature 1: Sibling worktrees
+### Feature 1: Refresh sibling clones
 
 **Priority**: High
-**Description**: A script that fetches each sibling's default branch and keeps one worktree per sibling at that commit, using the worktree location and cleanup that already exist.
+**Description**: A script that brings each sibling's clone under `repos/` up to date on its default branch, so reviewers can read it in place.
 
 **User Stories**:
 - As a reviewer, I want the current code of related repos so that I compare against what is really there.
@@ -52,26 +52,26 @@ Sharing sibling code also creates a risk that does not exist today: the pull req
 
 **Requirements**:
 - Siblings are the repos from `resolveScopedRepos()` minus the pull request's own repo. That helper returns an empty list on any lookup failure, which means no siblings and a review like today's. Clone directories come from `resolveRepoDirs()`.
-- Each sibling is fetched with `git fetch origin <default branch> --no-tags` and git prompts disabled. A plain `git fetch origin` also downloads every other branch; in a repo with a published-site branch that ran for more than ten minutes, against about ten seconds without that branch.
-- Each sibling has one worktree at `${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo}-{default-branch}`, the same convention as Step 4. If it is missing, it is created with `git worktree add --detach` at `origin/<default branch>`. If it exists, it is moved to the new commit with `git checkout --detach`. If that fails, it is removed and created again once.
-- The script sets the worktree directory's modification time on each use, so the existing worktree cleanup treats it as active. There is no new retention rule.
-- The clone under `repos/` is never checked out, reset, merged or pulled.
-- Limits: 30 seconds per repo and 60 seconds in total, fetched in parallel. Work still running at the limit is stopped.
-- If a fetch fails, times out or finds a git lock held, the script does not wait or retry. It uses the last fetched `origin/<default branch>` and marks the entry `stale` with that commit's date. If no worktree can be prepared, it marks the entry `unavailable`.
+- This keeps the existing split: `repos/` holds default-branch clones and `worktrees/` holds branches. No worktree or other copy is created.
+- Each sibling is fetched with `git fetch origin <default branch> --no-tags` and git prompts disabled, then fast-forwarded with `git merge --ff-only origin/<default branch>`.
+- Plain `git fetch origin` and `git pull` are not used, because both download every branch. In a repo with a published-site branch that ran for more than ten minutes, against about ten seconds without that branch.
+- The clone is fast-forwarded only when it is on its default branch and has no changes to tracked files. Otherwise it is left exactly as it is.
+- If the clone is not eligible, or the fetch or fast-forward fails, times out or finds a git lock held, the script does not wait or retry. It marks the entry `stale`, with the commit actually on disk and its date. A clone that cannot be read is `unavailable`.
+- Limits: 30 seconds per repo and 60 seconds in total, run in parallel. Work still running at the limit is stopped.
 - The script always exits 0 and prints one JSON object. Any unexpected error yields an empty sibling list and a warning.
 
 **Acceptance Criteria**:
-- [ ] With two local fixture remotes ahead of their clones, each sibling worktree matches its remote's newest default-branch commit
-- [ ] A second run after the remote moves updates the existing worktree instead of failing because the path exists
-- [ ] The clone's checked-out branch, index, working tree and uncommitted files are identical before and after
+- [ ] With two local fixture remotes ahead of their clones, each clone is fast-forwarded to its remote's newest default-branch commit
+- [ ] A clone with a modified tracked file is untouched and marked `stale` with the commit on disk
+- [ ] A clone on another branch, or one that has diverged, is untouched and marked `stale`
 - [ ] A large commit on a non-default branch of the remote is not downloaded
-- [ ] A remote that hangs is stopped at the per-repo limit, its entry is `stale` or `unavailable`, and the script exits 0
-- [ ] A held git lock yields a `stale` or `unavailable` entry without waiting
-- [ ] The worktree's modification time is updated on use
+- [ ] A remote that hangs is stopped at the per-repo limit, its entry is `stale`, and the script exits 0
+- [ ] A held git lock yields a `stale` entry without waiting
+- [ ] No worktree or directory is created
 - [ ] A failed agent config lookup yields an empty sibling list
 - [ ] The pull request's own repo is never in the list
 
-**Technical Considerations**: A fetch alone is not enough. It moves `origin/<default branch>` but leaves the files in the clone as they were, and reviewers have only `Read`, `Glob`, `Grep` and `LS`, so they cannot read a ref with `git show`. Follow the shape of `build-review-inputs.ts`: pure logic with injected IO, a thin CLI at the bottom. If two reviews overlap on one agent, the second may move a worktree the first is reading; this is accepted, because both commits are recent states of the default branch.
+**Technical Considerations**: A fetch alone is not enough. It moves `origin/<default branch>` but leaves the clone's files as they were, and the review subagents can only read files on disk. Follow the shape of `build-review-inputs.ts`: pure logic with injected IO, a thin CLI at the bottom.
 
 **Source Map**:
 - `app-vitals/shipwright`: `plugins/shipwright/scripts/check-helpers.ts` — reuse `resolveScopedRepos()` and `resolveRepoDirs()`
@@ -122,7 +122,8 @@ Sharing sibling code also creates a risk that does not exist today: the pull req
 **Requirements**:
 - Write the list to `state/reviews/pr_{pr}_siblings.txt`, one sibling per line: `org/repo`, absolute path, visibility (`public` or `private`), commit, commit date and status (`fresh` or `stale`). Unavailable siblings are listed with that status and no path.
 - Add two optional inputs to the dispatch prompt: `siblingReposPath` and `repoVisibility`. Omit `siblingReposPath` when there are no siblings.
-- The prompt block states three rules: siblings are for reference and findings must be about this pull request; a mismatch that relies on a `stale` sibling must say so; and the visibility rule that applies to this review.
+- The prompt block states four rules: siblings are for reference and findings must be about this pull request; a finding that relies on a sibling must cite the listed commit, unless the visibility rule withholds it; a mismatch that relies on a `stale` sibling must say so; and the visibility rule that applies to this review.
+- Clones are shared, so another job can move one during a review. After the reviewers return, the main thread compares each sibling's commit with the listed one. If it changed, the review file records both commits and the finding verifier re-checks the findings that rely on that sibling.
 - Give the finding verifier the same two inputs, so it can check the other side of a finding instead of failing to find it.
 - Reviewers that ignore the new inputs keep working unchanged.
 - When a sibling was stale or unavailable, record it in the local review file. Add one sentence to the posted body, naming the repo only when the visibility rule allows it.
@@ -130,6 +131,7 @@ Sharing sibling code also creates a risk that does not exist today: the pull req
 **Acceptance Criteria**:
 - [ ] The review contract documents both inputs as optional
 - [ ] Content tests assert that `review.md` runs the script before dispatch and passes both inputs to the reviewers and the verifier
+- [ ] When a sibling's commit changes during the review, the review file shows both commits and the review is still posted
 - [ ] With an empty sibling list, the dispatch prompt is the same as today's apart from `repoVisibility`
 - [ ] `review.md` stays within its existing 150-line and 40 KB limits
 
@@ -160,10 +162,11 @@ Sharing sibling code also creates a risk that does not exist today: the pull req
 **Requirements**:
 - Runs on every review of a public pull request when the agent has any private repo cloned, whether or not it was listed for this review. It covers the body and every inline comment, for posted and staged reviews, before either happens.
 - It looks for each private sibling's name, for file paths that exist in that sibling but not in the pull request's repo, and for any run of 40 or more characters copied from a line of that sibling that is not in the pull request's repo or diff.
+- The search starts from the review text: only strings that appear in the body or comments are looked up in the private clones. It never compares whole repos. It has a 30-second limit.
 - On a match it rewrites, never aborts. The affected comment, or the affected sentence of the body, is replaced by a fixed text: `This change does not match code in another repository. Details are in the private review record.` The comment keeps its own file and line.
 - The verdict is not changed by a rewrite.
 - The original text is kept in the local review file and the review pass record in the task store, which are not public.
-- If the check itself fails, every finding that cites a private sibling is replaced by the fixed text, and the review is still posted.
+- If the check fails or runs out of time, the text of every finding is replaced by the fixed text, keeping its file and line, and the body is reduced to the verdict, the fixed text and the reviewer roster. The review is still posted.
 
 **Acceptance Criteria**:
 - [ ] A body or comment containing a private sibling's name, path or copied line is rewritten before posting
@@ -171,7 +174,8 @@ Sharing sibling code also creates a risk that does not exist today: the pull req
 - [ ] Names and paths that also exist in the pull request's own repo do not trigger a rewrite
 - [ ] A review of a private pull request is never rewritten
 - [ ] The check runs, and can rewrite, when a private repo is cloned but was not listed for the review
-- [ ] An error inside the check results in a posted review with the fixed text, not a skipped review
+- [ ] An error or timeout inside the check results in a posted review with the fixed text for every finding, not a skipped review
+- [ ] A review whose text matches nothing finishes the check within the limit on the largest private clone available to the test
 
 **Technical Considerations**: It is a separate script from `check-review-prepost.ts` because the two fail in opposite ways: Step 10.6 aborts the review when a reviewer response or roster line is missing, while this check must rewrite the text and let the review go out. It runs before Steps 10.5 and 10.6, so those validate the final body, and it has its own `Proof:` line. The patch phase reads posted comments, so confirm it can also read the original finding from the task store; otherwise an agent author could not act on a rewritten comment.
 
@@ -188,14 +192,14 @@ Sharing sibling code also creates a risk that does not exist today: the pull req
 ## Technical Constraints
 
 - Nothing in this work may emit a review skip reason, hold a claim past its time limit, or stop a review from being posted.
-- Working clones are shared with other phases. Fetching and registering a worktree are the only permitted writes to them.
+- Clones under `repos/` are shared with other phases. The only permitted writes to them are a fetch and a fast-forward of a clean clone on its default branch.
 - The reviewer contract changes are additive. Custom reviewers need no update.
 - This repository is public: no private repo names in code, tests, fixtures or docs.
 
 ## Scope
 
 **In Scope**:
-- Sibling worktrees, visibility rules, reviewer inputs and the pre-post check for `/shipwright:review`
+- Sibling refresh, visibility rules, reviewer inputs and the pre-post check for `/shipwright:review`
 
 **Out of Scope**:
 - Any new reviewer, or a change to which reviewers or models an agent uses
@@ -211,7 +215,7 @@ Features 1 and 2 come first and ship unused. Feature 4 must be merged before Fea
 
 | Feature | Layer | Rationale |
 |---------|-------|-----------|
-| Sibling worktrees | integration | Git behaviour against real local remotes; unit tests for selection and limits |
+| Refresh sibling clones | integration | Git behaviour against real local remotes; unit tests for selection and limits |
 | Visibility rules | unit | Pure decision table with an injected lookup |
 | Tell every reviewer | unit | Content assertions on command and contract files |
 | Private-detail check | unit | Text transformation; one integration test of the CLI |
@@ -219,15 +223,16 @@ Features 1 and 2 come first and ship unused. Feature 4 must be merged before Fea
 ## Resolved Decisions
 
 - **Failure behaviour**: Continue without the sibling and say so. — Rationale: three consecutive skips block a pull request, and a review without siblings is what happens today.
-- **Busy clone**: Use the last fetched state instead of waiting. — Rationale: another phase may hold the lock for minutes.
-- **How reviewers read a sibling**: One detached worktree per sibling in the existing worktree directory. — Rationale: reuses the Step 4 convention and the existing cleanup, instead of a second copy scheme with its own retention. Reading the clone directly was rejected because a fetch does not update its files.
+- **Busy clone**: Use what is on disk instead of waiting. — Rationale: another phase may hold the lock for minutes.
+- **How reviewers read a sibling**: In place, from the fast-forwarded clone under `repos/`. — Rationale: keeps the existing split between `repos/` and `worktrees/`, and creates nothing that needs cleaning up. A clone with local changes stays `stale` until someone cleans it, and the review says so.
+- **Privacy check failure**: Replace the text of every finding. — Rationale: matching on repo names would miss copied code, so without the check there is no safe way to tell which findings are clean.
 - **Which repos**: `resolveScopedRepos()`, the agent's configured repos that are already cloned. — Rationale: the operator already chose that list, the helper exists, and it fails closed.
 - **Who is trusted on a public repo**: Pull requests whose branch is in the repo, not a fork. — Rationale: GitHub enforces write access for that, and it needs no list of agents or logins to maintain.
 - **Privacy check as its own script**: Separate from `check-review-prepost.ts`. — Rationale: that one aborts; this one must never abort.
 - **Unknown visibility**: Take the stricter side. — Rationale: a missed citation costs little; a leak is permanent.
 - **Fork pull requests on public repos**: No private siblings at all. — Rationale: the diff is untrusted input, so an instruction alone is not a safe control.
 - **Leak found before posting**: Rewrite, do not abort. — Rationale: aborting would turn a privacy control into a blocked pull request.
-- **Limits (30 s, 60 s, 40 characters)**: Chosen as defaults. — Rationale: starting values, not measured. _(Can be revisited before plan-session.)_
+- **Limits (30 s per repo, 60 s in total, 30 s for the privacy check, 40 characters)**: Chosen as defaults. — Rationale: starting values, not measured. _(Can be revisited before plan-session.)_
 - **Off switch**: None; an agent with one repo sees no change. — Rationale: every failure already falls back to today's behaviour. _(Can be revisited before plan-session.)_
 
 ## Success Criteria
