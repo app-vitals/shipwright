@@ -18,10 +18,10 @@ const ctx = {
 } as unknown as AdminExtensionContext;
 
 describe("codingAdminExtension.settingsNavItems", () => {
-  it("contributes only System crons (Platform, ownerOnly)", () => {
+  it("contributes only System crons (Account, ownerOnly)", () => {
     expect(CODING_SETTINGS_NAV_ITEMS).toEqual([
       {
-        section: "Platform",
+        section: "Account",
         label: "System crons",
         path: "/admin/settings/system-crons",
         ownerOnly: true,
