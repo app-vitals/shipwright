@@ -189,6 +189,30 @@ for (const target of TARGETS) {
       });
     });
 
+    it("accepts and passes statedReasons through; omitting them still succeeds", async () => {
+      const { app, prCalls, taskCalls } = makeApp();
+      const statedReasons = [{ step: "shipwright:code-reviewer", reason: "skipped" }];
+      const res = await post(app, `${target.base}/${target.ownId}/gate`, {
+        ...MISS,
+        statedReasons,
+      });
+      expect(res.status).toBe(200);
+      const calls = target.name === "PR" ? prCalls : taskCalls;
+      expect(calls[0]?.input).toMatchObject({ statedReasons });
+      const bare = await post(app, `${target.base}/${target.ownId}/gate`, MISS);
+      expect(bare.status).toBe(200);
+      expect(calls[1]?.input).not.toHaveProperty("statedReasons");
+    });
+
+    it("rejects an over-long stated reason", async () => {
+      const { app } = makeApp();
+      const res = await post(app, `${target.base}/${target.ownId}/gate`, {
+        ...MISS,
+        statedReasons: [{ step: "s", reason: "x".repeat(301) }],
+      });
+      expect(res.status).toBe(400);
+    });
+
     it("passes an optional runId through to the service", async () => {
       const { app, prCalls, taskCalls } = makeApp();
       const res = await post(app, `${target.base}/${target.ownId}/gate`, {
