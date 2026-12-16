@@ -30,7 +30,7 @@ ARG PLATFORM_VERSION=5.30.0
 # git commit), same as agent/Dockerfile's build stage. Defaulted so a PR-time
 # `docker build` without --build-arg still succeeds: sync-version.ts requires
 # valid semver.
-FROM oven/bun:1-slim AS stamp
+FROM ghcr.io/app-vitals/mirror/oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS stamp
 ARG AGENT_VERSION=0.0.0-dev
 WORKDIR /app
 COPY package.json version.txt ./
