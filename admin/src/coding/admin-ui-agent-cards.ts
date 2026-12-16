@@ -12,7 +12,7 @@ import type {
   AgentCronRunService,
   AgentGitHubInstallationsService,
 } from "@app-vitals/agent-admin/services";
-import { escapeHtml } from "@app-vitals/agent-admin/ui";
+import { escapeHtml, sourceLabel } from "@app-vitals/agent-admin/ui";
 import {
   renderVerificationActivityCard,
   type VerificationCheckItem,
@@ -117,9 +117,9 @@ export function renderPhaseMethodologyCard(
     const badge = disabled
       ? ' <span class="badge badge-red" title="Removed from this agent; the account template will not re-add it">disabled</span>'
       : row?.rowSource === "template" && subagentType
-        ? ' <span class="badge badge-blue" title="Set by the account template">template</span>'
+        ? ` <span class="badge badge-blue" title="Set by the account template">${sourceLabel({ source: "template" })}</span>`
         : row?.rowSource === "custom" && subagentType
-          ? ' <span class="badge badge-gray" title="Set on this agent">custom</span>'
+          ? ` <span class="badge badge-gray" title="Set on this agent">${sourceLabel({ source: "custom" })}</span>`
           : "";
     return `<tr>
       <td class="mono">${escapeHtml(phase)}</td>
