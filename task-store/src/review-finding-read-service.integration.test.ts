@@ -33,6 +33,8 @@ describeOrSkip("ReviewFindingReadService (integration)", () => {
 
   async function resetTables() {
     await prisma.reviewFinding.deleteMany();
+    await prisma.pullRequestEvent.deleteMany();
+    await prisma.prFinding.deleteMany();
     await prisma.pullRequest.deleteMany();
   }
 

@@ -49,6 +49,8 @@ describeOrSkip("DocumentService (integration)", () => {
     // TEST_DB (plan writes) leave events behind.
     await prisma.taskEvent.deleteMany();
     await prisma.task.deleteMany();
+    await prisma.pullRequestEvent.deleteMany();
+    await prisma.prFinding.deleteMany();
     await prisma.pullRequest.deleteMany();
     await prisma.planDocument.deleteMany();
     await prisma.session.deleteMany();
