@@ -665,6 +665,43 @@ function skippedApp(enabled = true, calls: unknown[] = []) {
 }
 
 describe("quality adherence-skipped export group", () => {
+  test("separate runs on one item are separate lines", async () => {
+    const step = (status: "ran" | "skipped") => ({
+      stepNumber: "7",
+      title: "Dispatch",
+      status,
+      ...(status === "skipped" ? { reason: "not recorded" } : {}),
+    });
+    const run = (
+      runId: string,
+      startedAt: string,
+      status: "ran" | "skipped",
+    ) => ({
+      runId,
+      command: "review",
+      startedAt,
+      pr: { repo: "org/repo", number: 7 },
+      state: "counted" as const,
+      steps: [step(status)],
+    });
+    const app = buildApp(DATA.tasks, DATA.cronTasks, undefined, {
+      enabled: true,
+      adherenceRuns: async (params) =>
+        params.command === "review"
+          ? [
+              run("rv-1", "2026-06-09T10:00:00.000Z", "ran"),
+              run("rv-2", "2026-06-09T12:00:00.000Z", "skipped"),
+              run("rv-3", "2026-06-09T13:00:00.000Z", "skipped"),
+            ]
+          : [],
+    });
+    const res = await app.request(SKIPPED_PATH, { headers: await session() });
+    expect(dataLines(await res.text())).toEqual([
+      "review,rv-2,2026-06-09T12:00:00.000Z,org/repo,7,7,Dispatch,not recorded",
+      "review,rv-3,2026-06-09T13:00:00.000Z,org/repo,7,7,Dispatch,not recorded",
+    ]);
+  });
+
   test("header and one line per run and skipped step", async () => {
     const res = await skippedApp().request(SKIPPED_PATH, {
       headers: await session(),
