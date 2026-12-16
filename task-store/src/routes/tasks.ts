@@ -66,6 +66,8 @@
  *   POST   /tasks/:id/unblock   atomic unblock (409 unless status='blocked') —
  *                              clears blockedReason/blockedAt/claimedBy/claimedAt/
  *                              heartbeatAt and resets skipCount/lastSkippedAt
+ *   POST   /tasks/:id/closing-message  record a run's closing message {runId, phase?, message}
+ *                              as a TaskEvent (field "closingMessage"); no other state changes
  *   POST   /tasks/:id/gate      record a required-dispatch gate outcome {phase, outcome, missing[], mode, reason?, runId?}
  *                              as a TaskEvent (field "gate"); report mode changes no other state
  *   GET    /tasks/:id/events    fetch a TaskEvent audit trail (?limit, ?cursor; returns nextCursor)
@@ -106,6 +108,7 @@ import {
   BulkInsertBodySchema,
   BulkInsertResponseSchema,
   ClaimBodySchema,
+  ClosingMessageBodySchema,
   CreateTaskBodySchema,
   DistinctResponseSchema,
   ErrorSchema,
@@ -1168,6 +1171,45 @@ const gateRoute = createRoute({
   },
 });
 
+const closingMessageRoute = createRoute({
+  method: "post",
+  path: "/:id/closing-message",
+  tags: ["tasks"],
+  summary:
+    "Record a run's closing message as one TaskEvent — no other state changes",
+  description:
+    'Records the final message of a dev-task, review or patch dispatch as one `TaskEvent` row with `field: "closingMessage"`, `method: "recordClosingMessage"` and `{ runId, phase?, message }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the task unchanged.',
+  request: {
+    params: TaskIdParamSchema,
+    body: {
+      content: { "application/json": { schema: ClosingMessageBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: "Task (unchanged)",
+      content: { "application/json": { schema: TaskSchema } },
+    },
+    400: {
+      description: "Bad request — invalid body",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    403: {
+      description: "Forbidden",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    404: {
+      description: "Not found",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
 const eventsRoute = createRoute({
   method: "get",
   path: "/:id/events",
@@ -1791,6 +1833,25 @@ export function createTasksRoutes(
     const task = await taskService.recordGate(
       owned.id,
       input,
+      agentId ?? "system",
+    );
+    return c.json(task, 200);
+  });
+
+  // ─── Closing message ───────────────────────────────────────────────────────
+  // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
+  app.openapi(closingMessageRoute, async (c): Promise<any> => {
+    const agentId = c.get("agentId");
+    const owned = await requireOwnership(
+      taskService,
+      c.req.param("id"),
+      agentId,
+      c.get("repos") ?? [],
+      resolveAccountScope(c),
+    );
+    const task = await taskService.recordClosingMessage(
+      owned.id,
+      c.req.valid("json"),
       agentId ?? "system",
     );
     return c.json(task, 200);

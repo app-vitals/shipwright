@@ -31,6 +31,8 @@
  *   POST   /prs/:id/findings  append a PrFinding row {ref, disposition, source, evidence, at?}
  *                              — source:"patch" may only submit disposition:"rejected" (400
  *                              otherwise); source:"review" may submit any disposition
+ *   POST   /prs/:id/closing-message  record a run's closing message {runId, phase?, message}
+ *                              as a PullRequestEvent (field "closingMessage"); no other state changes
  *   POST   /prs/:id/gate      record a required-dispatch gate outcome {phase, outcome, missing[], mode, reason?, runId?}
  *                              as a PullRequestEvent (field "gate"); report mode changes no other state
  *   GET    /prs/:id/events    fetch a PR's PullRequestEvent audit trail (?limit, ?cursor; returns nextCursor),
@@ -88,6 +90,7 @@ import {
   ClaimNextBodySchema,
   ClaimNextResponseSchema,
   ClaimPrBodySchema,
+  ClosingMessageBodySchema,
   CreateFindingBodySchema,
   ErrorSchema,
   GateBodySchema,
@@ -589,6 +592,38 @@ const gateRoute = createRoute({
       content: { "application/json": { schema: ErrorSchema } },
       description:
         "Bad request — unknown phase/outcome/mode, or missing types inconsistent with the outcome",
+    },
+    404: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description:
+        "Not found — the PR does not exist, or its repo is outside the token's scope (indistinguishable by design)",
+    },
+  },
+});
+
+const closingMessageRoute = createRoute({
+  method: "post",
+  path: "/:id/closing-message",
+  tags: ["PRs"],
+  summary:
+    "Record a run's closing message as one PullRequestEvent — no other state changes",
+  description:
+    'Records the final message of a review or patch dispatch as one `PullRequestEvent` row with `field: "closingMessage"`, `method: "recordClosingMessage"` and `{ runId, phase?, message }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the PR record unchanged.',
+  request: {
+    params: PrIdParamSchema,
+    body: {
+      content: { "application/json": { schema: ClosingMessageBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      content: { "application/json": { schema: PullRequestSchema } },
+      description: "PR record (unchanged)",
+    },
+    400: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description: "Bad request — invalid body",
     },
     404: {
       content: { "application/json": { schema: ErrorSchema } },
@@ -1405,6 +1440,18 @@ export function createPrsRoutes(
     const pr = await prService.recordGate(
       c.req.param("id"),
       input,
+      c.get("agentId") ?? "system",
+    );
+    return c.json(pr, 200);
+  });
+
+  // ─── Closing message ───────────────────────────────────────────────────────
+  // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
+  app.openapi(closingMessageRoute, async (c): Promise<any> => {
+    await loadScopedPr(c);
+    const pr = await prService.recordClosingMessage(
+      c.req.param("id"),
+      c.req.valid("json"),
       c.get("agentId") ?? "system",
     );
     return c.json(pr, 200);

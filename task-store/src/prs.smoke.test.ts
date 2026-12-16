@@ -537,6 +537,9 @@ function fakePrService(
     async recordGate() {
       throw new Error("not implemented");
     },
+    async recordClosingMessage() {
+      throw new Error("not implemented");
+    },
     async getEvents(
       prId: string,
       eventsOpts?: { limit?: number },
@@ -711,6 +714,9 @@ function fakeTaskService(): TaskServiceLike {
       return { sessions: [], repos: [], orgs: [] };
     },
     async recordGate() {
+      throw new Error("not implemented");
+    },
+    async recordClosingMessage() {
       throw new Error("not implemented");
     },
     async getEvents() {
