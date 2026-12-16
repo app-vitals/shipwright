@@ -89,7 +89,10 @@ export function statedIdMatchesStep(
   stepNumber: string,
   aliases: readonly string[] = [],
 ): boolean {
-  const id = rawId.trim().toLowerCase().replace(/^step-/, "");
+  const id = rawId
+    .trim()
+    .toLowerCase()
+    .replace(/^step-/, "");
   if (id === "") return false;
   if (aliases.includes(id)) return true;
   const m = STEP_NUMBER_ID.exec(id);
@@ -122,6 +125,11 @@ export interface StoredReasonContext {
     /** Reasons the run stated for steps it missed (self-reported). */
     statedReasons?: StatedReason[];
   } | null;
+  /**
+   * Stated reasons recorded outside a gate record (patch: on the run's
+   * closing-message event). Self-reported, like the gate's.
+   */
+  statedReasons?: StatedReason[];
   /** Task blockedReason / blockedReasonCode (the block-episode code). */
   blockedReason?: string | null;
   blockedReasonCode?: string | null;
@@ -172,7 +180,10 @@ export function skippedStepReason(
       ? step.dispatchTypes(ctx.gate.missing ?? [])
       : [];
   const lowerTypes = types.map((t) => t.toLowerCase());
-  const stated = (ctx.gate?.statedReasons ?? []).find(
+  const stated = [
+    ...(ctx.gate?.statedReasons ?? []),
+    ...(ctx.statedReasons ?? []),
+  ].find(
     (r) =>
       statedIdMatchesStep(r.step, step.stepNumber, step.aliases) ||
       lowerTypes.includes(r.step.trim().toLowerCase()),

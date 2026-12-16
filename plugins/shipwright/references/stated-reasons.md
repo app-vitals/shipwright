@@ -25,7 +25,8 @@ Example, for a dev-task run that skipped the spec compliance check:
 [missed-step:6.5] spec check skipped: change was a one-line docs fix
 ```
 
-The loop parses these lines and records them on the gate record as self-reported
-reasons. They are informational only: **a missing reason never blocks the run**.
+The loop parses these lines and records them as self-reported reasons (on the gate
+record, or for patch on the closing-message event).
+They are informational only: **a missing reason never blocks the run**.
 Do not delay, retry or fail a run to produce one, and do not invent a reason for
 a step you did run.
