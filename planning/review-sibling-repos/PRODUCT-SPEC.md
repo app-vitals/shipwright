@@ -165,8 +165,11 @@ Sharing sibling code also creates a risk that does not exist today: the pull req
 - The search starts from the review text: only strings that appear in the body or comments are looked up in the private clones. It never compares whole repos. It has a 30-second limit.
 - On a match it rewrites, never aborts. The affected comment, or the affected sentence of the body, is replaced by a fixed text: `This change does not match code in another repository. Details are in the private review record.` The comment keeps its own file and line.
 - The verdict is not changed by a rewrite.
-- The original text is kept in the local review file and the review pass record in the task store, which are not public.
-- If the check fails or runs out of time, the text of every finding is replaced by the fixed text, keeping its file and line, and the body is reduced to the verdict, the fixed text and the reviewer roster. The review is still posted.
+- The original text is kept in the local review file and the review pass record in the task store, which are not public. The pass record stores only a title per finding today, so it gains an optional field for the original text.
+- A later review of the same pull request gets the original text of its earlier findings, so it can tell when one is fixed. Its output goes through this same check.
+- The patch agent never gets the original text. When a finding was rewritten, patch makes no change, posts no private detail and hands the pull request to a person as blocked. `/shipwright:unblock` shows that person the original.
+- Configured reviewer names in the roster and `Reported by:` lines are never rewritten; they are posted today.
+- If the check fails or runs out of time, it is retried once. If it fails again, the text of every finding is replaced by the fixed text, keeping its file and line, and the body is reduced to the verdict, the fixed text and the reviewer roster. The review is still posted.
 
 **Acceptance Criteria**:
 - [ ] A body or comment containing a private sibling's name, path or copied line is rewritten before posting
@@ -174,16 +177,19 @@ Sharing sibling code also creates a risk that does not exist today: the pull req
 - [ ] Names and paths that also exist in the pull request's own repo do not trigger a rewrite
 - [ ] A review of a private pull request is never rewritten
 - [ ] The check runs, and can rewrite, when a private repo is cloned but was not listed for the review
-- [ ] An error or timeout inside the check results in a posted review with the fixed text for every finding, not a skipped review
+- [ ] A pull request with a rewritten finding is blocked for a person by patch, with no private detail in the comment or the blocked reason
+- [ ] A second error or timeout inside the check results in a posted review with the fixed text for every finding, not a skipped review
 - [ ] A review whose text matches nothing finishes the check within the limit on the largest private clone available to the test
 
-**Technical Considerations**: It is a separate script from `check-review-prepost.ts` because the two fail in opposite ways: Step 10.6 aborts the review when a reviewer response or roster line is missing, while this check must rewrite the text and let the review go out. It runs before Steps 10.5 and 10.6, so those validate the final body, and it has its own `Proof:` line. The patch phase reads posted comments, so confirm it can also read the original finding from the task store; otherwise an agent author could not act on a rewritten comment.
+**Technical Considerations**: It is a separate script from `check-review-prepost.ts` because the two fail in opposite ways: Step 10.6 aborts the review when a reviewer response or roster line is missing, while this check must rewrite the text and let the review go out. It runs before Steps 10.5 and 10.6, so those validate the final body, and it has its own `Proof:` line. The patch phase reads posted comments, so it must recognise the fixed text and stop instead of rejecting the finding.
 
 **Source Map**:
 - `app-vitals/shipwright`: `plugins/shipwright/scripts/check-review-disclosure.ts` — new
 - `app-vitals/shipwright`: `plugins/shipwright/commands/review.md` — run it before post or stage
 - `app-vitals/shipwright`: `plugins/shipwright/scripts/build-review-pass-payload.ts` — keep the original text
-- `app-vitals/shipwright`: `plugins/shipwright/commands/patch.md` — read the original finding
+- `app-vitals/shipwright`: `plugins/shipwright/commands/patch.md` — hand a rewritten finding to a person
+- `app-vitals/shipwright`: `plugins/shipwright/commands/unblock.md` — show the original finding
+- `app-vitals/shipwright`: `task-store/src/review-pass-service.ts` and the Prisma schema — store the original text
 
 **Testing Strategy**: Layer: unit — text in, text out, with an integration test of the CLI against a fixture sibling.
 
@@ -205,7 +211,7 @@ Sharing sibling code also creates a risk that does not exist today: the pull req
 - Any new reviewer, or a change to which reviewers or models an agent uses
 - Cloning repos the agent is not configured for
 - Reading a sibling's open pull requests or unmerged branches
-- Using siblings in dev-task, patch or plan-session, apart from patch reading an original finding
+- Using siblings in dev-task, patch or plan-session
 
 ## Priorities & Sequence
 
@@ -232,12 +238,13 @@ Features 1 and 2 come first and ship unused. Feature 4 must be merged before Fea
 - **Unknown visibility**: Take the stricter side. — Rationale: a missed citation costs little; a leak is permanent.
 - **Fork pull requests on public repos**: No private siblings at all. — Rationale: the diff is untrusted input, so an instruction alone is not a safe control.
 - **Leak found before posting**: Rewrite, do not abort. — Rationale: aborting would turn a privacy control into a blocked pull request.
+- **Rewritten findings and patch**: A person handles them; patch never sees the original. — Rationale: patch writes public comments, commits and code, and code cannot be checked for private details. Rewrites should be rare, because reviewers are already told to describe private siblings in general terms.
 - **Limits (30 s per repo, 60 s in total, 30 s for the privacy check, 40 characters)**: Chosen as defaults. — Rationale: starting values, not measured. _(Can be revisited before plan-session.)_
 - **Off switch**: None; an agent with one repo sees no change. — Rationale: every failure already falls back to today's behaviour. _(Can be revisited before plan-session.)_
 
 ## Success Criteria
 
 - A review on an agent with several repos gives every reviewer a current copy of the others, within 60 seconds.
-- No review is skipped, and no pull request is blocked, because of this feature.
+- No review is skipped because of this feature. The only pull requests it blocks are those with a finding that was rewritten for privacy, which wait for a person.
 - No private repo name, path or code appears in a review of a public pull request.
 - Replaying the same nine pull requests through `/shipwright:review` with this feature finds at least 5 of the known bugs, against 3 without it.
