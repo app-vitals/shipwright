@@ -9,7 +9,7 @@ Agent sessions skip DB-backed integration tests and verifications that CI runs, 
 
 ## Goals
 1. gitleaks ships in the base agent image (`app-vitals/agent`, `runtime/Dockerfile`), pinned and checksum-verified, so the account images inherit it.
-2. `test:integration:env` is safe to run from several sessions at once against one Postgres, and always cleans up after itself.
+2. `test:integration:env` is safe to run from several sessions at once against one Postgres, and cleans up its scratch databases after itself on success, failure, SIGINT and SIGTERM.
 3. The `ReviewFindingReadService` integration test passes on a database other tests have used.
 4. One canonical place (`docs/testing.md`) says how to run every layer locally; other docs link to it instead of restating it. The docs-refresh plugin keeps it current.
 5. Optional follow-up: leak-scan gains a gitleaks sweep over transcripts.
