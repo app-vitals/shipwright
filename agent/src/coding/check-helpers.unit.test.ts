@@ -1353,6 +1353,62 @@ describe("createTaskStoreClient query()", () => {
       client.resetSkip("pr", "clx-record-id"),
     ).resolves.toBeUndefined();
   });
+
+  test("recordClosingMessage() POSTs to /tasks/:id/closing-message for kind 'task'", async () => {
+    let capturedUrl: string | undefined;
+    let capturedInit: RequestInit | undefined;
+    const fakeFetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(url);
+      capturedInit = init;
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    }) as unknown as typeof fetch;
+
+    const client = createTaskStoreClient({ fetchFn: fakeFetch });
+    const body = { runId: "r", phase: "dev-task", message: "m" };
+    await client.recordClosingMessage("task", "t1", body);
+
+    expect(capturedUrl).toBe(
+      "https://task-store.example.com/tasks/t1/closing-message",
+    );
+    expect(capturedInit?.method).toBe("POST");
+    expect(JSON.parse(String(capturedInit?.body))).toEqual(body);
+  });
+
+  test("recordClosingMessage() POSTs to /prs/:id/closing-message for kind 'pr'", async () => {
+    let capturedUrl: string | undefined;
+    let capturedInit: RequestInit | undefined;
+    const fakeFetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(url);
+      capturedInit = init;
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    }) as unknown as typeof fetch;
+
+    const client = createTaskStoreClient({ fetchFn: fakeFetch });
+    await client.recordClosingMessage("pr", "clx-record-id", {
+      runId: "r",
+      phase: "review",
+      message: "m",
+    });
+
+    expect(capturedUrl).toBe(
+      "https://task-store.example.com/prs/clx-record-id/closing-message",
+    );
+    expect(capturedInit?.method).toBe("POST");
+  });
+
+  test("recordClosingMessage() throws on a non-ok response", async () => {
+    const fakeFetch = (async () =>
+      ({
+        ok: false,
+        status: 404,
+        json: async () => ({}),
+      }) as Response) as unknown as typeof fetch;
+
+    const client = createTaskStoreClient({ fetchFn: fakeFetch });
+    await expect(
+      client.recordClosingMessage("task", "t1", { message: "m" }),
+    ).rejects.toThrow("task-store POST /tasks/t1/closing-message → 404");
+  });
 });
 
 // ---------------------------------------------------------------------------
