@@ -484,6 +484,18 @@ postgresql:
      imageRegistry: <your-mirror-registry>
    ```
 
+   The bundled PostgreSQL image defaults to the repository
+   `app-vitals/mirror/bitnami/postgresql`, so a registry override alone renders
+   `<your-mirror-registry>/app-vitals/mirror/bitnami/postgresql@sha256:…`. If
+   your mirror holds the image under its upstream path, also set the repository
+   (the same applies when you override `postgresql.image.registry`):
+
+   ```yaml
+   postgresql:
+     image:
+       repository: bitnami/postgresql   # or the path your mirror uses
+   ```
+
 2. **Bring your own PostgreSQL** — disable the subchart entirely and point the
    admin service at an external database via the `externalDatabase` block:
 

@@ -4,6 +4,32 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Breaking: bundled PostgreSQL image repository moves to the GHCR mirror _(docker-hub-ghcr-mirror-3.1)_
+
+**Version**: next (docker-hub-ghcr-mirror-3.1)
+
+**Who this affects**: Helm installs that keep the bundled PostgreSQL subchart
+(`postgresql.enabled: true`) and override the registry with `global.imageRegistry` or
+`postgresql.image.registry`. Installs on the default registry need no action: the default
+image is the same digest, now pulled from `ghcr.io/app-vitals/mirror`.
+
+- `postgresql.image.repository` changed from `bitnami/postgresql` to
+  `app-vitals/mirror/bitnami/postgresql`, and `postgresql.image.registry` from `docker.io` to
+  `ghcr.io`.
+- A registry override now renders
+  `<your-mirror-registry>/app-vitals/mirror/bitnami/postgresql@sha256:…`. If your mirror does
+  not hold that path, the PostgreSQL pod hits `ImagePullBackOff` after `helm upgrade`.
+
+**Upgrade step**: before upgrading, set the repository to the path your mirror uses:
+
+```yaml
+postgresql:
+  image:
+    repository: bitnami/postgresql   # or the path your mirror uses
+```
+
+---
+
 ## Upgrade: per-account system crons _(system-crons-per-account)_
 
 **Version**: next
