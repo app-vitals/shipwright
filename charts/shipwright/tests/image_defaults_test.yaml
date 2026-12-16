@@ -1,5 +1,5 @@
 suite: default image repositories and pull policy
-# HD-2.1 set the PostgreSQL image coordinates (docker.io/bitnami/postgresql,
+# HD-2.1 set the PostgreSQL image coordinates (ghcr.io/app-vitals/mirror/bitnami/postgresql,
 # pinned by digest — never `latest`) and the IfNotPresent default pull policy.
 # The shipwright service image repositories (shipwright-admin / -metrics /
 # -task-store / -chat) now DO have consuming workload templates (admin/metrics/
@@ -8,7 +8,8 @@ suite: default image repositories and pull policy
 # values_schema_test.yaml). Per DCC-3.1, service images default to fully-qualified
 # ghcr.io/app-vitals repositories and are therefore NOT re-prefixed by
 # global.imageRegistry (which would otherwise double-prefix); only bare
-# repository names (e.g. the whisper image) get the registry prefix.
+# repository names get the registry prefix. The whisper image follows the same
+# rule (templates/whisper-deployment.yaml).
 # The PostgreSQL subchart assertions below cover the concrete image + pull policy.
 templates:
   - charts/postgresql/templates/primary/statefulset.yaml
@@ -18,14 +19,23 @@ templates:
   - templates/chat-deployment.yaml
   - templates/whisper-deployment.yaml
 tests:
-  - it: renders the bitnami/postgresql image from the docker.io registry
+  - it: renders the mirrored bitnami/postgresql image from the GHCR mirror
     template: charts/postgresql/templates/primary/statefulset.yaml
     set:
       postgresql.enabled: true
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].image
-          pattern: "^docker\\.io/bitnami/postgresql@sha256:"
+          pattern: "^ghcr\\.io/app-vitals/mirror/bitnami/postgresql@sha256:"
+
+  - it: renders no docker.io image for the default PostgreSQL install
+    template: charts/postgresql/templates/primary/statefulset.yaml
+    set:
+      postgresql.enabled: true
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: "docker\\.io"
 
   - it: pins a concrete PostgreSQL image digest (never `latest`)
     template: charts/postgresql/templates/primary/statefulset.yaml
@@ -53,7 +63,7 @@ tests:
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].image
-          pattern: "^my-mirror\\.example\\.com/bitnami/postgresql@sha256:"
+          pattern: "^my-mirror\\.example\\.com/app-vitals/mirror/bitnami/postgresql@sha256:"
 
   # ── DCC-3.1: global.imageRegistry must NOT double-prefix fully-qualified
   # service repositories, but SHOULD still prefix bare repository names. The
@@ -109,16 +119,62 @@ tests:
           path: spec.template.spec.containers[0].image
           value: mirror.example.com/shipwright-admin:local
 
-  # ── whisper: bare-ish repo (onerahmet — no "." or ":" before first "/"), so
-  # global.imageRegistry STILL prefixes it (unchanged existing behavior). The
-  # whisper image is a single combined string and does NOT use the helper, but
-  # its prefix behavior is asserted here as the bare-repo regression guard. ───
+  # ── default init/whisper images come from the GHCR mirror, never Docker Hub ──
 
-  - it: still prefixes the bare whisper image with global.imageRegistry
+  - it: renders the whisper default from the GHCR mirror with its digest
     template: templates/whisper-deployment.yaml
     set:
       agent.voice.enabled: true
       agent.voice.provider: whisper
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/app-vitals/mirror/onerahmet/openai-whisper-asr-webservice:v2.0.1@sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b
+
+  - it: renders the metrics wait-for-postgres init container from the GHCR mirror
+    template: templates/metrics-deployment.yaml
+    set:
+      metrics.enabled: true
+      postgresql.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].image
+          value: ghcr.io/app-vitals/mirror/library/busybox:1.36@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+
+  - it: renders the task-store wait-for-postgres init container from the GHCR mirror
+    template: templates/task-store-deployment.yaml
+    set:
+      taskStore.enabled: true
+      taskStore.database.existingSecret: ""
+      postgresql.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: wait-for-postgres
+      - equal:
+          path: spec.template.spec.initContainers[0].image
+          value: ghcr.io/app-vitals/mirror/library/busybox:1.36@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+
+  # ── whisper + global.imageRegistry: the fully-qualified mirror default is NOT
+  # re-prefixed (no <mirror>/ghcr.io/... double prefix); a bare override still is.
+
+  - it: does not prefix the fully-qualified whisper default with global.imageRegistry
+    template: templates/whisper-deployment.yaml
+    set:
+      agent.voice.enabled: true
+      agent.voice.provider: whisper
+      global.imageRegistry: mirror.example.com
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/app-vitals/mirror/onerahmet/openai-whisper-asr-webservice:v2.0.1@sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b
+
+  - it: still prefixes a bare whisper image override with global.imageRegistry
+    template: templates/whisper-deployment.yaml
+    set:
+      agent.voice.enabled: true
+      agent.voice.provider: whisper
+      agent.voice.whisper.image: onerahmet/openai-whisper-asr-webservice:v2.0.1
       global.imageRegistry: mirror.example.com
     asserts:
       - equal:
