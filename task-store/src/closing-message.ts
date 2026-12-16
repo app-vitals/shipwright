@@ -8,6 +8,8 @@
  * PullRequestEvent row; no other state changes.
  */
 
+import type { StatedReason } from "./gate.ts";
+
 /** `field` of the event row a closing-message call writes. */
 export const CLOSING_MESSAGE_EVENT_FIELD = "closingMessage";
 /** `method` of the event row a closing-message call writes. */
@@ -23,6 +25,11 @@ export interface ClosingMessageInput {
   runId: string;
   phase?: string;
   message: string;
+  /**
+   * Self-reported reasons for missed required steps (adherence-reasons-6.2),
+   * saved here for phases with no gate record (patch). Event value only.
+   */
+  statedReasons?: StatedReason[];
 }
 
 /** The JSON a closing-message event stores in `newValue`. */
@@ -31,5 +38,8 @@ export function closingMessageEventValue(input: ClosingMessageInput): string {
     runId: input.runId,
     ...(input.phase !== undefined ? { phase: input.phase } : {}),
     message: input.message,
+    ...(input.statedReasons !== undefined && input.statedReasons.length > 0
+      ? { statedReasons: input.statedReasons }
+      : {}),
   });
 }
