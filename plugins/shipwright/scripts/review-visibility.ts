@@ -86,12 +86,30 @@ export async function decideSiblingAccess(
         await safe(() => lookup.repoVisibility(repo)),
       );
       if (prVisibility === "private" || visibility === "public") {
-        return { repo, visibility, allowed: true, mayCite: true, generalTermsOnly: false };
+        return {
+          repo,
+          visibility,
+          allowed: true,
+          mayCite: true,
+          generalTermsOnly: false,
+        };
       }
       if (isFork) {
-        return { repo, visibility, allowed: false, mayCite: false, generalTermsOnly: false };
+        return {
+          repo,
+          visibility,
+          allowed: false,
+          mayCite: false,
+          generalTermsOnly: false,
+        };
       }
-      return { repo, visibility, allowed: true, mayCite: false, generalTermsOnly: true };
+      return {
+        repo,
+        visibility,
+        allowed: true,
+        mayCite: false,
+        generalTermsOnly: true,
+      };
     }),
   );
 }
@@ -99,7 +117,9 @@ export async function decideSiblingAccess(
 function gh(args: string[]): string {
   const r = spawnSync("gh", args, { encoding: "utf8" });
   if (r.status !== 0) {
-    throw new Error(`gh ${args.join(" ")} failed: ${r.stderr || r.error?.message}`);
+    throw new Error(
+      `gh ${args.join(" ")} failed: ${r.stderr || r.error?.message}`,
+    );
   }
   return r.stdout.trim();
 }
@@ -107,12 +127,27 @@ function gh(args: string[]): string {
 /** Production lookups backed by `gh`. */
 export const ghLookup: RepoLookup = {
   async repoVisibility(repo) {
-    return gh(["repo", "view", repo, "--json", "visibility", "--jq", ".visibility"]);
+    return gh([
+      "repo",
+      "view",
+      repo,
+      "--json",
+      "visibility",
+      "--jq",
+      ".visibility",
+    ]);
   },
   async isCrossRepository(repo, prNumber) {
     const out = gh([
-      "pr", "view", String(prNumber), "--repo", repo,
-      "--json", "isCrossRepository", "--jq", ".isCrossRepository",
+      "pr",
+      "view",
+      String(prNumber),
+      "--repo",
+      repo,
+      "--json",
+      "isCrossRepository",
+      "--jq",
+      ".isCrossRepository",
     ]);
     return out === "true" ? true : out === "false" ? false : undefined;
   },

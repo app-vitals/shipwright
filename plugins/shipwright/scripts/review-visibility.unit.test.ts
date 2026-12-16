@@ -46,12 +46,32 @@ function expected(
   fork: boolean,
 ): Omit<SiblingAccess, "repo"> {
   if (repo === "private")
-    return { visibility: sib, allowed: true, mayCite: true, generalTermsOnly: false };
+    return {
+      visibility: sib,
+      allowed: true,
+      mayCite: true,
+      generalTermsOnly: false,
+    };
   if (sib === "public")
-    return { visibility: sib, allowed: true, mayCite: true, generalTermsOnly: false };
+    return {
+      visibility: sib,
+      allowed: true,
+      mayCite: true,
+      generalTermsOnly: false,
+    };
   if (fork)
-    return { visibility: sib, allowed: false, mayCite: false, generalTermsOnly: false };
-  return { visibility: sib, allowed: true, mayCite: false, generalTermsOnly: true };
+    return {
+      visibility: sib,
+      allowed: false,
+      mayCite: false,
+      generalTermsOnly: false,
+    };
+  return {
+    visibility: sib,
+    allowed: true,
+    mayCite: false,
+    generalTermsOnly: true,
+  };
 }
 
 describe("decideSiblingAccess matrix", () => {
@@ -112,7 +132,10 @@ describe("failure handling", () => {
     };
     const out = await decideSiblingAccess(
       { prRepo: "o/pr", prNumber: 2, siblings: ["o/pub", "o/priv"] },
-      { repoVisibility: async (r) => vis[r], isCrossRepository: async () => true },
+      {
+        repoVisibility: async (r) => vis[r],
+        isCrossRepository: async () => true,
+      },
     );
     expect(out.map((s) => [s.repo, s.allowed])).toEqual([
       ["o/pub", true],
