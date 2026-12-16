@@ -68,11 +68,13 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
       itemId: opts.itemId,
       commandVariant: opts.commandVariant,
     });
-    if (opts.completedAt || opts.turns || opts.baselineContextTokens) {
+    // Seeded runs are completed unless a test says otherwise: a row with no
+    // completedAt and no usage is a lost record, which is scored separately.
+    {
       await prisma.agentCronRun.update({
         where: { id: run.id },
         data: {
-          completedAt: opts.completedAt ? new Date(opts.completedAt) : null,
+          completedAt: new Date(opts.completedAt ?? opts.startedAt),
           turns: opts.turns ?? null,
           baselineContextTokens: opts.baselineContextTokens ?? null,
         },
