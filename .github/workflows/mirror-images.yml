@@ -1,0 +1,46 @@
+# Mirrors third-party images listed in mirror/images.json to
+# ghcr.io/app-vitals/mirror/<upstream path>, preserving the manifest-list digest.
+# Pulls from Docker Hub anonymously and pushes with GITHUB_TOKEN; no other
+# secrets. Old tags are never deleted.
+name: mirror-images
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - mirror/images.json
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *" # nightly, 03:17 UTC
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: mirror-images
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Install crane
+        env:
+          CRANE_VERSION: "0.20.3"
+          CRANE_SHA256: "36c67a932f489b3f2724b64af90b599a8ef2aa7b004872597373c0ad694dc059"
+        run: |
+          curl -fsSL -o /tmp/crane.tgz "https://github.com/google/go-containerregistry/releases/download/v${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz"
+          echo "${CRANE_SHA256}  /tmp/crane.tgz" | sha256sum -c -
+          sudo tar -xzf /tmp/crane.tgz -C /usr/local/bin crane
+          crane version
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_ACTOR: ${{ github.actor }}
+        run: echo "$GH_TOKEN" | crane auth login ghcr.io -u "$GH_ACTOR" --password-stdin
+      - name: Copy and verify
+        run: bun run mirror/sync.ts

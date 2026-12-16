@@ -22,7 +22,12 @@ import { createTaskStoreApp } from "../app.ts";
 import { NotFoundError } from "../errors.ts";
 import type { PullRequest } from "../index.ts";
 import type { PullRequestServiceLike } from "../pull-request-service.ts";
-import { type ReviewPassInput, reviewPassKey } from "../review-pass.ts";
+import {
+  MAX_ORIGINAL_TEXT_LENGTH,
+  type ReviewFindingInput,
+  type ReviewPassInput,
+  reviewPassKey,
+} from "../review-pass.ts";
 import type {
   ListReviewPassesFilter,
   ReviewPass,
@@ -97,6 +102,7 @@ function makeApp() {
   const recordCalls: Array<{ id: string; input: ReviewPassInput }> = [];
   const listCalls: Array<{ id: string; filter?: ListReviewPassesFilter }> = [];
   const stored = new Set<string>();
+  let storedPasses: ReviewPass[] = [];
   const ids = new Map<string, string>();
   const setCalls: Array<{
     id: string;
@@ -126,7 +132,7 @@ function makeApp() {
     },
     async list(id, filter) {
       listCalls.push({ id, filter });
-      return [];
+      return storedPasses.filter((p) => p.prRecordId === id);
     },
     async setGithubReviewId(id, passKey, githubReviewId) {
       setCalls.push({ id, passKey, githubReviewId });
@@ -168,7 +174,15 @@ function makeApp() {
     reviewPassService,
     scopeResolver: async () => ({ repos: [REPO], accountId: ACCOUNT_A }),
   });
-  return { app, recordCalls, listCalls, setCalls };
+  return {
+    app,
+    recordCalls,
+    listCalls,
+    setCalls,
+    setStored: (passes: ReviewPass[]) => {
+      storedPasses = passes;
+    },
+  };
 }
 
 type App = ReturnType<typeof makeApp>["app"];
@@ -205,6 +219,27 @@ describe("POST /prs/:id/review-passes", () => {
     expect(recordCalls).toHaveLength(2);
     expect(recordCalls[0]?.id).toBe("pr-a");
     expect(recordCalls[0]?.input).toEqual(PASS);
+  });
+
+  it("passes a finding's originalText to the service and rejects an oversized one", async () => {
+    const { app, recordCalls } = makeApp();
+    const f = PASS.findings[0] as ReviewFindingInput;
+    const ok = await post(app, "/prs/pr-a/review-passes", {
+      ...PASS,
+      findings: [{ ...f, originalText: "let x = secret;" }],
+    });
+    expect(ok.status).toBe(201);
+    expect(recordCalls[0]?.input.findings[0]?.originalText).toBe(
+      "let x = secret;",
+    );
+    const tooBig = await post(app, "/prs/pr-a/review-passes", {
+      ...PASS,
+      findings: [
+        { ...f, originalText: "x".repeat(MAX_ORIGINAL_TEXT_LENGTH + 1) },
+      ],
+    });
+    expect(tooBig.status).toBe(400);
+    expect(recordCalls).toHaveLength(1);
   });
 
   it("accepts a cycle-keyed clean pass and defaults findings to []", async () => {
@@ -283,6 +318,36 @@ describe("POST /prs/:id/review-passes", () => {
 });
 
 describe("GET /prs/:id/review-passes", () => {
+  it("returns originalText (or null) on each finding", async () => {
+    const { app, setStored } = makeApp();
+    setStored([
+      {
+        prRecordId: "pr-a",
+        passKey: "commit:sha-1",
+        commitSha: "sha-1",
+        reviewCycle: null,
+        verdict: "COMMENT",
+        totalFindings: 2,
+        githubReviewId: null,
+        createdAt: new Date("2026-12-12T12:00:00.000Z"),
+        outcomes: [],
+        findings: [
+          { position: 0, title: "a", originalText: "private code" },
+          { position: 1, title: "b", originalText: null },
+        ] as unknown as ReviewPass["findings"],
+      },
+    ]);
+    const res = await get(app, "/prs/pr-a/review-passes");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      passes: Array<{ findings: Array<{ originalText: string | null }> }>;
+    };
+    expect(body.passes[0]?.findings.map((f) => f.originalText)).toEqual([
+      "private code",
+      null,
+    ]);
+  });
+
   it("returns { passes } and passes the filters through", async () => {
     const { app, listCalls } = makeApp();
     const res = await get(

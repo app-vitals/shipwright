@@ -45,6 +45,7 @@ type Row = {
   repo: string;
   createdAt: Date;
   title: string;
+  originalText?: string | null;
 };
 
 function row(id: string, minutes: number, over: Partial<Row> = {}): Row {
@@ -153,6 +154,16 @@ describe("GET /review-findings", () => {
       "f5",
     ]);
     expect(typeof body.findings[0]?.createdAt).toBe("string");
+  });
+
+  it("never returns originalText, even when the row holds it", async () => {
+    const res = await makeApp([
+      row("f1", 0, { originalText: "private code" }),
+    ]).request("/review-findings?accountId=acct-1", { headers: admin });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain("originalText");
+    expect(text).not.toContain("private code");
   });
 
   it("pages with nextCursor and returns each finding once", async () => {

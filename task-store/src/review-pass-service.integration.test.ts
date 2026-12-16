@@ -198,6 +198,27 @@ describeOrSkip("ReviewPassService (integration)", () => {
     ).toBe(0);
   });
 
+  it("stores a finding's originalText and reads it back; omitted reads back null", async () => {
+    const base = multiReviewerPass();
+    const withText = {
+      ...base,
+      findings: base.findings.map((f, i) =>
+        i === 0 ? { ...f, originalText: "const token = 'abc' == input;" } : f,
+      ),
+    };
+    const { pass } = await service.record(prId, withText);
+    expect(pass.findings[0]?.originalText).toBe(
+      "const token = 'abc' == input;",
+    );
+    expect(pass.findings[1]?.originalText).toBeNull();
+    const [listed] = await service.list(prId);
+    expect(listed?.findings.map((f) => f.originalText)).toEqual([
+      "const token = 'abc' == input;",
+      null,
+      null,
+    ]);
+  });
+
   it("stores a finding raised by two reviewers as one row naming both", async () => {
     await service.record(prId, multiReviewerPass());
     const shared = await prisma.reviewFinding.findMany({
@@ -527,6 +548,36 @@ describeOrSkip("ReviewPassService (integration)", () => {
       expect(body.passes).toHaveLength(1);
       expect(body.passes[0]?.outcomes).toHaveLength(3);
       expect(body.passes[0]?.findings).toHaveLength(3);
+    });
+
+    it("POST with originalText: GET /prs/:id/review-passes returns it", async () => {
+      const app = makeApp();
+      const headers = {
+        Authorization: `Bearer ${ADMIN}`,
+        "Content-Type": "application/json",
+      };
+      const base = multiReviewerPass();
+      const body = {
+        ...base,
+        findings: base.findings.map((f, i) =>
+          i === 1 ? { ...f, originalText: "secretCall(userInput)" } : f,
+        ),
+      };
+      const post = await app.request(`/prs/${prId}/review-passes`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      });
+      expect(post.status).toBe(201);
+      const get = await app.request(`/prs/${prId}/review-passes`, { headers });
+      const out = (await get.json()) as {
+        passes: Array<{ findings: Array<{ originalText: string | null }> }>;
+      };
+      expect(out.passes[0]?.findings.map((f) => f.originalText)).toEqual([
+        null,
+        "secretCall(userInput)",
+        null,
+      ]);
     });
 
     it("an agent token from another account gets 404 and writes nothing", async () => {

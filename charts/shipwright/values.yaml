@@ -14,8 +14,8 @@ global:
   # -- Override the registry for ALL images (chart + subcharts) in one place.
   # Shipwright service images (admin, metrics, taskStore, chat) default to
   # fully-qualified ghcr.io/app-vitals/shipwright-<svc> repositories, so this is
-  # mainly relevant for the Bitnami PostgreSQL subchart and the whisper/cloud-sql
-  # sidecar images. Set this to a mirror registry if the pinned Bitnami
+  # mainly relevant for the Bitnami PostgreSQL subchart and the cloud-sql
+  # sidecar image. Set this to a mirror registry if the pinned Bitnami
   # PostgreSQL digest becomes unavailable. See README "Bitnami registry risk".
   #
   # Fully-qualified-repository detection (DCC-3.1): setting this does NOT
@@ -24,12 +24,19 @@ global:
   # "docker.io", "localhost:5000"). This avoids double-prefixing the
   # ghcr.io/app-vitals defaults (which would render registry/ghcr.io/...). Only
   # BARE repository names (no registry host, e.g. an override like
-  # "shipwright-admin", or the whisper "onerahmet/..." image) receive the prefix.
+  # "shipwright-admin") receive the prefix. The same rule applies to
+  # agent.voice.whisper.image: its ghcr.io mirror default renders verbatim, and
+  # only a bare override (e.g. "onerahmet/...") gets the prefix.
   imageRegistry: ""
   # -- Global image pull secrets (list of secret names) applied to all pods.
   imagePullSecrets: []
   # -- Global storage class for PersistentVolumeClaims (chart + subcharts).
   storageClass: ""
+  # -- Bitnami subchart image verification. The default PostgreSQL image is the
+  # digest-identical copy under ghcr.io/app-vitals/mirror, which the Bitnami
+  # chart does not recognise as an original container, so the check is skipped.
+  security:
+    allowInsecureImages: true
 
 # -- Default image pull policy for shipwright service images.
 imagePullPolicy: IfNotPresent
@@ -713,7 +720,7 @@ agent:
       # `audio_file`, query task=transcribe&output=txt). Pinned to v2.0.1 — do
       # not float to :latest; the plain-text /asr contract is tightly coupled to
       # this tag and a silent image update on helm upgrade can break it.
-      image: onerahmet/openai-whisper-asr-webservice:v2.0.1
+      image: ghcr.io/app-vitals/mirror/onerahmet/openai-whisper-asr-webservice:v2.0.1@sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b
       # -- Service exposing the Whisper pod in-cluster. The container listens on
       # 9000 (the image default); the Service port becomes WHISPER_SERVICE_URL.
       service:
@@ -873,8 +880,8 @@ postgresql:
   # target. See README "Bitnami registry risk" for the full explanation and how
   # to re-pin when bumping further.
   image:
-    registry: docker.io
-    repository: bitnami/postgresql
+    registry: ghcr.io
+    repository: app-vitals/mirror/bitnami/postgresql
     digest: sha256:b69d1fca390fb131639e86e820f248acfc5d911339dc884796f8009260c598d7
   auth:
     # -- Default database name created on first boot.
@@ -947,6 +954,10 @@ ingress-nginx:
 # controller subchart (ingress-nginx OR traefik) should be enabled at a time;
 # enabling both fails the render (templates/_validation.tpl).
 traefik:
+  # NOTE: the subchart's default image (docker.io/traefik/traefik) stays on Docker
+  # Hub on purpose — mirror/images.json lists only traefik/whoami, not
+  # traefik/traefik, so there is no mirrored digest to point at. Revisit once
+  # traefik/traefik is added to the mirror manifest.
   # -- Deploy the bundled Traefik subchart.
   enabled: false
   ingressClass:

@@ -37,6 +37,16 @@ const COLUMN_MIGRATION_SQL_PATH = join(
   "migration.sql",
 );
 
+/** Later additive migration on ReviewFinding (review-sibling-repos-2.1). */
+const ORIGINAL_TEXT_MIGRATION_SQL_PATH = join(
+  import.meta.dir,
+  "..",
+  "prisma",
+  "migrations",
+  "20261216000000_add_review_finding_original_text",
+  "migration.sql",
+);
+
 const PREFIX = "rptm-";
 
 function statementsOf(path: string): string[] {
@@ -52,11 +62,12 @@ function statementsOf(path: string): string[] {
     .filter((statement) => statement.length > 0);
 }
 
-/** Runs the table migration, then the column migration that builds on it. */
+/** Runs the table migration, then the column migrations that build on it. */
 async function runMigration(prisma: PrismaClient): Promise<void> {
   for (const statement of [
     ...statementsOf(MIGRATION_SQL_PATH),
     ...statementsOf(COLUMN_MIGRATION_SQL_PATH),
+    ...statementsOf(ORIGINAL_TEXT_MIGRATION_SQL_PATH),
   ]) {
     await prisma.$executeRawUnsafe(statement);
   }

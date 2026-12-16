@@ -13,7 +13,7 @@ docker run --rm --platform linux/amd64 --entrypoint /bin/sh "$image" -ec '
   done
 '
 # The derivative must retain the parent application launch contract.
-parent=onerahmet/openai-whisper-asr-webservice:v2.0.1@sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b
+parent=ghcr.io/app-vitals/mirror/onerahmet/openai-whisper-asr-webservice:v2.0.1@sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b
 docker pull --platform linux/amd64 "$parent" >/dev/null
 contract='{{json .Config.Entrypoint}} {{json .Config.Cmd}} {{json .Config.ExposedPorts}} {{json .Config.WorkingDir}}'
 test "$(docker image inspect --platform linux/amd64 --format "$contract" "$image")" = "$(docker image inspect --platform linux/amd64 --format "$contract" "$parent")"
