@@ -713,13 +713,13 @@ export function createCodingAdminUIApp(
       try {
         await agentPhaseMethodologyService.upsert(agentId, phase, subagentType);
       } catch (err) {
-        // The Configuration section (home of the card) shows an unrecognised ?error= value verbatim, so a
+        // The Environment section (home of the card) shows an unrecognised ?error= value verbatim, so a
         // validation rejection's message reaches the user; the stored value
         // is untouched because upsert threw before writing.
         const error =
           err instanceof BadRequestError ? err.message : "phase_save_failed";
         return c.redirect(
-          `/admin/agents/${agentId}/configuration?error=${encodeURIComponent(error)}`,
+          `/admin/agents/${agentId}/environment?error=${encodeURIComponent(error)}`,
           302,
         );
       }
