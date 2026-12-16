@@ -17,6 +17,14 @@ function shortHash(s: string): string {
   return h.toString(36);
 }
 
+/** Random per-run id, 8 chars of [a-z0-9], so concurrent runs get distinct databases. */
+export function generateRunId(): string {
+  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  // 256 % 36 != 0: the slight modulo bias is irrelevant for a uniqueness id.
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+}
+
 /** Database name from a connection URL path; undefined when the URL has none. */
 export function baseDatabaseName(databaseUrl: string): string | undefined {
   const raw = decodeURIComponent(
@@ -73,10 +81,12 @@ export interface IntegrationEnv {
 
 /**
  * Build the database names and environment from `databaseUrl`. Throws a
- * message that never contains the URL itself.
+ * message that never contains the URL itself. `runId` makes the names unique
+ * per run (default: random); it must be [a-z0-9]+.
  */
 export function buildIntegrationEnv(
   databaseUrl: string | undefined,
+  runId: string = generateRunId(),
 ): IntegrationEnv {
   if (!databaseUrl?.trim()) throw new Error("DATABASE_URL is not set");
   let base: string | undefined;
@@ -90,8 +100,8 @@ export function buildIntegrationEnv(
       "DATABASE_URL must name a scratch database (no database in path)",
     );
   const url = databaseUrl.trim();
-  const adminDb = derivedDatabaseName(base, "admin");
-  const taskStoreDb = derivedDatabaseName(base, "ts");
+  const adminDb = derivedDatabaseName(base, `admin_${runId}`);
+  const taskStoreDb = derivedDatabaseName(base, `ts_${runId}`);
   // Admin's pg.Pool takes no connection_limit/pool_timeout; task-store's does (see ci.yml).
   const adminUrl = urlWithParams(url, adminDb, {});
   const taskStoreUrl = urlWithParams(url, taskStoreDb, {});
