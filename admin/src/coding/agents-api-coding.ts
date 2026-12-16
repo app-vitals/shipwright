@@ -35,7 +35,10 @@ import {
   memberOnlyCallerScopeResolver,
   NotFoundError,
 } from "@app-vitals/agent-admin/auth";
-import type { AdminOpenApiContribution } from "@app-vitals/agent-admin/boot";
+import type {
+  AdminExtension,
+  AdminOpenApiContribution,
+} from "@app-vitals/agent-admin/boot";
 import {
   AgentIdParamSchema,
   createAdminApiHono,
@@ -69,6 +72,11 @@ import {
   PushWorkQueueSnapshotBodySchema,
   PutAgentPhaseMethodologyBodySchema,
 } from "./openapi-schemas-coding.ts";
+
+/** The rule shape runtimeTokenPolicy() returns (RoutePolicyRule isn't exported). */
+type RuntimeRoutePolicyRule = ReturnType<
+  NonNullable<AdminExtension["runtimeTokenPolicy"]>
+>[number];
 
 // ─── Tools-token policy ─────────────────────────────────────────────────────────
 
@@ -130,6 +138,25 @@ export const CODING_TOOLS_TOKEN_POLICY: readonly ToolsTokenPolicyRule[] = [
     decision: "allow",
   },
 ];
+
+// ─── Runtime-token policy ───────────────────────────────────────────────────────
+
+/**
+ * Runtime-kind token allow rules for the coding routes. The runtime calls two
+ * of them: its work-queue reporter POSTs the ranked snapshot
+ * (agent/src/coding/work-queue-reporter.ts), and the investigate-stuck skill
+ * reads it back with GET (plugins/shipwright/skills/investigate-stuck/SKILL.md,
+ * using $SHIPWRIGHT_AGENT_API_KEY). Phase-methodology overrides reach the
+ * runtime through the platform's GET /agents/{id}/config, and nothing in
+ * agent/ or plugins/ calls the adherence routes with a runtime token, so none
+ * of those are declared: in `enforce` mode (SHIPWRIGHT_RUNTIME_TOKEN_POLICY_MODE)
+ * they are refused for runtime tokens.
+ */
+export const CODING_RUNTIME_TOKEN_POLICY: ReadonlyArray<RuntimeRoutePolicyRule> =
+  [
+    { method: "POST", path: "/agents/{id}/work-queue" },
+    { method: "GET", path: "/agents/{id}/work-queue" },
+  ];
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -457,6 +484,7 @@ export function createCodingAdminApiApp(
     agentMemberService,
     callerScopeResolver,
     toolsTokenPolicy: CODING_TOOLS_TOKEN_POLICY,
+    runtimeTokenPolicy: CODING_RUNTIME_TOKEN_POLICY,
   });
   // Skips when an earlier middleware in this request (the platform API's
   // `/agents/*` auth, same deps) already authenticated the caller.
