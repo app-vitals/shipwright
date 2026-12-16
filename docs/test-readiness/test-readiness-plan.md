@@ -13,17 +13,17 @@ rendered verbatim below.
 Coverage read from the latest recorded coverage snapshot for the main CI run [46818628325](https://github.com/app-vitals/shipwright/actions/runs/46818628325) @ `92bc4122a` (lcov, lines 38363/41886 = 91.59%, functions 89.15% (2958/3318), 6.0% excluded; no branch data). The `coverage-summary.ts` reader itself returned `no_new_artifact` because that artifact was already recorded; the repo is reporting.
 
 ```bash
-echo '{"featurePct": 96.4, "featureSource": "docs/test-readiness/test-inventory.md", "linePct": 91.59, "lineSource": "CI run https://github.com/app-vitals/shipwright/actions/runs/46818628325 @ 92bc4122a", "branchPct": null, "branchSource": "no branch data in the lcov artifact"}' \
+echo '{"featurePct": 100, "featureSource": "docs/test-readiness/test-inventory.md", "linePct": 91.59, "lineSource": "CI run https://github.com/app-vitals/shipwright/actions/runs/46818628325 @ 92bc4122a", "branchPct": null, "branchSource": "no branch data in the lcov artifact"}' \
   | bun run plugins/shipwright/scripts/check-coverage-gate.ts
 ```
 
 ```json
-{"feature_coverage_pct":96.4,"feature_coverage_source":"docs/test-readiness/test-inventory.md","line_coverage_pct":91.59,"line_coverage_source":"CI run https://github.com/app-vitals/shipwright/actions/runs/46818628325 @ 92bc4122a","branch_coverage_pct":null,"branch_coverage_source":"no branch data in the lcov artifact","verdict":"READY","targets":{"feature":90,"line":90,"branch":80},"coverage_drop_warning":null}
+{"feature_coverage_pct":100,"feature_coverage_source":"docs/test-readiness/test-inventory.md","line_coverage_pct":91.59,"line_coverage_source":"CI run https://github.com/app-vitals/shipwright/actions/runs/46818628325 @ 92bc4122a","branch_coverage_pct":null,"branch_coverage_source":"no branch data in the lcov artifact","verdict":"READY","targets":{"feature":90,"line":90,"branch":80},"coverage_drop_warning":null}
 ```
 
 | Field | Value |
 |---|---|
-| Feature coverage | 96.4% (27/28; target 90%) |
+| Feature coverage | 100% (28/28; target 90%) |
 | Line coverage | 91.59% (target 90%) |
 | Branch coverage | not measured (target 80%) |
 | **Verdict** | **READY** |
