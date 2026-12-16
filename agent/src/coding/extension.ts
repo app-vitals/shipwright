@@ -81,6 +81,12 @@ const STARTUP_CLAIM_RELEASE_TIMEOUT_MS = 20_000;
 
 export function createCodingExtension(
   ctx: AgentExtensionContext,
+  /** Test seam: swap the loop orchestrator factory; defaults to production. */
+  seams: {
+    createOrchestrator?: Parameters<
+      typeof createLoopOrchestratorGetter
+    >[0]["createOrchestrator"];
+  } = {},
 ): AgentExtension<AgentConfigResponse> {
   const { config, runner, sessions, cronRunReporter, contextStamp } = ctx;
 
@@ -271,6 +277,7 @@ export function createCodingExtension(
     clearSessionKey: (key: string) => sessions.clear(key),
     contextStamp,
     sentryClient: ctx.sentryClient,
+    createOrchestrator: seams.createOrchestrator,
   });
 
   return {
