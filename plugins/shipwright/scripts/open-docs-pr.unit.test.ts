@@ -243,6 +243,28 @@ describe("open-docs-pr", () => {
     expect(h.patches).toEqual([]);
   });
 
+  it("--worktree from a non-git cwd runs discovery against the worktree", async () => {
+    const h = harness({
+      notGit: true,
+      worktrees: wtList("/w/x", "docs/plan-s1"),
+      tops: { "/w/x": "/w/x" },
+    });
+    const r = await openDocsPr({ ...base, worktree: "/w/x" }, h.deps);
+    expect(r.url).toBe("https://github.com/o/r/pull/99");
+    expect(r.warnings).toEqual([]);
+    // no cwd-based discovery; fetch and worktree list target the worktree
+    expect(h.calls.some((c) => c.args[0] === "rev-parse")).toBe(false);
+    expect(ran(h.calls, "git", "-C", "/w/x", "fetch")).toBe(true);
+    expect(ran(h.calls, "git", "-C", "/w/x", "worktree", "list")).toBe(true);
+  });
+
+  it("an invalid --worktree from a non-git cwd still skips", async () => {
+    const h = harness({ notGit: true });
+    const r = await openDocsPr({ ...base, worktree: "/nope" }, h.deps);
+    expect(r.url).toBeNull();
+    expect(r.warnings[0]).toContain("not a git checkout");
+  });
+
   it("outside a git checkout it skips", async () => {
     const h = harness({ notGit: true });
     const r = await openDocsPr(base, h.deps);

@@ -261,9 +261,19 @@ async function stageAndOpen(
   warn: (m: string) => void,
 ): Promise<string | null> {
   const { exec, fs } = deps;
-  const root = await exec("git", ["rev-parse", "--show-toplevel"]);
-  const repoRoot = root.stdout.trim();
-  if (root.code !== 0 || !repoRoot) {
+  // A valid --worktree names the repo, so the process cwd need not be a
+  // git checkout; otherwise (or when it is not a repo) discover from the cwd.
+  const given = opts.worktree ? resolve(opts.worktree) : "";
+  const givenTop = given
+    ? await exec("git", ["-C", given, "rev-parse", "--show-toplevel"])
+    : null;
+  const givenTopPath =
+    givenTop?.code === 0 && givenTop.stdout.trim() ? givenTop.stdout.trim() : "";
+  const root = givenTopPath
+    ? givenTop
+    : await exec("git", ["rev-parse", "--show-toplevel"]);
+  const repoRoot = root?.stdout.trim() ?? "";
+  if (!root || root.code !== 0 || !repoRoot) {
     warn("Docs PR skipped — not a git checkout.");
     return null;
   }
@@ -354,15 +364,7 @@ async function stageAndOpen(
   let created = false;
   let givenDetail = "";
   if (opts.worktree) {
-    const given = resolve(opts.worktree);
-    const top = await exec("git", [
-      "-C",
-      given,
-      "rev-parse",
-      "--show-toplevel",
-    ]);
-    const topPath =
-      top.code === 0 && top.stdout.trim() ? top.stdout.trim() : given;
+    const topPath = givenTopPath || given;
     const entry = entries.find((e) => e.path === topPath || e.path === given);
     if (entry?.branch === branch) {
       wt = entry.path;
