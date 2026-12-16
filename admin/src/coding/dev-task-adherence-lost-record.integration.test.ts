@@ -168,6 +168,13 @@ describe("lost run record", () => {
           const c = s?.steps.find((x) => x.stepNumber === step.stepNumber);
           expect(c?.followed).toBe(step.ran);
           expect(c?.skipped).toBe(step.skipped);
+          const judged = report.runs.filter((r) => r.taskBearing);
+          const unmeasured = judged.filter(
+            (r) =>
+              r.steps.find((x) => x.stepNumber === step.stepNumber)?.status ===
+              "unmeasured",
+          ).length;
+          expect(c?.unmeasured).toBe(unmeasured);
         }
       }
     }
@@ -243,5 +250,80 @@ describe("lost run record", () => {
     expect(
       report.itemRuns?.[0].steps.find((s) => s.stepNumber === "5")?.status,
     ).toBe("skipped");
+  });
+
+  it("gate totals, cost, effort and outcome series match with and without a lost row", async () => {
+    const ev = [
+      gate("miss", { runId: "r2", missing: ["shipwright:code-reviewer"] }),
+    ];
+    const fetchers = { getTaskEvents: async () => ev };
+    const completed = () =>
+      row("r2", "T-1", 10, {
+        skillUsage: IMPL,
+        turns: 3,
+        durationMs: 1000,
+      } as Partial<Row>);
+    const withLost = makeService(
+      [lostRow("r1", "T-1", 0), completed()],
+      fetchers,
+    );
+    const without = makeService([completed()], fetchers);
+    for (const bulk of [false, true]) {
+      const a = await withLost.report(
+        undefined,
+        undefined,
+        undefined,
+        "dev-task",
+        { bulk },
+      );
+      const b = await without.report(
+        undefined,
+        undefined,
+        undefined,
+        "dev-task",
+        { bulk },
+      );
+      expect(a.gate).toEqual(b.gate);
+      expect(a.overall.cost).toEqual(b.overall.cost);
+      expect(a.overall.effort).toEqual(b.overall.effort);
+      expect(a.overall.outcomes).toEqual(b.overall.outcomes);
+      expect(a.byVariant.map((v) => v.outcomes)).toEqual(
+        b.byVariant.map((v) => v.outcomes),
+      );
+      expect(a.byVariant.map((v) => v.effort)).toEqual(
+        b.byVariant.map((v) => v.effort),
+      );
+    }
+  });
+
+  it("per-item rows: a later run's stated reason for a dispatch-proven step 6.5 stays unmeasured and self-reported", async () => {
+    const svc = makeService(
+      [
+        lostRow("r1", "T-1", 0, { sessionId: "s1" }),
+        row("r2", "T-1", 10, { sessionId: "s2" }),
+      ],
+      {
+        getTaskEvents: async () => [
+          gate("miss", {
+            runId: "r2",
+            statedReasons: [{ step: "6.5", reason: "reviewed by a human" }],
+          }),
+        ],
+      },
+    );
+    const report = await svc.report(
+      undefined,
+      undefined,
+      undefined,
+      "dev-task",
+      { itemId: "T-1" },
+    );
+    const later = report.itemRuns?.[1];
+    expect(later?.runId).toBe("r2");
+    expect(later?.steps.find((s) => s.stepNumber === "6.5")).toMatchObject({
+      status: "unmeasured",
+      reason: "reviewed by a human",
+      reasonSource: "self-reported",
+    });
   });
 });
