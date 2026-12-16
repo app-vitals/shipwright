@@ -33,6 +33,7 @@ import {
 } from "./prisma-client.ts";
 import { createBlockEpisodeRecorder } from "./block-episode-recorder.ts";
 import { PullRequestService } from "./pull-request-service.ts";
+import { GateEventReadService } from "./gate-event-read-service.ts";
 import { ReadinessSnapshotService } from "./readiness-snapshot-service.ts";
 import { ReadinessSummaryService } from "./readiness-summary-service.ts";
 import { RepoCronRunService } from "./repo-cron-run-service.ts";
@@ -297,6 +298,7 @@ async function startServer(): Promise<void> {
 
   const ciResultReadService = new CiResultReadService(prisma);
   const reviewFindingReadService = new ReviewFindingReadService(prisma);
+  const gateEventReadService = new GateEventReadService(prisma);
   const reviewPassSummaryService = new ReviewPassSummaryService(prisma);
 
   const readinessSummaryService = new ReadinessSummaryService(
@@ -352,6 +354,7 @@ async function startServer(): Promise<void> {
     readinessSummaryService,
     ciResultReadService,
     reviewFindingReadService,
+    gateEventReadService,
     reviewPassSummaryService,
     repoCronRunService,
     patrolFindingService,

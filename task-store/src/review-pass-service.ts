@@ -153,6 +153,7 @@ export class ReviewPassService implements ReviewPassServiceLike {
             file: f.file ?? null,
             line: f.line ?? null,
             title: f.title,
+            originalText: f.originalText ?? null,
             commentId: f.commentId ?? null,
           })),
         });

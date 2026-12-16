@@ -22,6 +22,7 @@ import { ORIGIN_KINDS } from "./origin-kinds.ts";
 import { PRIORITIES } from "./priority.ts";
 import { MAX_CENSUS_ENTRIES } from "./pull-request-service.ts";
 import {
+  MAX_ORIGINAL_TEXT_LENGTH,
   MAX_REVIEW_PASS_FINDINGS,
   MAX_REVIEW_PASS_OUTCOMES,
   REVIEW_FINDING_VERIFICATIONS,
@@ -2356,6 +2357,16 @@ const ReviewFindingInputSchema = z
       example: "2400012345",
       description: "GitHub id of the posted review comment, when posted.",
     }),
+    originalText: z
+      .string()
+      .min(1)
+      .max(MAX_ORIGINAL_TEXT_LENGTH)
+      .nullable()
+      .optional()
+      .openapi({
+        example: "if (token == input) {",
+        description: `The finding's text before it was rewritten for privacy; omit or null when it was not rewritten. At most ${MAX_ORIGINAL_TEXT_LENGTH} characters. May hold private code: returned only by \`GET /prs/:id/review-passes\`, never by \`GET /review-findings\` or \`GET /review-passes/summary\`, and never logged.`,
+      }),
   })
   .openapi("ReviewFindingInput");
 
@@ -2449,6 +2460,15 @@ export const ReviewFindingSchema = z
   })
   .openapi("ReviewFinding");
 
+/** A finding as `GET /prs/:id/review-passes` returns it: the export shape plus `originalText`. */
+export const ReviewPassFindingSchema = ReviewFindingSchema.extend({
+  originalText: z.string().nullable().openapi({
+    example: null,
+    description:
+      "The finding's text before it was rewritten for privacy; null when not recorded. May hold private code, so only this route returns it.",
+  }),
+}).openapi("ReviewPassFinding");
+
 export const ReviewPassSchema = z
   .object({
     prRecordId: z.string().openapi({ example: "clx0987654321" }),
@@ -2470,7 +2490,7 @@ export const ReviewPassSchema = z
       .datetime()
       .openapi({ example: "2026-12-12T12:00:00.000Z" }),
     outcomes: z.array(ReviewerOutcomeSchema),
-    findings: z.array(ReviewFindingSchema),
+    findings: z.array(ReviewPassFindingSchema),
   })
   .openapi("ReviewPass");
 
@@ -4277,6 +4297,58 @@ export const ReviewFindingListResponseSchema = z
     nextCursor: nextCursorField,
   })
   .openapi("ReviewFindingListResponse");
+
+// ─── Gate events list (adherence-reasons 3.5) ────────────────────────────────
+
+/** Query params for GET /gate-events */
+export const GateEventListQuerySchema = z
+  .object({
+    repo: z.string().optional().openapi({
+      example: "org/repo",
+      description: "Only events of PRs in this repo.",
+    }),
+    since: z.string().optional().openapi({
+      example: "2026-12-01T00:00:00.000Z",
+      description: "ISO timestamp; only events recorded at or after it.",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+    limit: z.string().optional().openapi({
+      example: "100",
+      description: "Max events per page (default 100, at most 1000).",
+    }),
+    cursor: cursorQueryParam("gate events"),
+  })
+  .openapi("GateEventListQuery");
+
+export const GateEventSchema = z
+  .object({
+    id: z.string(),
+    prId: z.string().openapi({ description: "The PR record id." }),
+    repo: z.string(),
+    prNumber: z.number().int(),
+    field: z.string().openapi({ example: "gate" }),
+    method: z.string().openapi({ example: "recordGate" }),
+    newValue: z.string().nullable().openapi({
+      description:
+        "Gate payload as JSON: outcome, missing reviewer types and run id.",
+    }),
+    at: z.string(),
+    createdAt: z.string(),
+  })
+  .openapi("GateEvent");
+
+export const GateEventListResponseSchema = z
+  .object({
+    events: z.array(GateEventSchema).openapi({
+      description: "Oldest first by `createdAt`, then `id`.",
+    }),
+    limit: z.number().int().openapi({ example: 100 }),
+    nextCursor: nextCursorField,
+  })
+  .openapi("GateEventListResponse");
 
 // ─── Task summaries (metrics-quality-tab 4.1) ────────────────────────────────
 

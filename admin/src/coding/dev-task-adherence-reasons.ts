@@ -9,6 +9,9 @@ export const REASON_NOT_RECORDED = "not recorded";
 
 /** Reason of a dispatch-proven step on a run whose record was lost. */
 export const REASON_LOST_RECORD = "run did not finish; no record";
+/** Review step 7 with no recorded gate event: the list at the time is unknown. */
+export const REASON_REVIEWER_LIST_UNKNOWN =
+  "reviewer list at the time is not known";
 
 /** Where a reason came from. */
 export type ReasonSource =

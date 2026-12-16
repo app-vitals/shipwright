@@ -232,9 +232,9 @@ describeOrSkip("adherence summary over long ranges (integration)", () => {
     const r = await measure(3000, 30);
     expect(r.summary.commands.map((c) => c.runs)).toEqual([3000, 3000, 3000]);
     expect(r.summary.commands[0]?.adherentRuns).toBe(3000);
-    // The three commands share one facts read: tasks, PRs and checks, at 1000
+    // The three commands share one facts read: tasks, PRs, checks and gate events, at 1000
     // rows a page, once - not once per command.
-    expect(r.store).toBe(9);
+    expect(r.store).toBe(10);
     expect(r.ms).toBeLessThan(10_000);
   }, 120_000);
 
@@ -259,7 +259,7 @@ describeOrSkip("adherence summary over long ranges (integration)", () => {
     expect(large.db).toEqual(small.db);
     expect(large.db.length).toBe(3);
     // Task-store paging grows with rows only by pages of 1000, capped.
-    expect(small.store).toBe(3);
+    expect(small.store).toBe(4);
     expect(large.store).toBeLessThanOrEqual(75);
   }, 240_000);
 

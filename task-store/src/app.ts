@@ -63,6 +63,7 @@ import {
   ApiError,
   ConflictError,
 } from "./errors.ts";
+import type { GateEventReadServiceLike } from "./gate-event-read-service.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
@@ -76,6 +77,7 @@ import { createCiResultReadRoutes } from "./routes/ci-result-reads.ts";
 import { createCoverageSnapshotsRoutes } from "./routes/coverage-snapshots.ts";
 import { createCronRunsRoutes } from "./routes/cron-runs.ts";
 import { createDocumentsRoutes } from "./routes/documents.ts";
+import { createGateEventsRoutes } from "./routes/gate-events.ts";
 import { createPatrolFindingsRoutes } from "./routes/patrol-findings.ts";
 import { createPrsRoutes } from "./routes/prs.ts";
 import { createReadinessCatalogueRoutes } from "./routes/readiness-catalogue.ts";
@@ -241,6 +243,13 @@ const noopReviewFindingReadService: ReviewFindingReadServiceLike = {
   },
 };
 
+/** Empty GateEventReadService used when the feature is not wired up in a test context. */
+const noopGateEventReadService: GateEventReadServiceLike = {
+  async list() {
+    return { events: [], nextCursor: null };
+  },
+};
+
 /** No-op task summary reads used when the feature is not wired up in a test context. */
 const noopEditedAfterPlanningService: EditedAfterPlanningServiceLike = {
   async summary() {
@@ -366,6 +375,7 @@ export interface TaskStoreDeps {
   ciResultReadService?: CiResultReadServiceLike;
   /** metrics-quality-tab-6.3: GET /review-findings. */
   reviewFindingReadService?: ReviewFindingReadServiceLike;
+  gateEventReadService?: GateEventReadServiceLike;
   repoCronRunService?: RepoCronRunServiceLike;
   patrolFindingService?: PatrolFindingServiceLike;
   systemCronService?: SystemCronServiceLike;
@@ -576,6 +586,12 @@ export function createTaskStoreApp(
     "/review-findings",
     createReviewFindingsRoutes(
       deps.reviewFindingReadService ?? noopReviewFindingReadService,
+    ),
+  );
+  app.route(
+    "/gate-events",
+    createGateEventsRoutes(
+      deps.gateEventReadService ?? noopGateEventReadService,
     ),
   );
   app.route(

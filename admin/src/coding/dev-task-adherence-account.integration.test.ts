@@ -356,7 +356,7 @@ describeOrSkip(
       for (const command of ["dev-task", "patch", "review"]) {
         const [one, twelve] = counts[command] as number[];
         expect([command, twelve]).toEqual([command, one]);
-        expect(one).toBe(3);
+        expect(one).toBe(4);
       }
     });
 

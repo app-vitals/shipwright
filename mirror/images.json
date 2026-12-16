@@ -1,0 +1,18 @@
+{
+  "images": [
+    { "source": "docker.io/oven/bun", "tag": "1.4.5-slim", "digest": "sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643" },
+    { "source": "docker.io/oven/bun", "tag": "1.4.0", "digest": "sha256:5ff609364c049b54eb0ff560ec96319729a972078ef2c755d758f0c6ef89c2d6" },
+    { "source": "docker.io/oven/bun", "tag": "1-slim", "digest": "sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643" },
+    { "source": "docker.io/library/node", "tag": "26-trixie-slim", "digest": "sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818" },
+    { "source": "docker.io/library/postgres", "tag": "18", "digest": "sha256:768da55bc59463b98ff61568830df30af8bd092a37cd58b96de65ce3ceb8b2a1" },
+    { "source": "docker.io/library/python", "tag": "3.12-slim", "digest": "sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016" },
+    { "source": "docker.io/library/busybox", "tag": "1.36", "digest": "sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662" },
+    { "source": "docker.io/pgvector/pgvector", "tag": "pg18", "digest": "sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d" },
+    { "source": "docker.io/rhysd/actionlint", "tag": "1.7.7", "digest": "sha256:887a259a5a534f3c4f36cb02dca341673c6089431057242cdc931e9f133147e9" },
+    { "source": "docker.io/curlimages/curl", "tag": "8.23.0", "digest": "sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93" },
+    { "source": "docker.io/traefik/whoami", "tag": "v1.10.3", "digest": "sha256:43a68d10b9dfcfc3ffbfe4dd42100dc9aeaf29b3a5636c856337a5940f1b4f1c" },
+    { "source": "docker.io/onerahmet/openai-whisper-asr-webservice", "tag": "v2.0.1", "digest": "sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b" },
+    { "source": "docker.io/bitnami/postgresql", "tag": "latest", "digest": "sha256:b69d1fca390fb131639e86e820f248acfc5d911339dc884796f8009260c598d7" },
+    { "source": "docker.io/bitnamicharts/postgresql", "tag": "18.12.30", "digest": "sha256:45e93eaaa1c3bdf3182dfe6c7ba42c50250266da05c5af08583cfca7b335dd63" }
+  ]
+}

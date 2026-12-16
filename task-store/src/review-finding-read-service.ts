@@ -34,8 +34,14 @@ export interface ReviewFindingListFilter {
   cursor?: string;
 }
 
+/**
+ * A finding as the export returns it: no `originalText`, which can hold
+ * private code and is read only by GET /prs/:id/review-passes.
+ */
+export type ReviewFindingExport = Omit<ReviewFinding, "originalText">;
+
 export interface ReviewFindingListResult {
-  findings: ReviewFinding[];
+  findings: ReviewFindingExport[];
   total: number;
   nextCursor: string | null;
 }
@@ -96,12 +102,22 @@ export class ReviewFindingReadService implements ReviewFindingReadServiceLike {
       this.prisma.reviewFinding.findMany({
         where: pageWhere,
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        omit: { originalText: true },
         take: limit + 1,
       }),
       this.prisma.reviewFinding.count({ where }),
     ]);
     const hasMore = fetched.length > limit;
-    const findings = hasMore ? fetched.slice(0, limit) : fetched;
+    // `omit` keeps the column out of the query; the destructure keeps it out of
+    // the response whatever the query returned.
+    const findings: ReviewFindingExport[] = (
+      hasMore ? fetched.slice(0, limit) : fetched
+    ).map((row) => {
+      const { originalText: _omitted, ...rest } = row as typeof row & {
+        originalText?: unknown;
+      };
+      return rest;
+    });
     const last = findings[findings.length - 1];
     return {
       findings,
