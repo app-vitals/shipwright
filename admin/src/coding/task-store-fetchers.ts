@@ -116,6 +116,9 @@ export const ADHERENCE_FACT_TASK_FIELDS = [
   "deployedAt",
   "ciFixAttempts",
   "simplifyTotal",
+  "docsSkipReason",
+  "specComplianceResult",
+  "ciGateResult",
 ].join(",");
 export const ADHERENCE_FACT_PR_FIELDS = [
   "repo",
