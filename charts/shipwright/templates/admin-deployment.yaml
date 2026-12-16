@@ -18,7 +18,7 @@ Third-party images (PostgreSQL, cloud-sql-proxy, ingress/cert-manager subcharts)
 {{- if .Values.mcpServer.enabled }}{{- $_ := set $images "mcpServer" (.Values.mcpServer.image.tag | default .Chart.AppVersion) }}{{- end }}
 {{- if .Values.chat.enabled }}{{- $_ := set $images "chat" (.Values.chat.image.tag | default .Chart.AppVersion) }}{{- end }}
 {{- if and .Values.agent.voice.enabled (eq .Values.agent.voice.provider "whisper") }}
-{{- $_ := set $images "whisper" (last (splitList ":" (last (splitList "/" .Values.agent.voice.whisper.image)))) }}
+{{- $_ := set $images "whisper" (last (splitList ":" (first (splitList "@" (last (splitList "/" .Values.agent.voice.whisper.image)))))) }}
 {{- end }}
 {{- $versions := dict "chart" .Chart.Version "images" $images }}
 {{- $values := deepCopy .Values }}

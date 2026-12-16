@@ -98,7 +98,7 @@ environment, set `postgresql.auth.existingSecret` to a pre-created Secret (or se
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `global.imageRegistry` | `""` | Override the registry for **all** images (chart + subcharts). Point at a mirror if Bitnami's default registry tags disappear. |
+| `global.imageRegistry` | `""` | Override the registry for **all** images (chart + subcharts). Point at a mirror if Bitnami's default registry tags disappear. Images that already name a registry host (the `ghcr.io/...` service and whisper defaults) are not re-prefixed; only bare repository names are. |
 | `global.imagePullSecrets` | `[]` | Global image pull secret names. |
 | `global.storageClass` | `""` | Global StorageClass for PVCs. |
 | `imagePullPolicy` | `IfNotPresent` | Default pull policy for shipwright service images. |
@@ -154,7 +154,7 @@ environment, set `postgresql.auth.existingSecret` to a pre-created Secret (or se
 | `agent.provisioning.anthropicFederation.adminFederation.serviceAccountId` | `""` | perAgent only: Anthropic service account ID the bootstrap rule is bound to. Required in perAgent mode. |
 | `agent.voice.enabled` | `false` | Master switch for agent voice (STT/TTS). Off = no Whisper pod/Service/Secret and no voice env (provisioned agents keep the 3 base vars). |
 | `agent.voice.provider` | `whisper` | STT provider: `whisper` (self-hosted ASR pod) \| `groq` (Groq cloud STT). TTS is Piper (self-hosted, in-image) unless `agent.voice.elevenlabs.apiKey` is set, in which case ElevenLabs is used instead for both providers. |
-| `agent.voice.whisper.image` | `onerahmet/openai-whisper-asr-webservice:v2.0.1` | Whisper ASR image (exposes `POST /asr`). Already pinned to a tested tag — do not float to `:latest`. |
+| `agent.voice.whisper.image` | `ghcr.io/app-vitals/mirror/onerahmet/openai-whisper-asr-webservice:v2.0.1@sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b` | Whisper ASR image (exposes `POST /asr`). Already pinned to a tested tag — do not float to `:latest`. |
 | `agent.voice.whisper.service.port` | `9000` | In-cluster Whisper Service port → `WHISPER_SERVICE_URL`. |
 | `agent.voice.whisper.model` | `""` | ASR model name → `ASR_MODEL` (e.g. `tiny`, `base`, `small`, `medium`, `large-v3`, `tiny.en`). Empty = no env var set, image default model is used. |
 | `agent.voice.whisper.resources` | `{}` | Whisper container resources (empty = no limits). |
