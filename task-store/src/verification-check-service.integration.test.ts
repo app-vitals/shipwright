@@ -86,6 +86,8 @@ describeOrSkip("VerificationCheckService scoping (integration)", () => {
     await prisma.verificationCheck.deleteMany();
     await prisma.taskEvent.deleteMany();
     await prisma.task.deleteMany();
+    await prisma.pullRequestEvent.deleteMany();
+    await prisma.prFinding.deleteMany();
     await prisma.pullRequest.deleteMany();
     await prisma.$disconnect();
   });
