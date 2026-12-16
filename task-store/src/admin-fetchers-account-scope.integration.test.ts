@@ -22,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createTaskStoreFetchers } from "@shipwright/admin/coding/task-store-fetchers";
 import { createTaskStoreApp } from "./app.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import { GateEventReadService } from "./gate-event-read-service.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
 import { SessionService } from "./session-service.ts";
@@ -64,6 +65,7 @@ describeOrSkip(
         sessionService,
         pullRequestService: new PullRequestService(prisma),
         verificationCheckService: new VerificationCheckService(prisma),
+        gateEventReadService: new GateEventReadService(prisma),
       });
       fetchers = createTaskStoreFetchers({
         url: "http://task-store.test",
@@ -222,8 +224,40 @@ describeOrSkip(
         },
       });
 
+      // Gate events of both accounts' PRs (same repo and number).
+      for (const accountId of [ACCT_A, ACCT_B]) {
+        const pr = await prisma.pullRequest.findFirstOrThrow({
+          where: { accountId, repo: REPO, prNumber: 1 },
+        });
+        await prisma.pullRequestEvent.create({
+          data: {
+            prRecordId: pr.id,
+            field: "gate",
+            method: "recordGate",
+            newValue: JSON.stringify({ outcome: "pass", runId: accountId }),
+            at: "2026-01-05T00:00:00.000Z",
+          },
+        });
+        await prisma.pullRequestEvent.create({
+          data: {
+            prRecordId: pr.id,
+            field: "reviewState",
+            method: "patch",
+            newValue: "approved",
+            at: "2026-01-05T00:00:00.000Z",
+          },
+        });
+      }
+
       const since = "2026-01-01T00:00:00.000Z";
       const a = await fetchers.getAdherenceFacts({ since }, ACCT_A);
+      expect(
+        a.gateEvents.map((e) => [
+          e.repo,
+          e.prNumber,
+          JSON.parse(e.newValue ?? "{}").runId,
+        ]),
+      ).toEqual([[REPO, 1, ACCT_A]]);
       expect(a.tasks.map((t) => t.id)).toEqual(["A-1"]);
       expect(a.prs.map((p) => p.accountId)).toEqual([ACCT_A]);
       expect(a.checks.map((c) => [c.taskId, c.checkName])).toEqual([
@@ -234,6 +268,7 @@ describeOrSkip(
       const all = await fetchers.getAdherenceFacts({ since });
       expect(all.tasks.map((t) => t.id).sort()).toEqual(["A-1", "B-1", "D-1"]);
       expect(all.checks.map((c) => c.taskId).sort()).toEqual(["A-1", "B-1"]);
+      expect(all.gateEvents).toHaveLength(2);
     });
   },
 );

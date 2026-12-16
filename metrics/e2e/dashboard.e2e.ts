@@ -3241,7 +3241,7 @@ test.describe("Dashboard — adherence section (Quality tab)", () => {
     });
     await scrollToSection(page, "#adherence-section");
     await expect(page.locator("#adherence-dev-task-notjudged")).toHaveText(
-      "2 runs not judged: run did not finish; no record",
+      "2 runs not judged: run did not finish, or the reviewer list at the time is not known",
     );
     await expect(page.locator("#adherence-review-notjudged")).toBeHidden();
     await expect(page.locator("#adherence-patch-notjudged")).toBeHidden();

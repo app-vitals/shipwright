@@ -5708,6 +5708,93 @@
         }
       }
     },
+    "/gate-events": {
+      "get": {
+        "tags": [
+          "Gate Events"
+        ],
+        "summary": "List PR gate events, oldest first",
+        "description": "Returns `{ events, limit, nextCursor }`: the gate events (`field = gate`, `method = recordGate`) recorded on PR records, each with the PR's `repo` and `prNumber`, ordered by `createdAt` then `id` ascending (default `limit=100`, at most 1000). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`: a full walk returns every matching event exactly once. Filters: `repo` and `since` (inclusive ISO timestamp on `createdAt`). A bad timestamp, `limit` or cursor is a 400. Agent tokens only see their own account's events, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Read-only; used by the admin adherence summary to judge each review against the reviewer list in force when it ran. Not part of the public MCP tool surface.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "org/repo",
+              "description": "Only events of PRs in this repo."
+            },
+            "required": false,
+            "description": "Only events of PRs in this repo.",
+            "name": "repo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-01T00:00:00.000Z",
+              "description": "ISO timestamp; only events recorded at or after it."
+            },
+            "required": false,
+            "description": "ISO timestamp; only events recorded at or after it.",
+            "name": "since",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "acct_123",
+              "description": "Admin tokens only: narrow to one account."
+            },
+            "required": false,
+            "description": "Admin tokens only: narrow to one account.",
+            "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "100",
+              "description": "Max events per page (default 100, at most 1000)."
+            },
+            "required": false,
+            "description": "Max events per page (default 100, at most 1000).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Opaque cursor from a previous response's `nextCursor`. Returns the next page of gate events. A malformed cursor is a 400."
+            },
+            "required": false,
+            "description": "Opaque cursor from a previous response's `nextCursor`. Returns the next page of gate events. A malformed cursor is a 400.",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Gate events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GateEventListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/review-passes/summary": {
       "get": {
         "tags": [
@@ -12675,6 +12762,85 @@
           "total",
           "limit",
           "nextCursor"
+        ]
+      },
+      "GateEventListResponse": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GateEvent"
+            },
+            "description": "Oldest first by `createdAt`, then `id`."
+          },
+          "limit": {
+            "type": "integer",
+            "example": 100
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null,
+            "description": "Opaque cursor for the next page (pass as `?cursor=`); null on the last page."
+          }
+        },
+        "required": [
+          "events",
+          "limit",
+          "nextCursor"
+        ]
+      },
+      "GateEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "prId": {
+            "type": "string",
+            "description": "The PR record id."
+          },
+          "repo": {
+            "type": "string"
+          },
+          "prNumber": {
+            "type": "integer"
+          },
+          "field": {
+            "type": "string",
+            "example": "gate"
+          },
+          "method": {
+            "type": "string",
+            "example": "recordGate"
+          },
+          "newValue": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Gate payload as JSON: outcome, missing reviewer types and run id."
+          },
+          "at": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "prId",
+          "repo",
+          "prNumber",
+          "field",
+          "method",
+          "newValue",
+          "at",
+          "createdAt"
         ]
       },
       "ReviewPassSummaryResponse": {

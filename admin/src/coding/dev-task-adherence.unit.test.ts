@@ -2,26 +2,26 @@ import { describe, expect, it } from "bun:test";
 import {
   ADHERENCE_DISCLAIMER,
   aggregateGate,
-  findingVerifierRan,
-  type GateOutcomeValue,
-  type GateRunInput,
-  latestGateOutcome,
-  matchGateEvent,
-  reviewerDispatchCount,
   buildReport,
   buildRunAdherence,
   type CronRunRow,
   DevTaskAdherenceService,
   ENRICHMENT_CONCURRENCY,
   enrichmentsFromFacts,
+  findingVerifierRan,
+  type GateOutcomeValue,
+  type GateRunInput,
+  latestGateOutcome,
   type ModelBreakdownRow,
+  matchGateEvent,
   mergeRunRows,
   PATCH_REQUIRED_STEPS,
-  REVIEW_REQUIRED_STEPS,
   parsePrRef,
   REQUIRED_STEPS,
+  REVIEW_REQUIRED_STEPS,
   type RequiredStep,
   type RunEnrichment,
+  reviewerDispatchCount,
   type SkillUsageRow,
 } from "./dev-task-adherence.ts";
 
@@ -1312,9 +1312,15 @@ describe("review adherence (DTA-10.2)", () => {
           "7",
         ),
       ).toBe("ran");
+      // Another reviewer ran and nothing recorded the list of the time: the
+      // run is not judged (adherence-reasons 3.5), not skipped.
       const other = review([agent("x:security-reviewer")], undefined, cfg);
-      expect(status(other, "7")).toBe("skipped");
-      expect(other.missingReviewerTypes).toEqual(["shipwright:code-reviewer"]);
+      expect(status(other, "7")).toBe("unmeasured");
+      expect(other.notJudged).toBe(true);
+      expect(other.missingReviewerTypes).toBeUndefined();
+      const none = review([{ kind: "skill", name: "x", invocations: 1 }]);
+      expect(status(none, "7")).toBe("skipped");
+      expect(none.missingReviewerTypes).toEqual(["shipwright:code-reviewer"]);
     }
     expect(
       status(
