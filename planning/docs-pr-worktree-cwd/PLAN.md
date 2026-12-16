@@ -1,0 +1,21 @@
+# Plan: docs-pr-worktree-cwd
+
+## Pass 1 — 2026-12-16 — no spec (verbal request)
+
+Request: `open-docs-pr.ts` prints "Docs PR skipped — not a git checkout." when the process cwd is not a git repo, even when `--worktree` names a valid docs worktree.
+
+### Design
+
+**Cause (confirmed).** `stageAndOpen` (`plugins/shipwright/scripts/open-docs-pr.ts`) runs `git rev-parse --show-toplevel` in the process cwd (line 264) before it reads `--worktree`, then derives the repo root, fetch and worktree list from that. An agent invoking plan-session from a non-repo workspace directory therefore never reaches the `--worktree` handling and skips the docs PR, which plan-session treats as non-fatal, so it fails silently into a manual PR.
+
+**Fix.** When `--worktree` is given, run the repo-discovery git calls against it (`git -C <worktree> rev-parse --show-toplevel`, and the fetch and `worktree list` that follow) instead of the cwd. With no `--worktree` the behavior is unchanged (cwd). The worktree validation that follows (on the expected branch, a worktree of this repo) is unchanged.
+
+**Tests.** Unit: with `--worktree` set and a cwd that is not a git repo, the script opens the PR (injected `exec` asserts `-C <worktree>` on the discovery calls). Existing cwd-based tests stay.
+
+### Tasks
+
+| Task | Repo | Depends on |
+|---|---|---|
+| docs-pr-worktree-cwd-1.1 | app-vitals/shipwright | — |
+
+Safe to deploy standalone: yes. Not carried: none. HITL scan: no tasks require human steps.
