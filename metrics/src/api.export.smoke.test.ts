@@ -14,7 +14,10 @@ import {
   ACC_B,
   twoAccountDataset,
 } from "./fixtures/two-account-fixtures.ts";
-import type { AdminMetricsClient } from "./lib/admin-metrics-client.ts";
+import type {
+  AdherenceRunStep,
+  AdminMetricsClient,
+} from "./lib/admin-metrics-client.ts";
 import { CSV_END_MARKER } from "./lib/csv.ts";
 import { FixedClock, makeAccountsClientMock } from "./lib/test-helpers.ts";
 import { TaskStoreProvider } from "./providers/task-store-provider.ts";
@@ -720,6 +723,46 @@ describe("quality adherence-skipped export group", () => {
     expect(dataLines(text)).toEqual([
       'dev-task,run-1,2026-06-09T10:00:00.000Z,org/repo,7,8.5,"Docs, refresh",not recorded,',
       "dev-task,run-1,2026-06-09T10:00:00.000Z,org/repo,7,6.5,Spec check,spec was trivial,self-reported",
+    ]);
+  });
+
+  test("carries docs-skip and patch self-reported reasons through", async () => {
+    const app = buildApp(DATA.tasks, DATA.cronTasks, undefined, {
+      enabled: true,
+      adherenceRuns: async (params) => {
+        const skipped = (stepNumber: string, reason: string, src: string) => ({
+          stepNumber,
+          title: "Step",
+          status: "skipped" as const,
+          reason,
+          reasonSource: src,
+        });
+        const run = (command: string, steps: AdherenceRunStep[]) => ({
+          runId: `${command}-1`,
+          command,
+          startedAt: "2026-06-09T10:00:00.000Z",
+          pr: { repo: "org/repo", number: 7 },
+          state: "counted" as const,
+          steps,
+        });
+        if (params.command === "dev-task")
+          return [
+            run("dev-task", [skipped("8.5", "no docs affected", "docs-skip")]),
+          ];
+        if (params.command === "patch")
+          return [
+            run("patch", [
+              skipped("5b", "no findings to fix", "self-reported"),
+            ]),
+          ];
+        return [];
+      },
+    });
+    const res = await app.request(SKIPPED_PATH, { headers: await session() });
+    expect(res.status).toBe(200);
+    expect(dataLines(await res.text())).toEqual([
+      "dev-task,dev-task-1,2026-06-09T10:00:00.000Z,org/repo,7,8.5,Step,no docs affected,docs-skip",
+      "patch,patch-1,2026-06-09T10:00:00.000Z,org/repo,7,5b,Step,no findings to fix,self-reported",
     ]);
   });
 

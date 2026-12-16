@@ -142,7 +142,7 @@ too. Retryable failures (timeouts, 408/429, 5xx) are retried, not blocked. Mecha
 
 ## Stated reasons
 
-End the run with one `[missed-step:<step-id>] <reason>` line per required step not done. A missing reason never blocks the run. Format: [stated-reasons.md](../references/stated-reasons.md).
+End the run with one `[missed-step:<step-id>] <reason>` line per required step not done. A missing reason never blocks the run. Format: [stated-reasons.md](../references/stated-reasons.md). Ids for dev-task: `5`, `6`, `6.5`, `7`, `8`, `8.5`, `9`, `9b`, `10`.
 
 ## Intentionally Dropped
 

@@ -9,11 +9,24 @@ message with one tagged line per required step you did not do, in this exact for
 [missed-step:<step-id>] <short reason>
 ```
 
-- `<step-id>` is the step's id from the command's required-steps list (for example `6.5`, or a subagent name such as `shipwright:code-reviewer`). No spaces and no `]`.
+- `<step-id>` is the step's number from the lists below, written exactly as listed (`6.5`, not `step-6` or `spec-compliance`). A dispatch type such as `shipwright:code-reviewer` also works. No spaces and no `]`. Readers also accept a `step-` prefix and a few aliases, but an id that matches no step is ignored.
 - `<short reason>` is one line of plain text, at most 300 characters. Never put secrets, tokens or personal data in it.
 - One line per step. Emit nothing when every required step was done.
 
-The loop parses these lines and records them on the gate record as self-reported
-reasons. They are informational only: **a missing reason never blocks the run**.
+## Step ids
+
+- dev-task: `5`, `6`, `6.5`, `7`, `8`, `8.5`, `9`, `9b`, `10`
+- review: `5`, `6.1`, `7`, `9.5`, `10.5`, `10.6`, `11b`
+- patch: `3d`, `4a.6`, `4b`, `4c.5`, `5a.6`, `5a.6b`, `5a.7`, `5b`, `5c.5`, `6b.5`, `6b.6`, `6c`, `6d.5`, `6.5`
+
+Example, for a dev-task run that skipped the spec compliance check:
+
+```
+[missed-step:6.5] spec check skipped: change was a one-line docs fix
+```
+
+The loop parses these lines and records them as self-reported reasons (on the gate
+record, or for patch on the closing-message event).
+They are informational only: **a missing reason never blocks the run**.
 Do not delay, retry or fail a run to produce one, and do not invent a reason for
 a step you did run.

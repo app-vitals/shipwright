@@ -136,6 +136,7 @@ import {
   type ReasonSource,
   type StatedReason,
   type StoredCheck,
+  STEP_ID_ALIASES,
   skippedStepReason,
 } from "./dev-task-adherence-reasons.ts";
 import {
@@ -327,7 +328,18 @@ export function matchClosingMessage(
   events: GateEventRow[] | undefined,
   ids: string[],
 ): string | null {
-  let found: string | null = null;
+  return matchClosingEvent(events, ids)?.message ?? null;
+}
+
+/**
+ * Latest closing-message event of a run: its message and the stated reasons
+ * it carries (patch records them here, having no gate record).
+ */
+export function matchClosingEvent(
+  events: GateEventRow[] | undefined,
+  ids: string[],
+): { message: string; statedReasons: StatedReason[] } | null {
+  let found: { message: string; statedReasons: StatedReason[] } | null = null;
   for (const e of events ?? []) {
     if (
       e.field !== CLOSING_MESSAGE_FIELD ||
@@ -340,6 +352,7 @@ export function matchClosingMessage(
       const v = JSON.parse(e.newValue) as {
         runId?: unknown;
         message?: unknown;
+        statedReasons?: unknown;
       };
       if (
         typeof v.runId === "string" &&
@@ -347,7 +360,10 @@ export function matchClosingMessage(
         typeof v.message === "string" &&
         v.message !== ""
       ) {
-        found = v.message;
+        found = {
+          message: v.message,
+          statedReasons: parseStatedReasons(v.statedReasons),
+        };
       }
     } catch {}
   }
@@ -2154,6 +2170,7 @@ export class DevTaskAdherenceService {
               startedAt: first,
               completedAt: last,
             });
+      const closing = matchClosingEvent(events[i], ids);
       const task = enrichment?.task;
       const exempt = match?.outcome === "exempt";
       const ref = itemId ? parsePrRef(itemId) : null;
@@ -2193,10 +2210,24 @@ export class DevTaskAdherenceService {
                           command,
                           s.stepNumber,
                         ),
+                        aliases: STEP_ID_ALIASES[command]?.[s.stepNumber],
+                        // Task-level, so only for an item with a single run.
+                        docsSkipReason:
+                          command === "dev-task" &&
+                          s.stepNumber === "8.5" &&
+                          !shared
+                            ? task?.docsSkipReason
+                            : undefined,
                       },
                       {
                         checks: enrichment?.checks,
                         gate: match,
+                        // Patch has no gate record: its stated reasons ride
+                        // on the closing-message event.
+                        statedReasons:
+                          command === "patch"
+                            ? closing?.statedReasons
+                            : undefined,
                         blockedReason: enrichment?.task.blockedReason,
                         blockedReasonCode: enrichment?.task.blockedReasonCode,
                       },
@@ -2207,8 +2238,7 @@ export class DevTaskAdherenceService {
           }),
           ...(exempt ? reasonFields(exemptRunReason(match?.reason)) : {}),
           ...(match ? { gateMatch: match.by } : {}),
-          closingMessage:
-            matchClosingMessage(events[i], ids) ?? REASON_NOT_RECORDED,
+          closingMessage: closing?.message ?? REASON_NOT_RECORDED,
           ...(command === "dev-task"
             ? {
                 docsSkipReason: task?.docsSkipReason || REASON_NOT_RECORDED,
