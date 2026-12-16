@@ -175,13 +175,13 @@ export interface SkillUsageRow {
   model?: string | null;
 }
 
-/** Task-store data joined onto a run (DTA-6.2). */
 /** One per-criterion spec-compliance outcome recorded at dev-task hand-off. */
 export interface SpecComplianceEntry {
   criterion: string;
   result: "met" | "partial" | "not_met";
 }
 
+/** Task-store data joined onto a run (DTA-6.2). */
 export interface RunEnrichment {
   task: {
     repo?: string | null;
