@@ -26,6 +26,17 @@ export type GatePhase = (typeof GATE_PHASES)[number];
 export type GateOutcome = (typeof GATE_OUTCOMES)[number];
 export type GateMode = (typeof GATE_MODES)[number];
 
+/** Caps on a stated reason; the caller scrubs secret patterns before sending. */
+export const STATED_REASON_STEP_MAX_LENGTH = 100;
+export const STATED_REASON_MAX_LENGTH = 300;
+export const STATED_REASONS_MAX_ENTRIES = 20;
+
+/** One self-reported reason a run gave for skipping a required step. */
+export interface StatedReason {
+  step: string;
+  reason: string;
+}
+
 export interface GateOutcomeInput {
   phase: GatePhase;
   outcome: GateOutcome;
@@ -36,6 +47,11 @@ export interface GateOutcomeInput {
   reason?: string;
   /** Id of the loop run the outcome belongs to; stored in the event value only. */
   runId?: string;
+  /**
+   * Self-reported reasons for missed required steps. Stored on the event value
+   * only; never read by the gate transition, so the outcome is unaffected.
+   */
+  statedReasons?: StatedReason[];
 }
 
 /**
@@ -62,6 +78,9 @@ export function gateEventValue(input: GateOutcomeInput): string {
     mode: input.mode,
     ...(input.reason !== undefined ? { reason: input.reason } : {}),
     ...(input.runId !== undefined ? { runId: input.runId } : {}),
+    ...(input.statedReasons !== undefined && input.statedReasons.length > 0
+      ? { statedReasons: input.statedReasons }
+      : {}),
   });
 }
 

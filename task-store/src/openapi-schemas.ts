@@ -10,7 +10,14 @@ import { z } from "@hono/zod-openapi";
 
 import { CI_CLASSIFICATIONS, CI_PHASES } from "./ci-results.ts";
 import { CLOSING_MESSAGE_MAX_LENGTH } from "./closing-message.ts";
-import { GATE_MODES, GATE_OUTCOMES, GATE_PHASES } from "./gate.ts";
+import {
+  GATE_MODES,
+  GATE_OUTCOMES,
+  GATE_PHASES,
+  STATED_REASON_MAX_LENGTH,
+  STATED_REASON_STEP_MAX_LENGTH,
+  STATED_REASONS_MAX_ENTRIES,
+} from "./gate.ts";
 import { ORIGIN_KINDS } from "./origin-kinds.ts";
 import { PRIORITIES } from "./priority.ts";
 import { MAX_CENSUS_ENTRIES } from "./pull-request-service.ts";
@@ -1814,6 +1821,25 @@ export const GateBodySchema = z
       description:
         "Optional id of the run the outcome belongs to. Stored in the gate event's JSON value only; omit it and older records stay valid.",
     }),
+    statedReasons: z
+      .array(
+        z.object({
+          step: z.string().min(1).max(STATED_REASON_STEP_MAX_LENGTH).openapi({
+            example: "shipwright:code-reviewer",
+            description: "Id of the required step the reason is about.",
+          }),
+          reason: z.string().min(1).max(STATED_REASON_MAX_LENGTH).openapi({
+            description:
+              "Short self-reported reason, already scrubbed of secret patterns by the caller.",
+          }),
+        }),
+      )
+      .max(STATED_REASONS_MAX_ENTRIES)
+      .optional()
+      .openapi({
+        description:
+          "Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the gate event's JSON value only and never changes the gate outcome.",
+      }),
   })
   .openapi("GateBody");
 
