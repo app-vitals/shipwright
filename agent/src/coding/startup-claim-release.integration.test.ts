@@ -8,7 +8,7 @@
  * once per process, and fail-soft/bounded behaviour on store errors.
  */
 
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
   buildProductionDeps,
   releaseStartupClaims,
@@ -80,7 +80,21 @@ class StoreDouble {
   };
 }
 
+const ENV_KEYS = ["SHIPWRIGHT_TASK_STORE_URL", "SHIPWRIGHT_TASK_STORE_TOKEN"];
+const savedEnv = new Map(ENV_KEYS.map((k) => [k, process.env[k]]));
+
+afterEach(() => {
+  for (const [k, v] of savedEnv) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+});
+
 function setup() {
+  // buildProductionDeps reads the base URL from the environment; without it
+  // the double receives a relative URL that new URL() rejects.
+  process.env.SHIPWRIGHT_TASK_STORE_URL = "http://task-store.test";
+  process.env.SHIPWRIGHT_TASK_STORE_TOKEN = "test-token";
   const store = new StoreDouble();
   store.tasks = [
     {
