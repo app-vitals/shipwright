@@ -2013,7 +2013,7 @@ describe("createLoopOrchestrator", () => {
       getPrProgress?: LoopOrchestratorDeps["getPrProgress"];
     }) => {
       const consumed = new Set<string>();
-      const { reporter } = makeRecordingReporter();
+      const { reporter, completes, skips } = makeRecordingReporter();
       const { recordSkip, resetSkip, recordCalls, resetCalls } =
         makeRecordingSkipTracker();
       const patchCandidates = [pr("acme/x#9", "2026-01-01T00:00:00Z", "patch")];
@@ -2042,8 +2042,26 @@ describe("createLoopOrchestrator", () => {
         }),
       });
       await createLoopOrchestrator(deps)([job("shipwright-patch", true)]);
-      return { recordCalls, resetCalls };
+      return { completes, skips, recordCalls, resetCalls };
     };
+
+    test("silent patch run whose live state moved is stored completed, not skipped", async () => {
+      const { completes, skips } = await silentPatchRun({
+        snapshots: [live(), live({ headSha: "bbbbbbb2" })],
+      });
+      expect(skips).toEqual([]);
+      expect(completes).toHaveLength(1);
+      expect(completes[0]?.outcome).toBe("completed");
+    });
+
+    test("silent patch run with identical live state is skipped command:no-work", async () => {
+      const { completes, skips } = await silentPatchRun({
+        snapshots: [live(), live()],
+      });
+      expect(completes).toEqual([]);
+      expect(skips).toHaveLength(1);
+      expect(skips[0]?.skipReason).toBe("command:no-work");
+    });
 
     test("update-branch-style push (head changed, record fields unchanged) calls resetSkip", async () => {
       const { recordCalls, resetCalls } = await silentPatchRun({
