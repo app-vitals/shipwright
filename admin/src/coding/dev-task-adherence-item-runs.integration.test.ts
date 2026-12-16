@@ -629,3 +629,51 @@ describe("one row per run (adherence-reasons 3.3)", () => {
     expect((only.itemRuns ?? []).map((r) => r.runId)).toEqual(["dt1"]);
   });
 });
+
+describe("PR-wide steps on items with several rows (adherence-reasons 3.3)", () => {
+  // A PR record that fails both PR-wide proofs: no reviewedCommitSha (11b)
+  // and no pushed patch cycle (4c.5). Alone, each reads skipped.
+  const prFetchers = {
+    getPrById: async (id: string) =>
+      id === "pr-rec-7" ? { repo: "o/r", prNumber: 7 } : null,
+    getPrByNumber: async () => ({
+      id: "pr-rec-7",
+      commitsCiFix: null,
+      reviewState: "commented",
+      reviewedCommitSha: null,
+      agentId: "agent-a",
+      patchCycles: 0,
+      commitSha: "abc123",
+    }),
+  };
+
+  for (const [command, step] of [
+    ["review", "11b"],
+    ["patch", "4c.5"],
+  ] as const) {
+    it(`${command} step ${step} is skipped on a lone row and unmeasured on every row of a multi-row item`, async () => {
+      const status = (r: { steps: { stepNumber: string; status: string }[] }) =>
+        r.steps.find((s) => s.stepNumber === step)?.status;
+      const one = await makeService(
+        [row("x1", "o/r#7", 1, { sessionId: "s1", phase: command })],
+        prFetchers,
+      ).report(undefined, undefined, undefined, command, {
+        itemId: "pr-rec-7",
+      });
+      expect((one.itemRuns ?? []).map(status)).toEqual(["skipped"]);
+      const two = await makeService(
+        [
+          row("x1", "o/r#7", 1, { sessionId: "s1", phase: command }),
+          row("x2", "o/r#7", 30, { sessionId: "s2", phase: command }),
+        ],
+        prFetchers,
+      ).report(undefined, undefined, undefined, command, {
+        itemId: "pr-rec-7",
+      });
+      expect((two.itemRuns ?? []).map(status)).toEqual([
+        "unmeasured",
+        "unmeasured",
+      ]);
+    });
+  }
+});
