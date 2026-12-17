@@ -58,7 +58,7 @@ The digest is out of sync with its authoritative source — re-digest it.
 
 ### Path hints: `docs/testing.md`
 
-Changes to any of these paths make `docs/testing.md` an **affected** doc even when it never names the changed file:
+Only when `docs/testing.md` already exists (it is in the docs-refresher Step 2.1 candidate list), changes to any of these paths make it an **affected** doc even when it never names the changed file. Repos without the doc skip this hint; never create or queue a doc that does not exist.
 
 - `scripts/test-integration-env*`
 - `Taskfile.yml`

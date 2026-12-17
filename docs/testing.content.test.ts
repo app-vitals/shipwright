@@ -48,5 +48,11 @@ describe("docs/testing.md drift guard", () => {
     }
     expect(refresher).toContain("Path hints");
     expect(refresher).toContain("docs/testing.md");
+    // The plugin is repo-agnostic: the hint only applies when the doc is already a candidate.
+    const hint = refresher.split("\n").find((l) => l.includes("**Path hints"));
+    expect(hint).toBeDefined();
+    expect(hint).toContain("`docs/testing.md` is in the candidate list");
+    expect(hint).toContain("Never add a doc that is not in the candidate list");
+    expect(recipe).toContain("Only when `docs/testing.md` already exists");
   });
 });
