@@ -287,15 +287,23 @@ retry gives the phase another attempt. Unblocking does not reset the miss count,
 further miss re-blocks the item. The first miss does not block the PR (the review is withdrawn or a retry prompt is
 sent), so only second-miss blocks appear in this list.
 
-**Withheld-finding blocks (patch).** For `withheld for privacy`, look up the original text before
-presenting: `GET $SHIPWRIGHT_TASK_STORE_URL/prs/{PR_RECORD_ID}/review-passes?commitSha={reviewed commit}`
+**Withheld-finding blocks (patch).** For `withheld for privacy`, show the original text only when a
+person is running this command in their own interactive terminal session. When it runs as an agent (for
+example from Slack or a cron: `SLACK_CHANNEL_ID` is set) do not read it; say "the original is shown only
+in a person's own terminal session" instead, because the reply would carry it. The task store does not
+refuse this read for agent tokens, so this check is the only guard. In a person's session, look it up
+before presenting: `GET $SHIPWRIGHT_TASK_STORE_URL/prs/{PR_RECORD_ID}/review-passes?commitSha={reviewed commit}`
 and take the `originalText` of each finding in the returned `passes[].findings[]`, with its `file` and
 `line`. Show them as the evidence bullet (`{file}:{line} — {originalText}`), for the human only. When no
-pass or no `originalText` is stored, say "no original text is stored for this commit". Agent tokens get
-`403` on this read by design; then say the original can only be read with a person's task-store token. Never post the
+pass or no `originalText` is stored, say "no original text is stored for this commit". Never post the
 original text to the PR, a comment, a commit or a task. Tell the human to fix it directly or reply on the
 pull request, then resolve each withheld thread before retrying: patch matches any unresolved thread
-carrying the fixed text, so a retry with one still open blocks again.
+carrying the fixed text, so a retry with one still open blocks again. A review body cannot be resolved,
+so for each review whose body carries the fixed text, record it as handled when the human retries:
+`POST $SHIPWRIGHT_TASK_STORE_URL/prs/{PR_RECORD_ID}/findings` with
+`{"ref": "{review.commit.oid}@{review.submittedAt}", "disposition": "resolved", "source": "review", "evidence": "withheld finding handled by a person"}`
+(full commit SHA; the evidence never quotes the original). Tell the human it was recorded. Patch skips
+review bodies with a `resolved` entry for their ref, so the retry does not block on them again.
 
 **`main_red:` blocks (patch).** Before retrying, tell the human to confirm the base branch is
 green again (the sha and failing jobs are named in `blockedReason`), then refresh CI — re-run

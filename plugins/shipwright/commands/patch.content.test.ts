@@ -333,6 +333,11 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     expect(section).toContain("record no ledger entry");
     expect(section).not.toContain("resolve **all** unresolved");
     expect(section).toMatch(/resolve the threads before retrying/);
+    // a review body cannot be resolved: unblock's resolved ledger entry clears it
+    expect(section).toContain(
+      "`{review.commit.oid}@{review.submittedAt}` has a `resolved` entry",
+    );
+    expect(section).toContain("writes the `resolved` ledger entry on retry");
     // patch instructions never fetch the review pass
     expect(corpus).not.toContain("/review-passes?");
     expect(corpus).not.toMatch(/curl[^\n]*review-passes/);

@@ -75,7 +75,10 @@ the original and cannot act on the fixed text. Without this check the fixed text
 wrong finding and its thread closed.
 
 Scan the unresolved `reviewThreads.nodes[]` comment bodies and the qualifying COMMENTED/CHANGES_REQUESTED
-review bodies for that exact sentence (whitespace-normalized). Do not call `GET /prs/:id/review-passes`
+review bodies for that exact sentence (whitespace-normalized). Skip a review body whose ref
+`{review.commit.oid}@{review.submittedAt}` has a `resolved` entry in Step 3a's `PR_FINDINGS_JSON`:
+`/shipwright:unblock` writes that entry when a person has handled it, since a review body has no thread
+to resolve. Do not call `GET /prs/:id/review-passes`
 or read any review pass: the original is for a human, through `/shipwright:unblock`.
 
 **No match** → print `5a.6c withheld-finding check: no match` and continue to 5a.7; the findings lane
@@ -89,7 +92,8 @@ runs exactly as before.
 - **`{temp_file_slug}`**: `withheld` (temp file: `/tmp/shipwright-patch-withheld-{pr}.txt`)
 - **Hook step**: none. Leave the threads unresolved so the finding stays visible to the person. The
   person resolves each withheld thread once it is handled; until then a retry matches it again and
-  blocks again, so `/shipwright:unblock` tells them to resolve the threads before retrying.
+  blocks again, so `/shipwright:unblock` tells them to resolve the threads before retrying. For a
+  matched review body, `/shipwright:unblock` writes the `resolved` ledger entry on retry instead.
 
 Neither string may quote, summarize or hint at the original. After releasing the claim, print:
 

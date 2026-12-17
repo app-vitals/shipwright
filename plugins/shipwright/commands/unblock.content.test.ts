@@ -412,6 +412,29 @@ describe("unblock.md — withheld-finding blocks", () => {
     expect(block).toContain("resolve each withheld thread before retrying");
   });
 
+  it("reads the original only in a person's session, never in an agent run", () => {
+    const start = content.indexOf("**Withheld-finding blocks (patch).**");
+    const block = content
+      .slice(start, content.indexOf("**`main_red:`", start))
+      .replace(/\s+/g, " ");
+    expect(block).toContain("their own interactive terminal session");
+    expect(block).toContain("`SLACK_CHANNEL_ID` is set) do not read it");
+    expect(block).not.toContain("403");
+    expect(block).toContain("does not refuse this read for agent tokens");
+  });
+
+  it("records a resolved ledger entry for matched review bodies so a retry clears", () => {
+    const start = content.indexOf("**Withheld-finding blocks (patch).**");
+    const block = content
+      .slice(start, content.indexOf("**`main_red:`", start))
+      .replace(/\s+/g, " ");
+    expect(block).toContain("/prs/{PR_RECORD_ID}/findings");
+    expect(block).toContain(
+      '"ref": "{review.commit.oid}@{review.submittedAt}", "disposition": "resolved", "source": "review"',
+    );
+    expect(block).toContain("Tell the human it was recorded");
+  });
+
   it("never posts the original text", () => {
     expect(content).toContain("Never post the\noriginal text");
   });
