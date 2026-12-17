@@ -308,7 +308,11 @@ describe("human-friction pass", () => {
     await reconcilePrState(h.deps);
     expect(h.ghCalls.filter((c) => c.includes("/reviews"))).toEqual([]);
     expect(h.ghCalls.filter((c) => c.includes("/comments"))).toEqual([]);
-    expect(h.fetchCalls.filter((c) => c.includes("review-passes"))).toEqual([]);
+    // The only review-pass read is the id-derivation hook on the merged
+    // record (not gated by this switch); no pass needs an id, so it stops there.
+    expect(h.fetchCalls.filter((c) => c.includes("review-passes"))).toEqual([
+      "GET /prs/pr-1/review-passes",
+    ]);
     expect(
       h.fetchCalls.filter((c) => c.includes("humanFrictionRecordedAt")),
     ).toEqual([]);
@@ -349,6 +353,34 @@ describe("review-pass id derivation through the reconciler", () => {
     process.env.SHIPWRIGHT_AGENT_GITHUB_LOGINS = "some-other-agent";
     await reconcilePrState(h.buildDeps());
     expect(h.puts).toHaveLength(1); // nothing left to derive
+    expect(frictionPatches(h)[0].body).toEqual({
+      humanReviewComments: 0,
+      humanChangeRequests: 0,
+      approvalsDismissed: 0,
+      humanFrictionRecordedAt: NOW,
+    });
+  });
+
+  test("agent-merged PR (never seen open) gets its id derived before the friction pass counts it", async () => {
+    const h = makeHarness(
+      {
+        1: {
+          reviews: "reviews-agent-at-commit.json",
+          passes: "review-passes-unlinked.json",
+        },
+      },
+      [1],
+    );
+    // The record is already merged in the store, so the open scan never sees it.
+    process.env.SHIPWRIGHT_AGENT_GITHUB_LOGINS = "some-other-agent";
+    await reconcilePrState(h.buildDeps());
+    expect(h.ghCalls).not.toContain("view");
+    expect(h.puts).toEqual([
+      {
+        pathname: `/prs/pr-1/review-passes/${encodeURIComponent("commit:0123456789abcdef0123456789abcdef01234567")}/github-review-id`,
+        body: { githubReviewId: "801" },
+      },
+    ]);
     expect(frictionPatches(h)[0].body).toEqual({
       humanReviewComments: 0,
       humanChangeRequests: 0,

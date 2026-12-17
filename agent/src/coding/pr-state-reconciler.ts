@@ -1034,6 +1034,11 @@ const MERGE_COUNT_BACKFILL_WINDOW_MS = Number(
  * merged records where it is still null. Bounded (recency window + page cap)
  * and paged; records that already carry a count are never re-fetched, and a
  * record drops out of the pass once its count is written.
+ *
+ * Also derives review-pass ids for every record in the window: a review
+ * posted just before an agent merge would otherwise never get its
+ * `githubReviewId`, since the open-record scan no longer sees the record.
+ * `deriveReviewPassIds` makes no GitHub call once every pass has an id.
  */
 async function backfillMergeCounts(
   deps: PrStateReconcilerDeps,
@@ -1052,6 +1057,7 @@ async function backfillMergeCounts(
       updatedSince,
     );
     for (const record of result.items) {
+      await deriveReviewPassIds(deps, record);
       const needsMerge = record.commitsAtMerge == null;
       const needsOpen =
         record.origin === "shipwright" && record.commitsAtOpen == null;
