@@ -32,6 +32,7 @@ export const REVIEW_FILE_RE = new RegExp(
     "pr_(\\d+)\\.diff",
     "pr_(\\d+)_files\\.txt",
     "pr_(\\d+)_claude_md\\.md",
+    "pr_(\\d+)_siblings\\.txt",
   ].join("|")})$`,
 );
 

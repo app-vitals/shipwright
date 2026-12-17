@@ -23,6 +23,9 @@ subagent response is malformed or fails.
   When an entry carries `originalText` (its posted text was the privacy-rewritten fixed sentence), pass it as that entry's
   private original and tell the subagent to judge the original, not the fixed sentence; it must not be quoted in the
   review (Step 10.4 rewrites any finding that does).
+- **`siblingReposPath`** (optional) and **`repoVisibility`** — see [siblings.md](siblings.md). `siblingReposPath` is the
+  absolute path of `pr_{pr}_siblings.txt`, omitted when there are no siblings; `repoVisibility` is always passed. Both go to
+  every reviewer and to the finding verifier.
 
 ## Output shape
 
