@@ -59,7 +59,8 @@ Determine which `docs/*.md` files even potentially need updating.
    - Extract base filenames from the changed-file list (e.g., `src/api/routes.ts` → `routes.ts`, `api/routes`)
    - `Grep` each doc for those base names AND for any symbol names you can extract from the diff hunks (`grep -E '^[+-].*(function|class|const|model|def|fn) (\w+)'` on the diff)
    - If at least one match: add the doc to the **affected** set.
-3. If the affected set is empty: emit `skipped_reason="no_stale_refs"` and stop.
+3. **Path hints:** if the changed-file list includes `scripts/test-integration-env*`, `Taskfile.yml`, `.github/workflows/ci.yml` or `package.json`, add `docs/testing.md` to the **affected** set (see "Path hints" in `references/doc-refresh-recipe.md`).
+4. If the affected set is empty: emit `skipped_reason="no_stale_refs"` and stop.
 
 ### Step 3: Apply the Refresh Recipe
 

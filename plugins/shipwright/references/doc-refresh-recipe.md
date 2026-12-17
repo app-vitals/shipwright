@@ -56,6 +56,17 @@ In addition to the rules above, mark `docs/testing.md` stale if **both** are tru
 
 The digest is out of sync with its authoritative source — re-digest it.
 
+### Path hints: `docs/testing.md`
+
+Changes to any of these paths make `docs/testing.md` an **affected** doc even when it never names the changed file:
+
+- `scripts/test-integration-env*`
+- `Taskfile.yml`
+- `.github/workflows/ci.yml`
+- the `test*` scripts in `package.json`
+
+`docs/testing.content.test.ts` fails when a `test*` script or Taskfile task is not mentioned in the doc.
+
 ### Output
 
 For the doc under review, return either:
