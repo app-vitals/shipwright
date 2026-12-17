@@ -892,6 +892,15 @@ describe("dev-task — PR is recorded on the task at Step 10", () => {
     expect(handoff).toContain("status:\"pr_open\",pr:$pr");
   });
 
+  it("Step 10 does not send an agent-clock prCreatedAt", () => {
+    const handoff = readFileSync(join(REFERENCES_DIR, "handoff.md"), "utf-8");
+    expect(handoff).not.toContain("PR_CREATED_AT");
+    expect(handoff).not.toContain("prCreatedAt");
+    const md = readFileSync(DEV_TASK_MD_PATH, "utf-8");
+    const step10 = md.slice(md.indexOf("## Step 10:"));
+    expect(step10.slice(0, step10.indexOf("\n## ", 5) > 0 ? step10.indexOf("\n## ", 5) : undefined)).not.toContain("prCreatedAt");
+  });
+
   it("the ci_max_retries_exhausted block PATCH carries pr", () => {
     expect(content).toContain(
       '"blockedReason":"ci_max_retries_exhausted","pr":N',
