@@ -135,7 +135,9 @@ describe("check-review-disclosure CLI", () => {
 
   it("a timeout twice gives fixed text for every finding and exit 0", () => {
     const body = `Verdict: COMMENT — s\nMinor wording issue here that is long enough to scan.\n${ROSTER}`;
-    const { exitCode, out } = run(input(body, { timeoutMs: 1 }));
+    // A 0 ms limit has always run out by the first search step, so both
+    // attempts time out. 1 ms was racy: a fast grep could finish inside it.
+    const { exitCode, out } = run(input(body, { timeoutMs: 0 }));
     expect(exitCode).toBe(0);
     expect(out.status).toBe("fallback");
     expect(out.review.body).toBe(`Verdict: COMMENT\n${FIXED_TEXT}\n${ROSTER}`);
