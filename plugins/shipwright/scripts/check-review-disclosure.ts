@@ -65,6 +65,8 @@ export type DisclosureInput = {
   workspaceRoot: string;
   /** Unified diff of the pull request; its text and added paths do not count as private. */
   diff?: string;
+  /** Per-attempt limit in ms; defaults to 30 s. */
+  timeoutMs?: number;
 };
 export type DisclosureDeps = {
   lookup?: RepoLookup;
@@ -458,10 +460,10 @@ if (import.meta.main) {
   try {
     parsed = JSON.parse(raw) as DisclosureInput;
     if (typeof parsed?.review?.body !== "string") throw new Error("no body");
-    const t = Number(process.env.SHIPWRIGHT_DISCLOSURE_TIMEOUT_MS);
+    const t = parsed.timeoutMs;
     result = await checkReviewDisclosure(
       parsed,
-      Number.isFinite(t) && t > 0 ? { timeoutMs: t } : {},
+      typeof t === "number" && Number.isFinite(t) ? { timeoutMs: t } : {},
     );
   } catch {
     // Unusable input: still exit 0; fall back when a review is present.
