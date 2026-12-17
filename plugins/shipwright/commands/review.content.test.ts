@@ -1230,6 +1230,15 @@ describe("review.md — sibling repos for reviewers (review-sibling-repos-3.1)",
     expect(r).toContain("`repoVisibility` — always passed");
   });
 
+  it("maps the PR repo's visibility to repoVisibility, defaulting to public", () => {
+    const r = ref();
+    expect(r).toContain(
+      "PR_VIS=$(timeout 20 gh repo view {org}/{repo} --json visibility -q '.visibility' 2>/dev/null || echo \"\")",
+    );
+    expect(r).toContain("`PR_VIS` of `PRIVATE` or `INTERNAL` → `private`");
+    expect(r).toContain("anything else, including an empty lookup → `public` (the stricter side)");
+  });
+
   it("states the four prompt rules", () => {
     const r = ref();
     expect(r).toContain("every finding must be about this pull request");
