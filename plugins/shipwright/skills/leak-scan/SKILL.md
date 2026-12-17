@@ -57,9 +57,10 @@ The script:
    `SHIPWRIGHT_CHAT_SERVICE_TOKEN`) hold a placeholder in the session env, so the scan cannot
    match their real values and they are not reported as leaked.
 2. Scans transcripts for lines newer than `SINCE` (`scanTranscripts`; the cron run-log lookup above).
-3. Groups findings per env var (earliest `firstSeen`, unique `sessions`).
-4. Dedups against active leak tasks (see below).
-5. Files the survivors with `POST /tasks/bulk`, and refuses to post if a payload contains any
+3. Runs the gitleaks sweep (`scripts/leak-scan/gitleaks.ts`) when `gitleaks` is on PATH: `gitleaks dir --redact` over the transcripts, filtered to the since window, mapped to rule/file/line/session id only. If absent it logs `gitleaks not found on PATH; skipping the gitleaks sweep` and continues. One HITL task per rule (`metadata.leakPatrol.rule`), deduped against active tasks per rule.
+4. Groups findings per env var (earliest `firstSeen`, unique `sessions`).
+5. Dedups against active leak tasks (see below).
+6. Files the survivors with `POST /tasks/bulk`, and refuses to post if a payload contains any
    secret value.
 
 ### Dedup
