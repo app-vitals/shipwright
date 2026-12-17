@@ -142,8 +142,10 @@
 
 import type { Clock } from "@app-vitals/agent-runtime/clock";
 import { SystemClock } from "@app-vitals/agent-runtime/clock";
+import { canonicalLogin } from "../../../plugins/shipwright/scripts/login-identity.ts";
 import {
   classifyReviewState,
+  getCurrentUser,
   hasAnyReviewAtHead,
   ownerOfRepo,
   resolveAllRepos,
@@ -164,7 +166,6 @@ import {
   latestRunPerWorkflow,
   needsAttemptRead,
 } from "./pr-ci-results.ts";
-import { canonicalLogin } from "../../../plugins/shipwright/scripts/login-identity.ts";
 import {
   countHumanFriction,
   type FrictionComment,
@@ -309,8 +310,11 @@ export interface HumanFrictionDeps {
 
 /** Deps for the review-pass id derivation hook. Absent means the hook is a no-op. */
 export interface ReviewPassIdDeps {
-  /** Canonical logins from SHIPWRIGHT_AGENT_GITHUB_LOGINS. */
-  agentLogins: ReadonlySet<string>;
+  /**
+   * The login the agent posts reviews as (App or token), resolved at runtime
+   * for the repo's owner. Called only when a pass needs an id. Throws on failure.
+   */
+  getCurrentUser: (owner: string) => Promise<string>;
   /** The record's review passes. Throws on failure. */
   listPasses: (
     prId: string,
@@ -965,20 +969,21 @@ export async function deriveReviewPassIds(
   record: PrStateRecord,
 ): Promise<void> {
   const rp = deps.reviewPassIds;
-  // No agent logins configured (the default): nothing can ever match, so skip
-  // the task-store and GitHub calls entirely.
-  if (!rp || rp.agentLogins.size === 0) return;
+  if (!rp) return;
   try {
     const passes = await rp.listPasses(record.id);
     const pending = passes.filter(
       (p) => !p.githubReviewId && p.passKey.startsWith("commit:"),
     );
     if (pending.length === 0) return;
+    const agentLogin = canonicalLogin(
+      await rp.getCurrentUser(ownerOfRepo(record.repo)),
+    );
     const reviews = await rp.ghListReviews(record.repo, record.prNumber);
     const agentReviews = reviews.filter(
       (r) =>
         r.user?.login &&
-        rp.agentLogins.has(canonicalLogin(r.user.login)) &&
+        canonicalLogin(r.user.login) === agentLogin &&
         r.commit_id,
     );
     for (const pass of pending) {
@@ -2136,9 +2141,20 @@ export function buildProductionDeps(opts: {
     process.env.SHIPWRIGHT_AGENT_GITHUB_LOGINS,
   );
 
+  // The agent's login is stable per owner within a process; cache successes so
+  // a tick over many PRs makes one GraphQL call per owner. Failures are not cached.
+  const currentUserByOwner = new Map<string, string>();
+  const cachedCurrentUser = async (owner: string): Promise<string> => {
+    const hit = currentUserByOwner.get(owner);
+    if (hit) return hit;
+    const login = await getCurrentUser(owner);
+    currentUserByOwner.set(owner, login);
+    return login;
+  };
+
   const deps: PrStateReconcilerDeps = {
     reviewPassIds: {
-      agentLogins,
+      getCurrentUser: cachedCurrentUser,
       listPasses: async (prId) => {
         const res = await doFetch(`${baseUrl}/prs/${prId}/review-passes`, {
           headers,

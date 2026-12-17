@@ -39,13 +39,19 @@ function setup(opts: {
   listPassesError?: Error;
   listReviewsError?: Error;
   putError?: Error;
-  agentLogins?: Set<string>;
+  currentUser?: string;
+  currentUserError?: Error;
 }) {
   const puts: Array<[string, string, string]> = [];
   const listReviewCalls: Array<[string, number]> = [];
+  const currentUserCalls: string[] = [];
   let listPassesCalls = 0;
   const reviewPassIds: ReviewPassIdDeps = {
-    agentLogins: opts.agentLogins ?? new Set(["the-agent"]),
+    getCurrentUser: async (owner) => {
+      currentUserCalls.push(owner);
+      if (opts.currentUserError) throw opts.currentUserError;
+      return opts.currentUser ?? "the-agent";
+    },
     listPasses: async () => {
       listPassesCalls++;
       if (opts.listPassesError) throw opts.listPassesError;
@@ -66,6 +72,7 @@ function setup(opts: {
     deps,
     puts,
     listReviewCalls,
+    currentUserCalls,
     listPassesCalls: () => listPassesCalls,
   };
 }
@@ -162,16 +169,51 @@ describe("deriveReviewPassIds", () => {
     expect(h.puts).toEqual([["pr-1", `commit:${SHA}`, "901"]]);
   });
 
-  test("no agent logins configured -> no task-store or GitHub calls", async () => {
+  test("no configuration needed: identity resolves per owner at runtime", async () => {
     const h = setup({
-      agentLogins: new Set(),
       passes: [{ passKey: `commit:${SHA}` }],
       reviews: [review(900, "the-agent", SHA)],
     });
     await deriveReviewPassIds(h.deps, record);
-    expect(h.listPassesCalls()).toBe(0);
-    expect(h.listReviewCalls).toEqual([]);
-    expect(h.puts).toEqual([]);
+    expect(h.currentUserCalls).toEqual(["acme"]);
+    expect(h.puts).toEqual([["pr-1", `commit:${SHA}`, "900"]]);
+  });
+
+  test("an App identity (app/ prefix) matches the review's [bot] login", async () => {
+    const h = setup({
+      currentUser: "app/shipwright-agent",
+      passes: [{ passKey: `commit:${SHA}` }],
+      reviews: [review(900, "shipwright-agent[bot]", SHA)],
+    });
+    await deriveReviewPassIds(h.deps, record);
+    expect(h.puts).toEqual([["pr-1", `commit:${SHA}`, "900"]]);
+  });
+
+  test("no pass needs an id -> identity is never resolved", async () => {
+    const h = setup({
+      passes: [{ passKey: `commit:${SHA}`, githubReviewId: "55" }],
+    });
+    await deriveReviewPassIds(h.deps, record);
+    expect(h.currentUserCalls).toEqual([]);
+  });
+
+  test("identity lookup failure is swallowed -> no GitHub list, no PUT", async () => {
+    const spy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const h = setup({
+        currentUserError: new Error("graphql down"),
+        passes: [{ passKey: `commit:${SHA}` }],
+        reviews: [review(900, "the-agent", SHA)],
+      });
+      await expect(
+        deriveReviewPassIds(h.deps, record),
+      ).resolves.toBeUndefined();
+      expect(h.listReviewCalls).toEqual([]);
+      expect(h.puts).toEqual([]);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   test("deps absent -> no-op", async () => {
