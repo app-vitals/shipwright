@@ -1,0 +1,135 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { validatePrePost } from "./check-review-prepost.ts";
+import { FIXED_TEXT } from "./check-review-disclosure.ts";
+
+/**
+ * Runs the check-review-disclosure.ts CLI against fixture clones under
+ * <root>/repos. Visibility lookups fail in the test sandbox, which is the
+ * fail-safe path: the PR repo counts as public, every other clone as private.
+ */
+const SCRIPT = join(import.meta.dir, "check-review-disclosure.ts");
+const PR = "acme/widgets";
+const REVIEWER = "shipwright:code-reviewer";
+const REVIEWER2 = "other:vaultrepo-checker";
+const ROSTER = `Reviewers:\n- ${REVIEWER} (sonnet, 1 finding)\n- ${REVIEWER2} (sonnet, no findings)`;
+
+let root: string;
+
+function clone(name: string, files: Record<string, string>) {
+  const dir = join(root, "repos", name);
+  mkdirSync(join(dir, ".git"), { recursive: true });
+  writeFileSync(
+    join(dir, ".git", "config"),
+    `[remote "origin"]\n\turl = https://github.com/acme/${name}.git\n`,
+  );
+  for (const [rel, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), content);
+  }
+  return dir;
+}
+
+function run(input: object, env: Record<string, string> = {}) {
+  const r = Bun.spawnSync(["bun", "run", SCRIPT, JSON.stringify(input)], {
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...process.env, ...env },
+  });
+  return {
+    exitCode: r.exitCode,
+    out: JSON.parse(r.stdout.toString().trim()),
+  };
+}
+
+const input = (body: string, extra: object = {}) => ({
+  repo: PR,
+  workspaceRoot: root,
+  review: {
+    commit_id: "abc",
+    event: "COMMENT",
+    body,
+    comments: [
+      { path: "src/a.ts", line: 4, side: "RIGHT", body: "Nit: rename." },
+    ],
+  },
+  ...extra,
+});
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "disclosure-cli-"));
+  clone("widgets", { "src/a.ts": "export const a = 1;\n" });
+  clone("vaultrepo", {
+    "internal/ledger.ts":
+      "export function settleLedgerEntries(batchId: string) { return batchId; }\n",
+  });
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+describe("check-review-disclosure CLI", () => {
+  it("rewrites a leak of a private clone not named in any config, exit 0, roster intact", () => {
+    const body = `Verdict: COMMENT — one issue\nThis drifts from internal/ledger.ts.\n${ROSTER}`;
+    const { exitCode, out } = run(input(body));
+    expect(exitCode).toBe(0);
+    expect(out.status).toBe("rewritten");
+    expect(out.review.body).toBe(
+      `Verdict: COMMENT — one issue\n${FIXED_TEXT}\n${ROSTER}`,
+    );
+    expect(out.rewritten[0].original).toBe(
+      "This drifts from internal/ledger.ts.",
+    );
+    expect(
+      validatePrePost({
+        reviewers: [REVIEWER, REVIEWER2],
+        responses: {
+          [REVIEWER]: '{"findings":[]}',
+          [REVIEWER2]: '{"findings":[]}',
+        },
+        body: out.review.body,
+      }).valid,
+    ).toBe(true);
+  });
+
+  it("leaves a clean review identical, and a large fixture clone finishes in time", () => {
+    const filler = Array.from(
+      { length: 2000 },
+      (_, i) => `export const value${i} = computeSomething(${i}, "filler");`,
+    ).join("\n");
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 300; i++) files[`pkg${i}/mod.ts`] = filler;
+    clone("bigrepo", files);
+    const body = `Verdict: COMMENT — fine\nMinor wording issue in the docs section.\n${ROSTER}`;
+    const t = Date.now();
+    const { exitCode, out } = run(input(body));
+    expect(Date.now() - t).toBeLessThan(30_000);
+    expect(exitCode).toBe(0);
+    expect(out.status).toBe("unchanged");
+    expect(out.review.body).toBe(body);
+  }, 60_000);
+
+  it("a timeout twice gives fixed text for every finding and exit 0", () => {
+    const body = `Verdict: COMMENT — s\nMinor wording issue here that is long enough to scan.\n${ROSTER}`;
+    const { exitCode, out } = run(input(body), {
+      SHIPWRIGHT_DISCLOSURE_TIMEOUT_MS: "1",
+    });
+    expect(exitCode).toBe(0);
+    expect(out.status).toBe("fallback");
+    expect(out.review.body).toBe(
+      `Verdict: COMMENT — s\n${FIXED_TEXT}\n${ROSTER}`,
+    );
+    expect(out.review.comments[0]).toMatchObject({
+      path: "src/a.ts",
+      line: 4,
+      body: FIXED_TEXT,
+    });
+  });
+
+  it("exits 0 on unusable input", () => {
+    const r = Bun.spawnSync(["bun", "run", SCRIPT, "not json"], {
+      stdout: "pipe",
+    });
+    expect(r.exitCode).toBe(0);
+  });
+});
