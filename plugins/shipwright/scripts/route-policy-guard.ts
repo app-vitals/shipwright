@@ -38,6 +38,13 @@ export const EXCLUDED: {
     path: "/system-crons/{}/fire",
     reason: "System-cron fire is scheduler-only; agents never call it.",
   },
+  {
+    file: "commands/unblock.md",
+    method: "GET",
+    path: "/prs/{}/review-passes",
+    reason:
+      "Withheld-finding originals are for a person only: unblock reads them only in a person's own interactive session and skips the read in an agent run, so agents never need it in the policy.",
+  },
   // Known gaps: script calls the policy does not allow yet. Each should be
   // added to TASK_STORE_POLICY (then removed here) or the script changed.
   ...[

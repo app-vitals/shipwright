@@ -389,3 +389,64 @@ describe("unblock.md — argument forms (task id, org/repo#N, org/repo filters)"
     expect(s).toContain("POST /prs/:id/unblock");
   });
 });
+
+describe("unblock.md — withheld-finding blocks", () => {
+  it("maps the withheld-for-privacy reason to the patch phase", () => {
+    expect(content).toMatch(/\| \*\*patch\*\* \| `withheld for privacy`/);
+  });
+
+  it("looks up the original from review-passes with file and line, or says none is stored", () => {
+    const start = content.indexOf("**Withheld-finding blocks (patch).**");
+    const block = content.slice(start, content.indexOf("**`main_red:`", start));
+    expect(block).toContain("/review-passes?commitSha=");
+    expect(block).toContain("originalText");
+    expect(block).toContain("{file}:{line}");
+    expect(block).toContain("no original text is stored");
+  });
+
+  it("tells the human to resolve the withheld threads before retrying", () => {
+    const start = content.indexOf("**Withheld-finding blocks (patch).**");
+    const block = content
+      .slice(start, content.indexOf("**`main_red:`", start))
+      .replace(/\s+/g, " ");
+    expect(block).toContain("resolve each withheld thread before retrying");
+  });
+
+  it("reads the original only in a person's session, never in an agent run", () => {
+    const start = content.indexOf("**Withheld-finding blocks (patch).**");
+    const block = content
+      .slice(start, content.indexOf("**`main_red:`", start))
+      .replace(/\s+/g, " ");
+    expect(block).toContain("their own interactive terminal session");
+    expect(block).toContain("`SLACK_CHANNEL_ID` is set) do not read it");
+    expect(block).not.toContain("403");
+    expect(block).toContain("does not refuse this read for agent tokens");
+  });
+
+  it("records a resolved ledger entry for matched review bodies so a retry clears", () => {
+    const start = content.indexOf("**Withheld-finding blocks (patch).**");
+    const block = content
+      .slice(start, content.indexOf("**`main_red:`", start))
+      .replace(/\s+/g, " ");
+    expect(block).toContain("/prs/{PR_RECORD_ID}/findings");
+    expect(block).toContain(
+      '"ref": "{review.commit.oid}@{review.submittedAt}", "disposition": "resolved", "source": "review"',
+    );
+    expect(block).toContain("Tell the human it was recorded");
+  });
+
+  it("says the ledger entry closes the whole review body and confirms other findings first", () => {
+    const start = content.indexOf("**Withheld-finding blocks (patch).**");
+    const block = content
+      .slice(start, content.indexOf("**`main_red:`", start))
+      .replace(/\s+/g, " ");
+    expect(block).toContain("The entry closes the whole review body");
+    expect(block).toContain(
+      "confirm the other findings in that body are handled first; record the entry only after they confirm",
+    );
+  });
+
+  it("never posts the original text", () => {
+    expect(content).toContain("Never post the\noriginal text");
+  });
+});

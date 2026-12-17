@@ -1,6 +1,6 @@
 # patch: findings-lane escalation guards (CDH-1.2, RPF-1.3)
 
-Mechanics for `commands/patch.md` Steps 5a.6b and 5a.7. Both run after the 5a.6 claim and before
+Mechanics for `commands/patch.md` Steps 5a.6b, 5a.6c and 5a.7. Both run after the 5a.6 claim and before
 the 5b dispatch, in that order. The trigger checks and stop rules are in the spine; this file holds
 the matching fine print, exact strings and the thread-resolution mutation. Both escalate through
 [escalation-pattern.md](../../commands/references/escalation-pattern.md)'s shared PATCH/comment/release
@@ -62,6 +62,44 @@ After releasing the claim, print:
 ```
 ⏸ PR #{pr} — finding requires a .claude/** write, which the CLI cannot make — escalating to
 HITL (task {PR_TASK_ID or "none"}). Skipping fix dispatch for this cycle.
+```
+
+Then end the findings lane (continue to Step 6).
+
+## Step 5a.6c: withheld-finding hand-off
+
+When review rewrote a finding for privacy, the posted text is the fixed sentence exported as `FIXED_TEXT`
+by `scripts/check-review-disclosure.ts`: "This change does not match code in another repository. Details
+are in the private review record." Patch writes public comments, commits and code, so it must never see
+the original and cannot act on the fixed text. Without this check the fixed text would be rejected as a
+wrong finding and its thread closed.
+
+Scan the unresolved `reviewThreads.nodes[]` comment bodies and the qualifying COMMENTED/CHANGES_REQUESTED
+review bodies for that exact sentence (whitespace-normalized). Skip a review body whose ref
+`{review.commit.oid}@{review.submittedAt}` has a `resolved` entry in Step 3a's `PR_FINDINGS_JSON`:
+`/shipwright:unblock` writes that entry when a person has handled it, since a review body has no thread
+to resolve. Do not call `GET /prs/:id/review-passes`
+or read any review pass: the original is for a human, through `/shipwright:unblock`.
+
+**No match** → print `5a.6c withheld-finding check: no match` and continue to 5a.7; the findings lane
+runs exactly as before.
+
+**Match** → do not dispatch; skip 5a.7 and 5b, post no rebuttal and record no ledger entry. Escalate:
+
+- **`{blockedReason}`**: `"finding withheld for privacy — a person needs to look — escalated to HITL"`
+- **`{comment_body}`**: "A review finding on this pull request was withheld for privacy, so no automated
+  fix is possible. A person needs to look at it."
+- **`{temp_file_slug}`**: `withheld` (temp file: `/tmp/shipwright-patch-withheld-{pr}.txt`)
+- **Hook step**: none. Leave the threads unresolved so the finding stays visible to the person. The
+  person resolves each withheld thread once it is handled; until then a retry matches it again and
+  blocks again, so `/shipwright:unblock` tells them to resolve the threads before retrying. For a
+  matched review body, `/shipwright:unblock` writes the `resolved` ledger entry on retry instead.
+
+Neither string may quote, summarize or hint at the original. After releasing the claim, print:
+
+```
+⏸ PR #{pr} — a review finding was withheld for privacy — escalating to HITL
+(task {PR_TASK_ID or "none"}). Skipping fix dispatch for this cycle.
 ```
 
 Then end the findings lane (continue to Step 6).
