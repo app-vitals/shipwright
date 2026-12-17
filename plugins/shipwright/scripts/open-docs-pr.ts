@@ -297,16 +297,13 @@ async function stageAndOpen(
   // Reuse an OPEN docs PR; if the previous one merged or closed, move on to
   // docs/plan-{session}-2, -3, ... until one is open or unused.
   const prList = async (head: string) => {
-    const list = await exec("gh", [
-      "pr",
-      "list",
-      "--head",
-      head,
-      "--state",
-      "all",
-      "--json",
-      "url,state",
-    ]);
+    // gh resolves the repo from its cwd; pin it to repoRoot so a non-git
+    // (or other-repo) process cwd does not misread as "no PR".
+    const list = await exec(
+      "gh",
+      ["pr", "list", "--head", head, "--state", "all", "--json", "url,state"],
+      { cwd: repoRoot },
+    );
     return list.code === 0 ? parsePrList(list.stdout) : null;
   };
   const prefix = `docs/plan-${opts.session}`;
