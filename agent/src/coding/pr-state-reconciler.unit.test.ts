@@ -24,6 +24,7 @@ import {
   __resetPrOpenTasksCursorForTests,
   buildProductionDeps,
   buildReviewStateProductionDeps,
+  derivePrTelemetry,
   type GhPrView,
   isPrNotFoundError,
   type PrOpenTaskRecord,
@@ -3930,5 +3931,70 @@ describe("count at open (quality recording 9.1)", () => {
     });
     await reconcilePrState(deps);
     expect(patchCalls).toEqual([]);
+  });
+});
+
+describe("derivePrTelemetry hook", () => {
+  const key = "acme/example-repo#1";
+
+  test("shipwright record with no count: returns commitsAtOpen", async () => {
+    const { deps, openCountCalls } = makeDeps({ openCounts: { [key]: 2 } });
+    const fields = await derivePrTelemetry(
+      deps,
+      makeRecord({ origin: "shipwright", commitsAtOpen: null }),
+    );
+    expect(fields).toEqual({ commitsAtOpen: 2 });
+    expect(openCountCalls).toHaveLength(1);
+  });
+
+  test("first write wins: an existing count (including 0) makes no call", async () => {
+    const { deps, openCountCalls } = makeDeps({ openCounts: { [key]: 5 } });
+    const fields = await derivePrTelemetry(
+      deps,
+      makeRecord({ origin: "shipwright", commitsAtOpen: 0 }),
+    );
+    expect(fields).toEqual({});
+    expect(openCountCalls).toEqual([]);
+  });
+
+  test("non-shipwright origin: no call, no fields", async () => {
+    const { deps, openCountCalls } = makeDeps({ openCounts: { [key]: 1 } });
+    expect(
+      await derivePrTelemetry(deps, makeRecord({ origin: "human" })),
+    ).toEqual({});
+    expect(await derivePrTelemetry(deps, makeRecord({ origin: null }))).toEqual(
+      {},
+    );
+    expect(openCountCalls).toEqual([]);
+  });
+
+  test("fetch failure leaves the field absent, never 0", async () => {
+    const { deps } = makeDeps({ openCounts: { [key]: new Error("boom") } });
+    const fields = await derivePrTelemetry(
+      deps,
+      makeRecord({ origin: "shipwright" }),
+    );
+    expect(fields).toEqual({});
+    expect("commitsAtOpen" in fields).toBe(false);
+  });
+
+  test("merged PR's single PATCH carries both counts", async () => {
+    const { deps, patchCalls } = makeDeps({
+      openRecords: {
+        "acme/example-repo": [makeRecord({ origin: "shipwright" })],
+      },
+      ghResults: {
+        [key]: { state: "MERGED", mergedAt: "2026-08-11T00:00:00.000Z" },
+      },
+      commitCounts: { [key]: 4 },
+      openCounts: { [key]: 2 },
+    });
+    await reconcilePrState(deps);
+    expect(patchCalls).toHaveLength(1);
+    expect(patchCalls[0].fields).toMatchObject({
+      state: "merged",
+      commitsAtOpen: 2,
+      commitsAtMerge: 4,
+    });
   });
 });
