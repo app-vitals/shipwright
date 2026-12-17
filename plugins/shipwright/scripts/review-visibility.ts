@@ -120,7 +120,7 @@ export async function decideSiblingAccess(
 }
 
 function gh(args: string[]): string {
-  const r = spawnSync("gh", args, { encoding: "utf8" });
+  const r = spawnSync("gh", args, { encoding: "utf8", timeout: 15_000 });
   if (r.status !== 0) {
     throw new Error(
       `gh ${args.join(" ")} failed: ${r.stderr || r.error?.message}`,
