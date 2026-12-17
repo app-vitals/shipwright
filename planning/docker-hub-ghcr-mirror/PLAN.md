@@ -42,7 +42,9 @@
 
 ### Breaking Change Safety
 
-Additive: the mirror is new and consumers switch only the registry path with the same digest. Tasks 3.1 and 3.2 change chart defaults: an existing release that pins its own image values is unaffected; one on defaults gets a new pull path with the same digest. Safe to deploy standalone: yes for every task once 1.2 is done.
+Additive: the mirror is new and consumers switch only the registry path with the same digest. Tasks 3.1 and 3.2 change chart defaults: an existing release that pins its own image values is unaffected; one on defaults gets a new pull path with the same digest. Third case: installs on default repositories that set `global.imageRegistry` (values.yaml:14-27). Bare defaults such as whisper receive the prefix today (tests/image_defaults_test.yaml:117-126), but a fully-qualified `ghcr.io/app-vitals/mirror/...` default is skipped by the fully-qualified detection and bypasses their mirror, and the Bitnami helper would render `my-mirror/app-vitals/mirror/bitnami/postgresql` instead of `my-mirror/bitnami/postgresql` (image_defaults_test.yaml:48-56). Tasks 3.1 and 3.2 must handle this: when `global.imageRegistry` is set, keep the bare upstream path (e.g. `bitnami/postgresql`, `busybox`) so the prefix applies as today; otherwise document the change in docs/migration.md and update image_defaults_test.yaml to match. Acceptance criteria for 3.1/3.2 include a helm-unittest case for `global.imageRegistry` set with default repositories.
+
+Safe to deploy standalone: yes for every task once 1.2 is done.
 
 ### Decision Log
 
