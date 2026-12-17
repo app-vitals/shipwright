@@ -344,6 +344,7 @@ describe("CI-results pass", () => {
     h.deps.listOpenPrRecords = async () => ({ items: [], nextCursor: null });
     h.deps.listMergedPrRecords = async () => ({ items: [], nextCursor: null });
     h.deps.listPrOpenTasks = async () => ({ items: [], nextCursor: null });
+    h.deps.listInProgressTasks = async () => ({ items: [], nextCursor: null });
     await reconcilePrState(h.deps);
     expect(h.ghCalls).toEqual([]);
     expect(h.fetchCalls).toEqual([]);
