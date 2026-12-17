@@ -13,7 +13,7 @@
  * real network/gh calls, per this repo's unit-test isolation contract.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -4015,6 +4015,93 @@ describe("derivePrTelemetry hook", () => {
       commitsAtOpen: 2,
       commitsAtMerge: 4,
     });
+  });
+});
+
+describe("prCreatedAt backfill for a task that already has pr", () => {
+  const REPO = "acme/example-repo";
+  const CREATED = "2026-07-01T10:00:00Z";
+  const run = async (
+    task: PrOpenTaskRecord,
+    gh: GhPrView,
+    opts: { patchError?: boolean } = {},
+  ) => {
+    const { deps, taskPatchCalls } = makeDeps({
+      prOpenTasks: [task],
+      ghResults: { [`${REPO}#${task.pr}`]: gh },
+    });
+    if (opts.patchError) {
+      deps.updateTaskStatus = async () => {
+        throw new Error("task-store down");
+      };
+    }
+    await reconcilePrOpenTasks(deps);
+    return taskPatchCalls;
+  };
+  const base = (o: Partial<PrOpenTaskRecord> = {}): PrOpenTaskRecord => ({
+    id: "t-bf",
+    repo: REPO,
+    pr: 900,
+    ...o,
+  });
+
+  test("an open PR with a null task prCreatedAt gets GitHub's created_at, with no status change", async () => {
+    const calls = await run(base(), {
+      state: "OPEN",
+      mergedAt: null,
+      createdAt: CREATED,
+    });
+    expect(calls).toEqual([{ id: "t-bf", fields: { prCreatedAt: CREATED } }]);
+  });
+
+  test("an existing prCreatedAt is never overwritten", async () => {
+    const calls = await run(base({ prCreatedAt: "2026-06-30T00:00:00Z" }), {
+      state: "OPEN",
+      mergedAt: null,
+      createdAt: CREATED,
+    });
+    expect(calls).toEqual([]);
+  });
+
+  test("a bundled task (shared branch) is backfilled too, since nothing is linked", async () => {
+    const calls = await run(base({ branch: "feat/bundle" }), {
+      state: "OPEN",
+      mergedAt: null,
+      createdAt: CREATED,
+    });
+    expect(calls).toEqual([{ id: "t-bf", fields: { prCreatedAt: CREATED } }]);
+  });
+
+  test("no createdAt from GitHub -> no PATCH", async () => {
+    const calls = await run(base(), { state: "OPEN", mergedAt: null });
+    expect(calls).toEqual([]);
+  });
+
+  test("a failed backfill is logged and does not abort the merge heal", async () => {
+    const spy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const calls = await run(
+        base(),
+        { state: "OPEN", mergedAt: null, createdAt: CREATED },
+        { patchError: true },
+      );
+      expect(calls).toEqual([]);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test("a merged PR is backfilled and then still merged", async () => {
+    const calls = await run(base(), {
+      state: "MERGED",
+      mergedAt: "2026-07-02T00:00:00Z",
+      createdAt: CREATED,
+    });
+    expect(calls.map((c) => Object.keys(c.fields).sort())).toEqual([
+      ["prCreatedAt"],
+      ["mergedAt", "status"],
+    ]);
   });
 });
 
