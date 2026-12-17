@@ -284,6 +284,32 @@ describe("prepareSiblings", () => {
     expect(r.siblings.every((s) => s.status === "stale")).toBe(true);
   });
 
+  it("aborts running git calls at the total limit", async () => {
+    const signals: AbortSignal[] = [];
+    const base = cleanGit();
+    const start = Date.now();
+    const r = await prepareSiblings(
+      { pr: 5, repo: "o/pr" },
+      deps({
+        // Per-repo timer is far away, so only the total deadline can abort.
+        limits: { perRepoMs: 10_000, totalMs: 100 },
+        git: (d, a, s) => {
+          if (a[0] !== "fetch") return base(d, a, s);
+          signals.push(s);
+          return new Promise((res) =>
+            s.addEventListener("abort", () =>
+              res({ code: 137, stdout: "", stderr: "", timedOut: true }),
+            ),
+          );
+        },
+      }),
+    );
+    expect(Date.now() - start).toBeLessThan(900);
+    expect(r.warnings.length).toBe(1);
+    expect(signals.length).toBeGreaterThan(0);
+    expect(signals.every((s) => s.aborted)).toBe(true);
+  });
+
   it("does not start the merge when the budget ran out during fetch", async () => {
     const calls: string[][] = [];
     const base = cleanGit(calls);
