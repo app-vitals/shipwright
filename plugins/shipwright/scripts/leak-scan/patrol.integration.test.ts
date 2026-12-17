@@ -364,11 +364,17 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
     expect(JSON.stringify(s.posted)).not.toContain("token=REDACTED");
   });
 
-  it("skips a rule with an active task and posts nothing new for it", async () => {
+  it("skips a rule whose locations are all in an active task", async () => {
     const active = [
       {
         status: "pending",
-        metadata: { leakPatrol: { agentId: "agent-1", rule: "github-pat" } },
+        metadata: {
+          leakPatrol: {
+            agentId: "agent-1",
+            rule: "github-pat",
+            locations: [{ file: join(dir, "proj", "s1.jsonl"), line: 1 }],
+          },
+        },
       },
       {
         status: "in_progress",
@@ -380,7 +386,13 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
       },
       {
         status: "pending",
-        metadata: { leakPatrol: { agentId: "agent-1", rule: "aws-access-token" } },
+        metadata: {
+          leakPatrol: {
+            agentId: "agent-1",
+            rule: "aws-access-token",
+            locations: [{ file: join(dir, "proj", "s2.jsonl"), line: 1 }],
+          },
+        },
       },
     ];
     const s = fakeServer(active);
@@ -395,6 +407,38 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
     ]);
     expect(r.filed).toEqual([]);
     expect(s.posted).toEqual([]);
+  });
+
+  it("files a new location of an already-active rule with only that location", async () => {
+    const active = [
+      {
+        status: "pending",
+        metadata: {
+          leakPatrol: {
+            agentId: "agent-1",
+            rule: "github-pat",
+            locations: [{ file: join(dir, "proj", "s1.jsonl"), line: 1 }],
+          },
+        },
+      },
+    ];
+    const report = (root: string) => [
+      { RuleID: "github-pat", File: join(root, "proj", "s1.jsonl"), StartLine: 1 },
+      { RuleID: "github-pat", File: join(root, "proj", "s2.jsonl"), StartLine: 1 },
+    ];
+    const s = fakeServer(active);
+    const r = await run(s.fetchFn, { runCmd: fakeGitleaks(report).runCmd });
+    const rulePosts = s.posted.filter(
+      (p) =>
+        (p.metadata as { leakPatrol: { rule?: string } }).leakPatrol.rule ===
+        "github-pat",
+    ) as { metadata: { leakPatrol: { locations: unknown[]; sessions: string[] } } }[];
+    expect(rulePosts).toHaveLength(1);
+    expect(rulePosts[0]?.metadata.leakPatrol.locations).toEqual([
+      { file: join(dir, "proj", "s2.jsonl"), line: 1 },
+    ]);
+    expect(rulePosts[0]?.metadata.leakPatrol.sessions).toEqual(["s2"]);
+    expect(r.skipped).not.toContain("github-pat");
   });
 
   it("keeps only rule findings on lines newer than since", async () => {

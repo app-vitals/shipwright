@@ -19,6 +19,7 @@ import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
+  type GitleaksFinding,
   type GitleaksGroup,
   groupByRule,
   sweepTranscripts,
@@ -214,6 +215,37 @@ export function isActiveRuleTask(
   return !TERMINAL_STATUSES.has(task.status ?? "");
 }
 
+/**
+ * Dedup gitleaks findings on rule plus location: a finding is dropped only
+ * when an active task for its rule already lists its file:line. New locations
+ * of an already-active rule still file (as a new task carrying only them), so
+ * a second credential matching the same rule is never silently skipped.
+ * `skipped` lists rules whose every finding is already covered.
+ */
+export function dedupRuleFindings(
+  findings: GitleaksFinding[],
+  tasks: StoreTask[],
+  agentId: string,
+): { toFile: GitleaksGroup[]; skipped: string[] } {
+  const known = new Set<string>();
+  for (const t of tasks) {
+    const m = t.metadata?.leakPatrol;
+    if (typeof m?.rule !== "string" || !isActiveRuleTask(t, agentId, m.rule))
+      continue;
+    for (const l of Array.isArray(m.locations) ? m.locations : [])
+      known.add(`${m.rule}\0${l?.file}\0${l?.line}`);
+  }
+  const fresh = findings.filter(
+    (f) => !known.has(`${f.rule}\0${f.file}\0${f.line}`),
+  );
+  const toFile = groupByRule(fresh);
+  const filedRules = new Set(toFile.map((g) => g.rule));
+  const skipped = groupByRule(findings)
+    .map((g) => g.rule)
+    .filter((r) => !filedRules.has(r));
+  return { toFile, skipped };
+}
+
 export function buildRuleTaskPayload(
   group: GitleaksGroup,
   opts: { agentId: string; cronId: string; now: string },
@@ -407,12 +439,14 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     : [];
   const groups = groupFindings(findings, now);
 
+  let ruleFindings: GitleaksFinding[] = [];
   let ruleGroups: GitleaksGroup[] = [];
   try {
     const sweep = sweepTranscripts(deps.projectsDir, files, deps.runCmd, since);
     if (sweep.skipped)
       log("gitleaks not found on PATH; skipping the gitleaks sweep");
-    ruleGroups = groupByRule(sweep.findings);
+    ruleFindings = sweep.findings;
+    ruleGroups = groupByRule(ruleFindings);
   } catch (e) {
     log(
       `gitleaks sweep failed; env-var scan continues (${(e as Error).message})`,
@@ -434,10 +468,11 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     agentId,
   );
   const { toFile, skipped } = dedup(groups, active, agentId);
-  const ruleToFile = ruleGroups.filter(
-    (g) => !active.some((t) => isActiveRuleTask(t, agentId, g.rule)),
+  const { toFile: ruleToFile, skipped: ruleSkipped } = dedupRuleFindings(
+    ruleFindings,
+    active,
+    agentId,
   );
-  const ruleSkipped = ruleGroups.filter((g) => !ruleToFile.includes(g));
   const payloads = [
     ...toFile.map((g) => buildTaskPayload(g, { agentId, cronId, now })),
     ...ruleToFile.map((g) => buildRuleTaskPayload(g, { agentId, cronId, now })),
@@ -460,8 +495,8 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   }
   for (const g of skipped)
     log(`Skipping ${g.envVar} — leak task already active`);
-  for (const g of ruleSkipped)
-    log(`Skipping gitleaks rule ${g.rule} — leak task already active`);
+  for (const rule of ruleSkipped)
+    log(`Skipping gitleaks rule ${rule} — locations already in an active leak task`);
   for (const p of payloads)
     log(`${deps.dryRun ? "Would file" : "Filed"} ${p.id}`);
   return {
@@ -474,7 +509,7 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
       skipped: skipped.length + ruleSkipped.length,
     },
     filed: payloads.map((p) => p.id as string),
-    skipped: [...skipped.map((g) => g.envVar), ...ruleSkipped.map((g) => g.rule)],
+    skipped: [...skipped.map((g) => g.envVar), ...ruleSkipped],
   };
 }
 

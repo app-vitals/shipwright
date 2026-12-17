@@ -3,6 +3,7 @@ import {
   buildSecretMap,
   buildTaskPayload,
   dedup,
+  dedupRuleFindings,
   groupFindings,
   isActiveRuleTask,
   type LeakGroup,
@@ -186,5 +187,61 @@ describe("isActiveRuleTask", () => {
     expect(isActiveRuleTask(task("aws-access-token", "pending"), "agent-1", "github-pat")).toBe(false);
     expect(isActiveRuleTask(task(undefined, "pending"), "agent-1", "github-pat")).toBe(false);
     expect(isActiveRuleTask({ status: "pending" }, "agent-1", "github-pat")).toBe(false);
+  });
+});
+
+describe("dedupRuleFindings", () => {
+  const f = (rule: string, file: string, line: number) => ({
+    rule,
+    file,
+    line,
+    sessionId: file.replace(/\.jsonl$/, ""),
+  });
+  const task = (
+    rule: string,
+    locations: { file: string; line: number }[],
+    status = "pending",
+    agentId = "agent-1",
+  ) => ({ status, metadata: { leakPatrol: { agentId, rule, locations } } });
+
+  it("skips a location already listed by an active task of the same rule", () => {
+    const r = dedupRuleFindings(
+      [f("github-pat", "s1.jsonl", 3)],
+      [task("github-pat", [{ file: "s1.jsonl", line: 3 }])],
+      "agent-1",
+    );
+    expect(r.toFile).toEqual([]);
+    expect(r.skipped).toEqual(["github-pat"]);
+  });
+
+  it("files a new location of an active rule, carrying only the new location", () => {
+    const r = dedupRuleFindings(
+      [f("github-pat", "s1.jsonl", 3), f("github-pat", "s2.jsonl", 7)],
+      [task("github-pat", [{ file: "s1.jsonl", line: 3 }])],
+      "agent-1",
+    );
+    expect(r.toFile).toEqual([
+      {
+        rule: "github-pat",
+        sessions: ["s2"],
+        locations: [{ file: "s2.jsonl", line: 7 }],
+      },
+    ]);
+    expect(r.skipped).toEqual([]);
+  });
+
+  it("ignores closed tasks, other agents and other rules at the same location", () => {
+    const loc = [{ file: "s1.jsonl", line: 3 }];
+    const r = dedupRuleFindings(
+      [f("github-pat", "s1.jsonl", 3)],
+      [
+        task("github-pat", loc, "done"),
+        task("github-pat", loc, "pending", "agent-2"),
+        task("aws-access-token", loc),
+      ],
+      "agent-1",
+    );
+    expect(r.toFile.map((g) => g.rule)).toEqual(["github-pat"]);
+    expect(r.skipped).toEqual([]);
   });
 });
