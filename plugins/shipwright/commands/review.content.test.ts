@@ -611,42 +611,18 @@ describe("review.md — kept guards (DTA-10.4 'keep in spine')", () => {
     );
   });
 
-  it("Step 11: review id write is a separate later write, after the post, the 11a pass and 11b", () => {
+  it("Step 11: the agent no longer parses or PUTs the review id", () => {
     const block = norm(stepBlock("11"));
-    const post = indexOfOrFail(
-      block,
-      "gh api -X POST /repos/{org}/{repo}/pulls/{pr}/reviews",
-    );
-    const pass = indexOfOrFail(block, "**Review pass (11a)**");
-    const complete = indexOfOrFail(block, "7. Step 11b.");
-    const printed = indexOfOrFail(block, "8. Print `Posted review for #{pr}");
-    const idWrite = indexOfOrFail(block, "9. **Review id write");
-    expect(pass).toBeLessThan(complete);
-    expect(complete).toBeLessThan(idWrite);
-    expect(printed).toBeLessThan(idWrite);
-    expect(post).toBeLessThan(idWrite);
-    expect(block).toContain("scripts/parse-review-id.ts");
-    const putRoute =
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell placeholder in asserted prompt text, not JS interpolation
-      "PUT $SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes/commit%3A${headRefOid}/github-review-id";
-    expect(block).toContain(putRoute);
-    expect(block).toContain('{"githubReviewId": "$REVIEW_ID"}');
-    expect(block).toContain("Staged reviews post nothing, so send nothing");
-    expect(norm(refs["ledger-and-findings.md"] ?? "")).toContain(putRoute);
-  });
-
-  it("Step 11: a missing URL, missing PR_RECORD_ID or failed id send is a non-fatal warning that never blocks the review", () => {
-    const block = norm(stepBlock("11"));
-    expect(block).toContain(
-      "Warning: review id write failed — continuing (non-fatal)",
-    );
-    expect(block).toContain("missing or unparseable `REVIEW_URL`");
-    expect(block).toContain("missing `PR_RECORD_ID`");
-    expect(block).toContain("non-2xx, 5xx included");
-    expect(block).toContain("never blocks completing the review");
-    expect(norm(refs["ledger-and-findings.md"] ?? "")).toContain(
-      "Warning: review id write failed — continuing (non-fatal)",
-    );
+    const ledger = norm(refs["ledger-and-findings.md"] ?? "");
+    for (const text of [block, ledger]) {
+      expect(text).not.toContain("parse-review-id");
+      expect(text).not.toContain("github-review-id");
+      expect(text).not.toContain("Review id write");
+      expect(text).not.toContain("review id write failed");
+    }
+    expect(block).not.toContain("9. **Review id write");
+    expect(block).toContain("**Review pass (11a)**");
+    expect(block).toContain("/review-passes");
   });
 
   it("keeps the seven retained Review Quality Rules", () => {

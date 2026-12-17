@@ -3817,6 +3817,41 @@ describe("reconcilePrState — commits at merge", () => {
     await reconcilePrState(deps);
     expect(patchCalls).toEqual([{ id: "b", fields: { commitsAtMerge: 9 } }]);
   });
+
+  test("recently merged record still gets its review-pass id derived, even when already counted", async () => {
+    const sha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+    const merged = makeRecord({
+      id: "pr-9",
+      prNumber: 9,
+      state: "merged",
+      commitsAtMerge: 3,
+    });
+    const { deps, patchCalls } = makeDeps({
+      mergedRecords: { [repo]: [merged] },
+    });
+    const puts: Array<[string, string, string]> = [];
+    deps.reviewPassIds = {
+      getCurrentUser: async () => "the-agent",
+      listPasses: async () => [
+        { passKey: `commit:${sha}`, githubReviewId: null },
+      ],
+      ghListReviews: async () => [
+        {
+          id: 77,
+          state: "APPROVED",
+          user: { login: "the-agent", type: "User" },
+          commit_id: sha,
+        },
+      ],
+      putGithubReviewId: async (prId, passKey, reviewId) => {
+        puts.push([prId, passKey, reviewId]);
+      },
+    };
+    await reconcilePrState(deps);
+    expect(puts).toEqual([["pr-9", `commit:${sha}`, "77"]]);
+    // counts already present: the count path stays a no-op
+    expect(patchCalls).toEqual([]);
+  });
 });
 
 describe("count at open (quality recording 9.1)", () => {
