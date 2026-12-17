@@ -72,7 +72,7 @@ task e2e:admin           # admin UI, no database needed
 cd site && npm test      # marketing site
 ```
 
-`task e2e:admin:real` additionally needs two migrated, empty Postgres databases: set `E2E_REAL_DATABASE_URL_ADMIN` and `E2E_REAL_DATABASE_URL_TASK_STORE` to them (and `E2E_REAL_SELF_SERVE=enabled` for the self-serve-on pass). CI provides these from a `postgres:18` service in the `admin-e2e` job.
+*Unverified on an agent:* the e2e commands above were not run here (Chromium cannot launch without system libraries and no root); CI is the arbiter. `task e2e:admin:real` additionally needs two migrated, empty Postgres databases: set `E2E_REAL_DATABASE_URL_ADMIN` and `E2E_REAL_DATABASE_URL_TASK_STORE` to them (and `E2E_REAL_SELF_SERVE=enabled` for the self-serve-on pass). CI provides these from a `postgres:18` service in the `admin-e2e` job.
 
 **Secret scan.** `task secret-scan` (part of `task ci`) runs `gitleaks`. The agent image provides it; elsewhere, install it or the task prints a warning and skips, and CI enforces the gate.
 
