@@ -360,14 +360,12 @@ bun run admin/src/main.ts                                       # from repo root
 
 Tests (repo root): `bun run test` runs the unit layer only (sets `NODE_ENV=test`;
 `scripts/test-env-preload.ts` points specialties at a fixture); `bun run test:integration`
-and `bun run test:smoke` run the other layers. Integration tests need Postgres via
-`DATABASE_URL_ADMIN_TEST`; `bun run test:integration:env` provisions per-run databases from
-`DATABASE_URL` (see [agent.md](agent.md#testing)) and is what CI runs.
+and `bun run test:smoke` run the other layers. Integration and e2e prerequisites (Postgres, Chromium) are in [testing.md](../testing.md#running-db-backed-and-browser-tests-locally).
 `cd admin && bun run typecheck` for types; `bun run test:e2e` runs the Playwright
 suite in `admin/e2e/` against a local server on port 3490.
 The `real-services` project (`bunx playwright test --project=real-services`,
 `*.real.e2e.ts`) instead boots the real admin app and chat service on temporary
-databases created on the Postgres server in `ADMIN_E2E_PG_URL`, seeds roles
+databases named by `E2E_REAL_DATABASE_URL_ADMIN` and `E2E_REAL_DATABASE_URL_TASK_STORE`, seeds roles
 (platform admin, owner, member; three agents across two accounts) and signs in
 with minted `admin_session` cookies, with self-serve off and on. The harness also seeds one
 chat thread with one message per agent through the chat service. `admin-access`, `owner-access`
