@@ -152,6 +152,22 @@ describe("checkReviewDisclosure", () => {
     expect(res.status).toBe("unchanged");
   });
 
+  it("treats a path the diff adds as not private", async () => {
+    const r = review("Verdict: COMMENT\nUses lib/hidden/engine.ts oddly.");
+    const diff = [
+      "diff --git a/lib/hidden/engine.ts b/lib/hidden/engine.ts",
+      "new file mode 100644",
+      "--- /dev/null",
+      "+++ b/lib/hidden/engine.ts",
+      "@@ -0,0 +1 @@",
+      "+export const engine = 1;",
+      "",
+    ].join("\n");
+    const res = await run(r, deps(), diff);
+    expect(res.status).toBe("unchanged");
+    expect(res.review).toBe(r);
+  });
+
   it("returns a review with no private detail unchanged", async () => {
     const r = review("Verdict: APPROVE — fine", [
       { path: "src/own.ts", line: 3, body: "Nit: rename this variable." },
