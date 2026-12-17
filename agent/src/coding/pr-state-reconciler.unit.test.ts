@@ -4121,4 +4121,51 @@ describe("deriveTaskPrLink (server-derived PR link)", () => {
       prCreatedAt: "2026-07-01T10:00:00Z",
     });
   });
+
+  test("a PR-link lookup that throws for one pr_open task does not stop merge healing for the next", async () => {
+    __resetPrOpenTasksCursorForTests();
+    const { deps, taskPatchCalls } = makeDeps({
+      prOpenTasks: [
+        task({ id: "t-throws", startedAt: null }),
+        { id: "t-merged", repo: REPO, pr: 42 },
+      ],
+      openPrsForBranch: { [KEY]: new Error("gh pr list exploded") },
+      ghResults: {
+        [`${REPO}#42`]: {
+          state: "MERGED",
+          mergedAt: "2026-07-10T00:00:00.000Z",
+        },
+      },
+    });
+
+    await reconcilePrState(deps);
+
+    expect(taskPatchCalls).toHaveLength(1);
+    expect(taskPatchCalls[0].id).toBe("t-merged");
+    expect(taskPatchCalls[0].fields.status).toBe("merged");
+    expect(taskPatchCalls[0].fields.mergedAt).toBe("2026-07-10T00:00:00.000Z");
+  });
+
+  test("an in_progress task in an out-of-scope repo gets no gh call and no PATCH", async () => {
+    __resetPrOpenTasksCursorForTests();
+    const OUT_REPO = "acme/out-of-scope";
+    const { deps, taskPatchCalls, listAllTasksForBranchCalls } = makeDeps({
+      repos: [REPO, OUT_REPO],
+      getScopedRepos: () => [REPO],
+      inProgressTasks: [task({ id: "t-out", repo: OUT_REPO })],
+      openPrsForBranch: { [`${OUT_REPO}#${BRANCH}`]: OPEN },
+    });
+    const ghCalls: string[] = [];
+    const originalGhListOpenPrsForBranch = deps.ghListOpenPrsForBranch;
+    deps.ghListOpenPrsForBranch = async (repo: string, branch: string) => {
+      ghCalls.push(`${repo}#${branch}`);
+      return await originalGhListOpenPrsForBranch(repo, branch);
+    };
+
+    await reconcilePrState(deps);
+
+    expect(ghCalls).toHaveLength(0);
+    expect(listAllTasksForBranchCalls).toHaveLength(0);
+    expect(taskPatchCalls).toHaveLength(0);
+  });
 });
