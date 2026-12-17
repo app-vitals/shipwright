@@ -8,6 +8,7 @@ import {
   fallbackReview,
   protectedLines,
   type ReviewJson,
+  verdictPrefix,
 } from "./check-review-disclosure.ts";
 import { validateReviewVerdict } from "./compute-review-verdict.ts";
 import type { RepoLookup } from "./review-visibility.ts";
@@ -64,9 +65,27 @@ const run = (r: ReviewJson, d = deps(), diff = "") =>
   checkReviewDisclosure({ review: r, repo: PR, workspaceRoot: root, diff }, d);
 
 describe("protectedLines", () => {
-  it("protects verdict, roster and reported-by lines only", () => {
+  it("protects roster and reported-by lines only", () => {
     const text = `Verdict: COMMENT — x\nprose\n${ROSTER}\nReported by: a`;
-    expect(protectedLines(text)).toEqual([true, false, true, true, true, true]);
+    expect(protectedLines(text)).toEqual([
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+    ]);
+  });
+});
+
+describe("verdictPrefix", () => {
+  it("covers the label and separator, not the summary", () => {
+    expect(verdictPrefix("Verdict: COMMENT — x y")).toBe("Verdict: COMMENT — ");
+    expect(verdictPrefix("**Verdict:** **APPROVE** - ok")).toBe(
+      "**Verdict:** **APPROVE** - ",
+    );
+    expect(verdictPrefix("Verdict: COMMENT")).toBe("Verdict: COMMENT");
+    expect(verdictPrefix("prose")).toBe("");
   });
 });
 
@@ -213,6 +232,75 @@ describe("checkReviewDisclosure", () => {
     ).toBe(true);
   });
 
+  it("rewrites a private detail in the Verdict line's summary, keeping the label", async () => {
+    const body = `Verdict: COMMENT — drifts from acme/secretrepo ledger format\nOther prose.\n${ROSTER}`;
+    const res = await run(review(body));
+    expect(res.status).toBe("rewritten");
+    expect(res.review.body).toBe(
+      `Verdict: COMMENT — ${FIXED_TEXT}\nOther prose.\n${ROSTER}`,
+    );
+    expect(res.rewritten).toEqual([
+      { kind: "body", original: "drifts from acme/secretrepo ledger format" },
+    ]);
+    expect(
+      validateReviewVerdict({
+        selfReview: false,
+        unaddressedFindings: false,
+        currentPassHasBlockingFindings: true,
+        body: res.review.body,
+      }).valid,
+    ).toBe(true);
+  });
+
+  it("does not count slow visibility lookups against the time limit", async () => {
+    const slow: RepoLookup = {
+      repoVisibility: async () => {
+        await Bun.sleep(150);
+        return undefined;
+      },
+      isCrossRepository: async () => false,
+    };
+    // Two lookups at 150 ms each would use up a 200 ms limit if counted.
+    const res = await checkReviewDisclosure(
+      {
+        review: review("Verdict: COMMENT\nSee acme/secretrepo."),
+        repo: PR,
+        workspaceRoot: root,
+      },
+      { ...deps(), lookup: slow, timeoutMs: 200 },
+    );
+    expect(res.status).toBe("rewritten");
+  });
+
+  it("does not repeat visibility lookups on the retry", async () => {
+    const seen: string[] = [];
+    let attempts = 0;
+    const counting: RepoLookup = {
+      repoVisibility: async (r) => {
+        seen.push(r);
+        return undefined;
+      },
+      isCrossRepository: async () => false,
+    };
+    const res = await checkReviewDisclosure(
+      {
+        review: review("Verdict: COMMENT\nSee acme/secretrepo."),
+        repo: PR,
+        workspaceRoot: root,
+      },
+      {
+        lookup: counting,
+        findDirs: () => {
+          if (attempts++ === 0) throw new Error("boom");
+          return deps().findDirs();
+        },
+      },
+    );
+    expect(attempts).toBe(2);
+    expect(res.status).toBe("rewritten");
+    expect(seen).toEqual([PR, "acme/secretrepo"]);
+  });
+
   it("falls back after a second failure with fixed text for every finding", async () => {
     let calls = 0;
     const bad: RepoLookup = {
@@ -238,9 +326,7 @@ describe("checkReviewDisclosure", () => {
     );
     expect(calls).toBe(2);
     expect(res.status).toBe("fallback");
-    expect(res.review.body).toBe(
-      `Verdict: COMMENT — s\n${FIXED_TEXT}\n${ROSTER}`,
-    );
+    expect(res.review.body).toBe(`Verdict: COMMENT\n${FIXED_TEXT}\n${ROSTER}`);
     expect(res.review.comments?.map((c) => c.body)).toEqual([
       `${FIXED_TEXT}\n\nReported by: r`,
       FIXED_TEXT,
@@ -266,5 +352,14 @@ describe("fallbackReview", () => {
   it("keeps only verdict, fixed text and roster", () => {
     const r = fallbackReview(review(`Verdict: APPROVE\nx\n${ROSTER}`));
     expect(r.review.body).toBe(`Verdict: APPROVE\n${FIXED_TEXT}\n${ROSTER}`);
+  });
+
+  it("drops the Verdict line's summary, keeping only the label", () => {
+    const r = fallbackReview(
+      review(`Verdict: COMMENT — drifts from acme/secretrepo\nx\n${ROSTER}`),
+    );
+    expect(r.review.body).toBe(`Verdict: COMMENT\n${FIXED_TEXT}\n${ROSTER}`);
+    expect(r.review.body).not.toContain("secretrepo ");
+    expect(r.review.body).not.toContain("drifts");
   });
 });

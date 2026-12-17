@@ -79,15 +79,31 @@ class DeadlineError extends Error {}
 
 // ─── Text structure ──────────────────────────────────────────────────────────
 
-const VERDICT_RE = /^\s*Verdict:/i;
+/**
+ * A `Verdict:` line. Group 1 is the protected label (`Verdict: COMMENT`),
+ * group 2 the separator after it; the summary that follows is ordinary text
+ * and goes through the same check as the rest of the body.
+ */
+const VERDICT_LINE_RE =
+  /^(\s*\**verdict\**\s*:\**(?:\s*\**(?:approve|comment)\b\**)?)(\s*(?:[—–-]+\s*)?)/i;
 const REPORTED_BY_RE = /^\s*Reported by:/i;
 const ROSTER_HEAD_RE = /^\s*Reviewers:\s*$/;
 const ROSTER_ITEM_RE = /^\s*-\s+\S.*\(.*\)\s*$/;
 
-/** Per-line flags: true when the line must never be rewritten. */
+/** Protected head of a line: the `Verdict: <LABEL>` prefix plus separator, else "". */
+export function verdictPrefix(line: string): string {
+  const m = VERDICT_LINE_RE.exec(line);
+  return m ? m[1] + m[2] : "";
+}
+
+/**
+ * Per-line flags: true when the whole line must never be rewritten (roster and
+ * `Reported by:` lines). A `Verdict:` line is not listed: only its label is
+ * protected (see `verdictPrefix`), its summary is checked like any text.
+ */
 export function protectedLines(text: string): boolean[] {
   const lines = text.split("\n");
-  const flags = lines.map((l) => VERDICT_RE.test(l) || REPORTED_BY_RE.test(l));
+  const flags = lines.map((l) => REPORTED_BY_RE.test(l));
   for (let i = 0; i < lines.length; i++) {
     if (!ROSTER_HEAD_RE.test(lines[i])) continue;
     flags[i] = true;
@@ -280,7 +296,7 @@ export function findLeakyUnits(units: Unit[], ctx: Ctx): Set<number> {
 // ─── Rewriting ───────────────────────────────────────────────────────────────
 
 type Plan = {
-  /** body line index -> sentence piece indexes to replace */
+  /** body line index -> sentence piece indexes (of the line after its verdict prefix) to replace */
   bodyUnits: { id: number; line: number; piece: number; text: string }[];
   commentUnits: { id: number; index: number; text: string }[];
   units: Unit[];
@@ -302,12 +318,14 @@ function buildPlan(review: ReviewJson): Plan {
   const flags = protectedLines(review.body);
   lines.forEach((line, li) => {
     if (flags[li]) return;
-    splitSentences(line).forEach((piece, pi) => {
-      if (pi % 2 === 1 || piece.trim() === "") return;
-      const u = { id: units.length, text: piece };
-      units.push(u);
-      bodyUnits.push({ id: u.id, line: li, piece: pi, text: piece });
-    });
+    splitSentences(line.slice(verdictPrefix(line).length)).forEach(
+      (piece, pi) => {
+        if (pi % 2 === 1 || piece.trim() === "") return;
+        const u = { id: units.length, text: piece };
+        units.push(u);
+        bodyUnits.push({ id: u.id, line: li, piece: pi, text: piece });
+      },
+    );
   });
   (review.comments ?? []).forEach((c, index) => {
     const text = commentRewritable(typeof c.body === "string" ? c.body : "");
@@ -341,12 +359,16 @@ function applyHits(review: ReviewJson, plan: Plan, hits: Set<number>) {
   const pieces = new Map<number, string[]>();
   for (const b of plan.bodyUnits) {
     if (!hits.has(b.id)) continue;
-    const p = pieces.get(b.line) ?? splitSentences(lines[b.line]);
+    const line = lines[b.line];
+    const p =
+      pieces.get(b.line) ??
+      splitSentences(line.slice(verdictPrefix(line).length));
     rewritten.push({ kind: "body", original: p[b.piece] });
     p[b.piece] = FIXED_TEXT;
     pieces.set(b.line, p);
   }
-  for (const [li, p] of pieces) lines[li] = p.join("");
+  for (const [li, p] of pieces)
+    lines[li] = verdictPrefix(lines[li]) + p.join("");
   const out: ReviewJson = { ...review, body: lines.join("\n") };
   if (review.comments) {
     const cs = [...review.comments];
@@ -364,13 +386,19 @@ function applyHits(review: ReviewJson, plan: Plan, hits: Set<number>) {
   return { review: out, rewritten };
 }
 
-/** Last resort: every finding becomes the fixed text; body = verdict + fixed text + roster. */
+/**
+ * Last resort: every finding becomes the fixed text; body = verdict label +
+ * fixed text + roster. The verdict line's summary is dropped, not kept.
+ */
 export function fallbackReview(review: ReviewJson): DisclosureResult {
   const rewritten: Rewritten[] = [];
   const lines = review.body.split("\n");
   const flags = protectedLines(review.body);
-  const head = lines.filter((l, i) => flags[i] && VERDICT_RE.test(l));
-  const tail = lines.filter((l, i) => flags[i] && !VERDICT_RE.test(l));
+  const head = lines.flatMap((l) => {
+    const m = VERDICT_LINE_RE.exec(l);
+    return m ? [m[1]] : [];
+  });
+  const tail = lines.filter((_, i) => flags[i]);
   const body = [...head, FIXED_TEXT, ...tail].join("\n");
   rewritten.push({ kind: "body", original: review.body });
   const out: ReviewJson = { ...review, body };
@@ -395,7 +423,6 @@ async function attempt(
 ): Promise<DisclosureResult> {
   const { review, repo, workspaceRoot } = input;
   const lookup = deps.lookup ?? ghLookup;
-  const deadline = Date.now() + (deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);
 
   let prRaw: string | null | undefined;
   try {
@@ -422,6 +449,9 @@ async function attempt(
   if (clones.length === 0)
     return { status: "unchanged", review, rewritten: [] };
 
+  // The time limit covers the search only. Visibility lookups run first and are
+  // bounded per call (15 s for `gh`), so slow lookups cannot use it up.
+  const deadline = Date.now() + (deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const plan = buildPlan(review);
   const hits = findLeakyUnits(plan.units, {
     prRepo: repo,
@@ -435,14 +465,32 @@ async function attempt(
   return { status: "rewritten", review: out, rewritten };
 }
 
+/** Caches visibility lookups so the retry does not repeat them; a failed lookup stays failed. */
+function memoLookup(lookup: RepoLookup): RepoLookup {
+  const cache = new Map<string, Promise<string | null | undefined>>();
+  return {
+    isCrossRepository: (repo, prNumber) =>
+      lookup.isCrossRepository(repo, prNumber),
+    repoVisibility: (repo) => {
+      let p = cache.get(repo);
+      if (!p) {
+        p = lookup.repoVisibility(repo);
+        cache.set(repo, p);
+      }
+      return p;
+    },
+  };
+}
+
 /** Never throws: error or timeout is retried once, then every finding is replaced. */
 export async function checkReviewDisclosure(
   input: DisclosureInput,
   deps: DisclosureDeps = {},
 ): Promise<DisclosureResult> {
+  const lookup = memoLookup(deps.lookup ?? ghLookup);
   for (let i = 0; i < 2; i++) {
     try {
-      return await attempt(input, deps);
+      return await attempt(input, { ...deps, lookup });
     } catch {
       // retry once, then fall through to the fallback
     }

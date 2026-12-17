@@ -138,9 +138,7 @@ describe("check-review-disclosure CLI", () => {
     const { exitCode, out } = run(input(body, { timeoutMs: 1 }));
     expect(exitCode).toBe(0);
     expect(out.status).toBe("fallback");
-    expect(out.review.body).toBe(
-      `Verdict: COMMENT — s\n${FIXED_TEXT}\n${ROSTER}`,
-    );
+    expect(out.review.body).toBe(`Verdict: COMMENT\n${FIXED_TEXT}\n${ROSTER}`);
     expect(out.review.comments[0]).toMatchObject({
       path: "src/a.ts",
       line: 4,
