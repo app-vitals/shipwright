@@ -26,11 +26,13 @@ export const REVIEW_FILE_RE = new RegExp(
   `^(?:${[
     "PR_REVIEW_(\\d+)\\.md",
     "pr_review_(\\d+)\\.json",
+    "pr_review_(\\d+)\\.disclosure\\.json",
     "pr_(\\d+)_reviewer_[A-Za-z0-9._-]+\\.json",
     "pr_(\\d+)_verifier\\.json",
     "pr_(\\d+)\\.diff",
     "pr_(\\d+)_files\\.txt",
     "pr_(\\d+)_claude_md\\.md",
+    "pr_(\\d+)_siblings\\.txt",
   ].join("|")})$`,
 );
 

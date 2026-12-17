@@ -186,6 +186,7 @@ subagent's own detail) after a fixed prefix.
 | **patch** | `merge-conflict` (resolution blocked) | task: `blockedReason` |
 | **patch** | `second-round disagreement` (reviewer vs. automated fix, escalated to HITL) | task: `blockedReason` |
 | **patch** | `structurally unfixable` (finding requires a write under `.claude/**`, which the CLI blocks unconditionally — escalated to HITL on the first round) | task: `blockedReason` |
+| **patch** | `withheld for privacy` (a review finding was rewritten for privacy; patch never sees the original — see "Withheld-finding blocks" below) | task: `blockedReason`; PR: `blockedReason` |
 | **patch** | `review-finding fix blocked` | task: `blockedReason` |
 | **patch** | `main_red:` (the PR's CI failure is inherited from a red base branch — nothing for patch to fix on the PR; `blockedReason` is `main_red: {base} @ {main-sha} is failing {signature}`) | task: `blockedReason`; PR: `blockedReason` |
 | **patch** | `external_ci:` (the PR's CI failure has a cause outside the repo; `blockedReason` is `external_ci: {check} — {cause}`) | task: `blockedReason`; PR: `blockedReason` |
@@ -285,6 +286,27 @@ Before retrying, tell the human the run twice finished without those dispatches,
 retry gives the phase another attempt. Unblocking does not reset the miss count, so a single
 further miss re-blocks the item. The first miss does not block the PR (the review is withdrawn or a retry prompt is
 sent), so only second-miss blocks appear in this list.
+
+**Withheld-finding blocks (patch).** For `withheld for privacy`, show the original text only when a
+person is running this command in their own interactive terminal session. When it runs as an agent (for
+example from Slack or a cron: `SLACK_CHANNEL_ID` is set) do not read it; say "the original is shown only
+in a person's own terminal session" instead, because the reply would carry it. The task store does not
+refuse this read for agent tokens, so this check is the only guard. In a person's session, look it up
+before presenting: `GET $SHIPWRIGHT_TASK_STORE_URL/prs/{PR_RECORD_ID}/review-passes?commitSha={reviewed commit}`
+and take the `originalText` of each finding in the returned `passes[].findings[]`, with its `file` and
+`line`. Show them as the evidence bullet (`{file}:{line} — {originalText}`), for the human only. When no
+pass or no `originalText` is stored, say "no original text is stored for this commit". Never post the
+original text to the PR, a comment, a commit or a task. Tell the human to fix it directly or reply on the
+pull request, then resolve each withheld thread before retrying: patch matches any unresolved thread
+carrying the fixed text, so a retry with one still open blocks again. A review body cannot be resolved,
+so for each review whose body carries the fixed text, record it as handled when the human retries.
+The entry closes the whole review body, not just the withheld finding: patch stops counting every
+other finding in that body, and has already stopped fixing them. Tell the human this, and have them
+confirm the other findings in that body are handled first; record the entry only after they confirm:
+`POST $SHIPWRIGHT_TASK_STORE_URL/prs/{PR_RECORD_ID}/findings` with
+`{"ref": "{review.commit.oid}@{review.submittedAt}", "disposition": "resolved", "source": "review", "evidence": "withheld finding handled by a person"}`
+(full commit SHA; the evidence never quotes the original). Tell the human it was recorded. Patch skips
+review bodies with a `resolved` entry for their ref, so the retry does not block on them again.
 
 **`main_red:` blocks (patch).** Before retrying, tell the human to confirm the base branch is
 green again (the sha and failing jobs are named in `blockedReason`), then refresh CI — re-run

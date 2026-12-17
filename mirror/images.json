@@ -10,6 +10,7 @@
     { "source": "docker.io/pgvector/pgvector", "tag": "pg18", "digest": "sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d" },
     { "source": "docker.io/rhysd/actionlint", "tag": "1.7.7", "digest": "sha256:887a259a5a534f3c4f36cb02dca341673c6089431057242cdc931e9f133147e9" },
     { "source": "docker.io/curlimages/curl", "tag": "8.23.0", "digest": "sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93" },
+    { "source": "docker.io/library/traefik", "tag": "v3.7.17", "digest": "sha256:f4bb143d1135a579b630ed491e17ec50f6f7c9c6a30585ff3d385471d2a86f5a" },
     { "source": "docker.io/traefik/whoami", "tag": "v1.10.3", "digest": "sha256:43a68d10b9dfcfc3ffbfe4dd42100dc9aeaf29b3a5636c856337a5940f1b4f1c" },
     { "source": "docker.io/onerahmet/openai-whisper-asr-webservice", "tag": "v2.0.1", "digest": "sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b" },
     { "source": "docker.io/bitnami/postgresql", "tag": "latest", "digest": "sha256:b69d1fca390fb131639e86e820f248acfc5d911339dc884796f8009260c598d7" },

@@ -75,7 +75,8 @@ persisted as a dedup field.
 
 One `POST /prs/${PR_RECORD_ID}/review-passes` per pass (quality-recording-2.2). It runs once, after the review POST and
 every ledger POST (so the posted comment ids exist) and before Step 11b's `/complete`. Staged reviews (`auto_post_reviews`
-false) post nothing, so they write no pass. Re-sending the same commit replaces the pass (`200`), so a retry never
+false) post nothing, so they write no pass, except when the private-detail check rewrote a finding
+([private-detail-check.md](private-detail-check.md)). Re-sending the same commit replaces the pass (`200`), so a retry never
 duplicates rows. The record is observation only: it never re-scores adherence or changes the verdict.
 
 1. Fetch the posted comments: `gh api "/repos/{org}/{repo}/pulls/{pr}/reviews/$(jq -r .id /tmp/pr_post_{pr}.json)/comments"`

@@ -70,10 +70,22 @@ function makeHarness(
   const ghCalls: string[] = [];
   const fetchCalls: string[] = [];
   const failGh = new Set<string>();
+  /** `gh pr view` result per PR number; default MERGED. */
+  const ghPrState: Record<number, "OPEN" | "MERGED"> = {};
+  /** Review-pass PUTs received, and ids they set (overrides the fixture on GET). */
+  const puts: Array<{ pathname: string; body: Record<string, unknown> }> = [];
+  const derivedIds: Record<number, Record<string, string>> = {};
 
   const ghJson = async <T>(args: string[]): Promise<T> => {
     const path = args[1] ?? "";
     ghCalls.push(path);
+    if (args[0] === "pr" && args[1] === "view") {
+      const st = ghPrState[Number(args[2])] ?? "MERGED";
+      return {
+        state: st,
+        mergedAt: st === "MERGED" ? "2026-07-15T00:00:00.000Z" : null,
+      } as T;
+    }
     if ([...failGh].some((f) => path.includes(f))) {
       throw new Error(`gh api ${path} failed (exit 1)`);
     }
@@ -110,8 +122,30 @@ function makeHarness(
     }
     const passes = u.pathname.match(/^\/prs\/pr-(\d+)\/review-passes$/);
     if (passes && method === "GET") {
-      const sc = scenarios[Number(passes[1])] ?? {};
-      return json(fixture(sc.passes ?? "review-passes-none.json"));
+      const n = Number(passes[1]);
+      const sc = scenarios[n] ?? {};
+      const base = fixture(sc.passes ?? "review-passes-none.json") as {
+        passes: Array<{ passKey: string; githubReviewId?: string | null }>;
+      };
+      return json({
+        passes: base.passes.map((p) => ({
+          ...p,
+          githubReviewId:
+            derivedIds[n]?.[p.passKey] ?? p.githubReviewId ?? null,
+        })),
+      });
+    }
+    const put = u.pathname.match(
+      /^\/prs\/pr-(\d+)\/review-passes\/(.+)\/github-review-id$/,
+    );
+    if (put && method === "PUT") {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      puts.push({ pathname: u.pathname, body });
+      const n = Number(put[1]);
+      const key = decodeURIComponent(put[2]);
+      derivedIds[n] ??= {};
+      derivedIds[n][key] ??= String(body.githubReviewId);
+      return json({});
     }
     const m = u.pathname.match(/^\/prs\/(.+)$/);
     if (m && method === "PATCH") {
@@ -129,16 +163,29 @@ function makeHarness(
     return json({ tasks: [], prs: [], nextCursor: null });
   };
 
-  const deps: PrStateReconcilerDeps = buildProductionDeps({
-    ghJson,
-    fetchFn,
-    getScopedRepos: () => [repo],
-    workspacePath: "/nonexistent-workspace",
-  });
-  deps.getRepos = () => [repo];
-  deps.now = () => NOW;
-  deps.delay = async () => {};
-  return { deps, prs, patches, ghCalls, fetchCalls, failGh };
+  const buildDeps = (): PrStateReconcilerDeps => {
+    const d = buildProductionDeps({
+      ghJson,
+      fetchFn,
+      getScopedRepos: () => [repo],
+      workspacePath: "/nonexistent-workspace",
+    });
+    d.getRepos = () => [repo];
+    d.now = () => NOW;
+    d.delay = async () => {};
+    return d;
+  };
+  return {
+    deps: buildDeps(),
+    buildDeps,
+    prs,
+    patches,
+    ghCalls,
+    fetchCalls,
+    failGh,
+    ghPrState,
+    puts,
+  };
 }
 
 const frictionPatches = (h: ReturnType<typeof makeHarness>) =>
@@ -265,5 +312,62 @@ describe("human-friction pass", () => {
       h.fetchCalls.filter((c) => c.includes("humanFrictionRecordedAt")),
     ).toEqual([]);
     expect(frictionPatches(h)).toEqual([]);
+  });
+});
+
+describe("review-pass id derivation through the reconciler", () => {
+  test("derives the id on an open PR, then the friction pass excludes that review", async () => {
+    const h = makeHarness(
+      {
+        1: {
+          reviews: "reviews-agent-at-commit.json",
+          passes: "review-passes-unlinked.json",
+        },
+      },
+      [1],
+    );
+    // The PR is still open on GitHub and in the store.
+    h.prs[0].state = "open";
+    h.ghPrState[1] = "OPEN";
+
+    await reconcilePrState(h.deps);
+    expect(h.puts).toEqual([
+      {
+        pathname: `/prs/pr-1/review-passes/${encodeURIComponent("commit:0123456789abcdef0123456789abcdef01234567")}/github-review-id`,
+        body: { githubReviewId: "801" },
+      },
+    ]);
+    // Open PRs get no friction record.
+    expect(frictionPatches(h)).toEqual([]);
+
+    // The PR merges. A deployment where the agent login is no longer
+    // configured would count review 801 as human; only the derived id keeps
+    // it out.
+    h.prs[0].state = "merged";
+    h.ghPrState[1] = "MERGED";
+    process.env.SHIPWRIGHT_AGENT_GITHUB_LOGINS = "some-other-agent";
+    await reconcilePrState(h.buildDeps());
+    expect(h.puts).toHaveLength(1); // nothing left to derive
+    expect(frictionPatches(h)[0].body).toEqual({
+      humanReviewComments: 0,
+      humanChangeRequests: 0,
+      approvalsDismissed: 0,
+      humanFrictionRecordedAt: NOW,
+    });
+  });
+
+  test("control: without the derived id the same review counts as human", async () => {
+    const h = makeHarness(
+      { 1: { reviews: "reviews-agent-at-commit.json" } },
+      [1],
+    );
+    process.env.SHIPWRIGHT_AGENT_GITHUB_LOGINS = "some-other-agent";
+    await reconcilePrState(h.buildDeps());
+    expect(frictionPatches(h)[0].body).toEqual({
+      humanReviewComments: 1,
+      humanChangeRequests: 1,
+      approvalsDismissed: 0,
+      humanFrictionRecordedAt: NOW,
+    });
   });
 });

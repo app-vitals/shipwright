@@ -45,6 +45,37 @@ cd site && npm test                  # playwright (*.spec.ts)
 
 > `bunfig.toml` excludes `site/**`, `metrics/e2e/**`, `admin/e2e/**`, `preview/e2e/**`, and `**/*.canary.test.ts` from the root runner (and preloads `scripts/test-env-preload.ts` to force `NODE_ENV=test`). Keep site tests as `*.spec.ts` and E2E tests as `*.e2e.ts` to stay isolated — Bun would otherwise try to execute Playwright specs and crash. Canary tests (`preview/canary/*.canary.test.ts`) run via their own entry point, `task preview:canary`, which bypasses the exclusion with `--config=/dev/null`.
 
+### Running DB-backed and browser tests locally
+
+This is the one place that describes how to run the integration and e2e layers locally; other docs link here.
+
+**Integration tests (Postgres).** Export `DATABASE_URL` as a server connection string whose role may `CREATE DATABASE`, then run:
+
+```bash
+export DATABASE_URL=postgresql://user:password@localhost:5432/postgres
+bun run test:integration:env             # extra arguments pass through to `bun test`
+bun run test:integration:env <path>      # also run <path> (the whole integration layer still runs)
+```
+
+- The runner (`scripts/test-integration-env.ts`) creates an admin and a task-store database next to `DATABASE_URL`, named `<base>_admin_<id>` and `<base>_ts_<id>` (random 8-character per-run id, 63-character cap), migrates them, sets `DATABASE_URL_ADMIN_TEST` and `DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST`, runs the integration layer and drops both again on success, failure, SIGINT and SIGTERM. It never touches a database it did not create, and the source database is never modified.
+- **Parallel sessions:** the per-run id means several runs (several worktrees or agents) can share one server and one `DATABASE_URL`. Nothing needs configuring.
+- **SIGKILL** (or a lost container) skips cleanup and leaves the `_admin_<id>` / `_ts_<id>` databases behind. List them with `psql "$DATABASE_URL" -c '\l'` and drop the stale ones with `DROP DATABASE <name> WITH (FORCE)`.
+- To run against databases you manage yourself, skip the runner and set `DATABASE_URL_ADMIN_TEST` and `DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST` to migrated, empty databases, then `bun test .integration.test.ts`.
+
+**What skips, and why.** DB-backed suites are gated with `describeOrSkip` on their `*_TEST` variable, so a plain `bun test` without them skips those suites rather than failing. A skipped suite is not a pass: use `test:integration:env` before claiming DB code works.
+
+**Browser (Playwright) tests.** These need Chromium. Install it once with `bunx playwright install --with-deps chromium` (on an agent the browser may already be cached under `~/.cache/ms-playwright`; `--with-deps` needs root for system libraries, so if Chromium fails to launch for a missing library, rely on CI for that suite).
+
+```bash
+task e2e                 # metrics dashboard
+task e2e:admin           # admin UI, no database needed
+cd site && npm test      # marketing site
+```
+
+*Unverified on an agent:* the e2e commands above were not run here (Chromium cannot launch without system libraries and no root); CI is the arbiter. `task e2e:admin:real` additionally needs two migrated, empty Postgres databases: set `E2E_REAL_DATABASE_URL_ADMIN` and `E2E_REAL_DATABASE_URL_TASK_STORE` to them (and `E2E_REAL_SELF_SERVE=enabled` for the self-serve-on pass). CI provides these from a `postgres:18` service in the `admin-e2e` job.
+
+**Secret scan.** `task secret-scan` (part of `task ci`) runs `gitleaks`. The agent image provides it; elsewhere, install it or the task prints a warning and skips, and CI enforces the gate.
+
 ### Per-component layers
 
 | Component | Layers in use | Run command |
@@ -104,7 +135,7 @@ The coverage gate is an absolute threshold:
 
 **PR CVE gate:** pull requests that change a lockfile, manifest or Dockerfile also run the `cve-gate` job, which fails on newly introduced fixable High/Critical CVEs; see [PR CVE gate](./pr-cve-gate.md).
 
-**CI integration tests:** the `ci` job runs `task test:integration:ci`, which calls `bun run test:integration:env` (extra arguments pass through to `bun test`) against `DATABASE_URL`; the script alone creates, migrates and drops the admin and task-store databases and sets the `*_TEST` variables. `task test:coverage:ci` runs the remaining tests with `*.integration.test.ts` ignored, merges the two lcov reports with `scripts/merge-lcov.ts` (line hits summed; function totals are the per-file maximum, since `bun test` emits only FNF/FNH) and applies the coverage gate.
+**CI integration tests:** the `ci` job runs `task test:integration:ci`, which calls `bun run test:integration:env` (extra arguments pass through to `bun test`) against `DATABASE_URL`; the script alone creates, migrates and drops the admin and task-store databases (named `<base>_admin_<id>` and `<base>_ts_<id>` with a random per-run id, so concurrent runs can share one server) and sets the `*_TEST` variables. `task test:coverage:ci` runs the remaining tests with `*.integration.test.ts` ignored, merges the two lcov reports with `scripts/merge-lcov.ts` (line hits summed; function totals are the per-file maximum, since `bun test` emits only FNF/FNH) and applies the coverage gate.
 
 **Coverage artifact:** the `ci` job uploads `coverage/lcov.info` as the `shipwright-coverage` workflow artifact (`if: always()`, so it is published even when the gate fails), see the "Upload coverage artifact" step in `.github/workflows/ci.yml`. The metrics dashboard's "Coverage by repo" section reads the coverage snapshots stored in the task store (see [metrics.md](./metrics.md)).
 

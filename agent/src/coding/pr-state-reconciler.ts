@@ -164,6 +164,7 @@ import {
   latestRunPerWorkflow,
   needsAttemptRead,
 } from "./pr-ci-results.ts";
+import { canonicalLogin } from "../../../plugins/shipwright/scripts/login-identity.ts";
 import {
   countHumanFriction,
   type FrictionComment,
@@ -202,6 +203,8 @@ export interface PrOpenTaskRecord {
   repo?: string;
   pr?: number;
   branch?: string;
+  /** GitHub PR creation time already linked on the task, if any. */
+  prCreatedAt?: string | null;
   /** Merge timestamp; read by the merged→deployed pass (DSR-2.1) to gate against a stale promote run. */
   mergedAt?: string | null;
   /**
@@ -306,7 +309,27 @@ export interface HumanFrictionDeps {
   getRecordedIds: (prId: string) => Promise<RecordedIds>;
 }
 
+/** Deps for the review-pass id derivation hook. Absent means the hook is a no-op. */
+export interface ReviewPassIdDeps {
+  /** Canonical logins from SHIPWRIGHT_AGENT_GITHUB_LOGINS. */
+  agentLogins: ReadonlySet<string>;
+  /** The record's review passes. Throws on failure. */
+  listPasses: (
+    prId: string,
+  ) => Promise<Array<{ passKey: string; githubReviewId?: string | null }>>;
+  /** Every review on the PR (all pages). Throws on failure. */
+  ghListReviews: (repo: string, prNumber: number) => Promise<FrictionReview[]>;
+  /** Idempotent, first-write-wins server-side. Throws on failure. */
+  putGithubReviewId: (
+    prId: string,
+    passKey: string,
+    reviewId: string,
+  ) => Promise<void>;
+}
+
 export interface PrStateReconcilerDeps {
+  /** Review-pass id derivation deps; the hook is a no-op when omitted. */
+  reviewPassIds?: ReviewPassIdDeps;
   /** CI-results pass deps; the pass is skipped when omitted. */
   ci?: CiResultsDeps;
   /** Human-friction pass deps; the pass is skipped when omitted. */
@@ -422,6 +445,16 @@ export interface PrStateReconcilerDeps {
     repo: string,
     branch: string,
   ) => Promise<PrOpenTaskRecord[] | typeof SCOPE_DEGRADED>;
+  /** List one page of task-store Tasks with status "in_progress" (server-derived PR link pass). */
+  listInProgressTasks: (
+    limit: number,
+    cursor: string | null,
+  ) => Promise<CursorPage<PrOpenTaskRecord>>;
+  /** Open PRs whose head ref equals `branch` (`gh pr list --head <branch> --state open`). */
+  ghListOpenPrsForBranch: (
+    repo: string,
+    branch: string,
+  ) => Promise<Array<{ number: number; createdAt: string }>>;
   /** Injected clock — mergedAt fallback when GitHub doesn't report one (DSR-1.1). */
   now: () => string;
   /**
@@ -835,6 +868,7 @@ async function reconcileRecord(
     await deps.patchPrRecord(record.id, ORPHANED_PR_PATCH_FIELDS);
     return "closed-orphaned";
   }
+  await deriveReviewPassIds(deps, record);
   const newState = mapGhStateToPrState(ghState.state);
   if (newState === null) {
     // Still open on GitHub: the only write is the count at open.
@@ -920,6 +954,63 @@ export async function derivePrTelemetry(
     }
   }
   return fields;
+}
+
+const MIN_SHA_PREFIX = 7;
+
+/** Full equality, or one SHA a prefix of the other (both >= 7 chars). */
+function shaMatches(passSha: string, reviewSha: string): boolean {
+  const a = passSha.trim().toLowerCase();
+  const b = reviewSha.trim().toLowerCase();
+  if (a.length < MIN_SHA_PREFIX || b.length < MIN_SHA_PREFIX) return false;
+  return a.startsWith(b) || b.startsWith(a);
+}
+
+/**
+ * Derives `githubReviewId` for `commit:<sha>` review passes that lack one, by
+ * matching the PR's agent-authored GitHub reviews on commit. Exactly one match
+ * writes the id; zero or several are a no-op. No GitHub call when no pass
+ * needs an id. Never throws: a failure must not fail the pass.
+ */
+export async function deriveReviewPassIds(
+  deps: PrStateReconcilerDeps,
+  record: PrStateRecord,
+): Promise<void> {
+  const rp = deps.reviewPassIds;
+  // No agent logins configured (the default): nothing can ever match, so skip
+  // the task-store and GitHub calls entirely.
+  if (!rp || rp.agentLogins.size === 0) return;
+  try {
+    const passes = await rp.listPasses(record.id);
+    const pending = passes.filter(
+      (p) => !p.githubReviewId && p.passKey.startsWith("commit:"),
+    );
+    if (pending.length === 0) return;
+    const reviews = await rp.ghListReviews(record.repo, record.prNumber);
+    const agentReviews = reviews.filter(
+      (r) =>
+        r.user?.login &&
+        rp.agentLogins.has(canonicalLogin(r.user.login)) &&
+        r.commit_id,
+    );
+    for (const pass of pending) {
+      const sha = pass.passKey.slice("commit:".length);
+      const matches = agentReviews.filter((r) =>
+        shaMatches(sha, r.commit_id as string),
+      );
+      if (matches.length !== 1) continue;
+      await rp.putGithubReviewId(
+        record.id,
+        pass.passKey,
+        String(matches[0].id),
+      );
+    }
+  } catch (err) {
+    console.error(
+      `[pr-state-reconciler] review-pass id derivation failed for ${record.repo}#${record.prNumber}:`,
+      err instanceof Error ? err.message : String(err),
+    );
+  }
 }
 
 /** Max merged records examined per repo per tick by the count-backfill pass. */
@@ -1266,6 +1357,92 @@ function logStartedAtSkip(task: PrOpenTaskRecord, taskRepo: string): void {
 }
 
 /**
+ * Server-derived PR link: for an in_progress/pr_open task with no `pr` and a
+ * `branch`, link the single open PR whose head ref is that branch by PATCHing
+ * `pr` and `prCreatedAt` (GitHub's created_at) — never `status`, never over an
+ * existing `pr`. Bundle branches, degraded scope resolution, and zero or
+ * multiple open PRs are logged no-ops.
+ */
+export async function deriveTaskPrLink(
+  deps: PrStateReconcilerDeps,
+  task: PrOpenTaskRecord,
+): Promise<void> {
+  if (task.pr != null || !task.branch) return;
+  const repo = resolveTaskRepo(deps, task);
+  if (!repo) return;
+  const tag = `[pr-state-reconciler] pr-link skip for task ${task.id} (${repo}#${task.branch})`;
+
+  const branchTasks = await deps.listAllTasksForBranch(repo, task.branch);
+  if (branchTasks === SCOPE_DEGRADED) {
+    console.error(`${tag} — degraded scope resolution, sibling count unknown`);
+    return;
+  }
+  if (branchTasks.length > 1) {
+    console.error(`${tag} — ${branchTasks.length} tasks share this branch`);
+    return;
+  }
+  const prs = await deps.ghListOpenPrsForBranch(repo, task.branch);
+  if (prs.length !== 1) {
+    console.error(`${tag} — ${prs.length} open PRs for branch`);
+    return;
+  }
+  const [pr] = prs;
+  await deps.updateTaskStatus(task.id, {
+    pr: pr.number,
+    prCreatedAt: pr.createdAt,
+  });
+}
+
+/** Run `deriveTaskPrLink` with per-task error isolation. */
+async function tryDeriveTaskPrLink(
+  deps: PrStateReconcilerDeps,
+  task: PrOpenTaskRecord,
+): Promise<void> {
+  try {
+    await deriveTaskPrLink(deps, task);
+  } catch (err) {
+    console.error(
+      `[pr-state-reconciler] failed to derive PR link for task ${task.id}:`,
+      err instanceof Error ? err.message : String(err),
+    );
+  }
+}
+
+/** Scan in_progress tasks (bounded batch) and link their open PRs. */
+export async function reconcileInProgressTasks(
+  deps: PrStateReconcilerDeps,
+): Promise<void> {
+  const limit = deps.pageLimit ?? DEFAULT_PAGE_LIMIT;
+  const tasks: PrOpenTaskRecord[] = [];
+  try {
+    let cursor: string | null = null;
+    for (;;) {
+      const page: CursorPage<PrOpenTaskRecord> = await deps.listInProgressTasks(
+        limit,
+        cursor,
+      );
+      tasks.push(...page.items);
+      cursor = page.nextCursor;
+      if (cursor === null || tasks.length >= RECONCILER_PR_OPEN_TASK_BATCH_SIZE)
+        break;
+    }
+  } catch (err) {
+    console.error(
+      "[pr-state-reconciler] failed to list in_progress tasks:",
+      err instanceof Error ? err.message : String(err),
+    );
+    return;
+  }
+  const scoped = new Set(deps.getScopedRepos());
+  for (const task of tasks) {
+    const repo = resolveTaskRepo(deps, task);
+    if (!repo || !scoped.has(repo)) continue;
+    await tryDeriveTaskPrLink(deps, task);
+    await deps.delay(DEFAULT_RECONCILER_DELAY_MS);
+  }
+}
+
+/**
  * Reconcile one pr_open task against live GitHub state (DSR-1.1 —
  * ports check-merge.ts's reconcileStalePrOpenTasks two-path logic into the
  * ongoing background sweep instead of a one-shot precheck script).
@@ -1410,6 +1587,7 @@ export async function reconcilePrOpenTasks(
     const taskRepo = resolveTaskRepo(deps, task);
     if (!taskRepo || !scopedReposSet.has(taskRepo)) continue; // out of scope — skip, zero gh calls
 
+    await tryDeriveTaskPrLink(deps, task);
     try {
       await reconcilePrOpenTask(deps, task);
     } catch (err) {
@@ -1498,6 +1676,8 @@ export async function reconcilePrState(
   await runHumanFrictionPass(deps, scopedRepos);
 
   await reconcilePrOpenTasks(deps);
+
+  await reconcileInProgressTasks(deps);
 }
 
 // ─── reconcileReviewState ───────────────────────────────────────────────────────
@@ -2053,10 +2233,51 @@ export function buildProductionDeps(opts: {
     return all;
   };
 
+  const agentLogins = parseAgentLogins(
+    process.env.SHIPWRIGHT_AGENT_GITHUB_LOGINS,
+  );
+
   const deps: PrStateReconcilerDeps = {
+    reviewPassIds: {
+      agentLogins,
+      listPasses: async (prId) => {
+        const res = await doFetch(`${baseUrl}/prs/${prId}/review-passes`, {
+          headers,
+        });
+        if (!res.ok) {
+          throw new Error(
+            `task-store GET /prs/${prId}/review-passes → ${res.status}`,
+          );
+        }
+        const data = (await res.json()) as {
+          passes: Array<{ passKey: string; githubReviewId?: string | null }>;
+        };
+        return data.passes;
+      },
+      ghListReviews: (repo, prNumber) =>
+        ghListAll<FrictionReview>(
+          repo,
+          `repos/${repo}/pulls/${prNumber}/reviews`,
+        ),
+      putGithubReviewId: async (prId, passKey, reviewId) => {
+        const res = await doFetch(
+          `${baseUrl}/prs/${prId}/review-passes/${encodeURIComponent(passKey)}/github-review-id`,
+          {
+            method: "PUT",
+            headers,
+            body: JSON.stringify({ githubReviewId: reviewId }),
+          },
+        );
+        if (!res.ok) {
+          throw new Error(
+            `task-store PUT github-review-id ${passKey} → ${res.status}`,
+          );
+        }
+      },
+    },
     humanFriction: {
       enabled: humanFrictionEnabled,
-      agentLogins: parseAgentLogins(process.env.SHIPWRIGHT_AGENT_GITHUB_LOGINS),
+      agentLogins,
       listMergedPrs: async (repo, limit, cursor, updatedSince) => {
         const params = new URLSearchParams({
           repo,
@@ -2256,6 +2477,25 @@ export function buildProductionDeps(opts: {
     },
     listPrOpenTasks: (limit: number, cursor: string | null) =>
       listTasksByStatus("pr_open", limit, cursor),
+    listInProgressTasks: (limit: number, cursor: string | null) =>
+      listTasksByStatus("in_progress", limit, cursor),
+    ghListOpenPrsForBranch: async (repo: string, branch: string) => {
+      return await ghJson<Array<{ number: number; createdAt: string }>>(
+        [
+          "pr",
+          "list",
+          "--head",
+          branch,
+          "--state",
+          "open",
+          "--repo",
+          repo,
+          "--json",
+          "number,createdAt",
+        ],
+        ownerOfRepo(repo),
+      );
+    },
     updateTaskStatus: async (id: string, fields: Record<string, unknown>) => {
       const res = await doFetch(`${baseUrl}/tasks/${id}`, {
         method: "PATCH",

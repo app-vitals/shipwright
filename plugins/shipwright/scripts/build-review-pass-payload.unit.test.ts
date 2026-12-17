@@ -237,4 +237,92 @@ describe("buildReviewPassPayload", () => {
     expect(p.outcomes).toHaveLength(1);
     expect(p.outcomes[0]).toMatchObject({ reviewerType: CR, model: "opus" });
   });
+
+  it("staged review: every finding unposted with no comment id, originals kept", () => {
+    const p = buildReviewPassPayload(
+      base({
+        staged: true,
+        postedComments: [],
+        rewritten: [
+          { kind: "comment", path: "src/auth.ts", line: 12, original: "orig" },
+        ],
+      }),
+    );
+    expect(p.findings).toHaveLength(1);
+    expect(p.findings[0]).toMatchObject({
+      posted: false,
+      commentId: null,
+      originalText: "orig",
+    });
+    expect(p.outcomes[0]).toMatchObject({ returnedCount: 1, postedCount: 0 });
+    expect(p.totalFindings).toBe(1);
+    expect("staged" in p).toBe(false);
+  });
+
+  describe("originalText", () => {
+    const SECRET = "const key = privateRepo.secretKey; // copied";
+    const rew = (over = {}) => ({
+      kind: "comment" as const,
+      path: "src/auth.ts",
+      line: 12,
+      original: SECRET,
+      ...over,
+    });
+
+    it("carries a rewritten comment's original onto the matching finding", () => {
+      const p = buildReviewPassPayload(base({ rewritten: [rew()] }));
+      expect(p.findings[0]?.originalText).toBe(SECRET);
+    });
+
+    it("pairs a comment original by file and line, not by position", () => {
+      const p = buildReviewPassPayload(
+        base({
+          findings: [
+            finding(),
+            finding({ title: "Second", file: "src/other.ts", line: 40 }),
+          ],
+          postedComments: [],
+          rewritten: [rew({ path: "src/other.ts", line: 40 })],
+        }),
+      );
+      expect(p.findings[0]?.originalText).toBeUndefined();
+      expect(p.findings[1]?.originalText).toBe(SECRET);
+    });
+
+    it("accepts originalText set directly on a finding", () => {
+      const p = buildReviewPassPayload(
+        base({ findings: [finding({ originalText: SECRET })] }),
+      );
+      expect(p.findings[0]?.originalText).toBe(SECRET);
+    });
+
+    it("omits originalText when nothing was rewritten", () => {
+      const p = buildReviewPassPayload(base());
+      expect(p.findings[0]?.originalText).toBeUndefined();
+      expect("originalText" in (p.findings[0] ?? {})).toBe(false);
+    });
+
+    it("attaches a body rewrite to a finding folded into the body", () => {
+      const p = buildReviewPassPayload(
+        base({
+          findings: [finding(), finding({ title: "Folded", file: null, line: null })],
+          rewritten: [{ kind: "body", original: SECRET }],
+        }),
+      );
+      expect(p.findings[0]?.originalText).toBeUndefined();
+      expect(p.findings[1]?.originalText).toBe(SECRET);
+    });
+
+    it("does not drop an original that matches no finding", () => {
+      const p = buildReviewPassPayload(
+        base({ rewritten: [rew({ path: "other.ts", line: 99 })] }),
+      );
+      expect(p.findings.map((f) => f.originalText)).toEqual([SECRET]);
+    });
+
+    it("never puts originalText on outcomes", () => {
+      const p = buildReviewPassPayload(base({ rewritten: [rew()] }));
+      expect(JSON.stringify(p.outcomes)).not.toContain(SECRET);
+    });
+  });
 });

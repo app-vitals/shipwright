@@ -31,7 +31,7 @@ task setup        # bun install across all workspaces
 task ci           # lint → check-strings → typecheck → check-config-docs → check-version-sync → test:coverage → secret-scan (the merge-blocking gate; CI runs this exact chain)
 task test         # bun test            (single file: bun test path/to/file.test.ts)
 task test:coverage  # bun test --coverage --coverage-reporter=lcov, then gate on aggregate 90/89 lines/functions (scripts/check-coverage.ts)
-bun run test:integration:env  # integration tests against a supplied DATABASE_URL (an empty scratch database on a server that allows CREATE DATABASE); needs no other setup
+bun run test:integration:env  # DB integration tests against DATABASE_URL; prerequisites and e2e: docs/testing.md#running-db-backed-and-browser-tests-locally
 task lint         # bunx biome lint .
 task format       # bunx biome format --write .
 task typecheck    # bun run --filter='*' --sequential typecheck
