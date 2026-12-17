@@ -33,9 +33,19 @@ const step9Proof = (t: StoredTask) => t.pr != null || t.prCreatedAt != null;
 
 function makeHarness(tasks: StoredTask[], openPrs: unknown[]) {
   const patches: Array<{ id: string; body: Record<string, unknown> }> = [];
+  const ghCalls: string[][] = [];
+  const flag = (args: string[], name: string) => {
+    const i = args.indexOf(name);
+    return i === -1 ? undefined : args[i + 1];
+  };
   const ghJson = async <T>(args: string[]): Promise<T> => {
     if (args[0] === "pr" && args[1] === "list" && args.includes("open")) {
-      return openPrs as T;
+      ghCalls.push(args);
+      // Only the PR whose head is the task branch in the task repo matches;
+      // a call without --head/--repo gets nothing, so it cannot link.
+      const matches =
+        flag(args, "--head") === BRANCH && flag(args, "--repo") === repo;
+      return (matches ? openPrs : []) as T;
     }
     throw new Error(`unexpected gh call: ${args.join(" ")}`);
   };
@@ -74,7 +84,7 @@ function makeHarness(tasks: StoredTask[], openPrs: unknown[]) {
   });
   deps.getRepos = () => [repo];
   deps.delay = async () => {};
-  return { deps, patches };
+  return { deps, patches, ghCalls };
 }
 
 const task = (over: Partial<StoredTask> = {}): StoredTask => ({
@@ -118,6 +128,10 @@ describe("server-derived task PR link", () => {
     expect(h.patches).toEqual([
       { id: "t-1", body: { pr: 77, prCreatedAt: CREATED_AT } },
     ]);
+    expect(h.ghCalls).toHaveLength(1);
+    const call = h.ghCalls[0];
+    expect(call[call.indexOf("--head") + 1]).toBe(BRANCH);
+    expect(call[call.indexOf("--repo") + 1]).toBe(repo);
     expect(t.status).toBe("in_progress");
     expect(step9Proof(t)).toBe(true);
   });
