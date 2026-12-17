@@ -20,6 +20,8 @@ export interface FrictionReview {
   state: string;
   body?: string | null;
   user: FrictionUser | null;
+  /** The commit SHA the review was submitted against. */
+  commit_id?: string | null;
 }
 
 /** An inline review comment as GitHub lists it. */

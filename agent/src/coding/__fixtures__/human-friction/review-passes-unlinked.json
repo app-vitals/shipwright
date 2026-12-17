@@ -1,0 +1,9 @@
+{
+  "passes": [
+    {
+      "passKey": "commit:0123456789abcdef0123456789abcdef01234567",
+      "githubReviewId": null,
+      "findings": []
+    }
+  ]
+}
