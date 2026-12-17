@@ -10,8 +10,8 @@ alike. The diff goes in on stdin (it can exceed the argument limit):
 
 ```bash
 F="$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.json"
-CHECK=$(git diff "origin/$base"...HEAD | timeout 120 jq -Rs --slurpfile review "$F" --arg repo "{org}/{repo}" --arg root "$WORKSPACE_ROOT" '{review: $review[0], repo: $repo, workspaceRoot: $root, diff: .}' \
-  | bun run "${CLAUDE_PLUGIN_ROOT}/scripts/check-review-disclosure.ts" 2>/dev/null) || CHECK=""
+CHECK=$(git diff "origin/$base"...HEAD | jq -Rs --slurpfile review "$F" --arg repo "{org}/{repo}" --arg root "$WORKSPACE_ROOT" '{review: $review[0], repo: $repo, workspaceRoot: $root, diff: .}' \
+  | timeout 120 bun run "${CLAUDE_PLUGIN_ROOT}/scripts/check-review-disclosure.ts" 2>/dev/null) || CHECK=""
 STATUS=$(jq -r '.status // "error"' <<< "$CHECK" 2>/dev/null || echo error)
 ```
 
