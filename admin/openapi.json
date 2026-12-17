@@ -3621,7 +3621,7 @@
           },
           "credentialSource": {
             "type": "string",
-            "description": "`agent-env:KEY` (an agent env var), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`).",
+            "description": "`agent-env:KEY` (an agent env var; deprecated, still works), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`).",
             "example": "agent-env:WIDGETS_KEY"
           },
           "credentialValue": {
@@ -3716,6 +3716,13 @@
         "properties": {
           "route": {
             "$ref": "#/components/schemas/AgentCredentialRoute"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Present only when the write needs attention, for example a deprecated `agent-env:` credential source."
           }
         },
         "required": [
@@ -3744,7 +3751,7 @@
           },
           "credentialSource": {
             "type": "string",
-            "description": "`agent-env:KEY` (an agent env var), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`)."
+            "description": "`agent-env:KEY` (an agent env var; deprecated, still works), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`)."
           },
           "credentialValue": {
             "type": "string",
@@ -3857,7 +3864,7 @@
           },
           "credentialSource": {
             "type": "string",
-            "description": "`agent-env:KEY` (an agent env var), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`)."
+            "description": "`agent-env:KEY` (an agent env var; deprecated, still works), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`)."
           },
           "credentialValue": {
             "type": "string",
@@ -3872,6 +3879,70 @@
         },
         "additionalProperties": {},
         "description": "Partial update. Unknown fields are rejected with 422."
+      },
+      "AgentRuntimeCredentialsWrapper": {
+        "type": "object",
+        "properties": {
+          "credentials": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentRuntimeCredential"
+            }
+          }
+        },
+        "required": [
+          "credentials"
+        ]
+      },
+      "AgentRuntimeCredential": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "SLACK_BOT_TOKEN"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "updatedAt"
+        ]
+      },
+      "SetAgentRuntimeCredentialsBody": {
+        "type": "object",
+        "properties": {
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values by name. Only `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` and `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN` are accepted. Never returned.",
+            "example": {
+              "SLACK_BOT_TOKEN": "xoxb-..."
+            }
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "AgentRuntimeCredentialsResolvedWrapper": {
+        "type": "object",
+        "properties": {
+          "credentials": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Decrypted values by name. Never log."
+          }
+        },
+        "required": [
+          "credentials"
+        ]
       },
       "McpOAuthProbeResult": {
         "type": "object",
@@ -10563,6 +10634,231 @@
           },
           "503": {
             "description": "Credential routes not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/runtime-credentials": {
+      "get": {
+        "summary": "List runtime credentials",
+        "description": "Returns the names of the agent's runtime-only credentials (the Slack bot and app tokens) with their update time. Values are never returned.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stored runtime credential names",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRuntimeCredentialsWrapper"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Runtime credentials not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Set runtime credentials",
+        "description": "Stores the given runtime-only credentials (other stored names are unchanged). Values are encrypted and never returned; the response lists names only. 422 on an unknown name or an empty value. Only a member of the agent, its account owner or an admin may call this (403 otherwise).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAgentRuntimeCredentialsBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored runtime credential names",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRuntimeCredentialsWrapper"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only the agent owner or an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown name or empty value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Runtime credentials not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/runtime-credentials/{name}": {
+      "delete": {
+        "summary": "Remove a runtime credential",
+        "description": "Removes one runtime-only credential by name. 404 when it is not stored.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "SLACK_BOT_TOKEN"
+            },
+            "required": true,
+            "name": "name",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Runtime credential removed"
+          },
+          "403": {
+            "description": "Only the agent owner or an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Runtime credential not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Runtime credentials not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/runtime-credentials/resolved": {
+      "get": {
+        "summary": "Resolve runtime credentials (runtime only)",
+        "description": "Returns the agent's runtime-only credentials decrypted, by name. Accepted only for the agent's own runtime-kind token: tools-kind tokens, other agents' tokens, admin keys and sessions get 403.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Decrypted runtime credentials by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRuntimeCredentialsResolvedWrapper"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a runtime-kind token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Runtime credentials not configured",
             "content": {
               "application/json": {
                 "schema": {

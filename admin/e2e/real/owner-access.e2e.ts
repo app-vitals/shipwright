@@ -109,6 +109,7 @@ test("writes against other-account items are refused and change nothing", async 
   for (const url of writes) {
     const res = await context.request.post(`${ADMIN_URL}${url}`, {
       form: { title: "hijacked" },
+      headers: { Origin: ADMIN_URL },
       maxRedirects: 0,
     });
     expect(REFUSED, url).toContain(res.status());
