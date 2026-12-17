@@ -8,7 +8,7 @@ this file is non-fatal: it never skips, delays or fails the review, and a failed
 
 ```bash
 PR_VIS=$(timeout 20 gh repo view {org}/{repo} --json visibility -q '.visibility' 2>/dev/null || echo "")
-SIBLINGS_JSON=$(timeout 90 bun run "${CLAUDE_PLUGIN_ROOT}/scripts/prepare-review-siblings.ts" "$(jq -n --argjson pr {pr} --arg repo "{org}/{repo}" '{mode: "prepare", pr: $pr, repo: $repo}')" 2>/dev/null) || SIBLINGS_JSON='{"siblings":[],"warnings":["prepare-review-siblings failed"]}'
+SIBLINGS_JSON=$(timeout 90 bun run "${CLAUDE_PLUGIN_ROOT}/scripts/prepare-review-siblings.ts" "$(jq -n --argjson pr {pr} --arg repo "{org}/{repo}" --arg root "$WORKSPACE_ROOT" '{mode: "prepare", pr: $pr, repo: $repo, workspaceRoot: $root}')" 2>/dev/null) || SIBLINGS_JSON='{"siblings":[],"warnings":["prepare-review-siblings failed"]}'
 SIBLINGS_COUNT=$(jq -r '(.siblings // []) | length' <<< "$SIBLINGS_JSON" 2>/dev/null || echo 0)
 ```
 
@@ -36,7 +36,7 @@ Reviewers that ignore the inputs keep working unchanged.
 Clones are shared, so another job can move one during the review. After every reviewer has returned, before the verifier:
 
 ```bash
-MOVED_JSON=$(timeout 30 bun run "${CLAUDE_PLUGIN_ROOT}/scripts/prepare-review-siblings.ts" "$(jq -n --argjson pr {pr} '{mode: "moved", pr: $pr}')" 2>/dev/null | jq -c '.moved // []' 2>/dev/null) || MOVED_JSON='[]'
+MOVED_JSON=$(timeout 30 bun run "${CLAUDE_PLUGIN_ROOT}/scripts/prepare-review-siblings.ts" "$(jq -n --argjson pr {pr} --arg root "$WORKSPACE_ROOT" '{mode: "moved", pr: $pr, workspaceRoot: $root}')" 2>/dev/null | jq -c '.moved // []' 2>/dev/null) || MOVED_JSON='[]'
 ```
 
 Skip it when `SIBLINGS_COUNT` is 0. Each `{repo, listed, now}` entry means that sibling's commit changed: record both commits

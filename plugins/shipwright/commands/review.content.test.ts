@@ -1238,6 +1238,13 @@ describe("review.md — sibling repos for reviewers (review-sibling-repos-3.1)",
     expect(r).toContain("which `repoVisibility` rule applies");
   });
 
+  it("passes workspaceRoot to both the prepare and moved calls", () => {
+    const r = ref();
+    expect(r).toContain('mode: "prepare", pr: $pr, repo: $repo, workspaceRoot: $root');
+    expect(r).toContain('mode: "moved", pr: $pr, workspaceRoot: $root');
+    expect(r.match(/--arg root "\$WORKSPACE_ROOT"/g)?.length).toBe(2);
+  });
+
   it("compares commits with the moved mode, records both and re-verifies", () => {
     const r = ref();
     expect(r).toContain('mode: "moved"');
