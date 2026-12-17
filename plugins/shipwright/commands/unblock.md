@@ -299,7 +299,10 @@ pass or no `originalText` is stored, say "no original text is stored for this co
 original text to the PR, a comment, a commit or a task. Tell the human to fix it directly or reply on the
 pull request, then resolve each withheld thread before retrying: patch matches any unresolved thread
 carrying the fixed text, so a retry with one still open blocks again. A review body cannot be resolved,
-so for each review whose body carries the fixed text, record it as handled when the human retries:
+so for each review whose body carries the fixed text, record it as handled when the human retries.
+The entry closes the whole review body, not just the withheld finding: patch stops counting every
+other finding in that body, and has already stopped fixing them. Tell the human this, and have them
+confirm the other findings in that body are handled first; record the entry only after they confirm:
 `POST $SHIPWRIGHT_TASK_STORE_URL/prs/{PR_RECORD_ID}/findings` with
 `{"ref": "{review.commit.oid}@{review.submittedAt}", "disposition": "resolved", "source": "review", "evidence": "withheld finding handled by a person"}`
 (full commit SHA; the evidence never quotes the original). Tell the human it was recorded. Patch skips

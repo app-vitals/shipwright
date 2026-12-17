@@ -435,6 +435,17 @@ describe("unblock.md — withheld-finding blocks", () => {
     expect(block).toContain("Tell the human it was recorded");
   });
 
+  it("says the ledger entry closes the whole review body and confirms other findings first", () => {
+    const start = content.indexOf("**Withheld-finding blocks (patch).**");
+    const block = content
+      .slice(start, content.indexOf("**`main_red:`", start))
+      .replace(/\s+/g, " ");
+    expect(block).toContain("The entry closes the whole review body");
+    expect(block).toContain(
+      "confirm the other findings in that body are handled first; record the entry only after they confirm",
+    );
+  });
+
   it("never posts the original text", () => {
     expect(content).toContain("Never post the\noriginal text");
   });
