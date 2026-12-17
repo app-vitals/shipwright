@@ -51,6 +51,10 @@ export function adminEnv(
     SHIPWRIGHT_ADMIN_ALLOWED_EMAILS: USERS.admin.email,
     SHIPWRIGHT_TASK_STORE_URL: TASK_STORE_URL,
     SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN: TASK_STORE_ADMIN_TOKEN,
+    // The specs' `context.request` calls carry neither Sec-Fetch-Site nor
+    // Origin, which the default (enforce) refuses with 403 and would satisfy
+    // the role-check specs that expect 403.
+    SHIPWRIGHT_ADMIN_CONSOLE_ORIGIN_CHECK: "log",
     SHIPWRIGHT_SELF_SERVE_ENABLED: selfServe === "enabled" ? "enabled" : "",
   };
 }
