@@ -4,6 +4,7 @@ import {
   buildTaskPayload,
   dedup,
   groupFindings,
+  isActiveRuleTask,
   type LeakGroup,
   pickSince,
 } from "./patrol.ts";
@@ -164,5 +165,26 @@ describe("pickSince", () => {
 
   it("is undefined when only failed runs exist", () => {
     expect(pickSince([run("2026-02-05T00:00:00Z", "failed")])).toBeUndefined();
+  });
+});
+
+describe("isActiveRuleTask", () => {
+  const task = (rule: string | undefined, status: string, agentId = "agent-1") => ({
+    status,
+    metadata: { leakPatrol: { agentId, rule } },
+  });
+  it("is true for a pending/in_progress/blocked task of the same rule and agent", () => {
+    for (const status of ["pending", "in_progress", "blocked"])
+      expect(isActiveRuleTask(task("github-pat", status), "agent-1", "github-pat")).toBe(true);
+  });
+  it("is false once the task is done, closed or cancelled", () => {
+    for (const status of ["done", "closed", "cancelled"])
+      expect(isActiveRuleTask(task("github-pat", status), "agent-1", "github-pat")).toBe(false);
+  });
+  it("is false for another agent, another rule or an env-var task", () => {
+    expect(isActiveRuleTask(task("github-pat", "pending", "agent-2"), "agent-1", "github-pat")).toBe(false);
+    expect(isActiveRuleTask(task("aws-access-token", "pending"), "agent-1", "github-pat")).toBe(false);
+    expect(isActiveRuleTask(task(undefined, "pending"), "agent-1", "github-pat")).toBe(false);
+    expect(isActiveRuleTask({ status: "pending" }, "agent-1", "github-pat")).toBe(false);
   });
 });

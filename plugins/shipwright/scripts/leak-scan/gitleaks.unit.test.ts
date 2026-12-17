@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { writeFileSync } from "node:fs";
 import {
+  filterSince,
   gitleaksAvailable,
   groupByRule,
   mapGitleaksReport,
@@ -75,5 +76,41 @@ describe("sweepTranscripts", () => {
   it("throws on gitleaks failure", () => {
     const run = (_c: string, a: string[]) => ({ status: a[0] === "dir" ? 2 : 0 });
     expect(() => sweepTranscripts("/p", [], run)).toThrow("gitleaks failed (exit 2)");
+  });
+});
+
+describe("filterSince", () => {
+  const lines = [
+    JSON.stringify({ timestamp: "2026-01-01T00:00:00Z" }),
+    JSON.stringify({ timestamp: "2026-02-01T00:00:00Z" }),
+    JSON.stringify({ message: "no timestamp" }),
+    "not json",
+  ];
+  const at = (line: number) => ({ rule: "r", file: "/f.jsonl", line, sessionId: "f" });
+  const read = () => lines;
+
+  it("drops findings on lines not newer than since, per line not per file", () => {
+    const out = filterSince([1, 2, 3, 4].map(at), "2026-01-15T00:00:00Z", read);
+    expect(out.map((f) => f.line)).toEqual([2, 3, 4]);
+  });
+  it("keeps everything without a since", () => {
+    expect(filterSince([at(1)], undefined, read)).toHaveLength(1);
+  });
+  it("keeps findings whose file cannot be read", () => {
+    const boom = () => {
+      throw new Error("ENOENT");
+    };
+    expect(filterSince([at(1)], "2026-12-01T00:00:00Z", boom)).toHaveLength(1);
+  });
+});
+
+describe("sweepTranscripts report errors", () => {
+  it("throws a fixed message on an unreadable report", () => {
+    const run = (_c: string, a: string[]) => {
+      if (a[0] === "dir")
+        writeFileSync(a[a.indexOf("--report-path") + 1] as string, "{oops token=REDACTED");
+      return { status: 0 };
+    };
+    expect(() => sweepTranscripts("/p", [], run)).toThrow(/^gitleaks report unreadable$/);
   });
 });

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { RunCmd } from "./gitleaks.ts";
 import { runPatrol } from "./patrol.ts";
 
 const SECRET_A = "synthetic-alpha-Value-9876543210";
@@ -91,12 +92,34 @@ function fakeServer(activeTasks: unknown[] = [], runs: unknown[] = []) {
   return { fetchFn, posted, calls, taskQueries };
 }
 
+/** gitleaks absent: keeps these tests independent of the host PATH. */
+const noGitleaks: RunCmd = () => ({ status: null, error: new Error("ENOENT") });
+
+/**
+ * Fake gitleaks: `version` succeeds and `dir` writes `report` (a function of
+ * the scanned directory) to --report-path. Never invokes a real binary.
+ */
+function fakeGitleaks(report: (root: string) => unknown[], dirStatus = 0) {
+  const calls: string[][] = [];
+  const runCmd: RunCmd = (_cmd, args) => {
+    calls.push(args);
+    if (args[0] === "dir") {
+      const out = args[args.indexOf("--report-path") + 1] as string;
+      writeFileSync(out, JSON.stringify(report(args[1] as string)));
+      return { status: dirStatus };
+    }
+    return { status: 0 };
+  };
+  return { runCmd, calls };
+}
+
 const run = (fetchFn: typeof fetch, extra = {}) =>
   runPatrol({
     env: ENV,
     fetchFn,
     projectsDir: dir,
     now: () => new Date("2026-03-01T00:00:00Z"),
+    runCmd: noGitleaks,
     ...extra,
   });
 
@@ -293,5 +316,134 @@ describe("runPatrol", () => {
     } finally {
       rmSync(clean, { recursive: true, force: true });
     }
+  });
+});
+
+describe("runPatrol gitleaks sweep (fake runCmd)", () => {
+  const twoRules = (root: string) => [
+    {
+      RuleID: "github-pat",
+      File: join(root, "proj", "s1.jsonl"),
+      StartLine: 1,
+      Secret: "REDACTED",
+      Match: "token=REDACTED",
+    },
+    {
+      RuleID: "aws-access-token",
+      File: join(root, "proj", "s2.jsonl"),
+      StartLine: 1,
+    },
+  ];
+
+  it("files env-var and rule tasks in one /tasks/bulk call", async () => {
+    const s = fakeServer();
+    const g = fakeGitleaks(twoRules);
+    const r = await run(s.fetchFn, { runCmd: g.runCmd });
+    expect(s.calls.filter((c) => c === "POST /tasks/bulk")).toHaveLength(1);
+    const meta = s.posted.map(
+      (p) =>
+        (p.metadata as { leakPatrol: Record<string, unknown> }).leakPatrol,
+    );
+    expect(meta.map((m) => m.envVar ?? m.rule)).toEqual([
+      "KEY_A",
+      "KEY_B",
+      "aws-access-token",
+      "github-pat",
+    ]);
+    const pat = s.posted[3] as {
+      hitl: boolean;
+      metadata: { leakPatrol: { rule: string; locations: unknown[] } };
+    };
+    expect(pat.hitl).toBe(true);
+    expect(pat.metadata.leakPatrol.rule).toBe("github-pat");
+    expect(pat.metadata.leakPatrol.locations).toEqual([
+      { file: join(dir, "proj", "s1.jsonl"), line: 1 },
+    ]);
+    expect(r.metrics.rules).toBe(2);
+    expect(r.metrics.filed).toBe(4);
+    expect(JSON.stringify(s.posted)).not.toContain("token=REDACTED");
+  });
+
+  it("skips a rule with an active task and posts nothing new for it", async () => {
+    const active = [
+      {
+        status: "pending",
+        metadata: { leakPatrol: { agentId: "agent-1", rule: "github-pat" } },
+      },
+      {
+        status: "in_progress",
+        metadata: { leakPatrol: { agentId: "agent-1", envVar: "KEY_A" } },
+      },
+      {
+        status: "blocked",
+        metadata: { leakPatrol: { agentId: "agent-1", envVar: "KEY_B" } },
+      },
+      {
+        status: "pending",
+        metadata: { leakPatrol: { agentId: "agent-1", rule: "aws-access-token" } },
+      },
+    ];
+    const s = fakeServer(active);
+    const r = await run(s.fetchFn, {
+      runCmd: fakeGitleaks(twoRules).runCmd,
+    });
+    expect(r.skipped).toEqual([
+      "KEY_A",
+      "KEY_B",
+      "aws-access-token",
+      "github-pat",
+    ]);
+    expect(r.filed).toEqual([]);
+    expect(s.posted).toEqual([]);
+  });
+
+  it("keeps only rule findings on lines newer than since", async () => {
+    // s1 line 1 is 2026-02-01T00:00, line 3 is 00:06; since sits between.
+    const s = fakeServer();
+    const report = (root: string) => [
+      { RuleID: "old-rule", File: join(root, "proj", "s1.jsonl"), StartLine: 1 },
+      { RuleID: "new-rule", File: join(root, "proj", "s1.jsonl"), StartLine: 3 },
+    ];
+    const r = await run(s.fetchFn, {
+      runCmd: fakeGitleaks(report).runCmd,
+      since: "2026-02-01T00:05:30Z",
+      dryRun: true,
+    });
+    expect(r.metrics.rules).toBe(1);
+    expect(r.filed.some((id) => id.includes("new-rule"))).toBe(true);
+    expect(r.filed.some((id) => id.includes("old-rule"))).toBe(false);
+  });
+
+  it("still files env-var tasks when the gitleaks sweep fails", async () => {
+    const logs: string[] = [];
+    const s = fakeServer();
+    const r = await run(s.fetchFn, {
+      runCmd: fakeGitleaks(twoRules, 2).runCmd,
+      log: (m: string) => logs.push(m),
+    });
+    expect(r.outcome).toBe("ok");
+    expect(r.metrics.rules).toBe(0);
+    expect(
+      s.posted.map(
+        (p) =>
+          (p.metadata as { leakPatrol: { envVar: string } }).leakPatrol.envVar,
+      ),
+    ).toEqual(["KEY_A", "KEY_B"]);
+    expect(
+      logs.some((l) =>
+        l.startsWith("gitleaks sweep failed; env-var scan continues"),
+      ),
+    ).toBe(true);
+  });
+
+  it("logs a skip and runs the env-var scan when gitleaks is absent", async () => {
+    const logs: string[] = [];
+    const r = await run(fakeServer().fetchFn, {
+      log: (m: string) => logs.push(m),
+    });
+    expect(r.metrics.filed).toBe(2);
+    expect(logs).toContain(
+      "gitleaks not found on PATH; skipping the gitleaks sweep",
+    );
   });
 });

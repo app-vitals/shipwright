@@ -407,10 +407,17 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     : [];
   const groups = groupFindings(findings, now);
 
-  const sweep = sweepTranscripts(deps.projectsDir, files, deps.runCmd);
-  if (sweep.skipped)
-    log("gitleaks not found on PATH; skipping the gitleaks sweep");
-  const ruleGroups = groupByRule(sweep.findings);
+  let ruleGroups: GitleaksGroup[] = [];
+  try {
+    const sweep = sweepTranscripts(deps.projectsDir, files, deps.runCmd, since);
+    if (sweep.skipped)
+      log("gitleaks not found on PATH; skipping the gitleaks sweep");
+    ruleGroups = groupByRule(sweep.findings);
+  } catch (e) {
+    log(
+      `gitleaks sweep failed; env-var scan continues (${(e as Error).message})`,
+    );
+  }
 
   const none = {
     outcome: "no_op" as const,

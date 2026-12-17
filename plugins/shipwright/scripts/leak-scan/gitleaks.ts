@@ -73,14 +73,52 @@ export interface SweepResult {
 }
 
 /**
- * Run gitleaks over `projectsDir`; keep findings in `onlyFiles` (the since
- * window). Returns `skipped: true` when the binary is absent. A gitleaks
- * failure throws with the exit status only.
+ * Drop findings whose transcript line is not strictly newer than `since`,
+ * matching the env-var scanner's per-line window. The line's JSON `timestamp`
+ * is read and nothing else; lines without a parsable timestamp are kept.
+ */
+export function filterSince(
+  findings: GitleaksFinding[],
+  since: string | undefined,
+  readLines: (file: string) => string[] = (f) =>
+    readFileSync(f, "utf8").split("\n"),
+): GitleaksFinding[] {
+  const sinceMs = since ? Date.parse(since) : Number.NaN;
+  if (Number.isNaN(sinceMs)) return findings;
+  const cache = new Map<string, string[]>();
+  return findings.filter((f) => {
+    let lines = cache.get(f.file);
+    if (!lines) {
+      try {
+        lines = readLines(f.file);
+      } catch {
+        lines = [];
+      }
+      cache.set(f.file, lines);
+    }
+    let ts: unknown;
+    try {
+      ts = (JSON.parse(lines[f.line - 1] ?? "") as { timestamp?: unknown })
+        ?.timestamp;
+    } catch {
+      return true;
+    }
+    if (typeof ts !== "string" || Number.isNaN(Date.parse(ts))) return true;
+    return Date.parse(ts) > sinceMs;
+  });
+}
+
+/**
+ * Run gitleaks over `projectsDir`; keep findings in `onlyFiles` whose line is
+ * newer than `since` (the same per-line window as the env-var scan). Returns
+ * `skipped: true` when the binary is absent. A gitleaks failure throws with
+ * the exit status only.
  */
 export function sweepTranscripts(
   projectsDir: string,
   onlyFiles: string[],
   run: RunCmd = defaultRun,
+  since?: string,
 ): SweepResult {
   if (!gitleaksAvailable(run)) return { skipped: true, findings: [] };
   const tmp = mkdtempSync(join(tmpdir(), "leak-gitleaks-"));
@@ -103,9 +141,19 @@ export function sweepTranscripts(
     if (r.error || r.status !== 0)
       throw new Error(`gitleaks failed (exit ${r.status ?? "none"})`);
     const keep = new Set(onlyFiles.map((f) => resolve(f)));
-    const findings = mapGitleaksReport(
-      JSON.parse(readFileSync(reportPath, "utf8")),
-    ).filter((f) => keep.has(resolve(f.file)));
+    let report: unknown;
+    try {
+      report = JSON.parse(readFileSync(reportPath, "utf8"));
+    } catch {
+      // Never echo the parser message: it can quote report text.
+      throw new Error("gitleaks report unreadable");
+    }
+    const findings = filterSince(
+      mapGitleaksReport(report).filter(
+        (f) => keep.has(resolve(f.file)),
+      ),
+      since,
+    );
     return { skipped: false, findings };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
