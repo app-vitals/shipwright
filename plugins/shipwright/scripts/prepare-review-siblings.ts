@@ -242,14 +242,18 @@ export async function refreshClone(
       ["fetch", "origin", branch, "--no-tags"],
       signal,
     );
-    if (fetch.code !== 0 || aborted(fetch)) return stale();
+    if (fetch.code !== 0 || aborted(fetch) || signal.aborted) return stale();
+    // The ff merge checks out files in the shared clone; killing it midway
+    // leaves index.lock and a partial tree. Never start it once the budget is
+    // spent, and once started let it finish (it is local and fast).
+    const uninterrupted = new AbortController().signal;
     const merge = await git(
       dir,
       ["merge", "--ff-only", `origin/${branch}`],
-      signal,
+      uninterrupted,
     );
     if (merge.code !== 0 || aborted(merge)) return stale();
-    const after = (await readCommit(dir, git, signal)) ?? before;
+    const after = (await readCommit(dir, git, uninterrupted)) ?? before;
     return { ...after, status: "fresh" };
   } catch {
     return stale();

@@ -284,6 +284,50 @@ describe("prepareSiblings", () => {
     expect(r.siblings.every((s) => s.status === "stale")).toBe(true);
   });
 
+  it("does not start the merge when the budget ran out during fetch", async () => {
+    const calls: string[][] = [];
+    const base = cleanGit(calls);
+    const r = await prepareSiblings(
+      { pr: 5, repo: "o/pr" },
+      deps({
+        limits: { perRepoMs: 50, totalMs: 1000 },
+        // Fetch completes successfully, but only after the per-repo limit hit.
+        git: (d, a, s) =>
+          a[0] === "fetch"
+            ? new Promise((res) =>
+                s.addEventListener("abort", () => {
+                  calls.push(a);
+                  res(ok());
+                }),
+              )
+            : base(d, a, s),
+      }),
+    );
+    expect(r.siblings.every((s) => s.status === "stale")).toBe(true);
+    expect(calls.some((c) => c[0] === "merge")).toBe(false);
+  });
+
+  it("does not kill a merge that is already running at the limit", async () => {
+    let mergeSignalAborted = false;
+    const base = cleanGit();
+    const r = await prepareSiblings(
+      { pr: 5, repo: "o/pr" },
+      deps({
+        limits: { perRepoMs: 50, totalMs: 1000 },
+        git: async (d, a, s) => {
+          if (a[0] !== "merge") return base(d, a, s);
+          // Outlive the per-repo limit, then report whether we were aborted.
+          await new Promise((res) => setTimeout(res, 120));
+          mergeSignalAborted = s.aborted;
+          return ok();
+        },
+      }),
+    );
+    expect(mergeSignalAborted).toBe(false);
+    expect(r.siblings.every((s) => s.status === "fresh")).toBe(true);
+    expect(r.siblings[0].commit).toBe("sha1");
+  });
+
   it("ends within the total limit even if a lookup hangs", async () => {
     const start = Date.now();
     const r = await prepareSiblings(
