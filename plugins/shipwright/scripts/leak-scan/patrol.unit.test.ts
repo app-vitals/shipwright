@@ -1,10 +1,14 @@
 import { describe, expect, it } from "bun:test";
 import {
+  buildRuleTaskPayload,
   buildSecretMap,
   buildTaskPayload,
   dedup,
+  dedupRuleFindings,
   groupFindings,
+  isActiveRuleTask,
   type LeakGroup,
+  type LeakMetadata,
   pickSince,
 } from "./patrol.ts";
 
@@ -164,5 +168,109 @@ describe("pickSince", () => {
 
   it("is undefined when only failed runs exist", () => {
     expect(pickSince([run("2026-02-05T00:00:00Z", "failed")])).toBeUndefined();
+  });
+});
+
+describe("isActiveRuleTask", () => {
+  const task = (rule: string | undefined, status: string, agentId = "agent-1") => ({
+    status,
+    metadata: { leakPatrol: { agentId, rule } },
+  });
+  it("is true for a pending/in_progress/blocked task of the same rule and agent", () => {
+    for (const status of ["pending", "in_progress", "blocked"])
+      expect(isActiveRuleTask(task("github-pat", status), "agent-1", "github-pat")).toBe(true);
+  });
+  it("is false once the task is done, closed or cancelled", () => {
+    for (const status of ["done", "closed", "cancelled"])
+      expect(isActiveRuleTask(task("github-pat", status), "agent-1", "github-pat")).toBe(false);
+  });
+  it("is false for another agent, another rule or an env-var task", () => {
+    expect(isActiveRuleTask(task("github-pat", "pending", "agent-2"), "agent-1", "github-pat")).toBe(false);
+    expect(isActiveRuleTask(task("aws-access-token", "pending"), "agent-1", "github-pat")).toBe(false);
+    expect(isActiveRuleTask(task(undefined, "pending"), "agent-1", "github-pat")).toBe(false);
+    expect(isActiveRuleTask({ status: "pending" }, "agent-1", "github-pat")).toBe(false);
+  });
+});
+
+describe("dedupRuleFindings", () => {
+  const f = (rule: string, file: string, line: number) => ({
+    rule,
+    file,
+    line,
+    sessionId: file.replace(/\.jsonl$/, ""),
+  });
+  const task = (
+    rule: string,
+    locations: { file: string; line: number }[],
+    status = "pending",
+    agentId = "agent-1",
+  ) => ({ status, metadata: { leakPatrol: { agentId, rule, locations } } });
+
+  it("skips a location already listed by an active task of the same rule", () => {
+    const r = dedupRuleFindings(
+      [f("github-pat", "s1.jsonl", 3)],
+      [task("github-pat", [{ file: "s1.jsonl", line: 3 }])],
+      "agent-1",
+    );
+    expect(r.toFile).toEqual([]);
+    expect(r.skipped).toEqual(["github-pat"]);
+  });
+
+  it("files a new location of an active rule, carrying only the new location", () => {
+    const r = dedupRuleFindings(
+      [f("github-pat", "s1.jsonl", 3), f("github-pat", "s2.jsonl", 7)],
+      [task("github-pat", [{ file: "s1.jsonl", line: 3 }])],
+      "agent-1",
+    );
+    expect(r.toFile).toEqual([
+      {
+        rule: "github-pat",
+        sessions: ["s2"],
+        locations: [{ file: "s2.jsonl", line: 7 }],
+      },
+    ]);
+    expect(r.skipped).toEqual([]);
+  });
+
+  it("ignores closed tasks, other agents and other rules at the same location", () => {
+    const loc = [{ file: "s1.jsonl", line: 3 }];
+    const r = dedupRuleFindings(
+      [f("github-pat", "s1.jsonl", 3)],
+      [
+        task("github-pat", loc, "done"),
+        task("github-pat", loc, "pending", "agent-2"),
+        task("aws-access-token", loc),
+      ],
+      "agent-1",
+    );
+    expect(r.toFile.map((g) => g.rule)).toEqual(["github-pat"]);
+    expect(r.skipped).toEqual([]);
+  });
+});
+
+describe("buildRuleTaskPayload", () => {
+  it("keeps every location past 20 so dedup covers them all next run", () => {
+    const findings = Array.from({ length: 30 }, (_, i) => ({
+      rule: "github-pat",
+      file: "s1.jsonl",
+      line: i + 1,
+      sessionId: "s1",
+    }));
+    const [group] = dedupRuleFindings(findings, [], "agent-1").toFile;
+    const payload = buildRuleTaskPayload(group as never, {
+      agentId: "agent-1",
+      cronId: "leak-patrol",
+      now: "2026-03-01T00:00:00Z",
+    });
+    const meta = (payload.metadata as { leakPatrol: LeakMetadata }).leakPatrol;
+    expect(meta.locations).toHaveLength(30);
+    expect(payload.description as string).toContain("- s1.jsonl:30");
+    const next = dedupRuleFindings(
+      findings,
+      [{ status: "pending", metadata: { leakPatrol: meta } }],
+      "agent-1",
+    );
+    expect(next.toFile).toEqual([]);
+    expect(next.skipped).toEqual(["github-pat"]);
   });
 });

@@ -25,6 +25,7 @@ import {
   buildProductionDeps,
   buildReviewStateProductionDeps,
   derivePrTelemetry,
+  deriveTaskPrLink,
   type GhPrView,
   isPrNotFoundError,
   type PrOpenTaskRecord,
@@ -88,6 +89,13 @@ interface MakeDepsOptions {
   pageLimit?: number;
   /** pr_open tasks for the new reconcile-tasks pass; defaults to [] so existing tests are unaffected. */
   prOpenTasks?: PrOpenTaskRecord[];
+  /** in_progress tasks for the PR-link pass; defaults to []. */
+  inProgressTasks?: PrOpenTaskRecord[];
+  /** "repo#branch" -> open PRs for the head branch, or an Error to throw. */
+  openPrsForBranch?: Record<
+    string,
+    Array<{ number: number; createdAt: string }> | Error
+  >;
   /** "repo#branch" -> merged-PR-list result, or an Error to throw, for the branch-fallback path. */
   branchResults?: Record<string, Array<{ number: number }> | Error>;
   now?: () => string;
@@ -126,6 +134,8 @@ function makeDeps({
   ghResults = {},
   pageLimit = 50,
   prOpenTasks = [],
+  inProgressTasks = [],
+  openPrsForBranch = {},
   branchResults = {},
   now = () => FAKE_NOW,
   getScopedRepos = () => repos,
@@ -207,6 +217,13 @@ function makeDeps({
     listPrOpenTasks: async (limit: number, cursor: string | null) => {
       listPrOpenTasksCalls.push({ limit, cursor });
       return fakeCursorPage(prOpenTasks, limit, cursor);
+    },
+    listInProgressTasks: async (limit: number, cursor: string | null) =>
+      fakeCursorPage(inProgressTasks, limit, cursor),
+    ghListOpenPrsForBranch: async (repo: string, branch: string) => {
+      const result = openPrsForBranch[`${repo}#${branch}`];
+      if (result instanceof Error) throw result;
+      return result ?? [];
     },
     updateTaskStatus: async (id: string, fields: Record<string, unknown>) => {
       taskPatchCalls.push({ id, fields });
@@ -401,6 +418,8 @@ describe("reconcilePrState", () => {
           throw new Error("not configured");
         },
         listMergedPrRecords: async () => ({ items: [], nextCursor: null }),
+        listInProgressTasks: async () => ({ items: [], nextCursor: null }),
+        ghListOpenPrsForBranch: async () => [],
         listPrOpenTasks: async () => ({ items: [], nextCursor: null }),
         updateTaskStatus: async () => {},
         ghListMergedPrsForBranch: async () => [],
@@ -3996,5 +4015,157 @@ describe("derivePrTelemetry hook", () => {
       commitsAtOpen: 2,
       commitsAtMerge: 4,
     });
+  });
+});
+
+describe("deriveTaskPrLink (server-derived PR link)", () => {
+  const REPO = "acme/example-repo";
+  const BRANCH = "feat/x";
+  const KEY = `${REPO}#${BRANCH}`;
+  const OPEN = [{ number: 77, createdAt: "2026-07-01T10:00:00Z" }];
+  const task = (o: Partial<PrOpenTaskRecord> = {}): PrOpenTaskRecord => ({
+    id: "t1",
+    repo: REPO,
+    branch: BRANCH,
+    pr: undefined,
+    ...o,
+  });
+
+  test("links pr and prCreatedAt from the single open PR, without a status change", async () => {
+    const { deps, taskPatchCalls } = makeDeps({
+      openPrsForBranch: { [KEY]: OPEN },
+    });
+    await deriveTaskPrLink(deps, task());
+    expect(taskPatchCalls).toEqual([
+      { id: "t1", fields: { pr: 77, prCreatedAt: "2026-07-01T10:00:00Z" } },
+    ]);
+    expect("status" in taskPatchCalls[0].fields).toBe(false);
+  });
+
+  test("bundle branch is a no-op", async () => {
+    const { deps, taskPatchCalls } = makeDeps({
+      openPrsForBranch: { [KEY]: OPEN },
+      tasksForBranch: {
+        [KEY]: [
+          { id: "t1", repo: REPO, branch: BRANCH },
+          { id: "t2", repo: REPO, branch: BRANCH },
+        ],
+      },
+    });
+    await deriveTaskPrLink(deps, task());
+    expect(taskPatchCalls).toHaveLength(0);
+  });
+
+  test("degraded scope is a no-op", async () => {
+    const { deps, taskPatchCalls } = makeDeps({
+      openPrsForBranch: { [KEY]: OPEN },
+      tasksForBranch: { [KEY]: SCOPE_DEGRADED },
+    });
+    await deriveTaskPrLink(deps, task());
+    expect(taskPatchCalls).toHaveLength(0);
+  });
+
+  test("no open PR and multiple open PRs are no-ops", async () => {
+    const none = makeDeps();
+    await deriveTaskPrLink(none.deps, task());
+    expect(none.taskPatchCalls).toHaveLength(0);
+    const many = makeDeps({
+      openPrsForBranch: {
+        [KEY]: [...OPEN, { number: 78, createdAt: "2026-07-02T00:00:00Z" }],
+      },
+    });
+    await deriveTaskPrLink(many.deps, task());
+    expect(many.taskPatchCalls).toHaveLength(0);
+  });
+
+  test("a task that already has pr is never overwritten (no lookups)", async () => {
+    const { deps, taskPatchCalls, listAllTasksForBranchCalls } = makeDeps({
+      openPrsForBranch: { [KEY]: OPEN },
+    });
+    await deriveTaskPrLink(deps, task({ pr: 5 }));
+    expect(taskPatchCalls).toHaveLength(0);
+    expect(listAllTasksForBranchCalls).toHaveLength(0);
+  });
+
+  test("a task with no branch is a no-op", async () => {
+    const { deps, taskPatchCalls } = makeDeps({
+      openPrsForBranch: { [KEY]: OPEN },
+    });
+    await deriveTaskPrLink(deps, task({ branch: undefined }));
+    expect(taskPatchCalls).toHaveLength(0);
+  });
+
+  test("reconcilePrState tick links an in_progress task: pr and prCreatedAt become non-null", async () => {
+    __resetPrOpenTasksCursorForTests();
+    const { deps, taskPatchCalls } = makeDeps({
+      inProgressTasks: [task()],
+      openPrsForBranch: { [KEY]: OPEN },
+    });
+    await reconcilePrState(deps);
+    expect(taskPatchCalls).toHaveLength(1);
+    const f = taskPatchCalls[0].fields;
+    expect(f.pr).toBe(77);
+    expect(f.prCreatedAt).not.toBeNull();
+    expect("status" in f).toBe(false);
+  });
+
+  test("reconcilePrState tick links a pr_open task with pr null", async () => {
+    __resetPrOpenTasksCursorForTests();
+    const { deps, taskPatchCalls } = makeDeps({
+      prOpenTasks: [task({ startedAt: null })],
+      openPrsForBranch: { [KEY]: OPEN },
+    });
+    await reconcilePrState(deps);
+    expect(taskPatchCalls.map((c) => c.fields)).toContainEqual({
+      pr: 77,
+      prCreatedAt: "2026-07-01T10:00:00Z",
+    });
+  });
+
+  test("a PR-link lookup that throws for one pr_open task does not stop merge healing for the next", async () => {
+    __resetPrOpenTasksCursorForTests();
+    const { deps, taskPatchCalls } = makeDeps({
+      prOpenTasks: [
+        task({ id: "t-throws", startedAt: null }),
+        { id: "t-merged", repo: REPO, pr: 42 },
+      ],
+      openPrsForBranch: { [KEY]: new Error("gh pr list exploded") },
+      ghResults: {
+        [`${REPO}#42`]: {
+          state: "MERGED",
+          mergedAt: "2026-07-10T00:00:00.000Z",
+        },
+      },
+    });
+
+    await reconcilePrState(deps);
+
+    expect(taskPatchCalls).toHaveLength(1);
+    expect(taskPatchCalls[0].id).toBe("t-merged");
+    expect(taskPatchCalls[0].fields.status).toBe("merged");
+    expect(taskPatchCalls[0].fields.mergedAt).toBe("2026-07-10T00:00:00.000Z");
+  });
+
+  test("an in_progress task in an out-of-scope repo gets no gh call and no PATCH", async () => {
+    __resetPrOpenTasksCursorForTests();
+    const OUT_REPO = "acme/out-of-scope";
+    const { deps, taskPatchCalls, listAllTasksForBranchCalls } = makeDeps({
+      repos: [REPO, OUT_REPO],
+      getScopedRepos: () => [REPO],
+      inProgressTasks: [task({ id: "t-out", repo: OUT_REPO })],
+      openPrsForBranch: { [`${OUT_REPO}#${BRANCH}`]: OPEN },
+    });
+    const ghCalls: string[] = [];
+    const originalGhListOpenPrsForBranch = deps.ghListOpenPrsForBranch;
+    deps.ghListOpenPrsForBranch = async (repo: string, branch: string) => {
+      ghCalls.push(`${repo}#${branch}`);
+      return await originalGhListOpenPrsForBranch(repo, branch);
+    };
+
+    await reconcilePrState(deps);
+
+    expect(ghCalls).toHaveLength(0);
+    expect(listAllTasksForBranchCalls).toHaveLength(0);
+    expect(taskPatchCalls).toHaveLength(0);
   });
 });
