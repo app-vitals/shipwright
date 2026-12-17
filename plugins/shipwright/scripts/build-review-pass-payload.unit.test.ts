@@ -238,6 +238,27 @@ describe("buildReviewPassPayload", () => {
     expect(p.outcomes[0]).toMatchObject({ reviewerType: CR, model: "opus" });
   });
 
+  it("staged review: every finding unposted with no comment id, originals kept", () => {
+    const p = buildReviewPassPayload(
+      base({
+        staged: true,
+        postedComments: [],
+        rewritten: [
+          { kind: "comment", path: "src/auth.ts", line: 12, original: "orig" },
+        ],
+      }),
+    );
+    expect(p.findings).toHaveLength(1);
+    expect(p.findings[0]).toMatchObject({
+      posted: false,
+      commentId: null,
+      originalText: "orig",
+    });
+    expect(p.outcomes[0]).toMatchObject({ returnedCount: 1, postedCount: 0 });
+    expect(p.totalFindings).toBe(1);
+    expect("staged" in p).toBe(false);
+  });
+
   describe("originalText", () => {
     const SECRET = "const key = privateRepo.secretKey; // copied";
     const rew = (over = {}) => ({

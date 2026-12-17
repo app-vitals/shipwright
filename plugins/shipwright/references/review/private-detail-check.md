@@ -39,7 +39,9 @@ finding rows.
 
 - Posted review: Step 11a as usual.
 - Staged review: no pass is written today, so when the disclosure file lists rewrites, write the pass at staging time
-  (`POST /prs/${PR_RECORD_ID}/review-passes`, `commitSha` = `headRefOid`, no `postedComments`) before the staging PATCH.
+  (`POST /prs/${PR_RECORD_ID}/review-passes`, `commitSha` = `headRefOid`, `staged: true`, no `postedComments`) before the
+  staging PATCH. `staged: true` records every finding `posted: false`, so the posted-comment scorer never reads the
+  staged pass as a posted review with missing comment ids.
   A failure prints `Warning: review pass write failed — continuing (non-fatal)`. A staged review with no rewrites writes no pass.
 
 ## Prior findings that hold the fixed text (Step 5)

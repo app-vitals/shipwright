@@ -66,6 +66,11 @@ export type PassPayloadInput = {
   postedComments: PostedComment[];
   /** `rewritten[]` from the private-detail check (Step 10.4); optional. */
   rewritten?: RewrittenItem[];
+  /**
+   * True for a staged review (`auto_post_reviews` false): nothing reached
+   * GitHub, so every finding is recorded `posted: false` with no comment id.
+   */
+  staged?: boolean;
 };
 
 type Outcome = {
@@ -157,7 +162,8 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
       : f.substantiated === false
         ? "dropped"
         : "verified";
-    const posted = f.posted && verification !== "dropped";
+    const posted =
+      input.staged !== true && f.posted && verification !== "dropped";
     let commentId: string | null = null;
     if (posted && f.file != null && f.line != null) {
       const at = unusedComments.findIndex(

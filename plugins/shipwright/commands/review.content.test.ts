@@ -596,7 +596,7 @@ describe("review.md — kept guards (DTA-10.4 'keep in spine')", () => {
       "(pass the disclosure file's `rewritten[]` as `rewritten`)",
     );
     expect(block).toContain(
-      "when `pr_review_{pr}.disclosure.json` lists rewrites, first write the review pass (step 6 below, `commitSha` only, no `postedComments`) so the originals are kept, non-fatal",
+      "when `pr_review_{pr}.disclosure.json` lists rewrites, first write the review pass (step 6 below, `commitSha` only, `staged: true`, no `postedComments`) so the originals are kept, non-fatal",
     );
   });
 
