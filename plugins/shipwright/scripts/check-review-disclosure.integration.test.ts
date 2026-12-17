@@ -1,14 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { validatePrePost } from "./check-review-prepost.ts";
 import { FIXED_TEXT } from "./check-review-disclosure.ts";
 
 /**
  * Runs the check-review-disclosure.ts CLI against fixture clones under
- * <root>/repos. Visibility lookups fail in the test sandbox, which is the
- * fail-safe path: the PR repo counts as public, every other clone as private.
+ * <root>/repos. A stub `gh` that always exits non-zero is put first on PATH,
+ * so the CLI never reaches GitHub and every visibility lookup fails. That is
+ * the fail-safe path: the PR repo counts as public, every other clone as
+ * private.
  */
 const SCRIPT = join(import.meta.dir, "check-review-disclosure.ts");
 const PR = "acme/widgets";
@@ -17,6 +25,17 @@ const REVIEWER2 = "other:vaultrepo-checker";
 const ROSTER = `Reviewers:\n- ${REVIEWER} (sonnet, 1 finding)\n- ${REVIEWER2} (sonnet, no findings)`;
 
 let root: string;
+let stubBin: string;
+
+/** Writes an executable `gh` that fails, so lookups never touch the network. */
+function stubGh() {
+  const bin = join(root, "bin");
+  mkdirSync(bin, { recursive: true });
+  const gh = join(bin, "gh");
+  writeFileSync(gh, "#!/bin/sh\necho 'stub gh: offline' >&2\nexit 1\n");
+  chmodSync(gh, 0o755);
+  return bin;
+}
 
 function clone(name: string, files: Record<string, string>) {
   const dir = join(root, "repos", name);
@@ -36,7 +55,11 @@ function run(input: object, env: Record<string, string> = {}) {
   const r = Bun.spawnSync(["bun", "run", SCRIPT, JSON.stringify(input)], {
     stdout: "pipe",
     stderr: "pipe",
-    env: { ...process.env, ...env },
+    env: {
+      ...process.env,
+      PATH: `${stubBin}${delimiter}${process.env.PATH ?? ""}`,
+      ...env,
+    },
   });
   return {
     exitCode: r.exitCode,
@@ -60,6 +83,7 @@ const input = (body: string, extra: object = {}) => ({
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "disclosure-cli-"));
+  stubBin = stubGh();
   clone("widgets", { "src/a.ts": "export const a = 1;\n" });
   clone("vaultrepo", {
     "internal/ledger.ts":
