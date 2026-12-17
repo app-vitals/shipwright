@@ -202,6 +202,8 @@ export interface PrOpenTaskRecord {
   repo?: string;
   pr?: number;
   branch?: string;
+  /** GitHub PR creation time already linked on the task, if any. */
+  prCreatedAt?: string | null;
   /** Merge timestamp; read by the merged→deployed pass (DSR-2.1) to gate against a stale promote run. */
   mergedAt?: string | null;
   /**
@@ -422,6 +424,16 @@ export interface PrStateReconcilerDeps {
     repo: string,
     branch: string,
   ) => Promise<PrOpenTaskRecord[] | typeof SCOPE_DEGRADED>;
+  /** List one page of task-store Tasks with status "in_progress" (server-derived PR link pass). */
+  listInProgressTasks: (
+    limit: number,
+    cursor: string | null,
+  ) => Promise<CursorPage<PrOpenTaskRecord>>;
+  /** Open PRs whose head ref equals `branch` (`gh pr list --head <branch> --state open`). */
+  ghListOpenPrsForBranch: (
+    repo: string,
+    branch: string,
+  ) => Promise<Array<{ number: number; createdAt: string }>>;
   /** Injected clock — mergedAt fallback when GitHub doesn't report one (DSR-1.1). */
   now: () => string;
   /**
@@ -1266,6 +1278,92 @@ function logStartedAtSkip(task: PrOpenTaskRecord, taskRepo: string): void {
 }
 
 /**
+ * Server-derived PR link: for an in_progress/pr_open task with no `pr` and a
+ * `branch`, link the single open PR whose head ref is that branch by PATCHing
+ * `pr` and `prCreatedAt` (GitHub's created_at) — never `status`, never over an
+ * existing `pr`. Bundle branches, degraded scope resolution, and zero or
+ * multiple open PRs are logged no-ops.
+ */
+export async function deriveTaskPrLink(
+  deps: PrStateReconcilerDeps,
+  task: PrOpenTaskRecord,
+): Promise<void> {
+  if (task.pr != null || !task.branch) return;
+  const repo = resolveTaskRepo(deps, task);
+  if (!repo) return;
+  const tag = `[pr-state-reconciler] pr-link skip for task ${task.id} (${repo}#${task.branch})`;
+
+  const branchTasks = await deps.listAllTasksForBranch(repo, task.branch);
+  if (branchTasks === SCOPE_DEGRADED) {
+    console.error(`${tag} — degraded scope resolution, sibling count unknown`);
+    return;
+  }
+  if (branchTasks.length > 1) {
+    console.error(`${tag} — ${branchTasks.length} tasks share this branch`);
+    return;
+  }
+  const prs = await deps.ghListOpenPrsForBranch(repo, task.branch);
+  if (prs.length !== 1) {
+    console.error(`${tag} — ${prs.length} open PRs for branch`);
+    return;
+  }
+  const [pr] = prs;
+  await deps.updateTaskStatus(task.id, {
+    pr: pr.number,
+    prCreatedAt: pr.createdAt,
+  });
+}
+
+/** Run `deriveTaskPrLink` with per-task error isolation. */
+async function tryDeriveTaskPrLink(
+  deps: PrStateReconcilerDeps,
+  task: PrOpenTaskRecord,
+): Promise<void> {
+  try {
+    await deriveTaskPrLink(deps, task);
+  } catch (err) {
+    console.error(
+      `[pr-state-reconciler] failed to derive PR link for task ${task.id}:`,
+      err instanceof Error ? err.message : String(err),
+    );
+  }
+}
+
+/** Scan in_progress tasks (bounded batch) and link their open PRs. */
+export async function reconcileInProgressTasks(
+  deps: PrStateReconcilerDeps,
+): Promise<void> {
+  const limit = deps.pageLimit ?? DEFAULT_PAGE_LIMIT;
+  const tasks: PrOpenTaskRecord[] = [];
+  try {
+    let cursor: string | null = null;
+    for (;;) {
+      const page: CursorPage<PrOpenTaskRecord> = await deps.listInProgressTasks(
+        limit,
+        cursor,
+      );
+      tasks.push(...page.items);
+      cursor = page.nextCursor;
+      if (cursor === null || tasks.length >= RECONCILER_PR_OPEN_TASK_BATCH_SIZE)
+        break;
+    }
+  } catch (err) {
+    console.error(
+      "[pr-state-reconciler] failed to list in_progress tasks:",
+      err instanceof Error ? err.message : String(err),
+    );
+    return;
+  }
+  const scoped = new Set(deps.getScopedRepos());
+  for (const task of tasks) {
+    const repo = resolveTaskRepo(deps, task);
+    if (!repo || !scoped.has(repo)) continue;
+    await tryDeriveTaskPrLink(deps, task);
+    await deps.delay(DEFAULT_RECONCILER_DELAY_MS);
+  }
+}
+
+/**
  * Reconcile one pr_open task against live GitHub state (DSR-1.1 —
  * ports check-merge.ts's reconcileStalePrOpenTasks two-path logic into the
  * ongoing background sweep instead of a one-shot precheck script).
@@ -1410,6 +1508,7 @@ export async function reconcilePrOpenTasks(
     const taskRepo = resolveTaskRepo(deps, task);
     if (!taskRepo || !scopedReposSet.has(taskRepo)) continue; // out of scope — skip, zero gh calls
 
+    await tryDeriveTaskPrLink(deps, task);
     try {
       await reconcilePrOpenTask(deps, task);
     } catch (err) {
@@ -1498,6 +1597,8 @@ export async function reconcilePrState(
   await runHumanFrictionPass(deps, scopedRepos);
 
   await reconcilePrOpenTasks(deps);
+
+  await reconcileInProgressTasks(deps);
 }
 
 // ─── reconcileReviewState ───────────────────────────────────────────────────────
@@ -2256,6 +2357,25 @@ export function buildProductionDeps(opts: {
     },
     listPrOpenTasks: (limit: number, cursor: string | null) =>
       listTasksByStatus("pr_open", limit, cursor),
+    listInProgressTasks: (limit: number, cursor: string | null) =>
+      listTasksByStatus("in_progress", limit, cursor),
+    ghListOpenPrsForBranch: async (repo: string, branch: string) => {
+      return await ghJson<Array<{ number: number; createdAt: string }>>(
+        [
+          "pr",
+          "list",
+          "--head",
+          branch,
+          "--state",
+          "open",
+          "--repo",
+          repo,
+          "--json",
+          "number,createdAt",
+        ],
+        ownerOfRepo(repo),
+      );
+    },
     updateTaskStatus: async (id: string, fields: Record<string, unknown>) => {
       const res = await doFetch(`${baseUrl}/tasks/${id}`, {
         method: "PATCH",
