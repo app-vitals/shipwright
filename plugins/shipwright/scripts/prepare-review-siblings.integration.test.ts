@@ -4,16 +4,16 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type PrepareDeps,
   findMoved,
+  type PrepareDeps,
   parseSiblingFile,
   prepareSiblings,
   realGit,

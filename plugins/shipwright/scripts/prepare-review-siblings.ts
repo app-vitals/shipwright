@@ -36,10 +36,10 @@ import {
   resolveWorkspacePath,
 } from "./check-helpers";
 import {
-  type RepoLookup,
-  type Visibility,
   decideSiblingAccess,
   ghLookup,
+  type RepoLookup,
+  type Visibility,
 } from "./review-visibility";
 
 // ─── Types ────────────────────────────────────────────────────────────────────

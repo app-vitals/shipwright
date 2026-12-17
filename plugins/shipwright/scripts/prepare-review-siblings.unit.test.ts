@@ -1,14 +1,14 @@
 import { describe, expect, it } from "bun:test";
-import type { RepoLookup } from "./review-visibility";
 import {
+  formatSiblingLine,
   type GitResult,
   type GitRunner,
   type PrepareDeps,
-  formatSiblingLine,
   parseSiblingLine,
   prepareSiblings,
   selectSiblings,
 } from "./prepare-review-siblings";
+import type { RepoLookup } from "./review-visibility";
 
 const ok = (stdout = ""): GitResult => ({ code: 0, stdout, stderr: "" });
 const fail = (stderr = "boom"): GitResult => ({
