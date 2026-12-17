@@ -56,6 +56,8 @@ In addition to the rules above, mark `docs/testing.md` stale if **both** are tru
 
 The digest is out of sync with its authoritative source — re-digest it.
 
+Also, only when `docs/testing.md` already exists, mark it stale when a `test*` script in `package.json` or a top-level `test*` task in `Taskfile.yml` is not mentioned in the doc. Record each one as `undocumented script: <name>`. This is the same condition `docs/testing.content.test.ts` enforces, so a newly added script or task never ends the run with `no_stale_refs`.
+
 ### Path hints: `docs/testing.md`
 
 Only when `docs/testing.md` already exists (it is in the docs-refresher Step 2.1 candidate list), changes to any of these paths make it an **affected** doc even when it never names the changed file. Repos without the doc skip this hint; never create or queue a doc that does not exist.
@@ -117,6 +119,10 @@ If the only staleness signal was the test-system.md mtime check, treat this as a
 2. Read `docs/test-readiness/test-readiness-plan.md` if present
 3. Regenerate `docs/testing.md` via the Path A flow in `commands/research-docs.md` Step 5 (digest, ~150 lines)
 4. Keep the existing `## References` block
+
+### Special case: `docs/testing.md` undocumented scripts
+
+For each `undocumented script: <name>` from Part 1, add an entry for that script or task to the section that lists the other run commands (same format as its neighbours, e.g. a table row or a bash-fence line). Describe what it runs from its definition in `package.json` or `Taskfile.yml`. Do not remove or rewrite existing entries.
 
 ### After editing
 

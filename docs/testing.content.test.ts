@@ -55,4 +55,17 @@ describe("docs/testing.md drift guard", () => {
     expect(hint).toContain("Never add a doc that is not in the candidate list");
     expect(recipe).toContain("Only when `docs/testing.md` already exists");
   });
+
+  it("makes the recipe flag and fill undocumented test scripts", () => {
+    const recipe = read("plugins/shipwright/references/doc-refresh-recipe.md");
+    const [part1, part2] = recipe.split("## Part 2: Section Rewrite");
+    // Part 1: an undocumented script/task is a staleness signal, so the run never ends with no_stale_refs.
+    expect(part1).toContain(
+      "mark it stale when a `test*` script in `package.json` or a top-level `test*` task in `Taskfile.yml` is not mentioned in the doc",
+    );
+    expect(part1).toContain("undocumented script: <name>");
+    // Part 2: the rewrite adds the missing entries.
+    expect(part2).toContain("### Special case: `docs/testing.md` undocumented scripts");
+    expect(part2).toContain("add an entry for that script or task");
+  });
 });
