@@ -10,12 +10,16 @@ alike. The diff goes in on stdin (it can exceed the argument limit):
 
 ```bash
 F="$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.json"
+rm -f "$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.json"  # never reuse an earlier run's originals
 CHECK=$(git diff "origin/$base"...HEAD | jq -Rs --slurpfile review "$F" --arg repo "{org}/{repo}" --arg root "$WORKSPACE_ROOT" '{review: $review[0], repo: $repo, workspaceRoot: $root, diff: .}' \
   | timeout 120 bun run "${CLAUDE_PLUGIN_ROOT}/scripts/check-review-disclosure.ts" 2>/dev/null) || CHECK=""
 STATUS=$(jq -r '.status // "error"' <<< "$CHECK" 2>/dev/null || echo error)
 ```
 
 Result: `{status, review, rewritten: [{kind, path?, line?, original}]}`, always exit 0.
+
+The `rm` runs first, every time: a disclosure file left by an earlier run (an older commit) must not be read by Step 11
+when this run is `unchanged` or `error`, or its originals would land on this commit's pass.
 
 - `rewritten` or `fallback`: save `CHECK` to `pr_review_{pr}.disclosure.json` (local only; it holds the originals), write
   `.review` over `pr_review_{pr}.json`, and set `BODY` to `.review.body`. Steps 10.5, 10.6 and 11 use that file and `BODY`.

@@ -1120,6 +1120,15 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     expect(block).not.toContain("hard abort");
   });
 
+  it("clears an earlier run's disclosure file before the check", () => {
+    expect(norm(stepBlock("10.4"))).toContain(
+      "delete any old `pr_review_{pr}.disclosure.json`",
+    );
+    expect(ref()).toContain(
+      'rm -f "$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.json"',
+    );
+  });
+
   it("has its own Proof line", () => {
     expect(norm(stepBlock("10.4"))).toContain(
       "**Proof:** print `10.4 private-detail check:",

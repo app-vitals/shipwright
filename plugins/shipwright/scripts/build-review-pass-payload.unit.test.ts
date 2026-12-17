@@ -253,6 +253,21 @@ describe("buildReviewPassPayload", () => {
       expect(p.findings[0]?.originalText).toBe(SECRET);
     });
 
+    it("pairs a comment original by file and line, not by position", () => {
+      const p = buildReviewPassPayload(
+        base({
+          findings: [
+            finding(),
+            finding({ title: "Second", file: "src/other.ts", line: 40 }),
+          ],
+          postedComments: [],
+          rewritten: [rew({ path: "src/other.ts", line: 40 })],
+        }),
+      );
+      expect(p.findings[0]?.originalText).toBeUndefined();
+      expect(p.findings[1]?.originalText).toBe(SECRET);
+    });
+
     it("accepts originalText set directly on a finding", () => {
       const p = buildReviewPassPayload(
         base({ findings: [finding({ originalText: SECRET })] }),
