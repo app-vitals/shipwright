@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+  buildRuleTaskPayload,
   buildSecretMap,
   buildTaskPayload,
   dedup,
@@ -7,6 +8,7 @@ import {
   groupFindings,
   isActiveRuleTask,
   type LeakGroup,
+  type LeakMetadata,
   pickSince,
 } from "./patrol.ts";
 
@@ -243,5 +245,32 @@ describe("dedupRuleFindings", () => {
     );
     expect(r.toFile.map((g) => g.rule)).toEqual(["github-pat"]);
     expect(r.skipped).toEqual([]);
+  });
+});
+
+describe("buildRuleTaskPayload", () => {
+  it("keeps every location past 20 so dedup covers them all next run", () => {
+    const findings = Array.from({ length: 30 }, (_, i) => ({
+      rule: "github-pat",
+      file: "s1.jsonl",
+      line: i + 1,
+      sessionId: "s1",
+    }));
+    const [group] = dedupRuleFindings(findings, [], "agent-1").toFile;
+    const payload = buildRuleTaskPayload(group as never, {
+      agentId: "agent-1",
+      cronId: "leak-patrol",
+      now: "2026-03-01T00:00:00Z",
+    });
+    const meta = (payload.metadata as { leakPatrol: LeakMetadata }).leakPatrol;
+    expect(meta.locations).toHaveLength(30);
+    expect(payload.description as string).toContain("- s1.jsonl:30");
+    const next = dedupRuleFindings(
+      findings,
+      [{ status: "pending", metadata: { leakPatrol: meta } }],
+      "agent-1",
+    );
+    expect(next.toFile).toEqual([]);
+    expect(next.skipped).toEqual(["github-pat"]);
   });
 });

@@ -252,7 +252,9 @@ export function buildRuleTaskPayload(
 ): Record<string, unknown> {
   const stamp = opts.now.replace(/[^0-9]/g, "").slice(0, 14);
   const id = `leak-${slug(opts.agentId)}-gitleaks-${slug(group.rule)}-${stamp}`;
-  const locations = group.locations.slice(0, 20);
+  // Store every location: dedupRuleFindings matches against this list, so a
+  // cap would re-file (or never surface) the locations past it.
+  const locations = group.locations;
   const leakPatrol: LeakMetadata = {
     agentId: opts.agentId,
     rule: group.rule,

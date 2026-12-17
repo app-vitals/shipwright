@@ -53,7 +53,11 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function fakeServer(activeTasks: unknown[] = [], runs: unknown[] = []) {
+function fakeServer(
+  activeTasks: unknown[] = [],
+  runs: unknown[] = [],
+  secretKeys: string[] = ["KEY_A", "KEY_B", "KEY_C"],
+) {
   const taskQueries: URLSearchParams[] = [];
   const posted: Record<string, unknown>[] = [];
   const calls: string[] = [];
@@ -63,7 +67,7 @@ function fakeServer(activeTasks: unknown[] = [], runs: unknown[] = []) {
     const json = (b: unknown, status = 200) =>
       new Response(JSON.stringify(b), { status });
     if (u.pathname === "/agents/agent-1/envs")
-      return json({ env: {}, secretKeys: ["KEY_A", "KEY_B", "KEY_C"] });
+      return json({ env: {}, secretKeys });
     if (u.pathname === "/agents/agent-1/crons")
       return json([
         { id: "c-other", name: "other" },
@@ -478,6 +482,20 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
         l.startsWith("gitleaks sweep failed; env-var scan continues"),
       ),
     ).toBe(true);
+  });
+
+  it("files rule tasks when no env var leaked (secretKeys: [])", async () => {
+    const s = fakeServer([], [], []);
+    const r = await run(s.fetchFn, { runCmd: fakeGitleaks(twoRules).runCmd });
+    expect(r.outcome).toBe("ok");
+    expect(r.metrics.leaked).toBe(0);
+    expect(s.calls.filter((c) => c === "POST /tasks/bulk")).toHaveLength(1);
+    expect(
+      s.posted.map(
+        (p) => (p.metadata as { leakPatrol: { rule?: string } }).leakPatrol.rule,
+      ),
+    ).toEqual(["aws-access-token", "github-pat"]);
+    expect(r.metrics.filed).toBe(2);
   });
 
   it("logs a skip and runs the env-var scan when gitleaks is absent", async () => {
