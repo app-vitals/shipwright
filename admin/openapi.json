@@ -1314,7 +1314,8 @@
                     "invalid_cron_schedule",
                     "denylisted_env_key",
                     "marketplace_conflict",
-                    "phase_methodology_conflict"
+                    "phase_methodology_conflict",
+                    "image_deleted"
                   ]
                 }
               },
