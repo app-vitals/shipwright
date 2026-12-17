@@ -23,6 +23,19 @@ export type PassFinding = {
   posted: boolean;
   /** The verifier's verdict; null or absent when it gave none. */
   substantiated?: boolean | null;
+  /**
+   * The finding's text before it was rewritten for privacy. May hold private
+   * code: it goes to the review pass record only, never into posted text.
+   */
+  originalText?: string | null;
+};
+
+/** One entry of `check-review-disclosure.ts`'s `rewritten[]`. */
+export type RewrittenItem = {
+  kind: "body" | "comment";
+  path?: string | null;
+  line?: number | null;
+  original: string;
 };
 
 export type PostedComment = {
@@ -51,6 +64,13 @@ export type PassPayloadInput = {
   findings: PassFinding[];
   /** Review comments GitHub reported for the posted review. */
   postedComments: PostedComment[];
+  /** `rewritten[]` from the private-detail check (Step 10.4); optional. */
+  rewritten?: RewrittenItem[];
+  /**
+   * True for a staged review (`auto_post_reviews` false): nothing reached
+   * GitHub, so every finding is recorded `posted: false` with no comment id.
+   */
+  staged?: boolean;
 };
 
 type Outcome = {
@@ -69,6 +89,8 @@ type FindingRow = {
   line: number | null;
   title: string;
   commentId: string | null;
+  /** Present only when the finding was rewritten for privacy. */
+  originalText?: string;
 };
 
 export type PassPayload = {
@@ -92,18 +114,56 @@ function entryModels(entries: string[]): Map<string, string | null> {
   return models;
 }
 
+/**
+ * Pair each rewritten original with a finding: comments by file and line,
+ * body rewrites with a finding that has no file and line (folded into the
+ * body). An original that pairs with nothing goes to the first finding that
+ * has none yet, so it is never lost.
+ */
+function assignOriginals(
+  findings: PassFinding[],
+  rewritten: RewrittenItem[],
+): (string | null)[] {
+  const out: (string | null)[] = findings.map((f) => f.originalText ?? null);
+  const join = (i: number, text: string) => {
+    out[i] = out[i] == null ? text : `${out[i]}\n\n${text}`;
+  };
+  const rest: string[] = [];
+  for (const r of rewritten) {
+    if (typeof r?.original !== "string" || r.original === "") continue;
+    let at = -1;
+    if (r.kind === "comment" && r.path != null && r.line != null) {
+      at = findings.findIndex((f) => f.file === r.path && f.line === r.line);
+    } else if (r.kind === "body") {
+      at = findings.findIndex(
+        (f, i) => f.file == null && f.line == null && out[i] == null,
+      );
+    }
+    if (at === -1) rest.push(r.original);
+    else join(at, r.original);
+  }
+  for (const text of rest) {
+    const at = out.findIndex((o) => o == null);
+    if (at !== -1) join(at, text);
+    else if (out.length > 0) join(0, text);
+  }
+  return out;
+}
+
 export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
   const types = normalizeReviewers(input.reviewers);
   const models = entryModels(input.reviewers);
   const unusedComments = [...(input.postedComments ?? [])];
 
-  const findings: FindingRow[] = input.findings.map((f) => {
+  const originals = assignOriginals(input.findings, input.rewritten ?? []);
+  const findings: FindingRow[] = input.findings.map((f, idx) => {
     const verification: FindingRow["verification"] = !input.verifierRan
       ? "unverified"
       : f.substantiated === false
         ? "dropped"
         : "verified";
-    const posted = f.posted && verification !== "dropped";
+    const posted =
+      input.staged !== true && f.posted && verification !== "dropped";
     let commentId: string | null = null;
     if (posted && f.file != null && f.line != null) {
       const at = unusedComments.findIndex(
@@ -114,6 +174,7 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
         unusedComments.splice(at, 1);
       }
     }
+    const originalText = originals[idx];
     return {
       reviewers: [...f.sources],
       verification,
@@ -122,6 +183,7 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
       line: f.line ?? null,
       title: f.title,
       commentId,
+      ...(originalText != null ? { originalText } : {}),
     };
   });
 

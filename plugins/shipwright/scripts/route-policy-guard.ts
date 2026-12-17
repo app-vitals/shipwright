@@ -39,6 +39,13 @@ export const EXCLUDED: {
     reason: "System-cron fire is scheduler-only; agents never call it.",
   },
   {
+    file: "references/review/private-detail-check.md",
+    method: "GET",
+    path: "/prs/{}/review-passes",
+    reason:
+      "Step 5 reads the original of a privacy-rewritten finding. Until app-vitals/agent allows this GET for the review agent, the call is refused and the review continues with the posted text (never fatal).",
+  },
+  {
     file: "commands/unblock.md",
     method: "GET",
     path: "/prs/{}/review-passes",

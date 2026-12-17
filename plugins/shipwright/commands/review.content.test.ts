@@ -140,6 +140,7 @@ describe("review.md — a Proof line for every required-steps/review.json step",
     "7": ["Agent dispatch", "REVIEW_SUBAGENT_TYPE"],
     "9.5": ["9.5 unaddressed findings:"],
     "10.5": ["10.5 verdict validation: valid"],
+    "10.4": ["10.4 private-detail check:"],
     "10.6": ["10.6 pre-post reviewer check: valid"],
     "11b": ["POST /prs/{id}/complete", "agentId", "reviewedCommitSha"],
   };
@@ -589,6 +590,16 @@ describe("review.md — kept guards (DTA-10.4 'keep in spine')", () => {
     expect(block).toContain("No 11b.");
   });
 
+  it("Step 11: hands the disclosure file's rewritten[] to the review pass, posted and staged", () => {
+    const block = norm(stepBlock("11"));
+    expect(block).toContain(
+      "(pass the disclosure file's `rewritten[]` as `rewritten`)",
+    );
+    expect(block).toContain(
+      "when `pr_review_{pr}.disclosure.json` lists rewrites, first write the review pass (step 6 below, `commitSha` only, `staged: true`, no `postedComments`) so the originals are kept, non-fatal",
+    );
+  });
+
   it("Step 11b: /complete behind the record-id guard, never touching task status", () => {
     const block = norm(stepBlock("11b"));
     expect(block).toContain('[ -n "$PR_RECORD_ID" ]');
@@ -670,6 +681,7 @@ describe("review.md — step order is behavior", () => {
       "## Steps 8-10.5:",
       "### Step 9.5:",
       "### Step 10:",
+      "### Step 10.4:",
       "### Step 10.5:",
       "### Step 10.6:",
       "## Step 11:",
@@ -716,6 +728,7 @@ describe("review references — files exist and links resolve", () => {
     "guards-detail.md",
     "ledger-and-findings.md",
     "multi-reviewer.md",
+    "private-detail-check.md",
     "review-file-template.md",
     "step7-dispatch.md",
     "verdict-folding.md",
@@ -1087,5 +1100,89 @@ describe("review.md — GitHub PR URL target (RRF-1.2)", () => {
 
   it("keeps existing target forms", () => {
     expect(a()).toContain("`number`/`#number`");
+  });
+});
+
+describe("review.md — private-detail check (Step 10.4)", () => {
+  const PRIVATE_REF = join(REFERENCES_DIR, "private-detail-check.md");
+  const ref = () => norm(readFileSync(PRIVATE_REF, "utf-8"));
+
+  it("runs check-review-disclosure.ts after Step 10 and before 10.5 and 10.6", () => {
+    const block = norm(stepBlock("10.4"));
+    expect(block).toContain("scripts/check-review-disclosure.ts");
+    const at = (h: string) => spine.indexOf(h);
+    expect(at("### Step 10:")).toBeLessThan(at("### Step 10.4:"));
+    expect(at("### Step 10.4:")).toBeLessThan(at("### Step 10.5:"));
+    expect(at("### Step 10.5:")).toBeLessThan(at("### Step 10.6:"));
+  });
+
+  it("covers posted and staged reviews and hands the rewritten text to later steps", () => {
+    const block = norm(stepBlock("10.4"));
+    expect(block).toContain("posted and staged");
+    expect(block).toContain("rewritten");
+    expect(block).toContain("`BODY`");
+  });
+
+  it("never aborts or skips the review, and emits no skip reason", () => {
+    const block = norm(stepBlock("10.4"));
+    expect(block).toContain("never aborts");
+    expect(block).not.toContain("missed-step");
+    expect(block).not.toContain("hard abort");
+  });
+
+  it("clears an earlier run's disclosure file before the check", () => {
+    expect(norm(stepBlock("10.4"))).toContain(
+      "delete any old `pr_review_{pr}.disclosure.json`",
+    );
+    expect(ref()).toContain(
+      'rm -f "$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.json"',
+    );
+  });
+
+  it("has its own Proof line", () => {
+    expect(norm(stepBlock("10.4"))).toContain(
+      "**Proof:** print `10.4 private-detail check:",
+    );
+  });
+
+  it("keeps the original in the local record and the review pass, never in the posted JSON", () => {
+    const r = ref();
+    expect(r).toContain("originalText");
+    expect(r).toContain("never in the posted JSON");
+    expect(r).toContain("staged");
+    expect(r).toContain("review-passes");
+  });
+
+  it("Step 5 looks up the original for a prior finding that holds FIXED_TEXT", () => {
+    const step5 = norm(stepBlock("5"));
+    expect(step5).toContain("FIXED_TEXT");
+    expect(step5).toContain("private-detail-check.md");
+    const r = ref();
+    expect(r).toContain("GET $SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes");
+    expect(r).toContain("originalText");
+    expect(r).toContain("continue with the posted text");
+    expect(norm(readFileSync(join(REFERENCES_DIR, "step7-dispatch.md"), "utf-8"))).toContain(
+      "originalText",
+    );
+  });
+
+  it("is recorded in dropped-details.md and stated-reasons.md", () => {
+    expect(
+      readFileSync(join(REFERENCES_DIR, "dropped-details.md"), "utf-8"),
+    ).toContain("private-detail-check.md");
+    expect(
+      readFileSync(
+        join(import.meta.dir, "..", "references", "stated-reasons.md"),
+        "utf-8",
+      ),
+    ).toMatch(/- review: .*`10\.4`/);
+  });
+
+  it("the review.json entry for 10.4 is mandatory and unmeasured", () => {
+    const s = steps.find((x) => x.stepNumber === "10.4") as
+      | (RequiredStep & { mandatory?: boolean; measurable?: boolean })
+      | undefined;
+    expect(s?.mandatory).toBe(true);
+    expect(s?.measurable).toBe(false);
   });
 });

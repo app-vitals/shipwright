@@ -26,6 +26,7 @@ must-run rules still in the spine.
 | Step 3 staged-reviews and "Step 14 parses it" paragraphs | Duplicated by Step 14's staged branch, kept as one bullet. |
 | Five of the twelve Review Quality Rules | "Keep it tight" (Step 8 trims), "Never REQUEST_CHANGES" (the script's `event` is APPROVE or COMMENT), "APPROVE means clean" and "Check for unresolved feedback first" (Steps 9.5/10), "Concise approvals" (judgment guidance covered by the code-reviewer's own rules). |
 | Three copies of the skip-reason and RCT-1.1 "perpetual retrigger" explanations | Stated once in the shared settle-and-stop block; detail in `guards-detail.md`. |
+| Step 10.4 command, disclosure-file handling, staged-pass write and the Step 5 `FIXED_TEXT` original lookup (review-sibling-repos-2.4) | Moved, not dropped: the spine keeps the trigger, the never-abort rule and the Proof line; the mechanics are in `private-detail-check.md`. Needed to keep `review.md` at 150 lines. |
 
 ## Merged (behavior-preserving)
 

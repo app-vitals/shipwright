@@ -20,6 +20,9 @@ subagent response is malformed or fails.
   the issue that review originally described is still present in the current diff, and return one `priorFindingsStatus[]`
   entry per input `ref` (see the Output Format section of `agents/code-reviewer.md`). Omitted, never passed empty — the
   same rule as `acceptanceCriteria` and `testReadinessContext`.
+  When an entry carries `originalText` (its posted text was the privacy-rewritten fixed sentence), pass it as that entry's
+  private original and tell the subagent to judge the original, not the fixed sentence; it must not be quoted in the
+  review (Step 10.4 rewrites any finding that does).
 
 ## Output shape
 
