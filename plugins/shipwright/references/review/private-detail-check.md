@@ -1,0 +1,56 @@
+# Private-detail check (Step 10.4) and prior-finding originals (Step 5)
+
+Moved out of `commands/review.md` (see [dropped-details.md](dropped-details.md)). The check rewrites any finding that
+reveals a private repo's code (spec Feature 4). It is mechanical: `scripts/check-review-disclosure.ts`.
+
+## Running the check (Step 10.4)
+
+Runs once after Step 10 has written `$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.json`, for posted and staged reviews
+alike. The diff goes in on stdin (it can exceed the argument limit):
+
+```bash
+F="$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.json"
+CHECK=$(git diff "origin/$base"...HEAD | timeout 120 jq -Rs --slurpfile review "$F" --arg repo "{org}/{repo}" --arg root "$WORKSPACE_ROOT" '{review: $review[0], repo: $repo, workspaceRoot: $root, diff: .}' \
+  | bun run "${CLAUDE_PLUGIN_ROOT}/scripts/check-review-disclosure.ts" 2>/dev/null) || CHECK=""
+STATUS=$(jq -r '.status // "error"' <<< "$CHECK" 2>/dev/null || echo error)
+```
+
+Result: `{status, review, rewritten: [{kind, path?, line?, original}]}`, always exit 0.
+
+- `rewritten` or `fallback`: save `CHECK` to `pr_review_{pr}.disclosure.json` (local only; it holds the originals), write
+  `.review` over `pr_review_{pr}.json`, and set `BODY` to `.review.body`. Steps 10.5, 10.6 and 11 use that file and `BODY`.
+  The file is the posted JSON, so it must carry the rewritten text only; the originals live in the disclosure file and
+  the review pass, never in the posted JSON.
+- `unchanged`, `error`, an empty or unparseable `CHECK`, or a timeout: leave the file and `BODY` as built. Set `STATUS` to
+  `error` when nothing parseable came back. Never abort, never retry in a loop, never stop the review, and never
+  emit a `[missed-step:10.4]` line.
+- Print `10.4 private-detail check: {STATUS}`.
+
+## Keeping the original
+
+The local disclosure file keeps every original. The review pass gets them as `originalText`: pass the disclosure file's
+`rewritten[]` to `build-review-pass-payload.ts` as `rewritten`; it pairs each comment original with the finding at the
+same `file` and `line`, and a body original with a finding folded into the body. `originalText` appears only on rewritten
+finding rows.
+
+- Posted review: Step 11a as usual.
+- Staged review: no pass is written today, so when the disclosure file lists rewrites, write the pass at staging time
+  (`POST /prs/${PR_RECORD_ID}/review-passes`, `commitSha` = `headRefOid`, no `postedComments`) before the staging PATCH.
+  A failure prints `Warning: review pass write failed — continuing (non-fatal)`. A staged review with no rewrites writes no pass.
+
+## Prior findings that hold the fixed text (Step 5)
+
+When a prior qualifying review body, or an unresolved thread comment, contains `FIXED_TEXT` (exported by
+`check-review-disclosure.ts`; whitespace-normalized match), the reviewer cannot confirm the problem is fixed from the
+fixed sentence. Read the original:
+
+1. `GET $SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes?commitSha={review.commit.oid}` (the commit the prior
+   review was made on).
+2. For a thread, take the `findings[]` row whose `file` and `line` match the thread's `path` and `line`; for a review
+   body, take every row of that pass with a non-null `originalText`.
+3. Add the result as `originalText` on that entry of `priorQualifyingReviews` (a thread becomes an entry with its
+   `threadRef` and comment body). Step 7 passes it to the reviewer next to `body` ([step7-dispatch.md](step7-dispatch.md)).
+
+If any part cannot be read (non-2xx, no pass, no matching row, null `originalText`, no `PR_RECORD_ID`), continue with the
+posted text; never fail or skip the review. Later output goes through Step 10.4 like any other, so the original never
+reaches the posted JSON.

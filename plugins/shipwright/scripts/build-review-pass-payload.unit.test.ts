@@ -237,4 +237,56 @@ describe("buildReviewPassPayload", () => {
     expect(p.outcomes).toHaveLength(1);
     expect(p.outcomes[0]).toMatchObject({ reviewerType: CR, model: "opus" });
   });
+
+  describe("originalText", () => {
+    const SECRET = "const key = privateRepo.secretKey; // copied";
+    const rew = (over = {}) => ({
+      kind: "comment" as const,
+      path: "src/auth.ts",
+      line: 12,
+      original: SECRET,
+      ...over,
+    });
+
+    it("carries a rewritten comment's original onto the matching finding", () => {
+      const p = buildReviewPassPayload(base({ rewritten: [rew()] }));
+      expect(p.findings[0]?.originalText).toBe(SECRET);
+    });
+
+    it("accepts originalText set directly on a finding", () => {
+      const p = buildReviewPassPayload(
+        base({ findings: [finding({ originalText: SECRET })] }),
+      );
+      expect(p.findings[0]?.originalText).toBe(SECRET);
+    });
+
+    it("omits originalText when nothing was rewritten", () => {
+      const p = buildReviewPassPayload(base());
+      expect(p.findings[0]?.originalText).toBeUndefined();
+      expect("originalText" in (p.findings[0] ?? {})).toBe(false);
+    });
+
+    it("attaches a body rewrite to a finding folded into the body", () => {
+      const p = buildReviewPassPayload(
+        base({
+          findings: [finding(), finding({ title: "Folded", file: null, line: null })],
+          rewritten: [{ kind: "body", original: SECRET }],
+        }),
+      );
+      expect(p.findings[0]?.originalText).toBeUndefined();
+      expect(p.findings[1]?.originalText).toBe(SECRET);
+    });
+
+    it("does not drop an original that matches no finding", () => {
+      const p = buildReviewPassPayload(
+        base({ rewritten: [rew({ path: "other.ts", line: 99 })] }),
+      );
+      expect(p.findings.map((f) => f.originalText)).toEqual([SECRET]);
+    });
+
+    it("never puts originalText on outcomes", () => {
+      const p = buildReviewPassPayload(base({ rewritten: [rew()] }));
+      expect(JSON.stringify(p.outcomes)).not.toContain(SECRET);
+    });
+  });
 });
