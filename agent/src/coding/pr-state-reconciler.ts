@@ -164,6 +164,7 @@ import {
   latestRunPerWorkflow,
   needsAttemptRead,
 } from "./pr-ci-results.ts";
+import { canonicalLogin } from "../../../plugins/shipwright/scripts/login-identity.ts";
 import {
   countHumanFriction,
   type FrictionComment,
@@ -306,7 +307,27 @@ export interface HumanFrictionDeps {
   getRecordedIds: (prId: string) => Promise<RecordedIds>;
 }
 
+/** Deps for the review-pass id derivation hook. Absent means the hook is a no-op. */
+export interface ReviewPassIdDeps {
+  /** Canonical logins from SHIPWRIGHT_AGENT_GITHUB_LOGINS. */
+  agentLogins: ReadonlySet<string>;
+  /** The record's review passes. Throws on failure. */
+  listPasses: (
+    prId: string,
+  ) => Promise<Array<{ passKey: string; githubReviewId?: string | null }>>;
+  /** Every review on the PR (all pages). Throws on failure. */
+  ghListReviews: (repo: string, prNumber: number) => Promise<FrictionReview[]>;
+  /** Idempotent, first-write-wins server-side. Throws on failure. */
+  putGithubReviewId: (
+    prId: string,
+    passKey: string,
+    reviewId: string,
+  ) => Promise<void>;
+}
+
 export interface PrStateReconcilerDeps {
+  /** Review-pass id derivation deps; the hook is a no-op when omitted. */
+  reviewPassIds?: ReviewPassIdDeps;
   /** CI-results pass deps; the pass is skipped when omitted. */
   ci?: CiResultsDeps;
   /** Human-friction pass deps; the pass is skipped when omitted. */
@@ -835,6 +856,7 @@ async function reconcileRecord(
     await deps.patchPrRecord(record.id, ORPHANED_PR_PATCH_FIELDS);
     return "closed-orphaned";
   }
+  await deriveReviewPassIds(deps, record);
   const newState = mapGhStateToPrState(ghState.state);
   if (newState === null) {
     // Still open on GitHub: the only write is the count at open.
@@ -920,6 +942,61 @@ export async function derivePrTelemetry(
     }
   }
   return fields;
+}
+
+const MIN_SHA_PREFIX = 7;
+
+/** Full equality, or one SHA a prefix of the other (both >= 7 chars). */
+function shaMatches(passSha: string, reviewSha: string): boolean {
+  const a = passSha.trim().toLowerCase();
+  const b = reviewSha.trim().toLowerCase();
+  if (a.length < MIN_SHA_PREFIX || b.length < MIN_SHA_PREFIX) return false;
+  return a.startsWith(b) || b.startsWith(a);
+}
+
+/**
+ * Derives `githubReviewId` for `commit:<sha>` review passes that lack one, by
+ * matching the PR's agent-authored GitHub reviews on commit. Exactly one match
+ * writes the id; zero or several are a no-op. No GitHub call when no pass
+ * needs an id. Never throws: a failure must not fail the pass.
+ */
+export async function deriveReviewPassIds(
+  deps: PrStateReconcilerDeps,
+  record: PrStateRecord,
+): Promise<void> {
+  const rp = deps.reviewPassIds;
+  if (!rp) return;
+  try {
+    const passes = await rp.listPasses(record.id);
+    const pending = passes.filter(
+      (p) => !p.githubReviewId && p.passKey.startsWith("commit:"),
+    );
+    if (pending.length === 0) return;
+    const reviews = await rp.ghListReviews(record.repo, record.prNumber);
+    const agentReviews = reviews.filter(
+      (r) =>
+        r.user?.login &&
+        rp.agentLogins.has(canonicalLogin(r.user.login)) &&
+        r.commit_id,
+    );
+    for (const pass of pending) {
+      const sha = pass.passKey.slice("commit:".length);
+      const matches = agentReviews.filter((r) =>
+        shaMatches(sha, r.commit_id as string),
+      );
+      if (matches.length !== 1) continue;
+      await rp.putGithubReviewId(
+        record.id,
+        pass.passKey,
+        String(matches[0].id),
+      );
+    }
+  } catch (err) {
+    console.error(
+      `[pr-state-reconciler] review-pass id derivation failed for ${record.repo}#${record.prNumber}:`,
+      err instanceof Error ? err.message : String(err),
+    );
+  }
 }
 
 /** Max merged records examined per repo per tick by the count-backfill pass. */
@@ -2053,10 +2130,51 @@ export function buildProductionDeps(opts: {
     return all;
   };
 
+  const agentLogins = parseAgentLogins(
+    process.env.SHIPWRIGHT_AGENT_GITHUB_LOGINS,
+  );
+
   const deps: PrStateReconcilerDeps = {
+    reviewPassIds: {
+      agentLogins,
+      listPasses: async (prId) => {
+        const res = await doFetch(`${baseUrl}/prs/${prId}/review-passes`, {
+          headers,
+        });
+        if (!res.ok) {
+          throw new Error(
+            `task-store GET /prs/${prId}/review-passes → ${res.status}`,
+          );
+        }
+        const data = (await res.json()) as {
+          passes: Array<{ passKey: string; githubReviewId?: string | null }>;
+        };
+        return data.passes;
+      },
+      ghListReviews: (repo, prNumber) =>
+        ghListAll<FrictionReview>(
+          repo,
+          `repos/${repo}/pulls/${prNumber}/reviews`,
+        ),
+      putGithubReviewId: async (prId, passKey, reviewId) => {
+        const res = await doFetch(
+          `${baseUrl}/prs/${prId}/review-passes/${encodeURIComponent(passKey)}/github-review-id`,
+          {
+            method: "PUT",
+            headers,
+            body: JSON.stringify({ githubReviewId: reviewId }),
+          },
+        );
+        if (!res.ok) {
+          throw new Error(
+            `task-store PUT github-review-id ${passKey} → ${res.status}`,
+          );
+        }
+      },
+    },
     humanFriction: {
       enabled: humanFrictionEnabled,
-      agentLogins: parseAgentLogins(process.env.SHIPWRIGHT_AGENT_GITHUB_LOGINS),
+      agentLogins,
       listMergedPrs: async (repo, limit, cursor, updatedSince) => {
         const params = new URLSearchParams({
           repo,
