@@ -2127,9 +2127,12 @@ export function buildProductionDeps(opts: {
    * unaffected.
    */
   workspacePath?: string;
+  /** Resolves the agent's GitHub login for an owner; defaults to the real `getCurrentUser`. Injected by tests. */
+  getCurrentUser?: (owner: string) => Promise<string>;
 }): PrStateReconcilerDeps {
   const workspacePath = opts.workspacePath ?? resolveWorkspacePath();
   const { ghJson } = opts;
+  const resolveCurrentUser = opts.getCurrentUser ?? getCurrentUser;
 
   const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
   const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
@@ -2248,7 +2251,7 @@ export function buildProductionDeps(opts: {
   const cachedCurrentUser = async (owner: string): Promise<string> => {
     const hit = currentUserByOwner.get(owner);
     if (hit) return hit;
-    const login = await getCurrentUser(owner);
+    const login = await resolveCurrentUser(owner);
     currentUserByOwner.set(owner, login);
     return login;
   };

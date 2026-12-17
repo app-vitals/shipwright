@@ -166,6 +166,7 @@ function makeHarness(
   const buildDeps = (): PrStateReconcilerDeps => {
     const d = buildProductionDeps({
       ghJson,
+      getCurrentUser: async () => "the-agent",
       fetchFn,
       getScopedRepos: () => [repo],
       workspacePath: "/nonexistent-workspace",
