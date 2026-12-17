@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { FIXED_TEXT } from "../scripts/check-review-disclosure";
 
 const PATCH_MD_PATH = join(import.meta.dir, "patch.md");
 const REFERENCES_DIR = join(import.meta.dir, "..", "references", "patch");
@@ -291,6 +292,44 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     expect(block).toContain("`claude-dir`");
     expect(block).toMatch(/skip 5a\.7 and 5b/);
     expect(block).toMatch(/resolve \*\*all\*\* unresolved inline threads/);
+  });
+
+  it("5a.6c: withheld-finding hand-off runs before 5b and never reads review passes", () => {
+    const block = stepBlock("5a.6c");
+    expect(block).toContain("`FIXED_TEXT`");
+    expect(block).toContain("check-review-disclosure.ts");
+    expect(block).toContain("`withheld`");
+    expect(block).toMatch(/never read review passes/);
+    expect(block).toContain("5a.6c withheld-finding check: no match");
+    expect(spine.indexOf("- **5a.6c** ")).toBeGreaterThan(
+      spine.indexOf("- **5a.6b** "),
+    );
+    expect(spine.indexOf("- **5a.6c** ")).toBeLessThan(
+      spine.indexOf("- **5a.7** "),
+    );
+    expect(spine.indexOf("- **5a.6c** ")).toBeLessThan(
+      spine.indexOf("- **5b** "),
+    );
+  });
+
+  it("5a.6c: neutral strings carry no original text and the phrase matches the exported constant", () => {
+    const guards = norm(refs["guards-escalation.md"]);
+    const section = guards.slice(
+      guards.indexOf("## Step 5a.6c"),
+      guards.indexOf("## Step 5a.7"),
+    );
+    expect(section).toContain(
+      '"finding withheld for privacy — a person needs to look — escalated to HITL"',
+    );
+    expect(section).toContain("withheld for privacy");
+    expect(section).toContain("/tmp/shipwright-patch-withheld-{pr}.txt");
+    expect(section).toContain(norm(FIXED_TEXT));
+    expect(section).toMatch(/Do not call `GET \/prs\/:id\/review-passes`/);
+    expect(section).toMatch(/post no rebuttal/);
+    expect(section).not.toContain("originalText");
+    // patch instructions never fetch the review pass
+    expect(corpus).not.toContain("/review-passes?");
+    expect(corpus).not.toMatch(/curl[^\n]*review-passes/);
   });
 
   it("5a.7 RPF-1.3: printed SAME/DIFFERENT judgment, timestamp alone never escalates", () => {

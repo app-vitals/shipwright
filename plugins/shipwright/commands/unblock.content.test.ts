@@ -389,3 +389,22 @@ describe("unblock.md — argument forms (task id, org/repo#N, org/repo filters)"
     expect(s).toContain("POST /prs/:id/unblock");
   });
 });
+
+describe("unblock.md — withheld-finding blocks", () => {
+  it("maps the withheld-for-privacy reason to the patch phase", () => {
+    expect(content).toMatch(/\| \*\*patch\*\* \| `withheld for privacy`/);
+  });
+
+  it("looks up the original from review-passes with file and line, or says none is stored", () => {
+    const start = content.indexOf("**Withheld-finding blocks (patch).**");
+    const block = content.slice(start, content.indexOf("**`main_red:`", start));
+    expect(block).toContain("/review-passes?commitSha=");
+    expect(block).toContain("originalText");
+    expect(block).toContain("{file}:{line}");
+    expect(block).toContain("no original text is stored");
+  });
+
+  it("never posts the original text", () => {
+    expect(content).toContain("Never post the\noriginal text");
+  });
+});
