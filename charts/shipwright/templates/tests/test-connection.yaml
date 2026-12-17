@@ -17,8 +17,8 @@ spec:
   restartPolicy: Never
   containers:
     - name: curl
-      # Small, public, pinned curl image (no first-party build needed).
-      image: curlimages/curl:8.11.1
+      # Pinned curl image from the GHCR mirror (digest-identical to Docker Hub).
+      image: ghcr.io/app-vitals/mirror/curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
       command:
         - /bin/sh
         - -c
