@@ -590,6 +590,16 @@ describe("review.md — kept guards (DTA-10.4 'keep in spine')", () => {
     expect(block).toContain("No 11b.");
   });
 
+  it("Step 11: hands the disclosure file's rewritten[] to the review pass, posted and staged", () => {
+    const block = norm(stepBlock("11"));
+    expect(block).toContain(
+      "(pass the disclosure file's `rewritten[]` as `rewritten`)",
+    );
+    expect(block).toContain(
+      "when `pr_review_{pr}.disclosure.json` lists rewrites, first write the review pass (step 6 below, `commitSha` only, no `postedComments`) so the originals are kept, non-fatal",
+    );
+  });
+
   it("Step 11b: /complete behind the record-id guard, never touching task status", () => {
     const block = norm(stepBlock("11b"));
     expect(block).toContain('[ -n "$PR_RECORD_ID" ]');
