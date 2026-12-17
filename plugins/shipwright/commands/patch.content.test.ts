@@ -327,6 +327,12 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     expect(section).toMatch(/Do not call `GET \/prs\/:id\/review-passes`/);
     expect(section).toMatch(/post no rebuttal/);
     expect(section).not.toContain("originalText");
+    // the core rule: threads stay open, no 5a.7/5b, no ledger entry
+    expect(section).toMatch(/Leave the threads unresolved/);
+    expect(section).toContain("skip 5a.7 and 5b");
+    expect(section).toContain("record no ledger entry");
+    expect(section).not.toContain("resolve **all** unresolved");
+    expect(section).toMatch(/resolve the threads before retrying/);
     // patch instructions never fetch the review pass
     expect(corpus).not.toContain("/review-passes?");
     expect(corpus).not.toMatch(/curl[^\n]*review-passes/);

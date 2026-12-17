@@ -293,7 +293,8 @@ and take the `originalText` of each finding in the returned `passes[].findings[]
 `line`. Show them as the evidence bullet (`{file}:{line} — {originalText}`), for the human only. When no
 pass or no `originalText` is stored, say "no original text is stored for this commit". Never post the
 original text to the PR, a comment, a commit or a task. Tell the human to fix it directly or reply on the
-pull request, then retry.
+pull request, then resolve each withheld thread before retrying: patch matches any unresolved thread
+carrying the fixed text, so a retry with one still open blocks again.
 
 **`main_red:` blocks (patch).** Before retrying, tell the human to confirm the base branch is
 green again (the sha and failing jobs are named in `blockedReason`), then refresh CI — re-run

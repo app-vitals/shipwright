@@ -3232,6 +3232,7 @@ describe("isPatchPhaseBlockReason()", () => {
     "Superseded by #123",
     "external_ci: deploy-check - expired registry credential",
     "ci_flaky: build failed again after one rerun (retried once at abc123)",
+    "finding withheld for privacy — a person needs to look — escalated to HITL",
   ])("patch-phase reason %p is classified as patch-phase", (reason) => {
     expect(isPatchPhaseBlockReason(reason)).toBe(true);
   });

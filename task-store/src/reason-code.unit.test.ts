@@ -9,7 +9,7 @@ import {
 
 describe("deriveReasonCode", () => {
   it("has 20 pattern rows and 12 generic codes", () => {
-    expect(SEEDED_REASON_CODES.length).toBe(20);
+    expect(SEEDED_REASON_CODES.length).toBe(21);
     expect(Object.keys(GENERIC_REASON_CODES).length).toBe(12);
   });
 

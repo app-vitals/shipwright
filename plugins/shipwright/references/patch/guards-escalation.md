@@ -87,7 +87,9 @@ runs exactly as before.
 - **`{comment_body}`**: "A review finding on this pull request was withheld for privacy, so no automated
   fix is possible. A person needs to look at it."
 - **`{temp_file_slug}`**: `withheld` (temp file: `/tmp/shipwright-patch-withheld-{pr}.txt`)
-- **Hook step**: none. Leave the threads unresolved so the finding stays visible to the person.
+- **Hook step**: none. Leave the threads unresolved so the finding stays visible to the person. The
+  person resolves each withheld thread once it is handled; until then a retry matches it again and
+  blocks again, so `/shipwright:unblock` tells them to resolve the threads before retrying.
 
 Neither string may quote, summarize or hint at the original. After releasing the claim, print:
 

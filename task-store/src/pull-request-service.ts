@@ -239,6 +239,7 @@ const PATCH_PHASE_REASON_MARKERS = [
   "superseded",
   "second-round disagreement",
   "structurally unfixable",
+  "withheld for privacy",
   "review-finding fix blocked",
   "ci-fix blocked",
   "main_red:",

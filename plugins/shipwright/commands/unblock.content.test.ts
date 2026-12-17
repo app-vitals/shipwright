@@ -404,6 +404,14 @@ describe("unblock.md — withheld-finding blocks", () => {
     expect(block).toContain("no original text is stored");
   });
 
+  it("tells the human to resolve the withheld threads before retrying", () => {
+    const start = content.indexOf("**Withheld-finding blocks (patch).**");
+    const block = content
+      .slice(start, content.indexOf("**`main_red:`", start))
+      .replace(/\s+/g, " ");
+    expect(block).toContain("resolve each withheld thread before retrying");
+  });
+
   it("never posts the original text", () => {
     expect(content).toContain("Never post the\noriginal text");
   });
