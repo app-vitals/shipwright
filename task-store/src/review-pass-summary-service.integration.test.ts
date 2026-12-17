@@ -28,6 +28,8 @@ const ALL = { accountId: null, repos: null } as const;
 async function resetTables(prisma: PrismaClient): Promise<void> {
   await prisma.reviewFinding.deleteMany();
   await prisma.reviewerOutcome.deleteMany();
+  await prisma.pullRequestEvent.deleteMany();
+  await prisma.prFinding.deleteMany();
   await prisma.pullRequest.deleteMany();
 }
 

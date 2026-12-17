@@ -40,7 +40,8 @@ dependencies:
   - name: agent-platform
     version: "0.6.0"
     repository: https://app-vitals.github.io/agent
-  # Bitnami PostgreSQL subchart, pinned to the chart release shipping Postgres 18.x
+  # Bitnami PostgreSQL subchart, pulled from the app-vitals GHCR mirror (digest-preserving
+  # copy of docker.io/bitnamicharts/postgresql, see mirror/images.json), pinned to the chart release shipping Postgres 18.x
   # (appVersion 18.6.0). Every current chart release defaults image.tag to `latest`
   # (Bitnami's 2025 catalog change), and the `bitnamilegacy` mirror never received a
   # Postgres 18 build (frozen at 17.6.0) — so determinism here comes from pinning
@@ -48,7 +49,7 @@ dependencies:
   # "Bitnami registry risk" for the full explanation.
   - name: postgresql
     version: "18.12.30"
-    repository: oci://registry-1.docker.io/bitnamicharts
+    repository: oci://ghcr.io/app-vitals/mirror/bitnamicharts
     condition: postgresql.enabled
   # Optional bundled ingress controller subcharts (CNH-6.1). Both default off
   # (condition: <name>.enabled) — bring your own ingress controller unless you

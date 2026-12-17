@@ -48,7 +48,7 @@ dependencies:
     repository: https://app-vitals.github.io/agent
   - name: postgresql
     version: "18.12.4"
-    repository: oci://registry-1.docker.io/bitnamicharts
+    repository: oci://ghcr.io/app-vitals/mirror/bitnamicharts
     condition: postgresql.enabled
 EOY
   cat > "$dir/Chart.lock" <<EOY
@@ -57,7 +57,7 @@ dependencies:
   repository: https://app-vitals.github.io/agent
   version: ${lib_version}
 - name: postgresql
-  repository: oci://registry-1.docker.io/bitnamicharts
+  repository: oci://ghcr.io/app-vitals/mirror/bitnamicharts
   version: 18.12.4
 digest: sha256:abc
 generated: "2026-10-27T00:00:00Z"

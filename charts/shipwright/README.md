@@ -98,7 +98,7 @@ environment, set `postgresql.auth.existingSecret` to a pre-created Secret (or se
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `global.imageRegistry` | `""` | Override the registry for **all** images (chart + subcharts). Point at a mirror if Bitnami's default registry tags disappear. |
+| `global.imageRegistry` | `""` | Override the registry for **all** images (chart + subcharts). Point at a mirror if Bitnami's default registry tags disappear. Images that already name a registry host (the `ghcr.io/...` service and whisper defaults) are not re-prefixed; only bare repository names are. |
 | `global.imagePullSecrets` | `[]` | Global image pull secret names. |
 | `global.storageClass` | `""` | Global StorageClass for PVCs. |
 | `imagePullPolicy` | `IfNotPresent` | Default pull policy for shipwright service images. |
@@ -154,7 +154,7 @@ environment, set `postgresql.auth.existingSecret` to a pre-created Secret (or se
 | `agent.provisioning.anthropicFederation.adminFederation.serviceAccountId` | `""` | perAgent only: Anthropic service account ID the bootstrap rule is bound to. Required in perAgent mode. |
 | `agent.voice.enabled` | `false` | Master switch for agent voice (STT/TTS). Off = no Whisper pod/Service/Secret and no voice env (provisioned agents keep the 3 base vars). |
 | `agent.voice.provider` | `whisper` | STT provider: `whisper` (self-hosted ASR pod) \| `groq` (Groq cloud STT). TTS is Piper (self-hosted, in-image) unless `agent.voice.elevenlabs.apiKey` is set, in which case ElevenLabs is used instead for both providers. |
-| `agent.voice.whisper.image` | `onerahmet/openai-whisper-asr-webservice:v2.0.1` | Whisper ASR image (exposes `POST /asr`). Already pinned to a tested tag — do not float to `:latest`. |
+| `agent.voice.whisper.image` | `ghcr.io/app-vitals/mirror/onerahmet/openai-whisper-asr-webservice:v2.0.1@sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b` | Whisper ASR image (exposes `POST /asr`). Already pinned to a tested tag — do not float to `:latest`. |
 | `agent.voice.whisper.service.port` | `9000` | In-cluster Whisper Service port → `WHISPER_SERVICE_URL`. |
 | `agent.voice.whisper.model` | `""` | ASR model name → `ASR_MODEL` (e.g. `tiny`, `base`, `small`, `medium`, `large-v3`, `tiny.en`). Empty = no env var set, image default model is used. |
 | `agent.voice.whisper.resources` | `{}` | Whisper container resources (empty = no limits). |
@@ -194,8 +194,8 @@ In `perAgent` mode run `POST /agents/reconcile` after each upgrade. See
 | `admin.podLabels` / `taskStore.podLabels` / `chat.podLabels` | `{}` | Extra labels for the pod template (`spec.template.metadata.labels`) — purely additive. The chart's own `app.kubernetes.io/*` selector labels always win. See [Opting a workload into a label-selecting cluster policy](#opting-a-workload-into-a-label-selecting-cluster-policy) below. |
 | `admin.podDisruptionBudget` / `taskStore.podDisruptionBudget` / `chat.podDisruptionBudget` | `{enabled: false, minAvailable: 1}` | Optional PodDisruptionBudget for the workload. Off by default — purely additive. See below. |
 | `postgresql.enabled` | `true` | Deploy the bundled Bitnami PostgreSQL subchart. |
-| `postgresql.image.registry` | `docker.io` | PostgreSQL image registry (repoint to a mirror — see below). |
-| `postgresql.image.repository` | `bitnami/postgresql` | PostgreSQL image repository. |
+| `postgresql.image.registry` | `ghcr.io` | PostgreSQL image registry (repoint to a mirror — see below). |
+| `postgresql.image.repository` | `app-vitals/mirror/bitnami/postgresql` | PostgreSQL image repository. |
 | `postgresql.auth.database` | `shipwright_admin` | Default database created on first boot. |
 | `postgresql.auth.username` | `shipwright` | Default application user. |
 | `postgresql.auth.password` | `shipwright` | Default password — **change for any non-throwaway env**, or use `existingSecret`. |
@@ -339,7 +339,7 @@ Besides the [`agent-platform` library](#library-dependency-agent-platform), the 
 
 | Subchart | Version | Repository | Condition | Default |
 |---|---|---|---|---|
-| `postgresql` | `18.11.3` | `oci://registry-1.docker.io/bitnamicharts` | `postgresql.enabled` | **on** |
+| `postgresql` | `18.11.3` | `oci://ghcr.io/app-vitals/mirror/bitnamicharts` | `postgresql.enabled` | **on** |
 | `ingress-nginx` | `4.15.1` | `https://kubernetes.github.io/ingress-nginx` | `ingress-nginx.enabled` | off |
 | `traefik` | `41.3.0` | `https://traefik.github.io/charts` | `traefik.enabled` | off |
 | `cert-manager` | `v1.21.1` | `https://charts.jetstack.io` | `cert-manager.enabled` | off |
@@ -430,7 +430,7 @@ pinned to chart version **`18.11.3`** (PostgreSQL app `18.6.0`) via OCI:
 dependencies:
   - name: postgresql
     version: "18.11.3"
-    repository: oci://registry-1.docker.io/bitnamicharts
+    repository: oci://ghcr.io/app-vitals/mirror/bitnamicharts
     condition: postgresql.enabled
 ```
 
@@ -445,7 +445,8 @@ all.
 
 With no concrete public tag available for Postgres 18, this chart pins
 **`postgresql.image.digest`** instead of a tag — an immutable `sha256:...`
-reference to a specific `bitnami/postgresql:latest` build (currently
+reference to a specific `bitnami/postgresql:latest` build, mirrored by digest to
+`ghcr.io/app-vitals/mirror/bitnami/postgresql` (currently
 `18.6.0`). The subchart's image helper renders `repository@digest` instead of
 `repository:tag` whenever `digest` is set, so the render stays deterministic
 even though the tag it was captured from keeps moving:
@@ -453,8 +454,8 @@ even though the tag it was captured from keeps moving:
 ```yaml
 postgresql:
   image:
-    registry: docker.io
-    repository: bitnami/postgresql
+    registry: ghcr.io
+    repository: app-vitals/mirror/bitnami/postgresql
     digest: sha256:b69d1fca390fb131639e86e820f248acfc5d911339dc884796f8009260c598d7
 ```
 
@@ -469,6 +470,7 @@ effect when `digest` is unset:
 ```yaml
 postgresql:
   image:
+    registry: docker.io              # or your mirror's registry
     repository: bitnami/postgresql
     digest: ""
     tag: "18.6.0-debian-12-rN"   # whatever concrete tag your source provides
@@ -481,6 +483,18 @@ postgresql:
    ```yaml
    global:
      imageRegistry: <your-mirror-registry>
+   ```
+
+   The bundled PostgreSQL image defaults to the repository
+   `app-vitals/mirror/bitnami/postgresql`, so a registry override alone renders
+   `<your-mirror-registry>/app-vitals/mirror/bitnami/postgresql@sha256:…`. If
+   your mirror holds the image under its upstream path, also set the repository
+   (the same applies when you override `postgresql.image.registry`):
+
+   ```yaml
+   postgresql:
+     image:
+       repository: bitnami/postgresql   # or the path your mirror uses
    ```
 
 2. **Bring your own PostgreSQL** — disable the subchart entirely and point the

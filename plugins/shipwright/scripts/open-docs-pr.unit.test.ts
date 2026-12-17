@@ -243,6 +243,48 @@ describe("open-docs-pr", () => {
     expect(h.patches).toEqual([]);
   });
 
+  it("--worktree from a non-git cwd runs discovery against the worktree", async () => {
+    const h = harness({
+      notGit: true,
+      worktrees: wtList("/w/x", "docs/plan-s1"),
+      tops: { "/w/x": "/w/x" },
+    });
+    const r = await openDocsPr({ ...base, worktree: "/w/x" }, h.deps);
+    expect(r.url).toBe("https://github.com/o/r/pull/99");
+    expect(r.warnings).toEqual([]);
+    // no cwd-based discovery; fetch and worktree list target the worktree
+    expect(h.calls.some((c) => c.args[0] === "rev-parse")).toBe(false);
+    expect(ran(h.calls, "git", "-C", "/w/x", "fetch")).toBe(true);
+    expect(ran(h.calls, "git", "-C", "/w/x", "worktree", "list")).toBe(true);
+    // gh pr list resolves the repo from the worktree, not the process cwd
+    const prLists = h.calls.filter(
+      (c) => c.cmd === "gh" && c.args[0] === "pr" && c.args[1] === "list",
+    );
+    expect(prLists.length).toBeGreaterThan(0);
+    expect(prLists.every((c) => c.cwd === "/w/x")).toBe(true);
+  });
+
+  it("an invalid --worktree from a git cwd falls back to the cwd repo root", async () => {
+    const h = harness({ worktrees: wtList("/w/s", "docs/plan-s1") });
+    const r = await openDocsPr({ ...base, worktree: "/nope" }, h.deps);
+    expect(r.url).toBe("https://github.com/o/r/pull/99");
+    // the --worktree probe failed, so cwd discovery ran and won
+    expect(ran(h.calls, "git", "-C", "/nope", "rev-parse")).toBe(true);
+    expect(h.calls.some((c) => c.args[0] === "rev-parse")).toBe(true);
+    expect(ran(h.calls, "git", "-C", "/repo", "fetch")).toBe(true);
+    const prLists = h.calls.filter(
+      (c) => c.cmd === "gh" && c.args[0] === "pr" && c.args[1] === "list",
+    );
+    expect(prLists.every((c) => c.cwd === "/repo")).toBe(true);
+  });
+
+  it("an invalid --worktree from a non-git cwd still skips", async () => {
+    const h = harness({ notGit: true });
+    const r = await openDocsPr({ ...base, worktree: "/nope" }, h.deps);
+    expect(r.url).toBeNull();
+    expect(r.warnings[0]).toContain("not a git checkout");
+  });
+
   it("outside a git checkout it skips", async () => {
     const h = harness({ notGit: true });
     const r = await openDocsPr(base, h.deps);
