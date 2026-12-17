@@ -291,7 +291,8 @@ sent), so only second-miss blocks appear in this list.
 presenting: `GET $SHIPWRIGHT_TASK_STORE_URL/prs/{PR_RECORD_ID}/review-passes?commitSha={reviewed commit}`
 and take the `originalText` of each finding in the returned `passes[].findings[]`, with its `file` and
 `line`. Show them as the evidence bullet (`{file}:{line} — {originalText}`), for the human only. When no
-pass or no `originalText` is stored, say "no original text is stored for this commit". Never post the
+pass or no `originalText` is stored, say "no original text is stored for this commit". Agent tokens get
+`403` on this read by design; then say the original can only be read with a person's task-store token. Never post the
 original text to the PR, a comment, a commit or a task. Tell the human to fix it directly or reply on the
 pull request, then resolve each withheld thread before retrying: patch matches any unresolved thread
 carrying the fixed text, so a retry with one still open blocks again.
