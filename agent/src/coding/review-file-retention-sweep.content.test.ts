@@ -35,6 +35,7 @@ describe("review skill per-PR file names are covered by the retention sweep", ()
       "pr_{pr}.diff",
       "pr_{pr}_files.txt",
       "pr_{pr}_claude_md.md",
+      "pr_{pr}_siblings.txt",
     ]) {
       expect(names).toContain(n);
     }

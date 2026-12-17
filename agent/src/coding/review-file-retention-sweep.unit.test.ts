@@ -137,6 +137,7 @@ const PER_PR_NAMES = [
   "pr_7.diff",
   "pr_7_files.txt",
   "pr_7_claude_md.md",
+  "pr_7_siblings.txt",
 ];
 
 describe("reviewFilePrNumber", () => {

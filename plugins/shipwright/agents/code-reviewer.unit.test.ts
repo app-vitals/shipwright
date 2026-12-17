@@ -406,3 +406,16 @@ describe("code-reviewer.md — single blocking mechanism rule", () => {
     expect(reviewerContent).toContain("stops a task or PR from being dispatched");
   });
 });
+
+describe("code-reviewer sibling repo inputs (review-sibling-repos-3.1)", () => {
+  it("documents the optional siblingReposPath and repoVisibility inputs", () => {
+    expect(reviewerContent).toContain("(Optional) `siblingReposPath`");
+    expect(reviewerContent).toContain("(Optional) `repoVisibility`");
+  });
+
+  it("keeps findings about the PR, cites the listed commit and flags stale siblings", () => {
+    expect(reviewerContent).toContain("every finding must be about this PR");
+    expect(reviewerContent).toContain("cites its listed commit, unless `repoVisibility` withholds it");
+    expect(reviewerContent).toContain("relies on a `stale` sibling must say the sibling was stale");
+  });
+});

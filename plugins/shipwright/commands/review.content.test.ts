@@ -730,6 +730,7 @@ describe("review references — files exist and links resolve", () => {
     "multi-reviewer.md",
     "private-detail-check.md",
     "review-file-template.md",
+    "siblings.md",
     "step7-dispatch.md",
     "verdict-folding.md",
   ];
@@ -1184,5 +1185,96 @@ describe("review.md — private-detail check (Step 10.4)", () => {
       | undefined;
     expect(s?.mandatory).toBe(true);
     expect(s?.measurable).toBe(false);
+  });
+});
+
+describe("review.md — sibling repos for reviewers (review-sibling-repos-3.1)", () => {
+  const SIB_REF = join(REFERENCES_DIR, "siblings.md");
+  const ref = () => norm(readFileSync(SIB_REF, "utf-8"));
+
+  it("runs prepare-review-siblings.ts at the end of Step 5, after the claim heartbeat", () => {
+    const step5 = norm(stepBlock("5"));
+    expect(step5).toContain("prepare-review-siblings.ts");
+    expect(step5).toContain("siblings.md");
+    expect(step5.indexOf("/heartbeat")).toBeGreaterThan(-1);
+    expect(step5.indexOf("/heartbeat")).toBeLessThan(
+      step5.indexOf("prepare-review-siblings.ts"),
+    );
+    expect(spine.indexOf("prepare-review-siblings.ts")).toBeLessThan(
+      spine.indexOf("## Step 7:"),
+    );
+  });
+
+  it("is non-fatal: a failed script means an empty list and never skips the review", () => {
+    expect(norm(stepBlock("5"))).toContain("non-fatal; failure = empty list");
+    const r = ref();
+    expect(r).toContain("never skips, delays or fails the review");
+    expect(r).toContain("timeout 90 bun run");
+    expect(r).toContain("|| SIBLINGS_JSON=");
+  });
+
+  it("Step 7 passes both inputs to the reviewers and to the verifier", () => {
+    const step7 = norm(stepBlock("7"));
+    expect(step7).toContain("`repoVisibility`");
+    expect(step7).toContain("`siblingReposPath`");
+    expect(step7).toContain("unless `SIBLINGS_COUNT` is 0");
+    expect(step7).toMatch(/finding-verifier[^.]*passing it `siblingReposPath` and `repoVisibility`/);
+    expect(
+      norm(readFileSync(join(REFERENCES_DIR, "multi-reviewer.md"), "utf-8")),
+    ).toContain("`siblingReposPath` (when set) and `repoVisibility`");
+  });
+
+  it("omits siblingReposPath when there are no siblings but always passes repoVisibility", () => {
+    const r = ref();
+    expect(r).toContain("**Omitted** when `SIBLINGS_COUNT` is 0");
+    expect(r).toContain("`repoVisibility` — always passed");
+  });
+
+  it("maps the PR repo's visibility to repoVisibility, defaulting to public", () => {
+    const r = ref();
+    expect(r).toContain(
+      "PR_VIS=$(timeout 20 gh repo view {org}/{repo} --json visibility -q '.visibility' 2>/dev/null || echo \"\")",
+    );
+    expect(r).toContain("`PR_VIS` of `PRIVATE` or `INTERNAL` → `private`");
+    expect(r).toContain("anything else, including an empty lookup → `public` (the stricter side)");
+  });
+
+  it("states the four prompt rules", () => {
+    const r = ref();
+    expect(r).toContain("every finding must be about this pull request");
+    expect(r).toContain("cites the listed commit, unless the `repoVisibility` rule withholds it");
+    expect(r).toContain("relies on a `stale` sibling says the sibling was stale");
+    expect(r).toContain("which `repoVisibility` rule applies");
+  });
+
+  it("passes workspaceRoot to both the prepare and moved calls", () => {
+    const r = ref();
+    expect(r).toContain('mode: "prepare", pr: $pr, repo: $repo, workspaceRoot: $root');
+    expect(r).toContain('mode: "moved", pr: $pr, workspaceRoot: $root');
+    expect(r.match(/--arg root "\$WORKSPACE_ROOT"/g)?.length).toBe(2);
+  });
+
+  it("compares commits with the moved mode, records both and re-verifies", () => {
+    const r = ref();
+    expect(r).toContain('mode: "moved"');
+    expect(r).toContain("record both commits");
+    expect(r).toContain("re-check the findings that rely on that sibling");
+    expect(r).toContain("run it there only when something moved");
+    expect(r).toContain("the review is still posted");
+    expect(norm(stepBlock("7"))).toContain("moved check");
+  });
+
+  it("records stale/unavailable siblings in the review file and the posted body, naming the repo only when allowed", () => {
+    const r = ref();
+    expect(r).toContain("`## Sibling repos`");
+    expect(r).toContain("one sentence after the `Verdict:` label");
+    expect(r).toContain("Name the repo only when the `repoVisibility` rule allows it");
+    expect(norm(readFileSync(REVIEW_MD_PATH, "utf-8"))).toContain("stale/unavailable sentence");
+  });
+
+  it("is recorded in dropped-details.md", () => {
+    expect(
+      readFileSync(join(REFERENCES_DIR, "dropped-details.md"), "utf-8"),
+    ).toContain("siblings.md");
   });
 });
