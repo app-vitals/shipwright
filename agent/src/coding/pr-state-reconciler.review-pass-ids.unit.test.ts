@@ -39,12 +39,15 @@ function setup(opts: {
   listPassesError?: Error;
   listReviewsError?: Error;
   putError?: Error;
+  agentLogins?: Set<string>;
 }) {
   const puts: Array<[string, string, string]> = [];
   const listReviewCalls: Array<[string, number]> = [];
+  let listPassesCalls = 0;
   const reviewPassIds: ReviewPassIdDeps = {
-    agentLogins: new Set(["the-agent"]),
+    agentLogins: opts.agentLogins ?? new Set(["the-agent"]),
     listPasses: async () => {
+      listPassesCalls++;
       if (opts.listPassesError) throw opts.listPassesError;
       return opts.passes ?? [];
     },
@@ -59,7 +62,12 @@ function setup(opts: {
     },
   };
   const deps = { reviewPassIds } as unknown as PrStateReconcilerDeps;
-  return { deps, puts, listReviewCalls };
+  return {
+    deps,
+    puts,
+    listReviewCalls,
+    listPassesCalls: () => listPassesCalls,
+  };
 }
 
 describe("deriveReviewPassIds", () => {
@@ -152,6 +160,18 @@ describe("deriveReviewPassIds", () => {
     });
     await deriveReviewPassIds(h.deps, record);
     expect(h.puts).toEqual([["pr-1", `commit:${SHA}`, "901"]]);
+  });
+
+  test("no agent logins configured -> no task-store or GitHub calls", async () => {
+    const h = setup({
+      agentLogins: new Set(),
+      passes: [{ passKey: `commit:${SHA}` }],
+      reviews: [review(900, "the-agent", SHA)],
+    });
+    await deriveReviewPassIds(h.deps, record);
+    expect(h.listPassesCalls()).toBe(0);
+    expect(h.listReviewCalls).toEqual([]);
+    expect(h.puts).toEqual([]);
   });
 
   test("deps absent -> no-op", async () => {

@@ -965,7 +965,9 @@ export async function deriveReviewPassIds(
   record: PrStateRecord,
 ): Promise<void> {
   const rp = deps.reviewPassIds;
-  if (!rp) return;
+  // No agent logins configured (the default): nothing can ever match, so skip
+  // the task-store and GitHub calls entirely.
+  if (!rp || rp.agentLogins.size === 0) return;
   try {
     const passes = await rp.listPasses(record.id);
     const pending = passes.filter(
