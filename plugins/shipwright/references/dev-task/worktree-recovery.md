@@ -22,3 +22,24 @@ green CI (Actions API on the head SHA).
 - Present on remote with a merged PR (stale bundle branch): `git push origin --delete {branch}`, then fresh start.
 - Present with an open PR or none (bundled task): `fetch origin`, then `worktree add {path} origin/{branch} --track -b {branch}`.
 - Worktree already on disk: `worktree remove --force` first, then add.
+
+## Loading the plan
+Only when the task has a `session` and `task.source` is a `planning/{session}/*.md` path (e.g.
+`planning/{session}/PLAN.md`). Tasks with no session or another `source` (e.g. `docs-freshness`) have
+no plan: skip this section entirely, never block them.
+
+The plan usually lives only on an unmerged docs branch of the session's home repo, so look in this order:
+1. **Worktree:** read `{worktree}/{source}`.
+2. **Docs branch:** if missing, resolve the home repo from `GET /sessions/{session}` (`homeRepo`). Use its
+   clone at `${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{home-repo-slug}`; if absent, clone it there
+   (`git clone https://github.com/{homeRepo}.git`). In that clone run `git fetch origin` and list the
+   docs branches with `git ls-remote --heads origin 'docs/plan-{session}' 'docs/plan-{session}-*'`.
+   `open-docs-pr.ts` moves to `docs/plan-{session}-2`, `-3`, ... once an earlier docs PR has merged
+   or closed, so try the highest suffix first, then down to `docs/plan-{session}`, running
+   `git show origin/{docs-branch}:{source}` on each until one has the file.
+   **Cross-repo tasks:** when `task.repo` is not the home repo, the task's own repo has no docs branch;
+   read the plan from the home repo's clone, never from the task repo.
+3. **Neither:** PATCH `{"status":"blocked","blockedReason":"plan_source_not_found: {source} is on neither main nor any origin/docs/plan-{session}[-N] branch"}`, release the claim, and stop. Do not improvise another route.
+
+Never read the plan through `GET /documents/{id}` (including `planDocumentId`): the task-store credential
+route policy rejects it with 403. Only `GET /documents` and `PATCH /documents/*` are allowed.
