@@ -144,7 +144,7 @@ describe("check-review-disclosure CLI", () => {
     expect(out.status).toBe("fallback");
     expect(out.reason).toBe("timeout");
     expect(out.review.body).toBe(
-      `Verdict: COMMENT — s\n1 finding replaced.\n${FIXED_TEXT}\n${ROSTER}`,
+      `Verdict: COMMENT\n1 finding replaced.\n${FIXED_TEXT}\n${ROSTER}`,
     );
     expect(out.review.comments[0]).toMatchObject({
       path: "src/a.ts",

@@ -812,7 +812,7 @@ describe("review references — files exist and links resolve", () => {
     expect(norm(refs["multi-reviewer.md"])).toContain("Held outside `enforce`");
   });
 
-  it("holds findings on a scan hit or failure in report-private, keeps the fallback summary in enforce (review-siblings-safe-rollout-2.6)", () => {
+  it("holds findings on a scan hit or failure in report-private, fallback keeps only the Verdict label (review-siblings-safe-rollout-2.6)", () => {
     const spine = norm(readFileSync(REVIEW_MD_PATH, "utf-8"));
     const step = norm(stepBlock("10.4"));
     expect(step).toContain("(mode `report-private` only)");
@@ -825,6 +825,7 @@ describe("review references — files exist and links resolve", () => {
     expect(pd).toContain("No placeholder sentence is ever written");
     expect(pd).toContain("never blocks the PR");
     expect(pd).toContain("`N findings replaced.`");
+    expect(pd).toContain("The fallback body keeps only the `Verdict:` label (never the summary");
     expect(pd).toContain("`privateScanDurationMs`");
     expect(norm(refs["siblings.md"])).toContain("Scan hit or failure in `report-private`");
   });

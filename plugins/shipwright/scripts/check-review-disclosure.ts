@@ -34,12 +34,6 @@ import {
 
 /**
  * Replacement text for a rewritten finding. patch recognises it by this constant.
- *
- * Known leak risk: `fallbackReview` (scan timed out or errored, `enforce` and
- * every mode but `report-private`) keeps the whole `Verdict:` line, summary
- * included, by design (task review-siblings-safe-rollout-2.6). That summary was
- * never scanned, so it can name private details. `holdReview` cuts to the label
- * instead.
  */
 export const FIXED_TEXT =
   "This change does not match code in another repository. Details are in the private review record.";
@@ -450,15 +444,19 @@ function holdHits(review: ReviewJson, plan: Plan, hits: Set<number>): Outcome {
 const countOf = (n: number) => `${n} finding${n === 1 ? "" : "s"}`;
 
 /**
- * Last resort: every finding becomes the fixed text; body = the verdict line
- * (label and summary) + a findings count + fixed text + roster.
- * The summary is kept unscanned on purpose; see the leak note on `FIXED_TEXT`.
+ * Last resort: every finding becomes the fixed text; body = the `Verdict:`
+ * label only + a findings count + fixed text + roster. The verdict summary is
+ * dropped, as in `holdReview`: the scan failed, so it was never checked and
+ * could name private details.
  */
 export function fallbackReview(review: ReviewJson): Outcome {
   const rewritten: Rewritten[] = [];
   const lines = review.body.split("\n");
   const flags = protectedLines(review.body);
-  const head = lines.filter((l) => VERDICT_LINE_RE.test(l));
+  const head = lines.flatMap((l) => {
+    const m = VERDICT_LINE_RE.exec(l);
+    return m ? [m[1]] : [];
+  });
   const tail = lines.filter((_, i) => flags[i]);
   const count = review.comments?.length ?? 0;
   const body = [

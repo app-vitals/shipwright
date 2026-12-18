@@ -344,7 +344,7 @@ describe("checkReviewDisclosure", () => {
     expect(calls).toBe(2);
     expect(res.status).toBe("fallback");
     expect(res.review.body).toBe(
-      `Verdict: COMMENT — s\n2 findings replaced.\n${FIXED_TEXT}\n${ROSTER}`,
+      `Verdict: COMMENT\n2 findings replaced.\n${FIXED_TEXT}\n${ROSTER}`,
     );
     expect(res.review.comments?.map((c) => c.body)).toEqual([
       `${FIXED_TEXT}\n\nReported by: r`,
@@ -352,6 +352,30 @@ describe("checkReviewDisclosure", () => {
     ]);
     expect(res.review.comments?.map((c) => c.line)).toEqual([2, 9]);
     expect(res.rewritten).toHaveLength(3);
+  });
+
+  it.each([
+    "enforce",
+    "report",
+    undefined,
+  ] as const)("a scan failure in mode %p keeps only the Verdict label, never the unscanned summary", async (mode) => {
+    const res = await checkReviewDisclosure(
+      {
+        review: review(
+          `Verdict: COMMENT — touches hiddenvault internals\n${SECRET_LINE}\n${ROSTER}`,
+        ),
+        repo: PR,
+        workspaceRoot: root,
+        ...(mode ? { mode } : {}),
+      },
+      { ...deps(), timeoutMs: -1 },
+    );
+    expect(res.status).toBe("fallback");
+    expect(res.reason).toBe("timeout");
+    expect(res.review.body).toBe(
+      `Verdict: COMMENT\n0 findings replaced.\n${FIXED_TEXT}\n${ROSTER}`,
+    );
+    expect(res.review.body).not.toContain("hiddenvault");
   });
 
   it("falls back on timeout", async () => {
@@ -375,7 +399,7 @@ describe("fallbackReview", () => {
     );
   });
 
-  it("keeps the Verdict line's summary and counts the inline findings", () => {
+  it("keeps only the Verdict label (drops the unscanned summary) and counts the inline findings", () => {
     const rv = review(`Verdict: COMMENT — two small issues\nx\n${ROSTER}`);
     rv.comments = [
       { path: "a.ts", line: 1, body: "one" },
@@ -383,8 +407,9 @@ describe("fallbackReview", () => {
     ];
     const r = fallbackReview(rv);
     expect(r.review.body).toBe(
-      `Verdict: COMMENT — two small issues\n2 findings replaced.\n${FIXED_TEXT}\n${ROSTER}`,
+      `Verdict: COMMENT\n2 findings replaced.\n${FIXED_TEXT}\n${ROSTER}`,
     );
+    expect(r.review.body).not.toContain("two small issues");
   });
 });
 
