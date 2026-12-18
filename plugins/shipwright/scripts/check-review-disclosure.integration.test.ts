@@ -182,6 +182,27 @@ describe("check-review-disclosure CLI", () => {
     expect(run(input(body)).out.reason).toBe("hit");
   });
 
+  it("a clone that is not a git repository gives fallback with reason error", () => {
+    // Only .git/config, so the clone is discovered but `git grep` cannot run there.
+    const dir = join(root, "repos", "plaindir");
+    mkdirSync(join(dir, ".git"), { recursive: true });
+    writeFileSync(
+      join(dir, ".git", "config"),
+      `[remote "origin"]\n\turl = https://github.com/acme/plaindir.git\n`,
+    );
+    const copied =
+      "export function reconcileHiddenBalances(accountRef: string) { return accountRef; }";
+    mkdirSync(join(dir, "lib"), { recursive: true });
+    writeFileSync(join(dir, "lib", "hidden.ts"), `${copied}\n`);
+    const body = `Verdict: COMMENT — s\n${copied}\n${ROSTER}`;
+    const { exitCode, out } = run(input(body), {
+      GIT_CEILING_DIRECTORIES: join(root, "repos"),
+    });
+    expect(exitCode).toBe(0);
+    expect(out.status).toBe("fallback");
+    expect(out.reason).toBe("error");
+  });
+
   it("exits 0 on unusable input", () => {
     const r = Bun.spawnSync(["bun", "run", SCRIPT, "not json"], {
       stdout: "pipe",
