@@ -77,17 +77,23 @@ No consumer is renamed or removed.
 
 ### Dependency Map
 
+Generated from the Tasks table above; the task store holds the same edges. Each line lists what a task needs and what it unblocks.
+
 ```
-[START]
-  ├─ 1.1 ──────────────┬─ 2.5 ─┐
-  ├─ 1.2 ─┬─ 1.3 ─ 1.4 ┤       ├─ 2.6 ─┐
-  │       └─ 2.1 ──────┘       │       ├─ 5.1 (also needs 1.4)
-  ├─ 2.2 ─┬─ 2.3 ──────────────┘       │
-  │       └────────────────────────────┘
-  ├─ 2.4 ─────────────────────────────── (feeds 2.6)
-  ├─ 1.1 ─ 2.7
-  ├─ 3.1
-  └─ 4.1
+1.1  needs: nothing                unblocks: 2.5, 2.7
+1.2  needs: nothing                unblocks: 1.3, 2.1, 2.5, 2.6
+1.3  needs: 1.2                    unblocks: 1.4
+1.4  needs: 1.3                    unblocks: 5.1
+2.1  needs: 1.2                    unblocks: 2.5
+2.2  needs: nothing                unblocks: 2.3, 2.5, 2.6
+2.3  needs: 2.2                    unblocks: 2.6
+2.4  needs: nothing                unblocks: 2.6
+2.5  needs: 1.1, 1.2, 2.1, 2.2     unblocks: 2.6
+2.6  needs: 1.2, 2.2, 2.3, 2.4, 2.5 unblocks: 5.1
+2.7  needs: 1.1                    unblocks: nothing
+3.1  needs: nothing                unblocks: nothing
+4.1  needs: nothing                unblocks: nothing
+5.1  needs: 1.4, 2.6               unblocks: nothing
 ```
 
 2.2 and 2.3 are first in the queue (high priority): once both ship and the reviewing agents run the new plugin, the default mode
