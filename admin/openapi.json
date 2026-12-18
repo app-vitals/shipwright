@@ -1301,7 +1301,8 @@
                     "cron",
                     "marketplace",
                     "setting",
-                    "phaseMethodology"
+                    "phaseMethodology",
+                    "repo"
                   ]
                 },
                 "key": {
@@ -1315,7 +1316,8 @@
                     "denylisted_env_key",
                     "marketplace_conflict",
                     "phase_methodology_conflict",
-                    "image_deleted"
+                    "image_deleted",
+                    "services_not_allowed"
                   ]
                 }
               },
@@ -1362,7 +1364,8 @@
               "cron",
               "marketplace",
               "setting",
-              "phaseMethodology"
+              "phaseMethodology",
+              "repo"
             ]
           },
           "key": {
@@ -6331,7 +6334,8 @@
           "cron",
           "marketplace",
           "setting",
-          "phaseMethodology"
+          "phaseMethodology",
+          "repo"
         ]
       },
       "PutTemplateBody": {
