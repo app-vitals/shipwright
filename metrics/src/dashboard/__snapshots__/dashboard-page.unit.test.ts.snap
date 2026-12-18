@@ -1894,6 +1894,22 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs Quality tab snap
               <tbody id="plan-complexity-tbody"></tbody>
             </table>
           </div>
+          <h3 class="panel-title">By starting point</h3>
+          <div class="features-table-wrapper">
+            <table class="features-table" id="plan-entry-point-table">
+              <thead>
+              <tr>
+                <th>Starting point</th>
+                <th>Tasks<span class="info-icon" data-tooltip="Tasks in the selected period, including tasks with no final verdict" tabindex="0" aria-label="Tasks in the selected period, including tasks with no final verdict">i</span></th>
+                <th>Commits<span class="info-icon" data-tooltip="Tasks whose commits part was perfect, out of tasks with a known commits verdict" tabindex="0" aria-label="Tasks whose commits part was perfect, out of tasks with a known commits verdict">i</span></th>
+                <th>CI<span class="info-icon" data-tooltip="Tasks whose CI part was perfect, out of tasks with a known CI verdict" tabindex="0" aria-label="Tasks whose CI part was perfect, out of tasks with a known CI verdict">i</span></th>
+                <th>Review<span class="info-icon" data-tooltip="Tasks whose review part was perfect, out of tasks with a known review verdict" tabindex="0" aria-label="Tasks whose review part was perfect, out of tasks with a known review verdict">i</span></th>
+                <th>Overall<span class="info-icon" data-tooltip="Tasks whose PR was perfect overall, out of tasks with a final verdict" tabindex="0" aria-label="Tasks whose PR was perfect overall, out of tasks with a final verdict">i</span></th>
+              </tr>
+            </thead>
+              <tbody id="plan-entry-point-tbody"></tbody>
+            </table>
+          </div>
           <h3 class="panel-title">By planned model</h3>
           <div class="features-table-wrapper">
             <table class="features-table" id="plan-model-table">

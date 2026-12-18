@@ -25,6 +25,7 @@ import {
 import { type Clock, SystemClock } from "../lib/clock.ts";
 import { CoalescingCache } from "../lib/coalescing-cache.ts";
 import type { CsvCell } from "../lib/csv.ts";
+import { deriveEntryPoint, type EntryPoint } from "../lib/entry-point.ts";
 import { aggregatePerfectPrs, qualityPrAnchor } from "../lib/perfect-pr.ts";
 import { aggregateSiblingUsefulness } from "../lib/sibling-usefulness.ts";
 import { computeStageNumbers } from "../lib/stage-metrics.ts";
@@ -67,7 +68,12 @@ import type {
   SystemCronMetricsRow,
   TrendsGroupBy,
 } from "../metrics-provider.ts";
-import { groupOutcomes, listPlans, verdictIndex } from "./plan-grouping.ts";
+import {
+  groupOutcomes,
+  listPlans,
+  taskEntryPoints,
+  verdictIndex,
+} from "./plan-grouping.ts";
 import {
   accountScope,
   deriveSubset,
@@ -639,12 +645,20 @@ export class TaskStoreProvider implements MetricsProvider {
     from: string;
     to: string;
   }): AsyncGenerator<CsvCell[]> {
-    const linked = new Map<string, { ids: string[]; ciFix: number | null }>();
+    const linked = new Map<
+      string,
+      { ids: string[]; ciFix: number | null; entryPoint: EntryPoint }
+    >();
     for await (const page of this.taskStore.exportTaskPages(this.scope())) {
       for (const t of page) {
         if (!t.repo || t.pr == null) continue;
         const key = `${t.repo}#${t.pr}`;
-        const entry = linked.get(key) ?? { ids: [], ciFix: null };
+        // First task read wins the PR's starting point.
+        const entry = linked.get(key) ?? {
+          ids: [],
+          ciFix: null,
+          entryPoint: deriveEntryPoint(t),
+        };
         entry.ids.push(t.id);
         if (t.ciFixAttempts != null) {
           entry.ciFix = (entry.ciFix ?? 0) + t.ciFixAttempts;
@@ -679,6 +693,7 @@ export class TaskStoreProvider implements MetricsProvider {
           p.verdictOutcome,
           p.verdictMissedParts?.join(";"),
           l?.ids.join(";"),
+          l?.entryPoint ?? "unknown",
         ];
       }
     }
@@ -705,8 +720,18 @@ export class TaskStoreProvider implements MetricsProvider {
         }
       }
     }
+    // A PR's starting point is its first task's, and that task is read before
+    // any later one, so a single streaming pass is enough.
+    const prEntry = new Map<string, EntryPoint>();
     for await (const page of this.taskStore.exportTaskPages(this.scope())) {
       for (const t of page) {
+        let entryPoint = deriveEntryPoint(t);
+        if (t.repo && t.pr != null) {
+          const key = `${t.repo}#${t.pr}`;
+          const first = prEntry.get(key);
+          if (first) entryPoint = first;
+          else prEntry.set(key, entryPoint);
+        }
         if (this.repo && t.repo !== this.repo) continue;
         if (!inWindow(taskAnchor(t as TaskRecord), win)) continue;
         yield [
@@ -721,6 +746,7 @@ export class TaskStoreProvider implements MetricsProvider {
           t.repo && t.pr != null
             ? outcomes.get(`${t.repo}#${t.pr}`)
             : undefined,
+          entryPoint,
         ];
       }
     }
@@ -1177,6 +1203,7 @@ export class TaskStoreProvider implements MetricsProvider {
       ),
     ]);
     const index = verdictIndex(prs);
+    const entryPoints = taskEntryPoints(tasks);
     // One summary request per listed plan, in parallel (plans are few). A
     // plan whose request fails keeps a null share; the others still show.
     const plans = listPlans(tasks, documents, index);
@@ -1192,6 +1219,11 @@ export class TaskStoreProvider implements MetricsProvider {
       to: win.to,
       byComplexity: groupOutcomes(tasks, index, (t) =>
         t.complexity == null ? null : String(t.complexity),
+      ),
+      byEntryPoint: groupOutcomes(
+        tasks,
+        index,
+        (t) => entryPoints.get(t) ?? "unknown",
       ),
       byModel: groupOutcomes(tasks, index, (t) => t.model ?? null),
       plans: plans.map((p, i) => ({ ...p, editedAfterPlanning: shares[i] })),

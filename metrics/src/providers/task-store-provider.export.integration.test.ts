@@ -303,11 +303,139 @@ describe("TaskStoreProvider.exportRows quality/perfect-pr", () => {
     expect(by("tasks")).toBe("T-2;T-2b");
   });
 
+  test("entry_point comes from the PR's first task: plan and spec reads prd, plan alone plan-session, no origin unknown", async () => {
+    const prs = [qpr(1), qpr(2), qpr(3), qpr(4)];
+    const tasks = [
+      {
+        id: "T-1",
+        repo: "org/shared",
+        pr: 1,
+        accountId: ACC_A,
+        planDocumentId: "plan-1",
+        specDocumentId: "spec-1",
+      },
+      // second task on PR 1 does not change the answer: first task wins
+      {
+        id: "T-1b",
+        repo: "org/shared",
+        pr: 1,
+        accountId: ACC_A,
+        originKind: "cron",
+      },
+      {
+        id: "T-2",
+        repo: "org/shared",
+        pr: 2,
+        accountId: ACC_A,
+        planDocumentId: "plan-1",
+      },
+      { id: "T-3", repo: "org/shared", pr: 3, accountId: ACC_A },
+      {
+        id: "T-4",
+        repo: "org/shared",
+        pr: 4,
+        accountId: ACC_A,
+        originKind: "skill",
+      },
+    ];
+    const counting = new CallCountingTaskStoreClient(
+      new RecordedTaskStoreClient(
+        tasks as never,
+        prs as never,
+        [],
+        [],
+        [],
+        undefined,
+        true,
+        undefined,
+        [],
+        2,
+      ),
+    );
+    const provider = new TaskStoreProvider(
+      counting,
+      admin,
+      FixedClock(ANCHOR),
+      undefined,
+      60_000,
+    );
+    const rows = await collect(
+      provider.exportRows("quality/perfect-pr", "30d", ACC_A),
+    );
+    const col =
+      QUALITY_EXPORT_COLUMNS["quality/perfect-pr"].indexOf("entry_point");
+    expect(col).toBeGreaterThan(-1);
+    const byPr = Object.fromEntries(rows.map((r) => [r[1], r[col]]));
+    expect(byPr).toEqual({
+      1: "prd",
+      2: "plan-session",
+      3: "unknown",
+      4: "skill",
+    });
+  });
+
   test("reads bypass the cache: a repeat export re-reads the store", async () => {
     const { provider, counting } = buildQuality(2);
     await collect(provider.exportRows("quality/perfect-pr", "30d", ACC_A));
     await collect(provider.exportRows("quality/perfect-pr", "30d", ACC_A));
     expect(counting.count("exportPrPages")).toBe(2);
+  });
+});
+
+// ─── Quality export: back to the plan ───────────────────────────────────────
+
+describe("TaskStoreProvider.exportRows quality/plan", () => {
+  test("every task on a PR takes the starting point of the PR's first task", async () => {
+    const at = { createdAt: "2026-06-08T00:00:00.000Z" };
+    const tasks = [
+      {
+        id: "P-1",
+        repo: "org/shared",
+        pr: 1,
+        accountId: ACC_A,
+        planDocumentId: "plan-1",
+        specDocumentId: "spec-1",
+        ...at,
+      },
+      // a cron task on the same PR reads prd too, not its own "cron"
+      {
+        id: "P-1b",
+        repo: "org/shared",
+        pr: 1,
+        accountId: ACC_A,
+        originKind: "cron",
+        ...at,
+      },
+    ];
+    const provider = new TaskStoreProvider(
+      new RecordedTaskStoreClient(
+        tasks as never,
+        [qpr(1)] as never,
+        [],
+        [],
+        [],
+        undefined,
+        true,
+        undefined,
+        [],
+        1,
+      ),
+      admin,
+      FixedClock(ANCHOR),
+      undefined,
+      60_000,
+    );
+    const rows = await collect(
+      provider.exportRows("quality/plan", "30d", ACC_A),
+    );
+    const cols = QUALITY_EXPORT_COLUMNS["quality/plan"];
+    const id = cols.indexOf("id");
+    const entry = cols.indexOf("entry_point");
+    expect(entry).toBeGreaterThan(-1);
+    expect(Object.fromEntries(rows.map((r) => [r[id], r[entry]]))).toEqual({
+      "P-1": "prd",
+      "P-1b": "prd",
+    });
   });
 });
 

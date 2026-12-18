@@ -1379,7 +1379,9 @@ describe("renderDashboardPage — back to the plan", () => {
     for (const id of [
       "plan-complexity-table",
       "plan-model-table",
+      "plan-entry-point-table",
       "plan-plans-table",
+      "plan-entry-point-tbody",
       "plan-complexity-tbody",
       "plan-model-tbody",
       "plan-plans-tbody",
@@ -1388,6 +1390,7 @@ describe("renderDashboardPage — back to the plan", () => {
     }
     expect(section).toContain("By planned complexity");
     expect(section).toContain("By planned model");
+    expect(section).toContain("By starting point");
     expect(section).toContain("Plans that miss most");
   });
 
