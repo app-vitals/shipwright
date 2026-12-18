@@ -520,6 +520,30 @@ describe("holdReview (report-private)", () => {
     ]);
   });
 
+  it("a scan hit in report-private drops a flagged body sentence and holds it", async () => {
+    const res = await checkReviewDisclosure(
+      {
+        review: review(
+          `Verdict: COMMENT — summary\nFirst is fine. Uses lib/hidden/engine.ts oddly.\n${ROSTER}`,
+        ),
+        repo: PR,
+        workspaceRoot: root,
+        diff: "",
+        mode: "report-private",
+      },
+      deps(),
+    );
+    expect(res.status).toBe("held");
+    expect(res.reason).toBe("hit");
+    expect(res.review.body).not.toContain("lib/hidden/engine.ts");
+    expect(res.review.body).toContain("First is fine.");
+    expect(JSON.stringify(res.review)).not.toContain(FIXED_TEXT);
+    expect(res.held).toEqual([{ path: null, line: null }]);
+    expect(res.rewritten).toEqual([
+      { kind: "body", original: "Uses lib/hidden/engine.ts oddly." },
+    ]);
+  });
+
   it("a scan hit adds to Step 8's held sentence", async () => {
     const res = await checkReviewDisclosure(
       {

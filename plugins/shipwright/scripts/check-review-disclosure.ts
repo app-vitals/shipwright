@@ -32,7 +32,15 @@ import {
   type RepoLookup,
 } from "./review-visibility";
 
-/** Replacement text for a rewritten finding. patch recognises it by this constant. */
+/**
+ * Replacement text for a rewritten finding. patch recognises it by this constant.
+ *
+ * Known leak risk: `fallbackReview` (scan timed out or errored, `enforce` and
+ * every mode but `report-private`) keeps the whole `Verdict:` line, summary
+ * included, by design (task review-siblings-safe-rollout-2.6). That summary was
+ * never scanned, so it can name private details. `holdReview` cuts to the label
+ * instead.
+ */
 export const FIXED_TEXT =
   "This change does not match code in another repository. Details are in the private review record.";
 
@@ -444,6 +452,7 @@ const countOf = (n: number) => `${n} finding${n === 1 ? "" : "s"}`;
 /**
  * Last resort: every finding becomes the fixed text; body = the verdict line
  * (label and summary) + a findings count + fixed text + roster.
+ * The summary is kept unscanned on purpose; see the leak note on `FIXED_TEXT`.
  */
 export function fallbackReview(review: ReviewJson): Outcome {
   const rewritten: Rewritten[] = [];
