@@ -541,4 +541,32 @@ describe("buildReviewPassPayload scan record (review-siblings-safe-rollout-2.6)"
     expect(row).not.toHaveProperty("category");
     expect(row).not.toHaveProperty("confidence");
   });
+
+  it("truncates an over-long category to 100 chars and rounds a fractional confidence", () => {
+    const row = buildReviewPassPayload(
+      base({
+        findings: [finding({ category: "x".repeat(150), confidence: 87.6 })],
+      }),
+    ).findings[0];
+    expect(row?.category).toHaveLength(100);
+    expect(row?.category).toBe("x".repeat(100));
+    expect(row?.confidence).toBe(88);
+  });
+
+  it("keeps the 0 and 100 confidence bounds", () => {
+    const at = (confidence: number) =>
+      buildReviewPassPayload(base({ findings: [finding({ confidence })] }))
+        .findings[0]?.confidence;
+    expect(at(0)).toBe(0);
+    expect(at(100)).toBe(100);
+  });
+
+  it("omits a negative or above-100 confidence", () => {
+    for (const confidence of [-1, 100.4]) {
+      const row = buildReviewPassPayload(
+        base({ findings: [finding({ confidence })] }),
+      ).findings[0];
+      expect(row).not.toHaveProperty("confidence");
+    }
+  });
 });
