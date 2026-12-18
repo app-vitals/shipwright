@@ -30,6 +30,8 @@ export type PassFinding = {
   originalText?: string | null;
   /** Sibling repos (`org/repo`) the finding relied on; omitted when none. */
   siblingsRelied?: string[];
+  /** Held as advisory (sibling-based finding outside `enforce`): never posted. */
+  advisory?: boolean;
 };
 
 /** One entry of `check-review-disclosure.ts`'s `rewritten[]`. */
@@ -99,6 +101,8 @@ type FindingRow = {
   originalText?: string;
   /** Present only when the finding relied on at least one sibling. */
   siblingsRelied?: string[];
+  /** Present (true) only for a held sibling-based finding. */
+  advisory?: true;
 };
 
 export type PassPayload = {
@@ -180,8 +184,12 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
       : f.substantiated === false
         ? "dropped"
         : "verified";
+    const advisory = f.advisory === true;
     const posted =
-      input.staged !== true && f.posted && verification !== "dropped";
+      input.staged !== true &&
+      !advisory &&
+      f.posted &&
+      verification !== "dropped";
     let commentId: string | null = null;
     if (posted && f.file != null && f.line != null) {
       const at = unusedComments.findIndex(
@@ -204,6 +212,7 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
       commentId,
       ...(originalText != null ? { originalText } : {}),
       ...(relied.length > 0 ? { siblingsRelied: relied } : {}),
+      ...(advisory ? { advisory: true as const } : {}),
     };
   });
 

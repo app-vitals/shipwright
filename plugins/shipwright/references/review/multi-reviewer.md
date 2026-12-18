@@ -51,6 +51,7 @@ merge. Merge BEFORE applying any policy threshold.
   `siblingRepos` of every member of the group (deduplicated, first-seen order), not only the winning member's. Like
   `sources`, it is not added to the finding object. Also keep, keyed by reviewer type, the union of each reviewer's
   `siblingsOpened` (a `siblingsOpened` side map; reviewers that omit it contribute nothing).
+- **Held outside `enforce`.** A merged finding whose `siblingRepos` union is non-empty is held as advisory in `report` and `report-private` (Step 8, siblings.md): it still goes into the pass payload with `advisory: true`, `posted: false` and its `siblingsRelied`.
 - **Non-duplicates** pass through unchanged, with `agreement` = 1 and `sources` = the one reviewer that reported it.
 - **`priorFindingsStatus[]`.** Merge conservatively, per `ref`: `resolved: true` only if EVERY surviving reviewer that
   returned an entry for that `ref` attested `resolved: true`; if any said `false`, the merged entry is `resolved: false`
