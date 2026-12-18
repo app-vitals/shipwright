@@ -2381,8 +2381,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Append a review/patch finding to a PR — source:'patch' may only submit disposition:'rejected'
-     * @description Appends a `PrFinding` row: `{ ref, disposition, source, evidence, at?, agentId? }`, where `disposition` is one of `resolved`, `superseded`, `rejected`, and `source` is one of `review`, `patch`. Server-enforced authority rule: `source:"patch"` may only submit `disposition:"rejected"` (patch cannot unilaterally resolve or supersede a finding it didn't originate) — any other combination returns `400`. `source:"review"` may submit any disposition. Returns `201` with the created finding.
+     * Append a review/patch finding to a PR — source:'patch' may only submit disposition:'rejected' or 'resolved'
+     * @description Appends a `PrFinding` row: `{ ref, disposition, source, evidence, at?, agentId? }`, where `disposition` is one of `resolved`, `superseded`, `rejected`, and `source` is one of `review`, `patch`. Server-enforced authority rule: `source:"patch"` may only submit `disposition:"rejected"` or `disposition:"resolved"` — `superseded` returns `400`. A patch `resolved` entry is fixed-thread evidence (the fixing commit sha) and never settles a finding: only a `source:"review"` `resolved`/`superseded` entry does. `source:"review"` may submit any disposition. Returns `201` with the created finding.
      */
     post: {
       parameters: {
@@ -6881,7 +6881,7 @@ export interface components {
        */
       ref: string;
       /**
-       * @description Triage outcome. source:'patch' may only submit 'rejected' — server-enforced (400 otherwise); source:'review' may submit any value.
+       * @description Triage outcome. source:'patch' may only submit 'rejected' or 'resolved' (fixed-thread evidence; never settles a finding) — server-enforced (400 on 'superseded'); source:'review' may submit any value.
        * @example resolved
        * @enum {string}
        */

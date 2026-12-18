@@ -318,11 +318,17 @@ export function traceReviewCandidacyDecision(args: {
   // never genuine new information (the PR #89/#107 race, documented in
   // review.md). Only source: "patch" (PFL-2.2's rejected-finding writes from
   // a later patch/rebuttal cycle) represents information genuinely new since
-  // the last review.
+  // the last review. A patch "resolved" entry (fixed-thread evidence carrying
+  // the fixing commit sha) is excluded: the fix commit itself moves the head
+  // and drives the re-review, so counting the evidence write would only
+  // trigger a duplicate review at an already-reviewed head.
   const reviewedAtMs = new Date(record?.reviewedAt ?? 0).getTime();
   const hasFreshLedgerFinding =
     record?.findings?.some(
-      (f) => f.source === "patch" && new Date(f.at).getTime() > reviewedAtMs,
+      (f) =>
+        f.source === "patch" &&
+        f.disposition === "rejected" &&
+        new Date(f.at).getTime() > reviewedAtMs,
     ) ?? false;
 
   // Live-GitHub review dedup (RVD-1.1, widened by RVD-2.1) —

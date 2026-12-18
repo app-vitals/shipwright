@@ -29,8 +29,10 @@
  *                                but only when blockedReason matches the skip-auto-block pattern
  *   POST   /prs/:id/unblock   atomically clear any block + skip/CI-streak counters (409 unless blocked, 404 when missing)
  *   POST   /prs/:id/findings  append a PrFinding row {ref, disposition, source, evidence, at?}
- *                              — source:"patch" may only submit disposition:"rejected" (400
- *                              otherwise); source:"review" may submit any disposition
+ *                              — source:"patch" may only submit disposition:"rejected" or
+ *                              "resolved" (400 on "superseded"); source:"review" may submit any
+ *                              disposition. A patch "resolved" entry is fixed-thread evidence
+ *                              only — no consumer treats it as settling a finding
  *   POST   /prs/:id/closing-message  record a run's closing message {runId, phase?, message, statedReasons?}
  *                              as a PullRequestEvent (field "closingMessage"); no other state changes
  *   POST   /prs/:id/gate      record a required-dispatch gate outcome {phase, outcome, missing[], mode, reason?, runId?, statedReasons?}
@@ -539,9 +541,9 @@ const findingsRoute = createRoute({
   path: "/:id/findings",
   tags: ["PRs"],
   summary:
-    "Append a review/patch finding to a PR — source:'patch' may only submit disposition:'rejected'",
+    "Append a review/patch finding to a PR — source:'patch' may only submit disposition:'rejected' or 'resolved'",
   description:
-    'Appends a `PrFinding` row: `{ ref, disposition, source, evidence, at?, agentId? }`, where `disposition` is one of `resolved`, `superseded`, `rejected`, and `source` is one of `review`, `patch`. Server-enforced authority rule: `source:"patch"` may only submit `disposition:"rejected"` (patch cannot unilaterally resolve or supersede a finding it didn\'t originate) — any other combination returns `400`. `source:"review"` may submit any disposition. Returns `201` with the created finding.',
+    'Appends a `PrFinding` row: `{ ref, disposition, source, evidence, at?, agentId? }`, where `disposition` is one of `resolved`, `superseded`, `rejected`, and `source` is one of `review`, `patch`. Server-enforced authority rule: `source:"patch"` may only submit `disposition:"rejected"` or `disposition:"resolved"` — `superseded` returns `400`. A patch `resolved` entry is fixed-thread evidence (the fixing commit sha) and never settles a finding: only a `source:"review"` `resolved`/`superseded` entry does. `source:"review"` may submit any disposition. Returns `201` with the created finding.',
   request: {
     params: PrIdParamSchema,
     body: {
@@ -1383,9 +1385,13 @@ export function createPrsRoutes(
   // ─── Findings ──────────────────────────────────────────────────────────────
   // Server-side source/disposition authority enforcement — mirrors the
   // PATCH_ALLOWED_FIELDS allowlist pattern above: the API layer, not command
-  // prose, is the sole arbiter. source:"patch" cannot unilaterally resolve or
-  // supersede a finding it didn't originate (only "rejected" is permitted);
-  // source:"review" may write any disposition.
+  // prose, is the sole arbiter. source:"patch" may write "rejected" (a
+  // rebuttal) or "resolved" (fixed-thread evidence: the fixing commit sha),
+  // never "superseded"; source:"review" may write any disposition. A patch
+  // "resolved" entry does not settle anything — compute-unaddressed-findings'
+  // isResolvedByLedger honors only source:"review" resolved/superseded
+  // entries, and check-review's fresh-ledger bypass counts only patch
+  // "rejected" entries — so patch still cannot unilaterally close a finding.
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(findingsRoute, async (c): Promise<any> => {
     await loadScopedPr(c);
@@ -1409,9 +1415,13 @@ export function createPrsRoutes(
     if (typeof evidence !== "string" || !evidence) {
       throw new BadRequestError("evidence is required");
     }
-    if (source === "patch" && disposition !== "rejected") {
+    if (
+      source === "patch" &&
+      disposition !== "rejected" &&
+      disposition !== "resolved"
+    ) {
       throw new BadRequestError(
-        "source:'patch' may only submit disposition:'rejected' — only source:'review' may resolve or supersede a finding",
+        "source:'patch' may only submit disposition:'rejected' or 'resolved' — only source:'review' may supersede a finding",
       );
     }
 

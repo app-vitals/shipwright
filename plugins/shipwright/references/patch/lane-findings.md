@@ -318,7 +318,8 @@ curl -sf -X POST \
 ```
 
 This write is evidence only and never blocks: a failure prints the warning and the run finishes
-normally. `compute-unaddressed-findings.ts` ignores `source: "patch"` `resolved` entries, so they
+normally. The task store accepts `source: "patch"` with `rejected` or `resolved` only.
+`compute-unaddressed-findings.ts` and check-review's fresh-ledger bypass ignore `source: "patch"` `resolved` entries, so they
 never change List A membership. Empty list → skip the call.
 
 A `path:line` ref no longer settles anything — use the PHS-1.2 formats above. Empty list → skip the

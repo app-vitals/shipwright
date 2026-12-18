@@ -2997,6 +2997,48 @@ describe("traceReviewCandidacyDecision", () => {
     expect(trace).toEqual({ check: "eligible" });
   });
 
+  test("already-reviewed-live: a fresh patch resolved entry (fixed-thread evidence) does not bypass the live-review exclusion", () => {
+    const pr = makePr({ headRefOid: "sha111" });
+    const record: PrRecord = {
+      commitSha: "sha111",
+      reviewedCommitSha: "sha111",
+      reviewState: "posted",
+      reviewedAt: "2026-08-01T00:00:00.000Z",
+      findings: [
+        {
+          id: "f1",
+          prRecordId: "pr1",
+          ref: "thread:T1@1",
+          disposition: "resolved",
+          source: "patch",
+          evidence: "sha111",
+          at: "2026-08-02T00:00:00.000Z",
+          createdAt: "2026-08-02T00:00:00.000Z",
+        },
+      ],
+    };
+    const reviewData = makeReviewData({
+      headRefOid: "sha111",
+      reviews: {
+        nodes: [
+          makeReviewNode({
+            state: "APPROVED",
+            commit: { oid: "sha111" },
+            body: "LGTM",
+          }),
+        ],
+      },
+    });
+    const trace = traceReviewCandidacyDecision(
+      baseArgs({ pr, record, reviewData, hasFreshAuthorReply: false }),
+    );
+    expect(trace).toEqual({
+      check: "already-reviewed-live",
+      classifiedState: "approved",
+      hasFreshAuthorReply: false,
+    });
+  });
+
   test("already-reviewed-live: no fresh ledger finding preserves the live-review exclusion (dedup still applies)", () => {
     const pr = makePr({ headRefOid: "sha111" });
     const record: PrRecord = {
