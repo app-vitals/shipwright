@@ -43,28 +43,18 @@ export interface HumanFrictionCounts {
   approvalsDismissed: number;
 }
 
-/** Parse a comma-separated login list into a set of canonical logins. */
-export function parseAgentLogins(raw: string | undefined): Set<string> {
-  const out = new Set<string>();
-  for (const part of (raw ?? "").split(",")) {
-    const login = canonicalLogin(part);
-    if (login) out.add(login);
-  }
-  return out;
-}
-
 /**
- * True for a person: not a Bot/app account, not a `[bot]` login, not one of
- * the configured agent logins. A missing user (deleted account) is not human.
+ * True for a person: not a Bot/app account, not a `[bot]` login, not the
+ * agent's own login. A missing user (deleted account) is not human.
  */
 export function isHumanActor(
   user: FrictionUser | null | undefined,
-  agentLogins: ReadonlySet<string>,
+  agentLogin: string,
 ): boolean {
   if (!user?.login) return false;
   if (user.type === "Bot") return false;
   if (user.login.trim().endsWith("[bot]")) return false;
-  return !agentLogins.has(canonicalLogin(user.login));
+  return canonicalLogin(user.login) !== canonicalLogin(agentLogin);
 }
 
 const hasBody = (body: string | null | undefined): boolean =>
@@ -81,21 +71,22 @@ export function countHumanFriction(input: {
   reviews: readonly FrictionReview[];
   comments: readonly FrictionComment[];
   recorded: RecordedIds;
-  agentLogins: ReadonlySet<string>;
+  /** The agent's runtime GitHub login (any form; compared canonically). */
+  agentLogin: string;
 }): HumanFrictionCounts {
-  const { recorded, agentLogins } = input;
+  const { recorded, agentLogin } = input;
   let humanReviewComments = 0;
   let humanChangeRequests = 0;
   let approvalsDismissed = 0;
 
   for (const c of input.comments) {
     if (recorded.commentIds.has(String(c.id))) continue;
-    if (!isHumanActor(c.user, agentLogins)) continue;
+    if (!isHumanActor(c.user, agentLogin)) continue;
     humanReviewComments += 1;
   }
   for (const r of input.reviews) {
     if (recorded.reviewIds.has(String(r.id))) continue;
-    if (!isHumanActor(r.user, agentLogins)) continue;
+    if (!isHumanActor(r.user, agentLogin)) continue;
     if (hasBody(r.body)) humanReviewComments += 1;
     if (r.state === "CHANGES_REQUESTED") humanChangeRequests += 1;
     else if (r.state === "DISMISSED") approvalsDismissed += 1;

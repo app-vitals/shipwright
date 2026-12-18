@@ -170,7 +170,6 @@ import {
   countHumanFriction,
   type FrictionComment,
   type FrictionReview,
-  parseAgentLogins,
   type RecordedIds,
 } from "./pr-human-friction.ts";
 
@@ -292,8 +291,8 @@ export interface HumanFrictionPrRecord {
 export interface HumanFrictionDeps {
   /** SHIPWRIGHT_AGENT_PR_HUMAN_FRICTION_ENABLED, read once at construction; false = zero calls. */
   enabled: boolean;
-  /** Canonical logins from SHIPWRIGHT_AGENT_GITHUB_LOGINS (fallback for reviews posted before id capture). */
-  agentLogins: ReadonlySet<string>;
+  /** The agent's GitHub login for an owner (the cached lookup the review-id derivation uses). Throws on failure; the PR is skipped that tick. */
+  getCurrentUser: (owner: string) => Promise<string>;
   /** One page of merged PR records updated since `updatedSince`. */
   listMergedPrs: (
     repo: string,
@@ -1243,11 +1242,12 @@ async function recordHumanFrictionForPr(
   const reviews = await hf.ghListReviews(record.repo, record.prNumber);
   const comments = await hf.ghListReviewComments(record.repo, record.prNumber);
   const recorded = await hf.getRecordedIds(record.id);
+  const agentLogin = await hf.getCurrentUser(ownerOfRepo(record.repo));
   const counts = countHumanFriction({
     reviews,
     comments,
     recorded,
-    agentLogins: hf.agentLogins,
+    agentLogin,
   });
   await deps.patchPrRecord(record.id, {
     ...counts,
@@ -2268,10 +2268,6 @@ export function buildProductionDeps(opts: {
     return all;
   };
 
-  const agentLogins = parseAgentLogins(
-    process.env.SHIPWRIGHT_AGENT_GITHUB_LOGINS,
-  );
-
   // The agent's login is stable per owner within a process; cache successes so
   // a tick over many PRs makes one GraphQL call per owner. Failures are not cached.
   const currentUserByOwner = new Map<string, string>();
@@ -2323,7 +2319,7 @@ export function buildProductionDeps(opts: {
     },
     humanFriction: {
       enabled: humanFrictionEnabled,
-      agentLogins,
+      getCurrentUser: cachedCurrentUser,
       listMergedPrs: async (repo, limit, cursor, updatedSince) => {
         const params = new URLSearchParams({
           repo,

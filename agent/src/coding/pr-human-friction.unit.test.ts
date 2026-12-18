@@ -10,7 +10,6 @@ import {
   type FrictionComment,
   type FrictionReview,
   isHumanActor,
-  parseAgentLogins,
 } from "./pr-human-friction.ts";
 
 const human = { login: "alice", type: "User" };
@@ -30,20 +29,8 @@ const comment = (over: Partial<FrictionComment>): FrictionComment => ({
   ...over,
 });
 
-describe("parseAgentLogins", () => {
-  test("splits, trims, canonicalizes and drops blanks", () => {
-    const set = parseAgentLogins(" Shipwright-Agent[bot], app/other ,,");
-    expect(set.has("shipwright-agent")).toBe(true);
-    expect(set.has("other")).toBe(true);
-    expect(set.size).toBe(2);
-  });
-  test("undefined gives an empty set", () => {
-    expect(parseAgentLogins(undefined).size).toBe(0);
-  });
-});
-
 describe("isHumanActor", () => {
-  const agents = parseAgentLogins("agent-login");
+  const agents = "agent-login";
   test("a plain user is human", () => {
     expect(isHumanActor(human, agents)).toBe(true);
   });
@@ -54,7 +41,7 @@ describe("isHumanActor", () => {
     );
     expect(isHumanActor(null, agents)).toBe(false);
   });
-  test("a configured agent login is not, in any login form", () => {
+  test("a agent's own login is not, in any login form", () => {
     expect(isHumanActor({ login: "Agent-Login", type: "User" }, agents)).toBe(
       false,
     );
@@ -74,7 +61,7 @@ describe("countHumanFriction", () => {
       ],
       comments: [comment({ id: 10 }), comment({ id: 11 })],
       recorded: none,
-      agentLogins: new Set(),
+      agentLogin: "the-agent",
     });
     expect(counts).toEqual({
       humanReviewComments: 3,
@@ -94,7 +81,7 @@ describe("countHumanFriction", () => {
         reviewIds: new Set(["7", "8"]),
         commentIds: new Set(["10"]),
       },
-      agentLogins: new Set(),
+      agentLogin: "the-agent",
     });
     expect(counts).toEqual({
       humanReviewComments: 1,
@@ -103,8 +90,8 @@ describe("countHumanFriction", () => {
     });
   });
 
-  test("bots, apps and configured agent logins are never counted", () => {
-    const agents = parseAgentLogins("agent-login");
+  test("bots, apps and agent's own logins are never counted", () => {
+    const agents = "agent-login";
     const counts = countHumanFriction({
       reviews: [
         review({
@@ -125,7 +112,7 @@ describe("countHumanFriction", () => {
         comment({ id: 2, user: { login: "agent-login", type: "User" } }),
       ],
       recorded: none,
-      agentLogins: agents,
+      agentLogin: agents,
     });
     expect(counts).toEqual({
       humanReviewComments: 0,
@@ -140,7 +127,7 @@ describe("countHumanFriction", () => {
         reviews: [],
         comments: [],
         recorded: none,
-        agentLogins: new Set(),
+        agentLogin: "the-agent",
       }),
     ).toEqual({
       humanReviewComments: 0,

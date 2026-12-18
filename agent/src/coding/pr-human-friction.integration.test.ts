@@ -7,7 +7,7 @@
  * injected clock.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -163,10 +163,14 @@ function makeHarness(
     return json({ tasks: [], prs: [], nextCursor: null });
   };
 
+  const identity = { login: "the-agent", fail: false };
   const buildDeps = (): PrStateReconcilerDeps => {
     const d = buildProductionDeps({
       ghJson,
-      getCurrentUser: async () => "the-agent",
+      getCurrentUser: async () => {
+        if (identity.fail) throw new Error("identity lookup failed");
+        return identity.login;
+      },
       fetchFn,
       getScopedRepos: () => [repo],
       workspacePath: "/nonexistent-workspace",
@@ -179,6 +183,7 @@ function makeHarness(
   return {
     deps: buildDeps(),
     buildDeps,
+    identity,
     prs,
     patches,
     ghCalls,
@@ -197,7 +202,6 @@ const KEYS = [
   "SHIPWRIGHT_TASK_STORE_TOKEN",
   "SHIPWRIGHT_AGENT_PR_HUMAN_FRICTION_ENABLED",
   "SHIPWRIGHT_AGENT_PR_CI_RESULTS_ENABLED",
-  "SHIPWRIGHT_AGENT_GITHUB_LOGINS",
 ];
 const saved: Record<string, string | undefined> = {};
 beforeEach(() => {
@@ -205,7 +209,6 @@ beforeEach(() => {
   process.env.SHIPWRIGHT_TASK_STORE_URL = "https://task-store.example.test";
   process.env.SHIPWRIGHT_TASK_STORE_TOKEN = "fake-token";
   process.env.SHIPWRIGHT_AGENT_PR_CI_RESULTS_ENABLED = "false";
-  process.env.SHIPWRIGHT_AGENT_GITHUB_LOGINS = "the-agent";
   delete process.env.SHIPWRIGHT_AGENT_PR_HUMAN_FRICTION_ENABLED;
 });
 afterEach(() => {
@@ -345,12 +348,11 @@ describe("review-pass id derivation through the reconciler", () => {
     // Open PRs get no friction record.
     expect(frictionPatches(h)).toEqual([]);
 
-    // The PR merges. A deployment where the agent login is no longer
-    // configured would count review 801 as human; only the derived id keeps
+    // The PR merges. An identity that no longer matches the review author would count review 801 as human; only the derived id keeps
     // it out.
     h.prs[0].state = "merged";
     h.ghPrState[1] = "MERGED";
-    process.env.SHIPWRIGHT_AGENT_GITHUB_LOGINS = "some-other-agent";
+    h.identity.login = "some-other-agent";
     await reconcilePrState(h.buildDeps());
     expect(h.puts).toHaveLength(1); // nothing left to derive
     expect(frictionPatches(h)[0].body).toEqual({
@@ -372,7 +374,6 @@ describe("review-pass id derivation through the reconciler", () => {
       [1],
     );
     // The record is already merged in the store, so the open scan never sees it.
-    process.env.SHIPWRIGHT_AGENT_GITHUB_LOGINS = "some-other-agent";
     await reconcilePrState(h.buildDeps());
     expect(h.ghCalls).not.toContain("view");
     expect(h.puts).toEqual([
@@ -394,7 +395,7 @@ describe("review-pass id derivation through the reconciler", () => {
       { 1: { reviews: "reviews-agent-at-commit.json" } },
       [1],
     );
-    process.env.SHIPWRIGHT_AGENT_GITHUB_LOGINS = "some-other-agent";
+    h.identity.login = "some-other-agent";
     await reconcilePrState(h.buildDeps());
     expect(frictionPatches(h)[0].body).toEqual({
       humanReviewComments: 1,
@@ -402,5 +403,40 @@ describe("review-pass id derivation through the reconciler", () => {
       approvalsDismissed: 0,
       humanFrictionRecordedAt: NOW,
     });
+  });
+
+  test("a failed identity lookup records nothing for the PR and logs it", async () => {
+    const h = makeHarness(
+      { 1: { reviews: "reviews-mixed.json", comments: "comments-mixed.json" } },
+      [1],
+    );
+    h.identity.fail = true;
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await reconcilePrState(h.buildDeps());
+      expect(frictionPatches(h)).toEqual([]);
+      expect(
+        warn.mock.calls.some((c) =>
+          String(c[0]).includes("human friction skipped"),
+        ),
+      ).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("app and token identity forms give the same counts", async () => {
+    const counts = async (login: string) => {
+      const h = makeHarness(
+        { 1: { reviews: "reviews-agent-at-commit.json" } },
+        [1],
+      );
+      h.identity.login = login;
+      await reconcilePrState(h.buildDeps());
+      return frictionPatches(h)[0].body;
+    };
+    const token = await counts("the-agent");
+    expect(await counts("app/the-agent")).toEqual(token);
+    expect(await counts("The-Agent[bot]")).toEqual(token);
   });
 });
