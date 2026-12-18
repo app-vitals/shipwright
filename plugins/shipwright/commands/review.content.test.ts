@@ -1389,3 +1389,22 @@ describe("review.md — sibling repos for reviewers (review-sibling-repos-3.1)",
     ).toContain("siblings.md");
   });
 });
+
+describe("review — criteria coverage per finding (one-shot-evidence-7.1)", () => {
+  it("passes taskText to the main verifier dispatch in Step 7 and multi-reviewer.md", () => {
+    const step7 = norm(stepBlock("7"));
+    expect(step7).toContain("plus `taskText`");
+    expect(step7).toContain("omitted when the PR maps to no task");
+    const multi = norm(refs["multi-reviewer.md"]);
+    expect(multi).toContain(
+      "the linked task's description and acceptance criteria as `taskText`",
+    );
+    expect(multi).toContain("the verifier then returns `no_task`");
+  });
+
+  it("ledger-and-findings.md passes criteriaCoverage per finding and linkedTask: false", () => {
+    const ledger = norm(refs["ledger-and-findings.md"]);
+    expect(ledger).toContain("Also pass `criteriaCoverage` per finding");
+    expect(ledger).toContain("set top-level `linkedTask: false`");
+  });
+});
