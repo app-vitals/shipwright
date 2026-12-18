@@ -1887,6 +1887,27 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
       expect(step?.skippedWithReasonBySource).toEqual({ "task-blocked": 1 });
     });
 
+    it("counts a skipped verification check's category on step 8 as verification-check", async () => {
+      const svc = new DevTaskAdherenceService(
+        devRows(["T-1"]),
+        REQUIRED_STEPS,
+        {
+          getTask: async () => devTask({}),
+          getVerificationChecks: async () => [
+            { status: "skipped", reasonCategory: "sandbox_limit" },
+          ],
+        } as never,
+      );
+      const report = await svc.report();
+      const step = stepOf(report, "8");
+      expect(step?.skipped).toBe(1);
+      expect(step?.skippedWithReason).toBe(1);
+      expect(step?.skippedWithReasonBySource).toEqual({
+        "verification-check": 1,
+      });
+      expect(step?.skippedNoReason).toBe(0);
+    });
+
     it("counts the task's docsSkipReason on step 8.5 as docs-skip, also for an item's merged runs", async () => {
       for (const itemIds of [["T-1"], ["T-1", "T-1"]]) {
         const svc = new DevTaskAdherenceService(
