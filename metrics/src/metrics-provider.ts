@@ -238,6 +238,7 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "parts_missed",
     "tasks",
     "entry_point",
+    "plugin_version",
   ],
   "quality/reviewers": [
     "repo",
@@ -253,6 +254,7 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "category",
     "confidence",
     "criteria_coverage",
+    "plugin_version",
   ],
   "quality/plan": [
     "id",
@@ -275,6 +277,7 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "skipped_with_reason",
     "skipped_no_reason",
     "unmeasured",
+    "plugin_version",
   ],
   "quality/adherence-skipped": [
     "command",

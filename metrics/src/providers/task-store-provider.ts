@@ -585,6 +585,9 @@ export class TaskStoreProvider implements MetricsProvider {
           step.skippedWithReason,
           step.skippedNoReason,
           step.unmeasured,
+          // The summary aggregates many runs, so no single plugin version
+          // applies to a row: the column is blank rather than a guess.
+          null,
         ];
       }
     }
@@ -608,6 +611,26 @@ export class TaskStoreProvider implements MetricsProvider {
         if (p.id && p.prNumber != null) prNumbers.set(p.id, p.prNumber);
       }
     }
+    // A finding has no version of its own: the stamp is per review pass. Each
+    // PR's passes are read once, the first time one of its findings is seen.
+    const passVersions = new Map<string, Map<string, string | null>>();
+    const passVersionOf = async (prRecordId: string, passKey: string) => {
+      let passes = passVersions.get(prRecordId);
+      if (!passes) {
+        passes = new Map();
+        const read = this.taskStore.reviewPassVersions?.bind(this.taskStore);
+        if (read) {
+          for (const p of await read({
+            prRecordId,
+            accountId: this.account,
+          })) {
+            passes.set(p.passKey, p.pluginVersion ?? null);
+          }
+        }
+        passVersions.set(prRecordId, passes);
+      }
+      return passes.get(passKey) ?? null;
+    };
     // The reader's `to` is exclusive; the range's end is inclusive, so step
     // one millisecond past it.
     const to = new Date(Date.parse(win.to) + 1).toISOString();
@@ -633,6 +656,7 @@ export class TaskStoreProvider implements MetricsProvider {
           f.category ?? null,
           f.confidence ?? null,
           f.criteriaCoverage ?? null,
+          await passVersionOf(f.prRecordId, f.passKey),
         ];
       }
     }
@@ -649,7 +673,12 @@ export class TaskStoreProvider implements MetricsProvider {
   }): AsyncGenerator<CsvCell[]> {
     const linked = new Map<
       string,
-      { ids: string[]; ciFix: number | null; entryPoint: EntryPoint }
+      {
+        ids: string[];
+        ciFix: number | null;
+        entryPoint: EntryPoint;
+        pluginVersion: string | null;
+      }
     >();
     for await (const page of this.taskStore.exportTaskPages(this.scope())) {
       for (const t of page) {
@@ -660,6 +689,7 @@ export class TaskStoreProvider implements MetricsProvider {
           ids: [],
           ciFix: null,
           entryPoint: deriveEntryPoint(t),
+          pluginVersion: t.pluginVersion ?? null,
         };
         entry.ids.push(t.id);
         if (t.ciFixAttempts != null) {
@@ -696,6 +726,10 @@ export class TaskStoreProvider implements MetricsProvider {
           p.verdictMissedParts?.join(";"),
           l?.ids.join(";"),
           l?.entryPoint ?? "unknown",
+          // The PR's patch stamp when a patch cycle sent one, else the stamp of
+          // its first linked task's dev-task hand-off. Blank when neither
+          // carries one (older plugins).
+          p.patchPluginVersion ?? l?.pluginVersion ?? null,
         ];
       }
     }
