@@ -155,6 +155,31 @@ describeOrSkip("session-derived task owners (integration)", () => {
     );
   });
 
+  it("resolveOwner reports ownerLookup and an ownerId that filters listReady/listBlocked", async () => {
+    await seed();
+    const ok = await service.resolveOwner({ owner: "a@example.com" });
+    expect(ok.ownerLookup).toBe("ok");
+    expect(ok.filters).toEqual({ ownerId: "mem_a" });
+    const ready = await service.listReady(undefined, undefined, ok.filters);
+    expect(ready.length).toBeGreaterThan(0);
+    for (const t of ready) expect(owned(t)?.ownerId).toBe("mem_a");
+
+    const missing = await service.resolveOwner({ owner: "nobody@example.com" });
+    expect(missing.ownerLookup).toBe("unavailable");
+    expect(
+      await service.listReady(undefined, undefined, missing.filters),
+    ).toEqual([]);
+    expect(
+      await service.listBlocked(undefined, undefined, undefined, missing.filters),
+    ).toEqual([]);
+
+    expect(
+      (await new TaskService(prisma).resolveOwner({ owner: "a@example.com" }))
+        .ownerLookup,
+    ).toBe("unavailable");
+    expect(await service.resolveOwner({})).not.toHaveProperty("ownerLookup");
+  });
+
   it("responses carry the session owner; sessionless and unowned rows are null", async () => {
     await seed();
     const byId = new Map(

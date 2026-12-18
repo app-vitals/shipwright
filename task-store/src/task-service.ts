@@ -639,6 +639,16 @@ interface GetTaskEventsResult {
 /** The subset of TaskService the routes depend on. */
 export interface TaskServiceLike {
   list(filters?: TaskListFilters): Promise<TaskListResult>;
+  /**
+   * Resolve an `owner` email filter to `ownerId` once, plus the lookup
+   * outcome, so the ready/blocked routes can report `ownerLookup` (their
+   * service calls return bare arrays). Optional: without it the route passes
+   * `owner` through and listReady/listBlocked resolve it themselves.
+   */
+  resolveOwner?(filters: { owner?: string; ownerId?: string }): Promise<{
+    filters: { ownerId?: string };
+    ownerLookup?: OwnerLookupStatus;
+  }>;
   listReady(
     agentId?: string,
     repos?: string[],
@@ -758,6 +768,13 @@ export class TaskService implements TaskServiceLike {
   }
 
   // ─── Reads ─────────────────────────────────────────────────────────────────
+
+  async resolveOwner(filters: { owner?: string; ownerId?: string }): Promise<{
+    filters: { ownerId?: string };
+    ownerLookup?: OwnerLookupStatus;
+  }> {
+    return resolveOwnerFilterWithStatus(filters, this.lookupPrincipal);
+  }
 
   async list(rawFilters: TaskListFilters = {}): Promise<TaskListResult> {
     const { filters, ownerLookup } = await resolveOwnerFilterWithStatus(
