@@ -22,6 +22,17 @@ export const MAX_SIBLING_REPO_LENGTH = 200;
 export const MAX_SIBLING_TEXT_LENGTH = 500;
 export const MAX_SCAN_DURATION_MS = 3_600_000;
 
+/** Bounds on a finding's category (free-form short string). */
+export const MAX_FINDING_CATEGORY_LENGTH = 100;
+
+/** Severities a reviewer reports, highest first. */
+export const REVIEW_FINDING_SEVERITIES = [
+  "critical",
+  "important",
+  "suggestion",
+] as const;
+export type ReviewFindingSeverity = (typeof REVIEW_FINDING_SEVERITIES)[number];
+
 export const REVIEW_VERDICTS = [
   "APPROVE",
   "COMMENT",
@@ -72,6 +83,14 @@ export interface ReviewFindingInput {
   advisory?: boolean;
   /** Sibling repos the finding relied on; omitted = none. */
   siblingsRelied?: string[];
+  /** GraphQL node id of the review thread of the posted inline comment. Omitted = null. */
+  threadId?: string | null;
+  /** After the duplicate merge: the highest severity in the group. Omitted = null. */
+  severity?: ReviewFindingSeverity | null;
+  /** Category of the member whose severity was kept; stored as given. Omitted = null. */
+  category?: string | null;
+  /** 0-100, the group's highest confidence. Omitted = null. */
+  confidence?: number | null;
 }
 
 export interface ReviewPassKeyInput {

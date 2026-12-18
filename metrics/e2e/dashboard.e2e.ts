@@ -269,6 +269,7 @@ function makePlanResponse() {
     from: "2026-12-01",
     to: "2026-12-14",
     byComplexity: [group("high", 12), group(null, 2)],
+    byEntryPoint: [group("prd", 8), group("unknown", 1)],
     byModel: [group("opus", 9)],
     plans: [
       {
@@ -2831,6 +2832,7 @@ test.describe("Dashboard — back to the plan (Quality tab)", () => {
     await expect(
       page.locator("#plan-complexity-tbody tr").first(),
     ).toContainText("5/10 (50%)");
+    await expect(page.locator("#plan-entry-point-tbody tr")).toHaveCount(2);
     await expect(page.locator("#plan-model-tbody tr")).toHaveCount(1);
     const plans = page.locator("#plan-plans-tbody tr");
     await expect(plans).toHaveCount(2);

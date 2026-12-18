@@ -193,6 +193,19 @@ describe("loop gate recording: stated reasons (adherence-reasons-6.2)", () => {
     expect(body.statedReasons[0]?.reason).not.toContain("ghp_abcdefghijklmnop");
   });
 
+  test("a step-ran line lands on the gate record as stepsRan", async () => {
+    const requests = await runLoop({
+      mode: "report",
+      configOk: true,
+      message: "done\n[step-ran:9.5] no unaddressed findings",
+    });
+    const gate = requests.filter((r) => r.url.endsWith("/gate"));
+    expect(gate).toHaveLength(1);
+    expect(gate[0]?.body).toMatchObject({
+      stepsRan: [{ step: "9.5", result: "no unaddressed findings" }],
+    });
+  });
+
   test("a malformed line is ignored; the gate record is still written", async () => {
     const requests = await runLoop({
       mode: "report",

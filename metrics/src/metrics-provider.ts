@@ -139,6 +139,11 @@ export interface BackToThePlan {
   to: string;
   /** Tasks and verdict rates per planned complexity (key null = none set). */
   byComplexity: OutcomeGroup[];
+  /**
+   * Tasks and verdict rates per starting point (prd, plan-session, cron,
+   * skill, task, unknown), derived on read; same shape as byComplexity.
+   */
+  byEntryPoint: OutcomeGroup[];
   /** Tasks and verdict rates per planned model (key null = none set). */
   byModel: OutcomeGroup[];
   /** Plans with ten or more tasks in range, worst share perfect first. */
@@ -232,6 +237,7 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "outcome",
     "parts_missed",
     "tasks",
+    "entry_point",
   ],
   "quality/reviewers": [
     "repo",
@@ -243,6 +249,9 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "file",
     "line",
     "title",
+    "severity",
+    "category",
+    "confidence",
   ],
   "quality/plan": [
     "id",
@@ -254,6 +263,7 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "planned_complexity",
     "pr_number",
     "outcome",
+    "entry_point",
   ],
   "quality/adherence": [
     "command",

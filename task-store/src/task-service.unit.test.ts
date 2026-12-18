@@ -3911,7 +3911,7 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
     expect(calls[0]).toMatchObject({
       repo: "org/repo",
       prNumber: 42,
-      data: { origin: "shipwright" },
+      data: { origin: "shipwright", taskId: "t1" },
     });
   });
 
@@ -3931,7 +3931,7 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
     expect(calls[0]).toMatchObject({
       repo: "org/repo",
       prNumber: 99,
-      data: { origin: "shipwright" },
+      data: { origin: "shipwright", taskId: "t1" },
     });
   });
 

@@ -87,6 +87,21 @@ describe("createClosingMessageRecorder", () => {
     for (const call of post.mock.calls)
       expect(call[1]).not.toHaveProperty("statedReasons");
   });
+  test("patch carries stepsRan; gated phases do not", async () => {
+    const post = mock(async (_t: unknown, _b: unknown) => ({}));
+    const rec = createClosingMessageRecorder({ postClosingMessage: post });
+    await rec({
+      ...base,
+      phase: "patch",
+      itemType: "pr",
+      message: "fixed\n[step-ran:4c.5] pushed",
+    });
+    expect(post.mock.calls[0]?.[1]).toMatchObject({
+      stepsRan: [{ step: "4c.5", result: "pushed" }],
+    });
+    await rec({ ...base, message: "x\n[step-ran:9.5] ok" });
+    expect(post.mock.calls[1]?.[1]).not.toHaveProperty("stepsRan");
+  });
   test("no post for empty message, missing runId or other phases", async () => {
     const post = mock(async () => ({}));
     const rec = createClosingMessageRecorder({ postClosingMessage: post });

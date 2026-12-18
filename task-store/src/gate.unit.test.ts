@@ -114,6 +114,17 @@ describe("gateEventValue", () => {
     );
   });
 
+  it("stores stepsRan only when given and non-empty", () => {
+    const stepsRan = [{ step: "9.5", result: "no unaddressed findings" }];
+    expect(JSON.parse(gateEventValue(input({ stepsRan })))).toMatchObject({
+      stepsRan,
+    });
+    expect(
+      JSON.parse(gateEventValue(input({ stepsRan: [] }))),
+    ).not.toHaveProperty("stepsRan");
+    expect(JSON.parse(gateEventValue(input()))).not.toHaveProperty("stepsRan");
+  });
+
   it("outcome checks and transitions are identical with and without statedReasons", () => {
     const statedReasons = [{ step: "s", reason: "r" }];
     for (const base of [

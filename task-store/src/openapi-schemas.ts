@@ -22,6 +22,7 @@ import { ORIGIN_KINDS } from "./origin-kinds.ts";
 import { PRIORITIES } from "./priority.ts";
 import { MAX_CENSUS_ENTRIES } from "./pull-request-service.ts";
 import {
+  MAX_FINDING_CATEGORY_LENGTH,
   MAX_ORIGINAL_TEXT_LENGTH,
   MAX_REVIEW_PASS_FINDINGS,
   MAX_REVIEW_PASS_OUTCOMES,
@@ -29,6 +30,7 @@ import {
   MAX_SIBLING_REPO_LENGTH,
   MAX_SIBLING_REPOS,
   MAX_SIBLING_TEXT_LENGTH,
+  REVIEW_FINDING_SEVERITIES,
   REVIEW_FINDING_VERIFICATIONS,
   REVIEW_VERDICTS,
 } from "./review-pass.ts";
@@ -589,6 +591,11 @@ export const PullRequestSchema = z
       example: "shipwright",
       description:
         "Where this PR record first learned about the PR — first-write-wins (see PullRequestService.stampOrigin()). Null means the row has never been stamped (POM-1.1's accepted gap: a PR that never passes through the pr_open transition, POST /prs/claim, or the census sweep has no origin at all).",
+    }),
+    taskId: z.string().nullable().optional().openapi({
+      example: "one-shot-evidence-3.1",
+      description:
+        "Id of the task that opened this PR, written once when the task moves to pr_open (first write wins). Null for PRs not opened through a task; readers fall back to repo + PR number.",
     }),
     authorLogin: z
       .string()
@@ -1828,6 +1835,27 @@ export const StatedReasonsSchema = z
       "Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the event's JSON value only (gate event, or closing-message event for patch) and never changes a gate outcome.",
   });
 
+/** Optional self-reported steps done, shared by the gate and closing-message bodies. */
+export const StepsRanSchema = z
+  .array(
+    z.object({
+      step: z.string().min(1).max(STATED_REASON_STEP_MAX_LENGTH).openapi({
+        example: "9.5",
+        description: "Id of the step the run says it did.",
+      }),
+      result: z.string().min(1).max(STATED_REASON_MAX_LENGTH).openapi({
+        description:
+          "Short self-reported result, already scrubbed of secret patterns by the caller.",
+      }),
+    }),
+  )
+  .max(STATED_REASONS_MAX_ENTRIES)
+  .optional()
+  .openapi({
+    description:
+      "Optional self-reported steps the run says it did (`[step-ran:<id>] <result>` lines). Stored in the event's JSON value only and never changes a gate outcome.",
+  });
+
 /**
  * Request body for POST /prs/:id/gate and POST /tasks/:id/gate
  * (review-dispatch-gate-3.3): one required-dispatch gate outcome. The
@@ -1869,6 +1897,7 @@ export const GateBodySchema = z
         "Optional id of the run the outcome belongs to. Stored in the gate event's JSON value only; omit it and older records stay valid.",
     }),
     statedReasons: StatedReasonsSchema,
+    stepsRan: StepsRanSchema,
   })
   .openapi("GateBody");
 
@@ -1891,6 +1920,7 @@ export const ClosingMessageBodySchema = z
         "The run's final message, already scrubbed of secret patterns and capped by the caller.",
     }),
     statedReasons: StatedReasonsSchema,
+    stepsRan: StepsRanSchema,
   })
   .openapi("ClosingMessageBody");
 
@@ -2275,7 +2305,7 @@ export const CreateFindingBodySchema = z
     disposition: z.enum(["resolved", "superseded", "rejected"]).openapi({
       example: "resolved",
       description:
-        "Triage outcome. source:'patch' may only submit 'rejected' — server-enforced (400 otherwise); source:'review' may submit any value.",
+        "Triage outcome. source:'patch' may only submit 'rejected' or 'resolved' (fixed-thread evidence; never settles a finding) — server-enforced (400 on 'superseded'); source:'review' may submit any value.",
     }),
     source: z.enum(["review", "patch"]).openapi({
       example: "review",
@@ -2388,6 +2418,31 @@ const ReviewFindingInputSchema = z
     siblingsRelied: siblingRepoListInput(
       `Sibling repos the finding relied on (at most ${MAX_SIBLING_REPOS}); omit when none.`,
     ),
+    threadId: z.string().min(1).max(200).nullable().optional().openapi({
+      example: "PRRT_kwDOAbc123",
+      description:
+        "GraphQL node id of the GitHub review thread holding the posted inline comment; omit or null for a body finding or when it could not be read.",
+    }),
+    severity: z.enum(REVIEW_FINDING_SEVERITIES).nullable().optional().openapi({
+      example: "important",
+      description:
+        "Severity after the duplicate merge (the highest in the group); omit or null when not recorded.",
+    }),
+    category: z
+      .string()
+      .min(1)
+      .max(MAX_FINDING_CATEGORY_LENGTH)
+      .nullable()
+      .optional()
+      .openapi({
+        example: "security",
+        description: `Short category of the finding whose severity was kept, at most ${MAX_FINDING_CATEGORY_LENGTH} characters. Unknown values are stored as given; omit or null when not recorded.`,
+      }),
+    confidence: z.number().int().min(0).max(100).nullable().optional().openapi({
+      example: 85,
+      description:
+        "Confidence 0-100 (the highest in the merged group); omit or null when not recorded.",
+    }),
   })
   .openapi("ReviewFindingInput");
 
@@ -2529,6 +2584,21 @@ export const ReviewFindingSchema = z
     commentId: z.string().nullable().openapi({ example: "2400012345" }),
     advisory: z.boolean().openapi({ example: false }),
     siblingsRelied: z.array(z.string()).openapi({ example: [] }),
+    threadId: z.string().nullable().openapi({
+      example: "PRRT_kwDOAbc123",
+      description:
+        "GitHub review thread node id of the posted inline comment; null when not recorded.",
+    }),
+    severity: z.string().nullable().openapi({
+      example: "important",
+      description:
+        "`critical`, `important` or `suggestion`; null when not recorded.",
+    }),
+    category: z.string().nullable().openapi({ example: "security" }),
+    confidence: z.number().int().nullable().openapi({
+      example: 85,
+      description: "0-100; null when not recorded.",
+    }),
     createdAt: z
       .string()
       .datetime()

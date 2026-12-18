@@ -81,12 +81,19 @@ duplicates rows. The record is observation only: it never re-scores adherence or
 
 1. Fetch the posted comments: `gh api "/repos/{org}/{repo}/pulls/{pr}/reviews/$(jq -r .id /tmp/pr_post_{pr}.json)/comments"`
    and keep `{id, path, line}` per comment (`[]` when the fetch fails; findings then record no `commentId`).
+   **Thread ids (Step 11b read):** with the comments in hand and at least one inline comment posted, make ONE GraphQL call:
+   `gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100){nodes{id comments(first:50){nodes{databaseId}}}}}}}' -F o={org} -F r={repo} -F n={pr}`.
+   Map each posted comment's `id` to the thread node `id` whose `comments.nodes[].databaseId` equals it, and add that as `threadId`
+   on the matching `postedComments` entry (the script copies it onto the finding row with the same `path`/`line` match as
+   `commentId`). Any failure (non-zero exit, GraphQL `errors`, malformed output) prints `Warning: review thread id read failed — continuing (non-fatal)`,
+   leaves `threadId` off every entry, and the pass is still written without thread ids; it never fails the run. Findings folded
+   into the review body (no file/line) have no inline comment and get no thread id. The task store keeps it as a nullable `threadId` on the finding row.
 2. Build the payload from main-thread data. Pass `commitSha` (`headRefOid`), `verdict`
    (`verdictLabel`), `reviewers` (configured entries, `type[@model]`), `fallbackModel` (the model the command resolved for
    dispatch, per step7-dispatch.md), `verifierRan`, `findings[]` and `postedComments`. Each `findings[]` entry is
    `{title, file, line, sources, posted, substantiated}`: every merged finding including those the verifier dropped, `sources`
    from the merge `sources` side map (a single reviewer: its own type), `posted` true when Step 8 kept it, and
-   `substantiated` the verifier's verdict (`null` when none). Optionally add `siblingsRelied` (the merged union of the
+   `substantiated` the verifier's verdict (`null` when none). Also pass `severity`, `category` and `confidence` per finding, taken from the MERGED finding (multi-reviewer.md: the highest `severity` in the group, that member's `category`, the group's maximum `confidence`), including findings held advisory; the script passes them through, omits any that is missing or invalid (`severity` must be `critical|important|suggestion`, `confidence` a number 0-100, `category` a non-blank string, stored as given), and the task store keeps them as nullable columns on the finding row. Optionally add `siblingsRelied` (the merged union of the
    finding's `siblingRepos`) per finding, and a top-level `siblingsOpened` map of reviewer type to the siblings that reviewer
    opened. A finding held per siblings.md also carries `advisory: true` with `posted: false` (the script then records `advisory: true`, forces `posted` false and gives it no `commentId`; it is omitted otherwise, including in `enforce`); the script emits `siblingsRelied` per finding row and `siblingsOpened` per outcome only when non-empty. `verifierRan` is true only when the verifier returned
    verdicts; skipped (single reviewer, one surviving response) or failed means every finding records `unverified`.

@@ -1113,7 +1113,7 @@ export const generatedTools: GeneratedTool[] = [
   {
     name: "prs_findings",
     description:
-      "Append a review/patch finding to a PR — source:'patch' may only submit disposition:'rejected'",
+      "Append a review/patch finding to a PR — source:'patch' may only submit disposition:'rejected' or 'resolved'",
     inputSchema: {
       type: "object",
       properties: {
@@ -1130,7 +1130,7 @@ export const generatedTools: GeneratedTool[] = [
           type: "string",
           enum: ["resolved", "superseded", "rejected"],
           description:
-            "Triage outcome. source:'patch' may only submit 'rejected' — server-enforced (400 otherwise); source:'review' may submit any value.",
+            "Triage outcome. source:'patch' may only submit 'rejected' or 'resolved' (fixed-thread evidence; never settles a finding) — server-enforced (400 on 'superseded'); source:'review' may submit any value.",
           example: "resolved",
         },
         source: {

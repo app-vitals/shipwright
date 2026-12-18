@@ -29,11 +29,13 @@
  *                                but only when blockedReason matches the skip-auto-block pattern
  *   POST   /prs/:id/unblock   atomically clear any block + skip/CI-streak counters (409 unless blocked, 404 when missing)
  *   POST   /prs/:id/findings  append a PrFinding row {ref, disposition, source, evidence, at?}
- *                              — source:"patch" may only submit disposition:"rejected" (400
- *                              otherwise); source:"review" may submit any disposition
- *   POST   /prs/:id/closing-message  record a run's closing message {runId, phase?, message, statedReasons?}
+ *                              — source:"patch" may only submit disposition:"rejected" or
+ *                              "resolved" (400 on "superseded"); source:"review" may submit any
+ *                              disposition. A patch "resolved" entry is fixed-thread evidence
+ *                              only — no consumer treats it as settling a finding
+ *   POST   /prs/:id/closing-message  record a run's closing message {runId, phase?, message, statedReasons?, stepsRan?}
  *                              as a PullRequestEvent (field "closingMessage"); no other state changes
- *   POST   /prs/:id/gate      record a required-dispatch gate outcome {phase, outcome, missing[], mode, reason?, runId?, statedReasons?}
+ *   POST   /prs/:id/gate      record a required-dispatch gate outcome {phase, outcome, missing[], mode, reason?, runId?, statedReasons?, stepsRan?}
  *                              as a PullRequestEvent (field "gate"); report mode changes no other state
  *   GET    /prs/:id/events    fetch a PR's PullRequestEvent audit trail (?limit, ?cursor; returns nextCursor),
  *                              ordered by `at` ascending (oldest first)
@@ -539,9 +541,9 @@ const findingsRoute = createRoute({
   path: "/:id/findings",
   tags: ["PRs"],
   summary:
-    "Append a review/patch finding to a PR — source:'patch' may only submit disposition:'rejected'",
+    "Append a review/patch finding to a PR — source:'patch' may only submit disposition:'rejected' or 'resolved'",
   description:
-    'Appends a `PrFinding` row: `{ ref, disposition, source, evidence, at?, agentId? }`, where `disposition` is one of `resolved`, `superseded`, `rejected`, and `source` is one of `review`, `patch`. Server-enforced authority rule: `source:"patch"` may only submit `disposition:"rejected"` (patch cannot unilaterally resolve or supersede a finding it didn\'t originate) — any other combination returns `400`. `source:"review"` may submit any disposition. Returns `201` with the created finding.',
+    'Appends a `PrFinding` row: `{ ref, disposition, source, evidence, at?, agentId? }`, where `disposition` is one of `resolved`, `superseded`, `rejected`, and `source` is one of `review`, `patch`. Server-enforced authority rule: `source:"patch"` may only submit `disposition:"rejected"` or `disposition:"resolved"` — `superseded` returns `400`. A patch `resolved` entry is fixed-thread evidence (the fixing commit sha) and never settles a finding: only a `source:"review"` `resolved`/`superseded` entry does. `source:"review"` may submit any disposition. Returns `201` with the created finding.',
   request: {
     params: PrIdParamSchema,
     body: {
@@ -574,7 +576,7 @@ const gateRoute = createRoute({
   summary:
     "Record a required-dispatch gate outcome for a review run — report mode writes only an event; enforce mode also applies withdraw/block transitions",
   description:
-    'Records one gate outcome `{ phase, outcome, missing, mode, reason?, runId?, statedReasons? }` for the PR as a `PullRequestEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates the PR in the same transaction, writing one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the PR (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears `blocked` only when the `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` sets `reviewState` to `pending` for a `review` phase, or `blocked=true` with `blockedReason` `gate: dev-task missing <types>` and `blockedAt` for a `dev-task` phase; a second consecutive `miss` sets `blocked=true` with a `blockedReason` naming the phase and missing types (no third automatic attempt). Concurrent gate calls on one PR serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token\'s agentId, or `system` for an admin token. Returns the PR record.',
+    'Records one gate outcome `{ phase, outcome, missing, mode, reason?, runId?, statedReasons?, stepsRan? }` for the PR as a `PullRequestEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates the PR in the same transaction, writing one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the PR (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears `blocked` only when the `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` sets `reviewState` to `pending` for a `review` phase, or `blocked=true` with `blockedReason` `gate: dev-task missing <types>` and `blockedAt` for a `dev-task` phase; a second consecutive `miss` sets `blocked=true` with a `blockedReason` naming the phase and missing types (no third automatic attempt). Concurrent gate calls on one PR serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token\'s agentId, or `system` for an admin token. Returns the PR record.',
   request: {
     params: PrIdParamSchema,
     body: {
@@ -608,7 +610,7 @@ const closingMessageRoute = createRoute({
   summary:
     "Record a run's closing message as one PullRequestEvent — no other state changes",
   description:
-    'Records the final message of a review or patch dispatch as one `PullRequestEvent` row with `field: "closingMessage"`, `method: "recordClosingMessage"` and `{ runId, phase?, message, statedReasons? }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the PR record unchanged.',
+    'Records the final message of a review or patch dispatch as one `PullRequestEvent` row with `field: "closingMessage"`, `method: "recordClosingMessage"` and `{ runId, phase?, message, statedReasons?, stepsRan? }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the PR record unchanged.',
   request: {
     params: PrIdParamSchema,
     body: {
@@ -1383,9 +1385,13 @@ export function createPrsRoutes(
   // ─── Findings ──────────────────────────────────────────────────────────────
   // Server-side source/disposition authority enforcement — mirrors the
   // PATCH_ALLOWED_FIELDS allowlist pattern above: the API layer, not command
-  // prose, is the sole arbiter. source:"patch" cannot unilaterally resolve or
-  // supersede a finding it didn't originate (only "rejected" is permitted);
-  // source:"review" may write any disposition.
+  // prose, is the sole arbiter. source:"patch" may write "rejected" (a
+  // rebuttal) or "resolved" (fixed-thread evidence: the fixing commit sha),
+  // never "superseded"; source:"review" may write any disposition. A patch
+  // "resolved" entry does not settle anything — compute-unaddressed-findings'
+  // isResolvedByLedger honors only source:"review" resolved/superseded
+  // entries, and check-review's fresh-ledger bypass counts only patch
+  // "rejected" entries — so patch still cannot unilaterally close a finding.
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(findingsRoute, async (c): Promise<any> => {
     await loadScopedPr(c);
@@ -1409,9 +1415,13 @@ export function createPrsRoutes(
     if (typeof evidence !== "string" || !evidence) {
       throw new BadRequestError("evidence is required");
     }
-    if (source === "patch" && disposition !== "rejected") {
+    if (
+      source === "patch" &&
+      disposition !== "rejected" &&
+      disposition !== "resolved"
+    ) {
       throw new BadRequestError(
-        "source:'patch' may only submit disposition:'rejected' — only source:'review' may resolve or supersede a finding",
+        "source:'patch' may only submit disposition:'rejected' or 'resolved' — only source:'review' may supersede a finding",
       );
     }
 

@@ -944,3 +944,76 @@ describe("hand-off fields and closing message (adherence-reasons 5.4)", () => {
     });
   });
 });
+
+describe("per-item run rows: stored proof (one-shot-evidence 5.1)", () => {
+  const reviewFetchers = (
+    events: object[],
+    passes: { privateScanStatus: string | null }[],
+  ) => ({
+    getPrByNumber: async () => ({ id: "pr-rec-7", commitsCiFix: null }),
+    getPrEvents: async () => events,
+    getReviewPasses: async () =>
+      passes.map((p) => ({
+        ...p,
+        verdict: "COMMENT",
+        outcomes: [],
+        findings: [],
+      })),
+  });
+  const stepOf = (
+    report: Awaited<ReturnType<DevTaskAdherenceService["report"]>>,
+    n: string,
+  ) => report.itemRuns?.[0].steps.find((s) => s.stepNumber === n);
+
+  it("a stated [step-ran:9.5] reads ran, labelled selfReported; none reads unmeasured", async () => {
+    const withLine = await makeService(
+      [row("r1", "o/r#7", 1)],
+      reviewFetchers(
+        [
+          gate("pass", {
+            phase: "review",
+            runId: "r1",
+            stepsRan: [{ step: "9.5", result: "no unaddressed findings" }],
+          }),
+        ],
+        [],
+      ),
+    ).report(undefined, undefined, undefined, "review", { itemId: "o/r#7" });
+    expect(stepOf(withLine, "9.5")).toMatchObject({
+      status: "ran",
+      proofKind: "selfReported",
+    });
+    const without = await makeService(
+      [row("r1", "o/r#7", 1)],
+      reviewFetchers([gate("pass", { phase: "review", runId: "r1" })], []),
+    ).report(undefined, undefined, undefined, "review", { itemId: "o/r#7" });
+    expect(stepOf(without, "9.5")).toMatchObject({
+      status: "unmeasured",
+      proofKind: "selfReported",
+    });
+    expect(stepOf(without, "7")).not.toHaveProperty("proofKind");
+  });
+
+  it("review 10.4 reads ran from a stored scan status on any pass, else unmeasured", async () => {
+    const stored = await makeService(
+      [row("r1", "o/r#7", 1)],
+      reviewFetchers(
+        [],
+        [{ privateScanStatus: null }, { privateScanStatus: "clean" }],
+      ),
+    ).report(undefined, undefined, undefined, "review", { itemId: "o/r#7" });
+    expect(stepOf(stored, "10.4")?.status).toBe("ran");
+    const none = await makeService(
+      [row("r1", "o/r#7", 1)],
+      reviewFetchers([], [{ privateScanStatus: null }]),
+    ).report(undefined, undefined, undefined, "review", { itemId: "o/r#7" });
+    expect(stepOf(none, "10.4")?.status).toBe("unmeasured");
+    // The counted report (not just the item rows) agrees.
+    expect(
+      none.runs[0]?.steps.find((s) => s.stepNumber === "10.4")?.status,
+    ).toBe("unmeasured");
+    expect(
+      stored.runs[0]?.steps.find((s) => s.stepNumber === "10.4")?.status,
+    ).toBe("ran");
+  });
+});

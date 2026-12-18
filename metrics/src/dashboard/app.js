@@ -2722,6 +2722,10 @@
       buildPlanOutcomeRows(res.byComplexity, "None set"),
     );
     fillPlanTable(
+      "plan-entry-point-tbody",
+      buildPlanOutcomeRows(res.byEntryPoint, "Unknown"),
+    );
+    fillPlanTable(
       "plan-model-tbody",
       buildPlanOutcomeRows(res.byModel, "None set"),
     );

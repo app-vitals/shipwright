@@ -102,9 +102,8 @@ Inputs, prompt, REJECT bookkeeping and ledger write: [lane-findings.md](../refer
 - **5b** Heartbeat, then dispatch the fix subagent (skeleton 4) with Instructions [A]–[F]; add the DEPENDENCY-RISK REMEDIATION
   PROTOCOL block only when `DEPENDENCY_RISK_FINDING` is set with `review`/`hold`. **Proof:** an Agent dispatch.
 - **5c** Status (skeleton 5); BLOCKED slug `blocked-5c`. Confirm the rebuttal comment and resolved REJECT threads; set
-  `REJECTED_FINDINGS_THIS_CYCLE` to cover every List A item not fixed (PHS-2.1).
-- **5c.5** Upsert (skeleton 6), then one `POST /prs/{id}/findings` (`source: "patch"`, `disposition: "rejected"`) per entry. Fixed
-  nothing → settle-with-rejected, never `[silent]`. **Proof:** `POST /prs/{id}/patch` with `commitSha` and heartbeat renewal;
+  `REJECTED_FINDINGS_THIS_CYCLE` to cover every List A item not fixed (PHS-2.1) and `FIXED_THREADS_THIS_CYCLE` (ref + fixing commit sha).
+- **5c.5** Upsert (skeleton 6), then one `POST /prs/{id}/findings` (`source: "patch"`, `disposition: "rejected"`) per entry, plus one `disposition: "resolved"` per `FIXED_THREADS_THIS_CYCLE` thread (evidence = commit sha; failure warns, never blocks). Fixed nothing → settle-with-rejected, never `[silent]`. **Proof:** `POST /prs/{id}/patch` with `commitSha` and heartbeat renewal;
   `POST /prs/{id}/findings` for rejected findings ledger settlement.
 
 ## Step 6: Failing CI (List D)

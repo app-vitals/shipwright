@@ -430,6 +430,8 @@ export interface GetEventsResult {
  */
 export interface StampOriginInput {
   origin?: PrOrigin;
+  /** Id of the task that opened the PR. First-write-wins, like `origin`. */
+  taskId?: string;
   authorLogin?: string | null;
   headRef?: string | null;
   title?: string | null;
@@ -2324,7 +2326,7 @@ export class PullRequestService implements PullRequestServiceLike {
    * NotFoundError, matching the translateNotFound pattern used elsewhere.
    *
    * Server-side source/disposition authority enforcement (source:'patch' may
-   * only submit disposition:'rejected') lives in the route handler
+   * only submit disposition:'rejected' or 'resolved') lives in the route handler
    * (routes/prs.ts), consistent with this codebase's existing pattern of
    * validating request fields inline in the handler before calling the
    * service (see claimRoute's repo/prNumber/commitSha checks).
@@ -2585,6 +2587,7 @@ export class PullRequestService implements PullRequestServiceLike {
       repo,
       prNumber,
       origin,
+      taskId,
       authorLogin,
       headRef,
       title,
@@ -2609,6 +2612,12 @@ export class PullRequestService implements PullRequestServiceLike {
         ? origin
         : undefined;
 
+    // Same first-write-wins rule for the linking task id.
+    const resolvedTaskId =
+      taskId !== undefined && (!existing || existing.taskId === null)
+        ? taskId
+        : undefined;
+
     if (existing) {
       const updateData: Prisma.PullRequestUpdateInput = {};
       if (authorLogin !== undefined) updateData.authorLogin = authorLogin;
@@ -2626,6 +2635,7 @@ export class PullRequestService implements PullRequestServiceLike {
       if (commitsImplementation !== undefined)
         updateData.commitsImplementation = commitsImplementation;
       if (resolvedOrigin !== undefined) updateData.origin = resolvedOrigin;
+      if (resolvedTaskId !== undefined) updateData.taskId = resolvedTaskId;
 
       if (Object.keys(updateData).length === 0) return existing;
 
@@ -2645,6 +2655,7 @@ export class PullRequestService implements PullRequestServiceLike {
           headRef: headRef ?? null,
           title: title ?? null,
           origin: resolvedOrigin ?? null,
+          taskId: resolvedTaskId ?? null,
           ...(state !== undefined ? { state } : {}),
           mergedAt: mergedAt ?? null,
           prCreatedAt: prCreatedAt ?? null,

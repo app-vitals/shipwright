@@ -62,13 +62,29 @@ describe("review.json — measurable steps", () => {
 });
 
 describe("review.json — unmeasured steps", () => {
-  it("steps 5, 6.1, 9.5, 10.5 are measurable: false with a 'marker needed' note", () => {
-    for (const n of ["5", "6.1", "9.5", "10.5"]) {
+  it("steps 5, 6.1, 10.5 are measurable: false with a 'marker needed' note", () => {
+    for (const n of ["5", "6.1", "10.5"]) {
       const step = byNumber(n);
       expect(step).toBeDefined();
       expect(step?.measurable).toBe(false);
       expect(step?.proofOfRunning.toLowerCase()).toContain("marker needed");
     }
+  });
+});
+
+describe("review.json — stored-proof steps (one-shot-evidence 5.1)", () => {
+  it("9.5 is measurable and self-reported", () => {
+    const step = byNumber("9.5") as RequiredStep & { proofKind: string };
+    expect(step.measurable).toBe(true);
+    expect(step.proofKind).toBe("selfReported");
+    expect(step.proofOfRunning).toContain("step-ran:9.5");
+  });
+
+  it("10.4 is measurable from the stored privateScanStatus", () => {
+    const step = byNumber("10.4") as RequiredStep & { proofKind: string };
+    expect(step.measurable).toBe(true);
+    expect(step.proofKind).toBe("taskStoreState");
+    expect(step.proofOfRunning).toContain("privateScanStatus");
   });
 });
 

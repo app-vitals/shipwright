@@ -203,6 +203,15 @@ for (const target of TARGETS) {
       expect(calls[0]?.input).toEqual({ ...BODY, statedReasons });
     });
 
+    it("passes optional stepsRan through to the service", async () => {
+      const { app, prCalls, taskCalls } = makeApp();
+      const stepsRan = [{ step: "4c.5", result: "pushed" }];
+      const res = await post(app, url(target.ownId), { ...BODY, stepsRan });
+      expect(res.status).toBe(200);
+      const calls = target.name === "PR" ? prCalls : taskCalls;
+      expect(calls[0]?.input).toEqual({ ...BODY, stepsRan });
+    });
+
     it("400 on malformed or oversized statedReasons", async () => {
       const { app, prCalls, taskCalls } = makeApp();
       for (const statedReasons of [

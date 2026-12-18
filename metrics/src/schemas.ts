@@ -820,6 +820,10 @@ export const BackToThePlanResultSchema = z
     from: z.string().openapi({ example: "2026-11-11T08:00:00.000Z" }),
     to: z.string().openapi({ example: "2026-11-18T07:59:59.999Z" }),
     byComplexity: z.array(OutcomeGroupSchema),
+    byEntryPoint: z.array(OutcomeGroupSchema).openapi({
+      description:
+        "Tasks grouped by starting point, derived on read: prd (plan and spec document), plan-session (plan, no spec), cron, skill, task (made by hand) or unknown (no origin). A task on a pull request takes the starting point of that pull request's first task. Same shape as byComplexity; the key is never null.",
+    }),
     byModel: z.array(OutcomeGroupSchema),
     plans: z.array(PlanRowSchema),
     meta: z.object({

@@ -2012,7 +2012,13 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
 });
 
 describe("command adherence — proofKind schema", () => {
-  const KINDS = ["dispatch", "apiCall", "taskStoreState", "unmeasured"];
+  const KINDS = [
+    "dispatch",
+    "apiCall",
+    "taskStoreState",
+    "selfReported",
+    "unmeasured",
+  ];
   const tables = {
     "dev-task": REQUIRED_STEPS,
     patch: PATCH_REQUIRED_STEPS,
@@ -2031,6 +2037,15 @@ describe("command adherence — proofKind schema", () => {
       }
     });
   }
+
+  it("review 9.5 is selfReported and 10.4 is taskStoreState, both measurable", () => {
+    const by = (n: string) =>
+      REVIEW_REQUIRED_STEPS.find((s) => s.stepNumber === n);
+    expect(by("9.5")?.proofKind).toBe("selfReported");
+    expect(by("9.5")?.measurable).toBe(true);
+    expect(by("10.4")?.proofKind).toBe("taskStoreState");
+    expect(by("10.4")?.measurable).toBe(true);
+  });
 
   it("dev-task task-store steps are taskStoreState", () => {
     for (const n of ["6", "8", "9", "9b", "10"]) {
@@ -2051,5 +2066,66 @@ describe("command adherence — proofKind schema", () => {
     };
     expect(step.proofKind).toBe("taskStoreState");
     expect(Object.keys(tables)).toEqual(["dev-task", "patch", "review"]);
+  });
+});
+
+describe("review adherence: stored proof (one-shot-evidence 5.1)", () => {
+  const review = (stored?: Parameters<typeof buildRunAdherence>[7]) =>
+    buildRunAdherence(
+      REVIEW_REQUIRED_STEPS,
+      {
+        id: "1",
+        itemId: "o/r#1",
+        contextFingerprint: null,
+        commandVariant: null,
+      },
+      [agent("shipwright:code-reviewer")],
+      undefined,
+      "review",
+      undefined,
+      undefined,
+      stored,
+    );
+  const status = (r: ReturnType<typeof review>, n: string) =>
+    r.steps.find((s) => s.stepNumber === n)?.status;
+
+  it("10.4 reads ran when any pass stored a scan status", () => {
+    expect(
+      status(review({ privateScanStatuses: [null, "clean"] }), "10.4"),
+    ).toBe("ran");
+    expect(status(review({ privateScanStatuses: ["skipped"] }), "10.4")).toBe(
+      "ran",
+    );
+  });
+
+  it("10.4 reads unmeasured, never skipped, with no stored status", () => {
+    for (const stored of [
+      undefined,
+      {},
+      { privateScanStatuses: [] },
+      { privateScanStatuses: [null, ""] },
+    ]) {
+      const r = review(stored);
+      expect(status(r, "10.4")).toBe("unmeasured");
+      expect(r.missingSteps).not.toContain("10.4");
+    }
+  });
+
+  it("9.5 reads ran for a [step-ran:9.5] line, unmeasured without one", () => {
+    const ran = review({
+      stepsRan: [{ step: "9.5", result: "no unaddressed findings" }],
+    });
+    expect(status(ran, "9.5")).toBe("ran");
+    expect(ran.adherent).toBe(true);
+    const none = review({ stepsRan: [{ step: "10.5", result: "ok" }] });
+    expect(status(none, "9.5")).toBe("unmeasured");
+    expect(none.missingSteps).not.toContain("9.5");
+    expect(status(review(), "9.5")).toBe("unmeasured");
+  });
+
+  it("a step-ran line for a step that is not selfReported changes nothing", () => {
+    const r = review({ stepsRan: [{ step: "11b", result: "done" }] });
+    expect(status(r, "11b")).toBe("unmeasured");
+    expect(status(r, "10.5")).toBe("unmeasured");
   });
 });

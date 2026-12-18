@@ -536,7 +536,10 @@ export function ciRef(headSha: string, ciFailureSignature: string): string {
  * that it examined the finding and decided not to act on it. Counterpart to
  * isResolvedByLedger: that predicate honors only `source: "review"`
  * resolved/superseded entries, and a patch entry never satisfies it (nor does
- * a review-source `rejected` entry satisfy this one).
+ * a review-source `rejected` entry satisfy this one). A patch-source
+ * `resolved` entry (fixed-thread evidence, written per fixed thread with the
+ * fixing commit sha as evidence) is likewise ignored here and by
+ * isResolvedByLedger: it is audit evidence and never changes the result.
  */
 export function isRejectedByPatchLedger(
   ref: string | null,

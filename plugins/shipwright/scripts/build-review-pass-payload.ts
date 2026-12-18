@@ -32,7 +32,16 @@ export type PassFinding = {
   siblingsRelied?: string[];
   /** Held as advisory (sibling-based finding outside `enforce`): never posted. */
   advisory?: boolean;
+  /** Merged severity: the group's highest. Omitted from the row when absent or unknown. */
+  severity?: "critical" | "important" | "suggestion" | null;
+  /** Category of the member whose severity was kept. */
+  category?: string | null;
+  /** Merged confidence 0-100: the group's highest. */
+  confidence?: number | null;
 };
+
+const SEVERITIES = ["critical", "important", "suggestion"];
+const MAX_CATEGORY_LENGTH = 100;
 
 /** One entry of `check-review-disclosure.ts`'s `rewritten[]`. */
 export type RewrittenItem = {
@@ -46,6 +55,8 @@ export type PostedComment = {
   id: number | string;
   path?: string | null;
   line?: number | null;
+  /** GraphQL node id of the review thread holding this comment; absent when the read failed. */
+  threadId?: string | null;
 };
 
 export type PassPayloadInput = {
@@ -103,12 +114,18 @@ type FindingRow = {
   line: number | null;
   title: string;
   commentId: string | null;
+  /** Present only for a posted inline finding whose thread id was read. */
+  threadId?: string;
   /** Present only when the finding was rewritten for privacy. */
   originalText?: string;
   /** Present only when the finding relied on at least one sibling. */
   siblingsRelied?: string[];
   /** Present (true) only for a held sibling-based finding. */
   advisory?: true;
+  /** Present only when the merged finding carried a valid value. */
+  severity?: "critical" | "important" | "suggestion";
+  category?: string;
+  confidence?: number;
 };
 
 export type PassPayload = {
@@ -128,7 +145,8 @@ function uniqueRepos(list: unknown): string[] {
   if (!Array.isArray(list)) return [];
   const out: string[] = [];
   for (const r of list) {
-    if (typeof r === "string" && r.trim() !== "" && !out.includes(r)) out.push(r);
+    if (typeof r === "string" && r.trim() !== "" && !out.includes(r))
+      out.push(r);
   }
   return out;
 }
@@ -200,17 +218,35 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
       f.posted &&
       verification !== "dropped";
     let commentId: string | null = null;
+    let threadId: string | undefined;
     if (posted && f.file != null && f.line != null) {
       const at = unusedComments.findIndex(
         (c) => c.path === f.file && c.line === f.line,
       );
       if (at !== -1) {
         commentId = String(unusedComments[at]?.id);
+        const t = unusedComments[at]?.threadId;
+        if (typeof t === "string" && t.trim() !== "") threadId = t.trim();
         unusedComments.splice(at, 1);
       }
     }
     const originalText = originals[idx];
     const relied = uniqueRepos(f.siblingsRelied);
+    const severity =
+      typeof f.severity === "string" && SEVERITIES.includes(f.severity)
+        ? f.severity
+        : undefined;
+    const category =
+      typeof f.category === "string" && f.category.trim() !== ""
+        ? f.category.trim().slice(0, MAX_CATEGORY_LENGTH)
+        : undefined;
+    const confidence =
+      typeof f.confidence === "number" &&
+      Number.isFinite(f.confidence) &&
+      f.confidence >= 0 &&
+      f.confidence <= 100
+        ? Math.round(f.confidence)
+        : undefined;
     return {
       reviewers: [...f.sources],
       verification,
@@ -219,9 +255,13 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
       line: f.line ?? null,
       title: f.title,
       commentId,
+      ...(threadId !== undefined ? { threadId } : {}),
       ...(originalText != null ? { originalText } : {}),
       ...(relied.length > 0 ? { siblingsRelied: relied } : {}),
       ...(advisory ? { advisory: true as const } : {}),
+      ...(severity !== undefined ? { severity } : {}),
+      ...(category !== undefined ? { category } : {}),
+      ...(confidence !== undefined ? { confidence } : {}),
     };
   });
 
