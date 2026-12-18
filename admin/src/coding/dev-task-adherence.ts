@@ -2244,6 +2244,9 @@ export class DevTaskAdherenceService {
           verification: command === "dev-task" && step.stepNumber === "8",
           dispatchTypes: dispatchTypesForStep(command, step.stepNumber),
           aliases: STEP_ID_ALIASES[command]?.[step.stepNumber],
+          // Task-level. No `!shared` guard as on the per-item rows: report()
+          // merges every run of an item into one row (mergeRunRows), so the
+          // task's reason always belongs to that single merged run.
           docsSkipReason:
             command === "dev-task" && step.stepNumber === "8.5"
               ? enrichment?.task.docsSkipReason
@@ -2827,12 +2830,15 @@ export class DevTaskAdherenceService {
     ): Promise<GateEventRow[]> => {
       if (!row.itemId) return [];
       if (bulkRead) {
-        // Task events are not in the bulk read: a dev-task skip with only a
-        // gate-stated reason reads "not recorded" there.
-        return command === "dev-task"
-          ? []
-          : (bulkRead.gateEvents.get(gateEventKey(row.itemId, enrichment)) ??
-              []);
+        // Known bulk gaps: the bulk read (GET /gate-events) carries only PR
+        // recordGate events. Task events are not in it, so a dev-task skip
+        // with only a gate-stated reason reads "not recorded"; closing-message
+        // events are not in it either, so a patch skip with only a reason
+        // stated in its closing message reads "not recorded" too.
+        return command === "review"
+          ? (bulkRead.gateEvents.get(gateEventKey(row.itemId, enrichment)) ??
+              [])
+          : [];
       }
       if (command !== "patch") {
         return (

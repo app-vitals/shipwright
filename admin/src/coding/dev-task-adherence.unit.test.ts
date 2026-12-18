@@ -1740,7 +1740,9 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
               { repo: "o/r", prNumber: 6 },
             ],
             checks: [],
-            gateEvents: [{ ...gateWithReasons("11b"), repo: "o/r", prNumber: 5 }],
+            gateEvents: [
+              { ...gateWithReasons("11b"), repo: "o/r", prNumber: 5 },
+            ],
           }),
         } as never,
       );
@@ -1759,11 +1761,15 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
     });
 
     it("review: a PR gate event's stated reason is counted self-reported", async () => {
-      const svc = new DevTaskAdherenceService(prRows(["o/r#5"]), REVIEW_REQUIRED_STEPS, {
-        getPrByNumber: async () => ({ id: "pr-id-5" }),
-        getPrEvents: async (id: string) =>
-          id === "pr-id-5" ? [gateWithReasons("11b")] : [],
-      } as never);
+      const svc = new DevTaskAdherenceService(
+        prRows(["o/r#5"]),
+        REVIEW_REQUIRED_STEPS,
+        {
+          getPrByNumber: async () => ({ id: "pr-id-5" }),
+          getPrEvents: async (id: string) =>
+            id === "pr-id-5" ? [gateWithReasons("11b")] : [],
+        } as never,
+      );
       const report = await svc.report(
         undefined,
         undefined,
@@ -1786,20 +1792,118 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
           statedReasons: [{ step: "4c.5", reason: "no findings" }],
         }),
       };
-      const svc = new DevTaskAdherenceService(prRows(["o/r#5"]), PATCH_REQUIRED_STEPS, {
-        getPrByNumber: async () => ({ id: "pr-id-5" }),
-        getPrEvents: async (id: string) => (id === "pr-id-5" ? [closing] : []),
-      } as never);
+      const svc = new DevTaskAdherenceService(
+        prRows(["o/r#5"]),
+        PATCH_REQUIRED_STEPS,
+        {
+          getPrByNumber: async () => ({ id: "pr-id-5" }),
+          getPrEvents: async (id: string) =>
+            id === "pr-id-5" ? [closing] : [],
+        } as never,
+      );
+      const report = await svc.report(undefined, undefined, undefined, "patch");
+      const step = stepOf(report, "4c.5");
+      expect(step?.skippedWithReason).toBe(1);
+      expect(step?.skippedNoReason).toBe(0);
+      expect(step?.skippedWithReasonBySource).toEqual({ "self-reported": 1 });
+    });
+
+    it("bulk patch: closing-message reasons are not in the bulk read, so they count no-reason (known gap)", async () => {
+      const closing = {
+        field: "closingMessage",
+        method: "recordClosingMessage",
+        newValue: JSON.stringify({
+          runId: "r0",
+          message: "done",
+          statedReasons: [{ step: "4c.5", reason: "no findings" }],
+        }),
+      };
+      const svc = new DevTaskAdherenceService(
+        prRows(["o/r#5"]),
+        PATCH_REQUIRED_STEPS,
+        {
+          getAdherenceFacts: async () => ({
+            tasks: [],
+            prs: [{ repo: "o/r", prNumber: 5 }],
+            checks: [],
+            gateEvents: [],
+          }),
+          // Per-run events are never read in bulk mode.
+          getPrEvents: async () => [closing],
+        } as never,
+      );
       const report = await svc.report(
         undefined,
         undefined,
         undefined,
         "patch",
+        { bulk: true },
       );
       const step = stepOf(report, "4c.5");
+      expect(step?.skipped).toBe(1);
+      expect(step?.skippedWithReason).toBe(0);
+      expect(step?.skippedNoReason).toBe(1);
+      expect(step?.skippedWithReasonBySource).toEqual({});
+    });
+
+    const devTask = (fields: object) => ({
+      repo: "o/r",
+      startedAt: "2026-10-01T00:00:00Z",
+      pr: 7,
+      prCreatedAt: null,
+      mergedAt: null,
+      deployedAt: null,
+      ciFixAttempts: 0,
+      ...fields,
+    });
+    const devRows = (itemIds: string[]) =>
+      ({
+        agentCronRun: {
+          findMany: async () =>
+            itemIds.map((itemId, i) => ({
+              id: `r${i}`,
+              itemId,
+              agentId: "a1",
+              contextFingerprint: null,
+              commandVariant: null,
+              skillUsage: [],
+            })),
+        },
+      }) as never;
+
+    it("counts a blocked task's reason as task-blocked", async () => {
+      const svc = new DevTaskAdherenceService(
+        devRows(["T-1"]),
+        REQUIRED_STEPS,
+        {
+          getTask: async () => devTask({ blockedReason: "waiting on infra" }),
+        } as never,
+      );
+      const report = await svc.report();
+      const step = stepOf(report, "5");
+      expect(step?.skipped).toBe(1);
       expect(step?.skippedWithReason).toBe(1);
       expect(step?.skippedNoReason).toBe(0);
-      expect(step?.skippedWithReasonBySource).toEqual({ "self-reported": 1 });
+      expect(step?.skippedWithReasonBySource).toEqual({ "task-blocked": 1 });
+    });
+
+    it("counts the task's docsSkipReason on step 8.5 as docs-skip, also for an item's merged runs", async () => {
+      for (const itemIds of [["T-1"], ["T-1", "T-1"]]) {
+        const svc = new DevTaskAdherenceService(
+          devRows(itemIds),
+          REQUIRED_STEPS,
+          {
+            getTask: async () => devTask({ docsSkipReason: "no docs touched" }),
+          } as never,
+        );
+        const report = await svc.report();
+        const step = stepOf(report, "8.5");
+        expect(step?.skipped).toBe(1);
+        expect(step?.skippedWithReasonBySource).toEqual({ "docs-skip": 1 });
+        expect(step?.skippedNoReason).toBe(0);
+        // Task-level, so it never names another skipped step.
+        expect(stepOf(report, "5")?.skippedWithReasonBySource).toEqual({});
+      }
     });
   });
 
