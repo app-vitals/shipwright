@@ -4,6 +4,30 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Breaking: platform 10.0.0 no longer serves env-sourced credential routes
+
+**Version**: `@app-vitals/agent-*` 10.0.0
+
+**Who this affects**: any install with stored credential routes still on the legacy
+env-sourced (env-bundle) source. On 10.0.0 the API rejects that source with a 422, and the
+admin and runtime no longer serve stored routes that use it (the runtime drops each one and
+logs its route name). See [credential-broker.md](./platform/credential-broker.md) and
+[encryption-at-rest.md](./platform/encryption-at-rest.md#credential-routes-moving-from-env-sourced-routes-to-a-literal).
+
+**Upgrade step**: before deploying 10.0.0, run the migration script from the admin image
+(needs `DATABASE_URL_SHIPWRIGHT_ADMIN` and `SHIPWRIGHT_ENCRYPTION_KEY`):
+
+```bash
+bun admin/src/migrate-credential-route-sources.ts           # dry run, writes nothing
+bun admin/src/migrate-credential-route-sources.ts --apply   # only if the dry run reports routes
+```
+
+If the dry run reports no env-sourced routes, no action is needed. Otherwise `--apply` moves
+each route to an encrypted literal (or `platform:NAME` for `SLACK_BOT_TOKEN`, `GROQ_API_KEY`,
+`ELEVENLABS_API_KEY`) without rotating the value.
+
+---
+
 ## Breaking: bundled PostgreSQL image repository moves to the GHCR mirror _(docker-hub-ghcr-mirror-3.1)_
 
 **Version**: next (docker-hub-ghcr-mirror-3.1)
