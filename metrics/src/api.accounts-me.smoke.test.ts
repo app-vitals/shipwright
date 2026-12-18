@@ -27,9 +27,9 @@ const PRINCIPALS: Record<string, PrincipalRecord> = {
     accountId: ACC_B,
     role: "member",
     email: "member-b@example.com",
-    isAdmin: false,
   },
-  "admin-1": { id: "admin-1", accountId: null, role: null, isAdmin: true },
+  // Shaped like the real platform lookup: no isAdmin, no membership.
+  "admin-1": { id: "admin-1", accountId: null, role: null },
   "no-account": { id: "no-account", accountId: null, role: null },
 };
 
@@ -145,16 +145,19 @@ describe("GET /metrics/me", () => {
     });
   });
 
-  test("an API key with userId= for an admin reports every account", async () => {
+  test("an API key with userId= resolves by membership only, so an admin has no accounts", async () => {
+    // The platform lookup carries no admin flag: a platform admin looked up
+    // by id is reported like any user without membership.
     const res = await buildApp().request("/metrics/me?userId=admin-1", {
       headers: bearer,
     });
-    const body = (await res.json()) as {
-      isPlatformAdmin: boolean;
-      accounts: unknown[];
-    };
-    expect(body.isPlatformAdmin).toBe(true);
-    expect(body.accounts).toHaveLength(2);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      userId: "admin-1",
+      email: null,
+      isPlatformAdmin: false,
+      accounts: [],
+    });
   });
 
   test("an API key with userId= for a user with no account has no accounts", async () => {

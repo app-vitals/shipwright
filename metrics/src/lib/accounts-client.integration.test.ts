@@ -515,25 +515,12 @@ describe("HttpAccountsClient lookupPrincipal", () => {
     ).toBeNull();
   });
 
-  test("copies a boolean isAdmin onto the principal", async () => {
+  test("never copies an isAdmin field onto the principal", async () => {
+    // The platform's Principal schema has no isAdmin; a stray one is ignored.
     const { fetch } = jsonFetch(200, {
       principals: [
         { id: "u1", type: "user", accountId: null, role: null, isAdmin: true },
       ],
-      notFound: [],
-    });
-    const client = new HttpAccountsClient("http://a", "t", fetch);
-    expect(await client.lookupPrincipal("u1")).toEqual({
-      id: "u1",
-      accountId: null,
-      role: null,
-      isAdmin: true,
-    });
-  });
-
-  test("omits the isAdmin key when the response has none", async () => {
-    const { fetch } = jsonFetch(200, {
-      principals: [{ id: "u1", type: "user", accountId: null, role: null }],
       notFound: [],
     });
     const client = new HttpAccountsClient("http://a", "t", fetch);

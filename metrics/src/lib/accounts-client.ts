@@ -38,8 +38,6 @@ export interface PrincipalRecord {
   role?: "owner" | "member" | null;
   /** Login email, when the platform returns it. */
   email?: string | null;
-  /** Platform-admin flag, when the platform returns it. */
-  isAdmin?: boolean;
 }
 
 /** Subset of the platform's GET /accounts rows that metrics needs. */
@@ -210,9 +208,6 @@ export class HttpAccountsClient implements AccountsClient {
           accountId: found.accountId ?? null,
           role: found.role ?? null,
           ...(found.email ? { email: found.email } : {}),
-          ...(typeof found.isAdmin === "boolean"
-            ? { isAdmin: found.isAdmin }
-            : {}),
         }
       : null;
   }

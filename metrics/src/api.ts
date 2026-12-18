@@ -1645,7 +1645,7 @@ const meRoute = createRoute({
   path: "/metrics/me",
   summary: "The caller's identity and visible accounts",
   description:
-    "User id, email, platform-admin flag and allowed accounts for the session cookie's user. An API key may pass `userId` to get the same for that user; without it the identity fields are null and the accounts are all of them. A session ignores `userId`.",
+    "User id, email, platform-admin flag and allowed accounts for the session cookie's user. An API key may pass `userId` to get the same for that user, resolved by membership only (`isPlatformAdmin` is always false and a user without membership, platform admins included, has no accounts); without it the identity fields are null and the accounts are all of them. A session ignores `userId`.",
   request: { query: z.object({ userId: z.string().optional() }) },
   responses: {
     200: {
@@ -1852,11 +1852,13 @@ export function createMetricsApp(
     }
     const principal = await accountsClient.lookupPrincipal(userId);
     if (!principal) return c.json({ error: "Unknown user" }, 404);
-    const isPlatformAdmin = principal.isAdmin === true;
+    // POST /principals/lookup carries no platform-admin flag, so a looked-up
+    // user is resolved by membership only: isPlatformAdmin is always false and
+    // a user without membership (platform admins included) has no accounts.
     let userAllowed: AllowedAccounts | null = null;
     try {
       userAllowed = await resolveAllowedAccounts(
-        { kind: "session", userId, isAdmin: isPlatformAdmin },
+        { kind: "session", userId, isAdmin: false },
         accountsClient,
       );
     } catch (err) {
@@ -1866,7 +1868,7 @@ export function createMetricsApp(
       {
         userId: principal.id,
         email: principal.email ?? null,
-        isPlatformAdmin,
+        isPlatformAdmin: false,
         accounts: userAllowed ? await visibleAccounts(userAllowed) : [],
       },
       200,
