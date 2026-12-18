@@ -27,6 +27,8 @@ Example, for a dev-task run that skipped the spec compliance check:
 
 The loop parses these lines and records them as self-reported reasons (on the gate
 record, or for patch on the closing-message event).
+A gate-retry run (prompt starting `[gate-retry]`) is asked for the same lines, one per
+named step it still cannot run; they are recorded the same way.
 They are informational only: **a missing reason never blocks the run**.
 Do not delay, retry or fail a run to produce one, and do not invent a reason for
 a step you did run.

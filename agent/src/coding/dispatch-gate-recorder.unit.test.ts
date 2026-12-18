@@ -258,6 +258,26 @@ describe("gate recorder stated reasons (adherence-reasons-6.2)", () => {
     ]);
   });
 
+  test("a dev-task retry run ending with a reason line is self-reported", async () => {
+    const h = harness({ mode: "report" });
+    await h.record({
+      phase: "dev-task",
+      itemType: "task",
+      recordId: "T-1",
+      telemetry: telemetry("general-purpose"),
+      markers: [],
+      message:
+        "[gate-retry] done\n[missed-step:shipwright:spec-compliance-reviewer] agent tool unavailable",
+    });
+    expect(h.posts[0]?.target).toEqual({ kind: "task", id: "T-1" });
+    expect(h.posts[0]?.body.statedReasons).toEqual([
+      {
+        step: "shipwright:spec-compliance-reviewer",
+        reason: "agent tool unavailable",
+      },
+    ]);
+  });
+
   test("a malformed line is ignored and the miss is still written", async () => {
     const h = harness({ mode: "report" });
     await h.record(reviewRun({ message: "[missed-step:] \n[missed-step:x]" }));
