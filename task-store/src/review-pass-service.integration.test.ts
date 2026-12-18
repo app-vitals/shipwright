@@ -296,6 +296,22 @@ describeOrSkip("ReviewPassService (integration)", () => {
     ]);
   });
 
+  it("stores threadId per finding and reads it back; absent stores null", async () => {
+    const base = multiReviewerPass();
+    await service.record(prId, {
+      ...base,
+      findings: base.findings.map((f, i) =>
+        i === 0 ? { ...f, threadId: "PRRT_kwDOabc123" } : f,
+      ),
+    });
+    const [listed] = await service.list(prId);
+    expect(listed?.findings.map((f) => f.threadId)).toEqual([
+      "PRRT_kwDOabc123",
+      null,
+      null,
+    ]);
+  });
+
   it("a pass without severity, category or confidence is accepted and stores nulls", async () => {
     const { pass } = await service.record(prId, multiReviewerPass());
     for (const f of pass.findings) {

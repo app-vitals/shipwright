@@ -83,6 +83,8 @@ export interface ReviewFindingInput {
   advisory?: boolean;
   /** Sibling repos the finding relied on; omitted = none. */
   siblingsRelied?: string[];
+  /** GraphQL node id of the review thread of the posted inline comment. Omitted = null. */
+  threadId?: string | null;
   /** After the duplicate merge: the highest severity in the group. Omitted = null. */
   severity?: ReviewFindingSeverity | null;
   /** Category of the member whose severity was kept; stored as given. Omitted = null. */

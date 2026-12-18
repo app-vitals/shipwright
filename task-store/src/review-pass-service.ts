@@ -173,6 +173,7 @@ export class ReviewPassService implements ReviewPassServiceLike {
             commentId: f.commentId ?? null,
             advisory: f.advisory ?? false,
             siblingsRelied: f.siblingsRelied ?? [],
+            threadId: f.threadId ?? null,
             severity: f.severity ?? null,
             category: f.category ?? null,
             confidence: f.confidence ?? null,
