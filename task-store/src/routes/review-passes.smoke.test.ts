@@ -354,6 +354,48 @@ describe("sibling usage fields (review-siblings-safe-rollout-1.2)", () => {
     expect(input?.findings[0]?.siblingsRelied).toEqual(["org/sibling"]);
   });
 
+  it("POST passes severity, category and confidence to the service", async () => {
+    const { app, recordCalls } = makeApp();
+    const f = PASS.findings[0] as ReviewFindingInput;
+    const res = await post(app, "/prs/pr-a/review-passes", {
+      ...PASS,
+      findings: [
+        {
+          ...f,
+          severity: "critical",
+          category: "anything-goes",
+          confidence: 88,
+        },
+      ],
+    });
+    expect(res.status).toBe(201);
+    expect(recordCalls[0]?.input.findings[0]).toMatchObject({
+      severity: "critical",
+      category: "anything-goes",
+      confidence: 88,
+    });
+  });
+
+  it("POST 400 on a bad severity, category or confidence", async () => {
+    const { app, recordCalls } = makeApp();
+    const f = PASS.findings[0] as ReviewFindingInput;
+    for (const bad of [
+      { severity: "blocker" },
+      { category: "" },
+      { category: "x".repeat(101) },
+      { confidence: 101 },
+      { confidence: -1 },
+      { confidence: 1.5 },
+    ]) {
+      const res = await post(app, "/prs/pr-a/review-passes", {
+        ...PASS,
+        findings: [{ ...f, ...bad }],
+      });
+      expect(res.status).toBe(400);
+    }
+    expect(recordCalls).toEqual([]);
+  });
+
   it("POST 400 on an out-of-bounds value; service not called", async () => {
     const { app, recordCalls } = makeApp();
     const f = PASS.findings[0] as ReviewFindingInput;
