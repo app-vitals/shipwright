@@ -426,7 +426,7 @@ describe("code-reviewer.md — breaking-change definition", () => {
     const end = reviewerContent.indexOf("2. **Acceptance criteria");
     expect(start).toBeGreaterThan(-1);
     const rule1 = reviewerContent.slice(start, end);
-    expect(rule1).toContain("../references/breaking-changes.md");
+    expect(rule1).toContain("`references/breaking-changes.md` (relative to the plugin root)");
     expect(rule1).toContain("confidence ≥ 90");
   });
 });
