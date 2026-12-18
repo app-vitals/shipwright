@@ -481,6 +481,130 @@ describe("HttpTaskStoreClient readiness summary (RDY-5.1)", () => {
     expect(urls[1]).toBe("http://store/review-passes/summary");
   });
 
+  test("listSiblingUsage pages GET /review-passes/sibling-usage with range, repo and account", async () => {
+    const urls: string[] = [];
+    const pages = [
+      { rows: [{ id: "a" }], nextCursor: "c2" },
+      { rows: [{ id: "b" }], nextCursor: null },
+    ];
+    const client = new HttpTaskStoreClient(
+      "http://store",
+      "tok",
+      async (input) => {
+        urls.push(input);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => pages[urls.length - 1],
+        };
+      },
+    );
+    const rows = await client.listSiblingUsage({
+      repo: "o/r",
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-02T00:00:00.000Z",
+      accountId: "acc1",
+    });
+    expect(rows.map((r) => r.id)).toEqual(["a", "b"]);
+    const first = new URL(urls[0] as string);
+    expect(first.pathname).toBe("/review-passes/sibling-usage");
+    expect(Object.fromEntries(first.searchParams)).toEqual({
+      repo: "o/r",
+      since: "2026-06-01T00:00:00.000Z",
+      until: "2026-06-02T00:00:00.000Z",
+      accountId: "acc1",
+      limit: "1000",
+    });
+    expect(new URL(urls[1] as string).searchParams.get("cursor")).toBe("c2");
+  });
+
+  test("listAdvisorySiblingFindings pages the route and stops at the first finding at or after `to`", async () => {
+    const urls: string[] = [];
+    const page = {
+      findings: [
+        { id: "a", createdAt: "2026-06-01T10:00:00.000Z" },
+        { id: "b", createdAt: "2026-06-02T00:00:00.000Z" },
+        { id: "c", createdAt: "2026-06-03T00:00:00.000Z" },
+      ],
+      nextCursor: "more",
+    };
+    const client = new HttpTaskStoreClient(
+      "http://store",
+      "tok",
+      async (input) => {
+        urls.push(input);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => page,
+        };
+      },
+    );
+    const found = await client.listAdvisorySiblingFindings({
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-02T00:00:00.000Z",
+    });
+    expect(found.map((f) => f.id)).toEqual(["a"]);
+    expect(urls).toHaveLength(1);
+    const url = new URL(urls[0] as string);
+    expect(url.pathname).toBe("/review-findings/advisory-siblings");
+    expect(url.searchParams.get("since")).toBe("2026-06-01T00:00:00.000Z");
+  });
+
+  test("listAdvisorySiblingFindings sends repo, range start and account on every page", async () => {
+    const urls: string[] = [];
+    const pages = [
+      {
+        findings: [{ id: "a", createdAt: "2026-06-01T10:00:00.000Z" }],
+        nextCursor: "c2",
+      },
+      {
+        findings: [{ id: "b", createdAt: "2026-06-01T11:00:00.000Z" }],
+        nextCursor: null,
+      },
+    ];
+    const client = new HttpTaskStoreClient(
+      "http://store",
+      "tok",
+      async (input) => {
+        urls.push(input);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => pages[urls.length - 1],
+        };
+      },
+    );
+    const found = await client.listAdvisorySiblingFindings({
+      repo: "o/r",
+      accountId: "acc1",
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-02T00:00:00.000Z",
+    });
+    expect(found.map((f) => f.id)).toEqual(["a", "b"]);
+    expect(urls).toHaveLength(2);
+    const first = new URL(urls[0] as string);
+    expect(first.pathname).toBe("/review-findings/advisory-siblings");
+    expect(Object.fromEntries(first.searchParams)).toEqual({
+      repo: "o/r",
+      since: "2026-06-01T00:00:00.000Z",
+      accountId: "acc1",
+      limit: "500",
+    });
+    expect(Object.fromEntries(new URL(urls[1] as string).searchParams)).toEqual(
+      {
+        repo: "o/r",
+        since: "2026-06-01T00:00:00.000Z",
+        accountId: "acc1",
+        limit: "500",
+        cursor: "c2",
+      },
+    );
+  });
+
   test("getEditedAfterPlanning reads GET /task-summaries/edited-after-planning with repo, range and account", async () => {
     const urls: string[] = [];
     const body = { editedAfterPlanning: 3 };

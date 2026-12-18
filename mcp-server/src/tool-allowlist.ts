@@ -193,6 +193,8 @@ export const EXCLUDED_TOOLS: readonly string[] = [
   "review-findings_list",
   // review-findings/advisory-siblings: paged advisory sibling finding list.
   "review-findings_advisory_siblings",
+  // review-passes/sibling-usage: paged per-reviewer sibling usage list.
+  "review-passes_sibling_usage",
   // gate-events: paged PR gate-event list (adherence-reasons-3.5).
   "gate-events_list",
   // verification-checks: summary by check name and status (metrics-quality-tab

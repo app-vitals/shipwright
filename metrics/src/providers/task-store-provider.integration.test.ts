@@ -67,6 +67,16 @@ class CountingTaskStoreClient implements TaskStoreClient {
     return this.inner.exportReviewFindingPages(params);
   }
 
+  listSiblingUsage(params: Parameters<TaskStoreClient["listSiblingUsage"]>[0]) {
+    return this.inner.listSiblingUsage(params);
+  }
+
+  listAdvisorySiblingFindings(
+    params: Parameters<TaskStoreClient["listAdvisorySiblingFindings"]>[0],
+  ) {
+    return this.inner.listAdvisorySiblingFindings(params);
+  }
+
   getEditedAfterPlanning(
     params: Parameters<TaskStoreClient["getEditedAfterPlanning"]>[0],
   ) {

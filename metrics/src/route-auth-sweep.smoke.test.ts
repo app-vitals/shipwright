@@ -89,6 +89,13 @@ describe("metrics route authentication sweep", () => {
     ).toBe(true);
     expect(
       app.routes.some(
+        (r) =>
+          r.method === "GET" &&
+          r.path === "/metrics/quality/sibling-usefulness",
+      ),
+    ).toBe(true);
+    expect(
+      app.routes.some(
         (r) => r.method === "GET" && r.path === "/metrics/quality/adherence",
       ),
     ).toBe(true);

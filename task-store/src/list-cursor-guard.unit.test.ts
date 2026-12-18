@@ -64,6 +64,7 @@ describe("list routes taking ?limit also support cursor/nextCursor", () => {
       "GET /patrol-findings",
       "GET /review-findings",
       "GET /review-findings/advisory-siblings",
+      "GET /review-passes/sibling-usage",
       "GET /gate-events",
       "GET /system-crons/{id}/triggers",
     ]) {

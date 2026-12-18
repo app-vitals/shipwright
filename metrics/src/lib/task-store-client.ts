@@ -616,6 +616,49 @@ export interface ReviewPassSummaryQuery extends AccountScope {
   until?: string;
 }
 
+/**
+ * One reviewer row of the task store's GET /review-passes/sibling-usage:
+ * pass-level sibling usage plus the siblings this reviewer opened. Pass-level
+ * numbers and repo names only, no text.
+ */
+export interface SiblingUsageRecord {
+  id: string;
+  prRecordId: string;
+  passKey: string;
+  repo: string;
+  reviewerType: string;
+  siblingMode: string | null;
+  siblingsOffered: string[];
+  siblingsOpened: string[];
+  privateScanStatus: string | null;
+  privateScanReason: string | null;
+  privateScanMs: number | null;
+  createdAt: string;
+}
+
+/**
+ * The fields of an advisory finding from GET /review-findings/advisory-siblings
+ * that the sibling usefulness figures use. The store returns more (never
+ * `originalText`); the figures read none of the finding's text.
+ */
+export interface AdvisorySiblingFindingRecord {
+  id: string;
+  prRecordId: string;
+  passKey: string;
+  repo: string;
+  reviewers: string[];
+  verification: string;
+  siblingsRelied: string[];
+  createdAt: string;
+}
+
+/** Range of the sibling reads: `from` inclusive, `to` exclusive. */
+export interface SiblingUsageQuery extends AccountScope {
+  repo?: string;
+  from: string;
+  to: string;
+}
+
 /** One (checkName, status) count of GET /verification-checks/summary. */
 export interface VerificationCheckSummaryRow {
   checkName: string;
@@ -899,6 +942,12 @@ export interface TaskStoreClient {
   getReviewPassSummary(
     params?: ReviewPassSummaryQuery,
   ): Promise<ReviewPassSummaryRecord>;
+  /** Per-reviewer sibling usage of review passes in a range (GET /review-passes/sibling-usage), every page. */
+  listSiblingUsage(params: SiblingUsageQuery): Promise<SiblingUsageRecord[]>;
+  /** Advisory sibling findings created in a range (GET /review-findings/advisory-siblings), every page. */
+  listAdvisorySiblingFindings(
+    params: SiblingUsageQuery,
+  ): Promise<AdvisorySiblingFindingRecord[]>;
   /** Verification checks counted by check name and status (GET /verification-checks/summary). */
   getVerificationCheckSummary(
     params: VerificationCheckSummaryQuery,
@@ -990,6 +1039,7 @@ type PageEnvelope<T> = {
   snapshots?: T[];
   sessions?: T[];
   findings?: T[];
+  rows?: T[];
 };
 
 /** Minimal `fetch` shape — injectable so the client is testable without
@@ -1472,6 +1522,57 @@ export class HttpTaskStoreClient implements TaskStoreClient {
         accountId: this.account(params.accountId),
       })}`,
     );
+  }
+
+  async listSiblingUsage(
+    params: SiblingUsageQuery,
+  ): Promise<SiblingUsageRecord[]> {
+    const out: SiblingUsageRecord[] = [];
+    let cursor: string | null = null;
+    for (let guard = 0; guard < 10_000; guard++) {
+      const res: PageEnvelope<SiblingUsageRecord> = await this.fetch(
+        `/review-passes/sibling-usage${HttpTaskStoreClient.query({
+          repo: params.repo,
+          since: params.from,
+          until: params.to,
+          accountId: this.account(params.accountId),
+          limit: "1000",
+          cursor: cursor ?? undefined,
+        })}`,
+      );
+      out.push(...(res.rows ?? []));
+      cursor = res.nextCursor ?? null;
+      if (cursor === null) break;
+    }
+    return out;
+  }
+
+  async listAdvisorySiblingFindings(
+    params: SiblingUsageQuery,
+  ): Promise<AdvisorySiblingFindingRecord[]> {
+    const out: AdvisorySiblingFindingRecord[] = [];
+    const until = new Date(params.to).getTime();
+    let cursor: string | null = null;
+    for (let guard = 0; guard < 10_000; guard++) {
+      const res: PageEnvelope<AdvisorySiblingFindingRecord> = await this.fetch(
+        `/review-findings/advisory-siblings${HttpTaskStoreClient.query({
+          repo: params.repo,
+          since: params.from,
+          accountId: this.account(params.accountId),
+          limit: "500",
+          cursor: cursor ?? undefined,
+        })}`,
+      );
+      // The route has no upper bound; findings come oldest first, so the walk
+      // stops at the first one at or after `to`.
+      for (const f of res.findings ?? []) {
+        if (new Date(f.createdAt).getTime() >= until) return out;
+        out.push(f);
+      }
+      cursor = res.nextCursor ?? null;
+      if (cursor === null) break;
+    }
+    return out;
   }
 
   async getEditedAfterPlanning(
