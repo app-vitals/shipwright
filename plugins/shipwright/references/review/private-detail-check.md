@@ -12,11 +12,13 @@ alike. The diff goes in on stdin (it can exceed the argument limit):
 F="$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.json"
 rm -f "$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.json"  # never reuse an earlier run's originals
 CHECK=$(git diff "origin/$base"...HEAD | jq -Rs --slurpfile review "$F" --arg repo "{org}/{repo}" --arg root "$WORKSPACE_ROOT" '{review: $review[0], repo: $repo, workspaceRoot: $root, diff: .}' \
-  | timeout 120 bun run "${CLAUDE_PLUGIN_ROOT}/scripts/check-review-disclosure.ts" 2>/dev/null) || CHECK=""
+  | timeout 120 bun run "${CLAUDE_PLUGIN_ROOT}/scripts/check-review-disclosure.ts" 2>"$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.err") || CHECK=""
 STATUS=$(jq -r '.status // "error"' <<< "$CHECK" 2>/dev/null || echo error)
+REASON=$(jq -r '.reason // "error"' <<< "$CHECK" 2>/dev/null || echo error)
+DURATION_MS=$(jq -r '.durationMs // 0' <<< "$CHECK" 2>/dev/null || echo 0)
 ```
 
-Result: `{status, review, rewritten: [{kind, path?, line?, original}]}`, always exit 0.
+Result: `{status, reason, durationMs, review, rewritten: [{kind, path?, line?, original}]}`, always exit 0. `reason` is `none`, `hit`, `timeout` or `error`; the search reads tracked files only (`git grep`). Stderr goes to `pr_review_{pr}.disclosure.err` (local) so a failure can be diagnosed.
 
 The `rm` runs first, every time: a disclosure file left by an earlier run (an older commit) must not be read by Step 11
 when this run is `unchanged` or `error`, or its originals would land on this commit's pass.
@@ -28,7 +30,7 @@ when this run is `unchanged` or `error`, or its originals would land on this com
 - `unchanged`, `error`, an empty or unparseable `CHECK`, or a timeout: leave the file and `BODY` as built. Set `STATUS` to
   `error` when nothing parseable came back. Never abort, never retry in a loop, never stop the review, and never
   emit a `[missed-step:10.4]` line.
-- Print `10.4 private-detail check: {STATUS}`.
+- Print `10.4 private-detail check: {STATUS} ({REASON}, {DURATION_MS} ms)`.
 
 ## Keeping the original
 

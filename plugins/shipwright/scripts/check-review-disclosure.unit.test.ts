@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -7,6 +8,7 @@ import {
   FIXED_TEXT,
   fallbackReview,
   protectedLines,
+  reasonOf,
   type ReviewJson,
   verdictPrefix,
 } from "./check-review-disclosure.ts";
@@ -32,6 +34,15 @@ function put(dir: string, rel: string, content: string) {
   writeFileSync(p, content);
 }
 
+/** Commit every file under `dir` in a real git repo: the check searches tracked files only. */
+function track(dir: string) {
+  const g = (...a: string[]) =>
+    spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
+  g("init", "-q");
+  g("add", "-A");
+  g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x");
+}
+
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "disclosure-unit-"));
   prDir = join(root, "repos", "widgets");
@@ -40,6 +51,8 @@ beforeEach(() => {
   put(prDir, "src/own.ts", "export const own = 2;\n");
   put(privDir, "src/shared.ts", "export const shared = 1;\n");
   put(privDir, "lib/hidden/engine.ts", `${SECRET_LINE}\n`);
+  track(prDir);
+  track(privDir);
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -147,6 +160,8 @@ describe("checkReviewDisclosure", () => {
   it("does not trigger on names, paths or lines that also exist in the PR repo", async () => {
     put(prDir, "docs/secretrepo-notes.md", `${SECRET_LINE}\nsecretrepo\n`);
     put(privDir, "src/own.ts", "export const own = 2;\n");
+    track(prDir);
+    track(privDir);
     const r = review(
       `Verdict: COMMENT\nSee secretrepo and src/shared.ts and src/own.ts.\n${SECRET_LINE}`,
       [
@@ -361,5 +376,25 @@ describe("fallbackReview", () => {
     expect(r.review.body).toBe(`Verdict: COMMENT\n${FIXED_TEXT}\n${ROSTER}`);
     expect(r.review.body).not.toContain("secretrepo ");
     expect(r.review.body).not.toContain("drifts");
+  });
+});
+
+describe("reasonOf", () => {
+  it("maps outcomes to a reason", () => {
+    expect(reasonOf("unchanged")).toBe("none");
+    expect(reasonOf("rewritten")).toBe("hit");
+    expect(reasonOf("fallback")).toBe("hit");
+    expect(reasonOf("error")).toBe("error");
+    expect(reasonOf("fallback", new Error("boom"))).toBe("error");
+  });
+});
+
+describe("result shape", () => {
+  it("reports reason and duration", async () => {
+    const clean = await run(review("Verdict: COMMENT\nA minor wording issue."));
+    expect(clean.reason).toBe("none");
+    expect(clean.durationMs).toBeGreaterThanOrEqual(0);
+    const hit = await run(review(`Verdict: COMMENT\n${SECRET_LINE}`));
+    expect(hit.reason).toBe("hit");
   });
 });

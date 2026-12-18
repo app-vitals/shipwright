@@ -39,15 +39,17 @@ function stubGh() {
 
 function clone(name: string, files: Record<string, string>) {
   const dir = join(root, "repos", name);
-  mkdirSync(join(dir, ".git"), { recursive: true });
-  writeFileSync(
-    join(dir, ".git", "config"),
-    `[remote "origin"]\n\turl = https://github.com/acme/${name}.git\n`,
-  );
+  mkdirSync(dir, { recursive: true });
+  const g = (...a: string[]) =>
+    Bun.spawnSync(["git", "-C", dir, ...a], { stdout: "pipe", stderr: "pipe" });
+  g("init", "-q");
+  g("remote", "add", "origin", `https://github.com/acme/${name}.git`);
   for (const [rel, content] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
     writeFileSync(join(dir, rel), content);
   }
+  g("add", "-A");
+  g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x");
   return dir;
 }
 
@@ -140,12 +142,40 @@ describe("check-review-disclosure CLI", () => {
     const { exitCode, out } = run(input(body, { timeoutMs: 0 }));
     expect(exitCode).toBe(0);
     expect(out.status).toBe("fallback");
+    expect(out.reason).toBe("timeout");
     expect(out.review.body).toBe(`Verdict: COMMENT\n${FIXED_TEXT}\n${ROSTER}`);
     expect(out.review.comments[0]).toMatchObject({
       path: "src/a.ts",
       line: 4,
       body: FIXED_TEXT,
     });
+  });
+
+  it("never reads ignored files: a large ignored dependency folder is skipped and its content is not a hit", () => {
+    const dir = clone("depsrepo", {
+      ".gitignore": "node_modules/\n",
+      "src/x.ts": "export const x = 1;\n",
+    });
+    const secret =
+      "export function ignoredOnlyHelperFunction(argument: string) { return argument; }";
+    mkdirSync(join(dir, "node_modules", "pkg"), { recursive: true });
+    writeFileSync(join(dir, "node_modules", "pkg", "index.js"), `${secret}\n`);
+    const filler = "x".repeat(1_000_000);
+    for (let i = 0; i < 20; i++)
+      writeFileSync(join(dir, "node_modules", "pkg", `big${i}.js`), filler);
+    const body = `Verdict: COMMENT — s\n${secret}\n${ROSTER}`;
+    const t = Date.now();
+    const { exitCode, out } = run(input(body));
+    expect(Date.now() - t).toBeLessThan(30_000);
+    expect(exitCode).toBe(0);
+    expect(out.status).toBe("unchanged");
+    expect(out.reason).toBe("none");
+    expect(typeof out.durationMs).toBe("number");
+  }, 60_000);
+
+  it("reports reason hit on a rewrite", () => {
+    const body = `Verdict: COMMENT — one issue\nThis drifts from internal/ledger.ts.\n${ROSTER}`;
+    expect(run(input(body)).out.reason).toBe("hit");
   });
 
   it("exits 0 on unusable input", () => {
