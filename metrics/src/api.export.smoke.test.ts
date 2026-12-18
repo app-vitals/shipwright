@@ -357,7 +357,7 @@ describe("quality export group", () => {
 
 const REVIEWERS_PATH = "/metrics/export/quality/reviewers?preset=7d";
 const REVIEWERS_HEADER =
-  "repo,pr_number,pass,reviewers,verification,posted,file,line,title";
+  "repo,pr_number,pass,reviewers,verification,posted,file,line,title,severity,category,confidence";
 
 function finding(accountId: string, n: number, title = `Finding ${n}`) {
   return {
@@ -372,8 +372,20 @@ function finding(accountId: string, n: number, title = `Finding ${n}`) {
     file: "src/a.ts",
     line: 7,
     title,
+    severity: "critical",
+    category: "security",
+    confidence: 90,
     createdAt: "2026-06-09T00:00:00.000Z",
   };
+}
+
+// Stored before severity, category and confidence existed: the keys are absent.
+function legacyFinding(accountId: string, n: number) {
+  const row: Record<string, unknown> = { ...finding(accountId, n) };
+  delete row.severity;
+  delete row.category;
+  delete row.confidence;
+  return row;
 }
 
 const FINDINGS = [
@@ -382,11 +394,11 @@ const FINDINGS = [
   finding(ACC_B, 51),
 ];
 
-function reviewersApp(enabled = true) {
+function reviewersApp(enabled = true, findings: unknown[] = FINDINGS) {
   return buildApp(DATA.tasks, DATA.cronTasks, undefined, {
     enabled,
     prs: QUALITY_PRS,
-    findings: FINDINGS,
+    findings,
   });
 }
 
@@ -405,9 +417,25 @@ describe("reviewers export group", () => {
     const lines = dataLines(text);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe(
-      "org/shared,41,commit:abc,shipwright:code-reviewer;example:security-reviewer,verified,true,src/a.ts,7,Finding 41",
+      "org/shared,41,commit:abc,shipwright:code-reviewer;example:security-reviewer,verified,true,src/a.ts,7,Finding 41,critical,security,90",
     );
-    expect(lines[1]?.endsWith(",'=SUM(1)")).toBe(true);
+    expect(lines[1]?.includes(",'=SUM(1),critical,security,90")).toBe(true);
+  });
+
+  test("populated and pre-existing rows: new columns filled or blank", async () => {
+    const res = await reviewersApp(true, [
+      finding(ACC_A, 44),
+      legacyFinding(ACC_A, 41),
+    ]).request(REVIEWERS_PATH, { headers: await session() });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text.split("\r\n")[0]).toBe(REVIEWERS_HEADER);
+    const lines = dataLines(text);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]?.endsWith(",Finding 44,critical,security,90")).toBe(true);
+    expect(lines[1]).toBe(
+      "org/shared,41,commit:abc,shipwright:code-reviewer;example:security-reviewer,verified,true,src/a.ts,7,Finding 41,,,",
+    );
   });
 
   test("switch off: 404 for a session", async () => {

@@ -627,6 +627,9 @@ export class TaskStoreProvider implements MetricsProvider {
           f.file,
           f.line,
           f.title,
+          f.severity ?? null,
+          f.category ?? null,
+          f.confidence ?? null,
         ];
       }
     }

@@ -569,4 +569,57 @@ describe("buildReviewPassPayload scan record (review-siblings-safe-rollout-2.6)"
       expect(row).not.toHaveProperty("confidence");
     }
   });
+
+  it("maps a posted comment's thread id onto its finding", () => {
+    const row = buildReviewPassPayload(
+      base({
+        postedComments: [
+          {
+            id: 2400012345,
+            path: "src/auth.ts",
+            line: 12,
+            threadId: "PRRT_x1",
+          },
+        ],
+      }),
+    ).findings[0];
+    expect(row?.commentId).toBe("2400012345");
+    expect(row?.threadId).toBe("PRRT_x1");
+  });
+
+  it("omits threadId when the comment has none (failed GraphQL read)", () => {
+    const row = buildReviewPassPayload(base()).findings[0];
+    expect(row).not.toHaveProperty("threadId");
+  });
+
+  it("gives a body finding, an unposted finding and a staged finding no threadId", () => {
+    const comments = [
+      { id: 1, path: "src/auth.ts", line: 12, threadId: "PRRT_x1" },
+    ];
+    const p = buildReviewPassPayload(
+      base({
+        postedComments: comments,
+        findings: [
+          finding({ file: null, line: null }),
+          finding({ posted: false }),
+        ],
+      }),
+    );
+    for (const f of p.findings) expect(f).not.toHaveProperty("threadId");
+    const staged = buildReviewPassPayload(
+      base({ postedComments: comments, staged: true }),
+    ).findings[0];
+    expect(staged).not.toHaveProperty("threadId");
+  });
+
+  it("ignores a blank thread id", () => {
+    const row = buildReviewPassPayload(
+      base({
+        postedComments: [
+          { id: 1, path: "src/auth.ts", line: 12, threadId: "  " },
+        ],
+      }),
+    ).findings[0];
+    expect(row).not.toHaveProperty("threadId");
+  });
 });

@@ -82,9 +82,14 @@ export function buildGateRetryPrompt(missing: readonly string[]): string {
     (m) =>
       DEV_TASK_STEP_NAMES[m] ?? `the implementation dispatch (subagent ${m})`,
   );
+  const lines = missing
+    .map((m) => `[missed-step:${m}] <short reason>`)
+    .join("\n");
   return (
     `[gate-retry] The previous run skipped required dispatches: ${named.join("; ")}. ` +
-    "Do not redo finished work; run the missing dispatch(es) through the Agent tool, then finish the task."
+    "Do not redo finished work; run the missing dispatch(es) through the Agent tool, then finish the task. " +
+    "If you still cannot run one, end your final message with one line per named step, in this form " +
+    `(a missing line never blocks the run):\n${lines}`
   );
 }
 

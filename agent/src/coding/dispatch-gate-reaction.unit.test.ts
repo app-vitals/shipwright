@@ -58,6 +58,22 @@ describe("buildGateRetryPrompt", () => {
   });
 });
 
+describe("buildGateRetryPrompt stated reasons", () => {
+  test("asks for one [missed-step:<id>] line per named step", () => {
+    const p = buildGateRetryPrompt([
+      "shipwright:spec-compliance-reviewer",
+      "shipwright:docs-refresher",
+    ]);
+    expect(p).toContain(
+      "[missed-step:shipwright:spec-compliance-reviewer] <short reason>",
+    );
+    expect(p).toContain(
+      "[missed-step:shipwright:docs-refresher] <short reason>",
+    );
+    expect(p).toContain("never blocks");
+  });
+});
+
 describe("createGateReaction", () => {
   test("dismisses an approval, naming the missing reviewers", async () => {
     const gh = fakeGithub([

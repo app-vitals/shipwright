@@ -55,6 +55,8 @@ export type PostedComment = {
   id: number | string;
   path?: string | null;
   line?: number | null;
+  /** GraphQL node id of the review thread holding this comment; absent when the read failed. */
+  threadId?: string | null;
 };
 
 export type PassPayloadInput = {
@@ -112,6 +114,8 @@ type FindingRow = {
   line: number | null;
   title: string;
   commentId: string | null;
+  /** Present only for a posted inline finding whose thread id was read. */
+  threadId?: string;
   /** Present only when the finding was rewritten for privacy. */
   originalText?: string;
   /** Present only when the finding relied on at least one sibling. */
@@ -214,12 +218,15 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
       f.posted &&
       verification !== "dropped";
     let commentId: string | null = null;
+    let threadId: string | undefined;
     if (posted && f.file != null && f.line != null) {
       const at = unusedComments.findIndex(
         (c) => c.path === f.file && c.line === f.line,
       );
       if (at !== -1) {
         commentId = String(unusedComments[at]?.id);
+        const t = unusedComments[at]?.threadId;
+        if (typeof t === "string" && t.trim() !== "") threadId = t.trim();
         unusedComments.splice(at, 1);
       }
     }
@@ -248,6 +255,7 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
       line: f.line ?? null,
       title: f.title,
       commentId,
+      ...(threadId !== undefined ? { threadId } : {}),
       ...(originalText != null ? { originalText } : {}),
       ...(relied.length > 0 ? { siblingsRelied: relied } : {}),
       ...(advisory ? { advisory: true as const } : {}),
