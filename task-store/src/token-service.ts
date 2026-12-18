@@ -46,6 +46,11 @@ export interface TokenServiceLike {
   ): Promise<TaskTokenRecord | null>;
 }
 
+/** Label of the bootstrap admin seed token. */
+const SEED_LABEL = "seed";
+/** Label of the bootstrap read-only seed token. */
+const SEED_READONLY_LABEL = "seed-readonly";
+
 function hashToken(raw: string): string {
   return createHash("sha256").update(raw).digest("hex");
 }
@@ -189,16 +194,33 @@ export class TaskTokenService implements TokenServiceLike {
    * empty. Revocation is immediate: validate() reads the database every call.
    */
   async seed(rawToken: string): Promise<number> {
+    return this.seedLabelled(rawToken, SEED_LABEL, false);
+  }
+
+  /**
+   * Seed the bootstrap read-only token (all accounts: agentId null, readOnly
+   * true, label "seed-readonly"). Same rotate-on-change behaviour as seed(),
+   * scoped to its own label so the two seeds never revoke each other.
+   */
+  async seedReadOnly(rawToken: string): Promise<number> {
+    return this.seedLabelled(rawToken, SEED_READONLY_LABEL, true);
+  }
+
+  private async seedLabelled(
+    rawToken: string,
+    label: string,
+    readOnly: boolean,
+  ): Promise<number> {
     if (!rawToken) return 0;
     const hashed = hashToken(rawToken);
     return this.prisma.$transaction(async (tx) => {
       await tx.taskToken.upsert({
         where: { token: hashed },
         update: { revokedAt: null },
-        create: { token: hashed, agentId: null, label: "seed" },
+        create: { token: hashed, agentId: null, label, readOnly },
       });
       const { count } = await tx.taskToken.updateMany({
-        where: { label: "seed", revokedAt: null, NOT: { token: hashed } },
+        where: { label, revokedAt: null, NOT: { token: hashed } },
         data: { revokedAt: this.clock.now() },
       });
       return count;

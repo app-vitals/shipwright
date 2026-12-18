@@ -323,6 +323,14 @@ async function startServer(): Promise<void> {
     );
   }
 
+  const readOnlySeedToken = process.env.TASK_STORE_SEED_READONLY_TOKEN;
+  if (readOnlySeedToken) {
+    const revoked = await tokenService.seedReadOnly(readOnlySeedToken);
+    console.log(
+      `[task-store] read-only seed token upserted; revoked ${revoked} stale read-only seed token(s)`,
+    );
+  }
+
   // Build scope resolver when agents service URL is configured.
   const agentsServiceUrl = process.env.SHIPWRIGHT_TASK_STORE_AGENTS_URL;
   const agentsServiceApiKey = process.env.SHIPWRIGHT_TASK_STORE_AGENTS_API_KEY;

@@ -465,4 +465,10 @@ export const policyFields: ConfigVar[] = [
     def: "14",
     desc: "Age threshold (days) before a stale worktree is eligible for the 14-day sweep. Finished-PR worktrees use a fixed 24 hours.",
   },
+  {
+    name: "TASK_STORE_SEED_READONLY_TOKEN",
+    type: "string",
+    def: "—",
+    desc: "Bootstrap read-only, all-accounts token seeded into the task-store on startup (label seed-readonly). Reads succeed; every write gets 403. Authoritative: rotating it revokes other non-revoked seed-readonly tokens, never the admin seed. Ignored if empty.",
+  },
 ];

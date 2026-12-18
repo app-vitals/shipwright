@@ -143,3 +143,64 @@ describeOrSkip("TaskTokenService readOnly scope (integration)", () => {
     expect((await tokenService.validate(rawToken))?.readOnly).toBe(false);
   });
 });
+
+describeOrSkip("TaskTokenService.seedReadOnly() (integration)", () => {
+  let prisma: PrismaClient;
+  let tokenService: TaskTokenService;
+
+  beforeEach(async () => {
+    prisma = makePrisma();
+    await prisma.taskToken.deleteMany();
+    tokenService = new TaskTokenService(prisma);
+  });
+
+  afterEach(async () => {
+    await prisma.$disconnect();
+  });
+
+  it("creates an all-accounts read-only token with its own label", async () => {
+    await tokenService.seedReadOnly("ro-seed-a");
+
+    const rows = await prisma.taskToken.findMany();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].label).toBe("seed-readonly");
+    expect(rows[0].agentId).toBeNull();
+    expect(rows[0].readOnly).toBe(true);
+    expect((await tokenService.validate("ro-seed-a"))?.readOnly).toBe(true);
+  });
+
+  it("does nothing when called with empty string", async () => {
+    expect(await tokenService.seedReadOnly("")).toBe(0);
+    expect(await prisma.taskToken.findMany()).toHaveLength(0);
+  });
+
+  it("rotating the read-only seed revokes the previous one, not the admin seed", async () => {
+    await tokenService.seed("admin-seed");
+    await tokenService.seedReadOnly("ro-seed-a");
+
+    expect(await tokenService.seedReadOnly("ro-seed-b")).toBe(1);
+
+    expect(await tokenService.validate("ro-seed-a")).toBeNull();
+    expect(await tokenService.validate("ro-seed-b")).not.toBeNull();
+    expect(await tokenService.validate("admin-seed")).not.toBeNull();
+  });
+
+  it("rotating the admin seed revokes the previous one, not the read-only seed", async () => {
+    await tokenService.seed("admin-seed-a");
+    await tokenService.seedReadOnly("ro-seed-a");
+
+    expect(await tokenService.seed("admin-seed-b")).toBe(1);
+
+    expect(await tokenService.validate("admin-seed-a")).toBeNull();
+    expect(await tokenService.validate("admin-seed-b")).not.toBeNull();
+    expect(await tokenService.validate("ro-seed-a")).not.toBeNull();
+  });
+
+  it("rotating back revives the earlier read-only seed", async () => {
+    await tokenService.seedReadOnly("ro-seed-a");
+    await tokenService.seedReadOnly("ro-seed-b");
+    expect(await tokenService.seedReadOnly("ro-seed-a")).toBe(1);
+    expect(await tokenService.validate("ro-seed-a")).not.toBeNull();
+    expect(await tokenService.validate("ro-seed-b")).toBeNull();
+  });
+});
