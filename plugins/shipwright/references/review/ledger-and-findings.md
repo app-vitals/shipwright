@@ -86,7 +86,9 @@ duplicates rows. The record is observation only: it never re-scores adherence or
    dispatch, per step7-dispatch.md), `verifierRan`, `findings[]` and `postedComments`. Each `findings[]` entry is
    `{title, file, line, sources, posted, substantiated}`: every merged finding including those the verifier dropped, `sources`
    from the merge `sources` side map (a single reviewer: its own type), `posted` true when Step 8 kept it, and
-   `substantiated` the verifier's verdict (`null` when none). `verifierRan` is true only when the verifier returned
+   `substantiated` the verifier's verdict (`null` when none). Optionally add `siblingsRelied` (the merged union of the
+   finding's `siblingRepos`) per finding, and a top-level `siblingsOpened` map of reviewer type to the siblings that reviewer
+   opened. A finding held per siblings.md also carries `advisory: true` with `posted: false` (the script then records `advisory: true`, forces `posted` false and gives it no `commentId`; it is omitted otherwise, including in `enforce`); the script emits `siblingsRelied` per finding row and `siblingsOpened` per outcome only when non-empty. `verifierRan` is true only when the verifier returned
    verdicts; skipped (single reviewer, one surviving response) or failed means every finding records `unverified`.
 3. The script counts each reviewer's `returnedCount` as the merged findings naming it in `sources`, so `survivedCount`
    (of those, not dropped) and `postedCount` (of those, posted) share its unit. It emits one outcome per configured

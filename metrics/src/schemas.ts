@@ -687,6 +687,70 @@ export const PerfectPrResultSchema = z
   })
   .openapi("PerfectPrResult");
 
+// ─── Sibling usefulness (Quality tab) ─────────────────────────────────────────
+
+const SiblingScanSchema = z
+  .object({
+    statusCounts: z.record(z.string(), z.number().int()).openapi({
+      example: { clean: 8, timeout: 1 },
+      description:
+        "Review passes by private-scan status; a pass with no recorded status is in none.",
+    }),
+    durationMs: z.object({
+      p50: z.number().openapi({
+        example: 1200,
+        description: "Median scan duration; 0 when none was recorded.",
+      }),
+      p95: z.number().openapi({
+        example: 4800,
+        description: "95th-percentile scan duration; 0 when none was recorded.",
+      }),
+    }),
+  })
+  .openapi("SiblingScan");
+
+const SiblingFiguresShape = {
+  reviewsWithSiblingsOffered: z.number().int().openapi({ example: 9 }),
+  reviewsWithSiblingOpened: z.number().int().openapi({ example: 6 }),
+  advisoryFindings: z.number().int().openapi({ example: 4 }),
+  advisoryVerified: z.number().int().openapi({
+    example: 3,
+    description: "Advisory findings the verifier substantiated.",
+  }),
+  verifiedShare: z.number().openapi({
+    example: 0.75,
+    description: "advisoryVerified / advisoryFindings; 0 when there are none.",
+  }),
+  advisoryNotRaisedBySameRepo: z.number().int().openapi({
+    example: 2,
+    description:
+      "Advisory findings raised only by reviewers that opened a sibling; no same-repo reviewer raised them.",
+  }),
+  scan: SiblingScanSchema,
+};
+
+const SiblingUsefulnessRepoSchema = z
+  .object({
+    repo: z.string().openapi({ example: "org/repo" }),
+    ...SiblingFiguresShape,
+  })
+  .openapi("SiblingUsefulnessRepo");
+
+export const SiblingUsefulnessResultSchema = z
+  .object({
+    from: z.string().openapi({ example: "2026-11-11T08:00:00.000Z" }),
+    to: z.string().openapi({ example: "2026-11-18T07:59:59.999Z" }),
+    repos: z.array(SiblingUsefulnessRepoSchema).openapi({
+      description:
+        "One row per repo with review passes or advisory findings in the window, by repo name.",
+    }),
+    total: z.object(SiblingFiguresShape).openapi("SiblingUsefulnessTotal"),
+    meta: z.object({
+      generatedAt: z.string().openapi({ example: "2026-11-18T12:00:00.000Z" }),
+    }),
+  })
+  .openapi("SiblingUsefulnessResult");
+
 // ─── Back to the plan (metrics-quality-tab-5.10) ──────────────────────────────
 
 const RateSchema = z

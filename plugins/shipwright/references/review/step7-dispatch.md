@@ -23,6 +23,8 @@ subagent response is malformed or fails.
   When an entry carries `originalText` (its posted text was the privacy-rewritten fixed sentence), pass it as that entry's
   private original and tell the subagent to judge the original, not the fixed sentence; it must not be quoted in the
   review (Step 10.4 rewrites any finding that does).
+  When an entry carries `originalUnavailable: true`, tell the subagent its original could not be read: it must not judge it
+  against the diff or match it to any other finding, and returns `resolved: false` with `evidence` starting `Original unavailable`.
 - **`siblingReposPath`** (optional) and **`repoVisibility`** — see [siblings.md](siblings.md). `siblingReposPath` is the
   absolute path of `pr_{pr}_siblings.txt`, omitted when there are no siblings; `repoVisibility` is always passed. Both go to
   every reviewer and to the finding verifier.
@@ -39,6 +41,11 @@ Step 9 (Step 9's "Prior Findings Resolution" table is populated from `priorFindi
 
 `PRIOR_FINDINGS_STATUS_JSON` is that parsed array as compact JSON (`[]` when the field is absent); Step 9.5 passes it to
 `compute-unaddressed-findings.ts` as `priorFindingsStatus`.
+
+**Sibling usage.** A finding may carry an optional `siblingRepos` (`org/repo` strings: the siblings it relied on) and the
+response an optional `siblingsOpened` (the siblings the reviewer opened). Keep them with the parsed response for the merge
+and the Step 11a pass payload. A reviewer that omits them (or returns them malformed) contributes nothing; absence is never
+an error and never triggers a retry.
 
 **`riskAssessment` (RSK-2.1).** Each response may carry an optional top-level `riskAssessment` (`{level, factors[]}`, see
 `agents/code-reviewer.md`). Append every response's `riskAssessment` to `RISK_ASSESSMENTS` (a list). A reviewer that omits

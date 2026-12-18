@@ -214,6 +214,32 @@ describe("review finding list stays off the MCP surface (metrics-quality-tab-6.3
   });
 });
 
+describe("advisory sibling finding list stays off the MCP surface", () => {
+  it("excludes the list tool from the allowlist", () => {
+    expect(EXCLUDED_TOOLS).toContain("review-findings_advisory_siblings");
+    const tool = {
+      ...(generatedTools[0] as (typeof generatedTools)[number]),
+      name: "review-findings_advisory_siblings",
+      method: "GET",
+      pathTemplate: "/review-findings/advisory-siblings",
+    };
+    expect(allowedTools([tool])).toEqual([]);
+  });
+});
+
+describe("review-pass sibling usage list stays off the MCP surface", () => {
+  it("excludes the list tool from the allowlist", () => {
+    expect(EXCLUDED_TOOLS).toContain("review-passes_sibling_usage");
+    const tool = {
+      ...(generatedTools[0] as (typeof generatedTools)[number]),
+      name: "review-passes_sibling_usage",
+      method: "GET",
+      pathTemplate: "/review-passes/sibling-usage",
+    };
+    expect(allowedTools([tool])).toEqual([]);
+  });
+});
+
 describe("verification-check summary stays off the MCP surface (metrics-quality-tab 4.2)", () => {
   it("excludes the summary tool from the allowlist", () => {
     expect(EXCLUDED_TOOLS).toContain("verification-checks_summary");

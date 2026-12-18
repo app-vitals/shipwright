@@ -326,3 +326,88 @@ describe("buildReviewPassPayload", () => {
     });
   });
 });
+
+describe("buildReviewPassPayload sibling usage (review-siblings-safe-rollout-2.1)", () => {
+  it("emits siblingsRelied per finding, deduped in order", () => {
+    const p = buildReviewPassPayload(
+      base({
+        findings: [
+          finding({ siblingsRelied: ["org/b", "org/a", "org/b"] }),
+        ],
+      }),
+    );
+    expect(p.findings[0]?.siblingsRelied).toEqual(["org/b", "org/a"]);
+  });
+
+  it("omits siblingsRelied when absent or empty", () => {
+    const p = buildReviewPassPayload(
+      base({
+        findings: [finding(), finding({ file: "b.ts", siblingsRelied: [] })],
+      }),
+    );
+    for (const f of p.findings) expect("siblingsRelied" in f).toBe(false);
+  });
+
+  it("emits siblingsOpened on the matching outcome only", () => {
+    const p = buildReviewPassPayload(
+      base({
+        reviewers: [CR, SEC],
+        findings: [finding({ sources: [CR, SEC] })],
+        siblingsOpened: { [CR]: ["org/x", "org/x", "org/y"], [SEC]: [] },
+      }),
+    );
+    expect(p.outcomes[0]?.siblingsOpened).toEqual(["org/x", "org/y"]);
+    expect("siblingsOpened" in (p.outcomes[1] ?? {})).toBe(false);
+  });
+
+  it("omits siblingsOpened everywhere when the input has none", () => {
+    const p = buildReviewPassPayload(base());
+    expect(JSON.stringify(p)).not.toContain("siblings");
+  });
+});
+
+describe("buildReviewPassPayload held sibling findings (review-siblings-safe-rollout-2.5)", () => {
+  it("records a held finding advisory, not posted, with its siblings and no comment id", () => {
+    const p = buildReviewPassPayload(
+      base({
+        findings: [finding({ advisory: true, posted: false, siblingsRelied: ["org/a"] })],
+      }),
+    );
+    const f = p.findings[0];
+    expect(f?.advisory).toBe(true);
+    expect(f?.posted).toBe(false);
+    expect(f?.commentId).toBeNull();
+    expect(f?.siblingsRelied).toEqual(["org/a"]);
+    expect(p.outcomes[0]?.postedCount).toBe(0);
+  });
+
+  it("never posts an advisory finding even if the caller marks it posted", () => {
+    const p = buildReviewPassPayload(
+      base({ findings: [finding({ advisory: true, posted: true })] }),
+    );
+    expect(p.findings[0]?.posted).toBe(false);
+    expect(p.findings[0]?.commentId).toBeNull();
+  });
+
+  it("does not let a held finding take a posted comment from a posted one", () => {
+    const p = buildReviewPassPayload(
+      base({
+        findings: [
+          finding({ advisory: true, posted: false }),
+          finding({ title: "other" }),
+        ],
+      }),
+    );
+    expect(p.findings[0]?.commentId).toBeNull();
+    expect(p.findings[1]?.commentId).toBe("2400012345");
+  });
+
+  it("enforce: a normal posted finding keeps siblingsRelied and has no advisory marker", () => {
+    const p = buildReviewPassPayload(
+      base({ findings: [finding({ siblingsRelied: ["org/a"] })] }),
+    );
+    expect(p.findings[0]?.posted).toBe(true);
+    expect("advisory" in (p.findings[0] ?? {})).toBe(false);
+    expect(p.findings[0]?.siblingsRelied).toEqual(["org/a"]);
+  });
+});

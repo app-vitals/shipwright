@@ -124,6 +124,7 @@ the signal that *this* agent has a prior review.
 |---------|--------|----------|
 | {ref} | Addressed | {evidence, e.g. Fixed in `file.ts:45`} |
 | {ref} | Not addressed | {evidence, e.g. Still missing validation} |
+| {ref} | Original unavailable | {why the original could not be read; carried forward as unknown} |
 
 ### Reviewers
 
@@ -141,5 +142,5 @@ Each issue carries `- **Reported by**: {types}` the same way (multi-reviewer rev
 ```
 
 Populate the Prior Findings Resolution table from the subagent's `priorFindingsStatus[]` (one row per entry,
-`resolved: true` → `Addressed`, `resolved: false` → `Not addressed`, `evidence` verbatim). Omit that subsection when the
+`resolved: true` → `Addressed`, `resolved: false` → `Not addressed`, `evidence` verbatim; an entry whose evidence starts `Original unavailable` → `Original unavailable`). Omit that subsection when the
 `Prior Findings — Requires Resolution Check` input was not passed.

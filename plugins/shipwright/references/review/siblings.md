@@ -67,3 +67,17 @@ non-fatal failure handling apply, and the review is still posted.
 - **Posted body**: when any sibling was `stale` or `unavailable`, append one sentence after the `Verdict:` label (same place
   as the Step 8 withheld-findings sentence), e.g. `Sibling repo org/repo was stale during this review.` Name the repo only
   when the `repoVisibility` rule allows it; otherwise write `A related repo was stale or unavailable during this review.`
+
+## Held sibling-based findings (Steps 8 and 11a)
+
+Mode comes from the siblings file's first line (`# mode: <mode>`; unset or unknown = `report`). A merged finding "reports
+siblings" when its merged `siblingRepos` union (multi-reviewer.md) is non-empty.
+
+- **`report` and `report-private`:** every such finding is HELD. It is not posted (no inline comment, no body text), is left
+  out of the verdict, the `min_confidence` floor count, the `max_findings` cap and `CURRENT_PASS_HAS_BLOCKING_FINDINGS`, and
+  is never shown to patch. It is recorded in the review pass with `advisory: true`, `posted: false` and its `siblingsRelied`.
+  The posted body gets one generic sentence after the `Verdict:` label, e.g. `2 findings held for review.`, with the count
+  only: no repo name, path or finding text.
+- **`enforce`:** the same findings are scored and posted as normal findings; `siblingsRelied` is still recorded, with no
+  `advisory` marker.
+- **`off`:** no siblings are offered, so nothing is held.

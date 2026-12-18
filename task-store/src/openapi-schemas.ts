@@ -4382,6 +4382,132 @@ export const ReviewFindingListResponseSchema = z
   })
   .openapi("ReviewFindingListResponse");
 
+// ─── Advisory sibling findings list ───────────────────────────────────────────
+
+/** Query params for GET /review-findings/advisory-siblings */
+export const AdvisorySiblingFindingListQuerySchema = z
+  .object({
+    repo: z.string().optional().openapi({
+      example: "org/repo",
+      description: "Only findings for this repo.",
+    }),
+    since: z.string().optional().openapi({
+      example: "2026-12-01T00:00:00.000Z",
+      description: "ISO timestamp; only findings created at or after it.",
+    }),
+    siblingRepo: z.string().optional().openapi({
+      example: "org/sibling",
+      description: "Only findings whose `siblingsRelied` contains this repo.",
+    }),
+    verification: z.string().optional().openapi({
+      example: "verified",
+      description:
+        "Only findings with this verification result: `verified`, `dropped` or `unverified`.",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+    limit: z.string().optional().openapi({
+      example: "100",
+      description: "Max findings per page (default 100, at most 500).",
+    }),
+    cursor: cursorQueryParam("advisory sibling findings"),
+  })
+  .openapi("AdvisorySiblingFindingListQuery");
+
+/** An advisory finding without `originalText`, plus its pass's sibling usage. */
+export const AdvisorySiblingFindingSchema = ReviewFindingSchema.extend({
+  siblingMode: z.string().nullable().openapi({
+    example: "available",
+    description: "How siblings were offered in the finding's pass.",
+  }),
+  siblingsOffered: z.array(z.string()).openapi({ example: ["org/sibling"] }),
+  privateScanStatus: z.string().nullable().openapi({ example: "clean" }),
+  privateScanReason: z.string().nullable().openapi({ example: null }),
+  privateScanMs: z.number().int().nullable().openapi({
+    example: 1200,
+    description: "Private-detail scan duration in milliseconds.",
+  }),
+}).openapi("AdvisorySiblingFinding");
+
+export const AdvisorySiblingFindingListResponseSchema = z
+  .object({
+    findings: z.array(AdvisorySiblingFindingSchema).openapi({
+      description: "Oldest first by `createdAt`, then `id`.",
+    }),
+    total: z.number().int().openapi({
+      example: 1,
+      description: "Matching findings across all pages.",
+    }),
+    limit: z.number().int().openapi({ example: 100 }),
+    nextCursor: nextCursorField,
+  })
+  .openapi("AdvisorySiblingFindingListResponse");
+
+// ─── Review-pass sibling usage list ───────────────────────────────────────────
+
+/** Query params for GET /review-passes/sibling-usage */
+export const SiblingUsageListQuerySchema = z
+  .object({
+    repo: z.string().optional().openapi({
+      example: "org/repo",
+      description: "Only passes for this repo.",
+    }),
+    since: z.string().optional().openapi({
+      example: "2026-12-01T00:00:00.000Z",
+      description: "ISO timestamp; only rows first stored at or after it.",
+    }),
+    until: z.string().optional().openapi({
+      example: "2026-12-10T00:00:00.000Z",
+      description: "ISO timestamp; only rows first stored before it.",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+    limit: z.string().optional().openapi({
+      example: "500",
+      description: "Max rows per page (default 500, at most 1000).",
+    }),
+    cursor: cursorQueryParam("sibling usage rows"),
+  })
+  .openapi("SiblingUsageListQuery");
+
+/** One reviewer's row of a pass: the pass's sibling usage and what it opened. */
+export const SiblingUsageRowSchema = z
+  .object({
+    id: z.string().openapi({ example: "clxoutcome1234567" }),
+    prRecordId: z.string().openapi({ example: "clx0987654321" }),
+    passKey: z.string().openapi({ example: "commit:abc123" }),
+    repo: z.string().openapi({ example: "org/repo" }),
+    reviewerType: z.string().openapi({ example: "shipwright:code-reviewer" }),
+    siblingMode: z.string().nullable().openapi({ example: "available" }),
+    siblingsOffered: z.array(z.string()).openapi({ example: ["org/sibling"] }),
+    siblingsOpened: z.array(z.string()).openapi({
+      example: ["org/sibling"],
+      description: "Sibling repos this reviewer opened.",
+    }),
+    privateScanStatus: z.string().nullable().openapi({ example: "clean" }),
+    privateScanReason: z.string().nullable().openapi({ example: null }),
+    privateScanMs: z.number().int().nullable().openapi({
+      example: 1200,
+      description: "Private-detail scan duration in milliseconds.",
+    }),
+    createdAt: z.string().openapi({ example: "2026-12-01T00:00:00.000Z" }),
+  })
+  .openapi("SiblingUsageRow");
+
+export const SiblingUsageListResponseSchema = z
+  .object({
+    rows: z.array(SiblingUsageRowSchema).openapi({
+      description: "Oldest first by `createdAt`, then `id`.",
+    }),
+    limit: z.number().int().openapi({ example: 500 }),
+    nextCursor: nextCursorField,
+  })
+  .openapi("SiblingUsageListResponse");
+
 // ─── Gate events list (adherence-reasons 3.5) ────────────────────────────────
 
 /** Query params for GET /gate-events */

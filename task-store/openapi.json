@@ -5708,6 +5708,213 @@
         }
       }
     },
+    "/review-findings/advisory-siblings": {
+      "get": {
+        "tags": [
+          "Review Findings"
+        ],
+        "summary": "List advisory sibling findings across PRs",
+        "description": "Returns `{ findings, total, limit, nextCursor }` for review findings marked `advisory` (they relied on a sibling repo), ordered by `createdAt` then `id` ascending (default `limit=100`, at most 500). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`. Filters: `repo`, `since` (ISO timestamp, inclusive), `siblingRepo` (the finding's `siblingsRelied` contains it) and `verification` (`verified`, `dropped` or `unverified`). Each finding carries its pass's sibling usage (`siblingMode`, `siblingsOffered`, `privateScanStatus`, `privateScanReason`, `privateScanMs`), taken from the reviewer outcomes of the same pass; those are null/empty when the pass recorded none. `originalText` is never returned: read it per PR with `GET /prs/:id/review-passes`. A bad timestamp, verification, `limit` or cursor is a 400. Agent tokens only see their own account's findings, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "org/repo",
+              "description": "Only findings for this repo."
+            },
+            "required": false,
+            "description": "Only findings for this repo.",
+            "name": "repo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-01T00:00:00.000Z",
+              "description": "ISO timestamp; only findings created at or after it."
+            },
+            "required": false,
+            "description": "ISO timestamp; only findings created at or after it.",
+            "name": "since",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "org/sibling",
+              "description": "Only findings whose `siblingsRelied` contains this repo."
+            },
+            "required": false,
+            "description": "Only findings whose `siblingsRelied` contains this repo.",
+            "name": "siblingRepo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "verified",
+              "description": "Only findings with this verification result: `verified`, `dropped` or `unverified`."
+            },
+            "required": false,
+            "description": "Only findings with this verification result: `verified`, `dropped` or `unverified`.",
+            "name": "verification",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "acct_123",
+              "description": "Admin tokens only: narrow to one account."
+            },
+            "required": false,
+            "description": "Admin tokens only: narrow to one account.",
+            "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "100",
+              "description": "Max findings per page (default 100, at most 500)."
+            },
+            "required": false,
+            "description": "Max findings per page (default 100, at most 500).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Opaque cursor from a previous response's `nextCursor`. Returns the next page of advisory sibling findings. A malformed cursor is a 400."
+            },
+            "required": false,
+            "description": "Opaque cursor from a previous response's `nextCursor`. Returns the next page of advisory sibling findings. A malformed cursor is a 400.",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Advisory sibling findings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdvisorySiblingFindingListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/review-passes/sibling-usage": {
+      "get": {
+        "tags": [
+          "Review Passes"
+        ],
+        "summary": "List per-reviewer sibling usage across review passes",
+        "description": "Returns `{ rows, limit, nextCursor }`, one row per reviewer per review pass (a pass is `prRecordId` + `passKey`), ordered by `createdAt` then `id` ascending (default `limit=500`, at most 1000). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`. Each row carries the pass's sibling usage (`siblingMode`, `siblingsOffered`, `privateScanStatus`, `privateScanReason`, `privateScanMs`, repeated on each row of the pass) and the siblings that reviewer opened (`siblingsOpened`). The range is `since` (inclusive) to `until` (exclusive) on `createdAt`; `repo` narrows to one repo. No finding or reviewer text is returned. A bad timestamp, `limit` or cursor is a 400. Agent tokens only see their own account's passes, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "org/repo",
+              "description": "Only passes for this repo."
+            },
+            "required": false,
+            "description": "Only passes for this repo.",
+            "name": "repo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-01T00:00:00.000Z",
+              "description": "ISO timestamp; only rows first stored at or after it."
+            },
+            "required": false,
+            "description": "ISO timestamp; only rows first stored at or after it.",
+            "name": "since",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-10T00:00:00.000Z",
+              "description": "ISO timestamp; only rows first stored before it."
+            },
+            "required": false,
+            "description": "ISO timestamp; only rows first stored before it.",
+            "name": "until",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "acct_123",
+              "description": "Admin tokens only: narrow to one account."
+            },
+            "required": false,
+            "description": "Admin tokens only: narrow to one account.",
+            "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "500",
+              "description": "Max rows per page (default 500, at most 1000)."
+            },
+            "required": false,
+            "description": "Max rows per page (default 500, at most 1000).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Opaque cursor from a previous response's `nextCursor`. Returns the next page of sibling usage rows. A malformed cursor is a 400."
+            },
+            "required": false,
+            "description": "Opaque cursor from a previous response's `nextCursor`. Returns the next page of sibling usage rows. A malformed cursor is a 400.",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sibling usage rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiblingUsageListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/gate-events": {
       "get": {
         "tags": [
@@ -12987,6 +13194,219 @@
           "total",
           "limit",
           "nextCursor"
+        ]
+      },
+      "AdvisorySiblingFindingListResponse": {
+        "type": "object",
+        "properties": {
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdvisorySiblingFinding"
+            },
+            "description": "Oldest first by `createdAt`, then `id`."
+          },
+          "total": {
+            "type": "integer",
+            "example": 1,
+            "description": "Matching findings across all pages."
+          },
+          "limit": {
+            "type": "integer",
+            "example": 100
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null,
+            "description": "Opaque cursor for the next page (pass as `?cursor=`); null on the last page."
+          }
+        },
+        "required": [
+          "findings",
+          "total",
+          "limit",
+          "nextCursor"
+        ]
+      },
+      "AdvisorySiblingFinding": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReviewFinding"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "siblingMode": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "available",
+                "description": "How siblings were offered in the finding's pass."
+              },
+              "siblingsOffered": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "example": [
+                  "org/sibling"
+                ]
+              },
+              "privateScanStatus": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "clean"
+              },
+              "privateScanReason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": null
+              },
+              "privateScanMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "example": 1200,
+                "description": "Private-detail scan duration in milliseconds."
+              }
+            },
+            "required": [
+              "siblingMode",
+              "siblingsOffered",
+              "privateScanStatus",
+              "privateScanReason",
+              "privateScanMs"
+            ]
+          }
+        ]
+      },
+      "SiblingUsageListResponse": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SiblingUsageRow"
+            },
+            "description": "Oldest first by `createdAt`, then `id`."
+          },
+          "limit": {
+            "type": "integer",
+            "example": 500
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null,
+            "description": "Opaque cursor for the next page (pass as `?cursor=`); null on the last page."
+          }
+        },
+        "required": [
+          "rows",
+          "limit",
+          "nextCursor"
+        ]
+      },
+      "SiblingUsageRow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "clxoutcome1234567"
+          },
+          "prRecordId": {
+            "type": "string",
+            "example": "clx0987654321"
+          },
+          "passKey": {
+            "type": "string",
+            "example": "commit:abc123"
+          },
+          "repo": {
+            "type": "string",
+            "example": "org/repo"
+          },
+          "reviewerType": {
+            "type": "string",
+            "example": "shipwright:code-reviewer"
+          },
+          "siblingMode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "available"
+          },
+          "siblingsOffered": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "org/sibling"
+            ]
+          },
+          "siblingsOpened": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "org/sibling"
+            ],
+            "description": "Sibling repos this reviewer opened."
+          },
+          "privateScanStatus": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "clean"
+          },
+          "privateScanReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null
+          },
+          "privateScanMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": 1200,
+            "description": "Private-detail scan duration in milliseconds."
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-01T00:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "prRecordId",
+          "passKey",
+          "repo",
+          "reviewerType",
+          "siblingMode",
+          "siblingsOffered",
+          "siblingsOpened",
+          "privateScanStatus",
+          "privateScanReason",
+          "privateScanMs",
+          "createdAt"
         ]
       },
       "GateEventListResponse": {

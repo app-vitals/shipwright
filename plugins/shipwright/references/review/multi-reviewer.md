@@ -47,6 +47,11 @@ merge. Merge BEFORE applying any policy threshold.
   types: the `subagent_type` of every reviewer that reported a member of the group, in configured order. On merge keep the
   union of the subagent types of all group members (never only the winning member's). Like `agreement`, it is not added to
   the finding object, so the review contract output shape is unchanged.
+- **Sibling repos relied on.** In a third main-thread side map keyed by the merged finding, keep the UNION of the
+  `siblingRepos` of every member of the group (deduplicated, first-seen order), not only the winning member's. Like
+  `sources`, it is not added to the finding object. Also keep, keyed by reviewer type, the union of each reviewer's
+  `siblingsOpened` (a `siblingsOpened` side map; reviewers that omit it contribute nothing).
+- **Held outside `enforce`.** A merged finding whose `siblingRepos` union is non-empty is held as advisory in `report` and `report-private` (Step 8, siblings.md): it still goes into the pass payload with `advisory: true`, `posted: false` and its `siblingsRelied`.
 - **Non-duplicates** pass through unchanged, with `agreement` = 1 and `sources` = the one reviewer that reported it.
 - **`priorFindingsStatus[]`.** Merge conservatively, per `ref`: `resolved: true` only if EVERY surviving reviewer that
   returned an entry for that `ref` attested `resolved: true`; if any said `false`, the merged entry is `resolved: false`
@@ -106,5 +111,5 @@ and omits all of this.
 ## Review pass record (Step 11a)
 
 The pass payload reads the data this file defines: the configured roster (each entry's resolved `model`) and the merged `sources` side map for
-each finding's `reviewers`, which also gives the per-reviewer returned counts (merged findings naming the reviewer). Keep verifier-dropped findings long enough to hand to the builder with `substantiated: false`.
+each finding's `reviewers`, which also gives the per-reviewer returned counts (merged findings naming the reviewer). The sibling side maps feed the payload's per-finding `siblingsRelied` and per-reviewer `siblingsOpened`. Keep verifier-dropped findings long enough to hand to the builder with `substantiated: false`.
 Mechanics: [ledger-and-findings.md](ledger-and-findings.md).
