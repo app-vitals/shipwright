@@ -419,3 +419,14 @@ describe("code-reviewer sibling repo inputs (review-sibling-repos-3.1)", () => {
     expect(reviewerContent).toContain("relies on a `stale` sibling must say the sibling was stale");
   });
 });
+
+describe("code-reviewer.md — breaking-change definition", () => {
+  it("rule 1 links the shared breaking-changes reference instead of restating it", () => {
+    const start = reviewerContent.indexOf("1. **Breaking API changes");
+    const end = reviewerContent.indexOf("2. **Acceptance criteria");
+    expect(start).toBeGreaterThan(-1);
+    const rule1 = reviewerContent.slice(start, end);
+    expect(rule1).toContain("../references/breaking-changes.md");
+    expect(rule1).toContain("confidence ≥ 90");
+  });
+});
