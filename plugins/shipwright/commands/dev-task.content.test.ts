@@ -876,34 +876,29 @@ describe("dev-task.md — external text is data", () => {
   });
 });
 
-describe("dev-task — PR is recorded on the task at creation", () => {
-  it("Step 9 PATCHes pr and prCreatedAt before the CI gate without changing status", () => {
+describe("dev-task — PR is recorded on the task at Step 10", () => {
+  it("Step 9 no longer writes pr or prCreatedAt early", () => {
     const md = readFileSync(DEV_TASK_MD_PATH, "utf-8");
     const step9 = md.slice(md.indexOf("## Step 9:"), md.indexOf("## Step 9b:"));
-    expect(step9).toContain("PATCH `pr` and `prCreatedAt`");
-    expect(step9).toContain("without changing `status`");
+    expect(step9).not.toContain("prCreatedAt");
+    expect(step9).not.toContain("without changing `status`");
     const ref = readFileSync(join(REFERENCES_DIR, "push-and-ci.md"), "utf-8");
-    const push = ref
-      .slice(ref.indexOf("## Push and PR"), ref.indexOf("## CI gate"))
-      .replace(/\s+/g, " ");
-    expect(push).toContain(
-      'PATCH `{"pr":N,"prCreatedAt":"$PR_CREATED_AT"}` with no `status` field',
-    );
+    expect(ref).not.toContain("PR_CREATED_AT");
+    expect(ref).not.toContain("prCreatedAt");
   });
 
-  it("Step 9 assigns PR_CREATED_AT in the same Bash call, before the early PATCH", () => {
-    const ref = readFileSync(join(REFERENCES_DIR, "push-and-ci.md"), "utf-8");
-    const push = ref
-      .slice(ref.indexOf("## Push and PR"), ref.indexOf("## CI gate"))
-      .replace(/\s+/g, " ");
-    const assign = push.indexOf(
-      '`PR_CREATED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")`',
-    );
-    expect(assign).toBeGreaterThan(-1);
-    expect(assign).toBeLessThan(
-      push.indexOf('`{"pr":N,"prCreatedAt":"$PR_CREATED_AT"}`'),
-    );
-    expect(push).toContain("must be in the same call as the PATCH");
+  it("handoff Step 10 still sends pr with the pr_open transition", () => {
+    const handoff = readFileSync(join(REFERENCES_DIR, "handoff.md"), "utf-8");
+    expect(handoff).toContain("status:\"pr_open\",pr:$pr");
+  });
+
+  it("Step 10 does not send an agent-clock prCreatedAt", () => {
+    const handoff = readFileSync(join(REFERENCES_DIR, "handoff.md"), "utf-8");
+    expect(handoff).not.toContain("PR_CREATED_AT");
+    expect(handoff).not.toContain("prCreatedAt");
+    const md = readFileSync(DEV_TASK_MD_PATH, "utf-8");
+    const step10 = md.slice(md.indexOf("## Step 10:"));
+    expect(step10.slice(0, step10.indexOf("\n## ", 5) > 0 ? step10.indexOf("\n## ", 5) : undefined)).not.toContain("prCreatedAt");
   });
 
   it("the ci_max_retries_exhausted block PATCH carries pr", () => {
@@ -921,44 +916,15 @@ describe("dev-task — PR is recorded on the task at creation", () => {
   });
 });
 
-describe("dev-task — commitsAtOpen recorded after PR creation, before the CI gate", () => {
-  it("records the count after PR creation and before the CI gate", () => {
+describe("dev-task — commitsAtOpen is no longer written by the agent", () => {
+  it("push-and-ci.md, dev-task.md and hitl.md do not mention commitsAtOpen or the census write", () => {
     const ref = readFileSync(join(REFERENCES_DIR, "push-and-ci.md"), "utf-8");
-    const create = ref.indexOf("gh pr create");
-    const record = ref.indexOf("commitsAtOpen");
-    const gate = ref.indexOf("## CI gate");
-    expect(create).toBeGreaterThan(-1);
-    expect(record).toBeGreaterThan(create);
-    expect(record).toBeLessThan(gate);
-    expect(ref.slice(gate)).not.toContain("commitsAtOpen");
-  });
-
-  it("states that CI fix loop commits are not in the count and that failures only warn", () => {
-    const ref = readFileSync(join(REFERENCES_DIR, "push-and-ci.md"), "utf-8");
-    expect(ref).toMatch(/CI fix loop are not\s+part of this count/);
-    expect(ref).toMatch(/commitsAtOpen not recorded/);
-    expect(ref).toMatch(/never blocks PR creation/);
-  });
-
-  it("ensures the PR row exists via census before writing commitsAtOpen", () => {
-    const ref = readFileSync(join(REFERENCES_DIR, "push-and-ci.md"), "utf-8");
-    expect(ref).toContain("POST /prs/census");
-    expect(ref.indexOf("POST /prs/census")).toBeLessThan(ref.indexOf("PATCH /prs/{id}"));
-    expect(ref).not.toContain("GET /prs?repo={org}/{repo}&prNumber=N");
-  });
-
-  it("orders the Step 9 mention before Step 9b in the command", () => {
     const cmd = readFileSync(DEV_TASK_MD_PATH, "utf-8");
-    expect(cmd.indexOf("commitsAtOpen")).toBeGreaterThan(cmd.indexOf("## Step 9: Push"));
-    expect(cmd.indexOf("commitsAtOpen")).toBeLessThan(cmd.indexOf("## Step 9b"));
-  });
-
-  it("hitl records the count warn-only after opening its PR", () => {
     const hitl = readFileSync(join(import.meta.dir, "hitl.md"), "utf-8");
-    expect(hitl.indexOf("commitsAtOpen")).toBeGreaterThan(hitl.indexOf("gh pr create"));
-    expect(hitl).toMatch(/commitsAtOpen not recorded/);
-    expect(hitl).toContain("POST /prs/census");
-    expect(hitl.indexOf("POST /prs/census")).toBeLessThan(hitl.indexOf("PATCH /prs/{id}"));
+    for (const doc of [ref, cmd, hitl]) {
+      expect(doc).not.toContain("commitsAtOpen");
+      expect(doc).not.toContain("POST /prs/census");
+    }
   });
 });
 

@@ -107,8 +107,7 @@ record `agent_error` and continue. Do not push from here.
 Confirm verification outcomes were recorded (record them if not; never block the push), push, then reuse
 the branch's open PR or create one via `gh pr create --body-file ...` (task id in the temp path; the `shipwright` label is applied by the agent PR reconciler from the task record). Failure
 cleanup: [push-and-ci.md](../references/dev-task/push-and-ci.md). The PR body is bottom-line-first with
-reviewer-relevant bullets and no narrative of your process (layout in push-and-ci.md). Right after the PR is created or
-reused, PATCH `pr` and `prCreatedAt` onto the task without changing `status` (it stays `in_progress` until Step 10). Then, before Step 9b, record `commitsAtOpen` on the PR record (warn-only on failure; see push-and-ci.md).
+reviewer-relevant bullets and no narrative of your process (layout in push-and-ci.md).
 
 **Proof:** PR number and URL printed.
 
@@ -124,7 +123,7 @@ attempts, each a fresh subagent given prior attempts). Exhausted → PATCH `stat
 
 ## Step 10: Update Queue & Handoff
 
-PATCH the task to `status: pr_open` with `pr`, `prCreatedAt`, `ciFixAttempts`, the `simplify*` counts,
+PATCH the task to `status: pr_open` with `pr`, `ciFixAttempts`, the `simplify*` counts,
 `coverageDelta`, `model`, `specComplianceResult`, `ciGateResult`, and `docsSkipReason` (only when Step 8.5 was skipped) (capture the HTTP code; non-2xx → abort, do not report success). Then print
 the `DONE: {id}` handoff: a headline plus at most 3 bullets and the PR link; risk, breaking changes, and
 follow-ups are never trimmed. Format: [handoff.md](../references/dev-task/handoff.md).
