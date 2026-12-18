@@ -326,3 +326,42 @@ describe("buildReviewPassPayload", () => {
     });
   });
 });
+
+describe("buildReviewPassPayload sibling usage (review-siblings-safe-rollout-2.1)", () => {
+  it("emits siblingsRelied per finding, deduped in order", () => {
+    const p = buildReviewPassPayload(
+      base({
+        findings: [
+          finding({ siblingsRelied: ["org/b", "org/a", "org/b"] }),
+        ],
+      }),
+    );
+    expect(p.findings[0]?.siblingsRelied).toEqual(["org/b", "org/a"]);
+  });
+
+  it("omits siblingsRelied when absent or empty", () => {
+    const p = buildReviewPassPayload(
+      base({
+        findings: [finding(), finding({ file: "b.ts", siblingsRelied: [] })],
+      }),
+    );
+    for (const f of p.findings) expect("siblingsRelied" in f).toBe(false);
+  });
+
+  it("emits siblingsOpened on the matching outcome only", () => {
+    const p = buildReviewPassPayload(
+      base({
+        reviewers: [CR, SEC],
+        findings: [finding({ sources: [CR, SEC] })],
+        siblingsOpened: { [CR]: ["org/x", "org/x", "org/y"], [SEC]: [] },
+      }),
+    );
+    expect(p.outcomes[0]?.siblingsOpened).toEqual(["org/x", "org/y"]);
+    expect("siblingsOpened" in (p.outcomes[1] ?? {})).toBe(false);
+  });
+
+  it("omits siblingsOpened everywhere when the input has none", () => {
+    const p = buildReviewPassPayload(base());
+    expect(JSON.stringify(p)).not.toContain("siblings");
+  });
+});

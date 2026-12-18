@@ -40,6 +40,11 @@ Step 9 (Step 9's "Prior Findings Resolution" table is populated from `priorFindi
 `PRIOR_FINDINGS_STATUS_JSON` is that parsed array as compact JSON (`[]` when the field is absent); Step 9.5 passes it to
 `compute-unaddressed-findings.ts` as `priorFindingsStatus`.
 
+**Sibling usage.** A finding may carry an optional `siblingRepos` (`org/repo` strings: the siblings it relied on) and the
+response an optional `siblingsOpened` (the siblings the reviewer opened). Keep them with the parsed response for the merge
+and the Step 11a pass payload. A reviewer that omits them (or returns them malformed) contributes nothing; absence is never
+an error and never triggers a retry.
+
 **`riskAssessment` (RSK-2.1).** Each response may carry an optional top-level `riskAssessment` (`{level, factors[]}`, see
 `agents/code-reviewer.md`). Append every response's `riskAssessment` to `RISK_ASSESSMENTS` (a list). A reviewer that omits
 it (or returns a malformed one) contributes nothing; absence is never an error and never triggers a retry.
