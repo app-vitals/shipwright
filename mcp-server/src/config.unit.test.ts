@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { ConfigError, loadConfig, REQUIRED_UPSTREAM_VARS } from "./config.ts";
+import {
+  ConfigError,
+  loadConfig,
+  METRICS_UPSTREAM_VARS,
+  REQUIRED_UPSTREAM_VARS,
+} from "./config.ts";
 
 const FULL = {
   SHIPWRIGHT_TASK_STORE_URL: "http://task-store.internal:3002",
@@ -22,7 +27,19 @@ describe("loadConfig", () => {
     });
   });
 
-  for (const name of REQUIRED_UPSTREAM_VARS) {
+  test("metrics is optional as a pair: neither set leaves it undefined", () => {
+    for (const value of [undefined, "", "   "]) {
+      const config = loadConfig({
+        ...FULL,
+        SHIPWRIGHT_METRICS_URL: value,
+        SHIPWRIGHT_METRICS_API_KEY: value,
+      });
+      expect(config.metrics).toBeUndefined();
+      expect(config.taskStore.token).toBe("ts-secret-token");
+    }
+  });
+
+  for (const name of [...REQUIRED_UPSTREAM_VARS, ...METRICS_UPSTREAM_VARS]) {
     test(`names ${name} when it is missing or blank`, () => {
       for (const value of [undefined, "", "   "]) {
         const env: Record<string, string | undefined> = {
@@ -41,15 +58,19 @@ describe("loadConfig", () => {
 
   test("names every missing variable and never echoes values", () => {
     try {
-      loadConfig({ SHIPWRIGHT_TASK_STORE_TOKEN: "ts-secret-token" });
+      loadConfig({
+        SHIPWRIGHT_TASK_STORE_TOKEN: "ts-secret-token",
+        SHIPWRIGHT_METRICS_API_KEY: "metrics-secret-key",
+      });
       throw new Error("expected throw");
     } catch (e) {
       const msg = (e as Error).message;
       expect(msg).toContain("SHIPWRIGHT_TASK_STORE_URL");
       expect(msg).toContain("SHIPWRIGHT_METRICS_URL");
-      expect(msg).toContain("SHIPWRIGHT_METRICS_API_KEY");
+      expect(msg).not.toContain("SHIPWRIGHT_METRICS_API_KEY");
       expect(msg).not.toContain("SHIPWRIGHT_TASK_STORE_TOKEN");
       expect(msg).not.toContain("ts-secret-token");
+      expect(msg).not.toContain("metrics-secret-key");
     }
   });
 

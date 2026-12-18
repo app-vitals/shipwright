@@ -35,10 +35,12 @@ if (!token) {
   );
 }
 
-// Upstream credentials (SHIPWRIGHT_TASK_STORE_URL/TOKEN, SHIPWRIGHT_METRICS_URL/
-// API_KEY): fail fast naming any missing variable, then do one GET against each
-// upstream. A write-capable task-store token only logs a warning. Values are
-// never logged (see config.ts / start-check.ts).
+// Upstream credentials (SHIPWRIGHT_TASK_STORE_URL/TOKEN required;
+// SHIPWRIGHT_METRICS_URL/API_KEY optional as a pair until the chart supplies
+// them): fail fast (exit 78) naming any missing variable, then do one GET
+// against each configured upstream (exit 1 on failure). A write-capable
+// task-store token only logs a warning. Values are never logged (see config.ts
+// / start-check.ts).
 try {
   const upstreams = loadConfig(process.env);
   await runStartCheck(upstreams, {

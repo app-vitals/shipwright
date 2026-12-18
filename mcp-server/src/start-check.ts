@@ -1,7 +1,7 @@
 /**
  * mcp-server/src/start-check.ts
  *
- * One GET-only read against each upstream at start, so a bad URL or credential
+ * One GET-only read against each configured upstream at start, so a bad URL or credential
  * fails fast with a clear message. It also detects a write-capable task-store
  * token and logs a warning (never a refusal).
  *
@@ -55,7 +55,6 @@ export async function runStartCheck(
   fetchImpl?: typeof fetch,
 ): Promise<void> {
   const taskStore = new TaskStoreReader({ ...config.taskStore, fetchImpl });
-  const metrics = new MetricsReader({ ...config.metrics, fetchImpl });
 
   let rows: unknown;
   let introspectable = true;
@@ -84,6 +83,13 @@ export async function runStartCheck(
   }
   log.info("task-store reachable");
 
+  if (!config.metrics) {
+    log.warn(
+      "SHIPWRIGHT_METRICS_URL and SHIPWRIGHT_METRICS_API_KEY are not set; metrics upstream not configured, skipping its check.",
+    );
+    return;
+  }
+  const metrics = new MetricsReader({ ...config.metrics, fetchImpl });
   try {
     await metrics.get("/metrics/summary");
   } catch (err) {

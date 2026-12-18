@@ -21,12 +21,16 @@ afterEach(() => {
 });
 
 function fake(opts: FakeOpts = {}) {
-  const requests: { method: string; path: string }[] = [];
+  const requests: { upstream: string; method: string; path: string }[] = [];
   const taskStore = Bun.serve({
     port: 0,
     fetch(req) {
       const url = new URL(req.url);
-      requests.push({ method: req.method, path: url.pathname });
+      requests.push({
+        upstream: "task-store",
+        method: req.method,
+        path: url.pathname,
+      });
       if (opts.taskStoreStatus)
         // Hostile body echoing the credential back.
         return new Response(`bad ${req.headers.get("authorization")}`, {
@@ -54,7 +58,11 @@ function fake(opts: FakeOpts = {}) {
     port: 0,
     fetch(req) {
       const url = new URL(req.url);
-      requests.push({ method: req.method, path: url.pathname });
+      requests.push({
+        upstream: "metrics",
+        method: req.method,
+        path: url.pathname,
+      });
       if (opts.metricsStatus)
         return new Response(`bad ${req.headers.get("authorization")}`, {
           status: opts.metricsStatus,
@@ -89,9 +97,34 @@ describe("runStartCheck", () => {
     const { config, requests } = fake({ tokenReadOnly: true });
     const l = logger();
     await runStartCheck(config, l.log);
-    expect(requests.length).toBeGreaterThanOrEqual(2);
-    expect(requests.every((r) => r.method === "GET")).toBe(true);
+    expect(requests).toEqual([
+      { upstream: "task-store", method: "GET", path: "/tokens" },
+      { upstream: "metrics", method: "GET", path: "/metrics/summary" },
+    ]);
     expect(l.lines.some((x) => x.level === "warn")).toBe(false);
+  });
+
+  test("token not in the /tokens listing warns about the risk and does not throw", async () => {
+    const { config } = fake({ tokenListed: false });
+    const l = logger();
+    await runStartCheck(config, l.log);
+    const warns = l.lines.filter((x) => x.level === "warn");
+    expect(warns).toHaveLength(1);
+    expect(warns[0]?.msg).toContain("write-capable");
+    expect(JSON.stringify(l.lines)).not.toContain(TS_TOKEN);
+  });
+
+  test("metrics not configured: checks task-store only, warns once, does not throw", async () => {
+    const { config: full, requests } = fake({ tokenReadOnly: true });
+    const config: UpstreamConfig = { taskStore: full.taskStore };
+    const l = logger();
+    await runStartCheck(config, l.log);
+    expect(requests).toEqual([
+      { upstream: "task-store", method: "GET", path: "/tokens" },
+    ]);
+    const warns = l.lines.filter((x) => x.level === "warn");
+    expect(warns).toHaveLength(1);
+    expect(warns[0]?.msg).toContain("SHIPWRIGHT_METRICS_URL");
   });
 
   test("write-capable token warns about the risk and does not throw", async () => {
