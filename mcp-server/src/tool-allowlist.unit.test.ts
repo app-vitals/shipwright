@@ -1,8 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { generatedTools } from "./generated-tools.ts";
-import { createMcpServer } from "./mcp-server.ts";
 import { allowedTools, EXCLUDED_TOOLS } from "./tool-allowlist.ts";
 
 const ALLOWED_TOOL_NAMES = [
@@ -50,33 +47,6 @@ describe("allowedTools", () => {
     const result = allowedTools(generatedTools);
     const resultNames = result.map((t) => t.name).sort();
     expect(resultNames).toEqual([...ALLOWED_TOOL_NAMES].sort());
-  });
-});
-
-describe("createMcpServer lists only allowed tools", () => {
-  it("tools/list returns exactly 12 names and none are in EXCLUDED_TOOLS", async () => {
-    const server = createMcpServer({
-      config: { baseUrl: "http://localhost:3002", token: "test-token" },
-    });
-    const [clientTransport, serverTransport] =
-      InMemoryTransport.createLinkedPair();
-
-    const client = new Client({ name: "test-client", version: "0.0.0" });
-    await Promise.all([
-      server.connect(serverTransport),
-      client.connect(clientTransport),
-    ]);
-
-    const { tools } = await client.listTools();
-    const names = tools.map((t) => t.name);
-
-    expect(tools.length).toBe(12);
-    for (const excluded of EXCLUDED_TOOLS) {
-      expect(names).not.toContain(excluded);
-    }
-
-    await client.close();
-    await server.close();
   });
 });
 

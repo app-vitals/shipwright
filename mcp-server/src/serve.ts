@@ -1,10 +1,10 @@
 /**
  * serve.ts
- * Stdio entry point for the Shipwright task-store MCP server.
+ * Stdio entry point for the Shipwright read-only MCP server.
  *
- * Launches the generated MCP server over stdio — the standard transport MCP
- * clients (e.g. Claude Code) expect. Bearer auth is resolved from
- * SHIPWRIGHT_TASK_STORE_URL / SHIPWRIGHT_TASK_STORE_TOKEN.
+ * Launches the registry-backed MCP server over stdio — the standard transport MCP
+ * clients (e.g. Claude Code) expect. Upstream credentials are read from the
+ * environment when a tool runs.
  *
  *   bun run mcp-server/src/serve.ts
  */
