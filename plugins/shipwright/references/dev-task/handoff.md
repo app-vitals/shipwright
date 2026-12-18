@@ -33,6 +33,12 @@ BODY=$(jq -n \
 PATCH_CODE=$(curl -s -o /tmp/task_patch_10a.json -w '%{http_code}' -X PATCH -H "$AUTH" -H "Content-Type: application/json" \
   "$SHIPWRIGHT_TASK_STORE_URL/tasks/{id}" \
   -d "$BODY")
+# A store older than the stamp fields rejects them as unknown (400): retry once without the stamp.
+if [ "$PATCH_CODE" = 400 ] && grep -qE 'pluginVersion|stampModel' /tmp/task_patch_10a.json; then
+  PATCH_CODE=$(curl -s -o /tmp/task_patch_10a.json -w '%{http_code}' -X PATCH -H "$AUTH" -H "Content-Type: application/json" \
+    "$SHIPWRIGHT_TASK_STORE_URL/tasks/{id}" \
+    -d "$(jq -c 'del(.pluginVersion, .stampModel)' <<<"$BODY")")
+fi
 ```
 2xx → print the task and the handoff. Non-2xx → print `⚠ Step 10a PATCH failed with status $PATCH_CODE — handoff aborted.` and
 stop; the store would otherwise still show the task unclaimed with an open PR.

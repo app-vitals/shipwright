@@ -35,6 +35,14 @@ describe("review, hand-off and patch send the run stamp (one-shot-evidence 6.1)"
     expect(md).toContain("scripts/stamp.ts");
     expect(md).toContain("stampModel");
   });
+  it("dev-task hand-off retries once without the stamp when an older store 400s on it", () => {
+    const md = refs("dev-task/handoff.md");
+    expect(md).toContain(
+      `if [ "$PATCH_CODE" = 400 ] && grep -qE 'pluginVersion|stampModel' /tmp/task_patch_10a.json; then`,
+    );
+    expect(md).toContain(`jq -c 'del(.pluginVersion, .stampModel)' <<<"$BODY"`);
+    expect(md).toContain("handoff aborted");
+  });
   it("patch sends the stamp with the patch upsert, in both bodies", () => {
     expect(read("patch.md")).toContain("scripts/stamp.ts");
     expect(refs("patch/lane-shared.md")).toContain("scripts/stamp.ts");
