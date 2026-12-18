@@ -1659,6 +1659,45 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
     });
   });
 
+  describe("DevTaskAdherenceService skipped-step reason counts", () => {
+    const rows = ["T-1", "T-2"].map((itemId, i) => ({
+      id: `r${i}`,
+      itemId,
+      agentId: "a1",
+      contextFingerprint: null,
+      commandVariant: null,
+      skillUsage: [],
+    }));
+    const prisma = { agentCronRun: { findMany: async () => rows } } as never;
+    const stated = JSON.stringify({
+      phase: "dev-task",
+      outcome: "miss",
+      missing: [],
+      mode: "report",
+      runId: "r0",
+      statedReasons: [{ step: "5", reason: "docs only" }],
+    });
+
+    it("splits each step's skipped count; with + without equals skipped", async () => {
+      const svc = new DevTaskAdherenceService(prisma, REQUIRED_STEPS, {
+        getTaskEvents: async (id: string) =>
+          id === "T-1"
+            ? [{ field: "gate", method: "recordGate", newValue: stated }]
+            : [],
+      } as never);
+      const report = await svc.report();
+      const dispatched = report.overall.steps.find((x) => x.stepNumber === "5");
+      expect(dispatched?.skippedWithReason).toBe(1);
+      expect(dispatched?.skippedNoReason).toBe(1);
+      expect(dispatched?.skippedWithReasonBySource).toEqual({
+        "self-reported": 1,
+      });
+      for (const st of report.overall.steps) {
+        expect(st.skippedWithReason + st.skippedNoReason).toBe(st.skipped);
+      }
+    });
+  });
+
   describe("DevTaskAdherenceService gate section", () => {
     const rows = ["T-1", "T-2", "T-3", "T-4"].map((itemId, i) => ({
       id: `r${i}`,

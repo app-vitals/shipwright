@@ -453,6 +453,9 @@ const AdherenceStepSchema = z.object({
   proofKind: z.string().openapi({ example: "apiCall" }),
   followed: z.number().int(),
   skipped: z.number().int(),
+  skippedWithReason: z.number().int(),
+  skippedNoReason: z.number().int(),
+  skippedWithReasonBySource: z.record(z.string(), z.number().int()),
   unmeasured: z.number().int(),
 });
 

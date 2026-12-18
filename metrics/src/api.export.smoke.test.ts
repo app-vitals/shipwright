@@ -537,7 +537,8 @@ describe("quality plan export group", () => {
 // ─── Quality export group: adherence (metrics-quality-tab-6.2) ──────────────
 
 const ADHERENCE_PATH = "/metrics/export/quality/adherence?preset=7d";
-const ADHERENCE_HEADER = "command,step,proof_kind,followed,skipped,unmeasured";
+const ADHERENCE_HEADER =
+  "command,step,proof_kind,followed,skipped,skipped_with_reason,skipped_no_reason,unmeasured";
 
 function adherenceApp(enabled = true) {
   return buildApp(DATA.tasks, DATA.cronTasks, undefined, {
@@ -557,7 +558,10 @@ function adherenceApp(enabled = true) {
               title: "Simplify",
               proofKind: "print",
               followed: 4,
-              skipped: 1,
+              skipped: 3,
+              skippedWithReason: 2,
+              skippedNoReason: 1,
+              skippedWithReasonBySource: { "self-reported": 2 },
               unmeasured: 0,
             },
             {
@@ -566,6 +570,9 @@ function adherenceApp(enabled = true) {
               proofKind: "agent",
               followed: 5,
               skipped: 0,
+              skippedWithReason: 0,
+              skippedNoReason: 0,
+              skippedWithReasonBySource: {} as Record<string, number>,
               unmeasured: 2,
             },
           ],
@@ -587,8 +594,8 @@ describe("quality adherence export group", () => {
     const text = await res.text();
     expect(text.split("\r\n")[0]).toBe(ADHERENCE_HEADER);
     expect(dataLines(text)).toEqual([
-      "dev-task,Simplify,print,4,1,0",
-      "dev-task,'=Push,agent,5,0,2",
+      "dev-task,Simplify,print,4,3,2,1,0",
+      "dev-task,'=Push,agent,5,0,0,0,2",
     ]);
   });
 

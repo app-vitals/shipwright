@@ -261,6 +261,8 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "proof_kind",
     "followed",
     "skipped",
+    "skipped_with_reason",
+    "skipped_no_reason",
     "unmeasured",
   ],
   "quality/adherence-skipped": [

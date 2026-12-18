@@ -1061,8 +1061,22 @@
 
   // One model per command, always in the fixed order. The rate is
   // adherentRuns/runs; a command with no runs reads "not available". Rows are
-  // step, title, proof, followed, skipped, unmeasured. No skip reasons (not
+  // step, title, proof, followed, skipped (with its reason split), unmeasured. No reasons text (not
   // recorded) and no run-list link (no run list exists to link to).
+  // Skipped count with its split: "3 (2 with reason, 1 no reason)". An older
+  // admin service sends no split, so the bare count shows.
+  function fmtSkipped(s) {
+    const n = fmtInt(s.skipped);
+    if (
+      s.skippedWithReason == null ||
+      s.skippedNoReason == null ||
+      !s.skipped
+    ) {
+      return n;
+    }
+    return `${n} (${fmtInt(s.skippedWithReason)} with reason, ${fmtInt(s.skippedNoReason)} no reason)`;
+  }
+
   function buildAdherenceModel(data) {
     return ADHERENCE_COMMANDS.map((command) => {
       const c = (data?.commands ?? []).find((x) => x.command === command);
@@ -1075,16 +1089,17 @@
             : fmtPlanRate({ pass: c.adherentRuns ?? 0, known: runs }),
         truncated: c?.truncated === true,
         notJudged: c?.notJudgedRuns ?? 0,
-        rows: runs === 0
-          ? []
-          : (c.steps ?? []).map((s) => [
-              String(s.stepNumber),
-              s.title,
-              s.proofKind,
-              fmtInt(s.followed),
-              fmtInt(s.skipped),
-              fmtInt(s.unmeasured),
-            ]),
+        rows:
+          runs === 0
+            ? []
+            : (c.steps ?? []).map((s) => [
+                String(s.stepNumber),
+                s.title,
+                s.proofKind,
+                fmtInt(s.followed),
+                fmtSkipped(s),
+                fmtInt(s.unmeasured),
+              ]),
       };
     });
   }

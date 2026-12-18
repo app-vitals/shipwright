@@ -1868,6 +1868,24 @@ describe("buildAdherenceModel", () => {
     ]);
   });
 
+  test("skipped shows its with-reason / no-reason split when sent", () => {
+    const [dev] = buildAdherenceModel({
+      commands: [
+        {
+          command: "dev-task",
+          runs: 10,
+          adherentRuns: 7,
+          steps: [
+            step({ skipped: 3, skippedWithReason: 2, skippedNoReason: 1 }),
+            step({ skipped: 0, skippedWithReason: 0, skippedNoReason: 0 }),
+          ],
+        },
+      ],
+    });
+    expect(dev.rows[0][4]).toBe("3 (2 with reason, 1 no reason)");
+    expect(dev.rows[1][4]).toBe("0");
+  });
+
   test("a command with no runs shows not available and no rows", () => {
     const [dev, review] = buildAdherenceModel({
       commands: [{ command: "dev-task", runs: 0, adherentRuns: 0, steps: [] }],

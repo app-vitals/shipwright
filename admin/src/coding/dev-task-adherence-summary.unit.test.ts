@@ -75,6 +75,9 @@ describe("buildAdherenceSummary", () => {
       proofKind: first.proofKind,
       followed: 1,
       skipped: 1,
+      skippedWithReason: 0,
+      skippedNoReason: 1,
+      skippedWithReasonBySource: {},
       unmeasured: 0,
     });
     expect(s.steps[1]).toMatchObject({
@@ -82,6 +85,42 @@ describe("buildAdherenceSummary", () => {
       skipped: 0,
       unmeasured: 2,
     });
+  });
+
+  it("splits skipped steps into with-reason (by source) and no-reason", () => {
+    const n = first.stepNumber;
+    const run = (step: object) => ({
+      taskBearing: true,
+      adherent: false,
+      steps: [{ stepNumber: n, ...step }],
+    });
+    const s = buildAdherenceSummary(
+      "dev-task",
+      report([
+        run({ status: "skipped", reasonSource: "self-reported" }),
+        run({ status: "skipped", reasonSource: "self-reported" }),
+        run({ status: "skipped", reasonSource: "task-blocked" }),
+        run({ status: "skipped" }),
+        run({ status: "ran" }),
+        // A silent tick is not judged, so it is not counted.
+        {
+          taskBearing: false,
+          adherent: false,
+          steps: [{ stepNumber: n, status: "skipped" }],
+        },
+      ]),
+    );
+    const step = s.steps[0];
+    expect(step.skipped).toBe(4);
+    expect(step.skippedWithReason).toBe(3);
+    expect(step.skippedNoReason).toBe(1);
+    expect(step.skippedWithReasonBySource).toEqual({
+      "self-reported": 2,
+      "task-blocked": 1,
+    });
+    for (const st of s.steps) {
+      expect(st.skippedWithReason + st.skippedNoReason).toBe(st.skipped);
+    }
   });
 
   it("uses each command's own required-steps table", () => {
