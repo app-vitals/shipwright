@@ -4511,6 +4511,69 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/review-findings/advisory-siblings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List advisory sibling findings across PRs
+     * @description Returns `{ findings, total, limit, nextCursor }` for review findings marked `advisory` (they relied on a sibling repo), ordered by `createdAt` then `id` ascending (default `limit=100`, at most 500). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`. Filters: `repo`, `since` (ISO timestamp, inclusive), `siblingRepo` (the finding's `siblingsRelied` contains it) and `verification` (`verified`, `dropped` or `unverified`). Each finding carries its pass's sibling usage (`siblingMode`, `siblingsOffered`, `privateScanStatus`, `privateScanReason`, `privateScanMs`), taken from the reviewer outcomes of the same pass; those are null/empty when the pass recorded none. `originalText` is never returned: read it per PR with `GET /prs/:id/review-passes`. A bad timestamp, verification, `limit` or cursor is a 400. Agent tokens only see their own account's findings, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.
+     */
+    get: {
+      parameters: {
+        query?: {
+          /** @description Only findings for this repo. */
+          repo?: string;
+          /** @description ISO timestamp; only findings created at or after it. */
+          since?: string;
+          /** @description Only findings whose `siblingsRelied` contains this repo. */
+          siblingRepo?: string;
+          /** @description Only findings with this verification result: `verified`, `dropped` or `unverified`. */
+          verification?: string;
+          /** @description Admin tokens only: narrow to one account. */
+          accountId?: string;
+          /** @description Max findings per page (default 100, at most 500). */
+          limit?: string;
+          /** @description Opaque cursor from a previous response's `nextCursor`. Returns the next page of advisory sibling findings. A malformed cursor is a 400. */
+          cursor?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Advisory sibling findings */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AdvisorySiblingFindingListResponse"];
+          };
+        };
+        /** @description Bad request */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/review-passes/summary": {
     parameters: {
       query?: never;
@@ -8234,6 +8297,44 @@ export interface components {
     };
     ReviewPassSummaryResponse: {
       reviewers: components["schemas"]["ReviewerSummary"][];
+    };
+    AdvisorySiblingFindingListResponse: {
+      /** @description Oldest first by `createdAt`, then `id`. */
+      findings: components["schemas"]["AdvisorySiblingFinding"][];
+      /**
+       * @description Matching findings across all pages.
+       * @example 1
+       */
+      total: number;
+      /** @example 100 */
+      limit: number;
+      /**
+       * @description Opaque cursor for the next page (pass as `?cursor=`); null on the last page.
+       * @example null
+       */
+      nextCursor: string | null;
+    };
+    AdvisorySiblingFinding: components["schemas"]["ReviewFinding"] & {
+      /**
+       * @description How siblings were offered in the finding's pass.
+       * @example available
+       */
+      siblingMode: string | null;
+      /**
+       * @example [
+       *       "org/sibling"
+       *     ]
+       */
+      siblingsOffered: string[];
+      /** @example clean */
+      privateScanStatus: string | null;
+      /** @example null */
+      privateScanReason: string | null;
+      /**
+       * @description Private-detail scan duration in milliseconds.
+       * @example 1200
+       */
+      privateScanMs: number | null;
     };
     ReviewerSummary: {
       /** @example shipwright:code-reviewer */

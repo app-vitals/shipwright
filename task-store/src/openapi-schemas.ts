@@ -4382,6 +4382,69 @@ export const ReviewFindingListResponseSchema = z
   })
   .openapi("ReviewFindingListResponse");
 
+// ─── Advisory sibling findings list ───────────────────────────────────────────
+
+/** Query params for GET /review-findings/advisory-siblings */
+export const AdvisorySiblingFindingListQuerySchema = z
+  .object({
+    repo: z.string().optional().openapi({
+      example: "org/repo",
+      description: "Only findings for this repo.",
+    }),
+    since: z.string().optional().openapi({
+      example: "2026-12-01T00:00:00.000Z",
+      description: "ISO timestamp; only findings created at or after it.",
+    }),
+    siblingRepo: z.string().optional().openapi({
+      example: "org/sibling",
+      description: "Only findings whose `siblingsRelied` contains this repo.",
+    }),
+    verification: z.string().optional().openapi({
+      example: "verified",
+      description:
+        "Only findings with this verification result: `verified`, `dropped` or `unverified`.",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+    limit: z.string().optional().openapi({
+      example: "100",
+      description: "Max findings per page (default 100, at most 500).",
+    }),
+    cursor: cursorQueryParam("advisory sibling findings"),
+  })
+  .openapi("AdvisorySiblingFindingListQuery");
+
+/** An advisory finding without `originalText`, plus its pass's sibling usage. */
+export const AdvisorySiblingFindingSchema = ReviewFindingSchema.extend({
+  siblingMode: z.string().nullable().openapi({
+    example: "available",
+    description: "How siblings were offered in the finding's pass.",
+  }),
+  siblingsOffered: z.array(z.string()).openapi({ example: ["org/sibling"] }),
+  privateScanStatus: z.string().nullable().openapi({ example: "clean" }),
+  privateScanReason: z.string().nullable().openapi({ example: null }),
+  privateScanMs: z.number().int().nullable().openapi({
+    example: 1200,
+    description: "Private-detail scan duration in milliseconds.",
+  }),
+}).openapi("AdvisorySiblingFinding");
+
+export const AdvisorySiblingFindingListResponseSchema = z
+  .object({
+    findings: z.array(AdvisorySiblingFindingSchema).openapi({
+      description: "Oldest first by `createdAt`, then `id`.",
+    }),
+    total: z.number().int().openapi({
+      example: 1,
+      description: "Matching findings across all pages.",
+    }),
+    limit: z.number().int().openapi({ example: 100 }),
+    nextCursor: nextCursorField,
+  })
+  .openapi("AdvisorySiblingFindingListResponse");
+
 // ─── Gate events list (adherence-reasons 3.5) ────────────────────────────────
 
 /** Query params for GET /gate-events */

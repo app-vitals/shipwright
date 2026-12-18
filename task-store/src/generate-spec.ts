@@ -37,6 +37,7 @@ import { createPrsRoutes } from "./routes/prs.ts";
 import { createReadinessCatalogueRoutes } from "./routes/readiness-catalogue.ts";
 import { createReadinessSnapshotsRoutes } from "./routes/readiness-snapshots.ts";
 import { createReadinessSummaryRoutes } from "./routes/readiness-summary.ts";
+import { createAdvisorySiblingFindingsRoutes } from "./routes/advisory-sibling-findings.ts";
 import { createReviewFindingsRoutes } from "./routes/review-findings.ts";
 import { createReviewPassSummaryRoutes } from "./routes/review-pass-summary.ts";
 import { createSessionsRoutes } from "./routes/sessions.ts";
@@ -418,6 +419,11 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
   const reviewFindingsApp = createReviewFindingsRoutes(
     stubReviewFindingReadService,
   );
+  const advisorySiblingFindingsApp = createAdvisorySiblingFindingsRoutes({
+    async list() {
+      return { findings: [], total: 0, nextCursor: null };
+    },
+  });
   const gateEventsApp = createGateEventsRoutes(stubGateEventReadService);
   const reviewPassSummaryApp = createReviewPassSummaryRoutes(
     stubReviewPassSummaryService,
@@ -454,6 +460,8 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
   const gateEventsSpec = gateEventsApp.getOpenAPI31Document(innerDocInfo);
   const reviewFindingsSpec =
     reviewFindingsApp.getOpenAPI31Document(innerDocInfo);
+  const advisorySiblingFindingsSpec =
+    advisorySiblingFindingsApp.getOpenAPI31Document(innerDocInfo);
   const reviewPassSummarySpec =
     reviewPassSummaryApp.getOpenAPI31Document(innerDocInfo);
   const cronRunsSpec = cronRunsApp.getOpenAPI31Document(innerDocInfo);
@@ -543,6 +551,13 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
       "/review-findings",
     ),
     ...prefixPaths(
+      (advisorySiblingFindingsSpec.paths ?? {}) as Record<
+        string,
+        Record<string, unknown>
+      >,
+      "/review-findings/advisory-siblings",
+    ),
+    ...prefixPaths(
       (gateEventsSpec.paths ?? {}) as Record<string, Record<string, unknown>>,
       "/gate-events",
     ),
@@ -596,6 +611,7 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
         ...(readinessCatalogueSpec.components?.schemas ?? {}),
         ...(ciResultReadSpec.components?.schemas ?? {}),
         ...(reviewFindingsSpec.components?.schemas ?? {}),
+        ...(advisorySiblingFindingsSpec.components?.schemas ?? {}),
         ...(gateEventsSpec.components?.schemas ?? {}),
         ...(reviewPassSummarySpec.components?.schemas ?? {}),
         ...(cronRunsSpec.components?.schemas ?? {}),
