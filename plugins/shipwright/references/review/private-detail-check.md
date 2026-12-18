@@ -25,14 +25,16 @@ alike. The diff goes in on stdin (it can exceed the argument limit):
 
 ```bash
 F="$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.json"
-CHECK=$(git diff "origin/$base"...HEAD | jq -Rs --slurpfile review "$F" --arg repo "{org}/{repo}" --arg root "$WORKSPACE_ROOT" '{review: $review[0], repo: $repo, workspaceRoot: $root, diff: .}' \
+SIB_MODE=$(sed -n '1s/^# mode: //p' "$WORKSPACE_ROOT/state/reviews/pr_{pr}_siblings.txt" 2>/dev/null); SIB_MODE=${SIB_MODE:-report}
+ELIGIBLE=null  # report-private: JSON [{path, line}] of the inline findings from reviewers whose siblingsOpened lists a private sibling
+CHECK=$(git diff "origin/$base"...HEAD | jq -Rs --slurpfile review "$F" --arg repo "{org}/{repo}" --arg root "$WORKSPACE_ROOT" --arg mode "$SIB_MODE" --argjson eligible "$ELIGIBLE" '{review: $review[0], repo: $repo, workspaceRoot: $root, diff: ., mode: $mode, eligible: $eligible}' \
   | timeout 120 bun run "${CLAUDE_PLUGIN_ROOT}/scripts/check-review-disclosure.ts" 2>"$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.err") || CHECK=""
 STATUS=$(jq -r '.status // "error"' <<< "$CHECK" 2>/dev/null || echo error)
 REASON=$(jq -r '.reason // "error"' <<< "$CHECK" 2>/dev/null || echo error)
 DURATION_MS=$(jq -r '.durationMs // 0' <<< "$CHECK" 2>/dev/null || echo 0)
 ```
 
-Add `mode` (the sibling mode) to the input; in `report-private` also `eligible` (`[{path, line}]`, the inline findings from reviewers that opened a private sibling; omit when no reviewer reported its reads, so every finding is eligible on a failure).
+`mode` is the sibling mode from the siblings file's first line (`# mode: <mode>`, siblings.md). `eligible` matters only in `report-private`: set `ELIGIBLE` to the `[{path, line}]` of the inline findings from reviewers whose `siblingsOpened` lists a private sibling (`[]` when reviewers reported their reads and none opened one); leave it `null` when no reviewer reported its reads, so every finding is eligible on a failure.
 
 Result: `{status, reason, durationMs, review, rewritten: [{kind, path?, line?, original}], held?: [{path, line}]}`, always exit 0. `reason` is `none`, `hit`, `timeout` or `error`; the search reads tracked files only (`git grep`). Stderr goes to `pr_review_{pr}.disclosure.err` (local) so a failure can be diagnosed.
 
@@ -44,7 +46,7 @@ so a later run never deletes the only copy of an earlier commit's originals.
   `.review` over `pr_review_{pr}.json`, and set `BODY` to `.review.body`. Steps 10.5, 10.6 and 11 use that file and `BODY`.
   The file is the posted JSON, so it must carry the rewritten text only; the originals live in the disclosure file and
   the review pass, never in the posted JSON.
-- `held` (`report-private` only): a scan hit removes the flagged findings, and a scan failure (timeout or error) removes the eligible ones. No placeholder sentence is ever written: the body gets only `N findings held for review.` after the `Verdict:` line. Save `CHECK` to `$D`, write `.review` over the file and `BODY`, and record every `held[]` finding with `advisory: true`, `posted: false` (siblings.md); patch never sees them, so its withheld-finding handler is unchanged, and a failed scan never blocks the PR.
+- `held` (`report-private` only): a scan hit removes the flagged findings, and a scan failure (timeout or error) removes the eligible ones. No placeholder sentence is ever written: the held count is added to the body's existing `N findings held for review.` sentence (Step 8's), or one is added after the `Verdict:` line, so the body never carries two. On a failure, unless `eligible` is `[]`, the body is also cut to the `Verdict:` label, the held sentence and the roster, and the cut body is one more `held[]` entry (`path` and `line` null). Save `CHECK` to `$D`, write `.review` over the file and `BODY`, and record every `held[]` finding with `advisory: true`, `posted: false` (siblings.md); patch never sees them, so its withheld-finding handler is unchanged, and a failed scan never blocks the PR.
 - `enforce` (and any mode but `report-private`): unchanged behavior: a hit rewrites with the fixed sentence, a failure gives `fallback`. The fallback body keeps the `Verdict:` line (label and summary), then `N findings replaced.`, the fixed sentence and the roster.
 - `unchanged`, `error`, an empty or unparseable `CHECK`, or a timeout: leave the file and `BODY` as built. Set `STATUS` to
   `error` when nothing parseable came back. Never abort, never retry in a loop, never stop the review, and never

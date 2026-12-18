@@ -162,8 +162,14 @@ describe("check-review-disclosure CLI", () => {
     expect(exitCode).toBe(0);
     expect(out.status).toBe("held");
     expect(out.reason).toBe("timeout");
-    expect(out.held).toEqual([{ path: "src/a.ts", line: 4 }]);
+    expect(out.held).toEqual([
+      { path: "src/a.ts", line: 4 },
+      { path: null, line: null },
+    ]);
     expect(out.review.comments).toEqual([]);
+    expect(out.review.body).toBe(
+      `Verdict: COMMENT\n2 findings held for review.\n${ROSTER}`,
+    );
     expect(JSON.stringify(out.review)).not.toContain(FIXED_TEXT);
   });
 

@@ -476,10 +476,39 @@ export function fallbackReview(review: ReviewJson): Outcome {
 const sameRef = (a: HeldRef, c: ReviewComment) =>
   a.path === commentRef(c).path && a.line === commentRef(c).line;
 
+/** The generic held sentence (Step 8 and this check share it). */
+const HELD_SENTENCE_RE = /\b(\d+) findings? held for review\./;
+
 /**
- * `report-private`: take the chosen inline findings out of the review with no
- * placeholder text, and say only how many were held. `eligible` null/absent
- * holds every inline finding. Originals go to `rewritten` (private record).
+ * Add `n` to the body's held sentence: bump the existing one (Step 8 may have
+ * written it already) so the body never carries two, else insert one right
+ * after the `Verdict:` line.
+ */
+export function addHeldCount(body: string, n: number): string {
+  if (n === 0) return body;
+  const lines = body.split("\n");
+  const i = lines.findIndex((l) => HELD_SENTENCE_RE.test(l));
+  if (i !== -1) {
+    lines[i] = lines[i].replace(
+      HELD_SENTENCE_RE,
+      (_, k: string) => `${countOf(Number(k) + n)} held for review.`,
+    );
+    return lines.join("\n");
+  }
+  const at = lines.findIndex((l) => VERDICT_LINE_RE.test(l));
+  lines.splice(at === -1 ? lines.length : at + 1, 0, `${countOf(n)} held for review.`);
+  return lines.join("\n");
+}
+
+/**
+ * `report-private` on a scan failure: take the chosen inline findings out of
+ * the review with no placeholder text, and say only how many were held.
+ * `eligible` null/absent holds every inline finding. Unless `eligible` is an
+ * empty list (no reviewer opened a private sibling), the body is cut too: the
+ * scan could not rule out a leak in the verdict summary or a finding folded
+ * into the body, so it keeps only the `Verdict:` label, the held sentence and
+ * the protected lines (roster, `Reported by:`), and the cut body counts as one
+ * held finding. Originals go to `rewritten` (private record).
  */
 export function holdReview(
   review: ReviewJson,
@@ -496,7 +525,35 @@ export function holdReview(
     held.push(commentRef(c));
     rewritten.push({ kind: "comment", ...commentRef(c), original: c.body });
   }
-  return heldOutcome(review, kept, held, rewritten);
+  if (eligible && eligible.length === 0)
+    return heldOutcome(review, kept, held, rewritten);
+  const lines = review.body.split("\n");
+  const flags = protectedLines(review.body);
+  const prior = HELD_SENTENCE_RE.exec(review.body);
+  const head: string[] = [];
+  let cutText = false;
+  lines.forEach((l, i) => {
+    if (flags[i]) return;
+    const m = VERDICT_LINE_RE.exec(l);
+    if (m) head.push(m[1]);
+    const rest = (m ? l.slice(m[0].length) : l)
+      .replace(HELD_SENTENCE_RE, "")
+      .trim();
+    if (rest) cutText = true;
+  });
+  if (cutText) {
+    held.push({ path: null, line: null });
+    rewritten.push({ kind: "body", original: review.body });
+  }
+  const total = (prior ? Number(prior[1]) : 0) + held.length;
+  const body = [
+    ...head,
+    ...(total ? [`${countOf(total)} held for review.`] : []),
+    ...lines.filter((_, i) => flags[i]),
+  ].join("\n");
+  const out: ReviewJson = { ...review, body };
+  if (review.comments) out.comments = kept;
+  return { status: "held", review: out, rewritten, held };
 }
 
 function heldOutcome(
@@ -506,11 +563,7 @@ function heldOutcome(
   rewritten: Rewritten[],
   body: string = review.body,
 ): Outcome {
-  const text = `${countOf(held.length)} held for review.`;
-  const lines = body.split("\n");
-  const at = lines.findIndex((l) => VERDICT_LINE_RE.test(l));
-  lines.splice(at === -1 ? lines.length : at + 1, 0, text);
-  const out: ReviewJson = { ...review, body: held.length ? lines.join("\n") : body };
+  const out: ReviewJson = { ...review, body: addHeldCount(body, held.length) };
   if (review.comments) out.comments = kept;
   return { status: "held", review: out, rewritten, held };
 }
@@ -519,7 +572,8 @@ function heldOutcome(
 export function reasonOf(status: DisclosureResult["status"], err?: unknown): DisclosureReason {
   if (err instanceof DeadlineError) return "timeout";
   if (err !== undefined) return "error";
-  if (status === "rewritten" || status === "fallback") return "hit";
+  if (status === "rewritten" || status === "fallback" || status === "held")
+    return "hit";
   return status === "error" ? "error" : "none";
 }
 
