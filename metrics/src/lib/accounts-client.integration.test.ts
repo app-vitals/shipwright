@@ -515,6 +515,33 @@ describe("HttpAccountsClient lookupPrincipal", () => {
     ).toBeNull();
   });
 
+  test("copies a boolean isAdmin onto the principal", async () => {
+    const { fetch } = jsonFetch(200, {
+      principals: [
+        { id: "u1", type: "user", accountId: null, role: null, isAdmin: true },
+      ],
+      notFound: [],
+    });
+    const client = new HttpAccountsClient("http://a", "t", fetch);
+    expect(await client.lookupPrincipal("u1")).toEqual({
+      id: "u1",
+      accountId: null,
+      role: null,
+      isAdmin: true,
+    });
+  });
+
+  test("omits the isAdmin key when the response has none", async () => {
+    const { fetch } = jsonFetch(200, {
+      principals: [{ id: "u1", type: "user", accountId: null, role: null }],
+      notFound: [],
+    });
+    const client = new HttpAccountsClient("http://a", "t", fetch);
+    const principal = await client.lookupPrincipal("u1");
+    expect(principal).toEqual({ id: "u1", accountId: null, role: null });
+    expect(principal).not.toHaveProperty("isAdmin");
+  });
+
   test("throws AccountsClientError on non-2xx", async () => {
     const { fetch } = jsonFetch(403, "nope");
     await expect(
