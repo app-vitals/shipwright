@@ -25,6 +25,7 @@ import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.
 import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts";
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
 import type { ReviewFindingReadServiceLike } from "./review-finding-read-service.ts";
+import type { ReviewFindingSummaryServiceLike } from "./review-finding-summary-service.ts";
 import type { ReviewPassSummaryServiceLike } from "./review-pass-summary-service.ts";
 import { createAdvisorySiblingFindingsRoutes } from "./routes/advisory-sibling-findings.ts";
 import { createBlockEpisodesRoutes } from "./routes/block-episodes.ts";
@@ -305,6 +306,17 @@ const stubReviewFindingReadService: ReviewFindingReadServiceLike = {
   },
 };
 
+const stubReviewFindingSummaryService: ReviewFindingSummaryServiceLike = {
+  async summary(_scope, filter) {
+    return {
+      groupBy: filter.groupBy,
+      bucket: filter.bucket ?? null,
+      groups: [],
+      total: 0,
+    };
+  },
+};
+
 const stubGateEventReadService: GateEventReadServiceLike = {
   async list() {
     return { events: [], nextCursor: null };
@@ -419,6 +431,7 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
   const ciResultReadApp = createCiResultReadRoutes(stubCiResultReadService);
   const reviewFindingsApp = createReviewFindingsRoutes(
     stubReviewFindingReadService,
+    stubReviewFindingSummaryService,
   );
   const advisorySiblingFindingsApp = createAdvisorySiblingFindingsRoutes({
     async list() {

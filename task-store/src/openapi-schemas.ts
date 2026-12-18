@@ -4557,6 +4557,74 @@ export const ReviewFindingListResponseSchema = z
   })
   .openapi("ReviewFindingListResponse");
 
+// ─── Review findings summary (grouped counts) ──────────────────────────────────
+
+/** Query params for GET /review-findings/summary */
+export const ReviewFindingSummaryQuerySchema = z
+  .object({
+    groupBy: z
+      .union([z.string(), z.array(z.string())])
+      .optional()
+      .openapi({
+        example: "severity,category",
+        description:
+          "Dimensions to group by, comma-separated or repeated: `severity`, `category`, `reviewer`, `outcome`, `repo`. Unknown names are a 400. At least one of `groupBy` and `bucket` is required.",
+      }),
+    bucket: z.enum(["day", "week"]).optional().openapi({
+      example: "week",
+      description:
+        "Also group by the `createdAt` day or week (UTC). A week is an ISO week and is reported as its Monday, `YYYY-MM-DD`.",
+    }),
+    repo: z.string().optional().openapi({
+      example: "org/repo",
+      description: "Only findings for this repo.",
+    }),
+    from: z.string().optional().openapi({
+      example: "2026-12-01T00:00:00.000Z",
+      description: "ISO timestamp; only findings created at or after it.",
+    }),
+    to: z.string().optional().openapi({
+      example: "2026-12-08T00:00:00.000Z",
+      description: "ISO timestamp; only findings created before it.",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+  })
+  .openapi("ReviewFindingSummaryQuery");
+
+export const ReviewFindingSummaryGroupSchema = z
+  .object({
+    key: z.record(z.string(), z.string()).openapi({
+      example: { severity: "important", category: "not recorded" },
+      description:
+        "One entry per `groupBy` dimension. A null `severity`/`category` (or an empty reviewer list) is `not recorded`.",
+    }),
+    bucket: z.string().optional().openapi({
+      example: "2026-12-07",
+      description: "Start date of the day or ISO week; present with `bucket`.",
+    }),
+    count: z.number().int().openapi({ example: 3 }),
+  })
+  .openapi("ReviewFindingSummaryGroup");
+
+export const ReviewFindingSummaryResponseSchema = z
+  .object({
+    groupBy: z.array(z.string()),
+    bucket: z.enum(["day", "week"]).nullable(),
+    groups: z.array(ReviewFindingSummaryGroupSchema).openapi({
+      description:
+        "Ordered by bucket, then by the `groupBy` values. A finding naming several reviewers counts once under each when grouping by `reviewer`.",
+    }),
+    total: z.number().int().openapi({
+      example: 10,
+      description:
+        "Distinct findings matching the filters; with `reviewer` in `groupBy` the group counts can sum to more.",
+    }),
+  })
+  .openapi("ReviewFindingSummaryResponse");
+
 // ─── Advisory sibling findings list ───────────────────────────────────────────
 
 /** Query params for GET /review-findings/advisory-siblings */

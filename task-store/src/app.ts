@@ -71,6 +71,7 @@ import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.
 import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts";
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
 import type { ReviewFindingReadServiceLike } from "./review-finding-read-service.ts";
+import type { ReviewFindingSummaryServiceLike } from "./review-finding-summary-service.ts";
 import type { ReviewPassServiceLike } from "./review-pass-service.ts";
 import type { ReviewPassSiblingUsageReadServiceLike } from "./review-pass-sibling-usage-read-service.ts";
 import type { ReviewPassSummaryServiceLike } from "./review-pass-summary-service.ts";
@@ -247,6 +248,18 @@ const noopReviewFindingReadService: ReviewFindingReadServiceLike = {
   },
 };
 
+/** Empty ReviewFindingSummaryService used when the feature is not wired up in a test context. */
+const noopReviewFindingSummaryService: ReviewFindingSummaryServiceLike = {
+  async summary(_scope, filter) {
+    return {
+      groupBy: filter.groupBy,
+      bucket: filter.bucket ?? null,
+      groups: [],
+      total: 0,
+    };
+  },
+};
+
 /** Empty AdvisorySiblingFindingReadService used when the feature is not wired up in a test context. */
 const noopAdvisorySiblingFindingReadService: AdvisorySiblingFindingReadServiceLike =
   {
@@ -395,6 +408,7 @@ export interface TaskStoreDeps {
   ciResultReadService?: CiResultReadServiceLike;
   /** metrics-quality-tab-6.3: GET /review-findings. */
   reviewFindingReadService?: ReviewFindingReadServiceLike;
+  reviewFindingSummaryService?: ReviewFindingSummaryServiceLike;
   advisorySiblingFindingReadService?: AdvisorySiblingFindingReadServiceLike;
   reviewPassSiblingUsageReadService?: ReviewPassSiblingUsageReadServiceLike;
   gateEventReadService?: GateEventReadServiceLike;
@@ -608,6 +622,7 @@ export function createTaskStoreApp(
     "/review-findings",
     createReviewFindingsRoutes(
       deps.reviewFindingReadService ?? noopReviewFindingReadService,
+      deps.reviewFindingSummaryService ?? noopReviewFindingSummaryService,
     ),
   );
   app.route(
