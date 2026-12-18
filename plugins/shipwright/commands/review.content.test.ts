@@ -1,14 +1,5 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 const REVIEW_MD_PATH = join(import.meta.dir, "review.md");
@@ -1151,7 +1142,9 @@ describe("review.md — private-detail check (Step 10.4)", () => {
   it("runs for every public PR repo in every sibling mode, not only when a private sibling is listed", () => {
     const block = norm(stepBlock("10.4"));
     expect(block).toContain("PR repo is public");
-    expect(block).toContain("every sibling mode including the default `report`");
+    expect(block).toContain(
+      "every sibling mode including the default `report`",
+    );
     expect(block).toContain("skipped (PR repo not public)");
     const r = ref();
     expect(r).not.toContain("report-private");
@@ -1159,61 +1152,13 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     expect(r).toContain("never emit `[missed-step:10.4]`");
   });
 
-  describe("RUN_CHECK gate snippet, executed under bash and jq", () => {
-    /** The fenced bash block in private-detail-check.md that sets RUN_CHECK. */
-    const gateSnippet = (): string => {
-      const raw = readFileSync(PRIVATE_REF, "utf-8");
-      const blocks = [...raw.matchAll(/```bash\n([\s\S]*?)```/g)].map(
-        (m) => m[1],
-      );
-      const gate = blocks.find((b) => b.includes("RUN_CHECK="));
-      if (!gate)
-        throw new Error("no RUN_CHECK block in private-detail-check.md");
-      return gate;
-    };
-
-    const DISCLOSURE = "pr_review_{pr}.disclosure.{headRefOid}.json";
-
-    function runGate(prVis: string): { runCheck: string; staleRemoved: boolean } {
-      const root = mkdtempSync(join(tmpdir(), "pdc-gate-"));
-      try {
-        const reviews = join(root, "state", "reviews");
-        mkdirSync(reviews, { recursive: true });
-        // A file left by an earlier run of this same head.
-        writeFileSync(join(reviews, DISCLOSURE), '{"status":"rewritten"}');
-        const r = Bun.spawnSync(
-          ["bash", "-c", `${gateSnippet()}\nprintf '%s' "$RUN_CHECK"`],
-          {
-            env: {
-              ...process.env,
-              WORKSPACE_ROOT: root,
-              PR_VIS: prVis,
-            },
-          },
-        );
-        return {
-          runCheck: r.stdout.toString().trim(),
-          staleRemoved: !existsSync(join(reviews, DISCLOSURE)),
-        };
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    }
-
-    const cases: [string, string, string][] = [
-      ["public PR repo", "PUBLIC", "yes"],
-      ["empty PR_VIS lookup (treated as public)", "", "yes"],
-      ["PRIVATE PR repo", "PRIVATE", "no"],
-      ["INTERNAL PR repo", "INTERNAL", "no"],
-    ];
-
-    for (const [name, prVis, expected] of cases) {
-      it(`${name} -> ${expected}, and this head's earlier disclosure file is removed`, () => {
-        const { runCheck, staleRemoved } = runGate(prVis);
-        expect(runCheck).toBe(expected);
-        expect(staleRemoved).toBe(true);
-      });
-    }
+  it("defines the RUN_CHECK gate in a fenced bash block (executed in private-detail-check.integration.test.ts)", () => {
+    const raw = readFileSync(PRIVATE_REF, "utf-8");
+    const gate = [...raw.matchAll(/```bash\n([\s\S]*?)```/g)]
+      .map((m) => m[1])
+      .find((b) => b.includes("RUN_CHECK="));
+    expect(gate).toBeDefined();
+    expect(gate).toContain('rm -f "$D"');
   });
 
   it("keeps the original in the local record and the review pass, never in the posted JSON", () => {
