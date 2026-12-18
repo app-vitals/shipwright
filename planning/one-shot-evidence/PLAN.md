@@ -6,7 +6,7 @@ Home repo `app-vitals/shipwright`. Spec: `SPEC-0001.md`. Record-only: no loop be
 
 ### Design
 
-- **Schema (task-store):** nullable additive columns, one migration per task, no backfill. `ReviewFinding`: `severity`, `category`, `confidence`, `threadId`, `criteriaCoverage`. `ReviewerOutcome` (pass level), `Task`, `PullRequest`: `pluginVersion`, `model` (first write wins, copying `document-service.ts`). `PullRequest.taskId` (first write wins, copying `stampOrigin()`).
+- **Schema (task-store):** nullable additive columns, one migration per task, no backfill. `ReviewFinding`: `severity`, `category`, `confidence`, `threadId`, `criteriaCoverage`. `ReviewerOutcome` (pass level), `Task`, `PullRequest`: `stampPluginVersion`, `stampModel` (first write wins, copying `document-service.ts`; named distinctly because `Task.model` is the plan-session tier and `ReviewerOutcome.model` is per reviewer). `PullRequest.taskId` (first write wins, copying `stampOrigin()`).
 - **Outcome and entry point are derived on read** (`review-finding-read-service.ts`, `task-store-provider.ts`), never stored.
 - **Thread id (decision, confirmed by Dave):** review Step 11b makes one GraphQL call after posting to read thread ids for the posted inline comments, and the pass payload carries them. Step 5.5 backfill is not used.
 - **Patch `resolved` ledger entries:** `source: "patch"`, `disposition: "resolved"`, `ref` = `threadRef`, evidence = fixing sha. `compute-unaddressed-findings.ts` must ignore them (regression test on existing fixtures).
@@ -33,20 +33,20 @@ Home repo `app-vitals/shipwright`. Spec: `SPEC-0001.md`. Record-only: no loop be
 | 5.2 | step-ran lines for nine steps; no unmeasured | 5.1, 4.2 | CLI | 3 | sonnet |
 | 6.1 | stamp on review pass, task, patch record | 2.1 | API | 4 | sonnet |
 | 6.2 | plugin_version in three CSVs | 6.1, 3.2, 4.2 | API | 2 | haiku |
-| 7.1 | criteriaCoverage from verifier; store; CSV | 1.2, 2.1 | API | 4 | sonnet |
+| 7.1 | criteriaCoverage from verifier; store; CSV | 1.2, 2.1, 6.1 | API | 4 | sonnet |
 
 ```
 [START]
  ├─ 1.1 ─┬─ 1.2 ─┬─ 2.3 (also 2.1, 2.2)
  │       ├─ 2.1 ─┼─ 6.1 ── 6.2
- │       │       └─ 7.1 (also 1.2)
+ │       │       └─ 7.1 (also 1.2, 6.1)
  ├─ 2.2 ─┘
  ├─ 3.1 ── 3.2 ── 6.2
  ├─ 4.1 ── 5.1 ── 5.2
  └─ 4.2 ── 5.2, 6.2
 ```
 
-Ordering: 2.1, 6.1 and 7.1 touch the same pass service and schema, so they are chained to avoid conflicts. All other tasks are `Safe to deploy standalone: yes`.
+Ordering: 2.1, 6.1 and 7.1 touch the same pass service and schema, so they are chained (2.1 → 6.1 → 7.1) to avoid conflicts; 7.1 depends on 6.1 for that reason. All other tasks are `Safe to deploy standalone: yes`.
 
 ### Not carried
 
