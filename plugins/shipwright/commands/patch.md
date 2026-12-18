@@ -72,7 +72,7 @@ releases the claim (`POST /prs/{id}/release`) before moving on.
 5. **Status** — no parseable `STATUS:` → retry once, then built-in fallback or BLOCKED (model-resolution.md). DONE → upsert.
    DONE_WITH_CONCERNS → upsert if pushed (lane 5 always upserts). BLOCKED → escalate via
    [escalation-pattern.md](references/escalation-pattern.md) with the lane's `{blockedReason}`/`{comment_body}`/slug; skip upsert.
-6. **Upsert** — heartbeat, then `POST /prs/{id}/patch` with `commitSha` = `HEAD_SHA_POST_PATCH`; warn and continue on failure.
+6. **Upsert** — heartbeat, then `POST /prs/{id}/patch` with `commitSha` = `HEAD_SHA_POST_PATCH` plus the run stamp from `scripts/stamp.ts` (`pluginVersion`, `stampModel`; first stamp wins, a failed stamp is omitted); warn and continue on failure.
 
 ## Step 4: Merge Conflicts (List C)
 
@@ -92,13 +92,13 @@ Inputs, prompt, REJECT bookkeeping and ledger write: [lane-findings.md](../refer
 - **5a.6b** `.claude/**` check (CDH-1.2). An unresolved List A thread whose first comment's `path` starts with `.claude/` matches; a
   review body with a backticked `.claude/` span → apply guards-escalation.md's body fallback (ambiguous → no match). Match → do not
   dispatch, skip 5a.7 and 5b, escalate via escalation-pattern.md (slug `claude-dir`), resolve **all** unresolved inline threads,
-  release the claim, print the `⏸ ... .claude/** write` line. **Proof:** that `⏸` line, or print `5a.6b .claude/** check: no match`.
+  release the claim, print the `⏸ ... .claude/** write` line. **Proof:** that `⏸` line, or print `5a.6b .claude/** check: no match`. Closing message: `[step-ran:5a.6b] escalated` or `[step-ran:5a.6b] no match`.
 - **5a.6c** Withheld-finding check: an unresolved List A thread or qualifying review body containing `FIXED_TEXT` (from `check-review-disclosure.ts`) → no dispatch, no rebuttal, never read review passes; escalate (slug `withheld`), release, print `⏸ ... withheld`. **Proof:** that line, or `5a.6c withheld-finding check: no match`.
 - **5a.7** Second-round check (RPF-1.3). Candidates: PR-level comments by `PR_AUTHOR` with `createdAt` before a qualifying review's
   `submittedAt`. For each, print the candidate/finding block with `Judgment: SAME_FINDING | DIFFERENT_FINDING` and `Justification:`.
   A timestamp alone never escalates. Any `SAME_FINDING` → no dispatch, no rebuttal, no `reviewState` reset; escalate (slug
   `escalation`), resolve all unresolved inline threads, release, print the `⏸ ... second-round disagreement` line.
-  **Proof:** the printed `Judgment:` block(s), or print `5a.7 second-round check: no candidate replies`.
+  **Proof:** the printed `Judgment:` block(s), or print `5a.7 second-round check: no candidate replies`. Closing message: `[step-ran:5a.7] {n} candidate replies judged` or `[step-ran:5a.7] no candidate replies`.
 - **5b** Heartbeat, then dispatch the fix subagent (skeleton 4) with Instructions [A]–[F]; add the DEPENDENCY-RISK REMEDIATION
   PROTOCOL block only when `DEPENDENCY_RISK_FINDING` is set with `review`/`hold`. **Proof:** an Agent dispatch.
 - **5c** Status (skeleton 5); BLOCKED slug `blocked-5c`. Confirm the rebuttal comment and resolved REJECT threads; set
@@ -116,7 +116,7 @@ Logs, prompt and upsert body: [lane-ci.md](../references/patch/lane-ci.md); guar
 - **6b.6** Escalation check (CFE-1.1): fresh `GET /prs/{id}` → `PR_BLOCKED` (`.blocked`); `GET /tasks?repo={org}/{repo}&pr={pr}` →
   `TASK_BLOCKED` = ANY task with `hitl == true` OR `status == "blocked"`; `PR_TASK_ID` = first match (reused by 6d). Either true →
   release, print `⏸ PR #{pr} already has an unresolved HITL escalation — skipping CI-fix dispatch.`, end the lane.
-  **Proof:** both GETs run; that `⏸` line, or print `6b.6 escalation check: none`.
+  **Proof:** both GETs run; that `⏸` line, or print `6b.6 escalation check: none`. Closing message: `[step-ran:6b.6] escalated` or `[step-ran:6b.6] none`.
 - **6b.7** Bundle gate (PH-1.1): `GET /tasks?branch={branch}&repo={org}/{repo}` (for a branch listed under `unbundled` in `.shipwright/branches.json`, only the task that owns this PR is checked); any task `pending`/`in_progress`/`blocked` → release, print the
   `⏸ Bundle gate:` list, and stop the whole command with `[silent]` and `[skip-reason:patch:deferred:bundle-incomplete:{branch}]`.
   **Proof:** the branch query runs; the skip-reason marker, or the bundle is complete.
@@ -145,4 +145,4 @@ Still red after the window → exactly one bonus CI-fix subagent (6c prompt, fre
 
 Print the `PATCH COMPLETE` summary from verify-ci.md's template: per PR a headline plus at most 3 bullets and the PR
 link(s); blockers and concerns are never trimmed. Comment replies posted to PRs lead with the resolution.
-**Proof:** the `PATCH COMPLETE` block. End the run with one `[missed-step:<step-id>] <reason>` line per required step not done; a missing reason never blocks the run ([stated-reasons.md](../references/stated-reasons.md)).
+**Proof:** the `PATCH COMPLETE` block. End the run with one `[step-ran:<step-id>] <result>` line per self-reported step you ran (5a.6b, 5a.7, 6b.6) and one `[missed-step:<step-id>] <reason>` line per required step not done; a missing reason never blocks the run ([stated-reasons.md](../references/stated-reasons.md)).

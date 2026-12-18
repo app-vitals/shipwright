@@ -49,18 +49,18 @@
       "stepNumber": "5a.6b",
       "title": "`.claude/**` Path Escalation Check",
       "mandatory": true,
-      "proofOfRunning": "marker needed; unmeasured at first",
-      "measurable": false,
-      "proofKind": "unmeasured",
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:5a.6b] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
       "lane": "any"
     },
     {
       "stepNumber": "5a.7",
       "title": "Second-Round Escalation Check",
       "mandatory": true,
-      "proofOfRunning": "marker needed; unmeasured at first",
-      "measurable": false,
-      "proofKind": "unmeasured",
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:5a.7] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
       "lane": "any"
     },
     {
@@ -94,9 +94,9 @@
       "stepNumber": "6b.6",
       "title": "Escalation Check",
       "mandatory": true,
-      "proofOfRunning": "marker needed; unmeasured at first",
-      "measurable": false,
-      "proofKind": "unmeasured",
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:6b.6] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
       "lane": "any"
     },
     {

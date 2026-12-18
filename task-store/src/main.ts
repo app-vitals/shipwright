@@ -89,6 +89,22 @@ export async function checkDbReady(prisma: {
   }
 }
 
+/**
+ * Refuses identical admin and read-only seed values: one hash can back only
+ * one token row, so the read-only seed would otherwise land on the writable
+ * admin row. Throws so startup fails fast with a clear message.
+ */
+export function assertDistinctSeedTokens(
+  adminSeed: string | undefined,
+  readOnlySeed: string | undefined,
+): void {
+  if (adminSeed && readOnlySeed && adminSeed === readOnlySeed) {
+    throw new Error(
+      "TASK_STORE_SEED_READONLY_TOKEN must differ from TASK_STORE_SEED_ADMIN_TOKEN",
+    );
+  }
+}
+
 // ─── Migration preflight ──────────────────────────────────────────────────────
 
 /**
@@ -316,10 +332,19 @@ async function startServer(): Promise<void> {
   // every read; nothing is seeded at boot.
 
   const seedToken = process.env.TASK_STORE_SEED_ADMIN_TOKEN;
+  const readOnlySeedToken = process.env.TASK_STORE_SEED_READONLY_TOKEN;
+  assertDistinctSeedTokens(seedToken, readOnlySeedToken);
   if (seedToken) {
     const revoked = await tokenService.seed(seedToken);
     console.log(
       `[task-store] admin seed token upserted; revoked ${revoked} stale seed token(s)`,
+    );
+  }
+
+  if (readOnlySeedToken) {
+    const revoked = await tokenService.seedReadOnly(readOnlySeedToken);
+    console.log(
+      `[task-store] read-only seed token upserted; revoked ${revoked} stale read-only seed token(s)`,
     );
   }
 

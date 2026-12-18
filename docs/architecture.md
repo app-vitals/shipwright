@@ -79,6 +79,8 @@ The server is transport-agnostic and supports two entry points:
 
 The server proxies tool calls to the task-store HTTP API; `SHIPWRIGHT_TASK_STORE_URL` and `SHIPWRIGHT_TASK_STORE_TOKEN` env vars are resolved at startup. Tools use bearer auth; the token is injected into all downstream requests.
 
+**Start check:** before the HTTP entry point (`mcp-server/src/main.ts`) serves requests, it loads the upstream configuration (`mcp-server/src/config.ts`: `SHIPWRIGHT_TASK_STORE_URL` and `SHIPWRIGHT_TASK_STORE_TOKEN` required; `SHIPWRIGHT_METRICS_URL` and `SHIPWRIGHT_METRICS_API_KEY` optional as a pair until the chart supplies them) and makes one GET against each configured upstream (`mcp-server/src/start-check.ts`). A missing or invalid variable exits with code 78; a failed read exits with code 1. With no metrics variables set, the metrics check is skipped with a warning. The check names variables and upstreams only, never their values. If the task-store token cannot be shown to be read-only, the server logs a warning but still starts, since the server only reads.
+
 **Discovery:**
 
 The Hono app (`mcp-server/src/index.ts`) exposes a lightweight `GET /mcp/tools` endpoint for humans to inspect the tool catalog without speaking the MCP protocol. This endpoint is gated by the same bearer-auth middleware as all other routes (except `/health`), preventing unauthenticated enumeration of the server's capabilities.

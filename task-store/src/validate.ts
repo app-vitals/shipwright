@@ -115,7 +115,12 @@ export function normalizeHandoffFields(
   body: Record<string, unknown>,
 ): IgnoredHandoffField[] {
   const ignored: IgnoredHandoffField[] = [];
-  for (const f of ["ciGateResult", "docsSkipReason"] as const) {
+  for (const f of [
+    "ciGateResult",
+    "docsSkipReason",
+    "pluginVersion",
+    "stampModel",
+  ] as const) {
     const v = body[f];
     if (v != null && typeof v !== "string") {
       delete body[f];

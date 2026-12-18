@@ -431,6 +431,7 @@ describe("HttpAccountsClient lookupPrincipal (recorded)", () => {
     expect(await client.lookupPrincipal("user-1")).toEqual({
       id: "user-1",
       accountId: "acc-1",
+      email: "ada@example.com",
       role: "owner",
     });
     expect(calls[0]?.url).toBe("http://accounts/principals/lookup");
@@ -484,6 +485,7 @@ describe("HttpAccountsClient lookupPrincipal", () => {
     expect(await client.lookupPrincipal("u1")).toEqual({
       id: "u1",
       accountId: "acc-1",
+      email: "a@b.c",
       role: "owner",
     });
     expect(calls[0]?.url).toBe("http://accounts/principals/lookup");
@@ -511,6 +513,20 @@ describe("HttpAccountsClient lookupPrincipal", () => {
         agent.fetch,
       ).lookupPrincipal("u1"),
     ).toBeNull();
+  });
+
+  test("never copies an isAdmin field onto the principal", async () => {
+    // The platform's Principal schema has no isAdmin; a stray one is ignored.
+    const { fetch } = jsonFetch(200, {
+      principals: [
+        { id: "u1", type: "user", accountId: null, role: null, isAdmin: true },
+      ],
+      notFound: [],
+    });
+    const client = new HttpAccountsClient("http://a", "t", fetch);
+    const principal = await client.lookupPrincipal("u1");
+    expect(principal).toEqual({ id: "u1", accountId: null, role: null });
+    expect(principal).not.toHaveProperty("isAdmin");
   });
 
   test("throws AccountsClientError on non-2xx", async () => {

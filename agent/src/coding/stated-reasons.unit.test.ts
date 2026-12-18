@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   parseStatedReasons,
+  parseStepsRan,
   STATED_REASON_MAX_LENGTH,
   STATED_REASON_STEP_MAX_LENGTH,
   STATED_REASONS_MAX_ENTRIES,
@@ -84,5 +85,57 @@ describe("parseStatedReasons", () => {
 
   test("never throws on non-string input", () => {
     expect(parseStatedReasons(42 as unknown as string)).toEqual([]);
+  });
+});
+
+describe("parseStepsRan", () => {
+  test("parses one tagged line per step", () => {
+    const msg = [
+      "Review done.",
+      "[step-ran:9.5] no unaddressed findings",
+      "  [step-ran:10.4] scan clean",
+    ].join("\r\n");
+    expect(parseStepsRan(msg)).toEqual([
+      { step: "9.5", result: "no unaddressed findings" },
+      { step: "10.4", result: "scan clean" },
+    ]);
+  });
+
+  test("does not read missed-step lines, and vice versa", () => {
+    const msg = "[missed-step:6.5] why\n[step-ran:7] ok";
+    expect(parseStepsRan(msg)).toEqual([{ step: "7", result: "ok" }]);
+    expect(parseStatedReasons(msg)).toEqual([{ step: "6.5", reason: "why" }]);
+  });
+
+  test("returns [] for non-strings, empty and malformed lines", () => {
+    expect(parseStepsRan(null)).toEqual([]);
+    expect(parseStepsRan(undefined)).toEqual([]);
+    expect(parseStepsRan(42 as unknown as string)).toEqual([]);
+    expect(
+      parseStepsRan(
+        "[step-ran:] x\n[step-ran:7]\n[step-ran:a b] x\ntext [step-ran:7] x",
+      ),
+    ).toEqual([]);
+  });
+
+  test("scrubs secrets, caps lengths and entries, dedupes first wins", () => {
+    const secret = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+    const [r] = parseStepsRan(`[step-ran:a] token ${secret} leaked`);
+    expect(r?.result).not.toContain(secret);
+    const [c] = parseStepsRan(
+      `[step-ran:${"s".repeat(200)}] ${"y".repeat(STATED_REASON_MAX_LENGTH + 50)}`,
+    );
+    expect(c?.step).toHaveLength(STATED_REASON_STEP_MAX_LENGTH);
+    expect(c?.result).toHaveLength(STATED_REASON_MAX_LENGTH);
+    const lines = Array.from(
+      { length: STATED_REASONS_MAX_ENTRIES + 5 },
+      (_, i) => `[step-ran:s${i}] r${i}`,
+    );
+    expect(parseStepsRan(lines.join("\n"))).toHaveLength(
+      STATED_REASONS_MAX_ENTRIES,
+    );
+    expect(parseStepsRan("[step-ran:a] first\n[step-ran:a] second")).toEqual([
+      { step: "a", result: "first" },
+    ]);
   });
 });

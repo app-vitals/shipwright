@@ -18,6 +18,8 @@ export interface ReviewPassRecord {
   commitSha?: string | null;
   /** The verdict the review posted (APPROVE | COMMENT). */
   verdict: string;
+  /** Private-detail scan status stored on the pass (review step 10.4). */
+  privateScanStatus?: string | null;
   outcomes: { reviewerType: string; model?: string | null }[];
   findings: {
     reviewers: string[];

@@ -19,6 +19,7 @@ import type {
   AdminMetricsClient,
 } from "./lib/admin-metrics-client.ts";
 import { CSV_END_MARKER } from "./lib/csv.ts";
+import type { ReviewPassVersionRecord } from "./lib/task-store-client.ts";
 import { FixedClock, makeAccountsClientMock } from "./lib/test-helpers.ts";
 import { TaskStoreProvider } from "./providers/task-store-provider.ts";
 import { RecordedTaskStoreClient } from "./providers/task-store-recorded.ts";
@@ -57,6 +58,7 @@ function buildApp(
     findings?: unknown[];
     adherence?: AdminMetricsClient["adherenceSummary"];
     adherenceRuns?: AdminMetricsClient["adherenceRuns"];
+    passVersions?: Record<string, ReviewPassVersionRecord[]>;
   } = {},
 ) {
   const accounts = {
@@ -85,6 +87,10 @@ function buildApp(
       [],
       undefined,
       (quality.findings ?? []) as never,
+      {},
+      [],
+      [],
+      quality.passVersions ?? {},
     ),
     {
       ...admin,
@@ -266,7 +272,7 @@ describe("export routes — scoping and body", () => {
 
 const QUALITY_PATH = "/metrics/export/quality/perfect-pr?preset=7d";
 const QUALITY_HEADER =
-  "repo,number,title,opened_at,merged_at,commits_at_open,commits_at_merge,ci_fix_attempts,review_rounds,patch_rounds,commits_verdict,ci_verdict,review_verdict,outcome,parts_missed,tasks,entry_point";
+  "repo,number,title,opened_at,merged_at,commits_at_open,commits_at_merge,ci_fix_attempts,review_rounds,patch_rounds,commits_verdict,ci_verdict,review_verdict,outcome,parts_missed,tasks,entry_point,plugin_version";
 
 function qualityPr(accountId: string, n: number) {
   return {
@@ -351,13 +357,48 @@ describe("quality export group", () => {
       new Set([ACC_A, ACC_B]),
     );
   });
+
+  test("plugin_version: the PR's patch stamp, else the linked task's stamp, else blank", async () => {
+    const stamped = [
+      { ...qualityPr(ACC_A, 41), patchPluginVersion: "1.2.0" },
+      qualityPr(ACC_A, 42),
+      qualityPr(ACC_A, 43),
+    ];
+    // Task 42 is the one linked task that carries a dev-task stamp.
+    const linkedTask = {
+      ...DATA.tasks[0],
+      id: "TA-STAMP-42",
+      repo: "org/shared",
+      pr: 42,
+      pluginVersion: "1.1.0",
+    };
+    const res = await buildApp(
+      [...DATA.tasks, linkedTask],
+      DATA.cronTasks,
+      undefined,
+      {
+        enabled: true,
+        prs: stamped,
+      },
+    ).request(QUALITY_PATH, { headers: await session() });
+    expect(res.status).toBe(200);
+    const rows = dataLines(await res.text());
+    const version = (n: string) =>
+      rows
+        .find((l) => l.split(",")[1] === n)
+        ?.split(",")
+        .at(-1);
+    expect(version("41")).toBe("1.2.0");
+    expect(version("42")).toBe("1.1.0");
+    expect(version("43")).toBe("");
+  });
 });
 
 // ─── Reviewers findings export (metrics-quality-tab-6.4) ─────────────────────
 
 const REVIEWERS_PATH = "/metrics/export/quality/reviewers?preset=7d";
 const REVIEWERS_HEADER =
-  "repo,pr_number,pass,reviewers,verification,posted,file,line,title,severity,category,confidence,thread_id,outcome";
+  "repo,pr_number,pass,reviewers,verification,posted,file,line,title,severity,category,confidence,criteria_coverage,plugin_version,thread_id,outcome";
 
 function finding(accountId: string, n: number, title = `Finding ${n}`) {
   return {
@@ -375,6 +416,7 @@ function finding(accountId: string, n: number, title = `Finding ${n}`) {
     severity: "critical",
     category: "security",
     confidence: 90,
+    criteriaCoverage: "not_named",
     threadId: "PRRT_9",
     outcome: "open at merge",
     createdAt: "2026-06-09T00:00:00.000Z",
@@ -387,6 +429,7 @@ function legacyFinding(accountId: string, n: number) {
   delete row.severity;
   delete row.category;
   delete row.confidence;
+  delete row.criteriaCoverage;
   delete row.threadId;
   delete row.outcome;
   return row;
@@ -398,11 +441,16 @@ const FINDINGS = [
   finding(ACC_B, 51),
 ];
 
-function reviewersApp(enabled = true, findings: unknown[] = FINDINGS) {
+function reviewersApp(
+  enabled = true,
+  findings: unknown[] = FINDINGS,
+  passVersions: Record<string, ReviewPassVersionRecord[]> = {},
+) {
   return buildApp(DATA.tasks, DATA.cronTasks, undefined, {
     enabled,
     prs: QUALITY_PRS,
     findings,
+    passVersions,
   });
 }
 
@@ -421,10 +469,12 @@ describe("reviewers export group", () => {
     const lines = dataLines(text);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe(
-      "org/shared,41,commit:abc,shipwright:code-reviewer;example:security-reviewer,verified,true,src/a.ts,7,Finding 41,critical,security,90,PRRT_9,open at merge",
+      "org/shared,41,commit:abc,shipwright:code-reviewer;example:security-reviewer,verified,true,src/a.ts,7,Finding 41,critical,security,90,not_named,,PRRT_9,open at merge",
     );
     expect(
-      lines[1]?.includes(",'=SUM(1),critical,security,90,PRRT_9,open at merge"),
+      lines[1]?.includes(
+        ",'=SUM(1),critical,security,90,not_named,,PRRT_9,open at merge",
+      ),
     ).toBe(true);
   });
 
@@ -440,12 +490,29 @@ describe("reviewers export group", () => {
     expect(lines).toHaveLength(2);
     expect(
       lines[0]?.endsWith(
-        ",Finding 44,critical,security,90,PRRT_9,open at merge",
+        ",Finding 44,critical,security,90,not_named,,PRRT_9,open at merge",
       ),
     ).toBe(true);
     expect(lines[1]).toBe(
-      "org/shared,41,commit:abc,shipwright:code-reviewer;example:security-reviewer,verified,true,src/a.ts,7,Finding 41,,,,,",
+      "org/shared,41,commit:abc,shipwright:code-reviewer;example:security-reviewer,verified,true,src/a.ts,7,Finding 41,,,,,,,",
     );
+  });
+
+  test("plugin_version: the finding's review pass stamp, blank when the pass has none", async () => {
+    const res = await reviewersApp(
+      true,
+      [finding(ACC_A, 41), finding(ACC_A, 42)],
+      {
+        [`q${ACC_A}41`]: [
+          { passKey: "commit:abc", pluginVersion: "1.3.0" },
+          { passKey: "commit:other", pluginVersion: "1.2.0" },
+        ],
+        [`q${ACC_A}42`]: [{ passKey: "commit:abc", pluginVersion: null }],
+      },
+    ).request(REVIEWERS_PATH, { headers: await session() });
+    expect(res.status).toBe(200);
+    const lines = dataLines(await res.text());
+    expect(lines.map((l) => l.split(",").at(-3))).toEqual(["1.3.0", ""]);
   });
 
   test("switch off: 404 for a session", async () => {
@@ -575,7 +642,8 @@ describe("quality plan export group", () => {
 // ─── Quality export group: adherence (metrics-quality-tab-6.2) ──────────────
 
 const ADHERENCE_PATH = "/metrics/export/quality/adherence?preset=7d";
-const ADHERENCE_HEADER = "command,step,proof_kind,followed,skipped,unmeasured";
+const ADHERENCE_HEADER =
+  "command,step,proof_kind,followed,skipped,skipped_with_reason,skipped_no_reason,unmeasured,plugin_version";
 
 function adherenceApp(enabled = true) {
   return buildApp(DATA.tasks, DATA.cronTasks, undefined, {
@@ -595,7 +663,10 @@ function adherenceApp(enabled = true) {
               title: "Simplify",
               proofKind: "print",
               followed: 4,
-              skipped: 1,
+              skipped: 3,
+              skippedWithReason: 2,
+              skippedNoReason: 1,
+              skippedWithReasonBySource: { "self-reported": 2 },
               unmeasured: 0,
             },
             {
@@ -604,6 +675,9 @@ function adherenceApp(enabled = true) {
               proofKind: "agent",
               followed: 5,
               skipped: 0,
+              skippedWithReason: 0,
+              skippedNoReason: 0,
+              skippedWithReasonBySource: {} as Record<string, number>,
               unmeasured: 2,
             },
           ],
@@ -624,9 +698,10 @@ describe("quality adherence export group", () => {
     expect(res.headers.get("content-disposition") ?? "").toContain("adherence");
     const text = await res.text();
     expect(text.split("\r\n")[0]).toBe(ADHERENCE_HEADER);
+    // The summary aggregates runs, so no single plugin version applies: blank.
     expect(dataLines(text)).toEqual([
-      "dev-task,Simplify,print,4,1,0",
-      "dev-task,'=Push,agent,5,0,2",
+      "dev-task,Simplify,print,4,3,2,1,0,",
+      "dev-task,'=Push,agent,5,0,0,0,2,",
     ]);
   });
 

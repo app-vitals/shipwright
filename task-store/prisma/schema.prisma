@@ -128,6 +128,13 @@ model Task {
   specComplianceResult Json?
   ciGateResult         String?
 
+  // ─── Plugin stamp ───
+  // Version of the plugin and model of the run that handed the task off.
+  // Nullable, default-free; first write wins (never changed once set). `stampModel` is the
+  // run's own model; `model` above is the tier the task was planned for.
+  pluginVersion String?
+  stampModel    String?
+
   // ─── Planning provenance (PLU-2.1) ───
   // All nullable and default-free so existing rows are untouched. A task has no
   // owner of its own (ACM-5.2): the owner is its session's. planDocumentId /
@@ -343,6 +350,11 @@ model PullRequest {
   readyForReviewAt  String?
   readyForPatchAt   String?
   readyForMergeAt   String? // MPD-1.1: stamped on first phase=merge claim
+
+  // Plugin stamp of the first patch run on this PR (POST /prs/:id/patch). Nullable,
+  // default-free; first write wins across patch cycles.
+  patchPluginVersion String?
+  patchStampModel    String?
   blocked           Boolean       @default(false)
   blockedReason     String?
   blockedReasonCode String? // optional explicit block reason code (open string); set with blockedReason, cleared on unblock
@@ -579,6 +591,12 @@ model ReviewerOutcome {
   // GitHub id of the posted review; set after posting, repeated on each row of the pass.
   githubReviewId String?
 
+  // Plugin stamp of the run that wrote the pass: pass-level, repeated on each row of the
+  // pass. NULL when the plugin sent none. First stamp wins on a re-sent pass. `stampModel` is
+  // the run's model; `model` above is the per-reviewer dispatch model.
+  pluginVersion String?
+  stampModel    String?
+
   createdAt DateTime @default(now())
 
   @@unique([prRecordId, passKey, reviewerType])
@@ -612,6 +630,7 @@ model ReviewFinding {
   severity       String? // critical | important | suggestion, after the duplicate merge; null when not recorded
   category       String? // short free-form category of the finding whose severity was kept; unknown values stored as given
   confidence     Int? // 0-100, highest in the merged group; null when not recorded
+  criteriaCoverage String? // named | not_named | no_task: the verifier's judgment of whether the task's criteria named the finding; null when the verifier did not run
 
   createdAt DateTime @default(now())
 

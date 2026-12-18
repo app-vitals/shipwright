@@ -130,8 +130,9 @@ describe("dev-task adherence", () => {
     // Step 6 is now measured (task-store), but no enrichment here => no rate.
     const step6 = report.overall.steps.find((s) => s.stepNumber === "6");
     expect(step6).toMatchObject({ measured: true, rate: null });
+    // Step 7 is selfReported (one-shot-evidence 5.2): measured, no line => no rate.
     const step7 = report.overall.steps.find((s) => s.stepNumber === "7");
-    expect(step7).toMatchObject({ measured: false, rate: null });
+    expect(step7).toMatchObject({ measured: true, rate: null });
     expect(report.disclaimer).toBe(ADHERENCE_DISCLAIMER);
     expect(report.disclaimer).toContain("started, not that it was done well");
   });
@@ -287,17 +288,14 @@ describe("dev-task adherence", () => {
       }
     });
 
-    it("summarize counts the four steps as measured", () => {
+    it("summarize counts the four steps and selfReported Step 7 as measured", () => {
       const r = buildRunAdherence(STEPS, run("m"), [], enrich());
       const report = buildReport(STEPS, [r]);
-      for (const n of ["2", "8", "9", "9b"]) {
+      for (const n of ["2", "7", "8", "9", "9b"]) {
         expect(
           report.overall.steps.find((s) => s.stepNumber === n)?.measured,
         ).toBe(true);
       }
-      expect(
-        report.overall.steps.find((s) => s.stepNumber === "7")?.measured,
-      ).toBe(false);
     });
 
     it("measures Step 6 from task.simplifyTotal (DTA-8.3)", () => {
@@ -1659,6 +1657,275 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
     });
   });
 
+  describe("DevTaskAdherenceService skipped-step reason counts", () => {
+    const rows = ["T-1", "T-2"].map((itemId, i) => ({
+      id: `r${i}`,
+      itemId,
+      agentId: "a1",
+      contextFingerprint: null,
+      commandVariant: null,
+      skillUsage: [],
+    }));
+    const prisma = { agentCronRun: { findMany: async () => rows } } as never;
+    const stated = JSON.stringify({
+      phase: "dev-task",
+      outcome: "miss",
+      missing: [],
+      mode: "report",
+      runId: "r0",
+      statedReasons: [{ step: "5", reason: "docs only" }],
+    });
+
+    it("splits each step's skipped count; with + without equals skipped", async () => {
+      const svc = new DevTaskAdherenceService(prisma, REQUIRED_STEPS, {
+        getTaskEvents: async (id: string) =>
+          id === "T-1"
+            ? [{ field: "gate", method: "recordGate", newValue: stated }]
+            : [],
+      } as never);
+      const report = await svc.report();
+      const dispatched = report.overall.steps.find((x) => x.stepNumber === "5");
+      expect(dispatched?.skippedWithReason).toBe(1);
+      expect(dispatched?.skippedNoReason).toBe(1);
+      expect(dispatched?.skippedWithReasonBySource).toEqual({
+        "self-reported": 1,
+      });
+      for (const st of report.overall.steps) {
+        expect(st.skippedWithReason + st.skippedNoReason).toBe(st.skipped);
+      }
+    });
+
+    const prRows = (itemIds: string[]) =>
+      ({
+        agentCronRun: {
+          findMany: async () =>
+            itemIds.map((itemId, i) => ({
+              id: `r${i}`,
+              itemId,
+              agentId: "a1",
+              contextFingerprint: null,
+              commandVariant: null,
+              skillUsage: [],
+            })),
+        },
+      }) as never;
+    const gateWithReasons = (step: string) => ({
+      field: "gate",
+      method: "recordGate",
+      newValue: JSON.stringify({
+        phase: "review",
+        outcome: "miss",
+        missing: [],
+        mode: "report",
+        runId: "r0",
+        statedReasons: [{ step, reason: "not needed" }],
+      }),
+    });
+    const stepOf = (
+      report: Awaited<ReturnType<DevTaskAdherenceService["report"]>>,
+      n: string,
+    ) => report.overall.steps.find((x) => x.stepNumber === n);
+
+    it("bulk: counts a PR gate event's stated reason; a run with none reads no-reason", async () => {
+      const svc = new DevTaskAdherenceService(
+        prRows(["o/r#5", "o/r#6"]),
+        REVIEW_REQUIRED_STEPS,
+        {
+          getAdherenceFacts: async () => ({
+            tasks: [],
+            prs: [
+              { repo: "o/r", prNumber: 5 },
+              { repo: "o/r", prNumber: 6 },
+            ],
+            checks: [],
+            gateEvents: [
+              { ...gateWithReasons("11b"), repo: "o/r", prNumber: 5 },
+            ],
+          }),
+        } as never,
+      );
+      const report = await svc.report(
+        undefined,
+        undefined,
+        undefined,
+        "review",
+        { bulk: true },
+      );
+      const step = stepOf(report, "11b");
+      expect(step?.skipped).toBe(2);
+      expect(step?.skippedWithReason).toBe(1);
+      expect(step?.skippedNoReason).toBe(1);
+      expect(step?.skippedWithReasonBySource).toEqual({ "self-reported": 1 });
+    });
+
+    it("review: a PR gate event's stated reason is counted self-reported", async () => {
+      const svc = new DevTaskAdherenceService(
+        prRows(["o/r#5"]),
+        REVIEW_REQUIRED_STEPS,
+        {
+          getPrByNumber: async () => ({ id: "pr-id-5" }),
+          getPrEvents: async (id: string) =>
+            id === "pr-id-5" ? [gateWithReasons("11b")] : [],
+        } as never,
+      );
+      const report = await svc.report(
+        undefined,
+        undefined,
+        undefined,
+        "review",
+      );
+      const step = stepOf(report, "11b");
+      expect(step?.skippedWithReason).toBe(1);
+      expect(step?.skippedNoReason).toBe(0);
+      expect(step?.skippedWithReasonBySource).toEqual({ "self-reported": 1 });
+    });
+
+    it("patch: the closing event's stated reason is counted self-reported", async () => {
+      const closing = {
+        field: "closingMessage",
+        method: "recordClosingMessage",
+        newValue: JSON.stringify({
+          runId: "r0",
+          message: "done",
+          statedReasons: [{ step: "4c.5", reason: "no findings" }],
+        }),
+      };
+      const svc = new DevTaskAdherenceService(
+        prRows(["o/r#5"]),
+        PATCH_REQUIRED_STEPS,
+        {
+          getPrByNumber: async () => ({ id: "pr-id-5" }),
+          getPrEvents: async (id: string) =>
+            id === "pr-id-5" ? [closing] : [],
+        } as never,
+      );
+      const report = await svc.report(undefined, undefined, undefined, "patch");
+      const step = stepOf(report, "4c.5");
+      expect(step?.skippedWithReason).toBe(1);
+      expect(step?.skippedNoReason).toBe(0);
+      expect(step?.skippedWithReasonBySource).toEqual({ "self-reported": 1 });
+    });
+
+    it("bulk patch: closing-message reasons are not in the bulk read, so they count no-reason (known gap)", async () => {
+      const closing = {
+        field: "closingMessage",
+        method: "recordClosingMessage",
+        newValue: JSON.stringify({
+          runId: "r0",
+          message: "done",
+          statedReasons: [{ step: "4c.5", reason: "no findings" }],
+        }),
+      };
+      const svc = new DevTaskAdherenceService(
+        prRows(["o/r#5"]),
+        PATCH_REQUIRED_STEPS,
+        {
+          getAdherenceFacts: async () => ({
+            tasks: [],
+            prs: [{ repo: "o/r", prNumber: 5 }],
+            checks: [],
+            gateEvents: [],
+          }),
+          // Per-run events are never read in bulk mode.
+          getPrEvents: async () => [closing],
+        } as never,
+      );
+      const report = await svc.report(
+        undefined,
+        undefined,
+        undefined,
+        "patch",
+        { bulk: true },
+      );
+      const step = stepOf(report, "4c.5");
+      expect(step?.skipped).toBe(1);
+      expect(step?.skippedWithReason).toBe(0);
+      expect(step?.skippedNoReason).toBe(1);
+      expect(step?.skippedWithReasonBySource).toEqual({});
+    });
+
+    const devTask = (fields: object) => ({
+      repo: "o/r",
+      startedAt: "2026-10-01T00:00:00Z",
+      pr: 7,
+      prCreatedAt: null,
+      mergedAt: null,
+      deployedAt: null,
+      ciFixAttempts: 0,
+      ...fields,
+    });
+    const devRows = (itemIds: string[]) =>
+      ({
+        agentCronRun: {
+          findMany: async () =>
+            itemIds.map((itemId, i) => ({
+              id: `r${i}`,
+              itemId,
+              agentId: "a1",
+              contextFingerprint: null,
+              commandVariant: null,
+              skillUsage: [],
+            })),
+        },
+      }) as never;
+
+    it("counts a blocked task's reason as task-blocked", async () => {
+      const svc = new DevTaskAdherenceService(
+        devRows(["T-1"]),
+        REQUIRED_STEPS,
+        {
+          getTask: async () => devTask({ blockedReason: "waiting on infra" }),
+        } as never,
+      );
+      const report = await svc.report();
+      const step = stepOf(report, "5");
+      expect(step?.skipped).toBe(1);
+      expect(step?.skippedWithReason).toBe(1);
+      expect(step?.skippedNoReason).toBe(0);
+      expect(step?.skippedWithReasonBySource).toEqual({ "task-blocked": 1 });
+    });
+
+    it("counts a skipped verification check's category on step 8 as verification-check", async () => {
+      const svc = new DevTaskAdherenceService(
+        devRows(["T-1"]),
+        REQUIRED_STEPS,
+        {
+          getTask: async () => devTask({}),
+          getVerificationChecks: async () => [
+            { status: "skipped", reasonCategory: "sandbox_limit" },
+          ],
+        } as never,
+      );
+      const report = await svc.report();
+      const step = stepOf(report, "8");
+      expect(step?.skipped).toBe(1);
+      expect(step?.skippedWithReason).toBe(1);
+      expect(step?.skippedWithReasonBySource).toEqual({
+        "verification-check": 1,
+      });
+      expect(step?.skippedNoReason).toBe(0);
+    });
+
+    it("counts the task's docsSkipReason on step 8.5 as docs-skip, also for an item's merged runs", async () => {
+      for (const itemIds of [["T-1"], ["T-1", "T-1"]]) {
+        const svc = new DevTaskAdherenceService(
+          devRows(itemIds),
+          REQUIRED_STEPS,
+          {
+            getTask: async () => devTask({ docsSkipReason: "no docs touched" }),
+          } as never,
+        );
+        const report = await svc.report();
+        const step = stepOf(report, "8.5");
+        expect(step?.skipped).toBe(1);
+        expect(step?.skippedWithReasonBySource).toEqual({ "docs-skip": 1 });
+        expect(step?.skippedNoReason).toBe(0);
+        // Task-level, so it never names another skipped step.
+        expect(stepOf(report, "5")?.skippedWithReasonBySource).toEqual({});
+      }
+    });
+  });
+
   describe("DevTaskAdherenceService gate section", () => {
     const rows = ["T-1", "T-2", "T-3", "T-4"].map((itemId, i) => ({
       id: `r${i}`,
@@ -1764,7 +2031,13 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
 });
 
 describe("command adherence — proofKind schema", () => {
-  const KINDS = ["dispatch", "apiCall", "taskStoreState", "unmeasured"];
+  const KINDS = [
+    "dispatch",
+    "apiCall",
+    "taskStoreState",
+    "selfReported",
+    "unmeasured",
+  ];
   const tables = {
     "dev-task": REQUIRED_STEPS,
     patch: PATCH_REQUIRED_STEPS,
@@ -1783,6 +2056,15 @@ describe("command adherence — proofKind schema", () => {
       }
     });
   }
+
+  it("review 9.5 is selfReported and 10.4 is taskStoreState, both measurable", () => {
+    const by = (n: string) =>
+      REVIEW_REQUIRED_STEPS.find((s) => s.stepNumber === n);
+    expect(by("9.5")?.proofKind).toBe("selfReported");
+    expect(by("9.5")?.measurable).toBe(true);
+    expect(by("10.4")?.proofKind).toBe("taskStoreState");
+    expect(by("10.4")?.measurable).toBe(true);
+  });
 
   it("dev-task task-store steps are taskStoreState", () => {
     for (const n of ["6", "8", "9", "9b", "10"]) {
@@ -1803,5 +2085,66 @@ describe("command adherence — proofKind schema", () => {
     };
     expect(step.proofKind).toBe("taskStoreState");
     expect(Object.keys(tables)).toEqual(["dev-task", "patch", "review"]);
+  });
+});
+
+describe("review adherence: stored proof (one-shot-evidence 5.1)", () => {
+  const review = (stored?: Parameters<typeof buildRunAdherence>[7]) =>
+    buildRunAdherence(
+      REVIEW_REQUIRED_STEPS,
+      {
+        id: "1",
+        itemId: "o/r#1",
+        contextFingerprint: null,
+        commandVariant: null,
+      },
+      [agent("shipwright:code-reviewer")],
+      undefined,
+      "review",
+      undefined,
+      undefined,
+      stored,
+    );
+  const status = (r: ReturnType<typeof review>, n: string) =>
+    r.steps.find((s) => s.stepNumber === n)?.status;
+
+  it("10.4 reads ran when any pass stored a scan status", () => {
+    expect(
+      status(review({ privateScanStatuses: [null, "clean"] }), "10.4"),
+    ).toBe("ran");
+    expect(status(review({ privateScanStatuses: ["skipped"] }), "10.4")).toBe(
+      "ran",
+    );
+  });
+
+  it("10.4 reads unmeasured, never skipped, with no stored status", () => {
+    for (const stored of [
+      undefined,
+      {},
+      { privateScanStatuses: [] },
+      { privateScanStatuses: [null, ""] },
+    ]) {
+      const r = review(stored);
+      expect(status(r, "10.4")).toBe("unmeasured");
+      expect(r.missingSteps).not.toContain("10.4");
+    }
+  });
+
+  it("9.5 reads ran for a [step-ran:9.5] line, unmeasured without one", () => {
+    const ran = review({
+      stepsRan: [{ step: "9.5", result: "no unaddressed findings" }],
+    });
+    expect(status(ran, "9.5")).toBe("ran");
+    expect(ran.adherent).toBe(true);
+    const none = review({ stepsRan: [{ step: "10.5", result: "ok" }] });
+    expect(status(none, "9.5")).toBe("unmeasured");
+    expect(none.missingSteps).not.toContain("9.5");
+    expect(status(review(), "9.5")).toBe("unmeasured");
+  });
+
+  it("a step-ran line for a step that is not selfReported changes nothing", () => {
+    const r = review({ stepsRan: [{ step: "11b", result: "done" }] });
+    expect(status(r, "11b")).toBe("unmeasured");
+    expect(status(r, "10.5")).toBe("unmeasured");
   });
 });

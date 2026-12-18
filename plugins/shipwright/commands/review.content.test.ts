@@ -793,7 +793,10 @@ describe("review references — files exist and links resolve", () => {
 
   it("holds sibling-based findings as advisory outside enforce (review-siblings-safe-rollout-2.5)", () => {
     const spine = norm(readFileSync(REVIEW_MD_PATH, "utf-8"));
-    const step8 = spine.slice(spine.indexOf("**Step 8.**"), spine.indexOf("**Step 9.**"));
+    const step8 = spine.slice(
+      spine.indexOf("**Step 8.**"),
+      spine.indexOf("**Step 9.**"),
+    );
     expect(step8).toContain("HELD");
     expect(step8).toContain("`report`, `report-private`");
     expect(step8).toContain("`siblingRepos`");
@@ -801,11 +804,15 @@ describe("review references — files exist and links resolve", () => {
     expect(step8).toContain("`N findings held for review.`");
     expect(step8).toContain("no repo names");
     expect(step8).toContain("In `enforce` they continue as normal findings");
-    expect(step8.indexOf("HELD")).toBeLessThan(step8.indexOf("Drop findings below"));
+    expect(step8.indexOf("HELD")).toBeLessThan(
+      step8.indexOf("Drop findings below"),
+    );
     const sib = norm(refs["siblings.md"]);
     expect(sib).toContain("Held sibling-based findings");
     expect(sib).toContain("`advisory: true`, `posted: false`");
-    expect(sib).toContain("`enforce`:** the same findings are scored and posted");
+    expect(sib).toContain(
+      "`enforce`:** the same findings are scored and posted",
+    );
     expect(sib).toContain("`siblingsRelied` is still recorded");
     const ledger = norm(refs["ledger-and-findings.md"]);
     expect(ledger).toContain("`advisory: true`");
@@ -819,15 +826,21 @@ describe("review references — files exist and links resolve", () => {
     expect(step).toContain("no placeholder text");
     expect(step).toContain("`advisory: true`, `posted: false`");
     expect(step).toContain("in `enforce`");
-    expect(norm(stepBlock("11"))).toContain("`status`, `reason` and `durationMs` as `scan`");
+    expect(norm(stepBlock("11"))).toContain(
+      "`status`, `reason` and `durationMs` as `scan`",
+    );
     expect(spine).toContain("`held`");
     const pd = norm(refs["private-detail-check.md"]);
     expect(pd).toContain("No placeholder sentence is ever written");
     expect(pd).toContain("never blocks the PR");
     expect(pd).toContain("`N findings replaced.`");
-    expect(pd).toContain("The fallback body keeps only the `Verdict:` label (never the summary");
+    expect(pd).toContain(
+      "The fallback body keeps only the `Verdict:` label (never the summary",
+    );
     expect(pd).toContain("`privateScanDurationMs`");
-    expect(norm(refs["siblings.md"])).toContain("Scan hit or failure in `report-private`");
+    expect(norm(refs["siblings.md"])).toContain(
+      "Scan hit or failure in `report-private`",
+    );
   });
 
   it("multi-reviewer.md keeps the MPS-2.2 duplicate rule and the MPS-2.3 verifier", () => {
@@ -1245,12 +1258,21 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     expect(r).toContain("`Original unavailable`");
     expect(r).toContain("carries the finding forward as unknown");
     expect(r).toContain("never matched to a different current finding");
-    const d = norm(readFileSync(join(REFERENCES_DIR, "step7-dispatch.md"), "utf-8"));
+    const d = norm(
+      readFileSync(join(REFERENCES_DIR, "step7-dispatch.md"), "utf-8"),
+    );
     expect(d).toContain("originalUnavailable");
-    expect(d).toContain("returns `resolved: false` with `evidence` starting `Original unavailable`");
-    const t = readFileSync(join(REFERENCES_DIR, "review-file-template.md"), "utf-8");
+    expect(d).toContain(
+      "returns `resolved: false` with `evidence` starting `Original unavailable`",
+    );
+    const t = readFileSync(
+      join(REFERENCES_DIR, "review-file-template.md"),
+      "utf-8",
+    );
     expect(t).toContain("| Original unavailable |");
-    expect(norm(t)).toContain("evidence starts `Original unavailable` → `Original unavailable`");
+    expect(norm(t)).toContain(
+      "evidence starts `Original unavailable` → `Original unavailable`",
+    );
   });
 
   it("is recorded in dropped-details.md and stated-reasons.md", () => {
@@ -1265,12 +1287,15 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     ).toMatch(/- review: .*`10\.4`/);
   });
 
-  it("the review.json entry for 10.4 is mandatory and unmeasured", () => {
+  it("the review.json entry for 10.4 is mandatory and measured from a stored scan status", () => {
     const s = steps.find((x) => x.stepNumber === "10.4") as
       | (RequiredStep & { mandatory?: boolean; measurable?: boolean })
       | undefined;
     expect(s?.mandatory).toBe(true);
-    expect(s?.measurable).toBe(false);
+    expect(s?.measurable).toBe(true);
+    expect((s as { proofKind?: string } | undefined)?.proofKind).toBe(
+      "taskStoreState",
+    );
   });
 });
 
@@ -1364,6 +1389,8 @@ describe("review.md — sibling repos for reviewers (review-sibling-repos-3.1)",
     expect(r).toContain('mode: "moved"');
     expect(r).toContain("record both commits");
     expect(r).toContain("re-check the findings that rely on that sibling");
+    expect(r).toContain("passing the same two inputs plus `taskText`");
+    expect(r).toContain("omitted when the PR maps to no task");
     expect(r).toContain("run it there only when something moved");
     expect(r).toContain("the review is still posted");
     expect(norm(stepBlock("7"))).toContain("moved check");
@@ -1385,5 +1412,24 @@ describe("review.md — sibling repos for reviewers (review-sibling-repos-3.1)",
     expect(
       readFileSync(join(REFERENCES_DIR, "dropped-details.md"), "utf-8"),
     ).toContain("siblings.md");
+  });
+});
+
+describe("review — criteria coverage per finding (one-shot-evidence-7.1)", () => {
+  it("passes taskText to the main verifier dispatch in Step 7 and multi-reviewer.md", () => {
+    const step7 = norm(stepBlock("7"));
+    expect(step7).toContain("plus `taskText`");
+    expect(step7).toContain("omitted when the PR maps to no task");
+    const multi = norm(refs["multi-reviewer.md"]);
+    expect(multi).toContain(
+      "the linked task's description and acceptance criteria as `taskText`",
+    );
+    expect(multi).toContain("the verifier then returns `no_task`");
+  });
+
+  it("ledger-and-findings.md passes criteriaCoverage per finding and linkedTask: false", () => {
+    const ledger = norm(refs["ledger-and-findings.md"]);
+    expect(ledger).toContain("Also pass `criteriaCoverage` per finding");
+    expect(ledger).toContain("set top-level `linkedTask: false`");
   });
 });

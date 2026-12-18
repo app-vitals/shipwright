@@ -457,6 +457,7 @@ function rf(n: number, extra: Record<string, unknown> = {}) {
     severity: "important",
     category: "security",
     confidence: 85,
+    criteriaCoverage: "no_task",
     threadId: "PRRT_1",
     outcome: "fixed",
     createdAt: `2026-06-09T0${n}:00:00.000Z`,
@@ -471,6 +472,7 @@ function rfLegacy(n: number) {
   delete row.severity;
   delete row.category;
   delete row.confidence;
+  delete row.criteriaCoverage;
   delete row.threadId;
   delete row.outcome;
   return row;
@@ -556,6 +558,7 @@ describe("TaskStoreProvider.exportRows quality/reviewers", () => {
     expect(by("severity")).toBe("important");
     expect(by("category")).toBe("security");
     expect(by("confidence")).toBe(85);
+    expect(by("criteria_coverage")).toBe("no_task");
     expect(by("thread_id")).toBe("PRRT_1");
     expect(by("outcome")).toBe("fixed");
     const orphan = rows.find((r) => r[8] === "Finding 8") as CsvCell[];
@@ -576,6 +579,8 @@ describe("TaskStoreProvider.exportRows quality/reviewers", () => {
       null,
       null,
       null,
+      null,
+      null,
     ]);
   });
 
@@ -586,6 +591,8 @@ describe("TaskStoreProvider.exportRows quality/reviewers", () => {
       "severity",
       "category",
       "confidence",
+      "criteria_coverage",
+      "plugin_version",
       "thread_id",
       "outcome",
     ]);

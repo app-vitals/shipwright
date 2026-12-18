@@ -10,7 +10,7 @@ import {
   buildSentryInitOptions,
   type ErrorCapturingClient,
 } from "@app-vitals/agent-lib/sentry";
-import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { sentry } from "@sentry/hono/bun";
 import { getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
@@ -76,7 +76,9 @@ import {
   ReadinessCatalogueSchema,
   ReadinessQuerySchema,
   ReadinessResultSchema,
+  RepoDateRangeQuerySchema,
   ReviewersResultSchema,
+  repoFilterOf,
   SiblingUsefulnessResultSchema,
   StageResultSchema,
   SummaryResultSchema,
@@ -150,7 +152,7 @@ const summaryRoute = createRoute({
   summary: "All pipeline metrics",
   description:
     "Returns all Shipwright pipeline metrics: task counts, CI gates, simplify fixes, coverage, reviews, Shipwright PRs merged.",
-  request: { query: DateRangeQuerySchema },
+  request: { query: RepoDateRangeQuerySchema },
   responses: {
     200: {
       description: "Summary metrics",
@@ -203,7 +205,7 @@ const featuresRoute = createRoute({
   summary: "Per-feature-prefix pipeline metrics",
   description:
     "Returns per-feature-prefix aggregates: task count, avg hours, CI first-pass rate. Features are grouped by task ID prefix (e.g., MQ, DR).",
-  request: { query: DateRangeQuerySchema },
+  request: { query: RepoDateRangeQuerySchema },
   responses: {
     200: {
       description: "Feature breakdown metrics",
@@ -257,7 +259,7 @@ const coverageRoute = createRoute({
   summary: "Latest test coverage per repo with trend",
   description:
     "Returns the newest coverage snapshot per repo (with the line-coverage delta vs. the previous snapshot and a stale flag when older than 14 days) plus a line-coverage trend over the selected range (preset=today|7d|30d|90d or custom from/to; defaults to today). The latest-per-repo rows are independent of the range.",
-  request: { query: DateRangeQuerySchema },
+  request: { query: RepoDateRangeQuerySchema },
   responses: {
     200: {
       description: "Coverage per repo",
@@ -284,7 +286,7 @@ const prOutcomesRoute = createRoute({
   summary: "PR outcome aggregates per context fingerprint window",
   description:
     "Read-only PR outcomes derived from existing PullRequest fields, per context fingerprint: reviewState mix, avg reviewCycles, avg patchCycles, and median time-to-merge over the window between the fingerprint's first and last seen. A time-window correlation, not per-PR attribution.",
-  request: { query: DateRangeQuerySchema },
+  request: { query: RepoDateRangeQuerySchema },
   responses: {
     200: {
       description: "PR outcome series per context fingerprint window",
@@ -311,7 +313,7 @@ const backToThePlanRoute = createRoute({
   summary: "Back to the plan: outcomes by planned complexity and model",
   description:
     "Tasks in range grouped by planned complexity and by planned model, each with pass-out-of-known for the three verdict parts and the overall verdict, plus plans with ten or more tasks (session, plugin version, model, who ran it, task count, share perfect; a plan with no stamp is listed unstamped). A task takes the verdict of its pull request; a task with no pull request or no final verdict is counted in the task total and in no rate. Only served while the Quality tab is enabled.",
-  request: { query: DateRangeQuerySchema },
+  request: { query: RepoDateRangeQuerySchema },
   responses: {
     200: {
       description: "Back-to-the-plan figures",
@@ -373,7 +375,7 @@ const stagesRoute = createRoute({
   summary: "Quality tab: stage-by-stage numbers",
   description:
     "The numbers of the six stage cards (PRD, plan session, dev task, review, patch, ship) available from existing task-store lists, for a range and account. A number that cannot be computed (its summary does not exist yet, or its denominator is empty) has value null, never 0. Time to review is exact only for PRs reviewed once: the reviewed time is overwritten on each review cycle. Answers 404 while the Quality tab switch is off.",
-  request: { query: DateRangeQuerySchema },
+  request: { query: RepoDateRangeQuerySchema },
   responses: {
     200: {
       description: "Stage numbers",
@@ -404,7 +406,7 @@ const perfectPrRoute = createRoute({
   summary: "Quality tab: the perfect pull request",
   description:
     "Perfect-PR figures for Shipwright-origin PRs in a range and account. Headline is perfect / (perfect + missed); a blank verdict is in neither side. Each of the three parts (commits, ci, review) is pass / (pass + miss) with unknown reported separately. Also returns the blank and closed-without-merge counts, the stricter 30-day outcome as known-perfect out of known, and a weekly trend with one bucket per week. A merged PR is placed by its merge time, a PR closed without merge by its verdict's evaluation time. trend.releases is always empty for now. Answers 404 while the Quality tab switch is off.",
-  request: { query: DateRangeQuerySchema },
+  request: { query: RepoDateRangeQuerySchema },
   responses: {
     200: {
       description: "Perfect-PR figures",
@@ -505,7 +507,7 @@ const siblingUsefulnessRoute = createRoute({
   summary: "Quality tab: how useful sibling repos were to reviews",
   description:
     "Per repo and in total over a range and account, from review-pass data only (no reviewer or finding text): `reviewsWithSiblingsOffered` and `reviewsWithSiblingOpened` (review passes, each counted once), `advisoryFindings` (findings that relied on a sibling), `advisoryVerified` and `verifiedShare` (those the verifier substantiated; 0 with no findings), `advisoryNotRaisedBySameRepo` (advisory findings raised only by reviewers that opened a sibling) and `scan` (`statusCounts` of passes by private-scan status, `durationMs` median `p50` and 95th-percentile `p95`, 0 when none was recorded). An empty window returns no repos and zeros in `total`. Range is `preset` or `from`/`to` (the end day is included). Authenticated only; 404 while the Quality tab is off.",
-  request: { query: DateRangeQuerySchema },
+  request: { query: RepoDateRangeQuerySchema },
   responses: {
     200: {
       description: "Sibling usefulness figures",
@@ -538,7 +540,7 @@ const reviewersRoute = createRoute({
   summary: "Quality tab: review-pass summary by reviewer type",
   description:
     "One row per reviewer type present in the range, from the task store's review-pass summary: `passes`, `returned`, `survived`, `posted`, `caughtAlone` (merged findings only this reviewer raised), `alsoRaised` (raised by this reviewer and at least one other), `findingsPerPass` (returned / passes) and `shareUpheld` ({ survived, returned, ratio }, ratio null when the reviewer returned nothing). `ranWhenConfigured` is not available (`{ available: false, value: null }`): the adherence summary does not carry it. Findings rejected at patch are not part of `returned`. Range is `preset` or `from`/`to` (the end day is included). Authenticated only; 404 while the Quality tab is off.",
-  request: { query: DateRangeQuerySchema },
+  request: { query: RepoDateRangeQuerySchema },
   responses: {
     200: {
       description: "Reviewer summary",
@@ -668,10 +670,11 @@ function makeSummaryHandler(
 
     const dateRange = resolveDateRange(preset, from, to);
     const dateRangeMeta = resolveDateRangeForMeta(preset, from, to);
+    const repos = requestRepos(c);
     const startMs = Date.now();
 
     try {
-      const result = await scoped(provider, c).query({
+      const result = await scoped(provider, c, repos).query({
         kind: "summary",
         range: dateRange,
       });
@@ -758,6 +761,7 @@ function makeSummaryHandler(
             generatedAt: new Date().toISOString(),
             queryTimeMs: Date.now() - startMs,
             ...accountMeta(c),
+            ...filtersMeta(repos),
           },
         ),
         200,
@@ -785,10 +789,11 @@ function makeTrendsHandler(
     const dateRange = resolveDateRange(preset, from, to);
     const dateRangeMeta = resolveDateRangeForMeta(preset, from, to);
     const grouping = (groupBy ?? "day") as TrendsGroupBy;
+    const repos = requestRepos(c);
     const startMs = Date.now();
 
     try {
-      const result = await scoped(provider, c).query({
+      const result = await scoped(provider, c, repos).query({
         kind: "trends",
         range: dateRange,
         groupBy: grouping,
@@ -830,6 +835,7 @@ function makeTrendsHandler(
             generatedAt: new Date().toISOString(),
             queryTimeMs: Date.now() - startMs,
             ...accountMeta(c),
+            ...filtersMeta(repos),
           },
         ),
         200,
@@ -856,12 +862,19 @@ function makeFeaturesHandler(
 
     const dateRange = resolveDateRange(preset, from, to);
     const dateRangeMeta = resolveDateRangeForMeta(preset, from, to);
+    const repos = requestRepos(c);
     const startMs = Date.now();
 
     try {
       const [tasksResult, ciResult] = await Promise.all([
-        scoped(provider, c).query({ kind: "featuresTasks", range: dateRange }),
-        scoped(provider, c).query({ kind: "featuresCi", range: dateRange }),
+        scoped(provider, c, repos).query({
+          kind: "featuresTasks",
+          range: dateRange,
+        }),
+        scoped(provider, c, repos).query({
+          kind: "featuresCi",
+          range: dateRange,
+        }),
       ]);
 
       const ciByPrefix = new Map<
@@ -924,6 +937,7 @@ function makeFeaturesHandler(
             generatedAt: new Date().toISOString(),
             queryTimeMs: Date.now() - startMs,
             ...accountMeta(c),
+            ...filtersMeta(repos),
           },
         ),
         200,
@@ -951,9 +965,10 @@ function makePrOutcomesHandler(
     }
 
     const dateRangeMeta = resolveDateRangeForMeta(preset, from, to);
+    const repos = requestRepos(c);
 
     try {
-      const result = await scoped(provider, c).query({
+      const result = await scoped(provider, c, repos).query({
         kind: "prOutcomes",
         range: resolveDateRange(preset, from, to),
       });
@@ -978,6 +993,7 @@ function makePrOutcomesHandler(
           to: dateRangeMeta.to,
           attribution: "window-correlation" as const,
           series,
+          ...(repos ? { meta: filtersOnly(repos) } : {}),
         },
         200,
       );
@@ -993,6 +1009,8 @@ function makeSystemCronsHandler(
   provider: MetricsProvider,
 ): AppHandler<typeof systemCronsRoute> {
   return async (c) => {
+    const noRepo = rejectRepoFilter(c, "/metrics/system-crons");
+    if (noRepo) return noRepo;
     const { preset, from, to } = c.req.valid("query");
 
     if ((from && !to) || (!from && to)) {
@@ -1031,14 +1049,15 @@ function makePerfectPrHandler(
       const rangeError = validateCustomRange(from, to);
       if (rangeError) return c.json({ error: rangeError }, 400);
     }
-    const perfectPr = scoped(provider, c).perfectPr;
+    const repos = requestRepos(c);
+    const perfectPr = scoped(provider, c, repos).perfectPr;
     if (!perfectPr) {
       return c.json({ error: "perfect-PR metrics not supported" }, 501);
     }
 
     try {
       const result = await perfectPr(resolveDateRange(preset, from, to));
-      return c.json(result, 200);
+      return c.json(withFilters(result, repos), 200);
     } catch (err) {
       return handleQueryError(c, err);
     }
@@ -1060,7 +1079,8 @@ function makeSiblingUsefulnessHandler(
       const rangeError = validateCustomRange(from, to);
       if (rangeError) return c.json({ error: rangeError }, 400);
     }
-    const siblingUsefulness = scoped(provider, c).siblingUsefulness;
+    const repos = requestRepos(c);
+    const siblingUsefulness = scoped(provider, c, repos).siblingUsefulness;
     if (!siblingUsefulness) {
       return c.json({ error: "sibling usefulness not supported" }, 501);
     }
@@ -1069,7 +1089,7 @@ function makeSiblingUsefulnessHandler(
       const result = await siblingUsefulness(
         resolveDateRange(preset, from, to),
       );
-      return c.json(result, 200);
+      return c.json(withFilters(result, repos), 200);
     } catch (err) {
       return handleQueryError(c, err);
     }
@@ -1091,14 +1111,15 @@ function makeStagesHandler(
       const rangeError = validateCustomRange(from, to);
       if (rangeError) return c.json({ error: rangeError }, 400);
     }
-    const stages = scoped(provider, c).stages;
+    const repos = requestRepos(c);
+    const stages = scoped(provider, c, repos).stages;
     if (!stages) {
       return c.json({ error: "stage metrics not supported" }, 501);
     }
 
     try {
       const result = await stages(resolveDateRange(preset, from, to));
-      return c.json(result, 200);
+      return c.json(withFilters(result, repos), 200);
     } catch (err) {
       return handleQueryError(c, err);
     }
@@ -1120,14 +1141,15 @@ function makeBackToThePlanHandler(
       const rangeError = validateCustomRange(from, to);
       if (rangeError) return c.json({ error: rangeError }, 400);
     }
-    const plan = scoped(provider, c).backToThePlan;
+    const repos = requestRepos(c);
+    const plan = scoped(provider, c, repos).backToThePlan;
     if (!plan) {
       return c.json({ error: "back-to-the-plan metrics not supported" }, 501);
     }
 
     try {
       const result = await plan(resolveDateRange(preset, from, to));
-      return c.json(result, 200);
+      return c.json(withFilters(result, repos), 200);
     } catch (err) {
       return handleQueryError(c, err);
     }
@@ -1140,6 +1162,8 @@ function makeReadinessCatalogueHandler(
   provider: MetricsProvider,
 ): AppHandler<typeof readinessCatalogueRoute> {
   return async (c) => {
+    const noRepo = rejectRepoFilter(c, "/metrics/readiness/catalogue");
+    if (noRepo) return noRepo;
     const readinessCatalogue = scoped(provider, c).readinessCatalogue;
     if (!readinessCatalogue) {
       return c.json({ error: "readiness catalogue not supported" }, 501);
@@ -1166,6 +1190,8 @@ function makeReadinessHandler(
   provider: MetricsProvider,
 ): AppHandler<typeof readinessRoute> {
   return async (c) => {
+    const noRepo = rejectRepoFilter(c, "/metrics/readiness");
+    if (noRepo) return noRepo;
     const readiness = scoped(provider, c).readiness;
     if (!readiness) {
       return c.json({ error: "readiness not supported" }, 501);
@@ -1208,7 +1234,8 @@ function makeReviewersHandler(
       const rangeError = validateCustomRange(from, to);
       if (rangeError) return c.json({ error: rangeError }, 400);
     }
-    const summary = scoped(provider, c).reviewPassSummary;
+    const repos = requestRepos(c);
+    const summary = scoped(provider, c, repos).reviewPassSummary;
     if (!summary) {
       return c.json({ error: "review-pass summary not supported" }, 501);
     }
@@ -1224,6 +1251,7 @@ function makeReviewersHandler(
             generatedAt: new Date().toISOString(),
             queryTimeMs: Date.now() - startMs,
             ...accountMeta(c),
+            ...filtersMeta(repos),
           },
         ),
         200,
@@ -1240,6 +1268,8 @@ function makeAdherenceHandler(
   provider: MetricsProvider,
 ): AppHandler<typeof adherenceRoute> {
   return async (c) => {
+    const noRepo = rejectRepoFilter(c, "/metrics/quality/adherence");
+    if (noRepo) return noRepo;
     const { preset, from, to } = c.req.valid("query");
 
     if ((from && !to) || (!from && to)) {
@@ -1321,10 +1351,11 @@ function makeMergedPrsHandler(
 
     const dateRange = resolveDateRange(preset, from, to);
     const dateRangeMeta = resolveDateRangeForMeta(preset, from, to);
+    const repoFilter = requestRepos(c);
     const startMs = Date.now();
 
     try {
-      const result = await scoped(provider, c).query({
+      const result = await scoped(provider, c, repoFilter).query({
         kind: "mergedPrsByRepo",
         range: dateRange,
         groupBy,
@@ -1456,6 +1487,7 @@ function makeMergedPrsHandler(
             generatedAt: new Date().toISOString(),
             queryTimeMs: Date.now() - startMs,
             ...accountMeta(c),
+            ...filtersMeta(repoFilter),
           },
         ),
         200,
@@ -1483,9 +1515,10 @@ function makeCoverageHandler(
     }
 
     const dateRangeMeta = resolveDateRangeForMeta(preset, from, to);
+    const repoFilter = requestRepos(c);
     const startMs = Date.now();
     try {
-      const result = await scoped(provider, c).query({
+      const result = await scoped(provider, c, repoFilter).query({
         kind: "coverage",
         range: resolveDateRange(preset, from, to),
       });
@@ -1537,6 +1570,7 @@ function makeCoverageHandler(
             generatedAt: nowIso,
             queryTimeMs: Date.now() - startMs,
             ...accountMeta(c),
+            ...filtersMeta(repoFilter),
           },
         ),
         200,
@@ -1556,9 +1590,10 @@ function makeCoverageHandler(
 function scoped(
   provider: MetricsProvider,
   c: { get: (key: "accountId") => string | null | undefined },
+  repos?: readonly string[],
 ): MetricsProvider {
   const account = c.get("accountId");
-  if (account === undefined) return provider;
+  if (account === undefined && repos === undefined) return provider;
   const {
     systemCrons,
     stages,
@@ -1571,18 +1606,18 @@ function scoped(
     backToThePlan,
   } = provider;
   return {
-    query: (q) => provider.query({ ...q, account }),
+    query: (q) => provider.query({ ...q, account, repos }),
     backToThePlan:
       backToThePlan &&
-      ((range) => backToThePlan.call(provider, range, account)),
+      ((range) => backToThePlan.call(provider, range, account, repos)),
     systemCrons:
       systemCrons && ((range) => systemCrons.call(provider, range, account)),
-    stages: stages && ((range) => stages.call(provider, range, account)),
+    stages: stages && ((range) => stages.call(provider, range, account, repos)),
     perfectPr:
-      perfectPr && ((range) => perfectPr.call(provider, range, account)),
+      perfectPr && ((range) => perfectPr.call(provider, range, account, repos)),
     siblingUsefulness:
       siblingUsefulness &&
-      ((range) => siblingUsefulness.call(provider, range, account)),
+      ((range) => siblingUsefulness.call(provider, range, account, repos)),
     readiness:
       readiness &&
       ((_account, changeWindowDays) =>
@@ -1591,7 +1626,7 @@ function scoped(
       readinessCatalogue && (() => readinessCatalogue.call(provider)),
     reviewPassSummary:
       reviewPassSummary &&
-      ((range) => reviewPassSummary.call(provider, range, account)),
+      ((range) => reviewPassSummary.call(provider, range, account, repos)),
     adherenceSummary:
       adherenceSummary &&
       ((range) => adherenceSummary.call(provider, range, account)),
@@ -1608,6 +1643,124 @@ function accountMeta(c: {
 }): { accountId?: string | null } {
   const accountId = c.get("accountId");
   return accountId === undefined ? {} : { accountId };
+}
+
+// ─── /metrics/accounts and /metrics/me ───────────────────────────────────────
+
+const AccountListItemSchema = z.object({ id: z.string(), name: z.string() });
+
+const accountsRoute = createRoute({
+  method: "get",
+  path: "/metrics/accounts",
+  summary: "Accounts the caller may see",
+  description:
+    "The id and name of each account the caller may read: every account for an API key, bearer token or platform admin session; only their own for an owner or member session.",
+  responses: {
+    200: {
+      description: "Visible accounts",
+      content: {
+        "application/json": {
+          schema: z.object({ accounts: z.array(AccountListItemSchema) }),
+        },
+      },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    403: {
+      description: "No account access",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+const meRoute = createRoute({
+  method: "get",
+  path: "/metrics/me",
+  summary: "The caller's identity and visible accounts",
+  description:
+    "User id, email, platform-admin flag and allowed accounts for the session cookie's user. An API key may pass `userId` to get the same for that user, resolved by membership only (`isPlatformAdmin` is always false and a user without membership, platform admins included, has no accounts); without it the identity fields are null and the accounts are all of them. A session ignores `userId`.",
+  request: { query: z.object({ userId: z.string().optional() }) },
+  responses: {
+    200: {
+      description: "Caller identity",
+      content: {
+        "application/json": {
+          schema: z.object({
+            userId: z.string().nullable(),
+            email: z.string().nullable(),
+            isPlatformAdmin: z.boolean(),
+            accounts: z.array(AccountListItemSchema),
+          }),
+        },
+      },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    404: {
+      description: "Unknown user",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+/**
+ * The request's repeatable `repo` filter as a list, or undefined when none was
+ * sent. Read from the raw query so routes that declare no `repo` parameter see
+ * it too (see rejectRepoFilter).
+ */
+function requestRepos(c: {
+  req: { queries: (key: string) => string[] | undefined };
+}): string[] | undefined {
+  return repoFilterOf(c.req.queries("repo"));
+}
+
+/** A bare `meta` object carrying only the applied filters. */
+function filtersOnly(repos: readonly string[]): {
+  filters: { repo: string[] };
+} {
+  return { filters: { repo: [...repos] } };
+}
+
+/** `result` with the applied repo filter added to its `meta`; unchanged without one. */
+function withFilters<T extends { meta: object }>(
+  result: T,
+  repos: readonly string[] | undefined,
+): T {
+  return repos
+    ? { ...result, meta: { ...result.meta, ...filtersOnly(repos) } }
+    : result;
+}
+
+/** `meta.filters` for a request that carried a repo filter; empty otherwise. */
+function filtersMeta(repos: readonly string[] | undefined): {
+  filters?: { repo: string[] };
+} {
+  return repos ? { filters: { repo: [...repos] } } : {};
+}
+
+/**
+ * The 400 for a `repo` filter sent to a route whose records carry no repo (the
+ * answer is fleet-wide or per cron/command), so it is never silently ignored.
+ * Returns null when no filter was sent.
+ */
+function rejectRepoFilter(
+  c: {
+    req: { queries: (key: string) => string[] | undefined };
+    json: (v: { error: string }, s: 400) => Response;
+  },
+  path: string,
+): Response | null {
+  if (!c.req.queries("repo")?.length) return null;
+  return c.json(
+    {
+      error: `${path} has no repo dimension; the repo filter is not supported on this route`,
+    },
+    400,
+  );
 }
 
 // ─── Handler factory ─────────────────────────────────────────────────────────
@@ -1743,6 +1896,75 @@ export function createMetricsApp(
     justification:
       "Mixed auth: admin bearer token OR OWNER session cookie (enforced by createCombinedAuthMiddleware on /metrics/*)",
   };
+
+  // ─── /metrics/accounts, /metrics/me ───────────────────────────────
+  const visibleAccounts = async (allowed: AllowedAccounts) => {
+    const all = (await accountsClient.listAccounts()).map(({ id, name }) => ({
+      id,
+      name,
+    }));
+    return allowed.kind === "all"
+      ? all
+      : all.filter((a) => a.id === allowed.accountId);
+  };
+
+  registerWithAuthz(app, accountsRoute, metricsPolicy, async (c) => {
+    const allowed = c.get("allowedAccounts");
+    if (!allowed) return c.json({ error: "Unauthorized" }, 401);
+    return c.json({ accounts: await visibleAccounts(allowed) }, 200);
+  });
+
+  registerWithAuthz(app, meRoute, metricsPolicy, async (c) => {
+    const session = c.get("sessionUser");
+    const allowed = c.get("allowedAccounts");
+    if (!allowed) return c.json({ error: "Unauthorized" }, 401);
+    if (session) {
+      return c.json(
+        {
+          userId: session.userId,
+          email: session.email,
+          isPlatformAdmin: session.isAdmin,
+          accounts: await visibleAccounts(allowed),
+        },
+        200,
+      );
+    }
+    const { userId } = c.req.valid("query");
+    if (!userId) {
+      return c.json(
+        {
+          userId: null,
+          email: null,
+          isPlatformAdmin: false,
+          accounts: await visibleAccounts(allowed),
+        },
+        200,
+      );
+    }
+    const principal = await accountsClient.lookupPrincipal(userId);
+    if (!principal) return c.json({ error: "Unknown user" }, 404);
+    // POST /principals/lookup carries no platform-admin flag, so a looked-up
+    // user is resolved by membership only: isPlatformAdmin is always false and
+    // a user without membership (platform admins included) has no accounts.
+    let userAllowed: AllowedAccounts | null = null;
+    try {
+      userAllowed = await resolveAllowedAccounts(
+        { kind: "session", userId, isAdmin: false },
+        accountsClient,
+      );
+    } catch (err) {
+      if (!(err instanceof ApiError)) throw err;
+    }
+    return c.json(
+      {
+        userId: principal.id,
+        email: principal.email ?? null,
+        isPlatformAdmin: false,
+        accounts: userAllowed ? await visibleAccounts(userAllowed) : [],
+      },
+      200,
+    );
+  });
 
   // ─── /metrics/summary, /trends, /features ─────────────────────────
   // Provider-bound handlers (shared with the public app via the make* factories).
@@ -2072,7 +2294,11 @@ function createCombinedAuthMiddleware(
               }
             }
             c.set("caller", { name: email, scope: "*" });
-            c.set("sessionUser", { userId, isAdmin: payload.isAdmin === true });
+            c.set("sessionUser", {
+              userId,
+              email,
+              isAdmin: payload.isAdmin === true,
+            });
             return next();
           }
         } catch {

@@ -92,6 +92,11 @@ export interface AdherenceSummaryStep {
   proofKind: string;
   followed: number;
   skipped: number;
+  /** skippedWithReason + skippedNoReason = skipped. */
+  skippedWithReason: number;
+  skippedNoReason: number;
+  /** skippedWithReason by where the reason came from. */
+  skippedWithReasonBySource: Record<string, number>;
   unmeasured: number;
 }
 

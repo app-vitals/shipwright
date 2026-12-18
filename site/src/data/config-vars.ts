@@ -309,6 +309,12 @@ export const agentDevVars: ConfigVar[] = [
     def: "—",
     desc: "Bootstrap admin token seeded into the task-store on startup. Used only in local dev (task stack) to provision a bootstrapped admin token without manual token creation. Authoritative: rotating it revokes other non-revoked tokens labelled seed (including API-created ones); environments sharing a database with different seeds revoke each other. Ignored if empty.",
   },
+  {
+    name: "TASK_STORE_SEED_READONLY_TOKEN",
+    type: "string",
+    def: "—",
+    desc: "Bootstrap read-only, all-accounts token seeded into the task-store on startup (label seed-readonly). Reads succeed; every write gets 403. Authoritative: rotating it revokes other non-revoked seed-readonly tokens, never the admin seed. Must differ from TASK_STORE_SEED_ADMIN_TOKEN. Ignored if empty.",
+  },
 ];
 
 export const agentTaskStoreVars: ConfigVar[] = [

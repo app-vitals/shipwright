@@ -4,18 +4,18 @@
       "stepNumber": "5",
       "title": "Fetch reviewThreads (GraphQL)",
       "mandatory": true,
-      "proofOfRunning": "marker needed; unmeasured at first — no telemetry hook observes the reviewThreads GraphQL fetch and its result is not persisted to the PR record",
-      "measurable": false,
-      "proofKind": "unmeasured",
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:5] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
       "lane": "any"
     },
     {
       "stepNumber": "6.1",
       "title": "Compute Risk Signals",
       "mandatory": true,
-      "proofOfRunning": "marker needed; unmeasured at first — run-telemetry.ts only observes Agent/Task dispatches and the risk-signals script execution is not persisted to the PR record",
-      "measurable": false,
-      "proofKind": "unmeasured",
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:6.1] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
       "lane": "any"
     },
     {
@@ -31,36 +31,36 @@
       "stepNumber": "9.5",
       "title": "Unaddressed-Findings Hard Gate",
       "mandatory": true,
-      "proofOfRunning": "marker needed; unmeasured at first — the gate outcome is not persisted to the PR record or observed by run telemetry",
-      "measurable": false,
-      "proofKind": "unmeasured",
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:9.5] <result>` line, stored on the gate record. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
       "lane": "any"
     },
     {
       "stepNumber": "10.4",
       "title": "Private-Detail Check",
       "mandatory": true,
-      "proofOfRunning": "marker needed (statuses: unchanged, rewritten, fallback, error, skipped); unmeasured at first — the check result is not persisted to the PR record or observed by run telemetry",
-      "measurable": false,
-      "proofKind": "unmeasured",
+      "proofOfRunning": "task-store review pass: any pass of the PR record has a stored privateScanStatus (unchanged, rewritten, fallback, held, error or skipped). None stored reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "taskStoreState",
       "lane": "any"
     },
     {
       "stepNumber": "10.5",
       "title": "Hard-Gate Validation (Before Posting)",
       "mandatory": true,
-      "proofOfRunning": "marker needed; unmeasured at first — validation result is not persisted to the PR record or observed by run telemetry",
-      "measurable": false,
-      "proofKind": "unmeasured",
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:10.5] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
       "lane": "any"
     },
     {
       "stepNumber": "10.6",
       "title": "Pre-Post Reviewer Check",
       "mandatory": true,
-      "proofOfRunning": "marker needed; unmeasured at first — check result is not persisted to the PR record or observed by run telemetry",
-      "measurable": false,
-      "proofKind": "unmeasured",
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:10.6] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
       "lane": "any"
     },
     {

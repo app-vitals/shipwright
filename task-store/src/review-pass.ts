@@ -33,6 +33,15 @@ export const REVIEW_FINDING_SEVERITIES = [
 ] as const;
 export type ReviewFindingSeverity = (typeof REVIEW_FINDING_SEVERITIES)[number];
 
+/** The verifier's judgment of whether the task's text named a finding. */
+export const REVIEW_FINDING_CRITERIA_COVERAGES = [
+  "named",
+  "not_named",
+  "no_task",
+] as const;
+export type ReviewFindingCriteriaCoverage =
+  (typeof REVIEW_FINDING_CRITERIA_COVERAGES)[number];
+
 export const REVIEW_VERDICTS = [
   "APPROVE",
   "COMMENT",
@@ -91,6 +100,8 @@ export interface ReviewFindingInput {
   category?: string | null;
   /** 0-100, the group's highest confidence. Omitted = null. */
   confidence?: number | null;
+  /** Whether the linked task's criteria named the finding (a judgment). Omitted = null. */
+  criteriaCoverage?: ReviewFindingCriteriaCoverage | null;
 }
 
 export interface ReviewPassKeyInput {
@@ -110,6 +121,9 @@ export interface ReviewPassInput extends ReviewPassKeyInput {
   privateScanStatus?: string | null;
   privateScanReason?: string | null;
   privateScanDurationMs?: number | null;
+  /** Plugin stamp of the run; stored on every outcome row, first write wins. */
+  pluginVersion?: string | null;
+  stampModel?: string | null;
   outcomes: ReviewerOutcomeInput[];
   findings: ReviewFindingInput[];
 }

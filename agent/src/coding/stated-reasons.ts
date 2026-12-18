@@ -26,28 +26,56 @@ export interface StatedReason {
   reason: string;
 }
 
-export function parseStatedReasons(
+/** `[step-ran:<step-id>] <result>`: a run's own statement that it did a step. */
+export const STEP_RAN_LINE_RE =
+  /^[ \t]*\[step-ran:([^\s\]]+)\][ \t]+(.+?)[ \t]*$/;
+
+export interface StepRan {
+  step: string;
+  result: string;
+}
+
+/** Shared line parser: scrub, cap, dedupe by step (first wins). Never throws. */
+function parseTaggedLines(
   message: string | null | undefined,
-): StatedReason[] {
+  re: RegExp,
+): { step: string; text: string }[] {
   try {
     if (typeof message !== "string" || message === "") return [];
-    const out: StatedReason[] = [];
+    const out: { step: string; text: string }[] = [];
     const seen = new Set<string>();
     for (const line of message.split(/\r?\n/)) {
       if (out.length >= STATED_REASONS_MAX_ENTRIES) break;
-      const m = STATED_REASON_LINE_RE.exec(line);
+      const m = re.exec(line);
       if (!m) continue;
       const step = (m[1] ?? "").slice(0, STATED_REASON_STEP_MAX_LENGTH);
       // Scrub before capping so a secret straddling the cap is masked.
-      const reason = scrubSecrets(m[2] ?? "")
+      const text = scrubSecrets(m[2] ?? "")
         .trim()
         .slice(0, STATED_REASON_MAX_LENGTH);
-      if (step === "" || reason === "" || seen.has(step)) continue;
+      if (step === "" || text === "" || seen.has(step)) continue;
       seen.add(step);
-      out.push({ step, reason });
+      out.push({ step, text });
     }
     return out;
   } catch {
     return [];
   }
+}
+
+export function parseStatedReasons(
+  message: string | null | undefined,
+): StatedReason[] {
+  return parseTaggedLines(message, STATED_REASON_LINE_RE).map((e) => ({
+    step: e.step,
+    reason: e.text,
+  }));
+}
+
+/** Parses `[step-ran:<id>] <result>` lines; same caps and scrubbing as reasons. */
+export function parseStepsRan(message: string | null | undefined): StepRan[] {
+  return parseTaggedLines(message, STEP_RAN_LINE_RE).map((e) => ({
+    step: e.step,
+    result: e.text,
+  }));
 }

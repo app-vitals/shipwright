@@ -412,3 +412,47 @@ describe("gate recorder enforce reaction", () => {
     ]);
   });
 });
+
+describe("gate recorder steps ran (one-shot-evidence 5.1)", () => {
+  const MSG =
+    "done\n[step-ran:9.5] no unaddressed findings ghp_abcdefghijklmnop";
+
+  test("a pass carries stepsRan, scrubbed", async () => {
+    const h = harness({ mode: "report" });
+    await h.record(
+      reviewRun({
+        message: MSG,
+        telemetry: telemetry("shipwright:code-reviewer"),
+      }),
+    );
+    expect(h.posts[0]?.body.outcome).toBe("pass");
+    const ran = h.posts[0]?.body.stepsRan;
+    expect(ran).toHaveLength(1);
+    expect(ran?.[0]?.step).toBe("9.5");
+    expect(ran?.[0]?.result).not.toContain("ghp_abcdefghijklmnop");
+  });
+
+  test("a miss carries stepsRan alongside statedReasons", async () => {
+    const h = harness({ mode: "report" });
+    await h.record(
+      reviewRun({
+        message: "[missed-step:7] no time\n[step-ran:9.5] clean",
+      }),
+    );
+    expect(h.posts[0]?.body.outcome).toBe("miss");
+    expect(h.posts[0]?.body.stepsRan).toEqual([
+      { step: "9.5", result: "clean" },
+    ]);
+    expect(h.posts[0]?.body.statedReasons).toHaveLength(1);
+  });
+
+  test("no line, or an exempt run, writes no stepsRan", async () => {
+    const a = harness({ mode: "report" });
+    await a.record(reviewRun({ message: "all good" }));
+    expect(a.posts[0]?.body).not.toHaveProperty("stepsRan");
+    const ex = harness({ mode: "report" });
+    await ex.record(reviewRun({ message: MSG, markers: ["[silent]"] }));
+    expect(ex.posts[0]?.body.outcome).toBe("exempt");
+    expect(ex.posts[0]?.body).not.toHaveProperty("stepsRan");
+  });
+});

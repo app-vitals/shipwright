@@ -122,10 +122,16 @@ describe("GET /agents/all/cron-runs/adherence-summary", () => {
         "followed",
         "proofKind",
         "skipped",
+        "skippedNoReason",
+        "skippedWithReason",
+        "skippedWithReasonBySource",
         "stepNumber",
         "title",
         "unmeasured",
       ]);
+      for (const s of c.steps) {
+        expect(s.skippedWithReason + s.skippedNoReason).toBe(s.skipped);
+      }
       expect(c.runs_detail).toBeUndefined();
     }
     expect(JSON.stringify(body)).not.toContain("run-secret-1");

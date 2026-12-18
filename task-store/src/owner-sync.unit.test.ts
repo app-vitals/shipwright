@@ -5,6 +5,7 @@ import {
   NO_MATCH_OWNER_ID,
   type PrincipalLookup,
   resolveOwnerFilter,
+  resolveOwnerFilterWithStatus,
   resolveSessionOwnerFields,
 } from "./owner-sync.ts";
 
@@ -102,6 +103,43 @@ describe("resolveOwnerFilter", () => {
     expect(await resolveOwnerFilter({ owner: "a@x.com" }, undefined)).toEqual({
       ownerId: NO_MATCH_OWNER_ID,
     });
+  });
+});
+
+describe("resolveOwnerFilterWithStatus", () => {
+  it("has no status without an owner filter", async () => {
+    const r = await resolveOwnerFilterWithStatus({ ownerId: "mem_x" }, found);
+    expect(r.ownerLookup).toBeUndefined();
+    expect(r.filters).toEqual({ ownerId: "mem_x" });
+  });
+
+  it("ok when the email resolves", async () => {
+    const r = await resolveOwnerFilterWithStatus({ owner: "a@x.com" }, found);
+    expect(r).toEqual({ filters: { ownerId: "mem_a" }, ownerLookup: "ok" });
+  });
+
+  it("ok when an explicit ownerId wins", async () => {
+    const r = await resolveOwnerFilterWithStatus(
+      { owner: "nobody@x.com", ownerId: "mem_z" },
+      found,
+    );
+    expect(r).toEqual({ filters: { ownerId: "mem_z" }, ownerLookup: "ok" });
+  });
+
+  it("unavailable on no match, a throwing lookup, or no lookup", async () => {
+    const boom: PrincipalLookup = async () => {
+      throw new Error("outage");
+    };
+    for (const lookup of [found, boom, undefined]) {
+      const r = await resolveOwnerFilterWithStatus(
+        { owner: "nobody@x.com" },
+        lookup,
+      );
+      expect(r).toEqual({
+        filters: { ownerId: NO_MATCH_OWNER_ID },
+        ownerLookup: "unavailable",
+      });
+    }
   });
 });
 

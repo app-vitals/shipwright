@@ -1499,7 +1499,7 @@
           "tasks"
         ],
         "summary": "Record a required-dispatch gate outcome for a dev-task run — report mode writes only an event; enforce mode also applies block transitions",
-        "description": "Records one gate outcome `{ phase, outcome, missing, mode, reason?, runId?, statedReasons? }` for the task as a `TaskEvent` row with `field: \"gate\"`, `method: \"recordGate\"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates state in the same transaction, with one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the task (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears a block on the task PullRequest (matched by `repo` + `pr`) only when its `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` for a `dev-task` phase sets `blocked=true`, `blockedReason` (`gate: dev-task missing <types>`) and `blockedAt` on the task PullRequest (a task with no PR yet only gets events); a second consecutive `miss` sets the task to `status: blocked` with a `blockedReason` naming the phase and missing types (a closed task keeps its status) and blocks the PR the same way. Concurrent gate calls on one task serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token's agentId, or `system` for an admin token. Returns the task.",
+        "description": "Records one gate outcome `{ phase, outcome, missing, mode, reason?, runId?, statedReasons?, stepsRan? }` for the task as a `TaskEvent` row with `field: \"gate\"`, `method: \"recordGate\"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates state in the same transaction, with one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the task (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears a block on the task PullRequest (matched by `repo` + `pr`) only when its `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` for a `dev-task` phase sets `blocked=true`, `blockedReason` (`gate: dev-task missing <types>`) and `blockedAt` on the task PullRequest (a task with no PR yet only gets events); a second consecutive `miss` sets the task to `status: blocked` with a `blockedReason` naming the phase and missing types (a closed task keeps its status) and blocks the PR the same way. Concurrent gate calls on one task serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token's agentId, or `system` for an admin token. Returns the task.",
         "parameters": [
           {
             "schema": {
@@ -1581,7 +1581,7 @@
           "tasks"
         ],
         "summary": "Record a run's closing message as one TaskEvent — no other state changes",
-        "description": "Records the final message of a dev-task, review or patch dispatch as one `TaskEvent` row with `field: \"closingMessage\"`, `method: \"recordClosingMessage\"` and `{ runId, phase?, message, statedReasons? }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token's agentId, or `system` for an admin token. Returns the task unchanged.",
+        "description": "Records the final message of a dev-task, review or patch dispatch as one `TaskEvent` row with `field: \"closingMessage\"`, `method: \"recordClosingMessage\"` and `{ runId, phase?, message, statedReasons?, stepsRan? }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token's agentId, or `system` for an admin token. Returns the task unchanged.",
         "parameters": [
           {
             "schema": {
@@ -2934,7 +2934,7 @@
           "PRs"
         ],
         "summary": "Record a required-dispatch gate outcome for a review run — report mode writes only an event; enforce mode also applies withdraw/block transitions",
-        "description": "Records one gate outcome `{ phase, outcome, missing, mode, reason?, runId?, statedReasons? }` for the PR as a `PullRequestEvent` row with `field: \"gate\"`, `method: \"recordGate\"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates the PR in the same transaction, writing one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the PR (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears `blocked` only when the `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` sets `reviewState` to `pending` for a `review` phase, or `blocked=true` with `blockedReason` `gate: dev-task missing <types>` and `blockedAt` for a `dev-task` phase; a second consecutive `miss` sets `blocked=true` with a `blockedReason` naming the phase and missing types (no third automatic attempt). Concurrent gate calls on one PR serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token's agentId, or `system` for an admin token. Returns the PR record.",
+        "description": "Records one gate outcome `{ phase, outcome, missing, mode, reason?, runId?, statedReasons?, stepsRan? }` for the PR as a `PullRequestEvent` row with `field: \"gate\"`, `method: \"recordGate\"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates the PR in the same transaction, writing one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the PR (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears `blocked` only when the `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` sets `reviewState` to `pending` for a `review` phase, or `blocked=true` with `blockedReason` `gate: dev-task missing <types>` and `blockedAt` for a `dev-task` phase; a second consecutive `miss` sets `blocked=true` with a `blockedReason` naming the phase and missing types (no third automatic attempt). Concurrent gate calls on one PR serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token's agentId, or `system` for an admin token. Returns the PR record.",
         "parameters": [
           {
             "schema": {
@@ -2996,7 +2996,7 @@
           "PRs"
         ],
         "summary": "Record a run's closing message as one PullRequestEvent — no other state changes",
-        "description": "Records the final message of a review or patch dispatch as one `PullRequestEvent` row with `field: \"closingMessage\"`, `method: \"recordClosingMessage\"` and `{ runId, phase?, message, statedReasons? }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token's agentId, or `system` for an admin token. Returns the PR record unchanged.",
+        "description": "Records the final message of a review or patch dispatch as one `PullRequestEvent` row with `field: \"closingMessage\"`, `method: \"recordClosingMessage\"` and `{ runId, phase?, message, statedReasons?, stepsRan? }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token's agentId, or `system` for an admin token. Returns the PR record unchanged.",
         "parameters": [
           {
             "schema": {
@@ -7276,6 +7276,15 @@
             "type": "boolean",
             "example": false,
             "description": "True only when the agent token's repo-scope resolver call itself failed upstream (network error, timeout, non-2xx, malformed JSON) — distinct from a legitimate empty repo scope. Always false for admin tokens."
+          },
+          "ownerLookup": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "example": "ok",
+            "description": "Present only when the `owner` (email) filter was sent. `ok` when the email resolved to a principal (or an explicit `ownerId` was also sent); `unavailable` when it could not be resolved (no matching principal, lookup outage or timeout, or no lookup configured) and the result is therefore empty."
           }
         },
         "required": [
@@ -7646,6 +7655,22 @@
               }
             ],
             "description": "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400."
+          },
+          "pluginVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin that ran the dev-task hand-off. Optional; first write wins (once set, later writes are ignored). Null for tasks handed off by older plugins."
+          },
+          "stampModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "claude-opus-5-5",
+            "description": "Model that ran the dev-task hand-off (see `pluginVersion` for the first-write-wins rule). Distinct from `model`, the tier the task was planned for."
           },
           "ciGateResult": {
             "type": [
@@ -8090,6 +8115,22 @@
             ],
             "description": "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400."
           },
+          "pluginVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin that ran the dev-task hand-off. Optional; first write wins (once set, later writes are ignored). Null for tasks handed off by older plugins."
+          },
+          "stampModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "claude-opus-5-5",
+            "description": "Model that ran the dev-task hand-off (see `pluginVersion` for the first-write-wins rule). Distinct from `model`, the tier the task was planned for."
+          },
           "ciGateResult": {
             "type": [
               "string",
@@ -8320,7 +8361,9 @@
                       "enum": [
                         "specComplianceResult",
                         "ciGateResult",
-                        "docsSkipReason"
+                        "docsSkipReason",
+                        "pluginVersion",
+                        "stampModel"
                       ]
                     },
                     "reason": {
@@ -8332,7 +8375,7 @@
                     "reason"
                   ]
                 },
-                "description": "Present only when a reporting field (`specComplianceResult`, `ciGateResult`, `docsSkipReason`) in the PATCH was malformed. Each named field was ignored and keeps its stored value; the rest of the PATCH was applied.",
+                "description": "Present only when a reporting field (`specComplianceResult`, `ciGateResult`, `docsSkipReason`, `pluginVersion`, `stampModel`) in the PATCH was malformed. Each named field was ignored and keeps its stored value; the rest of the PATCH was applied.",
                 "example": [
                   {
                     "field": "specComplianceResult",
@@ -8385,6 +8428,14 @@
               }
             ],
             "description": "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional array (or null). On PATCH a malformed value (not an array, or an entry without a string `criterion` and a `result` of met/partial/not_met in any case, e.g. `MET`, `NOT MET`) is ignored, not a 400: the stored value is kept and the field is named in `ignoredFields` on the response. Accepted spellings are stored as `met`, `partial`, `not_met`."
+          },
+          "pluginVersion": {
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin that ran the hand-off. Optional string (or null); first write wins. On PATCH a non-string value is ignored and named in `ignoredFields`, not a 400."
+          },
+          "stampModel": {
+            "example": "claude-opus-5-5",
+            "description": "Model that ran the hand-off (see `pluginVersion`). Optional string (or null); first write wins; a non-string value is ignored like `pluginVersion`."
           },
           "ciGateResult": {
             "example": "passed",
@@ -8550,6 +8601,33 @@
             },
             "maxItems": 20,
             "description": "Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the event's JSON value only (gate event, or closing-message event for patch) and never changes a gate outcome."
+          },
+          "stepsRan": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "example": "9.5",
+                  "description": "Id of the step the run says it did."
+                },
+                "result": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300,
+                  "description": "Short self-reported result, already scrubbed of secret patterns by the caller."
+                }
+              },
+              "required": [
+                "step",
+                "result"
+              ]
+            },
+            "maxItems": 20,
+            "description": "Optional self-reported steps the run says it did (`[step-ran:<id>] <result>` lines). Stored in the event's JSON value only and never changes a gate outcome."
           }
         },
         "required": [
@@ -8606,6 +8684,33 @@
             },
             "maxItems": 20,
             "description": "Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the event's JSON value only (gate event, or closing-message event for patch) and never changes a gate outcome."
+          },
+          "stepsRan": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "example": "9.5",
+                  "description": "Id of the step the run says it did."
+                },
+                "result": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300,
+                  "description": "Short self-reported result, already scrubbed of secret patterns by the caller."
+                }
+              },
+              "required": [
+                "step",
+                "result"
+              ]
+            },
+            "maxItems": 20,
+            "description": "Optional self-reported steps the run says it did (`[step-ran:<id>] <result>` lines). Stored in the event's JSON value only and never changes a gate outcome."
           }
         },
         "required": [
@@ -8981,6 +9086,22 @@
               "null"
             ],
             "example": null
+          },
+          "patchPluginVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin that ran the PR's first stamped patch cycle (`POST /prs/:id/patch`). First stamp wins across cycles. Null when no patch sent one."
+          },
+          "patchStampModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "claude-opus-5-5",
+            "description": "Model of that patch run (see `patchPluginVersion` for the first-write-wins rule)."
           },
           "blocked": {
             "type": "boolean",
@@ -9811,6 +9932,14 @@
             "example": "abc123def456",
             "description": "Current head commit SHA. When provided and it differs from the record's stored commitSha, reviewState resets to pending and commitSha is updated. When it matches, reviewState is left untouched (no-op patch cycle). When omitted, reviewState unconditionally resets to pending (legacy behavior)."
           },
+          "pluginVersion": {
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin running the patch (from `scripts/stamp.ts`). Optional; stored as `patchPluginVersion`. First stamp wins across patch cycles: once the PR holds one, later values are ignored. A non-string value is ignored and never fails the patch."
+          },
+          "stampModel": {
+            "example": "claude-opus-5-5",
+            "description": "Model running the patch (see `pluginVersion`); stored as `patchStampModel`."
+          },
           "ciFailureSignature": {
             "type": "string",
             "example": "npm-test-failed-foo.unit.test.ts",
@@ -10119,6 +10248,22 @@
             "example": 1200,
             "description": "Private-detail scan duration in milliseconds."
           },
+          "pluginVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin that wrote the review pass (pass level, repeated on each row). First stamp wins: a re-sent pass keeps the stamp its first copy held. Null when the plugin sent none."
+          },
+          "stampModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "claude-opus-5-5",
+            "description": "Model of the run that wrote the review pass (see `pluginVersion` for the first-write-wins rule). Distinct from the per-reviewer `model` on each outcome."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -10150,6 +10295,8 @@
           "privateScanStatus",
           "privateScanReason",
           "privateScanMs",
+          "pluginVersion",
+          "stampModel",
           "createdAt",
           "outcomes",
           "findings"
@@ -10276,6 +10423,22 @@
               "org/sibling"
             ]
           },
+          "pluginVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin that wrote the review pass (pass level, repeated on each row). First stamp wins: a re-sent pass keeps the stamp its first copy held. Null when the plugin sent none."
+          },
+          "stampModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "claude-opus-5-5",
+            "description": "Model of the run that wrote the review pass (see `pluginVersion` for the first-write-wins rule). Distinct from the per-reviewer `model` on each outcome."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -10304,6 +10467,8 @@
           "privateScanReason",
           "privateScanMs",
           "siblingsOpened",
+          "pluginVersion",
+          "stampModel",
           "createdAt"
         ]
       },
@@ -10460,6 +10625,14 @@
             "example": 85,
             "description": "0-100; null when not recorded."
           },
+          "criteriaCoverage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "named",
+            "description": "`named`, `not_named` or `no_task` (a judgment); null when not recorded."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -10488,6 +10661,7 @@
           "severity",
           "category",
           "confidence",
+          "criteriaCoverage",
           "createdAt"
         ]
       },
@@ -10575,6 +10749,26 @@
             "maximum": 3600000,
             "example": 1200,
             "description": "How long the private-detail scan took, in milliseconds."
+          },
+          "pluginVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 200,
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin running the review (from `scripts/stamp.ts`). Optional; stored on every outcome row. First stamp wins: re-sending the pass never changes a stamp already stored. Omit or null when unknown."
+          },
+          "stampModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 200,
+            "example": "claude-opus-5-5",
+            "description": "Model running the review (see `pluginVersion` for the first-write-wins rule); not the per-reviewer `model` on each outcome. Omit or null when unknown."
           },
           "outcomes": {
             "type": "array",
@@ -10797,6 +10991,20 @@
             "maximum": 100,
             "example": 85,
             "description": "Confidence 0-100 (the highest in the merged group); omit or null when not recorded."
+          },
+          "criteriaCoverage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "named",
+              "not_named",
+              "no_task",
+              null
+            ],
+            "example": "named",
+            "description": "The verifier's judgment of whether the linked task's criteria named the finding (`no_task` when the PR has no linked task); omit or null when the verifier did not run."
           }
         },
         "required": [
@@ -10860,6 +11068,15 @@
             ],
             "example": null,
             "description": "Opaque cursor for the next page (pass as `?cursor=`); null on the last page."
+          },
+          "ownerLookup": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "example": "ok",
+            "description": "Present only when the `owner` (email) filter was sent. `ok` when the email resolved to a principal (or an explicit `ownerId` was also sent); `unavailable` when it could not be resolved (no matching principal, lookup outage or timeout, or no lookup configured) and the result is therefore empty."
           }
         },
         "required": [

@@ -56,7 +56,8 @@ MOVED_JSON=$(timeout 30 bun run "${CLAUDE_PLUGIN_ROOT}/scripts/prepare-review-si
 
 Skip it when `SIBLINGS_COUNT` is 0. Each `{repo, listed, now}` entry means that sibling's commit changed: record both commits
 (`listed` and `now`, `now` may be null when the clone is unreadable) under the review file's `## Sibling repos` section, and
-have `shipwright:finding-verifier` re-check the findings that rely on that sibling, passing the same two inputs. The
+have `shipwright:finding-verifier` re-check the findings that rely on that sibling, passing the same two inputs plus `taskText` (the same task text the
+reviewers got as `acceptanceCriteria`, omitted when the PR maps to no task, so a PR with a linked task never records `no_task`). The
 single-reviewer path has no verifier otherwise; run it there only when something moved. The verifier's usual rules and its
 non-fatal failure handling apply, and the review is still posted.
 

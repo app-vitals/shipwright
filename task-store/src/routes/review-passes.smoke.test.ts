@@ -103,6 +103,8 @@ const NO_SIBLING_USAGE = {
   privateScanStatus: null,
   privateScanReason: null,
   privateScanMs: null,
+  pluginVersion: null,
+  stampModel: null,
 };
 
 function makeApp() {
@@ -392,6 +394,23 @@ describe("sibling usage fields (review-siblings-safe-rollout-1.2)", () => {
     expect(bad.status).toBe(400);
   });
 
+  it("POST passes criteriaCoverage to the service and 400s on an unknown value", async () => {
+    const { app, recordCalls } = makeApp();
+    const f = PASS.findings[0] as ReviewFindingInput;
+    const ok = await post(app, "/prs/pr-a/review-passes", {
+      ...PASS,
+      findings: [{ ...f, criteriaCoverage: "no_task" }],
+    });
+    expect(ok.status).toBe(201);
+    expect(recordCalls[0]?.input.findings[0]?.criteriaCoverage).toBe("no_task");
+    const bad = await post(app, "/prs/pr-a/review-passes", {
+      ...PASS,
+      findings: [{ ...f, criteriaCoverage: "maybe" }],
+    });
+    expect(bad.status).toBe(400);
+    expect(recordCalls).toHaveLength(1);
+  });
+
   it("POST 400 on a bad severity, category or confidence", async () => {
     const { app, recordCalls } = makeApp();
     const f = PASS.findings[0] as ReviewFindingInput;
@@ -431,6 +450,8 @@ describe("sibling usage fields (review-siblings-safe-rollout-1.2)", () => {
   it("GET returns the pass fields, and null or empty when absent", async () => {
     const { app, setStored } = makeApp();
     const base = {
+      pluginVersion: null,
+      stampModel: null,
       prRecordId: "pr-a",
       commitSha: "sha-1",
       reviewCycle: null,

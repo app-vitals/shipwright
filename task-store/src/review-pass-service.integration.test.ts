@@ -312,6 +312,31 @@ describeOrSkip("ReviewPassService (integration)", () => {
     ]);
   });
 
+  it("stores criteriaCoverage per finding (including no_task) and reads it back", async () => {
+    const base = multiReviewerPass();
+    await service.record(prId, {
+      ...base,
+      findings: base.findings.map((f, i) =>
+        i === 0
+          ? { ...f, criteriaCoverage: "named" as const }
+          : i === 1
+            ? { ...f, criteriaCoverage: "no_task" as const }
+            : f,
+      ),
+    });
+    const [listed] = await service.list(prId);
+    expect(listed?.findings.map((f) => f.criteriaCoverage)).toEqual([
+      "named",
+      "no_task",
+      null,
+    ]);
+  });
+
+  it("a pass without criteriaCoverage stores null", async () => {
+    const { pass } = await service.record(prId, multiReviewerPass());
+    for (const f of pass.findings) expect(f.criteriaCoverage).toBeNull();
+  });
+
   it("a pass without severity, category or confidence is accepted and stores nulls", async () => {
     const { pass } = await service.record(prId, multiReviewerPass());
     for (const f of pass.findings) {

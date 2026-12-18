@@ -31,6 +31,7 @@ import {
   MAX_SIBLING_REPO_LENGTH,
   MAX_SIBLING_REPOS,
   MAX_SIBLING_TEXT_LENGTH,
+  REVIEW_FINDING_CRITERIA_COVERAGES,
   REVIEW_FINDING_SEVERITIES,
   REVIEW_FINDING_VERIFICATIONS,
   REVIEW_VERDICTS,
@@ -70,6 +71,12 @@ const nextCursorField = z.string().nullable().openapi({
   example: null,
   description:
     "Opaque cursor for the next page (pass as `?cursor=`); null on the last page.",
+});
+/** `ownerLookup` on GET /sessions and GET /tasks; present only with an `owner` filter. */
+const ownerLookupField = z.enum(["ok", "unavailable"]).optional().openapi({
+  example: "ok",
+  description:
+    "Present only when the `owner` (email) filter was sent. `ok` when the email resolved to a principal (or an explicit `ownerId` was also sent); `unavailable` when it could not be resolved (no matching principal, lookup outage or timeout, or no lookup configured) and the result is therefore empty.",
 });
 const ORIGIN_KIND_DESCRIPTION = `Typed origin of the task: one of ${ORIGIN_KINDS.join(", ")}. Writes and the \`?originKind=\` filter share this one list; any other value is 400.`;
 const DEPENDENCIES_DESCRIPTION =
@@ -261,6 +268,16 @@ export const TaskSchema = z
         description:
           "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400.",
       }),
+    pluginVersion: z.string().nullable().optional().openapi({
+      example: "1.42.0",
+      description:
+        "Version of the Shipwright plugin that ran the dev-task hand-off. Optional; first write wins (once set, later writes are ignored). Null for tasks handed off by older plugins.",
+    }),
+    stampModel: z.string().nullable().optional().openapi({
+      example: "claude-opus-5-5",
+      description:
+        "Model that ran the dev-task hand-off (see `pluginVersion` for the first-write-wins rule). Distinct from `model`, the tier the task was planned for.",
+    }),
     ciGateResult: z.string().nullable().optional().openapi({
       example: "passed",
       description:
@@ -407,6 +424,8 @@ export const UpdatedTaskSchema = TaskSchema.extend({
           "specComplianceResult",
           "ciGateResult",
           "docsSkipReason",
+          "pluginVersion",
+          "stampModel",
         ]),
         reason: z.string(),
       }),
@@ -414,7 +433,7 @@ export const UpdatedTaskSchema = TaskSchema.extend({
     .optional()
     .openapi({
       description:
-        "Present only when a reporting field (`specComplianceResult`, `ciGateResult`, `docsSkipReason`) in the PATCH was malformed. Each named field was ignored and keeps its stored value; the rest of the PATCH was applied.",
+        "Present only when a reporting field (`specComplianceResult`, `ciGateResult`, `docsSkipReason`, `pluginVersion`, `stampModel`) in the PATCH was malformed. Each named field was ignored and keeps its stored value; the rest of the PATCH was applied.",
       example: [
         {
           field: "specComplianceResult",
@@ -578,6 +597,16 @@ export const PullRequestSchema = z
       .nullable()
       .optional()
       .openapi({ example: null }),
+    patchPluginVersion: z.string().nullable().optional().openapi({
+      example: "1.42.0",
+      description:
+        "Version of the Shipwright plugin that ran the PR's first stamped patch cycle (`POST /prs/:id/patch`). First stamp wins across cycles. Null when no patch sent one.",
+    }),
+    patchStampModel: z.string().nullable().optional().openapi({
+      example: "claude-opus-5-5",
+      description:
+        "Model of that patch run (see `patchPluginVersion` for the first-write-wins rule).",
+    }),
     blocked: z.boolean().default(false).openapi({ example: false }),
     blockedReason: z
       .string()
@@ -1176,6 +1205,7 @@ export const SessionListResponseSchema = z
     total: z.number().int().openapi({ example: 10 }),
     limit: z.number().int().openapi({ example: 50 }),
     nextCursor: nextCursorField,
+    ownerLookup: ownerLookupField,
   })
   .openapi("SessionListResponse");
 
@@ -1428,6 +1458,7 @@ export const TaskListResponseSchema = z
       description:
         "True only when the agent token's repo-scope resolver call itself failed upstream (network error, timeout, non-2xx, malformed JSON) — distinct from a legitimate empty repo scope. Always false for admin tokens.",
     }),
+    ownerLookup: ownerLookupField,
   })
   .openapi("TaskListResponse");
 
@@ -1517,6 +1548,16 @@ export const CreateTaskBodySchema = z
         description:
           "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400.",
       }),
+    pluginVersion: z.string().nullable().optional().openapi({
+      example: "1.42.0",
+      description:
+        "Version of the Shipwright plugin that ran the dev-task hand-off. Optional; first write wins (once set, later writes are ignored). Null for tasks handed off by older plugins.",
+    }),
+    stampModel: z.string().nullable().optional().openapi({
+      example: "claude-opus-5-5",
+      description:
+        "Model that ran the dev-task hand-off (see `pluginVersion` for the first-write-wins rule). Distinct from `model`, the tier the task was planned for.",
+    }),
     ciGateResult: z.string().nullable().optional().openapi({
       example: "passed",
       description:
@@ -1564,6 +1605,16 @@ export const UpdateTaskBodySchema = z
         description:
           "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional array (or null). On PATCH a malformed value (not an array, or an entry without a string `criterion` and a `result` of met/partial/not_met in any case, e.g. `MET`, `NOT MET`) is ignored, not a 400: the stored value is kept and the field is named in `ignoredFields` on the response. Accepted spellings are stored as `met`, `partial`, `not_met`.",
       }),
+    pluginVersion: z.unknown().optional().openapi({
+      example: "1.42.0",
+      description:
+        "Version of the Shipwright plugin that ran the hand-off. Optional string (or null); first write wins. On PATCH a non-string value is ignored and named in `ignoredFields`, not a 400.",
+    }),
+    stampModel: z.unknown().optional().openapi({
+      example: "claude-opus-5-5",
+      description:
+        "Model that ran the hand-off (see `pluginVersion`). Optional string (or null); first write wins; a non-string value is ignored like `pluginVersion`.",
+    }),
     ciGateResult: z.unknown().optional().openapi({
       example: "passed",
       description:
@@ -1836,6 +1887,27 @@ export const StatedReasonsSchema = z
       "Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the event's JSON value only (gate event, or closing-message event for patch) and never changes a gate outcome.",
   });
 
+/** Optional self-reported steps done, shared by the gate and closing-message bodies. */
+export const StepsRanSchema = z
+  .array(
+    z.object({
+      step: z.string().min(1).max(STATED_REASON_STEP_MAX_LENGTH).openapi({
+        example: "9.5",
+        description: "Id of the step the run says it did.",
+      }),
+      result: z.string().min(1).max(STATED_REASON_MAX_LENGTH).openapi({
+        description:
+          "Short self-reported result, already scrubbed of secret patterns by the caller.",
+      }),
+    }),
+  )
+  .max(STATED_REASONS_MAX_ENTRIES)
+  .optional()
+  .openapi({
+    description:
+      "Optional self-reported steps the run says it did (`[step-ran:<id>] <result>` lines). Stored in the event's JSON value only and never changes a gate outcome.",
+  });
+
 /**
  * Request body for POST /prs/:id/gate and POST /tasks/:id/gate
  * (review-dispatch-gate-3.3): one required-dispatch gate outcome. The
@@ -1877,6 +1949,7 @@ export const GateBodySchema = z
         "Optional id of the run the outcome belongs to. Stored in the gate event's JSON value only; omit it and older records stay valid.",
     }),
     statedReasons: StatedReasonsSchema,
+    stepsRan: StepsRanSchema,
   })
   .openapi("GateBody");
 
@@ -1899,6 +1972,7 @@ export const ClosingMessageBodySchema = z
         "The run's final message, already scrubbed of secret patterns and capped by the caller.",
     }),
     statedReasons: StatedReasonsSchema,
+    stepsRan: StepsRanSchema,
   })
   .openapi("ClosingMessageBody");
 
@@ -2258,6 +2332,16 @@ export const PatchPrBodySchema = z
       description:
         "Current head commit SHA. When provided and it differs from the record's stored commitSha, reviewState resets to pending and commitSha is updated. When it matches, reviewState is left untouched (no-op patch cycle). When omitted, reviewState unconditionally resets to pending (legacy behavior).",
     }),
+    pluginVersion: z.unknown().optional().openapi({
+      example: "1.42.0",
+      description:
+        "Version of the Shipwright plugin running the patch (from `scripts/stamp.ts`). Optional; stored as `patchPluginVersion`. First stamp wins across patch cycles: once the PR holds one, later values are ignored. A non-string value is ignored and never fails the patch.",
+    }),
+    stampModel: z.unknown().optional().openapi({
+      example: "claude-opus-5-5",
+      description:
+        "Model running the patch (see `pluginVersion`); stored as `patchStampModel`.",
+    }),
     ciFailureSignature: z.string().optional().openapi({
       example: "npm-test-failed-foo.unit.test.ts",
       description:
@@ -2421,6 +2505,15 @@ const ReviewFindingInputSchema = z
       description:
         "Confidence 0-100 (the highest in the merged group); omit or null when not recorded.",
     }),
+    criteriaCoverage: z
+      .enum(REVIEW_FINDING_CRITERIA_COVERAGES)
+      .nullable()
+      .optional()
+      .openapi({
+        example: "named",
+        description:
+          "The verifier's judgment of whether the linked task's criteria named the finding (`no_task` when the PR has no linked task); omit or null when the verifier did not run.",
+      }),
   })
   .openapi("ReviewFindingInput");
 
@@ -2491,6 +2584,16 @@ export const RecordReviewPassBodySchema = z
         example: 1200,
         description: "How long the private-detail scan took, in milliseconds.",
       }),
+    pluginVersion: z.string().min(1).max(200).nullable().optional().openapi({
+      example: "1.42.0",
+      description:
+        "Version of the Shipwright plugin running the review (from `scripts/stamp.ts`). Optional; stored on every outcome row. First stamp wins: re-sending the pass never changes a stamp already stored. Omit or null when unknown.",
+    }),
+    stampModel: z.string().min(1).max(200).nullable().optional().openapi({
+      example: "claude-opus-5-5",
+      description:
+        "Model running the review (see `pluginVersion` for the first-write-wins rule); not the per-reviewer `model` on each outcome. Omit or null when unknown.",
+    }),
     outcomes: z
       .array(ReviewerOutcomeInputSchema)
       .min(1)
@@ -2532,6 +2635,16 @@ export const ReviewerOutcomeSchema = z
     privateScanReason: z.string().nullable().openapi({ example: null }),
     privateScanMs: z.number().int().nullable().openapi({ example: 1200 }),
     siblingsOpened: z.array(z.string()).openapi({ example: ["org/sibling"] }),
+    pluginVersion: z.string().nullable().openapi({
+      example: "1.42.0",
+      description:
+        "Version of the Shipwright plugin that wrote the review pass (pass level, repeated on each row). First stamp wins: a re-sent pass keeps the stamp its first copy held. Null when the plugin sent none.",
+    }),
+    stampModel: z.string().nullable().openapi({
+      example: "claude-opus-5-5",
+      description:
+        "Model of the run that wrote the review pass (see `pluginVersion` for the first-write-wins rule). Distinct from the per-reviewer `model` on each outcome.",
+    }),
     createdAt: z
       .string()
       .datetime()
@@ -2576,6 +2689,11 @@ export const ReviewFindingSchema = z
     confidence: z.number().int().nullable().openapi({
       example: 85,
       description: "0-100; null when not recorded.",
+    }),
+    criteriaCoverage: z.string().nullable().openapi({
+      example: "named",
+      description:
+        "`named`, `not_named` or `no_task` (a judgment); null when not recorded.",
     }),
     createdAt: z
       .string()
@@ -2625,6 +2743,16 @@ export const ReviewPassSchema = z
     privateScanMs: z.number().int().nullable().openapi({
       example: 1200,
       description: "Private-detail scan duration in milliseconds.",
+    }),
+    pluginVersion: z.string().nullable().openapi({
+      example: "1.42.0",
+      description:
+        "Version of the Shipwright plugin that wrote the review pass (pass level, repeated on each row). First stamp wins: a re-sent pass keeps the stamp its first copy held. Null when the plugin sent none.",
+    }),
+    stampModel: z.string().nullable().openapi({
+      example: "claude-opus-5-5",
+      description:
+        "Model of the run that wrote the review pass (see `pluginVersion` for the first-write-wins rule). Distinct from the per-reviewer `model` on each outcome.",
     }),
     createdAt: z
       .string()
