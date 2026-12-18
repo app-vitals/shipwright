@@ -33,7 +33,7 @@ export type AuthEnv = {
   Variables: {
     caller: Caller;
     /** Session-cookie identity; unset for bearer / dev-auth callers. */
-    sessionUser?: { userId: string; isAdmin: boolean };
+    sessionUser?: { userId: string; email: string; isAdmin: boolean };
     /** Resolved by the /metrics/* account middleware. */
     allowedAccounts?: AllowedAccounts;
     /** Selected account (null = caller's full allowed set); set with allowedAccounts. */
