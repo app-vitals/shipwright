@@ -6885,6 +6885,12 @@ export interface components {
       createdAt: string;
       outcomes: components["schemas"]["ReviewerOutcome"][];
       findings: components["schemas"]["ReviewFinding"][];
+      siblingMode: string | null;
+      siblingsOffered: string[];
+      privateScanStatus: string | null;
+      privateScanReason: string | null;
+      /** @description Private-detail scan duration in milliseconds. */
+      privateScanMs: number | null;
     };
     ReviewerOutcome: {
       /** @example clxoutcome123456 */
@@ -6922,6 +6928,12 @@ export interface components {
        * @example 2026-12-12T12:00:00.000Z
        */
       createdAt: string;
+      siblingMode: string | null;
+      siblingsOffered: string[];
+      privateScanStatus: string | null;
+      privateScanReason: string | null;
+      privateScanMs: number | null;
+      siblingsOpened: string[];
     };
     ReviewFinding: {
       /** @example clxrfinding123456 */
@@ -6966,6 +6978,8 @@ export interface components {
        * @example 2026-12-12T12:00:00.000Z
        */
       createdAt: string;
+      advisory: boolean;
+      siblingsRelied: string[];
     };
     RecordReviewPassBody: {
       /**
@@ -6996,6 +7010,16 @@ export interface components {
        * @default []
        */
       findings: components["schemas"]["ReviewFindingInput"][];
+      /** @description How sibling repos were offered to the reviewers; stored on every outcome row of the pass. Omit or null when not recorded. */
+      siblingMode?: string | null;
+      /** @description Sibling repos offered to the reviewers (at most 50); omit when none. */
+      siblingsOffered?: string[];
+      /** @description Status of the private-detail scan; omit or null when it did not run. */
+      privateScanStatus?: string | null;
+      /** @description Why the scan ended with that status; omit or null when not given. */
+      privateScanReason?: string | null;
+      /** @description How long the private-detail scan took, in milliseconds. */
+      privateScanDurationMs?: number | null;
     };
     ReviewerOutcomeInput: {
       /**
@@ -7023,6 +7047,8 @@ export interface components {
        * @example 0
        */
       postedCount: number;
+      /** @description Sibling repos this reviewer opened (at most 50); omit when none. */
+      siblingsOpened?: string[];
     };
     ReviewFindingInput: {
       /**
@@ -7055,6 +7081,10 @@ export interface components {
        * @example 2400012345
        */
       commentId?: string | null;
+      /** @description True when the finding is advisory. Defaults to false. */
+      advisory?: boolean;
+      /** @description Sibling repos the finding relied on (at most 50); omit when none. */
+      siblingsRelied?: string[];
     };
     ReviewPassListResponse: {
       /** @description The PR's review passes, oldest first. */

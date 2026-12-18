@@ -25,6 +25,10 @@ import {
   MAX_ORIGINAL_TEXT_LENGTH,
   MAX_REVIEW_PASS_FINDINGS,
   MAX_REVIEW_PASS_OUTCOMES,
+  MAX_SCAN_DURATION_MS,
+  MAX_SIBLING_REPO_LENGTH,
+  MAX_SIBLING_REPOS,
+  MAX_SIBLING_TEXT_LENGTH,
   REVIEW_FINDING_VERIFICATIONS,
   REVIEW_VERDICTS,
 } from "./review-pass.ts";
@@ -2300,6 +2304,13 @@ export const CreateFindingBodySchema = z
 const countField = (description: string) =>
   z.number().int().min(0).openapi({ example: 0, description });
 
+const siblingRepoListInput = (description: string) =>
+  z
+    .array(z.string().min(1).max(MAX_SIBLING_REPO_LENGTH))
+    .max(MAX_SIBLING_REPOS)
+    .optional()
+    .openapi({ example: ["org/sibling"], description });
+
 const ReviewerOutcomeInputSchema = z
   .object({
     reviewerType: z.string().min(1).max(200).openapi({
@@ -2315,6 +2326,9 @@ const ReviewerOutcomeInputSchema = z
     survivedCount: countField("Of those, findings that survived verification."),
     postedCount: countField(
       "Of those, findings posted after the confidence floor and cap.",
+    ),
+    siblingsOpened: siblingRepoListInput(
+      `Sibling repos this reviewer opened (at most ${MAX_SIBLING_REPOS}); omit when none.`,
     ),
   })
   .openapi("ReviewerOutcomeInput");
@@ -2367,6 +2381,13 @@ const ReviewFindingInputSchema = z
         example: "if (token == input) {",
         description: `The finding's text before it was rewritten for privacy; omit or null when it was not rewritten. At most ${MAX_ORIGINAL_TEXT_LENGTH} characters. May hold private code: returned only by \`GET /prs/:id/review-passes\`, never by \`GET /review-findings\` or \`GET /review-passes/summary\`, and never logged.`,
       }),
+    advisory: z.boolean().optional().openapi({
+      example: false,
+      description: "True when the finding is advisory. Defaults to false.",
+    }),
+    siblingsRelied: siblingRepoListInput(
+      `Sibling repos the finding relied on (at most ${MAX_SIBLING_REPOS}); omit when none.`,
+    ),
   })
   .openapi("ReviewFindingInput");
 
@@ -2390,6 +2411,53 @@ export const RecordReviewPassBodySchema = z
     totalFindings: countField(
       "Findings in the pass after merge and verification.",
     ),
+    siblingMode: z
+      .string()
+      .min(1)
+      .max(MAX_SIBLING_TEXT_LENGTH)
+      .nullable()
+      .optional()
+      .openapi({
+        example: "available",
+        description:
+          "How sibling repos were offered to the reviewers; stored on every outcome row of the pass. Omit or null when not recorded.",
+      }),
+    siblingsOffered: siblingRepoListInput(
+      `Sibling repos offered to the reviewers (at most ${MAX_SIBLING_REPOS}); omit when none.`,
+    ),
+    privateScanStatus: z
+      .string()
+      .min(1)
+      .max(MAX_SIBLING_TEXT_LENGTH)
+      .nullable()
+      .optional()
+      .openapi({
+        example: "clean",
+        description:
+          "Status of the private-detail scan; omit or null when it did not run.",
+      }),
+    privateScanReason: z
+      .string()
+      .min(1)
+      .max(MAX_SIBLING_TEXT_LENGTH)
+      .nullable()
+      .optional()
+      .openapi({
+        example: "no private names found",
+        description:
+          "Why the scan ended with that status; omit or null when not given.",
+      }),
+    privateScanDurationMs: z
+      .number()
+      .int()
+      .min(0)
+      .max(MAX_SCAN_DURATION_MS)
+      .nullable()
+      .optional()
+      .openapi({
+        example: 1200,
+        description: "How long the private-detail scan took, in milliseconds.",
+      }),
     outcomes: z
       .array(ReviewerOutcomeInputSchema)
       .min(1)
@@ -2425,6 +2493,12 @@ export const ReviewerOutcomeSchema = z
     verdict: z.string().openapi({ example: "COMMENT" }),
     totalFindings: z.number().int().openapi({ example: 3 }),
     githubReviewId: z.string().nullable().openapi({ example: "2500012345" }),
+    siblingMode: z.string().nullable().openapi({ example: "available" }),
+    siblingsOffered: z.array(z.string()).openapi({ example: ["org/sibling"] }),
+    privateScanStatus: z.string().nullable().openapi({ example: "clean" }),
+    privateScanReason: z.string().nullable().openapi({ example: null }),
+    privateScanMs: z.number().int().nullable().openapi({ example: 1200 }),
+    siblingsOpened: z.array(z.string()).openapi({ example: ["org/sibling"] }),
     createdAt: z
       .string()
       .datetime()
@@ -2453,6 +2527,8 @@ export const ReviewFindingSchema = z
     line: z.number().int().nullable().openapi({ example: 12 }),
     title: z.string().openapi({ example: "Token compared with ==" }),
     commentId: z.string().nullable().openapi({ example: "2400012345" }),
+    advisory: z.boolean().openapi({ example: false }),
+    siblingsRelied: z.array(z.string()).openapi({ example: [] }),
     createdAt: z
       .string()
       .datetime()
@@ -2484,6 +2560,14 @@ export const ReviewPassSchema = z
       example: "2500012345",
       description:
         "GitHub id of the posted review; null until set by `PUT /prs/:id/review-passes/:passKey/github-review-id`.",
+    }),
+    siblingMode: z.string().nullable().openapi({ example: "available" }),
+    siblingsOffered: z.array(z.string()).openapi({ example: ["org/sibling"] }),
+    privateScanStatus: z.string().nullable().openapi({ example: "clean" }),
+    privateScanReason: z.string().nullable().openapi({ example: null }),
+    privateScanMs: z.number().int().nullable().openapi({
+      example: 1200,
+      description: "Private-detail scan duration in milliseconds.",
     }),
     createdAt: z
       .string()

@@ -9866,6 +9866,44 @@
             "example": "2500012345",
             "description": "GitHub id of the posted review; null until set by `PUT /prs/:id/review-passes/:passKey/github-review-id`."
           },
+          "siblingMode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "available"
+          },
+          "siblingsOffered": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "org/sibling"
+            ]
+          },
+          "privateScanStatus": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "clean"
+          },
+          "privateScanReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null
+          },
+          "privateScanMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": 1200,
+            "description": "Private-detail scan duration in milliseconds."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -9892,6 +9930,11 @@
           "verdict",
           "totalFindings",
           "githubReviewId",
+          "siblingMode",
+          "siblingsOffered",
+          "privateScanStatus",
+          "privateScanReason",
+          "privateScanMs",
           "createdAt",
           "outcomes",
           "findings"
@@ -9972,6 +10015,52 @@
             ],
             "example": "2500012345"
           },
+          "siblingMode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "available"
+          },
+          "siblingsOffered": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "org/sibling"
+            ]
+          },
+          "privateScanStatus": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "clean"
+          },
+          "privateScanReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null
+          },
+          "privateScanMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": 1200
+          },
+          "siblingsOpened": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "org/sibling"
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -9994,6 +10083,12 @@
           "verdict",
           "totalFindings",
           "githubReviewId",
+          "siblingMode",
+          "siblingsOffered",
+          "privateScanStatus",
+          "privateScanReason",
+          "privateScanMs",
+          "siblingsOpened",
           "createdAt"
         ]
       },
@@ -10108,6 +10203,17 @@
             ],
             "example": "2400012345"
           },
+          "advisory": {
+            "type": "boolean",
+            "example": false
+          },
+          "siblingsRelied": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": []
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -10130,6 +10236,8 @@
           "line",
           "title",
           "commentId",
+          "advisory",
+          "siblingsRelied",
           "createdAt"
         ]
       },
@@ -10164,6 +10272,59 @@
             "minimum": 0,
             "example": 0,
             "description": "Findings in the pass after merge and verification."
+          },
+          "siblingMode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 500,
+            "example": "available",
+            "description": "How sibling repos were offered to the reviewers; stored on every outcome row of the pass. Omit or null when not recorded."
+          },
+          "siblingsOffered": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "maxItems": 50,
+            "example": [
+              "org/sibling"
+            ],
+            "description": "Sibling repos offered to the reviewers (at most 50); omit when none."
+          },
+          "privateScanStatus": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 500,
+            "example": "clean",
+            "description": "Status of the private-detail scan; omit or null when it did not run."
+          },
+          "privateScanReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 500,
+            "example": "no private names found",
+            "description": "Why the scan ended with that status; omit or null when not given."
+          },
+          "privateScanDurationMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 3600000,
+            "example": 1200,
+            "description": "How long the private-detail scan took, in milliseconds."
           },
           "outcomes": {
             "type": "array",
@@ -10227,6 +10388,19 @@
             "minimum": 0,
             "example": 0,
             "description": "Of those, findings posted after the confidence floor and cap."
+          },
+          "siblingsOpened": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "maxItems": 50,
+            "example": [
+              "org/sibling"
+            ],
+            "description": "Sibling repos this reviewer opened (at most 50); omit when none."
           }
         },
         "required": [
@@ -10311,6 +10485,24 @@
             "maxLength": 10000,
             "example": "if (token == input) {",
             "description": "The finding's text before it was rewritten for privacy; omit or null when it was not rewritten. At most 10000 characters. May hold private code: returned only by `GET /prs/:id/review-passes`, never by `GET /review-findings` or `GET /review-passes/summary`, and never logged."
+          },
+          "advisory": {
+            "type": "boolean",
+            "example": false,
+            "description": "True when the finding is advisory. Defaults to false."
+          },
+          "siblingsRelied": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "maxItems": 50,
+            "example": [
+              "org/sibling"
+            ],
+            "description": "Sibling repos the finding relied on (at most 50); omit when none."
           }
         },
         "required": [
