@@ -167,6 +167,20 @@ describe("loop closing-message recording (injected clients)", () => {
     expect(body.statedReasons[0]?.reason).not.toContain("ghp_abcdefghijklmnop");
   });
 
+  test("patch: step-ran lines are scrubbed and saved on the closing-message event", async () => {
+    const requests = await runLoop({
+      phase: "patch",
+      message: "fixed\n[step-ran:4c.5] pushed ghp_abcdefghijklmnop",
+    });
+    const writes = requests.filter((r) => r.method !== "GET");
+    const body = writes[0]?.body as {
+      stepsRan: { step: string; result: string }[];
+    };
+    expect(body.stepsRan).toHaveLength(1);
+    expect(body.stepsRan[0]?.step).toBe("4c.5");
+    expect(body.stepsRan[0]?.result).not.toContain("ghp_abcdefghijklmnop");
+  });
+
   test("review: the closing message carries no statedReasons (gate owns them)", async () => {
     const requests = await runLoop({ message: "x\n[missed-step:a] why" });
     const writes = requests.filter((r) => r.method !== "GET");

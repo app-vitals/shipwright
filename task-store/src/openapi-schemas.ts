@@ -1835,6 +1835,27 @@ export const StatedReasonsSchema = z
       "Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the event's JSON value only (gate event, or closing-message event for patch) and never changes a gate outcome.",
   });
 
+/** Optional self-reported steps done, shared by the gate and closing-message bodies. */
+export const StepsRanSchema = z
+  .array(
+    z.object({
+      step: z.string().min(1).max(STATED_REASON_STEP_MAX_LENGTH).openapi({
+        example: "9.5",
+        description: "Id of the step the run says it did.",
+      }),
+      result: z.string().min(1).max(STATED_REASON_MAX_LENGTH).openapi({
+        description:
+          "Short self-reported result, already scrubbed of secret patterns by the caller.",
+      }),
+    }),
+  )
+  .max(STATED_REASONS_MAX_ENTRIES)
+  .optional()
+  .openapi({
+    description:
+      "Optional self-reported steps the run says it did (`[step-ran:<id>] <result>` lines). Stored in the event's JSON value only and never changes a gate outcome.",
+  });
+
 /**
  * Request body for POST /prs/:id/gate and POST /tasks/:id/gate
  * (review-dispatch-gate-3.3): one required-dispatch gate outcome. The
@@ -1876,6 +1897,7 @@ export const GateBodySchema = z
         "Optional id of the run the outcome belongs to. Stored in the gate event's JSON value only; omit it and older records stay valid.",
     }),
     statedReasons: StatedReasonsSchema,
+    stepsRan: StepsRanSchema,
   })
   .openapi("GateBody");
 
@@ -1898,6 +1920,7 @@ export const ClosingMessageBodySchema = z
         "The run's final message, already scrubbed of secret patterns and capped by the caller.",
     }),
     statedReasons: StatedReasonsSchema,
+    stepsRan: StepsRanSchema,
   })
   .openapi("ClosingMessageBody");
 

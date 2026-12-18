@@ -8,7 +8,7 @@
  * PullRequestEvent row; no other state changes.
  */
 
-import type { StatedReason } from "./gate.ts";
+import type { StatedReason, StepRan } from "./gate.ts";
 
 /** `field` of the event row a closing-message call writes. */
 export const CLOSING_MESSAGE_EVENT_FIELD = "closingMessage";
@@ -30,6 +30,8 @@ export interface ClosingMessageInput {
    * saved here for phases with no gate record (patch). Event value only.
    */
   statedReasons?: StatedReason[];
+  /** Steps the run states it did (one-shot-evidence 5.1). Event value only. */
+  stepsRan?: StepRan[];
 }
 
 /** The JSON a closing-message event stores in `newValue`. */
@@ -40,6 +42,9 @@ export function closingMessageEventValue(input: ClosingMessageInput): string {
     message: input.message,
     ...(input.statedReasons !== undefined && input.statedReasons.length > 0
       ? { statedReasons: input.statedReasons }
+      : {}),
+    ...(input.stepsRan !== undefined && input.stepsRan.length > 0
+      ? { stepsRan: input.stepsRan }
       : {}),
   });
 }

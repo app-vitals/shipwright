@@ -6,7 +6,12 @@
  * stored. Fail-soft: every error is logged and swallowed.
  */
 import { scrubSecrets } from "./check-helpers.ts";
-import { parseStatedReasons, type StatedReason } from "./stated-reasons.ts";
+import {
+  parseStatedReasons,
+  parseStepsRan,
+  type StatedReason,
+  type StepRan,
+} from "./stated-reasons.ts";
 
 /** Max characters of closing message kept (before the truncation marker). */
 export const CLOSING_MESSAGE_CAP = 4000;
@@ -45,6 +50,7 @@ export function createClosingMessageRecorder(deps: {
       phase: string;
       message: string;
       statedReasons?: StatedReason[];
+      stepsRan?: StepRan[];
     },
   ) => Promise<unknown>;
 }): ClosingMessageRecorder {
@@ -67,6 +73,8 @@ export function createClosingMessageRecorder(deps: {
         try {
           const statedReasons = parseStatedReasons(run.message);
           if (statedReasons.length > 0) body.statedReasons = statedReasons;
+          const stepsRan = parseStepsRan(run.message);
+          if (stepsRan.length > 0) body.stepsRan = stepsRan;
         } catch {
           // best-effort: record the message without reasons
         }
