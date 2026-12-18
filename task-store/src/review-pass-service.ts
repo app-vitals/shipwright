@@ -34,6 +34,8 @@ export interface ReviewPass {
   privateScanStatus: string | null;
   privateScanReason: string | null;
   privateScanMs: number | null;
+  pluginVersion: string | null;
+  stampModel: string | null;
   createdAt: Date;
   outcomes: ReviewerOutcome[];
   findings: ReviewFinding[];
@@ -89,6 +91,8 @@ function groupPasses(
         privateScanStatus: o.privateScanStatus,
         privateScanReason: o.privateScanReason,
         privateScanMs: o.privateScanMs,
+        pluginVersion: o.pluginVersion,
+        stampModel: o.stampModel,
         createdAt: o.createdAt,
         outcomes: [],
         findings: [],
@@ -129,6 +133,19 @@ export class ReviewPassService implements ReviewPassServiceLike {
       if (!pr) throw new NotFoundError("pr not found");
 
       const key = { prRecordId, passKey };
+      // First stamp wins: a re-sent pass keeps the stamp its first copy held
+      // (read before the rows are replaced).
+      const stamped = await tx.reviewerOutcome.findFirst({
+        where: {
+          ...key,
+          OR: [{ pluginVersion: { not: null } }, { stampModel: { not: null } }],
+        },
+        select: { pluginVersion: true, stampModel: true },
+      });
+      const stamp = stamped ?? {
+        pluginVersion: input.pluginVersion ?? null,
+        stampModel: input.stampModel ?? null,
+      };
       const removed = await tx.reviewerOutcome.deleteMany({ where: key });
       await tx.reviewFinding.deleteMany({ where: key });
 
@@ -155,6 +172,8 @@ export class ReviewPassService implements ReviewPassServiceLike {
           privateScanStatus: input.privateScanStatus ?? null,
           privateScanReason: input.privateScanReason ?? null,
           privateScanMs: input.privateScanDurationMs ?? null,
+          pluginVersion: stamp.pluginVersion,
+          stampModel: stamp.stampModel,
           siblingsOpened: o.siblingsOpened ?? [],
         })),
       });

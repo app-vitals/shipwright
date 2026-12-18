@@ -166,6 +166,35 @@ describeOrSkip("closing-message routes (integration)", () => {
     });
   });
 
+  it("stores stepsRan in the event value only", async () => {
+    const task = await prisma.task.create({
+      data: {
+        id: "cm-task-3",
+        accountId: ACCOUNT_A,
+        title: "t",
+        status: "pr_open",
+        repo: REPO,
+      },
+    });
+    const stepsRan = [{ step: "4c.5", result: "pushed" }];
+    const res = await post(`/tasks/${task.id}/closing-message`, {
+      runId: "run-4",
+      phase: "patch",
+      message: "done",
+      stepsRan,
+    });
+    expect(res.status).toBe(200);
+    const events = await prisma.taskEvent.findMany({
+      where: { taskId: task.id },
+    });
+    expect(JSON.parse(events[0]?.newValue ?? "null")).toEqual({
+      runId: "run-4",
+      phase: "patch",
+      message: "done",
+      stepsRan,
+    });
+  });
+
   it("404 on a missing PR or task, writing nothing", async () => {
     expect((await post("/prs/missing/closing-message", BODY)).status).toBe(404);
     expect((await post("/tasks/missing/closing-message", BODY)).status).toBe(

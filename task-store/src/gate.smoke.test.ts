@@ -206,6 +206,23 @@ for (const target of TARGETS) {
       expect(calls[1]?.input).not.toHaveProperty("statedReasons");
     });
 
+    it("accepts and passes stepsRan through; rejects an over-long result", async () => {
+      const { app, prCalls, taskCalls } = makeApp();
+      const stepsRan = [{ step: "9.5", result: "no unaddressed findings" }];
+      const res = await post(app, `${target.base}/${target.ownId}/gate`, {
+        ...MISS,
+        stepsRan,
+      });
+      expect(res.status).toBe(200);
+      const calls = target.name === "PR" ? prCalls : taskCalls;
+      expect(calls[0]?.input).toMatchObject({ stepsRan });
+      const bad = await post(app, `${target.base}/${target.ownId}/gate`, {
+        ...MISS,
+        stepsRan: [{ step: "s", result: "x".repeat(301) }],
+      });
+      expect(bad.status).toBe(400);
+    });
+
     it("rejects an over-long stated reason", async () => {
       const { app } = makeApp();
       const res = await post(app, `${target.base}/${target.ownId}/gate`, {

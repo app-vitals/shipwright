@@ -121,6 +121,9 @@ export interface ReviewPassInput extends ReviewPassKeyInput {
   privateScanStatus?: string | null;
   privateScanReason?: string | null;
   privateScanDurationMs?: number | null;
+  /** Plugin stamp of the run; stored on every outcome row, first write wins. */
+  pluginVersion?: string | null;
+  stampModel?: string | null;
   outcomes: ReviewerOutcomeInput[];
   findings: ReviewFindingInput[];
 }

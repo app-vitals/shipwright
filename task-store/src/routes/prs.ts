@@ -33,9 +33,9 @@
  *                              "resolved" (400 on "superseded"); source:"review" may submit any
  *                              disposition. A patch "resolved" entry is fixed-thread evidence
  *                              only — no consumer treats it as settling a finding
- *   POST   /prs/:id/closing-message  record a run's closing message {runId, phase?, message, statedReasons?}
+ *   POST   /prs/:id/closing-message  record a run's closing message {runId, phase?, message, statedReasons?, stepsRan?}
  *                              as a PullRequestEvent (field "closingMessage"); no other state changes
- *   POST   /prs/:id/gate      record a required-dispatch gate outcome {phase, outcome, missing[], mode, reason?, runId?, statedReasons?}
+ *   POST   /prs/:id/gate      record a required-dispatch gate outcome {phase, outcome, missing[], mode, reason?, runId?, statedReasons?, stepsRan?}
  *                              as a PullRequestEvent (field "gate"); report mode changes no other state
  *   GET    /prs/:id/events    fetch a PR's PullRequestEvent audit trail (?limit, ?cursor; returns nextCursor),
  *                              ordered by `at` ascending (oldest first)
@@ -576,7 +576,7 @@ const gateRoute = createRoute({
   summary:
     "Record a required-dispatch gate outcome for a review run — report mode writes only an event; enforce mode also applies withdraw/block transitions",
   description:
-    'Records one gate outcome `{ phase, outcome, missing, mode, reason?, runId?, statedReasons? }` for the PR as a `PullRequestEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates the PR in the same transaction, writing one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the PR (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears `blocked` only when the `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` sets `reviewState` to `pending` for a `review` phase, or `blocked=true` with `blockedReason` `gate: dev-task missing <types>` and `blockedAt` for a `dev-task` phase; a second consecutive `miss` sets `blocked=true` with a `blockedReason` naming the phase and missing types (no third automatic attempt). Concurrent gate calls on one PR serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token\'s agentId, or `system` for an admin token. Returns the PR record.',
+    'Records one gate outcome `{ phase, outcome, missing, mode, reason?, runId?, statedReasons?, stepsRan? }` for the PR as a `PullRequestEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates the PR in the same transaction, writing one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the PR (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears `blocked` only when the `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` sets `reviewState` to `pending` for a `review` phase, or `blocked=true` with `blockedReason` `gate: dev-task missing <types>` and `blockedAt` for a `dev-task` phase; a second consecutive `miss` sets `blocked=true` with a `blockedReason` naming the phase and missing types (no third automatic attempt). Concurrent gate calls on one PR serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token\'s agentId, or `system` for an admin token. Returns the PR record.',
   request: {
     params: PrIdParamSchema,
     body: {
@@ -610,7 +610,7 @@ const closingMessageRoute = createRoute({
   summary:
     "Record a run's closing message as one PullRequestEvent — no other state changes",
   description:
-    'Records the final message of a review or patch dispatch as one `PullRequestEvent` row with `field: "closingMessage"`, `method: "recordClosingMessage"` and `{ runId, phase?, message, statedReasons? }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the PR record unchanged.',
+    'Records the final message of a review or patch dispatch as one `PullRequestEvent` row with `field: "closingMessage"`, `method: "recordClosingMessage"` and `{ runId, phase?, message, statedReasons?, stepsRan? }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the PR record unchanged.',
   request: {
     params: PrIdParamSchema,
     body: {
@@ -840,6 +840,11 @@ const setReviewPassGithubReviewIdRoute = createRoute({
 });
 
 // ─── Factory ──────────────────────────────────────────────────────────────────
+
+/** A stamp field from a raw body: the string when non-blank, else undefined (never an error). */
+function nonEmptyString(v: unknown): string | undefined {
+  return typeof v === "string" && v.trim() !== "" ? v : undefined;
+}
 
 /** Default when no review-pass service is wired: every call fails loudly. */
 const unwiredReviewPassService: ReviewPassServiceLike = {
@@ -1341,6 +1346,10 @@ export function createPrsRoutes(
       c.req.param("id"),
       commitSha,
       ciFailureSignature,
+      {
+        pluginVersion: nonEmptyString(body.pluginVersion),
+        stampModel: nonEmptyString(body.stampModel),
+      },
     );
     return c.json(pr, 200);
   });

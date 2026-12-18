@@ -157,6 +157,7 @@ import {
   didNothingReason,
   exemptRunReason,
   parseStatedReasons,
+  parseStepsRan,
   REASON_LOST_RECORD,
   REASON_NOT_RECORDED,
   REASON_REVIEWER_LIST_UNKNOWN,
@@ -164,10 +165,12 @@ import {
   type ReasonSource,
   STEP_ID_ALIASES,
   type StatedReason,
+  type StepRan,
   type StepReasonInput,
   type StoredCheck,
   type StoredReasonContext,
   skippedStepReason,
+  statedIdMatchesStep,
 } from "./dev-task-adherence-reasons.ts";
 import {
   type PostedCommentFlag,
@@ -181,6 +184,7 @@ export type ProofKind =
   | "dispatch"
   | "apiCall"
   | "taskStoreState"
+  | "selfReported"
   | "unmeasured";
 
 export interface RequiredStep {
@@ -192,8 +196,10 @@ export interface RequiredStep {
   /**
    * How the step is proven (adherence-platform 2.1): "dispatch" = agent
    * dispatch row in skill usage; "apiCall" = a task-store/API call the step
-   * makes; "taskStoreState" = task-store data/enrichment; "unmeasured" = no
-   * durable proof (measurable: false).
+   * makes; "taskStoreState" = task-store data/enrichment; "selfReported" =
+   * a `[step-ran:<id>] <result>` line the run stated (read as followed, never
+   * skipped; absent reads unmeasured); "unmeasured" = no durable proof
+   * (measurable: false).
    */
   proofKind: ProofKind;
   /** Patch only: any | review | conflict | ci. */
@@ -373,8 +379,16 @@ export function matchClosingMessage(
 export function matchClosingEvent(
   events: GateEventRow[] | undefined,
   ids: string[],
-): { message: string; statedReasons: StatedReason[] } | null {
-  let found: { message: string; statedReasons: StatedReason[] } | null = null;
+): {
+  message: string;
+  statedReasons: StatedReason[];
+  stepsRan: StepRan[];
+} | null {
+  let found: {
+    message: string;
+    statedReasons: StatedReason[];
+    stepsRan: StepRan[];
+  } | null = null;
   for (const e of events ?? []) {
     if (
       e.field !== CLOSING_MESSAGE_FIELD ||
@@ -388,6 +402,7 @@ export function matchClosingEvent(
         runId?: unknown;
         message?: unknown;
         statedReasons?: unknown;
+        stepsRan?: unknown;
       };
       if (
         typeof v.runId === "string" &&
@@ -398,6 +413,7 @@ export function matchClosingEvent(
         found = {
           message: v.message,
           statedReasons: parseStatedReasons(v.statedReasons),
+          stepsRan: parseStepsRan(v.stepsRan),
         };
       }
     } catch {}
@@ -481,6 +497,8 @@ export interface GateMatch {
   missing?: string[];
   /** Self-reported reasons the run stated for missed steps (never scored). */
   statedReasons?: StatedReason[];
+  /** Steps the run stated it did (self-reported; never scored as skipped). */
+  stepsRan?: StepRan[];
   by: "runId" | "time";
 }
 
@@ -509,6 +527,7 @@ export function matchGateEvent(
       runId?: unknown;
       missing?: unknown;
       statedReasons?: unknown;
+      stepsRan?: unknown;
     };
     try {
       v = JSON.parse(e.newValue);
@@ -519,6 +538,7 @@ export function matchGateEvent(
       continue;
     }
     const statedReasons = parseStatedReasons(v.statedReasons);
+    const stepsRan = parseStepsRan(v.stepsRan);
     const match: GateMatch = {
       outcome: v.outcome as GateOutcomeValue,
       ...(typeof v.reason === "string" ? { reason: v.reason } : {}),
@@ -530,6 +550,7 @@ export function matchGateEvent(
           }
         : {}),
       ...(statedReasons.length > 0 ? { statedReasons } : {}),
+      ...(stepsRan.length > 0 ? { stepsRan } : {}),
       by: "runId",
     };
     if (typeof v.runId === "string") {
@@ -802,6 +823,11 @@ export interface ItemRunStep {
   stepNumber: string;
   title: string;
   status: StepStatus;
+  /**
+   * Set to "selfReported" on a step whose proof is the run's own
+   * `[step-ran:<id>]` statement, so readers can tell it from recorded proof.
+   */
+  proofKind?: "selfReported";
   /** Skipped steps only: the stored reason, or "not recorded". */
   reason?: string;
   /** Where the stored reason came from; absent for "not recorded". */
@@ -926,9 +952,12 @@ const PATCH_MEASURED_STEPS = new Set([
 
 const REVIEW_DISPATCH_STEP = "7";
 const REVIEW_RECORD_STEP = "11b";
+/** Review step proven by a stored scan status on any recorded pass. */
+const REVIEW_PRIVATE_SCAN_STEP = "10.4";
 const REVIEW_MEASURED_STEPS = new Set([
   REVIEW_DISPATCH_STEP,
   REVIEW_RECORD_STEP,
+  REVIEW_PRIVATE_SCAN_STEP,
 ]);
 
 /** Parses a patch or review run's "org/repo#N" itemId; null for anything else. */
@@ -986,6 +1015,7 @@ function isMeasuredStep(
   step: RequiredStep,
   command: AdherenceCommand = "dev-task",
 ): boolean {
+  if (step.measurable && step.proofKind === "selfReported") return true;
   if (command === "patch") {
     return step.measurable && PATCH_MEASURED_STEPS.has(step.stepNumber);
   }
@@ -1116,6 +1146,85 @@ function evaluatePatchRun(
       status: ran === null ? "unmeasured" : ran ? "ran" : "skipped",
     };
   });
+}
+
+/**
+ * Proof stored outside the run's skill usage (one-shot-evidence 5.1): the
+ * steps the run stated it did, and the private-scan status of each recorded
+ * review pass of the PR. Absent data reads unmeasured, never skipped.
+ */
+export interface StoredProof {
+  stepsRan?: StepRan[];
+  privateScanStatuses?: (string | null | undefined)[];
+}
+
+/** Does any stated `[step-ran:<id>]` line name this step? */
+function statesStepRan(
+  command: AdherenceCommand,
+  step: RequiredStep,
+  stepsRan: StepRan[],
+): boolean {
+  const aliases = STEP_ID_ALIASES[command]?.[step.stepNumber];
+  return stepsRan.some((r) =>
+    statedIdMatchesStep(r.step, step.stepNumber, aliases),
+  );
+}
+
+/**
+ * Applies stored proof over a run's dispatch/enrichment results: a selfReported
+ * step reads ran when the run stated it, else unmeasured; review step 10.4
+ * reads ran when any pass stored a scan status, else unmeasured. Neither can
+ * read skipped, so neither can make a run non-adherent.
+ */
+function applyStoredProof(
+  steps: RequiredStep[],
+  results: RunStepResult[],
+  command: AdherenceCommand,
+  stored: StoredProof | undefined,
+): RunStepResult[] {
+  return results.map((r) => {
+    const step = steps.find((s) => s.stepNumber === r.stepNumber);
+    if (!step?.measurable) return r;
+    if (step.proofKind === "selfReported") {
+      return {
+        ...r,
+        status: statesStepRan(command, step, stored?.stepsRan ?? [])
+          ? ("ran" as const)
+          : ("unmeasured" as const),
+      };
+    }
+    if (command === "review" && r.stepNumber === REVIEW_PRIVATE_SCAN_STEP) {
+      const stamped = (stored?.privateScanStatuses ?? []).some(
+        (v) => typeof v === "string" && v !== "",
+      );
+      return {
+        ...r,
+        status: stamped ? ("ran" as const) : ("unmeasured" as const),
+      };
+    }
+    return r;
+  });
+}
+
+/**
+ * Steps a run stated it did, from its recorded events: the gate record of
+ * each pass (review, dev-task) or the closing-message event (patch, which has
+ * no gate record). A later pass states over an earlier one for the same step.
+ */
+export function storedStepsRan(
+  command: AdherenceCommand,
+  keys: ReviewPassKey[],
+  events: GateEventRow[] | undefined,
+): StepRan[] {
+  const byStep = new Map<string, StepRan>();
+  for (const key of keys) {
+    const ran =
+      command === "patch"
+        ? matchClosingEvent(events, key.ids)?.stepsRan
+        : matchGateEvent(events, key)?.stepsRan;
+    for (const r of ran ?? []) byStep.set(r.step, r);
+  }
+  return [...byStep.values()];
 }
 
 export const DEFAULT_REVIEWER_TYPE = "shipwright:code-reviewer";
@@ -1464,6 +1573,8 @@ export function buildRunAdherence(
    * known.
    */
   reviewContext?: { passes: ReviewPassKey[]; events: GateEventRow[] },
+  /** Proof stored outside skill usage (selfReported steps, review 10.4). */
+  stored?: StoredProof,
 ): RunAdherence {
   const requiredTypes = requiredReviewerTypes(configuredReviewers);
   const dispatch: ReviewDispatchScore | undefined =
@@ -1481,12 +1592,16 @@ export function buildRunAdherence(
           currentTypes: requiredTypes,
         })
       : undefined;
-  const evaluated =
+  const evaluated = applyStoredProof(
+    steps,
     command === "patch"
       ? evaluatePatchRun(steps, usage, enrichment)
       : dispatch
         ? evaluateReviewRun(steps, dispatch, enrichment)
-        : evaluateRun(steps, usage, enrichment);
+        : evaluateRun(steps, usage, enrichment),
+    command,
+    stored,
+  );
   const lostRecord = runLostRecord(command, run);
   const results = lostRecord
     ? evaluated.map((r) =>
@@ -2164,25 +2279,57 @@ export class DevTaskAdherenceService {
     return pending;
   }
 
+  /** All recorded review passes of a review run's PR; [] on any failure. */
+  private async reviewPasses(
+    enrichment: RunEnrichment | undefined,
+    accountId: string | undefined,
+    cache: Map<string, Promise<ReviewPassRecord[]>>,
+  ): Promise<ReviewPassRecord[]> {
+    const get = this.fetchers.getReviewPasses;
+    const prId = enrichment?.pr?.id;
+    if (!get || !prId) return [];
+    let pending = cache.get(prId);
+    if (!pending) {
+      pending = get(prId, ...accountArg(accountId)).catch(() => []);
+      cache.set(prId, pending);
+    }
+    return pending;
+  }
+
   /** Recorded review pass for a review run's PR; null on any failure/absence. */
   private async reviewPass(
     enrichment: RunEnrichment | undefined,
     accountId: string | undefined,
-    cache: Map<string, Promise<ReviewPassRecord | null>>,
+    cache: Map<string, Promise<ReviewPassRecord[]>>,
   ): Promise<ReviewPassRecord | null> {
-    const get = this.fetchers.getReviewPasses;
-    const prId = enrichment?.pr?.id;
-    if (!get || !prId) return null;
-    let pending = cache.get(prId);
-    if (!pending) {
-      pending = get(prId, ...accountArg(accountId))
-        .then((passes) =>
-          selectReviewPass(passes, enrichment?.pr?.reviewedCommitSha),
-        )
-        .catch(() => null);
-      cache.set(prId, pending);
-    }
-    return pending;
+    return selectReviewPass(
+      await this.reviewPasses(enrichment, accountId, cache),
+      enrichment?.pr?.reviewedCommitSha,
+    );
+  }
+
+  /**
+   * Proof stored outside skill usage for one run (see StoredProof). The scan
+   * status is read from every pass of the PR record, for review runs only.
+   */
+  private async storedProof(
+    command: AdherenceCommand,
+    keys: ReviewPassKey[],
+    events: GateEventRow[] | undefined,
+    enrichment: RunEnrichment | undefined,
+    accountId: string | undefined,
+    cache: Map<string, Promise<ReviewPassRecord[]>>,
+  ): Promise<StoredProof> {
+    return {
+      stepsRan: storedStepsRan(command, keys, events),
+      ...(command === "review"
+        ? {
+            privateScanStatuses: (
+              await this.reviewPasses(enrichment, accountId, cache)
+            ).map((p) => p.privateScanStatus),
+          }
+        : {}),
+    };
   }
 
   /** PR-record enrichment for a patch or review run; undefined on any failure. */
@@ -2513,6 +2660,10 @@ export class DevTaskAdherenceService {
               stepNumber: s.stepNumber,
               title: titles.get(s.stepNumber) ?? "",
               status: s.status,
+              ...(steps.find((x) => x.stepNumber === s.stepNumber)
+                ?.proofKind === "selfReported"
+                ? { proofKind: "selfReported" as const }
+                : {}),
               ...(reason ?? {}),
             };
           }),
@@ -2672,7 +2823,7 @@ export class DevTaskAdherenceService {
       Promise<ReturnType<typeof latestGateOutcome>>
     >();
     const reviewerCache = new Map<string, Promise<string | null>>();
-    const passCache = new Map<string, Promise<ReviewPassRecord | null>>();
+    const passCache = new Map<string, Promise<ReviewPassRecord[]>>();
     const bulkRead = bulk
       ? await this.bulkEnrichments(rows, command, from, accountId, facts)
       : undefined;
@@ -2725,6 +2876,7 @@ export class DevTaskAdherenceService {
           row.agentId,
           reviewerCache,
         );
+        const rc = await reviewContext(row, enrichment);
         runs[i] = buildRunAdherence(
           steps,
           row,
@@ -2732,7 +2884,19 @@ export class DevTaskAdherenceService {
           enrichment,
           command,
           configured,
-          await reviewContext(row, enrichment),
+          rc,
+          // Review only here: the bulk summary reads no passes, so 10.4 reads
+          // unmeasured there. dev-task/patch have no selfReported step yet.
+          rc && !bulk
+            ? await this.storedProof(
+                command,
+                rc.passes,
+                rc.events,
+                enrichment,
+                accountId,
+                passCache,
+              )
+            : undefined,
         );
         // Bulk mode stops at step scoring: the gate and posted-review reads
         // are per run, so they are skipped and their sections omitted.
@@ -2783,6 +2947,22 @@ export class DevTaskAdherenceService {
             command === "review"
               ? { passes: reviewPassKeys(group), events }
               : undefined,
+            await this.storedProof(
+              command,
+              command === "review"
+                ? reviewPassKeys(group)
+                : [
+                    {
+                      ids: group.map((r) => r.id),
+                      startedAt: group[0]?.startedAt ?? null,
+                      completedAt: group.at(-1)?.completedAt ?? null,
+                    },
+                  ],
+              events,
+              enrichment,
+              accountId,
+              passCache,
+            ),
           ),
         // Did-nothing runs: a separate, uncounted read; never reaches buildReport.
         skippedRows: await this.prisma.agentCronRun.findMany({

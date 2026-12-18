@@ -37,6 +37,12 @@ export interface StatedReason {
   reason: string;
 }
 
+/** One step a run says it did, with its own one-line result (self-reported). */
+export interface StepRan {
+  step: string;
+  result: string;
+}
+
 export interface GateOutcomeInput {
   phase: GatePhase;
   outcome: GateOutcome;
@@ -52,6 +58,11 @@ export interface GateOutcomeInput {
    * only; never read by the gate transition, so the outcome is unaffected.
    */
   statedReasons?: StatedReason[];
+  /**
+   * Steps the run states it did (`[step-ran:<id>] <result>`). Event value
+   * only, like statedReasons; never read by the gate transition.
+   */
+  stepsRan?: StepRan[];
 }
 
 /**
@@ -80,6 +91,9 @@ export function gateEventValue(input: GateOutcomeInput): string {
     ...(input.runId !== undefined ? { runId: input.runId } : {}),
     ...(input.statedReasons !== undefined && input.statedReasons.length > 0
       ? { statedReasons: input.statedReasons }
+      : {}),
+    ...(input.stepsRan !== undefined && input.stepsRan.length > 0
+      ? { stepsRan: input.stepsRan }
       : {}),
   });
 }

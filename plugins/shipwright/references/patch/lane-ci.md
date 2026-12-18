@@ -132,7 +132,7 @@ INSTRUCTIONS — follow in order:
 
 ## Step 6d.5: upsert body with `ciFailureSignature`
 
-Same as the shared upsert, but the patch body carries the signature only when one was computed:
+Same as the shared upsert (including the `scripts/stamp.ts` run stamp), but the patch body carries the signature only when one was computed:
 
 ```bash
 if [ -n "$PR_RECORD_ID" ]; then
@@ -141,11 +141,10 @@ if [ -n "$PR_RECORD_ID" ]; then
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/heartbeat" || \
     echo "⚠ heartbeat renewal failed — continuing"
   HEAD_SHA_POST_PATCH=$(git -C ${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo}-{branch-slug} rev-parse HEAD)
-  if [ -n "$CI_FAILURE_SIGNATURE" ]; then
-    PATCH_BODY="{\"commitSha\": \"$HEAD_SHA_POST_PATCH\", \"ciFailureSignature\": \"$CI_FAILURE_SIGNATURE\"}"
-  else
-    PATCH_BODY="{\"commitSha\": \"$HEAD_SHA_POST_PATCH\"}"
-  fi
+  STAMP_JSON=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.ts" 2>/dev/null | jq -c '{pluginVersion, stampModel: .model} | with_entries(select(.value != null))' 2>/dev/null)
+  [ -n "$STAMP_JSON" ] || STAMP_JSON='{}'
+  PATCH_BODY=$(jq -nc --arg sha "$HEAD_SHA_POST_PATCH" --arg sig "$CI_FAILURE_SIGNATURE" --argjson stamp "$STAMP_JSON" \
+    '{commitSha:$sha} + (if $sig == "" then {} else {ciFailureSignature:$sig} end) + $stamp')
   curl -sf -X POST \
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
