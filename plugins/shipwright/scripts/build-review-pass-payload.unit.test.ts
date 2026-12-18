@@ -640,4 +640,26 @@ describe("buildReviewPassPayload scan record (review-siblings-safe-rollout-2.6)"
       expect(row).not.toHaveProperty("criteriaCoverage");
     }
   });
+
+  it("records no_task on every finding when the PR has no linked task, even without a verifier", () => {
+    const p = buildReviewPassPayload(
+      base({
+        linkedTask: false,
+        verifierRan: false,
+        findings: [
+          finding(),
+          finding({ title: "B", criteriaCoverage: "named" }),
+        ],
+      }),
+    );
+    expect(p.findings[0]?.criteriaCoverage).toBe("no_task");
+    expect(p.findings[1]?.criteriaCoverage).toBe("named");
+  });
+
+  it("leaves criteriaCoverage out when a task is linked and nothing was judged", () => {
+    for (const linkedTask of [true, undefined]) {
+      const row = buildReviewPassPayload(base({ linkedTask })).findings[0];
+      expect(row).not.toHaveProperty("criteriaCoverage");
+    }
+  });
 });

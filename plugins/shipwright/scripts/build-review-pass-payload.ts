@@ -89,6 +89,11 @@ export type PassPayloadInput = {
    * GitHub, so every finding is recorded `posted: false` with no comment id.
    */
   staged?: boolean;
+  /**
+   * False when the PR has no linked task: every finding without a verifier
+   * judgment records `no_task`, whether or not the verifier ran.
+   */
+  linkedTask?: boolean;
   /** Sibling repos each reviewer opened, keyed by bare reviewer type; optional. */
   siblingsOpened?: Record<string, string[] | null | undefined>;
   /** Result of the private-detail scan (Step 10.4): `status`, `reason`, `durationMs`; omit when it did not run. */
@@ -251,11 +256,13 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
       f.confidence <= 100
         ? Math.round(f.confidence)
         : undefined;
-    const criteriaCoverage =
+    const judged =
       typeof f.criteriaCoverage === "string" &&
       CRITERIA_COVERAGE.includes(f.criteriaCoverage)
         ? f.criteriaCoverage
         : undefined;
+    const criteriaCoverage =
+      judged ?? (input.linkedTask === false ? ("no_task" as const) : undefined);
     return {
       reviewers: [...f.sources],
       verification,
