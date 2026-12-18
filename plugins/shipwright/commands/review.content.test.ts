@@ -1132,10 +1132,33 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     expect(r).toContain("Files for older commits stay");
   });
 
-  it("has its own Proof line", () => {
-    expect(norm(stepBlock("10.4"))).toContain(
-      "**Proof:** print `10.4 private-detail check:",
+  it("has its own Proof line, which accepts the skipped status", () => {
+    const block = norm(stepBlock("10.4"));
+    expect(block).toContain("**Proof:** print `10.4 private-detail check:");
+    expect(block).toContain("`skipped`");
+    expect(block).toContain("10.4 private-detail check: skipped (");
+  });
+
+  it("runs for every public PR repo in every sibling mode, not only when a private sibling is listed", () => {
+    const block = norm(stepBlock("10.4"));
+    expect(block).toContain("PR repo is public");
+    expect(block).toContain(
+      "every sibling mode including the default `report`",
     );
+    expect(block).toContain("skipped (PR repo not public)");
+    const r = ref();
+    expect(r).not.toContain("report-private");
+    expect(r).not.toContain("SIBLINGS_JSON");
+    expect(r).toContain("never emit `[missed-step:10.4]`");
+  });
+
+  it("defines the RUN_CHECK gate in a fenced bash block (executed in private-detail-check.integration.test.ts)", () => {
+    const raw = readFileSync(PRIVATE_REF, "utf-8");
+    const gate = [...raw.matchAll(/```bash\n([\s\S]*?)```/g)]
+      .map((m) => m[1])
+      .find((b) => b.includes("RUN_CHECK="));
+    expect(gate).toBeDefined();
+    expect(gate).toContain('rm -f "$D"');
   });
 
   it("keeps the original in the local record and the review pass, never in the posted JSON", () => {
@@ -1151,12 +1174,14 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     expect(step5).toContain("FIXED_TEXT");
     expect(step5).toContain("private-detail-check.md");
     const r = ref();
-    expect(r).toContain("GET $SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes");
+    expect(r).toContain(
+      "GET $SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes",
+    );
     expect(r).toContain("originalText");
     expect(r).toContain("continue with the posted text");
-    expect(norm(readFileSync(join(REFERENCES_DIR, "step7-dispatch.md"), "utf-8"))).toContain(
-      "originalText",
-    );
+    expect(
+      norm(readFileSync(join(REFERENCES_DIR, "step7-dispatch.md"), "utf-8")),
+    ).toContain("originalText");
   });
 
   it("Step 5 carries an unreadable original forward as unknown, never guessing", () => {
@@ -1226,7 +1251,9 @@ describe("review.md — sibling repos for reviewers (review-sibling-repos-3.1)",
     expect(step7).toContain("`repoVisibility`");
     expect(step7).toContain("`siblingReposPath`");
     expect(step7).toContain("unless `SIBLINGS_COUNT` is 0");
-    expect(step7).toMatch(/finding-verifier[^.]*passing it `siblingReposPath` and `repoVisibility`/);
+    expect(step7).toMatch(
+      /finding-verifier[^.]*passing it `siblingReposPath` and `repoVisibility`/,
+    );
     expect(
       norm(readFileSync(join(REFERENCES_DIR, "multi-reviewer.md"), "utf-8")),
     ).toContain("`siblingReposPath` (when set) and `repoVisibility`");
@@ -1253,20 +1280,28 @@ describe("review.md — sibling repos for reviewers (review-sibling-repos-3.1)",
       "PR_VIS=$(timeout 20 gh repo view {org}/{repo} --json visibility -q '.visibility' 2>/dev/null || echo \"\")",
     );
     expect(r).toContain("`PR_VIS` of `PRIVATE` or `INTERNAL` → `private`");
-    expect(r).toContain("anything else, including an empty lookup → `public` (the stricter side)");
+    expect(r).toContain(
+      "anything else, including an empty lookup → `public` (the stricter side)",
+    );
   });
 
   it("states the four prompt rules", () => {
     const r = ref();
     expect(r).toContain("every finding must be about this pull request");
-    expect(r).toContain("cites the listed commit, unless the `repoVisibility` rule withholds it");
-    expect(r).toContain("relies on a `stale` sibling says the sibling was stale");
+    expect(r).toContain(
+      "cites the listed commit, unless the `repoVisibility` rule withholds it",
+    );
+    expect(r).toContain(
+      "relies on a `stale` sibling says the sibling was stale",
+    );
     expect(r).toContain("which `repoVisibility` rule applies");
   });
 
   it("passes workspaceRoot to both the prepare and moved calls", () => {
     const r = ref();
-    expect(r).toContain('mode: "prepare", pr: $pr, repo: $repo, workspaceRoot: $root');
+    expect(r).toContain(
+      'mode: "prepare", pr: $pr, repo: $repo, workspaceRoot: $root',
+    );
     expect(r).toContain('mode: "moved", pr: $pr, workspaceRoot: $root');
     expect(r.match(/--arg root "\$WORKSPACE_ROOT"/g)?.length).toBe(2);
   });
@@ -1285,8 +1320,12 @@ describe("review.md — sibling repos for reviewers (review-sibling-repos-3.1)",
     const r = ref();
     expect(r).toContain("`## Sibling repos`");
     expect(r).toContain("one sentence after the `Verdict:` label");
-    expect(r).toContain("Name the repo only when the `repoVisibility` rule allows it");
-    expect(norm(readFileSync(REVIEW_MD_PATH, "utf-8"))).toContain("stale/unavailable sentence");
+    expect(r).toContain(
+      "Name the repo only when the `repoVisibility` rule allows it",
+    );
+    expect(norm(readFileSync(REVIEW_MD_PATH, "utf-8"))).toContain(
+      "stale/unavailable sentence",
+    );
   });
 
   it("is recorded in dropped-details.md", () => {
