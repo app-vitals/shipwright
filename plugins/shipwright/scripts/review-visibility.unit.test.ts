@@ -3,6 +3,8 @@ import {
   classifyPrRepo,
   classifySibling,
   decideSiblingAccess,
+  parseSiblingMode,
+  type SiblingMode,
   parseCrossRepository,
   type RepoLookup,
   type SiblingAccess,
@@ -59,7 +61,15 @@ function expected(
   repo: "public" | "private",
   sib: "public" | "private",
   fork: boolean,
+  mode: SiblingMode = "report-private",
 ): Omit<SiblingAccess, "repo"> {
+  if (mode === "off")
+    return {
+      visibility: sib,
+      allowed: false,
+      mayCite: false,
+      generalTermsOnly: false,
+    };
   if (repo === "private")
     return {
       visibility: sib,
@@ -74,7 +84,7 @@ function expected(
       mayCite: true,
       generalTermsOnly: false,
     };
-  if (fork)
+  if (fork || mode === "report")
     return {
       visibility: sib,
       allowed: false,
@@ -89,25 +99,48 @@ function expected(
   };
 }
 
-describe("decideSiblingAccess matrix", () => {
-  for (const [rn, rRaw, rWant] of REPO_VIS) {
-    for (const [sn, sRaw, sWant] of SIBLING_VIS) {
-      for (const [cn, cRaw, cFork] of CROSS) {
-        test(`repo ${rn} / sibling ${sn} / ${cn}`, async () => {
-          const lookup: RepoLookup = {
-            repoVisibility: async (r) => (r === "o/pr" ? rRaw : sRaw),
-            isCrossRepository: async () => cRaw,
-          };
-          const out = await decideSiblingAccess(
-            { prRepo: "o/pr", prNumber: 1, siblings: ["o/sib"] },
-            lookup,
-          );
-          expect(out).toEqual([
-            { repo: "o/sib", ...expected(rWant, sWant, cFork) },
-          ]);
-          // A non-public sibling is never marked public.
-          if (sWant === "private") expect(out[0]?.visibility).toBe("private");
-        });
+const MODES: SiblingMode[] = ["off", "report", "report-private", "enforce"];
+
+describe("parseSiblingMode", () => {
+  const CASES: Array<[string, string | undefined, SiblingMode]> = [
+    ["unset", undefined, "report"],
+    ["empty", "", "report"],
+    ["unknown", "block", "report"],
+    ["off", "off", "off"],
+    ["report", "report", "report"],
+    ["report-private", "report-private", "report-private"],
+    ["enforce", "enforce", "enforce"],
+    ["case and whitespace", " Enforce ", "enforce"],
+  ];
+  test.each(CASES)("%s", (_n, raw, want) => {
+    expect(parseSiblingMode(raw)).toBe(want);
+  });
+});
+
+describe("decideSiblingAccess mode matrix", () => {
+  for (const mode of [...MODES, undefined]) {
+    for (const [rn, rRaw, rWant] of REPO_VIS) {
+      for (const [sn, sRaw, sWant] of SIBLING_VIS) {
+        for (const [cn, cRaw, cFork] of CROSS) {
+          test(`mode ${mode ?? "unset"} / repo ${rn} / sibling ${sn} / ${cn}`, async () => {
+            const lookup: RepoLookup = {
+              repoVisibility: async (r) => (r === "o/pr" ? rRaw : sRaw),
+              isCrossRepository: async () => cRaw,
+            };
+            const out = await decideSiblingAccess(
+              { prRepo: "o/pr", prNumber: 1, siblings: ["o/sib"], mode },
+              lookup,
+            );
+            expect(out).toEqual([
+              {
+                repo: "o/sib",
+                ...expected(rWant, sWant, cFork, mode ?? "report"),
+              },
+            ]);
+            // A non-public sibling is never marked public.
+            if (sWant === "private") expect(out[0]?.visibility).toBe("private");
+          });
+        }
       }
     }
   }

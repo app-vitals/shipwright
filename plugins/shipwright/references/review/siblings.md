@@ -4,6 +4,21 @@ Moved out of `commands/review.md` (see [dropped-details.md](dropped-details.md))
 repos, kept current by `scripts/prepare-review-siblings.ts` (review-sibling-repos spec, Features 1-3). A failure anywhere in
 this file is non-fatal: it never skips, delays or fails the review, and a failed prepare is treated as an empty sibling list.
 
+## Rollout mode (`SHIPWRIGHT_REVIEW_SIBLINGS`)
+
+The prepare script reads `SHIPWRIGHT_REVIEW_SIBLINGS`; an unset or unknown value behaves as `report`. The mode is returned as
+`mode` in the prepare output and written as the first line of the siblings file (`# mode: <mode>`).
+
+| Mode | Siblings offered |
+|---|---|
+| `off` | none |
+| `report` | a private PR: any sibling. A public PR: public siblings only; a private sibling is not offered, even on a non-fork PR |
+| `report-private` | as `report`, plus a private sibling on a public non-fork PR (general terms only) |
+| `enforce` | same offer rule as `report-private` |
+
+A fork PR never gets a private sibling in any mode. The modes differ only in what is offered here; later steps decide what a
+sibling-based finding does.
+
 ## Prepare (end of Step 5, right after the claim heartbeat)
 
 ```bash
@@ -12,7 +27,7 @@ SIBLINGS_JSON=$(timeout 90 bun run "${CLAUDE_PLUGIN_ROOT}/scripts/prepare-review
 SIBLINGS_COUNT=$(jq -r '(.siblings // []) | length' <<< "$SIBLINGS_JSON" 2>/dev/null || echo 0)
 ```
 
-It writes `$WORKSPACE_ROOT/state/reviews/pr_{pr}_siblings.txt` (tab separated: `org/repo`, path or `-`, visibility, commit,
+It writes `$WORKSPACE_ROOT/state/reviews/pr_{pr}_siblings.txt` (first line `# mode: <mode>`, then tab separated: `org/repo`, path or `-`, visibility, commit,
 commit date, status `fresh|stale|unavailable`). A sibling the visibility rules disallow is absent from the file. Print any
 `warnings` on one line and continue. `SIBLINGS_COUNT` of 0 (or any failure) means no siblings.
 

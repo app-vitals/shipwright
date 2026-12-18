@@ -217,7 +217,10 @@ describe("run + moved mode", () => {
       { prepare: deps([a, b]), io, env: {} },
     )) as { siblings: unknown[]; file: string };
     expect(out.file).toBe(`${root}/state/reviews/pr_7_siblings.txt`);
-    const entries = parseSiblingFile(readFileSync(out.file, "utf8"));
+    const content = readFileSync(out.file, "utf8");
+    expect(content.split("\n")[0]).toBe("# mode: report");
+    expect((out as { mode?: string }).mode).toBe("report");
+    const entries = parseSiblingFile(content);
     expect(entries.map((e) => [e.repo, e.dir, e.commit, e.status])).toEqual([
       ["org/a", a.clone, newA, "fresh"],
       ["org/b", b.clone, head(b), "fresh"],

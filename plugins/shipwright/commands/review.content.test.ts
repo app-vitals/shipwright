@@ -1206,6 +1206,15 @@ describe("review.md — sibling repos for reviewers (review-sibling-repos-3.1)",
     expect(r).toContain("`repoVisibility` — always passed");
   });
 
+  it("documents the SHIPWRIGHT_REVIEW_SIBLINGS modes and the mode line", () => {
+    const r = ref();
+    expect(r).toContain("`SHIPWRIGHT_REVIEW_SIBLINGS`");
+    for (const m of ["`off`", "`report`", "`report-private`", "`enforce`"])
+      expect(r).toContain(m);
+    expect(r).toContain("unset or unknown value behaves as `report`");
+    expect(r).toContain("# mode: <mode>");
+  });
+
   it("maps the PR repo's visibility to repoVisibility, defaulting to public", () => {
     const r = ref();
     expect(r).toContain(
