@@ -303,6 +303,77 @@ describe("TaskStoreProvider.exportRows quality/perfect-pr", () => {
     expect(by("tasks")).toBe("T-2;T-2b");
   });
 
+  test("entry_point comes from the PR's first task: plan and spec reads prd, plan alone plan-session, no origin unknown", async () => {
+    const prs = [qpr(1), qpr(2), qpr(3), qpr(4)];
+    const tasks = [
+      {
+        id: "T-1",
+        repo: "org/shared",
+        pr: 1,
+        accountId: ACC_A,
+        planDocumentId: "plan-1",
+        specDocumentId: "spec-1",
+      },
+      // second task on PR 1 does not change the answer: first task wins
+      {
+        id: "T-1b",
+        repo: "org/shared",
+        pr: 1,
+        accountId: ACC_A,
+        originKind: "cron",
+      },
+      {
+        id: "T-2",
+        repo: "org/shared",
+        pr: 2,
+        accountId: ACC_A,
+        planDocumentId: "plan-1",
+      },
+      { id: "T-3", repo: "org/shared", pr: 3, accountId: ACC_A },
+      {
+        id: "T-4",
+        repo: "org/shared",
+        pr: 4,
+        accountId: ACC_A,
+        originKind: "skill",
+      },
+    ];
+    const counting = new CallCountingTaskStoreClient(
+      new RecordedTaskStoreClient(
+        tasks as never,
+        prs as never,
+        [],
+        [],
+        [],
+        undefined,
+        true,
+        undefined,
+        [],
+        2,
+      ),
+    );
+    const provider = new TaskStoreProvider(
+      counting,
+      admin,
+      FixedClock(ANCHOR),
+      undefined,
+      60_000,
+    );
+    const rows = await collect(
+      provider.exportRows("quality/perfect-pr", "30d", ACC_A),
+    );
+    const col =
+      QUALITY_EXPORT_COLUMNS["quality/perfect-pr"].indexOf("entry_point");
+    expect(col).toBeGreaterThan(-1);
+    const byPr = Object.fromEntries(rows.map((r) => [r[1], r[col]]));
+    expect(byPr).toEqual({
+      1: "prd",
+      2: "plan-session",
+      3: "unknown",
+      4: "skill",
+    });
+  });
+
   test("reads bypass the cache: a repeat export re-reads the store", async () => {
     const { provider, counting } = buildQuality(2);
     await collect(provider.exportRows("quality/perfect-pr", "30d", ACC_A));

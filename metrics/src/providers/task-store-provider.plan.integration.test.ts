@@ -187,6 +187,57 @@ describe("backToThePlan() grouping by planned complexity and model", () => {
   });
 });
 
+describe("backToThePlan() grouping by starting point", () => {
+  const tasks = [
+    task("P1", { planDocumentId: "d1", specDocumentId: "s1", pr: 1 }),
+    // shares PR 1: takes the first task's starting point (prd), not its own
+    task("P1b", { originKind: "cron", pr: 1 }),
+    task("S1", { planDocumentId: "d1", pr: 2 }),
+    task("C1", { originKind: "cron", pr: 3 }),
+    task("K1", { originKind: "skill", pr: null }),
+    task("H1", { originKind: "human", pr: 2 }),
+    // no origin at all
+    task("U1", { pr: 4 }),
+    // outside the range
+    task("OLDER", { originKind: "human", completedAt: OLD, createdAt: OLD }),
+  ];
+  const prs = [pr(1, PERFECT), pr(2, MISSED), pr(3, PERFECT), pr(4, MISSED)];
+
+  test("derives prd, plan-session, cron, skill, task and unknown; first task of a PR wins", async () => {
+    const { provider } = makeProvider(tasks, prs, []);
+    const res = await provider.backToThePlan("7d");
+    const by = Object.fromEntries(res.byEntryPoint.map((g) => [g.key, g]));
+    // P1 and P1b both sit on PR 1, whose first task is a plan with a spec
+    expect(by.prd?.tasks).toBe(2);
+    expect(by.prd?.overall).toEqual({ pass: 2, known: 2 });
+    // S1 and H1 share PR 2, whose first task is plan-only
+    expect(by["plan-session"]?.tasks).toBe(2);
+    expect(by["plan-session"]?.overall).toEqual({ pass: 0, known: 2 });
+    expect(by.cron?.tasks).toBe(1);
+    expect(by.skill?.tasks).toBe(1);
+    expect(by.skill?.overall).toEqual({ pass: 0, known: 0 });
+    expect(by.task).toBeUndefined();
+    expect(by.unknown?.tasks).toBe(1);
+    expect(res.byEntryPoint.map((g) => g.key)).toEqual([
+      "prd",
+      "plan-session",
+      "cron",
+      "skill",
+      "unknown",
+    ]);
+  });
+
+  test("a task with no PR takes its own starting point", async () => {
+    const { provider } = makeProvider(
+      [task("H", { originKind: "human", pr: null })],
+      [],
+      [],
+    );
+    const res = await provider.backToThePlan("7d");
+    expect(res.byEntryPoint.map((g) => g.key)).toEqual(["task"]);
+  });
+});
+
 describe("backToThePlan() plans", () => {
   test("a plan with nine tasks is omitted, one with ten is listed", async () => {
     const { provider } = makeProvider(

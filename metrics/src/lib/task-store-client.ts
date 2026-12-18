@@ -466,6 +466,7 @@ export type PlanTaskRecord = Pick<
   | "pr"
   | "planDocumentId"
   | "specDocumentId"
+  | "originKind"
   | "startedAt"
   | "completedAt"
   | "mergedAt"
@@ -482,6 +483,7 @@ const PLAN_TASK_KEYS = {
   pr: true,
   planDocumentId: true,
   specDocumentId: true,
+  originKind: true,
   startedAt: true,
   completedAt: true,
   mergedAt: true,
