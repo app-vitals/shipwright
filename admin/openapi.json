@@ -3625,7 +3625,7 @@
           },
           "credentialSource": {
             "type": "string",
-            "description": "`agent-env:KEY` (an agent env var; deprecated, still works), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`).",
+            "description": "`agent-env:KEY` (an agent env var; deprecated, still works), `platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`).",
             "example": "agent-env:WIDGETS_KEY"
           },
           "credentialValue": {
@@ -3755,7 +3755,7 @@
           },
           "credentialSource": {
             "type": "string",
-            "description": "`agent-env:KEY` (an agent env var; deprecated, still works), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`)."
+            "description": "`agent-env:KEY` (an agent env var; deprecated, still works), `platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`)."
           },
           "credentialValue": {
             "type": "string",
@@ -3868,7 +3868,7 @@
           },
           "credentialSource": {
             "type": "string",
-            "description": "`agent-env:KEY` (an agent env var; deprecated, still works), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`)."
+            "description": "`agent-env:KEY` (an agent env var; deprecated, still works), `platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`)."
           },
           "credentialValue": {
             "type": "string",
