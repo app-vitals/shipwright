@@ -1788,6 +1788,19 @@ describe("back to the plan row models", () => {
     expect(rows[1].cells.slice(1)).toEqual(["0/0", "0/0", "0/0", "0/0"]);
   });
 
+  test("starting-point rows keep the derived key as the label", () => {
+    const zero = { commits: rate(0, 0), ci: rate(0, 0), review: rate(0, 0) };
+    const rows = buildPlanOutcomeRows(
+      [
+        { key: "prd", tasks: 3, ...zero, overall: rate(2, 3) },
+        { key: "plan-session", tasks: 1, ...zero, overall: rate(0, 0) },
+      ],
+      "Unknown",
+    );
+    expect(rows.map((r) => r.label)).toEqual(["prd", "plan-session"]);
+    expect(rows[0].cells[4]).toBe("2/3 (67%)");
+  });
+
   test("plan rows flag unstamped plans and show share perfect as n/d", () => {
     const rows = buildPlanRows([
       {

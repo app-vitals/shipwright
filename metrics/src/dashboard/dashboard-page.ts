@@ -530,6 +530,13 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
               <tbody id="plan-complexity-tbody"></tbody>
             </table>
           </div>
+          <h3 class="panel-title">By starting point</h3>
+          <div class="features-table-wrapper">
+            <table class="features-table" id="plan-entry-point-table">
+              ${planHead("Starting point")}
+              <tbody id="plan-entry-point-tbody"></tbody>
+            </table>
+          </div>
           <h3 class="panel-title">By planned model</h3>
           <div class="features-table-wrapper">
             <table class="features-table" id="plan-model-table">
