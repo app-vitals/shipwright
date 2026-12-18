@@ -54,6 +54,7 @@ import {
   STAGE_TASK_FIELDS,
   type StagePrRecord,
   type StageTaskRecord,
+  type ReviewPassVersionRecord,
   type SystemCronRecord,
   TASK_RECORD_FIELDS,
   type TaskRecord,
@@ -162,6 +163,11 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     private readonly siblingUsage: SiblingUsageRecord[] = [],
     /** Canned GET /review-findings/advisory-siblings rows (rows may carry accountId), oldest first. */
     private readonly advisorySiblings: AdvisorySiblingFindingRecord[] = [],
+    /** Canned GET /prs/:id/review-passes pass rows, keyed by PR record id. */
+    private readonly passVersionsByPr: Record<
+      string,
+      ReviewPassVersionRecord[]
+    > = {},
   ) {}
 
   /** Tasks created in [from, to], like the live store's createdFrom/createdTo, stage-projected. */
@@ -300,6 +306,14 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     for (let i = 0; i < projected.length; i += this.exportPageSize) {
       yield projected.slice(i, i + this.exportPageSize);
     }
+  }
+
+  /** Review passes of one PR (canned by PR record id; none for an unknown PR). */
+  async reviewPassVersions(params: {
+    prRecordId: string;
+    accountId?: string;
+  }): Promise<ReviewPassVersionRecord[]> {
+    return this.passVersionsByPr[params.prRecordId] ?? [];
   }
 
   /** Export read double: findings in [from, to) cut into pages of `exportPageSize`. */
@@ -570,6 +584,14 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
   ) {
     this.record("exportReviewFindingPages", params);
     return this.inner.exportReviewFindingPages(params);
+  }
+
+  reviewPassVersions(
+    params: Parameters<NonNullable<TaskStoreClient["reviewPassVersions"]>>[0],
+  ) {
+    // Not recorded: optional methods sit outside TaskStoreMethod, and no test
+    // counts pass reads.
+    return this.inner.reviewPassVersions?.(params) ?? Promise.resolve([]);
   }
 
   listPrs(params: Parameters<TaskStoreClient["listPrs"]>[0]) {

@@ -202,7 +202,13 @@ export type ExportTaskRecord = Pick<
   | "originRef"
   | "planDocumentId"
   | "specDocumentId"
->;
+> & {
+  /**
+   * Added with the plugin stamp, so the generated schema may lag it. Null or
+   * absent on tasks handed off by older plugins; blank in the CSV.
+   */
+  pluginVersion?: string | null;
+};
 
 const EXPORT_TASK_KEYS = {
   id: true,
@@ -227,6 +233,7 @@ const EXPORT_TASK_KEYS = {
   originRef: true,
   planDocumentId: true,
   specDocumentId: true,
+  pluginVersion: true,
 } satisfies Record<keyof ExportTaskRecord, true>;
 
 /** Every ExportTaskRecord key — the `fields` for export task reads. */
@@ -378,7 +385,13 @@ export type ExportPrRecord = QualityPrRecord &
       | "patchCycles"
       | "verdictMissedParts"
     >
-  >;
+  > & {
+    /**
+     * Added with the plugin stamp, so the generated schema may lag it. Null or
+     * absent on PRs no patch cycle stamped; blank in the CSV.
+     */
+    patchPluginVersion?: string | null;
+  };
 
 const EXPORT_PR_KEYS = {
   ...QUALITY_PR_KEYS,
@@ -388,6 +401,7 @@ const EXPORT_PR_KEYS = {
   reviewCycles: true,
   patchCycles: true,
   verdictMissedParts: true,
+  patchPluginVersion: true,
 } satisfies Record<keyof ExportPrRecord, true>;
 
 /** Every ExportPrRecord key — the `fields` for the perfect-PR export read. */
@@ -424,6 +438,17 @@ export type ReviewFindingRecord = Pick<
   category?: string | null;
   confidence?: number | string | null;
 };
+
+/**
+ * One review pass of a PR as GET /prs/:id/review-passes serves it, narrowed to
+ * the fields the findings export reads. The version is pass level: every
+ * finding of the pass carries it. Null or absent on passes recorded before the
+ * stamp existed; blank in the CSV.
+ */
+export interface ReviewPassVersionRecord {
+  passKey: string;
+  pluginVersion?: string | null;
+}
 
 /** A registered spec document (GET /documents?kind=spec) — what the stage route reads. */
 export interface SpecDocumentRecord {
@@ -892,6 +917,15 @@ export interface TaskStoreClient {
     from?: string;
     to?: string;
   }): AsyncIterable<ReviewFindingRecord[]>;
+  /**
+   * The review passes a PR holds, for the findings export's plugin_version
+   * (GET /prs/:id/review-passes). Optional: only the HTTP client and the
+   * recorded double implement it; without it the column stays blank.
+   */
+  reviewPassVersions?(params: {
+    prRecordId: string;
+    accountId?: string;
+  }): Promise<ReviewPassVersionRecord[]>;
   /** Newest snapshot per repo (GET /coverage-snapshots/latest). */
   listLatestCoverage(params: {
     repo?: string;
@@ -1217,6 +1251,29 @@ export class HttpTaskStoreClient implements TaskStoreClient {
       cursor = res.nextCursor ?? null;
       if (cursor === null) return;
     }
+  }
+
+  /**
+   * Passes of one PR, read fresh (never cached) for the findings export. Only
+   * `passKey` and `pluginVersion` are kept; the route also returns outcomes and
+   * findings, which the export does not use.
+   */
+  async reviewPassVersions(params: {
+    prRecordId: string;
+    accountId?: string;
+  }): Promise<ReviewPassVersionRecord[]> {
+    const qs = HttpTaskStoreClient.query({
+      accountId: this.account(params.accountId),
+    });
+    const res = await this.fetch<{
+      passes?: ReviewPassVersionRecord[];
+    }>(`/prs/${encodeURIComponent(params.prRecordId)}/review-passes${qs}`, {
+      "Cache-Control": "no-cache",
+    });
+    return (res.passes ?? []).map((p) => ({
+      passKey: p.passKey,
+      pluginVersion: p.pluginVersion ?? null,
+    }));
   }
 
   /** Review-finding counterpart of {@link exportPrPages}: one store page per yield. */
