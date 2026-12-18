@@ -59,6 +59,9 @@ fixed sentence. Read the original:
 3. Add the result as `originalText` on that entry of `priorQualifyingReviews` (a thread becomes an entry with its
    `threadRef` and comment body). Step 7 passes it to the reviewer next to `body` ([step7-dispatch.md](step7-dispatch.md)).
 
-If any part cannot be read (non-2xx, no pass, no matching row, null `originalText`, no `PR_RECORD_ID`), continue with the
-posted text; never fail or skip the review. Later output goes through Step 10.4 like any other, so the original never
-reaches the posted JSON.
+If any part cannot be read (non-2xx, no pass, no matching row, null `originalText`, no `PR_RECORD_ID`), never fail or
+skip the review and never guess: the entry has no readable original, so mark it `originalUnavailable: true` and continue
+with the posted text as a label only (the fixed sentence says nothing about the problem). The prior-finding status for
+that entry says `Original unavailable`: the review carries the finding forward as unknown. It is never resolved, never
+marked addressed or not addressed, and never matched to a different current finding, whatever the diff now shows. Later
+output goes through Step 10.4 like any other, so the original never reaches the posted JSON.

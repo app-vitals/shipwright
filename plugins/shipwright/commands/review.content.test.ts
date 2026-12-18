@@ -1159,6 +1159,20 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     );
   });
 
+  it("Step 5 carries an unreadable original forward as unknown, never guessing", () => {
+    const step5 = norm(stepBlock("5"));
+    expect(step5).toContain("Original unavailable");
+    expect(step5).toContain("never resolved or matched to another finding");
+    const r = norm(ref());
+    expect(r).toContain("`Original unavailable`");
+    expect(r).toContain("carries the finding forward as unknown");
+    expect(r).toContain("never matched to a different current finding");
+    const d = norm(readFileSync(join(REFERENCES_DIR, "step7-dispatch.md"), "utf-8"));
+    expect(d).toContain("originalUnavailable");
+    const t = readFileSync(join(REFERENCES_DIR, "review-file-template.md"), "utf-8");
+    expect(t).toContain("| Original unavailable |");
+  });
+
   it("is recorded in dropped-details.md and stated-reasons.md", () => {
     expect(
       readFileSync(join(REFERENCES_DIR, "dropped-details.md"), "utf-8"),
