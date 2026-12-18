@@ -359,6 +359,9 @@ model PullRequest {
   // no PullRequest row at all, let alone an origin — see POM-1.1's planning
   // doc for that accepted gap.
   origin      PrOrigin?
+  // Id of the task that opened this PR; written once when the task moves to
+  // pr_open (first write wins). Readers use it first, then repo + PR number.
+  taskId      String?
   authorLogin String?
   headRef     String?
   title       String?

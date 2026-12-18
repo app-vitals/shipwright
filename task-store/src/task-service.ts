@@ -2021,7 +2021,7 @@ export class TaskService implements TaskServiceLike {
           await this.pullRequestService.stampOrigin(
             resultingRepo,
             resultingPr,
-            { origin: "shipwright" },
+            { origin: "shipwright", taskId: record.id },
             tx,
             record.accountId,
           );
