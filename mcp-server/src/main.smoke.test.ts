@@ -18,6 +18,7 @@
  * So this test spawns mcp-server's entry point as a real child process with
  * SHIPWRIGHT_MCP_SERVER_TOKEN explicitly absent from its env, and asserts the
  * process refuses to start: non-zero exit code, fail-closed message on stderr.
+ * The upstream start-check wiring (exit 78 / exit 1) is spawned the same way.
  */
 
 import { describe, expect, it } from "bun:test";
@@ -50,5 +51,70 @@ describe("mcp-server main.ts fail-closed auth guard", () => {
     expect(stderr).toContain(
       "SHIPWRIGHT_MCP_SERVER_TOKEN must be set — mcp-server refuses to start without inbound auth configured.",
     );
+  }, 10_000);
+});
+
+// Upstream config + start check wiring: a ConfigError exits 78, any other
+// start-check failure exits 1, and neither echoes a credential.
+describe("mcp-server main.ts upstream start check", () => {
+  const TS_TOKEN = "ts-secret-token-main";
+  const M_KEY = "metrics-secret-key-main";
+
+  async function run(upstreamEnv: Record<string, string | undefined>) {
+    const env: Record<string, string | undefined> = {
+      ...process.env,
+      SHIPWRIGHT_MCP_SERVER_TOKEN: "inbound-token",
+      SHIPWRIGHT_TASK_STORE_URL: undefined,
+      SHIPWRIGHT_TASK_STORE_TOKEN: undefined,
+      SHIPWRIGHT_METRICS_URL: undefined,
+      SHIPWRIGHT_METRICS_API_KEY: undefined,
+      PORT: "0",
+      ...upstreamEnv,
+    };
+    const proc = Bun.spawn(["bun", "run", "src/main.ts"], {
+      cwd: MCP_SERVER_DIR,
+      env,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [exitCode, stderr] = await Promise.all([
+      proc.exited,
+      new Response(proc.stderr).text(),
+    ]);
+    return { exitCode, stderr };
+  }
+
+  it("exits 78 naming the missing task-store variable", async () => {
+    const { exitCode, stderr } = await run({
+      SHIPWRIGHT_TASK_STORE_TOKEN: TS_TOKEN,
+    });
+    expect(exitCode).toBe(78);
+    expect(stderr).toContain("SHIPWRIGHT_TASK_STORE_URL");
+    expect(stderr).not.toContain(TS_TOKEN);
+  }, 10_000);
+
+  it("exits 78 when only one metrics variable is set", async () => {
+    const { exitCode, stderr } = await run({
+      SHIPWRIGHT_TASK_STORE_URL: "http://127.0.0.1:1",
+      SHIPWRIGHT_TASK_STORE_TOKEN: TS_TOKEN,
+      SHIPWRIGHT_METRICS_API_KEY: M_KEY,
+    });
+    expect(exitCode).toBe(78);
+    expect(stderr).toContain("SHIPWRIGHT_METRICS_URL");
+    expect(stderr).not.toContain(M_KEY);
+  }, 10_000);
+
+  it("exits 1 when an upstream is unreachable", async () => {
+    // Bind then release a port so nothing is listening on it.
+    const probe = Bun.serve({ port: 0, fetch: () => new Response() });
+    const port = probe.port;
+    probe.stop(true);
+    const { exitCode, stderr } = await run({
+      SHIPWRIGHT_TASK_STORE_URL: `http://127.0.0.1:${port}`,
+      SHIPWRIGHT_TASK_STORE_TOKEN: TS_TOKEN,
+    });
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain("task-store");
+    expect(stderr).not.toContain(TS_TOKEN);
   }, 10_000);
 });
