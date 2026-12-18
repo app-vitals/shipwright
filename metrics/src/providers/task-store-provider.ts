@@ -582,6 +582,8 @@ export class TaskStoreProvider implements MetricsProvider {
           step.proofKind,
           step.followed,
           step.skipped,
+          step.skippedWithReason,
+          step.skippedNoReason,
           step.unmeasured,
         ];
       }
