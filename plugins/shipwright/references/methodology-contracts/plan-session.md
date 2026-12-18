@@ -18,7 +18,8 @@ phase-specific adaptation.
 
 `plugins/shipwright/commands/plan-session.md`'s Steps 2 through 5.5 are the **reference
 implementation** this contract was extracted from — codebase exploration across four layers
-(business logic / views / APIs / DB), complexity-risk and breaking-change flagging, optional
+(business logic / views / APIs / DB), complexity-risk and breaking-change flagging (defined in
+[breaking-changes.md](../breaking-changes.md)), optional
 web research, design proposal (iterate-until-approved interactively, or accept-first-pass
 under `--autonomous`), task breakdown with complexity/model scoring and bundle-model
 inheritance, and Type-A HITL detection. Consult it for the full built-in decomposition logic;

@@ -420,6 +420,17 @@ describe("code-reviewer sibling repo inputs (review-sibling-repos-3.1)", () => {
   });
 });
 
+describe("code-reviewer.md — breaking-change definition", () => {
+  it("rule 1 links the shared breaking-changes reference instead of restating it", () => {
+    const start = reviewerContent.indexOf("1. **Breaking API changes");
+    const end = reviewerContent.indexOf("2. **Acceptance criteria");
+    expect(start).toBeGreaterThan(-1);
+    const rule1 = reviewerContent.slice(start, end);
+    expect(rule1).toContain("`references/breaking-changes.md` (relative to the plugin root)");
+    expect(rule1).toContain("confidence ≥ 90");
+  });
+});
+
 describe("code-reviewer sibling usage output (review-siblings-safe-rollout-2.1)", () => {
   it("documents optional per-finding siblingRepos in the Output Format", () => {
     const out = reviewerContent.slice(reviewerContent.indexOf("## Output Format"));

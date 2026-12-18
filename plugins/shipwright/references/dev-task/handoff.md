@@ -33,5 +33,5 @@ PATCH_CODE=$(curl -s -o /tmp/task_patch_10a.json -w '%{http_code}' -X PATCH -H "
 stop; the store would otherwise still show the task unclaimed with an open PR.
 
 Handoff (inside `━` rules): a headline starting `DONE: {id}`, then at most 3 bullets, then the PR link. Risk, breaking
-changes, and follow-ups go in the headline or the first bullets and are never trimmed. Other stats (simplify fixes, CI
+changes (as defined in [breaking-changes.md](../breaking-changes.md)), and follow-ups go in the headline or the first bullets and are never trimmed. Other stats (simplify fixes, CI
 attempts, coverage, reqs, docs) are logged and PATCHed, not listed unless notable.

@@ -40,7 +40,7 @@ project's principles source: check for a project-level override at
 `.claude/shipwright/principles.md` in the repo root first; if it doesn't exist, fall back to
 `references/principles.md` (relative to the plugin root).
 
-1. **Breaking API changes — flag as critical.** Assume rolling deployments where clients and servers don't deploy atomically. A change is breaking if it removes endpoints, changes request/response shapes, renames fields, or changes auth semantics. Always flag these at confidence ≥ 90 regardless of test coverage.
+1. **Breaking API changes — flag as critical.** Assume rolling deployments where clients and servers don't deploy atomically. What counts as breaking, and how to enumerate consumers, is defined in `references/breaking-changes.md` (relative to the plugin root). Always flag these at confidence ≥ 90 regardless of test coverage.
 
 2. **Acceptance criteria verification.** If `acceptanceCriteria` is provided, verify each criterion is satisfied by the diff. Report any criterion that is not clearly met as a finding at confidence 85. Do not infer criteria — only check the ones passed in.
 

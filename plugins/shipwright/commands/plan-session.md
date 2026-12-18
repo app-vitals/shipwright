@@ -279,20 +279,11 @@ Example flags:
 
 This is likely **HITL** — see the conditional judgment step in Step 5.5.
 
-**Breaking Change Scan** — additions are safe to deploy at any time; renames and removals are not. For any rename or removal in the spec, grep for all current callers before proposing tasks; for a constraint addition (see below), verify backfill completeness against live data instead:
-
-- **DB**: dropping or renaming a table or column — who reads or writes it?
-- **DB**: adding a `NOT NULL`, foreign key, or other constraint to a column on a table that already has rows — has the existing data been backfilled to satisfy it? Adding the constraint before the backfill is complete will fail on (or corrupt) existing rows.
-- **API**: removing or renaming an endpoint or response field — who calls it?
-- **Client/types**: removing or renaming a method or interface — who imports it?
-- **Published package contract** — rename, removal, or constraint change to exports of `@app-vitals/agent-*`; consumers in other repos are invisible to grep.
-- **Release/deployment pipeline**: the pipeline itself is an interface with external consumers. Changes to how artifacts are built, packaged, or published; where they land; what events or signals are emitted during the process; or what triggers downstream workflows — any of these can silently break systems in other repos that depend on the current behavior. Those consumers won't appear in a local grep and won't error loudly; they'll just stop running. Before designing any task that modifies the build, release, or deploy pipeline, identify what depends on its current behavior and how the change affects each dependency.
-
-List every consumer found. A task that drops the old interface while leaving consumers on the old code creates a broken intermediate state that cannot be deployed safely.
+**Breaking Change Scan** — apply the definition, consumer enumeration and safe patterns in [breaking-changes.md](../references/breaking-changes.md). For any rename, removal, behavior substitution, published contract or build/release change in the spec, list every consumer with `file:line` before proposing tasks. For a constraint addition on a populated table, verify backfill completeness against live data instead of grepping. A task that drops the old interface while leaving consumers on the old code creates a broken intermediate state that cannot be deployed safely.
 
 **Sufficiency and safe-removal claims need an enumerated, verified call set.** When a spec or task claims that a narrower credential, scope or permission is sufficient, or that a caller or route can be removed, enumerate the consumer's full call set before accepting the claim: grep its client code for every path it requests (cite `file:line` for each), then check each call against the real handler gate and any middleware allowlist — never against route descriptions or docs, which can lag the code. Write the enumeration table (path, `file:line`, handler gate, allowlist result) into the plan.
 
-Additions (new tables, nullable columns, new endpoints, new optional fields, new methods) are safe. Flag only renames, removals, and substitutions that change behavior — and constraint additions (`NOT NULL`, foreign key, unique) on a column with existing rows, which behave like a breaking change even though they read like an addition.
+Flag only what [breaking-changes.md](../references/breaking-changes.md) defines as breaking; additions are safe.
 
 ---
 
@@ -443,16 +434,9 @@ Task         | Depends on  | Blocks | HITL
 
 ### Breaking Change Safety
 
-Before finalizing the task list, check each task for renames, removals, or constraint additions flagged in Step 2. For each one, the task must do one of:
+Before finalizing the task list, check each task for the breaking changes flagged in Step 2. Each one must follow a safe pattern from [breaking-changes.md](../references/breaking-changes.md): an atomic update, or add → migrate → remove as sequential tasks. For a constraint on a populated table, the constraint task depends on the backfill task, whose acceptance criteria require the live-data check, and only after that backfill has actually run and verified zero gaps, not just merged.
 
-1. **Atomic update** — include all consumer updates in the same task. One PR removes the old thing and updates every caller.
-2. **Add → migrate → remove** — split into three sequential tasks: (a) add the new thing alongside the old, (b) migrate all consumers to the new, (c) remove the old.
-
-A task that drops or renames something while a later task updates the consumers is not safe to deploy independently — that gap is a broken intermediate state in production.
-
-**Same pattern for new constraints on existing tables.** A task that adds a `NOT NULL`, foreign key, or unique constraint to a column on a table with existing rows must split into sequential tasks the same way: (a) add the column/relation nullable, (b) backfill existing rows (with a task depending on (a), acceptance criteria requiring the live-data check above), (c) a later task adds the constraint — and only once (b)'s backfill has actually run and verified zero gaps, not just once its code has merged. A task that adds the constraint in the same migration as the backfill, or before the backfill task, risks failing on (or silently corrupting) existing rows.
-
-If a task has no renames, removals, or constraint additions, mark it: `Safe to deploy standalone: yes`.
+If a task has no breaking change, mark it: `Safe to deploy standalone: yes`.
 
 **Dependency status gates (`@released` / `@deployed`).** By default a dependency edge is satisfied once the upstream task is merged (or `pr_open` for a same-branch bundle-mate). When a task needs the upstream work to be live — released or deployed — before it can start (for example a consumer in another repo that needs a published version of a producer's change), suffix that edge in `dependencies`: `{ID}@released` or `{ID}@deployed`. A flagged edge is gated on the dependency's `releasedAt` / `deployedAt` timestamp (status closed); `merged` with no timestamp does not satisfy it, and a `deployed` task that kept its `releasedAt` satisfies both gates. See [task-store.md](../../../docs/task-store.md#per-edge-status-gates) for the exact semantics.
 
