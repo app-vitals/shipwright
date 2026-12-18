@@ -82,9 +82,11 @@ async function addTaskIdColumn(prisma: PrismaClient): Promise<void> {
 }
 
 /**
- * Restore the post-migration shape regardless of how the test body exited —
- * this suite shares TEST_DB with every other task-store integration file, so
- * a leftover column would break the Prisma client's `SELECT *` for siblings.
+ * Restore the current schema shape regardless of how the test body exited —
+ * this suite shares TEST_DB with every other task-store integration file.
+ * The 2026-09 migration dropped the column and 20261218120000 re-added it
+ * (nullable, no index), so the column must exist again afterwards or the
+ * Prisma client's `SELECT *` breaks for siblings.
  */
 async function dropTaskIdColumn(prisma: PrismaClient): Promise<void> {
   await prisma.$executeRawUnsafe(
@@ -92,6 +94,9 @@ async function dropTaskIdColumn(prisma: PrismaClient): Promise<void> {
   );
   await prisma.$executeRawUnsafe(
     'ALTER TABLE "PullRequest" DROP COLUMN IF EXISTS "taskId";',
+  );
+  await prisma.$executeRawUnsafe(
+    'ALTER TABLE "PullRequest" ADD COLUMN "taskId" TEXT;',
   );
 }
 
