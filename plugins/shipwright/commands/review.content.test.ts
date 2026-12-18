@@ -791,6 +791,27 @@ describe("review references — files exist and links resolve", () => {
     expect(ledger).toContain("`siblingsOpened`");
   });
 
+  it("holds sibling-based findings as advisory outside enforce (review-siblings-safe-rollout-2.5)", () => {
+    const spine = norm(readFileSync(REVIEW_MD_PATH, "utf-8"));
+    const step8 = spine.slice(spine.indexOf("**Step 8.**"), spine.indexOf("**Step 9.**"));
+    expect(step8).toContain("HELD");
+    expect(step8).toContain("`report`, `report-private`");
+    expect(step8).toContain("`siblingRepos`");
+    expect(step8).toContain("never shown to patch");
+    expect(step8).toContain("`N findings held for review.`");
+    expect(step8).toContain("no repo names");
+    expect(step8).toContain("In `enforce` they continue as normal findings");
+    expect(step8.indexOf("HELD")).toBeLessThan(step8.indexOf("drop findings below"));
+    const sib = norm(refs["siblings.md"]);
+    expect(sib).toContain("Held sibling-based findings");
+    expect(sib).toContain("`advisory: true`, `posted: false`");
+    expect(sib).toContain("`enforce`:** the same findings are scored and posted");
+    expect(sib).toContain("`siblingsRelied` is still recorded");
+    const ledger = norm(refs["ledger-and-findings.md"]);
+    expect(ledger).toContain("`advisory: true`");
+    expect(norm(refs["multi-reviewer.md"])).toContain("Held outside `enforce`");
+  });
+
   it("multi-reviewer.md keeps the MPS-2.2 duplicate rule and the MPS-2.3 verifier", () => {
     const multi = norm(refs["multi-reviewer.md"]);
     expect(multi).toContain("`abs(a.line - b.line) <= 3`");
