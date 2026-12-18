@@ -38,7 +38,56 @@ export const DateRangeQuerySchema = AccountIdQuerySchema.extend({
     }),
 });
 
-export const TrendsQuerySchema = DateRangeQuerySchema.extend({
+/** `org/repo`, as the `repo` filter names a repository. */
+const REPO_PATTERN = /^[^\s/]+\/[^\s/]+$/;
+
+/** Most repos one request's `repo` filter may name; more is a 400. */
+export const MAX_REPO_FILTER = 20;
+
+/**
+ * The repeatable `repo` filter (`?repo=a/x&repo=b/y`). A single occurrence
+ * parses to a string, several to an array; use `repoFilterOf` to normalise.
+ */
+export const RepoFilterQuerySchema = z.object({
+  repo: z
+    .union([
+      z.string().regex(REPO_PATTERN, "Must be org/repo"),
+      z
+        .array(z.string().regex(REPO_PATTERN, "Must be org/repo"))
+        .min(1)
+        .max(MAX_REPO_FILTER),
+    ])
+    .optional()
+    .openapi({
+      description:
+        "Restrict to these repos (org/repo). Repeat to name several (at most 20): ?repo=a/x&repo=b/y. Absent means every repo. The applied filter is echoed in meta.filters.repo.",
+      example: "app-vitals/shipwright",
+    }),
+});
+
+/** The date range plus the repeatable repo filter, for routes whose records carry a repo. */
+export const RepoDateRangeQuerySchema = DateRangeQuerySchema.extend(
+  RepoFilterQuerySchema.shape,
+);
+
+/** The repo filter as a de-duplicated list; undefined when none was given. */
+export function repoFilterOf(
+  repo: string | string[] | undefined,
+): string[] | undefined {
+  if (repo === undefined) return undefined;
+  return [...new Set(Array.isArray(repo) ? repo : [repo])];
+}
+
+/** `meta.filters` for a request that carried a repo filter. */
+export const AppliedFiltersSchema = z
+  .object({ repo: z.array(z.string()) })
+  .optional()
+  .openapi({
+    description:
+      "Filters applied to this response; present only when the request carried a filter.",
+  });
+
+export const TrendsQuerySchema = RepoDateRangeQuerySchema.extend({
   groupBy: z.enum(["day", "week", "hour"]).optional().openapi({
     description: "Time-series grouping granularity",
     example: "day",
@@ -160,7 +209,7 @@ export const FeaturesResultSchema = z
 
 // ─── Merged-PRs-by-repo schemas (POM-2.1) ────────────────────────────────────
 
-export const MergedPrsQuerySchema = DateRangeQuerySchema.extend({
+export const MergedPrsQuerySchema = RepoDateRangeQuerySchema.extend({
   groupBy: z.enum(["day", "week"]).openapi({
     description: "Time bucket granularity — required, no default",
     example: "week",
@@ -509,6 +558,7 @@ export const PrOutcomesResultSchema = z
         "Each series aggregates every PR in the window between a context fingerprint's first and last seen — a time-window correlation, not per-PR attribution to that fingerprint.",
     }),
     series: z.array(PrOutcomesSeriesSchema),
+    meta: z.object({ filters: AppliedFiltersSchema }).optional(),
   })
   .openapi("PrOutcomesResult");
 
@@ -623,6 +673,7 @@ export const StageResultSchema = z
     }),
     meta: z.object({
       generatedAt: z.string().openapi({ example: "2026-11-18T12:00:00.000Z" }),
+      filters: AppliedFiltersSchema,
     }),
   })
   .openapi("StageResult");
@@ -686,6 +737,7 @@ export const PerfectPrResultSchema = z
     }),
     meta: z.object({
       generatedAt: z.string().openapi({ example: "2026-11-18T12:00:00.000Z" }),
+      filters: AppliedFiltersSchema,
     }),
   })
   .openapi("PerfectPrResult");
@@ -750,6 +802,7 @@ export const SiblingUsefulnessResultSchema = z
     total: z.object(SiblingFiguresShape).openapi("SiblingUsefulnessTotal"),
     meta: z.object({
       generatedAt: z.string().openapi({ example: "2026-11-18T12:00:00.000Z" }),
+      filters: AppliedFiltersSchema,
     }),
   })
   .openapi("SiblingUsefulnessResult");
@@ -828,6 +881,7 @@ export const BackToThePlanResultSchema = z
     plans: z.array(PlanRowSchema),
     meta: z.object({
       generatedAt: z.string().openapi({ example: "2026-11-18T12:00:00.000Z" }),
+      filters: AppliedFiltersSchema,
       accountId: z.string().nullable(),
     }),
   })
@@ -843,6 +897,7 @@ const MetaSchema = z
     }),
     generatedAt: z.string().openapi({ example: "2026-04-03T12:00:00.000Z" }),
     queryTimeMs: z.number().openapi({ example: 42 }),
+    filters: AppliedFiltersSchema,
     accountId: z.string().nullable().optional().openapi({
       description:
         "Account the request was scoped to; null for the caller's full set. Omitted on public routes.",

@@ -15,6 +15,7 @@ import {
   inWindow,
   type PrRecord,
   prAnchor,
+  type RepoScope,
   type TaskRecord,
   taskAnchor,
 } from "../lib/task-store-client.ts";
@@ -65,11 +66,22 @@ export interface ReadFilter {
 export interface WindowedRead {
   resource: "tasks" | "prs";
   window: { from: string; to: string };
-  /** Repo scope; null means every repo the token can see. */
-  repo: string | null;
+  /** Repo scope (one repo or several); null means every repo the token can see. */
+  repo: RepoScope | null;
   filter: ReadFilter;
   /** Account scope; null/undefined means all accounts. */
   account?: string | null;
+}
+
+/**
+ * Cache-key form of a repo scope: null for none, the repo itself for one, the
+ * sorted list joined by NUL for several (never equal to an `org/repo`).
+ */
+export function repoKey(repo: RepoScope | null | undefined): string | null {
+  if (repo === null || repo === undefined) return null;
+  if (typeof repo === "string") return repo;
+  if (repo.length === 1) return repo[0] ?? null;
+  return `\0${[...repo].sort().join("\0")}`;
 }
 
 function sortedFilter(filter: ReadFilter): ReadFilter {
@@ -87,7 +99,7 @@ export function windowedReadKey(r: WindowedRead): string {
     kind: r.resource,
     from: r.window.from,
     to: r.window.to,
-    scope: r.repo,
+    scope: repoKey(r.repo),
     account: r.account || undefined,
     filter: sortedFilter(r.filter),
   });
@@ -105,7 +117,7 @@ export function isSupersetRead(
   requested: WindowedRead,
 ): boolean {
   if (cached.resource !== requested.resource) return false;
-  if (cached.repo !== requested.repo) return false;
+  if (repoKey(cached.repo) !== repoKey(requested.repo)) return false;
   if ((cached.account || null) !== (requested.account || null)) return false;
   if (cached.window.from !== requested.window.from) return false;
   if (Date.parse(cached.window.to) < Date.parse(requested.window.to)) {

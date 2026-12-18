@@ -66,6 +66,12 @@ export type MetricQuery = MetricQueryKind & {
    * omitted to keep the provider's own scope (public surface).
    */
   account?: string | null;
+  /**
+   * Repos the read is narrowed to (the repeatable `repo` filter). Omitted
+   * means every repo the provider serves; on a repo-scoped provider it can
+   * only narrow that scope.
+   */
+  repos?: readonly string[];
 };
 
 type MetricQueryKind =
@@ -324,6 +330,7 @@ export interface MetricsProvider {
   perfectPr?(
     range: QueryDateRange,
     account?: string | null,
+    repos?: readonly string[],
   ): Promise<PerfectPrMetrics>;
   /**
    * Stage-by-stage numbers (Quality tab) from the existing task-store lists.
@@ -333,6 +340,7 @@ export interface MetricsProvider {
   stages?(
     range: QueryDateRange,
     account?: string | null,
+    repos?: readonly string[],
   ): Promise<StageMetrics>;
   /**
    * Back-to-the-plan figures over `range` (metrics-quality-tab-5.10).
@@ -341,6 +349,7 @@ export interface MetricsProvider {
   backToThePlan?(
     range: QueryDateRange,
     account?: string | null,
+    repos?: readonly string[],
   ): Promise<BackToThePlan>;
   /**
    * Rows behind one export group over `range`, read fresh (never from the read
@@ -377,6 +386,7 @@ export interface MetricsProvider {
   reviewPassSummary?(
     range: QueryDateRange,
     account?: string | null,
+    repos?: readonly string[],
   ): Promise<ReviewPassSummaryRecord>;
   /**
    * Sibling usefulness per repo over `range`: reviews with siblings offered or
@@ -388,6 +398,7 @@ export interface MetricsProvider {
   siblingUsefulness?(
     range: QueryDateRange,
     account?: string | null,
+    repos?: readonly string[],
   ): Promise<SiblingUsefulnessMetrics>;
   /**
    * Adherence summary (metrics-quality-tab 5.8), the admin service's
