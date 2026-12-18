@@ -61,7 +61,12 @@ import type { FieldsProjection } from "./lib/fields-projection.ts";
 import { buildRepoOrgWhere } from "./lib/repo-org-filter.ts";
 import { isJsonObject, mergePatch } from "./merge-patch.ts";
 import type { OriginKind } from "./origin-kinds.ts";
-import { type PrincipalLookup, resolveOwnerFilter } from "./owner-sync.ts";
+import {
+  type OwnerLookupStatus,
+  type PrincipalLookup,
+  resolveOwnerFilter,
+  resolveOwnerFilterWithStatus,
+} from "./owner-sync.ts";
 import { DEFAULT_PRIORITY } from "./priority.ts";
 import {
   type PrKey,
@@ -619,6 +624,8 @@ export interface TaskListResult {
   limit: number;
   /** Cursor for the next page; null on the last page. TaskService always sets it; test doubles may omit (route coerces to null). */
   nextCursor?: string | null;
+  /** Set only when an `owner` filter was sent: whether it resolved to a principal. */
+  ownerLookup?: OwnerLookupStatus;
 }
 
 /** Result from TaskService.getEvents. */
@@ -753,7 +760,11 @@ export class TaskService implements TaskServiceLike {
   // ─── Reads ─────────────────────────────────────────────────────────────────
 
   async list(rawFilters: TaskListFilters = {}): Promise<TaskListResult> {
-    const filters = await resolveOwnerFilter(rawFilters, this.lookupPrincipal);
+    const { filters, ownerLookup } = await resolveOwnerFilterWithStatus(
+      rawFilters,
+      this.lookupPrincipal,
+    );
+    const ownerStatus = ownerLookup !== undefined ? { ownerLookup } : {};
     const where: Prisma.TaskWhereInput = {};
     if (filters.status) {
       // status takes precedence over state when both are provided
@@ -965,6 +976,7 @@ export class TaskService implements TaskServiceLike {
         total,
         limit,
         nextCursor,
+        ...ownerStatus,
       };
     }
 
@@ -985,7 +997,7 @@ export class TaskService implements TaskServiceLike {
       blockedBy: computeBlockedBy(t, sameAccount(allTasks, t.accountId)),
     }));
 
-    return { tasks, total, limit, nextCursor };
+    return { tasks, total, limit, nextCursor, ...ownerStatus };
   }
 
   /**

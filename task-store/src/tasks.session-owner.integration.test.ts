@@ -17,6 +17,7 @@ import { DocumentService } from "./document-service.ts";
 import type { PrincipalLookup } from "./owner-sync.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import type { SessionOwner } from "./session-owner.ts";
+import { SessionService } from "./session-service.ts";
 import { TaskService } from "./task-service.ts";
 
 /** Reads fill owner fields from the session; the declared row types lack them. */
@@ -133,6 +134,25 @@ describeOrSkip("session-derived task owners (integration)", () => {
       (await service.list({ owner: "b@example.com", accountId: "acct-a" }))
         .total,
     ).toBe(0);
+  });
+
+  it("reports ownerLookup ok / unavailable only when an owner filter is sent", async () => {
+    await seed();
+    expect((await service.list({ owner: "a@example.com" })).ownerLookup).toBe(
+      "ok",
+    );
+    const missing = await service.list({ owner: "nobody@example.com" });
+    expect(missing.ownerLookup).toBe("unavailable");
+    expect(missing.total).toBe(0);
+    const noLookup = new TaskService(prisma);
+    expect((await noLookup.list({ owner: "a@example.com" })).ownerLookup).toBe(
+      "unavailable",
+    );
+    const plain = await service.list({});
+    expect(plain).not.toHaveProperty("ownerLookup");
+    expect(await service.list({ ownerId: "mem_a" })).not.toHaveProperty(
+      "ownerLookup",
+    );
   });
 
   it("responses carry the session owner; sessionless and unowned rows are null", async () => {
@@ -297,5 +317,51 @@ describeOrSkip("session-derived task owners (integration)", () => {
       ADMIN,
     );
     expect(owned(patched)?.ownerId).toBe("mem_p");
+  });
+});
+
+describeOrSkip("session list ownerLookup (integration)", () => {
+  let prisma: PrismaClient;
+
+  beforeEach(async () => {
+    prisma = createPrismaClient(TEST_DB as string);
+    await prisma.taskEvent.deleteMany();
+    await prisma.task.deleteMany();
+    await prisma.session.deleteMany();
+    await prisma.session.create({
+      data: {
+        slug: "mine",
+        accountId: "default",
+        ownerId: "mem_a",
+        ownerType: "user",
+      },
+    });
+  });
+
+  afterEach(async () => {
+    await prisma.session.deleteMany();
+    await prisma.$disconnect();
+  });
+
+  it("reports ok / unavailable only when an owner filter is sent", async () => {
+    const svc = new SessionService(prisma, undefined, undefined, lookup);
+    const ok = await svc.list({ owner: "a@example.com", state: "all" });
+    expect(ok.ownerLookup).toBe("ok");
+    expect(ok.sessions.map((s) => s.slug)).toEqual(["mine"]);
+
+    const missing = await svc.list({
+      owner: "nobody@example.com",
+      state: "all",
+    });
+    expect(missing.ownerLookup).toBe("unavailable");
+    expect(missing.sessions).toEqual([]);
+
+    const noLookup = new SessionService(prisma);
+    expect(
+      (await noLookup.list({ owner: "a@example.com", state: "all" }))
+        .ownerLookup,
+    ).toBe("unavailable");
+
+    expect(await svc.list({ state: "all" })).not.toHaveProperty("ownerLookup");
   });
 });

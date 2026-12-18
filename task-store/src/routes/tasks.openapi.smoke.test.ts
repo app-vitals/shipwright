@@ -98,6 +98,7 @@ function fakeTaskService(
   opts: {
     tasks?: Task[];
     onList?: (filters: unknown) => void;
+    ownerLookup?: "ok" | "unavailable";
     onBulk?: (tasks: unknown) => void;
     onUpdate?: (id: string, data: unknown) => void;
     onCreate?: (data: unknown) => void;
@@ -119,6 +120,7 @@ function fakeTaskService(
         tasks: tasks.map(withBlockedBy),
         total: tasks.length,
         limit: 50,
+        ...(opts.ownerLookup ? { ownerLookup: opts.ownerLookup } : {}),
       };
     },
     async listReady() {
@@ -284,6 +286,24 @@ describe("createTasksRoutes — OpenAPIHono migration (TSM-1.2)", () => {
 
     const res = await parent.request("/nonexistent");
     expect(res.status).toBe(404);
+  });
+
+  it("GET /?owner= surfaces ownerLookup from the service in the response", async () => {
+    for (const status of ["ok", "unavailable"] as const) {
+      const app = createTasksRoutes(fakeTaskService({ ownerLookup: status }));
+      const res = await makeAdminParent(app).request("/?owner=a@example.com");
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { ownerLookup?: string }).ownerLookup).toBe(
+        status,
+      );
+    }
+  });
+
+  it("GET / without owner omits ownerLookup from the response", async () => {
+    const app = createTasksRoutes(fakeTaskService());
+    const res = await makeAdminParent(app).request("/");
+    expect(res.status).toBe(200);
+    expect(await res.json()).not.toHaveProperty("ownerLookup");
   });
 
   it("GET /?sort=desc passes sort: 'desc' through to taskService.list()", async () => {
