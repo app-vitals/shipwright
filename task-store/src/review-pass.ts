@@ -16,6 +16,12 @@ export const MAX_REVIEW_PASS_FINDINGS = 500;
 /** Cap on one finding's original (pre-rewrite) text, in characters. */
 export const MAX_ORIGINAL_TEXT_LENGTH = 10000;
 
+/** Bounds on the sibling-usage fields (review-siblings-safe-rollout-1.2). */
+export const MAX_SIBLING_REPOS = 50;
+export const MAX_SIBLING_REPO_LENGTH = 200;
+export const MAX_SIBLING_TEXT_LENGTH = 500;
+export const MAX_SCAN_DURATION_MS = 3_600_000;
+
 export const REVIEW_VERDICTS = [
   "APPROVE",
   "COMMENT",
@@ -43,6 +49,8 @@ export interface ReviewerOutcomeInput {
   survivedCount: number;
   /** Of those, findings posted after the confidence floor and cap. */
   postedCount: number;
+  /** Sibling repos this reviewer opened; omitted = none recorded. */
+  siblingsOpened?: string[];
 }
 
 /** One merged finding in a pass, naming every reviewer that raised it. */
@@ -60,6 +68,10 @@ export interface ReviewFindingInput {
   originalText?: string | null;
   /** GitHub id of the posted comment, when posted. */
   commentId?: string | null;
+  /** True when the finding is advisory; omitted = false. */
+  advisory?: boolean;
+  /** Sibling repos the finding relied on; omitted = none. */
+  siblingsRelied?: string[];
 }
 
 export interface ReviewPassKeyInput {
@@ -71,6 +83,14 @@ export interface ReviewPassInput extends ReviewPassKeyInput {
   verdict: ReviewVerdict;
   /** Findings after merge and verification. */
   totalFindings: number;
+  /** Sibling mode for the pass; stored on every outcome row. */
+  siblingMode?: string | null;
+  /** Sibling repos offered to the reviewers. */
+  siblingsOffered?: string[];
+  /** Private-detail scan status, its reason and duration. */
+  privateScanStatus?: string | null;
+  privateScanReason?: string | null;
+  privateScanDurationMs?: number | null;
   outcomes: ReviewerOutcomeInput[];
   findings: ReviewFindingInput[];
 }

@@ -29,6 +29,11 @@ export interface ReviewPass {
   verdict: string;
   totalFindings: number;
   githubReviewId: string | null;
+  siblingMode: string | null;
+  siblingsOffered: string[];
+  privateScanStatus: string | null;
+  privateScanReason: string | null;
+  privateScanMs: number | null;
   createdAt: Date;
   outcomes: ReviewerOutcome[];
   findings: ReviewFinding[];
@@ -79,6 +84,11 @@ function groupPasses(
         verdict: o.verdict,
         totalFindings: o.totalFindings,
         githubReviewId: o.githubReviewId,
+        siblingMode: o.siblingMode,
+        siblingsOffered: o.siblingsOffered,
+        privateScanStatus: o.privateScanStatus,
+        privateScanReason: o.privateScanReason,
+        privateScanMs: o.privateScanMs,
         createdAt: o.createdAt,
         outcomes: [],
         findings: [],
@@ -140,6 +150,12 @@ export class ReviewPassService implements ReviewPassServiceLike {
           postedCount: o.postedCount,
           verdict: input.verdict,
           totalFindings: input.totalFindings,
+          siblingMode: input.siblingMode ?? null,
+          siblingsOffered: input.siblingsOffered ?? [],
+          privateScanStatus: input.privateScanStatus ?? null,
+          privateScanReason: input.privateScanReason ?? null,
+          privateScanMs: input.privateScanDurationMs ?? null,
+          siblingsOpened: o.siblingsOpened ?? [],
         })),
       });
       if (input.findings.length > 0) {
@@ -155,6 +171,8 @@ export class ReviewPassService implements ReviewPassServiceLike {
             title: f.title,
             originalText: f.originalText ?? null,
             commentId: f.commentId ?? null,
+            advisory: f.advisory ?? false,
+            siblingsRelied: f.siblingsRelied ?? [],
           })),
         });
       }

@@ -47,6 +47,16 @@ const ORIGINAL_TEXT_MIGRATION_SQL_PATH = join(
   "migration.sql",
 );
 
+/** Later additive migration on both review-pass tables (review-siblings-safe-rollout-1.2). */
+const SIBLING_USAGE_MIGRATION_SQL_PATH = join(
+  import.meta.dir,
+  "..",
+  "prisma",
+  "migrations",
+  "20261218000000_add_review_sibling_usage",
+  "migration.sql",
+);
+
 const PREFIX = "rptm-";
 
 function statementsOf(path: string): string[] {
@@ -68,6 +78,7 @@ async function runMigration(prisma: PrismaClient): Promise<void> {
     ...statementsOf(MIGRATION_SQL_PATH),
     ...statementsOf(COLUMN_MIGRATION_SQL_PATH),
     ...statementsOf(ORIGINAL_TEXT_MIGRATION_SQL_PATH),
+    ...statementsOf(SIBLING_USAGE_MIGRATION_SQL_PATH),
   ]) {
     await prisma.$executeRawUnsafe(statement);
   }
@@ -246,6 +257,99 @@ describeOrSkip(
           returnedCount: 2,
           verdict: "COMMENT",
         });
+      });
+    });
+
+    describe("sibling usage columns (review-siblings-safe-rollout-1.2)", () => {
+      const OUTCOME_COLUMNS = [
+        "siblingMode",
+        "siblingsOffered",
+        "privateScanStatus",
+        "privateScanReason",
+        "privateScanMs",
+        "siblingsOpened",
+      ];
+      const FINDING_COLUMNS = ["advisory", "siblingsRelied"];
+
+      async function columnsOf(table: string): Promise<string[]> {
+        const rows = await prisma.$queryRawUnsafe<
+          Array<{ column_name: string }>
+        >(
+          `SELECT column_name FROM information_schema.columns
+           WHERE table_schema = current_schema() AND table_name = '${table}';`,
+        );
+        return rows.map((r) => r.column_name);
+      }
+
+      it("existing rows read back with empty lists, advisory false and null for the rest", async () => {
+        await seedPr(prisma);
+        await runMigration(prisma);
+        for (const column of OUTCOME_COLUMNS) {
+          await prisma.$executeRawUnsafe(
+            `ALTER TABLE "ReviewerOutcome" DROP COLUMN IF EXISTS "${column}";`,
+          );
+        }
+        for (const column of FINDING_COLUMNS) {
+          await prisma.$executeRawUnsafe(
+            `ALTER TABLE "ReviewFinding" DROP COLUMN IF EXISTS "${column}";`,
+          );
+        }
+        await prisma.$executeRawUnsafe(
+          `INSERT INTO "ReviewerOutcome" ("id","accountId","prRecordId","repo","passKey","commitSha","reviewerType","returnedCount","survivedCount","postedCount","verdict","totalFindings")
+           VALUES ('${PREFIX}o','acct-rptm','${PREFIX}pr','org/repo','commit:abc','abc','a:one',2,1,1,'COMMENT',1);`,
+        );
+        await prisma.$executeRawUnsafe(
+          `INSERT INTO "ReviewFinding" ("id","accountId","prRecordId","repo","passKey","commitSha","position","reviewers","verification","posted","title")
+           VALUES ('${PREFIX}rf','acct-rptm','${PREFIX}pr','org/repo','commit:abc','abc',0,ARRAY['a:one'],'unverified',true,'Something');`,
+        );
+        const outcomeBefore = await columnsOf("ReviewerOutcome");
+        const findingBefore = await columnsOf("ReviewFinding");
+        for (const column of OUTCOME_COLUMNS) {
+          expect(outcomeBefore).not.toContain(column);
+        }
+        for (const column of FINDING_COLUMNS) {
+          expect(findingBefore).not.toContain(column);
+        }
+
+        for (const statement of statementsOf(
+          SIBLING_USAGE_MIGRATION_SQL_PATH,
+        )) {
+          await prisma.$executeRawUnsafe(statement);
+        }
+
+        // Read raw column values: Prisma reads a NULL list back as [], which
+        // would hide a dropped DEFAULT ARRAY[]::TEXT[].
+        const [outcome] = await prisma.$queryRawUnsafe<
+          Array<Record<string, unknown>>
+        >(`SELECT * FROM "ReviewerOutcome" WHERE "id" = '${PREFIX}o';`);
+        expect(outcome).toMatchObject({
+          siblingsOffered: [],
+          siblingsOpened: [],
+          siblingMode: null,
+          privateScanStatus: null,
+          privateScanReason: null,
+          privateScanMs: null,
+          passKey: "commit:abc",
+          returnedCount: 2,
+          verdict: "COMMENT",
+        });
+
+        const [finding] = await prisma.$queryRawUnsafe<
+          Array<Record<string, unknown>>
+        >(`SELECT * FROM "ReviewFinding" WHERE "id" = '${PREFIX}rf';`);
+        expect(finding).toMatchObject({
+          advisory: false,
+          siblingsRelied: [],
+          reviewers: ["a:one"],
+          posted: true,
+          title: "Something",
+        });
+
+        // The typed client reads the old rows too.
+        const typed = await prisma.reviewerOutcome.findUniqueOrThrow({
+          where: { id: `${PREFIX}o` },
+        });
+        expect(typed.siblingsOffered).toEqual([]);
       });
     });
   },

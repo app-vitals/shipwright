@@ -219,6 +219,98 @@ describeOrSkip("ReviewPassService (integration)", () => {
     ]);
   });
 
+  it("stores sibling usage: pass fields on every outcome row, reviewer and finding fields", async () => {
+    const base = multiReviewerPass();
+    const { pass } = await service.record(prId, {
+      ...base,
+      siblingMode: "available",
+      siblingsOffered: ["org/sib-a", "org/sib-b"],
+      privateScanStatus: "clean",
+      privateScanReason: "no private names found",
+      privateScanDurationMs: 840,
+      outcomes: base.outcomes.map((o) =>
+        o.reviewerType === CODE ? { ...o, siblingsOpened: ["org/sib-a"] } : o,
+      ),
+      findings: base.findings.map((f, i) =>
+        i === 0 ? { ...f, advisory: true, siblingsRelied: ["org/sib-a"] } : f,
+      ),
+    });
+    const rows = await prisma.reviewerOutcome.findMany({
+      where: { prRecordId: prId },
+    });
+    for (const r of rows) {
+      expect(r.siblingMode).toBe("available");
+      expect(r.siblingsOffered).toEqual(["org/sib-a", "org/sib-b"]);
+      expect(r.privateScanStatus).toBe("clean");
+      expect(r.privateScanReason).toBe("no private names found");
+      expect(r.privateScanMs).toBe(840);
+    }
+    expect(
+      Object.fromEntries(rows.map((r) => [r.reviewerType, r.siblingsOpened])),
+    ).toEqual({ [CODE]: ["org/sib-a"], [SECURITY]: [], [TESTS]: [] });
+    expect(pass.siblingMode).toBe("available");
+    expect(pass.siblingsOffered).toEqual(["org/sib-a", "org/sib-b"]);
+    expect(pass.privateScanMs).toBe(840);
+    const [listed] = await service.list(prId);
+    expect(listed?.findings.map((f) => [f.advisory, f.siblingsRelied])).toEqual(
+      [
+        [true, ["org/sib-a"]],
+        [false, []],
+        [false, []],
+      ],
+    );
+    expect(listed?.privateScanStatus).toBe("clean");
+  });
+
+  it("an old payload without the sibling fields reads back null, empty and not advisory", async () => {
+    const { pass } = await service.record(prId, multiReviewerPass());
+    expect(pass.siblingMode).toBeNull();
+    expect(pass.siblingsOffered).toEqual([]);
+    expect(pass.privateScanStatus).toBeNull();
+    expect(pass.privateScanReason).toBeNull();
+    expect(pass.privateScanMs).toBeNull();
+    for (const o of pass.outcomes) expect(o.siblingsOpened).toEqual([]);
+    for (const f of pass.findings) {
+      expect(f.advisory).toBe(false);
+      expect(f.siblingsRelied).toEqual([]);
+    }
+  });
+
+  it("re-sending a pass replaces the sibling fields with the new values", async () => {
+    const base = multiReviewerPass();
+    await service.record(prId, {
+      ...base,
+      siblingMode: "available",
+      siblingsOffered: ["org/sib-a"],
+      privateScanStatus: "failed",
+      privateScanReason: "timeout",
+      privateScanDurationMs: 60000,
+      findings: base.findings.map((f) => ({
+        ...f,
+        advisory: true,
+        siblingsRelied: ["org/sib-a"],
+      })),
+    });
+    const { pass, created } = await service.record(prId, {
+      ...base,
+      siblingMode: "off",
+      privateScanStatus: "clean",
+    });
+    expect(created).toBe(false);
+    expect(pass.siblingMode).toBe("off");
+    expect(pass.siblingsOffered).toEqual([]);
+    expect(pass.privateScanStatus).toBe("clean");
+    expect(pass.privateScanReason).toBeNull();
+    expect(pass.privateScanMs).toBeNull();
+    expect(
+      await prisma.reviewerOutcome.count({ where: { prRecordId: prId } }),
+    ).toBe(3);
+    expect(pass.findings.every((f) => !f.advisory)).toBe(true);
+    expect(pass.findings.every((f) => f.siblingsRelied.length === 0)).toBe(
+      true,
+    );
+  });
+
   it("stores a finding raised by two reviewers as one row naming both", async () => {
     await service.record(prId, multiReviewerPass());
     const shared = await prisma.reviewFinding.findMany({

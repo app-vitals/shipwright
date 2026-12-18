@@ -133,6 +133,8 @@ const PER_PR_NAMES = [
   "pr_review_7.json",
   "pr_review_7.disclosure.json",
   "pr_review_7.disclosure.0123456789abcdef0123456789abcdef01234567.json",
+  "pr_review_7.disclosure.err",
+  "pr_review_7.disclosure.0123456789abcdef0123456789abcdef01234567.err",
   "pr_7_reviewer_code-reviewer.json",
   "pr_7_reviewer_acme_security.reviewer.json",
   "pr_7_verifier.json",

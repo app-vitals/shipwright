@@ -7,7 +7,7 @@
 //
 // CLI (JSON arg or stdin); always prints a result and exits 0:
 //   bun run plugins/shipwright/scripts/check-review-disclosure.ts '{"review":{"body":"Verdict: COMMENT","comments":[]},"repo":"org/repo","workspaceRoot":"/w","diff":"..."}'
-// Result: {status: "unchanged"|"rewritten"|"fallback"|"error", review, rewritten: [{kind, path?, line?, original}]}
+// Result: {status: "unchanged"|"rewritten"|"fallback"|"error", reason: "none"|"hit"|"timeout"|"error", durationMs, review, rewritten: [{kind, path?, line?, original}]}
 // `rewritten[].original` is private: keep it in the local review file and the
 // review pass record only, never in the posted JSON.
 //
@@ -53,11 +53,17 @@ export type Rewritten = {
   line?: number | null;
   original: string;
 };
+/** Why the check ended as it did: nothing found, a hit, the deadline, or a failure. */
+export type DisclosureReason = "none" | "hit" | "timeout" | "error";
 export type DisclosureResult = {
   status: "unchanged" | "rewritten" | "fallback" | "error";
   review: ReviewJson;
   rewritten: Rewritten[];
+  reason: DisclosureReason;
+  /** Elapsed wall time of the whole check in ms. */
+  durationMs: number;
 };
+type Outcome = Omit<DisclosureResult, "reason" | "durationMs">;
 export type DisclosureInput = {
   review: ReviewJson;
   /** "org/repo" of the pull request. */
@@ -75,7 +81,7 @@ export type DisclosureDeps = {
   timeoutMs?: number;
 };
 
-class DeadlineError extends Error {}
+export class DeadlineError extends Error {}
 
 // ─── Text structure ──────────────────────────────────────────────────────────
 
@@ -136,12 +142,16 @@ function remaining(ctx: Ctx): number {
   return ms;
 }
 
+/**
+ * Search the tracked files of a clone with `git grep`, so installed
+ * dependencies, build output and other ignored or untracked files are never read.
+ */
 function grep(
   ctx: Ctx,
   args: string[],
   cwd: string,
 ): { found: boolean; stdout: string } {
-  const r = spawnSync("grep", args, {
+  const r = spawnSync("git", ["grep", ...args], {
     cwd,
     encoding: "utf8",
     timeout: remaining(ctx),
@@ -154,7 +164,7 @@ function grep(
     throw r.error;
   }
   if (r.status === 1) return { found: false, stdout: "" };
-  if (r.status !== 0) throw new Error(`grep failed: ${r.stderr}`);
+  if (r.status !== 0) throw new Error(`git grep failed: ${r.stderr}`);
   return { found: true, stdout: r.stdout };
 }
 
@@ -164,12 +174,8 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function inPrRepo(ctx: Ctx, needle: string, wholeWord: boolean): boolean {
   if (ctx.diff.toLowerCase().includes(needle.toLowerCase())) return true;
   if (!ctx.prDir) return false;
-  const flags = wholeWord ? "-rIFiw" : "-rIFi";
-  return grep(
-    ctx,
-    [flags, "-q", "--exclude-dir=.git", "-e", needle, "--", "."],
-    ctx.prDir,
-  ).found;
+  const flags = wholeWord ? "-IFiw" : "-IFi";
+  return grep(ctx, [flags, "-q", "-e", needle], ctx.prDir).found;
 }
 
 function diffPaths(diff: string): Set<string> {
@@ -236,11 +242,7 @@ function copiedWindows(ctx: Ctx, clone: RepoDir, windows: string[]): string[] {
   try {
     const pats = join(tmp, "pats");
     writeFileSync(pats, `${windows.join("\n")}\n`);
-    const hit = grep(
-      ctx,
-      ["-rIFho", "--exclude-dir=.git", "-f", pats, "--", "."],
-      clone.dir,
-    );
+    const hit = grep(ctx, ["-IFho", "-f", pats], clone.dir);
     if (!hit.found) return [];
     // Every pattern is exactly MIN_COPIED_RUN long, so each -o line is one window.
     const confirmed = [...new Set(hit.stdout.split("\n").filter(Boolean))];
@@ -248,11 +250,7 @@ function copiedWindows(ctx: Ctx, clone: RepoDir, windows: string[]): string[] {
     if (notInDiff.length === 0) return [];
     if (!ctx.prDir) return notInDiff;
     writeFileSync(pats, `${notInDiff.join("\n")}\n`);
-    const inPr = grep(
-      ctx,
-      ["-rIFho", "--exclude-dir=.git", "-f", pats, "--", "."],
-      ctx.prDir,
-    );
+    const inPr = grep(ctx, ["-IFho", "-f", pats], ctx.prDir);
     const inPrSet = new Set(inPr.stdout.split("\n"));
     return notInDiff.filter((w) => !inPrSet.has(w));
   } finally {
@@ -390,7 +388,7 @@ function applyHits(review: ReviewJson, plan: Plan, hits: Set<number>) {
  * Last resort: every finding becomes the fixed text; body = verdict label +
  * fixed text + roster. The verdict line's summary is dropped, not kept.
  */
-export function fallbackReview(review: ReviewJson): DisclosureResult {
+export function fallbackReview(review: ReviewJson): Outcome {
   const rewritten: Rewritten[] = [];
   const lines = review.body.split("\n");
   const flags = protectedLines(review.body);
@@ -415,12 +413,20 @@ export function fallbackReview(review: ReviewJson): DisclosureResult {
   return { status: "fallback", review: out, rewritten };
 }
 
+/** Map how a check ended to its reason. A thrown DeadlineError is a timeout, any other throw an error. */
+export function reasonOf(status: DisclosureResult["status"], err?: unknown): DisclosureReason {
+  if (err instanceof DeadlineError) return "timeout";
+  if (err !== undefined) return "error";
+  if (status === "rewritten" || status === "fallback") return "hit";
+  return status === "error" ? "error" : "none";
+}
+
 // ─── Orchestration ───────────────────────────────────────────────────────────
 
 async function attempt(
   input: DisclosureInput,
   deps: DisclosureDeps,
-): Promise<DisclosureResult> {
+): Promise<Outcome> {
   const { review, repo, workspaceRoot } = input;
   const lookup = deps.lookup ?? ghLookup;
 
@@ -487,15 +493,22 @@ export async function checkReviewDisclosure(
   input: DisclosureInput,
   deps: DisclosureDeps = {},
 ): Promise<DisclosureResult> {
+  const start = Date.now();
   const lookup = memoLookup(deps.lookup ?? ghLookup);
+  let lastErr: unknown = new Error("unknown");
   for (let i = 0; i < 2; i++) {
     try {
-      return await attempt(input, { ...deps, lookup });
-    } catch {
-      // retry once, then fall through to the fallback
+      const out = await attempt(input, { ...deps, lookup });
+      return { ...out, reason: reasonOf(out.status), durationMs: Date.now() - start };
+    } catch (e) {
+      lastErr = e; // retry once, then fall through to the fallback
     }
   }
-  return fallbackReview(input.review);
+  return {
+    ...fallbackReview(input.review),
+    reason: reasonOf("fallback", lastErr) === "hit" ? "error" : reasonOf("fallback", lastErr),
+    durationMs: Date.now() - start,
+  };
 }
 
 // ─── CLI ─────────────────────────────────────────────────────────────────────
@@ -518,8 +531,14 @@ if (import.meta.main) {
     const review = parsed?.review;
     result =
       review && typeof review.body === "string"
-        ? fallbackReview(review)
-        : { status: "error", review: review as ReviewJson, rewritten: [] };
+        ? { ...fallbackReview(review), reason: "error", durationMs: 0 }
+        : {
+            status: "error",
+            review: review as ReviewJson,
+            rewritten: [],
+            reason: "error",
+            durationMs: 0,
+          };
   }
   console.log(JSON.stringify(result));
   process.exit(0);
