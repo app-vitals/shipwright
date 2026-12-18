@@ -1302,7 +1302,8 @@
                     "marketplace",
                     "setting",
                     "phaseMethodology",
-                    "repo"
+                    "repo",
+                    "member"
                   ]
                 },
                 "key": {
@@ -1317,7 +1318,8 @@
                     "marketplace_conflict",
                     "phase_methodology_conflict",
                     "image_deleted",
-                    "services_not_allowed"
+                    "services_not_allowed",
+                    "member_not_addable"
                   ]
                 }
               },
@@ -1365,7 +1367,8 @@
               "marketplace",
               "setting",
               "phaseMethodology",
-              "repo"
+              "repo",
+              "member"
             ]
           },
           "key": {
@@ -6335,7 +6338,8 @@
           "marketplace",
           "setting",
           "phaseMethodology",
-          "repo"
+          "repo",
+          "member"
         ]
       },
       "PutTemplateBody": {
