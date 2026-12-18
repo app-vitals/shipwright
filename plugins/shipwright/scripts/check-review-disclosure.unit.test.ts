@@ -8,6 +8,7 @@ import {
   DeadlineError,
   FIXED_TEXT,
   fallbackReview,
+  holdReview,
   protectedLines,
   reasonOf,
   type ReviewJson,
@@ -342,13 +343,39 @@ describe("checkReviewDisclosure", () => {
     );
     expect(calls).toBe(2);
     expect(res.status).toBe("fallback");
-    expect(res.review.body).toBe(`Verdict: COMMENT\n${FIXED_TEXT}\n${ROSTER}`);
+    expect(res.review.body).toBe(
+      `Verdict: COMMENT\n2 findings replaced.\n${FIXED_TEXT}\n${ROSTER}`,
+    );
     expect(res.review.comments?.map((c) => c.body)).toEqual([
       `${FIXED_TEXT}\n\nReported by: r`,
       FIXED_TEXT,
     ]);
     expect(res.review.comments?.map((c) => c.line)).toEqual([2, 9]);
     expect(res.rewritten).toHaveLength(3);
+  });
+
+  it.each([
+    "enforce",
+    "report",
+    undefined,
+  ] as const)("a scan failure in mode %p keeps only the Verdict label, never the unscanned summary", async (mode) => {
+    const res = await checkReviewDisclosure(
+      {
+        review: review(
+          `Verdict: COMMENT — touches hiddenvault internals\n${SECRET_LINE}\n${ROSTER}`,
+        ),
+        repo: PR,
+        workspaceRoot: root,
+        ...(mode ? { mode } : {}),
+      },
+      { ...deps(), timeoutMs: -1 },
+    );
+    expect(res.status).toBe("fallback");
+    expect(res.reason).toBe("timeout");
+    expect(res.review.body).toBe(
+      `Verdict: COMMENT\n0 findings replaced.\n${FIXED_TEXT}\n${ROSTER}`,
+    );
+    expect(res.review.body).not.toContain("hiddenvault");
   });
 
   it("falls back on timeout", async () => {
@@ -365,18 +392,201 @@ describe("checkReviewDisclosure", () => {
 });
 
 describe("fallbackReview", () => {
-  it("keeps only verdict, fixed text and roster", () => {
+  it("keeps the verdict line, a findings count, the fixed text and the roster", () => {
     const r = fallbackReview(review(`Verdict: APPROVE\nx\n${ROSTER}`));
-    expect(r.review.body).toBe(`Verdict: APPROVE\n${FIXED_TEXT}\n${ROSTER}`);
+    expect(r.review.body).toBe(
+      `Verdict: APPROVE\n0 findings replaced.\n${FIXED_TEXT}\n${ROSTER}`,
+    );
   });
 
-  it("drops the Verdict line's summary, keeping only the label", () => {
-    const r = fallbackReview(
-      review(`Verdict: COMMENT — drifts from acme/secretrepo\nx\n${ROSTER}`),
+  it("keeps only the Verdict label (drops the unscanned summary) and counts the inline findings", () => {
+    const rv = review(`Verdict: COMMENT — two small issues\nx\n${ROSTER}`);
+    rv.comments = [
+      { path: "a.ts", line: 1, body: "one" },
+      { path: "b.ts", line: 2, body: "two" },
+    ];
+    const r = fallbackReview(rv);
+    expect(r.review.body).toBe(
+      `Verdict: COMMENT\n2 findings replaced.\n${FIXED_TEXT}\n${ROSTER}`,
     );
-    expect(r.review.body).toBe(`Verdict: COMMENT\n${FIXED_TEXT}\n${ROSTER}`);
-    expect(r.review.body).not.toContain("secretrepo ");
-    expect(r.review.body).not.toContain("drifts");
+    expect(r.review.body).not.toContain("two small issues");
+  });
+});
+
+describe("holdReview (report-private)", () => {
+  const rv = () => {
+    const r = review(`Verdict: COMMENT — summary\nx\n${ROSTER}`);
+    r.comments = [
+      { path: "a.ts", line: 1, body: "one" },
+      { path: "b.ts", line: 2, body: "two" },
+    ];
+    return r;
+  };
+
+  it("holds every inline finding and cuts the body, with no placeholder text", () => {
+    const r = holdReview(rv());
+    expect(r.status).toBe("held");
+    expect(r.review.comments).toEqual([]);
+    expect(r.held).toEqual([
+      { path: "a.ts", line: 1 },
+      { path: "b.ts", line: 2 },
+      { path: null, line: null },
+    ]);
+    expect(r.review.body).toBe(
+      `Verdict: COMMENT\n3 findings held for review.\n${ROSTER}`,
+    );
+    expect(r.review.body).not.toContain(FIXED_TEXT);
+    expect(r.rewritten.map((x) => x.original)).toEqual([
+      "one",
+      "two",
+      rv().body,
+    ]);
+  });
+
+  it("holds only the eligible findings and still cuts the body", () => {
+    const r = holdReview(rv(), [{ path: "b.ts", line: 2 }]);
+    expect(r.review.comments?.map((c) => c.body)).toEqual(["one"]);
+    expect(r.held).toEqual([
+      { path: "b.ts", line: 2 },
+      { path: null, line: null },
+    ]);
+    expect(r.review.body).toBe(
+      `Verdict: COMMENT\n2 findings held for review.\n${ROSTER}`,
+    );
+  });
+
+  it("adds to Step 8's held sentence on a failure instead of writing a second one", () => {
+    const r = holdReview(
+      review(
+        `Verdict: COMMENT — summary\n1 finding held for review.\nfolded finding\n${ROSTER}`,
+        [{ path: "a.ts", line: 1, body: "one" }],
+      ),
+    );
+    expect(r.review.body).toBe(
+      `Verdict: COMMENT\n3 findings held for review.\n${ROSTER}`,
+    );
+    expect(r.review.body.match(/held for review/g)).toHaveLength(1);
+  });
+
+  it("does not count a body that only carries the label, held sentence and roster", () => {
+    const r = holdReview(
+      review(`Verdict: APPROVE\n2 findings held for review.\n${ROSTER}`, [
+        { path: "a.ts", line: 1, body: "one" },
+      ]),
+    );
+    expect(r.held).toEqual([{ path: "a.ts", line: 1 }]);
+    expect(r.review.body).toBe(
+      `Verdict: APPROVE\n3 findings held for review.\n${ROSTER}`,
+    );
+  });
+
+  it("leaves the body alone when nothing is held", () => {
+    const r = holdReview(rv(), []);
+    expect(r.review.body).toBe(rv().body);
+    expect(r.held).toEqual([]);
+  });
+
+  it("a scan failure in report-private never posts the fixed text", async () => {
+    const res = await checkReviewDisclosure(
+      {
+        review: rv(),
+        repo: PR,
+        workspaceRoot: root,
+        mode: "report-private",
+      },
+      {
+        lookup: {
+          repoVisibility: async () => "PUBLIC",
+          isCrossRepository: async () => false,
+        },
+        findDirs: () => {
+          throw new Error("boom");
+        },
+      },
+    );
+    expect(res.status).toBe("held");
+    expect(res.reason).toBe("error");
+    expect(JSON.stringify(res.review)).not.toContain(FIXED_TEXT);
+    expect(res.review.comments).toEqual([]);
+  });
+
+  it("a scan hit in report-private holds the flagged finding with no fixed text", async () => {
+    const res = await checkReviewDisclosure(
+      {
+        review: review(`Verdict: COMMENT — summary\n${ROSTER}`, [
+          { path: "src/own.ts", line: 1, body: `Looks like \`${SECRET_LINE}\`` },
+          { path: "src/own.ts", line: 2, body: "Rename this variable." },
+        ]),
+        repo: PR,
+        workspaceRoot: root,
+        diff: "",
+        mode: "report-private",
+      },
+      deps(),
+    );
+    expect(res.status).toBe("held");
+    expect(res.reason).toBe("hit");
+    expect(res.held).toEqual([{ path: "src/own.ts", line: 1 }]);
+    expect(res.review.comments?.map((c) => c.body)).toEqual([
+      "Rename this variable.",
+    ]);
+    expect(JSON.stringify(res.review)).not.toContain(FIXED_TEXT);
+    expect(JSON.stringify(res.review)).not.toContain(SECRET_LINE);
+    expect(res.review.body).toBe(
+      `Verdict: COMMENT — summary\n1 finding held for review.\n${ROSTER}`,
+    );
+    expect(res.rewritten).toEqual([
+      {
+        kind: "comment",
+        path: "src/own.ts",
+        line: 1,
+        original: `Looks like \`${SECRET_LINE}\``,
+      },
+    ]);
+  });
+
+  it("a scan hit in report-private drops a flagged body sentence and holds it", async () => {
+    const res = await checkReviewDisclosure(
+      {
+        review: review(
+          `Verdict: COMMENT — summary\nFirst is fine. Uses lib/hidden/engine.ts oddly.\n${ROSTER}`,
+        ),
+        repo: PR,
+        workspaceRoot: root,
+        diff: "",
+        mode: "report-private",
+      },
+      deps(),
+    );
+    expect(res.status).toBe("held");
+    expect(res.reason).toBe("hit");
+    expect(res.review.body).not.toContain("lib/hidden/engine.ts");
+    expect(res.review.body).toContain("First is fine.");
+    expect(JSON.stringify(res.review)).not.toContain(FIXED_TEXT);
+    expect(res.held).toEqual([{ path: null, line: null }]);
+    expect(res.rewritten).toEqual([
+      { kind: "body", original: "Uses lib/hidden/engine.ts oddly." },
+    ]);
+  });
+
+  it("a scan hit adds to Step 8's held sentence", async () => {
+    const res = await checkReviewDisclosure(
+      {
+        review: review(
+          `Verdict: COMMENT — summary\n2 findings held for review.\n${ROSTER}`,
+          [{ path: "src/own.ts", line: 1, body: `Looks like \`${SECRET_LINE}\`` }],
+        ),
+        repo: PR,
+        workspaceRoot: root,
+        diff: "",
+        mode: "report-private",
+      },
+      deps(),
+    );
+    expect(res.status).toBe("held");
+    expect(res.review.body).toBe(
+      `Verdict: COMMENT — summary\n3 findings held for review.\n${ROSTER}`,
+    );
   });
 });
 
@@ -385,6 +595,7 @@ describe("reasonOf", () => {
     expect(reasonOf("unchanged")).toBe("none");
     expect(reasonOf("rewritten")).toBe("hit");
     expect(reasonOf("fallback")).toBe("hit");
+    expect(reasonOf("held")).toBe("hit");
     expect(reasonOf("error")).toBe("error");
     expect(reasonOf("fallback", new Error("boom"))).toBe("error");
     expect(reasonOf("fallback", new DeadlineError("timeout"))).toBe("timeout");

@@ -607,7 +607,7 @@ describe("review.md — kept guards (DTA-10.4 'keep in spine')", () => {
   it("Step 11: hands the disclosure file's rewritten[] to the review pass, posted and staged", () => {
     const block = norm(stepBlock("11"));
     expect(block).toContain(
-      "(pass the disclosure file's `rewritten[]` as `rewritten`)",
+      "(pass the disclosure file's `rewritten[]` as `rewritten` and the check's `status`, `reason` and `durationMs` as `scan`)",
     );
     expect(block).toContain(
       "when `pr_review_{pr}.disclosure.{headRefOid}.json` lists rewrites, first write the review pass (step 6 below, `commitSha` only, `staged: true`, no `postedComments`) so the originals are kept, non-fatal",
@@ -810,6 +810,24 @@ describe("review references — files exist and links resolve", () => {
     const ledger = norm(refs["ledger-and-findings.md"]);
     expect(ledger).toContain("`advisory: true`");
     expect(norm(refs["multi-reviewer.md"])).toContain("Held outside `enforce`");
+  });
+
+  it("holds findings on a scan hit or failure in report-private, fallback keeps only the Verdict label (review-siblings-safe-rollout-2.6)", () => {
+    const spine = norm(readFileSync(REVIEW_MD_PATH, "utf-8"));
+    const step = norm(stepBlock("10.4"));
+    expect(step).toContain("(mode `report-private` only)");
+    expect(step).toContain("no placeholder text");
+    expect(step).toContain("`advisory: true`, `posted: false`");
+    expect(step).toContain("in `enforce`");
+    expect(norm(stepBlock("11"))).toContain("`status`, `reason` and `durationMs` as `scan`");
+    expect(spine).toContain("`held`");
+    const pd = norm(refs["private-detail-check.md"]);
+    expect(pd).toContain("No placeholder sentence is ever written");
+    expect(pd).toContain("never blocks the PR");
+    expect(pd).toContain("`N findings replaced.`");
+    expect(pd).toContain("The fallback body keeps only the `Verdict:` label (never the summary");
+    expect(pd).toContain("`privateScanDurationMs`");
+    expect(norm(refs["siblings.md"])).toContain("Scan hit or failure in `report-private`");
   });
 
   it("multi-reviewer.md keeps the MPS-2.2 duplicate rule and the MPS-2.3 verifier", () => {
@@ -1183,7 +1201,6 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     );
     expect(block).toContain("skipped (PR repo not public)");
     const r = ref();
-    expect(r).not.toContain("report-private");
     expect(r).not.toContain("SIBLINGS_JSON");
     expect(r).toContain("never emit `[missed-step:10.4]`");
   });

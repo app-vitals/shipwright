@@ -7,7 +7,7 @@
 //
 // CLI (JSON arg or stdin); always prints a result and exits 0:
 //   bun run plugins/shipwright/scripts/check-review-disclosure.ts '{"review":{"body":"Verdict: COMMENT","comments":[]},"repo":"org/repo","workspaceRoot":"/w","diff":"..."}'
-// Result: {status: "unchanged"|"rewritten"|"fallback"|"error", reason: "none"|"hit"|"timeout"|"error", durationMs, review, rewritten: [{kind, path?, line?, original}]}
+// Result: {status: "unchanged"|"rewritten"|"fallback"|"held"|"error", reason: "none"|"hit"|"timeout"|"error", durationMs, review, rewritten: [{kind, path?, line?, original}]}
 // `rewritten[].original` is private: keep it in the local review file and the
 // review pass record only, never in the posted JSON.
 //
@@ -32,7 +32,9 @@ import {
   type RepoLookup,
 } from "./review-visibility";
 
-/** Replacement text for a rewritten finding. patch recognises it by this constant. */
+/**
+ * Replacement text for a rewritten finding. patch recognises it by this constant.
+ */
 export const FIXED_TEXT =
   "This change does not match code in another repository. Details are in the private review record.";
 
@@ -56,13 +58,17 @@ export type Rewritten = {
 /** Why the check ended as it did: nothing found, a hit, the deadline, or a failure. */
 export type DisclosureReason = "none" | "hit" | "timeout" | "error";
 export type DisclosureResult = {
-  status: "unchanged" | "rewritten" | "fallback" | "error";
+  status: "unchanged" | "rewritten" | "fallback" | "held" | "error";
   review: ReviewJson;
   rewritten: Rewritten[];
+  /** `report-private` only: inline findings taken out of the review and held as advisory. */
+  held?: HeldRef[];
   reason: DisclosureReason;
   /** Elapsed wall time of the whole check in ms. */
   durationMs: number;
 };
+/** An inline finding held as advisory (`report-private`): never posted. */
+export type HeldRef = { path: string | null; line: number | null };
 type Outcome = Omit<DisclosureResult, "reason" | "durationMs">;
 export type DisclosureInput = {
   review: ReviewJson;
@@ -73,6 +79,17 @@ export type DisclosureInput = {
   diff?: string;
   /** Per-attempt limit in ms; defaults to 30 s. */
   timeoutMs?: number;
+  /**
+   * Sibling rollout mode. `report-private` holds affected findings as advisory
+   * (no placeholder text); any other value keeps the rewrite and fallback.
+   */
+  mode?: string;
+  /**
+   * `report-private` on a scan failure: the inline findings from reviewers that
+   * opened a private sibling. Omit (or pass null) when no reviewer reported its
+   * reads: then every finding is held.
+   */
+  eligible?: HeldRef[] | null;
 };
 export type DisclosureDeps = {
   lookup?: RepoLookup;
@@ -385,8 +402,52 @@ function applyHits(review: ReviewJson, plan: Plan, hits: Set<number>) {
 }
 
 /**
- * Last resort: every finding becomes the fixed text; body = verdict label +
- * fixed text + roster. The verdict line's summary is dropped, not kept.
+ * `report-private` on a scan hit: drop each flagged inline finding and each
+ * flagged body sentence outright (no placeholder), keeping the protected lines.
+ */
+function holdHits(review: ReviewJson, plan: Plan, hits: Set<number>): Outcome {
+  const rewritten: Rewritten[] = [];
+  const held: HeldRef[] = [];
+  const kept: ReviewComment[] = [];
+  const lines = review.body.split("\n");
+  const pieces = new Map<number, string[]>();
+  for (const b of plan.bodyUnits) {
+    if (!hits.has(b.id)) continue;
+    const line = lines[b.line];
+    const p =
+      pieces.get(b.line) ??
+      splitSentences(line.slice(verdictPrefix(line).length));
+    rewritten.push({ kind: "body", original: p[b.piece] });
+    p[b.piece] = "";
+    pieces.set(b.line, p);
+  }
+  for (const [li, p] of pieces)
+    lines[li] = (verdictPrefix(lines[li]) + p.join("")).trimEnd();
+  const flagged = new Set(
+    plan.commentUnits.filter((c) => hits.has(c.id)).map((c) => c.index),
+  );
+  (review.comments ?? []).forEach((c, i) => {
+    if (!flagged.has(i)) {
+      kept.push(c);
+      return;
+    }
+    held.push(commentRef(c));
+    rewritten.push({ kind: "comment", ...commentRef(c), original: c.body });
+  });
+  // Body sentences held count as findings too: the count is of what was removed.
+  const bodyHeld = rewritten.filter((r) => r.kind === "body").length;
+  for (let i = 0; i < bodyHeld; i++) held.push({ path: null, line: null });
+  return heldOutcome(review, kept, held, rewritten, lines.join("\n"));
+}
+
+/** `N findings` / `1 finding`. */
+const countOf = (n: number) => `${n} finding${n === 1 ? "" : "s"}`;
+
+/**
+ * Last resort: every finding becomes the fixed text; body = the `Verdict:`
+ * label only + a findings count + fixed text + roster. The verdict summary is
+ * dropped, as in `holdReview`: the scan failed, so it was never checked and
+ * could name private details.
  */
 export function fallbackReview(review: ReviewJson): Outcome {
   const rewritten: Rewritten[] = [];
@@ -397,7 +458,13 @@ export function fallbackReview(review: ReviewJson): Outcome {
     return m ? [m[1]] : [];
   });
   const tail = lines.filter((_, i) => flags[i]);
-  const body = [...head, FIXED_TEXT, ...tail].join("\n");
+  const count = review.comments?.length ?? 0;
+  const body = [
+    ...head,
+    `${countOf(count)} replaced.`,
+    FIXED_TEXT,
+    ...tail,
+  ].join("\n");
   rewritten.push({ kind: "body", original: review.body });
   const out: ReviewJson = { ...review, body };
   if (review.comments) {
@@ -413,11 +480,107 @@ export function fallbackReview(review: ReviewJson): Outcome {
   return { status: "fallback", review: out, rewritten };
 }
 
+const sameRef = (a: HeldRef, c: ReviewComment) =>
+  a.path === commentRef(c).path && a.line === commentRef(c).line;
+
+/** The generic held sentence (Step 8 and this check share it). */
+const HELD_SENTENCE_RE = /\b(\d+) findings? held for review\./;
+
+/**
+ * Add `n` to the body's held sentence: bump the existing one (Step 8 may have
+ * written it already) so the body never carries two, else insert one right
+ * after the `Verdict:` line.
+ */
+export function addHeldCount(body: string, n: number): string {
+  if (n === 0) return body;
+  const lines = body.split("\n");
+  const i = lines.findIndex((l) => HELD_SENTENCE_RE.test(l));
+  if (i !== -1) {
+    lines[i] = lines[i].replace(
+      HELD_SENTENCE_RE,
+      (_, k: string) => `${countOf(Number(k) + n)} held for review.`,
+    );
+    return lines.join("\n");
+  }
+  const at = lines.findIndex((l) => VERDICT_LINE_RE.test(l));
+  lines.splice(at === -1 ? lines.length : at + 1, 0, `${countOf(n)} held for review.`);
+  return lines.join("\n");
+}
+
+/**
+ * `report-private` on a scan failure: take the chosen inline findings out of
+ * the review with no placeholder text, and say only how many were held.
+ * `eligible` null/absent holds every inline finding. Unless `eligible` is an
+ * empty list (no reviewer opened a private sibling), the body is cut too: the
+ * scan could not rule out a leak in the verdict summary or a finding folded
+ * into the body, so it keeps only the `Verdict:` label, the held sentence and
+ * the protected lines (roster, `Reported by:`), and the cut body counts as one
+ * held finding. Originals go to `rewritten` (private record).
+ */
+export function holdReview(
+  review: ReviewJson,
+  eligible?: HeldRef[] | null,
+): Outcome {
+  const rewritten: Rewritten[] = [];
+  const held: HeldRef[] = [];
+  const kept: ReviewComment[] = [];
+  for (const c of review.comments ?? []) {
+    if (eligible && !eligible.some((e) => sameRef(e, c))) {
+      kept.push(c);
+      continue;
+    }
+    held.push(commentRef(c));
+    rewritten.push({ kind: "comment", ...commentRef(c), original: c.body });
+  }
+  if (eligible && eligible.length === 0)
+    return heldOutcome(review, kept, held, rewritten);
+  const lines = review.body.split("\n");
+  const flags = protectedLines(review.body);
+  const prior = HELD_SENTENCE_RE.exec(review.body);
+  const head: string[] = [];
+  let cutText = false;
+  lines.forEach((l, i) => {
+    if (flags[i]) return;
+    const m = VERDICT_LINE_RE.exec(l);
+    if (m) head.push(m[1]);
+    const rest = (m ? l.slice(m[0].length) : l)
+      .replace(HELD_SENTENCE_RE, "")
+      .trim();
+    if (rest) cutText = true;
+  });
+  if (cutText) {
+    held.push({ path: null, line: null });
+    rewritten.push({ kind: "body", original: review.body });
+  }
+  const total = (prior ? Number(prior[1]) : 0) + held.length;
+  const body = [
+    ...head,
+    ...(total ? [`${countOf(total)} held for review.`] : []),
+    ...lines.filter((_, i) => flags[i]),
+  ].join("\n");
+  const out: ReviewJson = { ...review, body };
+  if (review.comments) out.comments = kept;
+  return { status: "held", review: out, rewritten, held };
+}
+
+function heldOutcome(
+  review: ReviewJson,
+  kept: ReviewComment[],
+  held: HeldRef[],
+  rewritten: Rewritten[],
+  body: string = review.body,
+): Outcome {
+  const out: ReviewJson = { ...review, body: addHeldCount(body, held.length) };
+  if (review.comments) out.comments = kept;
+  return { status: "held", review: out, rewritten, held };
+}
+
 /** Map how a check ended to its reason. A thrown DeadlineError is a timeout, any other throw an error. */
 export function reasonOf(status: DisclosureResult["status"], err?: unknown): DisclosureReason {
   if (err instanceof DeadlineError) return "timeout";
   if (err !== undefined) return "error";
-  if (status === "rewritten" || status === "fallback") return "hit";
+  if (status === "rewritten" || status === "fallback" || status === "held")
+    return "hit";
   return status === "error" ? "error" : "none";
 }
 
@@ -467,6 +630,7 @@ async function attempt(
     deadline,
   });
   if (hits.size === 0) return { status: "unchanged", review, rewritten: [] };
+  if (input.mode === "report-private") return holdHits(review, plan, hits);
   const { review: out, rewritten } = applyHits(review, plan, hits);
   return { status: "rewritten", review: out, rewritten };
 }
@@ -504,8 +668,12 @@ export async function checkReviewDisclosure(
       lastErr = e; // retry once, then fall through to the fallback
     }
   }
+  const failure =
+    input.mode === "report-private"
+      ? holdReview(input.review, input.eligible)
+      : fallbackReview(input.review);
   return {
-    ...fallbackReview(input.review),
+    ...failure,
     reason: reasonOf("fallback", lastErr) === "hit" ? "error" : reasonOf("fallback", lastErr),
     durationMs: Date.now() - start,
   };
@@ -531,7 +699,13 @@ if (import.meta.main) {
     const review = parsed?.review;
     result =
       review && typeof review.body === "string"
-        ? { ...fallbackReview(review), reason: "error", durationMs: 0 }
+        ? {
+            ...(parsed?.mode === "report-private"
+              ? holdReview(review, parsed.eligible)
+              : fallbackReview(review)),
+            reason: "error",
+            durationMs: 0,
+          }
         : {
             status: "error",
             review: review as ReviewJson,
