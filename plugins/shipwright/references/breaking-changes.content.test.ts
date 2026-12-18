@@ -45,9 +45,18 @@ describe("breaking-changes.md — the single reference", () => {
 
   it("defines what is safe and what is breaking", () => {
     const lower = content.toLowerCase();
-    expect(lower).toContain("additions are safe");
+    expect(lower).toContain("optional additions are safe");
+    expect(lower).toContain("a new required field is not an optional addition");
     for (const w of ["rename", "removal", "behavior", "constraint", "published contract", "build", "release"]) {
       expect(lower).toContain(w);
+    }
+  });
+
+  it("names in-place shape changes as breaking", () => {
+    const bullet = content.match(/- \*\*Shape change\*\*[\s\S]*?(?=\n- |\n\n)/)?.[0] ?? "";
+    expect(bullet).not.toBe("");
+    for (const w of ["type", "nullability", "required-ness", "allowed values", "required request field"]) {
+      expect(bullet).toContain(w);
     }
   });
 

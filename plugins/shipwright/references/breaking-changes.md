@@ -7,10 +7,12 @@ and is not defined here.
 
 ## What is breaking
 
-Additions are safe at any time: new tables, nullable columns, endpoints, optional fields, methods.
-These are not safe:
+Optional additions are safe at any time: new tables, nullable columns, endpoints, optional fields,
+methods. A new required field is not an optional addition. These are not safe:
 
 - **Rename or removal** of a table, column, endpoint, field, method, type, export or flag.
+- **Shape change** — a field's type, nullability, required-ness or allowed values change, or a
+  required request field is added.
 - **Behavior substitution** — the same name or shape now does something different (changed
   semantics, auth, defaults, ordering, error behavior, emitted events).
 - **Constraint addition on populated data** — `NOT NULL`, foreign key or unique on a column that
