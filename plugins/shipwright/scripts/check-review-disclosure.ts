@@ -425,7 +425,10 @@ function holdHits(review: ReviewJson, plan: Plan, hits: Set<number>): Outcome {
     plan.commentUnits.filter((c) => hits.has(c.id)).map((c) => c.index),
   );
   (review.comments ?? []).forEach((c, i) => {
-    if (!flagged.has(i)) return void kept.push(c);
+    if (!flagged.has(i)) {
+      kept.push(c);
+      return;
+    }
     held.push(commentRef(c));
     rewritten.push({ kind: "comment", ...commentRef(c), original: c.body });
   });
