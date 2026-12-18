@@ -97,6 +97,14 @@ const PASS: ReviewPassInput = {
   ],
 };
 
+const NO_SIBLING_USAGE = {
+  siblingMode: null,
+  siblingsOffered: [],
+  privateScanStatus: null,
+  privateScanReason: null,
+  privateScanMs: null,
+};
+
 function makeApp() {
   const prs = [makePr(), makePr({ id: "pr-b", accountId: ACCOUNT_B })];
   const recordCalls: Array<{ id: string; input: ReviewPassInput }> = [];
@@ -124,6 +132,7 @@ function makeApp() {
         verdict: input.verdict,
         totalFindings: input.totalFindings,
         githubReviewId: null,
+        ...NO_SIBLING_USAGE,
         createdAt: new Date("2026-12-12T12:00:00.000Z"),
         outcomes: [],
         findings: [],
@@ -149,6 +158,7 @@ function makeApp() {
         verdict: "COMMENT",
         totalFindings: 1,
         githubReviewId: ids.get(`${id}|${passKey}`) as string,
+        ...NO_SIBLING_USAGE,
         createdAt: new Date("2026-12-12T12:00:00.000Z"),
         outcomes: [],
         findings: [],
@@ -317,6 +327,96 @@ describe("POST /prs/:id/review-passes", () => {
   });
 });
 
+describe("sibling usage fields (review-siblings-safe-rollout-1.2)", () => {
+  const USAGE = {
+    siblingMode: "available",
+    siblingsOffered: ["org/sibling"],
+    privateScanStatus: "clean",
+    privateScanReason: "no private names found",
+    privateScanDurationMs: 1200,
+  };
+
+  it("POST passes the fields to the service", async () => {
+    const { app, recordCalls } = makeApp();
+    const f = PASS.findings[0] as ReviewFindingInput;
+    const o = PASS.outcomes[0] as ReviewPassInput["outcomes"][number];
+    const res = await post(app, "/prs/pr-a/review-passes", {
+      ...PASS,
+      ...USAGE,
+      outcomes: [{ ...o, siblingsOpened: ["org/sibling"] }],
+      findings: [{ ...f, advisory: true, siblingsRelied: ["org/sibling"] }],
+    });
+    expect(res.status).toBe(201);
+    const input = recordCalls[0]?.input;
+    expect(input).toMatchObject(USAGE);
+    expect(input?.outcomes[0]?.siblingsOpened).toEqual(["org/sibling"]);
+    expect(input?.findings[0]?.advisory).toBe(true);
+    expect(input?.findings[0]?.siblingsRelied).toEqual(["org/sibling"]);
+  });
+
+  it("POST 400 on an out-of-bounds value; service not called", async () => {
+    const { app, recordCalls } = makeApp();
+    const f = PASS.findings[0] as ReviewFindingInput;
+    for (const bad of [
+      { ...PASS, privateScanDurationMs: -5 },
+      { ...PASS, siblingMode: "" },
+      { ...PASS, siblingsOffered: [""] },
+      { ...PASS, findings: [{ ...f, advisory: "yes" }] },
+    ]) {
+      expect((await post(app, "/prs/pr-a/review-passes", bad)).status).toBe(
+        400,
+      );
+    }
+    expect(recordCalls).toEqual([]);
+  });
+
+  it("GET returns the pass fields, and null or empty when absent", async () => {
+    const { app, setStored } = makeApp();
+    const base = {
+      prRecordId: "pr-a",
+      commitSha: "sha-1",
+      reviewCycle: null,
+      verdict: "COMMENT",
+      totalFindings: 0,
+      githubReviewId: null,
+      createdAt: new Date("2026-12-12T12:00:00.000Z"),
+      outcomes: [],
+      findings: [],
+    };
+    setStored([
+      {
+        ...base,
+        passKey: "commit:sha-1",
+        siblingMode: "available",
+        siblingsOffered: ["org/sibling"],
+        privateScanStatus: "clean",
+        privateScanReason: "no private names found",
+        privateScanMs: 1200,
+      },
+      { ...base, passKey: "commit:sha-0", ...NO_SIBLING_USAGE },
+    ]);
+    const res = await get(app, "/prs/pr-a/review-passes");
+    expect(res.status).toBe(200);
+    const { passes } = (await res.json()) as {
+      passes: Array<Record<string, unknown>>;
+    };
+    expect(passes[0]).toMatchObject({
+      siblingMode: "available",
+      siblingsOffered: ["org/sibling"],
+      privateScanStatus: "clean",
+      privateScanReason: "no private names found",
+      privateScanMs: 1200,
+    });
+    expect(passes[1]).toMatchObject({
+      siblingMode: null,
+      siblingsOffered: [],
+      privateScanStatus: null,
+      privateScanReason: null,
+      privateScanMs: null,
+    });
+  });
+});
+
 describe("GET /prs/:id/review-passes", () => {
   it("returns originalText (or null) on each finding", async () => {
     const { app, setStored } = makeApp();
@@ -329,6 +429,7 @@ describe("GET /prs/:id/review-passes", () => {
         verdict: "COMMENT",
         totalFindings: 2,
         githubReviewId: null,
+        ...NO_SIBLING_USAGE,
         createdAt: new Date("2026-12-12T12:00:00.000Z"),
         outcomes: [],
         findings: [
