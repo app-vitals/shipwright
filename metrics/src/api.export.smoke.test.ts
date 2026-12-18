@@ -266,7 +266,7 @@ describe("export routes — scoping and body", () => {
 
 const QUALITY_PATH = "/metrics/export/quality/perfect-pr?preset=7d";
 const QUALITY_HEADER =
-  "repo,number,title,opened_at,merged_at,commits_at_open,commits_at_merge,ci_fix_attempts,review_rounds,patch_rounds,commits_verdict,ci_verdict,review_verdict,outcome,parts_missed,tasks";
+  "repo,number,title,opened_at,merged_at,commits_at_open,commits_at_merge,ci_fix_attempts,review_rounds,patch_rounds,commits_verdict,ci_verdict,review_verdict,outcome,parts_missed,tasks,entry_point";
 
 function qualityPr(accountId: string, n: number) {
   return {
@@ -477,7 +477,7 @@ describe("reviewers export group", () => {
 
 const PLAN_PATH = "/metrics/export/quality/plan?preset=7d";
 const PLAN_HEADER =
-  "id,title,session,plan,spec,planned_model,planned_complexity,pr_number,outcome";
+  "id,title,session,plan,spec,planned_model,planned_complexity,pr_number,outcome,entry_point";
 
 function planTask(accountId: string, n: number, pr: number | null) {
   return {
@@ -524,10 +524,10 @@ describe("quality plan export group", () => {
     const lines = dataLines(text);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe(
-      `PT-${ACC_A}-1,Plan task 1,sess,doc-plan,doc-spec,sonnet,3,41,perfect`,
+      `PT-${ACC_A}-1,Plan task 1,sess,doc-plan,doc-spec,sonnet,3,41,perfect,prd`,
     );
     expect(lines[1]).toBe(
-      `PT-${ACC_A}-2,Plan task 2,sess,doc-plan,doc-spec,sonnet,3,,`,
+      `PT-${ACC_A}-2,Plan task 2,sess,doc-plan,doc-spec,sonnet,3,,,prd`,
     );
   });
 
