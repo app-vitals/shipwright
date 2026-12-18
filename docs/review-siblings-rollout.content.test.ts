@@ -24,4 +24,9 @@ describe("docs/review-siblings-rollout.md", () => {
       expect(doc).toContain(s);
     }
   });
+
+  it("says the private-detail scan runs on public PRs in every mode", () => {
+    expect(doc).toContain("runs on every public PR in every mode, `off` included");
+    expect(doc).not.toContain("never block a PR; only `enforce` can");
+  });
 });
