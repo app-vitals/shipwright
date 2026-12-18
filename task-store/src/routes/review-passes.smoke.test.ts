@@ -103,6 +103,8 @@ const NO_SIBLING_USAGE = {
   privateScanStatus: null,
   privateScanReason: null,
   privateScanMs: null,
+  pluginVersion: null,
+  stampModel: null,
 };
 
 function makeApp() {
@@ -431,6 +433,8 @@ describe("sibling usage fields (review-siblings-safe-rollout-1.2)", () => {
   it("GET returns the pass fields, and null or empty when absent", async () => {
     const { app, setStored } = makeApp();
     const base = {
+      pluginVersion: null,
+      stampModel: null,
       prRecordId: "pr-a",
       commitSha: "sha-1",
       reviewCycle: null,

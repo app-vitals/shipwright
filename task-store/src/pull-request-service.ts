@@ -590,6 +590,7 @@ export interface PullRequestServiceLike {
     id: string,
     commitSha?: string,
     ciFailureSignature?: string,
+    stamp?: { pluginVersion?: string; stampModel?: string },
   ): Promise<PullRequest>;
   release(id: string): Promise<PullRequest>;
   recordSkip(id: string, reason?: string): Promise<PullRequest>;
@@ -1692,6 +1693,7 @@ export class PullRequestService implements PullRequestServiceLike {
     id: string,
     commitSha?: string,
     ciFailureSignature?: string,
+    stamp?: { pluginVersion?: string; stampModel?: string },
   ): Promise<PullRequest> {
     const now = this.clock.now().toISOString();
 
@@ -1725,6 +1727,18 @@ export class PullRequestService implements PullRequestServiceLike {
       } else if (existing.commitSha !== commitSha) {
         updateData.reviewState = "pending";
         updateData.commitSha = commitSha;
+      }
+
+      // First stamp wins across patch cycles; the stamp is read inside this
+      // transaction and the row is only written while it holds none.
+      if (
+        (stamp?.pluginVersion !== undefined ||
+          stamp?.stampModel !== undefined) &&
+        existing.patchPluginVersion == null &&
+        existing.patchStampModel == null
+      ) {
+        updateData.patchPluginVersion = stamp.pluginVersion ?? null;
+        updateData.patchStampModel = stamp.stampModel ?? null;
       }
 
       if (ciFailureSignature !== undefined) {

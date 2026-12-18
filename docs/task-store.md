@@ -119,6 +119,10 @@ These three optional fields ride the dev-task hand-off `PATCH`. `specComplianceR
 - `POST /tasks` and `POST /tasks/bulk` stay strict: a malformed value is a `400`. Every other field on `PATCH` is validated as before and still returns `400`, changing nothing.
 - Implemented by `normalizeHandoffFields` in `task-store/src/validate.ts`, called from the `PATCH /tasks/:id` handler before `assertTaskFieldTypes`.
 
+#### Run stamp (`pluginVersion`, `stampModel`)
+
+The run stamp records which plugin version and model ran a unit of work. It is nullable and default-free: `Task.pluginVersion` and `Task.stampModel` are written by the dev-task hand-off `PATCH`, and `PullRequest.patchPluginVersion` and `PullRequest.patchStampModel` by the first stamped patch cycle (`POST /prs/:id/patch`). First write wins: once a column holds a value, later writes are ignored, so the stamp always names the run that first handed the work off. `stampModel` is the run's own model; `Task.model` remains the tier the task was planned for. On `PATCH /tasks/:id` a malformed stamp value is ignored and named in `ignoredFields`, the same as the other reporting fields. Rows written by older plugins keep `null`. The review-pass stamp is documented under [Review passes](./task-store-quality-recording.md#review-passes).
+
 ### GET list query parameter validation
 
 `GET /tasks`, `GET /sessions` and `GET /documents` reject any query parameter the endpoint does not document with a `400` error, naming every unknown parameter and listing the accepted ones. This prevents typos (e.g., `?sesion=x` for `?session=x`) and stray parameters from silently widening results to the whole store. The accepted parameter set is derived from the same zod schema that generates the OpenAPI spec (`TaskListQuerySchema`, `SessionListQuerySchema`, `PlanDocumentListQuerySchema`), so the documented and validated sets cannot drift. The check is shared via the `rejectUnknownQuery()` helper in `task-store/src/lib/reject-unknown-query.ts`.

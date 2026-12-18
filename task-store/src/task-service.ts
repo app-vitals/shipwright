@@ -1893,7 +1893,12 @@ export class TaskService implements TaskServiceLike {
         // below must not interleave with another writer's: each writer owns
         // one top-level key, so merges commute only if serialized) or
         // causedByPr is being written (first-write-wins, see below).
-        if (patch.metadata !== undefined || patch.causedByPr !== undefined) {
+        if (
+          patch.metadata !== undefined ||
+          patch.causedByPr !== undefined ||
+          patch.pluginVersion !== undefined ||
+          patch.stampModel !== undefined
+        ) {
           await tx.$queryRaw`SELECT id FROM "Task" WHERE id = ${id} FOR UPDATE`;
         }
         const existing = await tx.task.findUnique({ where: { id } });
@@ -1902,6 +1907,16 @@ export class TaskService implements TaskServiceLike {
         // above makes two concurrent first writes serialize.
         if (patch.causedByPr !== undefined && existing?.causedByPr != null) {
           delete data.causedByPr;
+        }
+        // The plugin stamp is first-write-wins as a unit: a task that already
+        // holds a stamp keeps it (the rest of the PATCH still applies).
+        if (
+          (patch.pluginVersion !== undefined ||
+            patch.stampModel !== undefined) &&
+          (existing?.pluginVersion != null || existing?.stampModel != null)
+        ) {
+          delete data.pluginVersion;
+          delete data.stampModel;
         }
         if (patch.metadata !== undefined) {
           if (!isJsonObject(patch.metadata)) {

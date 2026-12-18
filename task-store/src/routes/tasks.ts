@@ -273,6 +273,8 @@ export const TASK_PATCH_FIELDS: ReadonlySet<string> = new Set([
   "docsSkipReason",
   "specComplianceResult",
   "ciGateResult",
+  "pluginVersion",
+  "stampModel",
   "skipCount",
   "lastSkippedAt",
   "lastSkipReason",
@@ -389,7 +391,12 @@ export function assertTaskFieldTypes(body: Record<string, unknown>): void {
     if (err) throw new BadRequestError(err);
   }
   // dev-task hand-off fields: free strings (or null) plus a validated JSON array.
-  for (const f of ["docsSkipReason", "ciGateResult"] as const) {
+  for (const f of [
+    "docsSkipReason",
+    "ciGateResult",
+    "pluginVersion",
+    "stampModel",
+  ] as const) {
     const v = body[f];
     if (v != null && typeof v !== "string") bad(f, "a string or null");
   }

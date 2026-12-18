@@ -229,7 +229,9 @@ pre-dispatch; the two compose without conflict.
 ## 6. Upsert the PR record
 
 The record is already claimed, so this renews the heartbeat and increments `patchCycles` rather than
-re-claiming. Warn and continue on any failure.
+re-claiming. Warn and continue on any failure. The body also carries the run stamp from `scripts/stamp.ts`
+(`pluginVersion`, and the run's model as `stampModel`); the store keeps the first one. If the stamp
+fails, the body goes without it, never failing the upsert.
 
 ```bash
 if [ -n "$PR_RECORD_ID" ]; then
@@ -238,11 +240,13 @@ if [ -n "$PR_RECORD_ID" ]; then
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/heartbeat" || \
     echo "⚠ heartbeat renewal failed — continuing"
   HEAD_SHA_POST_PATCH=$(git -C ${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo}-{branch-slug} rev-parse HEAD)
+  STAMP_JSON=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.ts" 2>/dev/null | jq -c '{pluginVersion, stampModel: .model} | with_entries(select(.value != null))' 2>/dev/null)
+  [ -n "$STAMP_JSON" ] || STAMP_JSON='{}'
   curl -sf -X POST \
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/patch" \
-    -d "{\"commitSha\": \"$HEAD_SHA_POST_PATCH\"}" > /dev/null 2>&1 || \
+    -d "$(jq -nc --arg sha "$HEAD_SHA_POST_PATCH" --argjson stamp "$STAMP_JSON" '{commitSha:$sha} + $stamp')" > /dev/null 2>&1 || \
     echo "⚠ POST /prs/$PR_RECORD_ID/patch failed — continuing"
 else
   echo "⚠ no PR_RECORD_ID from pre-work claim — skipping PR record update"
