@@ -246,6 +246,8 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "severity",
     "category",
     "confidence",
+    "thread_id",
+    "outcome",
   ],
   "quality/plan": [
     "id",

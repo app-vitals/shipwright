@@ -13254,7 +13254,7 @@
           "findings": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ReviewFinding"
+              "$ref": "#/components/schemas/ReviewFindingListItem"
             },
             "description": "Oldest first by `createdAt`, then `id`."
           },
@@ -13281,6 +13281,33 @@
           "total",
           "limit",
           "nextCursor"
+        ]
+      },
+      "ReviewFindingListItem": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReviewFinding"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "rejected",
+                  "open at merge",
+                  "not posted",
+                  "unknown"
+                ],
+                "example": "fixed",
+                "description": "Derived on read, never stored. `not posted` when the finding was not posted; `unknown` with no thread id, or when the PR is not merged and the patch ledger has no entry; otherwise the latest patch ledger entry for the thread (`resolved` reads `fixed`, `rejected` reads `rejected`); `open at merge` when the PR merged with no entry."
+              }
+            },
+            "required": [
+              "outcome"
+            ]
+          }
         ]
       },
       "AdvisorySiblingFindingListResponse": {

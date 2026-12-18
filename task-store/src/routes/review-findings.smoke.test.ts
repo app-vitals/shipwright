@@ -46,6 +46,9 @@ type Row = {
   createdAt: Date;
   title: string;
   originalText?: string | null;
+  prRecordId?: string;
+  posted?: boolean;
+  threadId?: string | null;
 };
 
 function row(id: string, minutes: number, over: Partial<Row> = {}): Row {
@@ -104,6 +107,23 @@ function makeApp(rows: Row[], scopeResolver?: ScopeResolver) {
   };
   const prisma = {
     reviewFinding,
+    pullRequest: {
+      async findMany() {
+        return [{ id: "pr-1", state: "merged" }];
+      },
+    },
+    prFinding: {
+      async findMany() {
+        return [
+          {
+            prRecordId: "pr-1",
+            ref: "thread:T1@2",
+            disposition: "resolved",
+            at: "2026-12-01T00:00:00.000Z",
+          },
+        ];
+      },
+    },
     // The service batches its two reads; resolve them in order.
     $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
   } as unknown as ConstructorParameters<typeof ReviewFindingReadService>[0];
@@ -154,6 +174,25 @@ describe("GET /review-findings", () => {
       "f5",
     ]);
     expect(typeof body.findings[0]?.createdAt).toBe("string");
+  });
+
+  it("derives an outcome per finding from the ledger and PR state", async () => {
+    const base = { prRecordId: "pr-1", posted: true };
+    const res = await makeApp([
+      row("f1", 0, { ...base, threadId: "T1" }),
+      row("f2", 1, { ...base, threadId: "T2" }),
+      row("f3", 2, { ...base, posted: false, threadId: null }),
+      row("f4", 3, { ...base, threadId: null }),
+    ]).request("/review-findings?accountId=acct-1", { headers: admin });
+    const body = (await res.json()) as {
+      findings: { id: string; outcome: string }[];
+    };
+    expect(body.findings.map((f) => [f.id, f.outcome])).toEqual([
+      ["f1", "fixed"],
+      ["f2", "open at merge"],
+      ["f3", "not posted"],
+      ["f4", "unknown"],
+    ]);
   });
 
   it("never returns originalText, even when the row holds it", async () => {

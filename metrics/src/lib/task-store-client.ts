@@ -423,6 +423,9 @@ export type ReviewFindingRecord = Pick<
   severity?: string | null;
   category?: string | null;
   confidence?: number | string | null;
+  /** Added with the derived outcome; absent from older stores. Blank in the CSV. */
+  threadId?: string | null;
+  outcome?: string | null;
 };
 
 /** A registered spec document (GET /documents?kind=spec) — what the stage route reads. */
