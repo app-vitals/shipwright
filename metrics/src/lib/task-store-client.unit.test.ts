@@ -553,6 +553,58 @@ describe("HttpTaskStoreClient readiness summary (RDY-5.1)", () => {
     expect(url.searchParams.get("since")).toBe("2026-06-01T00:00:00.000Z");
   });
 
+  test("listAdvisorySiblingFindings sends repo, range start and account on every page", async () => {
+    const urls: string[] = [];
+    const pages = [
+      {
+        findings: [{ id: "a", createdAt: "2026-06-01T10:00:00.000Z" }],
+        nextCursor: "c2",
+      },
+      {
+        findings: [{ id: "b", createdAt: "2026-06-01T11:00:00.000Z" }],
+        nextCursor: null,
+      },
+    ];
+    const client = new HttpTaskStoreClient(
+      "http://store",
+      "tok",
+      async (input) => {
+        urls.push(input);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => pages[urls.length - 1],
+        };
+      },
+    );
+    const found = await client.listAdvisorySiblingFindings({
+      repo: "o/r",
+      accountId: "acc1",
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-02T00:00:00.000Z",
+    });
+    expect(found.map((f) => f.id)).toEqual(["a", "b"]);
+    expect(urls).toHaveLength(2);
+    const first = new URL(urls[0] as string);
+    expect(first.pathname).toBe("/review-findings/advisory-siblings");
+    expect(Object.fromEntries(first.searchParams)).toEqual({
+      repo: "o/r",
+      since: "2026-06-01T00:00:00.000Z",
+      accountId: "acc1",
+      limit: "500",
+    });
+    expect(Object.fromEntries(new URL(urls[1] as string).searchParams)).toEqual(
+      {
+        repo: "o/r",
+        since: "2026-06-01T00:00:00.000Z",
+        accountId: "acc1",
+        limit: "500",
+        cursor: "c2",
+      },
+    );
+  });
+
   test("getEditedAfterPlanning reads GET /task-summaries/edited-after-planning with repo, range and account", async () => {
     const urls: string[] = [];
     const body = { editedAfterPlanning: 3 };

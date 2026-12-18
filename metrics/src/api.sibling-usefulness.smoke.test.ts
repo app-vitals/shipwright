@@ -250,6 +250,30 @@ describe("GET /metrics/quality/sibling-usefulness", () => {
     expect(sent?.params).toMatchObject({ accountId: "acc-b" });
   });
 
+  test("one provider never serves its all-accounts result to a selected account", async () => {
+    const { store } = makeApp();
+    const provider = new TaskStoreProvider(
+      store,
+      new RecordedAdminMetricsClient({
+        totals: ZERO_AGG,
+        byAgent: [],
+        byCron: [],
+        byModel: [],
+        daily: [],
+        byCronModel: [],
+        byPhase: [],
+      }),
+      FixedClock("2026-06-20T12:00:00.000Z"),
+    );
+    const all = await provider.siblingUsefulness("7d");
+    expect(all.repos.map((r) => r.repo)).toEqual(["o/a", "o/b", "o/z"]);
+    const b = await provider.siblingUsefulness("7d", "acc-b");
+    expect(b.repos.map((r) => r.repo)).toEqual(["o/z"]);
+    expect(b.total.advisoryFindings).toBe(1);
+    expect(store.count("listSiblingUsage")).toBe(2);
+    expect(store.count("listAdvisorySiblingFindings")).toBe(2);
+  });
+
   test("a half-open custom range is a 400", async () => {
     const { app } = makeApp();
     expect((await app.request(`${PATH}?from=2026-06-01`)).status).toBe(400);
