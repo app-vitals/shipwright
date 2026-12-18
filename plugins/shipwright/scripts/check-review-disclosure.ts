@@ -7,7 +7,7 @@
 //
 // CLI (JSON arg or stdin); always prints a result and exits 0:
 //   bun run plugins/shipwright/scripts/check-review-disclosure.ts '{"review":{"body":"Verdict: COMMENT","comments":[]},"repo":"org/repo","workspaceRoot":"/w","diff":"..."}'
-// Result: {status: "unchanged"|"rewritten"|"fallback"|"error", reason: "none"|"hit"|"timeout"|"error", durationMs, review, rewritten: [{kind, path?, line?, original}]}
+// Result: {status: "unchanged"|"rewritten"|"fallback"|"held"|"error", reason: "none"|"hit"|"timeout"|"error", durationMs, review, rewritten: [{kind, path?, line?, original}]}
 // `rewritten[].original` is private: keep it in the local review file and the
 // review pass record only, never in the posted JSON.
 //
@@ -56,13 +56,17 @@ export type Rewritten = {
 /** Why the check ended as it did: nothing found, a hit, the deadline, or a failure. */
 export type DisclosureReason = "none" | "hit" | "timeout" | "error";
 export type DisclosureResult = {
-  status: "unchanged" | "rewritten" | "fallback" | "error";
+  status: "unchanged" | "rewritten" | "fallback" | "held" | "error";
   review: ReviewJson;
   rewritten: Rewritten[];
+  /** `report-private` only: inline findings taken out of the review and held as advisory. */
+  held?: HeldRef[];
   reason: DisclosureReason;
   /** Elapsed wall time of the whole check in ms. */
   durationMs: number;
 };
+/** An inline finding held as advisory (`report-private`): never posted. */
+export type HeldRef = { path: string | null; line: number | null };
 type Outcome = Omit<DisclosureResult, "reason" | "durationMs">;
 export type DisclosureInput = {
   review: ReviewJson;
@@ -73,6 +77,17 @@ export type DisclosureInput = {
   diff?: string;
   /** Per-attempt limit in ms; defaults to 30 s. */
   timeoutMs?: number;
+  /**
+   * Sibling rollout mode. `report-private` holds affected findings as advisory
+   * (no placeholder text); any other value keeps the rewrite and fallback.
+   */
+  mode?: string;
+  /**
+   * `report-private` on a scan failure: the inline findings from reviewers that
+   * opened a private sibling. Omit (or pass null) when no reviewer reported its
+   * reads: then every finding is held.
+   */
+  eligible?: HeldRef[] | null;
 };
 export type DisclosureDeps = {
   lookup?: RepoLookup;
@@ -385,19 +400,61 @@ function applyHits(review: ReviewJson, plan: Plan, hits: Set<number>) {
 }
 
 /**
- * Last resort: every finding becomes the fixed text; body = verdict label +
- * fixed text + roster. The verdict line's summary is dropped, not kept.
+ * `report-private` on a scan hit: drop each flagged inline finding and each
+ * flagged body sentence outright (no placeholder), keeping the protected lines.
+ */
+function holdHits(review: ReviewJson, plan: Plan, hits: Set<number>): Outcome {
+  const rewritten: Rewritten[] = [];
+  const held: HeldRef[] = [];
+  const kept: ReviewComment[] = [];
+  const lines = review.body.split("\n");
+  const pieces = new Map<number, string[]>();
+  for (const b of plan.bodyUnits) {
+    if (!hits.has(b.id)) continue;
+    const line = lines[b.line];
+    const p =
+      pieces.get(b.line) ??
+      splitSentences(line.slice(verdictPrefix(line).length));
+    rewritten.push({ kind: "body", original: p[b.piece] });
+    p[b.piece] = "";
+    pieces.set(b.line, p);
+  }
+  for (const [li, p] of pieces)
+    lines[li] = (verdictPrefix(lines[li]) + p.join("")).trimEnd();
+  const flagged = new Set(
+    plan.commentUnits.filter((c) => hits.has(c.id)).map((c) => c.index),
+  );
+  (review.comments ?? []).forEach((c, i) => {
+    if (!flagged.has(i)) return void kept.push(c);
+    held.push(commentRef(c));
+    rewritten.push({ kind: "comment", ...commentRef(c), original: c.body });
+  });
+  // Body sentences held count as findings too: the count is of what was removed.
+  const bodyHeld = rewritten.filter((r) => r.kind === "body").length;
+  for (let i = 0; i < bodyHeld; i++) held.push({ path: null, line: null });
+  return heldOutcome(review, kept, held, rewritten, lines.join("\n"));
+}
+
+/** `N findings` / `1 finding`. */
+const countOf = (n: number) => `${n} finding${n === 1 ? "" : "s"}`;
+
+/**
+ * Last resort: every finding becomes the fixed text; body = the verdict line
+ * (label and summary) + a findings count + fixed text + roster.
  */
 export function fallbackReview(review: ReviewJson): Outcome {
   const rewritten: Rewritten[] = [];
   const lines = review.body.split("\n");
   const flags = protectedLines(review.body);
-  const head = lines.flatMap((l) => {
-    const m = VERDICT_LINE_RE.exec(l);
-    return m ? [m[1]] : [];
-  });
+  const head = lines.filter((l) => VERDICT_LINE_RE.test(l));
   const tail = lines.filter((_, i) => flags[i]);
-  const body = [...head, FIXED_TEXT, ...tail].join("\n");
+  const count = review.comments?.length ?? 0;
+  const body = [
+    ...head,
+    `${countOf(count)} replaced.`,
+    FIXED_TEXT,
+    ...tail,
+  ].join("\n");
   rewritten.push({ kind: "body", original: review.body });
   const out: ReviewJson = { ...review, body };
   if (review.comments) {
@@ -411,6 +468,48 @@ export function fallbackReview(review: ReviewJson): Outcome {
     });
   }
   return { status: "fallback", review: out, rewritten };
+}
+
+const sameRef = (a: HeldRef, c: ReviewComment) =>
+  a.path === commentRef(c).path && a.line === commentRef(c).line;
+
+/**
+ * `report-private`: take the chosen inline findings out of the review with no
+ * placeholder text, and say only how many were held. `eligible` null/absent
+ * holds every inline finding. Originals go to `rewritten` (private record).
+ */
+export function holdReview(
+  review: ReviewJson,
+  eligible?: HeldRef[] | null,
+): Outcome {
+  const rewritten: Rewritten[] = [];
+  const held: HeldRef[] = [];
+  const kept: ReviewComment[] = [];
+  for (const c of review.comments ?? []) {
+    if (eligible && !eligible.some((e) => sameRef(e, c))) {
+      kept.push(c);
+      continue;
+    }
+    held.push(commentRef(c));
+    rewritten.push({ kind: "comment", ...commentRef(c), original: c.body });
+  }
+  return heldOutcome(review, kept, held, rewritten);
+}
+
+function heldOutcome(
+  review: ReviewJson,
+  kept: ReviewComment[],
+  held: HeldRef[],
+  rewritten: Rewritten[],
+  body: string = review.body,
+): Outcome {
+  const text = `${countOf(held.length)} held for review.`;
+  const lines = body.split("\n");
+  const at = lines.findIndex((l) => VERDICT_LINE_RE.test(l));
+  lines.splice(at === -1 ? lines.length : at + 1, 0, text);
+  const out: ReviewJson = { ...review, body: held.length ? lines.join("\n") : body };
+  if (review.comments) out.comments = kept;
+  return { status: "held", review: out, rewritten, held };
 }
 
 /** Map how a check ended to its reason. A thrown DeadlineError is a timeout, any other throw an error. */
@@ -467,6 +566,7 @@ async function attempt(
     deadline,
   });
   if (hits.size === 0) return { status: "unchanged", review, rewritten: [] };
+  if (input.mode === "report-private") return holdHits(review, plan, hits);
   const { review: out, rewritten } = applyHits(review, plan, hits);
   return { status: "rewritten", review: out, rewritten };
 }
@@ -504,8 +604,12 @@ export async function checkReviewDisclosure(
       lastErr = e; // retry once, then fall through to the fallback
     }
   }
+  const failure =
+    input.mode === "report-private"
+      ? holdReview(input.review, input.eligible)
+      : fallbackReview(input.review);
   return {
-    ...fallbackReview(input.review),
+    ...failure,
     reason: reasonOf("fallback", lastErr) === "hit" ? "error" : reasonOf("fallback", lastErr),
     durationMs: Date.now() - start,
   };
@@ -531,7 +635,13 @@ if (import.meta.main) {
     const review = parsed?.review;
     result =
       review && typeof review.body === "string"
-        ? { ...fallbackReview(review), reason: "error", durationMs: 0 }
+        ? {
+            ...(parsed?.mode === "report-private"
+              ? holdReview(review, parsed.eligible)
+              : fallbackReview(review)),
+            reason: "error",
+            durationMs: 0,
+          }
         : {
             status: "error",
             review: review as ReviewJson,

@@ -77,6 +77,12 @@ export type PassPayloadInput = {
   staged?: boolean;
   /** Sibling repos each reviewer opened, keyed by bare reviewer type; optional. */
   siblingsOpened?: Record<string, string[] | null | undefined>;
+  /** Result of the private-detail scan (Step 10.4): `status`, `reason`, `durationMs`; omit when it did not run. */
+  scan?: {
+    status?: string | null;
+    reason?: string | null;
+    durationMs?: number | null;
+  } | null;
 };
 
 type Outcome = {
@@ -110,6 +116,9 @@ export type PassPayload = {
   reviewCycle?: number;
   verdict: PassPayloadInput["verdict"];
   totalFindings: number;
+  privateScanStatus?: string;
+  privateScanReason?: string;
+  privateScanDurationMs?: number;
   outcomes: Outcome[];
   findings: FindingRow[];
 };
@@ -236,6 +245,17 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
     outcomes,
     findings,
   };
+  const scan = input.scan;
+  if (typeof scan?.status === "string" && scan.status !== "")
+    payload.privateScanStatus = scan.status;
+  if (typeof scan?.reason === "string" && scan.reason !== "")
+    payload.privateScanReason = scan.reason;
+  if (
+    typeof scan?.durationMs === "number" &&
+    Number.isFinite(scan.durationMs) &&
+    scan.durationMs >= 0
+  )
+    payload.privateScanDurationMs = Math.round(scan.durationMs);
   if (input.commitSha) payload.commitSha = input.commitSha;
   else if (input.reviewCycle !== undefined)
     payload.reviewCycle = input.reviewCycle;

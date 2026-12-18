@@ -143,12 +143,28 @@ describe("check-review-disclosure CLI", () => {
     expect(exitCode).toBe(0);
     expect(out.status).toBe("fallback");
     expect(out.reason).toBe("timeout");
-    expect(out.review.body).toBe(`Verdict: COMMENT\n${FIXED_TEXT}\n${ROSTER}`);
+    expect(out.review.body).toBe(
+      `Verdict: COMMENT — s\n1 finding replaced.\n${FIXED_TEXT}\n${ROSTER}`,
+    );
     expect(out.review.comments[0]).toMatchObject({
       path: "src/a.ts",
       line: 4,
       body: FIXED_TEXT,
     });
+  });
+
+  it("report-private: a timeout holds the findings with no placeholder and records the reason", () => {
+    const body = `Verdict: COMMENT — s\nMinor wording issue here that is long enough to scan.\n${ROSTER}`;
+    const { exitCode, out } = run({
+      ...input(body, { timeoutMs: 0 }),
+      mode: "report-private",
+    });
+    expect(exitCode).toBe(0);
+    expect(out.status).toBe("held");
+    expect(out.reason).toBe("timeout");
+    expect(out.held).toEqual([{ path: "src/a.ts", line: 4 }]);
+    expect(out.review.comments).toEqual([]);
+    expect(JSON.stringify(out.review)).not.toContain(FIXED_TEXT);
   });
 
   it("never reads ignored files: a large ignored dependency folder is skipped and its content is not a hit", () => {

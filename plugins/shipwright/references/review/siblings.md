@@ -81,3 +81,4 @@ siblings" when its merged `siblingRepos` union (multi-reviewer.md) is non-empty.
 - **`enforce`:** the same findings are scored and posted as normal findings; `siblingsRelied` is still recorded, with no
   `advisory` marker.
 - **`off`:** no siblings are offered, so nothing is held.
+- **Scan hit or failure in `report-private`:** the private-detail scan (Step 10.4) holds the findings it flags the same way: removed with no placeholder, recorded `advisory: true`, `posted: false`, counted in the generic held sentence. On a scan timeout or error it holds every finding from a reviewer that opened a private sibling (all findings when no reviewer reported its reads). In `enforce` a hit keeps the fixed-sentence rewrite and a failure the fallback body.

@@ -411,3 +411,36 @@ describe("buildReviewPassPayload held sibling findings (review-siblings-safe-rol
     expect(p.findings[0]?.siblingsRelied).toEqual(["org/a"]);
   });
 });
+
+describe("buildReviewPassPayload scan record (review-siblings-safe-rollout-2.6)", () => {
+  it("maps scan status, reason and duration onto the pass", () => {
+    const p = buildReviewPassPayload(
+      base({ scan: { status: "held", reason: "timeout", durationMs: 30012.4 } }),
+    );
+    expect(p.privateScanStatus).toBe("held");
+    expect(p.privateScanReason).toBe("timeout");
+    expect(p.privateScanDurationMs).toBe(30012);
+  });
+
+  it("omits the scan fields when the scan did not run or fields are invalid", () => {
+    const p = buildReviewPassPayload(
+      base({ scan: { status: "", reason: null, durationMs: -1 } }),
+    );
+    expect("privateScanStatus" in p).toBe(false);
+    expect("privateScanReason" in p).toBe(false);
+    expect("privateScanDurationMs" in p).toBe(false);
+    expect("privateScanStatus" in buildReviewPassPayload(base())).toBe(false);
+  });
+
+  it("a scan-held finding keeps its original and is never posted", () => {
+    const p = buildReviewPassPayload(
+      base({
+        findings: [finding({ advisory: true, posted: false })],
+        rewritten: [{ kind: "comment", path: "src/a.ts", line: 10, original: "private detail" }],
+      }),
+    );
+    expect(p.findings[0]?.advisory).toBe(true);
+    expect(p.findings[0]?.posted).toBe(false);
+    expect(p.findings[0]?.originalText).toBe("private detail");
+  });
+});
