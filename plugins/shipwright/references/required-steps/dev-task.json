@@ -28,9 +28,9 @@
       "stepNumber": "7",
       "title": "Requirements Verification",
       "mandatory": true,
-      "proofOfRunning": "marker needed; unmeasured at first",
-      "measurable": false,
-      "proofKind": "unmeasured"
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:7] <result>` line carrying the met/partial/not_met counts. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported"
     },
     {
       "stepNumber": "8",

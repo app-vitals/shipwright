@@ -82,7 +82,7 @@ Evaluate each acceptance criterion against the diff (MET/PARTIAL/NOT MET/UNVERIF
 tally `req_*`. Any PARTIAL/NOT MET after the fix loop → PATCH `status: blocked`,
 `blockedReason: requirements_not_met`, stop.
 
-**Proof:** print the `REQUIREMENTS VERIFICATION` table.
+**Proof:** print the `REQUIREMENTS VERIFICATION` table. Closing message: `[step-ran:7] met={req_met} partial={req_partial} not_met={req_not_met}` (add `unverifiable={req_unverifiable}` when non-zero).
 
 ## Step 8: Pre-Ship Checks
 
@@ -147,7 +147,7 @@ too. Retryable failures (timeouts, 408/429, 5xx) are retried, not blocked. Mecha
 
 ## Stated reasons
 
-End the run with one `[missed-step:<step-id>] <reason>` line per required step not done. A missing reason never blocks the run. Format: [stated-reasons.md](../references/stated-reasons.md). Ids for dev-task: `5`, `6`, `6.5`, `7`, `8`, `8.5`, `9`, `9b`, `10`.
+End the run with `[step-ran:7] <counts>` (Step 7) and one `[missed-step:<step-id>] <reason>` line per required step not done. A missing reason never blocks the run. Format: [stated-reasons.md](../references/stated-reasons.md). Ids for dev-task: `5`, `6`, `6.5`, `7`, `8`, `8.5`, `9`, `9b`, `10`.
 
 ## Intentionally Dropped
 
