@@ -1,5 +1,14 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 const REVIEW_MD_PATH = join(import.meta.dir, "review.md");
@@ -1151,6 +1160,119 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     expect(r).toContain("never emit `[missed-step:10.4]`");
   });
 
+  describe("RUN_CHECK gate snippet, executed under bash and jq", () => {
+    /** The fenced bash block in private-detail-check.md that sets RUN_CHECK. */
+    const gateSnippet = (): string => {
+      const raw = readFileSync(PRIVATE_REF, "utf-8");
+      const blocks = [...raw.matchAll(/```bash\n([\s\S]*?)```/g)].map(
+        (m) => m[1],
+      );
+      const gate = blocks.find((b) => b.includes("RUN_CHECK="));
+      if (!gate)
+        throw new Error("no RUN_CHECK block in private-detail-check.md");
+      return gate;
+    };
+
+    const DISCLOSURE = "pr_review_{pr}.disclosure.{headRefOid}.json";
+
+    function runGate(
+      siblingsJson: string,
+      prVis: string,
+    ): { runCheck: string; staleRemoved: boolean } {
+      const root = mkdtempSync(join(tmpdir(), "pdc-gate-"));
+      try {
+        const reviews = join(root, "state", "reviews");
+        mkdirSync(reviews, { recursive: true });
+        // A file left by an earlier run of this same head.
+        writeFileSync(join(reviews, DISCLOSURE), '{"status":"rewritten"}');
+        const r = Bun.spawnSync(
+          ["bash", "-c", `${gateSnippet()}\nprintf '%s' "$RUN_CHECK"`],
+          {
+            env: {
+              ...process.env,
+              WORKSPACE_ROOT: root,
+              SIBLINGS_JSON: siblingsJson,
+              PR_VIS: prVis,
+            },
+          },
+        );
+        return {
+          runCheck: r.stdout.toString().trim(),
+          staleRemoved: !existsSync(join(reviews, DISCLOSURE)),
+        };
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+
+    const sib = (mode: string, ...vis: string[]) =>
+      JSON.stringify({
+        mode,
+        siblings: vis.map((v, i) => ({ repo: `org/r${i}`, visibility: v })),
+      });
+
+    const cases: [string, string, string, string][] = [
+      [
+        "report-private, public PR, private sibling",
+        sib("report-private", "public", "private"),
+        "PUBLIC",
+        "yes",
+      ],
+      [
+        "enforce, public PR, private sibling",
+        sib("enforce", "private"),
+        "PUBLIC",
+        "yes",
+      ],
+      [
+        "enforce, empty PR_VIS lookup (treated as public)",
+        sib("enforce", "private"),
+        "",
+        "yes",
+      ],
+      [
+        "report (default), public PR, private sibling",
+        sib("report", "private"),
+        "PUBLIC",
+        "no",
+      ],
+      [
+        "off, public PR, private sibling",
+        sib("off", "private"),
+        "PUBLIC",
+        "no",
+      ],
+      ["enforce, PRIVATE PR repo", sib("enforce", "private"), "PRIVATE", "no"],
+      [
+        "report-private, INTERNAL PR repo",
+        sib("report-private", "private"),
+        "INTERNAL",
+        "no",
+      ],
+      [
+        "enforce, public PR, public-only siblings",
+        sib("enforce", "public", "public"),
+        "PUBLIC",
+        "no",
+      ],
+      ["empty SIBLINGS_JSON", "", "PUBLIC", "no"],
+      [
+        "failed prepare (no mode)",
+        '{"siblings":[],"warnings":["prepare-review-siblings failed"]}',
+        "PUBLIC",
+        "no",
+      ],
+    ];
+
+    for (const [name, siblingsJson, prVis, expected] of cases) {
+      it(`${name} -> ${expected}, and this head's earlier disclosure file is removed`, () => {
+        const { runCheck, staleRemoved } = runGate(siblingsJson, prVis);
+        expect(runCheck).toBe(expected);
+        expect(staleRemoved).toBe(true);
+      });
+    }
+  });
+
   it("keeps the original in the local record and the review pass, never in the posted JSON", () => {
     const r = ref();
     expect(r).toContain("originalText");
@@ -1164,12 +1286,14 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     expect(step5).toContain("FIXED_TEXT");
     expect(step5).toContain("private-detail-check.md");
     const r = ref();
-    expect(r).toContain("GET $SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes");
+    expect(r).toContain(
+      "GET $SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes",
+    );
     expect(r).toContain("originalText");
     expect(r).toContain("continue with the posted text");
-    expect(norm(readFileSync(join(REFERENCES_DIR, "step7-dispatch.md"), "utf-8"))).toContain(
-      "originalText",
-    );
+    expect(
+      norm(readFileSync(join(REFERENCES_DIR, "step7-dispatch.md"), "utf-8")),
+    ).toContain("originalText");
   });
 
   it("is recorded in dropped-details.md and stated-reasons.md", () => {
@@ -1223,7 +1347,9 @@ describe("review.md — sibling repos for reviewers (review-sibling-repos-3.1)",
     expect(step7).toContain("`repoVisibility`");
     expect(step7).toContain("`siblingReposPath`");
     expect(step7).toContain("unless `SIBLINGS_COUNT` is 0");
-    expect(step7).toMatch(/finding-verifier[^.]*passing it `siblingReposPath` and `repoVisibility`/);
+    expect(step7).toMatch(
+      /finding-verifier[^.]*passing it `siblingReposPath` and `repoVisibility`/,
+    );
     expect(
       norm(readFileSync(join(REFERENCES_DIR, "multi-reviewer.md"), "utf-8")),
     ).toContain("`siblingReposPath` (when set) and `repoVisibility`");
@@ -1250,20 +1376,28 @@ describe("review.md — sibling repos for reviewers (review-sibling-repos-3.1)",
       "PR_VIS=$(timeout 20 gh repo view {org}/{repo} --json visibility -q '.visibility' 2>/dev/null || echo \"\")",
     );
     expect(r).toContain("`PR_VIS` of `PRIVATE` or `INTERNAL` → `private`");
-    expect(r).toContain("anything else, including an empty lookup → `public` (the stricter side)");
+    expect(r).toContain(
+      "anything else, including an empty lookup → `public` (the stricter side)",
+    );
   });
 
   it("states the four prompt rules", () => {
     const r = ref();
     expect(r).toContain("every finding must be about this pull request");
-    expect(r).toContain("cites the listed commit, unless the `repoVisibility` rule withholds it");
-    expect(r).toContain("relies on a `stale` sibling says the sibling was stale");
+    expect(r).toContain(
+      "cites the listed commit, unless the `repoVisibility` rule withholds it",
+    );
+    expect(r).toContain(
+      "relies on a `stale` sibling says the sibling was stale",
+    );
     expect(r).toContain("which `repoVisibility` rule applies");
   });
 
   it("passes workspaceRoot to both the prepare and moved calls", () => {
     const r = ref();
-    expect(r).toContain('mode: "prepare", pr: $pr, repo: $repo, workspaceRoot: $root');
+    expect(r).toContain(
+      'mode: "prepare", pr: $pr, repo: $repo, workspaceRoot: $root',
+    );
     expect(r).toContain('mode: "moved", pr: $pr, workspaceRoot: $root');
     expect(r.match(/--arg root "\$WORKSPACE_ROOT"/g)?.length).toBe(2);
   });
@@ -1282,8 +1416,12 @@ describe("review.md — sibling repos for reviewers (review-sibling-repos-3.1)",
     const r = ref();
     expect(r).toContain("`## Sibling repos`");
     expect(r).toContain("one sentence after the `Verdict:` label");
-    expect(r).toContain("Name the repo only when the `repoVisibility` rule allows it");
-    expect(norm(readFileSync(REVIEW_MD_PATH, "utf-8"))).toContain("stale/unavailable sentence");
+    expect(r).toContain(
+      "Name the repo only when the `repoVisibility` rule allows it",
+    );
+    expect(norm(readFileSync(REVIEW_MD_PATH, "utf-8"))).toContain(
+      "stale/unavailable sentence",
+    );
   });
 
   it("is recorded in dropped-details.md", () => {

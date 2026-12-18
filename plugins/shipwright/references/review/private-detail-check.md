@@ -9,20 +9,21 @@ Runs only when the sibling mode (`.mode` in `SIBLINGS_JSON`) is `report-private`
 `SIBLINGS_JSON` lists a sibling with `visibility` `private`:
 
 ```bash
+D="$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.{headRefOid}.json"
+rm -f "$D"  # every run, skipped or not: this head only, never reuse its earlier run's originals, never delete another commit's
 RUN_CHECK=$(jq -r 'if ((.mode=="report-private" or .mode=="enforce") and ((.siblings // []) | any(.visibility=="private"))) then "yes" else "no" end' <<< "$SIBLINGS_JSON" 2>/dev/null || echo no)
+[ "$RUN_CHECK" = "yes" ] || RUN_CHECK=no  # empty SIBLINGS_JSON makes jq print nothing
 [ "$PR_VIS" = "PRIVATE" ] || [ "$PR_VIS" = "INTERNAL" ] && RUN_CHECK=no
 ```
 
 Any other case (including a failed prepare) prints `10.4 private-detail check: skipped ({reason})`, leaves the review file
-and `BODY` as built, and writes no disclosure file. Skipping is not a missed step: never emit `[missed-step:10.4]`.
+and `BODY` as built, and writes no disclosure file (the `rm` above has already removed this head's earlier one). Skipping is not a missed step: never emit `[missed-step:10.4]`.
 
 Otherwise it runs once after Step 10 has written `$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.json`, for posted and staged reviews
 alike. The diff goes in on stdin (it can exceed the argument limit):
 
 ```bash
 F="$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.json"
-D="$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.{headRefOid}.json"
-rm -f "$D"  # this head only: never reuse its earlier run's originals, never delete another commit's
 CHECK=$(git diff "origin/$base"...HEAD | jq -Rs --slurpfile review "$F" --arg repo "{org}/{repo}" --arg root "$WORKSPACE_ROOT" '{review: $review[0], repo: $repo, workspaceRoot: $root, diff: .}' \
   | timeout 120 bun run "${CLAUDE_PLUGIN_ROOT}/scripts/check-review-disclosure.ts" 2>/dev/null) || CHECK=""
 STATUS=$(jq -r '.status // "error"' <<< "$CHECK" 2>/dev/null || echo error)
@@ -30,8 +31,8 @@ STATUS=$(jq -r '.status // "error"' <<< "$CHECK" 2>/dev/null || echo error)
 
 Result: `{status, review, rewritten: [{kind, path?, line?, original}]}`, always exit 0.
 
-The file name carries the head commit. The `rm` removes only the current head's file, and runs first every time: a file left by an
-earlier run of this same commit must not be read by Step 11 when this run is `unchanged` or `error`. Files for older commits stay,
+The file name carries the head commit. The `rm` removes only the current head's file, and runs first every time, before the `RUN_CHECK` gate: a file left by an
+earlier run of this same commit must not be read by Step 11 when this run is `unchanged`, `error` or `skipped`. Files for older commits stay,
 so a later run never deletes the only copy of an earlier commit's originals.
 
 - `rewritten` or `fallback`: save `CHECK` to `$D` (`pr_review_{pr}.disclosure.{headRefOid}.json`) (local only; it holds the originals), write
