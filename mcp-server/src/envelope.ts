@@ -29,7 +29,8 @@ export interface EnvelopeInput<T> {
   notes?: string[];
 }
 
-const size = (v: unknown): number => Buffer.byteLength(JSON.stringify(v), "utf8");
+const size = (v: unknown): number =>
+  Buffer.byteLength(JSON.stringify(v), "utf8");
 
 function count(data: unknown): number {
   if (Array.isArray(data)) return data.length;
@@ -68,7 +69,10 @@ export function buildEnvelope<T>(
     let hi = items.length;
     const fits = (n: number) => {
       const probe = { ...env, data: items.slice(0, n), returned: n };
-      probe.notes = [...(input.notes ?? []), `Result truncated to fit ${maxBytes} bytes: returned ${n} of ${original} items.`];
+      probe.notes = [
+        ...(input.notes ?? []),
+        `Result truncated to fit ${maxBytes} bytes: returned ${n} of ${original} items.`,
+      ];
       return size(probe) <= maxBytes;
     };
     while (lo < hi) {

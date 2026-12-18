@@ -20,24 +20,46 @@ function recorder(res: () => Response | Promise<Response>) {
 describe("readers", () => {
   test("GET with bearer, keeps base prefix, strips trailing slash", async () => {
     const r = recorder(() => Response.json({ ok: 1 }));
-    const reader = new TaskStoreReader({ baseUrl: BASE, token: TOKEN, fetchImpl: r.fetchImpl });
+    const reader = new TaskStoreReader({
+      baseUrl: BASE,
+      token: TOKEN,
+      fetchImpl: r.fetchImpl,
+    });
     expect(await reader.get("/tasks", { status: "ready" })).toEqual({ ok: 1 });
-    expect(r.calls[0]!.url).toBe("https://internal.example.corp:8443/api/tasks?status=ready");
+    expect(r.calls[0]!.url).toBe(
+      "https://internal.example.corp:8443/api/tasks?status=ready",
+    );
     expect(r.calls[0]!.init.method).toBe("GET");
-    expect((r.calls[0]!.init.headers as Record<string, string>).authorization).toBe(`Bearer ${TOKEN}`);
+    expect(
+      (r.calls[0]!.init.headers as Record<string, string>).authorization,
+    ).toBe(`Bearer ${TOKEN}`);
     expect(r.calls[0]!.init.body).toBeUndefined();
   });
 
   test("array values repeat; undefined/null skipped", async () => {
     const r = recorder(() => Response.json([]));
-    const reader = new MetricsReader({ baseUrl: BASE, token: TOKEN, fetchImpl: r.fetchImpl });
-    await reader.get("metrics", { repo: ["a/x", "b/y"], org: ["o"], a: undefined, b: null, n: 3 });
-    expect(r.calls[0]!.url).toBe("https://internal.example.corp:8443/api/metrics?repo=a%2Fx&repo=b%2Fy&org=o&n=3");
+    const reader = new MetricsReader({
+      baseUrl: BASE,
+      token: TOKEN,
+      fetchImpl: r.fetchImpl,
+    });
+    await reader.get("metrics", {
+      repo: ["a/x", "b/y"],
+      org: ["o"],
+      a: undefined,
+      b: null,
+      n: 3,
+    });
+    expect(r.calls[0]!.url).toBe(
+      "https://internal.example.corp:8443/api/metrics?repo=a%2Fx&repo=b%2Fy&org=o&n=3",
+    );
   });
 
   test("exposes only get", () => {
     const reader = new TaskStoreReader({ baseUrl: BASE, token: TOKEN });
-    const methods = Object.getOwnPropertyNames(Object.getPrototypeOf(Object.getPrototypeOf(reader)));
+    const methods = Object.getOwnPropertyNames(
+      Object.getPrototypeOf(Object.getPrototypeOf(reader)),
+    );
     expect(methods.filter((m) => m !== "constructor")).toEqual(["get"]);
   });
 });
@@ -54,8 +76,15 @@ describe("error mapping", () => {
   }
 
   test("non-2xx names upstream and status, hides body", async () => {
-    const r = recorder(() => new Response(`boom ${TOKEN} internal.example.corp`, { status: 503 }));
-    const reader = new TaskStoreReader({ baseUrl: BASE, token: TOKEN, fetchImpl: r.fetchImpl });
+    const r = recorder(
+      () =>
+        new Response(`boom ${TOKEN} internal.example.corp`, { status: 503 }),
+    );
+    const reader = new TaskStoreReader({
+      baseUrl: BASE,
+      token: TOKEN,
+      fetchImpl: r.fetchImpl,
+    });
     const e = (await reader.get("/tasks").catch((x) => x)) as UpstreamError;
     expectSafe(e, "task-store");
     expect(e.message).toContain("503");
@@ -67,15 +96,25 @@ describe("error mapping", () => {
     const fetchImpl = (async () => {
       throw new Error(`connect ECONNREFUSED internal.example.corp ${TOKEN}`);
     }) as unknown as typeof fetch;
-    const reader = new MetricsReader({ baseUrl: BASE, token: TOKEN, fetchImpl });
+    const reader = new MetricsReader({
+      baseUrl: BASE,
+      token: TOKEN,
+      fetchImpl,
+    });
     const e = (await reader.get("/m").catch((x) => x)) as UpstreamError;
     expectSafe(e, "metrics");
     expect(e.message).not.toContain("ECONNREFUSED");
   });
 
   test("invalid JSON", async () => {
-    const r = recorder(() => new Response(`not json ${TOKEN}`, { status: 200 }));
-    const reader = new MetricsReader({ baseUrl: BASE, token: TOKEN, fetchImpl: r.fetchImpl });
+    const r = recorder(
+      () => new Response(`not json ${TOKEN}`, { status: 200 }),
+    );
+    const reader = new MetricsReader({
+      baseUrl: BASE,
+      token: TOKEN,
+      fetchImpl: r.fetchImpl,
+    });
     const e = (await reader.get("/m").catch((x) => x)) as UpstreamError;
     expectSafe(e, "metrics");
     expect(e.message).toContain("invalid JSON");

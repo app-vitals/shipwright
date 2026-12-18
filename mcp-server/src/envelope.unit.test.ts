@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_RESULT_BYTES, buildEnvelope } from "./envelope.ts";
+import { buildEnvelope, MAX_RESULT_BYTES } from "./envelope.ts";
 
 const asOf = "2026-01-01T00:00:00.000Z";
 
@@ -34,14 +34,19 @@ describe("buildEnvelope", () => {
   });
 
   test("oversize array drops trailing items, sets truncated and note", () => {
-    const data = Array.from({ length: 1000 }, (_, i) => ({ i, pad: "x".repeat(200) }));
+    const data = Array.from({ length: 1000 }, (_, i) => ({
+      i,
+      pad: "x".repeat(200),
+    }));
     const env = buildEnvelope({ data, asOf, total: 1000, notes: ["n"] });
     expect(env.truncated).toBe(true);
     expect(env.returned).toBe((env.data as unknown[]).length);
     expect(env.returned).toBeLessThan(1000);
     expect(env.returned).toBeGreaterThan(0);
     expect((env.data as { i: number }[])[0]!.i).toBe(0);
-    expect(Buffer.byteLength(JSON.stringify(env))).toBeLessThanOrEqual(MAX_RESULT_BYTES);
+    expect(Buffer.byteLength(JSON.stringify(env))).toBeLessThanOrEqual(
+      MAX_RESULT_BYTES,
+    );
     expect(env.notes[0]).toBe("n");
     expect(env.notes.some((n) => n.includes("truncated"))).toBe(true);
     expect(env.total).toBe(1000);
