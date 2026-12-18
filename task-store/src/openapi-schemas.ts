@@ -2275,7 +2275,7 @@ export const CreateFindingBodySchema = z
     disposition: z.enum(["resolved", "superseded", "rejected"]).openapi({
       example: "resolved",
       description:
-        "Triage outcome. source:'patch' may only submit 'rejected' — server-enforced (400 otherwise); source:'review' may submit any value.",
+        "Triage outcome. source:'patch' may only submit 'rejected' or 'resolved' (fixed-thread evidence; never settles a finding) — server-enforced (400 on 'superseded'); source:'review' may submit any value.",
     }),
     source: z.enum(["review", "patch"]).openapi({
       example: "review",

@@ -801,3 +801,27 @@ describe("patch — environment-integration check (AEP-4.3)", () => {
     expect(existsSync(join(scripts, "patch-environment-check.ts"))).toBe(false);
   });
 });
+
+describe("patch — resolved ledger entry per fixed thread", () => {
+  const laneOf = () => refs["lane-findings.md"];
+  it("5c captures FIXED_THREADS_THIS_CYCLE with threadRef and fixing commit sha", () => {
+    expect(laneOf()).toContain("`FIXED_THREADS_THIS_CYCLE`");
+    expect(laneOf()).toContain("thread:{thread.id}@{comments.totalCount}");
+    expect(laneOf()).toContain("fixing commit sha");
+  });
+  it("[F] report lists fixed thread ids and the commit sha", () => {
+    expect(laneOf()).toContain("FIXED_THREADS:");
+    expect(laneOf()).toContain("COMMIT_SHA:");
+  });
+  it("5c.5 writes source patch / disposition resolved and warns-and-continues on failure", () => {
+    expect(laneOf()).toContain('\\"disposition\\": \\"resolved\\", \\"source\\": \\"patch\\"');
+    expect(laneOf()).toContain(
+      "echo \"⚠ POST /prs/$PR_RECORD_ID/findings (resolved) failed — continuing\"",
+    );
+    expect(laneOf()).toContain("never blocks");
+  });
+  it("spine mentions the resolved write", () => {
+    expect(spine).toContain('`disposition: "resolved"`');
+    expect(spine).toContain("FIXED_THREADS_THIS_CYCLE");
+  });
+});

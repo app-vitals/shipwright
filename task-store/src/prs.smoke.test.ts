@@ -19,10 +19,10 @@
  *   - POST /prs/:id/heartbeat → updates heartbeatAt
  *   - POST /prs/:id/release → clears claim, reviewState=pending
  *   - POST /prs/:id/findings → persists a finding (source:"review")
- *   - POST /prs/:id/findings → 400 when source:"patch" submits a disposition
- *     other than "rejected" (server-side authority enforcement)
+ *   - POST /prs/:id/findings → 400 when source:"patch" submits
+ *     disposition:"superseded" (server-side authority enforcement)
  *   - POST /prs/:id/findings → 200/201 when source:"patch" submits
- *     disposition:"rejected" (patch's one allowed disposition)
+ *     disposition:"rejected" or "resolved" (fixed-thread evidence)
  *   - GET /prs/:id → response includes findings: PrFinding[]
  */
 
@@ -2521,7 +2521,38 @@ describe("/prs routes (smoke)", () => {
     expect(appendFindingCalls[0]?.source).toBe("review");
   });
 
-  it('POST /prs/:id/findings with source:"patch", disposition:"resolved" returns 400 (authority violation)', async () => {
+  it('POST /prs/:id/findings with source:"patch", disposition:"resolved" succeeds (fixed-thread evidence, as written by patch lane-findings 5c.5)', async () => {
+    const store = new Map<string, PullRequest>();
+    store.set("pr-1", makePr({ id: "pr-1" }));
+    const appendFindingCalls: CapturedAppendFindingCall[] = [];
+    const app = makeApp({
+      prService: fakePrService({ store, appendFindingCalls }),
+    });
+
+    // Same body shape as the curl in
+    // plugins/shipwright/references/patch/lane-findings.md (fixed-thread write).
+    const res = await app.request("/prs/pr-1/findings", {
+      method: "POST",
+      headers: { ...adminAuth(), "content-type": "application/json" },
+      body: JSON.stringify({
+        ref: "thread:PRRT_abc@1",
+        disposition: "resolved",
+        source: "patch",
+        evidence: "8e3dc26b6fb4e5643619d1106d4ecea688d713d2",
+        agentId: "agent-1",
+      }),
+    });
+    expect([200, 201]).toContain(res.status);
+    const body = (await res.json()) as PrFinding;
+    expect(body.ref).toBe("thread:PRRT_abc@1");
+    expect(body.disposition).toBe("resolved");
+    expect(body.source).toBe("patch");
+    expect(appendFindingCalls).toHaveLength(1);
+    expect(appendFindingCalls[0]?.disposition).toBe("resolved");
+    expect(appendFindingCalls[0]?.source).toBe("patch");
+  });
+
+  it('POST /prs/:id/findings with source:"patch", disposition:"superseded" returns 400 (authority violation)', async () => {
     const store = new Map<string, PullRequest>();
     store.set("pr-1", makePr({ id: "pr-1" }));
     const appendFindingCalls: CapturedAppendFindingCall[] = [];
@@ -2534,9 +2565,9 @@ describe("/prs routes (smoke)", () => {
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify({
         ref: "src/foo.ts:42",
-        disposition: "resolved",
+        disposition: "superseded",
         source: "patch",
-        evidence: "Claims to have fixed it.",
+        evidence: "Claims a later fix superseded this.",
       }),
     });
     expect(res.status).toBe(400);
@@ -2545,25 +2576,7 @@ describe("/prs routes (smoke)", () => {
     expect(appendFindingCalls).toHaveLength(0);
   });
 
-  it('POST /prs/:id/findings with source:"patch", disposition:"superseded" returns 400 (authority violation)', async () => {
-    const store = new Map<string, PullRequest>();
-    store.set("pr-1", makePr({ id: "pr-1" }));
-    const app = makeApp({ prService: fakePrService({ store }) });
-
-    const res = await app.request("/prs/pr-1/findings", {
-      method: "POST",
-      headers: { ...adminAuth(), "content-type": "application/json" },
-      body: JSON.stringify({
-        ref: "src/foo.ts:42",
-        disposition: "superseded",
-        source: "patch",
-        evidence: "Claims a later fix superseded this.",
-      }),
-    });
-    expect(res.status).toBe(400);
-  });
-
-  it('POST /prs/:id/findings with source:"patch", disposition:"rejected" succeeds (patch\'s one allowed disposition)', async () => {
+  it('POST /prs/:id/findings with source:"patch", disposition:"rejected" succeeds (rebuttal)', async () => {
     const store = new Map<string, PullRequest>();
     store.set("pr-1", makePr({ id: "pr-1" }));
     const appendFindingCalls: CapturedAppendFindingCall[] = [];

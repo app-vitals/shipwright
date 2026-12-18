@@ -220,6 +220,13 @@ INSTRUCTIONS — follow in order:
   FINDINGS_ADDRESSED:
   {bullet list of each finding addressed and how}
 
+  FIXED_THREADS:
+  {one line per inline thread fixed and resolved in [E]: `{thread.id} comments={comments.totalCount}`,
+  or "none"}
+
+  COMMIT_SHA:
+  {full sha of the commit containing the fixes, or "none" if nothing was committed}
+
   TESTS_ADDED:
   {bullet list of tests added, or "none — {justification}" if [C.5] determined no test
   was needed}
@@ -263,6 +270,16 @@ push/no-push), capture for each:
 
 Empty when nothing was REJECTed (plain `DONE`, or only non-REJECT concerns).
 
+**`FIXED_THREADS_THIS_CYCLE`.** For each inline thread the subagent's `FIXED_THREADS` report lists
+(ACCEPTed/MODIFIEd, fixed and resolved in [E]), capture:
+
+- **`ref`** — `thread:{thread.id}@{comments.totalCount}`, the same format as a rejected thread entry
+  (count as it stood when the thread was fetched, before any reply).
+- **`sha`** — the fixing commit sha from the report's `COMMIT_SHA` (the pushed commit).
+
+Empty when nothing was fixed or `COMMIT_SHA` is `none`. Review-body and PR-level findings are not
+recorded here — only threads.
+
 **Settle every List A item that was not fixed (PHS-2.1).** The list must cover every unresolved
 inline thread and every qualifying review body whose finding was not ACCEPTed/MODIFIEd and committed —
 including a non-actionable review (a clean self-authored `Verdict: APPROVE` with no ledger entry, or a
@@ -286,6 +303,24 @@ curl -sf -X POST \
   > /dev/null 2>&1 || \
   echo "⚠ POST /prs/$PR_RECORD_ID/findings (rejected) failed — continuing"
 ```
+
+Then, once per entry in `FIXED_THREADS_THIS_CYCLE`, write the fixed-thread evidence entry:
+
+```bash
+# {thread.ref} is the entry's ref; {commit.sha} is the fixing commit sha.
+curl -sf -X POST \
+  -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+  -H "Content-Type: application/json" \
+  "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/findings" \
+  -d "{\"ref\": \"{thread.ref}\", \"disposition\": \"resolved\", \"source\": \"patch\", \"evidence\": \"{commit.sha}\", \"agentId\": \"$SHIPWRIGHT_AGENT_ID\"}" \
+  > /dev/null 2>&1 || \
+  echo "⚠ POST /prs/$PR_RECORD_ID/findings (resolved) failed — continuing"
+```
+
+This write is evidence only and never blocks: a failure prints the warning and the run finishes
+normally. The task store accepts `source: "patch"` with `rejected` or `resolved` only.
+`compute-unaddressed-findings.ts` and check-review's fresh-ledger bypass ignore `source: "patch"` `resolved` entries, so they
+never change List A membership. Empty list → skip the call.
 
 A `path:line` ref no longer settles anything — use the PHS-1.2 formats above. Empty list → skip the
 call. It runs on both a no-push all-REJECT cycle and a mixed run that pushed.

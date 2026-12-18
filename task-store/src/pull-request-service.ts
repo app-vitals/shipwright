@@ -2324,7 +2324,7 @@ export class PullRequestService implements PullRequestServiceLike {
    * NotFoundError, matching the translateNotFound pattern used elsewhere.
    *
    * Server-side source/disposition authority enforcement (source:'patch' may
-   * only submit disposition:'rejected') lives in the route handler
+   * only submit disposition:'rejected' or 'resolved') lives in the route handler
    * (routes/prs.ts), consistent with this codebase's existing pattern of
    * validating request fields inline in the handler before calling the
    * service (see claimRoute's repo/prNumber/commitSha checks).
