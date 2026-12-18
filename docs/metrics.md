@@ -73,6 +73,8 @@ Rules and failures:
 | Method | Path | Description |
 |---|---|---|
 | GET | `/metrics/summary` | Headline totals + average cycle time over the window. |
+| GET | `/metrics/accounts` | The `id` and `name` of each account the caller may see, as `{ accounts: [...] }`: every account for an API key, bearer token or platform admin session; only their own for an owner or member session (a user with no account is `403`). Not date-range scoped. |
+| GET | `/metrics/me` | The caller's identity: `{ userId, email, isPlatformAdmin, accounts }` for the session cookie's user (`accounts` as in `/metrics/accounts`). An API key may add `?userId=<id>` to get the same for that user (`404` for an unknown user; `accounts` is empty for a user with no account; `email` and `isPlatformAdmin` come from the platform's principal lookup when it returns them, else `null` / `false`). An API key without `userId` gets `userId` and `email` as `null`, `isPlatformAdmin` as `false` and every account. A session ignores `userId`. No credentials is `401`. Both routes are authenticated only (no `/public` twin) and sit under the route authentication sweep. |
 | GET | `/metrics/trends` | Time-series trends; supports `groupBy`. |
 | GET | `/metrics/features` | Per-feature task / CI breakdown. |
 | GET | `/metrics/merged-prs` | Merged PRs grouped by repo, origin, and time bucket. Requires `groupBy` (`day` \| `week`). |

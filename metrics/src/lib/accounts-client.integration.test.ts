@@ -431,6 +431,7 @@ describe("HttpAccountsClient lookupPrincipal (recorded)", () => {
     expect(await client.lookupPrincipal("user-1")).toEqual({
       id: "user-1",
       accountId: "acc-1",
+      email: "ada@example.com",
       role: "owner",
     });
     expect(calls[0]?.url).toBe("http://accounts/principals/lookup");
@@ -484,6 +485,7 @@ describe("HttpAccountsClient lookupPrincipal", () => {
     expect(await client.lookupPrincipal("u1")).toEqual({
       id: "u1",
       accountId: "acc-1",
+      email: "a@b.c",
       role: "owner",
     });
     expect(calls[0]?.url).toBe("http://accounts/principals/lookup");
