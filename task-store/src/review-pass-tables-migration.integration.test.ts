@@ -57,6 +57,16 @@ const SIBLING_USAGE_MIGRATION_SQL_PATH = join(
   "migration.sql",
 );
 
+/** Later additive migration on ReviewFinding (one-shot-evidence-1.1). */
+const SEVERITY_MIGRATION_SQL_PATH = join(
+  import.meta.dir,
+  "..",
+  "prisma",
+  "migrations",
+  "20261219000000_add_review_finding_severity_category_confidence",
+  "migration.sql",
+);
+
 const PREFIX = "rptm-";
 
 function statementsOf(path: string): string[] {
@@ -79,6 +89,7 @@ async function runMigration(prisma: PrismaClient): Promise<void> {
     ...statementsOf(COLUMN_MIGRATION_SQL_PATH),
     ...statementsOf(ORIGINAL_TEXT_MIGRATION_SQL_PATH),
     ...statementsOf(SIBLING_USAGE_MIGRATION_SQL_PATH),
+    ...statementsOf(SEVERITY_MIGRATION_SQL_PATH),
   ]) {
     await prisma.$executeRawUnsafe(statement);
   }
