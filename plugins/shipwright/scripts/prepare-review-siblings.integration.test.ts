@@ -217,7 +217,10 @@ describe("run + moved mode", () => {
       { prepare: deps([a, b]), io, env: {} },
     )) as { siblings: unknown[]; file: string };
     expect(out.file).toBe(`${root}/state/reviews/pr_7_siblings.txt`);
-    const entries = parseSiblingFile(readFileSync(out.file, "utf8"));
+    const content = readFileSync(out.file, "utf8");
+    expect(content.split("\n")[0]).toBe("# mode: report");
+    expect((out as { mode?: string }).mode).toBe("report");
+    const entries = parseSiblingFile(content);
     expect(entries.map((e) => [e.repo, e.dir, e.commit, e.status])).toEqual([
       ["org/a", a.clone, newA, "fresh"],
       ["org/b", b.clone, head(b), "fresh"],
@@ -239,6 +242,54 @@ describe("run + moved mode", () => {
     expect(moved.moved).toEqual([
       { repo: "org/b", listed: entries[1].commit as string, now: head(b) },
     ]);
+  });
+
+  it("SHIPWRIGHT_REVIEW_SIBLINGS=off writes a mode-only file and lists no siblings", async () => {
+    const a = makeFixture("a");
+    const before = head(a);
+    advance(a);
+    const root = join(tmp, "ws");
+    const out = (await run(
+      JSON.stringify({ pr: 7, repo: "org/pr", workspaceRoot: root }),
+      { prepare: deps([a]), io, env: { SHIPWRIGHT_REVIEW_SIBLINGS: "off" } },
+    )) as { mode: string; siblings: unknown[]; file: string };
+    expect(out.mode).toBe("off");
+    expect(out.siblings).toEqual([]);
+    expect(readFileSync(out.file, "utf8")).toBe("# mode: off\n");
+    // off does not touch the clone.
+    expect(head(a)).toBe(before);
+  });
+
+  it("SHIPWRIGHT_REVIEW_SIBLINGS=report-private lists a private sibling on a public non-fork PR", async () => {
+    const priv = makeFixture("priv");
+    const root = join(tmp, "ws");
+    const lookup: RepoLookup = {
+      repoVisibility: async (repo) =>
+        repo === "org/priv" ? "PRIVATE" : "PUBLIC",
+      isCrossRepository: async () => false,
+    };
+    const raw = JSON.stringify({ pr: 7, repo: "org/pr", workspaceRoot: root });
+
+    // Default (report) leaves the private sibling out.
+    const report = (await run(raw, {
+      prepare: deps([priv], { lookup }),
+      io,
+      env: {},
+    })) as { mode: string; siblings: unknown[] };
+    expect(report.mode).toBe("report");
+    expect(report.siblings).toEqual([]);
+
+    const out = (await run(raw, {
+      prepare: deps([priv], { lookup }),
+      io,
+      env: { SHIPWRIGHT_REVIEW_SIBLINGS: "report-private" },
+    })) as { mode: string; siblings: unknown[]; file: string };
+    expect(out.mode).toBe("report-private");
+    const content = readFileSync(out.file, "utf8");
+    expect(content.split("\n")[0]).toBe("# mode: report-private");
+    expect(
+      parseSiblingFile(content).map((e) => [e.repo, e.visibility, e.status]),
+    ).toEqual([["org/priv", "private", "fresh"]]);
   });
 
   it("findMoved reports an unreadable clone with now=null", async () => {

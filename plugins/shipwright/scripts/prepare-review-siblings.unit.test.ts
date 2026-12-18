@@ -141,6 +141,43 @@ describe("prepareSiblings", () => {
     expect(JSON.stringify(r)).not.toContain("o/a");
   });
 
+  it("offers no siblings in off mode", async () => {
+    const r = await prepareSiblings(
+      { pr: 5, repo: "o/pr" },
+      deps({ mode: "off" }),
+    );
+    expect(r.siblings).toEqual([]);
+  });
+
+  const privateA: RepoLookup = {
+    repoVisibility: async (repo) =>
+      repo === "o/a" ? "PRIVATE" : repo === "o/pr" ? "PUBLIC" : "PUBLIC",
+    isCrossRepository: async () => false,
+  };
+
+  it("report: a public non-fork PR is not offered a private sibling (also the default)", async () => {
+    for (const mode of ["report", undefined] as const) {
+      const r = await prepareSiblings(
+        { pr: 5, repo: "o/pr" },
+        deps({ lookup: privateA, mode }),
+      );
+      expect(r.siblings.map((s) => s.repo)).toEqual(["o/b"]);
+    }
+  });
+
+  it("report-private and enforce: a public non-fork PR is offered a private sibling", async () => {
+    for (const mode of ["report-private", "enforce"] as const) {
+      const r = await prepareSiblings(
+        { pr: 5, repo: "o/pr" },
+        deps({ lookup: privateA, mode }),
+      );
+      expect(r.siblings.map((s) => [s.repo, s.visibility])).toEqual([
+        ["o/a", "private"],
+        ["o/b", "public"],
+      ]);
+    }
+  });
+
   it("does not touch a disallowed sibling's clone", async () => {
     const dirs: string[] = [];
     const lookup: RepoLookup = {

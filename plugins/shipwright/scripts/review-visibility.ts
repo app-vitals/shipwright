@@ -18,6 +18,17 @@ import { spawnSync } from "node:child_process";
 
 export type Visibility = "public" | "private";
 
+/** Rollout mode from SHIPWRIGHT_REVIEW_SIBLINGS. */
+export type SiblingMode = "off" | "report" | "report-private" | "enforce";
+
+/** Unset or unknown means `report`. */
+export function parseSiblingMode(raw: string | null | undefined): SiblingMode {
+  const v = raw?.trim().toLowerCase();
+  return v === "off" || v === "report-private" || v === "enforce"
+    ? v
+    : "report";
+}
+
 export interface SiblingAccess {
   repo: string;
   /** Never "public" unless the sibling was confirmed PUBLIC. */
@@ -71,6 +82,8 @@ export interface DecideInput {
   prRepo: string;
   prNumber: number;
   siblings: string[];
+  /** Rollout mode; unset means `report`. */
+  mode?: SiblingMode;
 }
 
 export async function decideSiblingAccess(
@@ -80,6 +93,7 @@ export async function decideSiblingAccess(
   const prVisibility = classifyPrRepo(
     await safe(() => lookup.repoVisibility(input.prRepo)),
   );
+  const mode = input.mode ?? "report";
   const crossRaw = await safe(() =>
     lookup.isCrossRepository(input.prRepo, input.prNumber),
   );
@@ -90,6 +104,15 @@ export async function decideSiblingAccess(
       const visibility = classifySibling(
         await safe(() => lookup.repoVisibility(repo)),
       );
+      if (mode === "off") {
+        return {
+          repo,
+          visibility,
+          allowed: false,
+          mayCite: false,
+          generalTermsOnly: false,
+        };
+      }
       if (prVisibility === "private" || visibility === "public") {
         return {
           repo,
@@ -99,7 +122,8 @@ export async function decideSiblingAccess(
           generalTermsOnly: false,
         };
       }
-      if (isFork) {
+      // `report` never offers a private sibling to a public PR, fork or not.
+      if (isFork || mode === "report") {
         return {
           repo,
           visibility,

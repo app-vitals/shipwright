@@ -87,6 +87,7 @@
 
 | Name | Type | Default | Description |
 |---|---|---|---|
+| `SHIPWRIGHT_REVIEW_SIBLINGS` | `off` \| `report` \| `report-private` \| `enforce` | `report` (unset or unknown) | Rollout mode for sibling repos in reviews, read by `plugins/shipwright/scripts/prepare-review-siblings.ts`. `off`: no siblings offered. `report`: a private PR gets any sibling, a public PR only public siblings (a private sibling is withheld even on a non-fork PR). `report-private` and `enforce`: also offer a private sibling to a public non-fork PR (general terms only). Fork PRs never get a private sibling. The mode is written to the prepare output and as `# mode: <mode>` on the first line of `state/reviews/pr_{pr}_siblings.txt`. See `plugins/shipwright/references/review/siblings.md`. |
 | `XDG_DATA_HOME` | `string` | `$HOME/.local/share` | Override the XDG data directory. Used to locate the mise data dir (`$XDG_DATA_HOME/mise`) when seeding a fresh PVC. |
 | `DATABASE_URL` | `string` | — | Postgres connection string injected into the agent pod by an agent environment (task-scoped Postgres for the repo under test), not a Shipwright service database. Read by `plugins/shipwright/scripts/environment-check.ts` (`task-url <db>` rewrites its database name to the task's database, keeping the query string; `detect` reports only whether it is set). Never printed, since it carries credentials. Unset means no environment database. |
 

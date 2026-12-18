@@ -13,7 +13,13 @@
 // The script always exits 0 and prints one JSON object. Any unexpected error
 // yields an empty list plus a warning.
 //
-// File format (tab separated, one line per sibling):
+// The mode comes from SHIPWRIGHT_REVIEW_SIBLINGS (off | report | report-private
+// | enforce; unset or unknown = report). off offers no siblings; report offers
+// any sibling to a private PR and only public siblings to a public PR;
+// report-private and enforce also offer a private sibling to a public non-fork
+// PR (general terms only). Fork PRs never get a private sibling.
+//
+// File format: first line `# mode: <mode>`, then tab separated, one line per sibling:
 //   org/repo  path|-  visibility  commit|-  commitDate|-  status
 //
 // CLI (JSON arg or stdin):
@@ -38,7 +44,9 @@ import {
 import {
   decideSiblingAccess,
   ghLookup,
+  parseSiblingMode,
   type RepoLookup,
+  type SiblingMode,
   type Visibility,
 } from "./review-visibility";
 
@@ -83,6 +91,8 @@ export interface PrepareDeps {
   git: GitRunner;
   fileExists: (path: string) => boolean;
   limits?: Limits;
+  /** Rollout mode; unset means `report`. */
+  mode?: SiblingMode;
 }
 
 export interface PrepareResult {
@@ -275,10 +285,12 @@ export async function prepareSiblings(
   });
 
   const work = async (): Promise<PrepareResult> => {
+    const mode = deps.mode ?? "report";
+    if (mode === "off") return { siblings: [], warnings: [] };
     const siblings = selectSiblings(await deps.scopedRepos(), input.repo);
     if (siblings.length === 0) return { siblings: [], warnings: [] };
     const access = await decideSiblingAccess(
-      { prRepo: input.repo, prNumber: input.pr, siblings },
+      { prRepo: input.repo, prNumber: input.pr, siblings, mode },
       deps.lookup,
     );
     const dirs = deps.repoDirs();
@@ -392,6 +404,9 @@ export interface FileIO {
   readFile: (path: string) => string | null;
 }
 
+/** First line of the siblings file; parseSiblingLine skips it (not 6 fields). */
+export const MODE_LINE_PREFIX = "# mode: ";
+
 export function siblingsFilePath(root: string, pr: number): string {
   return `${root}/state/reviews/pr_${pr}_siblings.txt`;
 }
@@ -427,14 +442,23 @@ export async function run(
       perRepoMs: input.perRepoMs ?? DEFAULT_LIMITS.perRepoMs,
       totalMs: input.totalMs ?? DEFAULT_LIMITS.totalMs,
     };
+    const mode = parseSiblingMode(deps.env.SHIPWRIGHT_REVIEW_SIBLINGS);
     const result = await prepareSiblings(
       { pr: input.pr, repo: input.repo as string },
-      { ...deps.prepare, limits },
+      { ...deps.prepare, limits, mode },
     );
-    const body = result.siblings.map(formatSiblingLine).join("\n");
+    const body = [
+      `${MODE_LINE_PREFIX}${mode}`,
+      ...result.siblings.map(formatSiblingLine),
+    ].join("\n");
     deps.io.mkdirp(`${root}/state/reviews`);
-    deps.io.writeFile(file, body ? `${body}\n` : "");
-    return { siblings: result.siblings, file, warnings: result.warnings };
+    deps.io.writeFile(file, `${body}\n`);
+    return {
+      mode,
+      siblings: result.siblings,
+      file,
+      warnings: result.warnings,
+    };
   } catch (e) {
     const warnings = [
       `prepare-review-siblings failed: ${(e as Error).message}`,
