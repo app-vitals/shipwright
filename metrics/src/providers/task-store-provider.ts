@@ -176,7 +176,7 @@ const DAY_FORMAT = new Intl.DateTimeFormat("en-CA", {
   timeZone: DASHBOARD_TZ,
 });
 
-function dayBucket(ts: string): string {
+export function dayBucket(ts: string): string {
   const d = new Date(ts);
   // Same result toLocaleDateString gave for an unparseable timestamp.
   return Number.isNaN(d.getTime()) ? "Invalid Date" : DAY_FORMAT.format(d);
@@ -1014,9 +1014,11 @@ export class TaskStoreProvider implements MetricsProvider {
     range: QueryDateRange,
     account?: string | null,
     repos?: readonly string[],
+    groupBy: "day" | "week" = "week",
   ): Promise<PerfectPrMetrics> {
     const view = this.forView(account, repos);
-    if (view !== this) return view.perfectPr(range);
+    if (view !== this)
+      return view.perfectPr(range, undefined, undefined, groupBy);
     const win = resolveQueryRange(range, this.clock);
     const prs = await this.cache.get(
       readKey({
@@ -1035,7 +1037,11 @@ export class TaskStoreProvider implements MetricsProvider {
     return {
       from: win.from,
       to: win.to,
-      ...aggregatePerfectPrs(prs, { ...win, weekOf: weekBucket }),
+      ...aggregatePerfectPrs(prs, {
+        ...win,
+        weekOf: groupBy === "day" ? dayBucket : weekBucket,
+        groupBy,
+      }),
       meta: { generatedAt: this.clock.now().toISOString() },
     };
   }

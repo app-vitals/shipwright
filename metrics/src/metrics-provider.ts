@@ -331,6 +331,7 @@ export interface MetricsProvider {
     range: QueryDateRange,
     account?: string | null,
     repos?: readonly string[],
+    groupBy?: "day" | "week",
   ): Promise<PerfectPrMetrics>;
   /**
    * Stage-by-stage numbers (Quality tab) from the existing task-store lists.

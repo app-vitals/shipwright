@@ -23,6 +23,7 @@ import {
 } from "./dashboard/dashboard-page.ts";
 import { registerExportRoutes } from "./export-routes.ts";
 import {
+  laDateString,
   resolveDateRangeForMeta,
   validateCustomRange,
   wrapResponse,
@@ -51,6 +52,12 @@ import {
 } from "./lib/api-auth.ts";
 import { ErrorSchema } from "./lib/api-schemas.ts";
 import { registerWithAuthz } from "./lib/api-utils.ts";
+import {
+  type Change,
+  changeOf,
+  compareFigures,
+  previousPeriod,
+} from "./lib/compare.ts";
 import { ApiError, makeOnError } from "./lib/errors.ts";
 import { createExportSessionGuard } from "./lib/export-guard.ts";
 import { toReviewerRow } from "./lib/reviewer-ratios.ts";
@@ -66,11 +73,13 @@ import type {
 import {
   AdherenceResultSchema,
   BackToThePlanResultSchema,
+  ComparableQuerySchema,
   CoverageResultSchema,
   DateRangeQuerySchema,
   FeaturesResultSchema,
   MergedPrsQuerySchema,
   MergedPrsResultSchema,
+  PerfectPrQuerySchema,
   PerfectPrResultSchema,
   PrOutcomesResultSchema,
   ReadinessCatalogueSchema,
@@ -152,7 +161,7 @@ const summaryRoute = createRoute({
   summary: "All pipeline metrics",
   description:
     "Returns all Shipwright pipeline metrics: task counts, CI gates, simplify fixes, coverage, reviews, Shipwright PRs merged.",
-  request: { query: RepoDateRangeQuerySchema },
+  request: { query: ComparableQuerySchema },
   responses: {
     200: {
       description: "Summary metrics",
@@ -405,8 +414,8 @@ const perfectPrRoute = createRoute({
   path: "/metrics/quality/perfect-pr",
   summary: "Quality tab: the perfect pull request",
   description:
-    "Perfect-PR figures for Shipwright-origin PRs in a range and account. Headline is perfect / (perfect + missed); a blank verdict is in neither side. Each of the three parts (commits, ci, review) is pass / (pass + miss) with unknown reported separately. Also returns the blank and closed-without-merge counts, the stricter 30-day outcome as known-perfect out of known, and a weekly trend with one bucket per week. A merged PR is placed by its merge time, a PR closed without merge by its verdict's evaluation time. trend.releases is always empty for now. Answers 404 while the Quality tab switch is off.",
-  request: { query: RepoDateRangeQuerySchema },
+    "Perfect-PR figures for Shipwright-origin PRs in a range and account. Headline is perfect / (perfect + missed); a blank verdict is in neither side. Each of the three parts (commits, ci, review) is pass / (pass + miss) with unknown reported separately. Also returns the blank and closed-without-merge counts, the stricter 30-day outcome as known-perfect out of known, and a trend with one bucket per week (default, Monday-anchored) or per day (`groupBy=day`). `compare=previous` adds the same figures for the equal-length period before, with the change per figure. A merged PR is placed by its merge time, a PR closed without merge by its verdict's evaluation time. trend.releases is always empty for now. Answers 404 while the Quality tab switch is off.",
+  request: { query: PerfectPrQuerySchema },
   responses: {
     200: {
       description: "Perfect-PR figures",
@@ -654,11 +663,116 @@ function handleQueryError(
 // (createPublicMetricsApp) register the same handler logic against their own
 // route definitions — no duplicated aggregation code.
 
+/** The summary figures from one summary row. */
+function summaryFigures(row: Record<string, unknown>) {
+  const ciTotal = toNum(row.ci_gates_total);
+  const ciFirst = toNum(row.ci_first_pass);
+  const cleanFirstReviewTotal = toNum(row.clean_first_review_total);
+  const cleanFirstReviewClean = toNum(row.clean_first_review_clean);
+  const avgEstimated = toNumOrNull(row.avg_estimated_hours);
+  const tasksCompleted = toNum(row.tasks_completed);
+  const tasksBlocked = toNum(row.tasks_blocked);
+
+  const ciFirstPassRate =
+    ciTotal > 0 ? Math.round((ciFirst / ciTotal) * 10000) / 100 : null;
+  const cleanFirstReviewRate =
+    cleanFirstReviewTotal > 0
+      ? Math.round((cleanFirstReviewClean / cleanFirstReviewTotal) * 10000) /
+        100
+      : null;
+  const taskBlockedRate =
+    tasksCompleted + tasksBlocked > 0
+      ? Math.round((tasksBlocked / (tasksCompleted + tasksBlocked)) * 10000) /
+        100
+      : null;
+
+  const mergedPrsTotal = toNum(row.merged_prs_total);
+  const avgCycleTimeRaw = toNumOrNull(row.avg_cycle_time_hours);
+  const avgCycleTimeHours = avgCycleTimeRaw === 0 ? null : avgCycleTimeRaw;
+
+  return {
+    tasksCompleted,
+    tasksBlocked,
+    taskBlockedRate,
+    avgCycleTimeHours,
+    avgEstimatedHours: avgEstimated,
+    ciGatesTotal: ciTotal,
+    ciFirstPass: ciFirst,
+    ciFirstPassRate,
+    avgFixAttempts: toNumOrNull(row.avg_fix_attempts),
+    simplifyTotal: toNum(row.simplify_total),
+    simplifyTotalFixes: toNum(row.simplify_total_fixes),
+    simplifyTotalDry: toNum(row.simplify_total_dry),
+    simplifyTotalDeadCode: toNum(row.simplify_total_dead_code),
+    simplifyTotalNaming: toNum(row.simplify_total_naming),
+    simplifyTotalComplexity: toNum(row.simplify_total_complexity),
+    simplifyTotalConsistency: toNum(row.simplify_total_consistency),
+    cleanFirstReviewTotal,
+    cleanFirstReviewClean,
+    cleanFirstReviewRate,
+    shipwrightPrsMerged: toNum(row.shipwright_prs_merged),
+    mergedPrsTotal,
+    shipwrightShare:
+      mergedPrsTotal > 0
+        ? Math.round(
+            (toNum(row.shipwright_prs_merged) / mergedPrsTotal) * 10000,
+          ) / 100
+        : null,
+    shipwrightPrsMerged7d: toNum(row.shipwright_prs_merged_7d),
+    cronTasksCreated: toNumOrNull(row.cron_tasks_created),
+    cronTasksShipped: toNumOrNull(row.cron_tasks_shipped),
+    avgMergeToDeployedHours: toNumOrNull(row.avg_merge_to_deployed_hours),
+    mergeToDeployedTasks: toNum(row.merge_to_deployed_tasks),
+    waitingOnPersonCount: toNumOrNull(row.waiting_on_person),
+    noCoverageRepos: Array.isArray(row.no_coverage_repos)
+      ? (row.no_coverage_repos as string[])
+      : null,
+    complexityDist: {
+      c1: toNum(row.complexity_1),
+      c2: toNum(row.complexity_2),
+      c3: toNum(row.complexity_3),
+      c4: toNum(row.complexity_4),
+      c5: toNum(row.complexity_5),
+    },
+  };
+}
+
+/** Summary figures compared with the previous period: every rate and count. The range-independent 7-day figure, the complexity distribution and the no-coverage list are not comparable. */
+const SUMMARY_COMPARED_FIGURES = [
+  "tasksCompleted",
+  "tasksBlocked",
+  "taskBlockedRate",
+  "avgCycleTimeHours",
+  "avgEstimatedHours",
+  "ciGatesTotal",
+  "ciFirstPass",
+  "ciFirstPassRate",
+  "avgFixAttempts",
+  "simplifyTotal",
+  "simplifyTotalFixes",
+  "simplifyTotalDry",
+  "simplifyTotalDeadCode",
+  "simplifyTotalNaming",
+  "simplifyTotalComplexity",
+  "simplifyTotalConsistency",
+  "cleanFirstReviewTotal",
+  "cleanFirstReviewClean",
+  "cleanFirstReviewRate",
+  "shipwrightPrsMerged",
+  "mergedPrsTotal",
+  "shipwrightShare",
+  "cronTasksCreated",
+  "cronTasksShipped",
+  "avgMergeToDeployedHours",
+  "mergeToDeployedTasks",
+  "waitingOnPersonCount",
+] as const;
+
 function makeSummaryHandler(
   provider: MetricsProvider,
 ): AppHandler<typeof summaryRoute> {
   return async (c) => {
-    const { preset, from, to } = c.req.valid("query");
+    const { preset, from, to, compare } = c.req.valid("query");
 
     if ((from && !to) || (!from && to)) {
       return c.json({ error: "custom range requires both from and to" }, 400);
@@ -678,92 +792,33 @@ function makeSummaryHandler(
         kind: "summary",
         range: dateRange,
       });
-      const row = rowToObject(result) ?? {};
-
-      const ciTotal = toNum(row.ci_gates_total);
-      const ciFirst = toNum(row.ci_first_pass);
-      const cleanFirstReviewTotal = toNum(row.clean_first_review_total);
-      const cleanFirstReviewClean = toNum(row.clean_first_review_clean);
-      const avgEstimated = toNumOrNull(row.avg_estimated_hours);
-      const tasksCompleted = toNum(row.tasks_completed);
-      const tasksBlocked = toNum(row.tasks_blocked);
-
-      const ciFirstPassRate =
-        ciTotal > 0 ? Math.round((ciFirst / ciTotal) * 10000) / 100 : null;
-      const cleanFirstReviewRate =
-        cleanFirstReviewTotal > 0
-          ? Math.round(
-              (cleanFirstReviewClean / cleanFirstReviewTotal) * 10000,
-            ) / 100
-          : null;
-      const taskBlockedRate =
-        tasksCompleted + tasksBlocked > 0
-          ? Math.round(
-              (tasksBlocked / (tasksCompleted + tasksBlocked)) * 10000,
-            ) / 100
-          : null;
-
-      const mergedPrsTotal = toNum(row.merged_prs_total);
-      const avgCycleTimeRaw = toNumOrNull(row.avg_cycle_time_hours);
-      const avgCycleTimeHours = avgCycleTimeRaw === 0 ? null : avgCycleTimeRaw;
+      const figures = summaryFigures(rowToObject(result) ?? {});
+      let data: Record<string, unknown> = figures;
+      let compareMeta: Record<string, unknown> = {};
+      if (compare) {
+        const comparison = previousComparison(dateRangeMeta);
+        const previousResult = await scoped(provider, c, repos).query({
+          kind: "summary",
+          range: comparison.range,
+        });
+        const previous = summaryFigures(rowToObject(previousResult) ?? {});
+        data = {
+          ...figures,
+          previous,
+          change: compareFigures(figures, previous, SUMMARY_COMPARED_FIGURES),
+        };
+        compareMeta = { compare: comparison.meta };
+      }
 
       return c.json(
-        wrapResponse(
-          {
-            tasksCompleted,
-            tasksBlocked,
-            taskBlockedRate,
-            avgCycleTimeHours,
-            avgEstimatedHours: avgEstimated,
-            ciGatesTotal: ciTotal,
-            ciFirstPass: ciFirst,
-            ciFirstPassRate,
-            avgFixAttempts: toNumOrNull(row.avg_fix_attempts),
-            simplifyTotal: toNum(row.simplify_total),
-            simplifyTotalFixes: toNum(row.simplify_total_fixes),
-            simplifyTotalDry: toNum(row.simplify_total_dry),
-            simplifyTotalDeadCode: toNum(row.simplify_total_dead_code),
-            simplifyTotalNaming: toNum(row.simplify_total_naming),
-            simplifyTotalComplexity: toNum(row.simplify_total_complexity),
-            simplifyTotalConsistency: toNum(row.simplify_total_consistency),
-            cleanFirstReviewTotal,
-            cleanFirstReviewClean,
-            cleanFirstReviewRate,
-            shipwrightPrsMerged: toNum(row.shipwright_prs_merged),
-            mergedPrsTotal,
-            shipwrightShare:
-              mergedPrsTotal > 0
-                ? Math.round(
-                    (toNum(row.shipwright_prs_merged) / mergedPrsTotal) * 10000,
-                  ) / 100
-                : null,
-            shipwrightPrsMerged7d: toNum(row.shipwright_prs_merged_7d),
-            cronTasksCreated: toNumOrNull(row.cron_tasks_created),
-            cronTasksShipped: toNumOrNull(row.cron_tasks_shipped),
-            avgMergeToDeployedHours: toNumOrNull(
-              row.avg_merge_to_deployed_hours,
-            ),
-            mergeToDeployedTasks: toNum(row.merge_to_deployed_tasks),
-            waitingOnPersonCount: toNumOrNull(row.waiting_on_person),
-            noCoverageRepos: Array.isArray(row.no_coverage_repos)
-              ? (row.no_coverage_repos as string[])
-              : null,
-            complexityDist: {
-              c1: toNum(row.complexity_1),
-              c2: toNum(row.complexity_2),
-              c3: toNum(row.complexity_3),
-              c4: toNum(row.complexity_4),
-              c5: toNum(row.complexity_5),
-            },
-          },
-          {
-            dateRange: dateRangeMeta,
-            generatedAt: new Date().toISOString(),
-            queryTimeMs: Date.now() - startMs,
-            ...accountMeta(c),
-            ...filtersMeta(repos),
-          },
-        ),
+        wrapResponse(data, {
+          dateRange: dateRangeMeta,
+          generatedAt: new Date().toISOString(),
+          queryTimeMs: Date.now() - startMs,
+          ...accountMeta(c),
+          ...compareMeta,
+          ...filtersMeta(repos),
+        }),
         200,
       );
     } catch (err) {
@@ -1040,7 +1095,7 @@ function makePerfectPrHandler(
   provider: MetricsProvider,
 ): AppHandler<typeof perfectPrRoute> {
   return async (c) => {
-    const { preset, from, to } = c.req.valid("query");
+    const { preset, from, to, groupBy, compare } = c.req.valid("query");
 
     if ((from && !to) || (!from && to)) {
       return c.json({ error: "custom range requires both from and to" }, 400);
@@ -1056,8 +1111,51 @@ function makePerfectPrHandler(
     }
 
     try {
-      const result = await perfectPr(resolveDateRange(preset, from, to));
-      return c.json(withFilters(result, repos), 200);
+      const grouping = groupBy ?? "week";
+      const result = await perfectPr(
+        resolveDateRange(preset, from, to),
+        undefined,
+        undefined,
+        grouping,
+      );
+      if (!compare) return c.json(withFilters(result, repos), 200);
+
+      const cmp = previousComparison(resolveDateRangeForMeta(preset, from, to));
+      const previous = await perfectPr(
+        cmp.range,
+        undefined,
+        undefined,
+        grouping,
+      );
+      const withMeta = (r: typeof result) => ({
+        ...withFilters(r, repos),
+        meta: { ...withFilters(r, repos).meta, compare: cmp.meta },
+      });
+      return c.json(
+        {
+          ...withMeta(result),
+          previous: withFilters(previous, repos),
+          change: {
+            headline: compareFigures(result.headline, previous.headline, [
+              "perfect",
+              "missed",
+              "final",
+              "rate",
+            ]),
+            blank: changeOf(result.blank, previous.blank),
+            closedWithoutMerge: changeOf(
+              result.closedWithoutMerge,
+              previous.closedWithoutMerge,
+            ),
+            strict: compareFigures(result.strict, previous.strict, [
+              "perfect",
+              "known",
+              "rate",
+            ]),
+          },
+        },
+        200,
+      );
     } catch (err) {
       return handleQueryError(c, err);
     }
@@ -1335,11 +1433,164 @@ function zeroByOrigin(): Record<(typeof ORIGIN_KEYS)[number], number> {
   };
 }
 
+/** Repo totals and the per-period trend from one merged-PRs-by-repo result. */
+function aggregateMergedPrs(result: HogQLResult) {
+  const repoIdx = result.columns.indexOf("repo");
+  const originIdx = result.columns.indexOf("origin");
+  const periodIdx = result.columns.indexOf("period");
+  const countIdx = result.columns.indexOf("count");
+  // Commits-per-PR aggregation (CPP-1.3) — indices default to -1 (and
+  // toNum(-1-indexed undefined) reads as 0) for any provider double that
+  // hasn't been updated to emit these columns, so an older fixture still
+  // resolves to the correct "no qualifying PRs" → null outcome.
+  const commitSumIdx = result.columns.indexOf("commitSum");
+  const qualifyingCountIdx = result.columns.indexOf("qualifyingCount");
+  const docsRefreshSumIdx = result.columns.indexOf("docsRefreshSum");
+  const reviewPatchSumIdx = result.columns.indexOf("reviewPatchSum");
+  const ciFixSumIdx = result.columns.indexOf("ciFixSum");
+  const implementationSumIdx = result.columns.indexOf("implementationSum");
+
+  const repoTotals = new Map<
+    string,
+    Record<(typeof ORIGIN_KEYS)[number], number>
+  >();
+  const trendByKey = new Map<
+    string,
+    {
+      period: string;
+      repo: string;
+      byOrigin: Record<(typeof ORIGIN_KEYS)[number], number>;
+    }
+  >();
+  const repoCommitAgg = new Map<
+    string,
+    {
+      commitSum: number;
+      qualifyingCount: number;
+      docsRefreshSum: number;
+      reviewPatchSum: number;
+      ciFixSum: number;
+      implementationSum: number;
+    }
+  >();
+
+  for (const raw of result.results) {
+    const row = raw as unknown[];
+    const repo = String(row[repoIdx]);
+    const originRaw = String(row[originIdx]);
+    const origin = (ORIGIN_KEYS as readonly string[]).includes(originRaw)
+      ? (originRaw as (typeof ORIGIN_KEYS)[number])
+      : "unknown";
+    const period = String(row[periodIdx]);
+    const count = toNum(row[countIdx]);
+
+    const repoBucket = repoTotals.get(repo) ?? zeroByOrigin();
+    repoBucket[origin] += count;
+    repoTotals.set(repo, repoBucket);
+
+    const trendKey = `${period}\0${repo}`;
+    const trendEntry = trendByKey.get(trendKey) ?? {
+      period,
+      repo,
+      byOrigin: zeroByOrigin(),
+    };
+    trendEntry.byOrigin[origin] += count;
+    trendByKey.set(trendKey, trendEntry);
+
+    const commitAgg = repoCommitAgg.get(repo) ?? {
+      commitSum: 0,
+      qualifyingCount: 0,
+      docsRefreshSum: 0,
+      reviewPatchSum: 0,
+      ciFixSum: 0,
+      implementationSum: 0,
+    };
+    commitAgg.commitSum += toNum(row[commitSumIdx]);
+    commitAgg.qualifyingCount += toNum(row[qualifyingCountIdx]);
+    commitAgg.docsRefreshSum += toNum(row[docsRefreshSumIdx]);
+    commitAgg.reviewPatchSum += toNum(row[reviewPatchSumIdx]);
+    commitAgg.ciFixSum += toNum(row[ciFixSumIdx]);
+    commitAgg.implementationSum += toNum(row[implementationSumIdx]);
+    repoCommitAgg.set(repo, commitAgg);
+  }
+
+  const repos = [...repoTotals.entries()]
+    .map(([repo, byOrigin]) => {
+      const commitAgg = repoCommitAgg.get(repo);
+      const qualifyingCount = commitAgg?.qualifyingCount ?? 0;
+      const avgCommitCount =
+        qualifyingCount > 0 && commitAgg
+          ? commitAgg.commitSum / qualifyingCount
+          : null;
+      const commitBreakdown =
+        qualifyingCount > 0 && commitAgg
+          ? {
+              docsRefresh: commitAgg.docsRefreshSum / qualifyingCount,
+              reviewPatch: commitAgg.reviewPatchSum / qualifyingCount,
+              ciFix: commitAgg.ciFixSum / qualifyingCount,
+              implementation: commitAgg.implementationSum / qualifyingCount,
+            }
+          : null;
+      return {
+        repo,
+        total: Object.values(byOrigin).reduce((a, b) => a + b, 0),
+        byOrigin,
+        avgCommitCount,
+        commitBreakdown,
+      };
+    })
+    .sort((a, b) => a.repo.localeCompare(b.repo));
+
+  const trend = [...trendByKey.values()].sort((a, b) =>
+    a.period === b.period
+      ? a.repo.localeCompare(b.repo)
+      : a.period.localeCompare(b.period),
+  );
+  return { repos, trend };
+}
+
+type MergedPrsRepoRow = ReturnType<typeof aggregateMergedPrs>["repos"][number];
+
+/** Change in merged PRs overall, per origin and per repo (a repo in either period). */
+function mergedPrsChange(
+  current: readonly MergedPrsRepoRow[],
+  previous: readonly MergedPrsRepoRow[],
+): {
+  total: Change;
+  byOrigin: Record<string, Change>;
+  repos: { repo: string; total: Change }[];
+} {
+  const sumOrigins = (rows: readonly MergedPrsRepoRow[]) => {
+    const out: Record<string, number> = { ...zeroByOrigin() };
+    for (const r of rows) for (const k of ORIGIN_KEYS) out[k] += r.byOrigin[k];
+    return out;
+  };
+  const cur = sumOrigins(current);
+  const prev = sumOrigins(previous);
+  const sum = (rows: readonly MergedPrsRepoRow[]) =>
+    rows.reduce((n, r) => n + r.total, 0);
+  const totals = (rows: readonly MergedPrsRepoRow[]) =>
+    new Map(rows.map((r) => [r.repo, r.total]));
+  const curTotals = totals(current);
+  const prevTotals = totals(previous);
+  const repoNames = [
+    ...new Set([...curTotals.keys(), ...prevTotals.keys()]),
+  ].sort((a, b) => a.localeCompare(b));
+  return {
+    total: changeOf(sum(current), sum(previous)),
+    byOrigin: compareFigures(cur, prev, ORIGIN_KEYS),
+    repos: repoNames.map((repo) => ({
+      repo,
+      total: changeOf(curTotals.get(repo) ?? 0, prevTotals.get(repo) ?? 0),
+    })),
+  };
+}
+
 function makeMergedPrsHandler(
   provider: MetricsProvider,
 ): AppHandler<typeof mergedPrsRoute> {
   return async (c) => {
-    const { preset, from, to, groupBy } = c.req.valid("query");
+    const { preset, from, to, groupBy, compare } = c.req.valid("query");
 
     if ((from && !to) || (!from && to)) {
       return c.json({ error: "custom range requires both from and to" }, 400);
@@ -1361,117 +1612,27 @@ function makeMergedPrsHandler(
         groupBy,
       });
 
-      const repoIdx = result.columns.indexOf("repo");
-      const originIdx = result.columns.indexOf("origin");
-      const periodIdx = result.columns.indexOf("period");
-      const countIdx = result.columns.indexOf("count");
-      // Commits-per-PR aggregation (CPP-1.3) — indices default to -1 (and
-      // toNum(-1-indexed undefined) reads as 0) for any provider double that
-      // hasn't been updated to emit these columns, so an older fixture still
-      // resolves to the correct "no qualifying PRs" → null outcome.
-      const commitSumIdx = result.columns.indexOf("commitSum");
-      const qualifyingCountIdx = result.columns.indexOf("qualifyingCount");
-      const docsRefreshSumIdx = result.columns.indexOf("docsRefreshSum");
-      const reviewPatchSumIdx = result.columns.indexOf("reviewPatchSum");
-      const ciFixSumIdx = result.columns.indexOf("ciFixSum");
-      const implementationSumIdx = result.columns.indexOf("implementationSum");
-
-      const repoTotals = new Map<
-        string,
-        Record<(typeof ORIGIN_KEYS)[number], number>
-      >();
-      const trendByKey = new Map<
-        string,
-        {
-          period: string;
-          repo: string;
-          byOrigin: Record<(typeof ORIGIN_KEYS)[number], number>;
-        }
-      >();
-      const repoCommitAgg = new Map<
-        string,
-        {
-          commitSum: number;
-          qualifyingCount: number;
-          docsRefreshSum: number;
-          reviewPatchSum: number;
-          ciFixSum: number;
-          implementationSum: number;
-        }
-      >();
-
-      for (const raw of result.results) {
-        const row = raw as unknown[];
-        const repo = String(row[repoIdx]);
-        const originRaw = String(row[originIdx]);
-        const origin = (ORIGIN_KEYS as readonly string[]).includes(originRaw)
-          ? (originRaw as (typeof ORIGIN_KEYS)[number])
-          : "unknown";
-        const period = String(row[periodIdx]);
-        const count = toNum(row[countIdx]);
-
-        const repoBucket = repoTotals.get(repo) ?? zeroByOrigin();
-        repoBucket[origin] += count;
-        repoTotals.set(repo, repoBucket);
-
-        const trendKey = `${period}\0${repo}`;
-        const trendEntry = trendByKey.get(trendKey) ?? {
-          period,
-          repo,
-          byOrigin: zeroByOrigin(),
+      const { repos, trend } = aggregateMergedPrs(result);
+      let comparison: Record<string, unknown> = {};
+      let compareMeta: Record<string, unknown> = {};
+      if (compare) {
+        const cmp = previousComparison(dateRangeMeta);
+        const previousResult = await scoped(provider, c, repoFilter).query({
+          kind: "mergedPrsByRepo",
+          range: cmp.range,
+          groupBy,
+        });
+        const previous = aggregateMergedPrs(previousResult);
+        comparison = {
+          previous: {
+            from: cmp.meta.previous.from,
+            to: cmp.meta.previous.to,
+            ...previous,
+          },
+          change: mergedPrsChange(repos, previous.repos),
         };
-        trendEntry.byOrigin[origin] += count;
-        trendByKey.set(trendKey, trendEntry);
-
-        const commitAgg = repoCommitAgg.get(repo) ?? {
-          commitSum: 0,
-          qualifyingCount: 0,
-          docsRefreshSum: 0,
-          reviewPatchSum: 0,
-          ciFixSum: 0,
-          implementationSum: 0,
-        };
-        commitAgg.commitSum += toNum(row[commitSumIdx]);
-        commitAgg.qualifyingCount += toNum(row[qualifyingCountIdx]);
-        commitAgg.docsRefreshSum += toNum(row[docsRefreshSumIdx]);
-        commitAgg.reviewPatchSum += toNum(row[reviewPatchSumIdx]);
-        commitAgg.ciFixSum += toNum(row[ciFixSumIdx]);
-        commitAgg.implementationSum += toNum(row[implementationSumIdx]);
-        repoCommitAgg.set(repo, commitAgg);
+        compareMeta = { compare: cmp.meta };
       }
-
-      const repos = [...repoTotals.entries()]
-        .map(([repo, byOrigin]) => {
-          const commitAgg = repoCommitAgg.get(repo);
-          const qualifyingCount = commitAgg?.qualifyingCount ?? 0;
-          const avgCommitCount =
-            qualifyingCount > 0 && commitAgg
-              ? commitAgg.commitSum / qualifyingCount
-              : null;
-          const commitBreakdown =
-            qualifyingCount > 0 && commitAgg
-              ? {
-                  docsRefresh: commitAgg.docsRefreshSum / qualifyingCount,
-                  reviewPatch: commitAgg.reviewPatchSum / qualifyingCount,
-                  ciFix: commitAgg.ciFixSum / qualifyingCount,
-                  implementation: commitAgg.implementationSum / qualifyingCount,
-                }
-              : null;
-          return {
-            repo,
-            total: Object.values(byOrigin).reduce((a, b) => a + b, 0),
-            byOrigin,
-            avgCommitCount,
-            commitBreakdown,
-          };
-        })
-        .sort((a, b) => a.repo.localeCompare(b.repo));
-
-      const trend = [...trendByKey.values()].sort((a, b) =>
-        a.period === b.period
-          ? a.repo.localeCompare(b.repo)
-          : a.period.localeCompare(b.period),
-      );
 
       return c.json(
         wrapResponse(
@@ -1481,12 +1642,14 @@ function makeMergedPrsHandler(
             groupBy,
             repos,
             trend,
+            ...comparison,
           },
           {
             dateRange: dateRangeMeta,
             generatedAt: new Date().toISOString(),
             queryTimeMs: Date.now() - startMs,
             ...accountMeta(c),
+            ...compareMeta,
             ...filtersMeta(repoFilter),
           },
         ),
@@ -1614,7 +1777,9 @@ function scoped(
       systemCrons && ((range) => systemCrons.call(provider, range, account)),
     stages: stages && ((range) => stages.call(provider, range, account, repos)),
     perfectPr:
-      perfectPr && ((range) => perfectPr.call(provider, range, account, repos)),
+      perfectPr &&
+      ((range, _account, _repos, groupBy) =>
+        perfectPr.call(provider, range, account, repos, groupBy)),
     siblingUsefulness:
       siblingUsefulness &&
       ((range) => siblingUsefulness.call(provider, range, account, repos)),
@@ -1654,6 +1819,34 @@ function requestRepos(c: {
   req: { queries: (key: string) => string[] | undefined };
 }): string[] | undefined {
   return repoFilterOf(c.req.queries("repo"));
+}
+
+/**
+ * The comparison for `compare=previous`: the equal-length period immediately
+ * before the resolved range, as the provider's date range and as the `meta`
+ * the response states. Periods are inclusive LA days, like every range here.
+ */
+function previousComparison(current: { from: string; to: string }): {
+  range: DateRange;
+  meta: {
+    mode: "previous";
+    current: { from: string; to: string };
+    previous: { from: string; to: string };
+  };
+} {
+  const prev = previousPeriod(
+    laDateString(new Date(current.from)),
+    laDateString(new Date(current.to)),
+  );
+  const resolved = resolveDateRangeForMeta(undefined, prev.from, prev.to);
+  return {
+    range: prev,
+    meta: {
+      mode: "previous",
+      current: { from: current.from, to: current.to },
+      previous: { from: resolved.from, to: resolved.to },
+    },
+  };
 }
 
 /** A bare `meta` object carrying only the applied filters. */
@@ -1700,6 +1893,67 @@ function rejectRepoFilter(
     400,
   );
 }
+
+/**
+ * JSON data routes (path without the `/public` prefix) that accept `compare`
+ * and `groupBy`. A route in `DATA_ROUTES` but not in these sets answers 400 to
+ * the parameter instead of ignoring it, as the repo filter does.
+ */
+const COMPARE_ROUTES = new Set([
+  "/metrics/summary",
+  "/metrics/merged-prs",
+  "/metrics/quality/perfect-pr",
+]);
+const GROUP_BY_ROUTES = new Set([
+  "/metrics/trends",
+  "/metrics/merged-prs",
+  "/metrics/quality/perfect-pr",
+]);
+const DATA_ROUTES = new Set([
+  "/metrics/summary",
+  "/metrics/trends",
+  "/metrics/features",
+  "/metrics/merged-prs",
+  "/metrics/coverage",
+  "/metrics/pr-outcomes",
+  "/metrics/system-crons",
+  "/metrics/readiness",
+  "/metrics/readiness/catalogue",
+  "/metrics/quality/plan",
+  "/metrics/quality/stages",
+  "/metrics/quality/perfect-pr",
+  "/metrics/quality/adherence",
+  "/metrics/quality/sibling-usefulness",
+  "/metrics/quality/reviewers",
+]);
+
+/**
+ * Middleware answering 400 to `compare` on a route with no rate or count and
+ * to `groupBy` on a route with no trend. Mount it after auth so a caller who
+ * is not allowed in gets 401, not a hint about the route.
+ */
+const rejectUnsupportedParams = createMiddleware(async (c, next) => {
+  const path = c.req.path.replace(/^.*?(?=\/metrics\/)/, "");
+  if (DATA_ROUTES.has(path)) {
+    if (c.req.query("compare") !== undefined && !COMPARE_ROUTES.has(path)) {
+      return c.json(
+        {
+          error: `${path} has no rate or count to compare; the compare parameter is not supported on this route`,
+        },
+        400,
+      );
+    }
+    if (c.req.query("groupBy") !== undefined && !GROUP_BY_ROUTES.has(path)) {
+      return c.json(
+        {
+          error: `${path} has no trend; the groupBy parameter is not supported on this route`,
+        },
+        400,
+      );
+    }
+  }
+  return next();
+});
 
 // ─── Handler factory ─────────────────────────────────────────────────────────
 
@@ -1823,6 +2077,9 @@ export function createMetricsApp(
       }
     }
   }
+
+  // compare/groupBy on a route without a rate/count or trend: 400, after auth.
+  app.use("/metrics/*", rejectUnsupportedParams);
 
   // Metrics combined-auth middleware accepts either an admin bearer token
   // (scope === "*", scoped tokens already 403'd above) or an OWNER session
@@ -2268,6 +2525,8 @@ export function createPublicMetricsApp(
   }
 
   app.onError(makeOnError("metrics", sentryClient));
+
+  app.use("/public/metrics/*", rejectUnsupportedParams);
 
   // Read-only metric endpoints — no auth, repo-scoped via the injected provider.
   //
