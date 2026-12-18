@@ -568,6 +568,7 @@ describe("admin API — tools-kind token policy", () => {
       createToolsTokenGuard({
         agentTokenService: { validate },
         extensionRules: CODING_TOOLS_TOKEN_POLICY,
+        runtimeRules: CODING_RUNTIME_TOKEN_POLICY,
       }),
     );
     root.route("/", createCodingAdminApiApp(deps));
@@ -632,7 +633,10 @@ describe("admin API — tools-kind token policy", () => {
     expect(put.status).toBe(403);
   });
 
-  it("runtime token still posts the work queue and writes phase-methodology", async () => {
+  it("runtime token posts the work queue; phase-methodology writes are refused by default", async () => {
+    // agent-admin 8.1.0 made `enforce` the default runtime-token mode: an
+    // undeclared /agents/** route (PUT phase-methodology is not in
+    // CODING_RUNTIME_TOKEN_POLICY) is 403 without setting the env var.
     const app = composedApp();
     const post = await app.request(`/agents/${AGENT_ID}/work-queue`, {
       method: "POST",
@@ -644,7 +648,7 @@ describe("admin API — tools-kind token policy", () => {
       `/agents/${AGENT_ID}/phase-methodology/review`,
       { method: "PUT", body: putBody, headers: bearer(RUNTIME_TOKEN) },
     );
-    expect(put.status).toBe(200);
+    expect(put.status).toBe(403);
   });
 
   it("session admin still writes phase-methodology", async () => {

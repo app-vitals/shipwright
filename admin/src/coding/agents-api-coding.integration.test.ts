@@ -330,8 +330,14 @@ describeOrSkip("coding admin API (integration)", () => {
       ...makeDeps(prisma),
       devTaskAdherenceService: new DevTaskAdherenceService(prisma),
     });
+    // A tools token: the agent's own skills read this route with it
+    // (CODING_TOOLS_TOKEN_POLICY allows it). A runtime token is refused here
+    // under the default `enforce` runtime-token policy (agent-admin 8.1.0),
+    // which coding-runtime-token-policy.integration.test.ts asserts.
     const { rawToken: tokenA } = await new AgentTokenService(prisma).create(
       agentId,
+      undefined,
+      "tools",
     );
 
     const own = await adherenceApp.request(
