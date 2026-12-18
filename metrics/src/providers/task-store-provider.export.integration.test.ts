@@ -326,9 +326,22 @@ function rf(n: number, extra: Record<string, unknown> = {}) {
     file: null,
     line: null,
     title: `Finding ${n}`,
+    severity: "important",
+    category: "security",
+    confidence: 85,
     createdAt: `2026-06-09T0${n}:00:00.000Z`,
     ...extra,
   };
+}
+
+// A finding stored before severity, category and confidence existed: the keys
+// are absent from the store's record.
+function rfLegacy(n: number) {
+  const row: Record<string, unknown> = { ...rf(n) };
+  delete row.severity;
+  delete row.category;
+  delete row.confidence;
+  return row;
 }
 
 function buildReviewers(pageSize: number) {
@@ -336,7 +349,7 @@ function buildReviewers(pageSize: number) {
   const findings = [
     rf(1),
     rf(2),
-    rf(3),
+    rfLegacy(3),
     rf(4),
     rf(5),
     rf(6, { createdAt: "2026-01-01T00:00:00.000Z" }),
@@ -408,8 +421,32 @@ describe("TaskStoreProvider.exportRows quality/reviewers", () => {
     expect(by("verification")).toBe("verified");
     expect(by("posted")).toBe(true);
     expect(by("file")).toBeNull();
+    expect(by("severity")).toBe("important");
+    expect(by("category")).toBe("security");
+    expect(by("confidence")).toBe(85);
     const orphan = rows.find((r) => r[8] === "Finding 8") as CsvCell[];
     expect(orphan[1]).toBeUndefined();
+  });
+
+  test("a finding stored before the new fields exports blank severity, category and confidence", async () => {
+    const { provider } = buildReviewers(2);
+    const rows = await collect(
+      provider.exportRows("quality/reviewers", "30d", ACC_A),
+    );
+    const cols = QUALITY_EXPORT_COLUMNS["quality/reviewers"];
+    const row = rows.find((r) => r[8] === "Finding 3") as CsvCell[];
+    expect(row).toHaveLength(cols.length);
+    expect(row.slice(cols.indexOf("severity"))).toEqual([null, null, null]);
+  });
+
+  test("the new columns follow title in the documented order", () => {
+    const cols = QUALITY_EXPORT_COLUMNS["quality/reviewers"];
+    expect(cols.slice(cols.indexOf("title"))).toEqual([
+      "title",
+      "severity",
+      "category",
+      "confidence",
+    ]);
   });
 
   test("reads bypass the cache: a repeat export re-reads the store", async () => {

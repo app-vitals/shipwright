@@ -243,6 +243,9 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "file",
     "line",
     "title",
+    "severity",
+    "category",
+    "confidence",
   ],
   "quality/plan": [
     "id",
