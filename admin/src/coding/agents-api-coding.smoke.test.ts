@@ -746,6 +746,7 @@ describe("admin API — runtime-kind token policy (enforce)", () => {
       ["GET", `/agents/${AGENT_ID}/dev-task-adherence`],
       ["GET", "/agents/all/cron-runs/dev-task-adherence"],
       ["GET", "/agents/all/cron-runs/adherence-summary"],
+      ["GET", "/agents/all/cron-runs/adherence-trend"],
     ];
     for (const [method, path] of calls) {
       const res = await app.request(path, { method, headers });

@@ -46,6 +46,7 @@ describe("codingAdminExtension toolsTokenPolicy", () => {
         "GET /agents/{id}/dev-task-adherence allow",
         "GET /agents/all/cron-runs/dev-task-adherence deny",
         "GET /agents/all/cron-runs/adherence-summary deny",
+        "GET /agents/all/cron-runs/adherence-trend deny",
       ].sort(),
     );
   });
@@ -91,7 +92,7 @@ describe("codingAdminExtension runtimeTokenPolicy", () => {
   });
 
   it("leaves the tools-token declarations unchanged", () => {
-    expect(CODING_TOOLS_TOKEN_POLICY).toHaveLength(8);
+    expect(CODING_TOOLS_TOKEN_POLICY).toHaveLength(9);
   });
 });
 
@@ -143,6 +144,7 @@ describe("codingAdminExtension", () => {
     ]);
     expect(Object.keys(paths).sort()).toEqual([
       "/agents/all/cron-runs/adherence-summary",
+      "/agents/all/cron-runs/adherence-trend",
       "/agents/all/cron-runs/dev-task-adherence",
       "/agents/{id}/dev-task-adherence",
       "/agents/{id}/phase-methodology",
