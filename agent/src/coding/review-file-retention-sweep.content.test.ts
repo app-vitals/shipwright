@@ -43,7 +43,7 @@ describe("review skill per-PR file names are covered by the retention sweep", ()
 
   for (const name of names) {
     test(`${name} is matched`, () => {
-      const concrete = name.replace("{pr}", "123").replace("{type}", "code-reviewer");
+      const concrete = name.replace("{pr}", "123").replace("{type}", "code-reviewer").replace("{headRefOid}", "0123456789abcdef0123456789abcdef01234567");
       expect(reviewFilePrNumber(concrete)).toBe(123);
     });
   }

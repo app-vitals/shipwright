@@ -93,6 +93,7 @@ duplicates rows. The record is observation only: it never re-scores adherence or
    reviewer (zero counts as `0`), the merged `totalFindings` (verifier drops
    excluded), and one finding row each with `reviewers`, `verification` (`verified|dropped|unverified`), `posted` and
    `commentId` (matched by `path` and `line`; null for findings folded into the body).
-4. `curl -s -o /dev/null -w '%{http_code}' -X POST ... "$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes" -d "$PAYLOAD"`.
-   A script error, a non-2xx status (5xx included) or a missing `PR_RECORD_ID` prints
-   `Warning: review pass write failed — continuing (non-fatal)` and the review goes on to 11b.
+4. Check each step on its own result. Build: `PAYLOAD=$(bun run ".../build-review-pass-payload.ts" ...)`; a non-zero exit is a failure and
+   the POST is skipped (there is no pass to send). POST: `CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST ... "$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes" -d "$PAYLOAD")`.
+   Print `Warning: review pass write failed — continuing (non-fatal)` only on a real failure: the build exits non-zero, the POST
+   returns non-2xx (5xx included), or `PR_RECORD_ID` is missing. A successful write prints nothing. Any failure goes on to 11b.

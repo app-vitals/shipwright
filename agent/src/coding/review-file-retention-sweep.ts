@@ -26,7 +26,7 @@ export const REVIEW_FILE_RE = new RegExp(
   `^(?:${[
     "PR_REVIEW_(\\d+)\\.md",
     "pr_review_(\\d+)\\.json",
-    "pr_review_(\\d+)\\.disclosure\\.json",
+    "pr_review_(\\d+)\\.disclosure(?:\\.[0-9a-f]{7,64})?\\.json",
     "pr_(\\d+)_reviewer_[A-Za-z0-9._-]+\\.json",
     "pr_(\\d+)_verifier\\.json",
     "pr_(\\d+)\\.diff",
