@@ -5,18 +5,19 @@ reveals a private repo's code (spec Feature 4). It is mechanical: `scripts/check
 
 ## Running the check (Step 10.4)
 
-Runs only when the sibling mode (`.mode` in `SIBLINGS_JSON`) is `report-private` or `enforce`, the PR repo is public and
-`SIBLINGS_JSON` lists a sibling with `visibility` `private`:
+Runs whenever the PR repo is public, in every sibling mode (including the default `report`). The script scans every private clone
+under `repos/`, not only the siblings offered to reviewers, and a reviewer can read an unlisted clone, so gating on the sibling
+list would drop the only mechanical backstop before posting to a public PR. The script exits early when the workspace has no
+private clone, so no separate clone check is needed here:
 
 ```bash
 D="$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.{headRefOid}.json"
 rm -f "$D"  # every run, skipped or not: this head only, never reuse its earlier run's originals, never delete another commit's
-RUN_CHECK=$(jq -r 'if ((.mode=="report-private" or .mode=="enforce") and ((.siblings // []) | any(.visibility=="private"))) then "yes" else "no" end' <<< "$SIBLINGS_JSON" 2>/dev/null || echo no)
-[ "$RUN_CHECK" = "yes" ] || RUN_CHECK=no  # empty SIBLINGS_JSON makes jq print nothing
+RUN_CHECK=yes
 [ "$PR_VIS" = "PRIVATE" ] || [ "$PR_VIS" = "INTERNAL" ] && RUN_CHECK=no
 ```
 
-Any other case (including a failed prepare) prints `10.4 private-detail check: skipped ({reason})`, leaves the review file
+A private or internal PR repo prints `10.4 private-detail check: skipped ({reason})`, leaves the review file
 and `BODY` as built, and writes no disclosure file (the `rm` above has already removed this head's earlier one). Skipping is not a missed step: never emit `[missed-step:10.4]`.
 
 Otherwise it runs once after Step 10 has written `$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.json`, for posted and staged reviews

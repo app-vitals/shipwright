@@ -1148,15 +1148,14 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     expect(block).toContain("10.4 private-detail check: skipped (");
   });
 
-  it("runs only for report-private/enforce, a public PR repo and a private clone", () => {
+  it("runs for every public PR repo in every sibling mode, not only when a private sibling is listed", () => {
     const block = norm(stepBlock("10.4"));
-    expect(block).toContain("`report-private` or `enforce`");
     expect(block).toContain("PR repo is public");
-    expect(block).toContain("at least one private clone");
-    expect(block).toContain("the default mode `report` never runs it");
+    expect(block).toContain("every sibling mode including the default `report`");
+    expect(block).toContain("skipped (PR repo not public)");
     const r = ref();
-    expect(r).toContain('.mode=="report-private" or .mode=="enforce"');
-    expect(r).toContain('any(.visibility=="private")');
+    expect(r).not.toContain("report-private");
+    expect(r).not.toContain("SIBLINGS_JSON");
     expect(r).toContain("never emit `[missed-step:10.4]`");
   });
 
@@ -1175,10 +1174,7 @@ describe("review.md — private-detail check (Step 10.4)", () => {
 
     const DISCLOSURE = "pr_review_{pr}.disclosure.{headRefOid}.json";
 
-    function runGate(
-      siblingsJson: string,
-      prVis: string,
-    ): { runCheck: string; staleRemoved: boolean } {
+    function runGate(prVis: string): { runCheck: string; staleRemoved: boolean } {
       const root = mkdtempSync(join(tmpdir(), "pdc-gate-"));
       try {
         const reviews = join(root, "state", "reviews");
@@ -1191,7 +1187,6 @@ describe("review.md — private-detail check (Step 10.4)", () => {
             env: {
               ...process.env,
               WORKSPACE_ROOT: root,
-              SIBLINGS_JSON: siblingsJson,
               PR_VIS: prVis,
             },
           },
@@ -1205,68 +1200,16 @@ describe("review.md — private-detail check (Step 10.4)", () => {
       }
     }
 
-    const sib = (mode: string, ...vis: string[]) =>
-      JSON.stringify({
-        mode,
-        siblings: vis.map((v, i) => ({ repo: `org/r${i}`, visibility: v })),
-      });
-
-    const cases: [string, string, string, string][] = [
-      [
-        "report-private, public PR, private sibling",
-        sib("report-private", "public", "private"),
-        "PUBLIC",
-        "yes",
-      ],
-      [
-        "enforce, public PR, private sibling",
-        sib("enforce", "private"),
-        "PUBLIC",
-        "yes",
-      ],
-      [
-        "enforce, empty PR_VIS lookup (treated as public)",
-        sib("enforce", "private"),
-        "",
-        "yes",
-      ],
-      [
-        "report (default), public PR, private sibling",
-        sib("report", "private"),
-        "PUBLIC",
-        "no",
-      ],
-      [
-        "off, public PR, private sibling",
-        sib("off", "private"),
-        "PUBLIC",
-        "no",
-      ],
-      ["enforce, PRIVATE PR repo", sib("enforce", "private"), "PRIVATE", "no"],
-      [
-        "report-private, INTERNAL PR repo",
-        sib("report-private", "private"),
-        "INTERNAL",
-        "no",
-      ],
-      [
-        "enforce, public PR, public-only siblings",
-        sib("enforce", "public", "public"),
-        "PUBLIC",
-        "no",
-      ],
-      ["empty SIBLINGS_JSON", "", "PUBLIC", "no"],
-      [
-        "failed prepare (no mode)",
-        '{"siblings":[],"warnings":["prepare-review-siblings failed"]}',
-        "PUBLIC",
-        "no",
-      ],
+    const cases: [string, string, string][] = [
+      ["public PR repo", "PUBLIC", "yes"],
+      ["empty PR_VIS lookup (treated as public)", "", "yes"],
+      ["PRIVATE PR repo", "PRIVATE", "no"],
+      ["INTERNAL PR repo", "INTERNAL", "no"],
     ];
 
-    for (const [name, siblingsJson, prVis, expected] of cases) {
+    for (const [name, prVis, expected] of cases) {
       it(`${name} -> ${expected}, and this head's earlier disclosure file is removed`, () => {
-        const { runCheck, staleRemoved } = runGate(siblingsJson, prVis);
+        const { runCheck, staleRemoved } = runGate(prVis);
         expect(runCheck).toBe(expected);
         expect(staleRemoved).toBe(true);
       });
