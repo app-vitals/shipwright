@@ -382,6 +382,63 @@ describe("TaskStoreProvider.exportRows quality/perfect-pr", () => {
   });
 });
 
+// ─── Quality export: back to the plan ───────────────────────────────────────
+
+describe("TaskStoreProvider.exportRows quality/plan", () => {
+  test("every task on a PR takes the starting point of the PR's first task", async () => {
+    const at = { createdAt: "2026-06-08T00:00:00.000Z" };
+    const tasks = [
+      {
+        id: "P-1",
+        repo: "org/shared",
+        pr: 1,
+        accountId: ACC_A,
+        planDocumentId: "plan-1",
+        specDocumentId: "spec-1",
+        ...at,
+      },
+      // a cron task on the same PR reads prd too, not its own "cron"
+      {
+        id: "P-1b",
+        repo: "org/shared",
+        pr: 1,
+        accountId: ACC_A,
+        originKind: "cron",
+        ...at,
+      },
+    ];
+    const provider = new TaskStoreProvider(
+      new RecordedTaskStoreClient(
+        tasks as never,
+        [qpr(1)] as never,
+        [],
+        [],
+        [],
+        undefined,
+        true,
+        undefined,
+        [],
+        1,
+      ),
+      admin,
+      FixedClock(ANCHOR),
+      undefined,
+      60_000,
+    );
+    const rows = await collect(
+      provider.exportRows("quality/plan", "30d", ACC_A),
+    );
+    const cols = QUALITY_EXPORT_COLUMNS["quality/plan"];
+    const id = cols.indexOf("id");
+    const entry = cols.indexOf("entry_point");
+    expect(entry).toBeGreaterThan(-1);
+    expect(Object.fromEntries(rows.map((r) => [r[id], r[entry]]))).toEqual({
+      "P-1": "prd",
+      "P-1b": "prd",
+    });
+  });
+});
+
 // ─── Quality export: reviewers (metrics-quality-tab-6.4) ─────────────────────
 
 function rf(n: number, extra: Record<string, unknown> = {}) {
