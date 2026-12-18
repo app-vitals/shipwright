@@ -1231,6 +1231,29 @@
                   "deleted"
                 ]
               },
+              "mcpServer": {
+                "type": "object",
+                "properties": {
+                  "created": {
+                    "type": "integer"
+                  },
+                  "updated": {
+                    "type": "integer"
+                  },
+                  "adopted": {
+                    "type": "integer"
+                  },
+                  "deleted": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "created",
+                  "updated",
+                  "adopted",
+                  "deleted"
+                ]
+              },
               "phaseMethodology": {
                 "type": "object",
                 "properties": {
@@ -1303,7 +1326,8 @@
                     "setting",
                     "phaseMethodology",
                     "repo",
-                    "member"
+                    "member",
+                    "mcpServer"
                   ]
                 },
                 "key": {
@@ -1368,7 +1392,8 @@
               "setting",
               "phaseMethodology",
               "repo",
-              "member"
+              "member",
+              "mcpServer"
             ]
           },
           "key": {
@@ -3250,6 +3275,14 @@
               "rateLimitPerMin"
             ],
             "description": "Non-secret settings of a built-in entry; null otherwise."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "template",
+              "custom"
+            ],
+            "description": "`template`: written and tracked by the agent's template. `custom` (every other row, and a disabled tombstone of a deleted template row): never changed by the template. Editing a template row makes it custom."
           },
           "createdAt": {
             "type": "string",
@@ -6308,7 +6341,7 @@
           "payload": {
             "type": "object",
             "additionalProperties": {},
-            "description": "Secret env values are returned masked as \"***\"."
+            "description": "Secret env values and MCP server credential values are returned masked as \"***\"."
           },
           "updatedAt": {
             "type": "string",
@@ -6339,7 +6372,8 @@
           "setting",
           "phaseMethodology",
           "repo",
-          "member"
+          "member",
+          "mcpServer"
         ]
       },
       "PutTemplateBody": {
@@ -6384,7 +6418,7 @@
           "payload": {
             "type": "object",
             "additionalProperties": {},
-            "description": "Kind-specific fields. env: {value, secret?}; tool: {enabled?}; plugin: {version?, enabled?}; cron: {schedule, prompt, channel?, user?, silent?, enabled?, preCheck?}; marketplace: {source, ref?} (key = marketplace name); setting: {value: boolean} (key = an allowlisted agent field, currently restrictSlackToMembers; applied only when an agent is created, never to existing agents); phaseMethodology: {subagentType: string} (key = phase name; validated by the coding extension when installed, 422 for an unknown phase or invalid value).",
+            "description": "Kind-specific fields. env: {value, secret?}; tool: {enabled?}; plugin: {version?, enabled?}; cron: {schedule, prompt, channel?, user?, silent?, enabled?, preCheck?}; marketplace: {source, ref?} (key = marketplace name); setting: {value: boolean} (key = an allowlisted agent field, currently restrictSlackToMembers; applied only when an agent is created, never to existing agents); phaseMethodology: {subagentType: string} (key = phase name; validated by the coding extension when installed, 422 for an unknown phase or invalid value); mcpServer: {transport, command?, args?, url?, toolAllowlist?, authType?: none|header|oauth, enabled?, credentials?, settings?} (key = server name; same rules as POST /agents/:id/mcp-servers, 422 otherwise; credentials only with authType header and returned masked as \"***\", sending \"***\" back keeps the stored value; oauth is http only; builtin must be named slack with no command, url or credentials).",
             "example": {
               "value": "lin_abc",
               "secret": true
@@ -8060,7 +8094,7 @@
     "/agents/{id}/template/reconcile": {
       "post": {
         "summary": "Reconcile the agent against its template",
-        "description": "Applies the agent's merged template (specialty defaults, deployment/account layers) to its env, tools, plugins and crons in one transaction: adds missing items, updates template-sourced rows, removes orphans, and leaves custom rows and tombstones alone. A detached agent is left untouched (status `detached`). Called automatically on agent startup and when a template changes.",
+        "description": "Applies the agent's merged template (specialty defaults, deployment/account layers) to its env, tools, plugins, crons and MCP servers in one transaction: adds missing items, updates template-sourced rows, removes orphans, and leaves custom rows and tombstones alone. A detached agent is left untouched (status `detached`). Called automatically on agent startup and when a template changes.",
         "parameters": [
           {
             "schema": {
@@ -10256,7 +10290,7 @@
       },
       "delete": {
         "summary": "Remove an MCP server",
-        "description": "Removes the server by id. 404 when the id does not exist or belongs to a different agent.",
+        "description": "Removes the server by id. A server added by the agent's template (`source` `template`) is kept as a disabled custom tombstone with its credentials cleared, so the template does not add it back. 404 when the id does not exist or belongs to a different agent.",
         "parameters": [
           {
             "schema": {
