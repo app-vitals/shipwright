@@ -21,7 +21,7 @@ opens **no bump PR** (ADR
 
 The publish job runs on:
 
-- a release tag `admin-v*`, `metrics-v*`, `agent-v*` or `task-store-v*` (created
+- a release tag `admin-v*`, `metrics-v*`, `agent-v*`, `task-store-v*` or `mcp-server-v*` (created
   by the service build workflows on successful image push), after a 90-second
   debounce that collapses a burst of tags into one publish (a newer tag cancels
   the older debounce);

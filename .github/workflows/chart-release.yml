@@ -24,7 +24,7 @@ name: Chart Release
 #   dry-run (pull_request) — exercises derive + stamp + package + index merge
 #     without publishing, and checks the index diff is additive only.
 #
-# Triggers: a release tag (admin-v*, metrics-v*, agent-v*, task-store-v*, after
+# Triggers: a release tag (admin-v*, metrics-v*, agent-v*, task-store-v*, mcp-server-v*, after
 # a 90s debounce that collapses bursts into one publish), an agent/Dockerfile
 # edit on main (PLATFORM_VERSION: the chat image pin), a chart change on main,
 # or a manual run. Tag pushes made by release.yml use DISPATCH_TOKEN; the
@@ -39,6 +39,7 @@ on:
       - "metrics-v*"
       - "agent-v*"
       - "task-store-v*"
+      - "mcp-server-v*"
     # paths only filters branch pushes, never the tag pushes above.
     branches: [main]
     paths:
