@@ -81,7 +81,7 @@ export type DisclosureDeps = {
   timeoutMs?: number;
 };
 
-class DeadlineError extends Error {}
+export class DeadlineError extends Error {}
 
 // ─── Text structure ──────────────────────────────────────────────────────────
 

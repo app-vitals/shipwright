@@ -163,10 +163,14 @@ describe("check-review-disclosure CLI", () => {
     const filler = "x".repeat(1_000_000);
     for (let i = 0; i < 20; i++)
       writeFileSync(join(dir, "node_modules", "pkg", `big${i}.js`), filler);
-    const body = `Verdict: COMMENT — s\n${secret}\n${ROSTER}`;
+    const longText = Array.from(
+      { length: 200 },
+      (_, i) => `Finding ${i}: this paragraph discusses wording at length number ${i}.`,
+    ).join("\n");
+    const body = `Verdict: COMMENT — s\n${secret}\n${longText}\n${ROSTER}`;
     const t = Date.now();
     const { exitCode, out } = run(input(body));
-    expect(Date.now() - t).toBeLessThan(30_000);
+    expect(Date.now() - t).toBeLessThan(15_000);
     expect(exitCode).toBe(0);
     expect(out.status).toBe("unchanged");
     expect(out.reason).toBe("none");

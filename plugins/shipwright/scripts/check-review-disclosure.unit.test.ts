@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   checkReviewDisclosure,
+  DeadlineError,
   FIXED_TEXT,
   fallbackReview,
   protectedLines,
@@ -386,6 +387,7 @@ describe("reasonOf", () => {
     expect(reasonOf("fallback")).toBe("hit");
     expect(reasonOf("error")).toBe("error");
     expect(reasonOf("fallback", new Error("boom"))).toBe("error");
+    expect(reasonOf("fallback", new DeadlineError("timeout"))).toBe("timeout");
   });
 });
 
