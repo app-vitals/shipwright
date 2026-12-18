@@ -527,6 +527,46 @@ export const AdherenceResultSchema = z
   })
   .openapi("AdherenceResult");
 
+// ─── Run summary schema ──────────────────────────────────────────────────────
+
+const RunsSummaryGroupShape = {
+  runs: z.number().int(),
+  costUsd: z.number(),
+  tokens: z.object({
+    input: z.number().int(),
+    output: z.number().int(),
+    cacheRead: z.number().int(),
+    cacheCreation: z.number().int(),
+    total: z.number().int(),
+  }),
+  durationMs: z.number().int(),
+};
+
+export const RunsSummaryResultSchema = z
+  .object({
+    from: z.string().nullable(),
+    to: z.string().nullable(),
+    accountId: z.string().nullable(),
+    totals: z.object(RunsSummaryGroupShape),
+    byCommand: z.array(
+      z.object({
+        command: z.string().openapi({ example: "shipwright-dev-task" }),
+        ...RunsSummaryGroupShape,
+      }),
+    ),
+    byAgent: z.array(
+      z.object({ agentId: z.string(), ...RunsSummaryGroupShape }),
+    ),
+    byDay: z.array(
+      z.object({
+        day: z.string().openapi({ example: "2026-06-18" }),
+        ...RunsSummaryGroupShape,
+      }),
+    ),
+    truncated: z.literal(true).optional(),
+  })
+  .openapi("RunsSummaryResult");
+
 // ─── PR outcomes schemas (PAU-1.8) ───────────────────────────────────────────
 
 const PrOutcomesSeriesSchema = z

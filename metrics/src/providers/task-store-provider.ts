@@ -20,6 +20,7 @@ import {
   type AdminMetricsClient,
   AdminMetricsClientError,
   type CronRunTokenStats,
+  type RunsSummary,
   type TokenAggregate,
 } from "../lib/admin-metrics-client.ts";
 import { type Clock, SystemClock } from "../lib/clock.ts";
@@ -1312,6 +1313,33 @@ export class TaskStoreProvider implements MetricsProvider {
         scope: this.accountScope,
       }),
       () => this.admin.adherenceSummary({ ...win, ...this.scope() }),
+    );
+  }
+
+  /**
+   * Runs, cost, tokens and duration by command, agent and day: the admin
+   * service's run summary for `range` and the account in scope, passed
+   * through. Failures propagate (and are never cached).
+   */
+  async runsSummary(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<RunsSummary> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.runsSummary(range);
+    const runsSummary = this.admin.runsSummary?.bind(this.admin);
+    if (!runsSummary) {
+      throw new AdminMetricsClientError(501, "run summary not available");
+    }
+    const win = resolveQueryRange(range, this.clock);
+    return this.cache.get(
+      readKey({
+        kind: "runsSummary",
+        from: win.from,
+        to: win.to,
+        scope: this.accountScope,
+      }),
+      () => runsSummary({ ...win, ...this.scope() }),
     );
   }
 
