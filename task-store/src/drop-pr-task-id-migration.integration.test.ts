@@ -152,6 +152,12 @@ describeOrSkip("drop PullRequest.taskId migration (integration)", () => {
       await prisma.$executeRawUnsafe(statement);
     }
 
+    // The current Prisma client selects taskId again (re-added later), so put
+    // the bare column back before reading rows through it.
+    await prisma.$executeRawUnsafe(
+      'ALTER TABLE "PullRequest" ADD COLUMN "taskId" TEXT;',
+    );
+
     const pr = await prisma.pullRequest.findUniqueOrThrow({
       where: { id: "pr-keepfields" },
     });
@@ -175,6 +181,12 @@ describeOrSkip("drop PullRequest.taskId migration (integration)", () => {
     for (const statement of migrationStatements()) {
       await prisma.$executeRawUnsafe(statement);
     }
+
+    // The current Prisma client selects taskId again (re-added later), so put
+    // the bare column back before reading rows through it.
+    await prisma.$executeRawUnsafe(
+      'ALTER TABLE "PullRequest" ADD COLUMN "taskId" TEXT;',
+    );
 
     const ids = (
       await prisma.pullRequest.findMany({ orderBy: { prNumber: "asc" } })
