@@ -1231,6 +1231,52 @@
                   "deleted"
                 ]
               },
+              "mcpServer": {
+                "type": "object",
+                "properties": {
+                  "created": {
+                    "type": "integer"
+                  },
+                  "updated": {
+                    "type": "integer"
+                  },
+                  "adopted": {
+                    "type": "integer"
+                  },
+                  "deleted": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "created",
+                  "updated",
+                  "adopted",
+                  "deleted"
+                ]
+              },
+              "credentialRoute": {
+                "type": "object",
+                "properties": {
+                  "created": {
+                    "type": "integer"
+                  },
+                  "updated": {
+                    "type": "integer"
+                  },
+                  "adopted": {
+                    "type": "integer"
+                  },
+                  "deleted": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "created",
+                  "updated",
+                  "adopted",
+                  "deleted"
+                ]
+              },
               "phaseMethodology": {
                 "type": "object",
                 "properties": {
@@ -1303,7 +1349,9 @@
                     "setting",
                     "phaseMethodology",
                     "repo",
-                    "member"
+                    "member",
+                    "mcpServer",
+                    "credentialRoute"
                   ]
                 },
                 "key": {
@@ -1332,6 +1380,38 @@
           },
           "toolsEmptyGuarded": {
             "type": "boolean"
+          },
+          "rotated": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "env",
+                    "tool",
+                    "plugin",
+                    "cron",
+                    "marketplace",
+                    "setting",
+                    "phaseMethodology",
+                    "repo",
+                    "member",
+                    "mcpServer",
+                    "credentialRoute"
+                  ]
+                },
+                "key": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "key"
+              ]
+            },
+            "description": "Template items whose shared credential this run replaced on the agent (a rotation), by kind and key only; never a value. Absent when none."
           }
         },
         "required": [
@@ -1368,7 +1448,9 @@
               "setting",
               "phaseMethodology",
               "repo",
-              "member"
+              "member",
+              "mcpServer",
+              "credentialRoute"
             ]
           },
           "key": {
@@ -3251,6 +3333,14 @@
             ],
             "description": "Non-secret settings of a built-in entry; null otherwise."
           },
+          "source": {
+            "type": "string",
+            "enum": [
+              "template",
+              "custom"
+            ],
+            "description": "`template`: written and tracked by the agent's template. `custom` (every other row, and a disabled tombstone of a deleted template row): never changed by the template. Editing a template row makes it custom."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -3644,6 +3734,14 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "template",
+              "custom"
+            ],
+            "description": "Stored routes only. `template`: written and tracked by the agent's template. `custom` (every other stored route, and a disabled tombstone of a deleted template route): never changed by the template. Editing a template route makes it custom. Absent on generated platform routes."
           },
           "createdAt": {
             "type": "string",
@@ -6308,7 +6406,7 @@
           "payload": {
             "type": "object",
             "additionalProperties": {},
-            "description": "Secret env values are returned masked as \"***\"."
+            "description": "Secret env values, MCP server credential values and credential route literals are returned masked as \"***\"."
           },
           "updatedAt": {
             "type": "string",
@@ -6339,7 +6437,9 @@
           "setting",
           "phaseMethodology",
           "repo",
-          "member"
+          "member",
+          "mcpServer",
+          "credentialRoute"
         ]
       },
       "PutTemplateBody": {
@@ -6384,7 +6484,7 @@
           "payload": {
             "type": "object",
             "additionalProperties": {},
-            "description": "Kind-specific fields. env: {value, secret?}; tool: {enabled?}; plugin: {version?, enabled?}; cron: {schedule, prompt, channel?, user?, silent?, enabled?, preCheck?}; marketplace: {source, ref?} (key = marketplace name); setting: {value: boolean} (key = an allowlisted agent field, currently restrictSlackToMembers; applied only when an agent is created, never to existing agents); phaseMethodology: {subagentType: string} (key = phase name; validated by the coding extension when installed, 422 for an unknown phase or invalid value).",
+            "description": "Kind-specific fields. env: {value, secret?}; tool: {enabled?}; plugin: {version?, enabled?}; cron: {schedule, prompt, channel?, user?, silent?, enabled?, preCheck?}; marketplace: {source, ref?} (key = marketplace name); setting: {value: boolean} (key = an allowlisted agent field, currently restrictSlackToMembers; applied only when an agent is created, never to existing agents); phaseMethodology: {subagentType: string} (key = phase name; validated by the coding extension when installed, 422 for an unknown phase or invalid value); mcpServer: {transport, command?, args?, url?, toolAllowlist?, authType?: none|header|oauth, enabled?, credentials?, settings?} (key = server name; same rules as POST /agents/:id/mcp-servers, 422 otherwise; credentials only with authType header and returned masked as \"***\", sending \"***\" back keeps the stored value; oauth is http only; builtin must be named slack with no command, url or credentials); credentialRoute: {kind: http|git|gh, upstream, policy: {methods, paths, rules?}, enabled?, credentialSource?: literal, credentialValue} (key = route name; same rules as POST /agents/:id/credential-routes, 422 otherwise; the source must be a literal (agent-env:, github-app and platform: sources are rejected), the name may not be a platform-generated route name (task-store, admin, chat, git, gh); credentialValue is returned masked as \"***\", sending \"***\" back keeps the stored value).",
             "example": {
               "value": "lin_abc",
               "secret": true
@@ -8060,7 +8160,7 @@
     "/agents/{id}/template/reconcile": {
       "post": {
         "summary": "Reconcile the agent against its template",
-        "description": "Applies the agent's merged template (specialty defaults, deployment/account layers) to its env, tools, plugins and crons in one transaction: adds missing items, updates template-sourced rows, removes orphans, and leaves custom rows and tombstones alone. A detached agent is left untouched (status `detached`). Called automatically on agent startup and when a template changes.",
+        "description": "Applies the agent's merged template (specialty defaults, deployment/account layers) to its env, tools, plugins, crons, MCP servers and custom credential routes in one transaction: adds missing items, updates template-sourced rows, removes orphans, and leaves custom rows and tombstones alone. A detached agent is left untouched (status `detached`). Called automatically on agent startup and when a template changes.",
         "parameters": [
           {
             "schema": {
@@ -10256,7 +10356,7 @@
       },
       "delete": {
         "summary": "Remove an MCP server",
-        "description": "Removes the server by id. 404 when the id does not exist or belongs to a different agent.",
+        "description": "Removes the server by id. A server added by the agent's template (`source` `template`) is kept as a disabled custom tombstone with its credentials cleared, so the template does not add it back. 404 when the id does not exist or belongs to a different agent.",
         "parameters": [
           {
             "schema": {
@@ -10491,7 +10591,7 @@
     "/agents/{id}/credential-routes/{routeId}": {
       "patch": {
         "summary": "Update a credential route",
-        "description": "Partial update: omitted fields are unchanged. `credentialValue` rotates a stored literal and is never returned.",
+        "description": "Partial update: omitted fields are unchanged. `credentialValue` rotates a stored literal and is never returned. Editing a route added by the agent's template (`source` `template`) makes it `custom`, so the template no longer changes it.",
         "parameters": [
           {
             "schema": {
@@ -10596,7 +10696,7 @@
       },
       "delete": {
         "summary": "Remove a credential route",
-        "description": "Removes the route by id. 404 when the id does not exist or belongs to a different agent.",
+        "description": "Removes the route by id. A route added by the agent's template (`source` `template`) is kept as a disabled custom tombstone with its literal cleared, so the template does not add it back. 404 when the id does not exist or belongs to a different agent.",
         "parameters": [
           {
             "schema": {
