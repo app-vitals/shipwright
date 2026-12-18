@@ -196,6 +196,8 @@ export interface PrStateRecord {
 export interface GhPrView {
   state: "OPEN" | "MERGED" | "CLOSED";
   mergedAt: string | null;
+  /** GitHub's PR creation time; used to backfill a task's null `prCreatedAt`. */
+  createdAt?: string | null;
 }
 
 /** Minimal shape of a task-store Task this reconciler needs for the pr_open pass (DSR-1.1). */
@@ -1485,6 +1487,25 @@ async function reconcilePrOpenTask(
 
   if (task.pr) {
     const ghState = await deps.ghViewPr(taskRepo, task.pr);
+
+    // Server-derived prCreatedAt: Step 10 sets `pr` itself, so deriveTaskPrLink
+    // (which only links tasks with no `pr`) never fills the timestamp. Fill a
+    // null one from the PR's GitHub created_at. This reuses the ghViewPr result
+    // above (no extra GitHub call), needs no sibling guard because it links
+    // nothing (the task already carries `pr`), and never aborts the merge heal.
+    if (task.prCreatedAt == null && ghState.createdAt) {
+      try {
+        await deps.updateTaskStatus(task.id, {
+          prCreatedAt: ghState.createdAt,
+        });
+      } catch (err) {
+        console.error(
+          `[pr-state-reconciler] prCreatedAt backfill failed for task ${task.id}:`,
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+    }
+
     if (ghState.state !== "MERGED") return; // still open/closed on GitHub — no-op
 
     // RDG-1.1: unlike the branch-fallback path below, task.pr is already
@@ -2495,7 +2516,7 @@ export function buildProductionDeps(opts: {
           "--repo",
           repo,
           "--json",
-          "state,mergedAt",
+          "state,mergedAt,createdAt",
         ],
         ownerOfRepo(repo),
       );

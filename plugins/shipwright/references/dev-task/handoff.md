@@ -9,10 +9,8 @@ Build the PATCH body with `jq` so free-text values (skip reason, criterion text)
 - `CI_GATE_RESULT`: a free string from Step 9b, e.g. `passed`, `failed`, or `none` (no CI configured).
 
 ```bash
-PR_CREATED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 BODY=$(jq -n \
   --argjson pr {pr_number} \
-  --arg prCreatedAt "$PR_CREATED_AT" \
   --argjson ciFixAttempts {ci_attempt} \
   --argjson simplifyTotal {simplify_total} \
   --argjson simplifyDry {simplify_dry} \
@@ -25,7 +23,7 @@ BODY=$(jq -n \
   --argjson specComplianceResult "$SPEC_JSON" \
   --arg ciGateResult "$CI_GATE_RESULT" \
   --arg docsSkipReason "$DOCS_SKIP_REASON" \
-  '{status:"pr_open",pr:$pr,prCreatedAt:$prCreatedAt,ciFixAttempts:$ciFixAttempts,simplifyTotal:$simplifyTotal,simplifyDry:$simplifyDry,simplifyDeadCode:$simplifyDeadCode,simplifyNaming:$simplifyNaming,simplifyComplexity:$simplifyComplexity,simplifyConsistency:$simplifyConsistency,coverageDelta:$coverageDelta,model:$model,specComplianceResult:$specComplianceResult,ciGateResult:$ciGateResult}
+  '{status:"pr_open",pr:$pr,ciFixAttempts:$ciFixAttempts,simplifyTotal:$simplifyTotal,simplifyDry:$simplifyDry,simplifyDeadCode:$simplifyDeadCode,simplifyNaming:$simplifyNaming,simplifyComplexity:$simplifyComplexity,simplifyConsistency:$simplifyConsistency,coverageDelta:$coverageDelta,model:$model,specComplianceResult:$specComplianceResult,ciGateResult:$ciGateResult}
    + (if $docsSkipReason == "" then {} else {docsSkipReason:$docsSkipReason} end)')
 PATCH_CODE=$(curl -s -o /tmp/task_patch_10a.json -w '%{http_code}' -X PATCH -H "$AUTH" -H "Content-Type: application/json" \
   "$SHIPWRIGHT_TASK_STORE_URL/tasks/{id}" \
