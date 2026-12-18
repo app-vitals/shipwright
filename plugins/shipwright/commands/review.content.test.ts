@@ -1364,6 +1364,8 @@ describe("review.md — sibling repos for reviewers (review-sibling-repos-3.1)",
     expect(r).toContain('mode: "moved"');
     expect(r).toContain("record both commits");
     expect(r).toContain("re-check the findings that rely on that sibling");
+    expect(r).toContain("passing the same two inputs plus `taskText`");
+    expect(r).toContain("omitted when the PR maps to no task");
     expect(r).toContain("run it there only when something moved");
     expect(r).toContain("the review is still posted");
     expect(norm(stepBlock("7"))).toContain("moved check");
