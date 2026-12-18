@@ -4,25 +4,25 @@
       "stepNumber": "5",
       "title": "Fetch reviewThreads (GraphQL)",
       "mandatory": true,
-      "proofOfRunning": "marker needed; unmeasured at first \u2014 no telemetry hook observes the reviewThreads GraphQL fetch and its result is not persisted to the PR record",
-      "measurable": false,
-      "proofKind": "unmeasured",
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:5] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
       "lane": "any"
     },
     {
       "stepNumber": "6.1",
       "title": "Compute Risk Signals",
       "mandatory": true,
-      "proofOfRunning": "marker needed; unmeasured at first \u2014 run-telemetry.ts only observes Agent/Task dispatches and the risk-signals script execution is not persisted to the PR record",
-      "measurable": false,
-      "proofKind": "unmeasured",
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:6.1] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
       "lane": "any"
     },
     {
       "stepNumber": "7",
       "title": "Deep Review (dispatch code-reviewer subagent)",
       "mandatory": true,
-      "proofOfRunning": "agent dispatch of each configured reviewer type (phaseMethodology.review, comma-separated entries without any @model suffix; shipwright:code-reviewer when unset). Scored per type: a run missing any configured type is a miss naming that type. Inline review counts as skipping the subagent \u2014 no size exemption",
+      "proofOfRunning": "agent dispatch of each configured reviewer type (phaseMethodology.review, comma-separated entries without any @model suffix; shipwright:code-reviewer when unset). Scored per type: a run missing any configured type is a miss naming that type. Inline review counts as skipping the subagent — no size exemption",
       "measurable": true,
       "proofKind": "dispatch",
       "lane": "any"
@@ -49,18 +49,18 @@
       "stepNumber": "10.5",
       "title": "Hard-Gate Validation (Before Posting)",
       "mandatory": true,
-      "proofOfRunning": "marker needed; unmeasured at first \u2014 validation result is not persisted to the PR record or observed by run telemetry",
-      "measurable": false,
-      "proofKind": "unmeasured",
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:10.5] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
       "lane": "any"
     },
     {
       "stepNumber": "10.6",
       "title": "Pre-Post Reviewer Check",
       "mandatory": true,
-      "proofOfRunning": "marker needed; unmeasured at first \u2014 check result is not persisted to the PR record or observed by run telemetry",
-      "measurable": false,
-      "proofKind": "unmeasured",
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:10.6] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
       "lane": "any"
     },
     {

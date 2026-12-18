@@ -61,7 +61,12 @@ import type { FieldsProjection } from "./lib/fields-projection.ts";
 import { buildRepoOrgWhere } from "./lib/repo-org-filter.ts";
 import { isJsonObject, mergePatch } from "./merge-patch.ts";
 import type { OriginKind } from "./origin-kinds.ts";
-import { type PrincipalLookup, resolveOwnerFilter } from "./owner-sync.ts";
+import {
+  type OwnerLookupStatus,
+  type PrincipalLookup,
+  resolveOwnerFilter,
+  resolveOwnerFilterWithStatus,
+} from "./owner-sync.ts";
 import { DEFAULT_PRIORITY } from "./priority.ts";
 import {
   type PrKey,
@@ -619,6 +624,8 @@ export interface TaskListResult {
   limit: number;
   /** Cursor for the next page; null on the last page. TaskService always sets it; test doubles may omit (route coerces to null). */
   nextCursor?: string | null;
+  /** Set only when an `owner` filter was sent: whether it resolved to a principal. */
+  ownerLookup?: OwnerLookupStatus;
 }
 
 /** Result from TaskService.getEvents. */
@@ -632,6 +639,16 @@ interface GetTaskEventsResult {
 /** The subset of TaskService the routes depend on. */
 export interface TaskServiceLike {
   list(filters?: TaskListFilters): Promise<TaskListResult>;
+  /**
+   * Resolve an `owner` email filter to `ownerId` once, plus the lookup
+   * outcome, so the ready/blocked routes can report `ownerLookup` (their
+   * service calls return bare arrays). Optional: without it the route passes
+   * `owner` through and listReady/listBlocked resolve it themselves.
+   */
+  resolveOwner?(filters: { owner?: string; ownerId?: string }): Promise<{
+    filters: { ownerId?: string };
+    ownerLookup?: OwnerLookupStatus;
+  }>;
   listReady(
     agentId?: string,
     repos?: string[],
@@ -752,8 +769,19 @@ export class TaskService implements TaskServiceLike {
 
   // ─── Reads ─────────────────────────────────────────────────────────────────
 
+  async resolveOwner(filters: { owner?: string; ownerId?: string }): Promise<{
+    filters: { ownerId?: string };
+    ownerLookup?: OwnerLookupStatus;
+  }> {
+    return resolveOwnerFilterWithStatus(filters, this.lookupPrincipal);
+  }
+
   async list(rawFilters: TaskListFilters = {}): Promise<TaskListResult> {
-    const filters = await resolveOwnerFilter(rawFilters, this.lookupPrincipal);
+    const { filters, ownerLookup } = await resolveOwnerFilterWithStatus(
+      rawFilters,
+      this.lookupPrincipal,
+    );
+    const ownerStatus = ownerLookup !== undefined ? { ownerLookup } : {};
     const where: Prisma.TaskWhereInput = {};
     if (filters.status) {
       // status takes precedence over state when both are provided
@@ -965,6 +993,7 @@ export class TaskService implements TaskServiceLike {
         total,
         limit,
         nextCursor,
+        ...ownerStatus,
       };
     }
 
@@ -985,7 +1014,7 @@ export class TaskService implements TaskServiceLike {
       blockedBy: computeBlockedBy(t, sameAccount(allTasks, t.accountId)),
     }));
 
-    return { tasks, total, limit, nextCursor };
+    return { tasks, total, limit, nextCursor, ...ownerStatus };
   }
 
   /**

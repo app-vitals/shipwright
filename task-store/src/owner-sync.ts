@@ -139,9 +139,35 @@ export async function resolveOwnerFilter<
   filters: F,
   lookup: PrincipalLookup | undefined,
 ): Promise<Omit<F, "owner"> & { ownerId?: string }> {
-  if (filters.owner === undefined) return filters;
+  return (await resolveOwnerFilterWithStatus(filters, lookup)).filters;
+}
+
+/** Whether an `owner` email filter resolved to a principal. */
+export type OwnerLookupStatus = "ok" | "unavailable";
+
+/**
+ * resolveOwnerFilter plus the lookup outcome. `ownerLookup` is undefined when
+ * no `owner` filter was sent; otherwise "ok" when an explicit ownerId won or
+ * the email resolved to a principal, and "unavailable" for no match, lookup
+ * failure/timeout, or no lookup configured.
+ */
+export async function resolveOwnerFilterWithStatus<
+  F extends { owner?: string; ownerId?: string },
+>(
+  filters: F,
+  lookup: PrincipalLookup | undefined,
+): Promise<{
+  filters: Omit<F, "owner"> & { ownerId?: string };
+  ownerLookup?: OwnerLookupStatus;
+}> {
+  if (filters.owner === undefined) return { filters };
   const { owner, ...rest } = filters;
-  if (filters.ownerId !== undefined) return rest;
+  if (filters.ownerId !== undefined) {
+    return { filters: rest, ownerLookup: "ok" };
+  }
   const p = await lookupPrincipalSafe(owner, lookup);
-  return { ...rest, ownerId: p?.id ?? NO_MATCH_OWNER_ID };
+  return {
+    filters: { ...rest, ownerId: p?.id ?? NO_MATCH_OWNER_ID },
+    ownerLookup: p ? "ok" : "unavailable",
+  };
 }

@@ -138,25 +138,14 @@ describe("dev-task.json — step sequence and content", () => {
     expect(step6?.measurable).toBe(true);
   });
 
-  it("step 7 has 'marker needed' or 'unmeasured' in proofOfRunning", () => {
-    requiredStepsContent = loadRequiredSteps();
-    requiredStepsContent?.steps?.forEach((step) => {
-      if (step.stepNumber === "7") {
-        const proof = step.proofOfRunning.toLowerCase();
-        expect(proof.includes("marker") || proof.includes("unmeasured")).toBe(
-          true,
-        );
-      }
-    });
-  });
-
-  it("step 7 has measurable: false", () => {
-    requiredStepsContent = loadRequiredSteps();
-    requiredStepsContent?.steps?.forEach((step) => {
-      if (step.stepNumber === "7") {
-        expect(step.measurable).toBe(false);
-      }
-    });
+  it("step 7 is measurable and self-reported with its counts", () => {
+    const step = loadRequiredSteps()?.steps.find((s) => s.stepNumber === "7") as
+      | (RequiredStep & { proofKind: string })
+      | undefined;
+    expect(step?.measurable).toBe(true);
+    expect(step?.proofKind).toBe("selfReported");
+    expect(step?.proofOfRunning).toContain("step-ran:7");
+    expect(step?.proofOfRunning).toContain("met/partial/not_met");
   });
 
   it("step 6.5 requires the spec-compliance-reviewer dispatch", () => {

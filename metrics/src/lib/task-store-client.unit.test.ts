@@ -739,3 +739,39 @@ describe("HttpTaskStoreClient default account", () => {
     );
   });
 });
+
+describe("HttpTaskStoreClient.reviewPassVersions", () => {
+  test("reads the review-passes route fresh, account-scoped, and maps pluginVersion", async () => {
+    const seen: { url: string; headers: Record<string, string> }[] = [];
+    const fetch: FetchLike = async (input, init) => {
+      seen.push({
+        url: input,
+        headers: (init?.headers ?? {}) as Record<string, string>,
+      });
+      return {
+        ok: true,
+        status: 200,
+        text: async () => "",
+        json: async () => ({
+          passes: [
+            { passKey: "p1", pluginVersion: "1.2.3", outcome: "x" },
+            { passKey: "p2" },
+          ],
+        }),
+      };
+    };
+    const client = new HttpTaskStoreClient("http://store", "tok", fetch);
+    const out = await client.reviewPassVersions({
+      prRecordId: "pr/1",
+      accountId: "acc",
+    });
+    expect(out).toEqual([
+      { passKey: "p1", pluginVersion: "1.2.3" },
+      { passKey: "p2", pluginVersion: null },
+    ]);
+    const url = new URL(seen[0]?.url as string);
+    expect(url.pathname).toBe("/prs/pr%2F1/review-passes");
+    expect(url.searchParams.get("accountId")).toBe("acc");
+    expect(seen[0]?.headers["Cache-Control"]).toBe("no-cache");
+  });
+});

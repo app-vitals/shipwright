@@ -25,6 +25,22 @@ Example, for a dev-task run that skipped the spec compliance check:
 [missed-step:6.5] spec check skipped: change was a one-line docs fix
 ```
 
+## Steps that ran: `[step-ran:<id>] <result>`
+
+Nine steps leave no other trace, so the run reports them itself. For each one you ran, end the
+message with one line, in addition to any `[missed-step:...]` lines:
+
+```
+[step-ran:<step-id>] <short result>
+```
+
+- review: `5`, `6.1`, `9.5` (the gate outcome, `unaddressed=true|false`), `10.5`, `10.6`
+- dev-task: `7` (`met=N partial=N not_met=N`)
+- patch: `5a.6b`, `5a.7`, `6b.6`
+
+Same caps and scrubbing as reasons; one line per step; never for a step you did not run. A
+step with no line reads unmeasured, never skipped.
+
 The loop parses these lines and records them as self-reported reasons (on the gate
 record, or for patch on the closing-message event).
 A gate-retry run (prompt starting `[gate-retry]`) is asked for the same lines, one per

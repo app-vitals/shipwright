@@ -7276,6 +7276,15 @@
             "type": "boolean",
             "example": false,
             "description": "True only when the agent token's repo-scope resolver call itself failed upstream (network error, timeout, non-2xx, malformed JSON) — distinct from a legitimate empty repo scope. Always false for admin tokens."
+          },
+          "ownerLookup": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "example": "ok",
+            "description": "Present only when the `owner` (email) filter was sent. `ok` when the email resolved to a principal (or an explicit `ownerId` was also sent); `unavailable` when it could not be resolved (no matching principal, lookup outage or timeout, or no lookup configured) and the result is therefore empty."
           }
         },
         "required": [
@@ -10616,6 +10625,14 @@
             "example": 85,
             "description": "0-100; null when not recorded."
           },
+          "criteriaCoverage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "named",
+            "description": "`named`, `not_named` or `no_task` (a judgment); null when not recorded."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -10644,6 +10661,7 @@
           "severity",
           "category",
           "confidence",
+          "criteriaCoverage",
           "createdAt"
         ]
       },
@@ -10973,6 +10991,20 @@
             "maximum": 100,
             "example": 85,
             "description": "Confidence 0-100 (the highest in the merged group); omit or null when not recorded."
+          },
+          "criteriaCoverage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "named",
+              "not_named",
+              "no_task",
+              null
+            ],
+            "example": "named",
+            "description": "The verifier's judgment of whether the linked task's criteria named the finding (`no_task` when the PR has no linked task); omit or null when the verifier did not run."
           }
         },
         "required": [
@@ -11036,6 +11068,15 @@
             ],
             "example": null,
             "description": "Opaque cursor for the next page (pass as `?cursor=`); null on the last page."
+          },
+          "ownerLookup": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "example": "ok",
+            "description": "Present only when the `owner` (email) filter was sent. `ok` when the email resolved to a principal (or an explicit `ownerId` was also sent); `unavailable` when it could not be resolved (no matching principal, lookup outage or timeout, or no lookup configured) and the result is therefore empty."
           }
         },
         "required": [

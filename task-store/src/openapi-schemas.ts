@@ -30,6 +30,7 @@ import {
   MAX_SIBLING_REPO_LENGTH,
   MAX_SIBLING_REPOS,
   MAX_SIBLING_TEXT_LENGTH,
+  REVIEW_FINDING_CRITERIA_COVERAGES,
   REVIEW_FINDING_SEVERITIES,
   REVIEW_FINDING_VERIFICATIONS,
   REVIEW_VERDICTS,
@@ -69,6 +70,12 @@ const nextCursorField = z.string().nullable().openapi({
   example: null,
   description:
     "Opaque cursor for the next page (pass as `?cursor=`); null on the last page.",
+});
+/** `ownerLookup` on GET /sessions and GET /tasks; present only with an `owner` filter. */
+const ownerLookupField = z.enum(["ok", "unavailable"]).optional().openapi({
+  example: "ok",
+  description:
+    "Present only when the `owner` (email) filter was sent. `ok` when the email resolved to a principal (or an explicit `ownerId` was also sent); `unavailable` when it could not be resolved (no matching principal, lookup outage or timeout, or no lookup configured) and the result is therefore empty.",
 });
 const ORIGIN_KIND_DESCRIPTION = `Typed origin of the task: one of ${ORIGIN_KINDS.join(", ")}. Writes and the \`?originKind=\` filter share this one list; any other value is 400.`;
 const DEPENDENCIES_DESCRIPTION =
@@ -1197,6 +1204,7 @@ export const SessionListResponseSchema = z
     total: z.number().int().openapi({ example: 10 }),
     limit: z.number().int().openapi({ example: 50 }),
     nextCursor: nextCursorField,
+    ownerLookup: ownerLookupField,
   })
   .openapi("SessionListResponse");
 
@@ -1449,6 +1457,7 @@ export const TaskListResponseSchema = z
       description:
         "True only when the agent token's repo-scope resolver call itself failed upstream (network error, timeout, non-2xx, malformed JSON) — distinct from a legitimate empty repo scope. Always false for admin tokens.",
     }),
+    ownerLookup: ownerLookupField,
   })
   .openapi("TaskListResponse");
 
@@ -2495,6 +2504,15 @@ const ReviewFindingInputSchema = z
       description:
         "Confidence 0-100 (the highest in the merged group); omit or null when not recorded.",
     }),
+    criteriaCoverage: z
+      .enum(REVIEW_FINDING_CRITERIA_COVERAGES)
+      .nullable()
+      .optional()
+      .openapi({
+        example: "named",
+        description:
+          "The verifier's judgment of whether the linked task's criteria named the finding (`no_task` when the PR has no linked task); omit or null when the verifier did not run.",
+      }),
   })
   .openapi("ReviewFindingInput");
 
@@ -2670,6 +2688,11 @@ export const ReviewFindingSchema = z
     confidence: z.number().int().nullable().openapi({
       example: 85,
       description: "0-100; null when not recorded.",
+    }),
+    criteriaCoverage: z.string().nullable().openapi({
+      example: "named",
+      description:
+        "`named`, `not_named` or `no_task` (a judgment); null when not recorded.",
     }),
     createdAt: z
       .string()

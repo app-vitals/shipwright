@@ -159,7 +159,19 @@ function fakeSessionService(records: FakeSessionRecord[]): SessionServiceLike {
       const total = sorted.length;
       const limit = filters.limit ?? 50;
       const paged = sorted.slice(0, limit).map(toItem);
-      return { sessions: paged, total, limit };
+      // Mirrors the real service: status only when an owner email was sent.
+      const ownerLookup =
+        filters.owner === undefined
+          ? undefined
+          : records.some((r) => r.owner === filters.owner)
+            ? ("ok" as const)
+            : ("unavailable" as const);
+      return {
+        sessions: paged,
+        total,
+        limit,
+        ...(ownerLookup ? { ownerLookup } : {}),
+      };
     },
 
     // Mirrors SessionService.accountsForSlug: the accounts holding the slug
@@ -954,6 +966,35 @@ describe("session owner / homeRepo / repos (smoke, PLU-2.3)", () => {
     expect(body.sessions[0].owner).toBe("a@example.com");
     expect(body.sessions[0].homeRepo).toBe("org/home");
     expect(body.sessions[0].documents).toEqual([]);
+  });
+
+  it("GET /?owner= reports ownerLookup ok for a resolvable owner", async () => {
+    const parent = makeAdminParent(makeApp(records()));
+    const res = await parent.request("/?owner=a@example.com&state=all");
+    const body = (await res.json()) as SessionListResult;
+    expect(body.ownerLookup).toBe("ok");
+  });
+
+  it("GET /?owner= reports ownerLookup unavailable for an unresolvable owner", async () => {
+    const parent = makeAdminParent(makeApp(records()));
+    const res = await parent.request("/?owner=ghost@example.com&state=all");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as SessionListResult;
+    expect(body.sessions).toEqual([]);
+    expect(body.ownerLookup).toBe("unavailable");
+  });
+
+  it("GET / without owner omits ownerLookup and keeps existing fields", async () => {
+    const parent = makeAdminParent(makeApp(records()));
+    const res = await parent.request("/?state=all");
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).not.toHaveProperty("ownerLookup");
+    expect(Object.keys(body).sort()).toEqual([
+      "limit",
+      "nextCursor",
+      "sessions",
+      "total",
+    ]);
   });
 
   it("GET /?ownerId= returns only that principal's sessions (ACM-3.3)", async () => {
