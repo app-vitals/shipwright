@@ -801,7 +801,7 @@ describe("review references — files exist and links resolve", () => {
     expect(step8).toContain("`N findings held for review.`");
     expect(step8).toContain("no repo names");
     expect(step8).toContain("In `enforce` they continue as normal findings");
-    expect(step8.indexOf("HELD")).toBeLessThan(step8.indexOf("drop findings below"));
+    expect(step8.indexOf("HELD")).toBeLessThan(step8.indexOf("Drop findings below"));
     const sib = norm(refs["siblings.md"]);
     expect(sib).toContain("Held sibling-based findings");
     expect(sib).toContain("`advisory: true`, `posted: false`");
