@@ -10460,6 +10460,14 @@
             "example": 85,
             "description": "0-100; null when not recorded."
           },
+          "criteriaCoverage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "named",
+            "description": "`named`, `not_named` or `no_task` (a judgment); null when not recorded."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -10488,6 +10496,7 @@
           "severity",
           "category",
           "confidence",
+          "criteriaCoverage",
           "createdAt"
         ]
       },
@@ -10797,6 +10806,20 @@
             "maximum": 100,
             "example": 85,
             "description": "Confidence 0-100 (the highest in the merged group); omit or null when not recorded."
+          },
+          "criteriaCoverage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "named",
+              "not_named",
+              "no_task",
+              null
+            ],
+            "example": "named",
+            "description": "The verifier's judgment of whether the linked task's criteria named the finding (`no_task` when the PR has no linked task); omit or null when the verifier did not run."
           }
         },
         "required": [

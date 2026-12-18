@@ -38,9 +38,12 @@ export type PassFinding = {
   category?: string | null;
   /** Merged confidence 0-100: the group's highest. */
   confidence?: number | null;
+  /** The verifier's judgment of whether the linked task's text named the finding. */
+  criteriaCoverage?: "named" | "not_named" | "no_task" | null;
 };
 
 const SEVERITIES = ["critical", "important", "suggestion"];
+const CRITERIA_COVERAGE = ["named", "not_named", "no_task"];
 const MAX_CATEGORY_LENGTH = 100;
 
 /** One entry of `check-review-disclosure.ts`'s `rewritten[]`. */
@@ -126,6 +129,7 @@ type FindingRow = {
   severity?: "critical" | "important" | "suggestion";
   category?: string;
   confidence?: number;
+  criteriaCoverage?: "named" | "not_named" | "no_task";
 };
 
 export type PassPayload = {
@@ -247,6 +251,11 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
       f.confidence <= 100
         ? Math.round(f.confidence)
         : undefined;
+    const criteriaCoverage =
+      typeof f.criteriaCoverage === "string" &&
+      CRITERIA_COVERAGE.includes(f.criteriaCoverage)
+        ? f.criteriaCoverage
+        : undefined;
     return {
       reviewers: [...f.sources],
       verification,
@@ -262,6 +271,7 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
       ...(severity !== undefined ? { severity } : {}),
       ...(category !== undefined ? { category } : {}),
       ...(confidence !== undefined ? { confidence } : {}),
+      ...(criteriaCoverage !== undefined ? { criteriaCoverage } : {}),
     };
   });
 

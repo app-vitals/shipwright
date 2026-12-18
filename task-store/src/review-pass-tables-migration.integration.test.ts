@@ -77,6 +77,16 @@ const THREAD_ID_MIGRATION_SQL_PATH = join(
   "migration.sql",
 );
 
+/** Later additive migration on ReviewFinding (one-shot-evidence-7.1). */
+const CRITERIA_COVERAGE_MIGRATION_SQL_PATH = join(
+  import.meta.dir,
+  "..",
+  "prisma",
+  "migrations",
+  "20261219020000_add_review_finding_criteria_coverage",
+  "migration.sql",
+);
+
 const PREFIX = "rptm-";
 
 function statementsOf(path: string): string[] {
@@ -100,6 +110,7 @@ async function runMigration(prisma: PrismaClient): Promise<void> {
     ...statementsOf(ORIGINAL_TEXT_MIGRATION_SQL_PATH),
     ...statementsOf(SIBLING_USAGE_MIGRATION_SQL_PATH),
     ...statementsOf(SEVERITY_MIGRATION_SQL_PATH),
+    ...statementsOf(CRITERIA_COVERAGE_MIGRATION_SQL_PATH),
     ...statementsOf(THREAD_ID_MIGRATION_SQL_PATH),
   ]) {
     await prisma.$executeRawUnsafe(statement);

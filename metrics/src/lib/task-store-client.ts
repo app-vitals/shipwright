@@ -423,6 +423,7 @@ export type ReviewFindingRecord = Pick<
   severity?: string | null;
   category?: string | null;
   confidence?: number | string | null;
+  criteriaCoverage?: string | null;
 };
 
 /** A registered spec document (GET /documents?kind=spec) — what the stage route reads. */

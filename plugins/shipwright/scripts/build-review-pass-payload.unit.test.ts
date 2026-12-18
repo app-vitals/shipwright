@@ -622,4 +622,22 @@ describe("buildReviewPassPayload scan record (review-siblings-safe-rollout-2.6)"
     ).findings[0];
     expect(row).not.toHaveProperty("threadId");
   });
+
+  it("passes criteriaCoverage through, including no_task", () => {
+    for (const criteriaCoverage of ["named", "not_named", "no_task"] as const) {
+      const row = buildReviewPassPayload(
+        base({ findings: [finding({ criteriaCoverage })] }),
+      ).findings[0];
+      expect(row?.criteriaCoverage).toBe(criteriaCoverage);
+    }
+  });
+
+  it("omits criteriaCoverage when absent, null or not one of the three values", () => {
+    for (const v of [undefined, null, "maybe", "", 3]) {
+      const row = buildReviewPassPayload(
+        base({ findings: [finding({ criteriaCoverage: v as never })] }),
+      ).findings[0];
+      expect(row).not.toHaveProperty("criteriaCoverage");
+    }
+  });
 });
