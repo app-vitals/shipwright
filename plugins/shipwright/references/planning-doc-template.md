@@ -81,7 +81,7 @@ This template is used by `/plan-session` Phase 4 to generate the task breakdown 
 - **Error Handling**: {Strategy — e.g., "toast user on failure, log to console, never silently swallow"}
 - **Scope Boundaries**: {What's explicitly NOT included}
 - **Backward Compatibility**:
-  - Breaking changes: {none / list any renames or removals of DB tables/columns, API endpoints/fields, client methods}
+  - Breaking changes: {none / list each per [breaking-changes.md](breaking-changes.md)}
   - Safe to deploy standalone: {yes — no removals or renames / no — explain what breaks and how task sequencing prevents a broken intermediate state}
 - **Performance**: {Constraints or "no special requirements"}
 

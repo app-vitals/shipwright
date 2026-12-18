@@ -1142,7 +1142,7 @@ describe("plan-session.md — Step 6 is path-agnostic (PSM-1.2)", () => {
   });
 });
 
-describe("plan-session.md — Breaking Change Scan documents published package contracts (XPF-4.1)", () => {
+describe("plan-session.md — Breaking Change Scan links the generic reference (XPF-4.1)", () => {
   function extractBreakingChangeScanSection(md: string): string {
     const idx = md.indexOf("**Breaking Change Scan**");
     const step3Idx = md.indexOf("\n## Step 3: Research (if needed)");
@@ -1151,22 +1151,20 @@ describe("plan-session.md — Breaking Change Scan documents published package c
     return md.slice(idx, step3Idx);
   }
 
-  it("includes a bullet for **Published package contract** in the Breaking Change Scan", () => {
+  it("links references/breaking-changes.md instead of an inline list", () => {
     const section = extractBreakingChangeScanSection(content);
-    expect(section).toContain("**Published package contract**");
+    expect(section).toContain("../references/breaking-changes.md");
+    expect(section).not.toContain("**Published package contract**");
   });
 
-  it("describes published package contracts as rename/removal/constraint changes to exports of @app-vitals/agent-*", () => {
-    const section = extractBreakingChangeScanSection(content);
-    expect(section).toContain("@app-vitals/agent-");
-    expect(section.toLowerCase()).toContain("rename");
-    expect(section.toLowerCase()).toContain("removal");
-    expect(section.toLowerCase()).toContain("constraint");
+  it("names no repo-specific package scope", () => {
+    expect(content).not.toContain("@app-vitals/");
   });
 
-  it("notes that published package consumers are invisible to grep", () => {
+  it("keeps the live-data backfill verification for constraint additions", () => {
     const section = extractBreakingChangeScanSection(content);
-    expect(section.toLowerCase()).toContain("invisible to grep");
+    expect(section.toLowerCase()).toContain("live data");
+    expect(section.toLowerCase()).toContain("constraint addition");
   });
 });
 

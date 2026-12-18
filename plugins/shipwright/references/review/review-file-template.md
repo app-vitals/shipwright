@@ -13,8 +13,7 @@ Before reading individual files, build a structural picture from the PR body, co
 - **API changes**: New, removed, or modified endpoints; changed request/response shapes; auth changes; new event streams (SSE, WebSocket)
 - **Database changes**: New tables or columns, dropped columns, index changes, migrations, schema-affecting model changes
 - **Architecture changes**: New services or packages, new ways of exposing functionality, changes to service boundaries
-- **Breaking changes**: Anything that breaks backwards compatibility — removed endpoints, changed shapes, renamed fields,
-  dropped columns, changed auth semantics, changed event contracts. Assume rolling deployments.
+- **Breaking changes**: Anything [breaking-changes.md](../breaking-changes.md) defines as breaking, or "none".
 - **Testing changes**: "test-touching" (modifies or adds test files) or "untested logic" (production code with no
   corresponding test additions), identified by the project's language and toolchain conventions rather than fixed
   filename patterns; note which test files were added, modified, or removed, or "none".
