@@ -1946,6 +1946,31 @@ describe("buildProductionDeps — task-store GET /tasks pagination (TCR-1.2)", (
     }
   });
 
+  test("production ghViewPr requests createdAt so the prCreatedAt backfill has a value", async () => {
+    const seen: Array<{ args: string[]; owner: string }> = [];
+    const deps = buildProductionDeps({
+      ghJson: (async (args: string[], owner: string) => {
+        seen.push({ args, owner });
+        return {
+          state: "OPEN",
+          mergedAt: null,
+          createdAt: "2026-07-01T10:00:00Z",
+        };
+      }) as never,
+      fetchFn: makeFakeTaskStoreFetch({ tasksByStatus: {} }).fetchFn,
+      getScopedRepos: () => [],
+      workspacePath: "/nonexistent/workspace-for-unit-test",
+    });
+
+    const view = await deps.ghViewPr("acme/example-repo", 5);
+
+    expect(view.createdAt).toBe("2026-07-01T10:00:00Z");
+    expect(seen).toHaveLength(1);
+    expect(seen[0].owner).toBe("acme");
+    const jsonIdx = seen[0].args.indexOf("--json");
+    expect(seen[0].args[jsonIdx + 1]).toBe("state,mergedAt,createdAt");
+  });
+
   test("listPrOpenTasks issues a single GET when under the page limit — no updatedSince param (RCB-1.1)", async () => {
     const tasks = [{ id: "t1", repo: "acme/example-repo", pr: 1 }];
     const { fetchFn, calls } = makeFakeTaskStoreFetch({
@@ -4024,7 +4049,7 @@ describe("prCreatedAt backfill for a task that already has pr", () => {
   const run = async (
     task: PrOpenTaskRecord,
     gh: GhPrView,
-    opts: { patchError?: boolean } = {},
+    opts: { patchError?: boolean; failBackfillOnly?: boolean } = {},
   ) => {
     const { deps, taskPatchCalls } = makeDeps({
       prOpenTasks: [task],
@@ -4033,6 +4058,16 @@ describe("prCreatedAt backfill for a task that already has pr", () => {
     if (opts.patchError) {
       deps.updateTaskStatus = async () => {
         throw new Error("task-store down");
+      };
+    }
+    if (opts.failBackfillOnly) {
+      // Fails only the prCreatedAt-only PATCH; the merge PATCH goes through.
+      const record = deps.updateTaskStatus;
+      deps.updateTaskStatus = async (id, fields) => {
+        if ("prCreatedAt" in fields && !("status" in fields)) {
+          throw new Error("task-store down");
+        }
+        return record(id, fields);
       };
     }
     await reconcilePrOpenTasks(deps);
@@ -4082,11 +4117,26 @@ describe("prCreatedAt backfill for a task that already has pr", () => {
     try {
       const calls = await run(
         base(),
-        { state: "OPEN", mergedAt: null, createdAt: CREATED },
-        { patchError: true },
+        {
+          state: "MERGED",
+          mergedAt: "2026-07-02T00:00:00Z",
+          createdAt: CREATED,
+        },
+        { failBackfillOnly: true },
       );
-      expect(calls).toEqual([]);
+      // Only the merge PATCH landed: the backfill threw and was contained.
+      expect(calls).toEqual([
+        {
+          id: "t-bf",
+          fields: { status: "merged", mergedAt: "2026-07-02T00:00:00Z" },
+        },
+      ]);
+      // The inner handler logged it (the outer per-task catch logs a
+      // different message and would have skipped the merge PATCH).
       expect(spy).toHaveBeenCalledTimes(1);
+      expect(String(spy.mock.calls[0][0])).toContain(
+        "prCreatedAt backfill failed for task t-bf",
+      );
     } finally {
       spy.mockRestore();
     }
