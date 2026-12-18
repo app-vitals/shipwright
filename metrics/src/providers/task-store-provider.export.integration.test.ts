@@ -567,7 +567,7 @@ describe("TaskStoreProvider.exportRows quality/reviewers", () => {
     const cols = QUALITY_EXPORT_COLUMNS["quality/reviewers"];
     const row = rows.find((r) => r[8] === "Finding 3") as CsvCell[];
     expect(row).toHaveLength(cols.length);
-    expect(row.slice(cols.indexOf("severity"))).toEqual([null, null, null, null]);
+    expect(row.slice(cols.indexOf("severity"))).toEqual([null, null, null, null, null]);
   });
 
   test("the new columns follow title in the documented order", () => {
@@ -578,6 +578,7 @@ describe("TaskStoreProvider.exportRows quality/reviewers", () => {
       "category",
       "confidence",
       "criteria_coverage",
+      "plugin_version",
     ]);
   });
 

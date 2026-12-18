@@ -7276,6 +7276,15 @@
             "type": "boolean",
             "example": false,
             "description": "True only when the agent token's repo-scope resolver call itself failed upstream (network error, timeout, non-2xx, malformed JSON) — distinct from a legitimate empty repo scope. Always false for admin tokens."
+          },
+          "ownerLookup": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "example": "ok",
+            "description": "Present only when the `owner` (email) filter was sent. `ok` when the email resolved to a principal (or an explicit `ownerId` was also sent); `unavailable` when it could not be resolved (no matching principal, lookup outage or timeout, or no lookup configured) and the result is therefore empty."
           }
         },
         "required": [
@@ -11059,6 +11068,15 @@
             ],
             "example": null,
             "description": "Opaque cursor for the next page (pass as `?cursor=`); null on the last page."
+          },
+          "ownerLookup": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "example": "ok",
+            "description": "Present only when the `owner` (email) filter was sent. `ok` when the email resolved to a principal (or an explicit `ownerId` was also sent); `unavailable` when it could not be resolved (no matching principal, lookup outage or timeout, or no lookup configured) and the result is therefore empty."
           }
         },
         "required": [

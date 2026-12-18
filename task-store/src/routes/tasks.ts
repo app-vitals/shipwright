@@ -133,6 +133,7 @@ import {
   ORIGIN_KINDS,
   type OriginKind,
 } from "../origin-kinds.ts";
+import type { OwnerLookupStatus } from "../owner-sync.ts";
 import { normalizePriority, PRIORITIES } from "../priority.ts";
 import { CLOSED_STATUSES, OPEN_STATUSES } from "../statuses.ts";
 import {
@@ -1287,8 +1288,8 @@ export function createTasksRoutes(
     // TPG-1.3: the zod enum already 400s unknown columns.
     const column = c.req.query("column") as TaskColumn | undefined;
     // PLU-2.5: same registered-list guarantee for originKind.
-    const owner = c.req.query("owner");
-    const ownerId = c.req.query("ownerId");
+    const ownerRaw = c.req.query("owner");
+    const ownerIdRaw = c.req.query("ownerId");
     const originKind = c.req.query("originKind") as OriginKind | undefined;
     const originRef = c.req.query("originRef");
 
@@ -1301,7 +1302,28 @@ export function createTasksRoutes(
     // both listReady() (TRF-1.1) and listBlocked() (ATB-1.2, HTF-1.1) — same
     // parsing as the fallback branch below, just also forwarded here.
     // ?ready=true is the legacy spelling; ?state=ready is the new form.
-    if (c.req.query("ready") === "true" || stateRaw === "ready") {
+    // ready/blocked return bare arrays, so resolve the owner email here once
+    // to report ownerLookup; the paged list() below reports its own.
+    const isReady = c.req.query("ready") === "true" || stateRaw === "ready";
+    let owner = ownerRaw;
+    let ownerId = ownerIdRaw;
+    let ownerStatus: { ownerLookup?: OwnerLookupStatus } = {};
+    if (
+      (isReady || stateRaw === "blocked") &&
+      ownerRaw !== undefined &&
+      taskService.resolveOwner
+    ) {
+      const resolved = await taskService.resolveOwner({
+        owner: ownerRaw,
+        ownerId: ownerIdRaw,
+      });
+      owner = undefined;
+      ownerId = resolved.filters.ownerId;
+      if (resolved.ownerLookup !== undefined) {
+        ownerStatus = { ownerLookup: resolved.ownerLookup };
+      }
+    }
+    if (isReady) {
       // Pass repos to listReady for repo-scoped agent tokens.
       const readyAll = await taskService.listReady(
         agentId ?? undefined,
@@ -1332,7 +1354,13 @@ export function createTasksRoutes(
         fields,
       );
       return c.json(
-        { tasks, total: tasks.length, nextCursor: null, scopeDegraded },
+        {
+          tasks,
+          total: tasks.length,
+          nextCursor: null,
+          scopeDegraded,
+          ...ownerStatus,
+        },
         200,
       );
     }
@@ -1366,7 +1394,13 @@ export function createTasksRoutes(
         fields,
       );
       return c.json(
-        { tasks, total: tasks.length, nextCursor: null, scopeDegraded },
+        {
+          tasks,
+          total: tasks.length,
+          nextCursor: null,
+          scopeDegraded,
+          ...ownerStatus,
+        },
         200,
       );
     }

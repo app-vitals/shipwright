@@ -71,6 +71,12 @@ const nextCursorField = z.string().nullable().openapi({
   description:
     "Opaque cursor for the next page (pass as `?cursor=`); null on the last page.",
 });
+/** `ownerLookup` on GET /sessions and GET /tasks; present only with an `owner` filter. */
+const ownerLookupField = z.enum(["ok", "unavailable"]).optional().openapi({
+  example: "ok",
+  description:
+    "Present only when the `owner` (email) filter was sent. `ok` when the email resolved to a principal (or an explicit `ownerId` was also sent); `unavailable` when it could not be resolved (no matching principal, lookup outage or timeout, or no lookup configured) and the result is therefore empty.",
+});
 const ORIGIN_KIND_DESCRIPTION = `Typed origin of the task: one of ${ORIGIN_KINDS.join(", ")}. Writes and the \`?originKind=\` filter share this one list; any other value is 400.`;
 const DEPENDENCIES_DESCRIPTION =
   "Dependency task ids. An entry is `ID` (satisfied by any closed status) or `ID@released` / `ID@deployed` (satisfied when the dependency has the matching releasedAt / deployedAt timestamp at a closed status, or is done/cancelled). Any other `@` suffix (e.g. `ID@merged`, `ID@`) is rejected with 400 on create, PATCH, bulk and session plan POST, and task ids may not contain `@`.";
@@ -1198,6 +1204,7 @@ export const SessionListResponseSchema = z
     total: z.number().int().openapi({ example: 10 }),
     limit: z.number().int().openapi({ example: 50 }),
     nextCursor: nextCursorField,
+    ownerLookup: ownerLookupField,
   })
   .openapi("SessionListResponse");
 
@@ -1450,6 +1457,7 @@ export const TaskListResponseSchema = z
       description:
         "True only when the agent token's repo-scope resolver call itself failed upstream (network error, timeout, non-2xx, malformed JSON) — distinct from a legitimate empty repo scope. Always false for admin tokens.",
     }),
+    ownerLookup: ownerLookupField,
   })
   .openapi("TaskListResponse");
 

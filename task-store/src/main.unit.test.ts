@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { checkDbReady } from "./main.ts";
+import { assertDistinctSeedTokens, checkDbReady } from "./main.ts";
 
 describe("checkDbReady", () => {
   test("returns true when the DB is reachable", async () => {
@@ -22,5 +22,20 @@ describe("checkDbReady", () => {
       },
     };
     await expect(checkDbReady(prisma)).resolves.toBe(false);
+  });
+});
+
+describe("assertDistinctSeedTokens", () => {
+  test("throws when admin and read-only seeds are identical", () => {
+    expect(() => assertDistinctSeedTokens("same", "same")).toThrow(
+      "TASK_STORE_SEED_READONLY_TOKEN must differ from TASK_STORE_SEED_ADMIN_TOKEN",
+    );
+  });
+
+  test("allows distinct or missing seeds", () => {
+    expect(() => assertDistinctSeedTokens("admin", "ro")).not.toThrow();
+    expect(() => assertDistinctSeedTokens(undefined, "ro")).not.toThrow();
+    expect(() => assertDistinctSeedTokens("admin", undefined)).not.toThrow();
+    expect(() => assertDistinctSeedTokens("", "")).not.toThrow();
   });
 });

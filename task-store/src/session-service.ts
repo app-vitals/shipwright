@@ -44,8 +44,9 @@ import type {
 } from "./index.ts";
 import { decodeOffsetCursor, encodeOffsetCursor } from "./lib/cursor.ts";
 import {
+  type OwnerLookupStatus,
   type PrincipalLookup,
-  resolveOwnerFilter,
+  resolveOwnerFilterWithStatus,
   resolveSessionOwnerFields,
 } from "./owner-sync.ts";
 import type { OwnerType } from "./owner-types.ts";
@@ -169,6 +170,8 @@ export interface SessionListResult {
   limit: number;
   /** Cursor for the next page; null on the last page. Route coerces undefined to null. */
   nextCursor?: string | null;
+  /** Set only when an `owner` filter was sent: whether it resolved to a principal. */
+  ownerLookup?: OwnerLookupStatus;
 }
 
 /**
@@ -431,7 +434,10 @@ export class SessionService implements SessionServiceLike {
    * `org` are separate, caller-supplied narrowing filters applied afterward.
    */
   async list(rawFilters: SessionListFilters = {}): Promise<SessionListResult> {
-    const filters = await resolveOwnerFilter(rawFilters, this.lookupPrincipal);
+    const { filters, ownerLookup } = await resolveOwnerFilterWithStatus(
+      rawFilters,
+      this.lookupPrincipal,
+    );
     const where: Prisma.SessionWhereInput = {};
     if (filters.accountId != null) where.accountId = filters.accountId;
     if (filters.ownerId !== undefined) where.ownerId = filters.ownerId;
@@ -616,6 +622,7 @@ export class SessionService implements SessionServiceLike {
       total,
       limit,
       nextCursor: end < total ? encodeOffsetCursor(end) : null,
+      ...(ownerLookup !== undefined ? { ownerLookup } : {}),
     };
   }
 
