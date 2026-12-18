@@ -21,7 +21,8 @@ alike. The diff goes in on stdin (it can exceed the argument limit):
 
 ```bash
 F="$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.json"
-rm -f "$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.json"  # never reuse an earlier run's originals
+D="$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.{headRefOid}.json"
+rm -f "$D"  # this head only: never reuse its earlier run's originals, never delete another commit's
 CHECK=$(git diff "origin/$base"...HEAD | jq -Rs --slurpfile review "$F" --arg repo "{org}/{repo}" --arg root "$WORKSPACE_ROOT" '{review: $review[0], repo: $repo, workspaceRoot: $root, diff: .}' \
   | timeout 120 bun run "${CLAUDE_PLUGIN_ROOT}/scripts/check-review-disclosure.ts" 2>/dev/null) || CHECK=""
 STATUS=$(jq -r '.status // "error"' <<< "$CHECK" 2>/dev/null || echo error)
@@ -29,10 +30,11 @@ STATUS=$(jq -r '.status // "error"' <<< "$CHECK" 2>/dev/null || echo error)
 
 Result: `{status, review, rewritten: [{kind, path?, line?, original}]}`, always exit 0.
 
-The `rm` runs first, every time: a disclosure file left by an earlier run (an older commit) must not be read by Step 11
-when this run is `unchanged` or `error`, or its originals would land on this commit's pass.
+The file name carries the head commit. The `rm` removes only the current head's file, and runs first every time: a file left by an
+earlier run of this same commit must not be read by Step 11 when this run is `unchanged` or `error`. Files for older commits stay,
+so a later run never deletes the only copy of an earlier commit's originals.
 
-- `rewritten` or `fallback`: save `CHECK` to `pr_review_{pr}.disclosure.json` (local only; it holds the originals), write
+- `rewritten` or `fallback`: save `CHECK` to `$D` (`pr_review_{pr}.disclosure.{headRefOid}.json`) (local only; it holds the originals), write
   `.review` over `pr_review_{pr}.json`, and set `BODY` to `.review.body`. Steps 10.5, 10.6 and 11 use that file and `BODY`.
   The file is the posted JSON, so it must carry the rewritten text only; the originals live in the disclosure file and
   the review pass, never in the posted JSON.
@@ -49,11 +51,11 @@ same `file` and `line`, and a body original with a finding folded into the body.
 finding rows.
 
 - Posted review: Step 11a as usual.
-- Staged review: no pass is written today, so when the disclosure file lists rewrites, write the pass at staging time
+- Staged review: no pass is written today, so when the current head's disclosure file lists rewrites, write the pass at staging time
   (`POST /prs/${PR_RECORD_ID}/review-passes`, `commitSha` = `headRefOid`, `staged: true`, no `postedComments`) before the
   staging PATCH. `staged: true` records every finding `posted: false`, so the posted-comment scorer never reads the
   staged pass as a posted review with missing comment ids.
-  A failure prints `Warning: review pass write failed — continuing (non-fatal)`. A staged review with no rewrites writes no pass.
+  The warning `Warning: review pass write failed — continuing (non-fatal)` prints only on a real failure (build exits non-zero, POST non-2xx, no `PR_RECORD_ID`); a failed build skips the POST. A staged review with no rewrites writes no pass.
 
 ## Prior findings that hold the fixed text (Step 5)
 

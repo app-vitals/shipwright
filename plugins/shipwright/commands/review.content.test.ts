@@ -582,6 +582,20 @@ describe("review.md — kept guards (DTA-10.4 'keep in spine')", () => {
     expect(block).toContain("never blocks 11b");
   });
 
+  it("Step 11a: the warning prints only on a real failure and a failed build skips the POST", () => {
+    const block = norm(stepBlock("11"));
+    const ledger = norm(refs["ledger-and-findings.md"] ?? "");
+    expect(block).toContain("prints only on a real failure");
+    expect(block).toContain("never on success");
+    expect(block).toContain("a failed build skips the POST");
+    expect(ledger).toContain("only on a real failure");
+    expect(ledger).toContain("A successful write prints nothing");
+    expect(ledger).toContain("the POST is skipped");
+    expect(block).toContain("no `PR_RECORD_ID`");
+    expect(ledger).toContain("`PR_RECORD_ID` is missing");
+    expect(block).not.toContain("any failure (5xx included) prints");
+  });
+
   it("Step 11: staged path is one PATCH that clears the claim, no 11b", () => {
     const block = norm(stepBlock("11"));
     expect(block).toContain('"staged": true');
@@ -596,7 +610,7 @@ describe("review.md — kept guards (DTA-10.4 'keep in spine')", () => {
       "(pass the disclosure file's `rewritten[]` as `rewritten`)",
     );
     expect(block).toContain(
-      "when `pr_review_{pr}.disclosure.json` lists rewrites, first write the review pass (step 6 below, `commitSha` only, `staged: true`, no `postedComments`) so the originals are kept, non-fatal",
+      "when `pr_review_{pr}.disclosure.{headRefOid}.json` lists rewrites, first write the review pass (step 6 below, `commitSha` only, `staged: true`, no `postedComments`) so the originals are kept, non-fatal",
     );
   });
 
@@ -1107,13 +1121,15 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     expect(block).not.toContain("hard abort");
   });
 
-  it("clears an earlier run's disclosure file before the check", () => {
+  it("names the disclosure file per head commit and removes only the current head's file", () => {
     expect(norm(stepBlock("10.4"))).toContain(
-      "delete any old `pr_review_{pr}.disclosure.json`",
+      "delete only the current head's `pr_review_{pr}.disclosure.{headRefOid}.json`",
     );
-    expect(ref()).toContain(
-      'rm -f "$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.json"',
-    );
+    const r = ref();
+    expect(r).toContain("pr_review_{pr}.disclosure.{headRefOid}.json");
+    expect(r).toContain('rm -f "$D"');
+    expect(r).not.toContain("pr_review_{pr}.disclosure.json");
+    expect(r).toContain("Files for older commits stay");
   });
 
   it("has its own Proof line, which accepts the skipped status", () => {
