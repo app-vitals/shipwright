@@ -11,6 +11,7 @@
 import type { AdherenceSummary } from "./lib/admin-metrics-client.ts";
 import type { CsvCell } from "./lib/csv.ts";
 import type { PerfectPrResult } from "./lib/perfect-pr.ts";
+import type { SiblingUsefulnessResult } from "./lib/sibling-usefulness.ts";
 import type { StageNumbers } from "./lib/stage-metrics.ts";
 import type {
   ReadinessCatalogueRecord,
@@ -34,6 +35,13 @@ export interface StageMetrics {
   from: string;
   to: string;
   stages: StageNumbers;
+  meta: { generatedAt: string };
+}
+
+/** The sibling usefulness figures per repo over a resolved range (Quality tab). */
+export interface SiblingUsefulnessMetrics extends SiblingUsefulnessResult {
+  from: string;
+  to: string;
   meta: { generatedAt: string };
 }
 
@@ -354,6 +362,17 @@ export interface MetricsProvider {
     range: QueryDateRange,
     account?: string | null,
   ): Promise<ReviewPassSummaryRecord>;
+  /**
+   * Sibling usefulness per repo over `range`: reviews with siblings offered or
+   * opened, advisory findings and their verified share, advisory findings no
+   * same-repo reviewer raised, and private-scan status counts and duration.
+   * Optional: the /metrics/quality/sibling-usefulness route answers 501 when a
+   * provider lacks it.
+   */
+  siblingUsefulness?(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<SiblingUsefulnessMetrics>;
   /**
    * Adherence summary (metrics-quality-tab 5.8), the admin service's
    * GET /agents/all/cron-runs/adherence-summary passed through over `range`

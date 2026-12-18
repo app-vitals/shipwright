@@ -21,6 +21,7 @@ import {
 import { qualityPrAnchor } from "../lib/perfect-pr.ts";
 import {
   type AccountScope,
+  type AdvisorySiblingFindingRecord,
   type CoverageSnapshotRecord,
   type CronTaskQuery,
   type EditedAfterPlanningQuery,
@@ -46,6 +47,8 @@ import {
   type ReviewFindingRecord,
   type ReviewPassSummaryQuery,
   type ReviewPassSummaryRecord,
+  type SiblingUsageQuery,
+  type SiblingUsageRecord,
   type SpecDocumentRecord,
   STAGE_PR_FIELDS,
   STAGE_TASK_FIELDS,
@@ -155,6 +158,10 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
       string,
       EditedAfterPlanningRecord | Error
     > = {},
+    /** Canned GET /review-passes/sibling-usage rows (rows may carry accountId), oldest first. */
+    private readonly siblingUsage: SiblingUsageRecord[] = [],
+    /** Canned GET /review-findings/advisory-siblings rows (rows may carry accountId), oldest first. */
+    private readonly advisorySiblings: AdvisorySiblingFindingRecord[] = [],
   ) {}
 
   /** Tasks created in [from, to], like the live store's createdFrom/createdTo, stage-projected. */
@@ -342,6 +349,28 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     _params?: ReviewPassSummaryQuery,
   ): Promise<ReviewPassSummaryRecord> {
     return this.reviewPasses;
+  }
+
+  /** Rows created in [from, to), like the live store's since/until. */
+  async listSiblingUsage(params: SiblingUsageQuery) {
+    return this.siblingUsage.filter(
+      (r) =>
+        inAccount(r, params.accountId) &&
+        matchesRepo(r.repo, params.repo) &&
+        r.createdAt >= params.from &&
+        r.createdAt < params.to,
+    );
+  }
+
+  /** Findings created in [from, to): the live client's walk stops at `to`. */
+  async listAdvisorySiblingFindings(params: SiblingUsageQuery) {
+    return this.advisorySiblings.filter(
+      (r) =>
+        inAccount(r, params.accountId) &&
+        matchesRepo(r.repo, params.repo) &&
+        r.createdAt >= params.from &&
+        r.createdAt < params.to,
+    );
   }
 
   async getVerificationCheckSummary(
@@ -615,6 +644,16 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
   getReviewPassSummary(params?: ReviewPassSummaryQuery) {
     this.record("getReviewPassSummary", params);
     return this.inner.getReviewPassSummary(params);
+  }
+
+  listSiblingUsage(params: SiblingUsageQuery) {
+    this.record("listSiblingUsage", params);
+    return this.inner.listSiblingUsage(params);
+  }
+
+  listAdvisorySiblingFindings(params: SiblingUsageQuery) {
+    this.record("listAdvisorySiblingFindings", params);
+    return this.inner.listAdvisorySiblingFindings(params);
   }
 
   getVerificationCheckSummary(params: VerificationCheckSummaryQuery) {

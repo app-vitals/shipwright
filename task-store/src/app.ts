@@ -48,6 +48,7 @@ import { sentry } from "@sentry/hono/bun";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { AccountLookup } from "./account-lookup.ts";
+import type { AdvisorySiblingFindingReadServiceLike } from "./advisory-sibling-finding-read-service.ts";
 import {
   createBearerAuthMiddleware,
   type ScopeResolver,
@@ -69,10 +70,11 @@ import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
 import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts";
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
-import type { AdvisorySiblingFindingReadServiceLike } from "./advisory-sibling-finding-read-service.ts";
 import type { ReviewFindingReadServiceLike } from "./review-finding-read-service.ts";
 import type { ReviewPassServiceLike } from "./review-pass-service.ts";
+import type { ReviewPassSiblingUsageReadServiceLike } from "./review-pass-sibling-usage-read-service.ts";
 import type { ReviewPassSummaryServiceLike } from "./review-pass-summary-service.ts";
+import { createAdvisorySiblingFindingsRoutes } from "./routes/advisory-sibling-findings.ts";
 import { createBlockEpisodesRoutes } from "./routes/block-episodes.ts";
 import { createCiResultReadRoutes } from "./routes/ci-result-reads.ts";
 import { createCoverageSnapshotsRoutes } from "./routes/coverage-snapshots.ts";
@@ -84,8 +86,8 @@ import { createPrsRoutes } from "./routes/prs.ts";
 import { createReadinessCatalogueRoutes } from "./routes/readiness-catalogue.ts";
 import { createReadinessSnapshotsRoutes } from "./routes/readiness-snapshots.ts";
 import { createReadinessSummaryRoutes } from "./routes/readiness-summary.ts";
-import { createAdvisorySiblingFindingsRoutes } from "./routes/advisory-sibling-findings.ts";
 import { createReviewFindingsRoutes } from "./routes/review-findings.ts";
+import { createReviewPassSiblingUsageRoutes } from "./routes/review-pass-sibling-usage.ts";
 import { createReviewPassSummaryRoutes } from "./routes/review-pass-summary.ts";
 import { createSessionsRoutes } from "./routes/sessions.ts";
 import { createSystemCronsRoutes } from "./routes/system-crons.ts";
@@ -253,6 +255,14 @@ const noopAdvisorySiblingFindingReadService: AdvisorySiblingFindingReadServiceLi
     },
   };
 
+/** Empty ReviewPassSiblingUsageReadService used when the feature is not wired up in a test context. */
+const noopReviewPassSiblingUsageReadService: ReviewPassSiblingUsageReadServiceLike =
+  {
+    async list() {
+      return { rows: [], nextCursor: null };
+    },
+  };
+
 /** Empty GateEventReadService used when the feature is not wired up in a test context. */
 const noopGateEventReadService: GateEventReadServiceLike = {
   async list() {
@@ -386,6 +396,7 @@ export interface TaskStoreDeps {
   /** metrics-quality-tab-6.3: GET /review-findings. */
   reviewFindingReadService?: ReviewFindingReadServiceLike;
   advisorySiblingFindingReadService?: AdvisorySiblingFindingReadServiceLike;
+  reviewPassSiblingUsageReadService?: ReviewPassSiblingUsageReadServiceLike;
   gateEventReadService?: GateEventReadServiceLike;
   repoCronRunService?: RepoCronRunServiceLike;
   patrolFindingService?: PatrolFindingServiceLike;
@@ -616,6 +627,13 @@ export function createTaskStoreApp(
     "/review-passes",
     createReviewPassSummaryRoutes(
       deps.reviewPassSummaryService ?? noopReviewPassSummaryService,
+    ),
+  );
+  app.route(
+    "/review-passes/sibling-usage",
+    createReviewPassSiblingUsageRoutes(
+      deps.reviewPassSiblingUsageReadService ??
+        noopReviewPassSiblingUsageReadService,
     ),
   );
   app.route(

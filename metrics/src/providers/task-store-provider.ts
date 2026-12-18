@@ -26,6 +26,7 @@ import { type Clock, SystemClock } from "../lib/clock.ts";
 import { CoalescingCache } from "../lib/coalescing-cache.ts";
 import type { CsvCell } from "../lib/csv.ts";
 import { aggregatePerfectPrs, qualityPrAnchor } from "../lib/perfect-pr.ts";
+import { aggregateSiblingUsefulness } from "../lib/sibling-usefulness.ts";
 import { computeStageNumbers } from "../lib/stage-metrics.ts";
 import {
   CRON_BUCKETS,
@@ -60,6 +61,7 @@ import type {
   PerfectPrMetrics,
   QualityExportGroup,
   QueryDateRange,
+  SiblingUsefulnessMetrics,
   StageMetrics,
   SystemCronMetrics,
   SystemCronMetricsRow,
@@ -1063,6 +1065,49 @@ export class TaskStoreProvider implements MetricsProvider {
           ...this.scope(),
         }),
     );
+  }
+
+  /**
+   * Sibling usefulness (per repo and window): per-reviewer pass rows and the
+   * advisory sibling findings of the window, two task-store reads, aggregated
+   * by lib/sibling-usefulness.ts. Both reads are pass-level data; no text.
+   */
+  async siblingUsefulness(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<SiblingUsefulnessMetrics> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.siblingUsefulness(range);
+    const win = resolveQueryRange(range, this.clock);
+    // The resolved window ends at the last millisecond of the end day; the
+    // store's upper bound is exclusive, so it is sent one millisecond on.
+    const until = new Date(new Date(win.to).getTime() + 1).toISOString();
+    const query = {
+      repo: this.repo,
+      from: win.from,
+      to: until,
+      ...this.scope(),
+    };
+    const key = {
+      from: win.from,
+      to: until,
+      scope: this.repo ?? null,
+      account: this.account,
+    };
+    const [rows, findings] = await Promise.all([
+      this.cache.get(readKey({ kind: "siblingUsage", ...key }), () =>
+        this.taskStore.listSiblingUsage(query),
+      ),
+      this.cache.get(readKey({ kind: "advisorySiblings", ...key }), () =>
+        this.taskStore.listAdvisorySiblingFindings(query),
+      ),
+    ]);
+    return {
+      from: win.from,
+      to: win.to,
+      ...aggregateSiblingUsefulness(rows, findings),
+      meta: { generatedAt: this.clock.now().toISOString() },
+    };
   }
 
   /**

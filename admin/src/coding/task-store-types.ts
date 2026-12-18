@@ -4631,6 +4631,67 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/review-passes/sibling-usage": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List per-reviewer sibling usage across review passes
+     * @description Returns `{ rows, limit, nextCursor }`, one row per reviewer per review pass (a pass is `prRecordId` + `passKey`), ordered by `createdAt` then `id` ascending (default `limit=500`, at most 1000). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`. Each row carries the pass's sibling usage (`siblingMode`, `siblingsOffered`, `privateScanStatus`, `privateScanReason`, `privateScanMs`, repeated on each row of the pass) and the siblings that reviewer opened (`siblingsOpened`). The range is `since` (inclusive) to `until` (exclusive) on `createdAt`; `repo` narrows to one repo. No finding or reviewer text is returned. A bad timestamp, `limit` or cursor is a 400. Agent tokens only see their own account's passes, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.
+     */
+    get: {
+      parameters: {
+        query?: {
+          /** @description Only passes for this repo. */
+          repo?: string;
+          /** @description ISO timestamp; only rows first stored at or after it. */
+          since?: string;
+          /** @description ISO timestamp; only rows first stored before it. */
+          until?: string;
+          /** @description Admin tokens only: narrow to one account. */
+          accountId?: string;
+          /** @description Max rows per page (default 500, at most 1000). */
+          limit?: string;
+          /** @description Opaque cursor from a previous response's `nextCursor`. Returns the next page of sibling usage rows. A malformed cursor is a 400. */
+          cursor?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Sibling usage rows */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["SiblingUsageListResponse"];
+          };
+        };
+        /** @description Bad request */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/cron-runs": {
     parameters: {
       query?: never;
@@ -8335,6 +8396,55 @@ export interface components {
        * @example 1200
        */
       privateScanMs: number | null;
+    };
+    SiblingUsageListResponse: {
+      /** @description Oldest first by `createdAt`, then `id`. */
+      rows: components["schemas"]["SiblingUsageRow"][];
+      /** @example 500 */
+      limit: number;
+      /**
+       * @description Opaque cursor for the next page (pass as `?cursor=`); null on the last page.
+       * @example null
+       */
+      nextCursor: string | null;
+    };
+    SiblingUsageRow: {
+      /** @example clxoutcome1234567 */
+      id: string;
+      /** @example clx0987654321 */
+      prRecordId: string;
+      /** @example commit:abc123 */
+      passKey: string;
+      /** @example org/repo */
+      repo: string;
+      /** @example shipwright:code-reviewer */
+      reviewerType: string;
+      /** @example available */
+      siblingMode: string | null;
+      /**
+       * @example [
+       *       "org/sibling"
+       *     ]
+       */
+      siblingsOffered: string[];
+      /**
+       * @description Sibling repos this reviewer opened.
+       * @example [
+       *       "org/sibling"
+       *     ]
+       */
+      siblingsOpened: string[];
+      /** @example clean */
+      privateScanStatus: string | null;
+      /** @example null */
+      privateScanReason: string | null;
+      /**
+       * @description Private-detail scan duration in milliseconds.
+       * @example 1200
+       */
+      privateScanMs: number | null;
+      /** @example 2026-12-01T00:00:00.000Z */
+      createdAt: string;
     };
     ReviewerSummary: {
       /** @example shipwright:code-reviewer */

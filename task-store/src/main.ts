@@ -16,30 +16,31 @@ import { registerGracefulShutdown } from "@app-vitals/agent-lib/graceful-shutdow
 import { initSentry } from "@app-vitals/agent-lib/sentry";
 import * as Sentry from "@sentry/bun";
 import { resolveAccountLookupFromEnv } from "./account-lookup.ts";
+import { AdvisorySiblingFindingReadService } from "./advisory-sibling-finding-read-service.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { createScopeResolver } from "./auth.ts";
+import { createBlockEpisodeRecorder } from "./block-episode-recorder.ts";
 import { BlockEpisodeService } from "./block-episode-service.ts";
-import { EditedAfterPlanningService } from "./edited-after-planning-service.ts";
 import { CiResultReadService } from "./ci-result-read-service.ts";
 import { checkClaimTtlBuffer } from "./claim-ttl-buffer-check.ts";
 import { CoverageSnapshotService } from "./coverage-snapshot-service.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { DocumentService } from "./document-service.ts";
+import { EditedAfterPlanningService } from "./edited-after-planning-service.ts";
+import { GateEventReadService } from "./gate-event-read-service.ts";
 import { createPrincipalLookup } from "./owner-sync.ts";
 import { PatrolFindingService } from "./patrol-finding-service.ts";
 import {
   createPrismaClientWithPool,
   enablePoolObservability,
 } from "./prisma-client.ts";
-import { createBlockEpisodeRecorder } from "./block-episode-recorder.ts";
 import { PullRequestService } from "./pull-request-service.ts";
-import { GateEventReadService } from "./gate-event-read-service.ts";
 import { ReadinessSnapshotService } from "./readiness-snapshot-service.ts";
 import { ReadinessSummaryService } from "./readiness-summary-service.ts";
 import { RepoCronRunService } from "./repo-cron-run-service.ts";
-import { AdvisorySiblingFindingReadService } from "./advisory-sibling-finding-read-service.ts";
 import { ReviewFindingReadService } from "./review-finding-read-service.ts";
 import { ReviewPassService } from "./review-pass-service.ts";
+import { ReviewPassSiblingUsageReadService } from "./review-pass-sibling-usage-read-service.ts";
 import { ReviewPassSummaryService } from "./review-pass-summary-service.ts";
 import { SessionPlanService } from "./session-plan-service.ts";
 import { SessionRetentionReaper } from "./session-retention-reaper.ts";
@@ -301,6 +302,8 @@ async function startServer(): Promise<void> {
   const reviewFindingReadService = new ReviewFindingReadService(prisma);
   const advisorySiblingFindingReadService =
     new AdvisorySiblingFindingReadService(prisma);
+  const reviewPassSiblingUsageReadService =
+    new ReviewPassSiblingUsageReadService(prisma);
   const gateEventReadService = new GateEventReadService(prisma);
   const reviewPassSummaryService = new ReviewPassSummaryService(prisma);
 
@@ -358,6 +361,7 @@ async function startServer(): Promise<void> {
     ciResultReadService,
     reviewFindingReadService,
     advisorySiblingFindingReadService,
+    reviewPassSiblingUsageReadService,
     gateEventReadService,
     reviewPassSummaryService,
     repoCronRunService,

@@ -26,6 +26,7 @@ import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
 import type { ReviewFindingReadServiceLike } from "./review-finding-read-service.ts";
 import type { ReviewPassSummaryServiceLike } from "./review-pass-summary-service.ts";
+import { createAdvisorySiblingFindingsRoutes } from "./routes/advisory-sibling-findings.ts";
 import { createBlockEpisodesRoutes } from "./routes/block-episodes.ts";
 import { createCiResultReadRoutes } from "./routes/ci-result-reads.ts";
 import { createCoverageSnapshotsRoutes } from "./routes/coverage-snapshots.ts";
@@ -37,8 +38,8 @@ import { createPrsRoutes } from "./routes/prs.ts";
 import { createReadinessCatalogueRoutes } from "./routes/readiness-catalogue.ts";
 import { createReadinessSnapshotsRoutes } from "./routes/readiness-snapshots.ts";
 import { createReadinessSummaryRoutes } from "./routes/readiness-summary.ts";
-import { createAdvisorySiblingFindingsRoutes } from "./routes/advisory-sibling-findings.ts";
 import { createReviewFindingsRoutes } from "./routes/review-findings.ts";
+import { createReviewPassSiblingUsageRoutes } from "./routes/review-pass-sibling-usage.ts";
 import { createReviewPassSummaryRoutes } from "./routes/review-pass-summary.ts";
 import { createSessionsRoutes } from "./routes/sessions.ts";
 import { createSystemCronsRoutes } from "./routes/system-crons.ts";
@@ -424,6 +425,11 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
       return { findings: [], total: 0, nextCursor: null };
     },
   });
+  const reviewPassSiblingUsageApp = createReviewPassSiblingUsageRoutes({
+    async list() {
+      return { rows: [], nextCursor: null };
+    },
+  });
   const gateEventsApp = createGateEventsRoutes(stubGateEventReadService);
   const reviewPassSummaryApp = createReviewPassSummaryRoutes(
     stubReviewPassSummaryService,
@@ -462,6 +468,8 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
     reviewFindingsApp.getOpenAPI31Document(innerDocInfo);
   const advisorySiblingFindingsSpec =
     advisorySiblingFindingsApp.getOpenAPI31Document(innerDocInfo);
+  const reviewPassSiblingUsageSpec =
+    reviewPassSiblingUsageApp.getOpenAPI31Document(innerDocInfo);
   const reviewPassSummarySpec =
     reviewPassSummaryApp.getOpenAPI31Document(innerDocInfo);
   const cronRunsSpec = cronRunsApp.getOpenAPI31Document(innerDocInfo);
@@ -558,6 +566,13 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
       "/review-findings/advisory-siblings",
     ),
     ...prefixPaths(
+      (reviewPassSiblingUsageSpec.paths ?? {}) as Record<
+        string,
+        Record<string, unknown>
+      >,
+      "/review-passes/sibling-usage",
+    ),
+    ...prefixPaths(
       (gateEventsSpec.paths ?? {}) as Record<string, Record<string, unknown>>,
       "/gate-events",
     ),
@@ -612,6 +627,7 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
         ...(ciResultReadSpec.components?.schemas ?? {}),
         ...(reviewFindingsSpec.components?.schemas ?? {}),
         ...(advisorySiblingFindingsSpec.components?.schemas ?? {}),
+        ...(reviewPassSiblingUsageSpec.components?.schemas ?? {}),
         ...(gateEventsSpec.components?.schemas ?? {}),
         ...(reviewPassSummarySpec.components?.schemas ?? {}),
         ...(cronRunsSpec.components?.schemas ?? {}),

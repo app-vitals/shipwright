@@ -77,6 +77,7 @@ import {
   ReadinessQuerySchema,
   ReadinessResultSchema,
   ReviewersResultSchema,
+  SiblingUsefulnessResultSchema,
   StageResultSchema,
   SummaryResultSchema,
   SystemCronsResultSchema,
@@ -493,6 +494,39 @@ const adherenceRoute = createRoute({
     },
     504: {
       description: "The admin service did not answer in time (timeout)",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+const siblingUsefulnessRoute = createRoute({
+  method: "get",
+  path: "/metrics/quality/sibling-usefulness",
+  summary: "Quality tab: how useful sibling repos were to reviews",
+  description:
+    "Per repo and in total over a range and account, from review-pass data only (no reviewer or finding text): `reviewsWithSiblingsOffered` and `reviewsWithSiblingOpened` (review passes, each counted once), `advisoryFindings` (findings that relied on a sibling), `advisoryVerified` and `verifiedShare` (those the verifier substantiated; 0 with no findings), `advisoryNotRaisedBySameRepo` (advisory findings raised only by reviewers that opened a sibling) and `scan` (`statusCounts` of passes by private-scan status, `durationMs` median `p50` and 95th-percentile `p95`, 0 when none was recorded). An empty window returns no repos and zeros in `total`. Range is `preset` or `from`/`to` (the end day is included). Authenticated only; 404 while the Quality tab is off.",
+  request: { query: DateRangeQuerySchema },
+  responses: {
+    200: {
+      description: "Sibling usefulness figures",
+      content: {
+        "application/json": { schema: SiblingUsefulnessResultSchema },
+      },
+    },
+    400: {
+      description: "Invalid parameters",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    500: {
+      description: "Query error",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    501: {
+      description: "Provider does not support sibling usefulness",
       content: { "application/json": { schema: ErrorSchema } },
     },
   },
@@ -1011,6 +1045,37 @@ function makePerfectPrHandler(
   };
 }
 
+// ─── /metrics/quality/sibling-usefulness ──────────────────────────────────
+
+function makeSiblingUsefulnessHandler(
+  provider: MetricsProvider,
+): AppHandler<typeof siblingUsefulnessRoute> {
+  return async (c) => {
+    const { preset, from, to } = c.req.valid("query");
+
+    if ((from && !to) || (!from && to)) {
+      return c.json({ error: "custom range requires both from and to" }, 400);
+    }
+    if (from && to) {
+      const rangeError = validateCustomRange(from, to);
+      if (rangeError) return c.json({ error: rangeError }, 400);
+    }
+    const siblingUsefulness = scoped(provider, c).siblingUsefulness;
+    if (!siblingUsefulness) {
+      return c.json({ error: "sibling usefulness not supported" }, 501);
+    }
+
+    try {
+      const result = await siblingUsefulness(
+        resolveDateRange(preset, from, to),
+      );
+      return c.json(result, 200);
+    } catch (err) {
+      return handleQueryError(c, err);
+    }
+  };
+}
+
 // ─── /metrics/quality/stages ──────────────────────────────────────────────
 
 function makeStagesHandler(
@@ -1498,6 +1563,7 @@ function scoped(
     systemCrons,
     stages,
     perfectPr,
+    siblingUsefulness,
     readiness,
     readinessCatalogue,
     reviewPassSummary,
@@ -1514,6 +1580,9 @@ function scoped(
     stages: stages && ((range) => stages.call(provider, range, account)),
     perfectPr:
       perfectPr && ((range) => perfectPr.call(provider, range, account)),
+    siblingUsefulness:
+      siblingUsefulness &&
+      ((range) => siblingUsefulness.call(provider, range, account)),
     readiness:
       readiness &&
       ((_account, changeWindowDays) =>
@@ -1731,6 +1800,12 @@ export function createMetricsApp(
       perfectPrRoute,
       metricsPolicy,
       makePerfectPrHandler(provider),
+    );
+    registerWithAuthz(
+      app,
+      siblingUsefulnessRoute,
+      metricsPolicy,
+      makeSiblingUsefulnessHandler(provider),
     );
     registerWithAuthz(
       app,
