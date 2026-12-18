@@ -4,6 +4,7 @@ import {
   exemptRunReason,
   NOT_RECORDED,
   parseStatedReasons,
+  parseStepsRan,
   skippedStepReason,
   STEP_ID_ALIASES,
   statedIdMatchesStep,
@@ -158,7 +159,13 @@ describe("parseStatedReasons", () => {
 describe("statedIdMatchesStep", () => {
   const al = STEP_ID_ALIASES["dev-task"];
   it("accepts the bare number, step- prefix with a trailing name, and aliases", () => {
-    for (const id of ["5", "step-5", "step-5-dispatch", "STEP-5", "implementation-dispatch"]) {
+    for (const id of [
+      "5",
+      "step-5",
+      "step-5-dispatch",
+      "STEP-5",
+      "implementation-dispatch",
+    ]) {
       expect(statedIdMatchesStep(id, "5", al["5"])).toBe(true);
     }
     for (const id of ["6.5", "step-6.5-spec-compliance", "spec-compliance"]) {
@@ -187,9 +194,13 @@ describe("skippedStepReason with stated ids and docs skip", () => {
     ).toEqual({ reason: "why", source: "self-reported" });
   });
   it("8.5: docsSkipReason first, then stated reason, then not recorded", () => {
-    const step = { stepNumber: "8.5", aliases: STEP_ID_ALIASES["dev-task"]["8.5"] };
+    const step = {
+      stepNumber: "8.5",
+      aliases: STEP_ID_ALIASES["dev-task"]["8.5"],
+    };
     expect(
-      skippedStepReason({ ...step, docsSkipReason: "no docs" }, stated("8.5")).reason,
+      skippedStepReason({ ...step, docsSkipReason: "no docs" }, stated("8.5"))
+        .reason,
     ).toBe("no docs");
     expect(skippedStepReason(step, stated("docs-refresh"))).toEqual({
       reason: "why",
@@ -207,5 +218,26 @@ describe("skippedStepReason with stated ids and docs skip", () => {
         },
       ).source,
     ).toBe("verification-check");
+  });
+});
+
+describe("parseStepsRan", () => {
+  it("keeps valid entries and trims the result", () => {
+    expect(parseStepsRan([{ step: "9.5", result: "  all clear " }])).toEqual([
+      { step: "9.5", result: "all clear" },
+    ]);
+  });
+
+  it("drops malformed entries and non-arrays without throwing", () => {
+    expect(parseStepsRan(null)).toEqual([]);
+    expect(parseStepsRan("x")).toEqual([]);
+    expect(
+      parseStepsRan([
+        null,
+        { step: "", result: "a" },
+        { step: "1", result: "  " },
+        { step: 1, result: "a" },
+      ]),
+    ).toEqual([]);
   });
 });

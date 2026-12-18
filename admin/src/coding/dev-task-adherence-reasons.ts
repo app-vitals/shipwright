@@ -55,6 +55,35 @@ export function parseStatedReasons(raw: unknown): StatedReason[] {
   return out;
 }
 
+/** One `[step-ran:<id>] <result>` line the run stated (parsed by the agent). */
+export interface StepRan {
+  step: string;
+  result: string;
+}
+
+/**
+ * Validate stored steps-ran entries: unknown shapes yield [] and malformed
+ * entries are dropped. Never throws.
+ */
+export function parseStepsRan(raw: unknown): StepRan[] {
+  if (!Array.isArray(raw)) return [];
+  const out: StepRan[] = [];
+  for (const r of raw) {
+    if (r && typeof r === "object") {
+      const { step, result } = r as { step?: unknown; result?: unknown };
+      if (
+        typeof step === "string" &&
+        step !== "" &&
+        typeof result === "string" &&
+        result.trim() !== ""
+      ) {
+        out.push({ step, result: result.trim() });
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * Aliases agents use for a step, besides its number, by command and step.
  * Lower case, without the `step-` prefix. Short and fixed: an id that matches
