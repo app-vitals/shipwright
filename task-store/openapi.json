@@ -7647,6 +7647,22 @@
             ],
             "description": "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400."
           },
+          "pluginVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin that ran the dev-task hand-off. Optional; first write wins (once set, later writes are ignored). Null for tasks handed off by older plugins."
+          },
+          "stampModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "claude-opus-5-5",
+            "description": "Model that ran the dev-task hand-off (see `pluginVersion` for the first-write-wins rule). Distinct from `model`, the tier the task was planned for."
+          },
           "ciGateResult": {
             "type": [
               "string",
@@ -8090,6 +8106,22 @@
             ],
             "description": "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400."
           },
+          "pluginVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin that ran the dev-task hand-off. Optional; first write wins (once set, later writes are ignored). Null for tasks handed off by older plugins."
+          },
+          "stampModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "claude-opus-5-5",
+            "description": "Model that ran the dev-task hand-off (see `pluginVersion` for the first-write-wins rule). Distinct from `model`, the tier the task was planned for."
+          },
           "ciGateResult": {
             "type": [
               "string",
@@ -8320,7 +8352,9 @@
                       "enum": [
                         "specComplianceResult",
                         "ciGateResult",
-                        "docsSkipReason"
+                        "docsSkipReason",
+                        "pluginVersion",
+                        "stampModel"
                       ]
                     },
                     "reason": {
@@ -8332,7 +8366,7 @@
                     "reason"
                   ]
                 },
-                "description": "Present only when a reporting field (`specComplianceResult`, `ciGateResult`, `docsSkipReason`) in the PATCH was malformed. Each named field was ignored and keeps its stored value; the rest of the PATCH was applied.",
+                "description": "Present only when a reporting field (`specComplianceResult`, `ciGateResult`, `docsSkipReason`, `pluginVersion`, `stampModel`) in the PATCH was malformed. Each named field was ignored and keeps its stored value; the rest of the PATCH was applied.",
                 "example": [
                   {
                     "field": "specComplianceResult",
@@ -8385,6 +8419,14 @@
               }
             ],
             "description": "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional array (or null). On PATCH a malformed value (not an array, or an entry without a string `criterion` and a `result` of met/partial/not_met in any case, e.g. `MET`, `NOT MET`) is ignored, not a 400: the stored value is kept and the field is named in `ignoredFields` on the response. Accepted spellings are stored as `met`, `partial`, `not_met`."
+          },
+          "pluginVersion": {
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin that ran the hand-off. Optional string (or null); first write wins. On PATCH a non-string value is ignored and named in `ignoredFields`, not a 400."
+          },
+          "stampModel": {
+            "example": "claude-opus-5-5",
+            "description": "Model that ran the hand-off (see `pluginVersion`). Optional string (or null); first write wins; a non-string value is ignored like `pluginVersion`."
           },
           "ciGateResult": {
             "example": "passed",
@@ -8981,6 +9023,22 @@
               "null"
             ],
             "example": null
+          },
+          "patchPluginVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin that ran the PR's first stamped patch cycle (`POST /prs/:id/patch`). First stamp wins across cycles. Null when no patch sent one."
+          },
+          "patchStampModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "claude-opus-5-5",
+            "description": "Model of that patch run (see `patchPluginVersion` for the first-write-wins rule)."
           },
           "blocked": {
             "type": "boolean",
@@ -9811,6 +9869,14 @@
             "example": "abc123def456",
             "description": "Current head commit SHA. When provided and it differs from the record's stored commitSha, reviewState resets to pending and commitSha is updated. When it matches, reviewState is left untouched (no-op patch cycle). When omitted, reviewState unconditionally resets to pending (legacy behavior)."
           },
+          "pluginVersion": {
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin running the patch (from `scripts/stamp.ts`). Optional; stored as `patchPluginVersion`. First stamp wins across patch cycles: once the PR holds one, later values are ignored. A non-string value is ignored and never fails the patch."
+          },
+          "stampModel": {
+            "example": "claude-opus-5-5",
+            "description": "Model running the patch (see `pluginVersion`); stored as `patchStampModel`."
+          },
           "ciFailureSignature": {
             "type": "string",
             "example": "npm-test-failed-foo.unit.test.ts",
@@ -10119,6 +10185,22 @@
             "example": 1200,
             "description": "Private-detail scan duration in milliseconds."
           },
+          "pluginVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin that wrote the review pass (pass level, repeated on each row). First stamp wins: a re-sent pass keeps the stamp its first copy held. Null when the plugin sent none."
+          },
+          "stampModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "claude-opus-5-5",
+            "description": "Model of the run that wrote the review pass (see `pluginVersion` for the first-write-wins rule). Distinct from the per-reviewer `model` on each outcome."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -10150,6 +10232,8 @@
           "privateScanStatus",
           "privateScanReason",
           "privateScanMs",
+          "pluginVersion",
+          "stampModel",
           "createdAt",
           "outcomes",
           "findings"
@@ -10276,6 +10360,22 @@
               "org/sibling"
             ]
           },
+          "pluginVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin that wrote the review pass (pass level, repeated on each row). First stamp wins: a re-sent pass keeps the stamp its first copy held. Null when the plugin sent none."
+          },
+          "stampModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "claude-opus-5-5",
+            "description": "Model of the run that wrote the review pass (see `pluginVersion` for the first-write-wins rule). Distinct from the per-reviewer `model` on each outcome."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -10304,6 +10404,8 @@
           "privateScanReason",
           "privateScanMs",
           "siblingsOpened",
+          "pluginVersion",
+          "stampModel",
           "createdAt"
         ]
       },
@@ -10575,6 +10677,26 @@
             "maximum": 3600000,
             "example": 1200,
             "description": "How long the private-detail scan took, in milliseconds."
+          },
+          "pluginVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 200,
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin running the review (from `scripts/stamp.ts`). Optional; stored on every outcome row. First stamp wins: re-sending the pass never changes a stamp already stored. Omit or null when unknown."
+          },
+          "stampModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 200,
+            "example": "claude-opus-5-5",
+            "description": "Model running the review (see `pluginVersion` for the first-write-wins rule); not the per-reviewer `model` on each outcome. Omit or null when unknown."
           },
           "outcomes": {
             "type": "array",

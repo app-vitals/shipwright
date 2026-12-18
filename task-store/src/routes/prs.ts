@@ -841,6 +841,11 @@ const setReviewPassGithubReviewIdRoute = createRoute({
 
 // ─── Factory ──────────────────────────────────────────────────────────────────
 
+/** A stamp field from a raw body: the string when non-blank, else undefined (never an error). */
+function nonEmptyString(v: unknown): string | undefined {
+  return typeof v === "string" && v.trim() !== "" ? v : undefined;
+}
+
 /** Default when no review-pass service is wired: every call fails loudly. */
 const unwiredReviewPassService: ReviewPassServiceLike = {
   async record() {
@@ -1341,6 +1346,10 @@ export function createPrsRoutes(
       c.req.param("id"),
       commitSha,
       ciFailureSignature,
+      {
+        pluginVersion: nonEmptyString(body.pluginVersion),
+        stampModel: nonEmptyString(body.stampModel),
+      },
     );
     return c.json(pr, 200);
   });

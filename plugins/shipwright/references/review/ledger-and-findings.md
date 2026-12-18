@@ -102,6 +102,7 @@ duplicates rows. The record is observation only: it never re-scores adherence or
    reviewer (zero counts as `0`), the merged `totalFindings` (verifier drops
    excluded), and one finding row each with `reviewers`, `verification` (`verified|dropped|unverified`), `posted` and
    `commentId` (matched by `path` and `line`; null for findings folded into the body).
+3a. **Run stamp.** Add the run stamp to the payload: `STAMP_JSON=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.ts" 2>/dev/null | jq -c '{pluginVersion, stampModel: .model} | with_entries(select(.value != null))' 2>/dev/null)`, `[ -n "$STAMP_JSON" ] || STAMP_JSON='{}'`, then `PAYLOAD=$(jq -c --argjson stamp "$STAMP_JSON" '. + $stamp' <<<"$PAYLOAD")`. `stampModel` is the run's model; the per-reviewer `model` on each outcome is unchanged. The store keeps the first stamp of a pass. A failed stamp or merge leaves the payload as built and sends it without a stamp: it never fails the pass write or the review.
 4. Check each step on its own result. Build: `PAYLOAD=$(bun run ".../build-review-pass-payload.ts" ...)`; a non-zero exit is a failure and
    the POST is skipped (there is no pass to send). POST: `CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST ... "$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes" -d "$PAYLOAD")`.
    Print `Warning: review pass write failed — continuing (non-fatal)` only on a real failure: the build exits non-zero, the POST

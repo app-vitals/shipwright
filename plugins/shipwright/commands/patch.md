@@ -72,7 +72,7 @@ releases the claim (`POST /prs/{id}/release`) before moving on.
 5. **Status** — no parseable `STATUS:` → retry once, then built-in fallback or BLOCKED (model-resolution.md). DONE → upsert.
    DONE_WITH_CONCERNS → upsert if pushed (lane 5 always upserts). BLOCKED → escalate via
    [escalation-pattern.md](references/escalation-pattern.md) with the lane's `{blockedReason}`/`{comment_body}`/slug; skip upsert.
-6. **Upsert** — heartbeat, then `POST /prs/{id}/patch` with `commitSha` = `HEAD_SHA_POST_PATCH`; warn and continue on failure.
+6. **Upsert** — heartbeat, then `POST /prs/{id}/patch` with `commitSha` = `HEAD_SHA_POST_PATCH` plus the run stamp from `scripts/stamp.ts` (`pluginVersion`, `stampModel`; first stamp wins, a failed stamp is omitted); warn and continue on failure.
 
 ## Step 4: Merge Conflicts (List C)
 
