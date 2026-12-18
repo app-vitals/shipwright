@@ -1116,10 +1116,23 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     );
   });
 
-  it("has its own Proof line", () => {
-    expect(norm(stepBlock("10.4"))).toContain(
-      "**Proof:** print `10.4 private-detail check:",
-    );
+  it("has its own Proof line, which accepts the skipped status", () => {
+    const block = norm(stepBlock("10.4"));
+    expect(block).toContain("**Proof:** print `10.4 private-detail check:");
+    expect(block).toContain("`skipped`");
+    expect(block).toContain("10.4 private-detail check: skipped (");
+  });
+
+  it("runs only for report-private/enforce, a public PR repo and a private clone", () => {
+    const block = norm(stepBlock("10.4"));
+    expect(block).toContain("`report-private` or `enforce`");
+    expect(block).toContain("PR repo is public");
+    expect(block).toContain("at least one private clone");
+    expect(block).toContain("the default mode `report` never runs it");
+    const r = ref();
+    expect(r).toContain('.mode=="report-private" or .mode=="enforce"');
+    expect(r).toContain('any(.visibility=="private")');
+    expect(r).toContain("never emit `[missed-step:10.4]`");
   });
 
   it("keeps the original in the local record and the review pass, never in the posted JSON", () => {

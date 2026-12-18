@@ -40,7 +40,7 @@
       "stepNumber": "10.4",
       "title": "Private-Detail Check",
       "mandatory": true,
-      "proofOfRunning": "marker needed; unmeasured at first — the check result is not persisted to the PR record or observed by run telemetry",
+      "proofOfRunning": "marker needed (statuses: unchanged, rewritten, fallback, error, skipped); unmeasured at first — the check result is not persisted to the PR record or observed by run telemetry",
       "measurable": false,
       "proofKind": "unmeasured",
       "lane": "any"

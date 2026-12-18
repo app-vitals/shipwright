@@ -5,7 +5,18 @@ reveals a private repo's code (spec Feature 4). It is mechanical: `scripts/check
 
 ## Running the check (Step 10.4)
 
-Runs once after Step 10 has written `$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.json`, for posted and staged reviews
+Runs only when the sibling mode (`.mode` in `SIBLINGS_JSON`) is `report-private` or `enforce`, the PR repo is public and
+`SIBLINGS_JSON` lists a sibling with `visibility` `private`:
+
+```bash
+RUN_CHECK=$(jq -r 'if ((.mode=="report-private" or .mode=="enforce") and ((.siblings // []) | any(.visibility=="private"))) then "yes" else "no" end' <<< "$SIBLINGS_JSON" 2>/dev/null || echo no)
+[ "$PR_VIS" = "PRIVATE" ] || [ "$PR_VIS" = "INTERNAL" ] && RUN_CHECK=no
+```
+
+Any other case (including a failed prepare) prints `10.4 private-detail check: skipped ({reason})`, leaves the review file
+and `BODY` as built, and writes no disclosure file. Skipping is not a missed step: never emit `[missed-step:10.4]`.
+
+Otherwise it runs once after Step 10 has written `$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.json`, for posted and staged reviews
 alike. The diff goes in on stdin (it can exceed the argument limit):
 
 ```bash
@@ -28,7 +39,7 @@ when this run is `unchanged` or `error`, or its originals would land on this com
 - `unchanged`, `error`, an empty or unparseable `CHECK`, or a timeout: leave the file and `BODY` as built. Set `STATUS` to
   `error` when nothing parseable came back. Never abort, never retry in a loop, never stop the review, and never
   emit a `[missed-step:10.4]` line.
-- Print `10.4 private-detail check: {STATUS}`.
+- Print `10.4 private-detail check: {STATUS}` (`skipped` when the conditions above do not hold).
 
 ## Keeping the original
 
