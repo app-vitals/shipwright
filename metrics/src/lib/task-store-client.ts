@@ -415,7 +415,15 @@ export type ReviewFindingRecord = Pick<
   | "line"
   | "title"
   | "createdAt"
->;
+> & {
+  /**
+   * Added after the first findings were stored, so the generated schema may
+   * not carry them yet; older rows read back null or absent. Blank in the CSV.
+   */
+  severity?: string | null;
+  category?: string | null;
+  confidence?: number | string | null;
+};
 
 /** A registered spec document (GET /documents?kind=spec) — what the stage route reads. */
 export interface SpecDocumentRecord {
