@@ -121,7 +121,7 @@ Use `event` and `verdictLabel` verbatim in `$WORKSPACE_ROOT/state/reviews/pr_rev
 self-review. Append the dependency-risk clause and (only when `verdictLabel` is APPROVE and `RISK_RATING` is set) the Risk line after that lead-in; inline comments only on diff-hunk lines. The posted body is verdict-first (verdict, then the 1-3 findings that matter, then bullets with `file:line`); each inline comment is one issue, fix suggestion first: [verdict-folding.md](../references/review/verdict-folding.md).
 ### Step 10.4: Private-Detail Check
 After Step 10, before 10.5 and 10.6, for posted and staged reviews: delete only the current head's `pr_review_{pr}.disclosure.{headRefOid}.json`, then run `scripts/check-review-disclosure.ts` on `pr_review_{pr}.json` ([private-detail-check.md](../references/review/private-detail-check.md) has the command). `rewritten` or `fallback` → the file and `BODY` become its `review`; the originals stay in `pr_review_{pr}.disclosure.{headRefOid}.json` and never reach the posted JSON. It never aborts or skips the review: `unchanged`, `error`, a timeout or no output → continue with the file as built, no skip reason.
-**Proof:** print `10.4 private-detail check: {status}` (`unchanged`, `rewritten`, `fallback` or `error`).
+**Proof:** print `10.4 private-detail check: {status} ({reason}, {durationMs} ms)` (status `unchanged`, `rewritten`, `fallback` or `error`; reason `none`, `hit`, `timeout` or `error`).
 ### Step 10.5: Hard-Gate Validation (Before Posting)
 ```bash
 bun run "${CLAUDE_PLUGIN_ROOT}/scripts/compute-review-verdict.ts" \
