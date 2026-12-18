@@ -13,19 +13,28 @@ function required(name: string): string {
 }
 
 /**
- * Resolved lazily (per tool call) so the server starts and lists tools
- * without upstream credentials.
+ * Each reader is built the first time a handler touches it, so the server
+ * starts and lists tools without upstream credentials, and a tool that reads
+ * only the task store does not need the metrics variables set.
  */
 export function contextFromEnv(): ToolContext {
+  let taskStore: TaskStoreReader | undefined;
+  let metrics: MetricsReader | undefined;
   return {
-    taskStore: new TaskStoreReader({
-      baseUrl: required("SHIPWRIGHT_TASK_STORE_URL"),
-      token: required("SHIPWRIGHT_TASK_STORE_TOKEN"),
-    }),
-    metrics: new MetricsReader({
-      baseUrl: required("SHIPWRIGHT_METRICS_URL"),
-      token: required("SHIPWRIGHT_METRICS_TOKEN"),
-    }),
+    get taskStore() {
+      taskStore ??= new TaskStoreReader({
+        baseUrl: required("SHIPWRIGHT_TASK_STORE_URL"),
+        token: required("SHIPWRIGHT_TASK_STORE_TOKEN"),
+      });
+      return taskStore;
+    },
+    get metrics() {
+      metrics ??= new MetricsReader({
+        baseUrl: required("SHIPWRIGHT_METRICS_URL"),
+        token: required("SHIPWRIGHT_METRICS_TOKEN"),
+      });
+      return metrics;
+    },
     now: () => new Date(),
   };
 }

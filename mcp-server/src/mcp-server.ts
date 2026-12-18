@@ -55,7 +55,7 @@ export function createMcpServer(options: CreateMcpServerOptions = {}): Server {
     tools: tools.map((tool) => ({
       name: tool.name,
       description: tool.description,
-      inputSchema: z.toJSONSchema(tool.inputSchema) as {
+      inputSchema: z.toJSONSchema(tool.inputSchema, { io: "input" }) as {
         type: "object";
         [key: string]: unknown;
       },
@@ -83,6 +83,8 @@ export function createMcpServer(options: CreateMcpServerOptions = {}): Server {
       } catch (err) {
         // UpstreamError messages are safe by construction (no token, host or body).
         if (err instanceof UpstreamError) return errorResult(err.message);
+        // Operator-side only; the client sees the generic message below.
+        console.error(`Tool ${tool.name} failed:`, err);
         return errorResult(`Tool ${tool.name} failed`);
       }
     },
