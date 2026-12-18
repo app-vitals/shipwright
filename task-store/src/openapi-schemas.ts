@@ -2395,6 +2395,11 @@ const ReviewFindingInputSchema = z
     siblingsRelied: siblingRepoListInput(
       `Sibling repos the finding relied on (at most ${MAX_SIBLING_REPOS}); omit when none.`,
     ),
+    threadId: z.string().min(1).max(200).nullable().optional().openapi({
+      example: "PRRT_kwDOAbc123",
+      description:
+        "GraphQL node id of the GitHub review thread holding the posted inline comment; omit or null for a body finding or when it could not be read.",
+    }),
     severity: z.enum(REVIEW_FINDING_SEVERITIES).nullable().optional().openapi({
       example: "important",
       description:
@@ -2556,6 +2561,11 @@ export const ReviewFindingSchema = z
     commentId: z.string().nullable().openapi({ example: "2400012345" }),
     advisory: z.boolean().openapi({ example: false }),
     siblingsRelied: z.array(z.string()).openapi({ example: [] }),
+    threadId: z.string().nullable().openapi({
+      example: "PRRT_kwDOAbc123",
+      description:
+        "GitHub review thread node id of the posted inline comment; null when not recorded.",
+    }),
     severity: z.string().nullable().openapi({
       example: "important",
       description:

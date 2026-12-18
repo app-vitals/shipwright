@@ -376,6 +376,22 @@ describe("sibling usage fields (review-siblings-safe-rollout-1.2)", () => {
     });
   });
 
+  it("POST passes threadId to the service and 400s on an empty one", async () => {
+    const { app, recordCalls } = makeApp();
+    const f = PASS.findings[0] as ReviewFindingInput;
+    const ok = await post(app, "/prs/pr-a/review-passes", {
+      ...PASS,
+      findings: [{ ...f, threadId: "PRRT_kwDOabc123" }],
+    });
+    expect(ok.status).toBe(201);
+    expect(recordCalls[0]?.input.findings[0]?.threadId).toBe("PRRT_kwDOabc123");
+    const bad = await post(app, "/prs/pr-a/review-passes", {
+      ...PASS,
+      findings: [{ ...f, threadId: "" }],
+    });
+    expect(bad.status).toBe(400);
+  });
+
   it("POST 400 on a bad severity, category or confidence", async () => {
     const { app, recordCalls } = makeApp();
     const f = PASS.findings[0] as ReviewFindingInput;

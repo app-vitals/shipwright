@@ -10429,6 +10429,14 @@
             },
             "example": []
           },
+          "threadId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "PRRT_kwDOAbc123",
+            "description": "GitHub review thread node id of the posted inline comment; null when not recorded."
+          },
           "severity": {
             "type": [
               "string",
@@ -10476,6 +10484,7 @@
           "commentId",
           "advisory",
           "siblingsRelied",
+          "threadId",
           "severity",
           "category",
           "confidence",
@@ -10744,6 +10753,16 @@
               "org/sibling"
             ],
             "description": "Sibling repos the finding relied on (at most 50); omit when none."
+          },
+          "threadId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 200,
+            "example": "PRRT_kwDOAbc123",
+            "description": "GraphQL node id of the GitHub review thread holding the posted inline comment; omit or null for a body finding or when it could not be read."
           },
           "severity": {
             "type": [
