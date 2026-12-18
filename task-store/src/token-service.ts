@@ -189,7 +189,8 @@ export class TaskTokenService implements TokenServiceLike {
    * `rawToken` as an admin token (agentId: null, label "seed") with revokedAt
    * cleared, and revokes every other not-yet-revoked row labelled "seed" — so
    * rotating the seed invalidates the previous value, and rotating back to an
-   * earlier value revives it. Rows with other labels are untouched.
+   * earlier value revives it. Rows with other labels are untouched. Throws
+   * if the hash already exists with a different label or readOnly flag.
    * Returns the number of rows revoked. No-ops (returns 0) when `rawToken` is
    * empty. Revocation is immediate: validate() reads the database every call.
    */
@@ -214,6 +215,22 @@ export class TaskTokenService implements TokenServiceLike {
     if (!rawToken) return 0;
     const hashed = hashToken(rawToken);
     return this.prisma.$transaction(async (tx) => {
+      // The upsert's update branch only clears revokedAt, so a pre-existing
+      // row with this hash under another label or scope would keep it (e.g.
+      // a read-only seed equal to the admin seed would stay writable). Fail
+      // loudly instead of silently seeding the wrong scope.
+      const existing = await tx.taskToken.findUnique({
+        where: { token: hashed },
+        select: { label: true, readOnly: true },
+      });
+      if (
+        existing &&
+        (existing.label !== label || existing.readOnly !== readOnly)
+      ) {
+        throw new Error(
+          `seed token for label "${label}" (readOnly=${readOnly}) matches an existing token with label "${existing.label}" (readOnly=${existing.readOnly}); use a distinct value`,
+        );
+      }
       await tx.taskToken.upsert({
         where: { token: hashed },
         update: { revokedAt: null },

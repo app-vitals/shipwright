@@ -203,4 +203,35 @@ describeOrSkip("TaskTokenService.seedReadOnly() (integration)", () => {
     expect(await tokenService.validate("ro-seed-a")).not.toBeNull();
     expect(await tokenService.validate("ro-seed-b")).toBeNull();
   });
+
+  it("throws when the read-only seed matches the existing admin seed", async () => {
+    await tokenService.seed("shared-seed");
+
+    await expect(tokenService.seedReadOnly("shared-seed")).rejects.toThrow(
+      /existing token with label "seed"/,
+    );
+
+    const rows = await prisma.taskToken.findMany();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].label).toBe("seed");
+    expect(rows[0].readOnly).toBe(false);
+  });
+
+  it("throws when the admin seed matches the existing read-only seed", async () => {
+    await tokenService.seedReadOnly("shared-seed");
+
+    await expect(tokenService.seed("shared-seed")).rejects.toThrow(
+      /existing token with label "seed-readonly"/,
+    );
+    expect((await tokenService.validate("shared-seed"))?.readOnly).toBe(true);
+  });
+
+  it("throws when the seed matches a token with another label", async () => {
+    const { rawToken } = await tokenService.create("ci");
+
+    await expect(tokenService.seedReadOnly(rawToken)).rejects.toThrow(
+      /existing token with label "ci"/,
+    );
+    expect((await tokenService.validate(rawToken))?.readOnly).toBe(false);
+  });
 });

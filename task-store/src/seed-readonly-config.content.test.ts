@@ -21,7 +21,14 @@ describe("TASK_STORE_SEED_READONLY_TOKEN config", () => {
     expect(read("docs/configuration-agent.md")).toContain(`\`${VAR}\``);
   });
 
-  it("is listed in site/src/data/config-vars.ts", () => {
-    expect(read("site/src/data/config-vars.ts")).toContain(`name: "${VAR}"`);
+  it("is listed in agentDevVars in site/src/data/config-vars.ts", () => {
+    const src = read("site/src/data/config-vars.ts");
+    const start = src.indexOf("export const agentDevVars");
+    const end = src.indexOf("export const", start + 1);
+    expect(start).toBeGreaterThan(-1);
+    expect(src.slice(start, end)).toContain(`name: "${VAR}"`);
+    expect(src.indexOf(`name: "${VAR}"`)).toBe(
+      src.lastIndexOf(`name: "${VAR}"`),
+    );
   });
 });
