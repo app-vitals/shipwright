@@ -622,4 +622,44 @@ describe("buildReviewPassPayload scan record (review-siblings-safe-rollout-2.6)"
     ).findings[0];
     expect(row).not.toHaveProperty("threadId");
   });
+
+  it("passes criteriaCoverage through, including no_task", () => {
+    for (const criteriaCoverage of ["named", "not_named", "no_task"] as const) {
+      const row = buildReviewPassPayload(
+        base({ findings: [finding({ criteriaCoverage })] }),
+      ).findings[0];
+      expect(row?.criteriaCoverage).toBe(criteriaCoverage);
+    }
+  });
+
+  it("omits criteriaCoverage when absent, null or not one of the three values", () => {
+    for (const v of [undefined, null, "maybe", "", 3]) {
+      const row = buildReviewPassPayload(
+        base({ findings: [finding({ criteriaCoverage: v as never })] }),
+      ).findings[0];
+      expect(row).not.toHaveProperty("criteriaCoverage");
+    }
+  });
+
+  it("records no_task on every finding when the PR has no linked task, even without a verifier", () => {
+    const p = buildReviewPassPayload(
+      base({
+        linkedTask: false,
+        verifierRan: false,
+        findings: [
+          finding(),
+          finding({ title: "B", criteriaCoverage: "named" }),
+        ],
+      }),
+    );
+    expect(p.findings[0]?.criteriaCoverage).toBe("no_task");
+    expect(p.findings[1]?.criteriaCoverage).toBe("named");
+  });
+
+  it("leaves criteriaCoverage out when a task is linked and nothing was judged", () => {
+    for (const linkedTask of [true, undefined]) {
+      const row = buildReviewPassPayload(base({ linkedTask })).findings[0];
+      expect(row).not.toHaveProperty("criteriaCoverage");
+    }
+  });
 });

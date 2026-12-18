@@ -130,8 +130,9 @@ describe("dev-task adherence", () => {
     // Step 6 is now measured (task-store), but no enrichment here => no rate.
     const step6 = report.overall.steps.find((s) => s.stepNumber === "6");
     expect(step6).toMatchObject({ measured: true, rate: null });
+    // Step 7 is selfReported (one-shot-evidence 5.2): measured, no line => no rate.
     const step7 = report.overall.steps.find((s) => s.stepNumber === "7");
-    expect(step7).toMatchObject({ measured: false, rate: null });
+    expect(step7).toMatchObject({ measured: true, rate: null });
     expect(report.disclaimer).toBe(ADHERENCE_DISCLAIMER);
     expect(report.disclaimer).toContain("started, not that it was done well");
   });
@@ -287,17 +288,14 @@ describe("dev-task adherence", () => {
       }
     });
 
-    it("summarize counts the four steps as measured", () => {
+    it("summarize counts the four steps and selfReported Step 7 as measured", () => {
       const r = buildRunAdherence(STEPS, run("m"), [], enrich());
       const report = buildReport(STEPS, [r]);
-      for (const n of ["2", "8", "9", "9b"]) {
+      for (const n of ["2", "7", "8", "9", "9b"]) {
         expect(
           report.overall.steps.find((s) => s.stepNumber === n)?.measured,
         ).toBe(true);
       }
-      expect(
-        report.overall.steps.find((s) => s.stepNumber === "7")?.measured,
-      ).toBe(false);
     });
 
     it("measures Step 6 from task.simplifyTotal (DTA-8.3)", () => {

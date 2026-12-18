@@ -30,6 +30,7 @@ import {
   MAX_SIBLING_REPO_LENGTH,
   MAX_SIBLING_REPOS,
   MAX_SIBLING_TEXT_LENGTH,
+  REVIEW_FINDING_CRITERIA_COVERAGES,
   REVIEW_FINDING_SEVERITIES,
   REVIEW_FINDING_VERIFICATIONS,
   REVIEW_VERDICTS,
@@ -2495,6 +2496,15 @@ const ReviewFindingInputSchema = z
       description:
         "Confidence 0-100 (the highest in the merged group); omit or null when not recorded.",
     }),
+    criteriaCoverage: z
+      .enum(REVIEW_FINDING_CRITERIA_COVERAGES)
+      .nullable()
+      .optional()
+      .openapi({
+        example: "named",
+        description:
+          "The verifier's judgment of whether the linked task's criteria named the finding (`no_task` when the PR has no linked task); omit or null when the verifier did not run.",
+      }),
   })
   .openapi("ReviewFindingInput");
 
@@ -2670,6 +2680,11 @@ export const ReviewFindingSchema = z
     confidence: z.number().int().nullable().openapi({
       example: 85,
       description: "0-100; null when not recorded.",
+    }),
+    criteriaCoverage: z.string().nullable().openapi({
+      example: "named",
+      description:
+        "`named`, `not_named` or `no_task` (a judgment); null when not recorded.",
     }),
     createdAt: z
       .string()
