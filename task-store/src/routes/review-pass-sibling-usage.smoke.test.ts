@@ -222,4 +222,14 @@ describe("GET /review-passes/sibling-usage", () => {
     });
     expect(ids((await res.json()) as Body)).toEqual(["r1", "r2", "r3"]);
   });
+
+  it("does not let a repo-scoped agent token read another repo via ?repo=", async () => {
+    const app = makeApp(seeded(), async () => ({
+      repos: ["org/a"],
+      accountId: "acct-1",
+    }));
+    const res = await app.request(`${PATH}?repo=org/b`, { headers: agent });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as Body).rows).toEqual([]);
+  });
 });
