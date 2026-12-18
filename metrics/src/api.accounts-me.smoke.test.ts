@@ -9,20 +9,16 @@
 import { describe, expect, test } from "bun:test";
 import { sign } from "hono/jwt";
 import { createMetricsApp } from "./api.ts";
+import { createFixtureTaskStoreProvider } from "./fixtures/task-store-fixtures.ts";
 import type { PrincipalRecord } from "./lib/accounts-client.ts";
 import { makeAccountsClientMock } from "./lib/test-helpers.ts";
-import type { MetricsProvider } from "./metrics-provider.ts";
 
 const SECRET = "test-session-secret-at-least-32-chars!!";
 const BEARER = "sk_test_all";
 const ACC_A = "acc-a";
 const ACC_B = "acc-b";
 
-const provider: MetricsProvider = {
-  query: async () => {
-    throw new Error("provider is not read by the identity routes");
-  },
-};
+const provider = createFixtureTaskStoreProvider();
 
 const PRINCIPALS: Record<string, PrincipalRecord> = {
   "owner-a": { id: "owner-a", accountId: ACC_A, role: "owner" },
