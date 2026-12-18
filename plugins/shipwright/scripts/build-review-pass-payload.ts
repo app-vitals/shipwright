@@ -28,6 +28,8 @@ export type PassFinding = {
    * code: it goes to the review pass record only, never into posted text.
    */
   originalText?: string | null;
+  /** Sibling repos (`org/repo`) the finding relied on; omitted when none. */
+  siblingsRelied?: string[];
 };
 
 /** One entry of `check-review-disclosure.ts`'s `rewritten[]`. */
@@ -71,6 +73,8 @@ export type PassPayloadInput = {
    * GitHub, so every finding is recorded `posted: false` with no comment id.
    */
   staged?: boolean;
+  /** Sibling repos each reviewer opened, keyed by bare reviewer type; optional. */
+  siblingsOpened?: Record<string, string[] | null | undefined>;
 };
 
 type Outcome = {
@@ -79,6 +83,8 @@ type Outcome = {
   returnedCount: number;
   survivedCount: number;
   postedCount: number;
+  /** Present only when the reviewer opened at least one sibling. */
+  siblingsOpened?: string[];
 };
 
 type FindingRow = {
@@ -91,6 +97,8 @@ type FindingRow = {
   commentId: string | null;
   /** Present only when the finding was rewritten for privacy. */
   originalText?: string;
+  /** Present only when the finding relied on at least one sibling. */
+  siblingsRelied?: string[];
 };
 
 export type PassPayload = {
@@ -101,6 +109,16 @@ export type PassPayload = {
   outcomes: Outcome[];
   findings: FindingRow[];
 };
+
+/** Dedupe keeping first-seen order; drops non-strings and blanks. */
+function uniqueRepos(list: unknown): string[] {
+  if (!Array.isArray(list)) return [];
+  const out: string[] = [];
+  for (const r of list) {
+    if (typeof r === "string" && r.trim() !== "" && !out.includes(r)) out.push(r);
+  }
+  return out;
+}
 
 function entryModels(entries: string[]): Map<string, string | null> {
   const models = new Map<string, string | null>();
@@ -175,6 +193,7 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
       }
     }
     const originalText = originals[idx];
+    const relied = uniqueRepos(f.siblingsRelied);
     return {
       reviewers: [...f.sources],
       verification,
@@ -184,11 +203,13 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
       title: f.title,
       commentId,
       ...(originalText != null ? { originalText } : {}),
+      ...(relied.length > 0 ? { siblingsRelied: relied } : {}),
     };
   });
 
   const outcomes: Outcome[] = types.map((type) => {
     const mine = findings.filter((f) => f.reviewers.includes(type));
+    const opened = uniqueRepos(input.siblingsOpened?.[type]);
     return {
       reviewerType: type,
       model: models.get(type) ?? input.fallbackModel ?? null,
@@ -196,6 +217,7 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
       returnedCount: mine.length,
       survivedCount: mine.filter((f) => f.verification !== "dropped").length,
       postedCount: mine.filter((f) => f.posted).length,
+      ...(opened.length > 0 ? { siblingsOpened: opened } : {}),
     };
   });
 

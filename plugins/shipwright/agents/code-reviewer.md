@@ -87,6 +87,7 @@ Return a single JSON object:
 ```json
 {
   "summary": "{1-2 sentence description of what the PR does and its overall quality}",
+  "siblingsOpened": ["{org/repo}"],
   "findings": [
     {
       "title": "{short issue title}",
@@ -96,7 +97,8 @@ Return a single JSON object:
       "confidence": {0-100},
       "category": "bug|security|api-break|acceptance-criteria|silent-failure|claude-md|quality|test-readiness|architecture",
       "description": "{what's wrong, with enough context that the main thread can format it}",
-      "suggestion": "{optional one-line fix; null if none}"
+      "suggestion": "{optional one-line fix; null if none}",
+      "siblingRepos": ["{org/repo}"]
     }
   ],
   "strengths": ["{what the PR does well — keep brief, 0-3 bullets}"],
@@ -127,6 +129,11 @@ empty array) only when the caller passed no such input. `evidence` is required i
 `resolved: true` and `resolved: false` cases — never leave it blank: for a resolved finding, cite
 the exact `file:line` or diff excerpt proving the fix; for an unresolved finding, explain why the
 originally-described issue is still present.
+
+`siblingRepos` is **optional** per finding: the `org/repo` of each listed sibling the finding relied on, as listed in
+`siblingReposPath`. `siblingsOpened` is **optional** at the top level: the `org/repo` of each listed sibling you actually
+opened (read) during the review, whether or not a finding came of it. Omit either field entirely when no sibling was
+used; never emit an empty array or a repo that is not listed. Reviewers that omit them are handled unchanged.
 
 `riskAssessment` is **optional** — emit it for every review, and omit it entirely only when you
 cannot form a judgment. Rate the overall `level` (`low|medium|high`) of merging this PR and

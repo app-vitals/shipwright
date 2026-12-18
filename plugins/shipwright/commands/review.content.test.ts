@@ -776,6 +776,21 @@ describe("review references — files exist and links resolve", () => {
     }
   });
 
+  it("sibling usage fields flow through dispatch, merge and the pass payload docs (review-siblings-safe-rollout-2.1)", () => {
+    const dispatch = norm(refs["step7-dispatch.md"]);
+    expect(dispatch).toContain("`siblingRepos`");
+    expect(dispatch).toContain("`siblingsOpened`");
+    const multi = norm(refs["multi-reviewer.md"]);
+    expect(multi).toContain("`siblingRepos`");
+    expect(multi).toContain("union");
+    expect(multi).toContain("`siblingsOpened`");
+    expect(multi).toContain("keyed by reviewer type");
+    expect(multi).toContain("not added to the finding object");
+    const ledger = norm(refs["ledger-and-findings.md"]);
+    expect(ledger).toContain("`siblingsRelied`");
+    expect(ledger).toContain("`siblingsOpened`");
+  });
+
   it("multi-reviewer.md keeps the MPS-2.2 duplicate rule and the MPS-2.3 verifier", () => {
     const multi = norm(refs["multi-reviewer.md"]);
     expect(multi).toContain("`abs(a.line - b.line) <= 3`");

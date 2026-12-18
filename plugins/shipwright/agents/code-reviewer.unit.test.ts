@@ -419,3 +419,21 @@ describe("code-reviewer sibling repo inputs (review-sibling-repos-3.1)", () => {
     expect(reviewerContent).toContain("relies on a `stale` sibling must say the sibling was stale");
   });
 });
+
+describe("code-reviewer sibling usage output (review-siblings-safe-rollout-2.1)", () => {
+  it("documents optional per-finding siblingRepos in the Output Format", () => {
+    const out = reviewerContent.slice(reviewerContent.indexOf("## Output Format"));
+    expect(out).toContain('"siblingRepos"');
+    expect(out).toContain("org/repo");
+  });
+
+  it("documents optional response-level siblingsOpened", () => {
+    const out = reviewerContent.slice(reviewerContent.indexOf("## Output Format"));
+    expect(out).toContain('"siblingsOpened"');
+  });
+
+  it("says both fields are optional and omitted when no sibling was used", () => {
+    expect(reviewerContent).toContain("`siblingRepos` is **optional**");
+    expect(reviewerContent).toContain("`siblingsOpened` is **optional**");
+  });
+});
