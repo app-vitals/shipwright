@@ -319,6 +319,12 @@ describe("getAdherenceFacts (bulk adherence reads)", () => {
     expect(by("/prs")?.searchParams.get("updatedSince")).toBe(
       "2026-01-01T00:00:00.000Z",
     );
+    // The skip-reason scoring reads the blocked reason off the projected task.
+    const taskFields = (by("/tasks")?.searchParams.get("fields") ?? "").split(
+      ",",
+    );
+    expect(taskFields).toContain("blockedReason");
+    expect(taskFields).toContain("blockedReasonCode");
     expect(by("/verification-checks")?.searchParams.get("since")).toBe(
       "2026-01-01T00:00:00.000Z",
     );

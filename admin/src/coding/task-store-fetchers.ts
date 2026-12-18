@@ -117,6 +117,8 @@ export const ADHERENCE_FACT_TASK_FIELDS = [
   "ciFixAttempts",
   "simplifyTotal",
   "docsSkipReason",
+  "blockedReason",
+  "blockedReasonCode",
   "specComplianceResult",
   "ciGateResult",
 ].join(",");
