@@ -608,6 +608,9 @@ model ReviewFinding {
   originalText String? // text before a privacy rewrite; may hold private code, read only by GET /prs/:id/review-passes
   advisory       Boolean  @default(false) // finding is advisory: it relied on a sibling repo and is not a blocker
   siblingsRelied String[] @default([]) // sibling repos the finding relied on
+  severity       String? // critical | important | suggestion, after the duplicate merge; null when not recorded
+  category       String? // short free-form category of the finding whose severity was kept; unknown values stored as given
+  confidence     Int? // 0-100, highest in the merged group; null when not recorded
 
   createdAt DateTime @default(now())
 

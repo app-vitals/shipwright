@@ -32,7 +32,16 @@ export type PassFinding = {
   siblingsRelied?: string[];
   /** Held as advisory (sibling-based finding outside `enforce`): never posted. */
   advisory?: boolean;
+  /** Merged severity: the group's highest. Omitted from the row when absent or unknown. */
+  severity?: "critical" | "important" | "suggestion" | null;
+  /** Category of the member whose severity was kept. */
+  category?: string | null;
+  /** Merged confidence 0-100: the group's highest. */
+  confidence?: number | null;
 };
+
+const SEVERITIES = ["critical", "important", "suggestion"];
+const MAX_CATEGORY_LENGTH = 100;
 
 /** One entry of `check-review-disclosure.ts`'s `rewritten[]`. */
 export type RewrittenItem = {
@@ -109,6 +118,10 @@ type FindingRow = {
   siblingsRelied?: string[];
   /** Present (true) only for a held sibling-based finding. */
   advisory?: true;
+  /** Present only when the merged finding carried a valid value. */
+  severity?: "critical" | "important" | "suggestion";
+  category?: string;
+  confidence?: number;
 };
 
 export type PassPayload = {
@@ -128,7 +141,8 @@ function uniqueRepos(list: unknown): string[] {
   if (!Array.isArray(list)) return [];
   const out: string[] = [];
   for (const r of list) {
-    if (typeof r === "string" && r.trim() !== "" && !out.includes(r)) out.push(r);
+    if (typeof r === "string" && r.trim() !== "" && !out.includes(r))
+      out.push(r);
   }
   return out;
 }
@@ -211,6 +225,21 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
     }
     const originalText = originals[idx];
     const relied = uniqueRepos(f.siblingsRelied);
+    const severity =
+      typeof f.severity === "string" && SEVERITIES.includes(f.severity)
+        ? f.severity
+        : undefined;
+    const category =
+      typeof f.category === "string" && f.category.trim() !== ""
+        ? f.category.trim().slice(0, MAX_CATEGORY_LENGTH)
+        : undefined;
+    const confidence =
+      typeof f.confidence === "number" &&
+      Number.isFinite(f.confidence) &&
+      f.confidence >= 0 &&
+      f.confidence <= 100
+        ? Math.round(f.confidence)
+        : undefined;
     return {
       reviewers: [...f.sources],
       verification,
@@ -222,6 +251,9 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
       ...(originalText != null ? { originalText } : {}),
       ...(relied.length > 0 ? { siblingsRelied: relied } : {}),
       ...(advisory ? { advisory: true as const } : {}),
+      ...(severity !== undefined ? { severity } : {}),
+      ...(category !== undefined ? { category } : {}),
+      ...(confidence !== undefined ? { confidence } : {}),
     };
   });
 

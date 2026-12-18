@@ -305,7 +305,10 @@ describe("buildReviewPassPayload", () => {
     it("attaches a body rewrite to a finding folded into the body", () => {
       const p = buildReviewPassPayload(
         base({
-          findings: [finding(), finding({ title: "Folded", file: null, line: null })],
+          findings: [
+            finding(),
+            finding({ title: "Folded", file: null, line: null }),
+          ],
           rewritten: [{ kind: "body", original: SECRET }],
         }),
       );
@@ -331,9 +334,7 @@ describe("buildReviewPassPayload sibling usage (review-siblings-safe-rollout-2.1
   it("emits siblingsRelied per finding, deduped in order", () => {
     const p = buildReviewPassPayload(
       base({
-        findings: [
-          finding({ siblingsRelied: ["org/b", "org/a", "org/b"] }),
-        ],
+        findings: [finding({ siblingsRelied: ["org/b", "org/a", "org/b"] })],
       }),
     );
     expect(p.findings[0]?.siblingsRelied).toEqual(["org/b", "org/a"]);
@@ -370,7 +371,9 @@ describe("buildReviewPassPayload held sibling findings (review-siblings-safe-rol
   it("records a held finding advisory, not posted, with its siblings and no comment id", () => {
     const p = buildReviewPassPayload(
       base({
-        findings: [finding({ advisory: true, posted: false, siblingsRelied: ["org/a"] })],
+        findings: [
+          finding({ advisory: true, posted: false, siblingsRelied: ["org/a"] }),
+        ],
       }),
     );
     const f = p.findings[0];
@@ -415,7 +418,9 @@ describe("buildReviewPassPayload held sibling findings (review-siblings-safe-rol
 describe("buildReviewPassPayload scan record (review-siblings-safe-rollout-2.6)", () => {
   it("maps scan status, reason and duration onto the pass", () => {
     const p = buildReviewPassPayload(
-      base({ scan: { status: "held", reason: "timeout", durationMs: 30012.4 } }),
+      base({
+        scan: { status: "held", reason: "timeout", durationMs: 30012.4 },
+      }),
     );
     expect(p.privateScanStatus).toBe("held");
     expect(p.privateScanReason).toBe("timeout");
@@ -436,11 +441,132 @@ describe("buildReviewPassPayload scan record (review-siblings-safe-rollout-2.6)"
     const p = buildReviewPassPayload(
       base({
         findings: [finding({ advisory: true, posted: false })],
-        rewritten: [{ kind: "comment", path: "src/a.ts", line: 10, original: "private detail" }],
+        rewritten: [
+          {
+            kind: "comment",
+            path: "src/a.ts",
+            line: 10,
+            original: "private detail",
+          },
+        ],
       }),
     );
     expect(p.findings[0]?.advisory).toBe(true);
     expect(p.findings[0]?.posted).toBe(false);
     expect(p.findings[0]?.originalText).toBe("private detail");
+  });
+
+  it("passes severity, category and confidence through to the finding row", () => {
+    const p = buildReviewPassPayload(
+      base({
+        findings: [
+          finding({
+            severity: "critical",
+            category: "security",
+            confidence: 92,
+          }),
+        ],
+      }),
+    );
+    expect(p.findings[0]).toMatchObject({
+      severity: "critical",
+      category: "security",
+      confidence: 92,
+    });
+  });
+
+  it("omits severity, category and confidence when the finding has none", () => {
+    const f = buildReviewPassPayload(base()).findings[0];
+    expect(f).not.toHaveProperty("severity");
+    expect(f).not.toHaveProperty("category");
+    expect(f).not.toHaveProperty("confidence");
+  });
+
+  it("passes the merged values (highest severity, highest confidence, kept category) as given", () => {
+    // The merge step (multi-reviewer.md) hands one merged finding: the
+    // critical member's category and the group's maximum confidence.
+    const merged = finding({
+      sources: [CR, SEC],
+      severity: "critical",
+      category: "security",
+      confidence: 95,
+    });
+    const row = buildReviewPassPayload(
+      base({ reviewers: [CR, SEC], findings: [merged] }),
+    ).findings[0];
+    expect(row).toMatchObject({
+      reviewers: [CR, SEC],
+      severity: "critical",
+      category: "security",
+      confidence: 95,
+    });
+  });
+
+  it("records them on a held advisory finding too", () => {
+    const row = buildReviewPassPayload(
+      base({
+        findings: [
+          finding({
+            advisory: true,
+            posted: false,
+            severity: "important",
+            category: "design",
+            confidence: 70,
+          }),
+        ],
+      }),
+    ).findings[0];
+    expect(row).toMatchObject({
+      advisory: true,
+      posted: false,
+      severity: "important",
+      category: "design",
+      confidence: 70,
+    });
+  });
+
+  it("drops an out-of-range or non-string value rather than sending it", () => {
+    const row = buildReviewPassPayload(
+      base({
+        findings: [
+          finding({
+            severity: "blocker" as never,
+            category: "  " as never,
+            confidence: 250 as never,
+          }),
+        ],
+      }),
+    ).findings[0];
+    expect(row).not.toHaveProperty("severity");
+    expect(row).not.toHaveProperty("category");
+    expect(row).not.toHaveProperty("confidence");
+  });
+
+  it("truncates an over-long category to 100 chars and rounds a fractional confidence", () => {
+    const row = buildReviewPassPayload(
+      base({
+        findings: [finding({ category: "x".repeat(150), confidence: 87.6 })],
+      }),
+    ).findings[0];
+    expect(row?.category).toHaveLength(100);
+    expect(row?.category).toBe("x".repeat(100));
+    expect(row?.confidence).toBe(88);
+  });
+
+  it("keeps the 0 and 100 confidence bounds", () => {
+    const at = (confidence: number) =>
+      buildReviewPassPayload(base({ findings: [finding({ confidence })] }))
+        .findings[0]?.confidence;
+    expect(at(0)).toBe(0);
+    expect(at(100)).toBe(100);
+  });
+
+  it("omits a negative or above-100 confidence", () => {
+    for (const confidence of [-1, 100.4]) {
+      const row = buildReviewPassPayload(
+        base({ findings: [finding({ confidence })] }),
+      ).findings[0];
+      expect(row).not.toHaveProperty("confidence");
+    }
   });
 });

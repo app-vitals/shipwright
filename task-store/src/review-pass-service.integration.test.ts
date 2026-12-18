@@ -262,6 +262,49 @@ describeOrSkip("ReviewPassService (integration)", () => {
     expect(listed?.privateScanStatus).toBe("clean");
   });
 
+  it("stores severity, category and confidence per finding and reads them back", async () => {
+    const base = multiReviewerPass();
+    await service.record(prId, {
+      ...base,
+      findings: base.findings.map((f, i) =>
+        i === 0
+          ? {
+              ...f,
+              severity: "critical" as const,
+              category: "made-up-category",
+              confidence: 91,
+            }
+          : i === 1
+            ? {
+                ...f,
+                advisory: true,
+                posted: false,
+                severity: "suggestion" as const,
+                category: "style",
+                confidence: 40,
+              }
+            : f,
+      ),
+    });
+    const [listed] = await service.list(prId);
+    expect(
+      listed?.findings.map((f) => [f.severity, f.category, f.confidence]),
+    ).toEqual([
+      ["critical", "made-up-category", 91],
+      ["suggestion", "style", 40],
+      [null, null, null],
+    ]);
+  });
+
+  it("a pass without severity, category or confidence is accepted and stores nulls", async () => {
+    const { pass } = await service.record(prId, multiReviewerPass());
+    for (const f of pass.findings) {
+      expect(f.severity).toBeNull();
+      expect(f.category).toBeNull();
+      expect(f.confidence).toBeNull();
+    }
+  });
+
   it("an old payload without the sibling fields reads back null, empty and not advisory", async () => {
     const { pass } = await service.record(prId, multiReviewerPass());
     expect(pass.siblingMode).toBeNull();

@@ -22,6 +22,7 @@ import { ORIGIN_KINDS } from "./origin-kinds.ts";
 import { PRIORITIES } from "./priority.ts";
 import { MAX_CENSUS_ENTRIES } from "./pull-request-service.ts";
 import {
+  MAX_FINDING_CATEGORY_LENGTH,
   MAX_ORIGINAL_TEXT_LENGTH,
   MAX_REVIEW_PASS_FINDINGS,
   MAX_REVIEW_PASS_OUTCOMES,
@@ -29,6 +30,7 @@ import {
   MAX_SIBLING_REPO_LENGTH,
   MAX_SIBLING_REPOS,
   MAX_SIBLING_TEXT_LENGTH,
+  REVIEW_FINDING_SEVERITIES,
   REVIEW_FINDING_VERIFICATIONS,
   REVIEW_VERDICTS,
 } from "./review-pass.ts";
@@ -2393,6 +2395,26 @@ const ReviewFindingInputSchema = z
     siblingsRelied: siblingRepoListInput(
       `Sibling repos the finding relied on (at most ${MAX_SIBLING_REPOS}); omit when none.`,
     ),
+    severity: z.enum(REVIEW_FINDING_SEVERITIES).nullable().optional().openapi({
+      example: "important",
+      description:
+        "Severity after the duplicate merge (the highest in the group); omit or null when not recorded.",
+    }),
+    category: z
+      .string()
+      .min(1)
+      .max(MAX_FINDING_CATEGORY_LENGTH)
+      .nullable()
+      .optional()
+      .openapi({
+        example: "security",
+        description: `Short category of the finding whose severity was kept, at most ${MAX_FINDING_CATEGORY_LENGTH} characters. Unknown values are stored as given; omit or null when not recorded.`,
+      }),
+    confidence: z.number().int().min(0).max(100).nullable().optional().openapi({
+      example: 85,
+      description:
+        "Confidence 0-100 (the highest in the merged group); omit or null when not recorded.",
+    }),
   })
   .openapi("ReviewFindingInput");
 
@@ -2534,6 +2556,16 @@ export const ReviewFindingSchema = z
     commentId: z.string().nullable().openapi({ example: "2400012345" }),
     advisory: z.boolean().openapi({ example: false }),
     siblingsRelied: z.array(z.string()).openapi({ example: [] }),
+    severity: z.string().nullable().openapi({
+      example: "important",
+      description:
+        "`critical`, `important` or `suggestion`; null when not recorded.",
+    }),
+    category: z.string().nullable().openapi({ example: "security" }),
+    confidence: z.number().int().nullable().openapi({
+      example: 85,
+      description: "0-100; null when not recorded.",
+    }),
     createdAt: z
       .string()
       .datetime()

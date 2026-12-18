@@ -10429,6 +10429,29 @@
             },
             "example": []
           },
+          "severity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "important",
+            "description": "`critical`, `important` or `suggestion`; null when not recorded."
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "security"
+          },
+          "confidence": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": 85,
+            "description": "0-100; null when not recorded."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -10453,6 +10476,9 @@
           "commentId",
           "advisory",
           "siblingsRelied",
+          "severity",
+          "category",
+          "confidence",
           "createdAt"
         ]
       },
@@ -10718,6 +10744,40 @@
               "org/sibling"
             ],
             "description": "Sibling repos the finding relied on (at most 50); omit when none."
+          },
+          "severity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "critical",
+              "important",
+              "suggestion",
+              null
+            ],
+            "example": "important",
+            "description": "Severity after the duplicate merge (the highest in the group); omit or null when not recorded."
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "security",
+            "description": "Short category of the finding whose severity was kept, at most 100 characters. Unknown values are stored as given; omit or null when not recorded."
+          },
+          "confidence": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100,
+            "example": 85,
+            "description": "Confidence 0-100 (the highest in the merged group); omit or null when not recorded."
           }
         },
         "required": [
