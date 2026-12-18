@@ -268,6 +268,7 @@ describe("PATCH /tasks/:id — pr_open origin stamp (POM-1.1)", () => {
     const pr = pullRequests.get("default|org/repo#42");
     expect(pr).toBeDefined();
     expect(pr?.origin).toBe("shipwright");
+    expect(pr?.taskId).toBeDefined();
   });
 
   it("stamps the PullRequest row with the task's own accountId (SSP-6.3)", async () => {

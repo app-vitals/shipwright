@@ -590,6 +590,11 @@ export const PullRequestSchema = z
       description:
         "Where this PR record first learned about the PR — first-write-wins (see PullRequestService.stampOrigin()). Null means the row has never been stamped (POM-1.1's accepted gap: a PR that never passes through the pr_open transition, POST /prs/claim, or the census sweep has no origin at all).",
     }),
+    taskId: z.string().nullable().optional().openapi({
+      example: "one-shot-evidence-3.1",
+      description:
+        "Id of the task that opened this PR, written once when the task moves to pr_open (first write wins). Null for PRs not opened through a task; readers fall back to repo + PR number.",
+    }),
     authorLogin: z
       .string()
       .nullable()
