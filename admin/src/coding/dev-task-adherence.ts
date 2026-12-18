@@ -3027,17 +3027,14 @@ export class DevTaskAdherenceService {
           reviewerCache,
         );
         const rc = await reviewContext(row, enrichment);
-        runs[i] = buildRunAdherence(
-          steps,
-          row,
-          row.skillUsage,
-          enrichment,
-          command,
-          configured,
-          rc,
-          // Review only here: the bulk summary reads no passes, so 10.4 reads
-          // unmeasured there. dev-task/patch have no selfReported step yet.
-          rc && !bulk
+        // Stored proof (selfReported steps, review 10.4). Review reads its
+        // passes and PR gate events; dev-task reads the merged run against its
+        // task's gate events, patch against its PR closing-message events.
+        // The bulk summary reads neither, so those steps read unmeasured there.
+        const group = row.itemId ? (passRows.get(row.itemId) ?? [row]) : [row];
+        const proof = bulk
+          ? undefined
+          : rc
             ? await this.storedProof(
                 command,
                 rc.passes,
@@ -3046,7 +3043,31 @@ export class DevTaskAdherenceService {
                 accountId,
                 passCache,
               )
-            : undefined,
+            : row.itemId
+              ? await this.storedProof(
+                  command,
+                  [
+                    {
+                      ids: group.map((r) => r.id),
+                      startedAt: group[0]?.startedAt ?? null,
+                      completedAt: group.at(-1)?.completedAt ?? null,
+                    },
+                  ],
+                  await skipEvents(row, enrichment),
+                  enrichment,
+                  accountId,
+                  passCache,
+                )
+              : undefined;
+        runs[i] = buildRunAdherence(
+          steps,
+          row,
+          row.skillUsage,
+          enrichment,
+          command,
+          configured,
+          rc,
+          proof,
         );
         await this.stampSkipReasons(runs[i], row, {
           command,
