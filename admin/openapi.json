@@ -3628,8 +3628,8 @@
           },
           "credentialSource": {
             "type": "string",
-            "description": "`agent-env:KEY` (an agent env var; deprecated, still works), `platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`).",
-            "example": "agent-env:WIDGETS_KEY"
+            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`).",
+            "example": "literal"
           },
           "credentialValue": {
             "type": [
@@ -3729,7 +3729,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Present only when the write needs attention, for example a deprecated `agent-env:` credential source."
+            "description": "Present only when the write needs attention."
           }
         },
         "required": [
@@ -3758,7 +3758,7 @@
           },
           "credentialSource": {
             "type": "string",
-            "description": "`agent-env:KEY` (an agent env var; deprecated, still works), `platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`)."
+            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`)."
           },
           "credentialValue": {
             "type": "string",
@@ -3843,7 +3843,7 @@
               "string",
               "null"
             ],
-            "description": "Decrypted value. Never log. Null for `github-app` or an agent-env key that is not set."
+            "description": "Decrypted value. Never log. Null for `github-app` or a platform credential that is not set."
           }
         },
         "required": [
@@ -3871,7 +3871,7 @@
           },
           "credentialSource": {
             "type": "string",
-            "description": "`agent-env:KEY` (an agent env var; deprecated, still works), `platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`)."
+            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`)."
           },
           "credentialValue": {
             "type": "string",
