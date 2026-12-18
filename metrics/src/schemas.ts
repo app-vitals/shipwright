@@ -41,6 +41,9 @@ export const DateRangeQuerySchema = AccountIdQuerySchema.extend({
 /** `org/repo`, as the `repo` filter names a repository. */
 const REPO_PATTERN = /^[^\s/]+\/[^\s/]+$/;
 
+/** Most repos one request's `repo` filter may name; more is a 400. */
+export const MAX_REPO_FILTER = 20;
+
 /**
  * The repeatable `repo` filter (`?repo=a/x&repo=b/y`). A single occurrence
  * parses to a string, several to an array; use `repoFilterOf` to normalise.
@@ -49,12 +52,15 @@ export const RepoFilterQuerySchema = z.object({
   repo: z
     .union([
       z.string().regex(REPO_PATTERN, "Must be org/repo"),
-      z.array(z.string().regex(REPO_PATTERN, "Must be org/repo")).min(1),
+      z
+        .array(z.string().regex(REPO_PATTERN, "Must be org/repo"))
+        .min(1)
+        .max(MAX_REPO_FILTER),
     ])
     .optional()
     .openapi({
       description:
-        "Restrict to these repos (org/repo). Repeat to name several: ?repo=a/x&repo=b/y. Absent means every repo. The applied filter is echoed in meta.filters.repo.",
+        "Restrict to these repos (org/repo). Repeat to name several (at most 20): ?repo=a/x&repo=b/y. Absent means every repo. The applied filter is echoed in meta.filters.repo.",
       example: "app-vitals/shipwright",
     }),
 });

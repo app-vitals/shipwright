@@ -10,6 +10,7 @@ import { describe, expect, test } from "bun:test";
 import { createMetricsApp } from "./api.ts";
 import { makeAccountsClientMock } from "./lib/test-helpers.ts";
 import type { MetricsProvider } from "./metrics-provider.ts";
+import { MAX_REPO_FILTER } from "./schemas.ts";
 
 const GEN = "2026-11-18T12:00:00.000Z";
 
@@ -138,6 +139,18 @@ describe("repeatable repo filter", () => {
       const app = makeApp(makeProvider([]));
       const res = await app.request(join(path, "repo=not-a-repo"));
       expect(res.status).toBe(400);
+    });
+
+    test(`${path} accepts ${MAX_REPO_FILTER} repos and rejects one more with 400`, async () => {
+      const qs = (n: number) =>
+        Array.from({ length: n }, (_, i) => `repo=org/r${i}`).join("&");
+      const app = makeApp(makeProvider([]));
+      expect((await app.request(join(path, qs(MAX_REPO_FILTER)))).status).toBe(
+        200,
+      );
+      expect(
+        (await app.request(join(path, qs(MAX_REPO_FILTER + 1)))).status,
+      ).toBe(400);
     });
   }
 

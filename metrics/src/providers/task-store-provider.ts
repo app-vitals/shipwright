@@ -477,10 +477,8 @@ export class TaskStoreProvider implements MetricsProvider {
     if (sameAccount && sameRepos) return this;
     const nextAccount = account === undefined ? this.account : account;
     const nextRepos = repos ?? this.repoFilter;
-    const key = `${nextAccount ?? ""}\0${repoKey(nextRepos) ?? ""}`;
-    let view = this.views.get(key);
-    if (!view) {
-      view = new TaskStoreProvider(
+    const build = () =>
+      new TaskStoreProvider(
         this.taskStore,
         this.admin,
         this.clock,
@@ -490,6 +488,15 @@ export class TaskStoreProvider implements MetricsProvider {
         this.cache,
         nextRepos,
       );
+    // A repo-filtered view is built per request and never memoised: the repo
+    // list is caller-supplied (also on the unauthenticated public routes), so
+    // keying a long-lived map on it would grow without bound. The view is
+    // cheap, and its reads still share this provider's bounded cache.
+    if (nextRepos !== undefined) return build();
+    const key = nextAccount ?? "";
+    let view = this.views.get(key);
+    if (!view) {
+      view = build();
       this.views.set(key, view);
     }
     return view;

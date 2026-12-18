@@ -44,15 +44,101 @@ const PRS = [
   pr("org/gamma", "perfect", "2026-06-06T08:00:00.000Z"),
 ];
 
-/** A store double: serves /prs and /review-passes/summary, honouring `repo`. */
+const REPOS = ["org/alpha", "org/beta", "org/gamma"];
+const snapshot = (repo: string) => ({
+  repo,
+  commitSha: `sha-${repo}`,
+  linesPct: 80,
+  branchesPct: null,
+  functionsPct: null,
+  measuredAt: "2026-06-05T08:00:00.000Z",
+});
+const siblingRow = (repo: string) => ({
+  id: `s-${repo}`,
+  prRecordId: `pr-${repo}`,
+  passKey: `k-${repo}`,
+  repo,
+  reviewerType: "security",
+  siblingMode: "advisory",
+  siblingsOffered: ["x/y"],
+  siblingsOpened: [],
+  privateScanStatus: null,
+  privateScanReason: null,
+  privateScanMs: null,
+  createdAt: "2026-06-05T08:00:00.000Z",
+});
+const advisoryFinding = (repo: string) => ({
+  id: `f-${repo}`,
+  prRecordId: `pr-${repo}`,
+  passKey: `k-${repo}`,
+  repo,
+  reviewers: ["security"],
+  verification: "verified",
+  siblingsRelied: ["x/y"],
+  createdAt: "2026-06-05T08:00:00.000Z",
+});
+/** Per-repo edited-after-planning counts; `org/missing` has no summary (404). */
+const EDITED: Record<string, number> = {
+  "org/alpha": 2,
+  "org/beta": 5,
+  "org/gamma": 7,
+};
+
+/**
+ * A store double honouring the single `repo` param: /prs,
+ * /review-passes/summary, the coverage history, sibling-usage and
+ * advisory-finding pagers (each split over two pages) and the
+ * edited-after-planning summary.
+ */
 function makeStore() {
   const urls: string[] = [];
+  const pageOf = <T extends { repo: string }>(
+    url: URL,
+    key: string,
+    rows: T[],
+  ) => {
+    const repo = url.searchParams.get("repo");
+    const kept = rows.filter((r) => !repo || r.repo === repo);
+    // A limited read is one page holding every row.
+    if (url.searchParams.has("limit") && key === "snapshots") {
+      return { [key]: kept, nextCursor: null };
+    }
+    const second = url.searchParams.get("cursor") === "2";
+    const half = Math.ceil(kept.length / 2);
+    return second
+      ? { [key]: kept.slice(half), nextCursor: null }
+      : { [key]: kept.slice(0, half), nextCursor: "2" };
+  };
   const fetch: FetchLike = async (input) => {
     urls.push(input);
     const url = new URL(input);
     const repo = url.searchParams.get("repo");
     let body: unknown = {};
-    if (url.pathname === "/prs") {
+    if (
+      url.pathname === "/task-summaries/edited-after-planning" &&
+      repo !== null &&
+      EDITED[repo] === undefined
+    ) {
+      return {
+        ok: false,
+        status: 404,
+        text: async () => "not found",
+        json: async () => ({ error: "not found" }),
+      };
+    }
+    if (url.pathname === "/coverage-snapshots") {
+      body = pageOf(url, "snapshots", REPOS.map(snapshot));
+    } else if (url.pathname === "/review-passes/sibling-usage") {
+      body = pageOf(url, "rows", REPOS.map(siblingRow));
+    } else if (url.pathname === "/review-findings/advisory-siblings") {
+      body = pageOf(url, "findings", REPOS.map(advisoryFinding));
+    } else if (url.pathname === "/task-summaries/edited-after-planning") {
+      body = {
+        editedAfterPlanning: repo
+          ? EDITED[repo]
+          : Object.values(EDITED).reduce((a, n) => a + n, 0),
+      };
+    } else if (url.pathname === "/prs") {
       body = { prs: PRS.filter((p) => !repo || p.repo === repo) };
     } else if (url.pathname === "/review-passes/summary") {
       const passes = repo === "org/alpha" ? 3 : repo === "org/beta" ? 2 : 6;
@@ -167,11 +253,102 @@ describe("repo filter through the task-store client", () => {
     ).toHaveLength(2);
   });
 
+  test("summary under a repo filter nulls the fleet-wide cron and waiting cells", async () => {
+    const { provider } = setup();
+    const cell = (t: { columns: string[]; results: unknown[] }, col: string) =>
+      (t.results[0] as unknown[])[t.columns.indexOf(col)];
+    const all = await provider.query({ kind: "summary", range: "30d" });
+    // Unfiltered, the store double answers both reads (empty), so the cells are 0.
+    expect(cell(all, "cron_tasks_created")).toBe(0);
+    expect(cell(all, "waiting_on_person")).toBe(0);
+    const filtered = await provider.query({
+      kind: "summary",
+      range: "30d",
+      repos: ["org/alpha"],
+    });
+    expect(cell(filtered, "cron_tasks_created")).toBeNull();
+    expect(cell(filtered, "cron_tasks_shipped")).toBeNull();
+    expect(cell(filtered, "waiting_on_person")).toBeNull();
+  });
+
+  test("stages sums edited-after-planning over several repos, one request each", async () => {
+    const { urls, provider } = setup();
+    const r = await provider.stages("30d", undefined, [
+      "org/alpha",
+      "org/beta",
+    ]);
+    expect(r.stages.planSession.editedAfterPlanning.value).toBe(7);
+    const asked = urls
+      .filter((u) => u.includes("/task-summaries/edited-after-planning"))
+      .map((u) => new URL(u).searchParams.get("repo"))
+      .sort();
+    expect(asked).toEqual(["org/alpha", "org/beta"]);
+  });
+
+  test("stages edited-after-planning is null when any named repo's summary is missing", async () => {
+    const { provider } = setup();
+    const r = await provider.stages("30d", undefined, [
+      "org/alpha",
+      "org/missing",
+    ]);
+    expect(r.stages.planSession.editedAfterPlanning.value).toBeNull();
+  });
+
+  test("repo-filtered views are not memoised, so distinct lists do not accumulate", async () => {
+    const { provider } = setup();
+    const views = (provider as unknown as { views: Map<string, unknown> })
+      .views;
+    for (let i = 0; i < 50; i++) {
+      await provider.perfectPr("30d", undefined, [`org/r${i}`]);
+    }
+    expect(views.size).toBe(0);
+  });
+
   test("on a repo-scoped provider the filter only narrows", async () => {
     const { provider } = setup("org/alpha");
     const same = await provider.perfectPr("30d", undefined, ["org/alpha"]);
     expect(same.headline.final).toBe(3);
     const other = await provider.perfectPr("30d", undefined, ["org/beta"]);
     expect(other.headline.final).toBe(0);
+  });
+});
+
+describe("multi-repo narrowing in the client pagers", () => {
+  const two = ["org/alpha", "org/beta"];
+  const repos = (rows: { repo: string }[]) =>
+    [...new Set(rows.map((r) => r.repo))].sort();
+
+  test("coverage history keeps only the named repos across every page", async () => {
+    const { urls, client } = makeStore();
+    const rows = await client.listCoverageHistory({ repo: two });
+    expect(repos(rows)).toEqual(two);
+    expect(urls.every((u) => !u.includes("repo="))).toBe(true);
+  });
+
+  test("coverage history with a limit keeps only the named repos", async () => {
+    const { client } = makeStore();
+    const rows = await client.listCoverageHistory({ repo: two, limit: 10 });
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => two.includes(r.repo))).toBe(true);
+  });
+
+  test("sibling usage keeps only the named repos across every page", async () => {
+    const { client } = makeStore();
+    const rows = await client.listSiblingUsage({
+      repo: two,
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-10T00:00:00.000Z",
+    });
+    expect(repos(rows)).toEqual(two);
+  });
+
+  test("advisory sibling findings keep only the named repos across every page", async () => {
+    const { client } = makeStore();
+    const rows = await client.listAdvisorySiblingFindings({
+      repo: two,
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-10T00:00:00.000Z",
+    });
+    expect(repos(rows)).toEqual(two);
   });
 });
