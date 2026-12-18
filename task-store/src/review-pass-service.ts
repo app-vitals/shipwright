@@ -196,6 +196,7 @@ export class ReviewPassService implements ReviewPassServiceLike {
             severity: f.severity ?? null,
             category: f.category ?? null,
             confidence: f.confidence ?? null,
+            criteriaCoverage: f.criteriaCoverage ?? null,
           })),
         });
       }

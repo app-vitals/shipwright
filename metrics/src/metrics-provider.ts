@@ -252,6 +252,7 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "severity",
     "category",
     "confidence",
+    "criteria_coverage",
   ],
   "quality/plan": [
     "id",
