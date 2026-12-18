@@ -15,11 +15,12 @@ logs its route name). See [credential-broker.md](./platform/credential-broker.md
 [encryption-at-rest.md](./platform/encryption-at-rest.md#credential-routes-moving-from-env-sourced-routes-to-a-literal).
 
 **Upgrade step**: before deploying 10.0.0, run the migration script from the admin image
-(needs `DATABASE_URL_SHIPWRIGHT_ADMIN` and `SHIPWRIGHT_ENCRYPTION_KEY`):
+(needs `DATABASE_URL_SHIPWRIGHT_ADMIN` and `SHIPWRIGHT_ENCRYPTION_KEY`). The script ships
+inside the installed `@app-vitals/agent-admin` package, so run it from `/app`:
 
 ```bash
-bun admin/src/migrate-credential-route-sources.ts           # dry run, writes nothing
-bun admin/src/migrate-credential-route-sources.ts --apply   # only if the dry run reports routes
+bun node_modules/@app-vitals/agent-admin/src/migrate-credential-route-sources.ts           # dry run, writes nothing
+bun node_modules/@app-vitals/agent-admin/src/migrate-credential-route-sources.ts --apply   # only if the dry run reports routes
 ```
 
 If the dry run reports no env-sourced routes, no action is needed. Otherwise `--apply` moves
