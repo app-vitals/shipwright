@@ -112,12 +112,32 @@ describe("stateless /mcp", () => {
     ).toBe(true);
   });
 
-  it("serves two sequential requests from two separate app instances", async () => {
-    for (const id of [6, 7]) {
-      const res = await rpc(buildApp(), id, "tools/list", {}, auth);
+  it("serves initialize, tools/list and tools/call sequentially from one app instance", async () => {
+    const app = buildApp();
+    const requests: Array<[number, string, Record<string, unknown>]> = [
+      [
+        6,
+        "initialize",
+        {
+          protocolVersion: "2025-06-18",
+          capabilities: {},
+          clientInfo: { name: "t", version: "0" },
+        },
+      ],
+      [7, "tools/list", {}],
+      [8, "tools/call", { name: "fixture_echo", arguments: { id: "t9" } }],
+    ];
+    for (const [id, method, params] of requests) {
+      const res = await rpc(app, id, method, params, auth);
       expect(res.status).toBe(200);
-      const body = (await res.json()) as { result: { tools: unknown[] } };
-      expect(body.result.tools).toHaveLength(1);
+      const body = (await res.json()) as {
+        id: number;
+        result?: unknown;
+        error?: unknown;
+      };
+      expect(body.error).toBeUndefined();
+      expect(body.id).toBe(id);
+      expect(body.result).toBeDefined();
     }
   });
 
@@ -129,6 +149,6 @@ describe("stateless /mcp", () => {
     expect(
       (await app.request("/mcp", { method: "DELETE", headers: auth })).status,
     ).toBe(405);
-    expect((await rpc(app, 8, "tools/list", {})).status).toBe(401);
+    expect((await rpc(app, 9, "tools/list", {})).status).toBe(401);
   });
 });
