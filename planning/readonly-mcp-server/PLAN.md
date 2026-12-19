@@ -567,3 +567,33 @@ Acceptance criteria:
 - Tests: docs only, covered by the stale-docs CI check; no test changes
 
 Branch `feat/readonly-mcp-server-10-2-docs-connect-questions` · layer Shared · 3h
+
+## Pass 2 — 2026-12-19 — specs 1
+
+### Why
+
+PR #6573 (task 1.2, stateless transport) is blocked on one check: `Preview Test / mcp-server canary`. The canary (`preview/canary/mcp-server.canary.test.ts`) expects an `mcp-session-id` header from `initialize`, which the stateless server no longer sends, then calls `tasks_list`, which does not exist until 3.5 (1.2 ships an empty registry). The preview workflow runs the canary from the base-SHA checkout, so the PR cannot fix it; the fix has to land on main first. The canary also runs against every other PR head, so the fix must pass on both the old session server and the stateless one.
+
+### Design
+
+- 11.1 makes the canary transport-agnostic: send `mcp-session-id` only when `initialize` returned one; skip the session `DELETE` when there is none; call `tools/list`; run the task-store data check only when `tasks_list` is listed, otherwise assert `initialize` reports server name `shipwright` and `tools/list` succeeds. The 401 check is unchanged.
+- 11.2 closes the gap this opens: once `tasks_list` exists (3.5), drop the session fallback and require the data check.
+- Unblocking 1.2 is not a task: after 11.1 merges, #6573 needs `gh pr update-branch` (a merge) so the next Preview Test takes the new base SHA, and its task status needs resetting via the unblock or patch flow. 1.2 is not pending, so it is left unchanged and no dependency edge is added to it.
+
+### Breaking Change Safety
+
+Test-only change to a preview canary. Safe to deploy standalone: yes. Trade-off: from 11.1 until 3.5 lands the canary no longer checks task-store data through the MCP server; 11.2 restores it.
+
+### Tasks
+
+| Task | Title | Depends on | Cx | Model | Hrs |
+|---|---|---|---|---|---|
+| 11.1 | test: make the mcp-server canary work with the stateless transport | — | 2 | haiku | 2 |
+| 11.2 | test: require the tasks_list data check in the mcp-server canary | 3.5, 11.1 | 1 | haiku | 1 |
+
+HITL scan: no tasks require human steps.
+
+### Decision Log
+
+- Canary kept compatible with both transports because it runs from main against every PR head.
+- Task ids use milestone 11 (highest existing milestone is 10).
