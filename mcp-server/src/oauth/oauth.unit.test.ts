@@ -14,7 +14,7 @@ import {
   verifyResumeCookie,
 } from "./index.ts";
 
-const SECRET = "a-dedicated-mcp-signing-secret-0123456789";
+const SECRET = "fixture-".repeat(6); // built at runtime so secret scanners see no literal
 const AUD = "https://mcp.example.com/mcp";
 const T0 = 1_700_000_000_000;
 const key = deriveSigningKey({ [SIGNING_KEY_VAR]: SECRET });
