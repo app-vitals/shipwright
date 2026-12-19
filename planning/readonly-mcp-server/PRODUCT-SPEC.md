@@ -201,7 +201,9 @@ account, one repo, or the signed-in user's own sessions.
   given, the error lists the accounts.
 - `tasks_list`: filters `session`, `account`, `repo`, `owner`, `state` (`open`, `in_progress`,
   `ready`, `blocked`, `closed`), `status`, `hitl`, `blockedReasonCode`, `updatedSince`. Rows
-  carry id, title, session, repo, status, block fields, linked PR.
+  carry id, title, session, repo, status, block fields, linked PR. Filters the task store does
+  not support (`blockedReasonCode`) are applied by the MCP server after paging, with the
+  result cap and `truncated` note.
 - `task_get` (id): the task, its events in order, its block episodes, dependencies and what
   blocks it, and its linked PR.
 - `blocked_overview`: filters `account`, `repo`, `owner`, `session`. Returns blocked tasks
@@ -252,7 +254,8 @@ Perfect PR and which part missed.
 
 **Requirements**:
 - `prs_list`: filters `account`, `repo`, `session`, `state`, `reviewState`, `blocked`,
-  `origin`, `verdict` (`perfect`, `missed`), `updatedSince`. Rows: repo and number, title,
+  `origin`, `verdict` (`perfect`, `missed`), `updatedSince`. `verdict` and `session` are applied
+  by the MCP server after paging, with the result cap and `truncated` note. Rows: repo and number, title,
   state, phase, review state, blocked flag and reason, origin, verdict outcome and missed
   parts, dates.
 - `pr_get` (`org/repo#number`): the PR, its linked task and session, its verdict with each

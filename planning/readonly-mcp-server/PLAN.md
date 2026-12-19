@@ -48,7 +48,7 @@ The spec lists Feature 11 last. This plan moves the registry-driven docs generat
 | 4.1 | feat: add prs_list tool | 3.1 | 4.2 | 3 | sonnet | 4 |
 | 4.2 | feat: add pr_get tool | 4.1 | 10.1 | 4 | sonnet | 5 |
 | 5.1 | feat: add /metrics/runs/summary route | 2.2 | 5.2 | 4 | sonnet | 6 |
-| 5.2 | feat: add the metric catalog and its route-coverage test | 1.2, 2.2, 2.3, 5.1 | 5.3, 6.4, 7.2 | 4 | sonnet | 6 |
+| 5.2 | feat: add the metric catalog and its route-coverage test | 1.2, 2.1, 2.2, 2.3, 5.1 | 5.3, 6.4, 7.2 | 4 | sonnet | 6 |
 | 5.3 | feat: add metrics_catalog and metric_get tools | 3.1, 5.2 | 5.4, 6.5 | 4 | sonnet | 5 |
 | 5.4 | feat: add perfect_pr tool | 5.3 | 10.1 | 3 | sonnet | 3 |
 | 6.1 | feat: add adherence time buckets and filters to the admin reads | — | 6.2, 6.3 | 4 | sonnet | 6 |
@@ -98,7 +98,7 @@ HITL scan: no tasks require human steps. Safe to deploy standalone: yes for ever
   4.1 <- 3.1
   4.2 <- 4.1
   5.1 <- 2.2
-  5.2 <- 1.2, 2.2, 2.3, 5.1
+  5.2 <- 1.2, 2.1, 2.2, 2.3, 5.1
   5.3 <- 3.1, 5.2
   5.4 <- 5.3
   6.2 <- 6.1
@@ -284,10 +284,11 @@ Branch `feat/readonly-mcp-server-3-4-sessions-tools` · layer Shared · 6h
 
 #### 3.5 — feat: add tasks_list and task_get tools
 
-`tasks_list` (filters `session`, `account`, `repo`, `owner`, `state`, `status`, `hitl`, `blockedReasonCode`, `updatedSince`; follows `nextCursor`; fixed row fields) and `task_get` (task, events in order, block episodes, dependencies and blockers, linked PR). Same owner/ownerLookup handling as sessions. Run `bun run generate:mcp-docs` so docs/mcp-tools.md matches the registry.
+`tasks_list` (filters `session`, `account`, `repo`, `owner`, `state`, `status`, `hitl`, `blockedReasonCode`, `updatedSince`; follows `nextCursor`; fixed row fields) and `task_get` (task, events in order, block episodes, dependencies and blockers, linked PR). Same owner/ownerLookup handling as sessions. The task store's `GET /tasks` has no `blockedReasonCode` filter and rejects unknown query params, so the tool never forwards it: it pages with the supported filters, filters `blockedReasonCode` on the MCP side, and applies the result cap with the `truncated` note. No task-store change beyond `ownerLookup`. Run `bun run generate:mcp-docs` so docs/mcp-tools.md matches the registry.
 
 Acceptance criteria:
 - `tasks_list` with `session` and `state: "blocked"` returns only that session's blocked tasks and follows `nextCursor` across pages
+- `tasks_list` with `blockedReasonCode` sends no such query param upstream and returns only matching tasks, with the cap/`truncated` note when capped
 - `task_get` returns events in order and block episodes
 - Tests: smoke for both tools against a fake task store
 
@@ -306,10 +307,10 @@ Branch `feat/readonly-mcp-server-3-6-blocked-overview-tool` · layer Shared · 4
 
 #### 4.1 — feat: add prs_list tool
 
-`prs_list` (filters `account`, `repo`, `session`, `state`, `reviewState`, `blocked`, `origin`, `verdict` perfect|missed, `updatedSince`) with fixed row fields incl. verdict outcome and missed parts. `session` joins via the linked task, falling back to repo+PR number with a note until the hard PR-to-task link exists. Fields added by the one-shot-evidence work are returned when present and omitted with a note when absent. Run `bun run generate:mcp-docs` so docs/mcp-tools.md matches the registry.
+`prs_list` (filters `account`, `repo`, `session`, `state`, `reviewState`, `blocked`, `origin`, `verdict` perfect|missed, `updatedSince`) with fixed row fields incl. verdict outcome and missed parts. `session` joins via the linked task, falling back to repo+PR number with a note until the hard PR-to-task link exists. `GET /prs` has no `verdict` or `session` filter and ignores unknown params, so the tool never relies on them: it pages with the supported filters, filters `verdict` and `session` on the MCP side, and applies the result cap with the `truncated` note. No task-store change beyond `ownerLookup`. Fields added by the one-shot-evidence work are returned when present and omitted with a note when absent. Run `bun run generate:mcp-docs` so docs/mcp-tools.md matches the registry.
 
 Acceptance criteria:
-- `verdict: "missed"` with a `repo` returns only that repo's missed PRs
+- `verdict: "missed"` with a `repo` returns only that repo's missed PRs (filtered MCP-side; the cap/`truncated` note applies when capped)
 - Absent one-shot-evidence fields are omitted with a note; present ones returned
 - Tests: smoke against fixture PRs, both present and absent field cases
 
@@ -394,10 +395,11 @@ Branch `feat/readonly-mcp-server-6-2-admin-adherence-compare` · layer Backgroun
 
 #### 6.3 — feat: add JSON reads for skipped steps and per-item adherence runs
 
-Expose in the admin API the rows the skipped-steps CSV export serves (shared row builder with the CSV, paged, common filters) and the per-item lookup (all runs for one task or PR with each step's result, proof kind and reason). The CSV export's access rule is unchanged.
+Expose in the admin API the rows the skipped-steps CSV export serves (shared row builder with the CSV, paged, common filters). For the per-item lookup (all runs for one task or PR with each step's result, proof kind and reason), the `?itemId=` read on `GET /agents/all/cron-runs/dev-task-adherence` already exists and is admin-only today; extend it to also accept a platform key rather than adding a new lookup. The CSV export's access rule is unchanged.
 
 Acceptance criteria:
 - Skipped rows are returned as JSON with paging and filters, readable with an API key
+- The existing `itemId` read is readable with a platform key and its admin access and output are unchanged
 - The CSV export output and access rule are unchanged
 - Tests: integration against Postgres; existing CSV tests kept and still pass
 
