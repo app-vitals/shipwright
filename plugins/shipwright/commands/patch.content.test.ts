@@ -319,7 +319,7 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
       guards.indexOf("## Step 5a.7"),
     );
     expect(section).toContain(
-      '"finding withheld for privacy — a person needs to look — escalated to HITL"',
+      '"finding withheld for privacy — a person needs to look — blocked"',
     );
     expect(section).toContain("withheld for privacy");
     expect(section).toContain("/tmp/shipwright-patch-withheld-{pr}.txt");
@@ -663,8 +663,8 @@ describe("patch references — load-bearing mechanics", () => {
     '"merge-conflict resolution blocked — automated conflict resolution could not complete"',
     '"review-finding fix blocked — automated fix subagent could not complete"',
     '"CI-fix blocked — automated CI-fix subagent could not complete"',
-    '"structurally unfixable — finding requires a write under .claude/**, which the Claude Code CLI blocks unconditionally — escalated to HITL"',
-    '"second-round disagreement between reviewer and automated fix — escalated to HITL"',
+    '"structurally unfixable — finding requires a write under .claude/**, which the Claude Code CLI blocks unconditionally — blocked"',
+    '"second-round disagreement between reviewer and automated fix — blocked"',
     "/tmp/shipwright-patch-claude-dir-{pr}.txt",
     "/tmp/shipwright-patch-escalation-{pr}.txt",
     "thread:{thread.id}@{comments.totalCount}",

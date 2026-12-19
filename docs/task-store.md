@@ -146,6 +146,8 @@ Paused status: `blocked` (returned to `pending` on retry).
 
 **Single blocking mechanism.** A task or PR has exactly one way to be stopped from dispatch: a task is `status: blocked` and a PR is `blocked=true`, each with a `blockedReason`, cleared via `/unblock`. No feature may add a parallel hold or pause state. `hitl` is a separate concept (work that needs a human to execute it), not a second blocking mechanism. The required-dispatch gate is the worked example: a gate miss blocks through `blocked` with a `gate:` reason.
 
+**Which flag, which record.** `hitl` is intentional, human-executed work and exists only on a task. `blocked` means the automation cannot move forward; it goes on a task or a PR, whichever work item the command or skill is operating on: patch, merge and review block the PR; dev-task, plan-session and dev-command block the task.
+
 **Create-as-blocked.** `POST /tasks` and `POST /tasks/bulk` accept `status: blocked` with a `blockedReason`, so a task can land blocked in a single call and is never briefly ready (it is absent from `?ready=true`). The server stamps `blockedAt` on create when none is supplied; a supplied `blockedAt` wins. `POST /tasks/:id/unblock` returns it to `pending`, clears `blockedReason`/`blockedAt`, and it then appears in `?ready=true`.
 
 ### Task priority
