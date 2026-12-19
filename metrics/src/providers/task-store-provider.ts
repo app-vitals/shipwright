@@ -20,6 +20,7 @@ import {
   type AdminMetricsClient,
   AdminMetricsClientError,
   type CronRunTokenStats,
+  type RunsSummary,
   type TokenAggregate,
 } from "../lib/admin-metrics-client.ts";
 import { type Clock, SystemClock } from "../lib/clock.ts";
@@ -176,7 +177,7 @@ const DAY_FORMAT = new Intl.DateTimeFormat("en-CA", {
   timeZone: DASHBOARD_TZ,
 });
 
-function dayBucket(ts: string): string {
+export function dayBucket(ts: string): string {
   const d = new Date(ts);
   // Same result toLocaleDateString gave for an unparseable timestamp.
   return Number.isNaN(d.getTime()) ? "Invalid Date" : DAY_FORMAT.format(d);
@@ -741,6 +742,8 @@ export class TaskStoreProvider implements MetricsProvider {
           f.confidence ?? null,
           f.criteriaCoverage ?? null,
           await passVersionOf(f.prRecordId, f.passKey),
+          f.threadId ?? null,
+          f.outcome ?? null,
         ];
       }
     }
@@ -1014,9 +1017,11 @@ export class TaskStoreProvider implements MetricsProvider {
     range: QueryDateRange,
     account?: string | null,
     repos?: readonly string[],
+    groupBy: "day" | "week" = "week",
   ): Promise<PerfectPrMetrics> {
     const view = this.forView(account, repos);
-    if (view !== this) return view.perfectPr(range);
+    if (view !== this)
+      return view.perfectPr(range, undefined, undefined, groupBy);
     const win = resolveQueryRange(range, this.clock);
     const prs = await this.cache.get(
       readKey({
@@ -1035,7 +1040,11 @@ export class TaskStoreProvider implements MetricsProvider {
     return {
       from: win.from,
       to: win.to,
-      ...aggregatePerfectPrs(prs, { ...win, weekOf: weekBucket }),
+      ...aggregatePerfectPrs(prs, {
+        ...win,
+        weekOf: groupBy === "day" ? dayBucket : weekBucket,
+        groupBy,
+      }),
       meta: { generatedAt: this.clock.now().toISOString() },
     };
   }
@@ -1312,6 +1321,33 @@ export class TaskStoreProvider implements MetricsProvider {
         scope: this.accountScope,
       }),
       () => this.admin.adherenceSummary({ ...win, ...this.scope() }),
+    );
+  }
+
+  /**
+   * Runs, cost, tokens and duration by command, agent and day: the admin
+   * service's run summary for `range` and the account in scope, passed
+   * through. Failures propagate (and are never cached).
+   */
+  async runsSummary(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<RunsSummary> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.runsSummary(range);
+    const runsSummary = this.admin.runsSummary?.bind(this.admin);
+    if (!runsSummary) {
+      throw new AdminMetricsClientError(501, "run summary not available");
+    }
+    const win = resolveQueryRange(range, this.clock);
+    return this.cache.get(
+      readKey({
+        kind: "runsSummary",
+        from: win.from,
+        to: win.to,
+        scope: this.accountScope,
+      }),
+      () => runsSummary({ ...win, ...this.scope() }),
     );
   }
 

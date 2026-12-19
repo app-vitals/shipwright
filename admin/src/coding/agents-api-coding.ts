@@ -12,6 +12,7 @@
  *   GET  /agents/all/cron-runs/adherence-summary — summarised, account-scoped adherence
  *   GET  /agents/all/cron-runs/adherence-trend   — the same, bucketed by day or week
  *   GET  /agents/all/cron-runs/adherence-compare — one command over two periods
+ *   GET  /agents/all/cron-runs/summary           — runs, cost, tokens, duration by command/agent/day
  *   POST /agents/{id}/work-queue                 — push a work-queue snapshot
  *   GET  /agents/{id}/work-queue                 — latest work-queue snapshot
  *
@@ -78,6 +79,7 @@ import {
   PushWorkQueueSnapshotBodySchema,
   PutAgentPhaseMethodologyBodySchema,
 } from "./openapi-schemas-coding.ts";
+import type { RunsSummaryService } from "./runs-summary.ts";
 
 /** The rule shape runtimeTokenPolicy() returns (RoutePolicyRule isn't exported). */
 type RuntimeRoutePolicyRule = ReturnType<
@@ -141,6 +143,12 @@ export const CODING_TOOLS_TOKEN_POLICY: readonly ToolsTokenPolicyRule[] = [
   },
   {
     method: "GET",
+    path: "/agents/all/cron-runs/summary",
+    decision: "deny",
+    note: "run summaries are read by the metrics service key and admins; no skill or script calls it with a tools token",
+  },
+  {
+    method: "GET",
     path: "/agents/{id}/phase-methodology",
     decision: "allow",
   },
@@ -187,6 +195,8 @@ export interface CodingAdminApiDeps {
   agentWorkQueueService: Pick<AgentWorkQueueService, "push" | "get">;
   /** DTA-1.2 — optional; the adherence routes 404 when absent. */
   devTaskAdherenceService?: Pick<DevTaskAdherenceService, "report">;
+  /** Optional; GET /agents/all/cron-runs/summary 404s when absent. */
+  runsSummaryService?: Pick<RunsSummaryService, "summary">;
   // Auth — the same deps the platform API's middleware is built from.
   agentTokenService: Pick<AgentTokenService, "validate">;
   agentMemberService: Pick<AgentMemberService, "listByEmail">;
@@ -727,6 +737,60 @@ const adherenceCompareRoute = createRoute({
   },
 });
 
+const RunsSummaryTokensSchema = z.object({
+  input: z.number().int(),
+  output: z.number().int(),
+  cacheRead: z.number().int(),
+  cacheCreation: z.number().int(),
+  total: z.number().int(),
+});
+
+const runsSummaryGroupShape = {
+  runs: z.number().int(),
+  costUsd: z.number(),
+  tokens: RunsSummaryTokensSchema,
+  durationMs: z.number().int(),
+};
+
+const RunsSummarySchema = z
+  .object({
+    from: z.string().nullable(),
+    to: z.string().nullable(),
+    accountId: z.string().nullable(),
+    totals: z.object(runsSummaryGroupShape),
+    byCommand: z.array(
+      z.object({ command: z.string(), ...runsSummaryGroupShape }),
+    ),
+    byAgent: z.array(
+      z.object({ agentId: z.string(), ...runsSummaryGroupShape }),
+    ),
+    byDay: z.array(z.object({ day: z.string(), ...runsSummaryGroupShape })),
+    truncated: z.literal(true).optional(),
+  })
+  .openapi("RunsSummary");
+
+const runsSummaryRoute = createRoute({
+  method: "get",
+  path: "/agents/all/cron-runs/summary",
+  summary: "Get runs, cost, tokens and duration by command, agent and day",
+  description:
+    "Cron runs started in the window (`from` inclusive, `to` exclusive; skipped ticks are not runs), as `totals` and grouped `byCommand` (the dispatching phase cron's name, or the top-level cron's name when a run has no phase cron), `byAgent` and `byDay` (UTC day of start). Each group carries `runs`, `costUsd` and `tokens` (summed over the run's per-model breakdown) and `durationMs` (completedAt - startedAt; runs that never completed add none). Cron runs carry no repo, so there is no repo filter. `truncated: true` is set when the read hit its row cap. Authorisation matches the adherence summary: an account caller is held to their own account (another account is refused with 403); a platform admin may ask for any account, or every account by omitting `accountId`; the metrics service key (platform.read) is accepted and is trusted to pass the viewer's account. Not on the MCP allowlist.",
+  request: { query: adherenceSummaryQuerySchema },
+  responses: {
+    200: {
+      description: "Runs summary",
+      content: { "application/json": { schema: RunsSummarySchema } },
+    },
+    400: { description: "Bad request", ...jsonError },
+    401: { description: "Unauthorized", ...jsonError },
+    403: {
+      description: "Forbidden — the account is not one the caller may see",
+      ...jsonError,
+    },
+    404: { description: "Run summaries not configured", ...jsonError },
+  },
+});
+
 const selfDevTaskAdherenceRoute = createRoute({
   method: "get",
   path: "/agents/{id}/dev-task-adherence",
@@ -760,6 +824,7 @@ export function createCodingAdminApiApp(
     agentPhaseMethodologyService,
     agentWorkQueueService,
     devTaskAdherenceService,
+    runsSummaryService,
     agentTokenService,
     agentMemberService,
     sessionSecret,
@@ -796,6 +861,7 @@ export function createCodingAdminApiApp(
   app.use("/agents/all/cron-runs/adherence-summary", auth);
   app.use("/agents/all/cron-runs/adherence-trend", auth);
   app.use("/agents/all/cron-runs/adherence-compare", auth);
+  app.use("/agents/all/cron-runs/summary", auth);
   app.use("/agents/:id/work-queue", auth);
 
   // ─── Phase Methodology ───────────────────────────────────────────────────────
@@ -953,6 +1019,19 @@ export function createCodingAdminApiApp(
     );
   });
 
+  // GET /agents/all/cron-runs/summary — runs, cost, tokens, duration.
+  app.openapi(runsSummaryRoute, async (c) => {
+    const { accountId: requested, from, to } = c.req.valid("query");
+    const accountId = await resolveAdherenceAccount(c, requested);
+    if (!runsSummaryService) {
+      return c.json({ error: "Run summaries not configured" }, 404);
+    }
+    return c.json(
+      await runsSummaryService.summary({ from, to, accountId }),
+      200,
+    );
+  });
+
   // GET /agents/{id}/dev-task-adherence — same report scoped to one agent.
   // No isAdmin check: the generic agent-route auth middleware already rejects
   // a bearer whose agentId doesn't match the path. Registered after the static
@@ -1079,8 +1158,9 @@ export function codingAdminOpenApi(): AdminOpenApiContribution {
           "/agents/all/cron-runs/adherence-summary",
         "/agents/all/cron-runs/adherence-compare":
           "/agents/all/cron-runs/adherence-trend",
-        "/agents/{id}/dev-task-adherence":
+        "/agents/all/cron-runs/summary":
           "/agents/all/cron-runs/adherence-compare",
+        "/agents/{id}/dev-task-adherence": "/agents/all/cron-runs/summary",
         "/agents/{id}/work-queue": "/agents/{id}/chat-tokens/daily",
       },
       schemas: {
@@ -1104,6 +1184,7 @@ export function codingAdminOpenApi(): AdminOpenApiContribution {
         AdherenceCompareStepPeriod: "AdherenceCompareStep",
         AdherenceCompareReasons: "AdherenceCompareStepPeriod",
         AdherenceCompareSplitRow: "AdherenceCompareReasons",
+        RunsSummary: "AdherenceCompareSplitRow",
       },
     },
   };

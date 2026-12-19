@@ -8,7 +8,10 @@
  * No HogQL string ever crosses the handler↔provider boundary.
  */
 
-import type { AdherenceSummary } from "./lib/admin-metrics-client.ts";
+import type {
+  AdherenceSummary,
+  RunsSummary,
+} from "./lib/admin-metrics-client.ts";
 import type { CsvCell } from "./lib/csv.ts";
 import type { PerfectPrResult } from "./lib/perfect-pr.ts";
 import type { SiblingUsefulnessResult } from "./lib/sibling-usefulness.ts";
@@ -261,6 +264,8 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "confidence",
     "criteria_coverage",
     "plugin_version",
+    "thread_id",
+    "outcome",
   ],
   "quality/plan": [
     "id",
@@ -331,6 +336,7 @@ export interface MetricsProvider {
     range: QueryDateRange,
     account?: string | null,
     repos?: readonly string[],
+    groupBy?: "day" | "week",
   ): Promise<PerfectPrMetrics>;
   /**
    * Stage-by-stage numbers (Quality tab) from the existing task-store lists.
@@ -411,4 +417,16 @@ export interface MetricsProvider {
     range: QueryDateRange,
     account?: string | null,
   ): Promise<AdherenceSummary>;
+  /**
+   * Runs, cost, tokens and duration by command, agent and day, the admin
+   * service's GET /agents/all/cron-runs/summary passed through over `range`
+   * for the account in scope. Cron runs carry no repo, so there is no repo
+   * argument. Throws AdminMetricsClientError when the admin call fails.
+   * Optional: the /metrics/runs/summary route answers 501 when a provider
+   * lacks it.
+   */
+  runsSummary?(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<RunsSummary>;
 }

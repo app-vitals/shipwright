@@ -496,6 +496,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/all/cron-runs/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get runs, cost, tokens and duration by command, agent and day
+         * @description Cron runs started in the window (`from` inclusive, `to` exclusive; skipped ticks are not runs), as `totals` and grouped `byCommand` (the dispatching phase cron's name, or the top-level cron's name when a run has no phase cron), `byAgent` and `byDay` (UTC day of start). Each group carries `runs`, `costUsd` and `tokens` (summed over the run's per-model breakdown) and `durationMs` (completedAt - startedAt; runs that never completed add none). Cron runs carry no repo, so there is no repo filter. `truncated: true` is set when the read hit its row cap. Authorisation matches the adherence summary: an account caller is held to their own account (another account is refused with 403); a platform admin may ask for any account, or every account by omitting `accountId`; the metrics service key (platform.read) is accepted and is trusted to pass the viewer's account. Not on the MCP allowlist.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account. */
+                    accountId?: string;
+                    /** @description Inclusive start of the window (bounds run startedAt). */
+                    from?: string;
+                    /** @description Exclusive end of the window. */
+                    to?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Runs summary */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RunsSummary"];
+                    };
+                };
+                /** @description Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Forbidden — the account is not one the caller may see */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Run summaries not configured */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/{id}/dev-task-adherence": {
         parameters: {
             query?: never;
@@ -856,6 +938,64 @@ export interface components {
                 rate: number | null;
             };
             rateChange: number | null;
+        };
+        RunsSummary: {
+            from: string | null;
+            to: string | null;
+            accountId: string | null;
+            totals: {
+                runs: number;
+                costUsd: number;
+                tokens: {
+                    input: number;
+                    output: number;
+                    cacheRead: number;
+                    cacheCreation: number;
+                    total: number;
+                };
+                durationMs: number;
+            };
+            byCommand: {
+                command: string;
+                runs: number;
+                costUsd: number;
+                tokens: {
+                    input: number;
+                    output: number;
+                    cacheRead: number;
+                    cacheCreation: number;
+                    total: number;
+                };
+                durationMs: number;
+            }[];
+            byAgent: {
+                agentId: string;
+                runs: number;
+                costUsd: number;
+                tokens: {
+                    input: number;
+                    output: number;
+                    cacheRead: number;
+                    cacheCreation: number;
+                    total: number;
+                };
+                durationMs: number;
+            }[];
+            byDay: {
+                day: string;
+                runs: number;
+                costUsd: number;
+                tokens: {
+                    input: number;
+                    output: number;
+                    cacheRead: number;
+                    cacheCreation: number;
+                    total: number;
+                };
+                durationMs: number;
+            }[];
+            /** @enum {boolean} */
+            truncated?: true;
         };
         WorkQueueSnapshotWrapper: {
             snapshot: components["schemas"]["AgentWorkQueueSnapshot"];

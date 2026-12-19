@@ -217,6 +217,67 @@ describe("HttpAdminMetricsClient adherenceSummary", () => {
   });
 });
 
+describe("HttpAdminMetricsClient runsSummary", () => {
+  const group = {
+    runs: 2,
+    costUsd: 1.5,
+    tokens: { input: 1, output: 2, cacheRead: 3, cacheCreation: 4, total: 10 },
+    durationMs: 1000,
+  };
+  const summary = {
+    from: "2026-06-01T07:00:00.000Z",
+    to: "2026-06-08T06:59:59.999Z",
+    accountId: "acct-1",
+    totals: group,
+    byCommand: [{ command: "shipwright-dev-task", ...group }],
+    byAgent: [],
+    byDay: [],
+  };
+
+  test("calls the run summary route with the window and account, Bearer-authed", async () => {
+    const seen: { url: string; auth?: string }[] = [];
+    const fetch: FetchLike = async (input, init) => {
+      seen.push({ url: input, auth: init?.headers?.Authorization });
+      return {
+        ok: true,
+        status: 200,
+        text: async () => "",
+        json: async () => summary,
+      };
+    };
+    const client = new HttpAdminMetricsClient("http://admin", "svc-key", fetch);
+
+    const got = await client.runsSummary({
+      from: summary.from,
+      to: summary.to,
+      accountId: "acct-1",
+    });
+
+    expect(got).toEqual(summary);
+    const url = new URL(seen[0]?.url ?? "");
+    expect(url.pathname).toBe("/agents/all/cron-runs/summary");
+    expect(url.searchParams.get("from")).toBe(summary.from);
+    expect(url.searchParams.get("to")).toBe(summary.to);
+    expect(url.searchParams.get("accountId")).toBe("acct-1");
+    expect(seen[0]?.auth).toBe("Bearer svc-key");
+  });
+
+  test("omits accountId when none is given", async () => {
+    const { fetch, calls } = jsonFetch(summary);
+    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
+    await client.runsSummary({ from: "a", to: "b" });
+    expect(calls[0]).not.toContain("accountId");
+  });
+
+  test("throws a typed error on a non-2xx response", async () => {
+    const { fetch } = failingFetch(403, "forbidden");
+    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
+    await expect(client.runsSummary({})).rejects.toBeInstanceOf(
+      AdminMetricsClientError,
+    );
+  });
+});
+
 describe("HttpAdminMetricsClient adherenceRuns", () => {
   const row: AdherenceRunRow = {
     runId: "run-1",

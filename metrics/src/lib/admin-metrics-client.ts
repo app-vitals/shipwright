@@ -118,6 +118,27 @@ export interface AdherenceSummary {
   truncated?: true;
 }
 
+// ─── Run summary shapes (mirrors admin/src/coding/runs-summary.ts) ───────────
+
+export interface RunsSummaryGroup {
+  runs: number;
+  costUsd: number;
+  tokens: TokenAggregate;
+  /** Sum of completedAt - startedAt; runs that never completed add nothing. */
+  durationMs: number;
+}
+
+export interface RunsSummary {
+  from: string | null;
+  to: string | null;
+  accountId: string | null;
+  totals: RunsSummaryGroup;
+  byCommand: Array<{ command: string } & RunsSummaryGroup>;
+  byAgent: Array<{ agentId: string } & RunsSummaryGroup>;
+  byDay: Array<{ day: string } & RunsSummaryGroup>;
+  truncated?: true;
+}
+
 // ─── Per-run adherence rows (mirrors ItemRunRow in the admin service) ────────
 
 export interface AdherenceRunStep {
@@ -184,6 +205,15 @@ export interface AdminMetricsClient {
     to?: string;
     accountId?: string;
   }): Promise<AdherenceSummary>;
+  /**
+   * Runs, cost, tokens and duration by command, agent and day. Optional: only
+   * the HTTP client implements it.
+   */
+  runsSummary?(params: {
+    from?: string;
+    to?: string;
+    accountId?: string;
+  }): Promise<RunsSummary>;
   /**
    * Per-run rows (with each run's steps) for one command, from the detailed
    * report's `itemRuns=all`. Optional: only the HTTP client implements it.
@@ -301,6 +331,16 @@ export class HttpAdminMetricsClient implements AdminMetricsClient {
   }): Promise<AdherenceSummary> {
     return this.fetch<AdherenceSummary>(
       `/agents/all/cron-runs/adherence-summary${HttpAdminMetricsClient.query(params)}`,
+    );
+  }
+
+  async runsSummary(params: {
+    from?: string;
+    to?: string;
+    accountId?: string;
+  }): Promise<RunsSummary> {
+    return this.fetch<RunsSummary>(
+      `/agents/all/cron-runs/summary${HttpAdminMetricsClient.query(params)}`,
     );
   }
 

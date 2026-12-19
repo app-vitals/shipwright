@@ -398,7 +398,7 @@ describe("quality export group", () => {
 
 const REVIEWERS_PATH = "/metrics/export/quality/reviewers?preset=7d";
 const REVIEWERS_HEADER =
-  "repo,pr_number,pass,reviewers,verification,posted,file,line,title,severity,category,confidence,criteria_coverage,plugin_version";
+  "repo,pr_number,pass,reviewers,verification,posted,file,line,title,severity,category,confidence,criteria_coverage,plugin_version,thread_id,outcome";
 
 function finding(accountId: string, n: number, title = `Finding ${n}`) {
   return {
@@ -417,6 +417,8 @@ function finding(accountId: string, n: number, title = `Finding ${n}`) {
     category: "security",
     confidence: 90,
     criteriaCoverage: "not_named",
+    threadId: "PRRT_9",
+    outcome: "open at merge",
     createdAt: "2026-06-09T00:00:00.000Z",
   };
 }
@@ -428,6 +430,8 @@ function legacyFinding(accountId: string, n: number) {
   delete row.category;
   delete row.confidence;
   delete row.criteriaCoverage;
+  delete row.threadId;
+  delete row.outcome;
   return row;
 }
 
@@ -465,9 +469,13 @@ describe("reviewers export group", () => {
     const lines = dataLines(text);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe(
-      "org/shared,41,commit:abc,shipwright:code-reviewer;example:security-reviewer,verified,true,src/a.ts,7,Finding 41,critical,security,90,not_named,",
+      "org/shared,41,commit:abc,shipwright:code-reviewer;example:security-reviewer,verified,true,src/a.ts,7,Finding 41,critical,security,90,not_named,,PRRT_9,open at merge",
     );
-    expect(lines[1]?.includes(",'=SUM(1),critical,security,90,not_named")).toBe(true);
+    expect(
+      lines[1]?.includes(
+        ",'=SUM(1),critical,security,90,not_named,,PRRT_9,open at merge",
+      ),
+    ).toBe(true);
   });
 
   test("populated and pre-existing rows: new columns filled or blank", async () => {
@@ -480,9 +488,13 @@ describe("reviewers export group", () => {
     expect(text.split("\r\n")[0]).toBe(REVIEWERS_HEADER);
     const lines = dataLines(text);
     expect(lines).toHaveLength(2);
-    expect(lines[0]?.endsWith(",Finding 44,critical,security,90,not_named,")).toBe(true);
+    expect(
+      lines[0]?.endsWith(
+        ",Finding 44,critical,security,90,not_named,,PRRT_9,open at merge",
+      ),
+    ).toBe(true);
     expect(lines[1]).toBe(
-      "org/shared,41,commit:abc,shipwright:code-reviewer;example:security-reviewer,verified,true,src/a.ts,7,Finding 41,,,,,",
+      "org/shared,41,commit:abc,shipwright:code-reviewer;example:security-reviewer,verified,true,src/a.ts,7,Finding 41,,,,,,,",
     );
   });
 
@@ -500,7 +512,7 @@ describe("reviewers export group", () => {
     ).request(REVIEWERS_PATH, { headers: await session() });
     expect(res.status).toBe(200);
     const lines = dataLines(await res.text());
-    expect(lines.map((l) => l.split(",").at(-1))).toEqual(["1.3.0", ""]);
+    expect(lines.map((l) => l.split(",").at(-3))).toEqual(["1.3.0", ""]);
   });
 
   test("switch off: 404 for a session", async () => {

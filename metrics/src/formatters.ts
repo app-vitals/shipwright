@@ -7,8 +7,8 @@
  */
 
 import { type Clock, SystemClock } from "./lib/clock.ts";
-import { DASHBOARD_TZ } from "./metrics-provider.ts";
 import type { QueryDateRange } from "./metrics-provider.ts";
+import { DASHBOARD_TZ } from "./metrics-provider.ts";
 import type { ResponseMeta } from "./schemas.ts";
 import type { DatePreset, ResolvedDateRange } from "./types.ts";
 
@@ -24,7 +24,7 @@ interface MetricsEnvelope<T> {
 // ─── LA timezone helpers ──────────────────────────────────────────────────────
 
 /** Returns YYYY-MM-DD for the LA local date corresponding to this UTC instant. */
-function laDateString(d: Date): string {
+export function laDateString(d: Date): string {
   return d.toLocaleDateString("en-CA", { timeZone: DASHBOARD_TZ });
 }
 

@@ -438,6 +438,9 @@ export type ReviewFindingRecord = Pick<
   category?: string | null;
   confidence?: number | string | null;
   criteriaCoverage?: string | null;
+  /** Added with the derived outcome; absent from older stores. Blank in the CSV. */
+  threadId?: string | null;
+  outcome?: string | null;
 };
 
 /**

@@ -21,6 +21,7 @@ import {
 import { ORIGIN_KINDS } from "./origin-kinds.ts";
 import { PRIORITIES } from "./priority.ts";
 import { MAX_CENSUS_ENTRIES } from "./pull-request-service.ts";
+import { REVIEW_FINDING_OUTCOMES } from "./review-finding-outcome.ts";
 import {
   MAX_FINDING_CATEGORY_LENGTH,
   MAX_ORIGINAL_TEXT_LENGTH,
@@ -2701,6 +2702,15 @@ export const ReviewFindingSchema = z
   })
   .openapi("ReviewFinding");
 
+/** A finding as `GET /review-findings` returns it: the export shape plus the derived `outcome`. */
+export const ReviewFindingListItemSchema = ReviewFindingSchema.extend({
+  outcome: z.enum(REVIEW_FINDING_OUTCOMES).openapi({
+    example: "fixed",
+    description:
+      "Derived on read, never stored. `not posted` when the finding was not posted; `unknown` with no thread id, or when the PR is not merged and the patch ledger has no entry; otherwise the latest patch ledger entry for the thread (`resolved` reads `fixed`, `rejected` reads `rejected`); `open at merge` when the PR merged with no entry.",
+  }),
+}).openapi("ReviewFindingListItem");
+
 /** A finding as `GET /prs/:id/review-passes` returns it: the export shape plus `originalText`. */
 export const ReviewPassFindingSchema = ReviewFindingSchema.extend({
   originalText: z.string().nullable().openapi({
@@ -4545,7 +4555,7 @@ export const ReviewFindingListQuerySchema = z
 
 export const ReviewFindingListResponseSchema = z
   .object({
-    findings: z.array(ReviewFindingSchema).openapi({
+    findings: z.array(ReviewFindingListItemSchema).openapi({
       description: "Oldest first by `createdAt`, then `id`.",
     }),
     total: z.number().int().openapi({
