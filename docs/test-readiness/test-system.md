@@ -63,7 +63,7 @@ system may require a hosted external service.
 |---|---|---|
 | Postgres (task-store; admin via `@app-vitals/agent-admin`'s schema, one DB per service via Prisma) | Real DB per test run. CI: native GitHub Actions `services: postgres` container (already the convention — `postgres:18`, see `.github/workflows/ci.yml`), schema synced with `prisma migrate deploy` per workspace. Local dev: testcontainers-managed Postgres 18 — **deferred / not implemented**; today's local-dev flow remains `task db:provision` against a developer-run Postgres (or `task store:local`), and `testcontainers` is not yet a dependency anywhere in the repo. Integration tests hit the DB only through each service's typed Prisma-service-layer interface (`task-service.ts`, `pull-request-service.ts`, `session-service.ts`, `system-cron-service.ts`, `repo-cron-run-service.ts`, `patrol-finding-service.ts`, `readiness-snapshot-service.ts`, `readiness-summary-service.ts`, etc.); unit tests mock that interface, never the ORM/SQL layer directly. | `docker/docker-compose.test.yml` (local-dev convenience only, **not yet created**; CI needs no compose file) |
 | GitHub REST/GraphQL API (`gh` shellouts in `agent/src/coding/check-*.ts`, `plugins/shipwright/scripts/check-helpers.ts`, `readiness-api-detectors.ts`) | Recorded fixture doubles (hand-authored JSON) against the typed client interface; `gh` CLI shellouts get an injected-exec double (interface + fake), mirroring the pattern in `scripts/command-runner.ts` and `scripts/agent-workspace-pull.ts`. | `plugins/shipwright/scripts/` injected-client fakes |
-| Internal HTTP services (`metrics` → task-store/accounts/admin-metrics clients; `admin` coding extension → task-store provisioning/fetchers and the platform principal lookup (`owner-display.ts`, `view-scope.ts`); `mcp-server` → task-store; `plugins/shipwright/scripts/cron-run-recorder.ts` → task-store) | Recorded fixture doubles by default, against each client's typed interface. In-process Hono app-factory boot (two services in one test process) only for the rare test where a real multi-service round-trip is worth the setup cost. | `metrics/src/fixtures/`, `admin/src/coding/fixtures/` (task-store provisioning), `mcp-server/src/fixtures/` (MCP tool-caller) |
+| Internal HTTP services (`metrics` → task-store/accounts/admin-metrics clients; `admin` coding extension → task-store provisioning/fetchers and the platform principal lookup (`owner-display.ts`, `view-scope.ts`); `mcp-server` → task-store; `plugins/shipwright/scripts/cron-run-recorder.ts` → task-store) | Recorded fixture doubles by default, against each client's typed interface. In-process Hono app-factory boot (two services in one test process) only for the rare test where a real multi-service round-trip is worth the setup cost. | `metrics/src/fixtures/`, `admin/src/coding/fixtures/` (task-store provisioning) |
 | Sentry (`plugins/shipwright/scripts/error-patrol/repo-filter.ts` — unresolved-issue fetch for `error-scan`) | Injected Sentry client with recorded issue payloads; no live network in tests. | `plugins/shipwright/scripts/error-patrol/` fixtures |
 | Agent platform image (`ghcr.io/app-vitals/agent` base; `agent/Dockerfile`) | A real local `docker build` of `agent/Dockerfile`, then contract smoke tests against the built image, opt-in via `SHIPWRIGHT_CONTRACT_BASE_IMAGE` (Docker is the substitute — there is no cheaper faithful double for "does the image boot as uid 1000 and register the marketplace"). | `agent/src/contract/*.smoke.test.ts` |
 | Headless Chromium (Playwright E2E, `agent/scripts/verify-browser-launch.ts`) | Not a hosted external service — a bundled, build-time binary the agent fully controls. Runs directly, sandboxed; no substitute needed. | n/a |
@@ -267,7 +267,7 @@ Step 2 override rule: no reason exists to invent a different one):
   `admin/playwright.config.ts`, `metrics/playwright.config.ts` and
   `preview/e2e/playwright.config.ts` each scoped (`testMatch: "**/*.e2e.ts"`) to their own `e2e/`
   directory.
-- **Coverage config `exclude`** — exclude generated code (`admin/src/coding/admin-types.ts`, `mcp-server/src/generated-tools.ts`), test infra
+- **Coverage config `exclude`** — exclude generated code (`admin/src/coding/admin-types.ts`), test infra
   (`metrics/src/lib/test-helpers.ts`, `scripts/test-env-preload.ts`),
   and fixture directories (`**/fixtures/**`, `**/*.fixtures.ts`) from the lcov report —
   these inflate or deflate the floor without reflecting real source coverage.
@@ -352,7 +352,7 @@ a guideline.
   stale-claim reaping, session retention).
 - **Recorded-fixture loader** — one shared recorded-fixture-double-loading utility (`loadFixture(name)`) for
   the JSON fixture directories listed in the Local execution architecture table (GitHub plan
-  reads, task-store provisioning fixture, MCP tool-caller fixture, metrics task-store/accounts
+  reads, task-store provisioning fixture, metrics task-store/accounts
   fixtures).
 - **Injected-exec double** — one shared interface + fake implementation for `gh`/`git`/`helm`/
   `docker` shellouts, reused across `scripts/hitl.ts`, `preview-env.ts`,

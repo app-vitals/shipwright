@@ -3,7 +3,7 @@
  * Paged review-finding list (metrics quality tab 6.3), mounted at
  * /review-findings by app.ts. Auth is applied by the parent app. Read-only;
  * scoped to the caller's account (and repos for agent tokens). Kept off the
- * MCP surface (mcp-server/src/tool-allowlist.ts).
+ * MCP surface.
  *
  *   GET /          ?repo=&from=&to=&limit=&cursor=
  *   GET /summary   ?groupBy=&bucket=&repo=&from=&to=  (grouped counts)

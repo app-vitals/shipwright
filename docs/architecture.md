@@ -60,7 +60,7 @@ Postgres-backed task queue, PR tracking, coverage snapshots, repo cron runs, pat
 
 ## MCP Server
 
-A Model Context Protocol (MCP) server (`@shipwright/mcp-server`). It now serves a hand-written registry of read-only tools (`mcp-server/src/tools/registry.ts`) over a stateless HTTP transport; the registry is currently empty, so `tools/list` returns `[]`, and the read tools land in later tasks. The legacy task-store-derived tool set described next is no longer served. Those tools were generated automatically from the task-store OpenAPI specification — the `generate-mcp-tools` script (`scripts/generate-mcp-tools.ts`) reads `task-store/openapi.json` and emits tool definitions (name, description, JSON-Schema) plus routing metadata (HTTP method, path template, query/path parameters). The allowlist (`mcp-server/src/tool-allowlist.ts`) then filters the generated set down to the agreed public surface, excluding pipeline-internal lifecycle ops (claim, heartbeat, complete, fail, release), destructive ops (delete), and all token-management routes.
+A Model Context Protocol (MCP) server (`@shipwright/mcp-server`). It now serves a hand-written registry of read-only tools (`mcp-server/src/tools/registry.ts`) over a stateless HTTP transport; the registry is currently empty, so `tools/list` returns `[]`, and the read tools land in later tasks.
 
 For the current tool-by-tool reference (name, description, HTTP method, path, parameters, body) — kept in sync automatically as tools are added or removed — see the generated **[mcp-tools.md](./mcp-tools.md)**. Regenerate it with `bun run generate:mcp-docs` after any change to the OpenAPI spec or the allowlist.
 

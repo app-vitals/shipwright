@@ -3,7 +3,7 @@
  * Paged list of per-reviewer sibling usage across review passes, mounted at
  * /review-passes/sibling-usage by app.ts. Auth is applied by the parent app.
  * Read-only; scoped to the caller's account (and repos for agent tokens).
- * Kept off the MCP surface (mcp-server/src/tool-allowlist.ts).
+ * Kept off the MCP surface.
  *
  *   GET /  ?repo=&since=&until=&limit=&cursor=
  */

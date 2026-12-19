@@ -3,8 +3,7 @@
  * Paged list of advisory sibling findings across PRs, mounted at
  * /review-findings/advisory-siblings by app.ts. Auth is applied by the parent
  * app. Read-only; scoped to the caller's account (and repos for agent tokens).
- * Never returns `originalText`. Kept off the MCP surface
- * (mcp-server/src/tool-allowlist.ts).
+ * Never returns `originalText`. Kept off the MCP surface.
  *
  *   GET /  ?repo=&since=&siblingRepo=&verification=&limit=&cursor=
  */
