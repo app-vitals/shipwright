@@ -1,1 +1,8 @@
-["accounts_list", "prs_list", "session_get", "sessions_list", "whoami"]
+[
+  "accounts_list",
+  "pr_get",
+  "prs_list",
+  "session_get",
+  "sessions_list",
+  "whoami"
+]

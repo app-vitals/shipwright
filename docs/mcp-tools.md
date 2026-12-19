@@ -16,6 +16,16 @@ List the accounts you may see, with id and name. Use the id or exact name as the
 - **Row fields:** `id`, `name`
 - **Example question:** Which accounts can I look at?
 
+## `pr_get`
+
+Get one pull request in depth by `org/repo#number`: the PR, its linked task and session, the verdict with its commits, CI and review parts and when it was evaluated, commits at open and at merge, review passes per reviewer, the review findings (severity, category, confidence and outcome when recorded), CI results (first and final conclusion, attempts, flake or real, failed jobs) and the ordered events. Use it to explain why a PR missed a perfect verdict; use prs_list to find PRs. If the PR exists in several accounts, pass `account`.
+
+- **Inputs:** 
+  - `pr` (string, required): The pull request as org/repo#number, e.g. acme/app#42.
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+- **Row fields:** Not documented
+- **Example question:** Why did org/repo#42 miss a perfect verdict?
+
 ## `prs_list`
 
 List pull requests tracked by Shipwright, newest first. Filter by account, repo, session, state, reviewState, blocked, origin, verdict (perfect or missed) and updatedSince. Each row carries the verdict outcome and which parts were missed (commits, ci, review). Use it to find missed or blocked PRs; use pr_get for one PR in depth.
