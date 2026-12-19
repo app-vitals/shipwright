@@ -12,6 +12,8 @@ import type {
   MetricsReader,
   TaskStoreReader,
 } from "../upstream/upstream-reader.ts";
+import { metricGetTool } from "./metric-get.ts";
+import { metricsCatalogTool } from "./metrics-catalog.ts";
 
 /** What a handler may touch: GET-only readers and a clock. */
 export interface ToolContext {
@@ -43,7 +45,10 @@ export function defineTool<S extends z.ZodObject>(
 }
 
 /** Registered tools. Tool modules are added here by later tasks. */
-export const registry: readonly ToolModule[] = [];
+export const registry: readonly ToolModule[] = [
+  metricsCatalogTool,
+  metricGetTool,
+];
 
 /** JSON Schema for a tool's input, as the client sees it. */
 export function inputJsonSchema(tool: ToolModule): Record<string, unknown> {
