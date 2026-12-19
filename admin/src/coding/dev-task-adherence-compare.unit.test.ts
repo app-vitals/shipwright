@@ -144,6 +144,8 @@ describe("buildAdherenceCompare", () => {
     // Skipped share is over measured results (ran + skipped).
     expect(top?.current.share).toBe(1);
     expect(top?.baseline.share).toBeNull();
+    // Either share null -> no share change.
+    expect(top?.shareChange).toBeNull();
     const five = c.steps?.find((s) => s.stepNumber === "5");
     expect(five?.contribution).toBeCloseTo(-0.2, 10);
     expect(five?.reasons).toBeUndefined();
@@ -167,6 +169,10 @@ describe("buildAdherenceCompare", () => {
     );
     const top = c.steps?.[0];
     expect(top?.stepNumber).toBe("8");
+    // Skipped share 0/20 -> 20/20: current minus baseline.
+    expect(top?.baseline.share).toBe(0);
+    expect(top?.current.share).toBe(1);
+    expect(top?.shareChange).toBe(1);
     expect(top?.reasons?.bySource).toEqual([
       {
         source: "verification-check",
