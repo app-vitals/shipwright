@@ -114,7 +114,7 @@ Logs, prompt and upsert body: [lane-ci.md](../references/patch/lane-ci.md); guar
 - **6b** Collect the latest failed run's logs (`tail -200`) and `CI_FAILURE_SIGNATURE` (failing job names, sorted, comma-joined).
 - **6b.5** Claim (skeleton 3). **Proof:** `POST /prs/claim` with `phase: "patch"` (or pre-claim marker validation).
 - **6b.6** Escalation check (CFE-1.1): fresh `GET /prs/{id}` → `PR_BLOCKED` (`.blocked`); `GET /tasks?repo={org}/{repo}&pr={pr}` →
-  `TASK_BLOCKED` = ANY task with `status == "blocked"` (`hitl` is not a gate); `PR_TASK_ID` = first match (reused by 6d). Either true →
+  `TASK_BLOCKED` = ANY task with `status == "blocked"` (`hitl` is not a gate); `PR_TASK_ID` = first match (reused by 6d). Either true (new escalations set only `PR_BLOCKED`; `TASK_BLOCKED` keeps honoring pre-existing task blocks) →
   release, print `⏸ PR #{pr} already has an unresolved HITL escalation — skipping CI-fix dispatch.`, end the lane.
   **Proof:** both GETs run; that `⏸` line, or print `6b.6 escalation check: none`. Closing message: `[step-ran:6b.6] escalated` or `[step-ran:6b.6] none`.
 - **6b.7** Bundle gate (PH-1.1): `GET /tasks?branch={branch}&repo={org}/{repo}` (for a branch listed under `unbundled` in `.shipwright/branches.json`, only the task that owns this PR is checked); any task `pending`/`in_progress`/`blocked` → release, print the

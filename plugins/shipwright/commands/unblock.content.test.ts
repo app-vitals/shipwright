@@ -78,6 +78,32 @@ describe("unblock.md — discovery (AC1)", () => {
     expect(lower).toContain("zero");
     expect(lower).toContain("pr-only record with no linked task");
   });
+
+  it("triages a blocked PR whose linked tasks are not blocked as its own item via POST /prs/:id/unblock", () => {
+    const start = content.indexOf("**none** of them is in `BLOCKED_TASKS`");
+    expect(start).toBeGreaterThan(-1);
+    const para = content.slice(start, content.indexOf("**Note on", start));
+    expect(para).toContain("blocked-PR item");
+    expect(para).toContain("`POST /prs/:id/unblock` (Step 6b)");
+    expect(para).toContain("would return `409`");
+  });
+
+  it("a task-id target that is not blocked falls through to its blocked PR record", () => {
+    const start = content.indexOf(
+      "If its `status` is `blocked`, go straight to Step 5",
+    );
+    expect(start).toBeGreaterThan(-1);
+    const para = content.slice(start, content.indexOf("**PR target", start));
+    expect(para).toContain("`blocked: true`");
+    expect(para).toContain("Step 6b");
+    expect(para).toContain("is not blocked — nothing to triage");
+  });
+
+  it("Step 6 routes blocked-PR items to POST /prs/:id/unblock", () => {
+    expect(content).toContain(
+      "**blocked-PR item** (linked tasks, none blocked) →\n  `POST /prs/:id/unblock`",
+    );
+  });
 });
 
 describe("unblock.md — phase inference (AC2)", () => {
@@ -333,11 +359,15 @@ describe("unblock.md — argument forms (task id, org/repo#N, org/repo filters)"
   it("Step 1 case block checks *#* (TARGETS) before */* (REPO_ARGS), so org/repo#N is a PR target", () => {
     // Must fail if the arms are swapped: org/repo#N would then match */* and
     // land in REPO_ARGS (the original bug).
-    expect(step1()).toMatch(/\*#\*\)\s*TARGETS\+=[\s\S]*\*\/\*\)\s*REPO_ARGS\+=/);
+    expect(step1()).toMatch(
+      /\*#\*\)\s*TARGETS\+=[\s\S]*\*\/\*\)\s*REPO_ARGS\+=/,
+    );
   });
 
   it("Step 1 catch-all *) arm sends a bare task id to TARGETS, not REPO_ARGS", () => {
-    expect(step1()).toMatch(/\*\/\*\)\s*REPO_ARGS\+=[^\n]*\n\s*\*\)\s*TARGETS\+=/);
+    expect(step1()).toMatch(
+      /\*\/\*\)\s*REPO_ARGS\+=[^\n]*\n\s*\*\)\s*TARGETS\+=/,
+    );
   });
 
   it("a target skips discovery (Steps 2-3) and goes straight to Step 5", () => {
@@ -352,7 +382,9 @@ describe("unblock.md — argument forms (task id, org/repo#N, org/repo filters)"
   });
 
   it("looks up an org/repo#N target via GET /prs?repo=&prNumber= (same /prs pattern as Step 3)", () => {
-    expect(step1()).toMatch(/\/prs\?repo=\$\{?PR_REPO\}?&prNumber=\$\{?PR_NUMBER\}?/);
+    expect(step1()).toMatch(
+      /\/prs\?repo=\$\{?PR_REPO\}?&prNumber=\$\{?PR_NUMBER\}?/,
+    );
   });
 
   it("pins the org/repo#N decision tree: linked-task lookup, no-record stop, PR-only fallback, not-blocked stop", () => {
