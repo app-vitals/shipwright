@@ -9,7 +9,12 @@
  */
 
 import type {
+  AdherenceCompare,
+  AdherenceItemRuns,
+  AdherenceReadFilters,
+  AdherenceSkipped,
   AdherenceSummary,
+  AdherenceTrend,
   RunsSummary,
 } from "./lib/admin-metrics-client.ts";
 import type { CsvCell } from "./lib/csv.ts";
@@ -417,6 +422,41 @@ export interface MetricsProvider {
     range: QueryDateRange,
     account?: string | null,
   ): Promise<AdherenceSummary>;
+  /**
+   * Adherence per day or week bucket, the admin service's
+   * GET /agents/all/cron-runs/adherence-trend over `range` for the account in
+   * scope. Throws AdminMetricsClientError when the admin call fails. Optional:
+   * the /metrics/quality/adherence/trend route answers 501 when absent.
+   */
+  adherenceTrend?(
+    range: QueryDateRange,
+    opts: AdherenceReadFilters & { bucket?: "day" | "week" },
+    account?: string | null,
+  ): Promise<AdherenceTrend>;
+  /**
+   * One command over `range` and a baseline (default: the equal-length period
+   * before), the admin service's GET /agents/all/cron-runs/adherence-compare.
+   */
+  adherenceCompare?(
+    range: QueryDateRange,
+    opts: AdherenceReadFilters & {
+      baseline?: QueryDateRange;
+      minRuns?: number;
+    },
+    account?: string | null,
+  ): Promise<AdherenceCompare>;
+  /** Skipped-step rows (the skipped-steps CSV's), paged, from the admin service. */
+  adherenceSkipped?(
+    range: QueryDateRange,
+    opts: AdherenceReadFilters & { limit?: number; offset?: number },
+    account?: string | null,
+  ): Promise<AdherenceSkipped>;
+  /** Every run on one task or PR with its steps; `range` absent = all time. */
+  adherenceItemRuns?(
+    range: QueryDateRange | undefined,
+    opts: { itemId: string; command?: string },
+    account?: string | null,
+  ): Promise<AdherenceItemRuns>;
   /**
    * Runs, cost, tokens and duration by command, agent and day, the admin
    * service's GET /agents/all/cron-runs/summary passed through over `range`
