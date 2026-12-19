@@ -186,6 +186,25 @@ export async function resolveAccount(
   );
 }
 
+// ─── Owner resolution ─────────────────────────────────────────────────────────
+
+/**
+ * Resolve the `owner` input to the email the task store filters on. `me` is the
+ * signed-in user's email; the service identity has none, so `me` is an error
+ * that says to pass an email.
+ */
+export function resolveOwner(
+  ctx: ToolContext,
+  owner: string | undefined,
+): string | undefined {
+  if (owner === undefined) return undefined;
+  if (owner.toLowerCase() !== "me") return owner;
+  if (ctx.identity?.kind === "user") return ctx.identity.email;
+  throw new ToolInputError(
+    'owner "me" needs a signed-in user, and this connection uses the service token, which has no email. Pass the owner\'s email address instead.',
+  );
+}
+
 // ─── Period resolution ────────────────────────────────────────────────────────
 
 export interface ResolvedPeriod {
