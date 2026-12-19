@@ -10,7 +10,10 @@
 
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { Hono } from "hono";
+import { getIdentity } from "./auth.ts";
 import { type CreateMcpServerOptions, createMcpServer } from "./mcp-server.ts";
+import { contextFromEnv } from "./tools/context.ts";
+import type { ToolContext } from "./tools/registry.ts";
 
 const MCP_PATH = "/mcp";
 
@@ -33,7 +36,16 @@ export function mountMcpHttpTransport(
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
     });
-    const server = createMcpServer(options);
+    const identity = getIdentity(c);
+    const { context } = options;
+    // Layer the caller's identity over the base context without evaluating
+    // its lazy getters (the prototype chain keeps them lazy).
+    const withIdentity = (): ToolContext =>
+      Object.create(
+        typeof context === "function" ? context() : (context ?? contextFromEnv()),
+        { identity: { value: identity, enumerable: true } },
+      );
+    const server = createMcpServer({ ...options, context: withIdentity });
     await server.connect(transport);
     try {
       return await transport.handleRequest(c.req.raw);

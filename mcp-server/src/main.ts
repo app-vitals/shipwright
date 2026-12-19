@@ -11,10 +11,11 @@
  * migration preflight to run here, and the MCP transport is stateless (see
  * http-transport.ts), so there are no background jobs either.
  *
- * Inbound auth (TSM-2.6): this is the ONE place that reads
- * SHIPWRIGHT_MCP_SERVER_TOKEN from the environment. The service fails closed
- * — it refuses to start at all — if the token is unset, since exposing
- * mcp-server without inbound auth would let anyone who finds the URL proxy
+ * Inbound auth (TSM-2.6): auth-config.ts reads SHIPWRIGHT_MCP_SERVER_TOKEN
+ * (optional service token) and the OAuth pair SHIPWRIGHT_MCP_SERVER_PUBLIC_URL
+ * + SHIPWRIGHT_MCP_SERVER_SIGNING_KEY. The service fails closed — it refuses
+ * to start at all — if neither is configured, since exposing mcp-server
+ * without inbound auth would let anyone who finds the URL proxy
  * authenticated reads of the upstream services (see auth.ts).
  *
  * Upstream config + start check: see config.ts and start-check.ts.
@@ -22,17 +23,26 @@
  *   bun run mcp-server/src/main.ts
  */
 
+import {
+  type AuthConfig,
+  loadAuthConfig,
+} from "./auth-config.ts";
 import { ConfigError, loadConfig } from "./config.ts";
 import { createApp } from "./index.ts";
 import { runStartCheck } from "./start-check.ts";
 
 const DEFAULT_PORT = 3010;
 
-const token = process.env.SHIPWRIGHT_MCP_SERVER_TOKEN;
-if (!token) {
-  throw new Error(
-    "SHIPWRIGHT_MCP_SERVER_TOKEN must be set — mcp-server refuses to start without inbound auth configured.",
+// Inbound auth: the optional service token and/or OAuth (public URL + signing
+// key). With neither configured the service refuses to start.
+let auth: AuthConfig;
+try {
+  auth = loadAuthConfig(process.env);
+} catch (err) {
+  console.error(
+    `[mcp-server] ${err instanceof Error ? err.message : "auth config failed"}`,
   );
+  process.exit(78);
 }
 
 // Upstream credentials (SHIPWRIGHT_TASK_STORE_URL/TOKEN required;
@@ -55,6 +65,6 @@ try {
 
 const port = Number(process.env.PORT ?? DEFAULT_PORT);
 
-const app = createApp({ token });
+const app = createApp({ token: auth.serviceToken, oauth: auth.oauth });
 const server = Bun.serve({ port, fetch: app.fetch });
 console.log(`[mcp-server] listening on http://localhost:${server.port}`);
