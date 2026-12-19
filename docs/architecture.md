@@ -66,7 +66,7 @@ For the current tool-by-tool reference (name, description, HTTP method, path, pa
 
 **Inbound auth (TSM-2.6):**
 
-The HTTP entry point (`mcp-server/src/main.ts`) requires an inbound bearer token on every request except `/health` (which stays unauthenticated for Kubernetes liveness/readiness probes). This prevents unauthorized access to the tool proxy surface, since the server holds `SHIPWRIGHT_TASK_STORE_TOKEN` and proxies fully-authenticated calls into the task store on behalf of any connected client. Env var: `SHIPWRIGHT_MCP_SERVER_TOKEN` (required — the service fails closed and refuses to start if unset). Bearer auth is enforced by `createBearerAuthMiddleware` (defined in `mcp-server/src/auth.ts`) and uses constant-time comparison to avoid leaking the secret's length or content via timing side channels.
+The HTTP entry point (`mcp-server/src/main.ts`) requires an inbound bearer token on every request except `/health` (which stays unauthenticated for Kubernetes liveness/readiness probes) and `POST /mcp/oauth/register` (RFC 7591 dynamic client registration, which clients call before they hold any credential; it is gated by the redirect allow list instead, and answers 503 when OAuth is not configured). This prevents unauthorized access to the tool proxy surface, since the server holds `SHIPWRIGHT_TASK_STORE_TOKEN` and proxies fully-authenticated calls into the task store on behalf of any connected client. Env var: `SHIPWRIGHT_MCP_SERVER_TOKEN` (required — the service fails closed and refuses to start if unset). Bearer auth is enforced by `createBearerAuthMiddleware` (defined in `mcp-server/src/auth.ts`) and uses constant-time comparison to avoid leaking the secret's length or content via timing side channels.
 
 **Transport:**
 
@@ -83,7 +83,7 @@ Tool handlers read the task-store (and metrics) HTTP APIs through GET-only upstr
 
 **Discovery:**
 
-The Hono app (`mcp-server/src/index.ts`) exposes a lightweight `GET /mcp/tools` endpoint for humans to inspect the tool catalog without speaking the MCP protocol. This endpoint is gated by the same bearer-auth middleware as all other routes (except `/health`), preventing unauthenticated enumeration of the server's capabilities.
+The Hono app (`mcp-server/src/index.ts`) exposes a lightweight `GET /mcp/tools` endpoint for humans to inspect the tool catalog without speaking the MCP protocol. This endpoint is gated by the same bearer-auth middleware as all other routes (except `/health` and `POST /mcp/oauth/register`), preventing unauthenticated enumeration of the server's capabilities.
 
 ## Chat Service
 
