@@ -8,6 +8,7 @@
  */
 
 import { z } from "zod";
+import { blockedOverview } from "./blocked-overview.ts";
 import { accountsListTool, whoamiTool } from "./identity-tools.ts";
 import { prsListTool } from "./prs-list.ts";
 import { sessionGet, sessionsList } from "./sessions.ts";
@@ -30,6 +31,7 @@ export const registry: readonly ToolModule[] = [
   sessionGet as ToolModule,
   tasksList as ToolModule,
   taskGet as ToolModule,
+  blockedOverview as ToolModule,
 ];
 
 /** JSON Schema for a tool's input, as the client sees it. */
