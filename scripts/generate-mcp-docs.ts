@@ -1,98 +1,114 @@
 /**
  * scripts/generate-mcp-docs.ts
- * Generate human-readable MCP tool reference docs from the already-generated
- * task-store-derived tool set (TSM-2.2) filtered through the public allowlist
- * (TSM-2.3).
+ * Generate the MCP tool reference from the hand-written tool registry.
  *
- * Reads `mcp-server/src/generated-tools.ts`'s `generatedTools` array (itself
- * produced by `scripts/generate-mcp-tools.ts` from `task-store/openapi.json`),
- * filters it through `allowedTools()` from `mcp-server/src/tool-allowlist.ts`,
- * and renders one Markdown section per public tool: name, description,
- * HTTP method + path template, parameters, and whether it has a body.
+ * Reads `registry` from `mcp-server/src/tools/registry.ts` and renders one
+ * Markdown section per tool: name, description, inputs, returned row fields
+ * and an example question. Output is sorted by name and only written when the
+ * content changed, so a clean checkout produces no diff.
  *
- * Output: `docs/mcp-tools.md` — a committed Markdown file. Regenerate with:
+ * Output: `docs/mcp-tools.md`. Regenerate with:
  *   bun run generate:mcp-docs
  */
 
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { GeneratedTool } from "../mcp-server/src/generated-tools.ts";
-import { generatedTools } from "../mcp-server/src/generated-tools.ts";
-import { allowedTools } from "../mcp-server/src/tool-allowlist.ts";
+import {
+  inputJsonSchema,
+  registry,
+  type ToolModule,
+} from "../mcp-server/src/tools/registry.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = join(__dirname, "..");
-const outPath = join(repoRoot, "docs", "mcp-tools.md");
+const outPath = join(__dirname, "..", "docs", "mcp-tools.md");
 
-/** Render a single tool's parameter list as an inline comma-separated string, or "None". */
-function renderParams(tool: GeneratedTool): string {
-  const params = [
-    ...tool.pathParams.map((name) => `\`${name}\` (path)`),
-    ...tool.queryParams.map((name) => `\`${name}\` (query)`),
-  ];
-  if (params.length === 0) return "None";
-  return params.join(", ");
+interface JsonSchemaProp {
+  type?: string | string[];
+  description?: string;
+  enum?: unknown[];
+  default?: unknown;
 }
 
-/** Render whether a tool accepts a request body, distinguishing array bodies. */
-function renderBody(tool: GeneratedTool): string {
-  if (!tool.hasBody) return "No";
-  if (tool.hasArrayBody) return "Yes (JSON array body via `items`)";
-  return "Yes";
+/** Render a tool's inputs as a Markdown list, or "None". */
+function renderInputs(tool: ToolModule): string {
+  const schema = inputJsonSchema(tool) as {
+    properties?: Record<string, JsonSchemaProp>;
+    required?: string[];
+  };
+  const entries = Object.entries(schema.properties ?? {});
+  if (entries.length === 0) return "None";
+  const required = new Set(schema.required ?? []);
+  return entries
+    .map(([name, prop]) => {
+      const type = Array.isArray(prop.type)
+        ? prop.type.join(" | ")
+        : (prop.type ?? "any");
+      const opts = [
+        type,
+        required.has(name) ? "required" : "optional",
+        prop.enum
+          ? `one of ${prop.enum.map((v) => `\`${v}\``).join(", ")}`
+          : "",
+        prop.default !== undefined ? `default \`${prop.default}\`` : "",
+      ].filter(Boolean);
+      const desc = prop.description ? `: ${prop.description}` : "";
+      return `  - \`${name}\` (${opts.join(", ")})${desc}`;
+    })
+    .join("\n")
+    .replace(/^/, "\n");
 }
 
 /**
- * Render the full MCP tools reference doc as Markdown.
- *
- * Pure function — no file I/O — so it can be unit-tested directly. Tools are
- * sorted alphabetically by name so regeneration is diff-stable.
+ * Render the full MCP tools reference as Markdown. Pure: no file I/O.
+ * Tools are sorted by name so regeneration is diff-stable.
  */
-export function renderMcpToolsDoc(tools: GeneratedTool[]): string {
+export function renderMcpToolsDoc(tools: readonly ToolModule[]): string {
   const sorted = [...tools].sort((a, b) => a.name.localeCompare(b.name));
 
   const header = `<!-- GENERATED FILE — do not edit by hand. -->
-<!-- Produced by scripts/generate-mcp-docs.ts from mcp-server/src/generated-tools.ts -->
-<!-- (itself generated from task-store/openapi.json) filtered through -->
-<!-- mcp-server/src/tool-allowlist.ts. Regenerate with: bun run generate:mcp-docs -->
+<!-- Produced by scripts/generate-mcp-docs.ts from mcp-server/src/tools/registry.ts. -->
+<!-- Regenerate with: bun run generate:mcp-docs -->
 
 # MCP Server Tool Reference
 
-> **Not the served surface.** The MCP server (\`@shipwright/mcp-server\`) now serves a
-> hand-written registry of read-only tools (\`mcp-server/src/tools/registry.ts\`). That
-> registry is currently empty, so \`tools/list\` returns \`[]\` (tests register only a
-> fixture tool); the read tools land in later tasks. The list below is the legacy
-> task-store-derived set after allowlist filtering, which the server no longer exposes.
-> See [architecture.md](./architecture.md#mcp-server) for how the server is wired.
+Read-only tools served by \`@shipwright/mcp-server\`, taken from the tool registry
+(\`mcp-server/src/tools/registry.ts\`). See [architecture.md](./architecture.md#mcp-server)
+for how the server is wired.
 
 `;
 
-  if (sorted.length === 0) {
-    return `${header}_No tools available._\n`;
-  }
+  if (sorted.length === 0) return `${header}_No tools available._\n`;
 
   const sections = sorted.map((tool) => {
+    const rowFields = tool.rowFields?.length
+      ? tool.rowFields.map((f) => `\`${f}\``).join(", ")
+      : "Not documented";
     return `## \`${tool.name}\`
 
 ${tool.description}
 
-- **Method:** ${tool.method}
-- **Path:** \`${tool.pathTemplate}\`
-- **Has body:** ${renderBody(tool)}
-- **Parameters:** ${renderParams(tool)}
+- **Inputs:** ${renderInputs(tool)}
+- **Row fields:** ${rowFields}
+- **Example question:** ${tool.exampleQuestion ?? "Not documented"}
 `;
   });
 
   return `${header}${sections.join("\n")}`;
 }
 
-function generateMcpDocs(): GeneratedTool[] {
-  const tools = allowedTools(generatedTools);
-  writeFileSync(outPath, renderMcpToolsDoc(tools));
-  return tools;
+/** Write the doc only when its content changed. Returns whether it wrote. */
+function generateMcpDocs(): boolean {
+  const next = renderMcpToolsDoc(registry);
+  if (existsSync(outPath) && readFileSync(outPath, "utf8") === next)
+    return false;
+  writeFileSync(outPath, next);
+  return true;
 }
 
 if (import.meta.main) {
-  const tools = generateMcpDocs();
-  console.log(`Wrote ${tools.length} MCP tools to ${outPath}`);
+  const wrote = generateMcpDocs();
+  console.log(
+    `${wrote ? "Wrote" : "Unchanged:"} ${registry.length} MCP tools ${outPath}`,
+  );
 }
