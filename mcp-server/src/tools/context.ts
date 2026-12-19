@@ -31,7 +31,7 @@ export function contextFromEnv(): ToolContext {
     get metrics() {
       metrics ??= new MetricsReader({
         baseUrl: required("SHIPWRIGHT_METRICS_URL"),
-        token: required("SHIPWRIGHT_METRICS_TOKEN"),
+        token: required("SHIPWRIGHT_METRICS_API_KEY"),
       });
       return metrics;
     },

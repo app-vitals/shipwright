@@ -134,9 +134,11 @@ for the full list of chat service env vars and their defaults.
 
 ### MCP server (opt-in)
 
-The optional MCP server (`@shipwright/mcp-server`) exposes the task-store API via the
-[Model Context Protocol](https://modelcontextprotocol.io/), allowing remote MCP clients
-(e.g. Claude Desktop custom connectors) to query and mutate tasks and pull requests. By
+The optional MCP server (`@shipwright/mcp-server`) serves a hand-written registry of
+read-only tools over the [Model Context Protocol](https://modelcontextprotocol.io/) (a
+stateless HTTP transport), for remote MCP clients such as Claude Desktop custom
+connectors. The registry is currently empty, so `tools/list` returns `[]`; the read
+tools over tasks, pull requests and metrics land in later tasks. By
 default it is **disabled** (`mcpServer.enabled=false`) — purely additive and safe to deploy
 without. To enable it:
 
@@ -146,11 +148,11 @@ without. To enable it:
 
 The MCP server requires:
 
-- **A task-store to proxy to** (either this chart's own task-store component or external).
+- **A task-store to read from** (either this chart's own task-store component or external).
   Set via `mcpServer.taskStoreUrl` — the chart does not auto-derive it from `taskStore.*` so
   both in-cluster and external task-stores are supported.
 - **Auth tokens via a Kubernetes Secret.** Both the inbound bearer token MCP server requires
-  (`SHIPWRIGHT_MCP_SERVER_TOKEN`, secures the tool proxy surface itself) and the outbound
+  (`SHIPWRIGHT_MCP_SERVER_TOKEN`, secures the tool surface itself) and the outbound
   task-store bearer token (`SHIPWRIGHT_TASK_STORE_TOKEN`, authenticates the mcp-server to
   the task-store) are always sourced via `secretKeyRef`, never plaintext env. Add them to
   a Secret (default: `shipwright-secrets`), then reference via

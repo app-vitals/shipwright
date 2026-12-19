@@ -1,4 +1,12 @@
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type Mock,
+  spyOn,
+} from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { z } from "zod";
@@ -56,8 +64,11 @@ describe("MCP server tools/list", () => {
 });
 
 describe("MCP server tools/call errors", () => {
-  const errorSpy = spyOn(console, "error").mockImplementation(() => {});
-  afterEach(() => errorSpy.mockClear());
+  let errorSpy: Mock<typeof console.error>;
+  beforeEach(() => {
+    errorSpy = spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => errorSpy.mockRestore());
 
   it("returns only a generic message when a handler throws", async () => {
     const throwingTool = defineTool({
