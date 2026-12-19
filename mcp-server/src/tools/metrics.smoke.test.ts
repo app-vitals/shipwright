@@ -360,4 +360,39 @@ describe("metric_get", () => {
     expect(other.isError).toBe(true);
     expect(other.text).toContain("status 404");
   });
+
+  it("turns a 404 on quality-status into the switched-off message", async () => {
+    const { call } = await setup(404);
+    const r = await call("metric_get", { metric: "quality-status" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toBe("quality metrics are switched off on this deployment");
+  });
+
+  it("requires itemId for adherence-runs and sends it upstream", async () => {
+    const { call, requests } = await setup();
+    const missing = await call("metric_get", { metric: "adherence-runs" });
+    expect(missing.isError).toBe(true);
+    expect(missing.text).toContain('Metric "adherence-runs" requires itemId');
+    expect(requests).toEqual([]);
+
+    const ok = await call("metric_get", {
+      metric: "adherence-runs",
+      itemId: "T-1.2",
+    });
+    expect(ok.isError).toBe(false);
+    const url = sent(requests, "/metrics/quality/adherence/runs");
+    expect(url).toContain("itemId=T-1.2");
+    expect(JSON.parse(ok.text).filters.itemId).toBe("T-1.2");
+  });
+
+  it("rejects itemId on a metric that does not take one", async () => {
+    const { call, requests } = await setup();
+    const r = await call("metric_get", {
+      metric: "perfect-pr",
+      itemId: "T-1.2",
+    });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("does not support the itemId");
+    expect(requests).toEqual([]);
+  });
 });

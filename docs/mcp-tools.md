@@ -22,6 +22,7 @@ Read one Shipwright metric by id (see metrics_catalog), for a period, optionally
 
 - **Inputs:** 
   - `metric` (string, required): Metric id from metrics_catalog, e.g. `perfect-pr`.
+  - `itemId` (string, optional): Task id or PR record id, for metrics about one item (those listing `itemId` in their filters, e.g. `adherence-runs`). Required by those metrics.
   - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
   - `repo` (array, optional): One or more repositories as org/repo.
   - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.

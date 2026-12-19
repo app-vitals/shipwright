@@ -95,6 +95,7 @@ function openEnded(entry: MetricEntry): boolean {
 function supportedInputs(entry: MetricEntry): string[] {
   const f = new Set(entry.filters);
   const out: string[] = [];
+  if (f.has("itemId")) out.push("itemId");
   if (f.has("accountId")) out.push("account");
   if (f.has("repo")) out.push("repo");
   if (f.has("preset") || f.has("from") || f.has("since")) {
@@ -123,6 +124,13 @@ export const metricGetTool = defineTool({
       .string()
       .min(1)
       .describe("Metric id from metrics_catalog, e.g. `perfect-pr`."),
+    itemId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "Task id or PR record id, for metrics about one item (those listing `itemId` in their filters, e.g. `adherence-runs`). Required by those metrics.",
+      ),
     ...accountInput,
     ...repoInput,
     ...periodInput,
@@ -157,6 +165,7 @@ export const metricGetTool = defineTool({
     const timeSupported = f.has("preset") || f.has("from") || f.has("since");
 
     const bad: string[] = [];
+    if (args.itemId !== undefined && !f.has("itemId")) bad.push("itemId");
     if (args.account !== undefined && !f.has("accountId")) bad.push("account");
     if (args.repo !== undefined && !f.has("repo")) bad.push("repo");
     if (timeGiven && !timeSupported) {
@@ -170,6 +179,12 @@ export const metricGetTool = defineTool({
     if (args.compare !== undefined && !f.has("compare")) bad.push("compare");
     if (args.groupBy !== undefined && !groups.groupBy) bad.push("groupBy");
     if (bad.length) throw unsupported(entry, bad);
+
+    if (f.has("itemId") && args.itemId === undefined) {
+      throw new ToolInputError(
+        `Metric "${entry.id}" requires itemId (a task id or PR record id).`,
+      );
+    }
 
     // Task-store routes read a single `repo` (the first value only), so extra
     // repos would be dropped silently while `filters` still echoed them.
@@ -194,6 +209,7 @@ export const metricGetTool = defineTool({
 
     const account = await resolveAccount(ctx, args.account);
     const query: Record<string, QueryValue> = {};
+    if (args.itemId) query.itemId = args.itemId;
     if (account) query.accountId = account.id;
     if (args.repo) query.repo = args.repo;
     if (args.compare) query.compare = args.compare;
@@ -239,7 +255,11 @@ export const metricGetTool = defineTool({
       if (
         err instanceof UpstreamError &&
         err.status === 404 &&
-        entry.dependencies.includes("quality tab enabled")
+        (entry.dependencies.includes("quality tab enabled") ||
+          // The metrics service 404s every /metrics/quality route while the
+          // Quality tab is off, including quality-status itself.
+          (entry.upstream === "metrics" &&
+            entry.route.startsWith("/metrics/quality")))
       ) {
         throw new ToolInputError(QUALITY_OFF_MESSAGE);
       }
@@ -261,6 +281,7 @@ export const metricGetTool = defineTool({
       asOf: ctx.now().toISOString(),
       filters: {
         ...buildFilters({ account, period, repo: args.repo }),
+        ...(args.itemId ? { itemId: args.itemId } : {}),
         ...(args.groupBy ? { groupBy: args.groupBy } : {}),
         ...(args.compare ? { compare: args.compare } : {}),
       },
