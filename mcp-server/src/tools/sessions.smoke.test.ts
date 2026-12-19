@@ -59,11 +59,14 @@ async function setup(opts: Opts = {}) {
       // An unresolved owner filters on a no-match id upstream, so nothing matches.
       if (url.searchParams.has("owner") && opts.ownerLookup === "unavailable")
         rows = [];
+      // A `cursor=c1` request gets a later page with its own envelope, so the
+      // paging pass-through is pinned; every other request keeps the defaults.
+      const paged = url.searchParams.get("cursor") === "c1";
       const body: Record<string, unknown> = {
         sessions: rows,
-        total: rows.length,
+        total: paged ? 40 : rows.length,
         limit: 25,
-        nextCursor: null,
+        nextCursor: paged ? "c2" : null,
       };
       if (url.searchParams.has("owner") && opts.ownerLookup) {
         body.ownerLookup = opts.ownerLookup;
@@ -320,6 +323,19 @@ describe("sessions_list", () => {
     expect(list?.searchParams.get("state")).toBe("waiting");
     expect(list?.searchParams.getAll("repo")).toEqual(["org/r"]);
     expect(list?.searchParams.get("q")).toBe("bet");
+  });
+
+  it("passes cursor and limit upstream and returns the page's nextCursor and total", async () => {
+    const { call, requests } = await setup();
+    const r = await call("sessions_list", { cursor: "c1", limit: 10 });
+    expect(r.isError).toBe(false);
+    const list = requests.find(
+      (u) => u.pathname === "/sessions" && u.searchParams.has("cursor"),
+    );
+    expect(list?.searchParams.get("cursor")).toBe("c1");
+    expect(list?.searchParams.get("limit")).toBe("10");
+    expect(r.json.nextCursor).toBe("c2");
+    expect(r.json.total).toBe(40);
   });
 });
 
