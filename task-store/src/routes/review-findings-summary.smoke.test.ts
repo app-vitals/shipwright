@@ -91,7 +91,7 @@ describe("GET /review-findings/summary", () => {
     const { calls, service } = recording();
     const app = makeApp(service);
     const res = await app.request(
-      "/review-findings/summary?accountId=acct-1&groupBy=severity,category&groupBy=reviewer&bucket=week&repo=org/a",
+      "/review-findings/summary?accountId=acct-1&groupBy=severity,category&groupBy=reviewer&bucket=week&repo=org/a&from=2026-12-07T00:00:00.000Z&to=2026-12-14T00:00:00.000Z",
       { headers: admin },
     );
     expect(res.status).toBe(200);
@@ -111,6 +111,8 @@ describe("GET /review-findings/summary", () => {
       groupBy: ["severity", "category", "reviewer"],
       bucket: "week",
       repo: "org/a",
+      from: "2026-12-07T00:00:00.000Z",
+      to: "2026-12-14T00:00:00.000Z",
     });
     expect(calls[0]?.scope).toEqual({ accountId: "acct-1", repos: null });
   });
@@ -127,6 +129,7 @@ describe("GET /review-findings/summary", () => {
       "groupBy=severity&bucket=month",
       "repo=org/a",
       "groupBy=severity&from=garbage",
+      "groupBy=severity&to=garbage",
     ]) {
       const res = await app.request(`/review-findings/summary?${q}`, {
         headers: admin,

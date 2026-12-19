@@ -203,6 +203,17 @@ describeOrSkip("ReviewFindingSummaryService (integration)", () => {
       from: "2026-12-14T00:00:00.000Z",
     });
     expect(win.total).toBe(1);
+    // `to` is an exclusive upper bound: the finding exactly at NEXT_MON is out.
+    const until = await service.summary(OF_A, {
+      groupBy: ["severity"],
+      to: "2026-12-14T00:00:00.000Z",
+    });
+    expect(until.total).toBe(2);
+    const justAfter = await service.summary(OF_A, {
+      groupBy: ["severity"],
+      to: "2026-12-14T00:00:00.001Z",
+    });
+    expect(justAfter.total).toBe(3);
 
     // An agent scoped to REPO_2 sees only that repo, whatever repo it asks for.
     const agentScope = { accountId: ACCT_A, repos: [REPO_2] };
