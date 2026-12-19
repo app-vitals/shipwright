@@ -12,6 +12,7 @@ import { accountsListTool, whoamiTool } from "./identity-tools.ts";
 import { prGetTool } from "./pr-get.ts";
 import { prsListTool } from "./prs-list.ts";
 import { sessionGet, sessionsList } from "./sessions.ts";
+import { taskGet, tasksList } from "./tasks.ts";
 import type { ToolModule } from "./tool-module.ts";
 
 export {
@@ -29,6 +30,8 @@ export const registry: readonly ToolModule[] = [
   prGetTool,
   sessionsList as ToolModule,
   sessionGet as ToolModule,
+  tasksList as ToolModule,
+  taskGet as ToolModule,
 ];
 
 /** JSON Schema for a tool's input, as the client sees it. */
