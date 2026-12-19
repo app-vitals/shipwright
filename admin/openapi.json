@@ -5130,6 +5130,406 @@
           "steps"
         ]
       },
+      "AdherenceCompare": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "enum": [
+              "dev-task",
+              "review",
+              "patch"
+            ]
+          },
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "agent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "minRuns": {
+            "type": "integer"
+          },
+          "enoughData": {
+            "type": "boolean"
+          },
+          "current": {
+            "$ref": "#/components/schemas/AdherenceComparePeriod"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/AdherenceComparePeriod"
+          },
+          "change": {
+            "type": "object",
+            "properties": {
+              "rate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "runs": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rate",
+              "runs"
+            ]
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdherenceCompareStep"
+            }
+          },
+          "splits": {
+            "type": "object",
+            "properties": {
+              "byRepo": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AdherenceCompareSplitRow"
+                }
+              },
+              "byAgent": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AdherenceCompareSplitRow"
+                }
+              },
+              "byCommandVariant": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AdherenceCompareSplitRow"
+                }
+              },
+              "byPluginVersion": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AdherenceCompareSplitRow"
+                }
+              }
+            },
+            "required": [
+              "byRepo",
+              "byAgent",
+              "byCommandVariant",
+              "byPluginVersion"
+            ]
+          },
+          "truncated": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "command",
+          "accountId",
+          "repo",
+          "agent",
+          "minRuns",
+          "enoughData",
+          "current",
+          "baseline",
+          "change"
+        ]
+      },
+      "AdherenceComparePeriod": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "runs": {
+            "type": "integer"
+          },
+          "adherentRuns": {
+            "type": "integer"
+          },
+          "notJudgedRuns": {
+            "type": "integer"
+          },
+          "rate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "adherentRuns / runs; null when runs is 0."
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "runs",
+          "adherentRuns",
+          "notJudgedRuns",
+          "rate"
+        ]
+      },
+      "AdherenceCompareStep": {
+        "type": "object",
+        "properties": {
+          "stepNumber": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "proofKind": {
+            "type": "string",
+            "enum": [
+              "dispatch",
+              "apiCall",
+              "taskStoreState",
+              "selfReported",
+              "unmeasured"
+            ]
+          },
+          "current": {
+            "$ref": "#/components/schemas/AdherenceCompareStepPeriod"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/AdherenceCompareStepPeriod"
+          },
+          "shareChange": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "contribution": {
+            "type": "number",
+            "description": "Change in skipped count per run (current minus baseline); steps are ordered by it, largest first."
+          },
+          "reasons": {
+            "$ref": "#/components/schemas/AdherenceCompareReasons"
+          }
+        },
+        "required": [
+          "stepNumber",
+          "title",
+          "proofKind",
+          "current",
+          "baseline",
+          "shareChange",
+          "contribution"
+        ]
+      },
+      "AdherenceCompareStepPeriod": {
+        "type": "object",
+        "properties": {
+          "skipped": {
+            "type": "integer"
+          },
+          "share": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Skipped share of measured results: skipped / (followed + skipped); null when the step was never measured."
+          }
+        },
+        "required": [
+          "skipped",
+          "share"
+        ]
+      },
+      "AdherenceCompareReasons": {
+        "type": "object",
+        "properties": {
+          "bySource": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "reasons": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string"
+                      },
+                      "count": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "reason",
+                      "count"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "source",
+                "count",
+                "reasons"
+              ]
+            }
+          },
+          "noReason": {
+            "type": "integer"
+          },
+          "noReasonShare": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "examples": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "runId": {
+                  "type": "string"
+                },
+                "itemId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "repo": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "agentId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "startedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "reasonSource": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "runId",
+                "itemId",
+                "repo",
+                "agentId",
+                "startedAt",
+                "reason",
+                "reasonSource"
+              ]
+            }
+          }
+        },
+        "required": [
+          "bySource",
+          "noReason",
+          "noReasonShare",
+          "examples"
+        ],
+        "description": "Worsened steps only (contribution > 0)."
+      },
+      "AdherenceCompareSplitRow": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "current": {
+            "type": "object",
+            "properties": {
+              "runs": {
+                "type": "integer"
+              },
+              "adherentRuns": {
+                "type": "integer"
+              },
+              "rate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "runs",
+              "adherentRuns",
+              "rate"
+            ]
+          },
+          "baseline": {
+            "type": "object",
+            "properties": {
+              "runs": {
+                "type": "integer"
+              },
+              "adherentRuns": {
+                "type": "integer"
+              },
+              "rate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "runs",
+              "adherentRuns",
+              "rate"
+            ]
+          },
+          "rateChange": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "current",
+          "baseline",
+          "rateChange"
+        ]
+      },
       "GitHubInstallationsSnapshotWrapper": {
         "type": "object",
         "properties": {
@@ -12150,6 +12550,178 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AdherenceTrend"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden — the account is not one the caller may see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Adherence reporting not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/all/cron-runs/adherence-compare": {
+      "get": {
+        "summary": "Compare one command's adherence across two periods",
+        "description": "Compares one `command` (default dev-task) over the period [`from`, `to`) and a baseline period (`baselineFrom`/`baselineTo`; default the period of the same length just before `from`). Returns each period's `runs`, `adherentRuns`, `notJudgedRuns` and `rate`, and their `change`. When either period has fewer than `minRuns` runs (default 20), `enoughData` is false and only those counts are returned. Otherwise `steps` lists every required step with its skipped count and skipped share (of measured results) per period, ordered by `contribution` (change in skipped count per run, largest first); a worsened step (contribution > 0) carries its current-period reasons grouped by source with counts, the share with no reason, and up to ten example runs. `splits` gives the rate per period by repo, agent, command variant and plugin version, over runs where the value is recorded, largest drop first. Optional filters: `repo` and `agent`. Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. Not on the MCP allowlist.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "acct_123",
+              "description": "Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account."
+            },
+            "required": false,
+            "description": "Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account.",
+            "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "example": "2026-01-15T00:00:00.000Z",
+              "description": "Inclusive start of the period to compare (bounds run startedAt)."
+            },
+            "required": true,
+            "description": "Inclusive start of the period to compare (bounds run startedAt).",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "example": "2026-01-29T00:00:00.000Z",
+              "description": "Exclusive end of the period to compare; must be after `from`."
+            },
+            "required": true,
+            "description": "Exclusive end of the period to compare; must be after `from`.",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "example": "2026-01-01T00:00:00.000Z",
+              "description": "Inclusive start of the baseline period. Omitted = `from` minus the length of the period."
+            },
+            "required": false,
+            "description": "Inclusive start of the baseline period. Omitted = `from` minus the length of the period.",
+            "name": "baselineFrom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "example": "2026-01-15T00:00:00.000Z",
+              "description": "Exclusive end of the baseline period; must be after `baselineFrom`. Omitted = `from`."
+            },
+            "required": false,
+            "description": "Exclusive end of the baseline period; must be after `baselineFrom`. Omitted = `from`.",
+            "name": "baselineTo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "dev-task",
+                "patch",
+                "review"
+              ],
+              "example": "dev-task",
+              "description": "The command to compare. Omitted = dev-task."
+            },
+            "required": false,
+            "description": "The command to compare. Omitted = dev-task.",
+            "name": "command",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "org/repo",
+              "description": "Only runs of this repo (`org/repo`, from the run's task or PR). Runs whose repo is unknown are excluded when set."
+            },
+            "required": false,
+            "description": "Only runs of this repo (`org/repo`, from the run's task or PR). Runs whose repo is unknown are excluded when set.",
+            "name": "repo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "agent_123",
+              "description": "Only runs of this agent id."
+            },
+            "required": false,
+            "description": "Only runs of this agent id.",
+            "name": "agent",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "example": 20,
+              "description": "Runs each period needs before steps and splits are returned (default 20)."
+            },
+            "required": false,
+            "description": "Runs each period needs before steps and splits are returned (default 20).",
+            "name": "minRuns",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The two periods compared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdherenceCompare"
                 }
               }
             }
