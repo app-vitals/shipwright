@@ -826,6 +826,102 @@
         }
       }
     },
+    "/agents/all/cron-runs/summary": {
+      "get": {
+        "summary": "Get runs, cost, tokens and duration by command, agent and day",
+        "description": "Cron runs started in the window (`from` inclusive, `to` exclusive; skipped ticks are not runs), as `totals` and grouped `byCommand` (the dispatching phase cron's name, or the top-level cron's name when a run has no phase cron), `byAgent` and `byDay` (UTC day of start). Each group carries `runs`, `costUsd` and `tokens` (summed over the run's per-model breakdown) and `durationMs` (completedAt - startedAt; runs that never completed add none). Cron runs carry no repo, so there is no repo filter. `truncated: true` is set when the read hit its row cap. Authorisation matches the adherence summary: an account caller is held to their own account (another account is refused with 403); a platform admin may ask for any account, or every account by omitting `accountId`; the metrics service key (platform.read) is accepted and is trusted to pass the viewer's account. Not on the MCP allowlist.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "acct_123",
+              "description": "Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account."
+            },
+            "required": false,
+            "description": "Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account.",
+            "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "example": "2026-01-01T00:00:00.000Z",
+              "description": "Inclusive start of the window (bounds run startedAt)."
+            },
+            "required": false,
+            "description": "Inclusive start of the window (bounds run startedAt).",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "example": "2026-02-01T00:00:00.000Z",
+              "description": "Exclusive end of the window."
+            },
+            "required": false,
+            "description": "Exclusive end of the window.",
+            "name": "to",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Runs summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunsSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden — the account is not one the caller may see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Run summaries not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agents/{id}/dev-task-adherence": {
       "get": {
         "summary": "Get this agent's dev-task adherence report",
@@ -1701,6 +1797,253 @@
           "stepNumber",
           "title",
           "status"
+        ]
+      },
+      "RunsSummary": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "runs": {
+                "type": "integer"
+              },
+              "costUsd": {
+                "type": "number"
+              },
+              "tokens": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "integer"
+                  },
+                  "output": {
+                    "type": "integer"
+                  },
+                  "cacheRead": {
+                    "type": "integer"
+                  },
+                  "cacheCreation": {
+                    "type": "integer"
+                  },
+                  "total": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "input",
+                  "output",
+                  "cacheRead",
+                  "cacheCreation",
+                  "total"
+                ]
+              },
+              "durationMs": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "runs",
+              "costUsd",
+              "tokens",
+              "durationMs"
+            ]
+          },
+          "byCommand": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "type": "string"
+                },
+                "runs": {
+                  "type": "integer"
+                },
+                "costUsd": {
+                  "type": "number"
+                },
+                "tokens": {
+                  "type": "object",
+                  "properties": {
+                    "input": {
+                      "type": "integer"
+                    },
+                    "output": {
+                      "type": "integer"
+                    },
+                    "cacheRead": {
+                      "type": "integer"
+                    },
+                    "cacheCreation": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "input",
+                    "output",
+                    "cacheRead",
+                    "cacheCreation",
+                    "total"
+                  ]
+                },
+                "durationMs": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "runs",
+                "costUsd",
+                "tokens",
+                "durationMs"
+              ]
+            }
+          },
+          "byAgent": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "agentId": {
+                  "type": "string"
+                },
+                "runs": {
+                  "type": "integer"
+                },
+                "costUsd": {
+                  "type": "number"
+                },
+                "tokens": {
+                  "type": "object",
+                  "properties": {
+                    "input": {
+                      "type": "integer"
+                    },
+                    "output": {
+                      "type": "integer"
+                    },
+                    "cacheRead": {
+                      "type": "integer"
+                    },
+                    "cacheCreation": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "input",
+                    "output",
+                    "cacheRead",
+                    "cacheCreation",
+                    "total"
+                  ]
+                },
+                "durationMs": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "agentId",
+                "runs",
+                "costUsd",
+                "tokens",
+                "durationMs"
+              ]
+            }
+          },
+          "byDay": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string"
+                },
+                "runs": {
+                  "type": "integer"
+                },
+                "costUsd": {
+                  "type": "number"
+                },
+                "tokens": {
+                  "type": "object",
+                  "properties": {
+                    "input": {
+                      "type": "integer"
+                    },
+                    "output": {
+                      "type": "integer"
+                    },
+                    "cacheRead": {
+                      "type": "integer"
+                    },
+                    "cacheCreation": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "input",
+                    "output",
+                    "cacheRead",
+                    "cacheCreation",
+                    "total"
+                  ]
+                },
+                "durationMs": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "day",
+                "runs",
+                "costUsd",
+                "tokens",
+                "durationMs"
+              ]
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "accountId",
+          "totals",
+          "byCommand",
+          "byAgent",
+          "byDay"
         ]
       },
       "WorkQueueSnapshotWrapper": {

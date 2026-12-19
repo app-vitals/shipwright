@@ -458,6 +458,8 @@ function rf(n: number, extra: Record<string, unknown> = {}) {
     category: "security",
     confidence: 85,
     criteriaCoverage: "no_task",
+    threadId: "PRRT_1",
+    outcome: "fixed",
     createdAt: `2026-06-09T0${n}:00:00.000Z`,
     ...extra,
   };
@@ -471,6 +473,8 @@ function rfLegacy(n: number) {
   delete row.category;
   delete row.confidence;
   delete row.criteriaCoverage;
+  delete row.threadId;
+  delete row.outcome;
   return row;
 }
 
@@ -555,6 +559,8 @@ describe("TaskStoreProvider.exportRows quality/reviewers", () => {
     expect(by("category")).toBe("security");
     expect(by("confidence")).toBe(85);
     expect(by("criteria_coverage")).toBe("no_task");
+    expect(by("thread_id")).toBe("PRRT_1");
+    expect(by("outcome")).toBe("fixed");
     const orphan = rows.find((r) => r[8] === "Finding 8") as CsvCell[];
     expect(orphan[1]).toBeUndefined();
   });
@@ -567,7 +573,15 @@ describe("TaskStoreProvider.exportRows quality/reviewers", () => {
     const cols = QUALITY_EXPORT_COLUMNS["quality/reviewers"];
     const row = rows.find((r) => r[8] === "Finding 3") as CsvCell[];
     expect(row).toHaveLength(cols.length);
-    expect(row.slice(cols.indexOf("severity"))).toEqual([null, null, null, null, null]);
+    expect(row.slice(cols.indexOf("severity"))).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
   });
 
   test("the new columns follow title in the documented order", () => {
@@ -579,6 +593,8 @@ describe("TaskStoreProvider.exportRows quality/reviewers", () => {
       "confidence",
       "criteria_coverage",
       "plugin_version",
+      "thread_id",
+      "outcome",
     ]);
   });
 

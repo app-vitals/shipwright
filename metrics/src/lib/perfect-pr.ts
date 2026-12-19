@@ -44,7 +44,13 @@ export interface PerfectPrResult {
   blank: number;
   closedWithoutMerge: number;
   strict: { perfect: number; known: number; rate: number | null };
-  trend: { weeks: WeekBucket[]; releases: ReleaseMarker[] };
+  trend: {
+    /** "week" (Monday-anchored, the default) or "day". */
+    groupBy: "day" | "week";
+    /** Buckets, oldest first. Each `week` is the bucket's first day: a Monday for week, the day itself for day. */
+    weeks: WeekBucket[];
+    releases: ReleaseMarker[];
+  };
 }
 
 /** pass / (pass + miss); null when both are 0. */
@@ -71,11 +77,15 @@ export function qualityPrAnchor(
   return p.mergedAt ?? null;
 }
 
-/** Every week bucket from the week of `from` to the week of `to`, no gaps. */
+/**
+ * Every bucket from the bucket of `from` to the bucket of `to`, no gaps.
+ * `stepDays` is the bucket length: 7 for weeks (the default), 1 for days.
+ */
 export function weeksInRange(
   from: string,
   to: string,
   weekOf: (ts: string) => string,
+  stepDays = 7,
 ): string[] {
   const last = weekOf(to);
   const weeks: string[] = [];
@@ -83,7 +93,7 @@ export function weeksInRange(
   while (cursor <= last) {
     weeks.push(cursor);
     const d = new Date(`${cursor}T00:00:00.000Z`);
-    d.setUTCDate(d.getUTCDate() + 7);
+    d.setUTCDate(d.getUTCDate() + stepDays);
     cursor = d.toISOString().slice(0, 10);
   }
   return weeks;
@@ -104,8 +114,15 @@ function tally(rows: QualityPrRecord[], pick: (p: QualityPrRecord) => unknown) {
 
 export function aggregatePerfectPrs(
   prs: readonly QualityPrRecord[],
-  opts: { from: string; to: string; weekOf: (ts: string) => string },
+  opts: {
+    from: string;
+    to: string;
+    /** Start of the bucket (YYYY-MM-DD) a timestamp falls in. */
+    weekOf: (ts: string) => string;
+    groupBy?: "day" | "week";
+  },
 ): PerfectPrResult {
+  const groupBy = opts.groupBy ?? "week";
   const from = Date.parse(opts.from);
   const to = Date.parse(opts.to);
   const inRange: { pr: QualityPrRecord; anchor: string }[] = [];
@@ -119,7 +136,12 @@ export function aggregatePerfectPrs(
   }
 
   const weeks = new Map<string, WeekBucket>(
-    weeksInRange(opts.from, opts.to, opts.weekOf).map((week) => [
+    weeksInRange(
+      opts.from,
+      opts.to,
+      opts.weekOf,
+      groupBy === "day" ? 1 : 7,
+    ).map((week) => [
       week,
       {
         week,
@@ -190,6 +212,6 @@ export function aggregatePerfectPrs(
       known: strictKnown,
       rate: passRate(strictPerfect, strictKnown - strictPerfect),
     },
-    trend: { weeks: [...weeks.values()], releases: [] },
+    trend: { groupBy, weeks: [...weeks.values()], releases: [] },
   };
 }

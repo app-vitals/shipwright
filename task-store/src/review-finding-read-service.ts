@@ -15,6 +15,11 @@
 import { BadRequestError } from "./errors.ts";
 import type { PrismaClient, ReviewFinding } from "./index.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
+import {
+  deriveFindingOutcome,
+  type OutcomeLedgerEntry,
+  type ReviewFindingOutcome,
+} from "./review-finding-outcome.ts";
 
 export const DEFAULT_REVIEW_FINDING_LIMIT = 100;
 export const MAX_REVIEW_FINDING_LIMIT = 500;
@@ -38,7 +43,10 @@ export interface ReviewFindingListFilter {
  * A finding as the export returns it: no `originalText`, which can hold
  * private code and is read only by GET /prs/:id/review-passes.
  */
-export type ReviewFindingExport = Omit<ReviewFinding, "originalText">;
+export type ReviewFindingExport = Omit<ReviewFinding, "originalText"> & {
+  /** Derived on read from the patch ledger and PR state; never stored. */
+  outcome: ReviewFindingOutcome;
+};
 
 export interface ReviewFindingListResult {
   findings: ReviewFindingExport[];
@@ -110,14 +118,17 @@ export class ReviewFindingReadService implements ReviewFindingReadServiceLike {
     const hasMore = fetched.length > limit;
     // `omit` keeps the column out of the query; the destructure keeps it out of
     // the response whatever the query returned.
-    const findings: ReviewFindingExport[] = (
-      hasMore ? fetched.slice(0, limit) : fetched
-    ).map((row) => {
+    const page = (hasMore ? fetched.slice(0, limit) : fetched).map((row) => {
       const { originalText: _omitted, ...rest } = row as typeof row & {
         originalText?: unknown;
       };
       return rest;
     });
+    const outcomes = await this.outcomesFor(page);
+    const findings: ReviewFindingExport[] = page.map((row) => ({
+      ...row,
+      outcome: outcomes(row),
+    }));
     const last = findings[findings.length - 1];
     return {
       findings,
@@ -126,6 +137,60 @@ export class ReviewFindingReadService implements ReviewFindingReadServiceLike {
         hasMore && last
           ? encodeCursor({ createdAt: last.createdAt, id: last.id })
           : null,
+    };
+  }
+
+  /**
+   * Two queries for the whole page (PR states, patch ledger rows), then a pure
+   * per-finding derivation.
+   */
+  private async outcomesFor(
+    page: Omit<ReviewFinding, "originalText">[],
+  ): Promise<
+    (row: Omit<ReviewFinding, "originalText">) => ReviewFindingOutcome
+  > {
+    const prIds = [...new Set(page.map((f) => f.prRecordId))];
+    const [prs, ledger] =
+      prIds.length === 0
+        ? [[], []]
+        : await Promise.all([
+            this.prisma.pullRequest.findMany({
+              where: { id: { in: prIds } },
+              select: { id: true, state: true },
+            }),
+            this.prisma.prFinding.findMany({
+              where: {
+                prRecordId: { in: prIds },
+                source: "patch",
+                disposition: { in: ["resolved", "rejected"] },
+                ref: { startsWith: "thread:" },
+              },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+              select: {
+                prRecordId: true,
+                ref: true,
+                disposition: true,
+                at: true,
+              },
+            }),
+          ]);
+    const states = new Map(prs.map((p) => [p.id, p.state]));
+    return (row) => {
+      const prefix = row.threadId ? `thread:${row.threadId}@` : null;
+      const entries: OutcomeLedgerEntry[] = prefix
+        ? ledger
+            .filter(
+              (l) =>
+                l.prRecordId === row.prRecordId && l.ref.startsWith(prefix),
+            )
+            .map((l) => ({ disposition: l.disposition, at: l.at }))
+        : [];
+      return deriveFindingOutcome({
+        posted: row.posted,
+        threadId: row.threadId,
+        prState: states.get(row.prRecordId),
+        entries,
+      });
     };
   }
 }

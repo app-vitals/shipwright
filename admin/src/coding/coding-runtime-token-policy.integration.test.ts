@@ -133,6 +133,7 @@ describeOrSkip(
         ["GET", "/agents/all/cron-runs/adherence-trend"],
         ["GET", "/agents/all/cron-runs/adherence-skipped"],
         ["GET", "/agents/all/cron-runs/adherence-runs?itemId=T-1"],
+        ["GET", "/agents/all/cron-runs/summary"],
       ];
       for (const [method, path] of calls) {
         const res = await root.request(path, { method, headers });

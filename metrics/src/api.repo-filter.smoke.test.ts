@@ -62,6 +62,7 @@ function makeProvider(seen: Array<readonly string[] | undefined>) {
     readiness: async () => ({}) as never,
     readinessCatalogue: async () => ({}) as never,
     adherenceSummary: async () => ({}) as never,
+    runsSummary: async () => ({}) as never,
   };
   return provider;
 }
@@ -98,6 +99,7 @@ const NO_REPO_DIMENSION = [
   "/metrics/readiness",
   "/metrics/readiness/catalogue",
   "/metrics/quality/adherence",
+  "/metrics/runs/summary",
 ];
 
 const join = (path: string, qs: string) =>
