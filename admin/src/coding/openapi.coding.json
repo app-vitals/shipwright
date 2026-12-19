@@ -538,6 +538,294 @@
         }
       }
     },
+    "/agents/all/cron-runs/adherence-skipped": {
+      "get": {
+        "summary": "List the skipped required steps of recent runs, paged",
+        "description": "The rows the metrics skipped-steps CSV export serves, as JSON: one per skipped required step of a dev-task, review or patch run, plus one per unmeasured step that carries a stated reason (a run whose record was lost). Each row has `command`, `runId`, `startedAt`, `repo` and `prNumber` (null when unknown), `stepNumber`, `title`, `status` (`skipped` or `unmeasured`), `reason` and `reasonSource`. Rows are ordered by command (dev-task, review, patch) then run, oldest first, and come from the same row builder as the CSV. Filters: `from`/`to` (run startedAt), `command`, `repo` (the run's PR repo), `agent` (agent id) and `accountId`. Paged with `limit` (default 100, max 1000) and `offset`; the response carries `total` and `nextOffset` (null on the last page). Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. The CSV export's own access rule is unchanged. Not on the MCP allowlist.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "acct_123",
+              "description": "Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account."
+            },
+            "required": false,
+            "description": "Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account.",
+            "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "example": "2026-01-01T00:00:00.000Z",
+              "description": "Inclusive start of the window (bounds run startedAt)."
+            },
+            "required": false,
+            "description": "Inclusive start of the window (bounds run startedAt).",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "example": "2026-02-01T00:00:00.000Z",
+              "description": "Exclusive end of the window."
+            },
+            "required": false,
+            "description": "Exclusive end of the window.",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "dev-task",
+                "patch",
+                "review"
+              ],
+              "example": "dev-task",
+              "description": "One command only. Omitted = dev-task, review and patch."
+            },
+            "required": false,
+            "description": "One command only. Omitted = dev-task, review and patch.",
+            "name": "command",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "org/repo",
+              "description": "Only runs on a PR of this repo (`org/repo`)."
+            },
+            "required": false,
+            "description": "Only runs on a PR of this repo (`org/repo`).",
+            "name": "repo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "agent_123",
+              "description": "Only runs of this agent id."
+            },
+            "required": false,
+            "description": "Only runs of this agent id.",
+            "name": "agent",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "example": 100,
+              "description": "Page size (default 100, max 1000)."
+            },
+            "required": false,
+            "description": "Page size (default 100, max 1000).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "example": 0,
+              "description": "Rows to skip (default 0)."
+            },
+            "required": false,
+            "description": "Rows to skip (default 0).",
+            "name": "offset",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of skipped-step rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdherenceSkipped"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden — the account is not one the caller may see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Adherence reporting not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/all/cron-runs/adherence-runs": {
+      "get": {
+        "summary": "List every adherence run on one task or PR",
+        "description": "Every dev-task, review and patch run on one task or PR (`itemId`: a task id or PR record id), oldest first, each with its required steps: `status` (`ran`, `skipped` or `unmeasured`), `proofKind` (`selfReported` when the step is proven by the run's own statement) and, for a skipped step, the stored `reason` (`not recorded` when none) with its `reasonSource`. Rows carry `runId`, `command`, `startedAt`, `pr` when known and `state` (`counted`, `did nothing` or `exempt`); did-nothing and exempt runs carry the stored `reason`. This is the per-item lookup of GET /agents/all/cron-runs/dev-task-adherence (`itemId`), whose admin-only access rule is unchanged; this read returns just the runs, with no rates. Optional `command`, `from`/`to` and `accountId`. Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. Not on the MCP allowlist.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "acct_123",
+              "description": "Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account."
+            },
+            "required": false,
+            "description": "Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account.",
+            "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "example": "2026-01-01T00:00:00.000Z",
+              "description": "Inclusive start of the window (bounds run startedAt)."
+            },
+            "required": false,
+            "description": "Inclusive start of the window (bounds run startedAt).",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "example": "2026-02-01T00:00:00.000Z",
+              "description": "Exclusive end of the window."
+            },
+            "required": false,
+            "description": "Exclusive end of the window.",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "T-1.2",
+              "description": "Task id or PR record id."
+            },
+            "required": true,
+            "description": "Task id or PR record id.",
+            "name": "itemId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "dev-task",
+                "patch",
+                "review"
+              ],
+              "example": "patch",
+              "description": "One command only. Omitted = dev-task, review and patch."
+            },
+            "required": false,
+            "description": "One command only. Omitted = dev-task, review and patch.",
+            "name": "command",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every run on the item with each step's result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdherenceItemRuns"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden — the account is not one the caller may see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Adherence reporting not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agents/all/cron-runs/adherence-compare": {
       "get": {
         "summary": "Compare one command's adherence across two periods",
@@ -1369,6 +1657,318 @@
           "notJudgedRuns",
           "rate",
           "steps"
+        ]
+      },
+      "AdherenceSkipped": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "command": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "dev-task",
+              "review",
+              "patch",
+              null
+            ]
+          },
+          "repo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "agent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "type": "integer",
+            "description": "Rows matching the filters, before paging."
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "nextOffset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Offset of the next page; null on the last page."
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdherenceSkippedStepRow"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "accountId",
+          "command",
+          "repo",
+          "agent",
+          "total",
+          "limit",
+          "offset",
+          "nextOffset",
+          "rows"
+        ]
+      },
+      "AdherenceSkippedStepRow": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prNumber": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "stepNumber": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "skipped",
+              "unmeasured"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reasonSource": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "command",
+          "runId",
+          "startedAt",
+          "repo",
+          "prNumber",
+          "stepNumber",
+          "title",
+          "status",
+          "reason",
+          "reasonSource"
+        ]
+      },
+      "AdherenceItemRuns": {
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string"
+          },
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "command": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "dev-task",
+              "review",
+              "patch",
+              null
+            ]
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdherenceItemRun"
+            }
+          }
+        },
+        "required": [
+          "itemId",
+          "accountId",
+          "command",
+          "runs"
+        ]
+      },
+      "AdherenceItemRun": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string",
+            "enum": [
+              "dev-task",
+              "review",
+              "patch"
+            ]
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pr": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "repo": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "number": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "repo",
+              "number"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "counted",
+              "did nothing",
+              "exempt"
+            ]
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdherenceItemRunStep"
+            }
+          },
+          "reason": {
+            "type": "string"
+          },
+          "reasonSource": {
+            "type": "string"
+          },
+          "gateMatch": {
+            "type": "string",
+            "enum": [
+              "runId",
+              "time"
+            ]
+          },
+          "closingMessage": {
+            "type": "string"
+          },
+          "docsSkipReason": {
+            "type": "string"
+          },
+          "specComplianceResult": {},
+          "ciGateResult": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "runId",
+          "command",
+          "startedAt",
+          "pr",
+          "state",
+          "steps"
+        ]
+      },
+      "AdherenceItemRunStep": {
+        "type": "object",
+        "properties": {
+          "stepNumber": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ran",
+              "skipped",
+              "unmeasured"
+            ]
+          },
+          "proofKind": {
+            "type": "string",
+            "enum": [
+              "selfReported"
+            ],
+            "description": "`selfReported` when the step's proof is the run's own `[step-ran:<id>]` statement; absent for recorded proof."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "reasonSource": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "stepNumber",
+          "title",
+          "status"
         ]
       },
       "AdherenceCompare": {

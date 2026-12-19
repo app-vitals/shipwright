@@ -154,6 +154,10 @@ import {
   computeAbVerdict,
 } from "./ab-verdict.ts";
 import {
+  type SkippedStepRow,
+  skippedStepRows,
+} from "./adherence-skipped-rows.ts";
+import {
   didNothingReason,
   exemptRunReason,
   parseStatedReasons,
@@ -3846,4 +3850,116 @@ export async function adherenceCompare(
     accountId,
     agent,
   });
+}
+
+// ─── Skipped steps and per-item runs (readonly-mcp-server 6.3) ───────────────
+
+export const SKIPPED_STEPS_DEFAULT_LIMIT = 100;
+export const SKIPPED_STEPS_MAX_LIMIT = 1000;
+
+export interface AdherenceSkippedPage {
+  from: string | null;
+  to: string | null;
+  accountId: string | null;
+  command: AdherenceCommand | null;
+  repo: string | null;
+  agent: string | null;
+  /** Rows matching the filters, before paging. */
+  total: number;
+  limit: number;
+  offset: number;
+  /** Offset of the next page; null on the last page. */
+  nextOffset: number | null;
+  rows: SkippedStepRow[];
+}
+
+/**
+ * The rows the metrics skipped-steps CSV serves, as one page: each requested
+ * command (default all three) read as per-run rows, run through the same
+ * builder as the CSV (skippedStepRows), filtered by `repo` (the run's PR
+ * repo) and paged by `limit`/`offset`.
+ */
+export async function adherenceSkippedSteps(
+  service: Pick<DevTaskAdherenceService, "report">,
+  window: {
+    from?: string;
+    to?: string;
+    accountId?: string;
+    command?: AdherenceCommand;
+    repo?: string;
+    agent?: string;
+    limit?: number;
+    offset?: number;
+  },
+): Promise<AdherenceSkippedPage> {
+  const { from, to, accountId, command, repo, agent } = window;
+  const limit = Math.min(
+    Math.max(1, window.limit ?? SKIPPED_STEPS_DEFAULT_LIMIT),
+    SKIPPED_STEPS_MAX_LIMIT,
+  );
+  const offset = Math.max(0, window.offset ?? 0);
+  const all: SkippedStepRow[] = [];
+  for (const c of command ? [command] : SUMMARY_COMMANDS) {
+    const report = await service.report(from, to, agent, c, {
+      allItemRuns: true,
+      ...(accountId ? { accountId } : {}),
+    });
+    const rows = skippedStepRows(report.itemRuns ?? []);
+    all.push(...(repo ? rows.filter((r) => r.repo === repo) : rows));
+  }
+  const rows = all.slice(offset, offset + limit);
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    accountId: accountId ?? null,
+    command: command ?? null,
+    repo: repo ?? null,
+    agent: agent ?? null,
+    total: all.length,
+    limit,
+    offset,
+    nextOffset: offset + rows.length < all.length ? offset + rows.length : null,
+    rows,
+  };
+}
+
+export interface AdherenceItemRuns {
+  itemId: string;
+  accountId: string | null;
+  command: AdherenceCommand | null;
+  /** Every run on the item, oldest first, with each step's result. */
+  runs: ItemRunRow[];
+}
+
+/**
+ * Every run on one task or PR with each step's result, proof kind and
+ * reason: the detailed report's `itemId` lookup, without the report totals.
+ * `command` omitted reads dev-task, review and patch.
+ */
+export async function adherenceItemRuns(
+  service: Pick<DevTaskAdherenceService, "report">,
+  params: {
+    itemId: string;
+    from?: string;
+    to?: string;
+    accountId?: string;
+    command?: AdherenceCommand;
+  },
+): Promise<AdherenceItemRuns> {
+  const { itemId, from, to, accountId, command } = params;
+  const runs: ItemRunRow[] = [];
+  for (const c of command ? [command] : SUMMARY_COMMANDS) {
+    const report = await service.report(from, to, undefined, c, {
+      itemId,
+      ...(accountId ? { accountId } : {}),
+    });
+    runs.push(...(report.itemRuns ?? []));
+  }
+  runs.sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
+  return {
+    itemId,
+    accountId: accountId ?? null,
+    command: command ?? null,
+    runs,
+  };
 }

@@ -131,6 +131,8 @@ describeOrSkip(
         ["GET", "/agents/all/cron-runs/dev-task-adherence"],
         ["GET", "/agents/all/cron-runs/adherence-summary"],
         ["GET", "/agents/all/cron-runs/adherence-trend"],
+        ["GET", "/agents/all/cron-runs/adherence-skipped"],
+        ["GET", "/agents/all/cron-runs/adherence-runs?itemId=T-1"],
         ["GET", "/agents/all/cron-runs/adherence-compare"],
         ["GET", "/agents/all/cron-runs/summary"],
       ];
