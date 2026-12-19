@@ -1,0 +1,276 @@
+import { describe, expect, it } from "bun:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { Envelope } from "../envelope.ts";
+import { createMcpServer } from "../mcp-server.ts";
+import { fakeContext } from "../testing.ts";
+import { registry } from "./registry.ts";
+
+type Handler = (url: URL) => unknown;
+
+async function setup(handler: Handler) {
+  const urls: URL[] = [];
+  const fetchImpl = (async (input: string) => {
+    const url = new URL(input);
+    urls.push(url);
+    const body = handler(url);
+    if (body === 404) return new Response("{}", { status: 404 });
+    return new Response(JSON.stringify(body));
+  }) as unknown as typeof fetch;
+  const server = createMcpServer({
+    tools: registry,
+    context: fakeContext(fetchImpl),
+  });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "t", version: "0" });
+  await Promise.all([server.connect(a), client.connect(b)]);
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const r = (await client.callTool({ name, arguments: args })) as {
+      isError?: boolean;
+      content: { text: string }[];
+    };
+    return {
+      isError: !!r.isError,
+      text: r.content[0].text,
+      env: (r.isError ? null : JSON.parse(r.content[0].text)) as Envelope<
+        Record<string, unknown>[]
+      >,
+    };
+  };
+  const taskCalls = () => urls.filter((u) => u.pathname === "/tasks");
+  return { call, urls, taskCalls };
+}
+
+const task = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  title: `Task ${id}`,
+  status: "blocked",
+  session: "s1",
+  repo: "org/r",
+  hitl: false,
+  updatedAt: "2026-12-01T00:00:00.000Z",
+  secretInternal: "x",
+  ...extra,
+});
+
+describe("tasks_list", () => {
+  it("returns a session's blocked tasks and follows nextCursor across pages", async () => {
+    const { call, taskCalls } = await setup((url) => {
+      const cursor = url.searchParams.get("cursor");
+      if (!cursor) {
+        return { tasks: [task("a")], total: 2, nextCursor: "c2" };
+      }
+      return { tasks: [task("b")], total: 2, nextCursor: null };
+    });
+    const r = await call("tasks_list", { session: "s1", state: "blocked" });
+    expect(r.isError).toBe(false);
+    expect(r.env.data.map((t) => t.id)).toEqual(["a", "b"]);
+    expect(r.env.data[0].secretInternal).toBeUndefined();
+    expect(r.env.nextCursor).toBeNull();
+    const calls = taskCalls();
+    expect(calls).toHaveLength(2);
+    for (const c of calls) {
+      expect(c.searchParams.get("session")).toBe("s1");
+      expect(c.searchParams.get("state")).toBe("blocked");
+    }
+    expect(calls[1].searchParams.get("cursor")).toBe("c2");
+    expect(r.env.filters).toMatchObject({ session: "s1", state: "blocked" });
+  });
+
+  it("never forwards blockedReasonCode and returns only matches", async () => {
+    const { call, taskCalls } = await setup(() => ({
+      tasks: [
+        task("a", { blockedReasonCode: "main_red" }),
+        task("b", { blockedReasonCode: "needs_decision" }),
+        task("c", { blockedReasonCode: null }),
+      ],
+      total: 3,
+      nextCursor: null,
+    }));
+    const r = await call("tasks_list", { blockedReasonCode: "main_red" });
+    expect(r.env.data.map((t) => t.id)).toEqual(["a"]);
+    expect(r.env.total).toBeNull();
+    for (const c of taskCalls()) {
+      expect(c.searchParams.has("blockedReasonCode")).toBe(false);
+    }
+    expect(r.env.filters).toMatchObject({ blockedReasonCode: "main_red" });
+  });
+
+  it("caps matches at limit with a truncated note", async () => {
+    const { call } = await setup(() => ({
+      tasks: [1, 2, 3, 4].map((n) =>
+        task(`t${n}`, { blockedReasonCode: "main_red" }),
+      ),
+      total: 4,
+      nextCursor: null,
+    }));
+    const r = await call("tasks_list", {
+      blockedReasonCode: "main_red",
+      limit: 2,
+    });
+    expect(r.env.data.map((t) => t.id)).toEqual(["t1", "t2"]);
+    expect(r.env.truncated).toBe(true);
+    expect(r.env.notes.join(" ")).toContain("showing the first 2");
+  });
+
+  it("stops at the page cap and hands back a resumable cursor", async () => {
+    const { call, taskCalls } = await setup((url) => ({
+      tasks: [task("x", { blockedReasonCode: "other" })],
+      nextCursor: `p${taskCallsLen(url)}`,
+    }));
+    function taskCallsLen(url: URL) {
+      return url.searchParams.get("cursor") ?? "start";
+    }
+    const r = await call("tasks_list", { blockedReasonCode: "main_red" });
+    expect(taskCalls()).toHaveLength(10);
+    expect(r.env.data).toEqual([]);
+    expect(r.env.truncated).toBe(true);
+    expect(r.env.nextCursor).not.toBeNull();
+    expect(r.env.notes.join(" ")).toContain("Stopped after 10 pages");
+  });
+
+  it("applies status and updatedSince here for unpaged blocked results", async () => {
+    const { call, taskCalls } = await setup(() => ({
+      tasks: [
+        task("old", { updatedAt: "2026-01-01T00:00:00.000Z" }),
+        task("new", { updatedAt: "2026-12-10T00:00:00.000Z" }),
+      ],
+      nextCursor: null,
+    }));
+    const r = await call("tasks_list", {
+      state: "blocked",
+      status: "blocked",
+      updatedSince: "2026-12-01T00:00:00.000Z",
+    });
+    expect(r.env.data.map((t) => t.id)).toEqual(["new"]);
+    const q = taskCalls()[0].searchParams;
+    expect(q.has("status")).toBe(false);
+    expect(q.has("updatedSince")).toBe(false);
+  });
+
+  it("sends owner and notes an unavailable owner lookup", async () => {
+    const { call, taskCalls } = await setup(() => ({
+      tasks: [],
+      nextCursor: null,
+      ownerLookup: "unavailable",
+    }));
+    const r = await call("tasks_list", { owner: "a@b.co" });
+    expect(taskCalls()[0].searchParams.get("owner")).toBe("a@b.co");
+    expect(r.env.notes.join(" ")).toContain("could not resolve owner");
+    expect(r.env.notes.join(" ")).toContain("does not mean");
+  });
+
+  it("refuses owner me and sends repeated repo params", async () => {
+    const { call, taskCalls } = await setup(() => ({
+      tasks: [],
+      nextCursor: null,
+    }));
+    const me = await call("tasks_list", { owner: "me" });
+    expect(me.isError).toBe(true);
+    expect(taskCalls()).toHaveLength(0);
+    await call("tasks_list", { repo: ["o/a", "o/b"], hitl: true });
+    const q = taskCalls()[0].searchParams;
+    expect(q.getAll("repo")).toEqual(["o/a", "o/b"]);
+    expect(q.get("hitl")).toBe("true");
+  });
+
+  it("rejects a cursor with an unpaged state", async () => {
+    const { call } = await setup(() => ({ tasks: [], nextCursor: null }));
+    const r = await call("tasks_list", { state: "ready", cursor: "c" });
+    expect(r.isError).toBe(true);
+  });
+
+  it("resolves account names to accountId", async () => {
+    const { call, taskCalls } = await setup((url) =>
+      url.pathname === "/metrics/accounts"
+        ? { accounts: [{ id: "a1", name: "Acme" }] }
+        : { tasks: [], nextCursor: null },
+    );
+    const r = await call("tasks_list", { account: "acme" });
+    expect(taskCalls()[0].searchParams.get("accountId")).toBe("a1");
+    expect(r.env.filters.account).toEqual({ id: "a1", name: "Acme" });
+  });
+});
+
+describe("task_get", () => {
+  const fixture = (url: URL): unknown => {
+    const p = url.pathname;
+    if (p === "/tasks/t1") {
+      return task("t1", {
+        createdAt: "2026-11-01T00:00:00.000Z",
+        pr: 7,
+        dependencies: ["t0"],
+        blockedBy: [{ type: "dependency", id: "t0", status: "pending" }],
+      });
+    }
+    if (p === "/tasks/missing") return 404;
+    if (p === "/tasks/t1/events") {
+      return url.searchParams.get("cursor")
+        ? {
+            events: [{ at: "2026-11-03", field: "status", newValue: "blocked" }],
+            nextCursor: null,
+          }
+        : {
+            events: [
+              { at: "2026-11-01", field: "status", newValue: "pending" },
+              { at: "2026-11-02", field: "status", newValue: "in_progress" },
+            ],
+            nextCursor: "e2",
+          };
+    }
+    if (p === "/block-episodes") {
+      return {
+        episodes: [
+          { subjectKind: "task", subjectId: "t1", reasonCode: "late", startTime: "2026-11-03" },
+          { subjectKind: "task", subjectId: "other", reasonCode: "x", startTime: "2026-11-02" },
+          { subjectKind: "pull_request", subjectId: "t1", reasonCode: "y", startTime: "2026-11-02" },
+          { subjectKind: "task", subjectId: "t1", reasonCode: "early", startTime: "2026-11-01" },
+        ],
+        nextCursor: null,
+      };
+    }
+    if (p === "/prs") {
+      return { prs: [{ id: "p1", repo: "org/r", prNumber: 7, state: "open", extra: 1 }] };
+    }
+    return {};
+  };
+
+  it("returns the task, ordered events, episodes, blockers and PR", async () => {
+    const { call, urls } = await setup(fixture);
+    const r = await call("task_get", { id: "t1" });
+    expect(r.isError).toBe(false);
+    const d = r.env.data as unknown as {
+      task: Record<string, unknown>;
+      events: { at: string }[];
+      blockEpisodes: { reasonCode: string }[];
+      dependencies: string[];
+      blockers: unknown[];
+      pullRequest: Record<string, unknown>;
+    };
+    expect(d.task.id).toBe("t1");
+    expect(d.task.blockedBy).toBeUndefined();
+    expect(d.events.map((e) => e.at)).toEqual([
+      "2026-11-01",
+      "2026-11-02",
+      "2026-11-03",
+    ]);
+    expect(d.blockEpisodes.map((e) => e.reasonCode)).toEqual(["early", "late"]);
+    expect(d.dependencies).toEqual(["t0"]);
+    expect(d.blockers).toEqual([
+      { type: "dependency", id: "t0", status: "pending" },
+    ]);
+    expect(d.pullRequest.prNumber).toBe(7);
+    expect(d.pullRequest.extra).toBeUndefined();
+    const prs = urls.find((u) => u.pathname === "/prs");
+    expect(prs?.searchParams.get("prNumber")).toBe("7");
+    const eps = urls.find((u) => u.pathname === "/block-episodes");
+    expect(eps?.searchParams.get("repo")).toBe("org/r");
+  });
+
+  it("returns a clear error for an unknown task", async () => {
+    const { call } = await setup(fixture);
+    const r = await call("task_get", { id: "missing" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('No task with id "missing"');
+  });
+});
