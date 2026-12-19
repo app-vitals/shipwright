@@ -3,10 +3,8 @@
 Goal: run the Shipwright pipeline (the `shipwright` plugin) and the agent platform on OpenAI
 Codex as well as Claude Code, from one source of truth.
 
-This is a high-level roadmap. Each phase is its own plan session whose spec cites its phase
-here. A phase session does its own research and architecture design, and writes an ADR in
-`docs/adr/` only when a decision needs one. Plan sessions live beside this file's session as
-`planning/codex-port-p{n}-{name}/`; the session store ties a session to `planning/{session}/`.
+This is a high-level roadmap. Every phase is planned as a pass of this one session (`codex-port`), appended to `PLAN.md`, with its spec beside it (`PRODUCT-SPEC.md` is spec 1, then `SPEC-0002.md` and so on) and its tasks using the `codex-port-N.M` id stem, milestones continuing across passes. Each phase does its own research and architecture design, and writes an ADR in
+`docs/adr/` only when a decision needs one.
 
 Home repo: `app-vitals/shipwright`. Target repos: `app-vitals/shipwright`, `app-vitals/agent`.
 
@@ -50,21 +48,21 @@ not settled design.
 
 ## Phases
 
-| Phase | Session slug | Scope | Depends on |
+| Phase | Pass and spec | Scope | Depends on |
 |-------|--------------|-------|-----------|
-| P0 | `codex-port-p0-claude-health` | Fix the Claude-side plugin problems listed below. | none |
-| P1 | `codex-port-p1-portable-source` | Define the portable plugin source and templates, extract Claude-specific constructs, and generate the Claude package from it. Output must match today's package so existing content tests prove nothing was lost. | P0 |
-| P2 | `codex-port-p2-codex-package` | Add the Codex target: plugin manifest, marketplace, skills, subagent TOMLs, CI checks. | P1 |
-| P3 | `codex-port-p3-runtime-driver` | Runtime driver in `agent`: `codex exec` implementation, session resume, MCP config, sandbox and approval mapping. | P1 |
-| P4 | `codex-port-p4-plugin-lifecycle` | Marketplace add, upgrade and remove on Codex, the missing install CLI, read-back of installed version after update. | P2, P3 |
-| P5 | `codex-port-p5-dispatch-crons` | Map `/shipwright:*` cron prompts to Codex skill invocation, and handle `subagent_type` dispatch. | P2, P3 |
-| P6 | `codex-port-p6-dogfood-parity` | Run one pipeline phase end to end on Codex, publish a parity matrix. | P4, P5 |
+| P0 | Pass 1, spec 1 | Fix the Claude-side plugin problems listed below. | none |
+| P1 | Pass 2, SPEC-0002 | Define the portable plugin source and templates, extract Claude-specific constructs, and generate the Claude package from it. Output must match today's package so existing content tests prove nothing was lost. | P0 |
+| P2 | Pass 3, SPEC-0003 | Add the Codex target: plugin manifest, marketplace, skills, subagent TOMLs, CI checks. | P1 |
+| P3 | Pass 4, SPEC-0004 | Runtime driver in `agent`: `codex exec` implementation, session resume, MCP config, sandbox and approval mapping. | P1 |
+| P4 | Pass 5, SPEC-0005 | Marketplace add, upgrade and remove on Codex, the missing install CLI, read-back of installed version after update. | P2, P3 |
+| P5 | Pass 6, SPEC-0006 | Map `/shipwright:*` cron prompts to Codex skill invocation, and handle `subagent_type` dispatch. | P2, P3 |
+| P6 | Pass 7, SPEC-0007 | Run one pipeline phase end to end on Codex, publish a parity matrix. | P4, P5 |
 
-Phase research and design happen inside each phase's own plan session, not here.
+Phase research and design happen inside each phase's own pass, not here.
 
 ## P0 triage (Claude Code issues and plugin validity)
 
-Issues were triaged one by one. Items marked "P0 fix" are in the scope of the P0 session.
+Issues were triaged one by one. Items marked "P0 fix" are in the scope of the P0 pass.
 
 | Item | Decision |
 |------|----------|

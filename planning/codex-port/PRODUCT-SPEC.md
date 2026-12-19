@@ -1,6 +1,6 @@
 # Product Spec: Claude plugin health (roadmap phase P0)
 
-Roadmap: [`planning/codex-port/ROADMAP.md`](../codex-port/ROADMAP.md), phase P0 of the Codex port.
+Roadmap: [`ROADMAP.md`](./ROADMAP.md), phase P0 of the Codex port. This is spec 1 of session `codex-port`; later phases add `SPEC-0002.md` and so on.
 
 ## Problem
 
