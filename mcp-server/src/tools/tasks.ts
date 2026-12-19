@@ -370,7 +370,7 @@ export const taskGet = defineTool({
     );
     if (events.capped) {
       notes.push(
-        `Events stopped after ${MAX_PAGES} pages (${events.items.length} events); older ones follow in the task store.`,
+        `Events stopped after ${MAX_PAGES} pages (${events.items.length} events, oldest first); later ones follow in the task store.`,
       );
     }
 

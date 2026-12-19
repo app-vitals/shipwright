@@ -333,6 +333,30 @@ describe("task_get", () => {
     expect(eps?.searchParams.get("repo")).toBe("org/r");
   });
 
+  it("notes that later events are missing when the events cap is hit", async () => {
+    let page = 0;
+    const { call, urls } = await setup((url) =>
+      url.pathname === "/tasks/t1/events"
+        ? {
+            events: [{ at: `2026-11-${++page}`, field: "status" }],
+            nextCursor: `e${page}`,
+          }
+        : fixture(url),
+    );
+    const r = await call("task_get", { id: "t1" });
+    expect(r.isError).toBe(false);
+    const d = r.env.data as unknown as { events: { at: string }[] };
+    expect(d.events).toHaveLength(10);
+    expect(d.events[0].at).toBe("2026-11-1");
+    expect(
+      urls.filter((u) => u.pathname === "/tasks/t1/events"),
+    ).toHaveLength(10);
+    const notes = r.env.notes.join(" ");
+    expect(notes).toContain("Events stopped after 10 pages (10 events");
+    expect(notes).toContain("later ones follow in the task store");
+    expect(notes).not.toContain("older ones");
+  });
+
   it("returns a clear error for an unknown task", async () => {
     const { call } = await setup(fixture);
     const r = await call("task_get", { id: "missing" });
