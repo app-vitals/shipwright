@@ -12,6 +12,10 @@ import type {
   MetricsReader,
   TaskStoreReader,
 } from "../upstream/upstream-reader.ts";
+import { defineTool } from "./define-tool.ts";
+import { taskGet, tasksList } from "./tasks.ts";
+
+export { defineTool };
 
 /** What a handler may touch: GET-only readers and a clock. */
 export interface ToolContext {
@@ -35,15 +39,11 @@ export interface ToolModule<S extends z.ZodObject = z.ZodObject> {
   handler: (args: z.output<S>, ctx: ToolContext) => Promise<unknown>;
 }
 
-/** Identity helper that keeps the schema type inferred for the handler. */
-export function defineTool<S extends z.ZodObject>(
-  tool: ToolModule<S>,
-): ToolModule<S> {
-  return tool;
-}
-
 /** Registered tools. Tool modules are added here by later tasks. */
-export const registry: readonly ToolModule[] = [];
+export const registry: readonly ToolModule[] = [
+  tasksList as ToolModule,
+  taskGet as ToolModule,
+];
 
 /** JSON Schema for a tool's input, as the client sees it. */
 export function inputJsonSchema(tool: ToolModule): Record<string, unknown> {
