@@ -79,6 +79,11 @@ describe("mcp-server canary", () => {
     const tools = listed.body.result?.tools;
     expect(Array.isArray(tools)).toBe(true);
 
+    // A server with an empty tool registry is broken whatever the transport.
+    expect(tools?.length ?? 0).toBeGreaterThan(0);
+
+    // TODO: remove this fallback once the stateless server registers
+    // tasks_list; then the data check below must always run.
     if (!tools?.some((tool) => tool.name === "tasks_list")) {
       expect(init.result?.serverInfo?.name).toBe("shipwright");
       return;
