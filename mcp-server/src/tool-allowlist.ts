@@ -110,6 +110,11 @@ import type { GeneratedTool } from "./generated-tools.ts";
  * `review-findings_list`, is excluded: it is a quality record kept off the
  * public surface.
  *
+ * readonly-mcp-server-7.1 added `GET /review-findings/summary` (grouped
+ * counts of review findings). Its derived tool name,
+ * `review-findings_summary`, is excluded: it is a quality record kept off the
+ * public surface.
+ *
  * adherence-reasons-3.5 added `GET /gate-events` (a paged, account-scoped
  * list of PR gate events for the adherence summary). Its derived tool name,
  * `gate-events_list`, is excluded: it is a quality record kept off the public
@@ -191,6 +196,7 @@ export const EXCLUDED_TOOLS: readonly string[] = [
   "ci-results_summary",
   // review-findings: paged review-finding export list (metrics-quality-tab-6.3).
   "review-findings_list",
+  "review-findings_summary",
   // review-findings/advisory-siblings: paged advisory sibling finding list.
   "review-findings_advisory_siblings",
   // review-passes/sibling-usage: paged per-reviewer sibling usage list.
