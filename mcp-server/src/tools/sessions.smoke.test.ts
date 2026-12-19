@@ -105,54 +105,89 @@ async function setup(opts: Opts = {}) {
         Object.fromEntries(
           Object.entries(t).filter(([k]) => k === "id" || fields.includes(k)),
         );
-      const tasks: Record<string, unknown>[] = [
-          {
-            id: "t-blk",
-            title: "Blocked one",
-            status: "blocked",
-            assignee: null,
-            hitl: false,
-            blockedReason: "waiting on API",
-            blockedReasonCode: "needs_decision",
-            blockedAt: "2026-01-02T00:00:00.000Z",
-            blockedBy: ["t-dep"],
-            pr: null,
-            repo: "org/r",
-          },
-          {
-            id: "t-hitl",
-            title: "Human one",
-            status: "pending",
-            assignee: "me@x.io",
-            hitl: true,
-            blockedReason: "rotate key",
-            blockedReasonCode: "hitl",
-            blockedAt: "2026-01-03T00:00:00.000Z",
-            blockedBy: [],
-            pr: null,
-            repo: "org/r",
-          },
-          {
-            id: "t-pr",
-            title: "In review",
-            status: "pr_open",
-            hitl: false,
-            pr: 7,
-            repo: "org/r",
-            blockedBy: [],
-          },
-          {
-            id: "t-done",
-            title: "Done",
-            status: "merged",
-            pr: 6,
-            repo: "org/r",
-            blockedBy: [],
-          },
+      // Like the real store, filter on `session` and `accountId` when given;
+      // the off-scope rows below must never reach `session_get`'s output.
+      const session = url.searchParams.get("session");
+      const acct = url.searchParams.get("accountId");
+      const all: Record<string, unknown>[] = [
+        {
+          id: "t-blk",
+          session: "alpha",
+          accountId: "a1",
+          title: "Blocked one",
+          status: "blocked",
+          assignee: null,
+          hitl: false,
+          blockedReason: "waiting on API",
+          blockedReasonCode: "needs_decision",
+          blockedAt: "2026-01-02T00:00:00.000Z",
+          blockedBy: ["t-dep"],
+          pr: null,
+          repo: "org/r",
+        },
+        {
+          id: "t-hitl",
+          session: "alpha",
+          accountId: "a1",
+          title: "Human one",
+          status: "pending",
+          assignee: "me@x.io",
+          hitl: true,
+          blockedReason: "rotate key",
+          blockedReasonCode: "hitl",
+          blockedAt: "2026-01-03T00:00:00.000Z",
+          blockedBy: [],
+          pr: null,
+          repo: "org/r",
+        },
+        {
+          id: "t-pr",
+          session: "alpha",
+          accountId: "a1",
+          title: "In review",
+          status: "pr_open",
+          hitl: false,
+          pr: 7,
+          repo: "org/r",
+          blockedBy: [],
+        },
+        {
+          id: "t-done",
+          session: "alpha",
+          accountId: "a1",
+          title: "Done",
+          status: "merged",
+          pr: 6,
+          repo: "org/r",
+          blockedBy: [],
+        },
+        {
+          id: "t-other-session",
+          session: "beta",
+          accountId: "a1",
+          title: "Other session",
+          status: "in_progress",
+          repo: "org/r",
+          blockedBy: [],
+        },
+        {
+          id: "t-other-account",
+          session: "alpha",
+          accountId: "a2",
+          title: "Same slug, other account",
+          status: "approved",
+          repo: "org/r",
+          blockedBy: [],
+        },
       ];
+      const tasks = all.filter(
+        (t) =>
+          (!session || t.session === session) &&
+          (!acct || t.accountId === acct),
+      );
       return json({
         tasks: tasks.map(project),
-        total: 4,
+        total: tasks.length,
         nextCursor: null,
       });
     }
@@ -290,9 +325,15 @@ describe("sessions_list", () => {
 
 describe("session_get", () => {
   it("lists blocked and HITL tasks under waiting tasks with reason text and code", async () => {
-    const { call } = await setup();
+    const { call, requests } = await setup();
     const r = await call("session_get", { slug: "alpha" });
     expect(r.isError).toBe(false);
+    const taskReqs = requests.filter((u) => u.pathname === "/tasks");
+    expect(taskReqs.length).toBeGreaterThan(0);
+    for (const u of taskReqs) {
+      expect(u.searchParams.get("session")).toBe("alpha");
+      expect(u.searchParams.get("accountId")).toBe("a1");
+    }
     const d = r.json.data;
     expect(d.waitingTasks).toEqual([
       expect.objectContaining({
