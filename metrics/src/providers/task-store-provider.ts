@@ -20,7 +20,12 @@ import {
 } from "../../../admin/src/coding/adherence-skipped-rows.ts";
 import { resolveQueryRange } from "../formatters.ts";
 import {
+  type AdherenceCompare,
+  type AdherenceItemRuns,
+  type AdherenceReadFilters,
+  type AdherenceSkipped,
   type AdherenceSummary,
+  type AdherenceTrend,
   type AdminMetricsClient,
   AdminMetricsClientError,
   type CronRunTokenStats,
@@ -1305,6 +1310,100 @@ export class TaskStoreProvider implements MetricsProvider {
         scope: this.accountScope,
       }),
       () => this.admin.adherenceSummary({ ...win, ...this.scope() }),
+    );
+  }
+
+  /**
+   * The four admin adherence reads below pass the admin payload through for
+   * the account in scope. A missing client method is a 501 AdminMetricsClientError;
+   * failures propagate and are never cached.
+   */
+  async adherenceTrend(
+    range: QueryDateRange,
+    opts: AdherenceReadFilters & { bucket?: "day" | "week" },
+    account?: string | null,
+  ): Promise<AdherenceTrend> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.adherenceTrend(range, opts);
+    const read = this.admin.adherenceTrend?.bind(this.admin);
+    if (!read) throw new AdminMetricsClientError(501, "trend not available");
+    const params = { ...resolveQueryRange(range, this.clock), ...opts };
+    return this.cache.get(
+      readKey({ kind: "adherenceTrend", ...params, scope: this.accountScope }),
+      () => read({ ...params, ...this.scope() }),
+    );
+  }
+
+  async adherenceCompare(
+    range: QueryDateRange,
+    opts: AdherenceReadFilters & {
+      baseline?: QueryDateRange;
+      minRuns?: number;
+    },
+    account?: string | null,
+  ): Promise<AdherenceCompare> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.adherenceCompare(range, opts);
+    const read = this.admin.adherenceCompare?.bind(this.admin);
+    if (!read) throw new AdminMetricsClientError(501, "compare not available");
+    const { baseline, ...rest } = opts;
+    const base = baseline && resolveQueryRange(baseline, this.clock);
+    const params = {
+      ...resolveQueryRange(range, this.clock),
+      ...rest,
+      baselineFrom: base?.from,
+      baselineTo: base?.to,
+    };
+    return this.cache.get(
+      readKey({
+        kind: "adherenceCompare",
+        ...params,
+        scope: this.accountScope,
+      }),
+      () => read({ ...params, ...this.scope() }),
+    );
+  }
+
+  async adherenceSkipped(
+    range: QueryDateRange,
+    opts: AdherenceReadFilters & { limit?: number; offset?: number },
+    account?: string | null,
+  ): Promise<AdherenceSkipped> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.adherenceSkipped(range, opts);
+    const read = this.admin.adherenceSkippedSteps?.bind(this.admin);
+    if (!read) throw new AdminMetricsClientError(501, "skipped not available");
+    const params = { ...resolveQueryRange(range, this.clock), ...opts };
+    return this.cache.get(
+      readKey({
+        kind: "adherenceSkipped",
+        ...params,
+        scope: this.accountScope,
+      }),
+      () => read({ ...params, ...this.scope() }),
+    );
+  }
+
+  async adherenceItemRuns(
+    range: QueryDateRange | undefined,
+    opts: { itemId: string; command?: string },
+    account?: string | null,
+  ): Promise<AdherenceItemRuns> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.adherenceItemRuns(range, opts);
+    const read = this.admin.adherenceItemRuns?.bind(this.admin);
+    if (!read) throw new AdminMetricsClientError(501, "runs not available");
+    const params = {
+      ...(range ? resolveQueryRange(range, this.clock) : {}),
+      ...opts,
+    };
+    return this.cache.get(
+      readKey({
+        kind: "adherenceItemRuns",
+        ...params,
+        scope: this.accountScope,
+      }),
+      () => read({ ...params, ...this.scope() }),
     );
   }
 
