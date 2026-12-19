@@ -580,6 +580,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/all/cron-runs/adherence-compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare one command's adherence across two periods
+         * @description Compares one `command` (default dev-task) over the period [`from`, `to`) and a baseline period (`baselineFrom`/`baselineTo`; default the period of the same length just before `from`). Returns each period's `runs`, `adherentRuns`, `notJudgedRuns` and `rate`, and their `change`. When either period has fewer than `minRuns` runs (default 20), `enoughData` is false and only those counts are returned. Otherwise `steps` lists every required step with its skipped count and skipped share (of measured results) per period, ordered by `contribution` (change in skipped count per run, largest first); a worsened step (contribution > 0) carries its current-period reasons grouped by source with counts, the share with no reason, and up to ten example runs. `splits` gives the rate per period by repo, agent, command variant and plugin version, over runs where the value is recorded, largest drop first. Optional filters: `repo` and `agent`. Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. Not on the MCP allowlist.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account. */
+                    accountId?: string;
+                    /** @description Inclusive start of the period to compare (bounds run startedAt). */
+                    from: string;
+                    /** @description Exclusive end of the period to compare; must be after `from`. */
+                    to: string;
+                    /** @description Inclusive start of the baseline period. Omitted = `from` minus the length of the period. */
+                    baselineFrom?: string;
+                    /** @description Exclusive end of the baseline period; must be after `baselineFrom`. Omitted = `from`. */
+                    baselineTo?: string;
+                    /** @description The command to compare. Omitted = dev-task. */
+                    command?: "dev-task" | "patch" | "review";
+                    /** @description Only runs of this repo (`org/repo`, from the run's task or PR). Runs whose repo is unknown are excluded when set. */
+                    repo?: string;
+                    /** @description Only runs of this agent id. */
+                    agent?: string;
+                    /** @description Runs each period needs before steps and splits are returned (default 20). */
+                    minRuns?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The two periods compared */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdherenceCompare"];
+                    };
+                };
+                /** @description Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Forbidden — the account is not one the caller may see */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Adherence reporting not configured */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/all/cron-runs/summary": {
         parameters: {
             query?: never;
@@ -1006,6 +1100,92 @@ export interface components {
             proofKind?: "selfReported";
             reason?: string;
             reasonSource?: string;
+        };
+        AdherenceCompare: {
+            /** @enum {string} */
+            command: "dev-task" | "review" | "patch";
+            accountId: string | null;
+            repo: string | null;
+            agent: string | null;
+            minRuns: number;
+            enoughData: boolean;
+            current: components["schemas"]["AdherenceComparePeriod"];
+            baseline: components["schemas"]["AdherenceComparePeriod"];
+            change: {
+                rate: number | null;
+                runs: number;
+            };
+            steps?: components["schemas"]["AdherenceCompareStep"][];
+            splits?: {
+                byRepo: components["schemas"]["AdherenceCompareSplitRow"][];
+                byAgent: components["schemas"]["AdherenceCompareSplitRow"][];
+                byCommandVariant: components["schemas"]["AdherenceCompareSplitRow"][];
+                byPluginVersion: components["schemas"]["AdherenceCompareSplitRow"][];
+            };
+            /** @enum {boolean} */
+            truncated?: true;
+        };
+        AdherenceComparePeriod: {
+            from: string;
+            to: string;
+            runs: number;
+            adherentRuns: number;
+            notJudgedRuns: number;
+            /** @description adherentRuns / runs; null when runs is 0. */
+            rate: number | null;
+        };
+        AdherenceCompareStep: {
+            stepNumber: string;
+            title: string;
+            /** @enum {string} */
+            proofKind: "dispatch" | "apiCall" | "taskStoreState" | "selfReported" | "unmeasured";
+            current: components["schemas"]["AdherenceCompareStepPeriod"];
+            baseline: components["schemas"]["AdherenceCompareStepPeriod"];
+            shareChange: number | null;
+            /** @description Change in skipped count per run (current minus baseline); steps are ordered by it, largest first. */
+            contribution: number;
+            reasons?: components["schemas"]["AdherenceCompareReasons"];
+        };
+        AdherenceCompareStepPeriod: {
+            skipped: number;
+            /** @description Skipped share of measured results: skipped / (followed + skipped); null when the step was never measured. */
+            share: number | null;
+        };
+        /** @description Worsened steps only (contribution > 0). */
+        AdherenceCompareReasons: {
+            bySource: {
+                source: string;
+                count: number;
+                reasons: {
+                    reason: string;
+                    count: number;
+                }[];
+            }[];
+            noReason: number;
+            noReasonShare: number | null;
+            examples: {
+                runId: string;
+                itemId: string | null;
+                repo: string | null;
+                agentId: string | null;
+                startedAt: string | null;
+                reason: string | null;
+                reasonSource: string | null;
+            }[];
+        };
+        AdherenceCompareSplitRow: {
+            key: string;
+            current: {
+                runs: number;
+                adherentRuns: number;
+                rate: number | null;
+            };
+            baseline: {
+                runs: number;
+                adherentRuns: number;
+                rate: number | null;
+            };
+            rateChange: number | null;
         };
         RunsSummary: {
             from: string | null;

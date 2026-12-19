@@ -389,7 +389,9 @@ describeOrSkip(
             counts: r.counts,
             runs: r.runs.map((x) => ({
               runId: x.runId,
-              steps: x.steps,
+              // Bulk reads also keep the reason text (for the period
+              // comparison); the scoring is what must match.
+              steps: x.steps.map(({ reason: _reason, ...s }) => s),
               adherent: x.adherent,
               missingSteps: x.missingSteps,
             })),
