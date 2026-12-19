@@ -12,12 +12,15 @@ import type {
   MetricsReader,
   TaskStoreReader,
 } from "../upstream/upstream-reader.ts";
+import type { Identity } from "./identity.ts";
 
 /** What a handler may touch: GET-only readers and a clock. */
 export interface ToolContext {
   taskStore: TaskStoreReader;
   metrics: MetricsReader;
   now: () => Date;
+  /** Caller identity; absent for stdio and direct calls. */
+  identity?: Identity;
 }
 
 export interface ToolModule<S extends z.ZodObject = z.ZodObject> {

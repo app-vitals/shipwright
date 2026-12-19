@@ -1,13 +1,20 @@
 import { Hono } from "hono";
-import { createBearerAuthMiddleware } from "./auth.ts";
+import { createMcpAuthMiddleware } from "./auth.ts";
 import { mountMcpHttpTransport } from "./http-transport.ts";
 import type { CreateMcpServerOptions } from "./mcp-server.ts";
 import { createMcpServer } from "./mcp-server.ts";
+import {
+  mountOAuthMetadata,
+  resourceMetadataUrl,
+  resourceUrl,
+} from "./oauth/metadata.ts";
 import { registry } from "./tools/registry.ts";
 
 export interface CreateAppOptions extends CreateMcpServerOptions {
-  /** Inbound bearer token required on every request past /health. */
-  token: string;
+  /** Static service token accepted as a bearer credential (service identity). */
+  token?: string;
+  /** OAuth on: public origin and derived signing key (see auth-config.ts). */
+  oauth?: { publicUrl: string; signingKey: Buffer };
 }
 
 /**
@@ -19,7 +26,7 @@ export interface CreateAppOptions extends CreateMcpServerOptions {
  * it's unset.
  */
 export function createApp(options: CreateAppOptions): Hono {
-  const { token, ...serverOptions } = options;
+  const { token, oauth, ...serverOptions } = options;
   const app = new Hono();
 
   // /health stays unauthenticated (before the auth middleware, registration
@@ -33,7 +40,21 @@ export function createApp(options: CreateAppOptions): Hono {
   // mcp-server on the network would let anyone who finds the URL proxy
   // authenticated reads of the upstream services via the tool handlers,
   // which attach the upstream bearer tokens on the way out.
-  app.use("*", createBearerAuthMiddleware(token));
+  // The OAuth discovery documents stay unauthenticated: clients fetch them
+  // before they hold any token.
+  if (oauth) mountOAuthMetadata(app, oauth.publicUrl);
+
+  app.use(
+    "*",
+    createMcpAuthMiddleware({
+      serviceToken: token,
+      oauth: oauth && {
+        signingKey: oauth.signingKey,
+        audience: resourceUrl(oauth.publicUrl),
+        resourceMetadataUrl: resourceMetadataUrl(oauth.publicUrl),
+      },
+    }),
+  );
 
   // The MCP protocol over Streamable HTTP — POST/GET/DELETE on /mcp, per the
   // MCP spec. Remote clients (e.g. Claude Desktop custom connectors) use this.
