@@ -5714,7 +5714,7 @@
           "Review Findings"
         ],
         "summary": "Grouped counts of review findings",
-        "description": "Returns `{ groupBy, bucket, groups, total }`: counts of review findings grouped by any of `severity`, `category`, `reviewer`, `outcome`, `repo` (`groupBy`, comma-separated or repeated) and optionally by `createdAt` `bucket` (`day` or `week`; a week is an ISO week in UTC and is reported as its Monday, `YYYY-MM-DD`). Each group is `{ key, bucket?, count }`. A null `severity` or `category` is the group `not recorded`. `reviewer`: a finding that names several reviewers counts once under each; an empty reviewer list is `not recorded`. `outcome` is derived from the recorded fields, first match wins: `posted` (posted), `dropped` (dropped by the verifier), `verified, not posted` (verified but cut by the confidence floor or cap), `unverified` (the verifier did not run or failed). `total` counts distinct matching findings. Filters: `repo` and a `createdAt` window (`from` inclusive, `to` exclusive, ISO timestamps). An unknown `groupBy` or `bucket`, a bad timestamp, or neither `groupBy` nor `bucket` is a 400. Agent tokens only see their own account's findings, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.",
+        "description": "Returns `{ groupBy, bucket, groups, total }`: counts of review findings grouped by any of `severity`, `category`, `reviewer`, `verification`, `repo` (`groupBy`, comma-separated or repeated) and optionally by `createdAt` `bucket` (`day` or `week`; a week is an ISO week in UTC and is reported as its Monday, `YYYY-MM-DD`). Each group is `{ key, bucket?, count }`. A null `severity` or `category` is the group `not recorded`. `reviewer`: a finding that names several reviewers counts once under each; an empty reviewer list is `not recorded`. `verification` is derived from the recorded `posted` and `verification` fields (it is not the list route's `outcome`), first match wins: `posted` (posted), `dropped` (dropped by the verifier), `verified, not posted` (verified but cut by the confidence floor or cap), `unverified` (the verifier did not run or failed). `total` counts distinct matching findings. Filters: `repo` and a `createdAt` window (`from` inclusive, `to` exclusive, ISO timestamps). An unknown `groupBy` or `bucket`, a bad timestamp, or neither `groupBy` nor `bucket` is a 400. Agent tokens only see their own account's findings, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.",
         "parameters": [
           {
             "schema": {
@@ -5730,10 +5730,10 @@
                 }
               ],
               "example": "severity,category",
-              "description": "Dimensions to group by, comma-separated or repeated: `severity`, `category`, `reviewer`, `outcome`, `repo`. Unknown names are a 400. At least one of `groupBy` and `bucket` is required."
+              "description": "Dimensions to group by, comma-separated or repeated: `severity`, `category`, `reviewer`, `verification`, `repo`. Unknown names are a 400. At least one of `groupBy` and `bucket` is required."
             },
             "required": false,
-            "description": "Dimensions to group by, comma-separated or repeated: `severity`, `category`, `reviewer`, `outcome`, `repo`. Unknown names are a 400. At least one of `groupBy` and `bucket` is required.",
+            "description": "Dimensions to group by, comma-separated or repeated: `severity`, `category`, `reviewer`, `verification`, `repo`. Unknown names are a 400. At least one of `groupBy` and `bucket` is required.",
             "name": "groupBy",
             "in": "query"
           },

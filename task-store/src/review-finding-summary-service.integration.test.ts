@@ -3,7 +3,7 @@
  *
  * Grouped review-finding counts against a real Postgres DB: severity and
  * category per ISO week, null severity as `not recorded`, one count per
- * reviewer, the outcome mapping, and account / repo scoping.
+ * reviewer, the verification mapping, and account / repo scoping.
  *
  * Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST to be set; skips otherwise.
  */
@@ -172,7 +172,7 @@ describeOrSkip("ReviewFindingSummaryService (integration)", () => {
     ]);
   });
 
-  it("derives outcome from posted and verification", async () => {
+  it("derives the verification dimension from posted and verification", async () => {
     await finding(ACCT_A, REPO_1, WED, { posted: true });
     await finding(ACCT_A, REPO_1, WED, {
       posted: false,
@@ -186,8 +186,8 @@ describeOrSkip("ReviewFindingSummaryService (integration)", () => {
       posted: false,
       verification: "unverified",
     });
-    const res = await service.summary(OF_A, { groupBy: ["outcome"] });
-    expect(res.groups.map((g) => [g.key.outcome, g.count])).toEqual([
+    const res = await service.summary(OF_A, { groupBy: ["verification"] });
+    expect(res.groups.map((g) => [g.key.verification, g.count])).toEqual([
       ["dropped", 1],
       ["posted", 1],
       ["unverified", 1],

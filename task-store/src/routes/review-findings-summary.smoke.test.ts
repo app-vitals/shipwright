@@ -126,6 +126,8 @@ describe("GET /review-findings/summary", () => {
     for (const q of [
       "groupBy=nope",
       "groupBy=severity,nope",
+      // The list route's `outcome` is not a summary dimension (see `verification`).
+      "groupBy=outcome",
       "groupBy=severity&bucket=month",
       "repo=org/a",
       "groupBy=severity&from=garbage",
@@ -136,6 +138,17 @@ describe("GET /review-findings/summary", () => {
       });
       expect(res.status).toBe(400);
     }
+  });
+
+  it("accepts the verification dimension", async () => {
+    const { calls, service } = recording();
+    const app = makeApp(service);
+    const res = await app.request(
+      "/review-findings/summary?groupBy=verification",
+      { headers: admin },
+    );
+    expect(res.status).toBe(200);
+    expect(calls[0]?.filter.groupBy).toEqual(["verification"]);
   });
 
   it("pins agent tokens to their own account and repos", async () => {

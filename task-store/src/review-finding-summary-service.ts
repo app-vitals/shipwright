@@ -1,21 +1,22 @@
 /**
  * task-store/src/review-finding-summary-service.ts
  * ReviewFindingSummaryService: grouped counts of ReviewFinding rows (the
- * quality dashboard's severity / category / reviewer / outcome views) in one
+ * quality dashboard's severity / category / reviewer / verification views) in one
  * SQL aggregation, so the metrics service never pages the whole export.
  *
- * Dimensions (`groupBy`): severity, category, reviewer, outcome, repo; plus an
+ * Dimensions (`groupBy`): severity, category, reviewer, verification, repo; plus an
  * optional time bucket (`day` | `week`) on createdAt, in UTC. A week starts on
  * Monday (ISO week); a bucket is reported as its start date, `YYYY-MM-DD`.
  *
  * - A null `severity` or `category` is the group `not recorded`.
  * - `reviewer`: `reviewers` is an array, so a finding naming several reviewers
  *   counts once under each of them; an empty array is `not recorded`.
- * - `outcome` is derived from the recorded `posted` and `verification`
+ * - `verification` is derived from the recorded `posted` and `verification`
  *   fields, first match wins: `posted` (posted = true), `dropped` (the
  *   verifier dropped it), `verified, not posted` (verified but cut by the
  *   confidence floor or cap), `unverified` (the verifier did not run or
- *   failed). It is never null.
+ *   failed). It is never null. It is not the `outcome` that `GET
+ *   /review-findings` derives (fixed / rejected / open at merge / ...).
  * - `total` counts distinct matching findings, so it does not double-count
  *   when `reviewer` is a dimension (group counts then sum to more than it).
  *
@@ -34,7 +35,7 @@ export const SUMMARY_DIMENSIONS = [
   "severity",
   "category",
   "reviewer",
-  "outcome",
+  "verification",
   "repo",
 ] as const;
 export type SummaryDimension = (typeof SUMMARY_DIMENSIONS)[number];
@@ -124,7 +125,7 @@ const DIMENSION_SQL: Record<SummaryDimension, Prisma.Sql> = {
   category: Prisma.sql`COALESCE(f."category", ${nr})`,
   reviewer: Prisma.sql`COALESCE(rv.reviewer, ${nr})`,
   repo: Prisma.sql`f."repo"`,
-  outcome: Prisma.sql`CASE
+  verification: Prisma.sql`CASE
     WHEN f."posted" THEN 'posted'
     WHEN f."verification" = 'dropped' THEN 'dropped'
     WHEN f."verification" = 'verified' THEN 'verified, not posted'

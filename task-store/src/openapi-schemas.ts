@@ -4578,7 +4578,7 @@ export const ReviewFindingSummaryQuerySchema = z
       .openapi({
         example: "severity,category",
         description:
-          "Dimensions to group by, comma-separated or repeated: `severity`, `category`, `reviewer`, `outcome`, `repo`. Unknown names are a 400. At least one of `groupBy` and `bucket` is required.",
+          "Dimensions to group by, comma-separated or repeated: `severity`, `category`, `reviewer`, `verification`, `repo`. Unknown names are a 400. At least one of `groupBy` and `bucket` is required.",
       }),
     bucket: z.enum(["day", "week"]).optional().openapi({
       example: "week",
