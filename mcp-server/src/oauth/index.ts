@@ -175,7 +175,13 @@ export function signClientId(
   redirectUris: string[],
   opts: TtlOptions = {},
 ): string {
-  return sign(key, "client", { uris: redirectUris }, CLIENT_ID_TTL_SECONDS, opts);
+  return sign(
+    key,
+    "client",
+    { uris: redirectUris },
+    CLIENT_ID_TTL_SECONDS,
+    opts,
+  );
 }
 
 export function verifyClientId(
