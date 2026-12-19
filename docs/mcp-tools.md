@@ -42,6 +42,21 @@ List the metrics Shipwright can report, with what each means, its unit, the filt
 - **Row fields:** `id`, `title`, `meaning`, `unit`, `filters`, `buckets`, `graphed`, `dependencies`
 - **Example question:** Which metrics can you tell me about pull requests?
 
+## `perfect_pr`
+
+The Perfect PR rate: the share of Shipwright PRs that were perfect, each part's pass rate (commits, ci, review), the weekly or daily trend, a split by repo and by account, and the period's missed PRs with the part each missed. Reads the same routes as metric_get (metric `perfect-pr`). The entry-point split is left out, with a note, because it is not recorded. Use it for 'how is our Perfect PR rate and which PRs missed?'.
+
+- **Inputs:** 
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+  - `repo` (array, optional): One or more repositories as org/repo.
+  - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
+  - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
+  - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
+  - `groupBy` (string, optional, one of `day`, `week`): Trend bucket: `week` (default) or `day`.
+  - `limit` (integer, optional, default `25`): Page size (default 25, at most 100).
+- **Row fields:** `repo`, `prNumber`, `title`, `missedParts`, `mergedAt`
+- **Example question:** What is our Perfect PR rate this month and which PRs missed?
+
 ## `prs_list`
 
 List pull requests tracked by Shipwright, newest first. Filter by account, repo, session, state, reviewState, blocked, origin, verdict (perfect or missed) and updatedSince. Each row carries the verdict outcome and which parts were missed (commits, ci, review). Use it to find missed or blocked PRs; use pr_get for one PR in depth.
