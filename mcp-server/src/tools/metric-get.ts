@@ -56,6 +56,13 @@ function levenshtein(a: string, b: string): number {
   return dp[a.length][b.length];
 }
 
+/** The day after a YYYY-MM-DD date. */
+function nextDay(date: string): string {
+  const d = new Date(`${date}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
 function unknownMetric(id: string): ToolInputError {
   const lower = id.toLowerCase();
   const close = catalog
@@ -146,6 +153,14 @@ export const metricGetTool = defineTool({
     if (args.groupBy !== undefined && !groups.groupBy) bad.push("groupBy");
     if (bad.length) throw unsupported(entry, bad);
 
+    // Task-store routes read a single `repo` (the first value only), so extra
+    // repos would be dropped silently while `filters` still echoed them.
+    if (entry.upstream === "task-store" && args.repo && args.repo.length > 1) {
+      throw new ToolInputError(
+        `Metric "${entry.id}" accepts one repo at a time; got ${args.repo.length}. Call metric_get once per repo.`,
+      );
+    }
+
     if (args.groupBy !== undefined) {
       const { options } = groups.groupBy;
       if (!options.includes(args.groupBy)) {
@@ -169,19 +184,24 @@ export const metricGetTool = defineTool({
     let period: ReturnType<typeof resolvePeriod> | undefined;
     if (timeSupported) {
       period = resolvePeriod(args, ctx.now());
+      // Task-store routes treat `to`/`until` as exclusive, so send the day
+      // after the inclusive last day; metrics routes take it inclusive.
+      const end =
+        entry.upstream === "task-store" ? nextDay(period.to) : period.to;
       if (f.has("preset") || f.has("from")) {
         const pq = periodQuery(period);
         if ("preset" in pq && !f.has("preset")) {
           query.from = period.from;
-          query.to = period.to;
+          query.to = end;
         } else if ("from" in pq && !f.has("from")) {
           throw unsupported(entry, ["from", "to"]);
         } else {
           Object.assign(query, pq);
+          if ("from" in pq) query.to = end;
         }
       } else {
         query.since = period.from;
-        if (f.has("until")) query.until = period.to;
+        if (f.has("until")) query.until = end;
       }
     }
 

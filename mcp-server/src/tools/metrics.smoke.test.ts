@@ -80,6 +80,18 @@ describe("metrics_catalog", () => {
     );
     expect(none.data).toEqual([]);
   });
+
+  it("matches a word found only in the title or only in the meaning", async () => {
+    const { call } = await setup();
+    const ids = async (search: string) =>
+      JSON.parse((await call("metrics_catalog", { search })).text).data.map(
+        (e: { id: string }) => e.id,
+      );
+    // "Agent readiness" is a title; neither readiness id contains "agent".
+    expect(await ids("agent readiness")).toContain("readiness");
+    // "ISO week" appears only in review-findings' meaning.
+    expect(await ids("iso week")).toEqual(["review-findings"]);
+  });
 });
 
 describe("metric_get", () => {
@@ -119,7 +131,7 @@ describe("metric_get", () => {
     });
     expect(r.isError).toBe(true);
     expect(r.text).toContain("does not support the compare");
-    expect(r.text).toContain("Filters it supports:");
+    expect(r.text).toContain("Filters it supports: account.");
     expect(requests).toEqual([]);
   });
 
@@ -163,7 +175,99 @@ describe("metric_get", () => {
       requests.find((u) => u.includes("/review-passes/summary")) ?? "";
     expect(url).toContain("task-store.test");
     expect(url).toContain("since=2025-12-25");
-    expect(url).toContain("until=2025-12-31");
+    // `until` is exclusive in the task store: the day after today.
+    expect(url).toContain("until=2026-01-01");
+    expect(JSON.parse(r.text).filters).toMatchObject({
+      from: "2025-12-25",
+      to: "2025-12-31",
+    });
+  });
+
+  it("defaults a task-store route to today with an exclusive end", async () => {
+    const { call, requests } = await setup();
+    const r = await call("metric_get", { metric: "review-pass-summary" });
+    expect(r.isError).toBe(false);
+    const url =
+      requests.find((u) => u.includes("/review-passes/summary")) ?? "";
+    expect(url).toContain("since=2025-12-31");
+    expect(url).toContain("until=2026-01-01");
+    expect(JSON.parse(r.text).filters).toMatchObject({
+      period: "today",
+      from: "2025-12-31",
+      to: "2025-12-31",
+    });
+  });
+
+  it("maps a custom from/to onto since/until with an exclusive end", async () => {
+    const { call, requests } = await setup();
+    const r = await call("metric_get", {
+      metric: "review-pass-summary",
+      from: "2025-12-01",
+      to: "2025-12-10",
+    });
+    expect(r.isError).toBe(false);
+    const url =
+      requests.find((u) => u.includes("/review-passes/summary")) ?? "";
+    expect(url).toContain("since=2025-12-01");
+    expect(url).toContain("until=2025-12-11");
+  });
+
+  it("maps a preset onto from/to for a from/to-only task-store route", async () => {
+    const { call, requests } = await setup();
+    const r = await call("metric_get", {
+      metric: "verification-checks",
+      period: "7d",
+    });
+    expect(r.isError).toBe(false);
+    const url =
+      requests.find((u) => u.includes("/verification-checks/summary")) ?? "";
+    expect(url).toContain("from=2025-12-25");
+    expect(url).toContain("to=2026-01-01");
+    expect(url).not.toContain("preset=");
+  });
+
+  it("sends a custom from/to with an exclusive end to a from/to task-store route", async () => {
+    const { call, requests } = await setup();
+    const r = await call("metric_get", {
+      metric: "verification-checks",
+      from: "2025-12-01",
+      to: "2025-12-10",
+    });
+    expect(r.isError).toBe(false);
+    const url =
+      requests.find((u) => u.includes("/verification-checks/summary")) ?? "";
+    expect(url).toContain("from=2025-12-01");
+    expect(url).toContain("to=2025-12-11");
+  });
+
+  it("keeps a custom to inclusive for metrics routes", async () => {
+    const { call, requests } = await setup();
+    const r = await call("metric_get", {
+      metric: "perfect-pr",
+      from: "2025-12-01",
+      to: "2025-12-10",
+    });
+    expect(r.isError).toBe(false);
+    const url =
+      requests.find((u) => u.includes("/metrics/quality/perfect-pr")) ?? "";
+    expect(url).toContain("from=2025-12-01");
+    expect(url).toContain("to=2025-12-10");
+  });
+
+  it("rejects more than one repo for a task-store route", async () => {
+    const { call, requests } = await setup();
+    const r = await call("metric_get", {
+      metric: "review-pass-summary",
+      repo: ["org/a", "org/b"],
+    });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("one repo at a time");
+    expect(requests).toEqual([]);
+    const one = await call("metric_get", {
+      metric: "review-pass-summary",
+      repo: ["org/a"],
+    });
+    expect(one.isError).toBe(false);
   });
 
   it("lists close and valid ids for an unknown metric", async () => {
