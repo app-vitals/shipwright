@@ -8,7 +8,11 @@ import { z } from "zod";
 import pkg from "../../package.json" with { type: "json" };
 import { buildEnvelope } from "../envelope.ts";
 import { UpstreamError } from "../upstream/upstream-reader.ts";
-import { listAccounts, rejectUnsupported } from "./common-inputs.ts";
+import {
+  type Account,
+  listAccounts,
+  rejectUnsupported,
+} from "./common-inputs.ts";
 import { defineTool, type ToolContext } from "./tool-module.ts";
 
 /**
@@ -65,7 +69,7 @@ async function evidenceAvailable(
 export const whoamiTool = defineTool({
   name: "whoami",
   description:
-    "Say who you are signed in as (email, admin flag), which accounts can be read, the server version, and which optional data is available. email and isAdmin are null until the server can identify the calling user (see notes); accounts are those the server's service credential can read. optionalData.qualityMetrics is true when the Quality metrics are switched on; optionalData.oneShotEvidence is true when pull requests carry the one-shot-evidence `verdictOutcome` field. A null value means it could not be determined (see notes). Call this first to learn what other tools can answer.",
+    "Say who you are signed in as (email, admin flag), which accounts can be read, the server version, and which optional data is available. email and isAdmin are null until the server can identify the calling user (see notes); accounts are those the server's service credential can read, or null if they could not be fetched (see notes). optionalData.qualityMetrics is true when the Quality metrics are switched on; optionalData.oneShotEvidence is true when pull requests carry the one-shot-evidence `verdictOutcome` field. A null value means it could not be determined (see notes). Call this first to learn what other tools can answer.",
   inputSchema: z.object({}),
   readOnlyHint: true,
   exampleQuestion: "Who am I signed in as, and what can I ask about?",
@@ -81,7 +85,15 @@ export const whoamiTool = defineTool({
   handler: async (args, ctx) => {
     rejectUnsupported("whoami", args, []);
     const notes: string[] = [IDENTITY_NOTE, ACCOUNTS_NOTE];
-    const accounts = await listAccounts(ctx);
+    let accounts: Account[] | null;
+    try {
+      accounts = await listAccounts(ctx);
+    } catch {
+      accounts = null;
+      notes.push(
+        "accounts is unknown: the metrics service could not be queried.",
+      );
+    }
     const qualityMetrics = await probe(
       () => ctx.metrics.get("/metrics/quality/plan"),
       "qualityMetrics is unknown: the metrics service could not be queried.",

@@ -24,12 +24,13 @@ async function setup(opts: {
   qualityStatus?: number;
   prs?: unknown;
   prsStatus?: number;
+  accountsStatus?: number;
 }) {
   const fetchImpl = (async (url: string) => {
     const json = (b: unknown, status = 200) =>
       new Response(JSON.stringify(b), { status });
     if (url.includes("/metrics/me")) return json(ME_FOR_API_KEY);
-    if (url.includes("/metrics/accounts")) return json({ accounts: ACCOUNTS });
+    if (url.includes("/metrics/accounts")) return json({ accounts: ACCOUNTS }, opts.accountsStatus ?? 200);
     if (url.includes("/metrics/quality/"))
       return json({}, opts.qualityStatus ?? 200);
     if (url.includes("/prs"))
@@ -104,6 +105,17 @@ describe("whoami", () => {
     );
     expect(r.body.notes).toContain(
       "oneShotEvidence is unknown: the task store could not be queried.",
+    );
+  });
+
+  it("does not fail when the accounts lookup fails; reports accounts null with a note", async () => {
+    const call = await setup({ accountsStatus: 500 });
+    const r = await call("whoami");
+    expect(r.isError).toBe(false);
+    expect(r.body.data.accounts).toBeNull();
+    expect(r.body.data.serverVersion).toBe(pkg.version);
+    expect(r.body.notes).toContain(
+      "accounts is unknown: the metrics service could not be queried.",
     );
   });
 });
