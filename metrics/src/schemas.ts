@@ -216,7 +216,7 @@ export const SummaryResultSchema = SummaryFiguresSchema.extend({
   }),
   change: z.record(z.string(), ChangeSchema).optional().openapi({
     description:
-      "compare=previous only: absolute and relative change per rate and count (not the complexity distribution, the no-coverage list or the fixed 7-day figure).",
+      "compare=previous only: absolute and relative change per rate and count (not the complexity distribution, the no-coverage list, the fixed 7-day figure or the live waiting-on-a-person count).",
   }),
 }).openapi("SummaryResult");
 

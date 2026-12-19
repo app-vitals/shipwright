@@ -737,7 +737,7 @@ function summaryFigures(row: Record<string, unknown>) {
   };
 }
 
-/** Summary figures compared with the previous period: every rate and count. The range-independent 7-day figure, the complexity distribution and the no-coverage list are not comparable. */
+/** Summary figures compared with the previous period: every rate and count. The range-independent 7-day figure, the live waiting-on-a-person snapshot, the complexity distribution and the no-coverage list are not comparable. */
 const SUMMARY_COMPARED_FIGURES = [
   "tasksCompleted",
   "tasksBlocked",
@@ -765,7 +765,6 @@ const SUMMARY_COMPARED_FIGURES = [
   "cronTasksShipped",
   "avgMergeToDeployedHours",
   "mergeToDeployedTasks",
-  "waitingOnPersonCount",
 ] as const;
 
 function makeSummaryHandler(

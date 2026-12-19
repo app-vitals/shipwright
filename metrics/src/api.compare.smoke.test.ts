@@ -22,7 +22,10 @@ import type {
 function makeApp(provider: MetricsProvider) {
   return createMetricsApp(
     new Map(),
-    makeAccountsClientMock(async () => []),
+    {
+      ...makeAccountsClientMock(async () => []),
+      listAccounts: async () => [{ id: "acc-a", name: "A" }],
+    },
     {
       provider,
       sessionSecret: "",
@@ -107,6 +110,9 @@ describe("GET /metrics/summary?compare=previous", () => {
     // the range-independent and non-numeric figures are not compared
     expect(body.data.change.complexityDist).toBeUndefined();
     expect(body.data.change.noCoverageRepos).toBeUndefined();
+    // a live snapshot that ignores the range would always show no change
+    expect(body.data.change.waitingOnPersonCount).toBeUndefined();
+    expect(body.data.change.shipwrightPrsMerged7d).toBeUndefined();
 
     // second provider call is shifted by exactly one period length
     expect(seen).toHaveLength(2);
@@ -135,6 +141,23 @@ describe("GET /metrics/summary?compare=previous", () => {
     );
     expect(res.status).toBe(200);
     expect(seen[1]?.range).toEqual({ from: "2026-11-21", to: "2026-11-30" });
+  });
+
+  test("the repo filter and the account selection reach both periods' calls", async () => {
+    const seen: MetricQuery[] = [];
+    const app = makeApp(
+      summaryProvider([1, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0], seen),
+    );
+    const res = await app.request(
+      "/metrics/summary?preset=7d&compare=previous&repo=a/x&accountId=acc-a",
+    );
+    expect(res.status).toBe(200);
+    expect(seen).toHaveLength(2);
+    for (const q of seen) {
+      expect(q.repos).toEqual(["a/x"]);
+      expect(q.account).toBe("acc-a");
+    }
+    expect(seen[0]?.range).not.toEqual(seen[1]?.range);
   });
 
   test("without compare nothing changes: one call, no previous, change or meta.compare", async () => {
@@ -176,8 +199,72 @@ describe("GET /metrics/summary?compare=previous", () => {
   });
 });
 
+describe("GET /metrics/merged-prs?compare=previous", () => {
+  test("compares totals and repos against the shifted period, including a repo only in the previous one", async () => {
+    const seen: MetricQuery[] = [];
+    const columns = ["repo", "origin", "period", "count"];
+    const app = makeApp({
+      query: async (q) => {
+        seen.push(q);
+        const results =
+          seen.length === 1
+            ? [["a/x", "shipwright", "2026-12-14", 3]]
+            : [
+                ["a/x", "shipwright", "2026-12-07", 1],
+                ["b/y", "ci", "2026-12-07", 1],
+              ];
+        return { columns, results, types: [] } as never;
+      },
+    });
+    const res = await app.request(
+      "/metrics/merged-prs?preset=7d&groupBy=week&compare=previous",
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      data: {
+        previous: { repos: { repo: string }[] };
+        change: {
+          total: { absolute: number; relative?: number };
+          byOrigin: Record<string, { absolute: number; relative?: number }>;
+          repos: {
+            repo: string;
+            total: { absolute: number; relative?: number };
+          }[];
+        };
+      };
+    };
+
+    expect(seen).toHaveLength(2);
+    const cur = resolveDateRangeForMeta("7d", undefined, undefined);
+    const prev = previousPeriod(laDay(cur.from), laDay(cur.to));
+    expect(seen[1]).toMatchObject({ kind: "mergedPrsByRepo", range: prev });
+
+    expect(body.data.previous.repos.map((r) => r.repo).sort()).toEqual([
+      "a/x",
+      "b/y",
+    ]);
+    expect(body.data.change.total).toEqual({ absolute: 1, relative: 50 });
+    expect(body.data.change.byOrigin.shipwright).toEqual({
+      absolute: 2,
+      relative: 200,
+    });
+    expect(body.data.change.byOrigin.ci).toEqual({
+      absolute: -1,
+      relative: -100,
+    });
+    expect(body.data.change.repos).toEqual([
+      { repo: "a/x", total: { absolute: 2, relative: 200 } },
+      { repo: "b/y", total: { absolute: -1, relative: -100 } },
+    ]);
+  });
+});
+
 describe("GET /metrics/quality/perfect-pr compare and groupBy", () => {
-  const result = (perfect: number, missed: number): PerfectPrMetrics => ({
+  const result = (
+    perfect: number,
+    missed: number,
+    extra: { blank?: number; closed?: number; strictPerfect?: number } = {},
+  ): PerfectPrMetrics => ({
     from: "x",
     to: "y",
     headline: {
@@ -191,9 +278,13 @@ describe("GET /metrics/quality/perfect-pr compare and groupBy", () => {
       ci: { pass: 0, miss: 0, unknown: 0, rate: null },
       review: { pass: 0, miss: 0, unknown: 0, rate: null },
     },
-    blank: 0,
-    closedWithoutMerge: 0,
-    strict: { perfect: 0, known: 0, rate: null },
+    blank: extra.blank ?? 0,
+    closedWithoutMerge: extra.closed ?? 0,
+    strict: {
+      perfect: extra.strictPerfect ?? 0,
+      known: 4,
+      rate: (extra.strictPerfect ?? 0) / 4,
+    },
     trend: { groupBy: "week", weeks: [], releases: [] },
     meta: { generatedAt: "2026-12-18T00:00:00.000Z" },
   });
@@ -206,7 +297,9 @@ describe("GET /metrics/quality/perfect-pr compare and groupBy", () => {
       perfectPr: async (range, _a, _r, groupBy) => {
         ranges.push(range);
         groups.push(groupBy);
-        return ranges.length === 1 ? result(6, 2) : result(2, 2);
+        return ranges.length === 1
+          ? result(6, 2, { blank: 3, closed: 1, strictPerfect: 2 })
+          : result(2, 2, { blank: 1, closed: 0, strictPerfect: 1 });
       },
     });
     const res = await app.request(
@@ -218,8 +311,13 @@ describe("GET /metrics/quality/perfect-pr compare and groupBy", () => {
       previous: { headline: { perfect: number } };
       change: {
         headline: Record<string, { absolute: number; relative?: number }>;
+        blank: { absolute: number; relative?: number };
+        closedWithoutMerge: { absolute: number; relative?: number };
+        strict: Record<string, { absolute: number; relative?: number }>;
       };
-      meta: { compare: { mode: string } };
+      meta: {
+        compare: { mode: string; previous: { from: string; to: string } };
+      };
     };
     expect(body.headline.perfect).toBe(6);
     expect(body.previous.headline.perfect).toBe(2);
@@ -229,9 +327,40 @@ describe("GET /metrics/quality/perfect-pr compare and groupBy", () => {
     });
     expect(body.change.headline.rate?.absolute).toBe(0.25);
     expect(body.meta.compare.mode).toBe("previous");
+    expect(body.change.blank).toEqual({ absolute: 2, relative: 200 });
+    expect(body.change.closedWithoutMerge).toEqual({ absolute: 1 });
+    expect(body.change.strict).toEqual({
+      perfect: { absolute: 1, relative: 100 },
+      known: { absolute: 0, relative: 0 },
+      rate: { absolute: 0.25, relative: 100 },
+    });
+
     expect(ranges).toHaveLength(2);
-    expect(typeof ranges[1]).toBe("object");
+    const cur = resolveDateRangeForMeta("7d", undefined, undefined);
+    const prev = previousPeriod(laDay(cur.from), laDay(cur.to));
+    expect(ranges[1]).toEqual(prev);
+    expect(laDay(body.meta.compare.previous.from)).toBe(prev.from);
+    expect(laDay(body.meta.compare.previous.to)).toBe(prev.to);
     expect(groups).toEqual(["day", "day"]);
+  });
+
+  test("the repo filter and the account selection reach both periods' calls", async () => {
+    const calls: { account: unknown; repos: unknown }[] = [];
+    const app = makeApp({
+      query: async () => ({ columns: [], results: [], types: [] }) as never,
+      perfectPr: async (_range, account, repos) => {
+        calls.push({ account, repos });
+        return result(1, 1);
+      },
+    });
+    const res = await app.request(
+      "/metrics/quality/perfect-pr?preset=7d&compare=previous&repo=a/x&accountId=acc-a",
+    );
+    expect(res.status).toBe(200);
+    expect(calls).toEqual([
+      { account: "acc-a", repos: ["a/x"] },
+      { account: "acc-a", repos: ["a/x"] },
+    ]);
   });
 
   test("groupBy defaults to week when absent", async () => {
