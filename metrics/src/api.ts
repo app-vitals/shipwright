@@ -78,6 +78,7 @@ import {
   ReadinessResultSchema,
   RepoDateRangeQuerySchema,
   ReviewersResultSchema,
+  RunsSummaryResultSchema,
   repoFilterOf,
   SiblingUsefulnessResultSchema,
   StageResultSchema,
@@ -457,6 +458,45 @@ const readinessRoute = createRoute({
     },
     501: {
       description: "Provider does not support readiness",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+const runsSummaryRoute = createRoute({
+  method: "get",
+  path: "/metrics/runs/summary",
+  summary: "Runs, cost, tokens and duration by command, agent and day",
+  description:
+    "The admin service's run summary passed through: cron runs started in the range as `totals` and grouped `byCommand` (the dispatching phase cron's name), `byAgent` and `byDay` (UTC day of start). Each group has `runs`, `costUsd`, `tokens` (`input`, `output`, `cacheRead`, `cacheCreation`, `total`) and `durationMs` (completed runs only). Scoped to the picker's account via `accountId`. Range is `preset` or `from`/`to` (the end day is included). Cron runs carry no repo, so a `repo` filter answers 400. Answers 502 `{ error: \"run summary not available\" }` when the admin call fails and 504 when the admin service does not answer within the client timeout. Authenticated only.",
+  request: { query: DateRangeQuerySchema },
+  responses: {
+    200: {
+      description: "Run summary",
+      content: { "application/json": { schema: RunsSummaryResultSchema } },
+    },
+    400: {
+      description: "Invalid parameters",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    500: {
+      description: "Query error",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    501: {
+      description: "Provider does not support the run summary",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    502: {
+      description: "Run summary not available (the admin call failed)",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    504: {
+      description: "The admin service did not answer in time (timeout)",
       content: { "application/json": { schema: ErrorSchema } },
     },
   },
@@ -1315,6 +1355,57 @@ function makeAdherenceHandler(
   };
 }
 
+// ─── /metrics/runs/summary ────────────────────────────────────────────────
+
+function makeRunsSummaryHandler(
+  provider: MetricsProvider,
+): AppHandler<typeof runsSummaryRoute> {
+  return async (c) => {
+    const noRepo = rejectRepoFilter(c, "/metrics/runs/summary");
+    if (noRepo) return noRepo;
+    const { preset, from, to } = c.req.valid("query");
+
+    if ((from && !to) || (!from && to)) {
+      return c.json({ error: "custom range requires both from and to" }, 400);
+    }
+    if (from && to) {
+      const rangeError = validateCustomRange(from, to);
+      if (rangeError) return c.json({ error: rangeError }, 400);
+    }
+    const summary = scoped(provider, c).runsSummary;
+    if (!summary) {
+      return c.json({ error: "run summary not supported" }, 501);
+    }
+
+    const startMs = Date.now();
+    try {
+      const result = await summary(resolveDateRange(preset, from, to));
+      return c.json(
+        wrapResponse(result, {
+          dateRange: resolveDateRangeForMeta(preset, from, to),
+          generatedAt: new Date().toISOString(),
+          queryTimeMs: Date.now() - startMs,
+          ...accountMeta(c),
+        }),
+        200,
+      );
+    } catch (err) {
+      if (err instanceof AdminMetricsTimeoutError) {
+        console.error(`[metrics] run summary timed out: ${err.message}`);
+        return c.json(
+          { error: "run summary timed out waiting for the admin service" },
+          504,
+        );
+      }
+      if (err instanceof AdminMetricsClientError) {
+        console.error(`[metrics] run summary failed: ${err.message}`);
+        return c.json({ error: "run summary not available" }, 502);
+      }
+      return handleQueryError(c, err);
+    }
+  };
+}
+
 // ─── /metrics/merged-prs (POM-2.1) ────────────────────────────────────────
 
 const ORIGIN_KEYS = [
@@ -1603,6 +1694,7 @@ function scoped(
     readinessCatalogue,
     reviewPassSummary,
     adherenceSummary,
+    runsSummary,
     backToThePlan,
   } = provider;
   return {
@@ -1630,6 +1722,8 @@ function scoped(
     adherenceSummary:
       adherenceSummary &&
       ((range) => adherenceSummary.call(provider, range, account)),
+    runsSummary:
+      runsSummary && ((range) => runsSummary.call(provider, range, account)),
   };
 }
 
@@ -2011,6 +2105,12 @@ export function createMetricsApp(
     systemCronsRoute,
     metricsPolicy,
     makeSystemCronsHandler(provider),
+  );
+  registerWithAuthz(
+    app,
+    runsSummaryRoute,
+    metricsPolicy,
+    makeRunsSummaryHandler(provider),
   );
 
   // Quality routes: only registered while the switch is on (the guard above
