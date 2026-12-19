@@ -87,6 +87,29 @@ export const AppliedFiltersSchema = z
       "Filters applied to this response; present only when the request carried a filter.",
   });
 
+/** `compare=previous`: add the equal-length period immediately before, with the change per figure. */
+export const CompareQuerySchema = z.object({
+  compare: z.enum(["previous"]).optional().openapi({
+    description:
+      "previous: also return the same figures for the equal-length period immediately before the range, and the absolute and relative change per figure (relative is omitted when the earlier figure is zero). meta.compare states both periods. Only routes that return a rate or a count accept it; others answer 400.",
+    example: "previous",
+  }),
+});
+
+/** The date range, repo filter and `compare`, for routes that return a rate or count. */
+export const ComparableQuerySchema = RepoDateRangeQuerySchema.extend(
+  CompareQuerySchema.shape,
+);
+
+/** Perfect-PR: comparable, plus a day or week trend (week is Monday-anchored). */
+export const PerfectPrQuerySchema = ComparableQuerySchema.extend({
+  groupBy: z.enum(["day", "week"]).optional().openapi({
+    description:
+      "Trend bucket: week (default, Monday-anchored LA week) or day. trend.weeks[].week is the first day of the bucket.",
+    example: "week",
+  }),
+});
+
 export const TrendsQuerySchema = RepoDateRangeQuerySchema.extend({
   groupBy: z.enum(["day", "week", "hour"]).optional().openapi({
     description: "Time-series grouping granularity",
@@ -96,68 +119,106 @@ export const TrendsQuerySchema = RepoDateRangeQuerySchema.extend({
 
 // ─── Response schemas ─────────────────────────────────────────────────────────
 
-export const SummaryResultSchema = z
+/** Change from the previous period to the current one, per figure. */
+export const ChangeSchema = z
   .object({
-    tasksCompleted: z.number().int(),
-    tasksBlocked: z.number().int(),
-    taskBlockedRate: z.number().nullable(),
-    avgCycleTimeHours: z.number().nullable(),
-    avgEstimatedHours: z.number().nullable(),
-    ciGatesTotal: z.number().int(),
-    ciFirstPass: z.number().int(),
-    ciFirstPassRate: z.number().nullable(),
-    avgFixAttempts: z.number().nullable(),
-    simplifyTotal: z.number().int(),
-    simplifyTotalFixes: z.number(),
-    simplifyTotalDry: z.number(),
-    simplifyTotalDeadCode: z.number(),
-    simplifyTotalNaming: z.number(),
-    simplifyTotalComplexity: z.number(),
-    simplifyTotalConsistency: z.number(),
-    cleanFirstReviewTotal: z.number().int(),
-    cleanFirstReviewClean: z.number().int(),
-    cleanFirstReviewRate: z.number().nullable(),
-    shipwrightPrsMerged: z.number().int(),
-    mergedPrsTotal: z.number().int().openapi({
-      description: "All merged PRs in range (the share denominator)",
+    absolute: z.number().nullable().openapi({
+      description: "current - previous; null when either figure is unknown.",
     }),
-    shipwrightShare: z.number().nullable().openapi({
+    relative: z.number().optional().openapi({
       description:
-        "shipwrightPrsMerged / mergedPrsTotal as a percentage; null when no PR merged in range",
-    }),
-    shipwrightPrsMerged7d: z.number().int().openapi({
-      description:
-        "Merged Shipwright PRs in the last 7 days, independent of the selected range",
-    }),
-    cronTasksCreated: z.number().int().nullable().openapi({
-      description:
-        "Tasks created by system crons in range (equals the system-crons table sum); null when unavailable or on the public surface",
-    }),
-    cronTasksShipped: z.number().int().nullable().openapi({
-      description: "Of cronTasksCreated, how many shipped a PR",
-    }),
-    avgMergeToDeployedHours: z.number().nullable().openapi({
-      description:
-        "Mean merge-to-deployed hours over tasks with both timestamps; null when none",
-    }),
-    mergeToDeployedTasks: z.number().int(),
-    waitingOnPersonCount: z.number().int().nullable().openapi({
-      description:
-        "Waiting tasks on the sessions waiting list. Session-scoped: waiting tasks with no session are not visible there. Null on the public surface or when unavailable",
-    }),
-    noCoverageRepos: z.array(z.string()).nullable().openapi({
-      description:
-        "Repos that merged PRs in range and have no coverage snapshot; null when coverage is unavailable",
-    }),
-    complexityDist: z.object({
-      c1: z.number().int(),
-      c2: z.number().int(),
-      c3: z.number().int(),
-      c4: z.number().int(),
-      c5: z.number().int(),
+        "(current - previous) / |previous| as a percent, 2 decimals. Omitted when the previous figure is zero or either is unknown.",
     }),
   })
-  .openapi("SummaryResult");
+  .openapi("Change");
+
+/** `meta.compare`: the two periods a `compare=previous` response covers. */
+const CompareMetaSchema = z
+  .object({
+    mode: z.literal("previous"),
+    current: z.object({ from: z.string(), to: z.string() }),
+    previous: z.object({
+      from: z.string().openapi({ example: "2026-03-25T07:00:00.000Z" }),
+      to: z.string().openapi({ example: "2026-04-01T06:59:59.999Z" }),
+    }),
+  })
+  .optional()
+  .openapi("CompareMeta", {
+    description:
+      "Present only with compare=previous: the current period and the equal-length period immediately before it (inclusive LA days).",
+  });
+
+const SummaryFiguresSchema = z.object({
+  tasksCompleted: z.number().int(),
+  tasksBlocked: z.number().int(),
+  taskBlockedRate: z.number().nullable(),
+  avgCycleTimeHours: z.number().nullable(),
+  avgEstimatedHours: z.number().nullable(),
+  ciGatesTotal: z.number().int(),
+  ciFirstPass: z.number().int(),
+  ciFirstPassRate: z.number().nullable(),
+  avgFixAttempts: z.number().nullable(),
+  simplifyTotal: z.number().int(),
+  simplifyTotalFixes: z.number(),
+  simplifyTotalDry: z.number(),
+  simplifyTotalDeadCode: z.number(),
+  simplifyTotalNaming: z.number(),
+  simplifyTotalComplexity: z.number(),
+  simplifyTotalConsistency: z.number(),
+  cleanFirstReviewTotal: z.number().int(),
+  cleanFirstReviewClean: z.number().int(),
+  cleanFirstReviewRate: z.number().nullable(),
+  shipwrightPrsMerged: z.number().int(),
+  mergedPrsTotal: z.number().int().openapi({
+    description: "All merged PRs in range (the share denominator)",
+  }),
+  shipwrightShare: z.number().nullable().openapi({
+    description:
+      "shipwrightPrsMerged / mergedPrsTotal as a percentage; null when no PR merged in range",
+  }),
+  shipwrightPrsMerged7d: z.number().int().openapi({
+    description:
+      "Merged Shipwright PRs in the last 7 days, independent of the selected range",
+  }),
+  cronTasksCreated: z.number().int().nullable().openapi({
+    description:
+      "Tasks created by system crons in range (equals the system-crons table sum); null when unavailable or on the public surface",
+  }),
+  cronTasksShipped: z.number().int().nullable().openapi({
+    description: "Of cronTasksCreated, how many shipped a PR",
+  }),
+  avgMergeToDeployedHours: z.number().nullable().openapi({
+    description:
+      "Mean merge-to-deployed hours over tasks with both timestamps; null when none",
+  }),
+  mergeToDeployedTasks: z.number().int(),
+  waitingOnPersonCount: z.number().int().nullable().openapi({
+    description:
+      "Waiting tasks on the sessions waiting list. Session-scoped: waiting tasks with no session are not visible there. Null on the public surface or when unavailable",
+  }),
+  noCoverageRepos: z.array(z.string()).nullable().openapi({
+    description:
+      "Repos that merged PRs in range and have no coverage snapshot; null when coverage is unavailable",
+  }),
+  complexityDist: z.object({
+    c1: z.number().int(),
+    c2: z.number().int(),
+    c3: z.number().int(),
+    c4: z.number().int(),
+    c5: z.number().int(),
+  }),
+});
+
+export const SummaryResultSchema = SummaryFiguresSchema.extend({
+  previous: SummaryFiguresSchema.optional().openapi({
+    description:
+      "compare=previous only: the same figures for the equal-length period immediately before the range.",
+  }),
+  change: z.record(z.string(), ChangeSchema).optional().openapi({
+    description:
+      "compare=previous only: absolute and relative change per rate and count (not the complexity distribution, the no-coverage list, the fixed 7-day figure or the live waiting-on-a-person count).",
+  }),
+}).openapi("SummaryResult");
 
 const TrendsPeriodSchema = z.object({
   period: z.string(),
@@ -209,7 +270,7 @@ export const FeaturesResultSchema = z
 
 // ─── Merged-PRs-by-repo schemas (POM-2.1) ────────────────────────────────────
 
-export const MergedPrsQuerySchema = RepoDateRangeQuerySchema.extend({
+export const MergedPrsQuerySchema = ComparableQuerySchema.extend({
   groupBy: z.enum(["day", "week"]).openapi({
     description: "Time bucket granularity — required, no default",
     example: "week",
@@ -264,6 +325,29 @@ export const MergedPrsResultSchema = z
     groupBy: z.enum(["day", "week"]).openapi({ example: "week" }),
     repos: z.array(MergedPrsRepoSchema),
     trend: z.array(MergedPrsTrendPointSchema),
+    previous: z
+      .object({
+        from: z.string(),
+        to: z.string(),
+        repos: z.array(MergedPrsRepoSchema),
+        trend: z.array(MergedPrsTrendPointSchema),
+      })
+      .optional()
+      .openapi({
+        description:
+          "compare=previous only: the same repos and trend for the equal-length period immediately before the range.",
+      }),
+    change: z
+      .object({
+        total: ChangeSchema,
+        byOrigin: z.record(z.string(), ChangeSchema),
+        repos: z.array(z.object({ repo: z.string(), total: ChangeSchema })),
+      })
+      .optional()
+      .openapi({
+        description:
+          "compare=previous only: change in merged PRs overall, per origin and per repo (a repo in either period).",
+      }),
   })
   .openapi("MergedPrsResult");
 
@@ -735,7 +819,11 @@ const PartTallySchema = z
 
 const WeekBucketSchema = z
   .object({
-    week: z.string().openapi({ example: "2026-11-09" }),
+    week: z.string().openapi({
+      example: "2026-11-09",
+      description:
+        "First day of the bucket: a Monday for groupBy=week, the day itself for groupBy=day.",
+    }),
     perfect: z.number().int(),
     missed: z.number().int(),
     final: z.number().int().openapi({ description: "perfect + missed" }),
@@ -744,43 +832,62 @@ const WeekBucketSchema = z
   })
   .openapi("PerfectPrWeek");
 
-export const PerfectPrResultSchema = z
-  .object({
-    from: z.string().openapi({ example: "2026-11-11T08:00:00.000Z" }),
-    to: z.string().openapi({ example: "2026-11-18T07:59:59.999Z" }),
-    headline: z.object({
-      perfect: z.number().int(),
-      missed: z.number().int(),
-      final: z.number().int(),
-      rate: z.number().nullable().openapi({
-        description:
-          "perfect / (perfect + missed); blank and closed-without-merge are in neither side.",
-      }),
+const PerfectPrFiguresSchema = z.object({
+  from: z.string().openapi({ example: "2026-11-11T08:00:00.000Z" }),
+  to: z.string().openapi({ example: "2026-11-18T07:59:59.999Z" }),
+  headline: z.object({
+    perfect: z.number().int(),
+    missed: z.number().int(),
+    final: z.number().int(),
+    rate: z.number().nullable().openapi({
+      description:
+        "perfect / (perfect + missed); blank and closed-without-merge are in neither side.",
     }),
-    parts: z.object({
-      commits: PartTallySchema,
-      ci: PartTallySchema,
-      review: PartTallySchema,
+  }),
+  parts: z.object({
+    commits: PartTallySchema,
+    ci: PartTallySchema,
+    review: PartTallySchema,
+  }),
+  blank: z.number().int(),
+  closedWithoutMerge: z.number().int(),
+  strict: z.object({
+    perfect: z.number().int(),
+    known: z.number().int(),
+    rate: z.number().nullable(),
+  }),
+  trend: z.object({
+    groupBy: z.enum(["day", "week"]),
+    weeks: z.array(WeekBucketSchema),
+    releases: z.array(
+      z.object({ version: z.string(), firstSeenAt: z.string() }),
+    ),
+  }),
+  meta: z.object({
+    generatedAt: z.string().openapi({ example: "2026-11-18T12:00:00.000Z" }),
+    filters: AppliedFiltersSchema,
+    compare: CompareMetaSchema,
+  }),
+});
+
+export const PerfectPrResultSchema = PerfectPrFiguresSchema.extend({
+  previous: PerfectPrFiguresSchema.optional().openapi({
+    description:
+      "compare=previous only: the same figures for the equal-length period immediately before the range.",
+  }),
+  change: z
+    .object({
+      headline: z.record(z.string(), ChangeSchema),
+      blank: ChangeSchema,
+      closedWithoutMerge: ChangeSchema,
+      strict: z.record(z.string(), ChangeSchema),
+    })
+    .optional()
+    .openapi({
+      description:
+        "compare=previous only: change in the headline, blank, closed-without-merge and strict figures.",
     }),
-    blank: z.number().int(),
-    closedWithoutMerge: z.number().int(),
-    strict: z.object({
-      perfect: z.number().int(),
-      known: z.number().int(),
-      rate: z.number().nullable(),
-    }),
-    trend: z.object({
-      weeks: z.array(WeekBucketSchema),
-      releases: z.array(
-        z.object({ version: z.string(), firstSeenAt: z.string() }),
-      ),
-    }),
-    meta: z.object({
-      generatedAt: z.string().openapi({ example: "2026-11-18T12:00:00.000Z" }),
-      filters: AppliedFiltersSchema,
-    }),
-  })
-  .openapi("PerfectPrResult");
+}).openapi("PerfectPrResult");
 
 // ─── Sibling usefulness (Quality tab) ─────────────────────────────────────────
 
@@ -938,6 +1045,7 @@ const MetaSchema = z
     generatedAt: z.string().openapi({ example: "2026-04-03T12:00:00.000Z" }),
     queryTimeMs: z.number().openapi({ example: 42 }),
     filters: AppliedFiltersSchema,
+    compare: CompareMetaSchema,
     accountId: z.string().nullable().optional().openapi({
       description:
         "Account the request was scoped to; null for the caller's full set. Omitted on public routes.",

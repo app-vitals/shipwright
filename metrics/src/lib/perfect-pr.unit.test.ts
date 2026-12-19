@@ -171,3 +171,31 @@ describe("aggregatePerfectPrs", () => {
     expect(r.strict).toEqual({ perfect: 1, known: 3, rate: 1 / 3 });
   });
 });
+
+describe("daily grouping", () => {
+  test("weeksInRange with a 1-day step yields every day, no gaps", () => {
+    const dayOf = (ts: string) => ts.slice(0, 10);
+    expect(
+      weeksInRange(
+        "2026-12-16T08:00:00.000Z",
+        "2026-12-17T07:59:59.999Z",
+        dayOf,
+        1,
+      ),
+    ).toEqual(["2026-12-16", "2026-12-17"]);
+  });
+
+  test("aggregatePerfectPrs buckets by the given function and reports the grouping", () => {
+    const r = aggregatePerfectPrs([], {
+      from: "2026-12-16T08:00:00.000Z",
+      to: "2026-12-17T07:59:59.999Z",
+      weekOf: (ts) => ts.slice(0, 10),
+      groupBy: "day",
+    });
+    expect(r.trend.groupBy).toBe("day");
+    expect(r.trend.weeks.map((w) => w.week)).toEqual([
+      "2026-12-16",
+      "2026-12-17",
+    ]);
+  });
+});
