@@ -100,6 +100,15 @@ describe("metrics route authentication sweep", () => {
         (r) => r.method === "GET" && r.path === "/metrics/quality/adherence",
       ),
     ).toBe(true);
+    for (const sub of ["trend", "compare", "skipped", "runs"]) {
+      expect(
+        app.routes.some(
+          (r) =>
+            r.method === "GET" &&
+            r.path === `/metrics/quality/adherence/${sub}`,
+        ),
+      ).toBe(true);
+    }
     await assertRoutesAuthenticated(app, {
       publicRoutes: PUBLIC_ROUTES,
       loginPath: "/admin/login",

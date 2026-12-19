@@ -216,6 +216,58 @@ export const catalog: readonly MetricEntry[] = [
     dependencies: [...QUALITY_TAB, "admin service"],
   },
   {
+    id: "adherence-trend",
+    title: "Adherence trend",
+    meaning:
+      "Adherence over time: per command and day or week bucket, the judged runs, adherent runs, rate and per required step the followed, skipped and unmeasured counts. Use it to see when adherence moved.",
+    unit: "runs and steps per bucket",
+    upstream: "metrics",
+    route: "/metrics/quality/adherence/trend",
+    filters: [...DATE_RANGE, "repo", "command", "agent"],
+    buckets: ["groupBy: day | week"],
+    graphed: false,
+    dependencies: [...QUALITY_TAB, "admin service"],
+  },
+  {
+    id: "adherence-compare",
+    title: "Adherence compared with the previous period",
+    meaning:
+      "One command (default dev-task) over the range against the equal-length period before: each period's rate and runs, the change, and when both have enough runs the steps skipped more often, the reasons given and splits by repo, agent, command variant and plugin version.",
+    unit: "runs; rate 0-1; skipped share per step",
+    upstream: "metrics",
+    route: "/metrics/quality/adherence/compare",
+    filters: [...DATE_RANGE, "repo", "command", "agent", "compare", "minRuns"],
+    buckets: [],
+    graphed: false,
+    dependencies: [...QUALITY_TAB, "admin service"],
+  },
+  {
+    id: "adherence-skipped",
+    title: "Skipped required steps",
+    meaning:
+      "The rows behind the skipped-steps export: one per skipped required step of a run, with run id, repo, PR number, step, status, the stated reason and where it came from. Paged with limit and offset.",
+    unit: "rows (one per skipped step)",
+    upstream: "metrics",
+    route: "/metrics/quality/adherence/skipped",
+    filters: [...DATE_RANGE, "repo", "command", "agent", "limit", "offset"],
+    buckets: [],
+    graphed: false,
+    dependencies: [...QUALITY_TAB, "admin service"],
+  },
+  {
+    id: "adherence-runs",
+    title: "Adherence runs on one item",
+    meaning:
+      "Every dev-task, review and patch run on one task or PR, oldest first, each with its required steps as ran, skipped or unmeasured and the stored reason for a skip. Needs itemId; the range is optional.",
+    unit: "runs and steps",
+    upstream: "metrics",
+    route: "/metrics/quality/adherence/runs",
+    filters: ["itemId", "accountId", "preset", "from", "to", "command"],
+    buckets: [],
+    graphed: false,
+    dependencies: [...QUALITY_TAB, "admin service"],
+  },
+  {
     id: "back-to-the-plan",
     title: "Back to the plan",
     meaning:
