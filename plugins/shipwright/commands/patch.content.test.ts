@@ -358,7 +358,8 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     expect(block).toContain("CFE-1.1");
     expect(block).toContain("GET /prs/{id}");
     expect(block).toContain("GET /tasks?repo={org}/{repo}&pr={pr}");
-    expect(block).toContain('`hitl == true` OR `status == "blocked"`');
+    expect(block).toContain('`TASK_BLOCKED` = ANY task with `status == "blocked"`');
+    expect(block).not.toContain("`hitl == true`");
     expect(block).toContain(
       "⏸ PR #{pr} already has an unresolved HITL escalation — skipping CI-fix dispatch.",
     );
