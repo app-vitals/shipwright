@@ -22,7 +22,7 @@ import {
   resolveOwner,
 } from "./common-inputs.ts";
 import { ToolInputError } from "./errors.ts";
-import type { ToolContext, ToolModule } from "./registry.ts";
+import type { ToolContext, ToolModule } from "./tool-module.ts";
 
 type Row = Record<string, unknown>;
 

@@ -8,52 +8,21 @@
  */
 
 import { z } from "zod";
-import type {
-  MetricsReader,
-  TaskStoreReader,
-} from "../upstream/upstream-reader.ts";
+import { accountsListTool, whoamiTool } from "./identity-tools.ts";
 import { sessionGet, sessionsList } from "./sessions.ts";
+import type { ToolModule } from "./tool-module.ts";
 
-/**
- * Who is calling: a signed-in user, or the service token's identity. A context
- * with no identity is treated as the service identity.
- */
-export type Identity =
-  | { kind: "user"; email: string; admin?: boolean }
-  | { kind: "service" };
-
-/** What a handler may touch: GET-only readers, a clock and the caller. */
-export interface ToolContext {
-  taskStore: TaskStoreReader;
-  metrics: MetricsReader;
-  now: () => Date;
-  identity?: Identity;
-}
-
-export interface ToolModule<S extends z.ZodObject = z.ZodObject> {
-  name: string;
-  /** Model-facing: say what the tool answers and when to use it. */
-  description: string;
-  inputSchema: S;
-  readOnlyHint: true;
-  /** Valid sample input, used by the read-only walk test. Defaults to `{}`. */
-  exampleInput?: z.input<S>;
-  /** Fields on each row the tool returns; listed in docs/mcp-tools.md. */
-  rowFields?: readonly string[];
-  /** One question a user might ask that this tool answers; used in the docs. */
-  exampleQuestion?: string;
-  handler: (args: z.output<S>, ctx: ToolContext) => Promise<unknown>;
-}
-
-/** Identity helper that keeps the schema type inferred for the handler. */
-export function defineTool<S extends z.ZodObject>(
-  tool: ToolModule<S>,
-): ToolModule<S> {
-  return tool;
-}
+export {
+  defineTool,
+  type Identity,
+  type ToolContext,
+  type ToolModule,
+} from "./tool-module.ts";
 
 /** Registered tools. Tool modules are added here by later tasks. */
 export const registry: readonly ToolModule[] = [
+  whoamiTool,
+  accountsListTool,
   sessionsList as ToolModule,
   sessionGet as ToolModule,
 ];
