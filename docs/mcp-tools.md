@@ -8,6 +8,14 @@ Read-only tools served by `@shipwright/mcp-server`, taken from the tool registry
 (`mcp-server/src/tools/registry.ts`). See [architecture.md](./architecture.md#mcp-server)
 for how the server is wired.
 
+## `accounts_list`
+
+List the accounts you may see, with id and name. Use the id or exact name as the `account` input of other tools.
+
+- **Inputs:** None
+- **Row fields:** `id`, `name`
+- **Example question:** Which accounts can I look at?
+
 ## `prs_list`
 
 List pull requests tracked by Shipwright, newest first as stored. Filter by account, repo, session, state, reviewState, blocked, origin, verdict (perfect or missed) and updatedSince. Each row carries the verdict outcome and which parts were missed (commits, ci, review). Use it to find missed or blocked PRs; use pr_get for one PR in depth.
@@ -26,3 +34,11 @@ List pull requests tracked by Shipwright, newest first as stored. Filter by acco
   - `cursor` (string, optional): Opaque cursor from a previous result's nextCursor.
 - **Row fields:** `id`, `repo`, `prNumber`, `title`, `state`, `reviewState`, `blocked`, `blockedReason`, `origin`, `authorLogin`, `taskId`, `prCreatedAt`, `mergedAt`, `verdictOutcome`, `verdictMissedParts`, `verdictEvaluatedAt`, `stampPluginVersion`, `stampModel`
 - **Example question:** Which PRs in this repo missed a perfect verdict this month?
+
+## `whoami`
+
+Say who you are signed in as (email, admin flag), which accounts can be read, the server version, and which optional data is available. email and isAdmin are null until the server can identify the calling user (see notes); accounts are those the server's service credential can read, or null if they could not be fetched (see notes). optionalData.qualityMetrics is true when the Quality metrics are switched on; optionalData.oneShotEvidence is true when pull requests carry the one-shot-evidence `verdictOutcome` field. A null value means it could not be determined (see notes). Call this first to learn what other tools can answer.
+
+- **Inputs:** None
+- **Row fields:** `email`, `isAdmin`, `accounts`, `serverVersion`, `optionalData.qualityMetrics`, `optionalData.oneShotEvidence`
+- **Example question:** Who am I signed in as, and what can I ask about?

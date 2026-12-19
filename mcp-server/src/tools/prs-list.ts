@@ -8,7 +8,7 @@
  * applies `verdict`, `session` (and `blocked: false`) on the MCP side, and
  * lets the envelope's size cap truncate with a resumable cursor.
  *
- * Note: this module takes only types from registry.ts (never values) so the
+ * Note: this module takes its types from tool-module.ts (never registry.ts) so the
  * registry can import it without an import cycle.
  */
 
@@ -23,7 +23,7 @@ import {
   resolveAccount,
 } from "./common-inputs.ts";
 import { ToolInputError } from "./errors.ts";
-import type { ToolContext, ToolModule } from "./registry.ts";
+import type { ToolContext, ToolModule } from "./tool-module.ts";
 
 const STATES = ["open", "merged", "closed"] as const;
 const REVIEW_STATES = ["pending", "in_progress", "posted", "approved"] as const;
