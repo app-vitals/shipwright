@@ -18,7 +18,7 @@ List the accounts you may see, with id and name. Use the id or exact name as the
 
 ## `whoami`
 
-Say who you are signed in as (email, admin flag), which accounts you may see, the server version, and which optional data is available. optionalData.qualityMetrics is true when the Quality metrics are switched on; optionalData.oneShotEvidence is true when pull requests carry the one-shot-evidence `verdict` field. A null value means it could not be determined (see notes). Call this first to learn what other tools can answer.
+Say who you are signed in as (email, admin flag), which accounts can be read, the server version, and which optional data is available. email and isAdmin are null until the server can identify the calling user (see notes); accounts are those the server's service credential can read. optionalData.qualityMetrics is true when the Quality metrics are switched on; optionalData.oneShotEvidence is true when pull requests carry the one-shot-evidence `verdictOutcome` field. A null value means it could not be determined (see notes). Call this first to learn what other tools can answer.
 
 - **Inputs:** None
 - **Row fields:** `email`, `isAdmin`, `accounts`, `serverVersion`, `optionalData.qualityMetrics`, `optionalData.oneShotEvidence`

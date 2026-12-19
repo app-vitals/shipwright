@@ -6,14 +6,18 @@ import { createMcpServer } from "../mcp-server.ts";
 import { fakeContext } from "../testing.ts";
 import { accountsListTool, whoamiTool } from "./identity-tools.ts";
 
-const ME = {
-  userId: "u1",
-  email: "dan@example.com",
-  isPlatformAdmin: true,
-  accounts: [
-    { id: "a1", name: "Acme", extra: "x" },
-    { id: "a2", name: "Beta" },
-  ],
+const ACCOUNTS = [
+  { id: "a1", name: "Acme", extra: "x" },
+  { id: "a2", name: "Beta" },
+];
+
+// What metrics' GET /metrics/me really returns to an API-key caller without
+// ?userId= (metrics/src/api.ts meRoute): no identity, every account.
+const ME_FOR_API_KEY = {
+  userId: null,
+  email: null,
+  isPlatformAdmin: false,
+  accounts: ACCOUNTS,
 };
 
 async function setup(opts: {
@@ -24,9 +28,8 @@ async function setup(opts: {
   const fetchImpl = (async (url: string) => {
     const json = (b: unknown, status = 200) =>
       new Response(JSON.stringify(b), { status });
-    if (url.includes("/metrics/me")) return json(ME);
-    if (url.includes("/metrics/accounts"))
-      return json({ accounts: ME.accounts });
+    if (url.includes("/metrics/me")) return json(ME_FOR_API_KEY);
+    if (url.includes("/metrics/accounts")) return json({ accounts: ACCOUNTS });
     if (url.includes("/metrics/quality/"))
       return json({}, opts.qualityStatus ?? 200);
     if (url.includes("/prs"))
@@ -51,12 +54,26 @@ async function setup(opts: {
 
 describe("whoami", () => {
   it("reports identity, accounts, version and optional data (quality on)", async () => {
-    const call = await setup({ prs: { prs: [{ id: "p", verdict: "pass" }] } });
+    // A real task-store PR row always carries verdictOutcome (null until the
+    // PR is evaluated).
+    const call = await setup({
+      prs: { prs: [{ id: "p", verdictOutcome: null, verdictCommits: null }] },
+    });
     const r = await call("whoami");
     expect(r.isError).toBe(false);
     const d = r.body.data;
-    expect(d.email).toBe("dan@example.com");
-    expect(d.isAdmin).toBe(true);
+    expect(d.email).toBeNull();
+    expect(d.isAdmin).toBeNull();
+    expect(
+      r.body.notes.some((n: string) =>
+        n.includes("email and isAdmin are unknown"),
+      ),
+    ).toBe(true);
+    expect(
+      r.body.notes.some((n: string) =>
+        n.includes("not filtered to the calling user"),
+      ),
+    ).toBe(true);
     expect(d.accounts).toEqual([
       { id: "a1", name: "Acme" },
       { id: "a2", name: "Beta" },
@@ -66,10 +83,10 @@ describe("whoami", () => {
     expect(d.optionalData.oneShotEvidence).toBe(true);
   });
 
-  it("reports quality metrics off on 404 and evidence absent without verdict", async () => {
+  it("reports quality metrics off on 404 and evidence absent without verdictOutcome", async () => {
     const call = await setup({
       qualityStatus: 404,
-      prs: { prs: [{ id: "p" }] },
+      prs: { prs: [{ id: "p", verdict: "pass" }] },
     });
     const d = (await call("whoami")).body.data;
     expect(d.optionalData.qualityMetrics).toBe(false);
