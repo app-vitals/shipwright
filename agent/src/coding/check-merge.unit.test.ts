@@ -153,9 +153,8 @@ describe("getMergeCandidates", () => {
     try {
       const deps = makeDeps({
         task: {
-          status: "pr_open",
-          hitl: true,
-          blockingTasks: [{ id: "T-9", status: "pr_open", hitl: true }],
+          status: "blocked",
+          blockingTasks: [{ id: "T-9", status: "blocked" }],
         },
       });
       await getMergeCandidates(deps);
@@ -164,13 +163,11 @@ describe("getMergeCandidates", () => {
     }
     const line = logs.find((l) => l.startsWith("[check-merge]"));
     expect(line).toContain('"taskIds":["T-9"]');
-    expect(line).toContain(
-      '"skipReason":"task-blocked:T-9(hitl,status=pr_open)"',
-    );
+    expect(line).toContain('"skipReason":"task-blocked:T-9(status=blocked)"');
   });
 
-  test("excludes PRs whose linked task is hitl:true while pr_open", async () => {
-    const deps = makeDeps({ task: { status: "pr_open", hitl: true } });
+  test("excludes PRs whose linked task is status:blocked", async () => {
+    const deps = makeDeps({ task: { status: "blocked" } });
     expect(await getMergeCandidates(deps)).toEqual([]);
   });
 

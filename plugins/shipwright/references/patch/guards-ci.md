@@ -21,12 +21,12 @@ subagent would contradict the recorded HITL decision every cycle.
    MATCHED_TASKS=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
      "$SHIPWRIGHT_TASK_STORE_URL/tasks?repo={org}/{repo}&pr={pr}")
    TASK_BLOCKED=$(echo "$MATCHED_TASKS" | jq -r \
-     '[.tasks[]? | select(.hitl == true or .status == "blocked")] | length > 0')
+     '[.tasks[]? | select(.status == "blocked")] | length > 0')
    PR_TASK_ID=$(echo "$MATCHED_TASKS" | jq -r '.tasks[0].id // empty')
    ```
-   `TASK_BLOCKED` is an **OR across every matched task** (mirrors `isTaskBlockedForDispatch` in
-   `agent/src/check-helpers.ts`, PTL-1.1). `PR_TASK_ID` is the first match (or empty) and is the value
-   Step 6d's model resolution reuses. Existing task blocks still stop dispatch here; new escalations block the PR record only.
+   `TASK_BLOCKED` is an **OR across every matched task** of `status == "blocked"` — `hitl` is not a PR gate
+   (mirrors `isTaskBlockedForDispatch` in `agent/src/coding/check-helpers.ts`, PTL-1.1). `PR_TASK_ID` is the first match (or empty) and is
+   the value Step 6d's model resolution reuses. Existing task blocks still stop dispatch here; new escalations block the PR record only.
 
 **`PR_BLOCKED` is `true` OR `TASK_BLOCKED` is `true`** → do not dispatch. Release the claim, print
 `⏸ PR #{pr} already has an unresolved HITL escalation — skipping CI-fix dispatch.`, and end the CI

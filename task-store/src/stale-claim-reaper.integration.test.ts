@@ -242,7 +242,7 @@ describeOrSkip("StaleClaimReaper Task reaping (integration)", () => {
     row = await prisma.task.findUnique({ where: { id: task.id } });
     expect(row?.skipCount).toBe(3);
     expect(row?.status).toBe("blocked");
-    expect(row?.hitl).toBe(true);
+    expect(row?.hitl).not.toBe(true);
     expect(row?.blockedReason).toContain("3");
     expect(row?.blockedReason).toContain("dispatch:no-progress");
   });

@@ -767,7 +767,7 @@ describe("StaleClaimReaper", () => {
     );
   });
 
-  test("a THIRD consecutive reap with the same dispatch:no-progress streak auto-blocks: status:'blocked', hitl:true, blockedReason names the count+reason", async () => {
+  test("a THIRD consecutive reap with the same dispatch:no-progress streak auto-blocks: status:'blocked', hitl untouched, blockedReason names the count+reason", async () => {
     const prisma = makePrismaDouble(0, [
       fakeStaleTask({
         id: "task-1",
@@ -784,7 +784,7 @@ describe("StaleClaimReaper", () => {
     // blockedReason text are derived from the projected count (3).
     expect(data?.skipCount).toEqual({ increment: 1 });
     expect(data?.status).toBe("blocked");
-    expect(data?.hitl).toBe(true);
+    expect(data?.hitl).toBeUndefined();
     expect(data?.blockedReason).toContain("3");
     expect(data?.blockedReason).toContain("dispatch:no-progress");
   });

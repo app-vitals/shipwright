@@ -964,33 +964,26 @@ export function createPrRecordQuery<T>(opts?: {
 export interface LinkedTaskInfo {
   status: TaskStatus;
   createdAt?: string;
-  /**
-   * hitl:true on the linked task — used by check-patch.ts and check-review.ts
-   * to exclude an already-escalated PR at the candidate-collection source
-   * (CBD-2.2), before the PR ever reaches the loop orchestrator.
-   */
-  hitl?: boolean;
   /** Highest priority across the linked tasks; forwarded to PR candidates. */
   priority?: string;
   /**
-   * The linked tasks that contributed to a hitl/blocked signal (TLH-1.2), so
+   * The linked tasks that contributed to a blocked signal (TLH-1.2), so
    * a task-blocked skip can name the offending task ids instead of leaving a
    * stale linked task invisible. Empty/absent when nothing gates the PR.
    */
   blockingTasks?: BlockingTaskRef[];
 }
 
-/** A linked task that gates its PR (hitl:true or status:"blocked"). */
+/** A linked task that gates its PR (status:"blocked"). */
 export interface BlockingTaskRef {
   id: string;
   status: TaskStatus;
-  hitl?: boolean;
 }
 
 /**
  * Format the task-blocked skip reason, in the same `phase:reason:detail` style
  * as the `review:deferred:...` skip-reasons, e.g.
- * `task-blocked:TLH-1.2(hitl,status=pr_open),X-1(status=blocked)` (TLH-1.2).
+ * `task-blocked:TLH-1.2(status=blocked),X-1(status=blocked)` (TLH-1.2).
  * Falls back to the bare `task-blocked` when no contributing ids are known.
  */
 export function formatTaskBlockedReason(
@@ -998,17 +991,14 @@ export function formatTaskBlockedReason(
 ): string {
   const refs = task?.blockingTasks ?? [];
   if (refs.length === 0) return "task-blocked";
-  const parts = refs.map(
-    (t) => `${t.id}(${t.hitl === true ? "hitl," : ""}status=${t.status})`,
-  );
+  const parts = refs.map((t) => `${t.id}(status=${t.status})`);
   return `task-blocked:${parts.join(",")}`;
 }
 
 /**
  * True when the linked task's status demands a human look before dispatch:
- * `hitl === true` (already escalated) OR `status === "blocked"`. Checked
- * independently — a task can be hitl:true while still status:"pr_open", so
- * neither condition alone is sufficient.
+ * `status === "blocked"` only. `hitl` is intentional human-executed work that
+ * lives on the task itself; it never gates the task's PR.
  *
  * Shared by the WL-2.2 candidate providers (check-review.ts, check-patch.ts,
  * check-merge.ts) so all three exclude a blocked/escalated task's PR at
@@ -1018,7 +1008,20 @@ export function formatTaskBlockedReason(
  * that drift (PRB-2.1).
  */
 export function isTaskBlockedForDispatch(
-  task: Pick<LinkedTaskInfo, "status" | "hitl"> | null | undefined,
+  task: Pick<LinkedTaskInfo, "status"> | null | undefined,
+): boolean {
+  return task?.status === "blocked";
+}
+
+/**
+ * Task-side dispatch gate (plan / command phases): a task that is itself the
+ * unit of dispatch must not be claimed autonomously when it is
+ * `hitl === true` (intentional human-executed work) OR `status === "blocked"`.
+ * Unlike {@link isTaskBlockedForDispatch}, which gates a task's PR, this keeps
+ * the hitl check because hitl lives on the task.
+ */
+export function isTaskEscalatedForDispatch(
+  task: { status?: string; hitl?: boolean } | null | undefined,
 ): boolean {
   return task?.hitl === true || task?.status === "blocked";
 }
@@ -1162,12 +1165,12 @@ const TERMINAL_TASK_STATUSES: ReadonlySet<TaskStatus> = new Set([
 
 /**
  * Merge every task matched by a `?repo=&pr=` lookup into a single
- * LinkedTaskInfo, OR-ing the blocked/hitl signal across ALL of them (PTL-1.1).
+ * LinkedTaskInfo, OR-ing the blocked signal across ALL of them (PTL-1.1).
  *
  * A PR can be linked to more than one task (a bundle — ~7% of PR-linked
  * task-store groups have 2+ tasks sharing one PR). Taking only the first
- * match silently misses a blocked/hitl bundle-mate depending on API return
- * order, so `hitl`/`status: "blocked"` must be computed across every matched
+ * match silently misses a blocked bundle-mate depending on API return
+ * order, so `status: "blocked"` must be computed across every matched
  * task, not just tasks[0]. `status` and `createdAt` are otherwise sourced
  * from the first task (unchanged single-task behavior — those two fields are
  * used for display/ordering, not gating, so no aggregation is needed for
@@ -1176,16 +1179,15 @@ const TERMINAL_TASK_STATUSES: ReadonlySet<TaskStatus> = new Set([
 function mergeLinkedTasks(tasks: Task[]): LinkedTaskInfo | null {
   const [first] = tasks;
   if (!first) return null;
-  // Terminal tasks (e.g. a stale done task with hitl:true) must not gate the
+  // Terminal tasks (e.g. a stale done blocked task) must not gate the
   // PR (TLH-1.1). When every linked task is terminal, fall back to all of them.
   const active = tasks.filter((t) => !TERMINAL_TASK_STATUSES.has(t.status));
   const gating = active.length > 0 ? active : tasks;
   const primary = gating[0] ?? first;
   const anyBlockedStatus = gating.some((t) => t.status === "blocked");
-  const anyHitl = gating.some((t) => t.hitl === true);
   const blockingTasks = gating
-    .filter((t) => t.hitl === true || t.status === "blocked")
-    .map((t) => ({ id: t.id, status: t.status, hitl: t.hitl }));
+    .filter((t) => t.status === "blocked")
+    .map((t) => ({ id: t.id, status: t.status }));
   return {
     status:
       anyBlockedStatus && primary.status !== "blocked"
@@ -1193,10 +1195,6 @@ function mergeLinkedTasks(tasks: Task[]): LinkedTaskInfo | null {
         : primary.status,
     createdAt: first.createdAt,
     priority: highestPriority(tasks.map((t) => t.priority)),
-    // Preserve the primary (first gating) task's original hitl value
-    // (including undefined) unless a bundle-mate is hitl:true, in which case
-    // the merged result must report hitl:true.
-    hitl: anyHitl ? true : primary.hitl,
     blockingTasks: blockingTasks.length > 0 ? blockingTasks : undefined,
   };
 }
