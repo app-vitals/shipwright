@@ -21,8 +21,8 @@ import {
   repoInput,
   resolveAccount,
 } from "./common-inputs.ts";
-import { ToolInputError } from "./errors.ts";
 import { defineTool } from "./define-tool.ts";
+import { ToolInputError } from "./errors.ts";
 import type { ToolContext } from "./registry.ts";
 
 /** Upstream pages followed per call before stopping with a note. */

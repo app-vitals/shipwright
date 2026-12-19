@@ -207,7 +207,9 @@ describe("task_get", () => {
     if (p === "/tasks/t1/events") {
       return url.searchParams.get("cursor")
         ? {
-            events: [{ at: "2026-11-03", field: "status", newValue: "blocked" }],
+            events: [
+              { at: "2026-11-03", field: "status", newValue: "blocked" },
+            ],
             nextCursor: null,
           }
         : {
@@ -221,16 +223,40 @@ describe("task_get", () => {
     if (p === "/block-episodes") {
       return {
         episodes: [
-          { subjectKind: "task", subjectId: "t1", reasonCode: "late", startTime: "2026-11-03" },
-          { subjectKind: "task", subjectId: "other", reasonCode: "x", startTime: "2026-11-02" },
-          { subjectKind: "pull_request", subjectId: "t1", reasonCode: "y", startTime: "2026-11-02" },
-          { subjectKind: "task", subjectId: "t1", reasonCode: "early", startTime: "2026-11-01" },
+          {
+            subjectKind: "task",
+            subjectId: "t1",
+            reasonCode: "late",
+            startTime: "2026-11-03",
+          },
+          {
+            subjectKind: "task",
+            subjectId: "other",
+            reasonCode: "x",
+            startTime: "2026-11-02",
+          },
+          {
+            subjectKind: "pull_request",
+            subjectId: "t1",
+            reasonCode: "y",
+            startTime: "2026-11-02",
+          },
+          {
+            subjectKind: "task",
+            subjectId: "t1",
+            reasonCode: "early",
+            startTime: "2026-11-01",
+          },
         ],
         nextCursor: null,
       };
     }
     if (p === "/prs") {
-      return { prs: [{ id: "p1", repo: "org/r", prNumber: 7, state: "open", extra: 1 }] };
+      return {
+        prs: [
+          { id: "p1", repo: "org/r", prNumber: 7, state: "open", extra: 1 },
+        ],
+      };
     }
     return {};
   };
