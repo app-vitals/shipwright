@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   ConfigError,
   loadConfig,
+  loadExtraRedirectUris,
   METRICS_UPSTREAM_VARS,
   REQUIRED_UPSTREAM_VARS,
 } from "./config.ts";
@@ -81,6 +82,37 @@ describe("loadConfig", () => {
     } catch (e) {
       expect((e as Error).message).toContain("SHIPWRIGHT_METRICS_URL");
       expect((e as Error).message).not.toContain("hunter2");
+    }
+  });
+});
+
+describe("loadExtraRedirectUris", () => {
+  const V = "SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS";
+  test("unset or blank is empty; list is split and trimmed", () => {
+    expect(loadExtraRedirectUris({})).toEqual([]);
+    expect(loadExtraRedirectUris({ [V]: "  " })).toEqual([]);
+    expect(
+      loadExtraRedirectUris({
+        [V]: "https://a.example/cb, https://b.example/cb,",
+      }),
+    ).toEqual(["https://a.example/cb", "https://b.example/cb"]);
+  });
+  test("rejects non-https, credentials, fragments, junk without echoing values", () => {
+    for (const bad of [
+      "http://a.example/cb",
+      "not a url",
+      "https://u:p@a.example/cb",
+      "https://a.example/cb#f",
+      "https://a.example/cb#",
+    ]) {
+      try {
+        loadExtraRedirectUris({ [V]: bad });
+        throw new Error("expected throw");
+      } catch (e) {
+        expect(e).toBeInstanceOf(ConfigError);
+        expect((e as Error).message).toContain(V);
+        expect((e as Error).message).not.toContain(bad);
+      }
     }
   });
 });

@@ -1205,6 +1205,15 @@ mcpServer:
     mcpServerTokenKey: SHIPWRIGHT_MCP_SERVER_TOKEN
     # -- Key in existingSecret that holds SHIPWRIGHT_TASK_STORE_TOKEN.
     taskStoreTokenKey: SHIPWRIGHT_TASK_STORE_TOKEN
+    # -- Key in existingSecret that holds SHIPWRIGHT_MCP_SERVER_SIGNING_KEY
+    # (OAuth client registration signing secret, at least 32 characters).
+    # Optional: when the Secret lacks this key, OAuth registration is disabled
+    # and POST /mcp/oauth/register answers 503.
+    signingKeyKey: SHIPWRIGHT_MCP_SERVER_SIGNING_KEY
+  # -- Extra exact-match OAuth redirect URIs, comma-separated absolute https
+  # URLs (sets SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS). Empty = only the
+  # built-in allow list. An invalid entry fails startup (exit 78).
+  extraRedirectUris: ""
   # -- Extra env vars to inject into the mcp-server container. Appended LAST so
   # caller overrides win.
   extraEnv: []
