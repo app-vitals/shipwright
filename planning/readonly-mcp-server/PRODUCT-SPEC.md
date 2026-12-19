@@ -757,8 +757,8 @@ Planned so that the plan session and the loop need no person for anything in thi
   live data. Images and the chart are released by the existing workflows on merge.
 - **Outside this repo, once, after release** (covered by a separate deployment spec in the
   private deployment repo, not by this session):
-  1. Apply the infrastructure change that creates the two generated secrets (the read-only
-     task-store token and the metrics API key). This is the one manual infrastructure step.
+  1. Apply the infrastructure change that creates the three generated secrets (the read-only
+     task-store token, the metrics API key and the MCP server signing key). This is the one manual infrastructure step.
   2. Add the server to Claude as a custom connector (paste the URL, sign in). Only a person
      with a Claude account can do this.
   3. Ask the eight questions once against the live deployment and confirm the answers.
