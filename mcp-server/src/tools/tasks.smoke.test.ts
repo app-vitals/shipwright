@@ -129,6 +129,26 @@ describe("tasks_list", () => {
     expect(r.env.notes.join(" ")).toContain("Stopped after 10 pages");
   });
 
+  it("stops a plain paged listing once a page fills limit and hands back the cursor", async () => {
+    const { call, taskCalls } = await setup((url) => {
+      const cursor = url.searchParams.get("cursor");
+      return cursor
+        ? { tasks: [task("c"), task("d")], total: 6, nextCursor: "c3" }
+        : { tasks: [task("a"), task("b")], total: 6, nextCursor: "c2" };
+    });
+    const r = await call("tasks_list", { session: "s1", limit: 2 });
+    expect(r.isError).toBe(false);
+    const calls = taskCalls();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].searchParams.get("limit")).toBe("2");
+    expect(calls[0].searchParams.has("cursor")).toBe(false);
+    expect(r.env.data.map((t) => t.id)).toEqual(["a", "b"]);
+    expect(r.env.nextCursor).toBe("c2");
+    expect(r.env.total).toBe(6);
+    expect(r.env.truncated).toBeUndefined();
+    expect(r.env.notes).toEqual([]);
+  });
+
   it("applies status and updatedSince here for unpaged blocked results", async () => {
     const { call, taskCalls } = await setup(() => ({
       tasks: [
