@@ -42,6 +42,9 @@ async function setup(fixture: {
         u.searchParams.has("from") ? fixture.summary : fixture.allTime,
       );
     }
+    if (u.pathname === "/metrics/accounts") {
+      return json({ accounts: [{ id: "a1", name: "Acme" }] });
+    }
     if (u.pathname === "/review-findings") {
       return json(
         fixture.pages?.[page++] ?? { findings: [], nextCursor: null },
@@ -173,6 +176,132 @@ describe("review_findings", () => {
     const body = JSON.parse((await call({ period: "7d", listGroup: NR })).text);
     expect(body.data.findings[0].severity).toBe(NR);
     expect(body.data.findings[0].category).toBe(NR);
+  });
+
+  it("isolates each clause of the in-range `not recorded` check", async () => {
+    const cases = [
+      // older row before `from`
+      { nr: "2026-12-10", from: "2026-12-21", to: "2026-12-30" },
+      // older row after `to`
+      { nr: "2026-12-16", from: "2026-12-01", to: "2026-12-15" },
+      // `not recorded` row in range but after severity was first recorded
+      { nr: "2026-12-25", from: "2026-12-21", to: "2026-12-30" },
+    ];
+    for (const c of cases) {
+      const { call } = await setup({
+        summary: { groups: [], total: 0 },
+        allTime: {
+          groups: [
+            { key: { severity: NR }, bucket: c.nr, count: 4 },
+            { key: { severity: "important" }, bucket: "2026-12-20", count: 2 },
+          ],
+        },
+      });
+      const body = JSON.parse((await call({ from: c.from, to: c.to })).text);
+      expect({ ...c, notes: body.notes }).toEqual({ ...c, notes: [] });
+    }
+  });
+
+  it("forwards the caller's cursor, then the page's nextCursor", async () => {
+    const { call, urls } = await setup({
+      summary: { groups: [], total: 0 },
+      allTime: { groups: [] },
+      pages: [
+        { findings: [finding({ severity: null })], nextCursor: "c1" },
+        { findings: [finding({ severity: "important" })], nextCursor: null },
+      ],
+    });
+    const body = JSON.parse(
+      (await call({ period: "7d", listGroup: "important", cursor: "c0" })).text,
+    );
+    expect(body.data.findings).toHaveLength(1);
+    const lists = urls
+      .map((x) => new URL(x))
+      .filter((u) => u.pathname === "/review-findings");
+    expect(lists).toHaveLength(2);
+    expect(lists[0].searchParams.get("cursor")).toBe("c0");
+    expect(lists[1].searchParams.get("cursor")).toBe("c1");
+    expect(body.nextCursor).toBeNull();
+  });
+
+  it("passes repo, account and bucket upstream", async () => {
+    const { call, urls } = await setup({
+      summary: { groups: [], total: 0 },
+      allTime: { groups: [] },
+      pages: [{ findings: [finding({})], nextCursor: null }],
+    });
+    const r = await call({
+      period: "7d",
+      repo: ["o/r"],
+      account: "acme",
+      bucket: "week",
+      listGroup: NR,
+    });
+    expect(r.isError).toBe(false);
+    const parsed = urls.map((x) => new URL(x));
+    const summary = parsed.find(
+      (u) =>
+        u.pathname === "/review-findings/summary" && u.searchParams.has("from"),
+    );
+    const list = parsed.find((u) => u.pathname === "/review-findings");
+    expect(summary?.searchParams.get("repo")).toBe("o/r");
+    expect(summary?.searchParams.get("accountId")).toBe("a1");
+    expect(summary?.searchParams.get("bucket")).toBe("week");
+    expect(list?.searchParams.get("repo")).toBe("o/r");
+    expect(list?.searchParams.get("accountId")).toBe("a1");
+  });
+
+  it("lists by verification group", async () => {
+    const rows = [
+      finding({ title: "posted", posted: true, verification: "verified" }),
+      finding({ title: "dropped", posted: false, verification: "dropped" }),
+      finding({ title: "kept", posted: false, verification: "verified" }),
+    ];
+    for (const [group, title] of [
+      ["posted", "posted"],
+      ["dropped", "dropped"],
+      ["verified, not posted", "kept"],
+    ]) {
+      const { call } = await setup({
+        summary: { groups: [], total: 0 },
+        allTime: { groups: [] },
+        pages: [{ findings: rows, nextCursor: null }],
+      });
+      const body = JSON.parse(
+        (
+          await call({
+            period: "7d",
+            groupBy: "verification",
+            listGroup: group,
+          })
+        ).text,
+      );
+      expect(body.data.findings.map((f: { title: string }) => f.title)).toEqual(
+        [title],
+      );
+    }
+  });
+
+  it("lists findings with no reviewers under reviewer `not recorded`", async () => {
+    const { call } = await setup({
+      summary: { groups: [], total: 0 },
+      allTime: { groups: [] },
+      pages: [
+        {
+          findings: [
+            finding({ title: "named" }),
+            finding({ title: "anon", reviewers: [] }),
+          ],
+          nextCursor: null,
+        },
+      ],
+    });
+    const body = JSON.parse(
+      (await call({ period: "7d", groupBy: "reviewer", listGroup: NR })).text,
+    );
+    expect(body.data.findings.map((f: { title: string }) => f.title)).toEqual([
+      "anon",
+    ]);
   });
 
   it("rejects multiple repos and a cursor without listGroup", async () => {
