@@ -6,6 +6,7 @@ import {
   cursorInput,
   limitInput,
   periodInput,
+  periodQuery,
   rejectUnsupported,
   repoInput,
   resolveAccount,
@@ -118,6 +119,22 @@ describe("resolvePeriod", () => {
     [{ from: "2026-03-01", to: "2026-03-10" }, "future"],
   ] as const)("rejects %j", (input, text) => {
     expect(() => resolvePeriod(input as never, now)).toThrow(text);
+  });
+});
+
+describe("periodQuery", () => {
+  it("sends a preset (including the default today) as preset only", () => {
+    const now = new Date("2026-03-10T03:00:00Z");
+    expect(periodQuery(resolvePeriod({}, now))).toEqual({ preset: "today" });
+    expect(periodQuery(resolvePeriod({ period: "7d" }, now))).toEqual({
+      preset: "7d",
+    });
+  });
+
+  it("sends a custom range as from/to only", () => {
+    expect(
+      periodQuery({ from: "2026-03-01", to: "2026-03-05", period: null }),
+    ).toEqual({ from: "2026-03-01", to: "2026-03-05" });
   });
 });
 

@@ -10,6 +10,7 @@ import {
   buildFilters,
   limitInput,
   periodInput,
+  periodQuery,
   rejectUnsupported,
   resolveAccount,
   resolvePeriod,
@@ -31,9 +32,8 @@ const tool = defineTool({
     const account = await resolveAccount(ctx, args.account);
     const period = resolvePeriod(args, ctx.now());
     const data = await ctx.metrics.get("/metrics/summary", {
-      account: account?.id,
-      from: period.from,
-      to: period.to,
+      accountId: account?.id,
+      ...periodQuery(period),
     });
     return buildEnvelope({
       data,
@@ -91,7 +91,29 @@ describe("common inputs through a fake metrics upstream", () => {
       limit: 25,
     });
     const data = requests.find((u) => u.includes("/metrics/summary")) ?? "";
-    expect(data).toContain("account=a1");
+    expect(data).toContain("accountId=a1");
+    expect(data).toContain("preset=7d");
+    expect(data).not.toContain("from=");
+  });
+
+  it("sends the default window as preset=today, never from == to", async () => {
+    const { call, requests } = await setup();
+    const r = await call({});
+    expect(r.isError).toBe(false);
+    const data = requests.find((u) => u.includes("/metrics/summary")) ?? "";
+    expect(data).toContain("preset=today");
+    expect(data).not.toContain("from=");
+    expect(data).not.toContain("to=");
+  });
+
+  it("sends from/to only for a custom range", async () => {
+    const { call, requests } = await setup();
+    const r = await call({ from: "2025-12-01", to: "2025-12-05" });
+    expect(r.isError).toBe(false);
+    const data = requests.find((u) => u.includes("/metrics/summary")) ?? "";
+    expect(data).toContain("from=2025-12-01");
+    expect(data).toContain("to=2025-12-05");
+    expect(data).not.toContain("preset=");
   });
 
   it("errors on a filter the tool cannot honour", async () => {

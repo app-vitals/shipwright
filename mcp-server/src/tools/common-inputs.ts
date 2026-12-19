@@ -134,7 +134,8 @@ interface CacheEntry {
   accounts: Account[];
 }
 
-// Keyed per metrics reader, so each ToolContext (and its test doubles) has its own.
+// Keyed per metrics reader. contextFromEnv shares one reader per process, so
+// the cache holds across tool calls; test doubles each get their own.
 const accountCache = new WeakMap<object, CacheEntry>();
 
 async function listAccounts(ctx: ToolContext): Promise<Account[]> {
@@ -258,6 +259,17 @@ export function resolvePeriod(
     );
   }
   return { from, to, period: null };
+}
+
+/**
+ * The metrics-route query for a resolved period: `preset` for a preset
+ * (including the default `today`, whose from == to the routes would reject as
+ * a custom range), `from`/`to` only for a custom range.
+ */
+export function periodQuery(
+  p: ResolvedPeriod,
+): { preset: Period } | { from: string; to: string } {
+  return p.period !== null ? { preset: p.period } : { from: p.from, to: p.to };
 }
 
 // ─── Filters echo ─────────────────────────────────────────────────────────────
