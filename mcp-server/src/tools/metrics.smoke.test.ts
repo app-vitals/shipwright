@@ -385,6 +385,32 @@ describe("metric_get", () => {
     expect(JSON.parse(ok.text).filters.itemId).toBe("T-1.2");
   });
 
+  it("sends no range for adherence-runs when none is given (whole history)", async () => {
+    const { call, requests } = await setup();
+    const r = await call("metric_get", {
+      metric: "adherence-runs",
+      itemId: "T-1.2",
+    });
+    expect(r.isError).toBe(false);
+    const url = sent(requests, "/metrics/quality/adherence/runs");
+    expect(url).not.toContain("preset=");
+    expect(url).not.toContain("from=");
+    expect(url).not.toContain("to=");
+    const filters = JSON.parse(r.text).filters;
+    expect(filters.period).toBeUndefined();
+    expect(filters.from).toBeUndefined();
+    expect(filters.to).toBeUndefined();
+
+    const ranged = await call("metric_get", {
+      metric: "adherence-runs",
+      itemId: "T-1.2",
+      period: "7d",
+    });
+    expect(ranged.isError).toBe(false);
+    expect(requests.at(-1)).toContain("preset=7d");
+    expect(JSON.parse(ranged.text).filters.period).toBe("7d");
+  });
+
   it("rejects itemId on a metric that does not take one", async () => {
     const { call, requests } = await setup();
     const r = await call("metric_get", {

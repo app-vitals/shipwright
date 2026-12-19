@@ -215,8 +215,11 @@ export const metricGetTool = defineTool({
     if (args.compare) query.compare = args.compare;
     if (args.groupBy) query.groupBy = args.groupBy;
 
+    // Item-scoped metrics (adherence-runs) read the item's whole history when
+    // no range is sent, so only apply a period the caller actually asked for.
+    const rangeOptional = f.has("itemId");
     let period: ReturnType<typeof resolvePeriod> | undefined;
-    if (timeSupported) {
+    if (timeSupported && (timeGiven || !rangeOptional)) {
       period = resolvePeriod(args, ctx.now());
       // Task-store routes read bare dates as UTC midnight and treat
       // `to`/`until` as exclusive, so send the reporting-zone midnight of the
