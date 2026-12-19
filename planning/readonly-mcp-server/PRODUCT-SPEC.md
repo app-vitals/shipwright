@@ -554,13 +554,14 @@ they already use.
   `/metrics/me?userId=`) that the user is still a platform admin; if not, or if the refresh
   token is expired or malformed, the answer is `invalid_grant`.
 - Tokens are signed values (HS256). The signing key is derived (HKDF, with a label unique to
-  this server) from the session secret the deployment already has, so no new secret is
-  needed and a token cannot be used as an admin session cookie or the other way round.
+  this server) from a dedicated signing key secret (`SHIPWRIGHT_MCP_SERVER_SIGNING_KEY`), not
+  the admin session secret, so a compromised MCP server cannot mint an admin session and a
+  token cannot be used as an admin session cookie or the other way round.
   Access tokens carry the user id, email, the admin flag and the resource as audience, and
   are rejected for any other audience.
 - An optional service token (`SHIPWRIGHT_MCP_SERVER_TOKEN`) stays for in-cluster and local
   callers. It maps to a service identity that sees what a platform admin sees and has no
-  email. OAuth is on when the public URL and the session secret are configured. With
+  email. OAuth is on when the public URL and the signing key are configured. With
   neither OAuth nor the service token configured, the server refuses to start, as today.
 - v1 access is platform admins only. Other users are refused at sign-in.
 - Endpoints answer well inside Claude's limits (10 seconds; 30 for refresh). The email is
@@ -655,10 +656,10 @@ outside, still off by default.
 
 **Requirements**:
 - `mcpServer` values gain: `publicUrl`, `metricsUrl`, the metrics API key reference, the
-  session secret reference, and an `oauth.enabled` switch. `auth.existingSecret` keeps
+  signing key secret reference, and an `oauth.enabled` switch. `auth.existingSecret` keeps
   working; the service token becomes optional. `mcpServer.enabled` stays `false` by default.
 - The deployment template passes the new environment variables and fails the render with a
-  clear message when `oauth.enabled` is true and `publicUrl` or the session secret reference
+  clear message when `oauth.enabled` is true and `publicUrl` or the signing key secret reference
   is missing.
 - When the chart renders its own gateway routes, `mcpServer.expose.enabled` adds rules for
   `/mcp`, `/mcp/oauth` and the two `/.well-known/oauth-*` paths to the server. Deployments
@@ -864,10 +865,10 @@ So that no task is flagged as a human task by mistake:
   goal is empirical evidence; a small-sample swing must not be reported as a trend.
 - **Sign-in is OAuth built into the server, reusing the existing admin sign-in**. —
   Rationale: Claude's connectors need OAuth; reusing the admin session adds no identity
-  provider and no new secret. _(Can be revisited before plan-session.)_
+  provider; it adds one dedicated signing key secret, never the admin session secret. _(Can be revisited before plan-session.)_
 - **Client registration stores nothing; refresh tokens cannot be revoked early**: a refresh
   token stays valid until it expires (30 days) or the user stops being an admin, whichever
-  comes first; rotating the session secret revokes everything at once. — Rationale: avoids
+  comes first; rotating the signing key revokes everything at once. — Rationale: avoids
   a datastore for a read-only tool used by a few admins. _(Can be revisited before
   plan-session.)_
 - **v1 is platform admins only**. — Rationale: the upstream credentials see every account;

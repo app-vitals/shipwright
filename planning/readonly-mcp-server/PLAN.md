@@ -10,7 +10,7 @@ Home repo and only target: `app-vitals/shipwright`. Spec: `planning/readonly-mcp
 
 **APIs.** metrics: `/metrics/accounts`, `/metrics/me`, repeatable `repo`, `compare=previous`, `groupBy`, `/metrics/runs/summary`, four `/metrics/quality/adherence/*` routes. admin: adherence buckets, compare, skipped/runs reads. task-store: read-only seed token, `ownerLookup`, `/review-findings/summary`. All additive.
 
-**Auth.** OAuth 2.1 code+PKCE inside `mcp-server/src/oauth/`; stateless signed client ids, tokens and resume cookie (HKDF-derived HS256 key from the existing session secret); sign-in delegated to the admin session through `/metrics/me`; optional service token.
+**Auth.** OAuth 2.1 code+PKCE inside `mcp-server/src/oauth/`; stateless signed client ids, tokens and resume cookie (HS256 key derived by HKDF from a dedicated `SHIPWRIGHT_MCP_SERVER_SIGNING_KEY`; the MCP server never holds the admin session secret); sign-in delegated to the admin session through `/metrics/me`; optional service token.
 
 **Infra / DB.** No schema change. Chart values, deployment env, expose routes, network policy and a `mcp-server-v*` chart-release trigger; all stay off by default. No task runs helm/kubectl/terraform or touches a secret.
 
@@ -122,6 +122,7 @@ Not carried: nothing deliberately dropped. The `Human steps` section of the spec
 
 ### Decision Log
 
+- OAuth signing key (review of #6561): a dedicated `SHIPWRIGHT_MCP_SERVER_SIGNING_KEY` replaces deriving from `SHIPWRIGHT_SESSION_SECRET`. The session secret also signs the admin session JWT, so holding it would let a compromised MCP server mint an admin session, contradicting read-only at three levels. Identity checks already go through `/metrics/me`, so only key derivation needed a secret. Cost: one new secret to provision (deployment spec).
 - Resolved decisions in the spec marked revisitable (separate service, built-in OAuth, stateless registration, admin-only, service token, run cost, 20-run minimum): confirmed as written by the requester.
 - PR shape: one PR per task, no bundles (requester choice).
 - Feature 11 ordering: docs generator and removal moved early (see Sequencing note).
@@ -449,7 +450,7 @@ Branch `feat/readonly-mcp-server-7-2-review-findings-tool` · layer Shared · 3h
 
 #### 8.1 — feat: add OAuth signing primitives
 
-`mcp-server/src/oauth/`: HKDF-derived HS256 signing key (label unique to this server, from the existing session secret), signed access/refresh tokens (audience = public MCP URL, user id, email, admin flag), signed stateless `client_id` carrying redirect URIs, PKCE S256 check, signed short-lived resume cookie. First step: re-read Claude's current connector authentication documentation and record callback URLs and metadata fields used in the module header. Email is never logged.
+`mcp-server/src/oauth/`: HKDF-derived HS256 signing key (label unique to this server, from the dedicated `SHIPWRIGHT_MCP_SERVER_SIGNING_KEY`, never from `SHIPWRIGHT_SESSION_SECRET`, so a compromised MCP server cannot mint an admin session), signed access/refresh tokens (audience = public MCP URL, user id, email, admin flag), signed stateless `client_id` carrying redirect URIs, PKCE S256 check, signed short-lived resume cookie. First step: re-read Claude's current connector authentication documentation and record callback URLs and metadata fields used in the module header. Email is never logged.
 
 Acceptance criteria:
 - A token signed for another audience, an expired token and an admin session cookie used as a bearer are each rejected
@@ -460,7 +461,7 @@ Branch `feat/readonly-mcp-server-8-1-oauth-signing-primitives` · layer Shared �
 
 #### 8.2 — feat: add OAuth metadata and the 401 challenge to /mcp
 
-Protected-resource metadata at `/.well-known/oauth-protected-resource[/mcp]` (`resource` equal to the public MCP URL, this server as sole authorization server), authorization-server metadata at `/.well-known/oauth-authorization-server` (endpoints under `/mcp/oauth/`, `code`, `authorization_code` and `refresh_token`, S256, auth method `none`), `/mcp` 401 with `WWW-Authenticate: Bearer resource_metadata=...`, bearer check accepting OAuth access tokens and the optional `SHIPWRIGHT_MCP_SERVER_TOKEN` (service identity: sees what an admin sees, no email, `owner: me` refused). OAuth on when public URL and session secret are set; no auth configured refuses to start.
+Protected-resource metadata at `/.well-known/oauth-protected-resource[/mcp]` (`resource` equal to the public MCP URL, this server as sole authorization server), authorization-server metadata at `/.well-known/oauth-authorization-server` (endpoints under `/mcp/oauth/`, `code`, `authorization_code` and `refresh_token`, S256, auth method `none`), `/mcp` 401 with `WWW-Authenticate: Bearer resource_metadata=...`, bearer check accepting OAuth access tokens and the optional `SHIPWRIGHT_MCP_SERVER_TOKEN` (service identity: sees what an admin sees, no email, `owner: me` refused). OAuth on when public URL and signing key are set; no auth configured refuses to start.
 
 Acceptance criteria:
 - No-credentials `/mcp` returns 401 with the header; both metadata documents contain the listed fields
@@ -514,7 +515,7 @@ Branch `feat/readonly-mcp-server-8-6-oauth-end-to-end-test` · layer Shared · 3
 
 #### 9.1 — feat: add chart values and env for the OAuth-enabled MCP server
 
-`charts/shipwright/values.yaml` and `mcp-server-deployment.yaml`: `mcpServer` gains `publicUrl`, `metricsUrl`, metrics API key reference, session secret reference and `oauth.enabled`; `auth.existingSecret` keeps working with the service token optional; render fails with a clear message when `oauth.enabled` is true and `publicUrl` or the session secret reference is missing; default stays disabled. Chart examples and preview still render.
+`charts/shipwright/values.yaml` and `mcp-server-deployment.yaml`: `mcpServer` gains `publicUrl`, `metricsUrl`, metrics API key reference, signing key secret reference and `oauth.enabled`; `auth.existingSecret` keeps working with the service token optional; render fails with a clear message when `oauth.enabled` is true and `publicUrl` or the signing key secret reference is missing; default stays disabled. Chart examples and preview still render.
 
 Acceptance criteria:
 - Default render has no server; enabled with OAuth renders the new env; OAuth enabled without `publicUrl` fails with the message
