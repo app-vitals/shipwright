@@ -257,6 +257,30 @@ describe("GET /metrics/merged-prs?compare=previous", () => {
       { repo: "b/y", total: { absolute: -1, relative: -100 } },
     ]);
   });
+
+  test("the repo filter and the account selection reach both periods' calls", async () => {
+    const seen: MetricQuery[] = [];
+    const app = makeApp({
+      query: async (q) => {
+        seen.push(q);
+        return {
+          columns: ["repo", "origin", "period", "count"],
+          results: [["a/x", "shipwright", "2026-12-14", 1]],
+          types: [],
+        } as never;
+      },
+    });
+    const res = await app.request(
+      "/metrics/merged-prs?preset=7d&groupBy=week&compare=previous&repo=a/x&accountId=acc-a",
+    );
+    expect(res.status).toBe(200);
+    expect(seen).toHaveLength(2);
+    for (const q of seen) {
+      expect(q.repos).toEqual(["a/x"]);
+      expect(q.account).toBe("acc-a");
+    }
+    expect(seen[0]?.range).not.toEqual(seen[1]?.range);
+  });
 });
 
 describe("GET /metrics/quality/perfect-pr compare and groupBy", () => {
@@ -477,6 +501,18 @@ describe("compare and groupBy with the fixture provider", () => {
     const day = (await (
       await app().request("/metrics/quality/perfect-pr?preset=7d&groupBy=day")
     ).json()) as { trend: { groupBy: string; weeks: { week: string }[] } };
+    expect(day.trend.groupBy).toBe("day");
+    expect(day.trend.weeks).toHaveLength(7);
+  });
+
+  test("perfect-pr groupBy=day reaches a repo-filtered view", async () => {
+    const res = await app().request(
+      "/metrics/quality/perfect-pr?preset=7d&groupBy=day&repo=org/alpha",
+    );
+    expect(res.status).toBe(200);
+    const day = (await res.json()) as {
+      trend: { groupBy: string; weeks: { week: string }[] };
+    };
     expect(day.trend.groupBy).toBe("day");
     expect(day.trend.weeks).toHaveLength(7);
   });
