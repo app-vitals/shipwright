@@ -1,1 +1,1 @@
-["task_get", "tasks_list"]
+["accounts_list", "task_get", "tasks_list", "whoami"]

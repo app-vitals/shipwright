@@ -21,9 +21,8 @@ import {
   repoInput,
   resolveAccount,
 } from "./common-inputs.ts";
-import { defineTool } from "./define-tool.ts";
 import { ToolInputError } from "./errors.ts";
-import type { ToolContext } from "./registry.ts";
+import { defineTool, type ToolContext } from "./tool-module.ts";
 
 /** Upstream pages followed per call before stopping with a note. */
 export const MAX_PAGES = 10;
