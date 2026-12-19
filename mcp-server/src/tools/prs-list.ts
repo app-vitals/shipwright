@@ -4,9 +4,13 @@
  * parts.
  *
  * GET /prs has no `verdict` or `session` filter and ignores unknown params, so
- * this tool never sends them. It pages with the filters the route supports,
- * applies `verdict`, `session` (and `blocked: false`) on the MCP side, and
- * lets the envelope's size cap truncate with a resumable cursor.
+ * this tool never sends them. It pages newest first (`sort=desc`) with the
+ * filters the route supports, projected to the row fields (`fields=`), applies
+ * `verdict`, `session` (and `blocked: false`) on the MCP side, and lets the
+ * envelope's size cap truncate with a resumable cursor.
+ *
+ * `blocked: false` excludes exactly the PRs upstream `blocked=true` returns
+ * (the row flag OR a blocked linked task), so the two never overlap.
  *
  * Note: this module takes its types from tool-module.ts (never registry.ts) so the
  * registry can import it without an import cycle.
@@ -41,6 +45,8 @@ const UPSTREAM_PAGE = 100;
 const MAX_PAGES = 10;
 /** Task pages read to resolve a session. */
 const MAX_TASK_PAGES = 20;
+/** Upstream pages read to collect the blocked PR ids for `blocked: false`. */
+const MAX_BLOCKED_PAGES = 20;
 
 /** Fields always returned on a row (null when unset). */
 const FIXED_FIELDS = [
@@ -62,8 +68,16 @@ const FIXED_FIELDS = [
   "verdictEvaluatedAt",
 ] as const;
 
-/** Added by the one-shot-evidence work: returned when present, else omitted with a note. */
-const EVIDENCE_FIELDS = ["stampPluginVersion", "stampModel"] as const;
+/**
+ * Plugin stamp of the PR's first patch run (PullRequest.patchPluginVersion /
+ * patchStampModel): returned when recorded, else omitted with a note.
+ */
+const EVIDENCE_FIELDS = ["patchPluginVersion", "patchStampModel"] as const;
+
+/** Projection sent upstream so the list skips findings/events it would discard. */
+const UPSTREAM_FIELDS = [...FIXED_FIELDS, ...EVIDENCE_FIELDS]
+  .filter((f) => f !== "id")
+  .join(",");
 
 const inputSchema = z.object({
   ...accountInput,
@@ -78,7 +92,9 @@ const inputSchema = z.object({
   blocked: z
     .boolean()
     .optional()
-    .describe("true: only blocked PRs. false: only PRs that are not blocked."),
+    .describe(
+      "true: only blocked PRs (the PR is blocked or its linked task is). false: only PRs that are not.",
+    ),
   origin: z
     .array(z.enum(ORIGINS))
     .min(1)
@@ -172,6 +188,36 @@ async function sessionTasks(
   return out;
 }
 
+// ─── Blocked set (for `blocked: false`) ────────────────────────────────────────
+
+/**
+ * Ids of the PRs upstream `blocked=true` returns for the same filters, so
+ * `blocked: false` uses the same predicate (row flag OR blocked linked task).
+ * `complete` is false when the page cap stopped the read early.
+ */
+async function blockedIds(
+  ctx: ToolContext,
+  upstream: Record<string, unknown>,
+): Promise<{ ids: Set<string>; complete: boolean }> {
+  const ids = new Set<string>();
+  let cursor: string | undefined;
+  for (let i = 0; i < MAX_BLOCKED_PAGES; i++) {
+    const body = (await ctx.taskStore.get("/prs", {
+      ...upstream,
+      blocked: true,
+      fields: "blocked",
+      limit: 1000,
+      cursor,
+    })) as { prs?: Row[]; nextCursor?: string | null } | null;
+    for (const p of body?.prs ?? []) {
+      if (typeof p.id === "string") ids.add(p.id);
+    }
+    cursor = body?.nextCursor ?? undefined;
+    if (!cursor) return { ids, complete: true };
+  }
+  return { ids, complete: false };
+}
+
 // ─── Handler ─────────────────────────────────────────────────────────────────
 
 function toRow(raw: Row): Row {
@@ -179,7 +225,7 @@ function toRow(raw: Row): Row {
   for (const f of FIXED_FIELDS) {
     row[f] = raw[f] ?? (f === "verdictMissedParts" ? [] : null);
   }
-  for (const f of EVIDENCE_FIELDS) if (raw[f] !== undefined) row[f] = raw[f];
+  for (const f of EVIDENCE_FIELDS) if (raw[f] != null) row[f] = raw[f];
   return row;
 }
 
@@ -190,16 +236,23 @@ async function handler(args: Args, ctx: ToolContext) {
     ? await sessionTasks(ctx, args.session, account?.id)
     : undefined;
 
-  const upstream = {
+  const filters = {
     accountId: account?.id,
     repo: args.repo,
     state: args.state,
     reviewState: args.reviewState,
-    blocked: args.blocked === true ? true : undefined,
     origin: args.origin?.join(","),
     updatedSince: args.updatedSince,
+  };
+  const upstream = {
+    ...filters,
+    blocked: args.blocked === true ? true : undefined,
+    sort: "desc",
+    fields: UPSTREAM_FIELDS,
     limit: UPSTREAM_PAGE,
   };
+  const blocked =
+    args.blocked === false ? await blockedIds(ctx, filters) : undefined;
 
   const rows: Row[] = [];
   /** Cursor that resumes right after rows[i]. */
@@ -229,7 +282,8 @@ async function handler(args: Args, ctx: ToolContext) {
             ? encodeCursor({ p: nextPage, o: 0 })
             : null;
       if (args.verdict && p.verdictOutcome !== args.verdict) continue;
-      if (args.blocked === false && p.blocked === true) continue;
+      if (blocked && (p.blocked === true || blocked.ids.has(p.id as string)))
+        continue;
       if (session) {
         const linked =
           typeof p.taskId === "string" && session.ids.has(p.taskId);
@@ -268,9 +322,12 @@ async function handler(args: Args, ctx: ToolContext) {
       "Some PRs were matched to the session by repo and PR number, falling back from the task link (the PR has no linked task id).",
     );
   }
-  const absent = EVIDENCE_FIELDS.filter((f) =>
-    rows.some((r) => r[f] === undefined),
-  );
+  if (blocked && !blocked.complete) {
+    notes.push(
+      "Too many blocked PRs to read in full: some PRs blocked only by their linked task may still appear under blocked=false.",
+    );
+  }
+  const absent = EVIDENCE_FIELDS.filter((f) => rows.some((r) => r[f] == null));
   if (absent.length) {
     notes.push(
       `Fields not recorded by the task store for some rows are omitted: ${absent.join(", ")}.`,
@@ -313,7 +370,7 @@ async function handler(args: Args, ctx: ToolContext) {
 const tool = {
   name: "prs_list",
   description:
-    "List pull requests tracked by Shipwright, newest first as stored. Filter by account, repo, session, state, reviewState, blocked, origin, verdict (perfect or missed) and updatedSince. Each row carries the verdict outcome and which parts were missed (commits, ci, review). Use it to find missed or blocked PRs; use pr_get for one PR in depth.",
+    "List pull requests tracked by Shipwright, newest first. Filter by account, repo, session, state, reviewState, blocked, origin, verdict (perfect or missed) and updatedSince. Each row carries the verdict outcome and which parts were missed (commits, ci, review). Use it to find missed or blocked PRs; use pr_get for one PR in depth.",
   inputSchema,
   readOnlyHint: true,
   exampleInput: { verdict: "missed" },

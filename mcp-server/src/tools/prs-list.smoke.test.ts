@@ -25,7 +25,7 @@ function pr(n: number, over: Pr = {}): Pr {
   };
 }
 
-const WITH_EVIDENCE = { stampPluginVersion: "1.2.3", stampModel: "m1" };
+const WITH_EVIDENCE = { patchPluginVersion: "1.2.3", patchStampModel: "m1" };
 
 async function setup(
   prs: Pr[],
@@ -45,13 +45,28 @@ async function setup(
         JSON.stringify({ tasks: opts.tasks ?? [], nextCursor: null }),
       );
     }
-    // Emulates GET /prs: filters repo, ignores unknown params, pages by index.
+    // Emulates GET /prs: fixtures are in ascending createdAt order (the
+    // upstream default); filters repo and blocked=true (row flag OR a blocked
+    // linked task, modelled by `linkedTaskBlocked`), honours sort=desc and
+    // fields= (named columns missing from a fixture come back null, as Prisma
+    // returns them), ignores unknown params, pages by index.
     const repos = u.searchParams.getAll("repo");
     let rows = prs.filter(
       (p) => !repos.length || repos.includes(p.repo as string),
     );
+    if (u.searchParams.get("blocked") === "true") {
+      rows = rows.filter((p) => p.blocked === true || p.linkedTaskBlocked);
+    }
+    if (u.searchParams.get("sort") === "desc") rows = [...rows].reverse();
+    const fields = u.searchParams.get("fields");
+    if (fields) {
+      const names = ["id", ...fields.split(",")];
+      rows = rows.map((p) =>
+        Object.fromEntries(names.map((f) => [f, p[f] ?? null])),
+      );
+    }
     const total = rows.length;
-    const size = Number(u.searchParams.get("limit") ?? opts.pageSize ?? 100);
+    const size = opts.pageSize ?? Number(u.searchParams.get("limit") ?? 100);
     const start = Number(u.searchParams.get("cursor") ?? 0);
     rows = rows.slice(start, start + size);
     const next = start + size < total ? String(start + size) : null;
@@ -89,44 +104,78 @@ describe("prs_list", () => {
     ];
     const { call, requests } = await setup(prs);
     const { env } = await call({ repo: ["org/x"], verdict: "missed" });
-    expect(env.data.map((r: Pr) => r.prNumber)).toEqual([1, 4]);
-    expect(env.data[0].verdictMissedParts).toEqual(["ci"]);
+    expect(env.data.map((r: Pr) => r.prNumber)).toEqual([4, 1]);
+    expect(env.data[1].verdictMissedParts).toEqual(["ci"]);
     expect(env.filters.verdict).toBe("missed");
     const sent = requests.find((u) => u.pathname === "/prs");
     expect(sent?.searchParams.getAll("repo")).toEqual(["org/x"]);
     expect(sent?.searchParams.has("verdict")).toBe(false);
   });
 
+  it("asks upstream for newest first, projected to the row fields", async () => {
+    const { call, requests } = await setup([pr(1), pr(2), pr(3)]);
+    const { env } = await call({});
+    expect(env.data.map((r: Pr) => r.prNumber)).toEqual([3, 2, 1]);
+    const sent = requests.find((u) => u.pathname === "/prs");
+    expect(sent?.searchParams.get("sort")).toBe("desc");
+    const fields = sent?.searchParams.get("fields")?.split(",") ?? [];
+    expect(fields).toContain("verdictOutcome");
+    expect(fields).toContain("patchPluginVersion");
+    expect(fields).toContain("patchStampModel");
+    expect(fields).not.toContain("findings");
+    expect(fields).not.toContain("events");
+  });
+
   it("pages across upstream pages and resumes from nextCursor", async () => {
+    // Newest first, 2 per upstream page: [6,5] [4,3] [2,1]. Matches sit on
+    // pages 1 and 3, and one more after the resume point on page 3.
+    const missed = new Set([6, 2, 1]);
     const prs = Array.from({ length: 6 }, (_, i) =>
-      pr(i + 1, { verdictOutcome: i % 2 ? "perfect" : "missed" }),
+      pr(i + 1, { verdictOutcome: missed.has(i + 1) ? "missed" : "perfect" }),
     );
-    const { call } = await setup(prs, { pageSize: 2 });
+    const { call, requests } = await setup(prs, { pageSize: 2 });
     const first = (await call({ verdict: "missed", limit: 2 })).env;
-    expect(first.data.map((r: Pr) => r.prNumber)).toEqual([1, 3]);
+    expect(first.data.map((r: Pr) => r.prNumber)).toEqual([6, 2]);
+    expect(first.nextCursor).not.toBeNull();
+    expect(requests.filter((u) => u.pathname === "/prs")).toHaveLength(3);
+    const second = (
+      await call({ verdict: "missed", limit: 2, cursor: first.nextCursor })
+    ).env;
+    expect(second.data.map((r: Pr) => r.prNumber)).toEqual([1]);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it("stops at the upstream page cap with a cursor that resumes past it", async () => {
+    // 1 row per upstream page; the only match is on page 12, past the cap of 10.
+    const prs = Array.from({ length: 15 }, (_, i) =>
+      pr(i + 1, { verdictOutcome: i + 1 === 4 ? "missed" : "perfect" }),
+    );
+    const { call } = await setup(prs, { pageSize: 1 });
+    const first = (await call({ verdict: "missed", limit: 2 })).env;
+    expect(first.data).toEqual([]);
     expect(first.nextCursor).not.toBeNull();
     const second = (
       await call({ verdict: "missed", limit: 2, cursor: first.nextCursor })
     ).env;
-    expect(second.data.map((r: Pr) => r.prNumber)).toEqual([5]);
+    expect(second.data.map((r: Pr) => r.prNumber)).toEqual([4]);
     expect(second.nextCursor).toBeNull();
   });
 
   it("returns present one-shot-evidence fields with no note", async () => {
     const { call } = await setup([pr(1, WITH_EVIDENCE)]);
     const { env } = await call({});
-    expect(env.data[0].stampPluginVersion).toBe("1.2.3");
-    expect(env.data[0].stampModel).toBe("m1");
-    expect(env.notes.join(" ")).not.toContain("stampModel");
+    expect(env.data[0].patchPluginVersion).toBe("1.2.3");
+    expect(env.data[0].patchStampModel).toBe("m1");
+    expect(env.notes.join(" ")).not.toContain("patchStampModel");
   });
 
   it("omits absent one-shot-evidence fields and says so", async () => {
     const { call } = await setup([pr(1)]);
     const { env } = await call({});
-    expect("stampPluginVersion" in env.data[0]).toBe(false);
-    expect("stampModel" in env.data[0]).toBe(false);
-    const note = env.notes.find((n: string) => n.includes("stampModel"));
-    expect(note).toContain("stampPluginVersion");
+    expect("patchPluginVersion" in env.data[0]).toBe(false);
+    expect("patchStampModel" in env.data[0]).toBe(false);
+    const note = env.notes.find((n: string) => n.includes("patchStampModel"));
+    expect(note).toContain("patchPluginVersion");
     expect(note).toContain("omitted");
   });
 
@@ -161,7 +210,7 @@ describe("prs_list", () => {
     expect(env.returned).toBeLessThan(10);
     expect(env.nextCursor).not.toBeNull();
     const next = (await call({ limit: 10, cursor: env.nextCursor })).env;
-    expect(next.data[0].prNumber).toBe(env.returned + 1);
+    expect(next.data[0].prNumber).toBe(10 - env.returned);
   });
 
   it("filters blocked=false MCP-side and sends blocked=true upstream", async () => {
@@ -169,6 +218,10 @@ describe("prs_list", () => {
     const { call, requests } = await setup(prs);
     const f = (await call({ blocked: false })).env;
     expect(f.data.map((r: Pr) => r.prNumber)).toEqual([2]);
+    const listed = requests.filter(
+      (r) => r.pathname === "/prs" && r.searchParams.get("blocked") !== "true",
+    );
+    expect(listed.every((r) => !r.searchParams.has("blocked"))).toBe(true);
     await call({
       blocked: true,
       state: "open",
@@ -184,6 +237,15 @@ describe("prs_list", () => {
     expect(u?.searchParams.get("origin")).toBe("human,ci");
     expect(u?.searchParams.get("accountId")).toBe("a1");
     expect(u?.searchParams.get("updatedSince")).toBe("2026-01-01T00:00:00Z");
+  });
+
+  it("blocked=false excludes PRs blocked only by their linked task, like upstream blocked=true", async () => {
+    const prs = [pr(1, { linkedTaskBlocked: true }), pr(2), pr(3)];
+    const { call } = await setup(prs);
+    const notBlocked = (await call({ blocked: false })).env;
+    expect(notBlocked.data.map((r: Pr) => r.prNumber)).toEqual([3, 2]);
+    const isBlocked = (await call({ blocked: true })).env;
+    expect(isBlocked.data.map((r: Pr) => r.prNumber)).toEqual([1]);
   });
 
   it("rejects an invalid cursor", async () => {
