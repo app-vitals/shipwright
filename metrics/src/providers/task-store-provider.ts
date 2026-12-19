@@ -741,6 +741,8 @@ export class TaskStoreProvider implements MetricsProvider {
           f.confidence ?? null,
           f.criteriaCoverage ?? null,
           await passVersionOf(f.prRecordId, f.passKey),
+          f.threadId ?? null,
+          f.outcome ?? null,
         ];
       }
     }

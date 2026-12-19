@@ -261,6 +261,8 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "confidence",
     "criteria_coverage",
     "plugin_version",
+    "thread_id",
+    "outcome",
   ],
   "quality/plan": [
     "id",
