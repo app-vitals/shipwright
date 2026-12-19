@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { fakeContext } from "../testing.ts";
+import { resolveAccount } from "./common-inputs.ts";
 import { contextFromEnv } from "./context.ts";
 
 const KEYS = [
@@ -43,5 +45,38 @@ describe("contextFromEnv", () => {
     process.env.SHIPWRIGHT_METRICS_API_KEY = "k";
     const ctx = contextFromEnv();
     expect(ctx.metrics).toBe(ctx.metrics);
+  });
+
+  it("shares readers across contexts built from the same environment", () => {
+    process.env.SHIPWRIGHT_METRICS_URL = "http://metrics-shared.test";
+    process.env.SHIPWRIGHT_METRICS_API_KEY = "k";
+    const first = contextFromEnv();
+    const second = contextFromEnv();
+    expect(second.metrics).toBe(first.metrics);
+
+    process.env.SHIPWRIGHT_METRICS_API_KEY = "other";
+    expect(contextFromEnv().metrics).not.toBe(first.metrics);
+  });
+
+  it("hits the account cache across contexts that share a metrics reader", async () => {
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      calls.push(url);
+      return new Response(
+        JSON.stringify({ accounts: [{ id: "a1", name: "Acme" }] }),
+      );
+    }) as unknown as typeof fetch;
+    const base = fakeContext(fetchImpl);
+    const first = { ...base };
+    const second = { ...base };
+    expect(await resolveAccount(first, "a1")).toEqual({
+      id: "a1",
+      name: "Acme",
+    });
+    expect(await resolveAccount(second, "Acme")).toEqual({
+      id: "a1",
+      name: "Acme",
+    });
+    expect(calls).toHaveLength(1);
   });
 });
