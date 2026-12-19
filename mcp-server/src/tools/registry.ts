@@ -9,6 +9,7 @@
 
 import { z } from "zod";
 import { accountsListTool, whoamiTool } from "./identity-tools.ts";
+import { prsListTool } from "./prs-list.ts";
 import { reviewFindingsTool } from "./review-findings-tool.ts";
 import { sessionGet, sessionsList } from "./sessions.ts";
 import type { ToolModule } from "./tool-module.ts";
@@ -24,6 +25,7 @@ export {
 export const registry: readonly ToolModule[] = [
   whoamiTool,
   accountsListTool,
+  prsListTool,
   reviewFindingsTool,
   sessionsList as ToolModule,
   sessionGet as ToolModule,

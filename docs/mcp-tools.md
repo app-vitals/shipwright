@@ -16,6 +16,25 @@ List the accounts you may see, with id and name. Use the id or exact name as the
 - **Row fields:** `id`, `name`
 - **Example question:** Which accounts can I look at?
 
+## `prs_list`
+
+List pull requests tracked by Shipwright, newest first. Filter by account, repo, session, state, reviewState, blocked, origin, verdict (perfect or missed) and updatedSince. Each row carries the verdict outcome and which parts were missed (commits, ci, review). Use it to find missed or blocked PRs; use pr_get for one PR in depth.
+
+- **Inputs:** 
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+  - `repo` (array, optional): One or more repositories as org/repo.
+  - `session` (string, optional): Only PRs of this session's tasks (filtered on the MCP side).
+  - `state` (string, optional, one of `open`, `merged`, `closed`): PR state.
+  - `reviewState` (string, optional, one of `pending`, `in_progress`, `posted`, `approved`): Review state.
+  - `blocked` (boolean, optional): true: only blocked PRs (the PR is blocked or its linked task is). false: only PRs that are not.
+  - `origin` (array, optional): Only PRs with one of these origins.
+  - `verdict` (string, optional, one of `perfect`, `missed`): Only PRs whose verdict outcome is this (filtered on the MCP side).
+  - `updatedSince` (string, optional): Only PRs updated at or after this ISO timestamp.
+  - `limit` (integer, optional, default `25`): Page size (default 25, at most 100).
+  - `cursor` (string, optional): Opaque cursor from a previous result's nextCursor.
+- **Row fields:** `id`, `repo`, `prNumber`, `title`, `state`, `reviewState`, `blocked`, `blockedReason`, `origin`, `authorLogin`, `taskId`, `prCreatedAt`, `mergedAt`, `verdictOutcome`, `verdictMissedParts`, `verdictEvaluatedAt`, `patchPluginVersion`, `patchStampModel`
+- **Example question:** Which PRs in this repo missed a perfect verdict this month?
+
 ## `review_findings`
 
 Counts of review findings grouped by severity, category, reviewer, verification or repo (default severity), optionally per day or week, for a period. Findings from before severity/category/reviewer were recorded appear as the group `not recorded`, and a note names the first date severity is recorded when such findings fall in the range. Set `listGroup` to a value of the (single) groupBy dimension to also page through the findings in that group (title, file, PR, reviewers, severity, category, outcome). Use for questions like which kinds of problems reviewers find and how many are fixed.
