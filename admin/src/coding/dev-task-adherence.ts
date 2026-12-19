@@ -708,6 +708,10 @@ interface RunAdherence {
   missingReviewerTypes?: string[];
   /** Cron run's agent; null when unknown. */
   agentId?: string | null;
+  /** Bulk reads only: when the run started (ISO); null when unknown. */
+  startedAt?: string | null;
+  /** Bulk reads only: the run's repo (task or PR ref); null when unknown. */
+  repo?: string | null;
   /** Gate outcome (dev-task / review only); set by the service. */
   gate?: GateOutcomeValue;
   gatePhase?: string;
@@ -3081,7 +3085,15 @@ export class DevTaskAdherenceService {
         });
         // Bulk mode stops at step scoring: the gate and posted-review reads
         // are per run, so they are skipped and their sections omitted.
-        if (bulk) continue;
+        if (bulk) {
+          // The trend read buckets by day/week and filters by repo.
+          runs[i].startedAt = row.startedAt?.toISOString() ?? null;
+          runs[i].repo =
+            enrichment?.task.repo ??
+            (row.itemId ? parsePrRef(row.itemId)?.repo : undefined) ??
+            null;
+          continue;
+        }
         if (command === "review") {
           runs[i].postedComment = scorePostedComment({
             reviewerTypes: requiredReviewerTypes(configured),
@@ -3215,35 +3227,43 @@ export function buildAdherenceSummary(
   command: AdherenceCommand,
   report: Pick<DevTaskAdherenceReport, "runs" | "overall" | "truncated">,
 ): AdherenceCommandSummary {
-  const steps = COMMAND_STEPS[command] ?? REQUIRED_STEPS;
   const judged = report.runs.filter((r) => r.taskBearing);
   return {
     command,
     runs: report.overall.runs,
     adherentRuns: report.overall.adherentRuns,
     notJudgedRuns: judged.filter((r) => r.notJudged).length,
-    steps: steps.map((step) => {
-      let followed = 0;
-      let skipped = 0;
-      for (const run of judged) {
-        const status = run.steps.find(
-          (s) => s.stepNumber === step.stepNumber,
-        )?.status;
-        if (status === "ran") followed++;
-        else if (status === "skipped") skipped++;
-      }
-      return {
-        stepNumber: step.stepNumber,
-        title: step.title,
-        proofKind: step.proofKind,
-        followed,
-        skipped,
-        ...countSkippedReasons(judged, step.stepNumber),
-        unmeasured: judged.length - followed - skipped,
-      };
-    }),
+    steps: countSummarySteps(command, judged),
     ...(report.truncated ? { truncated: true as const } : {}),
   };
+}
+
+/** Per-step followed/skipped/unmeasured over task-bearing runs. */
+function countSummarySteps(
+  command: AdherenceCommand,
+  judged: RunAdherence[],
+): AdherenceSummaryStep[] {
+  const steps = COMMAND_STEPS[command] ?? REQUIRED_STEPS;
+  return steps.map((step) => {
+    let followed = 0;
+    let skipped = 0;
+    for (const run of judged) {
+      const status = run.steps.find(
+        (s) => s.stepNumber === step.stepNumber,
+      )?.status;
+      if (status === "ran") followed++;
+      else if (status === "skipped") skipped++;
+    }
+    return {
+      stepNumber: step.stepNumber,
+      title: step.title,
+      proofKind: step.proofKind,
+      followed,
+      skipped,
+      ...countSkippedReasons(judged, step.stepNumber),
+      unmeasured: judged.length - followed - skipped,
+    };
+  });
 }
 
 /**
@@ -3278,6 +3298,137 @@ export async function adherenceSummary(
     from: from ?? null,
     to: to ?? null,
     accountId: accountId ?? null,
+    commands,
+    ...(commands.some((c) => c.truncated) ? { truncated: true as const } : {}),
+  };
+}
+
+// ─── Adherence trend (readonly-mcp-server 6.1) ───────────────────────────────
+
+export type TrendBucket = "day" | "week";
+
+/** One time bucket of one command: the summary counts plus a rate. */
+export interface AdherenceTrendBucket {
+  /** UTC start date (YYYY-MM-DD); weeks start on Monday (ISO). */
+  bucketStart: string;
+  runs: number;
+  adherentRuns: number;
+  notJudgedRuns: number;
+  /** adherentRuns / runs; null when no run was judged. */
+  rate: number | null;
+  steps: AdherenceSummaryStep[];
+}
+
+export interface AdherenceTrendCommand {
+  command: AdherenceCommand;
+  buckets: AdherenceTrendBucket[];
+  truncated?: true;
+}
+
+export interface AdherenceTrend {
+  from: string | null;
+  to: string | null;
+  accountId: string | null;
+  bucket: TrendBucket;
+  repo: string | null;
+  agent: string | null;
+  commands: AdherenceTrendCommand[];
+  truncated?: true;
+}
+
+/** UTC start date of the day or ISO week (Monday) containing `at`. */
+export function trendBucketStart(at: Date, bucket: TrendBucket): string {
+  const d = new Date(
+    Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()),
+  );
+  if (bucket === "week") {
+    d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  }
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Bucket one command's (bulk) report by run start: per bucket the same counts
+ * as the summary. Runs with no known start are left out; `repo` keeps only
+ * runs of that repo. Buckets are ascending and only those with runs appear.
+ */
+export function buildAdherenceTrend(
+  command: AdherenceCommand,
+  report: Pick<DevTaskAdherenceReport, "runs" | "truncated">,
+  opts: { bucket?: TrendBucket; repo?: string } = {},
+): AdherenceTrendCommand {
+  const { bucket = "week", repo } = opts;
+  const groups = new Map<string, RunAdherence[]>();
+  for (const run of report.runs) {
+    if (!run.taskBearing || !run.startedAt) continue;
+    if (repo && run.repo !== repo) continue;
+    const key = trendBucketStart(new Date(run.startedAt), bucket);
+    const list = groups.get(key) ?? [];
+    list.push(run);
+    groups.set(key, list);
+  }
+  return {
+    command,
+    buckets: [...groups.keys()].sort().map((bucketStart) => {
+      const judged = groups.get(bucketStart) as RunAdherence[];
+      const counted = judged.filter((r) => !r.notJudged);
+      const adherentRuns = counted.filter((r) => r.adherent).length;
+      return {
+        bucketStart,
+        runs: counted.length,
+        adherentRuns,
+        notJudgedRuns: judged.length - counted.length,
+        rate: counted.length === 0 ? null : adherentRuns / counted.length,
+        steps: countSummarySteps(command, judged),
+      };
+    }),
+    ...(report.truncated ? { truncated: true as const } : {}),
+  };
+}
+
+/**
+ * The trend for a window: each requested command (default all three) read in
+ * bulk, scoped to `accountId` and `agent`, filtered by `repo`, then bucketed.
+ */
+export async function adherenceTrend(
+  service: Pick<DevTaskAdherenceService, "report"> &
+    Partial<Pick<DevTaskAdherenceService, "readFacts">>,
+  window: {
+    from?: string;
+    to?: string;
+    accountId?: string;
+    bucket?: TrendBucket;
+    repo?: string;
+    command?: AdherenceCommand;
+    agent?: string;
+  },
+): Promise<AdherenceTrend> {
+  const { from, to, accountId, repo, agent, command } = window;
+  const bucket = window.bucket ?? "week";
+  const facts = service.readFacts
+    ? await service.readFacts(from, accountId)
+    : undefined;
+  const commands = await Promise.all(
+    (command ? [command] : SUMMARY_COMMANDS).map(async (c) =>
+      buildAdherenceTrend(
+        c,
+        await service.report(from, to, agent, c, {
+          ...(accountId ? { accountId } : {}),
+          bulk: true,
+          skipCost: true,
+          ...(facts !== undefined ? { facts } : {}),
+        }),
+        { bucket, repo },
+      ),
+    ),
+  );
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    accountId: accountId ?? null,
+    bucket,
+    repo: repo ?? null,
+    agent: agent ?? null,
     commands,
     ...(commands.some((c) => c.truncated) ? { truncated: true as const } : {}),
   };

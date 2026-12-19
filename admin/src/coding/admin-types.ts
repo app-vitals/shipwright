@@ -312,6 +312,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/all/cron-runs/adherence-trend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the summarised adherence report bucketed by day or week
+         * @description The adherence-summary counts per command, split into `bucket` (day or week, default week) time buckets by run startedAt (UTC; weeks start Monday; the bucket key is the start date). Per bucket: `runs` judged, `adherentRuns`, `notJudgedRuns`, `rate` (adherentRuns / runs, null when runs is 0) and per required step `followed`, `skipped` and `unmeasured` (same meaning and caveats as the summary). Only buckets with at least one run appear, oldest first. Optional filters: `repo` (runs of that repo), `command` (omitted = dev-task, review and patch) and `agent` (agent id). Returns no per-run rows. Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. Not on the MCP allowlist.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account. */
+                    accountId?: string;
+                    /** @description Inclusive start of the window (bounds run startedAt). */
+                    from?: string;
+                    /** @description Exclusive end of the window. */
+                    to?: string;
+                    /** @description Bucket width by run startedAt (UTC). `week` (default) starts on Monday (ISO); the bucket key is its start date. */
+                    bucket?: "day" | "week";
+                    /** @description Only runs of this repo (`org/repo`, from the run's task or PR). Runs whose repo is unknown are excluded when set. */
+                    repo?: string;
+                    /** @description One command only. Omitted = dev-task, review and patch. */
+                    command?: "dev-task" | "patch" | "review";
+                    /** @description Only runs of this agent id. */
+                    agent?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Adherence per command and time bucket */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdherenceTrend"];
+                    };
+                };
+                /** @description Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Forbidden — the account is not one the caller may see */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Adherence reporting not configured */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/{id}/dev-task-adherence": {
         parameters: {
             query?: never;
@@ -557,6 +647,35 @@ export interface components {
                 [key: string]: number;
             };
             unmeasured: number;
+        };
+        AdherenceTrend: {
+            from: string | null;
+            to: string | null;
+            accountId: string | null;
+            /** @enum {string} */
+            bucket: "day" | "week";
+            repo: string | null;
+            agent: string | null;
+            commands: components["schemas"]["AdherenceTrendCommand"][];
+            /** @enum {boolean} */
+            truncated?: true;
+        };
+        AdherenceTrendCommand: {
+            /** @enum {string} */
+            command: "dev-task" | "review" | "patch";
+            buckets: components["schemas"]["AdherenceTrendBucket"][];
+            /** @enum {boolean} */
+            truncated?: true;
+        };
+        AdherenceTrendBucket: {
+            /** @example 2026-01-05 */
+            bucketStart: string;
+            runs: number;
+            adherentRuns: number;
+            notJudgedRuns: number;
+            /** @description adherentRuns / runs; null when runs is 0. */
+            rate: number | null;
+            steps: components["schemas"]["AdherenceSummaryStep"][];
         };
         WorkQueueSnapshotWrapper: {
             snapshot: components["schemas"]["AgentWorkQueueSnapshot"];
