@@ -566,21 +566,7 @@ describe("getReviewCandidates", () => {
     expect(result[0].age).toBe("2026-06-01T00:00:00.000Z");
   });
 
-  // ─── hitl / blocked exclusion (CBD-2.2, PRB-2.3) ─────────────────────────────
-
-  test("a PR whose linked task is hitl:true is excluded from review candidacy (isTaskBlockedForDispatch)", async () => {
-    const pr = makePr();
-    const result = await getReviewCandidates(
-      makeDeps(
-        [pr],
-        async () => null,
-        "bodhi-agent",
-        false,
-        async () => ({ status: "pr_open", hitl: true }),
-      ),
-    );
-    expect(result).toHaveLength(0);
-  });
+  // ─── blocked exclusion (CBD-2.2, PRB-2.3) ─────────────────────────────
 
   test("a PR whose linked task has status:blocked is excluded from review candidacy (new behavior)", async () => {
     const pr = makePr();
@@ -590,7 +576,7 @@ describe("getReviewCandidates", () => {
         async () => null,
         "bodhi-agent",
         false,
-        async () => ({ status: "blocked", hitl: false }),
+        async () => ({ status: "blocked" }),
       ),
     );
     expect(result).toHaveLength(0);
@@ -614,7 +600,7 @@ describe("getReviewCandidates", () => {
     expect(result).toHaveLength(0);
   });
 
-  test("a PR is still an eligible candidate when the linked task has hitl:false or no linked task exists", async () => {
+  test("a PR is still an eligible candidate when the linked task has a pr_open linked task or no linked task exists", async () => {
     const pr = makePr();
     const result = await getReviewCandidates(
       makeDeps(
@@ -622,7 +608,7 @@ describe("getReviewCandidates", () => {
         async () => null,
         "bodhi-agent",
         false,
-        async () => ({ status: "pr_open", hitl: false }),
+        async () => ({ status: "pr_open" }),
       ),
     );
     expect(result).toHaveLength(1);
@@ -645,24 +631,7 @@ describe("getReviewCandidates", () => {
   // exercise getReviewCandidates' consumption of the queryTaskStatus result
   // the way createTaskStatusQuery now returns it — merged/OR'd across every
   // matched task — so the caller correctly excludes on a bundle-mate's
-  // hitl/blocked signal even though the PR's "own" task looks eligible.
-
-  test("a PR whose bundle-mate task (not its own task) is hitl:true is excluded from review candidacy", async () => {
-    const pr = makePr();
-    const result = await getReviewCandidates(
-      makeDeps(
-        [pr],
-        async () => null,
-        "bodhi-agent",
-        false,
-        // Simulates createTaskStatusQuery's merged result: the PR's own task
-        // is pr_open/hitl:false, but a bundle-mate is hitl:true, so the
-        // merged LinkedTaskInfo reports hitl:true.
-        async () => ({ status: "pr_open", hitl: true }),
-      ),
-    );
-    expect(result).toHaveLength(0);
-  });
+  // blocked signal even though the PR's "own" task looks eligible.
 
   test("a PR whose bundle-mate task (not its own task) has status:blocked is excluded from review candidacy", async () => {
     const pr = makePr();
@@ -675,13 +644,13 @@ describe("getReviewCandidates", () => {
         // Simulates createTaskStatusQuery's merged result: the PR's own task
         // is pr_open, but a bundle-mate is status:blocked, so the merged
         // LinkedTaskInfo's status is surfaced as "blocked".
-        async () => ({ status: "blocked", hitl: false }),
+        async () => ({ status: "blocked" }),
       ),
     );
     expect(result).toHaveLength(0);
   });
 
-  test("a PR with two linked tasks where neither bundle-mate is hitl/blocked is still an eligible candidate", async () => {
+  test("a PR with two linked tasks where neither bundle-mate is blocked is still an eligible candidate", async () => {
     const pr = makePr();
     const result = await getReviewCandidates(
       makeDeps(
@@ -689,7 +658,7 @@ describe("getReviewCandidates", () => {
         async () => null,
         "bodhi-agent",
         false,
-        async () => ({ status: "pr_open", hitl: false }),
+        async () => ({ status: "pr_open" }),
       ),
     );
     expect(result).toHaveLength(1);
@@ -1111,7 +1080,7 @@ describe("getReviewCandidates", () => {
     expect(result).toHaveLength(1);
   });
 
-  test("requested-reviewer status does not override the unconditional hitl-blocked exclusion", async () => {
+  test("requested-reviewer status does not override the unconditional task-blocked exclusion", async () => {
     const pr = makePr({
       author: { login: "bodhi-agent" },
       reviewRequests: [{ login: "bodhi-agent" }],
@@ -1122,7 +1091,7 @@ describe("getReviewCandidates", () => {
         async () => null,
         "bodhi-agent",
         false,
-        async () => ({ status: "pr_open", hitl: true }),
+        async () => ({ status: "blocked" }),
       ),
     );
     expect(result).toEqual([]);
@@ -2563,24 +2532,11 @@ describe("traceReviewCandidacyDecision", () => {
     expect(trace).toEqual({ check: "eligible" });
   });
 
-  test("task-blocked: linked task hitl:true excludes", () => {
-    const linkedTask: LinkedTaskInfo = { status: "pr_open", hitl: true };
-    const trace = traceReviewCandidacyDecision(baseArgs({ linkedTask }));
-    expect(trace).toEqual({
-      check: "task-blocked",
-      hitl: true,
-      taskStatus: "pr_open",
-      taskIds: [],
-      skipReason: "task-blocked",
-    });
-  });
-
   test("task-blocked: linked task status:blocked excludes", () => {
-    const linkedTask: LinkedTaskInfo = { status: "blocked", hitl: false };
+    const linkedTask: LinkedTaskInfo = { status: "blocked" };
     const trace = traceReviewCandidacyDecision(baseArgs({ linkedTask }));
     expect(trace).toEqual({
       check: "task-blocked",
-      hitl: false,
       taskStatus: "blocked",
       taskIds: [],
       skipReason: "task-blocked",
@@ -2590,19 +2546,17 @@ describe("traceReviewCandidacyDecision", () => {
   test("task-blocked: trace names the blocking task ids and skipReason (TLH-1.2)", () => {
     const linkedTask: LinkedTaskInfo = {
       status: "blocked",
-      hitl: true,
       blockingTasks: [
-        { id: "T-1", status: "pr_open", hitl: true },
+        { id: "T-1", status: "blocked" },
         { id: "T-2", status: "blocked" },
       ],
     };
     const trace = traceReviewCandidacyDecision(baseArgs({ linkedTask }));
     expect(trace).toEqual({
       check: "task-blocked",
-      hitl: true,
       taskStatus: "blocked",
       taskIds: ["T-1", "T-2"],
-      skipReason: "task-blocked:T-1(hitl,status=pr_open),T-2(status=blocked)",
+      skipReason: "task-blocked:T-1(status=blocked),T-2(status=blocked)",
     });
   });
 
@@ -3157,7 +3111,7 @@ describe("traceReviewCandidacyDecision", () => {
         ],
       },
     });
-    const linkedTask: LinkedTaskInfo = { status: "blocked", hitl: false };
+    const linkedTask: LinkedTaskInfo = { status: "blocked" };
     const trace = traceReviewCandidacyDecision(
       baseArgs({ reviewData, linkedTask }),
     );
@@ -3193,7 +3147,7 @@ describe("traceReviewCandidacyDecision", () => {
     // Stacks: (1) a terminal live review at head, (2) a fresh author reply
     // sourced from a review-thread reply (not top-level comments) — which
     // together would otherwise resolve to "eligible" per the
-    // already-reviewed-live bypass — plus (3) a hitl-blocked linked task.
+    // already-reviewed-live bypass — plus (3) a blocked linked task.
     // Proves the thread-reply freshness signal only defeats the live-review
     // check it's paired with; it has no effect on the independent
     // task-blocked check next in precedence order.
@@ -3250,14 +3204,13 @@ describe("traceReviewCandidacyDecision", () => {
     );
     expect(withoutTaskBlock).toEqual({ check: "eligible" });
 
-    const linkedTask: LinkedTaskInfo = { status: "pr_open", hitl: true };
+    const linkedTask: LinkedTaskInfo = { status: "blocked" };
     const trace = traceReviewCandidacyDecision(
       baseArgs({ pr, record, reviewData, hasFreshAuthorReply, linkedTask }),
     );
     expect(trace).toEqual({
       check: "task-blocked",
-      hitl: true,
-      taskStatus: "pr_open",
+      taskStatus: "blocked",
       taskIds: [],
       skipReason: "task-blocked",
     });
@@ -3331,14 +3284,14 @@ describe("traceReviewCandidacyDecision", () => {
   });
 
   test("3-condition: claimed, pr-record-blocked, and task-blocked all simultaneously true still resolve to task-blocked (precedence order holds under triple stacking, not just the claimed-vs-pr-record-blocked pair)", () => {
-    // Stacks all three of: a hitl-escalated linked task, a claimedBy set by
+    // Stacks all three of: a blocked linked task, a claimedBy set by
     // another agent replica, and a human-escalated (blocked:true) PR
     // record. The existing pairwise case above only proves claimed beats
     // pr-record-blocked; this proves task-blocked (checked earlier, before
     // record is even consulted) still wins over BOTH of the later,
     // record-based checks when all three fire at once — not just the
     // later pair in isolation.
-    const linkedTask: LinkedTaskInfo = { status: "blocked", hitl: true };
+    const linkedTask: LinkedTaskInfo = { status: "blocked" };
     const record: PrRecord = {
       commitSha: null,
       reviewState: "pending",
@@ -3350,7 +3303,6 @@ describe("traceReviewCandidacyDecision", () => {
     );
     expect(trace).toEqual({
       check: "task-blocked",
-      hitl: true,
       taskStatus: "blocked",
       taskIds: [],
       skipReason: "task-blocked",

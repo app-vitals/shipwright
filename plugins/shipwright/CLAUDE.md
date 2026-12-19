@@ -212,6 +212,8 @@ with `status: blocked` and a `blockedReason`; a PR is blocked with `blocked=true
 hold, pause, or freeze state (a new column, field, or status that keeps an item out of
 dispatch). Reuse `blocked` and give it a distinct `blockedReason` prefix instead.
 
+**Which flag, which record.** `hitl` is intentional, human-executed work and exists only on a task. `blocked` means the automation cannot move forward; it goes on a task or a PR, whichever work item the command or skill is operating on: patch, merge and review block the PR; dev-task, plan-session and dev-command block the task.
+
 `hitl` is a separate concept: it marks work that needs a human to execute it. It is not a
 second way to block, and does not replace `blocked`.
 

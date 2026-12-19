@@ -39,6 +39,7 @@ import { ReadinessSnapshotService } from "./readiness-snapshot-service.ts";
 import { ReadinessSummaryService } from "./readiness-summary-service.ts";
 import { RepoCronRunService } from "./repo-cron-run-service.ts";
 import { ReviewFindingReadService } from "./review-finding-read-service.ts";
+import { ReviewFindingSummaryService } from "./review-finding-summary-service.ts";
 import { ReviewPassService } from "./review-pass-service.ts";
 import { ReviewPassSiblingUsageReadService } from "./review-pass-sibling-usage-read-service.ts";
 import { ReviewPassSummaryService } from "./review-pass-summary-service.ts";
@@ -316,6 +317,7 @@ async function startServer(): Promise<void> {
 
   const ciResultReadService = new CiResultReadService(prisma);
   const reviewFindingReadService = new ReviewFindingReadService(prisma);
+  const reviewFindingSummaryService = new ReviewFindingSummaryService(prisma);
   const advisorySiblingFindingReadService =
     new AdvisorySiblingFindingReadService(prisma);
   const reviewPassSiblingUsageReadService =
@@ -385,6 +387,7 @@ async function startServer(): Promise<void> {
     readinessSummaryService,
     ciResultReadService,
     reviewFindingReadService,
+    reviewFindingSummaryService,
     advisorySiblingFindingReadService,
     reviewPassSiblingUsageReadService,
     gateEventReadService,

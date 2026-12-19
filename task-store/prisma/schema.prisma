@@ -446,7 +446,7 @@ model PullRequest {
   // (e.g. a stable identifier for "which check + which test failed"). A
   // differing (or first-seen) signature resets the streak to 1; crossing
   // CI_FAILURE_BLOCK_THRESHOLD (3, matching SPIN_DETECTION_THRESHOLD /
-  // SKIP_BLOCK_THRESHOLD) auto-sets hitl + blockedReason so the loop
+  // SKIP_BLOCK_THRESHOLD) auto-blocks the PR (blocked + blockedReason; PRs have no hitl) so the loop
   // orchestrator stops re-dispatching CI-fix cycles that keep hitting the
   // same wall. Mirrors skipCount/lastSkippedAt's shape and rationale.
   lastCiFailureSignature    String?

@@ -332,7 +332,7 @@ fi
 **Branch-protection-block case** (`IS_BRANCH_PROTECTION_BLOCK=true`, per the
 `auto-bump-chart.yml` PR #1084 precedent — GitHub's GraphQL error text when a required
 review is missing and no bypass applies): release the pre-merge claim from Step 3a first,
-then mark the task/PR record `blocked`. The `blockedReason` must name the underlying gap
+then mark the PR record `blocked` (never the linked task — blocked goes on the work item this command operates on). The `blockedReason` must name the underlying gap
 explicitly — a self-review APPROVE body does not satisfy GitHub's native required-review
 rule, which nothing here forces past anymore:
 
@@ -341,13 +341,7 @@ rule, which nothing here forces past anymore:
   -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/release"
 
-if [ -n "$TASK_ID" ]; then
-  curl -sf -X PATCH \
-    -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-    -H "Content-Type: application/json" \
-    "$SHIPWRIGHT_TASK_STORE_URL/tasks/$TASK_ID" \
-    -d '{"status": "blocked", "blockedReason": "Merge blocked by branch protection — a self-review APPROVE does not satisfy the native GitHub required-review rule; a human must add a real approval or configure this identity as a ruleset bypass actor."}' | jq .
-elif [ -n "$PR_RECORD_ID" ]; then
+if [ -n "$PR_RECORD_ID" ]; then
   curl -sf -X PATCH \
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
@@ -364,7 +358,7 @@ Print and stop:
 ```
 
 **Generic merge-failure case** (`MERGE_EXIT != 0` but `IS_BRANCH_PROTECTION_BLOCK=false`):
-release the pre-merge claim first, then mark the task/PR record `blocked` with a reason
+release the pre-merge claim first, then mark the PR record `blocked` (never the linked task) with a reason
 referencing the captured output for diagnosis. Build the JSON body with `jq -n --arg` rather
 than interpolating `$MERGE_OUTPUT` directly into a quoted string — `gh`'s error output can
 contain quotes or newlines that would otherwise produce invalid JSON:
@@ -374,13 +368,7 @@ contain quotes or newlines that would otherwise produce invalid JSON:
   -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/release"
 
-if [ -n "$TASK_ID" ]; then
-  curl -sf -X PATCH \
-    -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-    -H "Content-Type: application/json" \
-    "$SHIPWRIGHT_TASK_STORE_URL/tasks/$TASK_ID" \
-    -d "$(jq -n --arg reason "Squash merge failed — $MERGE_OUTPUT" '{"status": "blocked", "blockedReason": $reason}')" | jq .
-elif [ -n "$PR_RECORD_ID" ]; then
+if [ -n "$PR_RECORD_ID" ]; then
   curl -sf -X PATCH \
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \

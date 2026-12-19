@@ -154,6 +154,10 @@ import {
   computeAbVerdict,
 } from "./ab-verdict.ts";
 import {
+  type SkippedStepRow,
+  skippedStepRows,
+} from "./adherence-skipped-rows.ts";
+import {
   didNothingReason,
   exemptRunReason,
   parseStatedReasons,
@@ -640,6 +644,11 @@ interface RunStepResult {
    * given or not recorded (set by the service, which holds the stored facts).
    */
   reasonSource?: ReasonSource;
+  /**
+   * Bulk reads only, skipped steps only: the stored reason text ("no reason
+   * given" / "not recorded" when none). Read by the period comparison.
+   */
+  reason?: string;
 }
 
 /** Skipped-step counts split by whether a reason is stored for the skip. */
@@ -708,6 +717,12 @@ interface RunAdherence {
   missingReviewerTypes?: string[];
   /** Cron run's agent; null when unknown. */
   agentId?: string | null;
+  /** Bulk reads only: when the run started (ISO); null when unknown. */
+  startedAt?: string | null;
+  /** Bulk reads only: the run's repo (task or PR ref); null when unknown. */
+  repo?: string | null;
+  /** Bulk reads only: the plugin version the run used; null when unrecorded. */
+  pluginVersion?: string | null;
   /** Gate outcome (dev-task / review only); set by the service. */
   gate?: GateOutcomeValue;
   gatePhase?: string;
@@ -1406,6 +1421,8 @@ export interface CronRunRow {
   sessionId?: string | null;
   contextFingerprint: string | null;
   commandVariant?: string | null;
+  /** Plugin version the run reported; null for older agent builds. */
+  pluginVersion?: string | null;
   skillUsage: SkillUsageRow[];
   modelBreakdown?: ModelBreakdownRow[];
   startedAt?: Date | null;
@@ -1521,6 +1538,7 @@ function foldRunGroup(group: CronRunRow[]): CronRunRow {
       itemId: row.itemId,
       contextFingerprint: row.contextFingerprint ?? prev.contextFingerprint,
       commandVariant: row.commandVariant ?? prev.commandVariant ?? null,
+      pluginVersion: row.pluginVersion ?? prev.pluginVersion ?? null,
       skillUsage: [...usage.values()],
       modelBreakdown: [
         ...(prev.modelBreakdown ?? []),
@@ -2338,9 +2356,11 @@ export class DevTaskAdherenceService {
       enrichment: RunEnrichment | undefined;
       ids: string[];
       events: GateEventRow[];
+      /** Keep the reason text on the step (bulk reads). */
+      keepReasonText?: boolean;
     },
   ): Promise<void> {
-    const { command, enrichment, ids, events } = input;
+    const { command, enrichment, ids, events, keepReasonText } = input;
     if (!run.steps.some((s) => s.status === "skipped")) return;
     const match =
       command === "patch"
@@ -2376,6 +2396,7 @@ export class DevTaskAdherenceService {
         },
       );
       if (entry.source) step.reasonSource = entry.source;
+      if (keepReasonText) step.reason = entry.reason;
     }
   }
 
@@ -2907,6 +2928,7 @@ export class DevTaskAdherenceService {
         sessionId: true,
         contextFingerprint: true,
         commandVariant: true,
+        pluginVersion: true,
         startedAt: true,
         completedAt: true,
         turns: true,
@@ -3078,10 +3100,21 @@ export class DevTaskAdherenceService {
           events: runs[i].steps.some((s) => s.status === "skipped")
             ? await skipEvents(row, enrichment)
             : [],
+          keepReasonText: bulk,
         });
         // Bulk mode stops at step scoring: the gate and posted-review reads
         // are per run, so they are skipped and their sections omitted.
-        if (bulk) continue;
+        if (bulk) {
+          // The trend read buckets by day/week and filters by repo.
+          runs[i].startedAt = row.startedAt?.toISOString() ?? null;
+          runs[i].repo =
+            enrichment?.task.repo ??
+            (row.itemId ? parsePrRef(row.itemId)?.repo : undefined) ??
+            null;
+          // The period comparison splits by plugin version.
+          runs[i].pluginVersion = row.pluginVersion ?? null;
+          continue;
+        }
         if (command === "review") {
           runs[i].postedComment = scorePostedComment({
             reviewerTypes: requiredReviewerTypes(configured),
@@ -3215,35 +3248,43 @@ export function buildAdherenceSummary(
   command: AdherenceCommand,
   report: Pick<DevTaskAdherenceReport, "runs" | "overall" | "truncated">,
 ): AdherenceCommandSummary {
-  const steps = COMMAND_STEPS[command] ?? REQUIRED_STEPS;
   const judged = report.runs.filter((r) => r.taskBearing);
   return {
     command,
     runs: report.overall.runs,
     adherentRuns: report.overall.adherentRuns,
     notJudgedRuns: judged.filter((r) => r.notJudged).length,
-    steps: steps.map((step) => {
-      let followed = 0;
-      let skipped = 0;
-      for (const run of judged) {
-        const status = run.steps.find(
-          (s) => s.stepNumber === step.stepNumber,
-        )?.status;
-        if (status === "ran") followed++;
-        else if (status === "skipped") skipped++;
-      }
-      return {
-        stepNumber: step.stepNumber,
-        title: step.title,
-        proofKind: step.proofKind,
-        followed,
-        skipped,
-        ...countSkippedReasons(judged, step.stepNumber),
-        unmeasured: judged.length - followed - skipped,
-      };
-    }),
+    steps: countSummarySteps(command, judged),
     ...(report.truncated ? { truncated: true as const } : {}),
   };
+}
+
+/** Per-step followed/skipped/unmeasured over task-bearing runs. */
+function countSummarySteps(
+  command: AdherenceCommand,
+  judged: RunAdherence[],
+): AdherenceSummaryStep[] {
+  const steps = COMMAND_STEPS[command] ?? REQUIRED_STEPS;
+  return steps.map((step) => {
+    let followed = 0;
+    let skipped = 0;
+    for (const run of judged) {
+      const status = run.steps.find(
+        (s) => s.stepNumber === step.stepNumber,
+      )?.status;
+      if (status === "ran") followed++;
+      else if (status === "skipped") skipped++;
+    }
+    return {
+      stepNumber: step.stepNumber,
+      title: step.title,
+      proofKind: step.proofKind,
+      followed,
+      skipped,
+      ...countSkippedReasons(judged, step.stepNumber),
+      unmeasured: judged.length - followed - skipped,
+    };
+  });
 }
 
 /**
@@ -3280,5 +3321,645 @@ export async function adherenceSummary(
     accountId: accountId ?? null,
     commands,
     ...(commands.some((c) => c.truncated) ? { truncated: true as const } : {}),
+  };
+}
+
+// ─── Adherence trend (readonly-mcp-server 6.1) ───────────────────────────────
+
+export type TrendBucket = "day" | "week";
+
+/** One time bucket of one command: the summary counts plus a rate. */
+export interface AdherenceTrendBucket {
+  /** UTC start date (YYYY-MM-DD); weeks start on Monday (ISO). */
+  bucketStart: string;
+  runs: number;
+  adherentRuns: number;
+  notJudgedRuns: number;
+  /** adherentRuns / runs; null when no run was judged. */
+  rate: number | null;
+  steps: AdherenceSummaryStep[];
+}
+
+export interface AdherenceTrendCommand {
+  command: AdherenceCommand;
+  buckets: AdherenceTrendBucket[];
+  truncated?: true;
+}
+
+export interface AdherenceTrend {
+  from: string | null;
+  to: string | null;
+  accountId: string | null;
+  bucket: TrendBucket;
+  repo: string | null;
+  agent: string | null;
+  commands: AdherenceTrendCommand[];
+  truncated?: true;
+}
+
+/** UTC start date of the day or ISO week (Monday) containing `at`. */
+export function trendBucketStart(at: Date, bucket: TrendBucket): string {
+  const d = new Date(
+    Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()),
+  );
+  if (bucket === "week") {
+    d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  }
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Bucket one command's (bulk) report by run start: per bucket the same counts
+ * as the summary. Runs with no known start are left out; `repo` keeps only
+ * runs of that repo. Buckets are ascending and only those with runs appear.
+ */
+export function buildAdherenceTrend(
+  command: AdherenceCommand,
+  report: Pick<DevTaskAdherenceReport, "runs" | "truncated">,
+  opts: { bucket?: TrendBucket; repo?: string } = {},
+): AdherenceTrendCommand {
+  const { bucket = "week", repo } = opts;
+  const groups = new Map<string, RunAdherence[]>();
+  for (const run of report.runs) {
+    if (!run.taskBearing || !run.startedAt) continue;
+    if (repo && run.repo !== repo) continue;
+    const key = trendBucketStart(new Date(run.startedAt), bucket);
+    const list = groups.get(key) ?? [];
+    list.push(run);
+    groups.set(key, list);
+  }
+  return {
+    command,
+    buckets: [...groups.keys()].sort().map((bucketStart) => {
+      const judged = groups.get(bucketStart) as RunAdherence[];
+      const counted = judged.filter((r) => !r.notJudged);
+      const adherentRuns = counted.filter((r) => r.adherent).length;
+      return {
+        bucketStart,
+        runs: counted.length,
+        adherentRuns,
+        notJudgedRuns: judged.length - counted.length,
+        rate: counted.length === 0 ? null : adherentRuns / counted.length,
+        steps: countSummarySteps(command, judged),
+      };
+    }),
+    ...(report.truncated ? { truncated: true as const } : {}),
+  };
+}
+
+/**
+ * The trend for a window: each requested command (default all three) read in
+ * bulk, scoped to `accountId` and `agent`, filtered by `repo`, then bucketed.
+ */
+export async function adherenceTrend(
+  service: Pick<DevTaskAdherenceService, "report"> &
+    Partial<Pick<DevTaskAdherenceService, "readFacts">>,
+  window: {
+    from?: string;
+    to?: string;
+    accountId?: string;
+    bucket?: TrendBucket;
+    repo?: string;
+    command?: AdherenceCommand;
+    agent?: string;
+  },
+): Promise<AdherenceTrend> {
+  const { from, to, accountId, repo, agent, command } = window;
+  const bucket = window.bucket ?? "week";
+  const facts = service.readFacts
+    ? await service.readFacts(from, accountId)
+    : undefined;
+  const commands = await Promise.all(
+    (command ? [command] : SUMMARY_COMMANDS).map(async (c) =>
+      buildAdherenceTrend(
+        c,
+        await service.report(from, to, agent, c, {
+          ...(accountId ? { accountId } : {}),
+          bulk: true,
+          skipCost: true,
+          ...(facts !== undefined ? { facts } : {}),
+        }),
+        { bucket, repo },
+      ),
+    ),
+  );
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    accountId: accountId ?? null,
+    bucket,
+    repo: repo ?? null,
+    agent: agent ?? null,
+    commands,
+    ...(commands.some((c) => c.truncated) ? { truncated: true as const } : {}),
+  };
+}
+
+// ─── Adherence period comparison (readonly-mcp-server 6.2) ───────────────────
+
+/** Runs each period needs before the comparison reports steps and splits. */
+export const COMPARE_MIN_RUNS_DEFAULT = 20;
+/** Example runs listed per worsened step. */
+const COMPARE_EXAMPLE_RUNS = 10;
+
+export interface ComparePeriod {
+  from: string;
+  to: string;
+}
+
+/**
+ * The two periods to compare. The baseline defaults to the period of the same
+ * length that ends where the current one starts. Throws when a period does
+ * not end after it starts.
+ */
+export function comparePeriods(
+  current: ComparePeriod,
+  baseline?: Partial<ComparePeriod>,
+): { current: ComparePeriod; baseline: ComparePeriod } {
+  const start = new Date(current.from).getTime();
+  const end = new Date(current.to).getTime();
+  if (!(end > start)) throw new Error("`to` must be after `from`");
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const base = {
+    from: baseline?.from ?? iso(start - (end - start)),
+    to: baseline?.to ?? iso(start),
+  };
+  if (!(new Date(base.to).getTime() > new Date(base.from).getTime())) {
+    throw new Error("`baselineTo` must be after `baselineFrom`");
+  }
+  return {
+    current: { from: iso(start), to: iso(end) },
+    baseline: base,
+  };
+}
+
+/** Rate and run counts of one period. */
+export interface AdherenceComparePeriod {
+  from: string;
+  to: string;
+  runs: number;
+  adherentRuns: number;
+  notJudgedRuns: number;
+  /** adherentRuns / runs; null when runs is 0. */
+  rate: number | null;
+}
+
+/** One step's skipped results in one period. */
+export interface AdherenceCompareStepPeriod {
+  skipped: number;
+  /** Skipped share of measured results: skipped / (followed + skipped). */
+  share: number | null;
+}
+
+export interface AdherenceCompareReasonGroup {
+  source: ReasonSource;
+  count: number;
+  /** The reason texts of this source, most common first. */
+  reasons: { reason: string; count: number }[];
+}
+
+export interface AdherenceCompareExample {
+  runId: string;
+  itemId: string | null;
+  repo: string | null;
+  agentId: string | null;
+  startedAt: string | null;
+  /** The stored reason text ("no reason given" / "not recorded" when none). */
+  reason: string | null;
+  reasonSource: ReasonSource | null;
+}
+
+/** Recorded reasons of a worsened step, over its current-period skips. */
+export interface AdherenceCompareReasons {
+  bySource: AdherenceCompareReasonGroup[];
+  /** Skips with no reason given / not recorded. */
+  noReason: number;
+  /** noReason / skipped; null when nothing was skipped. */
+  noReasonShare: number | null;
+  /** Up to ten current-period runs that skipped the step, latest first. */
+  examples: AdherenceCompareExample[];
+}
+
+export interface AdherenceCompareStep {
+  stepNumber: string;
+  title: string;
+  proofKind: ProofKind;
+  current: AdherenceCompareStepPeriod;
+  baseline: AdherenceCompareStepPeriod;
+  /** current.share - baseline.share; null when either share is null. */
+  shareChange: number | null;
+  /** Change in skipped count per run (current - baseline); orders the steps. */
+  contribution: number;
+  /** Worsened steps only (contribution > 0). */
+  reasons?: AdherenceCompareReasons;
+}
+
+export interface AdherenceCompareSplitCounts {
+  runs: number;
+  adherentRuns: number;
+  rate: number | null;
+}
+
+export interface AdherenceCompareSplitRow {
+  key: string;
+  current: AdherenceCompareSplitCounts;
+  baseline: AdherenceCompareSplitCounts;
+  /** current.rate - baseline.rate; null when either rate is null. */
+  rateChange: number | null;
+}
+
+/** Splits over runs where the value is recorded; largest drop first. */
+export interface AdherenceCompareSplits {
+  byRepo: AdherenceCompareSplitRow[];
+  byAgent: AdherenceCompareSplitRow[];
+  byCommandVariant: AdherenceCompareSplitRow[];
+  byPluginVersion: AdherenceCompareSplitRow[];
+}
+
+export interface AdherenceCompare {
+  command: AdherenceCommand;
+  accountId: string | null;
+  repo: string | null;
+  agent: string | null;
+  minRuns: number;
+  /** False when either period has fewer than `minRuns` runs. */
+  enoughData: boolean;
+  current: AdherenceComparePeriod;
+  baseline: AdherenceComparePeriod;
+  change: {
+    /** current.rate - baseline.rate; null when either rate is null. */
+    rate: number | null;
+    runs: number;
+  };
+  /** Only when enoughData: every required step, by contribution. */
+  steps?: AdherenceCompareStep[];
+  /** Only when enoughData. */
+  splits?: AdherenceCompareSplits;
+  truncated?: true;
+}
+
+const diffOrNull = (a: number | null, b: number | null) =>
+  a === null || b === null ? null : a - b;
+
+/** Rate counts over task-bearing runs (not-judged runs left out). */
+function periodCounts(judged: RunAdherence[]) {
+  const counted = judged.filter((r) => !r.notJudged);
+  const adherentRuns = counted.filter((r) => r.adherent).length;
+  return {
+    runs: counted.length,
+    adherentRuns,
+    notJudgedRuns: judged.length - counted.length,
+    rate: counted.length === 0 ? null : adherentRuns / counted.length,
+  };
+}
+
+function compareSplit(
+  current: RunAdherence[],
+  baseline: RunAdherence[],
+  keyOf: (r: RunAdherence) => string | null | undefined,
+): AdherenceCompareSplitRow[] {
+  const group = (runs: RunAdherence[]) => {
+    const out = new Map<string, RunAdherence[]>();
+    for (const r of runs) {
+      const k = keyOf(r);
+      if (k == null) continue;
+      out.set(k, [...(out.get(k) ?? []), r]);
+    }
+    return out;
+  };
+  const cur = group(current);
+  const base = group(baseline);
+  const counts = (rs: RunAdherence[] | undefined) => {
+    const { runs, adherentRuns, rate } = periodCounts(rs ?? []);
+    return { runs, adherentRuns, rate };
+  };
+  return [...new Set([...cur.keys(), ...base.keys()])]
+    .map((key) => {
+      const c = counts(cur.get(key));
+      const b = counts(base.get(key));
+      return {
+        key,
+        current: c,
+        baseline: b,
+        rateChange: diffOrNull(c.rate, b.rate),
+      };
+    })
+    .sort(
+      (x, y) =>
+        (x.rateChange ?? Number.POSITIVE_INFINITY) -
+          (y.rateChange ?? Number.POSITIVE_INFINITY) ||
+        y.current.runs - x.current.runs ||
+        x.key.localeCompare(y.key),
+    );
+}
+
+/** Reasons of one step's current-period skips, grouped by source. */
+function compareReasons(
+  judged: RunAdherence[],
+  stepNumber: string,
+): AdherenceCompareReasons {
+  const skips: { run: RunAdherence; step: RunStepResult }[] = [];
+  for (const run of judged) {
+    const step = run.steps.find((s) => s.stepNumber === stepNumber);
+    if (step?.status === "skipped") skips.push({ run, step });
+  }
+  const groups = new Map<ReasonSource, Map<string, number>>();
+  let noReason = 0;
+  for (const { step } of skips) {
+    if (!step.reasonSource) {
+      noReason++;
+      continue;
+    }
+    const texts = groups.get(step.reasonSource) ?? new Map<string, number>();
+    const text = step.reason ?? REASON_NOT_RECORDED;
+    texts.set(text, (texts.get(text) ?? 0) + 1);
+    groups.set(step.reasonSource, texts);
+  }
+  const byCount = <T extends { count: number }>(a: T, b: T) =>
+    b.count - a.count;
+  const bySource = [...groups]
+    .map(([source, texts]) => ({
+      source,
+      count: [...texts.values()].reduce((n, x) => n + x, 0),
+      reasons: [...texts]
+        .map(([reason, count]) => ({ reason, count }))
+        .sort((a, b) => byCount(a, b) || a.reason.localeCompare(b.reason)),
+    }))
+    .sort((a, b) => byCount(a, b) || a.source.localeCompare(b.source));
+  // Latest first; runs with no start go last. Stable for equal starts.
+  const examples = [...skips]
+    .sort((a, b) =>
+      (b.run.startedAt ?? "").localeCompare(a.run.startedAt ?? ""),
+    )
+    .slice(0, COMPARE_EXAMPLE_RUNS)
+    .map(({ run, step }) => ({
+      runId: run.runId,
+      itemId: run.itemId ?? null,
+      repo: run.repo ?? null,
+      agentId: run.agentId ?? null,
+      startedAt: run.startedAt ?? null,
+      reason: step.reason ?? null,
+      reasonSource: step.reasonSource ?? null,
+    }));
+  return {
+    bySource,
+    noReason,
+    noReasonShare: skips.length === 0 ? null : noReason / skips.length,
+    examples,
+  };
+}
+
+/**
+ * Compare one command's (bulk) reports for two periods: rate and run counts
+ * with their change; when both periods have at least `minRuns` runs, every
+ * required step ordered by contribution (change in skipped count per run,
+ * largest first) with reasons for worsened steps, and splits by repo, agent,
+ * command variant and plugin version. `repo` keeps only runs of that repo.
+ */
+export function buildAdherenceCompare(
+  command: AdherenceCommand,
+  current: Pick<DevTaskAdherenceReport, "runs" | "truncated">,
+  baseline: Pick<DevTaskAdherenceReport, "runs" | "truncated">,
+  opts: {
+    periods: { current: ComparePeriod; baseline: ComparePeriod };
+    repo?: string;
+    minRuns?: number;
+    accountId?: string;
+    agent?: string;
+  },
+): AdherenceCompare {
+  const { periods, repo } = opts;
+  const minRuns = opts.minRuns ?? COMPARE_MIN_RUNS_DEFAULT;
+  const judge = (r: Pick<DevTaskAdherenceReport, "runs">) =>
+    r.runs.filter((x) => x.taskBearing && (!repo || x.repo === repo));
+  const cur = judge(current);
+  const base = judge(baseline);
+  const curCounts = { ...periods.current, ...periodCounts(cur) };
+  const baseCounts = { ...periods.baseline, ...periodCounts(base) };
+  const enoughData = curCounts.runs >= minRuns && baseCounts.runs >= minRuns;
+  const out: AdherenceCompare = {
+    command,
+    accountId: opts.accountId ?? null,
+    repo: repo ?? null,
+    agent: opts.agent ?? null,
+    minRuns,
+    enoughData,
+    current: curCounts,
+    baseline: baseCounts,
+    change: {
+      rate: diffOrNull(curCounts.rate, baseCounts.rate),
+      runs: curCounts.runs - baseCounts.runs,
+    },
+    ...(current.truncated || baseline.truncated
+      ? { truncated: true as const }
+      : {}),
+  };
+  if (!enoughData) return out;
+
+  const curSteps = countSummarySteps(command, cur);
+  const baseSteps = countSummarySteps(command, base);
+  const stepPeriod = (s: AdherenceSummaryStep) => ({
+    skipped: s.skipped,
+    share:
+      s.followed + s.skipped === 0
+        ? null
+        : s.skipped / (s.followed + s.skipped),
+  });
+  const perRun = (n: number, runs: number) => (runs === 0 ? 0 : n / runs);
+  const steps = curSteps.map((c, i) => {
+    const b = baseSteps[i];
+    const cp = stepPeriod(c);
+    const bp = stepPeriod(b);
+    const contribution =
+      perRun(c.skipped, cur.length) - perRun(b.skipped, base.length);
+    return {
+      stepNumber: c.stepNumber,
+      title: c.title,
+      proofKind: c.proofKind,
+      current: cp,
+      baseline: bp,
+      shareChange: diffOrNull(cp.share, bp.share),
+      contribution,
+      ...(contribution > 0
+        ? { reasons: compareReasons(cur, c.stepNumber) }
+        : {}),
+    };
+  });
+  // Largest contribution first; ties keep the command's step order.
+  out.steps = steps
+    .map((s, i) => ({ s, i }))
+    .sort((a, b) => b.s.contribution - a.s.contribution || a.i - b.i)
+    .map(({ s }) => s);
+  out.splits = {
+    byRepo: compareSplit(cur, base, (r) => r.repo),
+    byAgent: compareSplit(cur, base, (r) => r.agentId),
+    byCommandVariant: compareSplit(cur, base, (r) => r.commandVariant),
+    byPluginVersion: compareSplit(cur, base, (r) => r.pluginVersion),
+  };
+  return out;
+}
+
+/**
+ * The comparison for one command (default dev-task): each period read in
+ * bulk, scoped to `accountId` and `agent`, filtered by `repo`. The baseline
+ * defaults to the period of the same length just before [from, to).
+ */
+export async function adherenceCompare(
+  service: Pick<DevTaskAdherenceService, "report"> &
+    Partial<Pick<DevTaskAdherenceService, "readFacts">>,
+  window: {
+    from: string;
+    to: string;
+    baselineFrom?: string;
+    baselineTo?: string;
+    accountId?: string;
+    repo?: string;
+    command?: AdherenceCommand;
+    agent?: string;
+    minRuns?: number;
+  },
+): Promise<AdherenceCompare> {
+  const { accountId, repo, agent, minRuns } = window;
+  const command = window.command ?? "dev-task";
+  const periods = comparePeriods(
+    { from: window.from, to: window.to },
+    { from: window.baselineFrom, to: window.baselineTo },
+  );
+  const since =
+    periods.baseline.from < periods.current.from
+      ? periods.baseline.from
+      : periods.current.from;
+  const facts = service.readFacts
+    ? await service.readFacts(since, accountId)
+    : undefined;
+  const read = (p: ComparePeriod) =>
+    service.report(p.from, p.to, agent, command, {
+      ...(accountId ? { accountId } : {}),
+      bulk: true,
+      skipCost: true,
+      ...(facts !== undefined ? { facts } : {}),
+    });
+  const [current, baseline] = await Promise.all([
+    read(periods.current),
+    read(periods.baseline),
+  ]);
+  return buildAdherenceCompare(command, current, baseline, {
+    periods,
+    repo,
+    minRuns,
+    accountId,
+    agent,
+  });
+}
+
+// ─── Skipped steps and per-item runs (readonly-mcp-server 6.3) ───────────────
+
+export const SKIPPED_STEPS_DEFAULT_LIMIT = 100;
+export const SKIPPED_STEPS_MAX_LIMIT = 1000;
+
+export interface AdherenceSkippedPage {
+  from: string | null;
+  to: string | null;
+  accountId: string | null;
+  command: AdherenceCommand | null;
+  repo: string | null;
+  agent: string | null;
+  /** Rows matching the filters, before paging. */
+  total: number;
+  limit: number;
+  offset: number;
+  /** Offset of the next page; null on the last page. */
+  nextOffset: number | null;
+  rows: SkippedStepRow[];
+}
+
+/**
+ * The rows the metrics skipped-steps CSV serves, as one page: each requested
+ * command (default all three) read as per-run rows, run through the same
+ * builder as the CSV (skippedStepRows), filtered by `repo` (the run's PR
+ * repo) and paged by `limit`/`offset`.
+ */
+export async function adherenceSkippedSteps(
+  service: Pick<DevTaskAdherenceService, "report">,
+  window: {
+    from?: string;
+    to?: string;
+    accountId?: string;
+    command?: AdherenceCommand;
+    repo?: string;
+    agent?: string;
+    limit?: number;
+    offset?: number;
+  },
+): Promise<AdherenceSkippedPage> {
+  const { from, to, accountId, command, repo, agent } = window;
+  const limit = Math.min(
+    Math.max(1, window.limit ?? SKIPPED_STEPS_DEFAULT_LIMIT),
+    SKIPPED_STEPS_MAX_LIMIT,
+  );
+  const offset = Math.max(0, window.offset ?? 0);
+  const all: SkippedStepRow[] = [];
+  for (const c of command ? [command] : SUMMARY_COMMANDS) {
+    const report = await service.report(from, to, agent, c, {
+      allItemRuns: true,
+      ...(accountId ? { accountId } : {}),
+    });
+    const rows = skippedStepRows(report.itemRuns ?? []);
+    all.push(...(repo ? rows.filter((r) => r.repo === repo) : rows));
+  }
+  const rows = all.slice(offset, offset + limit);
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    accountId: accountId ?? null,
+    command: command ?? null,
+    repo: repo ?? null,
+    agent: agent ?? null,
+    total: all.length,
+    limit,
+    offset,
+    nextOffset: offset + rows.length < all.length ? offset + rows.length : null,
+    rows,
+  };
+}
+
+export interface AdherenceItemRuns {
+  itemId: string;
+  accountId: string | null;
+  command: AdherenceCommand | null;
+  /** Every run on the item, oldest first, with each step's result. */
+  runs: ItemRunRow[];
+}
+
+/**
+ * Every run on one task or PR with each step's result, proof kind and
+ * reason: the detailed report's `itemId` lookup, without the report totals.
+ * `command` omitted reads dev-task, review and patch.
+ */
+export async function adherenceItemRuns(
+  service: Pick<DevTaskAdherenceService, "report">,
+  params: {
+    itemId: string;
+    from?: string;
+    to?: string;
+    accountId?: string;
+    command?: AdherenceCommand;
+  },
+): Promise<AdherenceItemRuns> {
+  const { itemId, from, to, accountId, command } = params;
+  const runs: ItemRunRow[] = [];
+  for (const c of command ? [command] : SUMMARY_COMMANDS) {
+    const report = await service.report(from, to, undefined, c, {
+      itemId,
+      ...(accountId ? { accountId } : {}),
+    });
+    runs.push(...(report.itemRuns ?? []));
+  }
+  runs.sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
+  return {
+    itemId,
+    accountId: accountId ?? null,
+    command: command ?? null,
+    runs,
   };
 }

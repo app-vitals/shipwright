@@ -870,7 +870,7 @@ function prDispatchCooldownKey(pr: WorkPrCandidate): string {
  * A PR item should be excluded from this tick's candidate pool when it was
  * already dispatched at this exact commitSha, in this same phase, within the
  * cooldown window — nothing new to act on since the last dispatch. (A
- * hitl:true PR is excluded further upstream, at the candidate-collector
+ * blocked-task PR is excluded further upstream, at the candidate-collector
  * level — see check-patch.ts and check-review.ts — so it never reaches this
  * function in the first place.)
  *

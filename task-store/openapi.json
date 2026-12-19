@@ -5708,6 +5708,119 @@
         }
       }
     },
+    "/review-findings/summary": {
+      "get": {
+        "tags": [
+          "Review Findings"
+        ],
+        "summary": "Grouped counts of review findings",
+        "description": "Returns `{ groupBy, bucket, groups, total }`: counts of review findings grouped by any of `severity`, `category`, `reviewer`, `verification`, `repo` (`groupBy`, comma-separated or repeated) and optionally by `createdAt` `bucket` (`day` or `week`; a week is an ISO week in UTC and is reported as its Monday, `YYYY-MM-DD`). Each group is `{ key, bucket?, count }`. A null `severity` or `category` is the group `not recorded`. `reviewer`: a finding that names several reviewers counts once under each; an empty reviewer list is `not recorded`. `verification` is derived from the recorded `posted` and `verification` fields (it is not the list route's `outcome`), first match wins: `posted` (posted), `dropped` (dropped by the verifier), `verified, not posted` (verified but cut by the confidence floor or cap), `unverified` (the verifier did not run or failed). `total` counts distinct matching findings. Filters: `repo` and a `createdAt` window (`from` inclusive, `to` exclusive, ISO timestamps). An unknown `groupBy` or `bucket`, a bad timestamp, or neither `groupBy` nor `bucket` is a 400. Agent tokens only see their own account's findings, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.",
+        "parameters": [
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ],
+              "example": "severity,category",
+              "description": "Dimensions to group by, comma-separated or repeated: `severity`, `category`, `reviewer`, `verification`, `repo`. Unknown names are a 400. At least one of `groupBy` and `bucket` is required."
+            },
+            "required": false,
+            "description": "Dimensions to group by, comma-separated or repeated: `severity`, `category`, `reviewer`, `verification`, `repo`. Unknown names are a 400. At least one of `groupBy` and `bucket` is required.",
+            "name": "groupBy",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "day",
+                "week"
+              ],
+              "example": "week",
+              "description": "Also group by the `createdAt` day or week (UTC). A week is an ISO week and is reported as its Monday, `YYYY-MM-DD`."
+            },
+            "required": false,
+            "description": "Also group by the `createdAt` day or week (UTC). A week is an ISO week and is reported as its Monday, `YYYY-MM-DD`.",
+            "name": "bucket",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "org/repo",
+              "description": "Only findings for this repo."
+            },
+            "required": false,
+            "description": "Only findings for this repo.",
+            "name": "repo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-01T00:00:00.000Z",
+              "description": "ISO timestamp; only findings created at or after it."
+            },
+            "required": false,
+            "description": "ISO timestamp; only findings created at or after it.",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-08T00:00:00.000Z",
+              "description": "ISO timestamp; only findings created before it."
+            },
+            "required": false,
+            "description": "ISO timestamp; only findings created before it.",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "acct_123",
+              "description": "Admin tokens only: narrow to one account."
+            },
+            "required": false,
+            "description": "Admin tokens only: narrow to one account.",
+            "name": "accountId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Grouped review finding counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewFindingSummaryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/review-findings/advisory-siblings": {
       "get": {
         "tags": [
@@ -7276,6 +7389,15 @@
             "type": "boolean",
             "example": false,
             "description": "True only when the agent token's repo-scope resolver call itself failed upstream (network error, timeout, non-2xx, malformed JSON) — distinct from a legitimate empty repo scope. Always false for admin tokens."
+          },
+          "ownerLookup": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "example": "ok",
+            "description": "Present only when the `owner` (email) filter was sent. `ok` when the email resolved to a principal (or an explicit `ownerId` was also sent); `unavailable` when it could not be resolved (no matching principal, lookup outage or timeout, or no lookup configured) and the result is therefore empty."
           }
         },
         "required": [
@@ -11059,6 +11181,15 @@
             ],
             "example": null,
             "description": "Opaque cursor for the next page (pass as `?cursor=`); null on the last page."
+          },
+          "ownerLookup": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "example": "ok",
+            "description": "Present only when the `owner` (email) filter was sent. `ok` when the email resolved to a principal (or an explicit `ownerId` was also sent); `unavailable` when it could not be resolved (no matching principal, lookup outage or timeout, or no lookup configured) and the result is therefore empty."
           }
         },
         "required": [
@@ -13453,7 +13584,7 @@
           "findings": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ReviewFinding"
+              "$ref": "#/components/schemas/ReviewFindingListItem"
             },
             "description": "Oldest first by `createdAt`, then `id`."
           },
@@ -13480,6 +13611,102 @@
           "total",
           "limit",
           "nextCursor"
+        ]
+      },
+      "ReviewFindingListItem": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReviewFinding"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "rejected",
+                  "open at merge",
+                  "not posted",
+                  "unknown"
+                ],
+                "example": "fixed",
+                "description": "Derived on read, never stored. `not posted` when the finding was not posted; `unknown` with no thread id, or when the PR is not merged and the patch ledger has no entry; otherwise the latest patch ledger entry for the thread (`resolved` reads `fixed`, `rejected` reads `rejected`); `open at merge` when the PR merged with no entry."
+              }
+            },
+            "required": [
+              "outcome"
+            ]
+          }
+        ]
+      },
+      "ReviewFindingSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "groupBy": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bucket": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "day",
+              "week",
+              null
+            ]
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewFindingSummaryGroup"
+            },
+            "description": "Ordered by bucket, then by the `groupBy` values. A finding naming several reviewers counts once under each when grouping by `reviewer`."
+          },
+          "total": {
+            "type": "integer",
+            "example": 10,
+            "description": "Distinct findings matching the filters; with `reviewer` in `groupBy` the group counts can sum to more."
+          }
+        },
+        "required": [
+          "groupBy",
+          "bucket",
+          "groups",
+          "total"
+        ]
+      },
+      "ReviewFindingSummaryGroup": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "example": {
+              "severity": "important",
+              "category": "not recorded"
+            },
+            "description": "One entry per `groupBy` dimension. A null `severity`/`category` (or an empty reviewer list) is `not recorded`."
+          },
+          "bucket": {
+            "type": "string",
+            "example": "2026-12-07",
+            "description": "Start date of the day or ISO week; present with `bucket`."
+          },
+          "count": {
+            "type": "integer",
+            "example": 3
+          }
+        },
+        "required": [
+          "key",
+          "count"
         ]
       },
       "AdvisorySiblingFindingListResponse": {

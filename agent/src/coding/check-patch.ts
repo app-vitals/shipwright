@@ -671,7 +671,7 @@ export async function getPatchCandidates(
     if (!needsPatch) continue;
 
     // Task-store task lookup, used to source the age field from the linked
-    // task's createdAt (LPF-3.2) and to gate on hitl/blocked status
+    // task's createdAt (LPF-3.2) and to gate on blocked status
     // (CBD-2.2, PRB-2.2). A thrown error is treated as "no linked task" so a
     // lookup failure never disqualifies an otherwise-eligible PR from patch
     // candidacy — unlike check-merge.ts, which fails closed, patch
@@ -686,16 +686,15 @@ export async function getPatchCandidates(
       }
     }
 
-    // Skip PRs whose linked task is hitl:true or status:"blocked" — a human
-    // has already been escalated to (hitl) or the task itself is blocked,
-    // and either way needs a human look before patch tries again (CBD-2.2,
+    // Skip PRs whose linked task is status:"blocked" — the task is blocked
+    // and needs a human look before patch tries again (CBD-2.2,
     // PRB-2.2 via the shared isTaskBlockedForDispatch helper: without this
-    // gate, an escalated/blocked PR whose CI stays red for the same
+    // gate, a blocked PR whose CI stays red for the same
     // already-known reason gets re-selected as a candidate on every drain
     // tick, indefinitely, until a human clears the flag).
     if (isTaskBlockedForDispatch(linkedTask)) {
       console.log(
-        `[check-patch] ${JSON.stringify({ repo: pr.repo, pr: pr.number, check: "task-blocked", hitl: linkedTask?.hitl, taskStatus: linkedTask?.status, taskIds: (linkedTask?.blockingTasks ?? []).map((t) => t.id), skipReason: formatTaskBlockedReason(linkedTask) })}`,
+        `[check-patch] ${JSON.stringify({ repo: pr.repo, pr: pr.number, check: "task-blocked", taskStatus: linkedTask?.status, taskIds: (linkedTask?.blockingTasks ?? []).map((t) => t.id), skipReason: formatTaskBlockedReason(linkedTask) })}`,
       );
       continue;
     }

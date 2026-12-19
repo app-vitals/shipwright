@@ -58,5 +58,5 @@ The table lives in `task-store/src/reason-code.ts` and is the source of truth; `
 - An error it throws is caught and logged as a warning (`[task-store] onTransition callback failed ...`); the update stays committed and the caller sees success. A failed write therefore leaves that block without an episode.
 - With no callback the services behave exactly as before, with no extra reads.
 - It fires for the methods that already write the audit trail (claim, complete, fail, release, `recordSkip`, `resetSkip`, `unblock`, `update`, `patch-by-pr`, `recordGate`, and the reaper's `reap`). The PR `PATCH` route writes no audit row, but fires the callback as method `update`. The actor is the record's claimant, else `system`; the reaper passes `null`.
-- `hitl` is recorded at block time from the task's `hitl` flag (a PR has none, so `false`); the stale-claim reaper sets `hitl` when its skip streak blocks a task, so those episodes carry `hitl: true`.
+- `hitl` is recorded at block time from the task's `hitl` flag (a PR has none, so `false`); the stale-claim reaper leaves `hitl` unchanged when its skip streak blocks a task, so those episodes record the task's existing flag (normally `false`).
 - Not covered yet: creating a record that is already blocked, and the PR block that `POST /tasks/:id/gate` writes on a task's PR (only the task side fires).

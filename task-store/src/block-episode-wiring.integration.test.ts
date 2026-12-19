@@ -287,7 +287,7 @@ describeOrSkip("block episodes through the services (integration)", () => {
       expect(task?.status).toBe("blocked");
       const open = await taskEpisodes("T-12");
       expect(open).toHaveLength(1);
-      expect(open[0]).toMatchObject({ hitl: true, endTime: null });
+      expect(open[0]).toMatchObject({ hitl: false, endTime: null });
       await tasks.unblock("T-12");
       expect((await taskEpisodes("T-12"))[0]?.endedBy).toBe("human");
     });

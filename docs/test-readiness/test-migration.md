@@ -11,19 +11,19 @@
 
 | Bucket | Test count | Infra count | Effort |
 |---|---|---|---|
-| Reuse as-is | 791 (of 791 test files) | 8 | — |
+| Reuse as-is | 823 (of 823 test files) | 8 | — |
 | Promote / deepen | 0 | 0 | — |
 | Rebuild | 0 | 0 | — |
 | Delete (redundant) | 0 | 0 | — |
 | Net-new | 0 | 3 (all deferred / optional) | small each |
 
 **Test files discovered (ground truth from `git ls-files`, cross-checked against the live CI run's
-own scan report):** 323 unit + 171 integration + 131 smoke + 114 content + 1
-`*.behavior.test.ts` + 1 unsuffixed (`error-patrol/cluster.test.ts`) = **741 `bun test`-scanned
+own scan report):** 333 unit + 181 integration + 142 smoke + 115 content + 1
+`*.behavior.test.ts` + 1 unsuffixed (`error-patrol/cluster.test.ts`) = **773 `bun test`-scanned
 files**, plus 6 `*.canary.test.ts` (preview suite, excluded from the default walk), 32
 `site/tests/*.spec.ts` and 12 Playwright `*.e2e.ts` (5 fake-data specs in `admin/e2e/` and
 `metrics/e2e/`, 4 real-stack specs in `admin/e2e/real/`, 3 preview specs in `preview/e2e/`; and
-one hidden-directory content test run via `find-hidden-dir-tests.ts`) = **791 test files** (the hidden-directory content test is counted in the content total),
+one hidden-directory content test run via `find-hidden-dir-tests.ts`) = **823 test files** (the hidden-directory content test is counted in the content total),
 plus 4 bash assertion suites (`.github/workflows/test-*.sh`) and 1 Python suite
 (`whisper/test_ci_run.py`) outside the Bun runner.
 
@@ -94,7 +94,7 @@ in full where unchanged.
 | `agent/` | 38 (src + scripts + `contract/`) | unit / integration / smoke | Work selection, `check-*` candidate providers, loop orchestrator, reconcilers, PR census/backfill, worktree cleanup (real-git integration plus injected-deps unit), claim heartbeat, import-boundary and boot-order guards, CLI scripts, base-image contract smoke | `agent/src/coding/extension.ts` is exercised through `index.boot-order.unit.test.ts` and the real-boot smoke test. |
 | `admin/` | 74 | unit / integration / smoke / e2e | Coding extension composition, `agents-api-coding`, work-queue snapshots and merge, phase-methodology overrides, sessions (admin actions, documents), account selector, account cookie and account filters, system-cron scheduler/pages, task-store fetchers, reconcile-open-work, composed-surface and platform-pin guards, Playwright page journeys | `admin-ui-coding.ts` and `openapi-schemas-coding.ts` are covered via the `admin-ui-*.smoke.test.ts` files and `admin-spec.smoke.test.ts`. |
 | `task-store/` | 157 | unit / integration / smoke | Task/PR/token/session/document/system-cron/coverage/cron-run/patrol-finding/readiness-snapshot/readiness-summary services and routes, ready/blocked-by rules, task priority normalization and aging rank (unit, migration integration, ready/sessions/default-priority smoke), claim reaper, diffs, cursor codec, `fields` projection, webhook dispatcher, OpenAPI smoke | Real-Postgres integration suites skip without `DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST`; CI sets it. |
-| `mcp-server/` | 10 | unit / integration / smoke | Tool allowlist, tool-caller proxy, MCP wire protocol, bearer auth, Streamable HTTP transport, entrypoints | `serve.ts` is covered through `main.smoke.test.ts` / `http-transport.smoke.test.ts`. |
+| `mcp-server/` | 14 | unit / integration / smoke | Tool allowlist, tool-caller proxy, MCP wire protocol, bearer auth, Streamable HTTP transport, entrypoints | `serve.ts` is covered through `main.smoke.test.ts` / `http-transport.smoke.test.ts`. |
 | `scripts/` (root) | 54 | unit / integration / smoke | Coverage gate and tool dispatch, config-docs checker, dev supervisors, HITL bootstrap, command runner, local-image resolver, preview env/gate/hold, platform bump/guard/defer/retry/pin, env-file runner, version sync, seed scripts, hidden-dir finder, doctor, quickstart, local-store, downstream-compat | `generate-task-store-spec.ts` / `generate-mcp-tools.ts` are guarded by the CI generated-artifact drift step rather than a dedicated test. |
 | `plugins/shipwright/scripts/` | 51 | unit / integration | Cron prechecks, review/merge decision helpers, readiness model/detectors/scorer, environments and entropy baseline, cron-run recorder, error-patrol, suppressions, coverage parsers and summary, run-record suite metrics assembler, admin-route contract guard | `coverage/exclusions.ts` is covered through `coverage-summary.unit.test.ts`. |
 | `plugins/shipwright/{commands,agents,skills,references,assets,test}/` + plugin root | 88 | content / unit / integration | Prompt-content assertions for 34 commands, 27 skills, 5 agents, references and methodology contracts; rubric wiring; CLAUDE.md guards | Layer is correct (no I/O boundary). |
@@ -202,7 +202,7 @@ platform packages' own behavior is no longer exercised in this repo's CI.
 - **Run:** [47285004972](https://github.com/app-vitals/shipwright/actions/runs/47285004972) (CI on `main`, commit `7137670fa`). All 8 jobs `success` (`gh run view --json jobs` + `--log`).
 - **Job wall-clock:** about 2m54s (`lint / typecheck / test`); full workflow about 4m47s including both e2e jobs; `bun test` run 39.78s.
 - **Tests:** 10,579 tests across 534 files (10,572 pass, 7 skip, 0 fail).
-- **Coverage:** `line_coverage_pct` 91.59% (38363/41886), `function_coverage_pct` 89.15% (2958/3318), from the latest recorded snapshot (main CI run [46818628325](https://github.com/app-vitals/shipwright/actions/runs/46818628325) @ `92bc4122a`); `branch_coverage_pct` `null` (lcov carries no branch data). `feature_coverage_pct` 100% (28/28), as reported in `docs/test-readiness/test-inventory.md`.
+- **Coverage:** `line_coverage_pct` 93.18% (58715/63010), `function_coverage_pct` 89.94% (4452/4950), from the latest recorded snapshot (main CI run [50428254217](https://github.com/app-vitals/shipwright/actions/runs/50428254217) @ `e71ade3d8`); `branch_coverage_pct` `null` (lcov carries no branch data). `feature_coverage_pct` 100% (28/28), as reported in `docs/test-readiness/test-inventory.md`.
 - **vs. budget:** about 2m54s of the <15 min Full-PR-pipeline budget, roughly 19%. Tier 2 trigger (aggregate above 7.5 min sustained across 2 measurements) not approached; no per-layer numbers fabricated.
 
 ### Tier 2 - per-layer breakdown (conditional)

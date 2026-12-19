@@ -4,7 +4,7 @@ Mechanics for `commands/patch.md` Steps 5a.6b, 5a.6c and 5a.7. Both run after th
 the 5b dispatch, in that order. The trigger checks and stop rules are in the spine; this file holds
 the matching fine print, exact strings and the thread-resolution mutation. Both escalate through
 [escalation-pattern.md](../../commands/references/escalation-pattern.md)'s shared PATCH/comment/release
-sequence, using `PR_TASK_ID` from Step 2.1 and `PR_RECORD_ID` from the 5a.6 claim, with the
+sequence (which blocks the PR record, not the task), using `PR_TASK_ID` from Step 2.1 for model resolution and `PR_RECORD_ID` from the 5a.6 claim, with the
 "resolve all unresolved threads" step inserted at that sequence's site-specific hook (step 3, between
 the comment and the claim release).
 
@@ -50,7 +50,7 @@ qualifying COMMENTED/CHANGES_REQUESTED review bodies):
 
 **Match** → do not dispatch this cycle; skip 5a.7 and 5b. Escalate:
 
-- **`{blockedReason}`**: `"structurally unfixable — finding requires a write under .claude/**, which the Claude Code CLI blocks unconditionally — escalated to HITL"`
+- **`{blockedReason}`**: `"structurally unfixable — finding requires a write under .claude/**, which the Claude Code CLI blocks unconditionally — blocked"`
 - **`{comment_body}`**: "This finding requires editing a file under `.claude/**`, which the Claude Code
   CLI blocks unconditionally in automated runs — no automated fix is possible here. Flagging for a
   human to make the change directly instead of looping on a fix attempt that can never succeed."
@@ -86,7 +86,7 @@ runs exactly as before.
 
 **Match** → do not dispatch; skip 5a.7 and 5b, post no rebuttal and record no ledger entry. Escalate:
 
-- **`{blockedReason}`**: `"finding withheld for privacy — a person needs to look — escalated to HITL"`
+- **`{blockedReason}`**: `"finding withheld for privacy — a person needs to look — blocked"`
 - **`{comment_body}`**: "A review finding on this pull request was withheld for privacy, so no automated
   fix is possible. A person needs to look at it."
 - **`{temp_file_slug}`**: `withheld` (temp file: `/tmp/shipwright-patch-withheld-{pr}.txt`)
@@ -141,7 +141,7 @@ No candidates → print `5a.7 second-round check: no candidate replies`.
 **Any candidate judged `SAME_FINDING`** → skip the rest of Step 5: no dispatch, no new rebuttal, no
 `reviewState` reset. Escalate:
 
-- **`{blockedReason}`**: `"second-round disagreement between reviewer and automated fix — escalated to HITL"`
+- **`{blockedReason}`**: `"second-round disagreement between reviewer and automated fix — blocked"`
 - **`{comment_body}`**: "This finding was already rebutted once and the review still disagrees after
   re-evaluating that rebuttal — this looks like a genuine disagreement between the reviewer and the
   automated fix, not something another automated pass will resolve. Flagging for a human decision

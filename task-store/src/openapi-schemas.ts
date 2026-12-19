@@ -21,6 +21,7 @@ import {
 import { ORIGIN_KINDS } from "./origin-kinds.ts";
 import { PRIORITIES } from "./priority.ts";
 import { MAX_CENSUS_ENTRIES } from "./pull-request-service.ts";
+import { REVIEW_FINDING_OUTCOMES } from "./review-finding-outcome.ts";
 import {
   MAX_FINDING_CATEGORY_LENGTH,
   MAX_ORIGINAL_TEXT_LENGTH,
@@ -70,6 +71,12 @@ const nextCursorField = z.string().nullable().openapi({
   example: null,
   description:
     "Opaque cursor for the next page (pass as `?cursor=`); null on the last page.",
+});
+/** `ownerLookup` on GET /sessions and GET /tasks; present only with an `owner` filter. */
+const ownerLookupField = z.enum(["ok", "unavailable"]).optional().openapi({
+  example: "ok",
+  description:
+    "Present only when the `owner` (email) filter was sent. `ok` when the email resolved to a principal (or an explicit `ownerId` was also sent); `unavailable` when it could not be resolved (no matching principal, lookup outage or timeout, or no lookup configured) and the result is therefore empty.",
 });
 const ORIGIN_KIND_DESCRIPTION = `Typed origin of the task: one of ${ORIGIN_KINDS.join(", ")}. Writes and the \`?originKind=\` filter share this one list; any other value is 400.`;
 const DEPENDENCIES_DESCRIPTION =
@@ -1198,6 +1205,7 @@ export const SessionListResponseSchema = z
     total: z.number().int().openapi({ example: 10 }),
     limit: z.number().int().openapi({ example: 50 }),
     nextCursor: nextCursorField,
+    ownerLookup: ownerLookupField,
   })
   .openapi("SessionListResponse");
 
@@ -1450,6 +1458,7 @@ export const TaskListResponseSchema = z
       description:
         "True only when the agent token's repo-scope resolver call itself failed upstream (network error, timeout, non-2xx, malformed JSON) — distinct from a legitimate empty repo scope. Always false for admin tokens.",
     }),
+    ownerLookup: ownerLookupField,
   })
   .openapi("TaskListResponse");
 
@@ -2692,6 +2701,15 @@ export const ReviewFindingSchema = z
       .openapi({ example: "2026-12-12T12:00:00.000Z" }),
   })
   .openapi("ReviewFinding");
+
+/** A finding as `GET /review-findings` returns it: the export shape plus the derived `outcome`. */
+export const ReviewFindingListItemSchema = ReviewFindingSchema.extend({
+  outcome: z.enum(REVIEW_FINDING_OUTCOMES).openapi({
+    example: "fixed",
+    description:
+      "Derived on read, never stored. `not posted` when the finding was not posted; `unknown` with no thread id, or when the PR is not merged and the patch ledger has no entry; otherwise the latest patch ledger entry for the thread (`resolved` reads `fixed`, `rejected` reads `rejected`); `open at merge` when the PR merged with no entry.",
+  }),
+}).openapi("ReviewFindingListItem");
 
 /** A finding as `GET /prs/:id/review-passes` returns it: the export shape plus `originalText`. */
 export const ReviewPassFindingSchema = ReviewFindingSchema.extend({
@@ -4537,7 +4555,7 @@ export const ReviewFindingListQuerySchema = z
 
 export const ReviewFindingListResponseSchema = z
   .object({
-    findings: z.array(ReviewFindingSchema).openapi({
+    findings: z.array(ReviewFindingListItemSchema).openapi({
       description: "Oldest first by `createdAt`, then `id`.",
     }),
     total: z.number().int().openapi({
@@ -4548,6 +4566,74 @@ export const ReviewFindingListResponseSchema = z
     nextCursor: nextCursorField,
   })
   .openapi("ReviewFindingListResponse");
+
+// ─── Review findings summary (grouped counts) ──────────────────────────────────
+
+/** Query params for GET /review-findings/summary */
+export const ReviewFindingSummaryQuerySchema = z
+  .object({
+    groupBy: z
+      .union([z.string(), z.array(z.string())])
+      .optional()
+      .openapi({
+        example: "severity,category",
+        description:
+          "Dimensions to group by, comma-separated or repeated: `severity`, `category`, `reviewer`, `verification`, `repo`. Unknown names are a 400. At least one of `groupBy` and `bucket` is required.",
+      }),
+    bucket: z.enum(["day", "week"]).optional().openapi({
+      example: "week",
+      description:
+        "Also group by the `createdAt` day or week (UTC). A week is an ISO week and is reported as its Monday, `YYYY-MM-DD`.",
+    }),
+    repo: z.string().optional().openapi({
+      example: "org/repo",
+      description: "Only findings for this repo.",
+    }),
+    from: z.string().optional().openapi({
+      example: "2026-12-01T00:00:00.000Z",
+      description: "ISO timestamp; only findings created at or after it.",
+    }),
+    to: z.string().optional().openapi({
+      example: "2026-12-08T00:00:00.000Z",
+      description: "ISO timestamp; only findings created before it.",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+  })
+  .openapi("ReviewFindingSummaryQuery");
+
+export const ReviewFindingSummaryGroupSchema = z
+  .object({
+    key: z.record(z.string(), z.string()).openapi({
+      example: { severity: "important", category: "not recorded" },
+      description:
+        "One entry per `groupBy` dimension. A null `severity`/`category` (or an empty reviewer list) is `not recorded`.",
+    }),
+    bucket: z.string().optional().openapi({
+      example: "2026-12-07",
+      description: "Start date of the day or ISO week; present with `bucket`.",
+    }),
+    count: z.number().int().openapi({ example: 3 }),
+  })
+  .openapi("ReviewFindingSummaryGroup");
+
+export const ReviewFindingSummaryResponseSchema = z
+  .object({
+    groupBy: z.array(z.string()),
+    bucket: z.enum(["day", "week"]).nullable(),
+    groups: z.array(ReviewFindingSummaryGroupSchema).openapi({
+      description:
+        "Ordered by bucket, then by the `groupBy` values. A finding naming several reviewers counts once under each when grouping by `reviewer`.",
+    }),
+    total: z.number().int().openapi({
+      example: 10,
+      description:
+        "Distinct findings matching the filters; with `reviewer` in `groupBy` the group counts can sum to more.",
+    }),
+  })
+  .openapi("ReviewFindingSummaryResponse");
 
 // ─── Advisory sibling findings list ───────────────────────────────────────────
 

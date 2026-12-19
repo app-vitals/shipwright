@@ -197,4 +197,99 @@ describeOrSkip("ReviewFindingReadService (integration)", () => {
       BadRequestError,
     );
   });
+
+  describe("derived outcome", () => {
+    async function threaded(threadId: string | null, posted = true) {
+      const made = await finding(ACCT_A, REPO_1, at(0));
+      await prisma.reviewFinding.update({
+        where: { id: made.id },
+        data: { threadId, posted },
+      });
+      return made.id;
+    }
+    async function ledger(
+      ref: string,
+      disposition: "resolved" | "rejected" | "superseded",
+      source: "review" | "patch" = "patch",
+      atIso = "2026-12-01T00:00:00.000Z",
+    ) {
+      await prisma.prFinding.create({
+        data: {
+          prRecordId: prs[`${ACCT_A}|${REPO_1}`] as string,
+          ref,
+          disposition,
+          source,
+          evidence: "e",
+          at: atIso,
+        },
+      });
+    }
+    async function outcome() {
+      return (await service.list(OF_A, {})).findings[0]?.outcome;
+    }
+    async function setState(state: "open" | "merged" | "closed") {
+      await prisma.pullRequest.update({
+        where: { id: prs[`${ACCT_A}|${REPO_1}`] as string },
+        data: { state },
+      });
+    }
+
+    it("reads fixed for a patch resolved entry on the thread", async () => {
+      await threaded("T1");
+      await ledger("thread:T1@3", "resolved");
+      expect(await outcome()).toBe("fixed");
+    });
+
+    it("reads rejected for a patch rejected entry", async () => {
+      await threaded("T1");
+      await ledger("thread:T1@3", "rejected");
+      expect(await outcome()).toBe("rejected");
+    });
+
+    it("the latest entry wins and other threads and review-source rows are ignored", async () => {
+      await threaded("T1");
+      await ledger(
+        "thread:T1@1",
+        "rejected",
+        "patch",
+        "2026-12-01T00:00:00.000Z",
+      );
+      await ledger(
+        "thread:T1@2",
+        "resolved",
+        "patch",
+        "2026-12-02T00:00:00.000Z",
+      );
+      await ledger(
+        "thread:T10@1",
+        "rejected",
+        "patch",
+        "2026-12-03T00:00:00.000Z",
+      );
+      await ledger(
+        "thread:T1@3",
+        "rejected",
+        "review",
+        "2026-12-04T00:00:00.000Z",
+      );
+      expect(await outcome()).toBe("fixed");
+    });
+
+    it("reads open at merge for a merged PR with no entry", async () => {
+      await threaded("T1");
+      await setState("merged");
+      expect(await outcome()).toBe("open at merge");
+    });
+
+    it("reads not posted and unknown", async () => {
+      await threaded("T1", false);
+      expect(await outcome()).toBe("not posted");
+      await prisma.reviewFinding.deleteMany();
+      await threaded(null);
+      expect(await outcome()).toBe("unknown");
+      await prisma.reviewFinding.deleteMany();
+      await threaded("T1");
+      expect(await outcome()).toBe("unknown");
+    });
+  });
 });

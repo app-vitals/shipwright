@@ -18,7 +18,7 @@ import { type Clock, SystemClock } from "@app-vitals/agent-runtime/clock";
 import type { Task } from "./check-helpers.ts";
 import {
   createTaskStoreClient,
-  isTaskBlockedForDispatch,
+  isTaskEscalatedForDispatch,
 } from "./check-helpers.ts";
 import type { WorkTaskCandidate } from "./work-selector.ts";
 
@@ -54,7 +54,7 @@ export async function getCommandCandidates(
   const tasks = await deps.getCommandTasks();
   const candidates: WorkTaskCandidate[] = [];
   for (const task of tasks) {
-    if (isTaskBlockedForDispatch(task)) {
+    if (isTaskEscalatedForDispatch(task)) {
       console.warn(
         `[check-command] skipping ${task.id} — escalated to a human (hitl/blocked), not eligible for autonomous dispatch`,
       );

@@ -1138,7 +1138,7 @@ Invoke `/shipwright:plan-session {org/repo} prd-demo --autonomous prd-demo`.
 - [ ] Re-run with `planning/prd-demo/PRODUCT-SPEC.md` already present in the worktree: the
       file is used as-is and no task-store fetch/write of the spec happens
 - [ ] Re-run with a task whose `description` is empty (or only the preamble): the task is
-      PATCHed to `status: blocked`, `hitl: true`, `blockedReason` starting
+      PATCHed to `status: blocked` (not `hitl`), `blockedReason` starting
       `plan_session_autonomous_no_spec`, the `⚠ … blocked for human triage` line is printed,
       and Step 2 never runs
 

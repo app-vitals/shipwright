@@ -76,8 +76,11 @@ TASK_JSON=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   "$SHIPWRIGHT_TASK_STORE_URL/tasks/$TARGET_ID")
 ```
 
-If its `status` is not `blocked`, print `✓ {task-id} is not blocked — nothing to triage.`
-and stop. Otherwise go straight to Step 5 for that task.
+If its `status` is `blocked`, go straight to Step 5 for that task. Otherwise, if the task has
+a `pr`, look up its PR record (`GET /prs?repo=&prNumber=`, as for a PR target below): a patch
+or merge escalation blocks only the PR record and leaves the task unblocked, so when that PR
+record is `blocked: true`, present it as a blocked-PR item (Step 5, retried via Step 6b). If
+neither is blocked, print `✓ {task-id} is not blocked — nothing to triage.` and stop.
 
 **PR target `org/repo#N`** — split into `PR_REPO` and `PR_NUMBER`, then look the PR up with
 the same `/prs` pattern as Step 3:
@@ -92,7 +95,8 @@ LINKED_TASKS=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" 
 
 If no PR is returned, print `✓ {org/repo#N} — no PR record found.` and stop. Otherwise
 collect the blocked linked tasks (`status === 'blocked'`) and present each one in Step 5
-(task.pr path). If there are none and `PR.blocked` is true, present the PR-only record. If
+(task.pr path). If there are none and `PR.blocked` is true, present the PR record as its own
+item, the same as a PR-only record (retried via Step 6b). If
 the PR is not blocked and no linked task is blocked, print `✓ {org/repo#N} is not blocked —
 nothing to triage.` and stop.
 
@@ -157,6 +161,13 @@ path) per match — a two-task bundle where both tasks are blocked produces two 
 not one collapsed item. Only when the `/tasks?repo=&pr=` lookup returns **zero** tasks is
 the PR a genuinely PR-only record with no linked task to dedupe against.
 
+When the lookup returns linked tasks but **none** of them is in `BLOCKED_TASKS`, the PR is
+blocked on its own record. This is the normal result of a patch or merge escalation, which
+blocks only the PR record and leaves its tasks at `pr_open`. Triage that PR as its own
+blocked-PR item, exactly like a PR-only record: parse the PR's `blockedReason` and retry it via
+`POST /prs/:id/unblock` (Step 6b). `POST /tasks/:id/unblock` would return `409` for its
+tasks, since they are not blocked.
+
 **Note on automatically-cleared blocks:** Patch-phase blocks are automatically cleared when a PR is merged (see the "Automatic block clearing on terminal PR states" section in `docs/task-store-pr-tracking.md`). Merge-phase blocks (Post-merge CI failed, Deploy stage failed, etc.) persist. So a merged PR with only a patch-phase block (merge-conflict, CI-fix blocked, etc.) will not appear in the blocked list — it was already unblocked automatically. If you expect to see a block but do not, check whether the PR was already merged and had a patch-phase reason.
 
 If both `BLOCKED_TASKS` and `BLOCKED_PRS` are empty after dedup, print and stop:
@@ -173,9 +184,9 @@ For each item, parse the reason text against the known patterns below. Match on 
 containment, not exact equality — several patterns include a dynamic suffix (a run ID, a
 subagent's own detail) after a fixed prefix.
 
-- **PR-only records:** parse `.blockedReason` on the PR.
-- **Tasks:** parse `.blockedReason`. `merge.md` writes its escalation strings to `blockedReason` on
-  both the linked task and the PR record, so no `.note` fallback is needed.
+- **PR-only records and blocked-PR items:** parse `.blockedReason` on the PR. Patch and merge
+  escalations write their strings to the PR record's `blockedReason` only.
+- **Tasks:** parse `.blockedReason`. No `.note` fallback is needed.
 
 | Origin phase | pattern (substring match) | field(s) to check |
 |---|---|---|
@@ -184,8 +195,8 @@ subagent's own detail) after a fixed prefix.
 | **dev-task** | `pr_creation_failed` | task: `blockedReason` |
 | **dev-task** | `ci_max_retries_exhausted` | task: `blockedReason` |
 | **patch** | `merge-conflict` (resolution blocked) | task: `blockedReason` |
-| **patch** | `second-round disagreement` (reviewer vs. automated fix, escalated to HITL) | task: `blockedReason` |
-| **patch** | `structurally unfixable` (finding requires a write under `.claude/**`, which the CLI blocks unconditionally — escalated to HITL on the first round) | task: `blockedReason` |
+| **patch** | `second-round disagreement` (reviewer vs. automated fix, blocked) | task: `blockedReason` |
+| **patch** | `structurally unfixable` (finding requires a write under `.claude/**`, which the CLI blocks unconditionally — blocked on the first round) | task: `blockedReason` |
 | **patch** | `withheld for privacy` (a review finding was rewritten for privacy; patch never sees the original — see "Withheld-finding blocks" below) | task: `blockedReason`; PR: `blockedReason` |
 | **patch** | `review-finding fix blocked` | task: `blockedReason` |
 | **patch** | `main_red:` (the PR's CI failure is inherited from a red base branch — nothing for patch to fix on the PR; `blockedReason` is `main_red: {base} @ {main-sha} is failing {signature}`) | task: `blockedReason`; PR: `blockedReason` |
@@ -225,8 +236,8 @@ Details: {PR URL or task link}
 
 Origin phase is one of: dev-task | patch | merge | dispatch gate | spin-detection — skip-count |
 spin-detection — PR CI-failure streak | unknown origin phase. Never print more than 3 evidence
-bullets; the link carries the rest. PR-only records have no description to edit, so omit option 2
-for them (offer 1 retry / 2 abandon, renumbered).
+bullets; the link carries the rest. PR-only records and blocked-PR items have no description to
+edit, so omit option 2 for them (offer 1 retry / 2 abandon, renumbered).
 
 Accept the number or the word. Wait for the human's answer before acting. Skip an item entirely if the human says so (no
 action taken, move to the next).
@@ -244,8 +255,8 @@ counters atomically, so there is no follow-up PATCH or reset step:
   resets to `'pending'`, which would let `dev-task` open a duplicate PR. Returns `409` if the
   task isn't currently `status: 'blocked'`, or if its PR was closed without merging and no
   `to` was given.
-- **PR-only record** (no linked task) → `POST /prs/:id/unblock`. Returns `409` if the PR
-  isn't currently blocked.
+- **PR-only record** (no linked task) or **blocked-PR item** (linked tasks, none blocked) →
+  `POST /prs/:id/unblock`. Returns `409` if the PR isn't currently blocked.
 
 **Retry clears both the PR and its linked tasks.** Unblocking through either endpoint also clears the other side:
 `POST /tasks/:id/unblock` clears a blocked linked PR record, and `POST /prs/:id/unblock`
@@ -271,7 +282,7 @@ curl -sf -X POST \
   -d '{"to": "pending"}' | jq .
 ```
 
-### 6b. Retry — PR-only record (no linked task)
+### 6b. Retry — PR-only record or blocked-PR item
 
 ```bash
 curl -sf -X POST \
