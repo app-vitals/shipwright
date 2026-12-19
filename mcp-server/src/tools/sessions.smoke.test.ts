@@ -99,8 +99,13 @@ async function setup(opts: Opts = {}) {
       });
     }
     if (p === "/tasks") {
-      return json({
-        tasks: [
+      // Like the real store, return only `id` plus the fields named in `?fields=`.
+      const fields = (url.searchParams.get("fields") ?? "").split(",");
+      const project = (t: Record<string, unknown>) =>
+        Object.fromEntries(
+          Object.entries(t).filter(([k]) => k === "id" || fields.includes(k)),
+        );
+      const tasks: Record<string, unknown>[] = [
           {
             id: "t-blk",
             title: "Blocked one",
@@ -144,7 +149,9 @@ async function setup(opts: Opts = {}) {
             repo: "org/r",
             blockedBy: [],
           },
-        ],
+      ];
+      return json({
+        tasks: tasks.map(project),
         total: 4,
         nextCursor: null,
       });
@@ -313,7 +320,12 @@ describe("session_get", () => {
       "t-hitl",
       "t-pr",
     ]);
-    expect(d.unfinishedTasks[0].blockedBy).toEqual(["t-dep"]);
+    expect(d.unfinishedTasks[0]).toMatchObject({
+      blockedReason: "waiting on API",
+      blockedReasonCode: "needs_decision",
+      blockedAt: "2026-01-02T00:00:00.000Z",
+      blockedBy: ["t-dep"],
+    });
     expect(d.documents[0]).toMatchObject({ kind: "spec", number: 1 });
   });
 
