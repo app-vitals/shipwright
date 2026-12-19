@@ -45,7 +45,7 @@ export const SEEDED_REASON_CODES: readonly SeededReasonCode[] = [
   { code: "merge_conflict", resolver: "either", substring: "merge-conflict", sample: "merge-conflict resolution blocked", inUnblock: true },
   { code: "review_disagreement", resolver: "human", substring: "second-round disagreement", sample: "second-round disagreement with reviewer", inUnblock: true },
   { code: "structurally_unfixable", resolver: "human", substring: "structurally unfixable", sample: "structurally unfixable: write under .claude/**", inUnblock: true },
-  { code: "withheld_for_privacy", resolver: "human", substring: "withheld for privacy", sample: "finding withheld for privacy — a person needs to look — escalated to HITL", inUnblock: true },
+  { code: "withheld_for_privacy", resolver: "human", substring: "withheld for privacy", sample: "finding withheld for privacy — a person needs to look — blocked", inUnblock: true },
   { code: "review_finding_fix_blocked", resolver: "either", substring: "review-finding fix blocked", sample: "review-finding fix blocked", inUnblock: true },
   { code: "ci_fix_blocked", resolver: "either", substring: "CI-fix blocked", sample: "CI-fix blocked after 3 attempts", inUnblock: true },
 ];
