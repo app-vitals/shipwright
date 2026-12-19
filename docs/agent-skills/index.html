@@ -1,0 +1,250 @@
+<!DOCTYPE html><html lang="en" data-astro-cid-ccykbmgk><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="Astro v7.4.13"><title>Agent Skills — Shipwright Harness</title><meta name="description" content="Full catalog of every Shipwright plugin skill — the autonomous behaviors that back slash commands or trigger on the agent's own judgment."><link rel="canonical" href="https://shipwrightharness.com/docs/agent-skills/"><link rel="icon" type="image/svg+xml" href="/shipwright-icon.svg"><link rel="icon" type="image/png" href="/shipwright-icon.png"><link rel="apple-touch-icon" href="/shipwright-icon.png"><meta property="og:type" content="website"><meta property="og:url" content="https://shipwrightharness.com/docs/agent-skills/"><meta property="og:title" content="Agent Skills — Shipwright Harness"><meta property="og:description" content="Full catalog of every Shipwright plugin skill — the autonomous behaviors that back slash commands or trigger on the agent's own judgment."><meta property="og:site_name" content="Shipwright Harness"><meta property="og:image" content="https://shipwrightharness.com/og-default-1280x640.png"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="640"><!-- Google Analytics 4 --><!-- Google tag (gtag.js) — GA4 --><script async src="https://www.googletagmanager.com/gtag/js?id=G-WS5TVR713J"></script><script>(function(){const GA_MEASUREMENT_ID = "G-WS5TVR713J";
+
+  // Skip analytics on localhost / dev to avoid polluting production data.
+  if (
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1"
+  ) {
+    // no-op: do not initialize GA4
+  } else {
+    window.dataLayer = window.dataLayer || [];
+    function gtag() {
+      dataLayer.push(arguments);
+    }
+    gtag("js", new Date());
+    gtag("config", GA_MEASUREMENT_ID);
+  }
+})();</script><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://api.fontshare.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"><link href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap" rel="stylesheet"><!-- Pagefind UI — the ONE permitted script on the docs layout --><link href="/pagefind/pagefind-ui.css" rel="stylesheet"><script>
+      import("/pagefind/pagefind-ui.js").then(function () {
+        new window.PagefindUI({ element: "#search", showImages: false });
+      });
+    </script><link rel="stylesheet" href="/_astro/SiteHeader.CpxeaauZ.css"><style>#docs-sidebar-toggle[data-astro-cid-ccykbmgk],.docs-sidebar-overlay[data-astro-cid-ccykbmgk]{display:none}@media (width<=767px){.docs-sidebar[data-astro-cid-ccykbmgk]{z-index:50;background:var(--sw-color-bg-raised);border-right:1px solid var(--sw-color-border-muted);width:280px;height:100vh;padding:1.5rem;transition:transform .25s;position:fixed;top:0;left:0;overflow-y:auto;transform:translate(-100%)}#docs-sidebar-toggle[data-astro-cid-ccykbmgk]:checked~.docs-layout[data-astro-cid-ccykbmgk] .docs-sidebar[data-astro-cid-ccykbmgk]{transform:translate(0)}#docs-sidebar-toggle[data-astro-cid-ccykbmgk]:checked~.docs-sidebar-overlay[data-astro-cid-ccykbmgk]{z-index:40;background:color-mix(in srgb, var(--sw-color-bg-base) 65%, transparent);display:block;position:fixed;inset:0}.docs-mobile-menu-btn[data-astro-cid-ccykbmgk],.docs-mobile-close-btn[data-astro-cid-ccykbmgk]{display:flex}}@media (width>=768px){.docs-mobile-menu-btn[data-astro-cid-ccykbmgk],.docs-mobile-close-btn[data-astro-cid-ccykbmgk]{display:none}.docs-sidebar[data-astro-cid-ccykbmgk]{height:fit-content;max-height:calc(100vh - 3rem);position:sticky;top:1.5rem;overflow-y:auto}}.docs-layout[data-astro-cid-ccykbmgk]{grid-template-columns:1fr;gap:0;min-height:calc(100vh - 80px);display:grid}@media (width>=768px){.docs-layout[data-astro-cid-ccykbmgk]{grid-template-columns:260px 1fr 220px;align-items:start;gap:2rem}}.docs-sidebar-link[data-astro-cid-ccykbmgk]{border-radius:var(--sw-radius-sm);font-size:var(--sw-text-small-size);color:var(--sw-color-text-editorial);padding:.3rem .75rem;text-decoration:none;transition:background .15s,color .15s;display:block}.docs-sidebar-link[data-astro-cid-ccykbmgk]:hover,.docs-sidebar-link[data-astro-cid-ccykbmgk][aria-current=page]{background:var(--sw-color-bg-overlay);color:var(--sw-color-text-heading)}.docs-sidebar-link[data-astro-cid-ccykbmgk][aria-current=page]{color:var(--sw-color-brand-default);font-weight:500}.docs-toc-link[data-astro-cid-ccykbmgk]{font-size:var(--sw-text-small-size);color:var(--sw-color-text-editorial);padding:.2rem 0;line-height:1.4;text-decoration:none;display:block}.docs-toc-link[data-astro-cid-ccykbmgk]:hover{color:var(--sw-color-text-heading)}.docs-toc-link[data-astro-cid-ccykbmgk].depth-3{font-size:var(--sw-text-label-size);color:var(--sw-color-text-muted);padding-left:.75rem}.docs-prevnext[data-astro-cid-ccykbmgk]{border-top:1px solid var(--sw-color-border-subtle);flex-wrap:wrap;justify-content:space-between;gap:1rem;margin-top:2rem;padding-top:2rem;display:flex}.docs-prevnext[data-astro-cid-ccykbmgk] a[data-astro-cid-ccykbmgk]{border-radius:var(--sw-radius-md);border:1px solid var(--sw-color-border-muted);background:var(--sw-color-bg-raised);color:var(--sw-color-text-body);font-size:var(--sw-text-small-size);align-items:center;gap:.4rem;padding:.6rem 1rem;text-decoration:none;transition:border-color .15s,color .15s;display:inline-flex}.docs-prevnext[data-astro-cid-ccykbmgk] a[data-astro-cid-ccykbmgk]:hover{border-color:var(--sw-color-brand-default);color:var(--sw-color-brand-default)}
+</style></head><body class="min-h-screen" data-astro-cid-ccykbmgk><!-- Glow orb (decorative) --><div class="sw-orb sw-orb-brand" aria-hidden="true" style="top: -12rem; left: 50%; width: 42rem; height: 42rem; transform: translateX(-50%);" data-astro-cid-ccykbmgk></div><!-- Site header --><header class="sw-container relative z-10 flex items-center justify-between py-6"><a href="/" class="flex items-center gap-3" aria-label="Shipwright Harness — home"><img src="/shipwright-icon.svg" alt="" width="36" height="36" class="rounded-lg"><span class="text-lg" style="font-family: var(--sw-font-display); font-weight: 700; letter-spacing: -0.01em; color: var(--sw-color-text-heading);">Shipwright <span style="color: var(--sw-color-brand-default);">Harness</span></span></a><nav class="hidden md:flex items-center gap-6" aria-label="Primary"><a href="/docs/introduction" class="sw-label">Docs</a><a href="/compare" class="sw-label">Compare</a><a href="/vs/devin" class="sw-label">vs Devin</a><a href="/agent-model" class="sw-label">Agent Model</a><a href="/story" class="sw-label">Story</a><a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=nav_header" class="sw-label">GitHub ↗</a><a href="https://vitals-os.com/cal/book/discovery" class="sw-btn sw-btn-secondary">Book a call</a></nav></header><!-- Main docs layout --><div class="sw-container relative z-10 pb-20" data-astro-cid-ccykbmgk><!-- Mobile: hamburger button --><div class="docs-mobile-menu-btn py-4" data-astro-cid-ccykbmgk><label for="docs-sidebar-toggle" class="sw-btn sw-btn-secondary" style="cursor: pointer; font-size: var(--sw-text-small-size); padding: 0.4rem 0.75rem;" aria-label="Open navigation" data-astro-cid-ccykbmgk>☰ Menu</label></div><!-- CSS-only mobile sidebar toggle (placed before docs-layout for correct sibling selector) --><input type="checkbox" id="docs-sidebar-toggle" aria-hidden="true" data-astro-cid-ccykbmgk><!-- Overlay (click to close) --><label for="docs-sidebar-toggle" class="docs-sidebar-overlay" aria-hidden="true" data-astro-cid-ccykbmgk></label><div class="docs-layout" data-astro-cid-ccykbmgk><!-- Sidebar --><aside class="docs-sidebar" data-astro-cid-ccykbmgk><!-- Mobile-only nav links (hidden on desktop) --><nav class="md:hidden" aria-label="Mobile top navigation" style="margin-bottom: 1.5rem; padding-bottom: 1rem; border-bottom: 1px solid var(--sw-color-border-subtle);" data-astro-cid-ccykbmgk><ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/introduction" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Docs</a></li><li data-astro-cid-ccykbmgk><a href="/compare" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Compare</a></li><li data-astro-cid-ccykbmgk><a href="/vs/devin" class="docs-sidebar-link" data-astro-cid-ccykbmgk>vs Devin</a></li><li data-astro-cid-ccykbmgk><a href="/agent-model" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Agent Model</a></li><li data-astro-cid-ccykbmgk><a href="/story" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Story</a></li><li data-astro-cid-ccykbmgk><a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=docs_sidebar" class="docs-sidebar-link" data-astro-cid-ccykbmgk>GitHub ↗</a></li><li data-astro-cid-ccykbmgk><a href="https://vitals-os.com/cal/book/discovery" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Book a call</a></li></ul></nav><!-- Pagefind search widget --><div id="search" style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk></div><!-- Mobile close button --><div class="docs-mobile-close-btn" style="justify-content: flex-end; margin-bottom: 1rem;" data-astro-cid-ccykbmgk><label for="docs-sidebar-toggle" style="cursor: pointer; color: var(--sw-color-text-editorial); font-size: var(--sw-text-small-size);" aria-label="Close navigation" data-astro-cid-ccykbmgk>✕ Close</label></div><nav aria-label="Docs navigation" data-astro-cid-ccykbmgk><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Getting Started</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/introduction" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Introduction</a></li><li data-astro-cid-ccykbmgk><a href="/docs/getting-started" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Getting Started</a></li></ul></div><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Plugin</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/the-plugin" class="docs-sidebar-link" data-astro-cid-ccykbmgk>The Plugin</a></li><li data-astro-cid-ccykbmgk><a href="/docs/running-locally" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Running Locally</a></li><li data-astro-cid-ccykbmgk><a href="/docs/agent-skills" class="docs-sidebar-link" aria-current="page" data-astro-cid-ccykbmgk>Agent Skills</a></li><li data-astro-cid-ccykbmgk><a href="/docs/commands-reference" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Commands Reference</a></li></ul></div><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Agent</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/the-agent" class="docs-sidebar-link" data-astro-cid-ccykbmgk>The Agent</a></li><li data-astro-cid-ccykbmgk><a href="/docs/configuring-autonomy" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Configuring Autonomy</a></li></ul></div><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Operations</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/deploying-to-cloud" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Deploying to Cloud</a></li><li data-astro-cid-ccykbmgk><a href="/docs/slack-integration" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Slack Integration</a></li><li data-astro-cid-ccykbmgk><a href="/docs/day-to-day-operations" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Day-to-Day Operations</a></li><li data-astro-cid-ccykbmgk><a href="/docs/admin-console" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Admin Console</a></li><li data-astro-cid-ccykbmgk><a href="/docs/admin-console-glossary" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Admin Console Glossary</a></li><li data-astro-cid-ccykbmgk><a href="/docs/cron-jobs" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Cron Jobs</a></li><li data-astro-cid-ccykbmgk><a href="/docs/system-crons" class="docs-sidebar-link" data-astro-cid-ccykbmgk>System Crons</a></li><li data-astro-cid-ccykbmgk><a href="/docs/the-shipwright-loop" class="docs-sidebar-link" data-astro-cid-ccykbmgk>The Shipwright Loop</a></li><li data-astro-cid-ccykbmgk><a href="/docs/security" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Security</a></li></ul></div><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Reference</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/reference" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Configuration Reference</a></li><li data-astro-cid-ccykbmgk><a href="/docs/task-store-api" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Task Store API</a></li><li data-astro-cid-ccykbmgk><a href="/docs/prs-api" class="docs-sidebar-link" data-astro-cid-ccykbmgk>PRs API</a></li><li data-astro-cid-ccykbmgk><a href="/agent-model" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Agent Model</a></li><li data-astro-cid-ccykbmgk><a href="/service-architecture" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Service Architecture</a></li></ul></div></nav></aside><!-- Main content --><main class="sw-prose" style="min-width: 0;" data-pagefind-body data-astro-cid-ccykbmgk><h1 id="agent-skills">Agent Skills</h1>
+<p>Every skill shipped by the Shipwright plugin, grouped by category. Skills are how the agent
+knows <em>how</em> to do something — some back a same-named slash command directly (see
+<a href="/docs/commands-reference">Commands Reference</a> for those entries), others are auto-triggered by
+the agent’s own judgment based on context, with no dedicated command to invoke them explicitly.</p>
+<p>Each entry’s description below is read directly from that skill’s <code>SKILL.md</code> frontmatter.</p>
+<h2 id="core--delivery-loop">Core / Delivery Loop</h2>
+<p>The one skill every other command in the spec → plan → execute → review → merge loop depends
+on for task-queue reads and writes.</p>
+<h3 id="task-store">task-store</h3>
+<p>Query and update the Shipwright task store — pick the next ready task, mark status transitions,
+and append new tasks. Use whenever you need to read from or write to the task queue. Calls the
+task store HTTP API directly via curl.</p>
+<p><em>Invocation:</em> Auto-triggered by the agent’s own judgment whenever a task-store read or write is
+needed — <code>/shipwright:dev-task</code>, <code>/shipwright:review</code>, <code>/shipwright:patch</code>, <code>/shipwright:merge</code>,
+and <code>/shipwright:plan-session</code> all invoke it internally, but there is no standalone
+<code>/shipwright:task-store</code> command.</p>
+<h2 id="test-readiness-pipeline">Test Readiness Pipeline</h2>
+<p>A five-phase pipeline (plus a post-execution skill and three cross-cutting contracts) that
+audits and improves test coverage end to end.</p>
+<h3 id="test-readiness">test-readiness</h3>
+<p>Orchestrates the full test-readiness pipeline (phases 1–5) for one repo (<code>--repo org/repo</code>,
+required), in its own worktree + branch. Runs test-inventory → test-design → test-migration →
+test-roadmap → test-fix in sequence, starting from the first stale artifact. Queued per repo by the admin system-cron
+scheduler; exits early when all of the repo’s phase artifacts are fresh.</p>
+<p><em>Invocation:</em> Queued per repo as <code>/shipwright:test-readiness --repo {repo} --full --publish</code> by the admin
+system-cron scheduler — no matching command file.</p>
+<h3 id="test-inventory">test-inventory</h3>
+<p>Phase 1 of the test-readiness pipeline. Crawls a target repo, classifies every meaningful unit of
+code (business logic, service boundary, HTTP route, error path, external integration, user
+journey), prescribes the appropriate test layer (unit / integration / smoke / E2E) using the
+rubrics, ranks each by criticality (critical / high / medium), and tags canary eligibility.
+Outputs a deduplicated inventory — each functional unit appears exactly once at its canonical
+layer per the no-duplicate-coverage rule. Writes <code>docs/test-readiness/test-inventory.md</code>. Invoke
+when the <code>/test-inventory</code> command runs.</p>
+<p><em>Invocation:</em> Backs the <code>/shipwright:test-inventory</code> command — see
+<a href="/docs/commands-reference#test-readiness-pipeline">Commands Reference</a>.</p>
+<h3 id="test-design">test-design</h3>
+<p>Phase 2 of the test-readiness pipeline. Given the Phase 1 inventory, designs the ideal test
+system greenfield — framework per layer, local execution architecture, canary execution
+contract, test-data strategy, CI pipeline shape, coverage targets, and speed budgets. Does not
+look at existing tests (that’s Phase 3). Writes <code>docs/test-readiness/test-system.md</code>. Invoke when
+the <code>/test-design</code> command runs.</p>
+<p><em>Invocation:</em> Backs the <code>/shipwright:test-design</code> command — see
+<a href="/docs/commands-reference#test-readiness-pipeline">Commands Reference</a>.</p>
+<h3 id="test-migration">test-migration</h3>
+<p>Phase 3 of the test-readiness pipeline. Reconciles existing tests against the Phase 1 inventory
+and Phase 2 blueprint, bucketing each existing test and each inventory item into reuse / promote
+/ rebuild / trim (redundant assertions) / net-new. Same bucketing applies to test infrastructure.
+Enforces the canonical-layer rule — a test whose assertions are already owned by a lower-layer
+test gets redundant assertions trimmed, not the test deleted. Writes
+<code>docs/test-readiness/test-migration.md</code>. Invoke when the <code>/test-migration</code> command runs.</p>
+<p><em>Invocation:</em> Backs the <code>/shipwright:test-migration</code> command — see
+<a href="/docs/commands-reference#test-readiness-pipeline">Commands Reference</a>.</p>
+<h3 id="test-roadmap">test-roadmap</h3>
+<p>Phase 4 of the test-readiness pipeline. Synthesizes the three prior artifacts (inventory, system
+design, migration) into a single executable roadmap <code>test-readiness-plan.md</code> with five sequenced
+milestones and an agent-executable task list. Includes mandatory sections on where we are now,
+where we want to be, the gap, the speed delta, and open risks. Output is suitable for handoff to
+an engineer or to <code>shipwright /dev-task</code>. Invoke when the <code>/test-roadmap</code> command runs.</p>
+<p><em>Invocation:</em> Backs the <code>/shipwright:test-roadmap</code> command — see
+<a href="/docs/commands-reference#test-readiness-pipeline">Commands Reference</a>.</p>
+<h3 id="test-fix">test-fix</h3>
+<p>Read <code>docs/test-readiness/test-readiness-plan.md</code> and queue its flat <code>T-NNN</code> task list as
+task-store tasks, one task per row, with dependency edges (predecessor/fan-out) and per-task HITL
+classification. Requires test-roadmap to have run first. Replaces the former GitHub-issue publish
+skill’s dashboard with a task-store queue.</p>
+<p><em>Invocation:</em> Backs the <code>/shipwright:test-fix</code> command — see
+<a href="/docs/commands-reference#test-readiness-pipeline">Commands Reference</a>.</p>
+<h3 id="test-debt">test-debt</h3>
+<p>Post-execution skill for the test-readiness pipeline. Computes a corrective-commit ratio per
+milestone from git log to surface over-specified or under-specified tasks. A high
+corrective-commit ratio flags milestones where the plan underestimated scope, tasks were too
+large, or acceptance criteria were ambiguous. Invoke after any milestone completes to catch
+planning debt before the next run.</p>
+<p><em>Invocation:</em> Backs the <code>/shipwright:test-debt</code> command — see
+<a href="/docs/commands-reference#test-readiness-pipeline">Commands Reference</a>.</p>
+<h3 id="canary-execution">canary-execution</h3>
+<p>Cross-cutting contract for the test-readiness pipeline. Defines how canary-eligible test code
+runs in two modes — <code>local</code> (boot dependencies inline, hit localhost) and <code>canary</code> (skip the
+boot, hit a deployed <code>TEST_TARGET_URL</code>) — via a dedicated entry point separate from the local
+smoke runner. Specifies eligibility rules (read-only or self-cleaning, smoke/E2E only,
+critical/high tier only, zero DB-dependent tests) and the deploy-gate budget (under 60s wall
+time). Referenced by the inventory, system-design, migration, and roadmap skills.</p>
+<p><em>Invocation:</em> Auto-triggered by the agent’s own judgment — a cross-cutting contract referenced by
+the other test-readiness skills, with no standalone command.</p>
+<h3 id="repo-config">repo-config</h3>
+<p>Cross-cutting contract for the test-readiness pipeline. Specifies the GitHub repository
+configuration that makes “tests pass” structurally meaningful instead of advisory — branch
+protection requiring CI to pass, required secrets, environments, deploy hooks, and PR templates.
+Referenced by <code>test-design</code> (Phase 2 emits the repo-config plan) and <code>test-roadmap</code> (Phase 4
+auto-pairs workflow tasks with branch-protection tasks). Without these, the verification commands
+in each task body are honor-system; with them, the workflow is the gate.</p>
+<p><em>Invocation:</em> Auto-triggered by the agent’s own judgment — a cross-cutting contract referenced by
+<code>test-design</code> and <code>test-roadmap</code>, with no standalone command.</p>
+<h3 id="speed-budgets">speed-budgets</h3>
+<p>Cross-cutting contract for the test-readiness pipeline. Specifies per-layer test speed budgets
+(unit / integration / smoke / E2E) as 95p targets, per-test hard caps, and per-layer suite-wall
+targets. Used by system-design as a Phase 2 output and by migration as a Phase 3 bucketing
+criterion — a test that violates its layer’s hard cap is almost certainly mis-layered and goes to
+the <code>rebuild</code> bucket.</p>
+<p><em>Invocation:</em> Auto-triggered by the agent’s own judgment — a cross-cutting contract referenced by
+<code>test-design</code> and <code>test-migration</code>, with no standalone command.</p>
+<h2 id="maintenance-patrols">Maintenance Patrols</h2>
+<p>Scheduled or on-demand scans that find and fix code entropy, production errors, and code
+duplication. Each pair follows the same shape: a <code>-scan</code> skill that reports
+only, and a <code>-fix</code> skill that reads the scan’s output and queues task-store tasks.</p>
+<h3 id="entropy-scan">entropy-scan</h3>
+<p>Scan one repo (<code>--repo org/repo</code>, required) for principle deviations and write the open items to
+<code>docs/patrols/entropy.md</code>, opening a docs PR only on material change. Report only — no code changes.</p>
+<p><em>Invocation:</em> Backs the <code>/shipwright:entropy-scan</code> command — see
+<a href="/docs/commands-reference#maintenance-patrols">Commands Reference</a>.</p>
+<h3 id="entropy-fix">entropy-fix</h3>
+<p>Read the entropy-scan handoff for one repo (<code>--repo org/repo</code>, required) and route PR-worthy
+violations as task-store tasks, one per rule: auto (pending dev task), review (blocked dev task
+with a <code>needs-review:</code> question) or plan (<code>kind: prd</code>, human-planned). Records one run with
+separate auto/review/plan counts. Requires entropy-scan to have run first.</p>
+<p><em>Invocation:</em> Backs the <code>/shipwright:entropy-fix</code> command — see
+<a href="/docs/commands-reference#maintenance-patrols">Commands Reference</a>.</p>
+<h3 id="agent-readiness">agent-readiness</h3>
+<p>Score one repo (<code>--repo org/repo</code>, required) against the agent-readiness catalogue with a
+deterministic scorer: every file-based and GitHub/task-store detector runs, the level is computed,
+and one readiness snapshot and one run record are posted to the task store. No model judgment, no
+tasks queued, no repo files written.</p>
+<p><em>Invocation:</em> Backs the <code>/shipwright:agent-readiness</code> command — see
+<a href="/docs/commands-reference#maintenance-patrols">Commands Reference</a>.</p>
+<h3 id="environments-scan">environments-scan</h3>
+<p>Scan one repo (<code>--repo org/repo</code>, required) for environment readiness gaps: lockfile, pinned tool
+versions, preview environment (a bring-up entry point plus a CI job that tests against it),
+structured logging, error tracking, tracing/metrics and staged or canary deploy. Writes the open
+items to <code>docs/patrols/environments.md</code>, opening a docs PR only on material change.</p>
+<p><em>Invocation:</em> Backs the <code>/shipwright:environments-scan</code> command — see
+<a href="/docs/commands-reference#maintenance-patrols">Commands Reference</a>.</p>
+<h3 id="environments-fix">environments-fix</h3>
+<p>Read the environments-scan handoff for one repo (<code>--repo org/repo</code>, required) and route each open
+check as a task-store task: auto (pending dev task), review (blocked, <code>needs-review:</code>, e.g. the
+error-tracking provider choice) or plan (<code>kind: prd</code>, human-planned). Requires environments-scan
+to have run first.</p>
+<p><em>Invocation:</em> Backs the <code>/shipwright:environments-fix</code> command — see
+<a href="/docs/commands-reference#maintenance-patrols">Commands Reference</a>.</p>
+<h3 id="error-scan">error-scan</h3>
+<p>Scan Sentry (required <code>--repo</code>) for new/regressed unresolved issues whose project maps to that
+repo, and record them as PatrolFindings in the task store. Report only — no code changes.</p>
+<p><em>Invocation:</em> Backs the <code>/shipwright:error-scan</code> command — see
+<a href="/docs/commands-reference#maintenance-patrols">Commands Reference</a>.</p>
+<h3 id="error-fix">error-fix</h3>
+<p>Read the repo’s open error PatrolFindings (required <code>--repo</code>), fetch each issue’s Sentry detail and
+stack trace, route each auto / review / plan, and queue task-store tasks (plus companion
+observability-fix tasks where instrumentation gaps hinder root-causing). Requires error-scan to
+have run first.</p>
+<p><em>Invocation:</em> Backs the <code>/shipwright:error-fix</code> command — see
+<a href="/docs/commands-reference#maintenance-patrols">Commands Reference</a>.</p>
+<h3 id="error-resolve">error-resolve</h3>
+<p>Read error PatrolFindings (required <code>--repo</code>) and each linked task’s current status from the task
+store, and resolve the corresponding Sentry issue once its gating task has reached deployed/done.
+Never resolves on merged or pr_open.</p>
+<p><em>Invocation:</em> Backs the <code>/shipwright:error-resolve</code> command — see
+<a href="/docs/commands-reference#maintenance-patrols">Commands Reference</a>.</p>
+<h3 id="leak-scan">leak-scan</h3>
+<p>Per-agent patrol that runs on the agent itself. Builds the secret map from the agent’s own env
+(limited to <code>secretKeys</code> from <code>GET /agents/{id}/envs</code>), scans Claude Code transcripts since the
+last run for exact values (raw, base64, URL-encoded), and files one HITL rotation task per leaked
+env var, deduped against active leak tasks. Never prints a secret value.</p>
+<p><em>Invocation:</em> Backs the <code>/shipwright:leak-scan</code> command — see
+<a href="/docs/commands-reference#maintenance-patrols">Commands Reference</a>.</p>
+<h3 id="duplication-scan">duplication-scan</h3>
+<p>Discover emerging duplicate/similar code patterns via judgment-driven comparison, track them
+across runs in a ledger, and report only patterns that have stabilized. Report only — no code
+changes.</p>
+<p><em>Invocation:</em> Backs the <code>/shipwright:duplication-scan</code> command — see
+<a href="/docs/commands-reference#maintenance-patrols">Commands Reference</a>.</p>
+<h3 id="duplication-fix">duplication-fix</h3>
+<p>Read a repo’s <code>ready_to_propose</code> duplication patterns from the task store and queue them as
+tasks, one task per pattern, each carrying a strangler-fig (build -&gt; coexist -&gt; eliminate)
+execution plan and a per-finding HITL classification. Requires duplication-scan to have run
+first.</p>
+<p><em>Invocation:</em> Backs the <code>/shipwright:duplication-fix</code> command — see
+<a href="/docs/commands-reference#maintenance-patrols">Commands Reference</a>.</p>
+<h3 id="security-scan">security-scan</h3>
+<p>Scan a repo for secrets, dependency CVEs, container CVEs/SBOM, GitHub Actions issues,
+authn/authz anti-patterns, and posture gaps across three tiers. Requires <code>--repo</code>; records
+findings in the task store (never a repo file). Report only — no code changes.</p>
+<p><em>Invocation:</em> Auto-triggered by the agent’s own judgment based on context — no matching
+<code>/shipwright:security-scan</code> command.</p>
+<h3 id="security-fix">security-fix</h3>
+<p>Read the repo’s open security findings from the task store (<code>--repo</code> required) and route each
+rule group auto / review / plan as task-store tasks, one task per rule; any finding that requires
+credential rotation/revocation keeps <code>hitl: true</code> and goes through <code>/shipwright:hitl</code>. Requires
+security-scan to have run first.</p>
+<p><em>Invocation:</em> Auto-triggered by the agent’s own judgment based on context — no matching
+<code>/shipwright:security-fix</code> command.</p>
+<h2 id="other">Other</h2>
+<p>General-purpose and diagnostic skills that don’t belong to the delivery loop, the test-readiness
+pipeline, or the maintenance patrols.</p>
+<h3 id="investigate-stuck">investigate-stuck</h3>
+<p>Diagnose why a specific PR or task didn’t proceed — snapshots the work queue, task-store PR/task
+records and live GitHub state (diffed against the cached view), resolves every <code>shipwright-loop</code>
+phase dispatch for the item via the admin cron-runs API, then delegates transcript extraction and
+the Sentry cross-check to <code>agent-platform:investigate-cron</code>. Takes <code>&lt;org/repo#N|taskId&gt;</code>.</p>
+<p><em>Invocation:</em> Auto-triggered by the agent’s own judgment based on context — no matching
+<code>/shipwright:investigate-stuck</code> command.</p>
+<h3 id="learning-capture">learning-capture</h3>
+<p>Capture a durable learning by editing context directly. Triggers when the user corrects Claude in
+a generalizable way (“use X instead of Y”, “always X”, “never Y”, “I prefer X”, “from now on X”),
+states a reusable preference, or asks to “remember this” / “save this”. Also triggers on the
+<code>/learn</code> command. Does NOT trigger on one-off, problem-specific corrections — see the
+generalization gate before acting.</p>
+<p><em>Invocation:</em> Auto-triggered by the agent’s own judgment based on context (and by the
+<code>/shipwright:learn</code> command, which is a distinct top-level command rather than a same-named
+wrapper) — no matching <code>/shipwright:learning-capture</code> command.</p>
+<h3 id="pull-requests">pull-requests</h3>
+<p>Query PR records from the task store — filter by repo, PR number, state, reviewState, or staged
+flag, and display results as a readable table.</p>
+<p><em>Invocation:</em> Auto-triggered by the agent’s own judgment based on context — no matching
+<code>/shipwright:pull-requests</code> command.</p>
+<h3 id="review-staged">review-staged</h3>
+<p>Walk through staged PR reviews from the task store conversationally — APPROVEs first, then
+COMMENTs, smallest diff to largest within each. For each PR, present a concise summary and accept
+owner direction (post, skip, draft, discuss). Use when asked to “drain the staged reviews”, “walk
+through staged reviews”, or “what’s staged”.</p>
+<p><em>Invocation:</em> Auto-triggered by the agent’s own judgment based on context — a companion to
+<code>/shipwright:review</code> but not a same-named wrapper of it; no matching
+<code>/shipwright:review-staged</code> command.</p>
+<h2 id="next-steps">Next steps</h2>
+<p>See <a href="/docs/commands-reference">Commands Reference</a> for the full catalog of slash commands these
+skills back, or back to <a href="/docs/running-locally">Running Locally</a> for how to spin up the dev stack
+these skills run against.</p><!-- Prev/next navigation --><div class="docs-prevnext" data-astro-cid-ccykbmgk><a href="/docs/running-locally" data-nav="prev" data-astro-cid-ccykbmgk>← Previous</a><a href="/docs/commands-reference" data-nav="next" data-astro-cid-ccykbmgk>Next →</a></div><!-- Star CTA (STAR-1.1) — desktop-visible star ask. The sidebar's
+               GitHub link above only renders in the mobile-only nav, so
+               desktop docs readers otherwise never see a GitHub/star link. --><div class="docs-star-cta" style="margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--sw-color-border-subtle);" data-astro-cid-ccykbmgk><p data-astro-cid-ccykbmgk>Finding Shipwright useful? <a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=docs" class="sw-btn sw-btn-secondary" data-astro-cid-ccykbmgk>Star us on GitHub ↗</a></p></div></main><!-- TOC (on-page, static) --><aside style="min-width: 0;" data-astro-cid-ccykbmgk><nav aria-label="On this page" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.75rem;" data-astro-cid-ccykbmgk>On this page</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="#core--delivery-loop" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Core / Delivery Loop</a></li><li data-astro-cid-ccykbmgk><a href="#task-store" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>task-store</a></li><li data-astro-cid-ccykbmgk><a href="#test-readiness-pipeline" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Test Readiness Pipeline</a></li><li data-astro-cid-ccykbmgk><a href="#test-readiness" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>test-readiness</a></li><li data-astro-cid-ccykbmgk><a href="#test-inventory" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>test-inventory</a></li><li data-astro-cid-ccykbmgk><a href="#test-design" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>test-design</a></li><li data-astro-cid-ccykbmgk><a href="#test-migration" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>test-migration</a></li><li data-astro-cid-ccykbmgk><a href="#test-roadmap" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>test-roadmap</a></li><li data-astro-cid-ccykbmgk><a href="#test-fix" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>test-fix</a></li><li data-astro-cid-ccykbmgk><a href="#test-debt" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>test-debt</a></li><li data-astro-cid-ccykbmgk><a href="#canary-execution" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>canary-execution</a></li><li data-astro-cid-ccykbmgk><a href="#repo-config" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>repo-config</a></li><li data-astro-cid-ccykbmgk><a href="#speed-budgets" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>speed-budgets</a></li><li data-astro-cid-ccykbmgk><a href="#maintenance-patrols" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Maintenance Patrols</a></li><li data-astro-cid-ccykbmgk><a href="#entropy-scan" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>entropy-scan</a></li><li data-astro-cid-ccykbmgk><a href="#entropy-fix" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>entropy-fix</a></li><li data-astro-cid-ccykbmgk><a href="#agent-readiness" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>agent-readiness</a></li><li data-astro-cid-ccykbmgk><a href="#environments-scan" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>environments-scan</a></li><li data-astro-cid-ccykbmgk><a href="#environments-fix" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>environments-fix</a></li><li data-astro-cid-ccykbmgk><a href="#error-scan" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>error-scan</a></li><li data-astro-cid-ccykbmgk><a href="#error-fix" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>error-fix</a></li><li data-astro-cid-ccykbmgk><a href="#error-resolve" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>error-resolve</a></li><li data-astro-cid-ccykbmgk><a href="#leak-scan" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>leak-scan</a></li><li data-astro-cid-ccykbmgk><a href="#duplication-scan" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>duplication-scan</a></li><li data-astro-cid-ccykbmgk><a href="#duplication-fix" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>duplication-fix</a></li><li data-astro-cid-ccykbmgk><a href="#security-scan" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>security-scan</a></li><li data-astro-cid-ccykbmgk><a href="#security-fix" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>security-fix</a></li><li data-astro-cid-ccykbmgk><a href="#other" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Other</a></li><li data-astro-cid-ccykbmgk><a href="#investigate-stuck" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>investigate-stuck</a></li><li data-astro-cid-ccykbmgk><a href="#learning-capture" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>learning-capture</a></li><li data-astro-cid-ccykbmgk><a href="#pull-requests" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>pull-requests</a></li><li data-astro-cid-ccykbmgk><a href="#review-staged" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>review-staged</a></li><li data-astro-cid-ccykbmgk><a href="#next-steps" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Next steps</a></li></ul></nav></aside></div></div><!-- Footer --><footer class="sw-container relative z-10 py-12"><div class="flex flex-col gap-6 pt-8 sm:flex-row sm:items-center sm:justify-between" style="border-top: 1px solid var(--sw-color-border-subtle);"><p class="sw-label flex items-center gap-2"><img src="/shipwright-icon.svg" alt="" width="20" height="20" class="rounded">Shipwright Harness by <a href="https://app-vitals.com/">App Vitals</a> · MIT-licensed · © 2026</p><nav class="flex flex-wrap gap-x-6 gap-y-2 text-sm" aria-label="Footer"><a href="/story">Story</a><a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=nav_footer">GitHub</a><a href="https://github.com/app-vitals/shipwright/blob/main/LICENSE">MIT License</a><a href="https://claude.com/claude-code">Claude Code</a><a href="https://github.com/app-vitals/shipwright/discussions">GitHub Discussions</a><a href="/crew/">Crew</a><a href="/vs/devin">vs Devin</a><a href="https://vitals-os.com/cal/book/discovery">Book a call</a></nav></div></footer></body></html>
