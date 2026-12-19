@@ -15,7 +15,7 @@
     "@app-vitals/agent-runtime": "12.4.0",
     "@slack/bolt": "^5.0.0",
     "@slack/web-api": "^8.1.0",
-    "hono": "^4.13.23",
+    "hono": "^5.0.0",
     "node-cron": "^4.6.0",
     "openapi-fetch": "^0.17.0",
     "playwright": "1.65.1"
