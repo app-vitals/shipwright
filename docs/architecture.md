@@ -60,7 +60,7 @@ Postgres-backed task queue, PR tracking, coverage snapshots, repo cron runs, pat
 
 ## MCP Server
 
-A Model Context Protocol (MCP) server (`@shipwright/mcp-server`). It now serves a hand-written registry of read-only tools (`mcp-server/src/tools/registry.ts`) over a stateless HTTP transport; the registry is currently empty, so `tools/list` returns `[]`, and the read tools land in later tasks.
+A Model Context Protocol (MCP) server (`@shipwright/mcp-server`). It serves a hand-written registry of read-only tools (`mcp-server/src/tools/registry.ts`) over a stateless HTTP transport. The registry currently holds the metrics tools (`metrics_catalog` and `metric_get`); the read tools over tasks and pull requests land in later tasks.
 
 For the current tool-by-tool reference (name, description, HTTP method, path, parameters, body) — kept in sync automatically as tools are added or removed — see the generated **[mcp-tools.md](./mcp-tools.md)**. Regenerate it with `bun run generate:mcp-docs` after any change to the tool registry.
 
