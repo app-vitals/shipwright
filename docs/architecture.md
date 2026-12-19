@@ -60,9 +60,9 @@ Postgres-backed task queue, PR tracking, coverage snapshots, repo cron runs, pat
 
 ## MCP Server
 
-A Model Context Protocol (MCP) server (`@shipwright/mcp-server`). It now serves a hand-written registry of read-only tools (`mcp-server/src/tools/registry.ts`) over a stateless HTTP transport; the registry is currently empty, so `tools/list` returns `[]`, and the read tools land in later tasks. The legacy task-store-derived tool set described next is no longer served. Those tools were generated automatically from the task-store OpenAPI specification — the `generate-mcp-tools` script (`scripts/generate-mcp-tools.ts`) reads `task-store/openapi.json` and emits tool definitions (name, description, JSON-Schema) plus routing metadata (HTTP method, path template, query/path parameters). The allowlist (`mcp-server/src/tool-allowlist.ts`) then filters the generated set down to the agreed public surface, excluding pipeline-internal lifecycle ops (claim, heartbeat, complete, fail, release), destructive ops (delete), and all token-management routes.
+A Model Context Protocol (MCP) server (`@shipwright/mcp-server`). It serves a hand-written registry of read-only tools (`mcp-server/src/tools/registry.ts`) over a stateless HTTP transport. The registry currently exposes identity tools (`whoami` and `accounts_list`, in `mcp-server/src/tools/identity-tools.ts`), session tools (`sessions_list` and `session_get`, in `mcp-server/src/tools/sessions.ts`), the `prs_list` pull-request tool (in `mcp-server/src/tools/prs-list.ts`) and task tools: `tasks_list` (paged task listing with filters) and `task_get` (one task with its events, block episodes, dependencies, blockers and linked PR), defined in `mcp-server/src/tools/tasks.ts`. Further read tools over pull requests and metrics land in later tasks.
 
-For the current tool-by-tool reference (name, description, HTTP method, path, parameters, body) — kept in sync automatically as tools are added or removed — see the generated **[mcp-tools.md](./mcp-tools.md)**. Regenerate it with `bun run generate:mcp-docs` after any change to the OpenAPI spec or the allowlist.
+For the current tool-by-tool reference (name, description, HTTP method, path, parameters, body) — kept in sync automatically as tools are added or removed — see the generated **[mcp-tools.md](./mcp-tools.md)**. Regenerate it with `bun run generate:mcp-docs` after any change to the tool registry.
 
 **Inbound auth (TSM-2.6):**
 
@@ -109,7 +109,7 @@ shipwright/
 ├── agent/                C — Shipwright agent runtime (entrypoint, cron, Slack, GitHub auth; src/runtime is @app-vitals/agent-runtime)
 ├── admin/                C — Admin service: CRUD API, admin UI, Prisma store (@shipwright/admin)
 ├── task-store/           D — Task queue service: Postgres + Prisma, exports @shipwright/task-store
-├── mcp-server/           D — MCP server: exposes task-store API as Model Context Protocol tools (generated from OpenAPI spec)
+├── mcp-server/           D — MCP server: serves read-only Model Context Protocol tools over the task-store and metrics APIs (hand-written registry)
 ├── site/                 marketing site (Astro, separate toolchain)
 ├── brand/                dashboard palette tokens (dark design system: site/brand/)
 ├── state/                local task-store / review-cache fallback

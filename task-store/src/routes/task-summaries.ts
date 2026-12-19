@@ -1,8 +1,7 @@
 /**
  * task-store/src/routes/task-summaries.ts
  * Task summaries (metrics-quality-tab 4.1). Read-only; scoped to the caller's
- * account (and repos for agent tokens). Kept off the MCP surface
- * (mcp-server/src/tool-allowlist.ts). A separate prefix, so nothing collides
+ * account (and repos for agent tokens). Kept off the MCP surface. A separate prefix, so nothing collides
  * with GET /tasks/:id.
  *
  * Routes (mounted at /task-summaries):

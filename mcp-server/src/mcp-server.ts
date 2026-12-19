@@ -18,6 +18,7 @@ import {
 import { z } from "zod";
 import pkg from "../package.json" with { type: "json" };
 import { contextFromEnv } from "./tools/context.ts";
+import { ToolInputError } from "./tools/errors.ts";
 import {
   registry,
   type ToolContext,
@@ -81,8 +82,9 @@ export function createMcpServer(options: CreateMcpServerOptions = {}): Server {
         const result = await tool.handler(parsed.data, resolveContext());
         return { content: [{ type: "text", text: JSON.stringify(result) }] };
       } catch (err) {
-        // UpstreamError messages are safe by construction (no token, host or body).
-        if (err instanceof UpstreamError) return errorResult(err.message);
+        // UpstreamError / ToolInputError messages are safe by construction (no token, host or body).
+        if (err instanceof UpstreamError || err instanceof ToolInputError)
+          return errorResult(err.message);
         // Operator-side only; the client sees the generic message below.
         console.error(`Tool ${tool.name} failed:`, err);
         return errorResult(`Tool ${tool.name} failed`);

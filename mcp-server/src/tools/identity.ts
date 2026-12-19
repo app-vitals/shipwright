@@ -4,11 +4,9 @@
  * identity (static service token: sees what an admin sees, has no email).
  */
 
-import type { ToolContext } from "./registry.ts";
+import type { ToolContext } from "./tool-module.ts";
 
-export type Identity =
-  | { kind: "service" }
-  | { kind: "user"; userId: string; email: string; admin: boolean };
+export type { Identity } from "./tool-module.ts";
 
 export const OWNER_ME_REFUSED =
   'owner "me" needs a signed-in user; this connection uses the service token and has no email. Pass an explicit owner email instead.';
