@@ -126,13 +126,18 @@ downstream tasks that depend on `codex-port-1.1@released`.
 | codex-port-4.1 | app-vitals/specialists | fix: update platform-base smoke test for repo-root marketplace layout | codex-port-1.1@released | Shared | 1 | haiku |
 | codex-port-4.2 | app-vitals/agent | chore: re-check Anthropic web plugin loader for agent-platform plugin | codex-port-1.1@released | Shared | 1 | haiku |
 
-`codex-port-4.2` is ⚠ HITL: it needs a person in the Anthropic web UI. Priority is medium on both.
+| codex-port-4.3 | app-vitals/shipwright | chore: adopt agent platform release with repo-root marketplace layout | codex-port-1.1@released | Shared | 2 | haiku |
+
+`codex-port-4.2` is ⚠ HITL: it needs a person in the Anthropic web UI. Priority is medium on all three.
+
+The breaking-change gate counts one task per downstream consumer repo returned by the consumers lookup (`app-vitals/specialists` on `chore/agent-base-tag`, `app-vitals/shipwright` on `chore/platform-release`), whether or not that repo reads the old layout. `codex-port-4.1` and `4.3` cover those two and use the lookup's bump branches. `4.2` lives in the upstream repo and does not count toward the gate.
 
 ### Dependency Map
 
 ```
 [codex-port-1.1 @released]
   ├─ codex-port-4.1: specialists smoke test path
+  ├─ codex-port-4.3: shipwright platform release bump
   └─ codex-port-4.2: web loader re-check (HITL)
 ```
 
@@ -142,3 +147,4 @@ Both are safe to deploy standalone: yes.
 
 - Gate flag: `@released` on both edges, as the gate requires. Dan confirmed it is satisfied by task status; the null `releasedAt` on released tasks is a likely store bug, not a gate problem.
 - The loader re-check, which Pass 1 listed under "Not carried", is now task 4.2 because the gate asks for it.
+- Added `codex-port-4.3` after the first gate rerun reported 1 downstream task missing: the gate requires a task in every consumer repo, not only those that read the old layout. `codex-port-4.1` moved to the lookup's bump branch `chore/agent-base-tag`.
