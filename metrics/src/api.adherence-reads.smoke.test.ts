@@ -366,6 +366,18 @@ describe("all four routes", () => {
     `${BASE}/runs?itemId=T-1`,
   ];
 
+  test("each route passes the picker's account through to the admin read", async () => {
+    const { app, calls } = makeApp();
+    for (const p of paths) {
+      const res = await app.request(`${p}&accountId=acct-9`, AUTH);
+      expect([p, res.status]).toEqual([p, 200]);
+    }
+    expect(calls.trend[0]?.accountId).toBe("acct-9");
+    expect(calls.compare[0]?.accountId).toBe("acct-9");
+    expect(calls.skipped[0]?.accountId).toBe("acct-9");
+    expect(calls.runs[0]?.accountId).toBe("acct-9");
+  });
+
   test("401 without credentials", async () => {
     const { app } = makeApp();
     for (const p of paths)
