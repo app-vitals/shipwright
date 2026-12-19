@@ -148,6 +148,21 @@ describe("tasks_list", () => {
     expect(q.has("updatedSince")).toBe(false);
   });
 
+  it("applies status here for unpaged ready results", async () => {
+    const { call, taskCalls } = await setup(() => ({
+      tasks: [
+        task("p", { status: "pending" }),
+        task("w", { status: "in_progress" }),
+      ],
+      nextCursor: null,
+    }));
+    const r = await call("tasks_list", { state: "ready", status: "pending" });
+    expect(r.env.data.map((t) => t.id)).toEqual(["p"]);
+    const q = taskCalls()[0].searchParams;
+    expect(q.get("state")).toBe("ready");
+    expect(q.has("status")).toBe(false);
+  });
+
   it("sends owner and notes an unavailable owner lookup", async () => {
     const { call, taskCalls } = await setup(() => ({
       tasks: [],
