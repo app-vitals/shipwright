@@ -19,7 +19,7 @@
     "@sentry/bun": "^10.63.0",
     "@sentry/hono": "^10.63.0",
     "@app-vitals/agent-lib": "12.4.0",
-    "hono": "^4.13.23",
+    "hono": "^5.0.0",
     "pg": "^8.16.3",
     "zod": "^4.6.7",
     "prisma": "^7.10.0"
