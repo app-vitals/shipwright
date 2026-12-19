@@ -47,6 +47,8 @@ describe("codingAdminExtension toolsTokenPolicy", () => {
         "GET /agents/all/cron-runs/dev-task-adherence deny",
         "GET /agents/all/cron-runs/adherence-summary deny",
         "GET /agents/all/cron-runs/adherence-trend deny",
+        "GET /agents/all/cron-runs/adherence-skipped deny",
+        "GET /agents/all/cron-runs/adherence-runs deny",
         "GET /agents/all/cron-runs/summary deny",
       ].sort(),
     );
@@ -93,7 +95,7 @@ describe("codingAdminExtension runtimeTokenPolicy", () => {
   });
 
   it("leaves the tools-token declarations unchanged", () => {
-    expect(CODING_TOOLS_TOKEN_POLICY).toHaveLength(10);
+    expect(CODING_TOOLS_TOKEN_POLICY).toHaveLength(12);
   });
 });
 
@@ -144,6 +146,8 @@ describe("codingAdminExtension", () => {
       codingAdminExtension,
     ]);
     expect(Object.keys(paths).sort()).toEqual([
+      "/agents/all/cron-runs/adherence-runs",
+      "/agents/all/cron-runs/adherence-skipped",
       "/agents/all/cron-runs/adherence-summary",
       "/agents/all/cron-runs/adherence-trend",
       "/agents/all/cron-runs/dev-task-adherence",

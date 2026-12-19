@@ -14,6 +14,10 @@
  * (null/0) rather than dropped: every kind must return a valid table (AC#1).
  */
 
+import {
+  skippedStepCsvCells,
+  skippedStepRows,
+} from "../../../admin/src/coding/adherence-skipped-rows.ts";
 import { resolveQueryRange } from "../formatters.ts";
 import {
   type AdherenceSummary,
@@ -619,28 +623,8 @@ export class TaskStoreProvider implements MetricsProvider {
     if (!adherenceRuns) throw new Error("per-run adherence not available");
     for (const command of ["dev-task", "review", "patch"]) {
       const runs = await adherenceRuns({ command, ...win, ...this.scope() });
-      for (const run of runs) {
-        for (const step of run.steps) {
-          // Skipped steps, plus unmeasured ones that carry a reason (a run
-          // whose record was lost).
-          if (
-            step.status !== "skipped" &&
-            !(step.status === "unmeasured" && step.reason)
-          ) {
-            continue;
-          }
-          yield [
-            run.command,
-            run.runId,
-            run.startedAt ?? "",
-            run.pr?.repo ?? "",
-            run.pr?.number ?? "",
-            step.stepNumber,
-            step.title,
-            step.reason ?? "",
-            step.reasonSource ?? "",
-          ];
-        }
+      for (const row of skippedStepRows(runs)) {
+        yield skippedStepCsvCells(row);
       }
     }
   }

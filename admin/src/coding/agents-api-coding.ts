@@ -11,6 +11,8 @@
  *   GET  /agents/{id}/dev-task-adherence         — one agent's dev-task adherence
  *   GET  /agents/all/cron-runs/adherence-summary — summarised, account-scoped adherence
  *   GET  /agents/all/cron-runs/adherence-trend   — the same, bucketed by day or week
+ *   GET  /agents/all/cron-runs/adherence-skipped — skipped-step rows (the CSV's), paged
+ *   GET  /agents/all/cron-runs/adherence-runs    — every run on one task or PR, with steps
  *   GET  /agents/all/cron-runs/summary           — runs, cost, tokens, duration by command/agent/day
  *   POST /agents/{id}/work-queue                 — push a work-queue snapshot
  *   GET  /agents/{id}/work-queue                 — latest work-queue snapshot
@@ -64,6 +66,8 @@ import type { AgentWorkQueueService } from "./agent-work-queue.ts";
 import {
   ADHERENCE_COMMANDS,
   type AdherenceCommand,
+  adherenceItemRuns,
+  adherenceSkippedSteps,
   adherenceSummary,
   adherenceTrend,
   type DevTaskAdherenceService,
@@ -130,6 +134,18 @@ export const CODING_TOOLS_TOKEN_POLICY: readonly ToolsTokenPolicyRule[] = [
     path: "/agents/all/cron-runs/adherence-trend",
     decision: "deny",
     note: "bucketed adherence is read by admins and platform keys; no skill or script calls it with a tools token",
+  },
+  {
+    method: "GET",
+    path: "/agents/all/cron-runs/adherence-skipped",
+    decision: "deny",
+    note: "skipped-step rows are read by admins and platform keys; no skill or script calls it with a tools token",
+  },
+  {
+    method: "GET",
+    path: "/agents/all/cron-runs/adherence-runs",
+    decision: "deny",
+    note: "per-item adherence runs are read by admins and platform keys; no skill or script calls it with a tools token",
   },
   {
     method: "GET",
@@ -544,6 +560,172 @@ const adherenceTrendRoute = createRoute({
   },
 });
 
+const adherenceSkippedQuerySchema = adherenceSummaryQuerySchema.extend({
+  command: z
+    .enum(ADHERENCE_COMMANDS as [string, ...string[]])
+    .optional()
+    .openapi({
+      example: "dev-task",
+      description: "One command only. Omitted = dev-task, review and patch.",
+    }),
+  repo: z.string().min(1).optional().openapi({
+    example: "org/repo",
+    description: "Only runs on a PR of this repo (`org/repo`).",
+  }),
+  agent: z.string().min(1).optional().openapi({
+    example: "agent_123",
+    description: "Only runs of this agent id.",
+  }),
+  limit: z.coerce.number().int().min(1).max(1000).optional().openapi({
+    example: 100,
+    description: "Page size (default 100, max 1000).",
+  }),
+  offset: z.coerce.number().int().min(0).optional().openapi({
+    example: 0,
+    description: "Rows to skip (default 0).",
+  }),
+});
+
+const SkippedStepRowSchema = z
+  .object({
+    command: z.string(),
+    runId: z.string(),
+    startedAt: z.string().nullable(),
+    repo: z.string().nullable(),
+    prNumber: z.number().int().nullable(),
+    stepNumber: z.string(),
+    title: z.string(),
+    status: z.enum(["skipped", "unmeasured"]),
+    reason: z.string().nullable(),
+    reasonSource: z.string().nullable(),
+  })
+  .openapi("AdherenceSkippedStepRow");
+
+const AdherenceSkippedSchema = z
+  .object({
+    from: z.string().nullable(),
+    to: z.string().nullable(),
+    accountId: z.string().nullable(),
+    command: z.enum(["dev-task", "review", "patch"]).nullable(),
+    repo: z.string().nullable(),
+    agent: z.string().nullable(),
+    total: z.number().int().openapi({
+      description: "Rows matching the filters, before paging.",
+    }),
+    limit: z.number().int(),
+    offset: z.number().int(),
+    nextOffset: z.number().int().nullable().openapi({
+      description: "Offset of the next page; null on the last page.",
+    }),
+    rows: z.array(SkippedStepRowSchema),
+  })
+  .openapi("AdherenceSkipped");
+
+const adherenceSkippedRoute = createRoute({
+  method: "get",
+  path: "/agents/all/cron-runs/adherence-skipped",
+  summary: "List the skipped required steps of recent runs, paged",
+  description:
+    "The rows the metrics skipped-steps CSV export serves, as JSON: one per skipped required step of a dev-task, review or patch run, plus one per unmeasured step that carries a stated reason (a run whose record was lost). Each row has `command`, `runId`, `startedAt`, `repo` and `prNumber` (null when unknown), `stepNumber`, `title`, `status` (`skipped` or `unmeasured`), `reason` and `reasonSource`. Rows are ordered by command (dev-task, review, patch) then run, oldest first, and come from the same row builder as the CSV. Filters: `from`/`to` (run startedAt), `command`, `repo` (the run's PR repo), `agent` (agent id) and `accountId`. Paged with `limit` (default 100, max 1000) and `offset`; the response carries `total` and `nextOffset` (null on the last page). Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. The CSV export's own access rule is unchanged. Not on the MCP allowlist.",
+  request: {
+    query: adherenceSkippedQuerySchema,
+  },
+  responses: {
+    200: {
+      description: "A page of skipped-step rows",
+      content: { "application/json": { schema: AdherenceSkippedSchema } },
+    },
+    400: { description: "Bad request", ...jsonError },
+    401: { description: "Unauthorized", ...jsonError },
+    403: {
+      description: "Forbidden — the account is not one the caller may see",
+      ...jsonError,
+    },
+    404: { description: "Adherence reporting not configured", ...jsonError },
+  },
+});
+
+const adherenceRunsQuerySchema = adherenceSummaryQuerySchema.extend({
+  itemId: z.string().min(1).openapi({
+    example: "T-1.2",
+    description: "Task id or PR record id.",
+  }),
+  command: z
+    .enum(ADHERENCE_COMMANDS as [string, ...string[]])
+    .optional()
+    .openapi({
+      example: "patch",
+      description: "One command only. Omitted = dev-task, review and patch.",
+    }),
+});
+
+const ItemRunStepSchema = z
+  .object({
+    stepNumber: z.string(),
+    title: z.string(),
+    status: z.enum(["ran", "skipped", "unmeasured"]),
+    proofKind: z.literal("selfReported").optional().openapi({
+      description:
+        "`selfReported` when the step's proof is the run's own `[step-ran:<id>]` statement; absent for recorded proof.",
+    }),
+    reason: z.string().optional(),
+    reasonSource: z.string().optional(),
+  })
+  .openapi("AdherenceItemRunStep");
+
+const ItemRunRowSchema = z
+  .object({
+    runId: z.string(),
+    command: z.enum(["dev-task", "review", "patch"]),
+    startedAt: z.string().nullable(),
+    pr: z
+      .object({ repo: z.string().nullable(), number: z.number().int() })
+      .nullable(),
+    state: z.enum(["counted", "did nothing", "exempt"]),
+    steps: z.array(ItemRunStepSchema),
+    reason: z.string().optional(),
+    reasonSource: z.string().optional(),
+    gateMatch: z.enum(["runId", "time"]).optional(),
+    closingMessage: z.string().optional(),
+    docsSkipReason: z.string().optional(),
+    specComplianceResult: z.unknown().optional(),
+    ciGateResult: z.string().optional(),
+  })
+  .openapi("AdherenceItemRun");
+
+const AdherenceItemRunsSchema = z
+  .object({
+    itemId: z.string(),
+    accountId: z.string().nullable(),
+    command: z.enum(["dev-task", "review", "patch"]).nullable(),
+    runs: z.array(ItemRunRowSchema),
+  })
+  .openapi("AdherenceItemRuns");
+
+const adherenceRunsRoute = createRoute({
+  method: "get",
+  path: "/agents/all/cron-runs/adherence-runs",
+  summary: "List every adherence run on one task or PR",
+  description:
+    "Every dev-task, review and patch run on one task or PR (`itemId`: a task id or PR record id), oldest first, each with its required steps: `status` (`ran`, `skipped` or `unmeasured`), `proofKind` (`selfReported` when the step is proven by the run's own statement) and, for a skipped step, the stored `reason` (`not recorded` when none) with its `reasonSource`. Rows carry `runId`, `command`, `startedAt`, `pr` when known and `state` (`counted`, `did nothing` or `exempt`); did-nothing and exempt runs carry the stored `reason`. This is the per-item lookup of GET /agents/all/cron-runs/dev-task-adherence (`itemId`), whose admin-only access rule is unchanged; this read returns just the runs, with no rates. Optional `command`, `from`/`to` and `accountId`. Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. Not on the MCP allowlist.",
+  request: {
+    query: adherenceRunsQuerySchema,
+  },
+  responses: {
+    200: {
+      description: "Every run on the item with each step's result",
+      content: { "application/json": { schema: AdherenceItemRunsSchema } },
+    },
+    400: { description: "Bad request", ...jsonError },
+    401: { description: "Unauthorized", ...jsonError },
+    403: {
+      description: "Forbidden — the account is not one the caller may see",
+      ...jsonError,
+    },
+    404: { description: "Adherence reporting not configured", ...jsonError },
+  },
+});
+
 const RunsSummaryTokensSchema = z.object({
   input: z.number().int(),
   output: z.number().int(),
@@ -667,6 +849,8 @@ export function createCodingAdminApiApp(
   app.use("/agents/:id/dev-task-adherence", auth);
   app.use("/agents/all/cron-runs/adherence-summary", auth);
   app.use("/agents/all/cron-runs/adherence-trend", auth);
+  app.use("/agents/all/cron-runs/adherence-skipped", auth);
+  app.use("/agents/all/cron-runs/adherence-runs", auth);
   app.use("/agents/all/cron-runs/summary", auth);
   app.use("/agents/:id/work-queue", auth);
 
@@ -792,6 +976,40 @@ export function createCodingAdminApiApp(
     }
     return c.json(
       await adherenceTrend(devTaskAdherenceService, {
+        ...rest,
+        command: command as AdherenceCommand | undefined,
+        accountId,
+      }),
+      200,
+    );
+  });
+
+  // GET /agents/all/cron-runs/adherence-skipped — the CSV's rows, paged.
+  app.openapi(adherenceSkippedRoute, async (c) => {
+    const { accountId: requested, command, ...rest } = c.req.valid("query");
+    const accountId = await resolveAdherenceAccount(c, requested);
+    if (!devTaskAdherenceService) {
+      return c.json({ error: "Adherence reporting not configured" }, 404);
+    }
+    return c.json(
+      await adherenceSkippedSteps(devTaskAdherenceService, {
+        ...rest,
+        command: command as AdherenceCommand | undefined,
+        accountId,
+      }),
+      200,
+    );
+  });
+
+  // GET /agents/all/cron-runs/adherence-runs — every run on one item.
+  app.openapi(adherenceRunsRoute, async (c) => {
+    const { accountId: requested, command, ...rest } = c.req.valid("query");
+    const accountId = await resolveAdherenceAccount(c, requested);
+    if (!devTaskAdherenceService) {
+      return c.json({ error: "Adherence reporting not configured" }, 404);
+    }
+    return c.json(
+      await adherenceItemRuns(devTaskAdherenceService, {
         ...rest,
         command: command as AdherenceCommand | undefined,
         accountId,
@@ -937,8 +1155,12 @@ export function codingAdminOpenApi(): AdminOpenApiContribution {
           "/agents/all/cron-runs/dev-task-adherence",
         "/agents/all/cron-runs/adherence-trend":
           "/agents/all/cron-runs/adherence-summary",
-        "/agents/all/cron-runs/summary":
+        "/agents/all/cron-runs/adherence-skipped":
           "/agents/all/cron-runs/adherence-trend",
+        "/agents/all/cron-runs/adherence-runs":
+          "/agents/all/cron-runs/adherence-skipped",
+        "/agents/all/cron-runs/summary":
+          "/agents/all/cron-runs/adherence-runs",
         "/agents/{id}/dev-task-adherence": "/agents/all/cron-runs/summary",
         "/agents/{id}/work-queue": "/agents/{id}/chat-tokens/daily",
       },
@@ -957,7 +1179,12 @@ export function codingAdminOpenApi(): AdminOpenApiContribution {
         AdherenceTrend: "AdherenceSummaryStep",
         AdherenceTrendCommand: "AdherenceTrend",
         AdherenceTrendBucket: "AdherenceTrendCommand",
-        RunsSummary: "AdherenceTrendBucket",
+        AdherenceSkipped: "AdherenceTrendBucket",
+        AdherenceSkippedStepRow: "AdherenceSkipped",
+        AdherenceItemRuns: "AdherenceSkippedStepRow",
+        AdherenceItemRun: "AdherenceItemRuns",
+        AdherenceItemRunStep: "AdherenceItemRun",
+        RunsSummary: "AdherenceItemRunStep",
       },
     },
   };

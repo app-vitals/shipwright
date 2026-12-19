@@ -402,6 +402,184 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/all/cron-runs/adherence-skipped": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the skipped required steps of recent runs, paged
+         * @description The rows the metrics skipped-steps CSV export serves, as JSON: one per skipped required step of a dev-task, review or patch run, plus one per unmeasured step that carries a stated reason (a run whose record was lost). Each row has `command`, `runId`, `startedAt`, `repo` and `prNumber` (null when unknown), `stepNumber`, `title`, `status` (`skipped` or `unmeasured`), `reason` and `reasonSource`. Rows are ordered by command (dev-task, review, patch) then run, oldest first, and come from the same row builder as the CSV. Filters: `from`/`to` (run startedAt), `command`, `repo` (the run's PR repo), `agent` (agent id) and `accountId`. Paged with `limit` (default 100, max 1000) and `offset`; the response carries `total` and `nextOffset` (null on the last page). Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. The CSV export's own access rule is unchanged. Not on the MCP allowlist.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account. */
+                    accountId?: string;
+                    /** @description Inclusive start of the window (bounds run startedAt). */
+                    from?: string;
+                    /** @description Exclusive end of the window. */
+                    to?: string;
+                    /** @description One command only. Omitted = dev-task, review and patch. */
+                    command?: "dev-task" | "patch" | "review";
+                    /** @description Only runs on a PR of this repo (`org/repo`). */
+                    repo?: string;
+                    /** @description Only runs of this agent id. */
+                    agent?: string;
+                    /** @description Page size (default 100, max 1000). */
+                    limit?: number;
+                    /** @description Rows to skip (default 0). */
+                    offset?: number | null;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of skipped-step rows */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdherenceSkipped"];
+                    };
+                };
+                /** @description Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Forbidden — the account is not one the caller may see */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Adherence reporting not configured */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/all/cron-runs/adherence-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List every adherence run on one task or PR
+         * @description Every dev-task, review and patch run on one task or PR (`itemId`: a task id or PR record id), oldest first, each with its required steps: `status` (`ran`, `skipped` or `unmeasured`), `proofKind` (`selfReported` when the step is proven by the run's own statement) and, for a skipped step, the stored `reason` (`not recorded` when none) with its `reasonSource`. Rows carry `runId`, `command`, `startedAt`, `pr` when known and `state` (`counted`, `did nothing` or `exempt`); did-nothing and exempt runs carry the stored `reason`. This is the per-item lookup of GET /agents/all/cron-runs/dev-task-adherence (`itemId`), whose admin-only access rule is unchanged; this read returns just the runs, with no rates. Optional `command`, `from`/`to` and `accountId`. Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. Not on the MCP allowlist.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account. */
+                    accountId?: string;
+                    /** @description Inclusive start of the window (bounds run startedAt). */
+                    from?: string;
+                    /** @description Exclusive end of the window. */
+                    to?: string;
+                    /** @description Task id or PR record id. */
+                    itemId: string;
+                    /** @description One command only. Omitted = dev-task, review and patch. */
+                    command?: "dev-task" | "patch" | "review";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Every run on the item with each step's result */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdherenceItemRuns"];
+                    };
+                };
+                /** @description Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Forbidden — the account is not one the caller may see */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Adherence reporting not configured */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/all/cron-runs/summary": {
         parameters: {
             query?: never;
@@ -758,6 +936,76 @@ export interface components {
             /** @description adherentRuns / runs; null when runs is 0. */
             rate: number | null;
             steps: components["schemas"]["AdherenceSummaryStep"][];
+        };
+        AdherenceSkipped: {
+            from: string | null;
+            to: string | null;
+            accountId: string | null;
+            /** @enum {string|null} */
+            command: "dev-task" | "review" | "patch" | null;
+            repo: string | null;
+            agent: string | null;
+            /** @description Rows matching the filters, before paging. */
+            total: number;
+            limit: number;
+            offset: number;
+            /** @description Offset of the next page; null on the last page. */
+            nextOffset: number | null;
+            rows: components["schemas"]["AdherenceSkippedStepRow"][];
+        };
+        AdherenceSkippedStepRow: {
+            command: string;
+            runId: string;
+            startedAt: string | null;
+            repo: string | null;
+            prNumber: number | null;
+            stepNumber: string;
+            title: string;
+            /** @enum {string} */
+            status: "skipped" | "unmeasured";
+            reason: string | null;
+            reasonSource: string | null;
+        };
+        AdherenceItemRuns: {
+            itemId: string;
+            accountId: string | null;
+            /** @enum {string|null} */
+            command: "dev-task" | "review" | "patch" | null;
+            runs: components["schemas"]["AdherenceItemRun"][];
+        };
+        AdherenceItemRun: {
+            runId: string;
+            /** @enum {string} */
+            command: "dev-task" | "review" | "patch";
+            startedAt: string | null;
+            pr: {
+                repo: string | null;
+                number: number;
+            } | null;
+            /** @enum {string} */
+            state: "counted" | "did nothing" | "exempt";
+            steps: components["schemas"]["AdherenceItemRunStep"][];
+            reason?: string;
+            reasonSource?: string;
+            /** @enum {string} */
+            gateMatch?: "runId" | "time";
+            closingMessage?: string;
+            docsSkipReason?: string;
+            specComplianceResult?: unknown;
+            ciGateResult?: string;
+        };
+        AdherenceItemRunStep: {
+            stepNumber: string;
+            title: string;
+            /** @enum {string} */
+            status: "ran" | "skipped" | "unmeasured";
+            /**
+             * @description `selfReported` when the step's proof is the run's own `[step-ran:<id>]` statement; absent for recorded proof.
+             * @enum {string}
+             */
+            proofKind?: "selfReported";
+            reason?: string;
+            reasonSource?: string;
         };
         RunsSummary: {
             from: string | null;
