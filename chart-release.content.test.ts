@@ -54,6 +54,7 @@ describe("chart-release.yml triggers", () => {
       "metrics-v*",
       "agent-v*",
       "task-store-v*",
+      "mcp-server-v*",
     ]);
     expect(wf.on.push?.branches).toEqual(["main"]);
     expect(wf.on.push?.paths).toContain("charts/shipwright/**");

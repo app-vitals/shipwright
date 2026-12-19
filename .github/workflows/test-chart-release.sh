@@ -346,6 +346,11 @@ assert_eq "the concurrent commit survives" "d.tgz" "$(git -C "$CB" ls-tree --nam
 # that step sources (RCN-9.18: publish called latest_chart_version without
 # sourcing chart-drift-check.sh -> exit 127 in CI). Each step is checked in a
 # fresh shell that sources ONLY what the step sources.
+echo "=== chart-release.yml tag triggers ==="
+for pat in 'admin-v*' 'metrics-v*' 'agent-v*' 'task-store-v*' 'mcp-server-v*'; do
+  assert_eq "workflow triggers on $pat tags" "1" "$(grep -cF "      - \"$pat\"" "$SCRIPT_DIR/chart-release.yml")"
+done
+
 echo ""
 echo "chart-release.yml steps source every lib they call into"
 WF="$SCRIPT_DIR/chart-release.yml"
