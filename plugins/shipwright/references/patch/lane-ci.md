@@ -128,7 +128,7 @@ INSTRUCTIONS — follow in order:
 - `DONE`: record `FAILURES_FIXED`; go to 6d.5.
 - `BLOCKED`: escalate with slug `blocked-6d` and the ci-row strings in [lane-shared.md](lane-shared.md),
   reusing **6b.6's** `PR_TASK_ID` (first matched task — differs from the other BLOCKED sites, which
-  reuse Step 2.1's). This sets the same `blocked` flag 6b.6 reads next cycle. Skip 6d.5.
+  reuse Step 2.1's). This sets the PR record's `blocked` flag, which 6b.6 reads next cycle (alongside any existing task block). Skip 6d.5.
 
 ## Step 6d.5: upsert body with `ciFailureSignature`
 

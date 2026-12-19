@@ -26,7 +26,7 @@ subagent would contradict the recorded HITL decision every cycle.
    ```
    `TASK_BLOCKED` is an **OR across every matched task** (mirrors `isTaskBlockedForDispatch` in
    `agent/src/check-helpers.ts`, PTL-1.1). `PR_TASK_ID` is the first match (or empty) and is the value
-   Step 6d's BLOCKED escalation reuses.
+   Step 6d's model resolution reuses. Existing task blocks still stop dispatch here; new escalations block the PR record only.
 
 **`PR_BLOCKED` is `true` OR `TASK_BLOCKED` is `true`** → do not dispatch. Release the claim, print
 `⏸ PR #{pr} already has an unresolved HITL escalation — skipping CI-fix dispatch.`, and end the CI
@@ -117,8 +117,7 @@ Having read the 6b logs, decide whether the failing check is caused by this PR.
 **Main-red path (MRB-1.1) — check first.** Before judging out of scope, check that the same failing
 jobs (`CI_FAILURE_SIGNATURE`) are failing on the latest completed CI run of the base branch
 (`gh run list --repo {org}/{repo} --branch {base} --status completed --limit 1`). If so, escalate via
-`commands/references/escalation-pattern.md` (task blocked, or PR record `blocked: true` when no linked
-task) with a `blockedReason` starting `main_red:` naming main's sha and the signature; post one PR
+`commands/references/escalation-pattern.md` (PR record `blocked: true`) with a `blockedReason` starting `main_red:` naming main's sha and the signature; post one PR
 comment saying the PR is waiting on main and how to resume (re-run CI or update the branch once main is
 green, then `/shipwright:unblock`); release the claim and skip 6c–6d.5. **Do NOT write the `ci:` ledger
 entry on this path** (an unblock at the same SHA would stay settled). This path ends blocked, so it never
@@ -135,8 +134,7 @@ gh api "repos/{org}/{repo}/contents/.shipwright/ci-escalations.json?ref={base}" 
 The file is a JSON list of `{check, logPattern, reason}` (schema:
 [ci-escalations-schema.md](../ci-escalations-schema.md)). An entry matches when a failing job named
 `check` has a 6b log matching `logPattern` (a regex). On the first match, escalate via
-`commands/references/escalation-pattern.md` (task blocked, or PR record `blocked: true` when no linked
-task) with `blockedReason` `ci_needs_human: {reason}` and temp-file slug `ci-needs-human`. Post ONE PR
+`commands/references/escalation-pattern.md` (PR record `blocked: true`) with `blockedReason` `ci_needs_human: {reason}` and temp-file slug `ci-needs-human`. Post ONE PR
 comment naming the failing check and the reason, and saying how to resume: a human or planning pass
 resolves it, then `/shipwright:unblock`. Release the claim and skip 6c–6d.5. **Do NOT write the `ci:` ledger
 entry on this path.** It runs before the external-CI and rerun judgments because a declared match is
@@ -162,8 +160,7 @@ blocks, so it never ends `[silent]`.
 
 ### External-CI block
 
-Escalate via `commands/references/escalation-pattern.md` (linked task `blocked`, or PR record
-`blocked: true` when no task is linked) with `blockedReason`
+Escalate via `commands/references/escalation-pattern.md` (PR record `blocked: true`) with `blockedReason`
 `external_ci: {failing check} — {cause outside this repo}` and temp-file slug `external-ci`. Post one PR
 comment naming the failing check, the cause, and how to resume: fix the cause, rerun the failed check,
 then `/shipwright:unblock`. Release the claim and skip 6c–6d.5.
