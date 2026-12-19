@@ -75,6 +75,21 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.mcpServer.auth.existingSecret }}
                   key: {{ .Values.mcpServer.auth.taskStoreTokenKey | default "SHIPWRIGHT_TASK_STORE_TOKEN" }}
+            # OAuth client registration signing key. optional: true keeps
+            # existing Secrets without this key working — the var is then
+            # unset and POST /mcp/oauth/register answers 503. A key that is set
+            # but shorter than 32 characters fails startup (exit 78).
+            - name: SHIPWRIGHT_MCP_SERVER_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.mcpServer.auth.existingSecret }}
+                  key: {{ .Values.mcpServer.auth.signingKeyKey | default "SHIPWRIGHT_MCP_SERVER_SIGNING_KEY" }}
+                  optional: true
+            {{- with .Values.mcpServer.extraRedirectUris }}
+            # Extra exact-match OAuth redirect URIs (comma-separated https URLs).
+            - name: SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.mcpServer.extraEnv }}
             # mcpServer.extraEnv: caller-supplied env vars appended last so they
             # can override anything above if needed.

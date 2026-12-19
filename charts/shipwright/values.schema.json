@@ -643,9 +643,11 @@
               "properties": {
                 "existingSecret": { "type": "string" },
                 "mcpServerTokenKey": { "type": "string" },
-                "taskStoreTokenKey": { "type": "string" }
+                "taskStoreTokenKey": { "type": "string" },
+                "signingKeyKey": { "type": "string" }
               }
             },
+            "extraRedirectUris": { "type": "string" },
             "extraEnv": {
               "type": "array",
               "items": {
