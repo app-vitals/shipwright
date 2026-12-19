@@ -138,7 +138,7 @@ interface CacheEntry {
 // the cache holds across tool calls; test doubles each get their own.
 const accountCache = new WeakMap<object, CacheEntry>();
 
-async function listAccounts(ctx: ToolContext): Promise<Account[]> {
+export async function listAccounts(ctx: ToolContext): Promise<Account[]> {
   const now = ctx.now().getTime();
   const hit = accountCache.get(ctx.metrics);
   if (hit && now - hit.at >= 0 && now - hit.at < ACCOUNT_CACHE_TTL_MS) {
@@ -183,6 +183,25 @@ export async function resolveAccount(
   }
   throw new ToolInputError(
     `Unknown account "${value}". Valid account names: ${nameList(accounts)}.`,
+  );
+}
+
+// ─── Owner resolution ─────────────────────────────────────────────────────────
+
+/**
+ * Resolve the `owner` input to the email the task store filters on. `me` is the
+ * signed-in user's email; the service identity has none, so `me` is an error
+ * that says to pass an email.
+ */
+export function resolveOwner(
+  ctx: ToolContext,
+  owner: string | undefined,
+): string | undefined {
+  if (owner === undefined) return undefined;
+  if (owner.toLowerCase() !== "me") return owner;
+  if (ctx.identity?.kind === "user") return ctx.identity.email;
+  throw new ToolInputError(
+    'owner "me" needs a signed-in user, and this connection uses the service token, which has no email. Pass the owner\'s email address instead.',
   );
 }
 
