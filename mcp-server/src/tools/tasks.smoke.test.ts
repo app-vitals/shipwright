@@ -163,6 +163,31 @@ describe("tasks_list", () => {
     expect(q.has("status")).toBe(false);
   });
 
+  it("forwards status and updatedSince upstream for paged listings", async () => {
+    const { call, taskCalls } = await setup(() => ({
+      tasks: [task("a", { status: "pr_open" })],
+      nextCursor: null,
+    }));
+    const r = await call("tasks_list", {
+      status: "pr_open",
+      updatedSince: "2026-12-01T00:00:00.000Z",
+    });
+    expect(r.isError).toBe(false);
+    const q = taskCalls()[0].searchParams;
+    expect(q.get("status")).toBe("pr_open");
+    expect(q.get("updatedSince")).toBe("2026-12-01T00:00:00.000Z");
+  });
+
+  it("passes the upstream total through for an unfiltered listing", async () => {
+    const { call } = await setup(() => ({
+      tasks: [task("a")],
+      total: 42,
+      nextCursor: null,
+    }));
+    const r = await call("tasks_list", { session: "s1" });
+    expect(r.env.total).toBe(42);
+  });
+
   it("sends owner and notes an unavailable owner lookup", async () => {
     const { call, taskCalls } = await setup(() => ({
       tasks: [],
