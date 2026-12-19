@@ -1,11 +1,11 @@
 import { Hono } from "hono";
 import { createBearerAuthMiddleware } from "./auth.ts";
-import { generatedTools } from "./generated-tools.ts";
 import { mountMcpHttpTransport } from "./http-transport.ts";
-import { allowedTools } from "./tool-allowlist.ts";
+import type { CreateMcpServerOptions } from "./mcp-server.ts";
 import { createMcpServer } from "./mcp-server.ts";
+import { registry } from "./tools/registry.ts";
 
-export interface CreateAppOptions {
+export interface CreateAppOptions extends CreateMcpServerOptions {
   /** Inbound bearer token required on every request past /health. */
   token: string;
 }
@@ -19,7 +19,7 @@ export interface CreateAppOptions {
  * it's unset.
  */
 export function createApp(options: CreateAppOptions): Hono {
-  const { token } = options;
+  const { token, ...serverOptions } = options;
   const app = new Hono();
 
   // /health stays unauthenticated (before the auth middleware, registration
@@ -31,13 +31,13 @@ export function createApp(options: CreateAppOptions): Hono {
   // Everything below this line requires a valid bearer token — this is the
   // ONLY inbound auth gate for the service (TSM-2.6). Without it, exposing
   // mcp-server on the network would let anyone who finds the URL proxy
-  // fully-authenticated read/write calls into the task store via tool-caller.ts,
-  // which attaches the privileged SHIPWRIGHT_TASK_STORE_TOKEN on the way out.
+  // authenticated reads of the upstream services via the tool handlers,
+  // which attach the upstream bearer tokens on the way out.
   app.use("*", createBearerAuthMiddleware(token));
 
   // The MCP protocol over Streamable HTTP — POST/GET/DELETE on /mcp, per the
   // MCP spec. Remote clients (e.g. Claude Desktop custom connectors) use this.
-  mountMcpHttpTransport(app);
+  mountMcpHttpTransport(app, serverOptions);
 
   // Lightweight discovery route: lists the MCP tools this server exposes.
   // The MCP protocol itself is served over a transport (stdio / Streamable HTTP /
@@ -45,12 +45,12 @@ export function createApp(options: CreateAppOptions): Hono {
   //
   // DECISION (TSM-2.6): this route IS gated by the same auth middleware above,
   // even though it only returns static tool name/description metadata (no
-  // privileged outbound calls). Leaving discovery open would let an
+  // upstream calls). Leaving discovery open would let an
   // unauthenticated caller enumerate this server's capabilities before ever
   // presenting a token — unnecessary reconnaissance surface for a service that
   // otherwise requires auth for everything past /health.
   app.get("/mcp/tools", (c) => {
-    const tools = allowedTools(generatedTools);
+    const tools = serverOptions.tools ?? registry;
     return c.json({
       tools: tools.map((t) => ({
         name: t.name,
@@ -62,4 +62,4 @@ export function createApp(options: CreateAppOptions): Hono {
   return app;
 }
 
-export { createMcpServer, generatedTools };
+export { createMcpServer };

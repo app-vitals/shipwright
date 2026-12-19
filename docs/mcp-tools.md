@@ -5,9 +5,12 @@
 
 # MCP Server Tool Reference
 
-This is the public tool surface exposed by the MCP server (`@shipwright/mcp-server`)
-after allowlist filtering. See [architecture.md](./architecture.md#mcp-server) for
-how the server is generated, wired, and executed.
+> **Not the served surface.** The MCP server (`@shipwright/mcp-server`) now serves a
+> hand-written registry of read-only tools (`mcp-server/src/tools/registry.ts`). That
+> registry is currently empty, so `tools/list` returns `[]` (tests register only a
+> fixture tool); the read tools land in later tasks. The list below is the legacy
+> task-store-derived set after allowlist filtering, which the server no longer exposes.
+> See [architecture.md](./architecture.md#mcp-server) for how the server is wired.
 
 ## `prs_cursor`
 
