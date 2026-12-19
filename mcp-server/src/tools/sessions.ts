@@ -136,7 +136,7 @@ export const sessionsList: ToolModule<typeof listSchema> = {
     );
     if (unavailable) {
       notes.push(
-        "Owner lookup was unavailable, so this list is not filtered by owner. An empty list does not mean the owner has no sessions.",
+        "The owner could not be resolved, so the store matched no sessions. The empty list and zero counts are not a real answer: this owner may still have sessions.",
       );
     }
 
@@ -163,8 +163,7 @@ export const sessionsList: ToolModule<typeof listSchema> = {
         ...buildFilters({
           account,
           repo: args.repo,
-          // Never claim an owner filter the store could not apply.
-          owner: unavailable ? undefined : owner,
+          owner,
           limit: args.limit,
           cursor: args.cursor,
         }),

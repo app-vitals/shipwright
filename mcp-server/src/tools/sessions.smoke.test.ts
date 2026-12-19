@@ -56,6 +56,9 @@ async function setup(opts: Opts = {}) {
       if (q) rows = rows.filter((s) => s.slug.includes(q));
       if (state && state !== "all")
         rows = rows.filter((s) => s.state === state);
+      // An unresolved owner filters on a no-match id upstream, so nothing matches.
+      if (url.searchParams.has("owner") && opts.ownerLookup === "unavailable")
+        rows = [];
       const body: Record<string, unknown> = {
         sessions: rows,
         total: rows.length,
@@ -169,7 +172,9 @@ async function setup(opts: Opts = {}) {
                 blocked: true,
                 blockedReason: "ci red",
                 blockedReasonCode: "ci",
-                verdictOutcome: null,
+                verdictOutcome: "imperfect",
+                strictPerfect: false,
+                verdictMissedParts: ["x"],
               },
         ],
         total: 1,
@@ -250,12 +255,16 @@ describe("sessions_list", () => {
     expect(requests.some((u) => u.pathname === "/sessions")).toBe(false);
   });
 
-  it("an unavailable owner lookup becomes a note and no owner filter claim", async () => {
+  it("an unavailable owner lookup becomes a note that the empty result is not a real answer", async () => {
     const { call } = await setup({ ownerLookup: "unavailable" });
     const r = await call("sessions_list", { owner: "a@x.io" });
     expect(r.isError).toBe(false);
-    expect(r.json.filters.owner).toBeUndefined();
-    expect(r.json.notes.join(" ")).toContain("not filtered by owner");
+    expect(r.json.data).toEqual([]);
+    expect(r.json.counts).toEqual({ waiting: 0, active: 0, closed: 0 });
+    expect(r.json.filters.owner).toBe("a@x.io");
+    const note = r.json.notes.join(" ");
+    expect(note).toContain("owner could not be resolved");
+    expect(note).toContain("not a real answer");
   });
 
   it("sends state, repo and q upstream", async () => {
@@ -325,6 +334,8 @@ describe("session_get", () => {
         blocked: true,
         blockedReason: "ci red",
         perfectPr: null,
+        strictPerfect: null,
+        missedParts: [],
       }),
     ]);
   });
