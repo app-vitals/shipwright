@@ -99,7 +99,12 @@ describe("whoami", () => {
     expect(r.isError).toBe(false);
     expect(r.body.data.optionalData.qualityMetrics).toBeNull();
     expect(r.body.data.optionalData.oneShotEvidence).toBeNull();
-    expect(r.body.notes.length).toBeGreaterThan(0);
+    expect(r.body.notes).toContain(
+      "qualityMetrics is unknown: the metrics service could not be queried.",
+    );
+    expect(r.body.notes).toContain(
+      "oneShotEvidence is unknown: the task store could not be queried.",
+    );
   });
 });
 
