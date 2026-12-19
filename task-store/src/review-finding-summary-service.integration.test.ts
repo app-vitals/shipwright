@@ -135,6 +135,19 @@ describeOrSkip("ReviewFindingSummaryService (integration)", () => {
     ]);
   });
 
+  it("counts per UTC day with bucket=day", async () => {
+    // Two findings on Wed and one on Sun: one ISO week, but two days.
+    await finding(ACCT_A, REPO_1, WED);
+    await finding(ACCT_A, REPO_1, new Date("2026-12-09T23:00:00.000Z"));
+    await finding(ACCT_A, REPO_1, SUN);
+    const res = await service.summary(OF_A, { groupBy: [], bucket: "day" });
+    expect(res.total).toBe(3);
+    expect(res.groups).toEqual([
+      { key: {}, bucket: "2026-12-09", count: 2 },
+      { key: {}, bucket: "2026-12-13", count: 1 },
+    ]);
+  });
+
   it("groups null severity under `not recorded`", async () => {
     await finding(ACCT_A, REPO_1, WED, { severity: null });
     await finding(ACCT_A, REPO_1, WED, { severity: null });
