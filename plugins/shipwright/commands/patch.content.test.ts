@@ -364,6 +364,26 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     );
   });
 
+  it("6b.6 still checks both the PR record and linked tasks", () => {
+    const block = stepBlock("6b.6");
+    expect(block).toContain("PR_BLOCKED");
+    expect(block).toContain("TASK_BLOCKED");
+    expect(block).toContain("GET /prs/{id}");
+    expect(block).toContain("GET /tasks?repo={org}/{repo}&pr={pr}");
+  });
+
+  it("escalation-pattern.md PATCHes only the PR record, never a task to status blocked", () => {
+    const pattern = readFileSync(
+      join(import.meta.dir, "references", "escalation-pattern.md"),
+      "utf-8",
+    );
+    expect(pattern).toContain("/prs/$PR_RECORD_ID");
+    expect(pattern).toContain('"blocked": true');
+    expect(pattern).not.toContain("/tasks/$PR_TASK_ID");
+    expect(pattern).not.toMatch(/\\?"status\\?"\s*:\s*\\?"blocked\\?"/);
+    expect(pattern).not.toContain("status: 'blocked'");
+  });
+
   it("6b.7: an unbundled branch checks only the task owning the PR", () => {
     const block = stepBlock("6b.7");
     expect(block).toContain("unbundled");
@@ -771,22 +791,42 @@ describe("patch — environment-integration check (AEP-4.3)", () => {
 
   it("shared reference states the DATABASE_URL contract and documented-command selection", () => {
     const shared = readFileSync(
-      join(import.meta.dir, "..", "references", "dev-task", "pre-ship-checks.md"),
+      join(
+        import.meta.dir,
+        "..",
+        "references",
+        "dev-task",
+        "pre-ship-checks.md",
+      ),
       "utf8",
     );
-    expect(shared).toMatch(/`DATABASE_URL` points at an empty scratch database on a server where databases can be created/);
-    expect(shared).toMatch(/command the target repo documents for this\s+contract/);
-    expect(shared).toMatch(/its normal integration command \(the `tests` integration layer\)/);
-    expect(shared).toMatch(/tests need variables `DATABASE_URL` does not cover and the repo documents no\s+way to supply them → `no_integration_layer`/);
+    expect(shared).toMatch(
+      /`DATABASE_URL` points at an empty scratch database on a server where databases can be created/,
+    );
+    expect(shared).toMatch(
+      /command the target repo documents for this\s+contract/,
+    );
+    expect(shared).toMatch(
+      /its normal integration command \(the `tests` integration layer\)/,
+    );
+    expect(shared).toMatch(
+      /tests need variables `DATABASE_URL` does not cover and the repo documents no\s+way to supply them → `no_integration_layer`/,
+    );
   });
 
   it("shared reference uses bun create-db/drop-db, not psql", () => {
     const shared = readFileSync(
-      join(import.meta.dir, "..", "references", "dev-task", "pre-ship-checks.md"),
+      join(
+        import.meta.dir,
+        "..",
+        "references",
+        "dev-task",
+        "pre-ship-checks.md",
+      ),
       "utf8",
     );
     expect(shared).toContain("drop-db");
-    expect(shared).not.toContain("psql \"$ADMIN_URL\"");
+    expect(shared).not.toContain('psql "$ADMIN_URL"');
   });
 
   it("never blocks or escalates on a skipped, failed or timed-out check", () => {
@@ -814,9 +854,11 @@ describe("patch — resolved ledger entry per fixed thread", () => {
     expect(laneOf()).toContain("COMMIT_SHA:");
   });
   it("5c.5 writes source patch / disposition resolved and warns-and-continues on failure", () => {
-    expect(laneOf()).toContain('\\"disposition\\": \\"resolved\\", \\"source\\": \\"patch\\"');
     expect(laneOf()).toContain(
-      "echo \"⚠ POST /prs/$PR_RECORD_ID/findings (resolved) failed — continuing\"",
+      '\\"disposition\\": \\"resolved\\", \\"source\\": \\"patch\\"',
+    );
+    expect(laneOf()).toContain(
+      'echo "⚠ POST /prs/$PR_RECORD_ID/findings (resolved) failed — continuing"',
     );
     expect(laneOf()).toContain("never blocks");
   });

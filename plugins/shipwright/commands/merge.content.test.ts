@@ -345,7 +345,7 @@ describe("merge.md — Step 3: Merge (claim, squash-merge, task-store update)", 
 
   it("does not PATCH task status to blocked on a merge-timeout/conflict failure", () => {
     // Scoped to the post-merge-command timeout failure only (a stuck/slow MERGED-state
-    // poll) — distinct from the pre-merge MERGE_EXIT != 0 branch-protection-block and
+    // generic-failure cases above, which block the PR record instead.
     // generic-failure cases above, which do intentionally set status: blocked.
     const timeoutIdx = content.indexOf("did not complete within 60 seconds");
     expect(timeoutIdx).toBeGreaterThan(-1);
@@ -358,7 +358,7 @@ describe("merge.md — Step 3: Merge (claim, squash-merge, task-store update)", 
 
   it("PATCHes the task to status: merged with mergedAt", () => {
     const section = extractStep3Section(content);
-    expect(section).toContain("$SHIPWRIGHT_TASK_STORE_URL/tasks/$TASK_ID");
+    expect(section).toContain("$SHIPWRIGHT_TASK_STORE_URL/tasks/$tid");
     expect(section).toContain("merged");
     expect(section).toContain("mergedAt");
   });
@@ -398,14 +398,26 @@ describe("merge.md — Step 3: Merge (claim, squash-merge, task-store update)", 
     expect(section).toContain("base branch policy prohibits the merge");
   });
 
-  it("branch-protection-block and generic merge-failure cases both release the claim and set status: blocked", () => {
+  it("branch-protection-block and generic merge-failure cases release the claim and PATCH only the PR record with blocked: true", () => {
     const section = extractStep3Section(content);
-    const blockedOccurrences = (
-      section.match(/\\?"status\\?"\s*:\s*\\?"blocked\\?"/g) ?? []
-    ).length;
-    expect(blockedOccurrences).toBeGreaterThanOrEqual(2);
-    expect(section).toContain("blockedReason");
-    expect(section).toContain("Squash merge failed");
+    const start = section.indexOf("**Branch-protection-block case**");
+    const end = section.indexOf("**Success case**");
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const failures = section.slice(start, end);
+    // Both cases release the claim and PATCH the PR record with blocked: true.
+    expect(failures.match(/\/prs\/\$PR_RECORD_ID\/release/g)?.length).toBe(2);
+    expect(failures.match(/"blocked": true/g)?.length).toBe(2);
+    expect(failures.match(/-X PATCH/g)?.length).toBe(2);
+    expect(
+      failures.match(/\$SHIPWRIGHT_TASK_STORE_URL\/prs\/\$PR_RECORD_ID"/g)
+        ?.length,
+    ).toBe(2);
+    // Never PATCH the linked task to blocked in these two blocks.
+    expect(failures).not.toContain("/tasks/$TASK_ID");
+    expect(failures).not.toMatch(/\\?"status\\?"\s*:\s*\\?"blocked\\?"/);
+    expect(failures).toContain("blockedReason");
+    expect(failures).toContain("Squash merge failed");
   });
 });
 

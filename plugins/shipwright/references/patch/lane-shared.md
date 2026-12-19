@@ -214,7 +214,7 @@ inline fixing in place of the dispatch counts as skipping the step — there is 
 **BLOCKED escalation.** A generic release with no escalation flag makes the PR immediately re-eligible
 for `check-patch.ts`'s `getPatchCandidates()` next tick (`claimedBy`/`blocked` are the only exclusions).
 Escalate first via [escalation-pattern.md](../../commands/references/escalation-pattern.md)'s shared
-PATCH/comment/release sequence, with the lane's values:
+PATCH/comment/release sequence (blocks the PR record, never the linked task), with the lane's values:
 
 | `{lane}` | `{blockedReason}` | `{comment_body}` | `{temp_file_slug}` | `PR_TASK_ID` from |
 |---|---|---|---|---|

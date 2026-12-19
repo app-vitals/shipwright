@@ -5,7 +5,7 @@ Shared PATCH/comment/release sequence used by `patch.md` whenever a subagent rep
 a human instead of retried automatically. A generic claim release with no escalation flag
 would make the PR immediately re-eligible for `check-patch.ts`'s `getPatchCandidates()` on
 the next `shipwright-loop` tick, re-dispatching the same automated attempt indefinitely.
-Escalating first — flagging the linked task (or PR record) as `blocked` and posting a PR
+Escalating first — flagging the PR record as `blocked` and posting a PR
 comment — breaks that loop by giving a human the context to decide, and by giving
 `check-patch.ts`/`check-review.ts` a durable signal to stop re-flagging the PR.
 
@@ -16,13 +16,12 @@ resolved by the caller before this sequence runs — most sites reuse `PR_TASK_I
 `GET /tasks?repo=&pr=` and picking the task among the matches that produced the highest
 model tier); Step 6d's BLOCKED handling instead reuses the `PR_TASK_ID` resolved by Step
 6b.6's escalation check (its own `GET /tasks?repo=&pr=` query, picking the first matched
-task). Either way this sequence only ever PATCHes a single task — the multi-match
-resolution behind `PR_TASK_ID` at each site does not change that. `PR_RECORD_ID` comes from
+task). Either way `PR_TASK_ID` only feeds model resolution; this sequence PATCHes the PR record, not the task. `PR_RECORD_ID` comes from
 that site's own pre-work claim (Step 4a.6 / 5a.6 / 6b.5).
 
 ## Parameters
 
-- **`{blockedReason}`** — the human-readable reason string sent to the task-store/PR-record
+- **`{blockedReason}`** — the human-readable reason string sent to PR-record
   `blockedReason` field. Distinct per call site (e.g. "merge-conflict resolution blocked —
   automated conflict resolution could not complete").
 - **`{comment_body}`** — the PR comment text explaining the escalation to a human reader.
@@ -33,23 +32,11 @@ that site's own pre-work claim (Step 4a.6 / 5a.6 / 6b.5).
 
 ## The sequence
 
-**1. Flag the linked task, or the PR record if no task is linked.**
+**1. Flag the PR record.**
 
-Reuse the already-resolved `PR_TASK_ID` — do not re-fetch it here. If `PR_TASK_ID` is
-non-empty, PATCH the linked task to `status: 'blocked'` so it's flagged for a human
-decision:
-
-```bash
-curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  -H "Content-Type: application/json" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks/$PR_TASK_ID" \
-  -d '{"status": "blocked", "blockedReason": "{blockedReason}"}' > /dev/null 2>&1 || \
-  echo "⚠ PATCH /tasks/$PR_TASK_ID blocked status failed — continuing"
-```
-
-If `PR_TASK_ID` is empty (no linked task on the PR record), PATCH the PR record itself
-instead — otherwise nothing is ever recorded to stop this PR from re-qualifying as a patch
-candidate every cycle, spinning forever:
+Blocked goes on the work item the command operates on. `patch` operates on a PR, so PATCH the
+PR record, never the linked task. `PR_TASK_ID` is still resolved (it drives model resolution) but
+is not a block target:
 
 ```bash
 curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
@@ -59,7 +46,10 @@ curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   echo "⚠ PATCH /prs/$PR_RECORD_ID blocked flag failed — continuing"
 ```
 
-Still post the PR comment below either way, regardless of which PATCH fired.
+The PR record's `blocked` flag is the durable signal that stops this PR re-qualifying as a patch
+candidate every cycle (candidate providers skip it via `isPrRecordBlockedForDispatch`). `/unblock`
+on the linked task still clears it (`POST /tasks/:id/unblock` clears the linked blocked PR record in
+the same transaction).
 
 **2. Post exactly one PR comment via a temp file.**
 
