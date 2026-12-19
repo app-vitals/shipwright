@@ -251,6 +251,29 @@ describe("review_findings", () => {
     expect(list?.searchParams.get("accountId")).toBe("a1");
   });
 
+  it("limits the findings list to the period and page size", async () => {
+    const { call, urls } = await setup({
+      summary: { groups: [], total: 0 },
+      allTime: { groups: [] },
+      pages: [
+        { findings: [finding({ severity: "important" })], nextCursor: null },
+      ],
+    });
+    const r = await call({
+      from: "2026-12-01",
+      to: "2026-12-30",
+      listGroup: "important",
+      limit: 10,
+    });
+    expect(r.isError).toBe(false);
+    const list = urls
+      .map((x) => new URL(x))
+      .find((u) => u.pathname === "/review-findings");
+    expect(list?.searchParams.get("from")).toBe("2026-12-01T08:00:00.000Z");
+    expect(list?.searchParams.get("to")).toBe("2026-12-31T08:00:00.000Z");
+    expect(list?.searchParams.get("limit")).toBe("10");
+  });
+
   it("lists by verification group", async () => {
     const rows = [
       finding({ title: "posted", posted: true, verification: "verified" }),
