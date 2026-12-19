@@ -345,8 +345,8 @@ describe("merge.md — Step 3: Merge (claim, squash-merge, task-store update)", 
 
   it("does not PATCH task status to blocked on a merge-timeout/conflict failure", () => {
     // Scoped to the post-merge-command timeout failure only (a stuck/slow MERGED-state
+    // poll) — distinct from the pre-merge MERGE_EXIT != 0 branch-protection-block and
     // generic-failure cases above, which block the PR record instead.
-    // generic-failure cases above, which do intentionally set status: blocked.
     const timeoutIdx = content.indexOf("did not complete within 60 seconds");
     expect(timeoutIdx).toBeGreaterThan(-1);
     const nextSectionIdx = content.indexOf("### 3c.", timeoutIdx);

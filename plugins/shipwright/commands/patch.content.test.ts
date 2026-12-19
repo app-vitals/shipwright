@@ -384,6 +384,16 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     expect(pattern).not.toContain("status: 'blocked'");
   });
 
+  it("escalation-pattern.md points the human unblock path at POST /prs/:id/unblock, not the task endpoint", () => {
+    const pattern = readFileSync(
+      join(import.meta.dir, "references", "escalation-pattern.md"),
+      "utf-8",
+    );
+    expect(pattern).toContain("Clear the\nblock with `POST /prs/:id/unblock`");
+    expect(pattern).toContain("/shipwright:unblock org/repo#N");
+    expect(pattern).not.toContain("still clears it");
+  });
+
   it("6b.7: an unbundled branch checks only the task owning the PR", () => {
     const block = stepBlock("6b.7");
     expect(block).toContain("unbundled");

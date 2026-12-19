@@ -47,9 +47,9 @@ curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
 ```
 
 The PR record's `blocked` flag is the durable signal that stops this PR re-qualifying as a patch
-candidate every cycle (candidate providers skip it via `isPrRecordBlockedForDispatch`). `/unblock`
-on the linked task still clears it (`POST /tasks/:id/unblock` clears the linked blocked PR record in
-the same transaction).
+candidate every cycle (candidate providers skip it via `isPrRecordBlockedForDispatch`). The linked
+task is never blocked by this escalation, so `POST /tasks/:id/unblock` returns `409` for it. Clear the
+block with `POST /prs/:id/unblock` (or `/shipwright:unblock org/repo#N`).
 
 **2. Post exactly one PR comment via a temp file.**
 
