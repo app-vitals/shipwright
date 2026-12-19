@@ -8,6 +8,7 @@
  */
 
 import { z } from "zod";
+import { prsListTool } from "./prs-list.ts";
 import type {
   MetricsReader,
   TaskStoreReader,
@@ -43,7 +44,7 @@ export function defineTool<S extends z.ZodObject>(
 }
 
 /** Registered tools. Tool modules are added here by later tasks. */
-export const registry: readonly ToolModule[] = [];
+export const registry: readonly ToolModule[] = [prsListTool];
 
 /** JSON Schema for a tool's input, as the client sees it. */
 export function inputJsonSchema(tool: ToolModule): Record<string, unknown> {
