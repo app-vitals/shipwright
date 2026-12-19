@@ -8,11 +8,11 @@
  */
 
 import { z } from "zod";
-import { sessionGet, sessionsList } from "./sessions.ts";
 import type {
   MetricsReader,
   TaskStoreReader,
 } from "../upstream/upstream-reader.ts";
+import { sessionGet, sessionsList } from "./sessions.ts";
 
 /**
  * Who is calling: a signed-in user, or the service token's identity. A context
