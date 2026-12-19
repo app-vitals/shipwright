@@ -127,6 +127,7 @@ assert_eq "metrics-v0.150.0 → metrics" "metrics" "$(service_for_tag 'metrics-v
 assert_eq "agent-v0.172.0 → agent" "agent" "$(service_for_tag 'agent-v0.172.0')"
 assert_eq "task-store-v0.86.0 → task-store" "task-store" "$(service_for_tag 'task-store-v0.86.0')"
 assert_eq "agent-chat-v0.38.0 → chat" "chat" "$(service_for_tag 'agent-chat-v0.38.0')"
+assert_eq "mcp-server-v1.28.0 → mcp-server" "mcp-server" "$(service_for_tag 'mcp-server-v1.28.0')"
 assert_eq "legacy chat-v0.38.0 no longer maps to a service" "" "$(service_for_tag 'chat-v0.38.0')"
 assert_eq "pin_value_for_tag: agent-chat-v0.38.0 → bare 0.38.0" "0.38.0" "$(pin_value_for_tag 'agent-chat-v0.38.0')"
 assert_eq "pin_value_for_tag: other tags unchanged" "admin-v1.50.0" "$(pin_value_for_tag 'admin-v1.50.0')"

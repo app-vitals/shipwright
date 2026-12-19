@@ -21,6 +21,7 @@ service_for_tag() {
     agent-v*) echo "agent" ;;
     task-store-v*) echo "task-store" ;;
     agent-chat-v*) echo "chat" ;;
+    mcp-server-v*) echo "mcp-server" ;;
     *) echo "" ;;
   esac
 }
