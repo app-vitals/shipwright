@@ -357,7 +357,7 @@ export const catalog: readonly MetricEntry[] = [
     route: "/review-findings/summary",
     filters: ["groupBy", "bucket", "repo", "from", "to", "accountId"],
     buckets: [
-      "groupBy: severity | category | reviewer | verification | repo",
+      "groupBy: severity | category | reviewer | verification | repo (required)",
       "bucket: day | week",
     ],
     graphed: false,

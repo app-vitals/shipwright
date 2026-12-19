@@ -1,1 +1,1 @@
-["accounts_list", "prs_list", "session_get", "sessions_list", "task_get", "tasks_list", "whoami"]
+["accounts_list", "metric_get", "metrics_catalog", "prs_list", "session_get", "sessions_list", "task_get", "tasks_list", "whoami"]
