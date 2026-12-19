@@ -77,7 +77,7 @@ export class StaleClaimReaper {
    * then — per reaped row — feed the same reason-aware skip-streak counter
    * recordSkip() uses (SRB-1.1) via the shared `computeSkipStreak()` helper
    * with the fixed reason `NO_PROGRESS_SKIP_REASON`, applying its result
-   * (skipCount/lastSkippedAt/lastSkipReason, and status/hitl/blockedReason
+   * (skipCount/lastSkippedAt/lastSkipReason, and status/blockedReason
    * when it crosses the threshold) with a small per-row `tx.task.update()`.
    * A task reaped three times in a row (no intervening real progress or
    * differently-reasoned skip) now auto-blocks instead of being silently
@@ -165,7 +165,6 @@ export class StaleClaimReaper {
         };
         if (streak.blocked) {
           skipData.status = "blocked";
-          skipData.hitl = true;
           skipData.blockedReason = streak.blockedReason;
         }
         const skipUpdated = await tx.task.update({

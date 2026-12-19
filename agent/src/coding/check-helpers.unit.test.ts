@@ -1575,13 +1575,13 @@ describe("createTaskStatusQuery", () => {
   // GET /tasks?repo=&pr= can return MORE than one task for the same
   // (repo, pr) — a bundle where several tasks share one PR (91/1294 linked
   // groups, ~7%, per the live task-store). Taking only tasks[0] means a
-  // blocked/hitl bundle-mate can be silently missed depending on API return
+  // blocked bundle-mate can be silently missed depending on API return
   // order. These tests pin down the OR-across-all-matches behavior:
   // isTaskBlockedForDispatch on the returned LinkedTaskInfo must be true if
-  // ANY matched task is hitl:true or status:"blocked", regardless of which
+  // ANY matched task has status:"blocked" (hitl never gates), regardless of which
   // position it appears in.
 
-  test("bundle: blockingTasks carries the ids of the hitl/blocked tasks only (TLH-1.2)", async () => {
+  test("bundle: blockingTasks carries the ids of the blocked tasks only; hitl:true does not contribute (TLH-1.2)", async () => {
     const fakeFetch = (async () =>
       ({
         ok: true,
@@ -1596,12 +1596,9 @@ describe("createTaskStatusQuery", () => {
 
     const query = createTaskStatusQuery({ fetchFn: fakeFetch });
     const result = await query("acme/example-repo", 42);
-    expect(result?.blockingTasks).toEqual([
-      { id: "T-2", status: "pr_open", hitl: true },
-      { id: "T-3", status: "blocked", hitl: undefined },
-    ]);
+    expect(result?.blockingTasks).toEqual([{ id: "T-3", status: "blocked" }]);
     expect(formatTaskBlockedReason(result)).toBe(
-      "task-blocked:T-2(hitl,status=pr_open),T-3(status=blocked)",
+      "task-blocked:T-3(status=blocked)",
     );
   });
 
@@ -1610,7 +1607,7 @@ describe("createTaskStatusQuery", () => {
     expect(formatTaskBlockedReason({ blockingTasks: [] })).toBe("task-blocked");
   });
 
-  test("bundle: only the SECOND of two matched tasks is hitl:true — result still reports hitl:true (OR across all matches)", async () => {
+  test("bundle: only the SECOND of two matched tasks is hitl:true — result is NOT blocked (hitl is not a PR gate)", async () => {
     const fakeFetch = (async () =>
       ({
         ok: true,
@@ -1637,7 +1634,7 @@ describe("createTaskStatusQuery", () => {
     const query = createTaskStatusQuery({ fetchFn: fakeFetch });
     const result = await query("acme/example-repo", 42);
     expect(result).not.toBeNull();
-    expect(isTaskBlockedForDispatch(result)).toBe(true);
+    expect(isTaskBlockedForDispatch(result)).toBe(false);
   });
 
   test("bundle: only the SECOND of two matched tasks has status:'blocked' — result still reports blocked (OR across all matches)", async () => {
@@ -1700,7 +1697,7 @@ describe("createTaskStatusQuery", () => {
     expect(isTaskBlockedForDispatch(result)).toBe(false);
   });
 
-  test("single matched task (existing behavior unchanged): hitl:true still reports blocked", async () => {
+  test("single matched hitl:true pr_open task does NOT block its PR", async () => {
     const fakeFetch = (async () =>
       ({
         ok: true,
@@ -1719,7 +1716,7 @@ describe("createTaskStatusQuery", () => {
 
     const query = createTaskStatusQuery({ fetchFn: fakeFetch });
     const result = await query("acme/example-repo", 42);
-    expect(isTaskBlockedForDispatch(result)).toBe(true);
+    expect(isTaskBlockedForDispatch(result)).toBe(false);
   });
 
   test("terminal done hitl:true task alongside pr_open hitl:false task does not block (TLH-1.1)", async () => {
@@ -1780,7 +1777,7 @@ describe("createTaskStatusQuery", () => {
     expect(isTaskBlockedForDispatch(result)).toBe(false);
   });
 
-  test("non-terminal hitl:true task still blocks alongside a done task (TLH-1.1)", async () => {
+  test("non-terminal hitl:true task does not block alongside a done task", async () => {
     const fakeFetch = (async () =>
       ({
         ok: true,
@@ -1806,7 +1803,7 @@ describe("createTaskStatusQuery", () => {
 
     const query = createTaskStatusQuery({ fetchFn: fakeFetch });
     const result = await query("acme/example-repo", 42);
-    expect(isTaskBlockedForDispatch(result)).toBe(true);
+    expect(isTaskBlockedForDispatch(result)).toBe(false);
   });
 
   test("non-terminal blocked status still blocks alongside a done task (TLH-1.1)", async () => {
@@ -1838,7 +1835,7 @@ describe("createTaskStatusQuery", () => {
     expect(isTaskBlockedForDispatch(result)).toBe(true);
   });
 
-  test("all-terminal linked tasks keep prior behavior: hitl:true still blocks (TLH-1.1)", async () => {
+  test("all-terminal linked tasks with a hitl:true task do not block", async () => {
     const fakeFetch = (async () =>
       ({
         ok: true,
@@ -1864,7 +1861,7 @@ describe("createTaskStatusQuery", () => {
 
     const query = createTaskStatusQuery({ fetchFn: fakeFetch });
     const result = await query("acme/example-repo", 42);
-    expect(isTaskBlockedForDispatch(result)).toBe(true);
+    expect(isTaskBlockedForDispatch(result)).toBe(false);
   });
 });
 
@@ -2703,31 +2700,20 @@ describe("mapReposTolerant", () => {
 // ---------------------------------------------------------------------------
 
 describe("isTaskBlockedForDispatch", () => {
-  test("returns true when hitl is true", () => {
-    expect(isTaskBlockedForDispatch({ status: "pr_open", hitl: true })).toBe(
-      true,
-    );
+  test("returns false for a hitl:true pr_open task (hitl is not a PR gate)", () => {
+    expect(
+      isTaskBlockedForDispatch({
+        status: "pr_open",
+        hitl: true,
+      } as Parameters<typeof isTaskBlockedForDispatch>[0]),
+    ).toBe(false);
   });
 
   test("returns true when status is 'blocked'", () => {
-    expect(isTaskBlockedForDispatch({ status: "blocked", hitl: false })).toBe(
-      true,
-    );
+    expect(isTaskBlockedForDispatch({ status: "blocked" })).toBe(true);
   });
 
-  test("returns true when both hitl:true and status:'blocked'", () => {
-    expect(isTaskBlockedForDispatch({ status: "blocked", hitl: true })).toBe(
-      true,
-    );
-  });
-
-  test("returns false when hitl is false and status is not 'blocked'", () => {
-    expect(isTaskBlockedForDispatch({ status: "pending", hitl: false })).toBe(
-      false,
-    );
-  });
-
-  test("returns false when hitl is undefined and status is not 'blocked'", () => {
+  test("returns false when status is not 'blocked'", () => {
     expect(isTaskBlockedForDispatch({ status: "pr_open" })).toBe(false);
   });
 
