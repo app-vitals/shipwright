@@ -10,6 +10,8 @@
  *   GET  /agents/all/cron-runs/dev-task-adherence — fleet dev-task adherence (admin)
  *   GET  /agents/{id}/dev-task-adherence         — one agent's dev-task adherence
  *   GET  /agents/all/cron-runs/adherence-summary — summarised, account-scoped adherence
+ *   GET  /agents/all/cron-runs/adherence-trend   — the same, bucketed by day or week
+ *   GET  /agents/all/cron-runs/summary           — runs, cost, tokens, duration by command/agent/day
  *   POST /agents/{id}/work-queue                 — push a work-queue snapshot
  *   GET  /agents/{id}/work-queue                 — latest work-queue snapshot
  *
@@ -53,7 +55,7 @@ import type {
 import type { PoolLike } from "@app-vitals/agent-lib/pool-observability";
 import type { ErrorCapturingClient } from "@app-vitals/agent-lib/sentry";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import {
   type AgentPhaseMethodologyService,
   normalizeSubagentList,
@@ -63,6 +65,7 @@ import {
   ADHERENCE_COMMANDS,
   type AdherenceCommand,
   adherenceSummary,
+  adherenceTrend,
   type DevTaskAdherenceService,
 } from "./dev-task-adherence.ts";
 import {
@@ -72,6 +75,7 @@ import {
   PushWorkQueueSnapshotBodySchema,
   PutAgentPhaseMethodologyBodySchema,
 } from "./openapi-schemas-coding.ts";
+import type { RunsSummaryService } from "./runs-summary.ts";
 
 /** The rule shape runtimeTokenPolicy() returns (RoutePolicyRule isn't exported). */
 type RuntimeRoutePolicyRule = ReturnType<
@@ -123,6 +127,18 @@ export const CODING_TOOLS_TOKEN_POLICY: readonly ToolsTokenPolicyRule[] = [
   },
   {
     method: "GET",
+    path: "/agents/all/cron-runs/adherence-trend",
+    decision: "deny",
+    note: "bucketed adherence is read by admins and platform keys; no skill or script calls it with a tools token",
+  },
+  {
+    method: "GET",
+    path: "/agents/all/cron-runs/summary",
+    decision: "deny",
+    note: "run summaries are read by the metrics service key and admins; no skill or script calls it with a tools token",
+  },
+  {
+    method: "GET",
     path: "/agents/{id}/phase-methodology",
     decision: "allow",
   },
@@ -169,6 +185,8 @@ export interface CodingAdminApiDeps {
   agentWorkQueueService: Pick<AgentWorkQueueService, "push" | "get">;
   /** DTA-1.2 — optional; the adherence routes 404 when absent. */
   devTaskAdherenceService?: Pick<DevTaskAdherenceService, "report">;
+  /** Optional; GET /agents/all/cron-runs/summary 404s when absent. */
+  runsSummaryService?: Pick<RunsSummaryService, "summary">;
   // Auth — the same deps the platform API's middleware is built from.
   agentTokenService: Pick<AgentTokenService, "validate">;
   agentMemberService: Pick<AgentMemberService, "listByEmail">;
@@ -444,6 +462,142 @@ const adherenceSummaryRoute = createRoute({
   },
 });
 
+const adherenceTrendQuerySchema = adherenceSummaryQuerySchema.extend({
+  bucket: z.enum(["day", "week"]).optional().openapi({
+    example: "week",
+    description:
+      "Bucket width by run startedAt (UTC). `week` (default) starts on Monday (ISO); the bucket key is its start date.",
+  }),
+  repo: z.string().min(1).optional().openapi({
+    example: "org/repo",
+    description:
+      "Only runs of this repo (`org/repo`, from the run's task or PR). Runs whose repo is unknown are excluded when set.",
+  }),
+  command: z
+    .enum(ADHERENCE_COMMANDS as [string, ...string[]])
+    .optional()
+    .openapi({
+      example: "dev-task",
+      description: "One command only. Omitted = dev-task, review and patch.",
+    }),
+  agent: z.string().min(1).optional().openapi({
+    example: "agent_123",
+    description: "Only runs of this agent id.",
+  }),
+});
+
+const AdherenceTrendBucketSchema = z
+  .object({
+    bucketStart: z.string().openapi({ example: "2026-01-05" }),
+    runs: z.number().int(),
+    adherentRuns: z.number().int(),
+    notJudgedRuns: z.number().int(),
+    rate: z.number().nullable().openapi({
+      description: "adherentRuns / runs; null when runs is 0.",
+    }),
+    steps: z.array(AdherenceSummaryStepSchema),
+  })
+  .openapi("AdherenceTrendBucket");
+
+const AdherenceTrendCommandSchema = z
+  .object({
+    command: z.enum(["dev-task", "review", "patch"]),
+    buckets: z.array(AdherenceTrendBucketSchema),
+    truncated: z.literal(true).optional(),
+  })
+  .openapi("AdherenceTrendCommand");
+
+const AdherenceTrendSchema = z
+  .object({
+    from: z.string().nullable(),
+    to: z.string().nullable(),
+    accountId: z.string().nullable(),
+    bucket: z.enum(["day", "week"]),
+    repo: z.string().nullable(),
+    agent: z.string().nullable(),
+    commands: z.array(AdherenceTrendCommandSchema),
+    truncated: z.literal(true).optional(),
+  })
+  .openapi("AdherenceTrend");
+
+const adherenceTrendRoute = createRoute({
+  method: "get",
+  path: "/agents/all/cron-runs/adherence-trend",
+  summary: "Get the summarised adherence report bucketed by day or week",
+  description:
+    "The adherence-summary counts per command, split into `bucket` (day or week, default week) time buckets by run startedAt (UTC; weeks start Monday; the bucket key is the start date). Per bucket: `runs` judged, `adherentRuns`, `notJudgedRuns`, `rate` (adherentRuns / runs, null when runs is 0) and per required step `followed`, `skipped` and `unmeasured` (same meaning and caveats as the summary). Only buckets with at least one run appear, oldest first. Optional filters: `repo` (runs of that repo), `command` (omitted = dev-task, review and patch) and `agent` (agent id). Returns no per-run rows. Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. Not on the MCP allowlist.",
+  request: {
+    query: adherenceTrendQuerySchema,
+  },
+  responses: {
+    200: {
+      description: "Adherence per command and time bucket",
+      content: { "application/json": { schema: AdherenceTrendSchema } },
+    },
+    400: { description: "Bad request", ...jsonError },
+    401: { description: "Unauthorized", ...jsonError },
+    403: {
+      description: "Forbidden — the account is not one the caller may see",
+      ...jsonError,
+    },
+    404: { description: "Adherence reporting not configured", ...jsonError },
+  },
+});
+
+const RunsSummaryTokensSchema = z.object({
+  input: z.number().int(),
+  output: z.number().int(),
+  cacheRead: z.number().int(),
+  cacheCreation: z.number().int(),
+  total: z.number().int(),
+});
+
+const runsSummaryGroupShape = {
+  runs: z.number().int(),
+  costUsd: z.number(),
+  tokens: RunsSummaryTokensSchema,
+  durationMs: z.number().int(),
+};
+
+const RunsSummarySchema = z
+  .object({
+    from: z.string().nullable(),
+    to: z.string().nullable(),
+    accountId: z.string().nullable(),
+    totals: z.object(runsSummaryGroupShape),
+    byCommand: z.array(
+      z.object({ command: z.string(), ...runsSummaryGroupShape }),
+    ),
+    byAgent: z.array(
+      z.object({ agentId: z.string(), ...runsSummaryGroupShape }),
+    ),
+    byDay: z.array(z.object({ day: z.string(), ...runsSummaryGroupShape })),
+    truncated: z.literal(true).optional(),
+  })
+  .openapi("RunsSummary");
+
+const runsSummaryRoute = createRoute({
+  method: "get",
+  path: "/agents/all/cron-runs/summary",
+  summary: "Get runs, cost, tokens and duration by command, agent and day",
+  description:
+    "Cron runs started in the window (`from` inclusive, `to` exclusive; skipped ticks are not runs), as `totals` and grouped `byCommand` (the dispatching phase cron's name, or the top-level cron's name when a run has no phase cron), `byAgent` and `byDay` (UTC day of start). Each group carries `runs`, `costUsd` and `tokens` (summed over the run's per-model breakdown) and `durationMs` (completedAt - startedAt; runs that never completed add none). Cron runs carry no repo, so there is no repo filter. `truncated: true` is set when the read hit its row cap. Authorisation matches the adherence summary: an account caller is held to their own account (another account is refused with 403); a platform admin may ask for any account, or every account by omitting `accountId`; the metrics service key (platform.read) is accepted and is trusted to pass the viewer's account. Not on the MCP allowlist.",
+  request: { query: adherenceSummaryQuerySchema },
+  responses: {
+    200: {
+      description: "Runs summary",
+      content: { "application/json": { schema: RunsSummarySchema } },
+    },
+    400: { description: "Bad request", ...jsonError },
+    401: { description: "Unauthorized", ...jsonError },
+    403: {
+      description: "Forbidden — the account is not one the caller may see",
+      ...jsonError,
+    },
+    404: { description: "Run summaries not configured", ...jsonError },
+  },
+});
+
 const selfDevTaskAdherenceRoute = createRoute({
   method: "get",
   path: "/agents/{id}/dev-task-adherence",
@@ -477,6 +631,7 @@ export function createCodingAdminApiApp(
     agentPhaseMethodologyService,
     agentWorkQueueService,
     devTaskAdherenceService,
+    runsSummaryService,
     agentTokenService,
     agentMemberService,
     sessionSecret,
@@ -511,6 +666,8 @@ export function createCodingAdminApiApp(
   app.use("/agents/all/cron-runs/dev-task-adherence", auth);
   app.use("/agents/:id/dev-task-adherence", auth);
   app.use("/agents/all/cron-runs/adherence-summary", auth);
+  app.use("/agents/all/cron-runs/adherence-trend", auth);
+  app.use("/agents/all/cron-runs/summary", auth);
   app.use("/agents/:id/work-queue", auth);
 
   // ─── Phase Methodology ───────────────────────────────────────────────────────
@@ -588,26 +745,31 @@ export function createCodingAdminApiApp(
     return c.json(report, 200);
   });
 
-  // GET /agents/all/cron-runs/adherence-summary — counts per command, no runs.
   // Admins and platform keys (the metrics service key) may name any account;
   // everyone else is held to their own, resolved from their session email.
-  app.openapi(adherenceSummaryRoute, async (c) => {
+  const resolveAdherenceAccount = async (
+    c: Context<AdminAuthEnv>,
+    requested: string | undefined,
+  ): Promise<string | undefined> => {
     const scopeKind = (c.get("scope") as { kind?: string } | undefined)?.kind;
     const platform =
       c.get("isAdmin") === true ||
       scopeKind === "platform-read" ||
       scopeKind === "platform-ops";
-    const { accountId: requested, from, to } = c.req.valid("query");
-    let accountId = requested;
-    if (!platform) {
-      const email = c.get("callerEmail");
-      const scope = email ? await callerScopeResolver(email, false) : null;
-      const own = scope?.kind === "scoped" ? scope.accountId : null;
-      if (!own || (requested && requested !== own)) {
-        throw new ForbiddenError("Account not accessible");
-      }
-      accountId = own;
+    if (platform) return requested;
+    const email = c.get("callerEmail");
+    const scope = email ? await callerScopeResolver(email, false) : null;
+    const own = scope?.kind === "scoped" ? scope.accountId : null;
+    if (!own || (requested && requested !== own)) {
+      throw new ForbiddenError("Account not accessible");
     }
+    return own;
+  };
+
+  // GET /agents/all/cron-runs/adherence-summary — counts per command, no runs.
+  app.openapi(adherenceSummaryRoute, async (c) => {
+    const { accountId: requested, from, to } = c.req.valid("query");
+    const accountId = await resolveAdherenceAccount(c, requested);
     if (!devTaskAdherenceService) {
       return c.json({ error: "Adherence reporting not configured" }, 404);
     }
@@ -617,6 +779,36 @@ export function createCodingAdminApiApp(
         to,
         accountId,
       }),
+      200,
+    );
+  });
+
+  // GET /agents/all/cron-runs/adherence-trend — the summary per day/week bucket.
+  app.openapi(adherenceTrendRoute, async (c) => {
+    const { accountId: requested, command, ...rest } = c.req.valid("query");
+    const accountId = await resolveAdherenceAccount(c, requested);
+    if (!devTaskAdherenceService) {
+      return c.json({ error: "Adherence reporting not configured" }, 404);
+    }
+    return c.json(
+      await adherenceTrend(devTaskAdherenceService, {
+        ...rest,
+        command: command as AdherenceCommand | undefined,
+        accountId,
+      }),
+      200,
+    );
+  });
+
+  // GET /agents/all/cron-runs/summary — runs, cost, tokens, duration.
+  app.openapi(runsSummaryRoute, async (c) => {
+    const { accountId: requested, from, to } = c.req.valid("query");
+    const accountId = await resolveAdherenceAccount(c, requested);
+    if (!runsSummaryService) {
+      return c.json({ error: "Run summaries not configured" }, 404);
+    }
+    return c.json(
+      await runsSummaryService.summary({ from, to, accountId }),
       200,
     );
   });
@@ -743,8 +935,11 @@ export function codingAdminOpenApi(): AdminOpenApiContribution {
           "/agents/{id}/cron-runs/outcomes",
         "/agents/all/cron-runs/adherence-summary":
           "/agents/all/cron-runs/dev-task-adherence",
-        "/agents/{id}/dev-task-adherence":
+        "/agents/all/cron-runs/adherence-trend":
           "/agents/all/cron-runs/adherence-summary",
+        "/agents/all/cron-runs/summary":
+          "/agents/all/cron-runs/adherence-trend",
+        "/agents/{id}/dev-task-adherence": "/agents/all/cron-runs/summary",
         "/agents/{id}/work-queue": "/agents/{id}/chat-tokens/daily",
       },
       schemas: {
@@ -759,6 +954,10 @@ export function codingAdminOpenApi(): AdminOpenApiContribution {
         AdherenceSummary: "ChatTokenModelEntry",
         AdherenceCommandSummary: "AdherenceSummary",
         AdherenceSummaryStep: "AdherenceCommandSummary",
+        AdherenceTrend: "AdherenceSummaryStep",
+        AdherenceTrendCommand: "AdherenceTrend",
+        AdherenceTrendBucket: "AdherenceTrendCommand",
+        RunsSummary: "AdherenceTrendBucket",
       },
     },
   };

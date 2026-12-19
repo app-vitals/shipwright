@@ -70,6 +70,7 @@ import {
 } from "./coding-task-store-provisioning-client.ts";
 import { DevTaskAdherenceService } from "./dev-task-adherence.ts";
 import { createTaskStoreOpenWorkPort } from "./reconcile-open-work.ts";
+import { RunsSummaryService } from "./runs-summary.ts";
 import { ShipwrightLoopJobService } from "./shipwright-loop-jobs.ts";
 import {
   createHttpSystemCronStore,
@@ -253,6 +254,7 @@ export const codingAdminExtension: AdminExtension = {
               )?.subagentType ?? null,
           },
         ),
+        runsSummaryService: new RunsSummaryService(ctx.prisma),
         agentTokenService: ctx.services.agentTokenService,
         agentMemberService: ctx.services.agentMemberService,
         callerScopeResolver: ctx.services.callerScopeResolver,

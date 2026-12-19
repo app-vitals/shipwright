@@ -20,6 +20,7 @@ import {
   type AdminMetricsClient,
   AdminMetricsClientError,
   type CronRunTokenStats,
+  type RunsSummary,
   type TokenAggregate,
 } from "../lib/admin-metrics-client.ts";
 import { type Clock, SystemClock } from "../lib/clock.ts";
@@ -40,11 +41,13 @@ import {
 import {
   DEFAULT_READINESS_CHANGE_WINDOW,
   inWindow,
+  matchesRepo,
   type PrRecord,
   prAnchor,
   prOpenedAt,
   type ReadinessCatalogueRecord,
   type ReadinessSummaryRecord,
+  type RepoScope,
   type ReviewPassSummaryRecord,
   type SystemCronRecord,
   type TaskRecord,
@@ -80,6 +83,7 @@ import {
   isSupersetRead,
   type ReadFilter,
   readKey,
+  repoKey,
   type WindowedRead,
   windowedReadKey,
 } from "./task-store-reads.ts";
@@ -173,7 +177,7 @@ const DAY_FORMAT = new Intl.DateTimeFormat("en-CA", {
   timeZone: DASHBOARD_TZ,
 });
 
-function dayBucket(ts: string): string {
+export function dayBucket(ts: string): string {
   const d = new Date(ts);
   // Same result toLocaleDateString gave for an unparseable timestamp.
   return Number.isNaN(d.getTime()) ? "Invalid Date" : DAY_FORMAT.format(d);
@@ -355,6 +359,51 @@ function mergeReadinessRepos(
   };
 }
 
+/** Sums per-repo review-pass summaries into one row per reviewer type. */
+function mergeReviewPassSummaries(
+  parts: readonly ReviewPassSummaryRecord[],
+): ReviewPassSummaryRecord {
+  const byType = new Map<
+    string,
+    ReviewPassSummaryRecord["reviewers"][number]
+  >();
+  for (const part of parts) {
+    for (const r of part.reviewers) {
+      const cur = byType.get(r.reviewerType);
+      if (!cur) {
+        byType.set(r.reviewerType, { ...r });
+        continue;
+      }
+      cur.passes += r.passes;
+      cur.returned += r.returned;
+      cur.survived += r.survived;
+      cur.posted += r.posted;
+      cur.caughtAlone += r.caughtAlone;
+      cur.alsoRaised += r.alsoRaised;
+    }
+  }
+  return {
+    reviewers: [...byType.values()].sort((x, y) =>
+      x.reviewerType.localeCompare(y.reviewerType),
+    ),
+  };
+}
+
+/**
+ * The repos a provider's reads are narrowed to. A request's filter narrows a
+ * repo-scoped provider's own repo, never widens it, so a public provider
+ * scoped to `a/x` answers `repo=b/y` with nothing.
+ */
+function effectiveRepoScope(
+  repo: string | undefined,
+  filter: readonly string[] | undefined,
+): RepoScope | undefined {
+  if (filter === undefined) return repo;
+  const unique = [...new Set(filter)];
+  if (repo === undefined) return unique;
+  return unique.includes(repo) ? repo : [];
+}
+
 // ─── Provider ─────────────────────────────────────────────────────────────────
 
 export class TaskStoreProvider implements MetricsProvider {
@@ -376,6 +425,8 @@ export class TaskStoreProvider implements MetricsProvider {
    *   query's own `account` overrides it (see forAccount()).
    * @param sharedCache - internal: the cache an account-scoped view shares
    *   with the provider that created it.
+   * @param repoFilter - internal: the request's repeatable `repo` filter a
+   *   view was created for (see forView()).
    */
   constructor(
     private readonly taskStore: TaskStoreClient,
@@ -385,11 +436,20 @@ export class TaskStoreProvider implements MetricsProvider {
     private readonly cacheTtlMs = 60_000,
     private readonly account?: string,
     sharedCache?: CoalescingCache,
+    private readonly repoFilter?: readonly string[],
   ) {
     this.cache =
       sharedCache ?? new CoalescingCache(this.clock, this.cacheTtlMs);
     this.accountScope = accountScope(account);
+    this.repoScope = effectiveRepoScope(repo, repoFilter);
   }
+
+  /**
+   * The repos every read of this provider is narrowed to: the constructor's
+   * `repo` (public mode), the request's repo filter, or both (the filter then
+   * only narrows the constructor's repo). Undefined means every repo.
+   */
+  private readonly repoScope: RepoScope | undefined;
 
   private readonly views = new Map<string, TaskStoreProvider>();
 
@@ -400,21 +460,44 @@ export class TaskStoreProvider implements MetricsProvider {
    * this provider's own scope; `null` means all accounts.
    */
   private forAccount(account: string | null | undefined): TaskStoreProvider {
-    if (account === undefined || (account ?? undefined) === this.account) {
-      return this;
-    }
-    const key = account ?? "";
-    let view = this.views.get(key);
-    if (!view) {
-      view = new TaskStoreProvider(
+    return this.forView(account, undefined);
+  }
+
+  /**
+   * forAccount() plus a request's repo filter. `repos` undefined keeps this
+   * provider's own repo scope; a list narrows every read of the view to those
+   * repos (and, on a repo-scoped provider, to that repo only).
+   */
+  private forView(
+    account: string | null | undefined,
+    repos: readonly string[] | undefined,
+  ): TaskStoreProvider {
+    const sameAccount =
+      account === undefined || (account ?? undefined) === this.account;
+    const sameRepos = repos === undefined || repos === this.repoFilter;
+    if (sameAccount && sameRepos) return this;
+    const nextAccount = account === undefined ? this.account : account;
+    const nextRepos = repos ?? this.repoFilter;
+    const build = () =>
+      new TaskStoreProvider(
         this.taskStore,
         this.admin,
         this.clock,
         this.repo,
         this.cacheTtlMs,
-        account ?? undefined,
+        nextAccount ?? undefined,
         this.cache,
+        nextRepos,
       );
+    // A repo-filtered view is built per request and never memoised: the repo
+    // list is caller-supplied (also on the unauthenticated public routes), so
+    // keying a long-lived map on it would grow without bound. The view is
+    // cheap, and its reads still share this provider's bounded cache.
+    if (nextRepos !== undefined) return build();
+    const key = nextAccount ?? "";
+    let view = this.views.get(key);
+    if (!view) {
+      view = build();
       this.views.set(key, view);
     }
     return view;
@@ -426,8 +509,10 @@ export class TaskStoreProvider implements MetricsProvider {
   }
 
   async query(q: MetricQuery): Promise<MetricTable> {
-    const view = this.forAccount(q.account);
-    if (view !== this) return view.query({ ...q, account: undefined });
+    const view = this.forView(q.account, q.repos);
+    if (view !== this) {
+      return view.query({ ...q, account: undefined, repos: undefined });
+    }
     // Coverage: latest per repo is range-independent; the trend uses `range`.
     if (q.kind === "coverage") {
       return this.coverage(resolveQueryRange(q.range ?? "today", this.clock));
@@ -454,7 +539,7 @@ export class TaskStoreProvider implements MetricsProvider {
    * from task status and linked-PR state only. Reads go through the metrics
    * service's own account-wide token (agent tokens would see only
    * assignee=agent OR repo IN agent repos), never the repo-scoped public
-   * provider — so `this.repo` is deliberately not applied.
+   * provider — so `this.repoScope` is deliberately not applied.
    */
   async readiness(
     account?: string | null,
@@ -657,6 +742,8 @@ export class TaskStoreProvider implements MetricsProvider {
           f.confidence ?? null,
           f.criteriaCoverage ?? null,
           await passVersionOf(f.prRecordId, f.passKey),
+          f.threadId ?? null,
+          f.outcome ?? null,
         ];
       }
     }
@@ -929,28 +1016,35 @@ export class TaskStoreProvider implements MetricsProvider {
   async perfectPr(
     range: QueryDateRange,
     account?: string | null,
+    repos?: readonly string[],
+    groupBy: "day" | "week" = "week",
   ): Promise<PerfectPrMetrics> {
-    const view = this.forAccount(account);
-    if (view !== this) return view.perfectPr(range);
+    const view = this.forView(account, repos);
+    if (view !== this)
+      return view.perfectPr(range, undefined, undefined, groupBy);
     const win = resolveQueryRange(range, this.clock);
     const prs = await this.cache.get(
       readKey({
         kind: "qualityPrs",
         ...win,
-        scope: this.repo ?? null,
+        scope: repoKey(this.repoScope),
         account: this.account,
       }),
       () =>
         this.taskStore.listQualityPrs({
           ...win,
-          repo: this.repo,
+          repo: this.repoScope,
           accountId: this.account,
         }),
     );
     return {
       from: win.from,
       to: win.to,
-      ...aggregatePerfectPrs(prs, { ...win, weekOf: weekBucket }),
+      ...aggregatePerfectPrs(prs, {
+        ...win,
+        weekOf: groupBy === "day" ? dayBucket : weekBucket,
+        groupBy,
+      }),
       meta: { generatedAt: this.clock.now().toISOString() },
     };
   }
@@ -963,6 +1057,24 @@ export class TaskStoreProvider implements MetricsProvider {
    */
   private async editedAfterPlanningCount(
     win: { from: string; to: string },
+    repo: RepoScope | undefined,
+    planDocumentId?: string,
+  ): Promise<number | null> {
+    // The store's summary takes one repo, so several repos are counted one
+    // request each and summed; any unavailable one leaves the number null.
+    const repos =
+      typeof repo === "string" || repo === undefined ? [repo] : repo;
+    const counts = await Promise.all(
+      repos.map((r) =>
+        this.editedAfterPlanningCountOne(win, r, planDocumentId),
+      ),
+    );
+    if (counts.some((n) => n === null)) return null;
+    return counts.reduce<number>((a, n) => a + (n ?? 0), 0);
+  }
+
+  private async editedAfterPlanningCountOne(
+    win: { from: string; to: string },
     repo: string | undefined,
     planDocumentId?: string,
   ): Promise<number | null> {
@@ -972,7 +1084,7 @@ export class TaskStoreProvider implements MetricsProvider {
           kind: "editedAfterPlanning",
           from: win.from,
           to: win.to,
-          scope: repo ?? null,
+          scope: repoKey(repo),
           account: this.account,
           planDocumentId,
         }),
@@ -1002,12 +1114,13 @@ export class TaskStoreProvider implements MetricsProvider {
   async stages(
     range: QueryDateRange,
     account?: string | null,
+    repos?: readonly string[],
   ): Promise<StageMetrics> {
-    const view = this.forAccount(account);
+    const view = this.forView(account, repos);
     if (view !== this) return view.stages(range);
     const win = resolveQueryRange(range, this.clock);
     const accountId = this.account;
-    const repo = this.repo;
+    const repo = this.repoScope;
     const until = new Date(new Date(win.to).getTime() + 1).toISOString();
     const [
       plannedTasks,
@@ -1022,7 +1135,7 @@ export class TaskStoreProvider implements MetricsProvider {
         readKey({
           kind: "stageTasks",
           ...win,
-          scope: repo ?? null,
+          scope: repoKey(repo),
           account: accountId,
         }),
         () => this.taskStore.listStageTasks({ ...win, repo, accountId }),
@@ -1031,7 +1144,7 @@ export class TaskStoreProvider implements MetricsProvider {
         readKey({
           kind: "stagePrs",
           ...win,
-          scope: repo ?? null,
+          scope: repoKey(repo),
           account: accountId,
         }),
         () => this.taskStore.listStagePrs({ ...win, repo, accountId }),
@@ -1082,7 +1195,9 @@ export class TaskStoreProvider implements MetricsProvider {
             }),
       this.editedAfterPlanningCount(win, repo),
     ]);
-    const specs = repo ? allSpecs.filter((s) => s.repo === repo) : allSpecs;
+    const specs = repo
+      ? allSpecs.filter((s) => matchesRepo(s.repo, repo))
+      : allSpecs;
     return {
       from: win.from,
       to: win.to,
@@ -1110,8 +1225,9 @@ export class TaskStoreProvider implements MetricsProvider {
   async reviewPassSummary(
     range: QueryDateRange,
     account?: string | null,
+    repos?: readonly string[],
   ): Promise<ReviewPassSummaryRecord> {
-    const view = this.forAccount(account);
+    const view = this.forView(account, repos);
     if (view !== this) return view.reviewPassSummary(range);
     const win = resolveQueryRange(range, this.clock);
     const until = new Date(new Date(win.to).getTime() + 1).toISOString();
@@ -1120,16 +1236,24 @@ export class TaskStoreProvider implements MetricsProvider {
         kind: "reviewPassSummary",
         since: win.from,
         until,
-        scope: this.repo ?? null,
+        scope: repoKey(this.repoScope),
         account: this.account,
       }),
-      () =>
-        this.taskStore.getReviewPassSummary({
-          repo: this.repo,
-          since: win.from,
-          until,
-          ...this.scope(),
-        }),
+      async () => {
+        const scope = this.repoScope;
+        const query = { since: win.from, until, ...this.scope() };
+        if (typeof scope === "string" || scope === undefined) {
+          return this.taskStore.getReviewPassSummary({ repo: scope, ...query });
+        }
+        // The store's summary takes one repo: one request per repo, merged by
+        // summing each reviewer type's counts.
+        const parts = await Promise.all(
+          scope.map((repo) =>
+            this.taskStore.getReviewPassSummary({ repo, ...query }),
+          ),
+        );
+        return mergeReviewPassSummaries(parts);
+      },
     );
   }
 
@@ -1141,15 +1265,16 @@ export class TaskStoreProvider implements MetricsProvider {
   async siblingUsefulness(
     range: QueryDateRange,
     account?: string | null,
+    repos?: readonly string[],
   ): Promise<SiblingUsefulnessMetrics> {
-    const view = this.forAccount(account);
+    const view = this.forView(account, repos);
     if (view !== this) return view.siblingUsefulness(range);
     const win = resolveQueryRange(range, this.clock);
     // The resolved window ends at the last millisecond of the end day; the
     // store's upper bound is exclusive, so it is sent one millisecond on.
     const until = new Date(new Date(win.to).getTime() + 1).toISOString();
     const query = {
-      repo: this.repo,
+      repo: this.repoScope,
       from: win.from,
       to: until,
       ...this.scope(),
@@ -1157,7 +1282,7 @@ export class TaskStoreProvider implements MetricsProvider {
     const key = {
       from: win.from,
       to: until,
-      scope: this.repo ?? null,
+      scope: repoKey(this.repoScope),
       account: this.account,
     };
     const [rows, findings] = await Promise.all([
@@ -1200,6 +1325,33 @@ export class TaskStoreProvider implements MetricsProvider {
   }
 
   /**
+   * Runs, cost, tokens and duration by command, agent and day: the admin
+   * service's run summary for `range` and the account in scope, passed
+   * through. Failures propagate (and are never cached).
+   */
+  async runsSummary(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<RunsSummary> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.runsSummary(range);
+    const runsSummary = this.admin.runsSummary?.bind(this.admin);
+    if (!runsSummary) {
+      throw new AdminMetricsClientError(501, "run summary not available");
+    }
+    const win = resolveQueryRange(range, this.clock);
+    return this.cache.get(
+      readKey({
+        kind: "runsSummary",
+        from: win.from,
+        to: win.to,
+        scope: this.accountScope,
+      }),
+      () => runsSummary({ ...win, ...this.scope() }),
+    );
+  }
+
+  /**
    * Back to the plan (metrics-quality-tab-5.10): tasks in range grouped by
    * planned complexity and model, and plans with ten or more tasks. Tasks are
    * read with the plan route's own field list, PRs with only their verdict
@@ -1209,8 +1361,9 @@ export class TaskStoreProvider implements MetricsProvider {
   async backToThePlan(
     range: QueryDateRange,
     account?: string | null,
+    repos?: readonly string[],
   ): Promise<BackToThePlan> {
-    const view = this.forAccount(account);
+    const view = this.forView(account, repos);
     if (view !== this) return view.backToThePlan(range);
     const win = resolveQueryRange(range, this.clock);
     const [tasks, prs, documents] = await Promise.all([
@@ -1219,13 +1372,13 @@ export class TaskStoreProvider implements MetricsProvider {
           kind: "planTasks",
           from: win.from,
           to: win.to,
-          scope: this.repo ?? null,
+          scope: repoKey(this.repoScope),
           account: this.account,
         }),
         () =>
           this.taskStore.listPlanTasks({
             ...win,
-            repo: this.repo,
+            repo: this.repoScope,
             ...this.scope(),
           }),
       ),
@@ -1245,8 +1398,12 @@ export class TaskStoreProvider implements MetricsProvider {
     const plans = listPlans(tasks, documents, index);
     const shares = await Promise.all(
       plans.map((p) =>
-        this.editedAfterPlanningCount(win, this.repo, p.planDocumentId).then(
-          (edited) => (edited === null ? null : { edited, tasks: p.tasks }),
+        this.editedAfterPlanningCount(
+          win,
+          this.repoScope,
+          p.planDocumentId,
+        ).then((edited) =>
+          edited === null ? null : { edited, tasks: p.tasks },
         ),
       ),
     );
@@ -1435,7 +1592,7 @@ export class TaskStoreProvider implements MetricsProvider {
     return {
       resource,
       window: { from: win.from, to: win.to },
-      repo: this.repo ?? null,
+      repo: this.repoScope ?? null,
       account: this.account ?? null,
       filter,
     };
@@ -1636,7 +1793,7 @@ export class TaskStoreProvider implements MetricsProvider {
       }
     };
 
-    const fleetWide = this.repo === undefined;
+    const fleetWide = this.repoScope === undefined;
     const [crons, waiting, coverage] = await Promise.all([
       fleetWide
         ? optional("system crons", () => this.systemCronsFor(win))
@@ -1653,12 +1810,12 @@ export class TaskStoreProvider implements MetricsProvider {
         this.cache.get(
           readKey({
             kind: "coverageLatest",
-            scope: this.repo ?? null,
+            scope: repoKey(this.repoScope),
             account: this.account,
           }),
           () =>
             this.taskStore.listLatestCoverage({
-              repo: this.repo,
+              repo: this.repoScope,
               ...this.scope(),
             }),
         ),
@@ -1711,7 +1868,7 @@ export class TaskStoreProvider implements MetricsProvider {
     console.warn("[metrics] summary: completed tasks in window but zero PRs", {
       event: "summary_zero_prs_with_tasks",
       window: { from: win.from, to: win.to },
-      repo: this.repo ?? null,
+      repo: this.repoScope ?? null,
       tasks: tasksCompleted,
       tasksTotal,
       prsPreWindow,
@@ -1932,13 +2089,13 @@ export class TaskStoreProvider implements MetricsProvider {
   }): Promise<MetricTable> {
     const nowMs = this.clock.now().getTime();
     const toMs = new Date(win.to).getTime();
-    const scope = this.repo ?? null;
+    const scope = repoKey(this.repoScope);
     const [latest, rawHistory] = await Promise.all([
       this.cache.get(
         readKey({ kind: "coverageLatest", scope, account: this.account }),
         () =>
           this.taskStore.listLatestCoverage({
-            repo: this.repo,
+            repo: this.repoScope,
             ...this.scope(),
           }),
       ),
@@ -1951,7 +2108,7 @@ export class TaskStoreProvider implements MetricsProvider {
         }),
         () =>
           this.taskStore.listCoverageHistory({
-            repo: this.repo,
+            repo: this.repoScope,
             since: win.from,
             ...this.scope(),
           }),

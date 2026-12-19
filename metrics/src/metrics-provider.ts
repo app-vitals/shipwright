@@ -8,7 +8,10 @@
  * No HogQL string ever crosses the handler↔provider boundary.
  */
 
-import type { AdherenceSummary } from "./lib/admin-metrics-client.ts";
+import type {
+  AdherenceSummary,
+  RunsSummary,
+} from "./lib/admin-metrics-client.ts";
 import type { CsvCell } from "./lib/csv.ts";
 import type { PerfectPrResult } from "./lib/perfect-pr.ts";
 import type { SiblingUsefulnessResult } from "./lib/sibling-usefulness.ts";
@@ -66,6 +69,12 @@ export type MetricQuery = MetricQueryKind & {
    * omitted to keep the provider's own scope (public surface).
    */
   account?: string | null;
+  /**
+   * Repos the read is narrowed to (the repeatable `repo` filter). Omitted
+   * means every repo the provider serves; on a repo-scoped provider it can
+   * only narrow that scope.
+   */
+  repos?: readonly string[];
 };
 
 type MetricQueryKind =
@@ -255,6 +264,8 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "confidence",
     "criteria_coverage",
     "plugin_version",
+    "thread_id",
+    "outcome",
   ],
   "quality/plan": [
     "id",
@@ -324,6 +335,8 @@ export interface MetricsProvider {
   perfectPr?(
     range: QueryDateRange,
     account?: string | null,
+    repos?: readonly string[],
+    groupBy?: "day" | "week",
   ): Promise<PerfectPrMetrics>;
   /**
    * Stage-by-stage numbers (Quality tab) from the existing task-store lists.
@@ -333,6 +346,7 @@ export interface MetricsProvider {
   stages?(
     range: QueryDateRange,
     account?: string | null,
+    repos?: readonly string[],
   ): Promise<StageMetrics>;
   /**
    * Back-to-the-plan figures over `range` (metrics-quality-tab-5.10).
@@ -341,6 +355,7 @@ export interface MetricsProvider {
   backToThePlan?(
     range: QueryDateRange,
     account?: string | null,
+    repos?: readonly string[],
   ): Promise<BackToThePlan>;
   /**
    * Rows behind one export group over `range`, read fresh (never from the read
@@ -377,6 +392,7 @@ export interface MetricsProvider {
   reviewPassSummary?(
     range: QueryDateRange,
     account?: string | null,
+    repos?: readonly string[],
   ): Promise<ReviewPassSummaryRecord>;
   /**
    * Sibling usefulness per repo over `range`: reviews with siblings offered or
@@ -388,6 +404,7 @@ export interface MetricsProvider {
   siblingUsefulness?(
     range: QueryDateRange,
     account?: string | null,
+    repos?: readonly string[],
   ): Promise<SiblingUsefulnessMetrics>;
   /**
    * Adherence summary (metrics-quality-tab 5.8), the admin service's
@@ -400,4 +417,16 @@ export interface MetricsProvider {
     range: QueryDateRange,
     account?: string | null,
   ): Promise<AdherenceSummary>;
+  /**
+   * Runs, cost, tokens and duration by command, agent and day, the admin
+   * service's GET /agents/all/cron-runs/summary passed through over `range`
+   * for the account in scope. Cron runs carry no repo, so there is no repo
+   * argument. Throws AdminMetricsClientError when the admin call fails.
+   * Optional: the /metrics/runs/summary route answers 501 when a provider
+   * lacks it.
+   */
+  runsSummary?(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<RunsSummary>;
 }

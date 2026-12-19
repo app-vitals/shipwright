@@ -27,7 +27,7 @@ describe("codingAdminOpenApi", () => {
         }
       }
     }
-    expect(operations).toBe(8);
+    expect(operations).toBe(10);
     expect(issues).toEqual([]);
   });
 
