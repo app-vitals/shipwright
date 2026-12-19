@@ -80,7 +80,11 @@ export function repoFilterOf(
 
 /** `meta.filters` for a request that carried a repo filter. */
 export const AppliedFiltersSchema = z
-  .object({ repo: z.array(z.string()) })
+  .object({
+    repo: z.array(z.string()).optional(),
+    command: z.string().optional(),
+    agent: z.string().optional(),
+  })
   .optional()
   .openapi({
     description:
@@ -114,6 +118,76 @@ export const TrendsQuerySchema = RepoDateRangeQuerySchema.extend({
   groupBy: z.enum(["day", "week", "hour"]).optional().openapi({
     description: "Time-series grouping granularity",
     example: "day",
+  }),
+});
+
+// ─── Adherence read query schemas ────────────────────────────────────────────
+
+const AdherenceCommandSchema = z.enum(["dev-task", "review", "patch"]);
+
+/** Filters the adherence reads share: one repo, one command, one agent. */
+const AdherenceFilterQuerySchema = z.object({
+  repo: RepoFilterQuerySchema.shape.repo.openapi({
+    description:
+      "Only runs of this repo (org/repo). The admin read takes one repo, so naming several is a 400. Echoed in meta.filters.repo.",
+    example: "app-vitals/shipwright",
+  }),
+  command: AdherenceCommandSchema.optional().openapi({
+    description:
+      "One command only (dev-task, review or patch). Echoed in meta.filters.command.",
+  }),
+  agent: z.string().min(1).optional().openapi({
+    description: "Only runs of this agent id. Echoed in meta.filters.agent.",
+    example: "agent_123",
+  }),
+});
+
+/** Adherence trend: range, filters and the bucket width. */
+export const AdherenceTrendQuerySchema = DateRangeQuerySchema.extend(
+  AdherenceFilterQuerySchema.shape,
+).extend({
+  groupBy: z.enum(["day", "week"]).optional().openapi({
+    description:
+      "Bucket width by run start: week (default, Monday-anchored UTC) or day.",
+    example: "week",
+  }),
+});
+
+/** Adherence period comparison: range, filters, `compare` and a run floor. */
+export const AdherenceCompareQuerySchema = DateRangeQuerySchema.extend(
+  AdherenceFilterQuerySchema.shape,
+)
+  .extend(CompareQuerySchema.shape)
+  .extend({
+    minRuns: z.coerce.number().int().min(1).optional().openapi({
+      description:
+        "Runs each period needs before steps and splits are returned (admin default 20); below it the response is enoughData: false with counts only.",
+      example: 20,
+    }),
+  });
+
+/** Skipped-step rows: range, filters and paging. */
+export const AdherenceSkippedQuerySchema = DateRangeQuerySchema.extend(
+  AdherenceFilterQuerySchema.shape,
+).extend({
+  limit: z.coerce.number().int().min(1).max(1000).optional().openapi({
+    description: "Page size (default 100, max 1000).",
+    example: 100,
+  }),
+  offset: z.coerce.number().int().min(0).optional().openapi({
+    description: "Rows to skip (default 0).",
+    example: 0,
+  }),
+});
+
+/** Every run on one task or PR. The range is optional here (absent = all time). */
+export const AdherenceRunsQuerySchema = DateRangeQuerySchema.extend({
+  itemId: z.string().min(1).openapi({
+    description: "Task id or PR record id.",
+    example: "T-1.2",
+  }),
+  command: AdherenceCommandSchema.optional().openapi({
+    description: "One command only. Omitted = dev-task, review and patch.",
   }),
 });
 
@@ -610,6 +684,129 @@ export const AdherenceResultSchema = z
     truncated: z.literal(true).optional(),
   })
   .openapi("AdherenceResult");
+
+// ─── Adherence trend / compare / skipped / runs (admin payloads, passed through)
+
+const AdherenceTrendBucketSchema = z.object({
+  bucketStart: z.string().openapi({ example: "2026-01-05" }),
+  runs: z.number().int(),
+  adherentRuns: z.number().int(),
+  notJudgedRuns: z.number().int(),
+  rate: z.number().nullable(),
+  steps: z.array(AdherenceStepSchema),
+});
+
+export const AdherenceTrendResultSchema = z
+  .object({
+    from: z.string().nullable(),
+    to: z.string().nullable(),
+    accountId: z.string().nullable(),
+    bucket: z.enum(["day", "week"]),
+    repo: z.string().nullable(),
+    agent: z.string().nullable(),
+    commands: z.array(
+      z.object({
+        command: z.string().openapi({ example: "dev-task" }),
+        buckets: z.array(AdherenceTrendBucketSchema),
+        truncated: z.literal(true).optional(),
+      }),
+    ),
+    truncated: z.literal(true).optional(),
+  })
+  .openapi("AdherenceTrendResult");
+
+const AdherenceComparePeriodSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  runs: z.number().int(),
+  adherentRuns: z.number().int(),
+  notJudgedRuns: z.number().int(),
+  rate: z.number().nullable(),
+});
+
+export const AdherenceCompareResultSchema = z
+  .object({
+    command: z.string().openapi({ example: "dev-task" }),
+    accountId: z.string().nullable(),
+    repo: z.string().nullable(),
+    agent: z.string().nullable(),
+    minRuns: z.number().int(),
+    enoughData: z.boolean(),
+    current: AdherenceComparePeriodSchema,
+    baseline: AdherenceComparePeriodSchema,
+    change: z.object({ rate: z.number().nullable(), runs: z.number() }),
+    steps: z
+      .array(
+        z.object({ stepNumber: z.string(), title: z.string() }).passthrough(),
+      )
+      .optional()
+      .openapi({
+        description:
+          "Per required step, skipped count and share per period, ordered by contribution; absent when enoughData is false.",
+      }),
+    splits: z.record(z.string(), z.array(z.unknown())).optional(),
+    truncated: z.literal(true).optional(),
+  })
+  .openapi("AdherenceCompareResult");
+
+export const AdherenceSkippedResultSchema = z
+  .object({
+    from: z.string().nullable(),
+    to: z.string().nullable(),
+    accountId: z.string().nullable(),
+    command: z.string().nullable(),
+    repo: z.string().nullable(),
+    agent: z.string().nullable(),
+    total: z.number().int(),
+    limit: z.number().int(),
+    offset: z.number().int(),
+    nextOffset: z.number().int().nullable(),
+    rows: z.array(
+      z.object({
+        command: z.string(),
+        runId: z.string(),
+        startedAt: z.string().nullable(),
+        repo: z.string().nullable(),
+        prNumber: z.number().int().nullable(),
+        stepNumber: z.string(),
+        title: z.string(),
+        status: z.enum(["skipped", "unmeasured"]),
+        reason: z.string().nullable(),
+        reasonSource: z.string().nullable(),
+      }),
+    ),
+  })
+  .openapi("AdherenceSkippedResult");
+
+export const AdherenceRunsResultSchema = z
+  .object({
+    itemId: z.string(),
+    accountId: z.string().nullable(),
+    command: z.string().nullable(),
+    runs: z.array(
+      z
+        .object({
+          runId: z.string(),
+          command: z.string(),
+          startedAt: z.string().nullable(),
+          pr: z
+            .object({ repo: z.string().nullable(), number: z.number().int() })
+            .nullable(),
+          state: z.enum(["counted", "did nothing", "exempt"]),
+          steps: z.array(
+            z
+              .object({
+                stepNumber: z.string(),
+                title: z.string(),
+                status: z.enum(["ran", "skipped", "unmeasured"]),
+              })
+              .passthrough(),
+          ),
+        })
+        .passthrough(),
+    ),
+  })
+  .openapi("AdherenceRunsResult");
 
 // ─── Run summary schema ──────────────────────────────────────────────────────
 

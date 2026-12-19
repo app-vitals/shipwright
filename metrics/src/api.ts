@@ -71,7 +71,15 @@ import type {
   TrendsGroupBy,
 } from "./metrics-provider.ts";
 import {
+  AdherenceCompareQuerySchema,
+  AdherenceCompareResultSchema,
   AdherenceResultSchema,
+  AdherenceRunsQuerySchema,
+  AdherenceRunsResultSchema,
+  AdherenceSkippedQuerySchema,
+  AdherenceSkippedResultSchema,
+  AdherenceTrendQuerySchema,
+  AdherenceTrendResultSchema,
   BackToThePlanResultSchema,
   ComparableQuerySchema,
   CoverageResultSchema,
@@ -548,6 +556,83 @@ const adherenceRoute = createRoute({
       content: { "application/json": { schema: ErrorSchema } },
     },
   },
+});
+
+const jsonContent = <T extends z.ZodType>(schema: T) => ({
+  "application/json": { schema },
+});
+
+const ADHERENCE_READ_DESCRIPTION =
+  "Passes the admin service's read through. Scoped to the picker's account via `accountId`. Filters (`repo`: one repo, `command`, `agent`) are echoed in `meta.filters`. Answers 502 `{ error: \"adherence not available\" }` when the admin call fails and 504 when the admin service does not answer within the client timeout. Authenticated only; 404 while the Quality tab is off.";
+
+const adherenceReadResponses = (
+  description: string,
+  schema: Parameters<typeof jsonContent>[0],
+) => ({
+  200: { description, content: jsonContent(schema) },
+  400: { description: "Invalid parameters", content: jsonContent(ErrorSchema) },
+  401: { description: "Unauthorized", content: jsonContent(ErrorSchema) },
+  500: { description: "Query error", content: jsonContent(ErrorSchema) },
+  501: {
+    description: "Provider does not support the adherence reads",
+    content: jsonContent(ErrorSchema),
+  },
+  502: {
+    description: "Adherence not available (the admin call failed)",
+    content: jsonContent(ErrorSchema),
+  },
+  504: {
+    description: "The admin service did not answer in time (timeout)",
+    content: jsonContent(ErrorSchema),
+  },
+});
+
+const adherenceTrendRoute = createRoute({
+  method: "get",
+  path: "/metrics/quality/adherence/trend",
+  summary: "Quality tab: skill adherence by day or week",
+  description: `The adherence summary counts per command split into day or week buckets by run start (\`groupBy\`, default week, Monday-anchored UTC): per bucket the judged \`runs\`, \`adherentRuns\`, \`rate\` and per required step the followed, skipped and unmeasured counts. ${ADHERENCE_READ_DESCRIPTION}`,
+  request: { query: AdherenceTrendQuerySchema },
+  responses: adherenceReadResponses(
+    "Adherence trend",
+    AdherenceTrendResultSchema,
+  ),
+});
+
+const adherenceCompareRoute = createRoute({
+  method: "get",
+  path: "/metrics/quality/adherence/compare",
+  summary: "Quality tab: adherence compared with the previous period",
+  description: `One command (default dev-task) over the range and the equal-length period just before it (\`compare=previous\`, the only mode; \`meta.compare\` states both periods): each period's rate and run counts and their change, and, when both have at least \`minRuns\` runs (default 20), per step the skipped share per period ordered by contribution, the reasons behind worsened steps, and splits by repo, agent, command variant and plugin version; otherwise \`enoughData: false\` with the counts only. ${ADHERENCE_READ_DESCRIPTION}`,
+  request: { query: AdherenceCompareQuerySchema },
+  responses: adherenceReadResponses(
+    "Adherence period comparison",
+    AdherenceCompareResultSchema,
+  ),
+});
+
+const adherenceSkippedRoute = createRoute({
+  method: "get",
+  path: "/metrics/quality/adherence/skipped",
+  summary: "Quality tab: skipped required steps as JSON rows",
+  description: `The rows behind the skipped-steps CSV export as JSON: one per skipped required step of a dev-task, review or patch run (plus unmeasured steps that carry a stated reason), with \`command\`, \`runId\`, \`startedAt\`, \`repo\`, \`prNumber\`, \`stepNumber\`, \`title\`, \`status\`, \`reason\` and \`reasonSource\`. Paged with \`limit\` (default 100, max 1000) and \`offset\`; the payload carries \`total\` and \`nextOffset\`. ${ADHERENCE_READ_DESCRIPTION}`,
+  request: { query: AdherenceSkippedQuerySchema },
+  responses: adherenceReadResponses(
+    "Skipped required steps",
+    AdherenceSkippedResultSchema,
+  ),
+});
+
+const adherenceRunsRoute = createRoute({
+  method: "get",
+  path: "/metrics/quality/adherence/runs",
+  summary: "Quality tab: every adherence run on one task or PR",
+  description: `Every dev-task, review and patch run on one task or PR (\`itemId\`, required), oldest first, each with its required steps (ran, skipped or unmeasured, with the stored reason for a skip). The range is optional here: without \`preset\` or \`from\`/\`to\` the whole history of the item is read. ${ADHERENCE_READ_DESCRIPTION}`,
+  request: { query: AdherenceRunsQuerySchema },
+  responses: adherenceReadResponses(
+    "Runs on the item",
+    AdherenceRunsResultSchema,
+  ),
 });
 
 const siblingUsefulnessRoute = createRoute({
@@ -1452,6 +1537,221 @@ function makeAdherenceHandler(
   };
 }
 
+// ─── /metrics/quality/adherence/{trend,compare,skipped,runs} (readonly-mcp-server 6.4)
+
+/** 502 / 504 for a failed admin adherence read, like the summary route. */
+function adherenceReadError(
+  c: { json: (v: unknown, s: number) => Response },
+  what: string,
+  err: unknown,
+): Response {
+  if (err instanceof AdminMetricsTimeoutError) {
+    console.error(`[metrics] adherence ${what} timed out: ${err.message}`);
+    return c.json(
+      {
+        error: `adherence ${what} timed out waiting for the admin service`,
+      },
+      504,
+    );
+  }
+  if (err instanceof AdminMetricsClientError) {
+    console.error(`[metrics] adherence ${what} failed: ${err.message}`);
+    return c.json({ error: "adherence not available" }, 502);
+  }
+  return handleQueryError(c, err);
+}
+
+/**
+ * The admin adherence reads take one repo, one command and one agent. Returns
+ * the admin filters and the `meta.filters` echo, or a 400 message.
+ */
+function adherenceFilters(q: {
+  repo?: string | string[];
+  command?: string;
+  agent?: string;
+}):
+  | {
+      filters: { repo?: string; command?: string; agent?: string };
+      meta: {
+        filters?: { repo?: string[]; command?: string; agent?: string };
+      };
+    }
+  | { error: string } {
+  const repos = repoFilterOf(q.repo);
+  if (repos && repos.length > 1) {
+    return { error: "the adherence reads take one repo at a time" };
+  }
+  const repo = repos?.[0];
+  const filters = {
+    ...(repo ? { repo } : {}),
+    ...(q.command ? { command: q.command } : {}),
+    ...(q.agent ? { agent: q.agent } : {}),
+  };
+  return {
+    filters,
+    meta: Object.keys(filters).length
+      ? {
+          filters: {
+            ...(repo ? { repo: [repo] } : {}),
+            ...(q.command ? { command: q.command } : {}),
+            ...(q.agent ? { agent: q.agent } : {}),
+          },
+        }
+      : {},
+  };
+}
+
+/** Error text for a half-open or invalid custom range, else null. */
+function rangeProblem(from?: string, to?: string): string | null {
+  if ((from && !to) || (!from && to)) {
+    return "custom range requires both from and to";
+  }
+  return from && to ? validateCustomRange(from, to) : null;
+}
+
+function makeAdherenceTrendHandler(
+  provider: MetricsProvider,
+): AppHandler<typeof adherenceTrendRoute> {
+  return async (c) => {
+    const q = c.req.valid("query");
+    const bad = rangeProblem(q.from, q.to);
+    if (bad) return c.json({ error: bad }, 400);
+    const f = adherenceFilters(q);
+    if ("error" in f) return c.json({ error: f.error }, 400);
+    const read = scoped(provider, c).adherenceTrend;
+    if (!read) return c.json({ error: "adherence trend not supported" }, 501);
+
+    const startMs = Date.now();
+    try {
+      const result = await read(resolveDateRange(q.preset, q.from, q.to), {
+        ...f.filters,
+        bucket: q.groupBy,
+      });
+      return c.json(
+        wrapResponse(result, {
+          dateRange: resolveDateRangeForMeta(q.preset, q.from, q.to),
+          generatedAt: new Date().toISOString(),
+          queryTimeMs: Date.now() - startMs,
+          ...accountMeta(c),
+          ...f.meta,
+        }),
+        200,
+      );
+    } catch (err) {
+      return adherenceReadError(c, "trend", err);
+    }
+  };
+}
+
+function makeAdherenceCompareHandler(
+  provider: MetricsProvider,
+): AppHandler<typeof adherenceCompareRoute> {
+  return async (c) => {
+    const q = c.req.valid("query");
+    const bad = rangeProblem(q.from, q.to);
+    if (bad) return c.json({ error: bad }, 400);
+    const f = adherenceFilters(q);
+    if ("error" in f) return c.json({ error: f.error }, 400);
+    const read = scoped(provider, c).adherenceCompare;
+    if (!read) return c.json({ error: "adherence compare not supported" }, 501);
+
+    // The admin default baseline is the same length just before; stating it
+    // here keeps it on the LA-day boundaries meta.compare reports.
+    const dateRangeMeta = resolveDateRangeForMeta(q.preset, q.from, q.to);
+    const cmp = previousComparison(dateRangeMeta);
+    const startMs = Date.now();
+    try {
+      const result = await read(resolveDateRange(q.preset, q.from, q.to), {
+        ...f.filters,
+        baseline: cmp.range,
+        minRuns: q.minRuns,
+      });
+      return c.json(
+        wrapResponse(result, {
+          dateRange: dateRangeMeta,
+          generatedAt: new Date().toISOString(),
+          queryTimeMs: Date.now() - startMs,
+          ...accountMeta(c),
+          compare: cmp.meta,
+          ...f.meta,
+        }),
+        200,
+      );
+    } catch (err) {
+      return adherenceReadError(c, "compare", err);
+    }
+  };
+}
+
+function makeAdherenceSkippedHandler(
+  provider: MetricsProvider,
+): AppHandler<typeof adherenceSkippedRoute> {
+  return async (c) => {
+    const q = c.req.valid("query");
+    const bad = rangeProblem(q.from, q.to);
+    if (bad) return c.json({ error: bad }, 400);
+    const f = adherenceFilters(q);
+    if ("error" in f) return c.json({ error: f.error }, 400);
+    const read = scoped(provider, c).adherenceSkipped;
+    if (!read) return c.json({ error: "adherence skipped not supported" }, 501);
+
+    const startMs = Date.now();
+    try {
+      const result = await read(resolveDateRange(q.preset, q.from, q.to), {
+        ...f.filters,
+        limit: q.limit,
+        offset: q.offset,
+      });
+      return c.json(
+        wrapResponse(result, {
+          dateRange: resolveDateRangeForMeta(q.preset, q.from, q.to),
+          generatedAt: new Date().toISOString(),
+          queryTimeMs: Date.now() - startMs,
+          ...accountMeta(c),
+          ...f.meta,
+        }),
+        200,
+      );
+    } catch (err) {
+      return adherenceReadError(c, "skipped steps", err);
+    }
+  };
+}
+
+function makeAdherenceRunsHandler(
+  provider: MetricsProvider,
+): AppHandler<typeof adherenceRunsRoute> {
+  return async (c) => {
+    const q = c.req.valid("query");
+    const bad = rangeProblem(q.from, q.to);
+    if (bad) return c.json({ error: bad }, 400);
+    const read = scoped(provider, c).adherenceItemRuns;
+    if (!read) return c.json({ error: "adherence runs not supported" }, 501);
+
+    // No range stated = the item's whole history.
+    const ranged = q.preset !== undefined || q.from !== undefined;
+    const startMs = Date.now();
+    try {
+      const result = await read(
+        ranged ? resolveDateRange(q.preset, q.from, q.to) : undefined,
+        { itemId: q.itemId, command: q.command },
+      );
+      return c.json(
+        wrapResponse(result, {
+          dateRange: resolveDateRangeForMeta(q.preset, q.from, q.to),
+          generatedAt: new Date().toISOString(),
+          queryTimeMs: Date.now() - startMs,
+          ...accountMeta(c),
+          ...(q.command ? { filters: { command: q.command } } : {}),
+        }),
+        200,
+      );
+    } catch (err) {
+      return adherenceReadError(c, "runs", err);
+    }
+  };
+}
+
 // ─── /metrics/runs/summary ────────────────────────────────────────────────
 
 function makeRunsSummaryHandler(
@@ -1856,6 +2156,10 @@ function scoped(
     readinessCatalogue,
     reviewPassSummary,
     adherenceSummary,
+    adherenceTrend,
+    adherenceCompare,
+    adherenceSkipped,
+    adherenceItemRuns,
     runsSummary,
     backToThePlan,
   } = provider;
@@ -1886,6 +2190,18 @@ function scoped(
     adherenceSummary:
       adherenceSummary &&
       ((range) => adherenceSummary.call(provider, range, account)),
+    adherenceTrend:
+      adherenceTrend &&
+      ((range, opts) => adherenceTrend.call(provider, range, opts, account)),
+    adherenceCompare:
+      adherenceCompare &&
+      ((range, opts) => adherenceCompare.call(provider, range, opts, account)),
+    adherenceSkipped:
+      adherenceSkipped &&
+      ((range, opts) => adherenceSkipped.call(provider, range, opts, account)),
+    adherenceItemRuns:
+      adherenceItemRuns &&
+      ((range, opts) => adherenceItemRuns.call(provider, range, opts, account)),
     runsSummary:
       runsSummary && ((range) => runsSummary.call(provider, range, account)),
   };
@@ -2058,11 +2374,13 @@ const COMPARE_ROUTES = new Set([
   "/metrics/summary",
   "/metrics/merged-prs",
   "/metrics/quality/perfect-pr",
+  "/metrics/quality/adherence/compare",
 ]);
 const GROUP_BY_ROUTES = new Set([
   "/metrics/trends",
   "/metrics/merged-prs",
   "/metrics/quality/perfect-pr",
+  "/metrics/quality/adherence/trend",
 ]);
 const DATA_ROUTES = new Set([
   "/metrics/summary",
@@ -2078,6 +2396,10 @@ const DATA_ROUTES = new Set([
   "/metrics/quality/stages",
   "/metrics/quality/perfect-pr",
   "/metrics/quality/adherence",
+  "/metrics/quality/adherence/trend",
+  "/metrics/quality/adherence/compare",
+  "/metrics/quality/adherence/skipped",
+  "/metrics/quality/adherence/runs",
   "/metrics/quality/sibling-usefulness",
   "/metrics/quality/reviewers",
 ]);
@@ -2403,6 +2725,30 @@ export function createMetricsApp(
       adherenceRoute,
       metricsPolicy,
       makeAdherenceHandler(provider),
+    );
+    registerWithAuthz(
+      app,
+      adherenceTrendRoute,
+      metricsPolicy,
+      makeAdherenceTrendHandler(provider),
+    );
+    registerWithAuthz(
+      app,
+      adherenceCompareRoute,
+      metricsPolicy,
+      makeAdherenceCompareHandler(provider),
+    );
+    registerWithAuthz(
+      app,
+      adherenceSkippedRoute,
+      metricsPolicy,
+      makeAdherenceSkippedHandler(provider),
+    );
+    registerWithAuthz(
+      app,
+      adherenceRunsRoute,
+      metricsPolicy,
+      makeAdherenceRunsHandler(provider),
     );
     registerWithAuthz(
       app,
