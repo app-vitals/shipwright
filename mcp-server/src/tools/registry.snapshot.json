@@ -1,1 +1,1 @@
-["accounts_list", "review_findings", "whoami"]
+["accounts_list", "review_findings", "session_get", "sessions_list", "whoami"]

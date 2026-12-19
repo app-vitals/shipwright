@@ -337,6 +337,125 @@ describe("HttpAdminMetricsClient adherenceRuns", () => {
   });
 });
 
+describe("HttpAdminMetricsClient adherence trend / compare / skipped / item runs", () => {
+  test("adherenceTrend calls the trend route with filters, bucket, window and account", async () => {
+    const body = { bucket: "day", points: [] };
+    const { fetch, calls } = jsonFetch(body);
+    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
+
+    const got = await client.adherenceTrend({
+      repo: "org/repo",
+      command: "dev-task",
+      agent: "a1",
+      from: "2026-06-01T07:00:00.000Z",
+      to: "2026-06-08T06:59:59.999Z",
+      accountId: "acct-1",
+      bucket: "week",
+    });
+
+    expect(got as unknown).toEqual(body);
+    const url = new URL(calls[0] as string);
+    expect(url.pathname).toBe("/agents/all/cron-runs/adherence-trend");
+    expect(url.searchParams.get("repo")).toBe("org/repo");
+    expect(url.searchParams.get("command")).toBe("dev-task");
+    expect(url.searchParams.get("agent")).toBe("a1");
+    expect(url.searchParams.get("from")).toBe("2026-06-01T07:00:00.000Z");
+    expect(url.searchParams.get("to")).toBe("2026-06-08T06:59:59.999Z");
+    expect(url.searchParams.get("accountId")).toBe("acct-1");
+    expect(url.searchParams.get("bucket")).toBe("week");
+  });
+
+  test("adherenceCompare calls the compare route with the baseline and a stringified minRuns", async () => {
+    const body = { command: "review" };
+    const { fetch, calls } = jsonFetch(body);
+    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
+
+    const got = await client.adherenceCompare({
+      command: "review",
+      from: "2026-06-08T07:00:00.000Z",
+      to: "2026-06-15T06:59:59.999Z",
+      baselineFrom: "2026-06-01T07:00:00.000Z",
+      baselineTo: "2026-06-08T06:59:59.999Z",
+      accountId: "acct-1",
+      minRuns: 5,
+    });
+
+    expect(got as unknown).toEqual(body);
+    const url = new URL(calls[0] as string);
+    expect(url.pathname).toBe("/agents/all/cron-runs/adherence-compare");
+    expect(url.searchParams.get("command")).toBe("review");
+    expect(url.searchParams.get("from")).toBe("2026-06-08T07:00:00.000Z");
+    expect(url.searchParams.get("to")).toBe("2026-06-15T06:59:59.999Z");
+    expect(url.searchParams.get("baselineFrom")).toBe(
+      "2026-06-01T07:00:00.000Z",
+    );
+    expect(url.searchParams.get("baselineTo")).toBe(
+      "2026-06-08T06:59:59.999Z",
+    );
+    expect(url.searchParams.get("minRuns")).toBe("5");
+    expect(url.searchParams.get("accountId")).toBe("acct-1");
+  });
+
+  test("adherenceSkippedSteps calls the skipped route with paging as strings", async () => {
+    const body = { rows: [], total: 0 };
+    const { fetch, calls } = jsonFetch(body);
+    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
+
+    const got = await client.adherenceSkippedSteps({
+      command: "dev-task",
+      accountId: "acct-1",
+      limit: 50,
+      offset: 0,
+    });
+
+    expect(got as unknown).toEqual(body);
+    const url = new URL(calls[0] as string);
+    expect(url.pathname).toBe("/agents/all/cron-runs/adherence-skipped");
+    expect(url.searchParams.get("command")).toBe("dev-task");
+    expect(url.searchParams.get("accountId")).toBe("acct-1");
+    expect(url.searchParams.get("limit")).toBe("50");
+    expect(url.searchParams.get("offset")).toBe("0");
+  });
+
+  test("adherenceItemRuns calls the item-runs route with itemId and omits unset params", async () => {
+    const body = { itemId: "T-1.2", runs: [] };
+    const { fetch, calls } = jsonFetch(body);
+    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
+
+    const got = await client.adherenceItemRuns({
+      itemId: "T-1.2",
+      command: "patch",
+      accountId: "acct-1",
+    });
+
+    expect(got as unknown).toEqual(body);
+    const url = new URL(calls[0] as string);
+    expect(url.pathname).toBe("/agents/all/cron-runs/adherence-runs");
+    expect(url.searchParams.get("itemId")).toBe("T-1.2");
+    expect(url.searchParams.get("command")).toBe("patch");
+    expect(url.searchParams.get("accountId")).toBe("acct-1");
+    expect(url.searchParams.has("from")).toBe(false);
+    expect(url.searchParams.has("to")).toBe(false);
+  });
+
+  test("each read throws a typed error on a non-2xx response", async () => {
+    const { fetch } = failingFetch(403, "forbidden");
+    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
+    await expect(client.adherenceTrend({})).rejects.toBeInstanceOf(
+      AdminMetricsClientError,
+    );
+    await expect(
+      client.adherenceCompare({ from: "a", to: "b" }),
+    ).rejects.toBeInstanceOf(AdminMetricsClientError);
+    await expect(client.adherenceSkippedSteps({})).rejects.toBeInstanceOf(
+      AdminMetricsClientError,
+    );
+    await expect(
+      client.adherenceItemRuns({ itemId: "T-1" }),
+    ).rejects.toBeInstanceOf(AdminMetricsClientError);
+  });
+});
+
 describe("HttpAdminMetricsClient timeouts and dropped connections", () => {
   test("an admin that never answers fails with a timeout error naming the limit", async () => {
     const neverAnswers: FetchLike = (_url, init) =>

@@ -10,10 +10,12 @@
 import { z } from "zod";
 import { accountsListTool, whoamiTool } from "./identity-tools.ts";
 import { reviewFindingsTool } from "./review-findings-tool.ts";
+import { sessionGet, sessionsList } from "./sessions.ts";
 import type { ToolModule } from "./tool-module.ts";
 
 export {
   defineTool,
+  type Identity,
   type ToolContext,
   type ToolModule,
 } from "./tool-module.ts";
@@ -23,6 +25,8 @@ export const registry: readonly ToolModule[] = [
   whoamiTool,
   accountsListTool,
   reviewFindingsTool,
+  sessionsList as ToolModule,
+  sessionGet as ToolModule,
 ];
 
 /** JSON Schema for a tool's input, as the client sees it. */
