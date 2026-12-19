@@ -19,7 +19,7 @@ import {
   resolvePeriod,
 } from "./common-inputs.ts";
 import { ToolInputError } from "./errors.ts";
-import { defineTool } from "./registry.ts";
+import { defineTool } from "./tool-module.ts";
 
 export const QUALITY_OFF_MESSAGE =
   "quality metrics are switched off on this deployment";

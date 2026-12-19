@@ -138,7 +138,7 @@ interface CacheEntry {
 // the cache holds across tool calls; test doubles each get their own.
 const accountCache = new WeakMap<object, CacheEntry>();
 
-async function listAccounts(ctx: ToolContext): Promise<Account[]> {
+export async function listAccounts(ctx: ToolContext): Promise<Account[]> {
   const now = ctx.now().getTime();
   const hit = accountCache.get(ctx.metrics);
   if (hit && now - hit.at >= 0 && now - hit.at < ACCOUNT_CACHE_TTL_MS) {

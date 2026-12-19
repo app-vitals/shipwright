@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { catalog, type MetricEntry } from "../catalog/index.ts";
 import { buildEnvelope } from "../envelope.ts";
-import { defineTool } from "./registry.ts";
+import { defineTool } from "./tool-module.ts";
 
 export function matchesSearch(entry: MetricEntry, search: string): boolean {
   const needle = search.trim().toLowerCase();

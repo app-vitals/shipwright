@@ -1,1 +1,1 @@
-["metric_get", "metrics_catalog"]
+["accounts_list", "metric_get", "metrics_catalog", "whoami"]
