@@ -17,3 +17,27 @@ export const echoTool = defineTool({
     asOf: ctx.now().toISOString(),
   }),
 });
+
+/** Fixture with documented inputs and docs metadata, for the docs generator test. */
+export const richTool = defineTool({
+  name: "tasks_summary",
+  description: "Count tasks by status.",
+  inputSchema: z.object({
+    repo: z.string().describe("org/repo"),
+    window: z.enum(["day", "week"]).default("week"),
+    limit: z.number().optional(),
+  }),
+  readOnlyHint: true,
+  rowFields: ["status", "count"],
+  exampleQuestion: "How many tasks are blocked this week?",
+  handler: async () => [],
+});
+
+/** Fixture with no inputs and no docs metadata. */
+export const noopTool = defineTool({
+  name: "noop",
+  description: "d",
+  inputSchema: z.object({}),
+  readOnlyHint: true,
+  handler: async () => null,
+});

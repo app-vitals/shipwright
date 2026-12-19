@@ -211,6 +211,11 @@ jobs:
           bun run generate:admin-types
           git diff --exit-code -- admin/openapi.json admin/src/coding/openapi.coding.json admin/src/coding/admin-types.ts
 
+      - name: Check MCP tools doc is current
+        run: |
+          bun run generate:mcp-docs
+          git diff --exit-code -- docs/mcp-tools.md
+
       - name: Install Playwright chromium-headless-shell
         uses: ./.github/actions/install-playwright
         with:
