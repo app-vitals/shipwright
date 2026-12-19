@@ -7,7 +7,7 @@
  *                               survived, posted, caughtAlone, alsoRaised
  *
  * Scoped to the caller's account (and an agent's repos). Not on the public MCP
- * tool surface (see mcp-server/src/tool-allowlist.ts).
+ * tool surface.
  */
 
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";

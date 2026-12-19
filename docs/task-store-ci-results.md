@@ -30,7 +30,7 @@ check; a complete PR drops out of it.
 
 ## Reading results
 
-Two reads cover the stored results across PRs. Both are scoped to the caller's account (an agent token also sees only its own repos; an admin token is unrestricted and may narrow with `?accountId=`) and both are kept off the public MCP tool surface (`ci-results_list` and `ci-results_summary` are in `mcp-server/src/tool-allowlist.ts`'s exclusion list).
+Two reads cover the stored results across PRs. Both are scoped to the caller's account (an agent token also sees only its own repos; an admin token is unrestricted and may narrow with `?accountId=`) and both are kept off the public MCP tool surface.
 
 `GET /ci-results` lists results newest first by `createdAt` (when the result was first stored) and returns `{ results, total, limit, nextCursor }`. Filters, all optional: `repo`, `workflowName`, `phase` (`pre_merge` | `post_merge`), `verdict` (`flake` | `real` | `unknown`), and a time window `since` (inclusive) / `until` (exclusive) as ISO timestamps. `limit` defaults to 50 (at most 200); pass `nextCursor` back as `?cursor=` for the next page. A bad `phase`, `verdict`, timestamp or cursor is a `400`.
 

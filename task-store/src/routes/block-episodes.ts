@@ -1,8 +1,7 @@
 /**
  * task-store/src/routes/block-episodes.ts
  * Block-episode reads (pipeline-friction 3.1). Read-only; scoped to the
- * caller's account (and repos for agent tokens). Kept off the MCP surface
- * (mcp-server/src/tool-allowlist.ts).
+ * caller's account (and repos for agent tokens). Kept off the MCP surface.
  *
  * Routes (mounted at /block-episodes):
  *   GET /          ?repo=&reasonCode=&resolver=&state=open|closed&from=&to=&limit=&cursor=
