@@ -12,12 +12,22 @@ import type {
   MetricsReader,
   TaskStoreReader,
 } from "../upstream/upstream-reader.ts";
+import { sessionGet, sessionsList } from "./sessions.ts";
 
-/** What a handler may touch: GET-only readers and a clock. */
+/**
+ * Who is calling: a signed-in user, or the service token's identity. A context
+ * with no identity is treated as the service identity.
+ */
+export type Identity =
+  | { kind: "user"; email: string; admin?: boolean }
+  | { kind: "service" };
+
+/** What a handler may touch: GET-only readers, a clock and the caller. */
 export interface ToolContext {
   taskStore: TaskStoreReader;
   metrics: MetricsReader;
   now: () => Date;
+  identity?: Identity;
 }
 
 export interface ToolModule<S extends z.ZodObject = z.ZodObject> {
@@ -43,7 +53,10 @@ export function defineTool<S extends z.ZodObject>(
 }
 
 /** Registered tools. Tool modules are added here by later tasks. */
-export const registry: readonly ToolModule[] = [];
+export const registry: readonly ToolModule[] = [
+  sessionsList as ToolModule,
+  sessionGet as ToolModule,
+];
 
 /** JSON Schema for a tool's input, as the client sees it. */
 export function inputJsonSchema(tool: ToolModule): Record<string, unknown> {

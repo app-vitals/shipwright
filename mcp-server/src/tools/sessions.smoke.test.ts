@@ -1,0 +1,358 @@
+import { describe, expect, it } from "bun:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createMcpServer } from "../mcp-server.ts";
+import { fakeContext } from "../testing.ts";
+import type { ToolContext } from "./registry.ts";
+import { sessionGet, sessionsList } from "./sessions.ts";
+
+const session = (over: Record<string, unknown>) => ({
+  slug: "s",
+  accountId: "a1",
+  title: "T",
+  state: "active",
+  waitingSince: null,
+  lastActivityAt: "2026-01-01T00:00:00.000Z",
+  counts: { total: 2, open: 1, closed: 1 },
+  repos: ["org/r"],
+  waitingTasks: [],
+  documents: [],
+  ...over,
+});
+
+const SESSIONS = [
+  session({ slug: "alpha", accountId: "a1" }),
+  session({ slug: "beta", accountId: "a2", state: "waiting" }),
+  session({ slug: "shared", accountId: "a1" }),
+  session({ slug: "shared", accountId: "a2" }),
+];
+
+interface Opts {
+  ownerLookup?: "ok" | "unavailable";
+  identity?: ToolContext["identity"];
+}
+
+async function setup(opts: Opts = {}) {
+  const requests: URL[] = [];
+  const fetchImpl = (async (input: string) => {
+    const url = new URL(input);
+    requests.push(url);
+    const json = (b: unknown, status = 200) =>
+      new Response(JSON.stringify(b), { status });
+    if (url.hostname === "metrics.test") {
+      return json({
+        accounts: [
+          { id: "a1", name: "Acme" },
+          { id: "a2", name: "Beta Co" },
+        ],
+      });
+    }
+    const p = url.pathname;
+    if (p === "/sessions") {
+      const acct = url.searchParams.get("accountId");
+      const state = url.searchParams.get("state");
+      let rows = SESSIONS.filter((s) => !acct || s.accountId === acct);
+      const q = url.searchParams.get("q");
+      if (q) rows = rows.filter((s) => s.slug.includes(q));
+      if (state && state !== "all")
+        rows = rows.filter((s) => s.state === state);
+      const body: Record<string, unknown> = {
+        sessions: rows,
+        total: rows.length,
+        limit: 25,
+        nextCursor: null,
+      };
+      if (url.searchParams.has("owner") && opts.ownerLookup) {
+        body.ownerLookup = opts.ownerLookup;
+      }
+      return json(body);
+    }
+    if (p.startsWith("/sessions/")) {
+      const slug = p.split("/")[2];
+      const acct = url.searchParams.get("accountId");
+      const matches = SESSIONS.filter((s) => s.slug === slug);
+      if (matches.length === 0) return json({ error: "nf" }, 404);
+      if (!acct && matches.length > 1) {
+        return json({ error: "several", accountIds: ["a1", "a2"] }, 422);
+      }
+      const hit = matches.find((s) => !acct || s.accountId === acct);
+      if (!hit) return json({ error: "nf" }, 404);
+      return json({
+        ...hit,
+        waitingTasks: [
+          { id: "t-blk", kind: "blocked", title: "Blocked one" },
+          { id: "t-hitl", kind: "hitl", title: "Human one" },
+        ],
+        documents: [
+          {
+            kind: "spec",
+            number: 1,
+            path: "p/SPEC-0001.md",
+            repo: "org/r",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            prState: "merged",
+          },
+        ],
+      });
+    }
+    if (p === "/tasks") {
+      return json({
+        tasks: [
+          {
+            id: "t-blk",
+            title: "Blocked one",
+            status: "blocked",
+            assignee: null,
+            hitl: false,
+            blockedReason: "waiting on API",
+            blockedReasonCode: "needs_decision",
+            blockedAt: "2026-01-02T00:00:00.000Z",
+            blockedBy: ["t-dep"],
+            pr: null,
+            repo: "org/r",
+          },
+          {
+            id: "t-hitl",
+            title: "Human one",
+            status: "pending",
+            assignee: "me@x.io",
+            hitl: true,
+            blockedReason: "rotate key",
+            blockedReasonCode: "hitl",
+            blockedAt: "2026-01-03T00:00:00.000Z",
+            blockedBy: [],
+            pr: null,
+            repo: "org/r",
+          },
+          {
+            id: "t-pr",
+            title: "In review",
+            status: "pr_open",
+            hitl: false,
+            pr: 7,
+            repo: "org/r",
+            blockedBy: [],
+          },
+          {
+            id: "t-done",
+            title: "Done",
+            status: "merged",
+            pr: 6,
+            repo: "org/r",
+            blockedBy: [],
+          },
+        ],
+        total: 4,
+        nextCursor: null,
+      });
+    }
+    if (p === "/prs") {
+      const n = Number(url.searchParams.get("prNumber"));
+      return json({
+        prs: [
+          n === 6
+            ? {
+                repo: "org/r",
+                prNumber: 6,
+                state: "merged",
+                reviewState: "approved",
+                blocked: false,
+                verdictOutcome: "perfect",
+                strictPerfect: true,
+                verdictMissedParts: [],
+              }
+            : {
+                repo: "org/r",
+                prNumber: 7,
+                state: "open",
+                reviewState: "posted",
+                blocked: true,
+                blockedReason: "ci red",
+                blockedReasonCode: "ci",
+                verdictOutcome: null,
+              },
+        ],
+        total: 1,
+        limit: 50,
+        nextCursor: null,
+      });
+    }
+    return json({}, 404);
+  }) as unknown as typeof fetch;
+
+  const base = fakeContext(fetchImpl);
+  const context: ToolContext = {
+    taskStore: base.taskStore,
+    metrics: base.metrics,
+    now: base.now,
+    identity: opts.identity ?? { kind: "user", email: "me@x.io" },
+  };
+  const server = createMcpServer({
+    tools: [sessionsList, sessionGet],
+    context,
+  });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "t", version: "0" });
+  await Promise.all([server.connect(a), client.connect(b)]);
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const r = (await client.callTool({ name, arguments: args })) as {
+      isError?: boolean;
+      content: { text: string }[];
+    };
+    const text = r.content[0].text;
+    return {
+      isError: !!r.isError,
+      text,
+      json: r.isError ? null : JSON.parse(text),
+    };
+  };
+  return { call, requests };
+}
+
+describe("sessions_list", () => {
+  it("returns only the named account's sessions and echoes its id and name", async () => {
+    const { call, requests } = await setup();
+    const r = await call("sessions_list", { account: "acme" });
+    expect(r.isError).toBe(false);
+    expect(r.json.filters.account).toEqual({ id: "a1", name: "Acme" });
+    const slugs = r.json.data.map((s: { slug: string }) => s.slug);
+    expect(slugs).toEqual(["alpha", "shared"]);
+    expect(r.json.data[0].account).toEqual({ id: "a1", name: "Acme" });
+    expect(
+      requests
+        .filter((u) => u.pathname === "/sessions")
+        .every((u) => u.searchParams.get("accountId") === "a1"),
+    ).toBe(true);
+  });
+
+  it("opens with a count per state for the same filters", async () => {
+    const { call } = await setup();
+    const r = await call("sessions_list", { account: "Beta Co" });
+    expect(r.json.counts).toEqual({ waiting: 1, active: 1, closed: 0 });
+  });
+
+  it("owner me sends the signed-in email", async () => {
+    const { call, requests } = await setup({ ownerLookup: "ok" });
+    const r = await call("sessions_list", { owner: "me" });
+    expect(r.isError).toBe(false);
+    const list = requests.find((u) => u.pathname === "/sessions");
+    expect(list?.searchParams.get("owner")).toBe("me@x.io");
+    expect(r.json.filters.owner).toBe("me@x.io");
+    expect(r.json.notes).toEqual([]);
+  });
+
+  it("owner me with the service identity returns the documented error", async () => {
+    const { call, requests } = await setup({ identity: { kind: "service" } });
+    const r = await call("sessions_list", { owner: "me" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("service token");
+    expect(r.text).toContain("email");
+    expect(requests.some((u) => u.pathname === "/sessions")).toBe(false);
+  });
+
+  it("an unavailable owner lookup becomes a note and no owner filter claim", async () => {
+    const { call } = await setup({ ownerLookup: "unavailable" });
+    const r = await call("sessions_list", { owner: "a@x.io" });
+    expect(r.isError).toBe(false);
+    expect(r.json.filters.owner).toBeUndefined();
+    expect(r.json.notes.join(" ")).toContain("not filtered by owner");
+  });
+
+  it("sends state, repo and q upstream", async () => {
+    const { call, requests } = await setup();
+    await call("sessions_list", {
+      state: "waiting",
+      repo: ["org/r"],
+      q: "bet",
+    });
+    const list = requests.find((u) => u.pathname === "/sessions");
+    expect(list?.searchParams.get("state")).toBe("waiting");
+    expect(list?.searchParams.getAll("repo")).toEqual(["org/r"]);
+    expect(list?.searchParams.get("q")).toBe("bet");
+  });
+});
+
+describe("session_get", () => {
+  it("lists blocked and HITL tasks under waiting tasks with reason text and code", async () => {
+    const { call } = await setup();
+    const r = await call("session_get", { slug: "alpha" });
+    expect(r.isError).toBe(false);
+    const d = r.json.data;
+    expect(d.waitingTasks).toEqual([
+      expect.objectContaining({
+        id: "t-blk",
+        kind: "blocked",
+        blockedReason: "waiting on API",
+        blockedReasonCode: "needs_decision",
+      }),
+      expect.objectContaining({
+        id: "t-hitl",
+        kind: "hitl",
+        hitl: true,
+        blockedReason: "rotate key",
+        blockedReasonCode: "hitl",
+      }),
+    ]);
+    expect(d.taskCounts).toEqual({
+      blocked: 1,
+      pending: 1,
+      pr_open: 1,
+      merged: 1,
+    });
+    expect(d.unfinishedTasks.map((t: { id: string }) => t.id)).toEqual([
+      "t-blk",
+      "t-hitl",
+      "t-pr",
+    ]);
+    expect(d.unfinishedTasks[0].blockedBy).toEqual(["t-dep"]);
+    expect(d.documents[0]).toMatchObject({ kind: "spec", number: 1 });
+  });
+
+  it("returns PRs with review state and the Perfect PR verdict when merged", async () => {
+    const { call } = await setup();
+    const r = await call("session_get", { slug: "alpha" });
+    const prs = r.json.data.prs;
+    expect(prs).toEqual([
+      expect.objectContaining({
+        number: 6,
+        state: "merged",
+        reviewState: "approved",
+        perfectPr: "perfect",
+      }),
+      expect.objectContaining({
+        number: 7,
+        state: "open",
+        blocked: true,
+        blockedReason: "ci red",
+        perfectPr: null,
+      }),
+    ]);
+  });
+
+  it("errors listing accounts when the slug is in several and no account is given", async () => {
+    const { call } = await setup();
+    const r = await call("session_get", { slug: "shared" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("Acme");
+    expect(r.text).toContain("Beta Co");
+  });
+
+  it("resolves an account to disambiguate", async () => {
+    const { call, requests } = await setup();
+    const r = await call("session_get", { slug: "shared", account: "Beta Co" });
+    expect(r.isError).toBe(false);
+    expect(r.json.filters.account).toEqual({ id: "a2", name: "Beta Co" });
+    expect(
+      requests
+        .find((u) => u.pathname === "/sessions/shared")
+        ?.searchParams.get("accountId"),
+    ).toBe("a2");
+  });
+
+  it("errors clearly for an unknown slug", async () => {
+    const { call } = await setup();
+    const r = await call("session_get", { slug: "nope" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("nope");
+  });
+});
