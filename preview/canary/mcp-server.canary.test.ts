@@ -72,7 +72,7 @@ afterAll(async () => {
 });
 
 describe("mcp-server canary", () => {
-  it("serves tools/list and, when tasks_list is listed, the task-store data", async () => {
+  it("serves tools/list and the task-store data (stateless server may omit tasks_list)", async () => {
     const { sessionId, body: init } = await initialize();
     const listed = await rpc("tools/list", {}, sessionId);
     expect(listed.res.status).toBe(200);
@@ -82,9 +82,11 @@ describe("mcp-server canary", () => {
     // A server with an empty tool registry is broken whatever the transport.
     expect(tools?.length ?? 0).toBeGreaterThan(0);
 
-    // TODO: remove this fallback once the stateless server registers
-    // tasks_list; then the data check below must always run.
-    if (!tools?.some((tool) => tool.name === "tasks_list")) {
+    // Only the stateless server (no mcp-session-id) may skip the data check;
+    // a session-based server without tasks_list falls through and fails.
+    // TODO(readonly-mcp-server-11.1): remove this fallback once that task
+    // registers tasks_list on the stateless server.
+    if (!sessionId && !tools?.some((tool) => tool.name === "tasks_list")) {
       expect(init.result?.serverInfo?.name).toBe("shipwright");
       return;
     }
