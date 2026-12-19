@@ -12,7 +12,7 @@ const COMPARISON = {
   previous: { from: "2025-12-18", to: "2025-12-24" },
 };
 
-async function setup(status = 200) {
+async function setup(status = 200, now?: Date) {
   const requests: string[] = [];
   const fetchImpl = (async (url: string) => {
     requests.push(url);
@@ -33,7 +33,9 @@ async function setup(status = 200) {
   }) as unknown as typeof fetch;
   const server = createMcpServer({
     tools: [metricsCatalogTool, metricGetTool],
-    context: fakeContext(fetchImpl),
+    context: now
+      ? { ...fakeContext(fetchImpl), now: () => now }
+      : fakeContext(fetchImpl),
   });
   const [a, b] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "t", version: "0" });
@@ -46,6 +48,11 @@ async function setup(status = 200) {
     return { isError: !!r.isError, text: r.content[0].text };
   };
   return { call, requests };
+}
+
+/** The decoded request URL for a route, so ISO instants read plainly. */
+function sent(requests: string[], route: string): string {
+  return decodeURIComponent(requests.find((u) => u.includes(route)) ?? "");
 }
 
 describe("metrics_catalog", () => {
@@ -171,12 +178,12 @@ describe("metric_get", () => {
       period: "7d",
     });
     expect(r.isError).toBe(false);
-    const url =
-      requests.find((u) => u.includes("/review-passes/summary")) ?? "";
+    const url = sent(requests, "/review-passes/summary");
     expect(url).toContain("task-store.test");
-    expect(url).toContain("since=2025-12-25");
-    // `until` is exclusive in the task store: the day after today.
-    expect(url).toContain("until=2026-01-01");
+    // Los Angeles midnights (PST, UTC-8) as instants; `until` is exclusive in
+    // the task store, so it is the midnight after today.
+    expect(url).toContain("since=2025-12-25T08:00:00.000Z");
+    expect(url).toContain("until=2026-01-01T08:00:00.000Z");
     expect(JSON.parse(r.text).filters).toMatchObject({
       from: "2025-12-25",
       to: "2025-12-31",
@@ -187,10 +194,9 @@ describe("metric_get", () => {
     const { call, requests } = await setup();
     const r = await call("metric_get", { metric: "review-pass-summary" });
     expect(r.isError).toBe(false);
-    const url =
-      requests.find((u) => u.includes("/review-passes/summary")) ?? "";
-    expect(url).toContain("since=2025-12-31");
-    expect(url).toContain("until=2026-01-01");
+    const url = sent(requests, "/review-passes/summary");
+    expect(url).toContain("since=2025-12-31T08:00:00.000Z");
+    expect(url).toContain("until=2026-01-01T08:00:00.000Z");
     expect(JSON.parse(r.text).filters).toMatchObject({
       period: "today",
       from: "2025-12-31",
@@ -206,10 +212,9 @@ describe("metric_get", () => {
       to: "2025-12-10",
     });
     expect(r.isError).toBe(false);
-    const url =
-      requests.find((u) => u.includes("/review-passes/summary")) ?? "";
-    expect(url).toContain("since=2025-12-01");
-    expect(url).toContain("until=2025-12-11");
+    const url = sent(requests, "/review-passes/summary");
+    expect(url).toContain("since=2025-12-01T08:00:00.000Z");
+    expect(url).toContain("until=2025-12-11T08:00:00.000Z");
   });
 
   it("maps a preset onto from/to for a from/to-only task-store route", async () => {
@@ -219,10 +224,9 @@ describe("metric_get", () => {
       period: "7d",
     });
     expect(r.isError).toBe(false);
-    const url =
-      requests.find((u) => u.includes("/verification-checks/summary")) ?? "";
-    expect(url).toContain("from=2025-12-25");
-    expect(url).toContain("to=2026-01-01");
+    const url = sent(requests, "/verification-checks/summary");
+    expect(url).toContain("from=2025-12-25T08:00:00.000Z");
+    expect(url).toContain("to=2026-01-01T08:00:00.000Z");
     expect(url).not.toContain("preset=");
   });
 
@@ -234,10 +238,79 @@ describe("metric_get", () => {
       to: "2025-12-10",
     });
     expect(r.isError).toBe(false);
-    const url =
-      requests.find((u) => u.includes("/verification-checks/summary")) ?? "";
-    expect(url).toContain("from=2025-12-01");
-    expect(url).toContain("to=2025-12-11");
+    const url = sent(requests, "/verification-checks/summary");
+    expect(url).toContain("from=2025-12-01T08:00:00.000Z");
+    expect(url).toContain("to=2025-12-11T08:00:00.000Z");
+  });
+
+  it("covers the Pacific evening when the UTC date has already rolled over", async () => {
+    // 21:30 PST on 2025-12-31 is 05:30 UTC on 2026-01-01.
+    const { call, requests } = await setup(
+      200,
+      new Date("2026-01-01T05:30:00Z"),
+    );
+    const r = await call("metric_get", { metric: "review-pass-summary" });
+    expect(r.isError).toBe(false);
+    const url = sent(requests, "/review-passes/summary");
+    // The whole Los Angeles day, not UTC midnight to UTC midnight.
+    expect(url).toContain("since=2025-12-31T08:00:00.000Z");
+    expect(url).toContain("until=2026-01-01T08:00:00.000Z");
+    expect(JSON.parse(r.text).filters).toMatchObject({
+      period: "today",
+      from: "2025-12-31",
+      to: "2025-12-31",
+      timeZone: "America/Los_Angeles",
+    });
+  });
+
+  it("uses the daylight-time offset for summer days", async () => {
+    const { call, requests } = await setup();
+    const r = await call("metric_get", {
+      metric: "verification-checks",
+      from: "2025-07-01",
+      to: "2025-07-31",
+    });
+    expect(r.isError).toBe(false);
+    const url = sent(requests, "/verification-checks/summary");
+    expect(url).toContain("from=2025-07-01T07:00:00.000Z");
+    expect(url).toContain("to=2025-08-01T07:00:00.000Z");
+  });
+
+  it("rejects a custom range on a route with no end bound", async () => {
+    const { call, requests } = await setup();
+    const r = await call("metric_get", {
+      metric: "gate-events",
+      from: "2025-12-01",
+      to: "2025-12-10",
+    });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("does not support the from, to filter");
+    expect(r.text).toContain("Filters it supports: account, repo, period.");
+    expect(requests).toEqual([]);
+    const ok = await call("metric_get", {
+      metric: "gate-events",
+      period: "7d",
+    });
+    expect(ok.isError).toBe(false);
+    const url = sent(requests, "/gate-events");
+    expect(url).toContain("since=2025-12-25T08:00:00.000Z");
+    expect(url).not.toContain("until=");
+  });
+
+  it("requires groupBy for review-findings", async () => {
+    const { call, requests } = await setup();
+    const r = await call("metric_get", { metric: "review-findings" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('"review-findings" requires groupBy');
+    expect(requests).toEqual([]);
+    const ok = await call("metric_get", {
+      metric: "review-findings",
+      groupBy: "severity",
+    });
+    expect(ok.isError).toBe(false);
+    expect(sent(requests, "/review-findings/summary")).toContain(
+      "groupBy=severity",
+    );
   });
 
   it("keeps a custom to inclusive for metrics routes", async () => {

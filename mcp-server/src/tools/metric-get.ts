@@ -15,6 +15,7 @@ import {
   periodInput,
   periodQuery,
   repoInput,
+  reportingMidnightUtc,
   resolveAccount,
   resolvePeriod,
 } from "./common-inputs.ts";
@@ -79,14 +80,27 @@ function unknownMetric(id: string): ToolInputError {
   );
 }
 
+/**
+ * A route with `since` but no end bound (e.g. gate-events) can only take a
+ * preset window, which ends now; a custom `to` could not be honoured.
+ */
+function openEnded(entry: MetricEntry): boolean {
+  const f = new Set(entry.filters);
+  return (
+    f.has("since") && !f.has("until") && !f.has("from") && !f.has("preset")
+  );
+}
+
 /** Names (in tool-input terms) of the common filters this entry supports. */
 function supportedInputs(entry: MetricEntry): string[] {
   const f = new Set(entry.filters);
   const out: string[] = [];
   if (f.has("accountId")) out.push("account");
   if (f.has("repo")) out.push("repo");
-  if (f.has("preset") || f.has("from") || f.has("since"))
-    out.push("period", "from", "to");
+  if (f.has("preset") || f.has("from") || f.has("since")) {
+    out.push("period");
+    if (!openEnded(entry)) out.push("from", "to");
+  }
   if (f.has("compare")) out.push("compare");
   const groups = bucketOptions(entry);
   if (groups.groupBy) out.push("groupBy");
@@ -148,6 +162,10 @@ export const metricGetTool = defineTool({
     if (timeGiven && !timeSupported) {
       for (const k of ["period", "from", "to"] as const)
         if (args[k] !== undefined) bad.push(k);
+    } else if (openEnded(entry)) {
+      // `from` needs `to`, so neither half of a custom range can be applied.
+      for (const k of ["from", "to"] as const)
+        if (args[k] !== undefined) bad.push(k);
     }
     if (args.compare !== undefined && !f.has("compare")) bad.push("compare");
     if (args.groupBy !== undefined && !groups.groupBy) bad.push("groupBy");
@@ -184,23 +202,30 @@ export const metricGetTool = defineTool({
     let period: ReturnType<typeof resolvePeriod> | undefined;
     if (timeSupported) {
       period = resolvePeriod(args, ctx.now());
-      // Task-store routes treat `to`/`until` as exclusive, so send the day
-      // after the inclusive last day; metrics routes take it inclusive.
-      const end =
-        entry.upstream === "task-store" ? nextDay(period.to) : period.to;
+      // Task-store routes read bare dates as UTC midnight and treat
+      // `to`/`until` as exclusive, so send the reporting-zone midnight of the
+      // first day and of the day after the inclusive last day as instants.
+      // Metrics routes take reporting-zone dates, `to` inclusive.
+      const taskStore = entry.upstream === "task-store";
+      const start = taskStore ? reportingMidnightUtc(period.from) : period.from;
+      const end = taskStore
+        ? reportingMidnightUtc(nextDay(period.to))
+        : period.to;
       if (f.has("preset") || f.has("from")) {
         const pq = periodQuery(period);
         if ("preset" in pq && !f.has("preset")) {
-          query.from = period.from;
+          query.from = start;
           query.to = end;
         } else if ("from" in pq && !f.has("from")) {
           throw unsupported(entry, ["from", "to"]);
+        } else if ("from" in pq) {
+          query.from = start;
+          query.to = end;
         } else {
           Object.assign(query, pq);
-          if ("from" in pq) query.to = end;
         }
       } else {
-        query.since = period.from;
+        query.since = start;
         if (f.has("until")) query.until = end;
       }
     }
