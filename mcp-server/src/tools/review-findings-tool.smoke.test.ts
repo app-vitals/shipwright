@@ -1,0 +1,183 @@
+import { describe, expect, it } from "bun:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createMcpServer } from "../mcp-server.ts";
+import { fakeContext } from "../testing.ts";
+import { reviewFindingsTool } from "./review-findings-tool.ts";
+
+const NR = "not recorded";
+
+function finding(over: Record<string, unknown>) {
+  return {
+    id: "f",
+    title: "t",
+    file: "a.ts",
+    line: 1,
+    repo: "o/r",
+    prRecordId: "pr1",
+    reviewers: ["shipwright:code-reviewer"],
+    severity: null,
+    category: null,
+    verification: "verified",
+    posted: true,
+    outcome: "fixed",
+    createdAt: "2026-12-30T00:00:00.000Z",
+    ...over,
+  };
+}
+
+async function setup(fixture: {
+  summary: unknown;
+  allTime: unknown;
+  pages?: { findings: unknown[]; nextCursor: string | null }[];
+}) {
+  const urls: string[] = [];
+  let page = 0;
+  const fetchImpl = (async (url: string) => {
+    urls.push(url);
+    const u = new URL(url);
+    const json = (b: unknown) => new Response(JSON.stringify(b));
+    if (u.pathname === "/review-findings/summary") {
+      return json(
+        u.searchParams.has("from") ? fixture.summary : fixture.allTime,
+      );
+    }
+    if (u.pathname === "/review-findings") {
+      return json(
+        fixture.pages?.[page++] ?? { findings: [], nextCursor: null },
+      );
+    }
+    return json({});
+  }) as unknown as typeof fetch;
+  const ctx = fakeContext(fetchImpl);
+  ctx.now = () => new Date("2026-12-31T20:00:00Z");
+  const server = createMcpServer({ tools: [reviewFindingsTool], context: ctx });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "t", version: "0" });
+  await Promise.all([server.connect(a), client.connect(b)]);
+  return {
+    urls,
+    call: async (args: Record<string, unknown>) => {
+      const r = (await client.callTool({
+        name: "review_findings",
+        arguments: args,
+      })) as { isError?: boolean; content: { text: string }[] };
+      return { isError: !!r.isError, text: r.content[0].text };
+    },
+  };
+}
+
+describe("review_findings", () => {
+  it("names the first severity date when older rows are in range", async () => {
+    const { call, urls } = await setup({
+      summary: {
+        groupBy: ["severity"],
+        bucket: null,
+        groups: [
+          { key: { severity: NR }, count: 4 },
+          { key: { severity: "important" }, count: 2 },
+        ],
+        total: 6,
+      },
+      allTime: {
+        groups: [
+          { key: { severity: NR }, bucket: "2026-12-10", count: 4 },
+          { key: { severity: "important" }, bucket: "2026-12-20", count: 2 },
+        ],
+      },
+    });
+    const r = await call({ from: "2026-12-01", to: "2026-12-30" });
+    const body = JSON.parse(r.text);
+    expect(r.isError).toBe(false);
+    expect(body.data.summary.groups).toHaveLength(2);
+    expect(body.total).toBe(6);
+    expect(body.notes.join(" ")).toContain("2026-12-20");
+    const q = new URL(urls[0]).searchParams;
+    expect(q.get("groupBy")).toBe("severity");
+    expect(q.get("from")).toBe("2026-12-01T08:00:00.000Z");
+    expect(q.get("to")).toBe("2026-12-31T08:00:00.000Z");
+  });
+
+  it("returns only `not recorded` and says so when severity was never recorded", async () => {
+    const { call } = await setup({
+      summary: { groups: [{ key: { severity: NR }, count: 3 }], total: 3 },
+      allTime: {
+        groups: [{ key: { severity: NR }, bucket: "2026-12-29", count: 3 }],
+      },
+    });
+    const body = JSON.parse((await call({ period: "7d" })).text);
+    expect(body.data.summary.groups).toEqual([
+      { key: { severity: NR }, count: 3 },
+    ]);
+    expect(body.notes.join(" ")).toContain("not been recorded");
+  });
+
+  it("adds no note when every row in range has severity", async () => {
+    const { call } = await setup({
+      summary: {
+        groups: [{ key: { severity: "critical" }, count: 1 }],
+        total: 1,
+      },
+      allTime: {
+        groups: [
+          { key: { severity: "critical" }, bucket: "2026-12-29", count: 1 },
+        ],
+      },
+    });
+    const body = JSON.parse((await call({ period: "7d" })).text);
+    expect(body.notes).toEqual([]);
+  });
+
+  it("lists the findings behind one group, paged", async () => {
+    const { call } = await setup({
+      summary: {
+        groups: [{ key: { severity: "important" }, count: 1 }],
+        total: 1,
+      },
+      allTime: { groups: [] },
+      pages: [
+        { findings: [finding({ severity: null })], nextCursor: "c1" },
+        {
+          findings: [
+            finding({
+              title: "Bad compare",
+              severity: "important",
+              category: "security",
+            }),
+          ],
+          nextCursor: "c2",
+        },
+      ],
+    });
+    const body = JSON.parse(
+      (await call({ period: "7d", listGroup: "important", limit: 10 })).text,
+    );
+    expect(body.data.findings).toHaveLength(1);
+    expect(body.data.findings[0]).toMatchObject({
+      title: "Bad compare",
+      file: "a.ts",
+      pr: "pr1",
+      severity: "important",
+      category: "security",
+      outcome: "fixed",
+    });
+    expect(body.nextCursor).toBe("c2");
+  });
+
+  it("lists absent-field findings under `not recorded`", async () => {
+    const { call } = await setup({
+      summary: { groups: [], total: 0 },
+      allTime: { groups: [] },
+      pages: [{ findings: [finding({})], nextCursor: null }],
+    });
+    const body = JSON.parse((await call({ period: "7d", listGroup: NR })).text);
+    expect(body.data.findings[0].severity).toBe(NR);
+    expect(body.data.findings[0].category).toBe(NR);
+  });
+
+  it("rejects multiple repos and a cursor without listGroup", async () => {
+    const { call } = await setup({ summary: {}, allTime: {} });
+    expect((await call({ repo: ["o/a", "o/b"] })).isError).toBe(true);
+    expect((await call({ cursor: "c" })).isError).toBe(true);
+  });
+});

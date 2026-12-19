@@ -16,6 +16,24 @@ List the accounts you may see, with id and name. Use the id or exact name as the
 - **Row fields:** `id`, `name`
 - **Example question:** Which accounts can I look at?
 
+## `review_findings`
+
+Counts of review findings grouped by severity, category, reviewer, verification or repo (default severity), optionally per day or week, for a period. Findings from before severity/category/reviewer were recorded appear as the group `not recorded`, and a note names the first date severity is recorded when such findings fall in the range. Set `listGroup` to a value of the (single) groupBy dimension to also page through the findings in that group (title, file, PR, reviewers, severity, category, outcome). Use for questions like which kinds of problems reviewers find and how many are fixed.
+
+- **Inputs:** 
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+  - `repo` (array, optional): One or more repositories as org/repo.
+  - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
+  - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
+  - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
+  - `groupBy` (string, optional, one of `severity`, `category`, `reviewer`, `verification`, `repo`, default `severity`): Dimension to count by (default severity).
+  - `bucket` (string, optional, one of `day`, `week`): Also split the counts per day or ISO week (UTC).
+  - `listGroup` (string, optional): A group value of `groupBy` (for example `important`, or `not recorded`): also list the findings in it, oldest first.
+  - `limit` (integer, optional, default `25`): Page size (default 25, at most 100).
+  - `cursor` (string, optional): Opaque cursor from a previous result's nextCursor.
+- **Row fields:** `summary.groups[].key`, `summary.groups[].bucket`, `summary.groups[].count`, `summary.total`, `findings[].title`, `findings[].file`, `findings[].pr`, `findings[].reviewers`, `findings[].severity`, `findings[].category`, `findings[].outcome`
+- **Example question:** How many review findings were there by severity this month?
+
 ## `whoami`
 
 Say who you are signed in as (email, admin flag), which accounts can be read, the server version, and which optional data is available. email and isAdmin are null until the server can identify the calling user (see notes); accounts are those the server's service credential can read, or null if they could not be fetched (see notes). optionalData.qualityMetrics is true when the Quality metrics are switched on; optionalData.oneShotEvidence is true when pull requests carry the one-shot-evidence `verdictOutcome` field. A null value means it could not be determined (see notes). Call this first to learn what other tools can answer.

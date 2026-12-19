@@ -9,6 +9,7 @@
 
 import { z } from "zod";
 import { accountsListTool, whoamiTool } from "./identity-tools.ts";
+import { reviewFindingsTool } from "./review-findings-tool.ts";
 import type { ToolModule } from "./tool-module.ts";
 
 export {
@@ -18,7 +19,11 @@ export {
 } from "./tool-module.ts";
 
 /** Registered tools. Tool modules are added here by later tasks. */
-export const registry: readonly ToolModule[] = [whoamiTool, accountsListTool];
+export const registry: readonly ToolModule[] = [
+  whoamiTool,
+  accountsListTool,
+  reviewFindingsTool,
+];
 
 /** JSON Schema for a tool's input, as the client sees it. */
 export function inputJsonSchema(tool: ToolModule): Record<string, unknown> {
