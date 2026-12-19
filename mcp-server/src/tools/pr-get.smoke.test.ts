@@ -140,6 +140,8 @@ interface Opts {
   prsFound?: Obj[];
   /** Omit a sub-route to make it 500. */
   failEvents?: boolean;
+  /** `/review-findings` always has another page and never holds a wanted id. */
+  findingsNeverEnd?: boolean;
 }
 
 async function setup(opts: Opts = {}) {
@@ -181,6 +183,15 @@ async function setup(opts: Opts = {}) {
       });
     }
     if (p === "/review-findings") {
+      if (opts.findingsNeverEnd) {
+        const page = Number(u.searchParams.get("cursor") ?? "0");
+        return json({
+          findings: [{ id: `other-${page}`, outcome: "fixed" }],
+          total: 10_000,
+          limit: 500,
+          nextCursor: String(page + 1),
+        });
+      }
       return json({
         findings: [{ id: "rf-1", outcome: "fixed" }],
         total: 1,
@@ -309,6 +320,23 @@ describe("pr_get", () => {
     expect(env.data.events).toEqual([]);
     expect(env.notes.join(" ")).toContain("events");
     expect(env.data.verdict.outcome).toBe("missed");
+  });
+
+  it("caps the finding-outcome read at 5 pages and notes it", async () => {
+    const { call, requests } = await setup({ findingsNeverEnd: true });
+    const { env, isError } = await call({ pr: "org/x#7" });
+    expect(isError).toBe(false);
+    const findingReads = requests.filter(
+      (u) => u.pathname === "/review-findings",
+    );
+    expect(findingReads).toHaveLength(5);
+    expect(findingReads[0].searchParams.get("cursor")).toBeNull();
+    expect(findingReads[4].searchParams.get("cursor")).toBe("4");
+    expect(env.data.findings).toHaveLength(1);
+    expect(env.data.findings[0].outcome).toBeNull();
+    expect(env.notes).toContain(
+      "Finding outcomes were looked up in a capped read of the repo's findings, so some may be missing.",
+    );
   });
 
   it("reports an unknown PR as an input error", async () => {
