@@ -11,10 +11,14 @@ import { z } from "zod";
 import { accountsListTool, whoamiTool } from "./identity-tools.ts";
 import { metricGetTool } from "./metric-get.ts";
 import { metricsCatalogTool } from "./metrics-catalog.ts";
+import { prsListTool } from "./prs-list.ts";
+import { sessionGet, sessionsList } from "./sessions.ts";
+import { taskGet, tasksList } from "./tasks.ts";
 import type { ToolModule } from "./tool-module.ts";
 
 export {
   defineTool,
+  type Identity,
   type ToolContext,
   type ToolModule,
 } from "./tool-module.ts";
@@ -23,6 +27,11 @@ export {
 export const registry: readonly ToolModule[] = [
   whoamiTool,
   accountsListTool,
+  prsListTool,
+  sessionsList as ToolModule,
+  sessionGet as ToolModule,
+  tasksList as ToolModule,
+  taskGet as ToolModule,
   metricsCatalogTool,
   metricGetTool,
 ];

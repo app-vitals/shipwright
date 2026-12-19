@@ -10,11 +10,20 @@ import type {
   TaskStoreReader,
 } from "../upstream/upstream-reader.ts";
 
-/** What a handler may touch: GET-only readers and a clock. */
+/**
+ * Who is calling: a signed-in user, or the service token's identity. A context
+ * with no identity is treated as the service identity.
+ */
+export type Identity =
+  | { kind: "user"; email: string; admin?: boolean }
+  | { kind: "service" };
+
+/** What a handler may touch: GET-only readers, a clock and the caller. */
 export interface ToolContext {
   taskStore: TaskStoreReader;
   metrics: MetricsReader;
   now: () => Date;
+  identity?: Identity;
 }
 
 export interface ToolModule<S extends z.ZodObject = z.ZodObject> {
