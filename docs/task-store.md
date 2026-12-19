@@ -96,7 +96,7 @@ Scoped-token reads widen additively: besides the existing task-based rule, an ag
 
 Planning lock and scope preflight (PLU-2.4). `POST /sessions/:slug/lock` takes a self-expiring (15 minute) planning lock before a pass reads the plan; `DELETE /sessions/:slug/lock` releases it explicitly (the plan command no longer calls it: the plan POST releases the lock when it carries `holder`). The holder is the optional body `holder`, else the token's agent id (`admin` for admin tokens). Acquiring a held, unexpired lock returns `409` with `error`, `holder`, `acquiredAt` and `expiresAt`; an expired lock can be re-acquired, and the holder re-acquiring extends it. Releasing a live lock as a non-holder returns `403`; releasing a free or expired lock is a no-op. `GET /sessions/preflight/scope?repo=a&repo=b` is a read-only credential check (not a permission model; the plan command no longer calls it, the plan POST's own scope check answers `403`): it returns `{ covered, uncovered }` for the calling token, where admin tokens cover everything and an agent token covers the repos in its resolved scope.
 
-The MCP surface exposes `documents_list` only; `documents_create` and `documents_update` are in the allowlist's exclusion list (see [`docs/mcp-tools.md`](./mcp-tools.md)).
+The MCP surface is read-only and serves tools from the hand-written registry (see [`docs/mcp-tools.md`](./mcp-tools.md)); write routes such as `documents_create` and `documents_update` are not exposed.
 
 ### Task `pr` field
 
