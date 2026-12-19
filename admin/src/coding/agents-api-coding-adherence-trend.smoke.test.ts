@@ -24,7 +24,7 @@ const KEYS = parseAdminApiKeys(
   "root:admin-tok:*,metrics:metrics-tok:platform.read,agent:agent-tok:agent-1",
 );
 
-function makeApp() {
+function makeApp(opts: { scopes?: Record<string, CallerScope> } = {}) {
   const calls: {
     agent?: string;
     command?: AdherenceCommand;
@@ -59,8 +59,9 @@ function makeApp() {
     },
     agentTokenService: { validate: async () => null },
     agentMemberService: { listByEmail: async () => [] },
-    callerScopeResolver: async () =>
-      ({ kind: "scoped", accountId: null, agentIds: [] }) as CallerScope,
+    callerScopeResolver: async (email: string) =>
+      opts.scopes?.[email] ??
+      ({ kind: "scoped", accountId: null, agentIds: [] } as CallerScope),
     sessionSecret: "test-admin-session-secret-32-bytes!",
     adminApiKeys: KEYS,
   } as unknown as CodingAdminApiDeps;
@@ -130,5 +131,53 @@ describe("GET /agents/all/cron-runs/adherence-trend", () => {
       });
       expect([q, res.status]).toEqual([q, 400]);
     }
+  });
+});
+
+describe("adherence-trend account enforcement for a pre-authenticated account caller", () => {
+  /** Mounts the app behind a stand-in for the platform's earlier auth step. */
+  function viaAccountCaller(
+    email: string,
+    scopes: Record<string, CallerScope>,
+  ) {
+    const { app: inner, calls } = makeApp({ scopes });
+    const root = new Hono();
+    root.use("*", async (c, next) => {
+      const set = (c as never as { set: (k: string, v: unknown) => void }).set;
+      set.call(c, "caller", { name: email, scope: "session" });
+      set.call(c, "isAdmin", false);
+      set.call(c, "callerEmail", email);
+      await next();
+    });
+    root.route("/", inner);
+    return { app: root, calls };
+  }
+  const scopes: Record<string, CallerScope> = {
+    "a@example.com": { kind: "scoped", accountId: "acct-a", agentIds: [] },
+    "none@example.com": { kind: "scoped", accountId: null, agentIds: [] },
+  };
+
+  it("refuses a request for an account the caller may not see", async () => {
+    const { app, calls } = viaAccountCaller("a@example.com", scopes);
+    const res = await app.request(`${URL_PATH}?accountId=acct-b`);
+    expect(res.status).toBe(403);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("defaults to, and allows, the caller's own account", async () => {
+    const { app, calls } = viaAccountCaller("a@example.com", scopes);
+    for (const q of ["", "?accountId=acct-a"]) {
+      calls.length = 0;
+      const res = await app.request(`${URL_PATH}${q}`);
+      expect([q, res.status]).toEqual([q, 200]);
+      expect(calls.length).toBeGreaterThan(0);
+      expect(calls.every((c) => c.options?.accountId === "acct-a")).toBe(true);
+    }
+  });
+
+  it("refuses a caller with no account", async () => {
+    const { app, calls } = viaAccountCaller("none@example.com", scopes);
+    expect((await app.request(URL_PATH)).status).toBe(403);
+    expect(calls).toHaveLength(0);
   });
 });
