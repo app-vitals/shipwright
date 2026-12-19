@@ -22,8 +22,13 @@
  *   bun run mcp-server/src/main.ts
  */
 
-import { ConfigError, loadConfig } from "./config.ts";
+import { ConfigError, loadConfig, loadExtraRedirectUris } from "./config.ts";
 import { createApp } from "./index.ts";
+import {
+  deriveSigningKey,
+  OAuthError,
+  SIGNING_KEY_VAR,
+} from "./oauth/index.ts";
 import { runStartCheck } from "./start-check.ts";
 
 const DEFAULT_PORT = 3010;
@@ -55,6 +60,22 @@ try {
 
 const port = Number(process.env.PORT ?? DEFAULT_PORT);
 
-const app = createApp({ token });
+// OAuth client registration is enabled only when the signing key is set; a
+// set-but-invalid key (or extra redirect list) fails startup (exit 78).
+let oauth: Parameters<typeof createApp>[0]["oauth"];
+try {
+  if (process.env[SIGNING_KEY_VAR]) {
+    oauth = {
+      signingKey: deriveSigningKey(process.env),
+      extraRedirectUris: loadExtraRedirectUris(process.env),
+    };
+  }
+} catch (err) {
+  if (!(err instanceof ConfigError || err instanceof OAuthError)) throw err;
+  console.error(`[mcp-server] ${err.message}`);
+  process.exit(78);
+}
+
+const app = createApp({ token, oauth });
 const server = Bun.serve({ port, fetch: app.fetch });
 console.log(`[mcp-server] listening on http://localhost:${server.port}`);

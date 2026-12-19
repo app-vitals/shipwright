@@ -3,11 +3,17 @@ import { createBearerAuthMiddleware } from "./auth.ts";
 import { mountMcpHttpTransport } from "./http-transport.ts";
 import type { CreateMcpServerOptions } from "./mcp-server.ts";
 import { createMcpServer } from "./mcp-server.ts";
+import { createRegistrationHandler } from "./oauth/register.ts";
 import { registry } from "./tools/registry.ts";
 
 export interface CreateAppOptions extends CreateMcpServerOptions {
   /** Inbound bearer token required on every request past /health. */
   token: string;
+  /**
+   * OAuth client registration. When omitted (signing key not configured),
+   * POST /mcp/oauth/register answers 503 instead of registering anything.
+   */
+  oauth?: { signingKey: Buffer; extraRedirectUris?: readonly string[] };
 }
 
 /**
@@ -19,7 +25,7 @@ export interface CreateAppOptions extends CreateMcpServerOptions {
  * it's unset.
  */
 export function createApp(options: CreateAppOptions): Hono {
-  const { token, ...serverOptions } = options;
+  const { token, oauth, ...serverOptions } = options;
   const app = new Hono();
 
   // /health stays unauthenticated (before the auth middleware, registration
@@ -27,6 +33,22 @@ export function createApp(options: CreateAppOptions): Hono {
   app.get("/health", (c) => {
     return c.json({ status: "ok" });
   });
+
+  // RFC 7591 dynamic client registration is public by design (clients have no
+  // credentials yet); it is gated by the redirect allow list, not a bearer.
+  app.post(
+    "/mcp/oauth/register",
+    oauth
+      ? createRegistrationHandler(oauth)
+      : (c) =>
+          c.json(
+            {
+              error: "temporarily_unavailable",
+              error_description: "OAuth is not configured on this server.",
+            },
+            503,
+          ),
+  );
 
   // Everything below this line requires a valid bearer token — this is the
   // ONLY inbound auth gate for the service (TSM-2.6). Without it, exposing
