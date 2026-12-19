@@ -14,6 +14,7 @@ import {
 } from "@app-vitals/agent-lib/route-auth-sweep";
 import { createMetricsApp, createPublicMetricsApp } from "./api.ts";
 import { parseApiKeys } from "./lib/api-auth.ts";
+import { enumerateRoutes } from "./lib/api-utils.ts";
 import { makeAccountsClientMock } from "./lib/test-helpers.ts";
 import type { MetricsProvider } from "./metrics-provider.ts";
 import { EXPORT_GROUPS, QUALITY_EXPORT_GROUPS } from "./metrics-provider.ts";
@@ -145,5 +146,18 @@ describe("metrics route authentication sweep", () => {
       const pub = createPublicMetricsApp(unreachableProvider);
       expect((await pub.request(`/public${path}`)).status).toBe(404);
     }
+  });
+
+  it("identity routes /metrics/accounts and /metrics/me declare a policy, reject unauthenticated requests and are not on the public app", async () => {
+    const app = makeMetricsApp();
+    const declared = enumerateRoutes(app);
+    for (const path of ["/metrics/accounts", "/metrics/me"]) {
+      const route = declared.find((r) => r.method === "GET" && r.path === path);
+      expect(route?.policy).toBeDefined();
+      expect((await app.request(path)).status).toBe(401);
+      const pub = createPublicMetricsApp(unreachableProvider);
+      expect((await pub.request(`/public${path}`)).status).toBe(404);
+    }
+    expect(declared.filter((r) => !r.policy)).toEqual([]);
   });
 });

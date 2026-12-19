@@ -387,6 +387,157 @@
         }
       }
     },
+    "/agents/all/cron-runs/adherence-trend": {
+      "get": {
+        "summary": "Get the summarised adherence report bucketed by day or week",
+        "description": "The adherence-summary counts per command, split into `bucket` (day or week, default week) time buckets by run startedAt (UTC; weeks start Monday; the bucket key is the start date). Per bucket: `runs` judged, `adherentRuns`, `notJudgedRuns`, `rate` (adherentRuns / runs, null when runs is 0) and per required step `followed`, `skipped` and `unmeasured` (same meaning and caveats as the summary). Only buckets with at least one run appear, oldest first. Optional filters: `repo` (runs of that repo), `command` (omitted = dev-task, review and patch) and `agent` (agent id). Returns no per-run rows. Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. Not on the MCP allowlist.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "acct_123",
+              "description": "Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account."
+            },
+            "required": false,
+            "description": "Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account.",
+            "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "example": "2026-01-01T00:00:00.000Z",
+              "description": "Inclusive start of the window (bounds run startedAt)."
+            },
+            "required": false,
+            "description": "Inclusive start of the window (bounds run startedAt).",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "example": "2026-02-01T00:00:00.000Z",
+              "description": "Exclusive end of the window."
+            },
+            "required": false,
+            "description": "Exclusive end of the window.",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "day",
+                "week"
+              ],
+              "example": "week",
+              "description": "Bucket width by run startedAt (UTC). `week` (default) starts on Monday (ISO); the bucket key is its start date."
+            },
+            "required": false,
+            "description": "Bucket width by run startedAt (UTC). `week` (default) starts on Monday (ISO); the bucket key is its start date.",
+            "name": "bucket",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "org/repo",
+              "description": "Only runs of this repo (`org/repo`, from the run's task or PR). Runs whose repo is unknown are excluded when set."
+            },
+            "required": false,
+            "description": "Only runs of this repo (`org/repo`, from the run's task or PR). Runs whose repo is unknown are excluded when set.",
+            "name": "repo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "dev-task",
+                "patch",
+                "review"
+              ],
+              "example": "dev-task",
+              "description": "One command only. Omitted = dev-task, review and patch."
+            },
+            "required": false,
+            "description": "One command only. Omitted = dev-task, review and patch.",
+            "name": "command",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "agent_123",
+              "description": "Only runs of this agent id."
+            },
+            "required": false,
+            "description": "Only runs of this agent id.",
+            "name": "agent",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Adherence per command and time bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdherenceTrend"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden — the account is not one the caller may see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Adherence reporting not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agents/all/cron-runs/summary": {
       "get": {
         "summary": "Get runs, cost, tokens and duration by command, agent and day",
@@ -915,6 +1066,137 @@
           "skippedNoReason",
           "skippedWithReasonBySource",
           "unmeasured"
+        ]
+      },
+      "AdherenceTrend": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bucket": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week"
+            ]
+          },
+          "repo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "agent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdherenceTrendCommand"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "accountId",
+          "bucket",
+          "repo",
+          "agent",
+          "commands"
+        ]
+      },
+      "AdherenceTrendCommand": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "enum": [
+              "dev-task",
+              "review",
+              "patch"
+            ]
+          },
+          "buckets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdherenceTrendBucket"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "command",
+          "buckets"
+        ]
+      },
+      "AdherenceTrendBucket": {
+        "type": "object",
+        "properties": {
+          "bucketStart": {
+            "type": "string",
+            "example": "2026-01-05"
+          },
+          "runs": {
+            "type": "integer"
+          },
+          "adherentRuns": {
+            "type": "integer"
+          },
+          "notJudgedRuns": {
+            "type": "integer"
+          },
+          "rate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "adherentRuns / runs; null when runs is 0."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdherenceSummaryStep"
+            }
+          }
+        },
+        "required": [
+          "bucketStart",
+          "runs",
+          "adherentRuns",
+          "notJudgedRuns",
+          "rate",
+          "steps"
         ]
       },
       "RunsSummary": {

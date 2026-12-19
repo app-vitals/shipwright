@@ -10,7 +10,7 @@ import {
   buildSentryInitOptions,
   type ErrorCapturingClient,
 } from "@app-vitals/agent-lib/sentry";
-import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { sentry } from "@sentry/hono/bun";
 import { getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
@@ -1739,6 +1739,68 @@ function accountMeta(c: {
   return accountId === undefined ? {} : { accountId };
 }
 
+// ─── /metrics/accounts and /metrics/me ───────────────────────────────────────
+
+const AccountListItemSchema = z.object({ id: z.string(), name: z.string() });
+
+const accountsRoute = createRoute({
+  method: "get",
+  path: "/metrics/accounts",
+  summary: "Accounts the caller may see",
+  description:
+    "The id and name of each account the caller may read: every account for an API key, bearer token or platform admin session; only their own for an owner or member session.",
+  responses: {
+    200: {
+      description: "Visible accounts",
+      content: {
+        "application/json": {
+          schema: z.object({ accounts: z.array(AccountListItemSchema) }),
+        },
+      },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    403: {
+      description: "No account access",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+const meRoute = createRoute({
+  method: "get",
+  path: "/metrics/me",
+  summary: "The caller's identity and visible accounts",
+  description:
+    "User id, email, platform-admin flag and allowed accounts for the session cookie's user. An API key may pass `userId` to get the same for that user, resolved by membership only (`isPlatformAdmin` is always false and a user without membership, platform admins included, has no accounts); without it the identity fields are null and the accounts are all of them. A session ignores `userId`.",
+  request: { query: z.object({ userId: z.string().optional() }) },
+  responses: {
+    200: {
+      description: "Caller identity",
+      content: {
+        "application/json": {
+          schema: z.object({
+            userId: z.string().nullable(),
+            email: z.string().nullable(),
+            isPlatformAdmin: z.boolean(),
+            accounts: z.array(AccountListItemSchema),
+          }),
+        },
+      },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    404: {
+      description: "Unknown user",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
 /**
  * The request's repeatable `repo` filter as a list, or undefined when none was
  * sent. Read from the raw query so routes that declare no `repo` parameter see
@@ -1928,6 +1990,75 @@ export function createMetricsApp(
     justification:
       "Mixed auth: admin bearer token OR OWNER session cookie (enforced by createCombinedAuthMiddleware on /metrics/*)",
   };
+
+  // ─── /metrics/accounts, /metrics/me ───────────────────────────────
+  const visibleAccounts = async (allowed: AllowedAccounts) => {
+    const all = (await accountsClient.listAccounts()).map(({ id, name }) => ({
+      id,
+      name,
+    }));
+    return allowed.kind === "all"
+      ? all
+      : all.filter((a) => a.id === allowed.accountId);
+  };
+
+  registerWithAuthz(app, accountsRoute, metricsPolicy, async (c) => {
+    const allowed = c.get("allowedAccounts");
+    if (!allowed) return c.json({ error: "Unauthorized" }, 401);
+    return c.json({ accounts: await visibleAccounts(allowed) }, 200);
+  });
+
+  registerWithAuthz(app, meRoute, metricsPolicy, async (c) => {
+    const session = c.get("sessionUser");
+    const allowed = c.get("allowedAccounts");
+    if (!allowed) return c.json({ error: "Unauthorized" }, 401);
+    if (session) {
+      return c.json(
+        {
+          userId: session.userId,
+          email: session.email,
+          isPlatformAdmin: session.isAdmin,
+          accounts: await visibleAccounts(allowed),
+        },
+        200,
+      );
+    }
+    const { userId } = c.req.valid("query");
+    if (!userId) {
+      return c.json(
+        {
+          userId: null,
+          email: null,
+          isPlatformAdmin: false,
+          accounts: await visibleAccounts(allowed),
+        },
+        200,
+      );
+    }
+    const principal = await accountsClient.lookupPrincipal(userId);
+    if (!principal) return c.json({ error: "Unknown user" }, 404);
+    // POST /principals/lookup carries no platform-admin flag, so a looked-up
+    // user is resolved by membership only: isPlatformAdmin is always false and
+    // a user without membership (platform admins included) has no accounts.
+    let userAllowed: AllowedAccounts | null = null;
+    try {
+      userAllowed = await resolveAllowedAccounts(
+        { kind: "session", userId, isAdmin: false },
+        accountsClient,
+      );
+    } catch (err) {
+      if (!(err instanceof ApiError)) throw err;
+    }
+    return c.json(
+      {
+        userId: principal.id,
+        email: principal.email ?? null,
+        isPlatformAdmin: false,
+        accounts: userAllowed ? await visibleAccounts(userAllowed) : [],
+      },
+      200,
+    );
+  });
 
   // ─── /metrics/summary, /trends, /features ─────────────────────────
   // Provider-bound handlers (shared with the public app via the make* factories).
@@ -2263,7 +2394,11 @@ function createCombinedAuthMiddleware(
               }
             }
             c.set("caller", { name: email, scope: "*" });
-            c.set("sessionUser", { userId, isAdmin: payload.isAdmin === true });
+            c.set("sessionUser", {
+              userId,
+              email,
+              isAdmin: payload.isAdmin === true,
+            });
             return next();
           }
         } catch {
