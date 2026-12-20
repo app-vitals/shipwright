@@ -120,3 +120,132 @@ describe("mcp-server main.ts upstream start check", () => {
     expect(stderr).not.toContain(TS_TOKEN);
   }, 10_000);
 });
+
+// OAuth registration wiring: a set-but-invalid signing key or extra redirect
+// list exits 78 naming the variable (never the value); a valid key reaches
+// createApp so POST /mcp/oauth/register answers instead of 503. The upstream
+// start check runs first, so a stub task-store answers GET /tokens.
+describe("mcp-server main.ts OAuth registration wiring", () => {
+  const SIGNING_KEY = "oauth-signing-key-fixture-0123456789abcdef";
+  const EXTRA_URI = "https://extra.example/cb";
+
+  function spawnMain(
+    taskStoreUrl: string,
+    oauthEnv: Record<string, string | undefined>,
+  ) {
+    const env: Record<string, string | undefined> = {
+      ...process.env,
+      SHIPWRIGHT_MCP_SERVER_TOKEN: "inbound-token",
+      SHIPWRIGHT_TASK_STORE_URL: taskStoreUrl,
+      SHIPWRIGHT_TASK_STORE_TOKEN: "ts-token-oauth",
+      SHIPWRIGHT_METRICS_URL: undefined,
+      SHIPWRIGHT_METRICS_API_KEY: undefined,
+      // OAuth needs the public URL alongside the signing key (auth-config.ts).
+      SHIPWRIGHT_MCP_SERVER_PUBLIC_URL: "https://mcp.example.com",
+      SHIPWRIGHT_MCP_SERVER_SIGNING_KEY: undefined,
+      SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS: undefined,
+      PORT: "0",
+      ...oauthEnv,
+    };
+    return Bun.spawn(["bun", "run", "src/main.ts"], {
+      cwd: MCP_SERVER_DIR,
+      env,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+  }
+
+  async function withTaskStore<T>(fn: (url: string) => Promise<T>) {
+    const stub = Bun.serve({ port: 0, fetch: () => Response.json([]) });
+    try {
+      return await fn(`http://127.0.0.1:${stub.port}`);
+    } finally {
+      stub.stop(true);
+    }
+  }
+
+  async function exitOf(oauthEnv: Record<string, string | undefined>) {
+    return withTaskStore(async (url) => {
+      const proc = spawnMain(url, oauthEnv);
+      const [exitCode, stderr] = await Promise.all([
+        proc.exited,
+        new Response(proc.stderr).text(),
+      ]);
+      return { exitCode, stderr };
+    });
+  }
+
+  it("exits 78 naming SHIPWRIGHT_MCP_SERVER_SIGNING_KEY when it is too short", async () => {
+    const shortKey = "short-signing-key-xyz";
+    const { exitCode, stderr } = await exitOf({
+      SHIPWRIGHT_MCP_SERVER_SIGNING_KEY: shortKey,
+    });
+    expect(exitCode).toBe(78);
+    expect(stderr).toContain("SHIPWRIGHT_MCP_SERVER_SIGNING_KEY");
+    expect(stderr).not.toContain(shortKey);
+  }, 10_000);
+
+  it("exits 78 naming SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS when an entry is invalid", async () => {
+    const badUri = "http://insecure-redirect.example/cb";
+    const { exitCode, stderr } = await exitOf({
+      SHIPWRIGHT_MCP_SERVER_SIGNING_KEY: SIGNING_KEY,
+      SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS: badUri,
+    });
+    expect(exitCode).toBe(78);
+    expect(stderr).toContain("SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS");
+    expect(stderr).not.toContain(badUri);
+    expect(stderr).not.toContain(SIGNING_KEY);
+  }, 10_000);
+
+  // Spawn main, wait for it to listen, POST /mcp/oauth/register, return status.
+  async function registerStatus(
+    oauthEnv: Record<string, string | undefined>,
+  ): Promise<number> {
+    return withTaskStore(async (url) => {
+      const proc = spawnMain(url, oauthEnv);
+      try {
+        // Read stdout until main.ts logs the bound port.
+        const reader = proc.stdout.getReader();
+        const decoder = new TextDecoder();
+        let out = "";
+        let port: string | undefined;
+        while (!port) {
+          const { value, done } = await reader.read();
+          if (done) throw new Error(`main.ts exited before listening: ${out}`);
+          out += decoder.decode(value);
+          port = /listening on http:\/\/localhost:(\d+)/.exec(out)?.[1];
+        }
+        reader.releaseLock();
+        const res = await fetch(`http://127.0.0.1:${port}/mcp/oauth/register`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ redirect_uris: [EXTRA_URI] }),
+        });
+        return res.status;
+      } finally {
+        proc.kill();
+        await proc.exited;
+      }
+    });
+  }
+
+  it("enables registration with the configured extra URIs when the key is valid", async () => {
+    const status = await registerStatus({
+      SHIPWRIGHT_MCP_SERVER_SIGNING_KEY: SIGNING_KEY,
+      SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS: EXTRA_URI,
+    });
+    expect(status).toBe(201);
+  }, 10_000);
+
+  // The default for existing chart deployments: the optional signing key (and
+  // its public URL pair) is absent, so main must still start on the service
+  // token and answer registration with 503 rather than crash-loop.
+  it("starts and answers 503 on registration when the signing key is unset", async () => {
+    const status = await registerStatus({
+      SHIPWRIGHT_MCP_SERVER_PUBLIC_URL: undefined,
+      SHIPWRIGHT_MCP_SERVER_SIGNING_KEY: undefined,
+      SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS: EXTRA_URI,
+    });
+    expect(status).toBe(503);
+  }, 10_000);
+});

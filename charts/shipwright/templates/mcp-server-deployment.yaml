@@ -108,6 +108,11 @@ spec:
                   name: {{ .Values.mcpServer.auth.signingKeySecret }}
                   key: {{ .Values.mcpServer.auth.signingKeyKey | default "SHIPWRIGHT_MCP_SERVER_SIGNING_KEY" }}
             {{- end }}
+            {{- with .Values.mcpServer.extraRedirectUris }}
+            # Extra exact-match OAuth redirect URIs (comma-separated https URLs).
+            - name: SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.mcpServer.extraEnv }}
             # mcpServer.extraEnv: caller-supplied env vars appended last so they
             # can override anything above if needed.

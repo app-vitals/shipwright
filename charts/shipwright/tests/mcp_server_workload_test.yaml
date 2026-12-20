@@ -225,6 +225,62 @@ tests:
                 name: shipwright-secrets
                 key: CUSTOM_TASK_STORE_TOKEN_KEY
 
+  # ── OAuth client registration ─────────────────────────────────────────────
+
+  - it: honors a custom signing key name when oauth is enabled
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://shipwright-task-store:3000
+      mcpServer.oauth.enabled: true
+      mcpServer.publicUrl: https://mcp.example.com
+      mcpServer.auth.signingKeySecret: mcp-signing
+      mcpServer.auth.signingKeyKey: CUSTOM_SIGNING_KEY
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_SIGNING_KEY
+            valueFrom:
+              secretKeyRef:
+                name: mcp-signing
+                key: CUSTOM_SIGNING_KEY
+
+  - it: omits SHIPWRIGHT_MCP_SERVER_PUBLIC_URL when oauth is off, even if publicUrl is set
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://shipwright-task-store:3000
+      mcpServer.publicUrl: https://mcp.example.com
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == "SHIPWRIGHT_MCP_SERVER_PUBLIC_URL")]
+
+  - it: omits SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS by default
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://shipwright-task-store:3000
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS
+          any: true
+
+  - it: passes SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS when set
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://shipwright-task-store:3000
+      mcpServer.extraRedirectUris: https://a.example/cb,https://b.example/cb
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS
+            value: https://a.example/cb,https://b.example/cb
+
   # ── Service ───────────────────────────────────────────────────────────────
 
   - it: renders the mcp-server Service (ClusterIP) mapping the service port to targetPort 3010

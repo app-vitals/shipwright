@@ -23,11 +23,8 @@
  *   bun run mcp-server/src/main.ts
  */
 
-import {
-  type AuthConfig,
-  loadAuthConfig,
-} from "./auth-config.ts";
-import { ConfigError, loadConfig } from "./config.ts";
+import { type AuthConfig, loadAuthConfig } from "./auth-config.ts";
+import { ConfigError, loadConfig, loadExtraRedirectUris } from "./config.ts";
 import { createApp } from "./index.ts";
 import { runStartCheck } from "./start-check.ts";
 
@@ -65,6 +62,20 @@ try {
 
 const port = Number(process.env.PORT ?? DEFAULT_PORT);
 
-const app = createApp({ token: auth.serviceToken, oauth: auth.oauth });
+// OAuth client registration is enabled with OAuth (public URL + signing key);
+// a set-but-invalid extra redirect list fails startup (exit 78).
+let extraRedirectUris: string[] = [];
+try {
+  if (auth.oauth) extraRedirectUris = loadExtraRedirectUris(process.env);
+} catch (err) {
+  if (!(err instanceof ConfigError)) throw err;
+  console.error(`[mcp-server] ${err.message}`);
+  process.exit(78);
+}
+
+const app = createApp({
+  token: auth.serviceToken,
+  oauth: auth.oauth && { ...auth.oauth, extraRedirectUris },
+});
 const server = Bun.serve({ port, fetch: app.fetch });
 console.log(`[mcp-server] listening on http://localhost:${server.port}`);

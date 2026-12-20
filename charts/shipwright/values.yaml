@@ -1222,6 +1222,10 @@ mcpServer:
     signingKeySecret: ""
     # -- Key in signingKeySecret that holds SHIPWRIGHT_MCP_SERVER_SIGNING_KEY.
     signingKeyKey: SHIPWRIGHT_MCP_SERVER_SIGNING_KEY
+  # -- Extra exact-match OAuth redirect URIs, comma-separated absolute https
+  # URLs (sets SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS). Empty = only the
+  # built-in allow list. An invalid entry fails startup (exit 78).
+  extraRedirectUris: ""
   # -- Extra env vars to inject into the mcp-server container. Appended LAST so
   # caller overrides win.
   extraEnv: []

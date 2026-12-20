@@ -78,3 +78,36 @@ export function loadConfig(
     }),
   };
 }
+
+export const EXTRA_REDIRECT_URIS_VAR =
+  "SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS";
+
+/**
+ * Optional comma-separated extra OAuth redirect URIs (exact match, https only,
+ * no userinfo or fragment). Errors name the variable, never its value.
+ */
+export function loadExtraRedirectUris(
+  env: Record<string, string | undefined>,
+): string[] {
+  const raw = env[EXTRA_REDIRECT_URIS_VAR]?.trim();
+  if (!raw) return [];
+  const uris = raw
+    .split(",")
+    .map((u) => u.trim())
+    .filter(Boolean);
+  for (const uri of uris) {
+    const ok =
+      URL.canParse(uri) &&
+      (() => {
+        const u = new URL(uri);
+        return u.protocol === "https:" && !u.username && !u.password && !u.hash;
+      })() &&
+      !uri.includes("#");
+    if (!ok) {
+      throw new ConfigError(
+        `${EXTRA_REDIRECT_URIS_VAR} must be a comma-separated list of absolute https URLs without credentials or fragments.`,
+      );
+    }
+  }
+  return uris;
+}

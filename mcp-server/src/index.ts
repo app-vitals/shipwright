@@ -8,13 +8,22 @@ import {
   resourceMetadataUrl,
   resourceUrl,
 } from "./oauth/metadata.ts";
+import { createRegistrationHandler } from "./oauth/register.ts";
 import { registry } from "./tools/registry.ts";
 
 export interface CreateAppOptions extends CreateMcpServerOptions {
   /** Static service token accepted as a bearer credential (service identity). */
   token?: string;
-  /** OAuth on: public origin and derived signing key (see auth-config.ts). */
-  oauth?: { publicUrl: string; signingKey: Buffer };
+  /**
+   * OAuth on: public origin and derived signing key (see auth-config.ts),
+   * plus optional extra exact-match redirect URIs for client registration.
+   * When omitted, POST /mcp/oauth/register answers 503.
+   */
+  oauth?: {
+    publicUrl: string;
+    signingKey: Buffer;
+    extraRedirectUris?: readonly string[];
+  };
 }
 
 /**
@@ -34,6 +43,22 @@ export function createApp(options: CreateAppOptions): Hono {
   app.get("/health", (c) => {
     return c.json({ status: "ok" });
   });
+
+  // RFC 7591 dynamic client registration is public by design (clients have no
+  // credentials yet); it is gated by the redirect allow list, not a bearer.
+  app.post(
+    "/mcp/oauth/register",
+    oauth
+      ? createRegistrationHandler(oauth)
+      : (c) =>
+          c.json(
+            {
+              error: "temporarily_unavailable",
+              error_description: "OAuth is not configured on this server.",
+            },
+            503,
+          ),
+  );
 
   // Everything below this line requires a valid bearer token — this is the
   // ONLY inbound auth gate for the service (TSM-2.6). Without it, exposing
