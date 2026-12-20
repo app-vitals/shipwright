@@ -576,7 +576,7 @@ export interface LoopOrchestratorDeps {
   /**
    * DTA-1.3 — validates that a configured alternate slash command exists
    * before it is dispatched. Optional: defaults to checking the shipwright
-   * plugin's commands directory (`/shipwright:<name>` → `<name>.md`). A
+   * plugin's skills directory (`/shipwright:<name>` → `skills/<name>/SKILL.md`). A
    * command that fails the check falls back to the default command.
    */
   commandExists?: (command: string) => boolean;

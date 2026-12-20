@@ -291,22 +291,9 @@ shipwright/
 │   ├── researcher.md            # Research sub-agent (sonnet)
 │   ├── code-reviewer.md         # Multi-angle code review sub-agent
 │   └── docs-refresher.md        # Targeted docs refresh sub-agent (used by /dev-task Step 8.5)
-├── commands/
-│   ├── prd.md                   # Interactive PRD session → PRODUCT-SPEC.md
-│   ├── plan-session.md          # Planning session workflow
-│   ├── dev-task.md              # Single task execution
-│   ├── dev-loop.md              # Autonomous continuous loop
-│   ├── refresh-plan.md          # Planning doc refresh
-│   ├── research.md              # Load project docs and web research
-│   ├── research-docs.md         # Generate/update project documentation
-│   ├── review.md                # Multi-agent code review
 ├── skills/
-│   ├── pull-requests/
-│   │   └── SKILL.md             # Query PR records — filter by repo, state, reviewState, staged
-│   ├── review-staged/
-│   │   └── SKILL.md             # Conversational walkthrough of staged reviews
-│   └── task-store/
-│       └── SKILL.md             # Query and update the task store — lifecycle invocations, env var config
+│   └── <name>/
+│       └── SKILL.md             # Every invocable unit: prd, plan-session, dev-task, review, task-store, ...
 ├── references/
 │   ├── doc-refresh-recipe.md    # Shared staleness + section-rewrite recipe (research-docs + docs-refresher)
 │   ├── planning-doc-template.md # Task breakdown document template
