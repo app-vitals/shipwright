@@ -597,3 +597,31 @@ HITL scan: no tasks require human steps.
 
 - Canary kept compatible with both transports because it runs from main against every PR head.
 - Task ids use milestone 11 (highest existing milestone is 10).
+
+## Pass 3 — 2026-12-20 — specs 1
+
+### Amendment to task 8.5 (supersedes the refresh wording in Pass 1)
+
+Task 8.5 was blocked: the planned refresh re-check (`/metrics/me?userId=` with the metrics API key) always returns `isPlatformAdmin: false` for an API-key caller, so every refresh would return `invalid_grant` and sign-in would die after the 1-hour access token.
+
+Decision: on refresh, check the refresh token's email against the admin allowlist `SHIPWRIGHT_ADMIN_ALLOWED_EMAILS` (comma-separated, trimmed, case-insensitive; the rule the admin UI applies when it renews a session). Not on the list: `invalid_grant`. OAuth on with no allowlist: the server refuses to start. The list is never logged. The metrics service is not used for the refresh check; 8.4's cookie-based `/metrics/me` at authorize time is unchanged.
+
+The 8.5 description and criteria in the task store carry this wording; the Pass 1 text above is left as written (earlier passes are append-only) and is superseded here. The spec text and acceptance criteria were updated to match.
+
+### New task
+
+| Task | Title | Depends on | Blocks | Cx | Model | Hrs |
+|---|---|---|---|---|---|---|
+| 12.1 | feat: pass the admin allowlist to the MCP server when OAuth is enabled | — | 8.5 | 2 | haiku | 2 |
+
+12.1: when `mcpServer.oauth.enabled` is true, the deployment passes `SHIPWRIGHT_ADMIN_ALLOWED_EMAILS` via `secretKeyRef` from the admin's existing secret and key (`auth.google.existingSecret` with `allowedEmailsRef`, the same for okta, or the chart-managed admin Secret when values are inline); the render fails with a clear message when OAuth is on and no admin allowlist source is configured. Chart unit tests; docs line.
+
+8.5 now depends on 12.1 so an OAuth-enabled deployment cannot crash-loop on the new start check between the two merges.
+
+HITL scan: no tasks require human steps. Safe to deploy standalone: yes.
+
+### Decision Log
+
+- Refresh re-check uses the admin allowlist, not `/metrics/me?userId=` (requester decision, 2026-12-20).
+- 8.5 ordered after 12.1 (requester choice).
+- 12.1 uses milestone 12 (highest existing is 11).
