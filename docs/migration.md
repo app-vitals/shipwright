@@ -4,6 +4,21 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Breaking: platform 13.0.0 drops the env bundle fallback for runtime-only secrets
+
+**Version**: `@app-vitals/agent-*` 13.0.0 (this repo pins 13.0.1)
+
+**Who this affects**: any agent that still holds Slack tokens, voice keys, the task-store
+admin token or the tools token only in its env bundle. The runtime and admin read these
+from the runtime credential record only and ignore a bundle copy. No Shipwright call site
+reads them from the bundle.
+
+**Upgrade step**: before deploying, run the pre-rollout gate in
+[encryption-at-rest.md](./platform/encryption-at-rest.md#required-before-upgrading-to-the-record-only-runtime-credentials)
+until every `--verify` exits 0.
+
+---
+
 ## Breaking: platform 10.0.0 no longer serves env-sourced credential routes
 
 **Version**: `@app-vitals/agent-*` 10.0.0

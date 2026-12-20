@@ -137,8 +137,9 @@ for the full list of chat service env vars and their defaults.
 The optional MCP server (`@shipwright/mcp-server`) serves a hand-written registry of
 read-only tools over the [Model Context Protocol](https://modelcontextprotocol.io/) (a
 stateless HTTP transport), for remote MCP clients such as Claude Desktop custom
-connectors. The registry is currently empty, so `tools/list` returns `[]`; the read
-tools over tasks, pull requests and metrics land in later tasks. By
+connectors. The registry currently exposes identity tools (`whoami`, `accounts_list`),
+session tools (`sessions_list`, `session_get`) and pull-request tools (`prs_list`, `pr_get`);
+further read tools over tasks and metrics land in later tasks. By
 default it is **disabled** (`mcpServer.enabled=false`) — purely additive and safe to deploy
 without. To enable it:
 

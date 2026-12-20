@@ -33,6 +33,8 @@ describe("mcp-server main.ts fail-closed auth guard", () => {
     const env: Record<string, string | undefined> = {
       ...process.env,
       SHIPWRIGHT_MCP_SERVER_TOKEN: undefined,
+      SHIPWRIGHT_MCP_SERVER_PUBLIC_URL: undefined,
+      SHIPWRIGHT_MCP_SERVER_SIGNING_KEY: undefined,
     };
 
     const proc = Bun.spawn(["bun", "run", "src/main.ts"], {
@@ -49,7 +51,7 @@ describe("mcp-server main.ts fail-closed auth guard", () => {
 
     expect(exitCode).not.toBe(0);
     expect(stderr).toContain(
-      "SHIPWRIGHT_MCP_SERVER_TOKEN must be set — mcp-server refuses to start without inbound auth configured.",
+      "mcp-server refuses to start without inbound auth configured.",
     );
   }, 10_000);
 });
@@ -138,6 +140,8 @@ describe("mcp-server main.ts OAuth registration wiring", () => {
       SHIPWRIGHT_TASK_STORE_TOKEN: "ts-token-oauth",
       SHIPWRIGHT_METRICS_URL: undefined,
       SHIPWRIGHT_METRICS_API_KEY: undefined,
+      // OAuth needs the public URL alongside the signing key (auth-config.ts).
+      SHIPWRIGHT_MCP_SERVER_PUBLIC_URL: "https://mcp.example.com",
       SHIPWRIGHT_MCP_SERVER_SIGNING_KEY: undefined,
       SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS: undefined,
       PORT: "0",

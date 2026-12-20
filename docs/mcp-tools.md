@@ -8,4 +8,237 @@ Read-only tools served by `@shipwright/mcp-server`, taken from the tool registry
 (`mcp-server/src/tools/registry.ts`). See [architecture.md](./architecture.md#mcp-server)
 for how the server is wired.
 
-_No tools available._
+## `accounts_list`
+
+List the accounts you may see, with id and name. Use the id or exact name as the `account` input of other tools.
+
+- **Inputs:** None
+- **Row fields:** `id`, `name`
+- **Example question:** Which accounts can I look at?
+
+## `adherence_explain`
+
+Compare skill adherence for one command (default dev-task) over a period with the equal-length period just before it: each period's rate and runs, the change, and (when both periods have enough runs) the steps skipped more often, the reasons given for skips, and splits by repo, agent, command variant and plugin version. Report facts, not verdicts: say what moved and by how much, and do not conclude a cause. If the result says `enoughData: false`, say there are not enough runs to say anything about the steps or splits, and give only the counts. Always state the share of skipped steps with no recorded reason (the `noReasonShare` on the worsened steps' reasons), since a missing reason limits what can be explained. Filter by repo (one), agent or command; `minRuns` sets the run floor per period (default 20).
+
+- **Inputs:** 
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+  - `repo` (array, optional): One or more repositories as org/repo.
+  - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
+  - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
+  - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
+  - `command` (string, optional, one of `dev-task`, `review`, `patch`): One command only: dev-task, review or patch.
+  - `agent` (string, optional): Only runs of this agent id.
+  - `minRuns` (integer, optional): Runs each period needs before steps and splits are returned (default 20).
+- **Row fields:** `compare`, `comparison`, `enoughData`, `current`, `baseline`, `change`, `steps`, `splits`
+- **Example question:** Why did dev-task adherence change versus last week?
+
+## `adherence_run`
+
+Every dev-task, review and patch run on one task or PR (`itemId`, required), oldest first, each with its required steps as ran, skipped or unmeasured and the stored reason for a skip. Without a period it reads the item's whole history. Optionally narrow to one command.
+
+- **Inputs:** 
+  - `itemId` (string, required): Task id or PR record id, e.g. `T-1.2`.
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+  - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
+  - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
+  - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
+  - `command` (string, optional, one of `dev-task`, `review`, `patch`): One command only: dev-task, review or patch.
+- **Row fields:** `runId`, `command`, `startedAt`, `pr`, `state`, `steps`
+- **Example question:** Did the runs on task T-1.2 follow every required step?
+
+## `adherence_skipped`
+
+The skipped required steps behind the adherence numbers: one row per skipped step (plus unmeasured steps that carry a stated reason) with command, run id, start time, repo, PR number, step, status, the stated reason (null when none was recorded) and where the reason came from. Paged with limit and offset; `total` and `nextOffset` say what remains. Filter by repo (one), command or agent.
+
+- **Inputs:** 
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+  - `repo` (array, optional): One or more repositories as org/repo.
+  - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
+  - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
+  - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
+  - `command` (string, optional, one of `dev-task`, `review`, `patch`): One command only: dev-task, review or patch.
+  - `agent` (string, optional): Only runs of this agent id.
+  - `limit` (integer, optional): Page size (default 100, at most 1000).
+  - `offset` (integer, optional): Rows to skip (default 0); use the previous `nextOffset`.
+- **Row fields:** `command`, `runId`, `startedAt`, `repo`, `prNumber`, `stepNumber`, `title`, `status`, `reason`, `reasonSource`
+- **Example question:** Which required steps were skipped this month, and why?
+
+## `adherence_trend`
+
+Skill adherence over time: per command (dev-task, review, patch) and day or week bucket, the judged runs, adherent runs, rate and, per required step, the followed, skipped and unmeasured counts. Use it to see when adherence moved. Optionally filter by repo (one), command or agent.
+
+- **Inputs:** 
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+  - `repo` (array, optional): One or more repositories as org/repo.
+  - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
+  - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
+  - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
+  - `command` (string, optional, one of `dev-task`, `review`, `patch`): One command only: dev-task, review or patch.
+  - `agent` (string, optional): Only runs of this agent id.
+  - `groupBy` (string, optional, one of `day`, `week`): Bucket width: `week` (default, Monday-anchored UTC) or `day`.
+- **Row fields:** `commands`, `bucket`, `from`, `to`
+- **Example question:** When did dev-task adherence drop over the last 30 days?
+
+## `blocked_overview`
+
+What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, plus the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Follows the task store's pages itself up to a cap and says so in a note when capped. `owner` applies to tasks only. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.
+
+- **Inputs:** 
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+  - `repo` (array, optional): One or more repositories as org/repo.
+  - `owner` (string, optional): A task owner's email address, or `me`. Applies to tasks only, not PRs.
+  - `session` (string, optional): Only blocked tasks of this session, and PRs of its tasks.
+  - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
+  - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
+  - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
+- **Row fields:** Not documented
+- **Example question:** What is blocked right now, and for what reasons?
+
+## `metric_get`
+
+Read one Shipwright metric by id (see metrics_catalog), for a period, optionally per account or repo, grouped, or compared with the previous period. Returns the upstream figures, the comparison when requested, and what the metric means. Filters the metric does not support are rejected with the list it supports.
+
+- **Inputs:** 
+  - `metric` (string, required): Metric id from metrics_catalog, e.g. `perfect-pr`.
+  - `itemId` (string, optional): Task id or PR record id, for metrics about one item (those listing `itemId` in their filters, e.g. `adherence-runs`). Required by those metrics.
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+  - `repo` (array, optional): One or more repositories as org/repo.
+  - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
+  - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
+  - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
+  - `groupBy` (string, optional): Grouping or bucket for metrics that offer one (see `buckets` in metrics_catalog), e.g. `day` or `week`.
+  - `compare` (string, optional, one of `previous`): `previous` compares with the equal-length period immediately before.
+- **Row fields:** `metric`, `figures`, `comparison`
+- **Example question:** How does our perfect-PR rate this week compare with last?
+
+## `metrics_catalog`
+
+List the metrics Shipwright can report, with what each means, its unit, the filters and groupBy choices it supports, and what it depends on. Use this first to find the right metric id for `metric_get`. Pass `search` to narrow by a word in the id, title or meaning.
+
+- **Inputs:** 
+  - `search` (string, optional): Optional word to match, case-insensitive, against metric id, title and meaning.
+- **Row fields:** `id`, `title`, `meaning`, `unit`, `filters`, `buckets`, `graphed`, `dependencies`
+- **Example question:** Which metrics can you tell me about pull requests?
+
+## `perfect_pr`
+
+The Perfect PR rate: the share of Shipwright PRs that were perfect, each part's pass rate (commits, ci, review), the weekly or daily trend, a split by repo and by account, and the period's missed PRs with the part each missed. Reads the same routes as metric_get (metric `perfect-pr`). The entry-point split is left out, with a note, because it is not recorded. Use it for 'how is our Perfect PR rate and which PRs missed?'.
+
+- **Inputs:** 
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+  - `repo` (array, optional): One or more repositories as org/repo.
+  - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
+  - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
+  - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
+  - `groupBy` (string, optional, one of `day`, `week`): Trend bucket: `week` (default) or `day`.
+  - `limit` (integer, optional, default `25`): Page size (default 25, at most 100).
+- **Row fields:** `repo`, `prNumber`, `title`, `missedParts`, `mergedAt`
+- **Example question:** What is our Perfect PR rate this month and which PRs missed?
+
+## `pr_get`
+
+Get one pull request in depth by `org/repo#number`: the PR, its linked task and session, the verdict with its commits, CI and review parts and when it was evaluated, commits at open and at merge, review passes per reviewer, the review findings (severity, category, confidence and outcome when recorded), CI results (first and final conclusion, attempts, flake or real, failed jobs) and the ordered events. Use it to explain why a PR missed a perfect verdict; use prs_list to find PRs. If the PR exists in several accounts, pass `account`.
+
+- **Inputs:** 
+  - `pr` (string, required): The pull request as org/repo#number, e.g. acme/app#42.
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+- **Row fields:** Not documented
+- **Example question:** Why did org/repo#42 miss a perfect verdict?
+
+## `prs_list`
+
+List pull requests tracked by Shipwright, newest first. Filter by account, repo, session, state, reviewState, blocked, origin, verdict (perfect or missed) and updatedSince. Each row carries the verdict outcome and which parts were missed (commits, ci, review). Use it to find missed or blocked PRs; use pr_get for one PR in depth.
+
+- **Inputs:** 
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+  - `repo` (array, optional): One or more repositories as org/repo.
+  - `session` (string, optional): Only PRs of this session's tasks (filtered on the MCP side).
+  - `state` (string, optional, one of `open`, `merged`, `closed`): PR state.
+  - `reviewState` (string, optional, one of `pending`, `in_progress`, `posted`, `approved`): Review state.
+  - `blocked` (boolean, optional): true: only blocked PRs (the PR is blocked or its linked task is). false: only PRs that are not.
+  - `origin` (array, optional): Only PRs with one of these origins.
+  - `verdict` (string, optional, one of `perfect`, `missed`): Only PRs whose verdict outcome is this (filtered on the MCP side).
+  - `updatedSince` (string, optional): Only PRs updated at or after this ISO timestamp.
+  - `limit` (integer, optional, default `25`): Page size (default 25, at most 100).
+  - `cursor` (string, optional): Opaque cursor from a previous result's nextCursor.
+- **Row fields:** `id`, `repo`, `prNumber`, `title`, `state`, `reviewState`, `blocked`, `blockedReason`, `origin`, `authorLogin`, `taskId`, `prCreatedAt`, `mergedAt`, `verdictOutcome`, `verdictMissedParts`, `verdictEvaluatedAt`, `patchPluginVersion`, `patchStampModel`
+- **Example question:** Which PRs in this repo missed a perfect verdict this month?
+
+## `review_findings`
+
+Counts of review findings grouped by severity, category, reviewer, verification or repo (default severity), optionally per day or week, for a period. Findings from before severity/category/reviewer were recorded appear as the group `not recorded`, and a note names the first date severity is recorded when such findings fall in the range. Set `listGroup` to a value of the (single) groupBy dimension to also page through the findings in that group (title, file, PR, reviewers, severity, category, outcome). Use for questions like which kinds of problems reviewers find and how many are fixed.
+
+- **Inputs:** 
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+  - `repo` (array, optional): One or more repositories as org/repo.
+  - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
+  - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
+  - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
+  - `groupBy` (string, optional, one of `severity`, `category`, `reviewer`, `verification`, `repo`, default `severity`): Dimension to count by (default severity).
+  - `bucket` (string, optional, one of `day`, `week`): Also split the counts per day or ISO week (UTC).
+  - `listGroup` (string, optional): A group value of `groupBy` (for example `important`, or `not recorded`): also list the findings in it, oldest first.
+  - `limit` (integer, optional, default `25`): Page size (default 25, at most 100).
+  - `cursor` (string, optional): Opaque cursor from a previous result's nextCursor.
+- **Row fields:** `summary.groups[].key`, `summary.groups[].bucket`, `summary.groups[].count`, `summary.total`, `findings[].title`, `findings[].file`, `findings[].pr`, `findings[].reviewers`, `findings[].severity`, `findings[].category`, `findings[].outcome`
+- **Example question:** How many review findings were there by severity this month?
+
+## `session_get`
+
+Get one session in full: its rollup (state, waiting since, repos), the number of tasks per status, every task that is not finished with its block reason, reason code, blocked-since and what it is blocked by, the waiting tasks (hitl, blocked or pr_blocked) with their reasons, its PRs with review state and the Perfect PR verdict once merged, and its planning documents. Use it to answer why a session is waiting or blocked. If the slug exists in several accounts, pass `account`.
+
+- **Inputs:** 
+  - `slug` (string, required): The session slug.
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+- **Row fields:** Not documented
+- **Example question:** Why is the my-session session blocked?
+
+## `sessions_list`
+
+List sessions (a planned body of work and its tasks), most recently active first. Use it to see what is in flight, which sessions are waiting on someone, or to find a session slug. The result opens with a count of sessions per state (waiting, active, closed) for the same filters, then one row per session. A waiting task is `hitl` (needs a human), `blocked`, or `pr_blocked`. Filter by account, repo, owner (an email, or `me`), state or text.
+
+- **Inputs:** 
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+  - `repo` (array, optional): One or more repositories as org/repo.
+  - `owner` (string, optional): An owner's email address, or `me` for the signed-in user.
+  - `state` (string, optional, one of `waiting`, `active`, `closed`, `all`): waiting (needs a human or is blocked), active, closed, or all (includes archived). Omit for open sessions.
+  - `q` (string, optional): Case-insensitive substring of the session slug or title.
+  - `limit` (integer, optional, default `25`): Page size (default 25, at most 100).
+  - `cursor` (string, optional): Opaque cursor from a previous result's nextCursor.
+- **Row fields:** `slug`, `title`, `account`, `state`, `waitingSince`, `lastActivityAt`, `counts`, `repos`, `waitingTasks`
+- **Example question:** Which sessions are waiting on someone right now?
+
+## `task_get`
+
+Get one task by id: the task itself, its events in order (oldest first), its block episodes (when and why it was blocked, and for how long), its dependencies, what currently blocks it (blockers), and its linked PR. Use it to explain why a task is stuck or how it got to its current state.
+
+- **Inputs:** 
+  - `id` (string, required): The task id.
+- **Row fields:** Not documented
+- **Example question:** Why is task t1 blocked and since when?
+
+## `tasks_list`
+
+List tasks (work items) with their status, block reason and linked PR. Use it to answer what is blocked, what is in flight in a session or repo, or what changed recently. Rows carry id, title, session, repo, status, hitl, blockedReason, blockedReasonCode, blockedAt, pr, prUrl, branch, assignee and updatedAt. Follows the task store's pages itself. When a note says the result is truncated, narrow the filters or pass nextCursor.
+
+- **Inputs:** 
+  - `session` (string, optional): Only tasks in this session (slug).
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+  - `repo` (array, optional): One or more repositories as org/repo.
+  - `owner` (string, optional): An owner's email address, or `me` for the signed-in user.
+  - `state` (string, optional, one of `open`, `in_progress`, `ready`, `blocked`, `closed`): Task state group: open, in_progress, ready, blocked or closed. Omit for every task.
+  - `status` (string, optional, one of `pending`, `in_progress`, `pr_open`, `approved`, `merged`, `done`, `deployed`, `released`, `blocked`, `cancelled`): Exact task status, for example pr_open.
+  - `hitl` (boolean, optional): true for tasks waiting on a human, false for the rest.
+  - `blockedReasonCode` (string, optional): Only tasks blocked with this reason code. Applied by the server after paging, so a rare code may need several pages.
+  - `updatedSince` (string, optional): ISO timestamp; only tasks updated at or after it.
+  - `limit` (integer, optional, default `25`): Page size (default 25, at most 100).
+  - `cursor` (string, optional): Opaque cursor from a previous result's nextCursor.
+- **Row fields:** `id`, `title`, `session`, `repo`, `status`, `hitl`, `blockedReason`, `blockedReasonCode`, `blockedAt`, `pr`, `prUrl`, `branch`, `assignee`, `updatedAt`
+- **Example question:** Which tasks in session onboarding are blocked, and why?
+
+## `whoami`
+
+Say who you are signed in as (email, admin flag), which accounts can be read, the server version, and which optional data is available. email and isAdmin are null until the server can identify the calling user (see notes); accounts are those the server's service credential can read, or null if they could not be fetched (see notes). optionalData.qualityMetrics is true when the Quality metrics are switched on; optionalData.oneShotEvidence is true when pull requests carry the one-shot-evidence `verdictOutcome` field. A null value means it could not be determined (see notes). Call this first to learn what other tools can answer.
+
+- **Inputs:** None
+- **Row fields:** `email`, `isAdmin`, `accounts`, `serverVersion`, `optionalData.qualityMetrics`, `optionalData.oneShotEvidence`
+- **Example question:** Who am I signed in as, and what can I ask about?

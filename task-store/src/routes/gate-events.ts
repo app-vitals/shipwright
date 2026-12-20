@@ -2,8 +2,7 @@
  * task-store/src/routes/gate-events.ts
  * Paged gate-event list (adherence-reasons 3.5), mounted at /gate-events by
  * app.ts. Auth is applied by the parent app. Read-only; scoped to the
- * caller's account (and repos for agent tokens). Kept off the MCP surface
- * (mcp-server/src/tool-allowlist.ts).
+ * caller's account (and repos for agent tokens). Kept off the MCP surface.
  *
  *   GET /  ?repo=&since=&limit=&cursor=
  */

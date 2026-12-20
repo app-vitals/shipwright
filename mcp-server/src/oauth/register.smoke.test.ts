@@ -6,7 +6,11 @@ import { CLAUDE_HOSTED_CALLBACK } from "./redirect-allowlist.ts";
 const key = deriveSigningKey({ [SIGNING_KEY_VAR]: "fixture-".repeat(6) });
 const app = createApp({
   token: "inbound-token",
-  oauth: { signingKey: key, extraRedirectUris: ["https://extra.example/cb"] },
+  oauth: {
+    publicUrl: "https://mcp.example.com",
+    signingKey: key,
+    extraRedirectUris: ["https://extra.example/cb"],
+  },
 });
 
 const post = (body: unknown, raw = false) =>

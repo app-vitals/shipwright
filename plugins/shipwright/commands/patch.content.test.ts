@@ -375,7 +375,7 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
 
   it("escalation-pattern.md PATCHes only the PR record, never a task to status blocked", () => {
     const pattern = readFileSync(
-      join(import.meta.dir, "references", "escalation-pattern.md"),
+      join(import.meta.dir, "..", "references", "escalation-pattern.md"),
       "utf-8",
     );
     expect(pattern).toContain("/prs/$PR_RECORD_ID");
@@ -387,7 +387,7 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
 
   it("escalation-pattern.md points the human unblock path at POST /prs/:id/unblock, not the task endpoint", () => {
     const pattern = readFileSync(
-      join(import.meta.dir, "references", "escalation-pattern.md"),
+      join(import.meta.dir, "..", "references", "escalation-pattern.md"),
       "utf-8",
     );
     expect(pattern).toContain("Clear the\nblock with `POST /prs/:id/unblock`");
@@ -651,7 +651,7 @@ describe("patch references — files exist and links resolve", () => {
   });
 
   it("reuses the shared escalation-pattern.md and toolchain-patterns.md unchanged", () => {
-    expect(spine).toContain("(references/escalation-pattern.md)");
+    expect(spine).toContain("(../references/escalation-pattern.md)");
     expect(spine).toContain("(../references/toolchain-patterns.md)");
   });
 });

@@ -1,7 +1,7 @@
 # Non-retryable failure guard (Steps 1–10)
 
 Mechanics for `commands/dev-task.md`, "Non-retryable failures". Same intent as
-`commands/references/escalation-pattern.md`: a task left `in_progress` after an explanation in
+`references/escalation-pattern.md`: a task left `in_progress` after an explanation in
 prose is re-dispatched by the loop forever, so flag it `blocked` first, then stop.
 
 ## Retryable vs non-retryable
