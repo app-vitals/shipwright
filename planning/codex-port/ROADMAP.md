@@ -51,12 +51,12 @@ not settled design.
 | Phase | Pass and spec | Scope | Depends on |
 |-------|--------------|-------|-----------|
 | P0 | Pass 1, spec 1 | Fix the Claude-side plugin problems listed below. | none |
-| P1 | Pass 2, SPEC-0002 | Define the portable plugin source and templates, extract Claude-specific constructs, and generate the Claude package from it. Output must match today's package so existing content tests prove nothing was lost. | P0 |
-| P2 | Pass 3, SPEC-0003 | Add the Codex target: plugin manifest, marketplace, skills, subagent TOMLs, CI checks. | P1 |
-| P3 | Pass 4, SPEC-0004 | Runtime driver in `agent`: `codex exec` implementation, session resume, MCP config, sandbox and approval mapping. | P1 |
-| P4 | Pass 5, SPEC-0005 | Marketplace add, upgrade and remove on Codex, the missing install CLI, read-back of installed version after update. | P2, P3 |
-| P5 | Pass 6, SPEC-0006 | Map `/shipwright:*` cron prompts to Codex skill invocation, and handle `subagent_type` dispatch. | P2, P3 |
-| P6 | Pass 7, SPEC-0007 | Run one pipeline phase end to end on Codex, publish a parity matrix. | P4, P5 |
+| P1 | Pass 3, SPEC-0002 | Define the portable plugin source and templates, extract Claude-specific constructs, and generate the Claude package from it. Output must match today's package so existing content tests prove nothing was lost. | P0 |
+| P2 | Pass 4, SPEC-0003 | Add the Codex target: plugin manifest, marketplace, skills, subagent TOMLs, CI checks. | P1 |
+| P3 | Pass 5, SPEC-0004 | Runtime driver in `agent`: `codex exec` implementation, session resume, MCP config, sandbox and approval mapping. | P1 |
+| P4 | Pass 6, SPEC-0005 | Marketplace add, upgrade and remove on Codex, the missing install CLI, read-back of installed version after update. | P2, P3 |
+| P5 | Pass 7, SPEC-0006 | Map `/shipwright:*` cron prompts to Codex skill invocation, and handle `subagent_type` dispatch. | P2, P3 |
+| P6 | Pass 8, SPEC-0007 | Run one pipeline phase end to end on Codex, publish a parity matrix. | P4, P5 |
 
 Phase research and design happen inside each phase's own pass, not here.
 

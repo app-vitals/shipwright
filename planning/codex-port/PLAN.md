@@ -93,7 +93,7 @@ bundle runs at the higher tier. Priority is medium on every task.
 | 3.1 | none | none | |
 
 All four tasks are safe to deploy standalone: yes. Roadmap phases P1 and later depend on this pass by
-roadmap only; each is planned as a later pass of this session, with milestones continuing from 4.
+roadmap only; each is planned as a later pass of this session, with milestones continuing from 5.
 
 ### Not carried
 
@@ -125,7 +125,6 @@ downstream tasks that depend on `codex-port-1.1@released`.
 |------|------|-------|-----------|-------|-----------|-------|
 | codex-port-4.1 | app-vitals/specialists | fix: update platform-base smoke test for repo-root marketplace layout | codex-port-1.1@released | Shared | 1 | haiku |
 | codex-port-4.2 | app-vitals/agent | chore: re-check Anthropic web plugin loader for agent-platform plugin | codex-port-1.1@released | Shared | 1 | haiku |
-
 | codex-port-4.3 | app-vitals/shipwright | chore: adopt agent platform release with repo-root marketplace layout | codex-port-1.1@released | Shared | 2 | haiku |
 
 `codex-port-4.2` is ⚠ HITL: it needs a person in the Anthropic web UI. Priority is medium on all three.
@@ -141,7 +140,7 @@ The breaking-change gate counts one task per downstream consumer repo returned b
   └─ codex-port-4.2: web loader re-check (HITL)
 ```
 
-Both are safe to deploy standalone: yes.
+All three are safe to deploy standalone: yes.
 
 ### Decision Log
 
