@@ -3,6 +3,7 @@ import { createMcpAuthMiddleware } from "./auth.ts";
 import { mountMcpHttpTransport } from "./http-transport.ts";
 import type { CreateMcpServerOptions } from "./mcp-server.ts";
 import { createMcpServer } from "./mcp-server.ts";
+import { createAuthorizeHandlers } from "./oauth/authorize.ts";
 import {
   mountOAuthMetadata,
   resourceMetadataUrl,
@@ -23,6 +24,11 @@ export interface CreateAppOptions extends CreateMcpServerOptions {
     publicUrl: string;
     signingKey: Buffer;
     extraRedirectUris?: readonly string[];
+    /** Metrics service base URL, used to ask who a browser session belongs to. */
+    metricsUrl?: string;
+    /** Injectable for tests. */
+    fetch?: typeof fetch;
+    now?: () => number;
   };
 }
 
@@ -59,6 +65,15 @@ export function createApp(options: CreateAppOptions): Hono {
             503,
           ),
   );
+
+  // Authorize / resume / consent run in the user's browser, before any token
+  // exists; identity comes from the admin session cookie via the metrics service.
+  if (oauth) {
+    const h = createAuthorizeHandlers(oauth);
+    app.get("/mcp/oauth/authorize", h.authorize);
+    app.get("/mcp/oauth/resume", h.resume);
+    app.post("/mcp/oauth/consent", h.decide);
+  }
 
   // Everything below this line requires a valid bearer token — this is the
   // ONLY inbound auth gate for the service (TSM-2.6). Without it, exposing

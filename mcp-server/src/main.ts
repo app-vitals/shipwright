@@ -75,7 +75,11 @@ try {
 
 const app = createApp({
   token: auth.serviceToken,
-  oauth: auth.oauth && { ...auth.oauth, extraRedirectUris },
+  oauth: auth.oauth && {
+    ...auth.oauth,
+    extraRedirectUris,
+    metricsUrl: loadConfig(process.env).metrics?.baseUrl,
+  },
 });
 const server = Bun.serve({ port, fetch: app.fetch });
 console.log(`[mcp-server] listening on http://localhost:${server.port}`);
