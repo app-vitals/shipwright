@@ -32,7 +32,10 @@ const claims: AuthCodeClaims = {
   codeChallenge: challenge,
 };
 
-function build(allow: string[] = ["admin@example.test"]) {
+function build(
+  allow: string[] = ["admin@example.test"],
+  fetchImpl?: typeof fetch,
+) {
   let t = T0;
   const logs: string[] = [];
   const app = createApp({
@@ -41,6 +44,7 @@ function build(allow: string[] = ["admin@example.test"]) {
       publicUrl: PUBLIC,
       signingKey: key,
       adminAllowedEmails: allow,
+      fetch: fetchImpl,
       now: () => t,
       log: (l: string) => logs.push(l),
     },
@@ -300,20 +304,20 @@ describe("POST /mcp/oauth/token refresh_token", () => {
   });
 
   test("makes no upstream calls", async () => {
-    const real = globalThis.fetch;
+    // A counting stub injected through createApp's OAuth fetch seam (no
+    // globalThis.fetch override): neither grant may call it.
     let calls = 0;
-    globalThis.fetch = (() => {
+    const countingFetch = (() => {
       calls++;
       throw new Error("no network");
     }) as unknown as typeof fetch;
-    try {
-      const { app, now } = build();
-      const code = signAuthCode(key, claims, { now });
-      await post(app, codeForm(code));
-      await post(app, refreshForm(refreshFor("admin@example.test", now)));
-    } finally {
-      globalThis.fetch = real;
-    }
+    const { app, now } = build(undefined, countingFetch);
+    const code = signAuthCode(key, claims, { now });
+    expect((await post(app, codeForm(code))).status).toBe(200);
+    expect(
+      (await post(app, refreshForm(refreshFor("admin@example.test", now))))
+        .status,
+    ).toBe(200);
     expect(calls).toBe(0);
   });
 });
