@@ -203,12 +203,29 @@ subagent's own detail) after a fixed prefix.
 | **patch** | `external_ci:` (the PR's CI failure has a cause outside the repo; `blockedReason` is `external_ci: {check} — {cause}`) | task: `blockedReason`; PR: `blockedReason` |
 | **patch** | `ci_flaky:` (a possibly intermittent failure was rerun once at this head commit and failed again; `blockedReason` says it was retried) | task: `blockedReason`; PR: `blockedReason` |
 | **patch** | `CI-fix blocked` | task: `blockedReason` |
+| **patch** | `ci_needs_human:` (repo-declared CI escalation from the base branch's `.shipwright/ci-escalations.json`; the text after the prefix is the repo's remedy — see "Repo-declared escalations" below) | task: `blockedReason`; PR: `blockedReason` |
 | **merge** | `Post-merge CI failed` | task: `blockedReason`; PR: `blockedReason` |
 | **merge** | `Squash merge failed` | task: `blockedReason`; PR: `blockedReason` |
 | **merge** | `Merge blocked by branch protection` (a self-review APPROVE does not satisfy the required-review rule — a human adds a real approval or configures a ruleset bypass actor before retry) | task: `blockedReason`; PR: `blockedReason` |
 | **dispatch gate** | starts with `gate:` — exact format is `` gate: ${phase} missing ${types} (${n} consecutive misses; no further automatic attempt) `` — written by the required-dispatch gate in `enforce` mode on the second consecutive miss; `${phase}` is `review` or `dev-task`, `${types}` the comma-separated required dispatch types the run never made | task: `blockedReason`; PR: `blockedReason` |
 | **spin-detection — skip-count (`recordSkip`)** | starts with `Auto-blocked after` and contains `consecutive skips` — exact format is `` Auto-blocked after ${N} consecutive skips (dispatched but found nothing to do) `` — tracked via `skipCount`; **not task-only** — `Task` and `PullRequest` each carry their own `skipCount`/`lastSkippedAt` (`task-store/prisma/schema.prisma`) and `PullRequestService.recordSkip()` produces this identical blockedReason string on a PR-only record (no linked task), just like `TaskService.recordSkip()` does on a task — distinct from (though similarly named to) the PR CI-failure-streak variant below | task: `blockedReason`; PR: `blockedReason` |
 | **spin-detection — PR CI-failure streak (`patch()`/`ciFailureSignature`)** | starts with `Auto-blocked after` and contains `consecutive patch cycles hitting the same CI failure` — exact format is `` Auto-blocked after ${N} consecutive patch cycles hitting the same CI failure (${signature}) `` — PR-only, tracked via `consecutiveCiFailureCount` on the PR record (a distinct counter from task-side `skipCount`); `POST /prs/:id/unblock` (Step 6b) resets the streak counter and signature along with the block, so the next patch cycle starts a fresh streak | PR: `blockedReason` only |
+
+### Repo-declared escalations
+
+A `ci_needs_human:` block cannot be fixed by retrying: the repo declared that CI needs a human, and
+patch (`references/patch/guards-ci.md`) re-blocks on the next cycle unless the remedy was followed.
+Show the remedy text from the `blockedReason` to the user and follow it before offering retry.
+
+When the remedy asks for missing downstream tasks (the contract-change pairing gate):
+
+1. Check whether the change is a real contract break (breaking if a consumer could break).
+2. **Real break:** plan the missing tasks with plan-session's "Contract-change pairing" step. Every
+   repo returned by `DOWNSTREAM_CONSUMERS_URL` needs one task depending on `{ID}@released`. If that
+   repo already has a pending bump task in the session, add the edge to it instead of a new task.
+   Then retry.
+3. **False positive:** propose a fix to the gate's classifier in the gate's repo. Do not retry until
+   it lands.
 
 If neither field matches any pattern above (both empty, or genuinely unrecognized text),
 present it as **unknown origin phase** — do not guess which phase set it. Never crash on an
