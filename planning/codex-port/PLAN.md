@@ -270,3 +270,137 @@ All eleven tasks are safe to deploy standalone: yes.
 - `@released` edges on 5.4 and 5.5: tasks in `app-vitals/agent` carry a null `releasedAt` in the store
   but reach `deployed`, and earlier passes' `@released` edges on agent tasks resolved by status, so the
   flag is kept as in Pass 2.
+
+## Pass 4 — 2026-12-20 — specs 3 (roadmap phase P2: Codex target and native Codex package)
+
+Spec: [`SPEC-0003.md`](./SPEC-0003.md). Home repo `app-vitals/shipwright`; target repos
+`app-vitals/shipwright`, `app-vitals/agent` and `app-vitals/specialists`.
+
+### Design
+
+**Layout.** One plugin directory, two manifests. `plugins/shipwright/` keeps the Claude rendering
+(`skills/`, `references/`, `.claude-plugin/`) and gains a Codex rendering under `codex/`
+(`codex/skills/`, `codex/references/`) with `.codex-plugin/plugin.json` whose `skills` field points at
+`./codex/skills`. `scripts/` and `assets/` are shared. A root `.agents/plugins/marketplace.json` points at
+`./plugins/shipwright`. Both renderings are generated from `plugin-src/` and committed under the existing
+drift gate. Tested on Codex CLI 0.179.0: the manifest `skills` field redirects the loaded skills directory,
+symlinks are dropped on install, and a `commands/` directory triggers automatic `source-command-*`
+skills even when a Codex manifest exists.
+
+**Commands become skills first (milestone 7).** Claude has merged commands into skills and a plugin skill is
+still invoked as `/shipwright:<name>`, so slash names (and the cron prompts that use them) do not change. The
+17 commands that already have a same-named skill are thin wrappers (for example `error-scan` is 19 lines
+pointing at a 194-line skill); their flag documentation merges into the skill. The other 16 commands move to
+`plugin-src/shipwright/skills/<name>/SKILL.md`. No invocation flags change (no `disable-model-invocation`
+changes), so Claude behavior is preserved. After this, `commands/` does not exist, which also removes the
+Codex auto-migration duplicates.
+
+**Engine and target (milestone 8, `agent-lib`).** First the generic engine features, proven with the
+throwaway target: a per-target frontmatter transform hook and a forbidden-string check. Then the `codex`
+target definition: tokens `plugin_root` (a path relative to the file being rendered, depth-aware, plus a
+one-line per-target preamble include), `cmd` (the skill name as Codex lists it, `shipwright:<name>`),
+`config_dir`, and new target-keyed tags `context_file` (`CLAUDE.md` or `AGENTS.md`), `product` ("Claude Code"
+or "Codex") and `args` (`$ARGUMENTS` or "the arguments the user gave"); path mapper
+(`skills/<name>/SKILL.md` to `codex/skills/<name>/SKILL.md`, references to `codex/references/`, agents to
+skills); frontmatter rules that drop `argument-hint`, `arguments`, `allowed-tools`, `model`, `tools` and
+`color` and check that `name` matches the directory (at most 64 characters) and `description` is at most 1024
+characters. Generation also warns on a `SKILL.md` over 500 lines.
+
+**Codex package content (milestone 9, `shipwright`).** 9.1 tokenizes the remaining mechanical wording
+(`CLAUDE.md` 129 hits in 30 files, product name, `$ARGUMENTS` 40 hits) with a Claude-parity codemod. 9.2
+extracts the semantic constructs (dispatch via `subagent_type`/Agent tool/`run_in_background`,
+`AskUserQuestion`, `Monitor`, `allowed-tools`) into `{% include %}` fragments whose Claude fragment is the
+current text byte for byte. 9.3 adds the Codex mapping, manifests, per-skill `agents/openai.yaml` (implicit
+invocation off for the explicit-target executors), the marketplace file, a pinned `@openai/codex` CI check
+(`plugin add`, then `debug prompt-input` to assert the skill list) and a forbidden-string ratchet baseline.
+9.4 and 9.5 author the native Codex fragments (subagents described the Codex way: spawn a subagent that
+follows the named skill; agents become skills) and drive the baseline to zero, at which point the check is
+hard.
+
+**Not in this pass.** Runtime driver and dispatch (P3, P5), agent-side install lifecycle (P4), TOML custom
+agents, co-locating the 15 single-owner scripts, and splitting large skills.
+
+#### Test reasoning
+
+- Engine features and the Codex target: unit tests, including the throwaway second target, forbidden-string
+  failures, frontmatter limits and depth-aware plugin-root rendering.
+- Skill migration and tokenization: the existing content tests (26 under `commands/`, about 15 elsewhere)
+  are retargeted to the new paths and keep every assertion; the drift gate proves the Claude output.
+- Codex package: a CI job installs it with the pinned CLI and asserts the skill list and that no
+  `source-command-*` entry exists; a content test asserts every Codex skill has a valid name and description.
+  Behavior under a real model is covered by the P6 dogfood pass.
+
+### Breaking Change Scan
+
+Converting commands to skills moves files that consumers read by path. Consumers enumerated:
+
+| Consumer | Location | Effect |
+|----------|----------|--------|
+| Content, unit and integration tests beside the commands | 26 files in `plugins/shipwright/commands/` | move with their command and retarget the path |
+| Tests elsewhere that read `commands/` paths | `references/methodology-contracts/*.content.test.ts`, `references/breaking-changes.content.test.ts`, `test/*.content.test.ts`, `pr-label-guard.content.test.ts`, `scripts/*.unit.test.ts`, `skills/*/SKILL.content.test.ts`, `task-store/src/reason-code-unblock.content.test.ts`, `agent/src/coding/review-file-retention-sweep.content.test.ts` | retarget in the owning task |
+| Site docs source map | `site/docs-source-map.json`, 18 entries | update to skill paths in 7.4 |
+| Doc comments naming `commands/*.md` | `agent/src/coding/check-helpers.ts`, `loop-orchestrator.ts`, `check-plan.ts`, `task-store/src/reason-code.ts`, `pull-request-service.ts`, three plugin scripts | update in 7.4 |
+| Slash invocations (`/shipwright:dev-task` and others, about 100 in code) | cron prompts and orchestrators | unchanged; a plugin skill keeps the same slash name |
+
+The conversion lands in four sequential PRs, each moving its files and its tests together, so no
+intermediate state has a test pointing at a missing path. Safe to deploy standalone: yes, each task.
+
+### Tasks
+
+| Task | Repo | Title | Depends on | Hours | Complexity | Model |
+|------|------|-------|-----------|-------|-----------|-------|
+| codex-port-7.1 | app-vitals/shipwright | refactor: merge the 17 thin command wrappers into their skills | none | 4 | 3 | sonnet |
+| codex-port-7.2 | app-vitals/shipwright | refactor: convert 7 small commands to skills | 7.1 | 3 | 3 | sonnet |
+| codex-port-7.3 | app-vitals/shipwright | refactor: convert dev-task, patch, review and merge to skills | 7.2 | 4 | 3 | sonnet |
+| codex-port-7.4 | app-vitals/shipwright | refactor: convert the remaining commands to skills and remove commands/ | 7.3 | 5 | 4 | sonnet |
+| codex-port-8.1 | app-vitals/agent | feat: add frontmatter transform and forbidden-string check to plugin-gen | none | 6 | 5 | opus |
+| codex-port-8.2 | app-vitals/agent | feat: add the codex target to plugin-gen | 8.1 | 5 | 4 | sonnet |
+| codex-port-8.3 | app-vitals/specialists | chore: adopt agent base image release | 8.1, 8.2 (`@released`) | 1 | 1 | haiku |
+| codex-port-8.4 | app-vitals/shipwright | chore: adopt agent platform release | 8.1, 8.2 (`@released`) | 2 | 2 | haiku |
+| codex-port-9.1 | app-vitals/shipwright | refactor: tokenize CLAUDE.md, product-name and $ARGUMENTS wording | 7.4, 8.4 | 5 | 3 | sonnet |
+| codex-port-9.2 | app-vitals/shipwright | refactor: extract dispatch and tool-specific constructs into includes | 9.1 | 6 | 4 | sonnet |
+| codex-port-9.3 | app-vitals/shipwright | feat: add Codex manifest, marketplace and package with real-CLI CI check | 9.2 | 7 | 4 | sonnet |
+| codex-port-9.4 | app-vitals/shipwright | feat: author native Codex dispatch and agent-as-skill content | 9.3 | 8 | 5 | opus |
+| codex-port-9.5 | app-vitals/shipwright | feat: author remaining native Codex content and enforce the forbidden-string check | 9.4 | 6 | 4 | sonnet |
+| codex-port-9.6 | app-vitals/shipwright | docs: add Codex install and contributor docs | 9.5 | 3 | 2 | haiku |
+| codex-port-9.7 | app-vitals/shipwright | chore: update marketplace-dev skill for the Codex package (HITL) | 9.5 | 1 | 1 | haiku |
+
+Priority is medium on every task. No tasks share a branch.
+
+### Dependency Map
+
+```
+[START]
+  ├─ codex-port-7.1 → 7.2 → 7.3 → 7.4                       (shipwright, commands to skills)
+  └─ codex-port-8.1 → 8.2                                     (agent-lib, Codex target)
+        ├─ codex-port-8.3  (specialists, needs 8.1, 8.2 @released)
+        └─ codex-port-8.4  (shipwright pin bump, needs 8.1, 8.2 @released)
+  7.4 + 8.4 → codex-port-9.1 → 9.2 → 9.3 → 9.4 → 9.5
+                                                  ├─ codex-port-9.6  (docs)
+                                                  └─ codex-port-9.7  (marketplace-dev skill, HITL)
+```
+
+All fifteen tasks are safe to deploy standalone: yes.
+
+### Not carried
+
+- Codex runtime driver, session resume, cron dispatch and the agent-side install lifecycle: P3, P4, P5.
+- TOML custom agents: a conditional later item (removed from the roadmap if we opt out).
+- Co-locating the 15 single-owner scripts with their skills: a low-priority follow-up item, not a phase.
+- Any `disable-model-invocation` change: deferred so this pass preserves Claude behavior.
+
+### Decision Log
+
+- One plugin directory with two manifests, Codex rendering under `codex/` (owner chose option 3 after the
+  prior-art search and the redirect test on Codex 0.179.0). Committed output with a drift gate, as for Claude.
+- Commands to skills first, in both renderings: owner's direction; Claude's docs say commands are merged into
+  skills.
+- Native, enforced: new target-keyed tags plus a forbidden-string check that starts as a ratchet.
+- Agents become skills in the Codex rendering; TOML custom agents are a conditional later item.
+- Plugin root: Claude keeps `${CLAUDE_PLUGIN_ROOT}`; Codex renders a path relative to the skill file with a
+  one-line preamble. Of 47 non-test scripts, 15 have one owner, 18 are shared, 14 are code or CI only, so the
+  tag stays and a low-priority follow-up item covers the 15.
+- `@released` edges on 8.3 and 8.4 as in Pass 3: tasks in `app-vitals/agent` reach `deployed` and the store now
+  satisfies those edges by status (#6615).
+- Codex has `plugin add/list/remove` and `marketplace add/list/upgrade/remove` (0.179.0); the roadmap's P4
+  scope is updated accordingly.
