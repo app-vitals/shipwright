@@ -1,6 +1,6 @@
 # Implementation dispatch (Step 5)
 
-Mechanics for `commands/dev-task.md`.
+Mechanics for `skills/dev-task/SKILL.md`.
 
 ## Resolving the subagent type
 ```bash

@@ -65,10 +65,13 @@ import {
   createSessionMiddleware,
   SESSION_COOKIE,
 } from "./lib/session-middleware.ts";
-import type {
-  MetricsProvider,
-  QueryDateRange,
-  TrendsGroupBy,
+import {
+  accountOnly,
+  type MetricsProvider,
+  type QueryDateRange,
+  type Scope,
+  scopeOf,
+  type TrendsGroupBy,
 } from "./metrics-provider.ts";
 import {
   AdherenceCompareQuerySchema,
@@ -912,7 +915,8 @@ function makeSummaryHandler(
     const startMs = Date.now();
 
     try {
-      const result = await scoped(provider, c, repos).query({
+      const result = await provider.query({
+        ...readScope(c, repos),
         kind: "summary",
         range: dateRange,
       });
@@ -921,7 +925,8 @@ function makeSummaryHandler(
       let compareMeta: Record<string, unknown> = {};
       if (compare) {
         const comparison = previousComparison(dateRangeMeta);
-        const previousResult = await scoped(provider, c, repos).query({
+        const previousResult = await provider.query({
+          ...readScope(c, repos),
           kind: "summary",
           range: comparison.range,
         });
@@ -972,7 +977,8 @@ function makeTrendsHandler(
     const startMs = Date.now();
 
     try {
-      const result = await scoped(provider, c, repos).query({
+      const result = await provider.query({
+        ...readScope(c, repos),
         kind: "trends",
         range: dateRange,
         groupBy: grouping,
@@ -1046,11 +1052,13 @@ function makeFeaturesHandler(
 
     try {
       const [tasksResult, ciResult] = await Promise.all([
-        scoped(provider, c, repos).query({
+        provider.query({
+          ...readScope(c, repos),
           kind: "featuresTasks",
           range: dateRange,
         }),
-        scoped(provider, c, repos).query({
+        provider.query({
+          ...readScope(c, repos),
           kind: "featuresCi",
           range: dateRange,
         }),
@@ -1147,7 +1155,8 @@ function makePrOutcomesHandler(
     const repos = requestRepos(c);
 
     try {
-      const result = await scoped(provider, c, repos).query({
+      const result = await provider.query({
+        ...readScope(c, repos),
         kind: "prOutcomes",
         range: resolveDateRange(preset, from, to),
       });
@@ -1199,13 +1208,14 @@ function makeSystemCronsHandler(
       const rangeError = validateCustomRange(from, to);
       if (rangeError) return c.json({ error: rangeError }, 400);
     }
-    const crons = scoped(provider, c).systemCrons;
+    const crons = provider.systemCrons?.bind(provider);
+    const scope = accountOnly(c.get("accountId"));
     if (!crons) {
       return c.json({ error: "system-cron metrics not supported" }, 501);
     }
 
     try {
-      const result = await crons(resolveDateRange(preset, from, to));
+      const result = await crons(scope, resolveDateRange(preset, from, to));
       return c.json(result, 200);
     } catch (err) {
       return handleQueryError(c, err);
@@ -1230,7 +1240,8 @@ function makePerfectPrHandler(
       if (rangeError) return c.json({ error: rangeError }, 400);
     }
     const repos = requestRepos(c);
-    const perfectPr = scoped(provider, c, repos).perfectPr;
+    const perfectPr = provider.perfectPr?.bind(provider);
+    const scope = readScope(c, repos);
     if (!perfectPr) {
       return c.json({ error: "perfect-PR metrics not supported" }, 501);
     }
@@ -1241,21 +1252,15 @@ function makePerfectPrHandler(
       // missed list describe the current period.
       const trendBucket = grouping === "day" ? "day" : "week";
       const result = await perfectPr(
+        scope,
         resolveDateRange(preset, from, to),
-        undefined,
-        undefined,
         grouping,
         includeMissed ? { includeMissed: true, limit } : undefined,
       );
       if (!compare) return c.json(withFilters(result, repos), 200);
 
       const cmp = previousComparison(resolveDateRangeForMeta(preset, from, to));
-      const previous = await perfectPr(
-        cmp.range,
-        undefined,
-        undefined,
-        trendBucket,
-      );
+      const previous = await perfectPr(scope, cmp.range, trendBucket);
       const withMeta = (r: typeof result) => ({
         ...withFilters(r, repos),
         meta: { ...withFilters(r, repos).meta, compare: cmp.meta },
@@ -1307,13 +1312,15 @@ function makeSiblingUsefulnessHandler(
       if (rangeError) return c.json({ error: rangeError }, 400);
     }
     const repos = requestRepos(c);
-    const siblingUsefulness = scoped(provider, c, repos).siblingUsefulness;
+    const siblingUsefulness = provider.siblingUsefulness?.bind(provider);
+    const scope = readScope(c, repos);
     if (!siblingUsefulness) {
       return c.json({ error: "sibling usefulness not supported" }, 501);
     }
 
     try {
       const result = await siblingUsefulness(
+        scope,
         resolveDateRange(preset, from, to),
       );
       return c.json(withFilters(result, repos), 200);
@@ -1339,13 +1346,14 @@ function makeStagesHandler(
       if (rangeError) return c.json({ error: rangeError }, 400);
     }
     const repos = requestRepos(c);
-    const stages = scoped(provider, c, repos).stages;
+    const stages = provider.stages?.bind(provider);
+    const scope = readScope(c, repos);
     if (!stages) {
       return c.json({ error: "stage metrics not supported" }, 501);
     }
 
     try {
-      const result = await stages(resolveDateRange(preset, from, to));
+      const result = await stages(scope, resolveDateRange(preset, from, to));
       return c.json(withFilters(result, repos), 200);
     } catch (err) {
       return handleQueryError(c, err);
@@ -1369,13 +1377,14 @@ function makeBackToThePlanHandler(
       if (rangeError) return c.json({ error: rangeError }, 400);
     }
     const repos = requestRepos(c);
-    const plan = scoped(provider, c, repos).backToThePlan;
+    const plan = provider.backToThePlan?.bind(provider);
+    const scope = readScope(c, repos);
     if (!plan) {
       return c.json({ error: "back-to-the-plan metrics not supported" }, 501);
     }
 
     try {
-      const result = await plan(resolveDateRange(preset, from, to));
+      const result = await plan(scope, resolveDateRange(preset, from, to));
       return c.json(withFilters(result, repos), 200);
     } catch (err) {
       return handleQueryError(c, err);
@@ -1391,13 +1400,14 @@ function makeReadinessCatalogueHandler(
   return async (c) => {
     const noRepo = rejectRepoFilter(c, "/metrics/readiness/catalogue");
     if (noRepo) return noRepo;
-    const readinessCatalogue = scoped(provider, c).readinessCatalogue;
+    const readinessCatalogue = provider.readinessCatalogue?.bind(provider);
+    const scope = accountOnly(c.get("accountId"));
     if (!readinessCatalogue) {
       return c.json({ error: "readiness catalogue not supported" }, 501);
     }
     const startMs = Date.now();
     try {
-      const result = await readinessCatalogue();
+      const result = await readinessCatalogue(scope);
       return c.json(
         wrapResponse(result, {
           dateRange: resolveDateRangeForMeta(undefined, undefined, undefined),
@@ -1419,7 +1429,8 @@ function makeReadinessHandler(
   return async (c) => {
     const noRepo = rejectRepoFilter(c, "/metrics/readiness");
     if (noRepo) return noRepo;
-    const readiness = scoped(provider, c).readiness;
+    const readiness = provider.readiness?.bind(provider);
+    const scope = accountOnly(c.get("accountId"));
     if (!readiness) {
       return c.json({ error: "readiness not supported" }, 501);
     }
@@ -1427,7 +1438,7 @@ function makeReadinessHandler(
     const startMs = Date.now();
     try {
       const result = await readiness(
-        undefined,
+        scope,
         changeWindowDays === undefined ? undefined : Number(changeWindowDays),
       );
       const now = new Date();
@@ -1462,14 +1473,15 @@ function makeReviewersHandler(
       if (rangeError) return c.json({ error: rangeError }, 400);
     }
     const repos = requestRepos(c);
-    const summary = scoped(provider, c, repos).reviewPassSummary;
+    const summary = provider.reviewPassSummary?.bind(provider);
+    const scope = readScope(c, repos);
     if (!summary) {
       return c.json({ error: "review-pass summary not supported" }, 501);
     }
 
     const startMs = Date.now();
     try {
-      const result = await summary(resolveDateRange(preset, from, to));
+      const result = await summary(scope, resolveDateRange(preset, from, to));
       return c.json(
         wrapResponse(
           { reviewers: result.reviewers.map(toReviewerRow) },
@@ -1506,14 +1518,15 @@ function makeAdherenceHandler(
       const rangeError = validateCustomRange(from, to);
       if (rangeError) return c.json({ error: rangeError }, 400);
     }
-    const summary = scoped(provider, c).adherenceSummary;
+    const summary = provider.adherenceSummary?.bind(provider);
+    const scope = accountOnly(c.get("accountId"));
     if (!summary) {
       return c.json({ error: "adherence summary not supported" }, 501);
     }
 
     const startMs = Date.now();
     try {
-      const result = await summary(resolveDateRange(preset, from, to));
+      const result = await summary(scope, resolveDateRange(preset, from, to));
       return c.json(
         wrapResponse(result, {
           dateRange: resolveDateRangeForMeta(preset, from, to),
@@ -1623,15 +1636,20 @@ function makeAdherenceTrendHandler(
     if (bad) return c.json({ error: bad }, 400);
     const f = adherenceFilters(q);
     if ("error" in f) return c.json({ error: f.error }, 400);
-    const read = scoped(provider, c).adherenceTrend;
+    const read = provider.adherenceTrend?.bind(provider);
+    const scope = accountOnly(c.get("accountId"));
     if (!read) return c.json({ error: "adherence trend not supported" }, 501);
 
     const startMs = Date.now();
     try {
-      const result = await read(resolveDateRange(q.preset, q.from, q.to), {
-        ...f.filters,
-        bucket: q.groupBy,
-      });
+      const result = await read(
+        scope,
+        resolveDateRange(q.preset, q.from, q.to),
+        {
+          ...f.filters,
+          bucket: q.groupBy,
+        },
+      );
       return c.json(
         wrapResponse(result, {
           dateRange: resolveDateRangeForMeta(q.preset, q.from, q.to),
@@ -1657,7 +1675,8 @@ function makeAdherenceCompareHandler(
     if (bad) return c.json({ error: bad }, 400);
     const f = adherenceFilters(q);
     if ("error" in f) return c.json({ error: f.error }, 400);
-    const read = scoped(provider, c).adherenceCompare;
+    const read = provider.adherenceCompare?.bind(provider);
+    const scope = accountOnly(c.get("accountId"));
     if (!read) return c.json({ error: "adherence compare not supported" }, 501);
 
     // The admin default baseline is the same length just before; stating it
@@ -1666,11 +1685,15 @@ function makeAdherenceCompareHandler(
     const cmp = previousComparison(dateRangeMeta);
     const startMs = Date.now();
     try {
-      const result = await read(resolveDateRange(q.preset, q.from, q.to), {
-        ...f.filters,
-        baseline: cmp.range,
-        minRuns: q.minRuns,
-      });
+      const result = await read(
+        scope,
+        resolveDateRange(q.preset, q.from, q.to),
+        {
+          ...f.filters,
+          baseline: cmp.range,
+          minRuns: q.minRuns,
+        },
+      );
       return c.json(
         wrapResponse(result, {
           dateRange: dateRangeMeta,
@@ -1697,16 +1720,21 @@ function makeAdherenceSkippedHandler(
     if (bad) return c.json({ error: bad }, 400);
     const f = adherenceFilters(q);
     if ("error" in f) return c.json({ error: f.error }, 400);
-    const read = scoped(provider, c).adherenceSkipped;
+    const read = provider.adherenceSkipped?.bind(provider);
+    const scope = accountOnly(c.get("accountId"));
     if (!read) return c.json({ error: "adherence skipped not supported" }, 501);
 
     const startMs = Date.now();
     try {
-      const result = await read(resolveDateRange(q.preset, q.from, q.to), {
-        ...f.filters,
-        limit: q.limit,
-        offset: q.offset,
-      });
+      const result = await read(
+        scope,
+        resolveDateRange(q.preset, q.from, q.to),
+        {
+          ...f.filters,
+          limit: q.limit,
+          offset: q.offset,
+        },
+      );
       return c.json(
         wrapResponse(result, {
           dateRange: resolveDateRangeForMeta(q.preset, q.from, q.to),
@@ -1730,7 +1758,8 @@ function makeAdherenceRunsHandler(
     const q = c.req.valid("query");
     const bad = rangeProblem(q.from, q.to);
     if (bad) return c.json({ error: bad }, 400);
-    const read = scoped(provider, c).adherenceItemRuns;
+    const read = provider.adherenceItemRuns?.bind(provider);
+    const scope = accountOnly(c.get("accountId"));
     if (!read) return c.json({ error: "adherence runs not supported" }, 501);
 
     // No range stated = the item's whole history.
@@ -1738,6 +1767,7 @@ function makeAdherenceRunsHandler(
     const startMs = Date.now();
     try {
       const result = await read(
+        scope,
         ranged ? resolveDateRange(q.preset, q.from, q.to) : undefined,
         { itemId: q.itemId, command: q.command },
       );
@@ -1774,14 +1804,15 @@ function makeRunsSummaryHandler(
       const rangeError = validateCustomRange(from, to);
       if (rangeError) return c.json({ error: rangeError }, 400);
     }
-    const summary = scoped(provider, c).runsSummary;
+    const summary = provider.runsSummary?.bind(provider);
+    const scope = accountOnly(c.get("accountId"));
     if (!summary) {
       return c.json({ error: "run summary not supported" }, 501);
     }
 
     const startMs = Date.now();
     try {
-      const result = await summary(resolveDateRange(preset, from, to));
+      const result = await summary(scope, resolveDateRange(preset, from, to));
       return c.json(
         wrapResponse(result, {
           dateRange: resolveDateRangeForMeta(preset, from, to),
@@ -2001,7 +2032,8 @@ function makeMergedPrsHandler(
     const startMs = Date.now();
 
     try {
-      const result = await scoped(provider, c, repoFilter).query({
+      const result = await provider.query({
+        ...readScope(c, repoFilter),
         kind: "mergedPrsByRepo",
         range: dateRange,
         groupBy,
@@ -2012,7 +2044,8 @@ function makeMergedPrsHandler(
       let compareMeta: Record<string, unknown> = {};
       if (compare) {
         const cmp = previousComparison(dateRangeMeta);
-        const previousResult = await scoped(provider, c, repoFilter).query({
+        const previousResult = await provider.query({
+          ...readScope(c, repoFilter),
           kind: "mergedPrsByRepo",
           range: cmp.range,
           groupBy,
@@ -2076,7 +2109,8 @@ function makeCoverageHandler(
     const repoFilter = requestRepos(c);
     const startMs = Date.now();
     try {
-      const result = await scoped(provider, c, repoFilter).query({
+      const result = await provider.query({
+        ...readScope(c, repoFilter),
         kind: "coverage",
         range: resolveDateRange(preset, from, to),
       });
@@ -2140,76 +2174,16 @@ function makeCoverageHandler(
 }
 
 /**
- * The provider with this request's account selection applied to every read:
- * a single account is sent through to the task store and platform, all
- * accounts (null) send none, and routes without the /metrics/* account
- * middleware (the public surface) leave the provider's scope untouched.
+ * This request's read scope: its account selection (a single account, or all
+ * accounts as null; undefined on routes without the /metrics/* account
+ * middleware, i.e. the public surface, which keeps the provider's own account)
+ * and its repo filter. Reads that are not repo-scoped use accountOnly().
  */
-function scoped(
-  provider: MetricsProvider,
+function readScope(
   c: { get: (key: "accountId") => string | null | undefined },
   repos?: readonly string[],
-): MetricsProvider {
-  const account = c.get("accountId");
-  if (account === undefined && repos === undefined) return provider;
-  const {
-    systemCrons,
-    stages,
-    perfectPr,
-    siblingUsefulness,
-    readiness,
-    readinessCatalogue,
-    reviewPassSummary,
-    adherenceSummary,
-    adherenceTrend,
-    adherenceCompare,
-    adherenceSkipped,
-    adherenceItemRuns,
-    runsSummary,
-    backToThePlan,
-  } = provider;
-  return {
-    query: (q) => provider.query({ ...q, account, repos }),
-    backToThePlan:
-      backToThePlan &&
-      ((range) => backToThePlan.call(provider, range, account, repos)),
-    systemCrons:
-      systemCrons && ((range) => systemCrons.call(provider, range, account)),
-    stages: stages && ((range) => stages.call(provider, range, account, repos)),
-    perfectPr:
-      perfectPr &&
-      ((range, _account, _repos, groupBy, opts) =>
-        perfectPr.call(provider, range, account, repos, groupBy, opts)),
-    siblingUsefulness:
-      siblingUsefulness &&
-      ((range) => siblingUsefulness.call(provider, range, account, repos)),
-    readiness:
-      readiness &&
-      ((_account, changeWindowDays) =>
-        readiness.call(provider, account, changeWindowDays)),
-    readinessCatalogue:
-      readinessCatalogue && (() => readinessCatalogue.call(provider)),
-    reviewPassSummary:
-      reviewPassSummary &&
-      ((range) => reviewPassSummary.call(provider, range, account, repos)),
-    adherenceSummary:
-      adherenceSummary &&
-      ((range) => adherenceSummary.call(provider, range, account)),
-    adherenceTrend:
-      adherenceTrend &&
-      ((range, opts) => adherenceTrend.call(provider, range, opts, account)),
-    adherenceCompare:
-      adherenceCompare &&
-      ((range, opts) => adherenceCompare.call(provider, range, opts, account)),
-    adherenceSkipped:
-      adherenceSkipped &&
-      ((range, opts) => adherenceSkipped.call(provider, range, opts, account)),
-    adherenceItemRuns:
-      adherenceItemRuns &&
-      ((range, opts) => adherenceItemRuns.call(provider, range, opts, account)),
-    runsSummary:
-      runsSummary && ((range) => runsSummary.call(provider, range, account)),
-  };
+): Scope {
+  return scopeOf(c.get("accountId"), repos);
 }
 
 /**

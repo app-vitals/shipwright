@@ -2,7 +2,7 @@
 //
 // Covers the CI Gate's "dedup latest run per workflow_id, then require every
 // deduped run to be green" classification used by
-// plugins/shipwright/commands/dev-task.md's Step 9b.2 CI Gate logic, and by
+// plugins/shipwright/skills/dev-task/SKILL.md's Step 9b.2 CI Gate logic, and by
 // any other command that needs a shared, self-contained CI-green check
 // (plugins/shipwright must stay installable standalone — no
 // @app-vitals/agent-lib import).

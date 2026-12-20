@@ -1,6 +1,6 @@
 # Sibling repos for reviewers (Step 5 prepare, Step 7 dispatch)
 
-Moved out of `commands/review.md` (see [dropped-details.md](dropped-details.md)). Siblings are the agent's other cloned
+Moved out of `skills/review/SKILL.md` (see [dropped-details.md](dropped-details.md)). Siblings are the agent's other cloned
 repos, kept current by `scripts/prepare-review-siblings.ts` (review-sibling-repos spec, Features 1-3). A failure anywhere in
 this file is non-fatal: it never skips, delays or fails the review, and a failed prepare is treated as an empty sibling list.
 

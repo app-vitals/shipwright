@@ -1,6 +1,6 @@
 # Intentionally dropped from review
 
-`commands/review.md` is the former lean variant, promoted to the only review command (the long-form 1960-line command and
+`skills/review/SKILL.md` is the former lean variant, promoted to the only review command (the long-form 1960-line command and
 the alternate-command trial scaffolding were removed). It was built from the DTA-10.4 audit
 (`review-drop-audit.md`, since removed). The spine carries every step, every guard's trigger,
 deciding command and stop rule, and a **Proof:** line per `required-steps/review.json` step; mechanics live in the sibling

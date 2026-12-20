@@ -1,10 +1,10 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { groupChecksByName, parseActionsChecks } from "../scripts/ci-checks.ts";
+import { groupChecksByName, parseActionsChecks } from "../../scripts/ci-checks.ts";
 
-const DEV_TASK_MD_PATH = join(import.meta.dir, "dev-task.md");
-const REFERENCES_DIR = join(import.meta.dir, "..", "references", "dev-task");
+const DEV_TASK_MD_PATH = join(import.meta.dir, "SKILL.md");
+const REFERENCES_DIR = join(import.meta.dir, "..", "..", "references", "dev-task");
 
 /** dev-task.md plus the mechanics references it links to (the full dev-task prompt surface). */
 function loadDevTaskCorpus(): string {

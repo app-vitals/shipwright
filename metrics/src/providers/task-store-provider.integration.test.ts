@@ -16,6 +16,7 @@ import type {
 } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
 import type { MetricQuery } from "../metrics-provider.ts";
+import { OWN_SCOPE } from "../metrics-provider.ts";
 import {
   avgPositiveCycleHours,
   TaskStoreProvider,
@@ -375,7 +376,11 @@ function colIndex(table: { columns: string[] }, name: string): number {
 describe("TaskStoreProvider (integration)", () => {
   test("summary aggregates completed/blocked tasks in window", async () => {
     const provider = buildProvider();
-    const t = await provider.query({ kind: "summary", range: RANGE });
+    const t = await provider.query({
+      ...OWN_SCOPE,
+      kind: "summary",
+      range: RANGE,
+    });
 
     expect(t.columns).toEqual([
       "tasks_completed",
@@ -438,7 +443,11 @@ describe("TaskStoreProvider (integration)", () => {
 
   test("summary simplify category totals sum to the headline total fixes", async () => {
     const provider = buildProvider();
-    const t = await provider.query({ kind: "summary", range: RANGE });
+    const t = await provider.query({
+      ...OWN_SCOPE,
+      kind: "summary",
+      range: RANGE,
+    });
     const row = t.results[0];
     const categories = [
       "simplify_total_dry",
@@ -462,8 +471,13 @@ describe("TaskStoreProvider (integration)", () => {
       "coverage_reports",
       "avg_coverage_delta",
     ];
-    const summary = await provider.query({ kind: "summary", range: RANGE });
+    const summary = await provider.query({
+      ...OWN_SCOPE,
+      kind: "summary",
+      range: RANGE,
+    });
     const trends = await provider.query({
+      ...OWN_SCOPE,
       kind: "trends",
       range: RANGE,
       groupBy: "day",
@@ -504,8 +518,13 @@ describe("TaskStoreProvider (integration)", () => {
       new RecordedAdminMetricsClient(CRON_STATS),
       CLOCK,
     );
-    const summary = await provider.query({ kind: "summary", range: RANGE });
+    const summary = await provider.query({
+      ...OWN_SCOPE,
+      kind: "summary",
+      range: RANGE,
+    });
     const features = await provider.query({
+      ...OWN_SCOPE,
       kind: "featuresTasks",
       range: RANGE,
     });
@@ -556,7 +575,11 @@ describe("TaskStoreProvider (integration)", () => {
       new RecordedAdminMetricsClient(CRON_STATS),
       CLOCK,
     );
-    const t = await provider.query({ kind: "featuresTasks", range: RANGE });
+    const t = await provider.query({
+      ...OWN_SCOPE,
+      kind: "featuresTasks",
+      range: RANGE,
+    });
     const byPrefix = new Map(
       t.results.map((r) => [
         r[colIndex(t, "feature_prefix")],
@@ -572,7 +595,11 @@ describe("TaskStoreProvider (integration)", () => {
 
   test("summary shipwright_prs_merged counts only merged shipwright-origin PRs", async () => {
     const provider = buildProvider(ORIGIN_PRS);
-    const t = await provider.query({ kind: "summary", range: RANGE });
+    const t = await provider.query({
+      ...OWN_SCOPE,
+      kind: "summary",
+      range: RANGE,
+    });
     const row = t.results[0];
 
     // Clean first review: pr-sw-1 (clean) and pr-sw-2 (patched) are reviewed
@@ -587,6 +614,7 @@ describe("TaskStoreProvider (integration)", () => {
   test("trends shipwright_prs_merged buckets merged shipwright PRs per period", async () => {
     const provider = buildProvider(ORIGIN_PRS);
     const t = await provider.query({
+      ...OWN_SCOPE,
       kind: "trends",
       range: RANGE,
       groupBy: "day",
@@ -653,7 +681,11 @@ describe("TaskStoreProvider (integration)", () => {
     const admin = new RecordedAdminMetricsClient(CRON_STATS);
     const provider = new TaskStoreProvider(taskStore, admin, CLOCK);
 
-    const t = await provider.query({ kind: "summary", range: RANGE });
+    const t = await provider.query({
+      ...OWN_SCOPE,
+      kind: "summary",
+      range: RANGE,
+    });
     const row = t.results[0];
     // Only SX-1.1 has non-null simplify category values → totals equal its
     // own values; null/undefined tasks contribute nothing.
@@ -680,7 +712,11 @@ describe("TaskStoreProvider (integration)", () => {
     const admin = new RecordedAdminMetricsClient(CRON_STATS);
     const provider = new TaskStoreProvider(taskStore, admin, CLOCK);
 
-    const t = await provider.query({ kind: "summary", range: RANGE });
+    const t = await provider.query({
+      ...OWN_SCOPE,
+      kind: "summary",
+      range: RANGE,
+    });
     const row = t.results[0];
     expect(row[colIndex(t, "simplify_total_dry")]).toBe(0);
     expect(row[colIndex(t, "simplify_total_dead_code")]).toBe(0);
@@ -692,6 +728,7 @@ describe("TaskStoreProvider (integration)", () => {
   test("trends per-period simplify_total_* columns carry per-period totals", async () => {
     const provider = buildProvider();
     const t = await provider.query({
+      ...OWN_SCOPE,
       kind: "trends",
       range: RANGE,
       groupBy: "day",
@@ -726,6 +763,7 @@ describe("TaskStoreProvider (integration)", () => {
     const provider = buildProvider();
     // Window covering only July → only PV-9.9 completes
     const t = await provider.query({
+      ...OWN_SCOPE,
       kind: "summary",
       range: { from: "2026-07-01", to: "2026-07-31" },
     });
@@ -755,6 +793,7 @@ describe("TaskStoreProvider (integration)", () => {
     const provider = new TaskStoreProvider(taskStore, admin, CLOCK);
 
     const t = await provider.query({
+      ...OWN_SCOPE,
       kind: "summary",
       range: { from: "2026-06-01", to: "2026-06-07" },
     });
@@ -767,10 +806,10 @@ describe("TaskStoreProvider (integration)", () => {
   test("every kind return a non-throwing MetricTable", async () => {
     const provider = buildProvider();
     const kinds: MetricQuery[] = [
-      { kind: "summary", range: RANGE },
-      { kind: "trends", range: RANGE, groupBy: "day" },
-      { kind: "featuresTasks", range: RANGE },
-      { kind: "featuresCi", range: RANGE },
+      { ...OWN_SCOPE, kind: "summary", range: RANGE },
+      { ...OWN_SCOPE, kind: "trends", range: RANGE, groupBy: "day" },
+      { ...OWN_SCOPE, kind: "featuresTasks", range: RANGE },
+      { ...OWN_SCOPE, kind: "featuresCi", range: RANGE },
     ];
     for (const q of kinds) {
       const t = await provider.query(q);
@@ -839,7 +878,11 @@ describe("TaskStoreProvider (integration)", () => {
       "org/alpha",
     );
 
-    const t = await provider.query({ kind: "summary", range: RANGE });
+    const t = await provider.query({
+      ...OWN_SCOPE,
+      kind: "summary",
+      range: RANGE,
+    });
     const row = t.results[0];
     expect(row[colIndex(t, "tasks_completed")]).toBe(1);
     // Only org/alpha's reviewed Shipwright merge counts.
@@ -872,7 +915,11 @@ describe("TaskStoreProvider (integration)", () => {
     const admin = new RecordedAdminMetricsClient(CRON_STATS);
     const provider = new TaskStoreProvider(taskStore, admin, CLOCK);
 
-    const t = await provider.query({ kind: "summary", range: RANGE });
+    const t = await provider.query({
+      ...OWN_SCOPE,
+      kind: "summary",
+      range: RANGE,
+    });
     expect(t.results[0][colIndex(t, "tasks_completed")]).toBe(2);
   });
 
@@ -901,18 +948,18 @@ describe("TaskStoreProvider (integration)", () => {
       new RecordedAdminMetricsClient(CRON_STATS),
       CLOCK,
     );
-    expect((await provider.readiness(undefined, 7)).changeWindowDays).toBe(7);
-    await provider.readiness(undefined, 7);
-    expect((await provider.readiness()).changeWindowDays).toBe(30);
-    await provider.readiness(undefined, 90);
+    expect((await provider.readiness(OWN_SCOPE, 7)).changeWindowDays).toBe(7);
+    await provider.readiness(OWN_SCOPE, 7);
+    expect((await provider.readiness(OWN_SCOPE)).changeWindowDays).toBe(30);
+    await provider.readiness(OWN_SCOPE, 90);
     expect(counting.count("getReadinessSummary")).toBe(3);
     expect(counting.calls.map((c) => c.params)).toEqual([
       { changeWindowDays: 7 },
       { changeWindowDays: 30 },
       { changeWindowDays: 90 },
     ]);
-    expect(await provider.readinessCatalogue()).toEqual(catalogue);
-    await provider.readinessCatalogue();
+    expect(await provider.readinessCatalogue(OWN_SCOPE)).toEqual(catalogue);
+    await provider.readinessCatalogue(OWN_SCOPE);
     expect(counting.count("getReadinessCatalogue")).toBe(1);
   });
 
@@ -927,8 +974,13 @@ describe("TaskStoreProvider (integration)", () => {
     // concurrent tasks(win) calls should coalesce into a single listTasks()
     // call against the underlying client.
     const [summaryTable] = await Promise.all([
-      provider.query({ kind: "summary", range: RANGE }),
-      provider.query({ kind: "trends", range: RANGE, groupBy: "day" }),
+      provider.query({ ...OWN_SCOPE, kind: "summary", range: RANGE }),
+      provider.query({
+        ...OWN_SCOPE,
+        kind: "trends",
+        range: RANGE,
+        groupBy: "day",
+      }),
     ]);
 
     expect(counting.listTasksCallCount).toBe(1);
@@ -943,6 +995,7 @@ describe("TaskStoreProvider (integration)", () => {
   describe("trends grouping", () => {
     const periods = async (groupBy: "hour" | "day" | "week") => {
       const t = await buildProvider().query({
+        ...OWN_SCOPE,
         kind: "trends",
         range: RANGE,
         groupBy,

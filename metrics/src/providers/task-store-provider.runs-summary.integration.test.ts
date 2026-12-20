@@ -12,6 +12,7 @@ import type {
 } from "../lib/admin-metrics-client.ts";
 import { AdminMetricsClientError } from "../lib/admin-metrics-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
+import { accountOnly, OWN_SCOPE } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import { FaultingCronAdminMetricsClient } from "./task-store-recorded.ts";
 
@@ -58,7 +59,7 @@ describe("TaskStoreProvider.runsSummary", () => {
         return SUMMARY;
       },
     };
-    const got = await make(admin).runsSummary("7d");
+    const got = await make(admin).runsSummary(OWN_SCOPE, "7d");
     expect(got).toEqual(SUMMARY);
     const win = seen[0] as { from: string; to: string };
     expect(Date.parse(win.to) - Date.parse(win.from)).toBeGreaterThan(
@@ -79,9 +80,9 @@ describe("TaskStoreProvider.runsSummary", () => {
       },
     };
     const p = make(admin);
-    const all = await p.runsSummary("7d", null);
-    const acct9 = await p.runsSummary("7d", "acct-9");
-    await p.runsSummary("7d", "acct-9");
+    const all = await p.runsSummary(accountOnly(null), "7d");
+    const acct9 = await p.runsSummary(accountOnly("acct-9"), "7d");
+    await p.runsSummary(accountOnly("acct-9"), "7d");
     expect(all.accountId).toBeNull();
     expect(acct9.accountId).toBe("acct-9");
     expect(calls).toEqual([undefined, "acct-9"]);
@@ -94,14 +95,14 @@ describe("TaskStoreProvider.runsSummary", () => {
         throw new Error("not read here");
       },
     };
-    await expect(make(admin).runsSummary("7d")).rejects.toBeInstanceOf(
-      AdminMetricsClientError,
-    );
+    await expect(
+      make(admin).runsSummary(OWN_SCOPE, "7d"),
+    ).rejects.toBeInstanceOf(AdminMetricsClientError);
   });
 
   test("an admin failure propagates so the route can answer not available", async () => {
     const p = make(new FaultingCronAdminMetricsClient());
-    await expect(p.runsSummary("7d")).rejects.toBeInstanceOf(
+    await expect(p.runsSummary(OWN_SCOPE, "7d")).rejects.toBeInstanceOf(
       AdminMetricsClientError,
     );
   });

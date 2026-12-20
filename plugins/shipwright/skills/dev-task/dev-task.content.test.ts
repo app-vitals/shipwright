@@ -2,8 +2,8 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-const DEV_TASK_MD_PATH = join(import.meta.dir, "dev-task.md");
-const REFERENCES_DIR = join(import.meta.dir, "..", "references", "dev-task");
+const DEV_TASK_MD_PATH = join(import.meta.dir, "SKILL.md");
+const REFERENCES_DIR = join(import.meta.dir, "..", "..", "references", "dev-task");
 
 /** dev-task.md plus the mechanics references it links to (the full dev-task prompt surface). */
 function loadDevTaskCorpus(): string {
@@ -25,6 +25,7 @@ describe("toolchain-patterns.md — cache schema includes tests object for multi
     const referencesPath = join(
       import.meta.dir,
       "..",
+      "..",
       "references",
       "toolchain-patterns.md",
     );
@@ -40,6 +41,7 @@ describe("toolchain-patterns.md — cache schema includes tests object for multi
     const referencesPath = join(
       import.meta.dir,
       "..",
+      "..",
       "references",
       "toolchain-patterns.md",
     );
@@ -53,6 +55,7 @@ describe("toolchain-patterns.md — cache schema includes lintScoped for diff-sc
   it("defines a lintScoped field in the cache schema", () => {
     const referencesPath = join(
       import.meta.dir,
+      "..",
       "..",
       "references",
       "toolchain-patterns.md",
@@ -68,6 +71,7 @@ describe("toolchain-patterns.md — cache schema includes lintScoped for diff-sc
   it("documents lintScoped as omitted (never null) when no scoped command is available", () => {
     const referencesPath = join(
       import.meta.dir,
+      "..",
       "..",
       "references",
       "toolchain-patterns.md",
@@ -85,6 +89,7 @@ describe("toolchain-patterns.md — cache schema includes lintScoped for diff-sc
     const referencesPath = join(
       import.meta.dir,
       "..",
+      "..",
       "references",
       "toolchain-patterns.md",
     );
@@ -98,6 +103,7 @@ describe("toolchain-patterns.md — cache schema includes lintScoped for diff-sc
     const referencesPath = join(
       import.meta.dir,
       "..",
+      "..",
       "references",
       "toolchain-patterns.md",
     );
@@ -110,6 +116,7 @@ describe("toolchain-patterns.md — cache schema includes lintScoped for diff-sc
   it("documents the pnpm workspaces scoped-lint detection rule", () => {
     const referencesPath = join(
       import.meta.dir,
+      "..",
       "..",
       "references",
       "toolchain-patterns.md",
@@ -125,6 +132,7 @@ describe("toolchain-patterns.md — cache schema includes lintScoped for diff-sc
   it("documents the generic eslint changed-files fallback for no monorepo tool detected", () => {
     const referencesPath = join(
       import.meta.dir,
+      "..",
       "..",
       "references",
       "toolchain-patterns.md",
@@ -145,6 +153,7 @@ describe("toolchain-patterns.md — generalized typecheckScoped/testScoped detec
     const referencesPath = join(
       import.meta.dir,
       "..",
+      "..",
       "references",
       "toolchain-patterns.md",
     );
@@ -160,6 +169,7 @@ describe("toolchain-patterns.md — generalized typecheckScoped/testScoped detec
   it("does not declare a scoped field without a corresponding per-ecosystem detection rule", () => {
     const referencesPath = join(
       import.meta.dir,
+      "..",
       "..",
       "references",
       "toolchain-patterns.md",
@@ -190,6 +200,7 @@ describe("toolchain-patterns.md — generalized typecheckScoped/testScoped detec
     const referencesPath = join(
       import.meta.dir,
       "..",
+      "..",
       "references",
       "toolchain-patterns.md",
     );
@@ -210,6 +221,7 @@ describe("toolchain-patterns.md — generalized typecheckScoped/testScoped detec
     const referencesPath = join(
       import.meta.dir,
       "..",
+      "..",
       "references",
       "toolchain-patterns.md",
     );
@@ -222,6 +234,7 @@ describe("toolchain-patterns.md — generalized typecheckScoped/testScoped detec
     const referencesPath = join(
       import.meta.dir,
       "..",
+      "..",
       "references",
       "toolchain-patterns.md",
     );
@@ -233,6 +246,7 @@ describe("toolchain-patterns.md — generalized typecheckScoped/testScoped detec
   it("documents Go/Rust scoped test detection with a caveat that affected-tooling is weaker there", () => {
     const referencesPath = join(
       import.meta.dir,
+      "..",
       "..",
       "references",
       "toolchain-patterns.md",
@@ -261,6 +275,7 @@ describe("toolchain-patterns.md — generalized typecheckScoped/testScoped detec
     const referencesPath = join(
       import.meta.dir,
       "..",
+      "..",
       "references",
       "toolchain-patterns.md",
     );
@@ -287,6 +302,7 @@ describe("toolchain-patterns.md — generalized typecheckScoped/testScoped detec
     const referencesPath = join(
       import.meta.dir,
       "..",
+      "..",
       "references",
       "toolchain-patterns.md",
     );
@@ -308,6 +324,7 @@ describe("toolchain-patterns.md — fingerprint path list covers task-runner/ver
   it("includes Taskfile.yml, justfile/Justfile, and mise.toml/.mise.toml alongside the other fingerprinted paths", () => {
     const referencesPath = join(
       import.meta.dir,
+      "..",
       "..",
       "references",
       "toolchain-patterns.md",
@@ -334,6 +351,7 @@ describe("toolchain-patterns.md — fingerprint path list covers task-runner/ver
 describe("toolchain-patterns.md — docsSource pointer + scoped fingerprint (LVB-4.1)", () => {
   const referencesPath = join(
     import.meta.dir,
+    "..",
     "..",
     "references",
     "toolchain-patterns.md",
@@ -462,6 +480,7 @@ describe("toolchain-patterns.md — docsSource pointer + scoped fingerprint (LVB
 describe("toolchain-patterns.md — relocation-on-staleness for broken pointer (LVB-4.3)", () => {
   const referencesPath = join(
     import.meta.dir,
+    "..",
     "..",
     "references",
     "toolchain-patterns.md",
@@ -594,6 +613,7 @@ describe("toolchain-patterns.md — relocation-on-staleness for broken pointer (
 
 const REQUIRED_STEPS_PATH = join(
   import.meta.dir,
+  "..",
   "..",
   "references",
   "required-steps",
@@ -817,7 +837,10 @@ describe("dev-task — non-retryable failure block step", () => {
 describe("commands carry no onboarding preflight section", () => {
   for (const cmd of ["dev-task", "plan-session", "review"]) {
     it(`${cmd}.md has no preflight section`, () => {
-      const md = readFileSync(join(import.meta.dir, `${cmd}.md`), "utf-8");
+      const md = readFileSync(
+        cmd === "plan-session" ? join(import.meta.dir, "..", "..", "commands", "plan-session.md") : join(import.meta.dir, "..", "..", "skills", cmd, "SKILL.md"),
+        "utf-8",
+      );
       expect(md).not.toContain("## Preflight");
       expect(md).not.toContain("**Preflight —");
       expect(md).not.toContain("gh auth status");
@@ -920,7 +943,7 @@ describe("dev-task — commitsAtOpen is no longer written by the agent", () => {
   it("push-and-ci.md, dev-task.md and hitl.md do not mention commitsAtOpen or the census write", () => {
     const ref = readFileSync(join(REFERENCES_DIR, "push-and-ci.md"), "utf-8");
     const cmd = readFileSync(DEV_TASK_MD_PATH, "utf-8");
-    const hitl = readFileSync(join(import.meta.dir, "hitl.md"), "utf-8");
+    const hitl = readFileSync(join(import.meta.dir, "..", "..", "commands", "hitl.md"), "utf-8");
     for (const doc of [ref, cmd, hitl]) {
       expect(doc).not.toContain("commitsAtOpen");
       expect(doc).not.toContain("POST /prs/census");
@@ -1007,7 +1030,7 @@ describe("Step 8 environment-integration pre-ship check (AEP-4.2)", () => {
 
   it("the referenced script exists", () => {
     expect(
-      existsSync(join(import.meta.dir, "..", "scripts", "environment-check.ts")),
+      existsSync(join(import.meta.dir, "..", "..", "scripts", "environment-check.ts")),
     ).toBe(true);
   });
 });

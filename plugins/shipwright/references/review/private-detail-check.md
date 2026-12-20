@@ -1,6 +1,6 @@
 # Private-detail check (Step 10.4) and prior-finding originals (Step 5)
 
-Moved out of `commands/review.md` (see [dropped-details.md](dropped-details.md)). The check rewrites any finding that
+Moved out of `skills/review/SKILL.md` (see [dropped-details.md](dropped-details.md)). The check rewrites any finding that
 reveals a private repo's code (spec Feature 4). It is mechanical: `scripts/check-review-disclosure.ts`.
 
 ## Running the check (Step 10.4)

@@ -13,7 +13,7 @@ affected tasks for a human; there is no canary and no promote.
 
 **This command runs autonomously. Do not pause for user input unless pre-flight fails.**
 
-> **Task store setup:** This command updates task status in the Shipwright task store on merge completion. If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke `{% cmd shipwright:task-store %}` for setup instructions.
+> **Task store setup:** This command updates task status in the Shipwright task store on merge completion. If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke `/shipwright:task-store` for setup instructions.
 
 ---
 
@@ -79,7 +79,7 @@ Step 4's failure path reads it.
 Get the current agent's own canonical GH login (via the login-identity helper — the REST `/user` endpoint 403s under installation tokens) and verify the PR was authored by the agent:
 
 ```bash
-AGENT_LOGIN=$(bun run "{% plugin_root %}/scripts/login-identity.ts" {org}/{repo})
+AGENT_LOGIN=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/login-identity.ts" {org}/{repo})
 PR_AUTHOR=$(gh pr view {pr} --repo {org}/{repo} --json author --jq '.author.login')
 ```
 
@@ -209,7 +209,7 @@ If no matching review is found (or `allow_self_review` is false), release any pr
   No APPROVE review found on GitHub for this PR.
   Options:
     1. Have a human approve the PR on GitHub, or
-    2. Run {% cmd shipwright:review %} on the PR — once an APPROVE review is posted, re-run {% cmd shipwright:merge %}.
+    2. Run /shipwright:review on the PR — once an APPROVE review is posted, re-run /shipwright:merge.
 ```
 
 ### 2b. Verify All Checks Are Green
@@ -222,7 +222,7 @@ PATs cannot be granted on private repos):
 ```bash
 HEAD_SHA=$(gh pr view {pr} --repo {org}/{repo} --json headRefOid -q '.headRefOid')
 RUNS_JSON=$(gh api "repos/{org}/{repo}/actions/runs?head_sha=$HEAD_SHA" --jq '.workflow_runs')
-ALL_GREEN=$(bun run "{% plugin_root %}/scripts/is-ci-green.ts" "$RUNS_JSON")
+ALL_GREEN=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/is-ci-green.ts" "$RUNS_JSON")
 ```
 
 No workflow-name filter is applied — every run for the head SHA is fetched and handed to the
@@ -485,7 +485,7 @@ ALL_GREEN=false
 for i in $(seq 1 20); do
   RUNS_JSON=$(gh api "repos/$REPO/actions/runs?per_page=50" \
     --jq "[.workflow_runs[] | select(.head_sha == \"$SQUASH_SHA\") | {id, name, workflow_id, run_number, run_attempt, status, conclusion}]")
-  ALL_GREEN=$(bun run "{% plugin_root %}/scripts/is-ci-green.ts" "$RUNS_JSON")
+  ALL_GREEN=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/is-ci-green.ts" "$RUNS_JSON")
   [ "$ALL_GREEN" = "true" ] && break
   sleep 30
 done
@@ -521,14 +521,14 @@ RUN_JSON=$(gh run view {id} --json conclusion,jobs --repo "$REPO")
 FAILED_LOG=$(gh run view {id} --log-failed --repo "$REPO" 2>/dev/null | tail -n 200)
 CLASS_INPUT=$(jq -nc --argjson run "$RUN_JSON" --arg log "$FAILED_LOG" \
   '{conclusion: $run.conclusion, jobs: [$run.jobs[] | {name, conclusion, steps: [.steps[] | {name, conclusion}]}], failedStepLog: $log}')
-CLASS=$(bun run "{% plugin_root %}/scripts/classify-ci-failure.ts" "$CLASS_INPUT")
+CLASS=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/classify-ci-failure.ts" "$CLASS_INPUT")
 # CLASS = {"classification":"infra-flake"|"real-failure","reason":"...","scanNeverRan":true|false}
 ```
 If any of these commands fails, treat the run as a real failure (fail closed).
 
 **Send the classification.** Right after the classifier returns, send its result as the optional
 `classification` on this workflow's CI result with `PATCH /prs/$PR_RECORD_ID` `ciResults` (see
-[task-store-pr-tracking.md](../../../docs/task-store-pr-tracking.md#ci-workflow-results)). This
+[task-store-pr-tracking.md](../../../../docs/task-store-pr-tracking.md#ci-workflow-results)). This
 writes only the failed workflow's result (`phase: post_merge`); no other result is written, and the
 watch, block and single rerun below are unchanged. Skip the send when the classifier failed closed
 (empty or `null` `classification`). The send upserts the whole row, so it carries the failed job
@@ -592,7 +592,7 @@ BLOCK_REASON="Post-merge CI failed (infra, rerun exhausted) — run ID: {id} —
 BLOCK_REASON="Post-merge CI failed (infra, rerun exhausted) — run ID: {id} — scan ran and failed (infra signature, not a clean scan result)"
 ```
 (Assign only the one that applies; the first line is the default for real failures.) Every
-variant keeps the `Post-merge CI failed` substring that `{% cmd shipwright:unblock %}` matches on.
+variant keeps the `Post-merge CI failed` substring that `/shipwright:unblock` matches on.
 
 Block every task on `TASK_IDS` (not just the primary — bundle-mates were merged together and
 fail together). Only do so when Step 3b actually marked them merged: in merge-only mode

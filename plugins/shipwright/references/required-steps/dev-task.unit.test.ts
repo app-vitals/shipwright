@@ -7,8 +7,9 @@ const DEV_TASK_MD_PATH = join(
   import.meta.dir,
   "..",
   "..",
-  "commands",
-  "dev-task.md",
+  "skills",
+  "dev-task",
+  "SKILL.md",
 );
 
 interface RequiredStep {

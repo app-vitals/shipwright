@@ -9,10 +9,10 @@
  */
 
 import type {
+  ReviewPassSummaryRecord,
   SpecDocumentRecord,
   StagePrRecord,
   StageTaskRecord,
-  ReviewPassSummaryRecord,
   VerificationCheckSummaryRow,
 } from "./task-store-client.ts";
 

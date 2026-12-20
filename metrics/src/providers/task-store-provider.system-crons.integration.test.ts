@@ -11,22 +11,23 @@
 
 import { describe, expect, test } from "bun:test";
 import {
+  ACC_A,
+  ACC_B,
+  twoAccountDataset,
+} from "../fixtures/two-account-fixtures.ts";
+import {
   type FetchLike,
   HttpTaskStoreClient,
   type PrRecord,
   type TaskRecord,
 } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
-import {
-  ACC_A,
-  ACC_B,
-  twoAccountDataset,
-} from "../fixtures/two-account-fixtures.ts";
+import { OWN_SCOPE } from "../metrics-provider.ts";
+import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
   CallCountingTaskStoreClient,
   RecordedTaskStoreClient,
 } from "./task-store-recorded.ts";
-import { TaskStoreProvider } from "./task-store-provider.ts";
 
 const NOW = "2026-11-18T12:00:00.000Z";
 const HOUR = 3_600_000;
@@ -196,7 +197,7 @@ const provider = (token: string) => {
 describe("TaskStoreProvider.systemCrons (account-wide token)", () => {
   test("lists every registered cron, 0 for crons that created nothing", async () => {
     const { p } = provider(ADMIN);
-    const r = await p.systemCrons("7d");
+    const r = await p.systemCrons(OWN_SCOPE, "7d");
     expect(r.crons.map((c) => c.id)).toEqual([
       "docs-freshness",
       "test-readiness",
@@ -211,7 +212,7 @@ describe("TaskStoreProvider.systemCrons (account-wide token)", () => {
 
   test("buckets, fires and follow-ons for the seeded cron", async () => {
     const { p } = provider(ADMIN);
-    const row = (await p.systemCrons("7d")).crons.find(
+    const row = (await p.systemCrons(OWN_SCOPE, "7d")).crons.find(
       (c) => c.id === "test-readiness",
     );
     expect(row).toBeDefined();
@@ -243,7 +244,7 @@ describe("TaskStoreProvider.systemCrons (account-wide token)", () => {
 
   test("every count carries drill-down filter params; meta is populated", async () => {
     const { p } = provider(ADMIN);
-    const r = await p.systemCrons("7d");
+    const r = await p.systemCrons(OWN_SCOPE, "7d");
     const row = r.crons.find((c) => c.id === "test-readiness");
     if (!row) throw new Error("missing row");
     expect(row.buckets.failed.filter).toMatchObject({
@@ -268,7 +269,7 @@ describe("TaskStoreProvider.systemCrons (account-wide token)", () => {
 
   test("sends originKind/originRef and the createdAt range, with the account-wide token", async () => {
     const { p, store } = provider(ADMIN);
-    const r = await p.systemCrons("7d");
+    const r = await p.systemCrons(OWN_SCOPE, "7d");
     const taskUrls = store.urls
       .map((u) => new URL(u))
       .filter((u) => u.pathname === "/tasks");
@@ -285,7 +286,7 @@ describe("TaskStoreProvider.systemCrons (account-wide token)", () => {
 
   test("the agent token cannot read the registry (403) — why the service uses its own token", async () => {
     const { p } = provider(AGENT);
-    await expect(p.systemCrons("7d")).rejects.toThrow(/403/);
+    await expect(p.systemCrons(OWN_SCOPE, "7d")).rejects.toThrow(/403/);
   });
 });
 
@@ -311,7 +312,7 @@ describe("TaskStoreProvider.systemCrons (same cron id in two accounts, SCPA-4.1)
     );
 
   test("emits one row per account, matched by (accountId, originRef)", async () => {
-    const r = await make(recorded()).systemCrons("7d");
+    const r = await make(recorded()).systemCrons(OWN_SCOPE, "7d");
     const shared = r.crons.filter((c) => c.id === "cron-shared");
     expect(shared.map((c) => c.accountId).sort()).toEqual([ACC_A, ACC_B]);
     const count = (a: string) =>
@@ -323,7 +324,10 @@ describe("TaskStoreProvider.systemCrons (same cron id in two accounts, SCPA-4.1)
 
   test("reads tasks per (account, originRef) with accountId on the query", async () => {
     const client = new CallCountingTaskStoreClient(recorded());
-    await make(client as unknown as RecordedTaskStoreClient).systemCrons("7d");
+    await make(client as unknown as RecordedTaskStoreClient).systemCrons(
+      OWN_SCOPE,
+      "7d",
+    );
     const reads = client.calls
       .filter((c) => c.method === "listCronTasks")
       .map((c) => c.params as { accountId?: string; originRef: string });
@@ -343,7 +347,7 @@ describe("TaskStoreProvider.systemCrons (same cron id in two accounts, SCPA-4.1)
     const client = Object.assign(Object.create(recorded()), {
       listCronTasks: async () => [stray],
     }) as RecordedTaskStoreClient;
-    const r = await make(client).systemCrons("7d");
+    const r = await make(client).systemCrons(OWN_SCOPE, "7d");
     const a = r.crons.find(
       (c) => c.id === "cron-shared" && c.accountId === ACC_A,
     );

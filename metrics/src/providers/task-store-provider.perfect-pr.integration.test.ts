@@ -8,6 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import { QUALITY_PR_FIELDS } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
+import { OWN_SCOPE } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
   CallCountingTaskStoreClient,
@@ -129,7 +130,7 @@ function setup(account?: string) {
 
 describe("TaskStoreProvider.perfectPr", () => {
   test("one account: counts, parts, blank, closed and strict over recorded data", async () => {
-    const r = await setup("a1").provider.perfectPr("30d");
+    const r = await setup("a1").provider.perfectPr(OWN_SCOPE, "30d");
     expect(r.headline).toEqual({
       perfect: 2,
       missed: 1,
@@ -147,7 +148,7 @@ describe("TaskStoreProvider.perfectPr", () => {
   });
 
   test("weekly buckets: merge week for merged PRs, evaluation week for closed, one per week", async () => {
-    const { trend } = await setup("a1").provider.perfectPr("30d");
+    const { trend } = await setup("a1").provider.perfectPr(OWN_SCOPE, "30d");
     const by = Object.fromEntries(trend.weeks.map((w) => [w.week, w]));
     expect(trend.weeks.map((w) => w.week)).toEqual([
       "2026-05-11",
@@ -168,12 +169,12 @@ describe("TaskStoreProvider.perfectPr", () => {
   });
 
   test("another account is not mixed in", async () => {
-    const r = await setup("a2").provider.perfectPr("30d");
+    const r = await setup("a2").provider.perfectPr(OWN_SCOPE, "30d");
     expect(r.headline).toMatchObject({ perfect: 0, missed: 1, final: 1 });
   });
 
   test("a range with no PRs yields null rates, never 0", async () => {
-    const r = await setup("a1").provider.perfectPr({
+    const r = await setup("a1").provider.perfectPr(OWN_SCOPE, {
       from: "2025-01-01",
       to: "2025-01-02",
     });
@@ -184,7 +185,7 @@ describe("TaskStoreProvider.perfectPr", () => {
 
   test("one list read with the route's own field list; no per-PR request", async () => {
     const { store, provider } = setup("a1");
-    await provider.perfectPr("30d");
+    await provider.perfectPr(OWN_SCOPE, "30d");
     expect(store.calls.map((c) => c.method)).toEqual(["listQualityPrs"]);
   });
 
@@ -232,7 +233,7 @@ function setupDetail(account?: string) {
 
 describe("TaskStoreProvider.perfectPr groups and missed list", () => {
   test("without the new arguments the result carries no groups or missed keys", async () => {
-    const r = await setupDetail().provider.perfectPr("30d");
+    const r = await setupDetail().provider.perfectPr(OWN_SCOPE, "30d");
     expect("groups" in r).toBe(false);
     expect("missedPrs" in r).toBe(false);
     expect("missedTotal" in r).toBe(false);
@@ -240,7 +241,7 @@ describe("TaskStoreProvider.perfectPr groups and missed list", () => {
 
   test("groupBy=repo: one figure set per repo in one list read, trend stays weekly", async () => {
     const { store, provider } = setupDetail();
-    const r = await provider.perfectPr("30d", undefined, undefined, "repo");
+    const r = await provider.perfectPr(OWN_SCOPE, "30d", "repo");
     expect(store.calls.map((c) => c.method)).toEqual(["listQualityPrs"]);
     expect(r.trend.groupBy).toBe("week");
     expect(r.groups?.map((g) => g.key)).toEqual(["org/alpha", "org/beta"]);
@@ -263,7 +264,7 @@ describe("TaskStoreProvider.perfectPr groups and missed list", () => {
 
   test("groupBy=account: one figure set per account id", async () => {
     const { store, provider } = setupDetail();
-    const r = await provider.perfectPr("30d", undefined, undefined, "account");
+    const r = await provider.perfectPr(OWN_SCOPE, "30d", "account");
     expect(store.calls.map((c) => c.method)).toEqual(["listQualityPrs"]);
     expect(r.groups?.map((g) => g.key)).toEqual(["a1", "a2"]);
     expect(r.groups?.[0]?.headline).toMatchObject({ perfect: 2, missed: 1 });
@@ -272,22 +273,17 @@ describe("TaskStoreProvider.perfectPr groups and missed list", () => {
 
   test("groups are scoped to the provider's account", async () => {
     const r = await setupDetail("a2").provider.perfectPr(
+      OWN_SCOPE,
       "30d",
-      undefined,
-      undefined,
       "repo",
     );
     expect(r.groups?.map((g) => g.key)).toEqual(["org/beta"]);
   });
 
   test("includeMissed lists missed PRs newest first with the MCP fields and the full total", async () => {
-    const r = await setupDetail().provider.perfectPr(
-      "30d",
-      undefined,
-      undefined,
-      "week",
-      { includeMissed: true },
-    );
+    const r = await setupDetail().provider.perfectPr(OWN_SCOPE, "30d", "week", {
+      includeMissed: true,
+    });
     expect(r.missedTotal).toBe(2);
     expect(r.missedPrs).toEqual([
       {
@@ -308,22 +304,18 @@ describe("TaskStoreProvider.perfectPr groups and missed list", () => {
   });
 
   test("limit caps the list but not missedTotal", async () => {
-    const r = await setupDetail().provider.perfectPr(
-      "30d",
-      undefined,
-      undefined,
-      "week",
-      { includeMissed: true, limit: 1 },
-    );
+    const r = await setupDetail().provider.perfectPr(OWN_SCOPE, "30d", "week", {
+      includeMissed: true,
+      limit: 1,
+    });
     expect(r.missedPrs?.length).toBe(1);
     expect(r.missedTotal).toBe(2);
   });
 
   test("missed list respects the account scope", async () => {
     const r = await setupDetail("a1").provider.perfectPr(
+      OWN_SCOPE,
       "30d",
-      undefined,
-      undefined,
       "week",
       { includeMissed: true },
     );

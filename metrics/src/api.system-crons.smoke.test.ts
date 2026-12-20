@@ -69,7 +69,7 @@ describe("GET /metrics/system-crons", () => {
     const seen: QueryDateRange[] = [];
     const app = makeApp({
       query: async () => ({ columns: [], results: [], types: [] }),
-      systemCrons: async (range) => {
+      systemCrons: async (_s, range) => {
         seen.push(range);
         return RESULT;
       },
@@ -101,7 +101,7 @@ describe("GET /metrics/system-crons", () => {
     const seen: QueryDateRange[] = [];
     const app = makeApp({
       query: async () => ({ columns: [], results: [], types: [] }),
-      systemCrons: async (range) => {
+      systemCrons: async (_s, range) => {
         seen.push(range);
         return RESULT;
       },
@@ -117,7 +117,7 @@ describe("GET /metrics/system-crons", () => {
     const seen: QueryDateRange[] = [];
     const app = makeApp({
       query: async () => ({ columns: [], results: [], types: [] }),
-      systemCrons: async (range) => {
+      systemCrons: async (_s, range) => {
         seen.push(range);
         return RESULT;
       },

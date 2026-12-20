@@ -1273,7 +1273,7 @@ describe("plan-session.md — no-argument [silent] guard (PDR-4.1)", () => {
   for (const command of SIBLING_PIPELINE_COMMANDS) {
     it(`stays consistent with ${command}.md, which also goes [silent] with no target`, () => {
       const siblingContent = readFileSync(
-        join(import.meta.dir, `${command}.md`),
+        join(import.meta.dir, "..", "skills", command, "SKILL.md"),
         "utf-8",
       );
       expect(siblingContent).toMatch(NO_ARGUMENT_SILENT_CASE);

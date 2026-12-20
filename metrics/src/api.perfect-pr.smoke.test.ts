@@ -59,7 +59,7 @@ describe("GET /metrics/quality/perfect-pr", () => {
     const seen: QueryDateRange[] = [];
     const app = makeApp({
       ...base,
-      perfectPr: async (range) => {
+      perfectPr: async (_s, range) => {
         seen.push(range);
         return RESULT;
       },
@@ -110,7 +110,7 @@ describe("GET /metrics/quality/perfect-pr", () => {
     const calls: unknown[][] = [];
     const app = makeApp({
       ...base,
-      perfectPr: async (_r, _a, _repos, groupBy, opts) => {
+      perfectPr: async (_scope, _r, groupBy, opts) => {
         calls.push([groupBy, opts]);
         return RESULT;
       },

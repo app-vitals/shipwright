@@ -20,12 +20,12 @@ function makeProvider(seen: Array<readonly string[] | undefined>) {
       seen.push(q.repos);
       return { columns: [], results: [] } as never;
     },
-    perfectPr: async (_r, _a, repos) => {
-      seen.push(repos);
+    perfectPr: async (scope) => {
+      seen.push(scope.repos);
       return { from: GEN, to: GEN, meta: { generatedAt: GEN } } as never;
     },
-    stages: async (_r, _a, repos) => {
-      seen.push(repos);
+    stages: async (scope) => {
+      seen.push(scope.repos);
       return {
         from: GEN,
         to: GEN,
@@ -33,8 +33,8 @@ function makeProvider(seen: Array<readonly string[] | undefined>) {
         meta: { generatedAt: GEN },
       } as never;
     },
-    backToThePlan: async (_r, _a, repos) => {
-      seen.push(repos);
+    backToThePlan: async (scope) => {
+      seen.push(scope.repos);
       return {
         from: GEN,
         to: GEN,
@@ -45,8 +45,8 @@ function makeProvider(seen: Array<readonly string[] | undefined>) {
         meta: { generatedAt: GEN, accountId: null },
       } as never;
     },
-    siblingUsefulness: async (_r, _a, repos) => {
-      seen.push(repos);
+    siblingUsefulness: async (scope) => {
+      seen.push(scope.repos);
       return {
         from: GEN,
         to: GEN,
@@ -54,8 +54,8 @@ function makeProvider(seen: Array<readonly string[] | undefined>) {
         meta: { generatedAt: GEN },
       } as never;
     },
-    reviewPassSummary: async (_r, _a, repos) => {
-      seen.push(repos);
+    reviewPassSummary: async (scope) => {
+      seen.push(scope.repos);
       return { reviewers: [] };
     },
     systemCrons: async () => ({}) as never,

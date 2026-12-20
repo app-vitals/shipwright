@@ -4,9 +4,9 @@ This file is the design constitution for the Shipwright plugin. Before modifying
 file, evaluate the change against the principles below. Any change that violates a principle
 needs an explicit justification and a corresponding update to the principle itself.
 
-**Terminology note:** `dev-task`, `plan-session`, `review`, `patch`, and `merge` are
-implemented as commands (`commands/`), not skills (`skills/`). This document uses "skill" as a
-conceptual label for any invocable workflow unit.
+**Terminology note:** `dev-task`, `review`, `patch`, and `merge` are implemented as skills
+(`skills/<name>/SKILL.md`); `plan-session` is implemented as a command (`commands/`). This
+document uses "skill" as a conceptual label for any invocable workflow unit.
 
 ---
 
@@ -206,7 +206,7 @@ only thing that no longer exists is a mode where the command scans for its own c
 ## Phase-First, Promote-When-Proven
 
 **New business logic defaults to phase-owned code.** Logic that decides what a phase does
-belongs to that phase: its command in `commands/`, its candidate provider in `agent/src`
+belongs to that phase: its skill in `skills/` (or, for plan, its command in `commands/`), its candidate provider in `agent/src`
 (`check-*.ts`), or a dedicated phase-owned module. It does not go into `loop-orchestrator.ts`
 by default. The orchestrator is the shared dispatch spine; phase decisions written into it
 couple every phase to one phase's rules.

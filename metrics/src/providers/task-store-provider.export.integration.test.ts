@@ -14,6 +14,7 @@ import type { CsvCell } from "../lib/csv.ts";
 import type { CoverageSnapshotRecord } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
 import {
+  accountOnly,
   type ExportGroup,
   QUALITY_EXPORT_COLUMNS,
 } from "../metrics-provider.ts";
@@ -99,7 +100,9 @@ async function collect(it: AsyncIterable<CsvCell[]>) {
 describe("TaskStoreProvider.exportRows", () => {
   test("a multi-page task export holds every completed task exactly once", async () => {
     const { provider, counting } = build(1);
-    const rows = await collect(provider.exportRows("headline", "7d", ACC_B));
+    const rows = await collect(
+      provider.exportRows(accountOnly(ACC_B), "headline", "7d"),
+    );
     const ids = rows.map((r) => r[0]);
     expect(ids.sort()).toEqual(
       [
@@ -118,8 +121,12 @@ describe("TaskStoreProvider.exportRows", () => {
 
   test("reads bypass the cache: a repeat export re-reads the store", async () => {
     const { provider, counting } = build();
-    await collect(provider.exportRows("system-crons", "7d", ACC_A));
-    await collect(provider.exportRows("system-crons", "7d", ACC_A));
+    await collect(
+      provider.exportRows(accountOnly(ACC_A), "system-crons", "7d"),
+    );
+    await collect(
+      provider.exportRows(accountOnly(ACC_A), "system-crons", "7d"),
+    );
     expect(counting.count("exportTaskPages")).toBe(2);
     expect(counting.count("listPrsUpdatedSince")).toBe(2);
   });
@@ -127,7 +134,7 @@ describe("TaskStoreProvider.exportRows", () => {
   test("system crons reuse the bucket outcome and key on the cron id", async () => {
     const { provider } = build();
     const rows = await collect(
-      provider.exportRows("system-crons", "7d", ACC_B),
+      provider.exportRows(accountOnly(ACC_B), "system-crons", "7d"),
     );
     expect(rows.map((r) => [r[0], r[2]]).sort()).toEqual([
       ["cron-b", "shipped"],
@@ -139,7 +146,9 @@ describe("TaskStoreProvider.exportRows", () => {
 
   test("coverage rows carry covered and total counts", async () => {
     const { provider } = build();
-    const rows = await collect(provider.exportRows("coverage", "7d", ACC_A));
+    const rows = await collect(
+      provider.exportRows(accountOnly(ACC_A), "coverage", "7d"),
+    );
     expect(rows).toEqual([
       [
         "org/shared",
@@ -153,14 +162,16 @@ describe("TaskStoreProvider.exportRows", () => {
         "2026-06-09T00:00:00.000Z",
       ],
     ]);
-    expect(await collect(provider.exportRows("coverage", "7d", ACC_B))).toEqual(
-      [],
-    );
+    expect(
+      await collect(provider.exportRows(accountOnly(ACC_B), "coverage", "7d")),
+    ).toEqual([]);
   });
 
   test("readiness is one line per failing check, or one with the level", async () => {
     const { provider } = build();
-    const rows = await collect(provider.exportRows("readiness", "7d", ACC_A));
+    const rows = await collect(
+      provider.exportRows(accountOnly(ACC_A), "readiness", "7d"),
+    );
     expect(rows).toEqual([
       ["org/a", 1, "c1", "own-1"],
       ["org/a", 1, "c2", "own-2"],
@@ -177,7 +188,8 @@ describe("TaskStoreProvider.exportRows", () => {
       "coverage",
       "readiness",
     ];
-    for (const g of groups) await collect(provider.exportRows(g, "7d", null));
+    for (const g of groups)
+      await collect(provider.exportRows(accountOnly(null), g, "7d"));
   });
 });
 
@@ -277,7 +289,7 @@ describe("TaskStoreProvider.exportRows quality/perfect-pr", () => {
   test("a multi-page read holds every Shipwright PR in range exactly once", async () => {
     const { provider, counting } = buildQuality(2);
     const rows = await collect(
-      provider.exportRows("quality/perfect-pr", "30d", ACC_A),
+      provider.exportRows(accountOnly(ACC_A), "quality/perfect-pr", "30d"),
     );
     const numbers = rows.map((r) => r[1]);
     expect(numbers.sort()).toEqual([1, 2, 3, 4, 5]);
@@ -288,7 +300,7 @@ describe("TaskStoreProvider.exportRows quality/perfect-pr", () => {
   test("rows follow the documented columns", async () => {
     const { provider } = buildQuality(2);
     const rows = await collect(
-      provider.exportRows("quality/perfect-pr", "30d", ACC_A),
+      provider.exportRows(accountOnly(ACC_A), "quality/perfect-pr", "30d"),
     );
     const cols = QUALITY_EXPORT_COLUMNS["quality/perfect-pr"];
     const missed = rows.find((r) => r[1] === 2) as CsvCell[];
@@ -360,7 +372,7 @@ describe("TaskStoreProvider.exportRows quality/perfect-pr", () => {
       60_000,
     );
     const rows = await collect(
-      provider.exportRows("quality/perfect-pr", "30d", ACC_A),
+      provider.exportRows(accountOnly(ACC_A), "quality/perfect-pr", "30d"),
     );
     const col =
       QUALITY_EXPORT_COLUMNS["quality/perfect-pr"].indexOf("entry_point");
@@ -376,8 +388,12 @@ describe("TaskStoreProvider.exportRows quality/perfect-pr", () => {
 
   test("reads bypass the cache: a repeat export re-reads the store", async () => {
     const { provider, counting } = buildQuality(2);
-    await collect(provider.exportRows("quality/perfect-pr", "30d", ACC_A));
-    await collect(provider.exportRows("quality/perfect-pr", "30d", ACC_A));
+    await collect(
+      provider.exportRows(accountOnly(ACC_A), "quality/perfect-pr", "30d"),
+    );
+    await collect(
+      provider.exportRows(accountOnly(ACC_A), "quality/perfect-pr", "30d"),
+    );
     expect(counting.count("exportPrPages")).toBe(2);
   });
 });
@@ -426,7 +442,7 @@ describe("TaskStoreProvider.exportRows quality/plan", () => {
       60_000,
     );
     const rows = await collect(
-      provider.exportRows("quality/plan", "30d", ACC_A),
+      provider.exportRows(accountOnly(ACC_A), "quality/plan", "30d"),
     );
     const cols = QUALITY_EXPORT_COLUMNS["quality/plan"];
     const id = cols.indexOf("id");
@@ -526,7 +542,7 @@ describe("TaskStoreProvider.exportRows quality/reviewers", () => {
   test("a multi-page read holds every in-range finding of the account exactly once", async () => {
     const { provider, counting } = buildReviewers(2);
     const rows = await collect(
-      provider.exportRows("quality/reviewers", "30d", ACC_A),
+      provider.exportRows(accountOnly(ACC_A), "quality/reviewers", "30d"),
     );
     expect(rows.map((r) => r[8]).sort()).toEqual([
       "Finding 1",
@@ -542,7 +558,7 @@ describe("TaskStoreProvider.exportRows quality/reviewers", () => {
   test("rows follow the documented columns, resolving the PR number", async () => {
     const { provider } = buildReviewers(2);
     const rows = await collect(
-      provider.exportRows("quality/reviewers", "30d", ACC_A),
+      provider.exportRows(accountOnly(ACC_A), "quality/reviewers", "30d"),
     );
     const cols = QUALITY_EXPORT_COLUMNS["quality/reviewers"];
     const row = rows.find((r) => r[8] === "Finding 2") as CsvCell[];
@@ -568,7 +584,7 @@ describe("TaskStoreProvider.exportRows quality/reviewers", () => {
   test("a finding stored before the new fields exports blank severity, category and confidence", async () => {
     const { provider } = buildReviewers(2);
     const rows = await collect(
-      provider.exportRows("quality/reviewers", "30d", ACC_A),
+      provider.exportRows(accountOnly(ACC_A), "quality/reviewers", "30d"),
     );
     const cols = QUALITY_EXPORT_COLUMNS["quality/reviewers"];
     const row = rows.find((r) => r[8] === "Finding 3") as CsvCell[];
@@ -600,8 +616,12 @@ describe("TaskStoreProvider.exportRows quality/reviewers", () => {
 
   test("reads bypass the cache: a repeat export re-reads the store", async () => {
     const { provider, counting } = buildReviewers(2);
-    await collect(provider.exportRows("quality/reviewers", "30d", ACC_A));
-    await collect(provider.exportRows("quality/reviewers", "30d", ACC_A));
+    await collect(
+      provider.exportRows(accountOnly(ACC_A), "quality/reviewers", "30d"),
+    );
+    await collect(
+      provider.exportRows(accountOnly(ACC_A), "quality/reviewers", "30d"),
+    );
     expect(counting.count("exportReviewFindingPages")).toBe(2);
   });
 });

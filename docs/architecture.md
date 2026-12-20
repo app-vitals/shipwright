@@ -38,7 +38,7 @@ is dispatched as `/shipwright:plan-session {repo} {session} --autonomous {task-i
 double-gated behind the `SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED` env var on top of its
 cron toggle. The `merge` phase is dispatched as `/shipwright:merge {org/repo}#{prNumber}`. A human can invoke any of these commands directly with an explicit target.
 
-The `review` command performs dependency-risk-aware analysis on pull requests that modify dependency manifests (e.g., `package.json`, `Gemfile`), analyzing the nature and scope of version changes and producing a risk assessment that informs the review verdict — see `commands/review.md` for details.
+The `review` command performs dependency-risk-aware analysis on pull requests that modify dependency manifests (e.g., `package.json`, `Gemfile`), analyzing the nature and scope of version changes and producing a risk assessment that informs the review verdict — see `skills/review/SKILL.md` for details.
 
 Plugin markdown is authored in `plugin-src/shipwright/` (the provider-neutral source tree) and generated into `plugins/shipwright/` by `bun run generate:plugin`; the mapping is in `plugin-src/plugin-gen.json`. Never edit the generated markdown directly. CI's drift gate reruns the generator and fails if the committed output is stale. See `plugins/shipwright/CLAUDE.md` for the authoring workflow.
 
@@ -70,6 +70,7 @@ Business logic and authorization live in the task-store **services**; every othe
 - **Routes and MCP tools are thin adapters.** They parse and validate the request shape, call a service, and shape the response. They hold no scope or ownership rules (the route-side checks for the not-yet-migrated methods above are the exception, to be moved into the services) and do not filter results after the fact. A filter a caller needs (for example `blockedReasonCode` on `GET /tasks`, `verdict`, `session` and `blocked=false` on `GET /prs`, `subjectKind` and `subjectId` on `GET /block-episodes`) is added as a query parameter the store applies, so `total` and `nextCursor` stay exact. See [task-store.md](./task-store.md), [task-store-pr-tracking.md](./task-store-pr-tracking.md) and [task-store-telemetry.md](./task-store-telemetry.md) for the parameters.
 - **`mcp-server` is an HTTP client of task-store.** It never imports services or the database; it calls the task-store HTTP API with its own bearer token, so the same policy applies to it as to any other client.
 - **Authentication is default-deny.** The auth middleware covers every route; `GET /health` and `GET /health/ready` are the only public routes. A new public route must be added to the allowlist in `task-store/src/route-auth-sweep.smoke.test.ts` with a stated reason, and that test fails for any route that answers an unauthenticated request without being listed.
+- **Layering guards.** The route half of this rule (no value import of the Prisma client, no `ForbiddenError` thrown from a route) is checked by `task-store/src/layering-guard.ts`, and the MCP half (no post-fetch filtering of rows in tools) by `mcp-server/src/layering-guard.ts`; each is a source-text scanner exercised by its `layering-guard.unit.test.ts`.
 
 ## MCP Server
 

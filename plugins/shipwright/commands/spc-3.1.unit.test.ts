@@ -10,7 +10,7 @@ let laneCi: string;
 let laneShared: string;
 
 beforeAll(() => {
-  patch = readFileSync(join(import.meta.dir, "patch.md"), "utf-8");
+  patch = readFileSync(join(import.meta.dir, "..", "skills", "patch", "SKILL.md"), "utf-8");
   laneFindings = readFileSync(join(REFS, "lane-findings.md"), "utf-8");
   laneCi = readFileSync(join(REFS, "lane-ci.md"), "utf-8");
   laneShared = readFileSync(join(REFS, "lane-shared.md"), "utf-8");
