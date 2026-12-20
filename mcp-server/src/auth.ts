@@ -24,7 +24,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { Context, MiddlewareHandler } from "hono";
 import { verifyAccessToken } from "./oauth/index.ts";
-import type { Identity } from "./tools/identity.ts";
+import type { Identity } from "./tools/tool-module.ts";
 
 /**
  * Constant-time string comparison. Returns `false` immediately on a length
