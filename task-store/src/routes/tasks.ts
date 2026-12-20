@@ -1378,17 +1378,12 @@ export function createTasksRoutes(
 
     const cursor = c.req.query("cursor");
 
-    // Multi-agent scope is admin-token only; an agent token must never widen
-    // its own visibility with it.
+    // Multi-agent scope is admin-token only; TaskService.list enforces that
+    // (400 for a non-admin principal), so it is not re-checked here.
     const scopeAgentIdsRaw = c.req.query("scopeAgentIds");
     const scopeReposRaw = c.req.query("scopeRepos");
     const scopeRequested =
       scopeAgentIdsRaw !== undefined || scopeReposRaw !== undefined;
-    if (scopeRequested && agentId !== null) {
-      throw new BadRequestError(
-        "scopeAgentIds/scopeRepos are admin-token only",
-      );
-    }
     const splitCsv = (v: string | undefined): string[] =>
       (v ?? "")
         .split(",")

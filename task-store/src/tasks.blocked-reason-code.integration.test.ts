@@ -7,11 +7,15 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { createStandaloneAccountLookup } from "./account-lookup.ts";
+import { createTaskStoreApp } from "./app.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { BadRequestError } from "./errors.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
+import type { SessionServiceLike } from "./session-service.ts";
 import { paginateKeyset, TaskService } from "./task-service.ts";
 import { testPrincipal } from "./test-principal.ts";
+import type { TokenServiceLike } from "./token-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -213,5 +217,85 @@ describeOrSkip("blockedReasonCode filter (integration)", () => {
     expect(() => paginateKeyset([], { limit: 1, cursor: "%%%" })).toThrow(
       BadRequestError,
     );
+  });
+});
+
+// The admin-only scope rule is enforced only in TaskService.list; this checks
+// it still surfaces as an HTTP 400 for an agent token through the real route.
+describeOrSkip("GET /tasks scope params over HTTP (integration)", () => {
+  const ADMIN = "admin-token";
+  const AGENT = "agent-token";
+  const tokenService: TokenServiceLike = {
+    async create() {
+      throw new Error("unused");
+    },
+    async validate(raw: string) {
+      if (raw === ADMIN) return { id: "tok-1", agentId: null };
+      if (raw === AGENT) return { id: "tok-2", agentId: "agent-a" };
+      return null;
+    },
+    async revoke() {
+      return null;
+    },
+    async list() {
+      return [];
+    },
+    async update() {
+      return null;
+    },
+  };
+  let prisma: PrismaClient;
+  let app: ReturnType<typeof createTaskStoreApp>;
+
+  beforeEach(async () => {
+    prisma = createPrismaClient(TEST_DB as string);
+    await prisma.taskEvent.deleteMany();
+    await prisma.task.deleteMany();
+    await prisma.task.create({
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "s-1",
+        title: "s-1",
+        status: "pending",
+        repo: "org/a",
+        assignee: "agent-a",
+      } as never,
+    });
+    app = createTaskStoreApp({
+      taskService: new TaskService(prisma),
+      tokenService,
+      sessionService: {} as SessionServiceLike,
+      accountLookup: createStandaloneAccountLookup(DEFAULT_ACCOUNT_ID),
+      standaloneAccountId: DEFAULT_ACCOUNT_ID,
+    });
+  });
+
+  afterEach(async () => {
+    await prisma.taskEvent.deleteMany();
+    await prisma.task.deleteMany();
+    await prisma.$disconnect();
+  });
+
+  const get = (path: string, token: string) =>
+    app.request(path, { headers: { Authorization: `Bearer ${token}` } });
+
+  it("agent token: scopeAgentIds is a 400 from the service rule", async () => {
+    const res = await get("/tasks?scopeAgentIds=agent-a", AGENT);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toContain(
+      "admin-token only",
+    );
+  });
+
+  it("agent token: scopeRepos alone is a 400 too", async () => {
+    const res = await get("/tasks?scopeRepos=org/a", AGENT);
+    expect(res.status).toBe(400);
+  });
+
+  it("admin token: scope params are accepted", async () => {
+    const res = await get("/tasks?scopeAgentIds=agent-a", ADMIN);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { tasks: { id: string }[] };
+    expect(body.tasks.map((t) => t.id)).toEqual(["s-1"]);
   });
 });

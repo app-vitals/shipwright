@@ -390,14 +390,19 @@ describe("GET /tasks multi-agent scope (smoke, MPV-1.1)", () => {
     expect(captured[0]?.scope).toBeUndefined();
   });
 
-  it("agent token: using the scope params is a 400 and list() is never called", async () => {
+  it("agent token: scope params reach list() with the agent principal (the service rejects them)", async () => {
+    // The admin-only rule lives in TaskService.list; the HTTP 400 for an
+    // agent token is covered in tasks.blocked-reason-code.integration.test.ts.
     const captured: TaskListFilters[] = [];
     const app = makeApp(fakeTaskService({ capturedListFilters: captured }));
-    const res = await app.request("/tasks?scopeAgentIds=other-agent", {
+    await app.request("/tasks?scopeAgentIds=other-agent", {
       headers: agentAuth(),
     });
-    expect(res.status).toBe(400);
-    expect(captured).toHaveLength(0);
+    expect(captured[0]?.scope).toEqual({
+      agentIds: ["other-agent"],
+      repos: [],
+    });
+    expect(captured[0]?.principal?.agentId).toBe(AGENT_ID);
   });
 });
 

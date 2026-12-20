@@ -14,7 +14,9 @@ async function setup(handler: Handler) {
     const url = new URL(input);
     urls.push(url);
     const body = handler(url);
-    if (body === 404) return new Response("{}", { status: 404 });
+    if (body === 404 || body === 400) {
+      return new Response("{}", { status: body });
+    }
     return new Response(JSON.stringify(body));
   }) as unknown as typeof fetch;
   const server = createMcpServer({
@@ -90,6 +92,44 @@ describe("tasks_list", () => {
       expect(c.searchParams.get("blockedReasonCode")).toBe("main_red");
     }
     expect(r.env.filters).toMatchObject({ blockedReasonCode: "main_red" });
+  });
+
+  it("falls back to filtering blockedReasonCode here when an older task store 400s on it", async () => {
+    const { call, taskCalls } = await setup((url) => {
+      if (url.searchParams.has("blockedReasonCode")) return 400;
+      const cursor = url.searchParams.get("cursor");
+      if (!cursor) {
+        return {
+          tasks: [
+            task("a", { blockedReasonCode: "main_red" }),
+            task("b", { blockedReasonCode: "needs_decision" }),
+          ],
+          total: 3,
+          nextCursor: "c2",
+        };
+      }
+      return {
+        tasks: [task("c", { blockedReasonCode: "main_red" })],
+        total: 3,
+        nextCursor: null,
+      };
+    });
+    const r = await call("tasks_list", { blockedReasonCode: "main_red" });
+    expect(r.isError).toBe(false);
+    expect(r.env.data.map((t) => t.id)).toEqual(["a", "c"]);
+    expect(r.env.total).toBeNull();
+    const calls = taskCalls();
+    expect(calls).toHaveLength(3);
+    expect(calls[0].searchParams.get("blockedReasonCode")).toBe("main_red");
+    expect(calls[1].searchParams.has("blockedReasonCode")).toBe(false);
+    expect(calls[2].searchParams.has("blockedReasonCode")).toBe(false);
+  });
+
+  it("surfaces a 400 that is not about blockedReasonCode", async () => {
+    const { call, taskCalls } = await setup(() => 400);
+    const r = await call("tasks_list", { session: "s1" });
+    expect(r.isError).toBe(true);
+    expect(taskCalls()).toHaveLength(1);
   });
 
   it("forwards blockedReasonCode with state=blocked", async () => {

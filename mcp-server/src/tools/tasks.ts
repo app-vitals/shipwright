@@ -2,11 +2,12 @@
  * tools/tasks.ts
  * `tasks_list` and `task_get`: read tasks from the task store.
  *
- * Both tools only issue GETs. The task store's `GET /tasks` rejects unknown
- * query params and has no `blockedReasonCode` filter, so that filter is
- * applied here after paging and is never forwarded upstream. `state=blocked`
- * and `state=ready` are answered upstream in one unpaged response that ignores
- * `status`, `updatedSince` and `limit`, so those are applied here as well.
+ * Both tools only issue GETs. `blockedReasonCode` is forwarded to the task
+ * store's `GET /tasks`; a task store older than that filter rejects it as an
+ * unknown query param (400), so on a 400 the call is retried without it and
+ * the filter is applied here after paging instead. `state=blocked` and
+ * `state=ready` ignore `status` and `updatedSince` upstream, so those are
+ * applied here as well.
  */
 
 import { z } from "zod";
@@ -171,17 +172,51 @@ export const tasksList = defineTool({
     if (args.updatedSince && Number.isNaN(since)) {
       throw new ToolInputError("`updatedSince` must be an ISO timestamp.");
     }
-    // Filters this tool applies itself (status/updatedSince on ready/blocked).
-    const filtering =
+    // Filters this tool applies itself (status/updatedSince on ready/blocked,
+    // plus blockedReasonCode once an older task store has refused it).
+    let localReasonCode = false;
+    let filtering =
       localFilters && (args.status !== undefined || since !== null);
     const keep = (t: Row): boolean => {
       if (!filtering) return true;
-      if (args.status && t.status !== args.status) return false;
-      if (since !== null) {
+      if (localReasonCode && t.blockedReasonCode !== args.blockedReasonCode) {
+        return false;
+      }
+      if (localFilters && args.status && t.status !== args.status) {
+        return false;
+      }
+      if (localFilters && since !== null) {
         const at = Date.parse(str(t.updatedAt) ?? "");
         if (Number.isNaN(at) || at < since) return false;
       }
       return true;
+    };
+    const fetchPage = async (pageCursor: string | undefined) => {
+      try {
+        return await ctx.taskStore.get("/tasks", {
+          ...base,
+          limit: args.limit,
+          cursor: pageCursor,
+        });
+      } catch (err) {
+        // A task store that predates the blockedReasonCode filter 400s on the
+        // unknown param: drop it and filter the rows here instead.
+        if (
+          err instanceof UpstreamError &&
+          err.status === 400 &&
+          base.blockedReasonCode !== undefined
+        ) {
+          delete base.blockedReasonCode;
+          localReasonCode = true;
+          filtering = true;
+          return ctx.taskStore.get("/tasks", {
+            ...base,
+            limit: args.limit,
+            cursor: pageCursor,
+          });
+        }
+        throw err;
+      }
     };
 
     const rows: Row[] = [];
@@ -194,11 +229,7 @@ export const tasksList = defineTool({
     let pages = 0;
 
     while (true) {
-      const body = await ctx.taskStore.get("/tasks", {
-        ...base,
-        limit: args.limit,
-        cursor,
-      });
+      const body = await fetchPage(cursor);
       pages++;
       const page = isRow(body) ? body : {};
       if (page.ownerLookup === "unavailable") ownerUnavailable = true;
