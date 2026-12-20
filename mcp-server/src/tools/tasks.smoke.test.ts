@@ -94,37 +94,6 @@ describe("tasks_list", () => {
     expect(r.env.filters).toMatchObject({ blockedReasonCode: "main_red" });
   });
 
-  it("falls back to filtering blockedReasonCode here when an older task store 400s on it", async () => {
-    const { call, taskCalls } = await setup((url) => {
-      if (url.searchParams.has("blockedReasonCode")) return 400;
-      const cursor = url.searchParams.get("cursor");
-      if (!cursor) {
-        return {
-          tasks: [
-            task("a", { blockedReasonCode: "main_red" }),
-            task("b", { blockedReasonCode: "needs_decision" }),
-          ],
-          total: 3,
-          nextCursor: "c2",
-        };
-      }
-      return {
-        tasks: [task("c", { blockedReasonCode: "main_red" })],
-        total: 3,
-        nextCursor: null,
-      };
-    });
-    const r = await call("tasks_list", { blockedReasonCode: "main_red" });
-    expect(r.isError).toBe(false);
-    expect(r.env.data.map((t) => t.id)).toEqual(["a", "c"]);
-    expect(r.env.total).toBeNull();
-    const calls = taskCalls();
-    expect(calls).toHaveLength(3);
-    expect(calls[0].searchParams.get("blockedReasonCode")).toBe("main_red");
-    expect(calls[1].searchParams.has("blockedReasonCode")).toBe(false);
-    expect(calls[2].searchParams.has("blockedReasonCode")).toBe(false);
-  });
-
   it("surfaces a 400 that is not about blockedReasonCode", async () => {
     const { call, taskCalls } = await setup(() => 400);
     const r = await call("tasks_list", { session: "s1" });
@@ -174,9 +143,9 @@ describe("tasks_list", () => {
     function taskCallsLen(url: URL) {
       return url.searchParams.get("cursor") ?? "start";
     }
-    const r = await call("tasks_list", { state: "ready", status: "pending" });
+    const r = await call("tasks_list", { state: "ready" });
     expect(taskCalls()).toHaveLength(10);
-    expect(r.env.data).toEqual([]);
+    expect(r.env.data).toHaveLength(10);
     expect(r.env.truncated).toBe(true);
     expect(r.env.nextCursor).not.toBeNull();
     expect(r.env.notes.join(" ")).toContain("Stopped after 10 pages");
@@ -202,40 +171,6 @@ describe("tasks_list", () => {
     expect(r.env.notes).toEqual([]);
   });
 
-  it("applies status and updatedSince here for unpaged blocked results", async () => {
-    const { call, taskCalls } = await setup(() => ({
-      tasks: [
-        task("old", { updatedAt: "2026-01-01T00:00:00.000Z" }),
-        task("new", { updatedAt: "2026-12-10T00:00:00.000Z" }),
-      ],
-      nextCursor: null,
-    }));
-    const r = await call("tasks_list", {
-      state: "blocked",
-      status: "blocked",
-      updatedSince: "2026-12-01T00:00:00.000Z",
-    });
-    expect(r.env.data.map((t) => t.id)).toEqual(["new"]);
-    const q = taskCalls()[0].searchParams;
-    expect(q.has("status")).toBe(false);
-    expect(q.has("updatedSince")).toBe(false);
-  });
-
-  it("applies status here for unpaged ready results", async () => {
-    const { call, taskCalls } = await setup(() => ({
-      tasks: [
-        task("p", { status: "pending" }),
-        task("w", { status: "in_progress" }),
-      ],
-      nextCursor: null,
-    }));
-    const r = await call("tasks_list", { state: "ready", status: "pending" });
-    expect(r.env.data.map((t) => t.id)).toEqual(["p"]);
-    const q = taskCalls()[0].searchParams;
-    expect(q.get("state")).toBe("ready");
-    expect(q.has("status")).toBe(false);
-  });
-
   it("forwards status and updatedSince upstream for paged listings", async () => {
     const { call, taskCalls } = await setup(() => ({
       tasks: [task("a", { status: "pr_open" })],
@@ -249,6 +184,49 @@ describe("tasks_list", () => {
     const q = taskCalls()[0].searchParams;
     expect(q.get("status")).toBe("pr_open");
     expect(q.get("updatedSince")).toBe("2026-12-01T00:00:00.000Z");
+  });
+
+  it("forwards status and updatedSince for state=ready/blocked and notes they are not applied", async () => {
+    for (const state of ["ready", "blocked"]) {
+      const { call, taskCalls } = await setup(() => ({
+        tasks: [task("a", { status: "pending" })],
+        total: 1,
+        nextCursor: null,
+      }));
+      const r = await call("tasks_list", {
+        state,
+        status: "pending",
+        updatedSince: "2026-12-01T00:00:00.000Z",
+        blockedReasonCode: "gate",
+        limit: 5,
+        cursor: "c1",
+      });
+      expect(r.isError).toBe(false);
+      const q = taskCalls()[0].searchParams;
+      expect(q.get("state")).toBe(state);
+      expect(q.get("status")).toBe("pending");
+      expect(q.get("updatedSince")).toBe("2026-12-01T00:00:00.000Z");
+      expect(q.get("blockedReasonCode")).toBe("gate");
+      expect(q.get("limit")).toBe("5");
+      expect(q.get("cursor")).toBe("c1");
+      expect(r.env.data.map((t) => t.id)).toEqual(["a"]);
+      const notes = r.env.notes.filter((n) => n.includes("updatedSince"));
+      expect(notes).toHaveLength(1);
+      expect(notes[0]).toContain(`state is ${state}`);
+    }
+  });
+
+  it("adds no ignored-filter note for state=ready without status or updatedSince", async () => {
+    const { call } = await setup(() => ({ tasks: [], nextCursor: null }));
+    const r = await call("tasks_list", { state: "ready" });
+    expect(r.env.notes).toEqual([]);
+  });
+
+  it("rejects an unparseable updatedSince without calling the task store", async () => {
+    const { call, taskCalls } = await setup(() => ({ tasks: [] }));
+    const r = await call("tasks_list", { updatedSince: "yesterday" });
+    expect(r.isError).toBe(true);
+    expect(taskCalls()).toHaveLength(0);
   });
 
   it("passes the upstream total through for an unfiltered listing", async () => {

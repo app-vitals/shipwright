@@ -2,12 +2,10 @@
  * tools/tasks.ts
  * `tasks_list` and `task_get`: read tasks from the task store.
  *
- * Both tools only issue GETs. `blockedReasonCode` is forwarded to the task
- * store's `GET /tasks`; a task store older than that filter rejects it as an
- * unknown query param (400), so on a 400 the call is retried without it and
- * the filter is applied here after paging instead. `state=blocked` and
- * `state=ready` ignore `status` and `updatedSince` upstream, so those are
- * applied here as well.
+ * Both tools only issue GETs. Every filter, including `blockedReasonCode`, is
+ * forwarded to the task store's `GET /tasks` and applied there; nothing is
+ * filtered here. `state=blocked` and `state=ready` ignore `status` and
+ * `updatedSince` upstream, and the envelope says so when they are passed.
  */
 
 import { z } from "zod";
@@ -118,7 +116,9 @@ const tasksListInput = z.object({
   status: z
     .enum(TASK_STATUSES)
     .optional()
-    .describe("Exact task status, for example pr_open."),
+    .describe(
+      "Exact task status, for example pr_open. Not applied by the task store when state is ready or blocked.",
+    ),
   hitl: z
     .boolean()
     .optional()
@@ -134,7 +134,9 @@ const tasksListInput = z.object({
     .string()
     .min(1)
     .optional()
-    .describe("ISO timestamp; only tasks updated at or after it."),
+    .describe(
+      "ISO timestamp; only tasks updated at or after it. Not applied by the task store when state is ready or blocked.",
+    ),
   ...limitInput,
   ...cursorInput,
 });
@@ -150,10 +152,11 @@ export const tasksList = defineTool({
   exampleQuestion: "Which tasks in session onboarding are blocked, and why?",
   handler: async (args, ctx) => {
     const owner = ownerEmail(args.owner);
-    // The task store pages ready/blocked by limit/cursor like any other state,
-    // but ignores status/updatedSince there, so this tool applies those two.
-    const localFilters = args.state === "blocked" || args.state === "ready";
     const account = await resolveAccount(ctx, args.account);
+
+    if (args.updatedSince && Number.isNaN(Date.parse(args.updatedSince))) {
+      throw new ToolInputError("`updatedSince` must be an ISO timestamp.");
+    }
 
     const base: Record<string, string | number | boolean | string[]> = {};
     if (args.session) base.session = args.session;
@@ -163,61 +166,15 @@ export const tasksList = defineTool({
     if (args.state) base.state = args.state;
     if (args.hitl !== undefined) base.hitl = String(args.hitl);
     if (args.blockedReasonCode) base.blockedReasonCode = args.blockedReasonCode;
-    if (!localFilters) {
-      if (args.status) base.status = args.status;
-      if (args.updatedSince) base.updatedSince = args.updatedSince;
-    }
+    if (args.status) base.status = args.status;
+    if (args.updatedSince) base.updatedSince = args.updatedSince;
 
-    const since = args.updatedSince ? Date.parse(args.updatedSince) : null;
-    if (args.updatedSince && Number.isNaN(since)) {
-      throw new ToolInputError("`updatedSince` must be an ISO timestamp.");
-    }
-    // Filters this tool applies itself (status/updatedSince on ready/blocked,
-    // plus blockedReasonCode once an older task store has refused it).
-    let localReasonCode = false;
-    let filtering =
-      localFilters && (args.status !== undefined || since !== null);
-    const keep = (t: Row): boolean => {
-      if (!filtering) return true;
-      if (localReasonCode && t.blockedReasonCode !== args.blockedReasonCode) {
-        return false;
-      }
-      if (localFilters && args.status && t.status !== args.status) {
-        return false;
-      }
-      if (localFilters && since !== null) {
-        const at = Date.parse(str(t.updatedAt) ?? "");
-        if (Number.isNaN(at) || at < since) return false;
-      }
-      return true;
-    };
-    const fetchPage = async (pageCursor: string | undefined) => {
-      try {
-        return await ctx.taskStore.get("/tasks", {
-          ...base,
-          limit: args.limit,
-          cursor: pageCursor,
-        });
-      } catch (err) {
-        // A task store that predates the blockedReasonCode filter 400s on the
-        // unknown param: drop it and filter the rows here instead.
-        if (
-          err instanceof UpstreamError &&
-          err.status === 400 &&
-          base.blockedReasonCode !== undefined
-        ) {
-          delete base.blockedReasonCode;
-          localReasonCode = true;
-          filtering = true;
-          return ctx.taskStore.get("/tasks", {
-            ...base,
-            limit: args.limit,
-            cursor: pageCursor,
-          });
-        }
-        throw err;
-      }
-    };
+    const fetchPage = (pageCursor: string | undefined) =>
+      ctx.taskStore.get("/tasks", {
+        ...base,
+        limit: args.limit,
+        cursor: pageCursor,
+      });
 
     const rows: Row[] = [];
     const notes: string[] = [];
@@ -233,10 +190,10 @@ export const tasksList = defineTool({
       pages++;
       const page = isRow(body) ? body : {};
       if (page.ownerLookup === "unavailable") ownerUnavailable = true;
-      if (pages === 1 && !filtering && typeof page.total === "number") {
+      if (pages === 1 && typeof page.total === "number") {
         total = page.total;
       }
-      rows.push(...asRows(page.tasks).filter(keep));
+      rows.push(...asRows(page.tasks));
       const next = str(page.nextCursor);
       if (next === null) {
         nextCursor = null;
@@ -248,7 +205,7 @@ export const tasksList = defineTool({
       if (pages >= MAX_PAGES) {
         truncated = true;
         notes.push(
-          `Stopped after ${MAX_PAGES} pages with ${rows.length} matching tasks; pass nextCursor to keep scanning.`,
+          `Stopped after ${MAX_PAGES} pages with ${rows.length} tasks; pass nextCursor to keep following.`,
         );
         break;
       }
@@ -263,6 +220,14 @@ export const tasksList = defineTool({
       );
     }
     if (ownerUnavailable && owner) notes.push(ownerNote(owner));
+    if (
+      (args.state === "ready" || args.state === "blocked") &&
+      (args.status !== undefined || args.updatedSince !== undefined)
+    ) {
+      notes.push(
+        `The task store does not apply \`status\` or \`updatedSince\` when state is ${args.state}; those two filters were not applied.`,
+      );
+    }
 
     const env = buildEnvelope({
       data: rows.map(taskRow),
