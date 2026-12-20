@@ -9,6 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { CoverageSnapshotService } from "./coverage-snapshot-service.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { BadRequestError } from "./errors.ts";
@@ -247,7 +248,11 @@ describeOrSkip("cursor walks on list services (integration)", () => {
     }
     const service = new VerificationCheckService(prisma);
     const asc = await walk(async (cursor) => {
-      const r = await service.listForTask(task.id, { limit: LIMIT, cursor });
+      const r = await service.listForTask(
+        task.id,
+        { limit: LIMIT, cursor },
+        SYSTEM_PRINCIPAL,
+      );
       return { items: r.checks, nextCursor: r.nextCursor };
     });
     expectEachOnce(
@@ -259,10 +264,15 @@ describeOrSkip("cursor walks on list services (integration)", () => {
       ).map((c) => c.id),
     );
     const desc = await walk(async (cursor) => {
-      const r = await service.listByRepoAndCheck(REPO, "lint", {
-        limit: LIMIT,
-        cursor,
-      });
+      const r = await service.listByRepoAndCheck(
+        REPO,
+        "lint",
+        {
+          limit: LIMIT,
+          cursor,
+        },
+        SYSTEM_PRINCIPAL,
+      );
       return { items: r.checks, nextCursor: r.nextCursor };
     });
     expectEachOnce(
@@ -293,7 +303,10 @@ describeOrSkip("cursor walks on list services (integration)", () => {
     }
     const service = new RepoCronRunService(prisma);
     const rows = await walk(async (cursor) => {
-      const r = await service.list({ limit: LIMIT, cursor, repo: REPO });
+      const r = await service.list(
+        { limit: LIMIT, cursor, repo: REPO },
+        SYSTEM_PRINCIPAL,
+      );
       expect(r.total).toBe(N);
       return { items: r.runs, nextCursor: r.nextCursor };
     });
@@ -325,7 +338,10 @@ describeOrSkip("cursor walks on list services (integration)", () => {
     }
     const service = new PatrolFindingService(prisma);
     const rows = await walk(async (cursor) => {
-      const r = await service.list({ limit: LIMIT, cursor, repo: REPO });
+      const r = await service.list(
+        { limit: LIMIT, cursor, repo: REPO },
+        SYSTEM_PRINCIPAL,
+      );
       expect(r.total).toBe(N);
       return { items: r.findings, nextCursor: r.nextCursor };
     });
@@ -358,7 +374,10 @@ describeOrSkip("cursor walks on list services (integration)", () => {
     }
     const service = new CoverageSnapshotService(prisma);
     const rows = await walk(async (cursor) => {
-      const r = await service.list({ limit: LIMIT, cursor, repo: REPO });
+      const r = await service.list(
+        { limit: LIMIT, cursor, repo: REPO },
+        SYSTEM_PRINCIPAL,
+      );
       expect(r.total).toBe(N);
       return { items: r.snapshots, nextCursor: r.nextCursor };
     });
@@ -391,7 +410,10 @@ describeOrSkip("cursor walks on list services (integration)", () => {
     }
     const service = new ReadinessSnapshotService(prisma);
     const rows = await walk(async (cursor) => {
-      const r = await service.list({ limit: LIMIT, cursor, repo: REPO });
+      const r = await service.list(
+        { limit: LIMIT, cursor, repo: REPO },
+        SYSTEM_PRINCIPAL,
+      );
       expect(r.total).toBe(N);
       return { items: r.snapshots, nextCursor: r.nextCursor };
     });
@@ -501,10 +523,16 @@ describeOrSkip("cursor walks on list services (integration)", () => {
       new SessionService(prisma).list({ cursor: "!!" }),
     ).rejects.toThrow(BadRequestError);
     await expect(
-      new CoverageSnapshotService(prisma).list({ cursor: "!!" }),
+      new CoverageSnapshotService(prisma).list(
+        { cursor: "!!" },
+        SYSTEM_PRINCIPAL,
+      ),
     ).rejects.toThrow(BadRequestError);
     await expect(
-      new ReadinessSnapshotService(prisma).list({ cursor: "!!" }),
+      new ReadinessSnapshotService(prisma).list(
+        { cursor: "!!" },
+        SYSTEM_PRINCIPAL,
+      ),
     ).rejects.toThrow(BadRequestError);
     await expect(
       new SystemCronService(prisma).recentTriggers(
@@ -515,9 +543,14 @@ describeOrSkip("cursor walks on list services (integration)", () => {
       ),
     ).rejects.toThrow(BadRequestError);
     await expect(
-      new VerificationCheckService(prisma).listByRepoAndCheck(REPO, "lint", {
-        cursor: "!!",
-      }),
+      new VerificationCheckService(prisma).listByRepoAndCheck(
+        REPO,
+        "lint",
+        {
+          cursor: "!!",
+        },
+        SYSTEM_PRINCIPAL,
+      ),
     ).rejects.toThrow(BadRequestError);
   });
 });

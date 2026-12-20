@@ -24,6 +24,7 @@ import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import {
+  principalFromContext,
   resolveAccountScope,
   resolveWriteAccountId,
 } from "../account-scope.ts";
@@ -124,11 +125,6 @@ const latestRoute = createRoute({
 
 // ─── Factory ──────────────────────────────────────────────────────────────────
 
-/** Caller scope: repos null = admin; accountId null = admin without ?accountId=. */
-function callerScope(c: Context<TaskStoreAuthEnv>): CoverageSnapshotScope {
-  return { repos: c.get("repos"), accountId: resolveAccountScope(c) };
-}
-
 function parseIntParam(raw: string | undefined): number | undefined {
   return raw !== undefined ? Number.parseInt(raw, 10) || undefined : undefined;
 }
@@ -167,7 +163,7 @@ export function createCoverageSnapshotsRoutes(
         runUrl: str(body.runUrl) || undefined,
         measuredAt: str(body.measuredAt) || undefined,
       },
-      callerScope(c),
+      principalFromContext(c),
     );
 
     return c.json(snapshot, created ? 201 : 200);
@@ -190,7 +186,7 @@ export function createCoverageSnapshotsRoutes(
         limit,
         cursor,
       },
-      callerScope(c),
+      principalFromContext(c),
     );
 
     return c.json(
@@ -207,7 +203,7 @@ export function createCoverageSnapshotsRoutes(
   // ─── Latest per repo ───────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(latestRoute, async (c): Promise<any> => {
-    const snapshots = await service.latest(callerScope(c));
+    const snapshots = await service.latest(principalFromContext(c));
     return c.json({ snapshots }, 200);
   });
 

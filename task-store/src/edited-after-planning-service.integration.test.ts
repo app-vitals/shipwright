@@ -16,9 +16,9 @@ const describeOrSkip = TEST_DB ? describe : describe.skip;
 
 const A = "acct-eap-a";
 const B = "acct-eap-b";
-const ALL = { accountId: null, repos: null } as const;
-const OF_A = { accountId: A, repos: null } as const;
-const OF_B = { accountId: B, repos: null } as const;
+const ALL = { agentId: null, accountId: null, repos: null } as const;
+const OF_A = { agentId: null, accountId: A, repos: null } as const;
+const OF_B = { agentId: null, accountId: B, repos: null } as const;
 
 describeOrSkip("EditedAfterPlanningService (integration)", () => {
   let prisma: PrismaClient;
@@ -132,12 +132,14 @@ describeOrSkip("EditedAfterPlanningService (integration)", () => {
     expect(await svc.summary({ repo: "org/two" }, OF_A)).toEqual({
       editedAfterPlanning: 1,
     });
-    const scoped = { accountId: A, repos: ["org/one"] };
+    const scoped = { agentId: "test-agent", accountId: A, repos: ["org/one"] };
     expect(await svc.summary({}, scoped)).toEqual({ editedAfterPlanning: 1 });
     expect(await svc.summary({ repo: "org/two" }, scoped)).toEqual({
       editedAfterPlanning: 0,
     });
-    expect(await svc.summary({}, { accountId: A, repos: [] })).toEqual({
+    expect(
+      await svc.summary({}, { agentId: "test-agent", accountId: A, repos: [] }),
+    ).toEqual({
       editedAfterPlanning: 0,
     });
   });

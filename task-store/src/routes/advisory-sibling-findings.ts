@@ -9,7 +9,7 @@
  */
 
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { resolveAccountScope } from "../account-scope.ts";
+import { principalFromContext } from "../account-scope.ts";
 import {
   type AdvisorySiblingFindingReadServiceLike,
   clampAdvisorySiblingLimit,
@@ -54,10 +54,7 @@ export function createAdvisorySiblingFindingsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(listRoute, async (c): Promise<any> => {
     const filter = parseAdvisorySiblingQuery(c.req.query());
-    const result = await service.list(
-      { repos: c.get("repos"), accountId: resolveAccountScope(c) },
-      filter,
-    );
+    const result = await service.list(principalFromContext(c), filter);
     return c.json(
       {
         findings: result.findings,

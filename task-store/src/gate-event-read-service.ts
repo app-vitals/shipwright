@@ -13,6 +13,7 @@
  * [] matches nothing).
  */
 
+import type { Principal } from "./access-policy.ts";
 import { BadRequestError } from "./errors.ts";
 import type { PrismaClient } from "./index.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
@@ -20,10 +21,8 @@ import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
 export const DEFAULT_GATE_EVENT_LIMIT = 100;
 export const MAX_GATE_EVENT_LIMIT = 1000;
 
-export interface GateEventScope {
-  accountId: string | null;
-  repos: string[] | null;
-}
+/** Caller identity; the service applies its account and repo scope. */
+export type GateEventScope = Principal;
 
 export interface GateEventListFilter {
   repo?: string;

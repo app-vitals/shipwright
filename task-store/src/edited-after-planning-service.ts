@@ -20,6 +20,7 @@
  * Task.planDocumentId and composes with the other filters.
  */
 
+import type { Principal } from "./access-policy.ts";
 import type { PrismaClient } from "./prisma-client.ts";
 
 type Db = Pick<PrismaClient, "task">;
@@ -27,11 +28,8 @@ type Db = Pick<PrismaClient, "task">;
 /** The audited fields whose change marks a task as edited after planning. */
 export const EDITED_AFTER_PLANNING_FIELDS = ["description", "model"] as const;
 
-/** Caller scope: `accountId: null` = unrestricted (admin); `repos: null` = every repo. */
-export interface EditedAfterPlanningScope {
-  accountId: string | null;
-  repos: string[] | null;
-}
+/** Caller identity; the service applies its account and repo scope. */
+export type EditedAfterPlanningScope = Principal;
 
 export interface EditedAfterPlanningQuery {
   repo?: string;

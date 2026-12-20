@@ -14,6 +14,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import {
   CoverageSnapshotService,
   type RecordCoverageSnapshotInput,
@@ -68,6 +69,7 @@ describeOrSkip("CoverageSnapshotService (integration)", () => {
           functionsTotal: 0,
           runUrl: "https://ci.example/run/1",
         }),
+        SYSTEM_PRINCIPAL,
       );
       expect(created).toBe(true);
 
@@ -85,7 +87,7 @@ describeOrSkip("CoverageSnapshotService (integration)", () => {
     });
 
     it("stores null optional pairs and runUrl when omitted", async () => {
-      const { snapshot } = await service.record(input());
+      const { snapshot } = await service.record(input(), SYSTEM_PRINCIPAL);
       expect(snapshot.branchesCovered).toBeNull();
       expect(snapshot.branchesPct).toBeNull();
       expect(snapshot.functionsPct).toBeNull();
@@ -94,23 +96,30 @@ describeOrSkip("CoverageSnapshotService (integration)", () => {
 
     it("rejects invalid input without writing a row", async () => {
       await expect(
-        service.record(input({ linesCovered: 101 })),
+        service.record(input({ linesCovered: 101 }), SYSTEM_PRINCIPAL),
       ).rejects.toBeInstanceOf(BadRequestError);
       await expect(
-        service.record(input({ linesTotal: 0, linesCovered: 0 })),
+        service.record(
+          input({ linesTotal: 0, linesCovered: 0 }),
+          SYSTEM_PRINCIPAL,
+        ),
       ).rejects.toBeInstanceOf(BadRequestError);
       await expect(
-        service.record(input({ branchesCovered: 1 })),
+        service.record(input({ branchesCovered: 1 }), SYSTEM_PRINCIPAL),
       ).rejects.toBeInstanceOf(BadRequestError);
       await expect(
-        service.record(input({ repo: "not-an-org-repo" })),
+        service.record(input({ repo: "not-an-org-repo" }), SYSTEM_PRINCIPAL),
       ).rejects.toBeInstanceOf(BadRequestError);
       expect(await prisma.coverageSnapshot.count()).toBe(0);
     });
 
     it("rejects a write outside the caller's repo scope", async () => {
       await expect(
-        service.record(input(), { repos: [OTHER_REPO], accountId: "acct-a" }),
+        service.record(input(), {
+          agentId: "test-agent",
+          repos: [OTHER_REPO],
+          accountId: "acct-a",
+        }),
       ).rejects.toBeInstanceOf(ForbiddenError);
       expect(await prisma.coverageSnapshot.count()).toBe(0);
     });
@@ -118,9 +127,10 @@ describeOrSkip("CoverageSnapshotService (integration)", () => {
 
   describe("unique constraint (accountId, repo, commitSha)", () => {
     it("a repeat write for the same key upserts in place", async () => {
-      const first = await service.record(input());
+      const first = await service.record(input(), SYSTEM_PRINCIPAL);
       const second = await service.record(
         input({ linesCovered: 90, tool: "vitest", branch: "feature" }),
+        SYSTEM_PRINCIPAL,
       );
 
       expect(first.created).toBe(true);
@@ -135,23 +145,31 @@ describeOrSkip("CoverageSnapshotService (integration)", () => {
 
     it("concurrent first writes for one key yield one row, not an error", async () => {
       const results = await Promise.all(
-        Array.from({ length: 4 }, () => service.record(input())),
+        Array.from({ length: 4 }, () =>
+          service.record(input(), SYSTEM_PRINCIPAL),
+        ),
       );
       expect(await prisma.coverageSnapshot.count()).toBe(1);
       expect(new Set(results.map((r) => r.snapshot.id)).size).toBe(1);
     });
 
     it("the same commit in another account, or another repo, is a separate row", async () => {
-      await service.record(input());
-      const otherAccount = await service.record(input({ accountId: "acct-b" }));
-      const otherRepo = await service.record(input({ repo: OTHER_REPO }));
+      await service.record(input(), SYSTEM_PRINCIPAL);
+      const otherAccount = await service.record(
+        input({ accountId: "acct-b" }),
+        SYSTEM_PRINCIPAL,
+      );
+      const otherRepo = await service.record(
+        input({ repo: OTHER_REPO }),
+        SYSTEM_PRINCIPAL,
+      );
       expect(otherAccount.created).toBe(true);
       expect(otherRepo.created).toBe(true);
       expect(await prisma.coverageSnapshot.count()).toBe(3);
     });
 
     it("the database itself rejects a duplicate key", async () => {
-      await service.record(input());
+      await service.record(input(), SYSTEM_PRINCIPAL);
       const {
         id: _id,
         createdAt: _c,
@@ -167,59 +185,74 @@ describeOrSkip("CoverageSnapshotService (integration)", () => {
     async function seed() {
       await service.record(
         input({ commitSha: "old", measuredAt: "2026-11-25T00:00:00.000Z" }),
+        SYSTEM_PRINCIPAL,
       );
       await service.record(
         input({ commitSha: "new", measuredAt: "2026-11-27T00:00:00.000Z" }),
+        SYSTEM_PRINCIPAL,
       );
       await service.record(
         input({ commitSha: "mid", measuredAt: "2026-11-26T00:00:00.000Z" }),
+        SYSTEM_PRINCIPAL,
       );
     }
 
     it("returns newest measuredAt first with an accurate total", async () => {
       await seed();
-      const { snapshots, total, nextCursor } = await service.list();
+      const { snapshots, total, nextCursor } = await service.list(
+        undefined,
+        SYSTEM_PRINCIPAL,
+      );
       expect(snapshots.map((s) => s.commitSha)).toEqual(["new", "mid", "old"]);
       expect(total).toBe(3);
       expect(nextCursor).toBeNull();
     });
 
     it("breaks measuredAt ties by id descending", async () => {
-      await service.record(input({ commitSha: "a" }));
-      await service.record(input({ commitSha: "b" }));
-      await service.record(input({ commitSha: "c" }));
-      const { snapshots } = await service.list();
+      await service.record(input({ commitSha: "a" }), SYSTEM_PRINCIPAL);
+      await service.record(input({ commitSha: "b" }), SYSTEM_PRINCIPAL);
+      await service.record(input({ commitSha: "c" }), SYSTEM_PRINCIPAL);
+      const { snapshots } = await service.list(undefined, SYSTEM_PRINCIPAL);
       const ids = snapshots.map((s) => s.id);
       expect(ids).toEqual([...ids].sort().reverse());
     });
 
     it("pages with a keyset cursor, visiting each row once", async () => {
       await seed();
-      const page1 = await service.list({ limit: 2 });
+      const page1 = await service.list({ limit: 2 }, SYSTEM_PRINCIPAL);
       expect(page1.snapshots.map((s) => s.commitSha)).toEqual(["new", "mid"]);
       expect(page1.nextCursor).toBeTruthy();
       expect(page1.total).toBe(3);
 
-      const page2 = await service.list({
-        limit: 2,
-        cursor: page1.nextCursor as string,
-      });
+      const page2 = await service.list(
+        {
+          limit: 2,
+          cursor: page1.nextCursor as string,
+        },
+        SYSTEM_PRINCIPAL,
+      );
       expect(page2.snapshots.map((s) => s.commitSha)).toEqual(["old"]);
       expect(page2.nextCursor).toBeNull();
     });
 
     it("filters by repo and by since (inclusive)", async () => {
       await seed();
-      await service.record(input({ repo: OTHER_REPO, commitSha: "other" }));
+      await service.record(
+        input({ repo: OTHER_REPO, commitSha: "other" }),
+        SYSTEM_PRINCIPAL,
+      );
 
-      const byRepo = await service.list({ repo: OTHER_REPO });
+      const byRepo = await service.list({ repo: OTHER_REPO }, SYSTEM_PRINCIPAL);
       expect(byRepo.snapshots.map((s) => s.commitSha)).toEqual(["other"]);
       expect(byRepo.total).toBe(1);
 
-      const since = await service.list({
-        repo: REPO,
-        since: "2026-11-26T00:00:00.000Z",
-      });
+      const since = await service.list(
+        {
+          repo: REPO,
+          since: "2026-11-26T00:00:00.000Z",
+        },
+        SYSTEM_PRINCIPAL,
+      );
       expect(since.snapshots.map((s) => s.commitSha)).toEqual(["new", "mid"]);
       expect(since.total).toBe(2);
     });
@@ -232,6 +265,7 @@ describeOrSkip("CoverageSnapshotService (integration)", () => {
           commitSha: "o-old",
           measuredAt: "2026-11-20T00:00:00.000Z",
         }),
+        SYSTEM_PRINCIPAL,
       );
       await service.record(
         input({
@@ -239,8 +273,9 @@ describeOrSkip("CoverageSnapshotService (integration)", () => {
           commitSha: "o-new",
           measuredAt: "2026-11-21T00:00:00.000Z",
         }),
+        SYSTEM_PRINCIPAL,
       );
-      const latest = await service.latest();
+      const latest = await service.latest(SYSTEM_PRINCIPAL);
       expect(latest.map((s) => `${s.repo}:${s.commitSha}`)).toEqual([
         `${REPO}:new`,
         `${OTHER_REPO}:o-new`,
@@ -250,19 +285,27 @@ describeOrSkip("CoverageSnapshotService (integration)", () => {
 
   describe("retention", () => {
     it("a re-record keeps the row's id and createdAt, and older snapshots remain", async () => {
-      const first = await service.record(input({ commitSha: "keep" }));
+      const first = await service.record(
+        input({ commitSha: "keep" }),
+        SYSTEM_PRINCIPAL,
+      );
       await service.record(
         input({ commitSha: "later", measuredAt: "2026-11-28T00:00:00.000Z" }),
+        SYSTEM_PRINCIPAL,
       );
       const again = await service.record(
         input({ commitSha: "keep", linesCovered: 95 }),
+        SYSTEM_PRINCIPAL,
       );
 
       expect(again.snapshot.id).toBe(first.snapshot.id);
       expect(again.snapshot.createdAt.getTime()).toBe(
         first.snapshot.createdAt.getTime(),
       );
-      const { snapshots, total } = await service.list();
+      const { snapshots, total } = await service.list(
+        undefined,
+        SYSTEM_PRINCIPAL,
+      );
       expect(total).toBe(2);
       expect(snapshots.map((s) => s.commitSha).sort()).toEqual([
         "keep",
@@ -273,27 +316,34 @@ describeOrSkip("CoverageSnapshotService (integration)", () => {
 
   describe("account isolation", () => {
     beforeEach(async () => {
-      await service.record(input({ accountId: "acct-a", commitSha: "a-1" }));
-      await service.record(input({ accountId: "acct-b", commitSha: "b-1" }));
+      await service.record(
+        input({ accountId: "acct-a", commitSha: "a-1" }),
+        SYSTEM_PRINCIPAL,
+      );
+      await service.record(
+        input({ accountId: "acct-b", commitSha: "b-1" }),
+        SYSTEM_PRINCIPAL,
+      );
     });
 
     it("list only returns the scoped account's rows and total", async () => {
       const scoped = await service.list(
         {},
-        { repos: [REPO], accountId: "acct-a" },
+        { agentId: "test-agent", repos: [REPO], accountId: "acct-a" },
       );
       expect(scoped.snapshots.map((s) => s.commitSha)).toEqual(["a-1"]);
       expect(scoped.total).toBe(1);
 
       const other = await service.list(
         {},
-        { repos: [REPO], accountId: "acct-b" },
+        { agentId: "test-agent", repos: [REPO], accountId: "acct-b" },
       );
       expect(other.snapshots.map((s) => s.commitSha)).toEqual(["b-1"]);
     });
 
     it("latest only returns the scoped account's rows", async () => {
       const latest = await service.latest({
+        agentId: "test-agent",
         repos: [REPO],
         accountId: "acct-b",
       });
@@ -301,27 +351,36 @@ describeOrSkip("CoverageSnapshotService (integration)", () => {
     });
 
     it("an unknown account sees nothing", async () => {
-      const scope = { repos: null, accountId: "acct-zzz" };
+      const scope = { agentId: null, repos: null, accountId: "acct-zzz" };
       expect((await service.list({}, scope)).total).toBe(0);
       expect(await service.latest(scope)).toEqual([]);
     });
 
     it("an admin (accountId null) sees every account", async () => {
-      expect((await service.list()).total).toBe(2);
+      expect((await service.list(undefined, SYSTEM_PRINCIPAL)).total).toBe(2);
     });
 
     it("an out-of-scope or empty repo scope returns nothing", async () => {
       const outOfScope = await service.list(
         { repo: REPO },
-        { repos: [OTHER_REPO], accountId: "acct-a" },
+        { agentId: "test-agent", repos: [OTHER_REPO], accountId: "acct-a" },
       );
       expect(outOfScope).toEqual({ snapshots: [], total: 0 });
       expect(
-        (await service.list({}, { repos: [], accountId: "acct-a" })).total,
+        (
+          await service.list(
+            {},
+            { agentId: "test-agent", repos: [], accountId: "acct-a" },
+          )
+        ).total,
       ).toBe(0);
-      expect(await service.latest({ repos: [], accountId: "acct-a" })).toEqual(
-        [],
-      );
+      expect(
+        await service.latest({
+          agentId: "test-agent",
+          repos: [],
+          accountId: "acct-a",
+        }),
+      ).toEqual([]);
     });
   });
 });

@@ -26,6 +26,7 @@ import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import {
+  principalFromContext,
   resolveAccountScope,
   resolveWriteAccountId,
 } from "../account-scope.ts";
@@ -153,11 +154,6 @@ const latestByRepoRoute = createRoute({
 
 // ─── Factory ──────────────────────────────────────────────────────────────────
 
-/** Caller scope: repos null = admin; accountId null = admin without ?accountId=. */
-function callerScope(c: Context<TaskStoreAuthEnv>): RepoCronRunScope {
-  return { repos: c.get("repos"), accountId: resolveAccountScope(c) };
-}
-
 function parseIntParam(raw: string | undefined): number | undefined {
   return raw !== undefined ? Number.parseInt(raw, 10) || undefined : undefined;
 }
@@ -193,7 +189,7 @@ export function createCronRunsRoutes(
         metrics: body.metrics,
         machineState: body.machineState,
       },
-      callerScope(c),
+      principalFromContext(c),
     );
     return c.json(run, 201);
   });
@@ -210,7 +206,7 @@ export function createCronRunsRoutes(
         limit,
         cursor: c.req.query("cursor"),
       },
-      callerScope(c),
+      principalFromContext(c),
     );
     return c.json(
       {
@@ -231,7 +227,7 @@ export function createCronRunsRoutes(
     if (!cronId || !repo) {
       throw new BadRequestError("cronId and repo are required");
     }
-    const run = await service.latest(cronId, repo, callerScope(c));
+    const run = await service.latest(cronId, repo, principalFromContext(c));
     if (!run) throw new NotFoundError("no ok/no_op run for this cron and repo");
     return c.json(run, 200);
   });
@@ -254,7 +250,11 @@ export function createCronRunsRoutes(
         );
       }
     }
-    const runs = await service.latestByRepo(cronId, repos, callerScope(c));
+    const runs = await service.latestByRepo(
+      cronId,
+      repos,
+      principalFromContext(c),
+    );
     return c.json({ runs }, 200);
   });
 

@@ -21,8 +21,8 @@ const ACCT_A = "acct-as-a";
 const ACCT_B = "acct-as-b";
 const REPO_1 = "org/as-one";
 const REPO_2 = "org/as-two";
-const OF_A = { accountId: ACCT_A, repos: null } as const;
-const OF_B = { accountId: ACCT_B, repos: null } as const;
+const OF_A = { agentId: null, accountId: ACCT_A, repos: null } as const;
+const OF_B = { agentId: null, accountId: ACCT_B, repos: null } as const;
 const T0 = Date.parse("2026-12-01T00:00:00.000Z");
 const at = (minutes: number) => new Date(T0 + minutes * 60_000);
 
@@ -168,21 +168,31 @@ describeOrSkip("AdvisorySiblingFindingReadService (integration)", () => {
     expect((await service.list(OF_B, {})).findings.map((x) => x.id)).toEqual([
       b.id,
     ]);
-    expect((await service.list({ accountId: "", repos: null }, {})).total).toBe(
-      0,
-    );
+    expect(
+      (await service.list({ agentId: null, accountId: "", repos: null }, {}))
+        .total,
+    ).toBe(0);
   });
 
   it("scopes to the token's repos", async () => {
     const f1 = await finding(ACCT_A, REPO_1, at(0));
     await finding(ACCT_A, REPO_2, at(1));
-    const scoped = { accountId: ACCT_A, repos: [REPO_1] };
+    const scoped = {
+      agentId: "test-agent",
+      accountId: ACCT_A,
+      repos: [REPO_1],
+    };
     expect((await service.list(scoped, {})).findings.map((x) => x.id)).toEqual([
       f1.id,
     ]);
     expect((await service.list(scoped, { repo: REPO_2 })).total).toBe(0);
     expect(
-      (await service.list({ accountId: ACCT_A, repos: [] }, {})).total,
+      (
+        await service.list(
+          { agentId: "test-agent", accountId: ACCT_A, repos: [] },
+          {},
+        )
+      ).total,
     ).toBe(0);
   });
 

@@ -11,6 +11,7 @@
  */
 
 import { z } from "zod";
+import type { Principal } from "./access-policy.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { BadRequestError, ForbiddenError } from "./errors.ts";
 import type { PrismaClient, ReadinessSnapshot } from "./index.ts";
@@ -18,18 +19,8 @@ import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
 import { ReadinessCheckResultSchema } from "./openapi-schemas.ts";
 import { isOrgRepo } from "./validate.ts";
 
-/** Caller scope: `accountId: null` = unrestricted (admin). */
-export interface ReadinessSnapshotScope {
-  /** null = admin (any repo); an array restricts both writes and reads. */
-  repos: string[] | null;
-  /** null = no account restriction (admin); a string restricts reads to it. */
-  accountId: string | null;
-}
-
-const UNRESTRICTED_SCOPE: ReadinessSnapshotScope = {
-  repos: null,
-  accountId: null,
-};
+/** Caller identity; the service applies its account and repo scope. */
+export type ReadinessSnapshotScope = Principal;
 
 const ChecksSchema = z.array(ReadinessCheckResultSchema);
 
@@ -98,7 +89,7 @@ export class ReadinessSnapshotService implements ReadinessSnapshotServiceLike {
 
   async record(
     data: RecordReadinessSnapshotInput,
-    scope: ReadinessSnapshotScope = UNRESTRICTED_SCOPE,
+    scope: ReadinessSnapshotScope,
   ): Promise<RecordReadinessSnapshotResult> {
     if (!data.repo || !isOrgRepo(data.repo)) {
       throw new BadRequestError("repo must be in 'owner/repo' form");
@@ -169,7 +160,7 @@ export class ReadinessSnapshotService implements ReadinessSnapshotServiceLike {
 
   async list(
     opts: ListReadinessSnapshotsOptions = {},
-    scope: ReadinessSnapshotScope = UNRESTRICTED_SCOPE,
+    scope: ReadinessSnapshotScope,
   ): Promise<ListReadinessSnapshotsResult> {
     const limit = opts.limit ?? 50;
     // An empty repo scope can see nothing; an out-of-scope ?repo= likewise
@@ -215,7 +206,7 @@ export class ReadinessSnapshotService implements ReadinessSnapshotServiceLike {
   }
 
   async latest(
-    scope: ReadinessSnapshotScope = UNRESTRICTED_SCOPE,
+    scope: ReadinessSnapshotScope,
     repo?: string,
   ): Promise<ReadinessSnapshot[]> {
     if (scope.repos !== null) {

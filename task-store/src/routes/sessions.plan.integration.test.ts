@@ -716,7 +716,7 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
       expect(tasks.tasks.map((t) => t.id)).toEqual(["F-1.1"]);
       const docs = await new DocumentService(prisma).list(
         { session: "Filtered" },
-        { repos: null, accountId: null },
+        { agentId: null, repos: null, accountId: null },
       );
       expect(docs.documents).toHaveLength(1);
     });
@@ -940,7 +940,7 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
           originTaskId: "INI-1",
         },
         "default",
-        { repos: null, accountId: null },
+        { agentId: null, repos: null, accountId: null },
       );
       const afterSpec = await prisma.task.findUnique({
         where: { id: "INI-1" },
