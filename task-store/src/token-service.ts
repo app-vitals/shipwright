@@ -57,8 +57,13 @@ const SEED_LABEL = "seed";
 /** Label of the bootstrap read-only seed token. */
 const SEED_READONLY_LABEL = "seed-readonly";
 
-/** Token management is admin-only: agent principals get 403. */
-function assertTokenAdmin(principal: Principal): void {
+/**
+ * Token management is admin-only: agent principals get 403. Every
+ * TaskTokenService management method calls this; the tokens routes also call
+ * it before request validation so a denied caller gets 403, not a
+ * body-validation error.
+ */
+export function assertTokenAdmin(principal: Principal): void {
   assertAdminForbidden(principal, "token management requires an admin token");
 }
 

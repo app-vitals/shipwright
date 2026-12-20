@@ -69,6 +69,10 @@ describe("token management denies agent tokens (real TaskTokenService)", () => {
     ["create", "POST", "/tokens", { label: "x" }],
     ["update", "PATCH", "/tokens/tok-1", { label: "x" }],
     ["revoke", "DELETE", "/tokens/tok-1"],
+    // Schema-invalid bodies: the admin gate runs before body validation, so
+    // an agent gets 403, not 400.
+    ["create (invalid body)", "POST", "/tokens", { label: 5 }],
+    ["update (invalid body)", "PATCH", "/tokens/tok-1", { label: 5 }],
   ];
   for (const [name, method, path, body] of cases) {
     it(`${name}: 403 token management requires an admin token`, async () => {

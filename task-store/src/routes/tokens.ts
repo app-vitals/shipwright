@@ -18,7 +18,7 @@ import { principalFromAuth } from "../access-policy.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { BadRequestError, NotFoundError } from "../errors.ts";
 import { ErrorSchema, TaskTokenSchema } from "../openapi-schemas.ts";
-import type { TokenServiceLike } from "../token-service.ts";
+import { assertTokenAdmin, type TokenServiceLike } from "../token-service.ts";
 
 // ─── Extra schemas for token routes ───────────────────────────────────────────
 
@@ -159,13 +159,20 @@ export function createTokensRoutes(
 ): OpenAPIHono<TaskStoreAuthEnv> {
   const app = new OpenAPIHono<TaskStoreAuthEnv>();
 
-  // Token management is admin-only; TokenService enforces it per operation.
+  // Token management is admin-only; TokenService enforces it per operation
+  // and the middleware below repeats it ahead of body validation.
   const principalOf = (c: Context<TaskStoreAuthEnv>) =>
     principalFromAuth({
       agentId: c.get("agentId"),
       repos: c.get("repos"),
       accountId: c.get("accountId"),
     });
+
+  // Gate before zod-openapi body validation so an agent gets 403, not 400.
+  app.use("*", async (c, next) => {
+    assertTokenAdmin(principalOf(c));
+    return next();
+  });
 
   // ─── List ──────────────────────────────────────────────────────────────────
   app.openapi(listTokensRoute, async (c) => {
