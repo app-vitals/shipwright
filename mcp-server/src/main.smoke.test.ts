@@ -144,6 +144,7 @@ describe("mcp-server main.ts OAuth registration wiring", () => {
       SHIPWRIGHT_MCP_SERVER_PUBLIC_URL: "https://mcp.example.com",
       SHIPWRIGHT_MCP_SERVER_SIGNING_KEY: undefined,
       SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS: undefined,
+      SHIPWRIGHT_ADMIN_ALLOWED_EMAILS: "admin@example.test",
       PORT: "0",
       ...oauthEnv,
     };
@@ -196,6 +197,18 @@ describe("mcp-server main.ts OAuth registration wiring", () => {
     expect(stderr).not.toContain(badUri);
     expect(stderr).not.toContain(SIGNING_KEY);
   }, 10_000);
+
+  it("exits 78 naming SHIPWRIGHT_ADMIN_ALLOWED_EMAILS when OAuth is on and the list is unset or empty", async () => {
+    for (const value of [undefined, "", " , "]) {
+      const { exitCode, stderr } = await exitOf({
+        SHIPWRIGHT_MCP_SERVER_SIGNING_KEY: SIGNING_KEY,
+        SHIPWRIGHT_ADMIN_ALLOWED_EMAILS: value,
+      });
+      expect(exitCode).toBe(78);
+      expect(stderr).toContain("SHIPWRIGHT_ADMIN_ALLOWED_EMAILS");
+      expect(stderr).not.toContain(SIGNING_KEY);
+    }
+  }, 20_000);
 
   // Spawn main, wait for it to listen, POST /mcp/oauth/register, return status.
   async function registerStatus(
