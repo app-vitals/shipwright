@@ -258,10 +258,10 @@ List tasks (work items) with their status, block reason and linked PR. Use it to
   - `repo` (array, optional): One or more repositories as org/repo.
   - `owner` (string, optional): An owner's email address, or `me` for the signed-in user.
   - `state` (string, optional, one of `open`, `in_progress`, `ready`, `blocked`, `closed`): Task state group: open, in_progress, ready, blocked or closed. Omit for every task.
-  - `status` (string, optional, one of `pending`, `in_progress`, `pr_open`, `approved`, `merged`, `done`, `deployed`, `released`, `blocked`, `cancelled`): Exact task status, for example pr_open.
+  - `status` (string, optional, one of `pending`, `in_progress`, `pr_open`, `approved`, `merged`, `done`, `deployed`, `released`, `blocked`, `cancelled`): Exact task status, for example pr_open. Not applied by the task store when state is ready or blocked.
   - `hitl` (boolean, optional): true for tasks waiting on a human, false for the rest.
   - `blockedReasonCode` (string, optional): Only tasks blocked with this reason code (exact match, filtered by the task store).
-  - `updatedSince` (string, optional): ISO timestamp; only tasks updated at or after it.
+  - `updatedSince` (string, optional): ISO timestamp; only tasks updated at or after it. Not applied by the task store when state is ready or blocked.
   - `limit` (integer, optional, default `25`): Page size (default 25, at most 100).
   - `cursor` (string, optional): Opaque cursor from a previous result's nextCursor.
 - **Row fields:** `id`, `title`, `session`, `repo`, `status`, `hitl`, `blockedReason`, `blockedReasonCode`, `blockedAt`, `pr`, `prUrl`, `branch`, `assignee`, `updatedAt`
