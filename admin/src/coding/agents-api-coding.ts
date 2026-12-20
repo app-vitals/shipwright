@@ -60,7 +60,7 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Context, MiddlewareHandler } from "hono";
 import {
   type AccountScope,
-  ALL_ACCOUNTS,
+  accountScope,
   scopeAccountId,
   scopeFromAccountId,
 } from "./account-scope.ts";
@@ -214,7 +214,7 @@ export const CODING_RUNTIME_TOKEN_POLICY: ReadonlyArray<RuntimeRoutePolicyRule> 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export interface CodingAdminApiDeps {
-  agentService: Pick<AgentService, "exists">;
+  agentService: Pick<AgentService, "exists" | "getSummary">;
   agentPhaseMethodologyService: Pick<
     AgentPhaseMethodologyService,
     "listAll" | "upsert" | "remove"
@@ -1003,7 +1003,10 @@ const selfDevTaskAdherenceRoute = createRoute({
     },
     401: { description: "Unauthorized", ...jsonError },
     403: { description: "Forbidden", ...jsonError },
-    404: { description: "Adherence reporting not configured", ...jsonError },
+    404: {
+      description: "Adherence reporting not configured, or agent not found",
+      ...jsonError,
+    },
   },
 });
 
@@ -1262,12 +1265,18 @@ export function createCodingAdminApiApp(
     }
     const { id: agentId } = c.req.valid("param");
     const { from, to, command } = c.req.valid("query");
+    // Agent bearers and member sessions reach this route too, so the
+    // task-store enrichment reads are held to the agent's own account.
+    const agent = await agentService.getSummary(agentId);
+    if (!agent?.accountId) {
+      throw new NotFoundError(`agent ${agentId} not found`);
+    }
     const report = await devTaskAdherenceService.report(
       from,
       to,
       agentId,
       command as AdherenceCommand | undefined,
-      { scope: ALL_ACCOUNTS },
+      { scope: accountScope(agent.accountId) },
     );
     return c.json(report, 200);
   });
@@ -1340,7 +1349,7 @@ function serializeWorkQueueSnapshot(snapshot: {
  */
 export function codingAdminOpenApi(): AdminOpenApiContribution {
   const doc = createCodingAdminApiApp({
-    agentService: { exists: async () => false },
+    agentService: { exists: async () => false, getSummary: async () => null },
     agentPhaseMethodologyService: {
       listAll: async () => [],
       upsert: async () => {

@@ -1178,7 +1178,7 @@
             }
           },
           "404": {
-            "description": "Adherence reporting not configured",
+            "description": "Adherence reporting not configured, or agent not found",
             "content": {
               "application/json": {
                 "schema": {

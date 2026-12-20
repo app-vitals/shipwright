@@ -92,7 +92,7 @@ function makeApp(requests: string[]) {
     },
   );
   return createCodingAdminApiApp({
-    agentService: { exists: async () => true },
+    agentService: { exists: async () => true, getSummary: async () => null },
     agentPhaseMethodologyService: {} as never,
     agentWorkQueueService: {} as never,
     devTaskAdherenceService: service,
