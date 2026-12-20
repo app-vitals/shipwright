@@ -32,6 +32,7 @@
  * this.clock.now() when the caller omits it.
  */
 
+import type { Principal } from "./access-policy.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
 import type {
@@ -68,17 +69,9 @@ const REASON_CATEGORY_ELIGIBLE_STATUSES: ReadonlySet<string> = new Set([
  * Caller scope (SSP-6.10). `repos: null` = admin (unrestricted); an array
  * restricts to those repos ([] = zero access). `accountId: null` = no account
  * restriction (admin); a string restricts to rows in that account.
- * Omitting the scope entirely is equivalent to unrestricted.
  */
-export interface VerificationCheckScope {
-  repos: string[] | null;
-  accountId: string | null;
-}
-
-const UNRESTRICTED_SCOPE: VerificationCheckScope = {
-  repos: null,
-  accountId: null,
-};
+/** Caller identity; the service applies its account and repo scope. */
+export type VerificationCheckScope = Principal;
 
 /** True when a parent task/PR row is visible under `scope`. */
 function inScope(
@@ -133,17 +126,17 @@ export interface VerificationCheckSummaryResult {
 export interface VerificationCheckServiceLike {
   record(
     data: RecordVerificationCheckInput,
-    scope?: VerificationCheckScope,
+    scope: VerificationCheckScope,
   ): Promise<VerificationCheck>;
   listForTask(
     taskId: string,
-    opts?: { limit?: number; cursor?: string },
-    scope?: VerificationCheckScope,
+    opts: { limit?: number; cursor?: string } | undefined,
+    scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult>;
   listForPr(
     prId: string,
-    opts?: { limit?: number; cursor?: string },
-    scope?: VerificationCheckScope,
+    opts: { limit?: number; cursor?: string } | undefined,
+    scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult>;
   /**
    * LVB-4.4's history-walk mode: the last few outcomes for one check on one
@@ -156,8 +149,8 @@ export interface VerificationCheckServiceLike {
   listByRepoAndCheck(
     repo: string,
     checkName: string,
-    opts?: { limit?: number; cursor?: string },
-    scope?: VerificationCheckScope,
+    opts: { limit?: number; cursor?: string } | undefined,
+    scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult>;
   /**
    * Window mode: every check recorded at or after `since` (on `at`), across
@@ -167,8 +160,8 @@ export interface VerificationCheckServiceLike {
    */
   listSince(
     since: string,
-    opts?: { limit?: number; cursor?: string },
-    scope?: VerificationCheckScope,
+    opts: { limit?: number; cursor?: string } | undefined,
+    scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult>;
   /**
    * Counts of verification checks recorded in `[from, to)` (on `at`), grouped
@@ -177,7 +170,7 @@ export interface VerificationCheckServiceLike {
    */
   summary(
     range: { from: string; to: string },
-    scope?: VerificationCheckScope,
+    scope: VerificationCheckScope,
   ): Promise<VerificationCheckSummaryResult>;
 }
 
@@ -202,7 +195,7 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
 
   async record(
     data: RecordVerificationCheckInput,
-    scope: VerificationCheckScope = UNRESTRICTED_SCOPE,
+    scope: VerificationCheckScope,
   ): Promise<VerificationCheck> {
     const taskId = normalizeId(data.taskId);
     const prId = normalizeId(data.prId);
@@ -331,7 +324,7 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
   async listForTask(
     taskId: string,
     opts: { limit?: number; cursor?: string } = {},
-    scope: VerificationCheckScope = UNRESTRICTED_SCOPE,
+    scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult> {
     await this.findScopedTask(taskId, scope);
     return this.list({ taskId }, opts, "asc");
@@ -340,7 +333,7 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
   async listForPr(
     prId: string,
     opts: { limit?: number; cursor?: string } = {},
-    scope: VerificationCheckScope = UNRESTRICTED_SCOPE,
+    scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult> {
     await this.findScopedPr(prId, scope);
     return this.list({ prRecordId: prId }, opts, "asc");
@@ -350,7 +343,7 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
     repo: string,
     checkName: string,
     opts: { limit?: number; cursor?: string } = {},
-    scope: VerificationCheckScope = UNRESTRICTED_SCOPE,
+    scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult> {
     if (!repo) {
       throw new BadRequestError("repo is required");
@@ -379,7 +372,7 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
   async listSince(
     since: string,
     opts: { limit?: number; cursor?: string } = {},
-    scope: VerificationCheckScope = UNRESTRICTED_SCOPE,
+    scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult> {
     const sinceDate = new Date(since);
     if (!since || Number.isNaN(sinceDate.getTime())) {
@@ -403,7 +396,7 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
 
   async summary(
     range: { from: string; to: string },
-    scope: VerificationCheckScope = UNRESTRICTED_SCOPE,
+    scope: VerificationCheckScope,
   ): Promise<VerificationCheckSummaryResult> {
     const from = parseRangeBound("from", range.from);
     const to = parseRangeBound("to", range.to);

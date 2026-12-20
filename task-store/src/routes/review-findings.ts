@@ -10,7 +10,7 @@
  */
 
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { resolveAccountScope } from "../account-scope.ts";
+import { principalFromContext, resolveAccountScope } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { BadRequestError } from "../errors.ts";
 import {
@@ -90,16 +90,13 @@ export function createReviewFindingsRoutes(
         throw new BadRequestError("limit must be a positive integer");
       }
     }
-    const result = await service.list(
-      { repos: c.get("repos"), accountId: resolveAccountScope(c) },
-      {
-        repo: q.repo || undefined,
-        from: q.from || undefined,
-        to: q.to || undefined,
-        limit,
-        cursor: q.cursor,
-      },
-    );
+    const result = await service.list(principalFromContext(c), {
+      repo: q.repo || undefined,
+      from: q.from || undefined,
+      to: q.to || undefined,
+      limit,
+      cursor: q.cursor,
+    });
     return c.json(
       {
         findings: result.findings,

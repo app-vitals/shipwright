@@ -251,7 +251,7 @@ export class SessionPlanService implements SessionPlanServiceLike {
             ranBy: input.plan.ranBy,
           },
           accountId,
-          { repos: scope.repos, accountId },
+          { ...principal, accountId },
           tx,
           sessionPrincipal ?? null,
         );

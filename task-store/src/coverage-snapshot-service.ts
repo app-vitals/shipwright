@@ -14,24 +14,15 @@
  * account; admin → the request's accountId) and passes it in.
  */
 
+import type { Principal } from "./access-policy.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { BadRequestError, ForbiddenError } from "./errors.ts";
 import type { CoverageSnapshot, PrismaClient } from "./index.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
 import { isOrgRepo } from "./validate.ts";
 
-/** Caller scope: `accountId: null` = unrestricted (admin). */
-export interface CoverageSnapshotScope {
-  /** null = admin (any repo); an array restricts both writes and reads. */
-  repos: string[] | null;
-  /** null = no account restriction (admin); a string restricts reads to it. */
-  accountId: string | null;
-}
-
-const UNRESTRICTED_SCOPE: CoverageSnapshotScope = {
-  repos: null,
-  accountId: null,
-};
+/** Caller identity; the service applies its account and repo scope. */
+export type CoverageSnapshotScope = Principal;
 
 export interface RecordCoverageSnapshotInput {
   /** Account the row is stamped with (resolved by the route). */
@@ -76,13 +67,13 @@ export interface RecordCoverageSnapshotResult {
 export interface CoverageSnapshotServiceLike {
   record(
     data: RecordCoverageSnapshotInput,
-    scope?: CoverageSnapshotScope,
+    scope: CoverageSnapshotScope,
   ): Promise<RecordCoverageSnapshotResult>;
   list(
-    opts?: ListCoverageSnapshotsOptions,
-    scope?: CoverageSnapshotScope,
+    opts: ListCoverageSnapshotsOptions | undefined,
+    scope: CoverageSnapshotScope,
   ): Promise<ListCoverageSnapshotsResult>;
-  latest(scope?: CoverageSnapshotScope): Promise<CoverageSnapshot[]>;
+  latest(scope: CoverageSnapshotScope): Promise<CoverageSnapshot[]>;
 }
 
 function isCount(n: unknown): n is number {
@@ -130,7 +121,7 @@ export class CoverageSnapshotService implements CoverageSnapshotServiceLike {
 
   async record(
     data: RecordCoverageSnapshotInput,
-    scope: CoverageSnapshotScope = UNRESTRICTED_SCOPE,
+    scope: CoverageSnapshotScope,
   ): Promise<RecordCoverageSnapshotResult> {
     if (!data.repo || !isOrgRepo(data.repo)) {
       throw new BadRequestError("repo must be in 'owner/repo' form");
@@ -216,7 +207,7 @@ export class CoverageSnapshotService implements CoverageSnapshotServiceLike {
 
   async list(
     opts: ListCoverageSnapshotsOptions = {},
-    scope: CoverageSnapshotScope = UNRESTRICTED_SCOPE,
+    scope: CoverageSnapshotScope,
   ): Promise<ListCoverageSnapshotsResult> {
     const limit = opts.limit ?? 50;
     // An empty repo scope can see nothing; an out-of-scope ?repo= likewise
@@ -261,9 +252,7 @@ export class CoverageSnapshotService implements CoverageSnapshotServiceLike {
     return { snapshots, total, nextCursor };
   }
 
-  async latest(
-    scope: CoverageSnapshotScope = UNRESTRICTED_SCOPE,
-  ): Promise<CoverageSnapshot[]> {
+  async latest(scope: CoverageSnapshotScope): Promise<CoverageSnapshot[]> {
     if (scope.repos !== null && scope.repos.length === 0) return [];
     return this.prisma.coverageSnapshot.findMany({
       where: {

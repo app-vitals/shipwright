@@ -21,8 +21,8 @@ const ACCT_A = "acct-rf-a";
 const ACCT_B = "acct-rf-b";
 const REPO_1 = "org/rf-one";
 const REPO_2 = "org/rf-two";
-const OF_A = { accountId: ACCT_A, repos: null } as const;
-const OF_B = { accountId: ACCT_B, repos: null } as const;
+const OF_A = { agentId: null, accountId: ACCT_A, repos: null } as const;
+const OF_B = { agentId: null, accountId: ACCT_B, repos: null } as const;
 const T0 = Date.parse("2026-12-01T00:00:00.000Z");
 const at = (minutes: number) => new Date(T0 + minutes * 60_000);
 
@@ -150,11 +150,14 @@ describeOrSkip("ReviewFindingReadService (integration)", () => {
     expect((await walk(OF_A, { limit: 2 })).flat()).toEqual(a.map((r) => r.id));
     expect((await walk(OF_B, { limit: 2 })).flat()).toEqual(b.map((r) => r.id));
     const all = await service.list(
-      { accountId: null, repos: null },
+      { agentId: null, accountId: null, repos: null },
       { limit: 100 },
     );
     expect(all.total).toBe(10);
-    const none = await service.list({ accountId: "", repos: null }, {});
+    const none = await service.list(
+      { agentId: null, accountId: "", repos: null },
+      {},
+    );
     expect(none.findings).toEqual([]);
   });
 
@@ -176,13 +179,22 @@ describeOrSkip("ReviewFindingReadService (integration)", () => {
     await finding(ACCT_A, REPO_2, at(1));
     const one = await service.list(OF_A, { repo: REPO_2 });
     expect(one.findings.map((f) => f.repo)).toEqual([REPO_2]);
-    const scoped = { accountId: ACCT_A, repos: [REPO_1] };
+    const scoped = {
+      agentId: "test-agent",
+      accountId: ACCT_A,
+      repos: [REPO_1],
+    };
     expect(
       (await service.list(scoped, {})).findings.map((f) => f.repo),
     ).toEqual([REPO_1]);
     expect((await service.list(scoped, { repo: REPO_2 })).total).toBe(0);
     expect(
-      (await service.list({ accountId: ACCT_A, repos: [] }, {})).total,
+      (
+        await service.list(
+          { agentId: "test-agent", accountId: ACCT_A, repos: [] },
+          {},
+        )
+      ).total,
     ).toBe(0);
   });
 

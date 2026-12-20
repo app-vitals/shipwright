@@ -43,7 +43,7 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { resolveAccountScope } from "../account-scope.ts";
+import { principalFromContext } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { BadRequestError } from "../errors.ts";
 import type {
@@ -158,11 +158,6 @@ const summaryRoute = createRoute({
 
 // ─── Factory ──────────────────────────────────────────────────────────────────
 
-/** Caller scope: repos null = admin; accountId null = admin without ?accountId=. */
-function callerScope(c: Context<TaskStoreAuthEnv>): VerificationCheckScope {
-  return { repos: c.get("repos"), accountId: resolveAccountScope(c) };
-}
-
 export function createVerificationChecksRoutes(
   service: VerificationCheckServiceLike,
 ): OpenAPIHono<TaskStoreAuthEnv> {
@@ -178,7 +173,7 @@ export function createVerificationChecksRoutes(
     if (!from || !to) {
       throw new BadRequestError("from and to are required");
     }
-    const result = await service.summary({ from, to }, callerScope(c));
+    const result = await service.summary({ from, to }, principalFromContext(c));
     return c.json({ from, to, checks: result.checks }, 200);
   });
 
@@ -207,7 +202,7 @@ export function createVerificationChecksRoutes(
           typeof body.durationMs === "number" ? body.durationMs : undefined,
         at: typeof at === "string" && at ? at : undefined,
       },
-      callerScope(c),
+      principalFromContext(c),
     );
 
     return c.json(check, 201);
@@ -256,7 +251,7 @@ export function createVerificationChecksRoutes(
         ? Number.parseInt(limitRaw, 10) || undefined
         : undefined;
 
-    const scope = callerScope(c);
+    const scope = principalFromContext(c);
     const result = hasTask
       ? await service.listForTask(taskId as string, { limit, cursor }, scope)
       : hasPr

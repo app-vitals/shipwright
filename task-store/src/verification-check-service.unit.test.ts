@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { FixedClock } from "./clock.ts";
 import { BadRequestError, NotFoundError } from "./errors.ts";
 import type { VerificationCheck } from "./index.ts";
@@ -103,11 +104,14 @@ describe("VerificationCheckService.record() — taskId/prId XOR", () => {
     const svc = new VerificationCheckService(prisma as never, clock);
 
     await expect(
-      svc.record({
-        repo: "org/repo",
-        checkName: "unit",
-        status: "ran_passed",
-      }),
+      svc.record(
+        {
+          repo: "org/repo",
+          checkName: "unit",
+          status: "ran_passed",
+        },
+        SYSTEM_PRINCIPAL,
+      ),
     ).rejects.toThrow(BadRequestError);
     expect(prisma._createCalls).toHaveLength(0);
   });
@@ -117,13 +121,16 @@ describe("VerificationCheckService.record() — taskId/prId XOR", () => {
     const svc = new VerificationCheckService(prisma as never, clock);
 
     await expect(
-      svc.record({
-        taskId: "task-1",
-        prId: "pr-1",
-        repo: "org/repo",
-        checkName: "unit",
-        status: "ran_passed",
-      }),
+      svc.record(
+        {
+          taskId: "task-1",
+          prId: "pr-1",
+          repo: "org/repo",
+          checkName: "unit",
+          status: "ran_passed",
+        },
+        SYSTEM_PRINCIPAL,
+      ),
     ).rejects.toThrow(BadRequestError);
     expect(prisma._createCalls).toHaveLength(0);
   });
@@ -133,12 +140,15 @@ describe("VerificationCheckService.record() — taskId/prId XOR", () => {
     const svc = new VerificationCheckService(prisma as never, clock);
 
     await expect(
-      svc.record({
-        taskId: "missing-task",
-        repo: "org/repo",
-        checkName: "unit",
-        status: "ran_passed",
-      }),
+      svc.record(
+        {
+          taskId: "missing-task",
+          repo: "org/repo",
+          checkName: "unit",
+          status: "ran_passed",
+        },
+        SYSTEM_PRINCIPAL,
+      ),
     ).rejects.toThrow(NotFoundError);
     expect(prisma._createCalls).toHaveLength(0);
   });
@@ -148,12 +158,15 @@ describe("VerificationCheckService.record() — taskId/prId XOR", () => {
     const svc = new VerificationCheckService(prisma as never, clock);
 
     await expect(
-      svc.record({
-        prId: "missing-pr",
-        repo: "org/repo",
-        checkName: "unit",
-        status: "ran_passed",
-      }),
+      svc.record(
+        {
+          prId: "missing-pr",
+          repo: "org/repo",
+          checkName: "unit",
+          status: "ran_passed",
+        },
+        SYSTEM_PRINCIPAL,
+      ),
     ).rejects.toThrow(NotFoundError);
     expect(prisma._createCalls).toHaveLength(0);
   });
@@ -162,12 +175,15 @@ describe("VerificationCheckService.record() — taskId/prId XOR", () => {
     const prisma = makePrismaDouble();
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    await svc.record({
-      taskId: "task-1",
-      repo: "org/repo",
-      checkName: "unit",
-      status: "ran_passed",
-    });
+    await svc.record(
+      {
+        taskId: "task-1",
+        repo: "org/repo",
+        checkName: "unit",
+        status: "ran_passed",
+      },
+      SYSTEM_PRINCIPAL,
+    );
 
     expect(prisma._createCalls).toHaveLength(1);
     const { data } = prisma._createCalls[0];
@@ -179,12 +195,15 @@ describe("VerificationCheckService.record() — taskId/prId XOR", () => {
     const prisma = makePrismaDouble();
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    await svc.record({
-      prId: "pr-1",
-      repo: "org/repo",
-      checkName: "unit",
-      status: "ran_passed",
-    });
+    await svc.record(
+      {
+        prId: "pr-1",
+        repo: "org/repo",
+        checkName: "unit",
+        status: "ran_passed",
+      },
+      SYSTEM_PRINCIPAL,
+    );
 
     expect(prisma._createCalls).toHaveLength(1);
     const { data } = prisma._createCalls[0];
@@ -203,12 +222,15 @@ describe("VerificationCheckService.record() — required fields and `at` default
     const svc = new VerificationCheckService(prisma as never, clock);
 
     await expect(
-      svc.record({
-        taskId: "task-1",
-        repo: "",
-        checkName: "unit",
-        status: "ran_passed",
-      }),
+      svc.record(
+        {
+          taskId: "task-1",
+          repo: "",
+          checkName: "unit",
+          status: "ran_passed",
+        },
+        SYSTEM_PRINCIPAL,
+      ),
     ).rejects.toThrow(BadRequestError);
   });
 
@@ -217,12 +239,15 @@ describe("VerificationCheckService.record() — required fields and `at` default
     const svc = new VerificationCheckService(prisma as never, clock);
 
     await expect(
-      svc.record({
-        taskId: "task-1",
-        repo: "org/repo",
-        checkName: "",
-        status: "ran_passed",
-      }),
+      svc.record(
+        {
+          taskId: "task-1",
+          repo: "org/repo",
+          checkName: "",
+          status: "ran_passed",
+        },
+        SYSTEM_PRINCIPAL,
+      ),
     ).rejects.toThrow(BadRequestError);
   });
 
@@ -230,12 +255,15 @@ describe("VerificationCheckService.record() — required fields and `at` default
     const prisma = makePrismaDouble();
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    await svc.record({
-      taskId: "task-1",
-      repo: "org/repo",
-      checkName: "unit",
-      status: "ran_passed",
-    });
+    await svc.record(
+      {
+        taskId: "task-1",
+        repo: "org/repo",
+        checkName: "unit",
+        status: "ran_passed",
+      },
+      SYSTEM_PRINCIPAL,
+    );
 
     expect(prisma._createCalls[0].data.at).toBe(NOW.toISOString());
   });
@@ -245,13 +273,16 @@ describe("VerificationCheckService.record() — required fields and `at` default
     const svc = new VerificationCheckService(prisma as never, clock);
     const callerAt = "2026-01-01T00:00:00.000Z";
 
-    await svc.record({
-      taskId: "task-1",
-      repo: "org/repo",
-      checkName: "unit",
-      status: "ran_passed",
-      at: callerAt,
-    });
+    await svc.record(
+      {
+        taskId: "task-1",
+        repo: "org/repo",
+        checkName: "unit",
+        status: "ran_passed",
+        at: callerAt,
+      },
+      SYSTEM_PRINCIPAL,
+    );
 
     expect(prisma._createCalls[0].data.at).toBe(callerAt);
   });
@@ -260,12 +291,15 @@ describe("VerificationCheckService.record() — required fields and `at` default
     const prisma = makePrismaDouble();
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    await svc.record({
-      taskId: "task-1",
-      repo: "org/repo",
-      checkName: "unit",
-      status: "ran_passed",
-    });
+    await svc.record(
+      {
+        taskId: "task-1",
+        repo: "org/repo",
+        checkName: "unit",
+        status: "ran_passed",
+      },
+      SYSTEM_PRINCIPAL,
+    );
 
     expect(prisma._createCalls[0].data.durationMs).toBeNull();
   });
@@ -274,13 +308,16 @@ describe("VerificationCheckService.record() — required fields and `at` default
     const prisma = makePrismaDouble();
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    await svc.record({
-      taskId: "task-1",
-      repo: "org/repo",
-      checkName: "unit",
-      status: "ran_passed",
-      durationMs: 4200,
-    });
+    await svc.record(
+      {
+        taskId: "task-1",
+        repo: "org/repo",
+        checkName: "unit",
+        status: "ran_passed",
+        durationMs: 4200,
+      },
+      SYSTEM_PRINCIPAL,
+    );
 
     expect(prisma._createCalls[0].data.durationMs).toBe(4200);
   });
@@ -296,13 +333,16 @@ describe("VerificationCheckService.record() — status validity", () => {
     const svc = new VerificationCheckService(prisma as never, clock);
 
     await expect(
-      svc.record({
-        taskId: "task-1",
-        repo: "org/repo",
-        checkName: "unit",
-        // biome-ignore lint/suspicious/noExplicitAny: intentionally invalid at the type boundary
-        status: "bogus-status" as any,
-      }),
+      svc.record(
+        {
+          taskId: "task-1",
+          repo: "org/repo",
+          checkName: "unit",
+          // biome-ignore lint/suspicious/noExplicitAny: intentionally invalid at the type boundary
+          status: "bogus-status" as any,
+        },
+        SYSTEM_PRINCIPAL,
+      ),
     ).rejects.toThrow(BadRequestError);
     expect(prisma._createCalls).toHaveLength(0);
   });
@@ -317,12 +357,15 @@ describe("VerificationCheckService.record() — status validity", () => {
       const prisma = makePrismaDouble();
       const svc = new VerificationCheckService(prisma as never, clock);
 
-      await svc.record({
-        taskId: "task-1",
-        repo: "org/repo",
-        checkName: "unit",
-        status,
-      });
+      await svc.record(
+        {
+          taskId: "task-1",
+          repo: "org/repo",
+          checkName: "unit",
+          status,
+        },
+        SYSTEM_PRINCIPAL,
+      );
 
       expect(prisma._createCalls).toHaveLength(1);
       expect(prisma._createCalls[0].data.status).toBe(status);
@@ -345,13 +388,16 @@ describe("VerificationCheckService.record() — status/reasonCategory relationsh
     const svc = new VerificationCheckService(prisma as never, clock);
 
     await expect(
-      svc.record({
-        taskId: "task-1",
-        repo: "org/repo",
-        checkName: "unit",
-        status: "ran_failed",
-        reasonCategory: "missing_tool",
-      }),
+      svc.record(
+        {
+          taskId: "task-1",
+          repo: "org/repo",
+          checkName: "unit",
+          status: "ran_failed",
+          reasonCategory: "missing_tool",
+        },
+        SYSTEM_PRINCIPAL,
+      ),
     ).rejects.toThrow(BadRequestError);
     expect(prisma._createCalls).toHaveLength(0);
   });
@@ -361,13 +407,16 @@ describe("VerificationCheckService.record() — status/reasonCategory relationsh
     const svc = new VerificationCheckService(prisma as never, clock);
 
     await expect(
-      svc.record({
-        taskId: "task-1",
-        repo: "org/repo",
-        checkName: "unit",
-        status: "ran_passed",
-        reasonCategory: "not_configured",
-      }),
+      svc.record(
+        {
+          taskId: "task-1",
+          repo: "org/repo",
+          checkName: "unit",
+          status: "ran_passed",
+          reasonCategory: "not_configured",
+        },
+        SYSTEM_PRINCIPAL,
+      ),
     ).rejects.toThrow(BadRequestError);
     expect(prisma._createCalls).toHaveLength(0);
   });
@@ -376,12 +425,15 @@ describe("VerificationCheckService.record() — status/reasonCategory relationsh
     const prisma = makePrismaDouble();
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    await svc.record({
-      taskId: "task-1",
-      repo: "org/repo",
-      checkName: "unit",
-      status: "ran_failed",
-    });
+    await svc.record(
+      {
+        taskId: "task-1",
+        repo: "org/repo",
+        checkName: "unit",
+        status: "ran_failed",
+      },
+      SYSTEM_PRINCIPAL,
+    );
 
     expect(prisma._createCalls).toHaveLength(1);
     expect(prisma._createCalls[0].data.reasonCategory).toBeNull();
@@ -391,13 +443,16 @@ describe("VerificationCheckService.record() — status/reasonCategory relationsh
     const prisma = makePrismaDouble();
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    await svc.record({
-      taskId: "task-1",
-      repo: "org/repo",
-      checkName: "integration",
-      status: "skipped",
-      reasonCategory: "missing_tool",
-    });
+    await svc.record(
+      {
+        taskId: "task-1",
+        repo: "org/repo",
+        checkName: "integration",
+        status: "skipped",
+        reasonCategory: "missing_tool",
+      },
+      SYSTEM_PRINCIPAL,
+    );
 
     expect(prisma._createCalls).toHaveLength(1);
     expect(prisma._createCalls[0].data.reasonCategory).toBe("missing_tool");
@@ -407,13 +462,16 @@ describe("VerificationCheckService.record() — status/reasonCategory relationsh
     const prisma = makePrismaDouble();
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    await svc.record({
-      taskId: "task-1",
-      repo: "org/repo",
-      checkName: "unit",
-      status: "timed_out",
-      reasonCategory: "check_timeout",
-    });
+    await svc.record(
+      {
+        taskId: "task-1",
+        repo: "org/repo",
+        checkName: "unit",
+        status: "timed_out",
+        reasonCategory: "check_timeout",
+      },
+      SYSTEM_PRINCIPAL,
+    );
 
     expect(prisma._createCalls).toHaveLength(1);
     expect(prisma._createCalls[0].data.reasonCategory).toBe("check_timeout");
@@ -424,14 +482,17 @@ describe("VerificationCheckService.record() — status/reasonCategory relationsh
     const svc = new VerificationCheckService(prisma as never, clock);
 
     await expect(
-      svc.record({
-        taskId: "task-1",
-        repo: "org/repo",
-        checkName: "unit",
-        status: "skipped",
-        // biome-ignore lint/suspicious/noExplicitAny: intentionally invalid at the type boundary
-        reasonCategory: "not-a-real-category" as any,
-      }),
+      svc.record(
+        {
+          taskId: "task-1",
+          repo: "org/repo",
+          checkName: "unit",
+          status: "skipped",
+          // biome-ignore lint/suspicious/noExplicitAny: intentionally invalid at the type boundary
+          reasonCategory: "not-a-real-category" as any,
+        },
+        SYSTEM_PRINCIPAL,
+      ),
     ).rejects.toThrow(BadRequestError);
     expect(prisma._createCalls).toHaveLength(0);
   });
@@ -447,14 +508,17 @@ describe("VerificationCheckService.record() — learnedFromCategory", () => {
     const svc = new VerificationCheckService(prisma as never, clock);
 
     await expect(
-      svc.record({
-        taskId: "task-1",
-        repo: "org/repo",
-        checkName: "unit",
-        status: "skipped",
-        reasonCategory: "missing_tool",
-        learnedFromCategory: "missing_tool",
-      }),
+      svc.record(
+        {
+          taskId: "task-1",
+          repo: "org/repo",
+          checkName: "unit",
+          status: "skipped",
+          reasonCategory: "missing_tool",
+          learnedFromCategory: "missing_tool",
+        },
+        SYSTEM_PRINCIPAL,
+      ),
     ).rejects.toThrow(BadRequestError);
     expect(prisma._createCalls).toHaveLength(0);
   });
@@ -464,14 +528,17 @@ describe("VerificationCheckService.record() — learnedFromCategory", () => {
     const svc = new VerificationCheckService(prisma as never, clock);
 
     await expect(
-      svc.record({
-        taskId: "task-1",
-        repo: "org/repo",
-        checkName: "unit",
-        status: "skipped",
-        reasonCategory: "learned_skip",
-        learnedFromCategory: "learned_skip",
-      }),
+      svc.record(
+        {
+          taskId: "task-1",
+          repo: "org/repo",
+          checkName: "unit",
+          status: "skipped",
+          reasonCategory: "learned_skip",
+          learnedFromCategory: "learned_skip",
+        },
+        SYSTEM_PRINCIPAL,
+      ),
     ).rejects.toThrow(BadRequestError);
     expect(prisma._createCalls).toHaveLength(0);
   });
@@ -480,14 +547,17 @@ describe("VerificationCheckService.record() — learnedFromCategory", () => {
     const prisma = makePrismaDouble();
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    await svc.record({
-      taskId: "task-1",
-      repo: "org/repo",
-      checkName: "unit",
-      status: "skipped",
-      reasonCategory: "learned_skip",
-      learnedFromCategory: "missing_tool",
-    });
+    await svc.record(
+      {
+        taskId: "task-1",
+        repo: "org/repo",
+        checkName: "unit",
+        status: "skipped",
+        reasonCategory: "learned_skip",
+        learnedFromCategory: "missing_tool",
+      },
+      SYSTEM_PRINCIPAL,
+    );
 
     expect(prisma._createCalls).toHaveLength(1);
     const { data } = prisma._createCalls[0];
@@ -499,13 +569,16 @@ describe("VerificationCheckService.record() — learnedFromCategory", () => {
     const prisma = makePrismaDouble();
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    await svc.record({
-      taskId: "task-1",
-      repo: "org/repo",
-      checkName: "unit",
-      status: "skipped",
-      reasonCategory: "learned_skip",
-    });
+    await svc.record(
+      {
+        taskId: "task-1",
+        repo: "org/repo",
+        checkName: "unit",
+        status: "skipped",
+        reasonCategory: "learned_skip",
+      },
+      SYSTEM_PRINCIPAL,
+    );
 
     expect(prisma._createCalls).toHaveLength(1);
     expect(prisma._createCalls[0].data.learnedFromCategory).toBeNull();
@@ -521,16 +594,16 @@ describe("VerificationCheckService.listForTask()", () => {
     const prisma = makePrismaDouble({ taskExists: false });
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    await expect(svc.listForTask("missing-task")).rejects.toThrow(
-      NotFoundError,
-    );
+    await expect(
+      svc.listForTask("missing-task", undefined, SYSTEM_PRINCIPAL),
+    ).rejects.toThrow(NotFoundError);
   });
 
   test("task exists — queries verificationCheck scoped to taskId, returns { checks, total }", async () => {
     const prisma = makePrismaDouble();
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    const result = await svc.listForTask("task-1");
+    const result = await svc.listForTask("task-1", undefined, SYSTEM_PRINCIPAL);
 
     expect(prisma._findManyCalls).toHaveLength(1);
     expect(prisma._findManyCalls[0].where).toEqual({ taskId: "task-1" });
@@ -541,7 +614,7 @@ describe("VerificationCheckService.listForTask()", () => {
     const prisma = makePrismaDouble();
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    await svc.listForTask("task-1", { limit: 10 });
+    await svc.listForTask("task-1", { limit: 10 }, SYSTEM_PRINCIPAL);
 
     // findMany args aren't captured beyond `where` by this double's
     // signature, but the call must still have happened scoped correctly.
@@ -556,14 +629,16 @@ describe("VerificationCheckService.listForPr()", () => {
     const prisma = makePrismaDouble({ prExists: false });
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    await expect(svc.listForPr("missing-pr")).rejects.toThrow(NotFoundError);
+    await expect(
+      svc.listForPr("missing-pr", undefined, SYSTEM_PRINCIPAL),
+    ).rejects.toThrow(NotFoundError);
   });
 
   test("pr exists — queries verificationCheck scoped to prRecordId, returns { checks, total }", async () => {
     const prisma = makePrismaDouble();
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    const result = await svc.listForPr("pr-1");
+    const result = await svc.listForPr("pr-1", undefined, SYSTEM_PRINCIPAL);
 
     expect(prisma._findManyCalls).toHaveLength(1);
     expect(prisma._findManyCalls[0].where).toEqual({ prRecordId: "pr-1" });
@@ -587,9 +662,9 @@ describe("VerificationCheckService.listByRepoAndCheck()", () => {
     const prisma = makePrismaDouble();
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    await expect(svc.listByRepoAndCheck("", "lint")).rejects.toThrow(
-      BadRequestError,
-    );
+    await expect(
+      svc.listByRepoAndCheck("", "lint", undefined, SYSTEM_PRINCIPAL),
+    ).rejects.toThrow(BadRequestError);
     expect(prisma._findManyCalls).toHaveLength(0);
   });
 
@@ -597,9 +672,9 @@ describe("VerificationCheckService.listByRepoAndCheck()", () => {
     const prisma = makePrismaDouble();
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    await expect(svc.listByRepoAndCheck("org/repo", "")).rejects.toThrow(
-      BadRequestError,
-    );
+    await expect(
+      svc.listByRepoAndCheck("org/repo", "", undefined, SYSTEM_PRINCIPAL),
+    ).rejects.toThrow(BadRequestError);
     expect(prisma._findManyCalls).toHaveLength(0);
   });
 
@@ -607,7 +682,12 @@ describe("VerificationCheckService.listByRepoAndCheck()", () => {
     const prisma = makePrismaDouble();
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    const result = await svc.listByRepoAndCheck("org/repo", "lint");
+    const result = await svc.listByRepoAndCheck(
+      "org/repo",
+      "lint",
+      undefined,
+      SYSTEM_PRINCIPAL,
+    );
 
     expect(prisma._findManyCalls).toHaveLength(1);
     expect(prisma._findManyCalls[0].where).toEqual({
@@ -625,7 +705,12 @@ describe("VerificationCheckService.listByRepoAndCheck()", () => {
     const prisma = makePrismaDouble();
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    await svc.listByRepoAndCheck("org/repo", "lint");
+    await svc.listByRepoAndCheck(
+      "org/repo",
+      "lint",
+      undefined,
+      SYSTEM_PRINCIPAL,
+    );
 
     expect(prisma._taskFindUniqueArgs).toHaveLength(0);
     expect(prisma._prFindUniqueArgs).toHaveLength(0);
@@ -635,7 +720,12 @@ describe("VerificationCheckService.listByRepoAndCheck()", () => {
     const prisma = makePrismaDouble();
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    await svc.listByRepoAndCheck("org/repo", "lint", { limit: 5 });
+    await svc.listByRepoAndCheck(
+      "org/repo",
+      "lint",
+      { limit: 5 },
+      SYSTEM_PRINCIPAL,
+    );
 
     expect(prisma._findManyCalls).toHaveLength(1);
   });
@@ -644,8 +734,8 @@ describe("VerificationCheckService.listByRepoAndCheck()", () => {
     const prisma = makePrismaDouble();
     const svc = new VerificationCheckService(prisma as never, clock);
 
-    await svc.listForTask("task-1");
-    await svc.listForPr("pr-1");
+    await svc.listForTask("task-1", undefined, SYSTEM_PRINCIPAL);
+    await svc.listForPr("pr-1", undefined, SYSTEM_PRINCIPAL);
 
     expect(prisma._findManyCalls[0].orderBy).toEqual([
       { at: "asc" },

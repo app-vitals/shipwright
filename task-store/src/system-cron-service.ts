@@ -50,8 +50,8 @@
  * the trigger row carry that account.
  */
 
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { type Clock, SystemClock } from "./clock.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import {
   BadRequestError,
   ConflictError,

@@ -9,7 +9,7 @@
  */
 
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { resolveAccountScope } from "../account-scope.ts";
+import { principalFromContext } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import {
   type BlockEpisodeReadServiceLike,
@@ -104,7 +104,7 @@ export function createBlockEpisodesRoutes(
         limit,
         cursor: q.cursor,
       },
-      { accountId: resolveAccountScope(c), repos: c.get("repos") },
+      principalFromContext(c),
     );
     return c.json(
       {
@@ -125,7 +125,7 @@ export function createBlockEpisodesRoutes(
         from: parseDate("from", q.from),
         to: parseDate("to", q.to),
       },
-      { accountId: resolveAccountScope(c), repos: c.get("repos") },
+      principalFromContext(c),
     );
     return c.json(summary, 200);
   });

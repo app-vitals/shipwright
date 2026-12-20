@@ -12,7 +12,7 @@
  */
 
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { resolveAccountScope } from "../account-scope.ts";
+import { principalFromContext } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import {
   ReadinessSummaryQuerySchema,
@@ -46,14 +46,9 @@ export function createReadinessSummaryRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: service result is JSON-serializable; response shape is validated by the OpenAPI schema
   app.openapi(summaryRoute, async (c): Promise<any> => {
     const { changeWindowDays } = c.req.valid("query");
-    const summary = await service.summary(
-      { repos: c.get("repos"), accountId: resolveAccountScope(c) },
-      {
-        changeWindowDays: changeWindowDays
-          ? Number(changeWindowDays)
-          : undefined,
-      },
-    );
+    const summary = await service.summary(principalFromContext(c), {
+      changeWindowDays: changeWindowDays ? Number(changeWindowDays) : undefined,
+    });
     return c.json(summary, 200);
   });
 

@@ -9,7 +9,7 @@
  */
 
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { resolveAccountScope } from "../account-scope.ts";
+import { principalFromContext } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import {
   ErrorSchema,
@@ -52,10 +52,7 @@ export function createReviewPassSiblingUsageRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(listRoute, async (c): Promise<any> => {
     const filter = parseSiblingUsageQuery(c.req.query());
-    const result = await service.list(
-      { repos: c.get("repos"), accountId: resolveAccountScope(c) },
-      filter,
-    );
+    const result = await service.list(principalFromContext(c), filter);
     return c.json(
       {
         rows: result.rows,

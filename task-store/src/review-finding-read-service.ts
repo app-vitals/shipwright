@@ -12,6 +12,7 @@
  * an array restricts, [] matches nothing).
  */
 
+import type { Principal } from "./access-policy.ts";
 import { BadRequestError } from "./errors.ts";
 import type { PrismaClient, ReviewFinding } from "./index.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
@@ -24,10 +25,8 @@ import {
 export const DEFAULT_REVIEW_FINDING_LIMIT = 100;
 export const MAX_REVIEW_FINDING_LIMIT = 500;
 
-export interface ReviewFindingScope {
-  accountId: string | null;
-  repos: string[] | null;
-}
+/** Caller identity; the service applies its account and repo scope. */
+export type ReviewFindingScope = Principal;
 
 export interface ReviewFindingListFilter {
   repo?: string;

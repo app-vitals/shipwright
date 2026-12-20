@@ -332,7 +332,7 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
     await prisma.$disconnect();
   });
 
-  const scope = { accountId: DEFAULT_ACCOUNT_ID, repos: null };
+  const scope = { agentId: null, accountId: DEFAULT_ACCOUNT_ID, repos: null };
 
   it("summary groups by reason code with counts, open count and durations", async () => {
     const s = await svc.summary({ repo: "org/r" }, scope);
@@ -396,7 +396,10 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
     expect(all.episodes.every((e) => e.accountId === DEFAULT_ACCOUNT_ID)).toBe(
       true,
     );
-    const other = await svc.list({}, { accountId: ACCT_B, repos: null });
+    const other = await svc.list(
+      {},
+      { agentId: null, accountId: ACCT_B, repos: null },
+    );
     expect(other.episodes.map((e) => e.subjectId)).toEqual(["o1"]);
 
     const ids = async (q: Parameters<BlockEpisodeService["list"]>[0]) =>
@@ -422,12 +425,16 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
     expect(limited.total).toBe(10);
     const scoped = await svc.list(
       {},
-      { accountId: DEFAULT_ACCOUNT_ID, repos: ["org/other"] },
+      {
+        agentId: "test-agent",
+        accountId: DEFAULT_ACCOUNT_ID,
+        repos: ["org/other"],
+      },
     );
     expect(scoped.episodes.map((e) => e.subjectId)).toEqual(["r1"]);
     const none = await svc.list(
       {},
-      { accountId: DEFAULT_ACCOUNT_ID, repos: [] },
+      { agentId: "test-agent", accountId: DEFAULT_ACCOUNT_ID, repos: [] },
     );
     expect(none).toEqual({ episodes: [], total: 0, nextCursor: null });
   });

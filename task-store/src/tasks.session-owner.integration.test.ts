@@ -27,7 +27,7 @@ const owned = <T>(row: T | null | undefined) =>
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
-const ADMIN = { repos: null, accountId: null };
+const ADMIN = { agentId: null, repos: null, accountId: null };
 
 const PRINCIPALS: Record<string, { id: string; type: "user" | "agent" }> = {
   "a@example.com": { id: "mem_a", type: "user" },

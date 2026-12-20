@@ -10,11 +10,12 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { BadRequestError, ForbiddenError } from "./errors.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import {
-  type RecordReadinessSnapshotInput,
   ReadinessSnapshotService,
+  type RecordReadinessSnapshotInput,
 } from "./readiness-snapshot-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
@@ -59,12 +60,13 @@ describeOrSkip("ReadinessSnapshotService (integration)", () => {
   });
 
   it("first record creates; a repeat for the same commit replaces in place", async () => {
-    const first = await service.record(input());
+    const first = await service.record(input(), SYSTEM_PRINCIPAL);
     expect(first.created).toBe(true);
     expect(first.snapshot.checks).toEqual(CHECKS);
 
     const again = await service.record(
       input({ level: 1, passing: 2, failing: 0, catalogueVersion: "2" }),
+      SYSTEM_PRINCIPAL,
     );
     expect(again.created).toBe(false);
     expect(again.snapshot.id).toBe(first.snapshot.id);
@@ -73,8 +75,8 @@ describeOrSkip("ReadinessSnapshotService (integration)", () => {
   });
 
   it("same commit in two accounts is two rows", async () => {
-    await service.record(input());
-    await service.record(input({ accountId: "acct-b" }));
+    await service.record(input(), SYSTEM_PRINCIPAL);
+    await service.record(input({ accountId: "acct-b" }), SYSTEM_PRINCIPAL);
     expect(await prisma.readinessSnapshot.count()).toBe(2);
   });
 
@@ -91,28 +93,43 @@ describeOrSkip("ReadinessSnapshotService (integration)", () => {
       { failing: -1 },
     ];
     for (const override of bad) {
-      await expect(service.record(input(override))).rejects.toThrow(
-        BadRequestError,
-      );
+      await expect(
+        service.record(input(override), SYSTEM_PRINCIPAL),
+      ).rejects.toThrow(BadRequestError);
     }
     expect(await prisma.readinessSnapshot.count()).toBe(0);
   });
 
   it("rejects an out-of-scope repo write with 403", async () => {
     await expect(
-      service.record(input(), { repos: ["org/other"], accountId: "acct-a" }),
+      service.record(input(), {
+        agentId: "test-agent",
+        repos: ["org/other"],
+        accountId: "acct-a",
+      }),
     ).rejects.toThrow(ForbiddenError);
   });
 
   it("latest returns the newest per repo, honours ?repo= and scope", async () => {
-    await service.record(input({ commitSha: "old" }));
+    await service.record(input({ commitSha: "old" }), SYSTEM_PRINCIPAL);
     await service.record(
       input({ commitSha: "new", measuredAt: "2026-11-29T06:00:00.000Z" }),
+      SYSTEM_PRINCIPAL,
     );
-    await service.record(input({ repo: "org/b", commitSha: "b1" }));
-    await service.record(input({ accountId: "acct-b", commitSha: "other" }));
+    await service.record(
+      input({ repo: "org/b", commitSha: "b1" }),
+      SYSTEM_PRINCIPAL,
+    );
+    await service.record(
+      input({ accountId: "acct-b", commitSha: "other" }),
+      SYSTEM_PRINCIPAL,
+    );
 
-    const scope = { repos: [REPO, "org/b"], accountId: "acct-a" };
+    const scope = {
+      agentId: "test-agent",
+      repos: [REPO, "org/b"],
+      accountId: "acct-a",
+    };
     const all = await service.latest(scope);
     expect(all.map((s) => [s.repo, s.commitSha])).toEqual([
       [REPO, "new"],

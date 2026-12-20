@@ -10,6 +10,7 @@
  * stored; use `episodeDurationMs` on read.
  */
 
+import type { Principal } from "./access-policy.ts";
 import type { BlockEndedBy } from "./block-episode.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
@@ -82,11 +83,8 @@ export function episodeDurationMs(e: {
 
 // ─── Reads (pipeline-friction 3.1) ───────────────────────────────────────────
 
-/** Caller scope: `accountId: null` = unrestricted (admin); `repos: null` = every repo. */
-export interface BlockEpisodeScope {
-  accountId: string | null;
-  repos: string[] | null;
-}
+/** Caller identity; the service applies its account and repo scope. */
+export type BlockEpisodeScope = Principal;
 
 export interface BlockEpisodeFilter {
   repo?: string;
