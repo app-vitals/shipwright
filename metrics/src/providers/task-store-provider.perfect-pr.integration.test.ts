@@ -196,8 +196,21 @@ describe("TaskStoreProvider.perfectPr", () => {
   });
 });
 
-// Rows with the detail columns the groups and the missed list read.
-const detailPrs = (prs as Row[]).map((p) => ({
+// Rows with the detail columns the groups and the missed list read. p9 is a
+// human-origin missed PR in range: only the origin guard keeps it out of the
+// missed list.
+const detailPrs = [
+  ...(prs as Row[]),
+  {
+    ...base,
+    id: "p9",
+    prNumber: 9,
+    origin: "human",
+    mergedAt: "2026-06-06T08:00:00.000Z",
+    verdictOutcome: "missed",
+    verdictCi: "miss",
+  },
+].map((p) => ({
   ...p,
   title: `PR ${p.prNumber}`,
   verdictMissedParts:
@@ -208,7 +221,7 @@ const detailPrs = (prs as Row[]).map((p) => ({
       : [],
 }));
 
-function setupDetail(account?: string) {
+function setupDetail(account?: string, cacheTtlMs = 0) {
   const store = new CallCountingTaskStoreClient(
     new RecordedTaskStoreClient([], detailPrs as never),
   );
@@ -225,13 +238,29 @@ function setupDetail(account?: string) {
     } as never),
     FixedClock("2026-06-10T12:00:00.000Z"),
     undefined,
-    0,
+    cacheTtlMs,
     account,
   );
   return { store, provider };
 }
 
 describe("TaskStoreProvider.perfectPr groups and missed list", () => {
+  test("with a live cache, a groupBy=account read does not reuse the plain read's rows", async () => {
+    const { store, provider } = setupDetail(undefined, 60_000);
+    await provider.perfectPr(OWN_SCOPE, "30d");
+    const r = await provider.perfectPr(OWN_SCOPE, "30d", "account");
+    expect(store.count("listQualityPrs")).toBe(2);
+    expect(r.groups?.map((g) => g.key)).toEqual(["a1", "a2"]);
+  });
+
+  test("a human-origin missed PR stays out of missedPrs and missedTotal", async () => {
+    const r = await setupDetail().provider.perfectPr(OWN_SCOPE, "30d", "week", {
+      includeMissed: true,
+    });
+    expect(r.missedPrs?.map((p) => p.prNumber)).not.toContain(9);
+    expect(r.missedTotal).toBe(2);
+  });
+
   test("without the new arguments the result carries no groups or missed keys", async () => {
     const r = await setupDetail().provider.perfectPr(OWN_SCOPE, "30d");
     expect("groups" in r).toBe(false);
