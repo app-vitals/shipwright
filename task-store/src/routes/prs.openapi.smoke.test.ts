@@ -10,7 +10,11 @@
 
 import { describe, expect, it } from "bun:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
-import { SYSTEM_PRINCIPAL } from "../access-policy.ts";
+import {
+  assertCanAccessPullRequest,
+  type Principal,
+  SYSTEM_PRINCIPAL,
+} from "../access-policy.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { ApiError, ConflictError, NotFoundError } from "../errors.ts";
 import type { PullRequest } from "../index.ts";
@@ -66,6 +70,7 @@ function fakePrService(
       return [];
     },
     async list(
+      principal: Principal,
       filters?: PullRequestListFilters,
     ): Promise<PullRequestListResult> {
       opts.onList?.(filters);
@@ -73,13 +78,20 @@ function fakePrService(
       return { prs, total: prs.length, limit: 50 };
     },
 
-    async get(id: string): Promise<PullRequest | null> {
-      return store.get(id) ?? null;
+    async get(principal: Principal, id: string): Promise<PullRequest | null> {
+      const row = store.get(id) ?? null;
+      if (row) assertCanAccessPullRequest(principal, row);
+      return row;
     },
 
-    async update(id: string, data: Partial<PullRequest>): Promise<PullRequest> {
+    async update(
+      principal: Principal,
+      id: string,
+      data: Partial<PullRequest>,
+    ): Promise<PullRequest> {
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
+      assertCanAccessPullRequest(principal, existing);
       const updated = {
         ...existing,
         ...data,
@@ -135,12 +147,14 @@ function fakePrService(
     },
 
     async patch(
+      principal: Principal,
       id: string,
       _commitSha?: string,
       ciFailureSignature?: string,
     ): Promise<PullRequest> {
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
+      assertCanAccessPullRequest(principal, existing);
       const updated = {
         ...existing,
         patchCycles: existing.patchCycles + 1,

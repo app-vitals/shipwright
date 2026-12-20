@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
@@ -111,7 +112,7 @@ describe("PullRequestService.patch()", () => {
     const prisma = makePrismaDouble({ id: "pr-1" } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.patch("pr-1");
+    await svc.patch(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -132,7 +133,7 @@ describe("PullRequestService.patch()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.patch("pr-1", sameSha);
+    await svc.patch(SYSTEM_PRINCIPAL, "pr-1", sameSha);
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -154,7 +155,7 @@ describe("PullRequestService.patch()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.patch("pr-1", newSha);
+    await svc.patch(SYSTEM_PRINCIPAL, "pr-1", newSha);
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -174,7 +175,7 @@ describe("PullRequestService.patch()", () => {
 
     let caught: unknown;
     try {
-      await svc.patch("missing-id", "somesha");
+      await svc.patch(SYSTEM_PRINCIPAL, "missing-id", "somesha");
     } catch (err) {
       caught = err;
     }
@@ -192,7 +193,7 @@ describe("PullRequestService.patch()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.patch("pr-1");
+    await svc.patch(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -212,7 +213,7 @@ describe("PullRequestService.patch()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.patch("pr-1", "abc123", signature);
+    await svc.patch(SYSTEM_PRINCIPAL, "pr-1", "abc123", signature);
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -229,7 +230,7 @@ describe("PullRequestService.patch()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.patch("pr-1", "abc123", "new-signature");
+    await svc.patch(SYSTEM_PRINCIPAL, "pr-1", "abc123", "new-signature");
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -246,7 +247,7 @@ describe("PullRequestService.patch()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.patch("pr-1", "abc123", "first-signature");
+    await svc.patch(SYSTEM_PRINCIPAL, "pr-1", "abc123", "first-signature");
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -264,7 +265,12 @@ describe("PullRequestService.patch()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.patch("pr-1", "abc123", signature);
+    const result = await svc.patch(
+      SYSTEM_PRINCIPAL,
+      "pr-1",
+      "abc123",
+      signature,
+    );
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -286,7 +292,7 @@ describe("PullRequestService.patch()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.patch("pr-1", "abc123", signature);
+    await svc.patch(SYSTEM_PRINCIPAL, "pr-1", "abc123", signature);
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -304,7 +310,7 @@ describe("PullRequestService.patch()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.patch("pr-1", "abc123", "new-signature");
+    await svc.patch(SYSTEM_PRINCIPAL, "pr-1", "abc123", "new-signature");
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -324,7 +330,7 @@ describe("PullRequestService.patch()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.patch("pr-1", sameSha, signature);
+    await svc.patch(SYSTEM_PRINCIPAL, "pr-1", sameSha, signature);
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -379,7 +385,7 @@ describe("PullRequestService.list() sort", () => {
     const prisma = makeListPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.list({ sort: "desc" });
+    await svc.list(SYSTEM_PRINCIPAL, { sort: "desc" });
 
     expect(prisma._findManyCalls).toHaveLength(1);
     expect(prisma._findManyCalls[0].orderBy).toEqual([
@@ -392,7 +398,7 @@ describe("PullRequestService.list() sort", () => {
     const prisma = makeListPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.list({});
+    await svc.list(SYSTEM_PRINCIPAL, {});
 
     expect(prisma._findManyCalls).toHaveLength(1);
     expect(prisma._findManyCalls[0].orderBy).toEqual([
@@ -405,7 +411,7 @@ describe("PullRequestService.list() sort", () => {
     const prisma = makeListPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.list({ sort: "asc" });
+    await svc.list(SYSTEM_PRINCIPAL, { sort: "asc" });
 
     expect(prisma._findManyCalls).toHaveLength(1);
     expect(prisma._findManyCalls[0].orderBy).toEqual([
@@ -458,7 +464,7 @@ describe("PullRequestService.list() updatedSince/repo where clause", () => {
     const svc = new PullRequestService(prisma as never, clock);
     const updatedSince = "2026-07-01T00:00:00.000Z";
 
-    await svc.list({ updatedSince });
+    await svc.list(SYSTEM_PRINCIPAL, { updatedSince });
 
     expect(prisma._findManyCalls).toHaveLength(1);
     expect(
@@ -471,7 +477,7 @@ describe("PullRequestService.list() updatedSince/repo where clause", () => {
     const prisma = makeListPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.list({});
+    await svc.list(SYSTEM_PRINCIPAL, {});
 
     expect(prisma._findManyCalls).toHaveLength(1);
     expect(
@@ -484,7 +490,7 @@ describe("PullRequestService.list() updatedSince/repo where clause", () => {
     const svc = new PullRequestService(prisma as never, clock);
     const updatedSince = "2026-07-01T00:00:00.000Z";
 
-    await svc.list({ repo: "org/repo", updatedSince });
+    await svc.list(SYSTEM_PRINCIPAL, { repo: "org/repo", updatedSince });
 
     expect(prisma._findManyCalls).toHaveLength(1);
     const where = prisma._findManyCalls[0].where as {
@@ -499,16 +505,16 @@ describe("PullRequestService.list() updatedSince/repo where clause", () => {
     const prisma = makeListPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    await expect(svc.list({ updatedSince: "not-a-date" })).rejects.toThrow(
-      BadRequestError,
-    );
+    await expect(
+      svc.list(SYSTEM_PRINCIPAL, { updatedSince: "not-a-date" }),
+    ).rejects.toThrow(BadRequestError);
   });
 
   test("list({ repo: ['org/a', 'org/b'] }) produces a where.repo.in clause", async () => {
     const prisma = makeListPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.list({ repo: ["org/a", "org/b"] });
+    await svc.list(SYSTEM_PRINCIPAL, { repo: ["org/a", "org/b"] });
 
     expect(prisma._findManyCalls).toHaveLength(1);
     const where = prisma._findManyCalls[0].where as {
@@ -521,7 +527,7 @@ describe("PullRequestService.list() updatedSince/repo where clause", () => {
     const prisma = makeListPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.list({ org: "app-vitals" });
+    await svc.list(SYSTEM_PRINCIPAL, { org: "app-vitals" });
 
     expect(prisma._findManyCalls).toHaveLength(1);
     const where = prisma._findManyCalls[0].where as {
@@ -534,7 +540,10 @@ describe("PullRequestService.list() updatedSince/repo where clause", () => {
     const prisma = makeListPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.list({ repo: ["org/a", "org/b"], org: ["acme"] });
+    await svc.list(SYSTEM_PRINCIPAL, {
+      repo: ["org/a", "org/b"],
+      org: ["acme"],
+    });
 
     expect(prisma._findManyCalls).toHaveLength(1);
     const where = prisma._findManyCalls[0].where as {
@@ -550,7 +559,7 @@ describe("PullRequestService.list() updatedSince/repo where clause", () => {
     const prisma = makeListPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.list({ repo: "org/repo" });
+    await svc.list(SYSTEM_PRINCIPAL, { repo: "org/repo" });
 
     expect(prisma._findManyCalls).toHaveLength(1);
     expect(prisma._findManyCalls[0].where).toMatchObject({
@@ -616,7 +625,7 @@ describe("PullRequestService.list({ blocked: true }) / isPrBlocked()", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.list({ blocked: true });
+    const result = await svc.list(SYSTEM_PRINCIPAL, { blocked: true });
 
     expect(result.prs.map((p) => p.id)).toEqual(["pr-1"]);
     expect(result.total).toBe(1);
@@ -636,7 +645,7 @@ describe("PullRequestService.list({ blocked: true }) / isPrBlocked()", () => {
     );
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.list({ blocked: true });
+    const result = await svc.list(SYSTEM_PRINCIPAL, { blocked: true });
 
     expect(result.prs.map((p) => p.id)).toEqual(["pr-1"]);
     expect(result.total).toBe(1);
@@ -659,7 +668,7 @@ describe("PullRequestService.list({ blocked: true }) / isPrBlocked()", () => {
     );
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.list({ blocked: true });
+    const result = await svc.list(SYSTEM_PRINCIPAL, { blocked: true });
 
     expect(result.prs.map((p) => p.id)).toEqual(["pr-1"]);
   });
@@ -702,7 +711,7 @@ describe("PullRequestService.list({ blocked: true }) / isPrBlocked()", () => {
       clock,
       unbundledRel,
     );
-    const result = await svc.list({ blocked: true });
+    const result = await svc.list(SYSTEM_PRINCIPAL, { blocked: true });
     expect(result.prs).toHaveLength(0);
   });
 
@@ -712,7 +721,7 @@ describe("PullRequestService.list({ blocked: true }) / isPrBlocked()", () => {
       clock,
       unbundledRel,
     );
-    const result = await svc.list({ blocked: true });
+    const result = await svc.list(SYSTEM_PRINCIPAL, { blocked: true });
     expect(result.prs.map((p) => p.id)).toEqual(["pr-1"]);
   });
 
@@ -722,7 +731,7 @@ describe("PullRequestService.list({ blocked: true }) / isPrBlocked()", () => {
       clock,
       unbundledRel,
     );
-    const result = await svc.list({ blocked: true });
+    const result = await svc.list(SYSTEM_PRINCIPAL, { blocked: true });
     expect(result.prs.map((p) => p.id)).toEqual(["pr-1"]);
   });
 
@@ -740,7 +749,7 @@ describe("PullRequestService.list({ blocked: true }) / isPrBlocked()", () => {
     );
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.list({ blocked: true });
+    const result = await svc.list(SYSTEM_PRINCIPAL, { blocked: true });
 
     expect(result.prs).toHaveLength(0);
     expect(result.total).toBe(0);
@@ -768,7 +777,7 @@ describe("PullRequestService.list({ blocked: true }) / isPrBlocked()", () => {
     );
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.list({ blocked: true });
+    const result = await svc.list(SYSTEM_PRINCIPAL, { blocked: true });
 
     expect(result.prs).toHaveLength(0);
     expect(result.total).toBe(0);
@@ -788,7 +797,7 @@ describe("PullRequestService.list({ blocked: true }) / isPrBlocked()", () => {
     );
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.list({ blocked: true });
+    const result = await svc.list(SYSTEM_PRINCIPAL, { blocked: true });
 
     expect(result.prs).toHaveLength(0);
     expect(result.total).toBe(0);
@@ -811,7 +820,7 @@ describe("PullRequestService.list({ blocked: true }) / isPrBlocked()", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.list({ blocked: true });
+    const result = await svc.list(SYSTEM_PRINCIPAL, { blocked: true });
 
     expect(result.prs.map((p) => p.id)).toEqual(["pr-2"]);
   });
@@ -1154,7 +1163,7 @@ describe("PullRequestService.update() merge completion", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.update("pr-1", {
+    await svc.update(SYSTEM_PRINCIPAL, "pr-1", {
       state: "merged",
       mergedAt: NOW.toISOString(),
       reviewState: "approved",
@@ -1178,7 +1187,7 @@ describe("PullRequestService.update() merge completion", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.update("pr-1", { state: "closed" });
+    await svc.update(SYSTEM_PRINCIPAL, "pr-1", { state: "closed" });
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -1193,7 +1202,7 @@ describe("PullRequestService.update() merge completion", () => {
     const prisma = makePrismaDouble({ id: "pr-1" } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.update("pr-1", { commitSha: "sha-unrelated" });
+    await svc.update(SYSTEM_PRINCIPAL, "pr-1", { commitSha: "sha-unrelated" });
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -1215,7 +1224,7 @@ describe("PullRequestService.update() claim release on review post", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.update("pr-1", { reviewState: "posted" });
+    await svc.update(SYSTEM_PRINCIPAL, "pr-1", { reviewState: "posted" });
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -1234,7 +1243,7 @@ describe("PullRequestService.update() claim release on review post", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.update("pr-1", { reviewState: "approved" });
+    await svc.update(SYSTEM_PRINCIPAL, "pr-1", { reviewState: "approved" });
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -1257,7 +1266,7 @@ describe("PullRequestService.update() claim release on review post", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.update("pr-1", {
+    await svc.update(SYSTEM_PRINCIPAL, "pr-1", {
       reviewState: "posted",
       claimedBy: "agent-b",
       phase: "patch",
@@ -1279,7 +1288,7 @@ describe("PullRequestService.update() claim release on review post", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.update("pr-1", { staged: true });
+    await svc.update(SYSTEM_PRINCIPAL, "pr-1", { staged: true });
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -1301,7 +1310,7 @@ describe("PullRequestService.update() claim release on review post", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.update("pr-1", { reviewState: "posted" });
+    await svc.update(SYSTEM_PRINCIPAL, "pr-1", { reviewState: "posted" });
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -1429,7 +1438,7 @@ describe("PullRequestService.update() blocked/blockedReason pass-through", () =>
     const prisma = makePrismaDouble({ id: "pr-1" } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.update("pr-1", {
+    const result = await svc.update(SYSTEM_PRINCIPAL, "pr-1", {
       blocked: true,
       blockedReason: "no linked task",
     });
@@ -1446,7 +1455,7 @@ describe("PullRequestService.update() blocked/blockedReason pass-through", () =>
     const prisma = makePrismaDouble({ id: "pr-1" } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.update("pr-1", { commitSha: "sha-unrelated" });
+    await svc.update(SYSTEM_PRINCIPAL, "pr-1", { commitSha: "sha-unrelated" });
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -1574,7 +1583,7 @@ describe("PullRequestService recordTransition() audit events", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.patch("pr-1", "new-sha");
+    await svc.patch(SYSTEM_PRINCIPAL, "pr-1", "new-sha");
 
     const byField = Object.fromEntries(
       prisma._eventCalls.map((c) => [c.data.field, c.data]),
@@ -3258,7 +3267,7 @@ describe("PullRequestService.update() clears stale blocks on terminal states", (
   ) {
     const prisma = makePrismaDouble({ id: "pr-1", ...existing });
     const svc = new PullRequestService(prisma as never, clock);
-    await svc.update("pr-1", patch);
+    await svc.update(SYSTEM_PRINCIPAL, "pr-1", patch);
     return prisma._updateCalls[0].data;
   }
 

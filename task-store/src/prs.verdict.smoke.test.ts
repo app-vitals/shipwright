@@ -5,6 +5,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { SessionServiceLike } from "./session-service.ts";
@@ -77,7 +78,7 @@ function makeApp(row: Row, updates: Row[] = []) {
       async list() {
         return { prs: [row], total: 1, limit: 50, nextCursor: null };
       },
-      async update(_id: string, data: Row) {
+      async update(_p: Principal, _id: string, data: Row) {
         updates.push(data);
         return { ...row, ...data };
       },

@@ -53,6 +53,7 @@ import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import {
+  principalFromContext,
   resolveAccountScope,
   resolveWriteAccountId,
 } from "../account-scope.ts";
@@ -839,16 +840,13 @@ export function createPrsRoutes(
     c: Context<TaskStoreAuthEnv>,
     opts?: GetPullRequestOptions,
   ): Promise<PullRequestWithLinkedDefects> {
-    const pr = await prService.get(c.req.param("id") ?? "", opts);
-    const repos = c.get("repos");
-    const accountScope = resolveAccountScope(c);
-    if (
-      !pr ||
-      (repos !== null && !repos?.includes(pr.repo)) ||
-      (accountScope !== null && pr.accountId !== accountScope)
-    ) {
-      throw new NotFoundError("pr not found");
-    }
+    // The service applies the repo/account rule and throws the masking 404.
+    const pr = await prService.get(
+      principalFromContext(c),
+      c.req.param("id") ?? "",
+      opts,
+    );
+    if (!pr) throw new NotFoundError("pr not found");
     return pr;
   }
 
@@ -884,9 +882,8 @@ export function createPrsRoutes(
           .filter((v) => PR_ORIGIN_VALUES.has(v)) as PrOrigin[])
       : undefined;
 
-    const result = await prService.list({
-      repoScope: adminReposNarrowing(c) ?? c.get("repos"),
-      accountScope: resolveAccountScope(c),
+    const result = await prService.list(principalFromContext(c), {
+      reposNarrowing: adminReposNarrowing(c),
       repo: c.req.queries("repo"),
       org: c.req.queries("org"),
       prNumber:
@@ -1140,6 +1137,7 @@ export function createPrsRoutes(
     const body = await readJson(c);
     await loadScopedPr(c);
     const updated = await prService.update(
+      principalFromContext(c),
       c.req.param("id"),
       parsePrPatchInput(body),
     );
@@ -1176,6 +1174,7 @@ export function createPrsRoutes(
         ? body.ciFailureSignature
         : undefined;
     const pr = await prService.patch(
+      principalFromContext(c),
       c.req.param("id"),
       commitSha,
       ciFailureSignature,
@@ -1339,8 +1338,10 @@ export function createPrsRoutes(
   // ─── CI results ────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(listCiResultsRoute, async (c): Promise<any> => {
-    await loadScopedPr(c);
-    const results = await prService.listCiResults(c.req.param("id"));
+    const results = await prService.listCiResults(
+      principalFromContext(c),
+      c.req.param("id"),
+    );
     return c.json({ results }, 200);
   });
 

@@ -6,6 +6,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { SessionServiceLike } from "./session-service.ts";
@@ -48,11 +49,15 @@ function makeApp(calls: Calls) {
     ...(opts?.withLinkedDefects ? { linkedDefects: 1 } : {}),
   });
   const prService = {
-    async get(_id: string, opts?: { withLinkedDefects?: boolean }) {
+    async get(
+      _p: Principal,
+      _id: string,
+      opts?: { withLinkedDefects?: boolean },
+    ) {
       calls.get.push(opts);
       return row(opts);
     },
-    async list(filters?: { withLinkedDefects?: boolean }) {
+    async list(_p: Principal, filters?: { withLinkedDefects?: boolean }) {
       calls.list.push(filters?.withLinkedDefects);
       return {
         prs: [row(filters)],
