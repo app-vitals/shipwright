@@ -561,6 +561,23 @@ describe("blocked_overview", () => {
     expect(r2.env.notes.join(" ")).not.toContain("could not resolve owner");
   });
 
+  it("passes session and repo on the blocked-task call", async () => {
+    const { call, urls } = await setup((url) => {
+      if (url.pathname === "/tasks") return { tasks: [], nextCursor: null };
+      if (url.pathname === "/prs") return { prs: [], nextCursor: null };
+      return summary;
+    });
+    const r = await call({ session: "s1", repo: ["org/r"] });
+    expect(r.isError).toBe(false);
+    const blockedCall = urls.find(
+      (u) =>
+        u.pathname === "/tasks" && u.searchParams.get("state") === "blocked",
+    );
+    expect(blockedCall).toBeDefined();
+    expect(blockedCall?.searchParams.get("session")).toBe("s1");
+    expect(blockedCall?.searchParams.getAll("repo")).toEqual(["org/r"]);
+  });
+
   it("caps per-PR linked-task lookups and notes the rest", async () => {
     const extra = 3;
     const { call, urls } = await setup((url) => {
