@@ -52,13 +52,15 @@ not settled design.
 |-------|--------------|-------|-----------|
 | P0 | Pass 1, spec 1 | Fix the Claude-side plugin problems listed below. | none |
 | P1 | Pass 3, SPEC-0002 | Provider-neutral plugin source (`plugin-src/`) and a target-keyed generator in `agent-lib`. Claude Code is the first target, defined as data like any later one. Dogfood on the agent repo content, then migrate the shipwright plugin; generated output must match today's. | P0 |
-| P2 | Pass 4, SPEC-0003 | Add the second target (Codex): plugin manifest, marketplace, skills, subagent TOMLs, CI checks. | P1 |
+| P2 | Pass 4, SPEC-0003 | Commands become skills in both renderings, then the `codex` target: one plugin directory with two manifests, Codex rendering under `codex/`, native wording enforced by a forbidden-string check, agents as skills, real-CLI CI check. | P1 |
 | P3 | Pass 5, SPEC-0004 | Runtime driver in `agent`: `codex exec` implementation, session resume, MCP config, sandbox and approval mapping. | P1 |
-| P4 | Pass 6, SPEC-0005 | Marketplace add, upgrade and remove on Codex, the missing install CLI, read-back of installed version after update. | P2, P3 |
+| P4 | Pass 6, SPEC-0005 | Plugin lifecycle on Codex using `codex plugin add/list/remove` and `marketplace add/upgrade/remove` (Codex 0.179.0), and read-back of the installed version after update. Conditional: TOML custom agents (model pin, capability trimming); drop this item if we opt out. | P2, P3 |
 | P5 | Pass 7, SPEC-0006 | Map `/shipwright:*` cron prompts to Codex skill invocation, and handle `subagent_type` dispatch. | P2, P3 |
 | P6 | Pass 8, SPEC-0007 | Run one pipeline phase end to end on Codex, publish a parity matrix. | P4, P5 |
 
 Phase research and design happen inside each phase's own pass, not here.
+
+Follow-up items (no phase): co-locate the 15 single-owner scripts with their skills; split very large skills (`plan-session` is 959 lines).
 
 Further targets (for example OpenCode or Cursor CLI) are separate later passes: research the provider, add a target definition and fragments, add manifest entries. P1 builds the foundation so that is all they need.
 
