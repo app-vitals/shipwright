@@ -218,5 +218,14 @@ describeOrSkip("GET /tasks?column= vs bucketTaskColumn (integration)", () => {
     });
     expect(page.tasks.length).toBeGreaterThan(0);
     for (const t of page.tasks) expect(typeof t.state).toBe("string");
+    // Projected state must equal the unprojected classification: dropping
+    // `dependencies` or `hitl` from the state column list would flip these.
+    const byId = Object.fromEntries(page.tasks.map((t) => [t.id, t.state]));
+    expect(byId.h1).toBe("blocked");
+    expect(byId.b1).toBe("blocked");
+    expect(byId.ip1).toBe("in_progress");
+    expect(byId.q1).toBe("ready");
+    const full = await service.list({ limit: 100 });
+    for (const t of full.tasks) expect(byId[t.id]).toBe(t.state);
   });
 });
