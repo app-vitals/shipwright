@@ -1215,6 +1215,8 @@ mcpServer:
   oauth:
     # -- Turn on OAuth for /mcp. Requires publicUrl and auth.signingKeySecret;
     # the static service token then becomes optional. Off by default.
+    # Also requires auth.mode=google|okta with that block's existingSecret: the MCP
+    # server reads SHIPWRIGHT_ADMIN_ALLOWED_EMAILS from the admin's Secret (allowedEmailsRef).
     enabled: false
   # -- Auth wiring: both the inbound bearer token mcp-server itself requires
   # (SHIPWRIGHT_MCP_SERVER_TOKEN — main.ts refuses to start without it) and the
