@@ -67,20 +67,7 @@ export const DASHBOARD_TZ = "America/Los_Angeles";
 export type MetricTable = HogQLResult;
 
 /** The typed read queries the dashboard issues. */
-export type MetricQuery = MetricQueryKind & {
-  /**
-   * Account the read is scoped to: an id for one account (sent to the task
-   * store and platform as `accountId`), null for all accounts (nothing sent),
-   * omitted to keep the provider's own scope (public surface).
-   */
-  account?: string | null;
-  /**
-   * Repos the read is narrowed to (the repeatable `repo` filter). Omitted
-   * means every repo the provider serves; on a repo-scoped provider it can
-   * only narrow that scope.
-   */
-  repos?: readonly string[];
-};
+export type MetricQuery = MetricQueryKind & Scope;
 
 type MetricQueryKind =
   | { kind: "summary"; range: QueryDateRange }
@@ -313,6 +300,48 @@ export const QUALITY_EXPORT_GROUPS = Object.keys(
 ) as QualityExportGroup[];
 
 /**
+ * What a read is scoped to. Every MetricsProvider method takes one as its
+ * first argument (on `query` it is the `account` and `repos` of the query), so
+ * a method added without a scope does not compile and nothing injects scope by
+ * rebinding methods.
+ *
+ * Both fields are required but may be `undefined`, which means "keep the
+ * provider's own scope":
+ * - `account`: an id for one account (sent to the task store and platform as
+ *   `accountId`), `null` for all accounts (nothing sent), `undefined` to keep
+ *   the provider's own account (public surface, no account middleware).
+ * - `repos`: the repeatable `repo` filter. `undefined` means every repo the
+ *   provider serves; on a repo-scoped provider a list can only narrow that
+ *   scope.
+ */
+export interface Scope {
+  readonly account: string | null | undefined;
+  readonly repos: readonly string[] | undefined;
+}
+
+/** The provider's own account and repos: the public surface, and internal view hops. */
+export const OWN_SCOPE: Scope = { account: undefined, repos: undefined };
+
+/**
+ * An account and deliberately no repo filter. Used by the reads that are not
+ * repo-scoped: system crons, adherence, runs summary and the readiness
+ * catalogue and summary (cron runs and the fleet roll-up carry no repo, and
+ * system-cron reads use the service's own account-wide token). Providers
+ * ignore `repos` on those methods.
+ */
+export function accountOnly(account: string | null | undefined): Scope {
+  return { account, repos: undefined };
+}
+
+/** An account and a repo filter. */
+export function scopeOf(
+  account: string | null | undefined,
+  repos: readonly string[] | undefined,
+): Scope {
+  return { account, repos };
+}
+
+/**
  * Read seam: every backend serves every query kind.
  *
  * Repo scoping (public mode, PPL-1.2) is a constructor-level concern, not a
@@ -328,19 +357,15 @@ export interface MetricsProvider {
    * provider implements it; the /metrics/system-crons route answers 501
    * otherwise.
    */
-  systemCrons?(
-    range: QueryDateRange,
-    account?: string | null,
-  ): Promise<SystemCronMetrics>;
+  systemCrons?(scope: Scope, range: QueryDateRange): Promise<SystemCronMetrics>;
   /**
    * Perfect-PR figures (Quality tab): headline, three parts, blank and
    * closed-without-merge counts, the strict figure and the weekly trend.
    * Optional: the /metrics/quality/perfect-pr route answers 501 otherwise.
    */
   perfectPr?(
+    scope: Scope,
     range: QueryDateRange,
-    account?: string | null,
-    repos?: readonly string[],
     groupBy?: "day" | "week",
   ): Promise<PerfectPrMetrics>;
   /**
@@ -348,20 +373,12 @@ export interface MetricsProvider {
    * Optional: the /metrics/quality/stages route answers 501 when a provider
    * lacks it.
    */
-  stages?(
-    range: QueryDateRange,
-    account?: string | null,
-    repos?: readonly string[],
-  ): Promise<StageMetrics>;
+  stages?(scope: Scope, range: QueryDateRange): Promise<StageMetrics>;
   /**
    * Back-to-the-plan figures over `range` (metrics-quality-tab-5.10).
    * Optional: the /metrics/quality/plan route answers 501 otherwise.
    */
-  backToThePlan?(
-    range: QueryDateRange,
-    account?: string | null,
-    repos?: readonly string[],
-  ): Promise<BackToThePlan>;
+  backToThePlan?(scope: Scope, range: QueryDateRange): Promise<BackToThePlan>;
   /**
    * Rows behind one export group over `range`, read fresh (never from the read
    * cache) and yielded as they are read. Cells follow EXPORT_COLUMNS[group].
@@ -369,9 +386,9 @@ export interface MetricsProvider {
    * scope. Optional: the export routes answer 501 when a provider lacks it.
    */
   exportRows?(
+    scope: Scope,
     group: ExportGroup | QualityExportGroup,
     range: QueryDateRange,
-    account?: string | null,
   ): AsyncIterable<CsvCell[]>;
   /**
    * Fleet agent-readiness roll-up (RDY-5.1), the task store's
@@ -379,7 +396,7 @@ export interface MetricsProvider {
    * /metrics/readiness route answers 501 when a provider lacks it.
    */
   readiness?(
-    account?: string | null,
+    scope: Scope,
     changeWindowDays?: number,
   ): Promise<ReadinessSummaryRecord>;
   /**
@@ -387,7 +404,7 @@ export interface MetricsProvider {
    * GET /readiness/catalogue passed through. Optional: the
    * /metrics/readiness/catalogue route answers 501 when a provider lacks it.
    */
-  readinessCatalogue?(): Promise<ReadinessCatalogueRecord>;
+  readinessCatalogue?(scope: Scope): Promise<ReadinessCatalogueRecord>;
   /**
    * Review-pass summary by reviewer type (metrics-quality-tab 5.6), the task
    * store's GET /review-passes/summary passed through over `range`
@@ -395,9 +412,8 @@ export interface MetricsProvider {
    * /metrics/quality/reviewers route answers 501 when a provider lacks it.
    */
   reviewPassSummary?(
+    scope: Scope,
     range: QueryDateRange,
-    account?: string | null,
-    repos?: readonly string[],
   ): Promise<ReviewPassSummaryRecord>;
   /**
    * Sibling usefulness per repo over `range`: reviews with siblings offered or
@@ -407,9 +423,8 @@ export interface MetricsProvider {
    * provider lacks it.
    */
   siblingUsefulness?(
+    scope: Scope,
     range: QueryDateRange,
-    account?: string | null,
-    repos?: readonly string[],
   ): Promise<SiblingUsefulnessMetrics>;
   /**
    * Adherence summary (metrics-quality-tab 5.8), the admin service's
@@ -419,8 +434,8 @@ export interface MetricsProvider {
    * when a provider lacks it.
    */
   adherenceSummary?(
+    scope: Scope,
     range: QueryDateRange,
-    account?: string | null,
   ): Promise<AdherenceSummary>;
   /**
    * Adherence per day or week bucket, the admin service's
@@ -429,33 +444,33 @@ export interface MetricsProvider {
    * the /metrics/quality/adherence/trend route answers 501 when absent.
    */
   adherenceTrend?(
+    scope: Scope,
     range: QueryDateRange,
     opts: AdherenceReadFilters & { bucket?: "day" | "week" },
-    account?: string | null,
   ): Promise<AdherenceTrend>;
   /**
    * One command over `range` and a baseline (default: the equal-length period
    * before), the admin service's GET /agents/all/cron-runs/adherence-compare.
    */
   adherenceCompare?(
+    scope: Scope,
     range: QueryDateRange,
     opts: AdherenceReadFilters & {
       baseline?: QueryDateRange;
       minRuns?: number;
     },
-    account?: string | null,
   ): Promise<AdherenceCompare>;
   /** Skipped-step rows (the skipped-steps CSV's), paged, from the admin service. */
   adherenceSkipped?(
+    scope: Scope,
     range: QueryDateRange,
     opts: AdherenceReadFilters & { limit?: number; offset?: number },
-    account?: string | null,
   ): Promise<AdherenceSkipped>;
   /** Every run on one task or PR with its steps; `range` absent = all time. */
   adherenceItemRuns?(
+    scope: Scope,
     range: QueryDateRange | undefined,
     opts: { itemId: string; command?: string },
-    account?: string | null,
   ): Promise<AdherenceItemRuns>;
   /**
    * Runs, cost, tokens and duration by command, agent and day, the admin
@@ -465,8 +480,5 @@ export interface MetricsProvider {
    * Optional: the /metrics/runs/summary route answers 501 when a provider
    * lacks it.
    */
-  runsSummary?(
-    range: QueryDateRange,
-    account?: string | null,
-  ): Promise<RunsSummary>;
+  runsSummary?(scope: Scope, range: QueryDateRange): Promise<RunsSummary>;
 }

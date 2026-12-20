@@ -74,12 +74,14 @@ import type {
   PerfectPrMetrics,
   QualityExportGroup,
   QueryDateRange,
+  Scope,
   SiblingUsefulnessMetrics,
   StageMetrics,
   SystemCronMetrics,
   SystemCronMetricsRow,
   TrendsGroupBy,
 } from "../metrics-provider.ts";
+import { OWN_SCOPE } from "../metrics-provider.ts";
 import {
   groupOutcomes,
   listPlans,
@@ -520,7 +522,7 @@ export class TaskStoreProvider implements MetricsProvider {
   async query(q: MetricQuery): Promise<MetricTable> {
     const view = this.forView(q.account, q.repos);
     if (view !== this) {
-      return view.query({ ...q, account: undefined, repos: undefined });
+      return view.query({ ...q, ...OWN_SCOPE });
     }
     // Coverage: latest per repo is range-independent; the trend uses `range`.
     if (q.kind === "coverage") {
@@ -551,11 +553,11 @@ export class TaskStoreProvider implements MetricsProvider {
    * provider — so `this.repoScope` is deliberately not applied.
    */
   async readiness(
-    account?: string | null,
+    scope: Scope,
     changeWindowDays: number = DEFAULT_READINESS_CHANGE_WINDOW,
   ): Promise<ReadinessSummaryRecord> {
-    const view = this.forAccount(account);
-    if (view !== this) return view.readiness(undefined, changeWindowDays);
+    const view = this.forAccount(scope.account);
+    if (view !== this) return view.readiness(OWN_SCOPE, changeWindowDays);
     // Fleet-wide, read with the service's own account-wide token — like
     // systemCrons(), the repo scope of a public provider is not applied.
     const summary = await this.cache.get(
@@ -584,12 +586,12 @@ export class TaskStoreProvider implements MetricsProvider {
    * read. Cron outcomes reuse classifyCronTask, the system-crons buckets.
    */
   exportRows(
+    scope: Scope,
     group: ExportGroup | QualityExportGroup,
     range: QueryDateRange,
-    account?: string | null,
   ): AsyncIterable<CsvCell[]> {
-    const view = this.forAccount(account);
-    if (view !== this) return view.exportRows(group, range);
+    const view = this.forAccount(scope.account);
+    if (view !== this) return view.exportRows(OWN_SCOPE, group, range);
     const win = resolveQueryRange(range, this.clock);
     switch (group) {
       case "merged-prs":
@@ -992,7 +994,7 @@ export class TaskStoreProvider implements MetricsProvider {
   }
 
   /** Static readiness catalogue; identical for every account, so one cache entry. */
-  async readinessCatalogue(): Promise<ReadinessCatalogueRecord> {
+  async readinessCatalogue(_scope: Scope): Promise<ReadinessCatalogueRecord> {
     return this.cache.get(readKey({ kind: "readinessCatalogue" }), () =>
       this.taskStore.getReadinessCatalogue(),
     );
@@ -1003,14 +1005,12 @@ export class TaskStoreProvider implements MetricsProvider {
    * field list; no per-PR request. Aggregation lives in lib/perfect-pr.ts.
    */
   async perfectPr(
+    scope: Scope,
     range: QueryDateRange,
-    account?: string | null,
-    repos?: readonly string[],
     groupBy: "day" | "week" = "week",
   ): Promise<PerfectPrMetrics> {
-    const view = this.forView(account, repos);
-    if (view !== this)
-      return view.perfectPr(range, undefined, undefined, groupBy);
+    const view = this.forView(scope.account, scope.repos);
+    if (view !== this) return view.perfectPr(OWN_SCOPE, range, groupBy);
     const win = resolveQueryRange(range, this.clock);
     const prs = await this.cache.get(
       readKey({
@@ -1100,13 +1100,9 @@ export class TaskStoreProvider implements MetricsProvider {
    * plus one specs read and one edited-after-planning summary. No per-task and
    * no per-PR request.
    */
-  async stages(
-    range: QueryDateRange,
-    account?: string | null,
-    repos?: readonly string[],
-  ): Promise<StageMetrics> {
-    const view = this.forView(account, repos);
-    if (view !== this) return view.stages(range);
+  async stages(scope: Scope, range: QueryDateRange): Promise<StageMetrics> {
+    const view = this.forView(scope.account, scope.repos);
+    if (view !== this) return view.stages(OWN_SCOPE, range);
     const win = resolveQueryRange(range, this.clock);
     const accountId = this.account;
     const repo = this.repoScope;
@@ -1143,7 +1139,7 @@ export class TaskStoreProvider implements MetricsProvider {
         this.taskStore.listSpecs(this.scope()),
       ),
       // A failed summary read leaves findings per review not available.
-      this.reviewPassSummary(range).catch((err: unknown) => {
+      this.reviewPassSummary(OWN_SCOPE, range).catch((err: unknown) => {
         console.warn("[metrics] stages: review pass summary unavailable", {
           event: "stages_review_pass_summary_read_failed",
           error: err instanceof Error ? err.message : String(err),
@@ -1212,12 +1208,11 @@ export class TaskStoreProvider implements MetricsProvider {
    * day; the store's `until` is exclusive, so it is sent one millisecond on.
    */
   async reviewPassSummary(
+    scope: Scope,
     range: QueryDateRange,
-    account?: string | null,
-    repos?: readonly string[],
   ): Promise<ReviewPassSummaryRecord> {
-    const view = this.forView(account, repos);
-    if (view !== this) return view.reviewPassSummary(range);
+    const view = this.forView(scope.account, scope.repos);
+    if (view !== this) return view.reviewPassSummary(OWN_SCOPE, range);
     const win = resolveQueryRange(range, this.clock);
     const until = new Date(new Date(win.to).getTime() + 1).toISOString();
     return this.cache.get(
@@ -1252,12 +1247,11 @@ export class TaskStoreProvider implements MetricsProvider {
    * by lib/sibling-usefulness.ts. Both reads are pass-level data; no text.
    */
   async siblingUsefulness(
+    scope: Scope,
     range: QueryDateRange,
-    account?: string | null,
-    repos?: readonly string[],
   ): Promise<SiblingUsefulnessMetrics> {
-    const view = this.forView(account, repos);
-    if (view !== this) return view.siblingUsefulness(range);
+    const view = this.forView(scope.account, scope.repos);
+    if (view !== this) return view.siblingUsefulness(OWN_SCOPE, range);
     const win = resolveQueryRange(range, this.clock);
     // The resolved window ends at the last millisecond of the end day; the
     // store's upper bound is exclusive, so it is sent one millisecond on.
@@ -1296,11 +1290,11 @@ export class TaskStoreProvider implements MetricsProvider {
    * (and are never cached) so the route can answer "not available".
    */
   async adherenceSummary(
+    scope: Scope,
     range: QueryDateRange,
-    account?: string | null,
   ): Promise<AdherenceSummary> {
-    const view = this.forAccount(account);
-    if (view !== this) return view.adherenceSummary(range);
+    const view = this.forAccount(scope.account);
+    if (view !== this) return view.adherenceSummary(OWN_SCOPE, range);
     const win = resolveQueryRange(range, this.clock);
     return this.cache.get(
       readKey({
@@ -1319,12 +1313,12 @@ export class TaskStoreProvider implements MetricsProvider {
    * failures propagate and are never cached.
    */
   async adherenceTrend(
+    scope: Scope,
     range: QueryDateRange,
     opts: AdherenceReadFilters & { bucket?: "day" | "week" },
-    account?: string | null,
   ): Promise<AdherenceTrend> {
-    const view = this.forAccount(account);
-    if (view !== this) return view.adherenceTrend(range, opts);
+    const view = this.forAccount(scope.account);
+    if (view !== this) return view.adherenceTrend(OWN_SCOPE, range, opts);
     const read = this.admin.adherenceTrend?.bind(this.admin);
     if (!read) throw new AdminMetricsClientError(501, "trend not available");
     const params = { ...resolveQueryRange(range, this.clock), ...opts };
@@ -1335,15 +1329,15 @@ export class TaskStoreProvider implements MetricsProvider {
   }
 
   async adherenceCompare(
+    scope: Scope,
     range: QueryDateRange,
     opts: AdherenceReadFilters & {
       baseline?: QueryDateRange;
       minRuns?: number;
     },
-    account?: string | null,
   ): Promise<AdherenceCompare> {
-    const view = this.forAccount(account);
-    if (view !== this) return view.adherenceCompare(range, opts);
+    const view = this.forAccount(scope.account);
+    if (view !== this) return view.adherenceCompare(OWN_SCOPE, range, opts);
     const read = this.admin.adherenceCompare?.bind(this.admin);
     if (!read) throw new AdminMetricsClientError(501, "compare not available");
     const { baseline, ...rest } = opts;
@@ -1365,12 +1359,12 @@ export class TaskStoreProvider implements MetricsProvider {
   }
 
   async adherenceSkipped(
+    scope: Scope,
     range: QueryDateRange,
     opts: AdherenceReadFilters & { limit?: number; offset?: number },
-    account?: string | null,
   ): Promise<AdherenceSkipped> {
-    const view = this.forAccount(account);
-    if (view !== this) return view.adherenceSkipped(range, opts);
+    const view = this.forAccount(scope.account);
+    if (view !== this) return view.adherenceSkipped(OWN_SCOPE, range, opts);
     const read = this.admin.adherenceSkippedSteps?.bind(this.admin);
     if (!read) throw new AdminMetricsClientError(501, "skipped not available");
     const params = { ...resolveQueryRange(range, this.clock), ...opts };
@@ -1385,12 +1379,12 @@ export class TaskStoreProvider implements MetricsProvider {
   }
 
   async adherenceItemRuns(
+    scope: Scope,
     range: QueryDateRange | undefined,
     opts: { itemId: string; command?: string },
-    account?: string | null,
   ): Promise<AdherenceItemRuns> {
-    const view = this.forAccount(account);
-    if (view !== this) return view.adherenceItemRuns(range, opts);
+    const view = this.forAccount(scope.account);
+    if (view !== this) return view.adherenceItemRuns(OWN_SCOPE, range, opts);
     const read = this.admin.adherenceItemRuns?.bind(this.admin);
     if (!read) throw new AdminMetricsClientError(501, "runs not available");
     const params = {
@@ -1412,12 +1406,9 @@ export class TaskStoreProvider implements MetricsProvider {
    * service's run summary for `range` and the account in scope, passed
    * through. Failures propagate (and are never cached).
    */
-  async runsSummary(
-    range: QueryDateRange,
-    account?: string | null,
-  ): Promise<RunsSummary> {
-    const view = this.forAccount(account);
-    if (view !== this) return view.runsSummary(range);
+  async runsSummary(scope: Scope, range: QueryDateRange): Promise<RunsSummary> {
+    const view = this.forAccount(scope.account);
+    if (view !== this) return view.runsSummary(OWN_SCOPE, range);
     const runsSummary = this.admin.runsSummary?.bind(this.admin);
     if (!runsSummary) {
       throw new AdminMetricsClientError(501, "run summary not available");
@@ -1442,12 +1433,11 @@ export class TaskStoreProvider implements MetricsProvider {
    * unpaged read. The grouping lives in plan-grouping.ts.
    */
   async backToThePlan(
+    scope: Scope,
     range: QueryDateRange,
-    account?: string | null,
-    repos?: readonly string[],
   ): Promise<BackToThePlan> {
-    const view = this.forView(account, repos);
-    if (view !== this) return view.backToThePlan(range);
+    const view = this.forView(scope.account, scope.repos);
+    if (view !== this) return view.backToThePlan(OWN_SCOPE, range);
     const win = resolveQueryRange(range, this.clock);
     const [tasks, prs, documents] = await Promise.all([
       this.cache.get(
@@ -1511,11 +1501,11 @@ export class TaskStoreProvider implements MetricsProvider {
   }
 
   async systemCrons(
+    scope: Scope,
     range: QueryDateRange,
-    account?: string | null,
   ): Promise<SystemCronMetrics> {
-    const view = this.forAccount(account);
-    if (view !== this) return view.systemCrons(range);
+    const view = this.forAccount(scope.account);
+    if (view !== this) return view.systemCrons(OWN_SCOPE, range);
     return this.systemCronsFor(resolveQueryRange(range, this.clock));
   }
 

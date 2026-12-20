@@ -15,8 +15,8 @@
 
 import {
   type PrRecord,
-  type TaskRecord,
   prOpenedAt,
+  type TaskRecord,
 } from "./task-store-client.ts";
 
 /** A PR open for this long (inclusive) is stuck; younger is in flight. */

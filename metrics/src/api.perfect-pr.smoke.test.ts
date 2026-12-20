@@ -58,7 +58,7 @@ describe("GET /metrics/quality/perfect-pr", () => {
     const seen: QueryDateRange[] = [];
     const app = makeApp({
       ...base,
-      perfectPr: async (range) => {
+      perfectPr: async (_s, range) => {
         seen.push(range);
         return RESULT;
       },

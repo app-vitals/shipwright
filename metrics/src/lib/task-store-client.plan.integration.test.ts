@@ -11,6 +11,7 @@ import {
   STANDIN_PR_COUNT,
   startTaskStoreStandIn,
 } from "../fixtures/task-store-standin.ts";
+import { OWN_SCOPE } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "../providers/task-store-provider.ts";
 import { RecordedAdminMetricsClient } from "../providers/task-store-recorded.ts";
 import {
@@ -85,7 +86,7 @@ describe("TaskStoreProvider.backToThePlan() over the stand-in", () => {
   const provider = new TaskStoreProvider(client, admin, FixedClock(ANCHOR));
 
   test("groups tasks and lists the plans with ten or more tasks", async () => {
-    const res = await provider.backToThePlan("30d");
+    const res = await provider.backToThePlan(OWN_SCOPE, "30d");
     const total = res.byComplexity.reduce((n, g) => n + g.tasks, 0);
     expect(total).toBe(res.byModel.reduce((n, g) => n + g.tasks, 0));
     expect(total).toBeGreaterThan(0);

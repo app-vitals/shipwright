@@ -23,6 +23,7 @@ import {
 } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
 import type { MetricTable } from "../metrics-provider.ts";
+import { accountOnly, OWN_SCOPE } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 
 const ANCHOR = "2026-06-10T12:00:00.000Z";
@@ -80,7 +81,12 @@ describe("single account", () => {
   test("every task and PR page request carries accountId", async () => {
     const { provider } = build();
     standIn.resetRequestCounts();
-    await provider.query({ kind: "summary", range: "30d", account: "acc-a" });
+    await provider.query({
+      ...OWN_SCOPE,
+      kind: "summary",
+      range: "30d",
+      account: "acc-a",
+    });
     const queries = standIn.requestQueries();
     expect(queries.length).toBeGreaterThanOrEqual(2);
     for (const q of queries) {
@@ -91,10 +97,20 @@ describe("single account", () => {
   test("only that account's rows are counted", async () => {
     const { provider } = build();
     const a = row(
-      await provider.query({ kind: "summary", range: "30d", account: "acc-a" }),
+      await provider.query({
+        ...OWN_SCOPE,
+        kind: "summary",
+        range: "30d",
+        account: "acc-a",
+      }),
     );
     const all = row(
-      await provider.query({ kind: "summary", range: "30d", account: null }),
+      await provider.query({
+        ...OWN_SCOPE,
+        kind: "summary",
+        range: "30d",
+        account: null,
+      }),
     );
     expect(Number(a.tasks_completed)).toBeGreaterThan(0);
     expect(Number(a.tasks_completed)).toBeLessThan(Number(all.tasks_completed));
@@ -103,6 +119,7 @@ describe("single account", () => {
   test("platform cron-run stats read passes accountId", async () => {
     const { provider, admin } = build();
     await provider.query({
+      ...OWN_SCOPE,
       kind: "prOutcomes",
       range: "7d",
       account: "acc-b",
@@ -116,7 +133,7 @@ describe("single account", () => {
 
   test("the constructor account scopes queries that name none", async () => {
     const { provider, admin } = build("acc-a");
-    await provider.query({ kind: "prOutcomes", range: "7d" });
+    await provider.query({ ...OWN_SCOPE, kind: "prOutcomes", range: "7d" });
     for (const c of admin.calls) {
       expect((c.params as { accountId?: string }).accountId).toBe("acc-a");
     }
@@ -127,8 +144,14 @@ describe("all accounts", () => {
   test("no request carries accountId, on task-store or platform reads", async () => {
     const { provider, admin } = build();
     standIn.resetRequestCounts();
-    await provider.query({ kind: "summary", range: "30d", account: null });
     await provider.query({
+      ...OWN_SCOPE,
+      kind: "summary",
+      range: "30d",
+      account: null,
+    });
+    await provider.query({
+      ...OWN_SCOPE,
       kind: "prOutcomes",
       range: "30d",
       account: null,
@@ -146,7 +169,9 @@ describe("all accounts", () => {
   test("counts are the sum of the accounts and ratios are recomputed from the sums", async () => {
     const { provider } = build();
     const q = (account: string | null) =>
-      provider.query({ kind: "summary", range: "30d", account }).then(row);
+      provider
+        .query({ ...OWN_SCOPE, kind: "summary", range: "30d", account })
+        .then(row);
     const [a, b, all] = await Promise.all([q("acc-a"), q("acc-b"), q(null)]);
     for (const k of [
       "tasks_completed",
@@ -172,6 +197,7 @@ describe("all accounts", () => {
     const { provider } = build();
     const merged = (account: string | null) =>
       provider.query({
+        ...OWN_SCOPE,
         kind: "mergedPrsByRepo",
         range: "30d",
         groupBy: "week",
@@ -229,18 +255,28 @@ describe("other reads carry the scope on the wire", () => {
 
   test("coverage, readiness and system crons send accountId for one account", async () => {
     const { provider, urls } = recordingFetch();
-    await provider.query({ kind: "coverage", range: "7d", account: "acc-a" });
-    await provider.readiness("acc-a");
-    await provider.systemCrons("7d", "acc-a");
+    await provider.query({
+      ...OWN_SCOPE,
+      kind: "coverage",
+      range: "7d",
+      account: "acc-a",
+    });
+    await provider.readiness(accountOnly("acc-a"));
+    await provider.systemCrons(accountOnly("acc-a"), "7d");
     expect(urls.length).toBeGreaterThanOrEqual(3);
     expect(accountIds(urls).every((a) => a === "acc-a")).toBe(true);
   });
 
   test("and none for all accounts", async () => {
     const { provider, urls } = recordingFetch();
-    await provider.query({ kind: "coverage", range: "7d", account: null });
-    await provider.readiness(null);
-    await provider.systemCrons("7d", null);
+    await provider.query({
+      ...OWN_SCOPE,
+      kind: "coverage",
+      range: "7d",
+      account: null,
+    });
+    await provider.readiness(accountOnly(null));
+    await provider.systemCrons(accountOnly(null), "7d");
     expect(urls.length).toBeGreaterThanOrEqual(3);
     expect(accountIds(urls).every((a) => a === null)).toBe(true);
   });

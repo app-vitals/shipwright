@@ -19,6 +19,7 @@ import {
   TaskStoreClientError,
 } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
+import { accountOnly, OWN_SCOPE } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
   CallCountingTaskStoreClient,
@@ -153,7 +154,7 @@ describe("backToThePlan() grouping by planned complexity and model", () => {
 
   test("two tasks sharing a PR each take its verdict; no-PR and blank tasks are in no rate", async () => {
     const { provider } = makeProvider(tasks, prs, []);
-    const res = await provider.backToThePlan("7d");
+    const res = await provider.backToThePlan(OWN_SCOPE, "7d");
 
     const c2 = res.byComplexity.find((g) => g.key === "2");
     expect(c2).toEqual({
@@ -177,7 +178,7 @@ describe("backToThePlan() grouping by planned complexity and model", () => {
 
   test("reads tasks with its own field list and documents unpaged", async () => {
     const { provider, client } = makeProvider(tasks, prs, []);
-    const res = await provider.backToThePlan("7d");
+    const res = await provider.backToThePlan(OWN_SCOPE, "7d");
     expect(client.count("listPlanTasks")).toBe(1);
     expect(client.count("listVerdictPrs")).toBe(1);
     expect(client.count("listPlanDocuments")).toBe(1);
@@ -205,7 +206,7 @@ describe("backToThePlan() grouping by starting point", () => {
 
   test("derives prd, plan-session, cron, skill, task and unknown; first task of a PR wins", async () => {
     const { provider } = makeProvider(tasks, prs, []);
-    const res = await provider.backToThePlan("7d");
+    const res = await provider.backToThePlan(OWN_SCOPE, "7d");
     const by = Object.fromEntries(res.byEntryPoint.map((g) => [g.key, g]));
     // P1 and P1b both sit on PR 1, whose first task is a plan with a spec
     expect(by.prd?.tasks).toBe(2);
@@ -233,7 +234,7 @@ describe("backToThePlan() grouping by starting point", () => {
       [],
       [],
     );
-    const res = await provider.backToThePlan("7d");
+    const res = await provider.backToThePlan(OWN_SCOPE, "7d");
     expect(res.byEntryPoint.map((g) => g.key)).toEqual(["task"]);
   });
 });
@@ -245,7 +246,7 @@ describe("backToThePlan() plans", () => {
       [],
       [doc("p9"), doc("p10")],
     );
-    const res = await provider.backToThePlan("7d");
+    const res = await provider.backToThePlan(OWN_SCOPE, "7d");
     expect(res.plans.map((p) => p.planDocumentId)).toEqual(["p10"]);
     expect(res.plans[0].tasks).toBe(10);
   });
@@ -259,7 +260,7 @@ describe("backToThePlan() plans", () => {
       [],
       [doc("p")],
     );
-    expect((await provider.backToThePlan("7d")).plans).toEqual([]);
+    expect((await provider.backToThePlan(OWN_SCOPE, "7d")).plans).toEqual([]);
   });
 
   test("lists the stamp, and a plan document with no stamp as unstamped", async () => {
@@ -275,7 +276,7 @@ describe("backToThePlan() plans", () => {
         doc("un"),
       ],
     );
-    const { plans } = await provider.backToThePlan("7d");
+    const { plans } = await provider.backToThePlan(OWN_SCOPE, "7d");
     expect(plans.find((p) => p.planDocumentId === "st")).toMatchObject({
       session: "sess-st",
       pluginVersion: "1.4.0",
@@ -300,7 +301,7 @@ describe("backToThePlan() plans", () => {
       [pr(1, PERFECT), pr(2, MISSED)],
       [doc("pl")],
     );
-    const { plans } = await provider.backToThePlan("7d");
+    const { plans } = await provider.backToThePlan(OWN_SCOPE, "7d");
     expect(plans).toHaveLength(1);
     expect(plans[0].tasks).toBe(11);
     expect(plans[0].perfect).toEqual({ pass: 4, known: 10 });
@@ -318,9 +319,9 @@ describe("backToThePlan() account scope", () => {
       doc("pb", { accountId: "acc-b" } as Partial<PlanDocumentRecord>),
     ];
     const { provider } = makeProvider(tasks, [], docs);
-    const all = await provider.backToThePlan("7d");
+    const all = await provider.backToThePlan(OWN_SCOPE, "7d");
     expect(all.plans).toHaveLength(2);
-    const one = await provider.backToThePlan("7d", "acc-a");
+    const one = await provider.backToThePlan(accountOnly("acc-a"), "7d");
     expect(one.plans.map((p) => p.planDocumentId)).toEqual(["pa"]);
     expect(one.meta.accountId).toBe("acc-a");
   });
@@ -341,7 +342,7 @@ describe("backToThePlan() edited-after-planning share", () => {
         other: { editedAfterPlanning: 0 },
       },
     );
-    const { plans } = await provider.backToThePlan("7d");
+    const { plans } = await provider.backToThePlan(OWN_SCOPE, "7d");
     expect(
       plans.find((p) => p.planDocumentId === "ok")?.editedAfterPlanning,
     ).toEqual({ edited: 3, tasks: 10 });
@@ -373,7 +374,7 @@ describe("backToThePlan() edited-after-planning share", () => {
       ok: { editedAfterPlanning: 4 },
       bad: new TaskStoreClientError(500, "store down"),
     });
-    const res = await provider.backToThePlan("7d");
+    const res = await provider.backToThePlan(OWN_SCOPE, "7d");
     expect(res.plans).toHaveLength(2);
     expect(
       res.plans.find((p) => p.planDocumentId === "ok")?.editedAfterPlanning,
@@ -387,7 +388,7 @@ describe("backToThePlan() edited-after-planning share", () => {
 
   test("a missing summary (404) leaves every plan's share not available", async () => {
     const { provider } = makeProvider(two(), [], docs());
-    const { plans } = await provider.backToThePlan("7d");
+    const { plans } = await provider.backToThePlan(OWN_SCOPE, "7d");
     expect(plans.map((p) => p.editedAfterPlanning)).toEqual([null, null]);
   });
 });

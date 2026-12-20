@@ -16,6 +16,7 @@ import type { AuthEnv } from "./lib/api-auth.ts";
 import { type CsvCell, csvStream } from "./lib/csv.ts";
 import type { createExportSessionGuard } from "./lib/export-guard.ts";
 import {
+  accountOnly,
   DASHBOARD_TZ,
   EXPORT_COLUMNS,
   EXPORT_GROUPS,
@@ -105,13 +106,13 @@ export function registerExportRoutes(
       const columns = single ? [...groupColumns] : ["account", ...groupColumns];
       async function* rows(): AsyncGenerator<CsvCell[]> {
         if (single) {
-          yield* exportRows(group, range, accountSel);
+          yield* exportRows(accountOnly(accountSel), group, range);
         } else if (accountIds.length === 0) {
-          for await (const r of exportRows(group, range, null))
+          for await (const r of exportRows(accountOnly(null), group, range))
             yield ["", ...r];
         } else {
           for (const id of accountIds) {
-            for await (const r of exportRows(group, range, id))
+            for await (const r of exportRows(accountOnly(id), group, range))
               yield [id, ...r];
           }
         }

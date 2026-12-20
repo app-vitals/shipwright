@@ -318,7 +318,7 @@ describe("GET /metrics/quality/perfect-pr compare and groupBy", () => {
     const groups: unknown[] = [];
     const app = makeApp({
       query: async () => ({ columns: [], results: [], types: [] }) as never,
-      perfectPr: async (range, _a, _r, groupBy) => {
+      perfectPr: async (_s, range, groupBy) => {
         ranges.push(range);
         groups.push(groupBy);
         return ranges.length === 1
@@ -372,8 +372,8 @@ describe("GET /metrics/quality/perfect-pr compare and groupBy", () => {
     const calls: { account: unknown; repos: unknown }[] = [];
     const app = makeApp({
       query: async () => ({ columns: [], results: [], types: [] }) as never,
-      perfectPr: async (_range, account, repos) => {
-        calls.push({ account, repos });
+      perfectPr: async (scope) => {
+        calls.push({ account: scope.account, repos: scope.repos });
         return result(1, 1);
       },
     });
@@ -391,7 +391,7 @@ describe("GET /metrics/quality/perfect-pr compare and groupBy", () => {
     const groups: unknown[] = [];
     const app = makeApp({
       query: async () => ({ columns: [], results: [], types: [] }) as never,
-      perfectPr: async (_r, _a, _p, groupBy) => {
+      perfectPr: async (_s, _r, groupBy) => {
         groups.push(groupBy);
         return result(0, 0);
       },

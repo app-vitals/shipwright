@@ -389,9 +389,7 @@ describe("HttpAdminMetricsClient adherence trend / compare / skipped / item runs
     expect(url.searchParams.get("baselineFrom")).toBe(
       "2026-06-01T07:00:00.000Z",
     );
-    expect(url.searchParams.get("baselineTo")).toBe(
-      "2026-06-08T06:59:59.999Z",
-    );
+    expect(url.searchParams.get("baselineTo")).toBe("2026-06-08T06:59:59.999Z");
     expect(url.searchParams.get("minRuns")).toBe("5");
     expect(url.searchParams.get("accountId")).toBe("acct-1");
   });

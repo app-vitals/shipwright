@@ -15,6 +15,7 @@ import type {
 } from "./lib/task-store-client.ts";
 import { FixedClock, makeAccountsClientMock } from "./lib/test-helpers.ts";
 import type { MetricsProvider } from "./metrics-provider.ts";
+import { accountOnly, OWN_SCOPE } from "./metrics-provider.ts";
 import { TaskStoreProvider } from "./providers/task-store-provider.ts";
 import {
   CallCountingTaskStoreClient,
@@ -243,7 +244,7 @@ describe("GET /metrics/quality/sibling-usefulness", () => {
       }),
       FixedClock("2026-06-20T12:00:00.000Z"),
     );
-    const b = await provider.siblingUsefulness("7d", "acc-b");
+    const b = await provider.siblingUsefulness(accountOnly("acc-b"), "7d");
     expect(b.repos.map((r) => r.repo)).toEqual(["o/z"]);
     expect(b.total.advisoryFindings).toBe(1);
     const sent = store.calls.find((c) => c.method === "listSiblingUsage");
@@ -265,9 +266,9 @@ describe("GET /metrics/quality/sibling-usefulness", () => {
       }),
       FixedClock("2026-06-20T12:00:00.000Z"),
     );
-    const all = await provider.siblingUsefulness("7d");
+    const all = await provider.siblingUsefulness(OWN_SCOPE, "7d");
     expect(all.repos.map((r) => r.repo)).toEqual(["o/a", "o/b", "o/z"]);
-    const b = await provider.siblingUsefulness("7d", "acc-b");
+    const b = await provider.siblingUsefulness(accountOnly("acc-b"), "7d");
     expect(b.repos.map((r) => r.repo)).toEqual(["o/z"]);
     expect(b.total.advisoryFindings).toBe(1);
     expect(store.count("listSiblingUsage")).toBe(2);
