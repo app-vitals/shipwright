@@ -1,0 +1,104 @@
+---
+name: leak-scan
+description: Scan this agent's Claude Code transcripts for the exact values of its own secret env vars and file one HITL rotation task per leaked variable. Per-agent patrol; no repo files, no code changes, never prints a secret value.
+---
+
+# Leak Scan
+
+Agents run Claude Code with every configured env var in scope, so a secret can end up in a
+session transcript. This patrol runs **on the agent itself** (the real values and
+`~/.claude/projects` live there), finds transcript lines containing the exact value of one of the
+agent's secret env vars (raw, base64 or URL-encoded), and files **one HITL task per leaked env
+var** so a human rotates the key. It is a per-agent patrol, not a per-repo scan, and makes no code
+changes.
+
+The logic lives in `scripts/leak-scan/patrol.ts` (scanner core: `scripts/leak-scan/scanner.ts`).
+The ledger is task metadata: each task carries `metadata.leakPatrol = { agentId, envVar,
+firstSeen, sessions[] }`. There are no PatrolFinding rows.
+
+---
+
+## Setup: Parse Arguments
+
+- `--cron ID` — the cron's id or name (falls back to `leak-patrol`, the name of the coding-specialty agent cron); used as `CRON_ID`.
+- `--dry-run` — scan and print what would be filed; file nothing.
+
+There is no repo parameter: the scan is per-agent, and its tasks are repo-less and assigned to the agent.
+
+## Step 0: Preconditions
+
+Confirm these are set (check presence only, e.g. `[ -n "$VAR" ] && echo yes`): `SHIPWRIGHT_API_URL`,
+`SHIPWRIGHT_AGENT_ID`, `SHIPWRIGHT_AGENT_API_KEY`, `SHIPWRIGHT_TASK_STORE_URL`,
+`SHIPWRIGHT_TASK_STORE_TOKEN`. If any is missing, print which one (by name) and stop.
+
+**Never echo, print, log or write any env var value, and never `env`/`printenv`/`set` the
+environment.** Reference variables by name only.
+
+## Step 1: Scan and File
+
+`SINCE` is derived by the script (also in `--dry-run`): it resolves `CRON_ID` to a cron, matching
+its id or name, with `GET $SHIPWRIGHT_API_URL/agents/$SHIPWRIGHT_AGENT_ID/crons` (bearer
+`$SHIPWRIGHT_AGENT_API_KEY`), reads `GET /agents/{id}/crons/{cronId}/runs`, and takes the
+`startedAt` of the last run with `outcome: "completed"` that was not skipped. A failed or skipped
+run does not advance it, and the first run has no `SINCE`, so it scans every transcript. If no
+cron matches `CRON_ID` the script logs a warning and also scans every transcript. The
+agent cron run log is the record of each run; nothing else is recorded. `--since ISO` overrides.
+
+```bash
+bun "{% plugin_root %}/scripts/leak-scan/patrol.ts" --cron "$CRON_ID" ${DRY_RUN:+--dry-run}
+```
+
+The script:
+
+1. Calls `GET $SHIPWRIGHT_API_URL/agents/$SHIPWRIGHT_AGENT_ID/envs` (bearer
+   `$SHIPWRIGHT_AGENT_API_KEY`) and reads `secretKeys`. The response is masked; values come from
+   `process.env`, and short or low-entropy values are skipped. Credentials served by the
+   credential broker (`GH_TOKEN`, `SHIPWRIGHT_AGENT_API_KEY`, `SHIPWRIGHT_TASK_STORE_TOKEN`,
+   `SHIPWRIGHT_CHAT_SERVICE_TOKEN`) hold a placeholder in the session env, so the scan cannot
+   match their real values and they are not reported as leaked.
+2. Scans transcripts for lines newer than `SINCE` (`scanTranscripts`; the cron run-log lookup above).
+3. Runs the gitleaks sweep (`scripts/leak-scan/gitleaks.ts`) when `gitleaks` is on PATH: `gitleaks dir --redact` over the transcripts, filtered per line to the since window (by the line's `timestamp`), mapped to rule/file/line/session id only. If absent it logs `gitleaks not found on PATH; skipping the gitleaks sweep` and continues; if gitleaks fails it logs `gitleaks sweep failed; env-var scan continues` and files env-var tasks as usual. One HITL task per rule (`metadata.leakPatrol.rule`), deduped on rule plus location: a finding is skipped only when an active task for its rule already lists that file:line in `metadata.leakPatrol.locations`; new locations of an already-active rule file a new task carrying only those locations.
+4. Groups findings per env var (earliest `firstSeen`, unique `sessions`).
+5. Dedups against active leak tasks (see below).
+6. Files the survivors with `POST /tasks/bulk`, and refuses to post if a payload contains any
+   secret value.
+
+### Dedup
+
+Active tasks are read with `GET /tasks?status={pending|in_progress|blocked}&assignee=$SHIPWRIGHT_AGENT_ID&source=leak-scan&limit=1000`,
+following `nextCursor`. An env var is **skipped** when an active task has the same
+`metadata.leakPatrol.agentId` and `envVar` (`Skipping {ENV_VAR} — leak task already active`). A
+var whose task is `closed`, `done` or `cancelled` files a **new** task on a new leak: one task is
+one leak-and-rotate cycle.
+
+### Task shape
+
+`id` `leak-{agent}-{env-var}-{timestamp}`, `source: "leak-scan"`, `originKind: "cron"`,
+`originRef: CRON_ID`, `repo: null`, `assignee: $SHIPWRIGHT_AGENT_ID` (agent tokens only see repo-less tasks assigned to them), `kind: dev`, `status: pending`,
+**`hitl: true`**, and `metadata.leakPatrol`. The description names the env var and sessions (never
+the value) and has a **Human steps** section pointing at `rotate-leaked-key <task-id>`, which
+reads the agent and env var from the task, prompts for the new value without echo, updates only
+that key and releases the task. Humans run it through `{% cmd shipwright:hitl %}`.
+
+## Step 2: Print Summary
+
+Cap the final response at 3-5 lines:
+
+```
+LEAK SCAN COMPLETE — agent {id}: {N} leaked var(s), {F} filed, {S} skipped (already active)
+{If filed: "HITL tasks: {ids}. Rotate with: rotate-leaked-key <task-id>"}  {If zero: "No leaks found."}
+{If --dry-run: "Dry run — nothing filed."}
+```
+
+---
+
+## Constraints (Do Not Violate)
+
+- **Never print, log, persist or post a secret value** — not in task text, summaries, errors or
+  temp files. Findings contain only env var names, session ids, files, lines and timestamps.
+- **One HITL task per leaked var**, `hitl: true`; never auto-rotate here.
+- **Skip vars with an active leak task.**
+- **Use the Shipwright API** (`SHIPWRIGHT_API_URL` + agent key) for `secretKeys`, not any other
+  admin surface.
+- **No code changes, no repo writes, no git operations** at all.
+- **`--dry-run` files nothing.**
