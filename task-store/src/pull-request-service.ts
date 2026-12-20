@@ -36,7 +36,11 @@ import {
   type TransitionCallback,
 } from "./block-episode-recorder.ts";
 import { isUnbundledBranch, type UnbundledLookup } from "./branches-config.ts";
-import { type CiResultInput, normalizeCiResult } from "./ci-results.ts";
+import {
+  type CiResultInput,
+  ciResultsInputError,
+  normalizeCiResult,
+} from "./ci-results.ts";
 import {
   baseRedAfterMerge,
   isFailure,
@@ -65,6 +69,10 @@ import {
   gatePrBlockChange,
 } from "./gate.ts";
 import {
+  HUMAN_FRICTION_FIELDS,
+  humanFrictionInputError,
+} from "./human-friction.ts";
+import {
   type CiCheckResult,
   type PrFinding,
   type PrFindingDisposition,
@@ -72,7 +80,7 @@ import {
   Prisma,
   type PrismaClient,
   type PrOrigin,
-  type PrPhase,
+  PrPhase,
   type PrState,
   type PullRequest,
   type PullRequestEvent,
@@ -99,6 +107,7 @@ import {
   PRIORITIES,
   type Priority,
 } from "./priority.ts";
+import { moveReasonCode } from "./routes/reason-code-field.ts";
 import { isOrgRepo } from "./validate.ts";
 
 /**
@@ -566,6 +575,112 @@ export type PullRequestUpdate = Partial<PullRequest> & {
   ciResults?: CiResultInput[];
   ciFinalize?: boolean;
 };
+
+// Valid pipeline phases, derived from the Prisma PrPhase enum so a dropped
+// value (e.g. `deploy`, MPD-3.5) is rejected with a 400 rather than reaching
+// Prisma and surfacing as a raw 500.
+const PR_PHASE_VALUES = new Set<string>(Object.values(PrPhase));
+
+/**
+ * Only these fields are writable via PATCH /prs/:id. All other fields are
+ * managed by dedicated lifecycle endpoints (claim, complete, patch, release)
+ * that enforce valid state transitions atomically.
+ */
+export const PR_PATCH_ALLOWED_FIELDS: Array<keyof PullRequest> = [
+  "staged",
+  "commitSha",
+  "reviewedCommitSha",
+  "agentId",
+  "state",
+  "mergedAt",
+  "reviewState",
+  // reviewedAt is normally set by POST /:id/complete, but review.md's
+  // terminal-skip write-back paths need to advance it directly via PATCH too —
+  // it's the watermark hasFreshNonAgentComment (agent/src/coding/check-review.ts)
+  // uses to decide whether PR activity is "fresh" (RWA-1.2).
+  "reviewedAt",
+  "phase",
+  "readyForReviewAt",
+  "readyForPatchAt",
+  "readyForMergeAt",
+  "blocked",
+  "blockedReason",
+  "blockedReasonCode",
+  "blockedHeadSha",
+  // Quality recording 1.1: commit totals at open and at merge/close.
+  "commitsAtOpen",
+  "commitsAtMerge",
+  // Quality recording 6.3: human-friction counts and their recorded-at time.
+  ...HUMAN_FRICTION_FIELDS,
+];
+
+/**
+ * Validate and normalize a raw PATCH /prs/:id body into the update the service
+ * applies: allowlist filtering (unknown fields dropped), reasonCode moved to
+ * blockedReasonCode, shape checks, null-count dropping and ciResults parsing.
+ * Throws BadRequestError(400). Mutates `body` (reasonCode move) like the
+ * handler it replaced.
+ */
+export function parsePrPatchInput(
+  body: Record<string, unknown>,
+): PullRequestUpdate {
+  // Pipeline-friction 1.3: optional explicit block reason code; stored on the
+  // record as blockedReasonCode. Absent changes nothing (older plugins).
+  moveReasonCode(body);
+
+  const filtered: Partial<PullRequest> = {};
+  for (const key of PR_PATCH_ALLOWED_FIELDS) {
+    if (key in body) {
+      (filtered as Record<string, unknown>)[key] = body[key];
+    }
+  }
+  if (
+    "blockedHeadSha" in filtered &&
+    filtered.blockedHeadSha !== null &&
+    typeof filtered.blockedHeadSha !== "string"
+  ) {
+    throw new BadRequestError("blockedHeadSha must be a string or null");
+  }
+  // A count is written only when actually supplied: null is "not supplied"
+  // (dropped, never stored), anything else must be a non-negative integer.
+  for (const key of ["commitsAtOpen", "commitsAtMerge"] as const) {
+    if (!(key in filtered)) continue;
+    const value = filtered[key] as unknown;
+    if (value === null || value === undefined) {
+      delete filtered[key];
+    } else if (!Number.isInteger(value) || (value as number) < 0) {
+      throw new BadRequestError(`${key} must be a non-negative integer`);
+    }
+  }
+  // Human friction: all four together or none (null is "not supplied").
+  const frictionError = humanFrictionInputError(body);
+  if (frictionError) throw new BadRequestError(frictionError);
+  for (const key of HUMAN_FRICTION_FIELDS) {
+    if (key in filtered && filtered[key] == null) delete filtered[key];
+  }
+  let ciUpdate: Pick<PullRequestUpdate, "ciResults" | "ciFinalize"> = {};
+  if (body.ciResults !== undefined) {
+    const error = ciResultsInputError(body.ciResults);
+    if (error) throw new BadRequestError(error);
+    ciUpdate = {
+      ciResults: body.ciResults as CiResultInput[],
+      ciFinalize: body.ciFinalize === true,
+    };
+  }
+  if (
+    "phase" in filtered &&
+    filtered.phase !== null &&
+    !(typeof filtered.phase === "string" && PR_PHASE_VALUES.has(filtered.phase))
+  ) {
+    throw new BadRequestError(
+      `invalid phase: '${String(filtered.phase)}' (expected one of ${[...PR_PHASE_VALUES].join(", ")} or null)`,
+    );
+  }
+  if (Object.keys(filtered).length === 0 && !ciUpdate.ciResults) {
+    throw new BadRequestError("no updatable fields provided");
+  }
+  return { ...filtered, ...ciUpdate };
+}
 
 /** The subset of PullRequestService the routes depend on. */
 export interface PullRequestServiceLike {

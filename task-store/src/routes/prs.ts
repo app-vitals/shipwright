@@ -57,19 +57,13 @@ import {
   resolveWriteAccountId,
 } from "../account-scope.ts";
 import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
-import { type CiResultInput, ciResultsInputError } from "../ci-results.ts";
 import { withCommitsAfterOpen } from "../commits-after-open.ts";
 import { BadRequestError, NotFoundError } from "../errors.ts";
 import { gateInputError } from "../gate.ts";
-import {
-  HUMAN_FRICTION_FIELDS,
-  humanFrictionInputError,
-} from "../human-friction.ts";
 import type {
   PrFindingDisposition,
   PrFindingSource,
   PrState,
-  PullRequest,
 } from "../index.ts";
 import { Prisma, PrOrigin, PrPhase } from "../index.ts";
 import {
@@ -114,13 +108,12 @@ import {
   type GetPullRequestOptions,
   MAX_CENSUS_ENTRIES,
   type PullRequestServiceLike,
-  type PullRequestUpdate,
   type PullRequestWithLinkedDefects,
+  parsePrPatchInput,
 } from "../pull-request-service.ts";
 import { reviewPassInputError } from "../review-pass.ts";
 import type { ReviewPassServiceLike } from "../review-pass-service.ts";
 import { isOrgRepo } from "../validate.ts";
-import { moveReasonCode } from "./reason-code-field.ts";
 
 // Derived from the runtime PrOrigin enum rather than hand-listed, so this
 // stays in sync with the Prisma schema without a second literal to update.
@@ -1136,114 +1129,15 @@ export function createPrsRoutes(
   });
 
   // ─── Update ────────────────────────────────────────────────────────────────
-  // Only these fields are writable via PATCH. All other fields are managed by
-  // dedicated lifecycle endpoints (claim, complete, patch, release) that enforce
-  // valid state transitions atomically.
-  //
-  // Extensions for merge.md upsert flow:
-  //   state, mergedAt, reviewState — set when marking a PR as merged
-  //
-  // Pipeline phase tracking:
-  //   phase, readyForReviewAt, readyForPatchAt, readyForMergeAt — set by the
-  //   review/patch/merge skills to record when a PR enters each phase
-  //
-  // PR-level block (blocks automation on a PR with no linked Task):
-  //   blocked, blockedReason, blockedHeadSha
-  const PATCH_ALLOWED_FIELDS: Array<keyof PullRequest> = [
-    "staged",
-    "commitSha",
-    "reviewedCommitSha",
-    "agentId",
-    "state",
-    "mergedAt",
-    "reviewState",
-    // reviewedAt is normally set by POST /:id/complete, but review.md's terminal-skip
-    // write-back paths (Step 5, Step 14.3, Live-Review Pre-Check) need to advance it
-    // directly via PATCH too — it's the watermark hasFreshNonAgentComment
-    // (agent/src/coding/check-review.ts) uses to decide whether PR activity is "fresh"; without
-    // this, a PR skipped via those paths keeps a frozen reviewedAt and gets re-selected
-    // for review on every subsequent tick (RWA-1.2).
-    "reviewedAt",
-    "phase",
-    "readyForReviewAt",
-    "readyForPatchAt",
-    "readyForMergeAt",
-    "blocked",
-    "blockedReason",
-    "blockedReasonCode",
-    "blockedHeadSha",
-    // Quality recording 1.1: commit totals at open and at merge/close.
-    "commitsAtOpen",
-    "commitsAtMerge",
-    // Quality recording 6.3: human-friction counts and their recorded-at time.
-    ...HUMAN_FRICTION_FIELDS,
-  ];
-
+  // Field allowlist and validation live in the service layer (parsePrPatchInput).
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(updateRoute, async (c): Promise<any> => {
     const body = await readJson(c);
     await loadScopedPr(c);
-    // Pipeline-friction 1.3: optional explicit block reason code; stored on the
-    // record as blockedReasonCode. Absent changes nothing (older plugins).
-    moveReasonCode(body);
-
-    // Apply field allowlist — silently drop any fields not in the list
-    const filtered: Partial<PullRequest> = {};
-    for (const key of PATCH_ALLOWED_FIELDS) {
-      if (key in body) {
-        (filtered as Record<string, unknown>)[key] = body[key];
-      }
-    }
-    if (
-      "blockedHeadSha" in filtered &&
-      filtered.blockedHeadSha !== null &&
-      typeof filtered.blockedHeadSha !== "string"
-    ) {
-      throw new BadRequestError("blockedHeadSha must be a string or null");
-    }
-    // A count is written only when actually supplied: null is "not supplied"
-    // (dropped, never stored), anything else must be a non-negative integer.
-    for (const key of ["commitsAtOpen", "commitsAtMerge"] as const) {
-      if (!(key in filtered)) continue;
-      const value = filtered[key] as unknown;
-      if (value === null || value === undefined) {
-        delete filtered[key];
-      } else if (!Number.isInteger(value) || (value as number) < 0) {
-        throw new BadRequestError(`${key} must be a non-negative integer`);
-      }
-    }
-    // Human friction: all four together or none (null is "not supplied").
-    const frictionError = humanFrictionInputError(body);
-    if (frictionError) throw new BadRequestError(frictionError);
-    for (const key of HUMAN_FRICTION_FIELDS) {
-      if (key in filtered && filtered[key] == null) delete filtered[key];
-    }
-    let ciUpdate: Pick<PullRequestUpdate, "ciResults" | "ciFinalize"> = {};
-    if (body.ciResults !== undefined) {
-      const error = ciResultsInputError(body.ciResults);
-      if (error) throw new BadRequestError(error);
-      ciUpdate = {
-        ciResults: body.ciResults as CiResultInput[],
-        ciFinalize: body.ciFinalize === true,
-      };
-    }
-    if (
-      "phase" in filtered &&
-      filtered.phase !== null &&
-      !isPrPhase(filtered.phase)
-    ) {
-      throw new BadRequestError(
-        `invalid phase: '${String(filtered.phase)}' (expected one of ${[...PR_PHASE_VALUES].join(", ")} or null)`,
-      );
-    }
-    if (Object.keys(filtered).length === 0 && !ciUpdate.ciResults) {
-      throw new BadRequestError("no updatable fields provided");
-    }
-
-    const updated = await prService.update(c.req.param("id"), {
-      ...filtered,
-      ...ciUpdate,
-    });
+    const updated = await prService.update(
+      c.req.param("id"),
+      parsePrPatchInput(body),
+    );
     return c.json(withCommitsAfterOpen(updated), 200);
   });
 
