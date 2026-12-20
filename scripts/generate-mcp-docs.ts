@@ -76,6 +76,38 @@ Read-only tools served by \`@shipwright/mcp-server\`, taken from the tool regist
 (\`mcp-server/src/tools/registry.ts\`). See [architecture.md](./architecture.md#mcp-server)
 for how the server is wired.
 
+## Questions you can ask
+
+Each question maps to the tools that answer it. Every tool is read-only.
+
+| # | Question | Tools |
+|---|----------|-------|
+| 1 | What is the status of my sessions (all, or only mine)? | \`sessions_list\`, \`whoami\` |
+| 2 | What is the status of the tasks in a session? Is it blocked, on what and why? | \`session_get\`, \`tasks_list\`, \`task_get\`, \`blocked_overview\` |
+| 3 | The same, for one account or one repo | \`sessions_list\`, \`tasks_list\`, \`blocked_overview\` (with the account or repo filter), \`accounts_list\` |
+| 4 | What is any recorded metric for a period? | \`metrics_catalog\`, \`metric_get\` |
+| 5 | Did dev-task, patch or review adherence go up or down in the last week? | \`adherence_trend\` |
+| 6 | If it went down, why (steps, repos, agents, versions, reasons)? | \`adherence_explain\`, \`adherence_skipped\`, \`adherence_run\` |
+| 7 | What is the Perfect PR rate, its trend, and which PRs missed and where? | \`perfect_pr\`, \`prs_list\`, \`pr_get\` |
+| 8 | Review findings by severity and category over time | \`review_findings\` |
+
+## Adding the connector
+
+1. Deploy the server with OAuth on: \`mcpServer.enabled=true\`, \`mcpServer.oauth.enabled=true\`,
+   \`mcpServer.publicUrl\` and the signing-key Secret (see
+   [deploy-kubernetes-networking.md](./deploy-kubernetes-networking.md#mcp-server-opt-in)).
+2. In Claude, add a custom connector and paste \`<publicUrl>/mcp\`. Sign in with an email on
+   \`SHIPWRIGHT_ADMIN_ALLOWED_EMAILS\`.
+3. Ask the questions above.
+
+The edge must pass these paths to the server without authentication of its own and without
+stripping the prefix (the server does its own bearer and OAuth checks):
+
+- \`/mcp\`
+- \`/mcp/oauth/*\`
+- \`/.well-known/oauth-authorization-server\`
+- \`/.well-known/oauth-protected-resource\` (and its \`/mcp\` suffixed form)
+
 `;
 
   if (sorted.length === 0) return `${header}_No tools available._\n`;
