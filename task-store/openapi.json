@@ -4796,7 +4796,7 @@
           "Block Episodes"
         ],
         "summary": "List block episodes, newest first",
-        "description": "Returns `{ episodes, total, limit, nextCursor }` ordered by start time descending; pass `nextCursor` back as `?cursor=` for the next page (`null` on the last; a malformed cursor is `400`). Filters: `repo`, `reasonCode`, `resolver`, `state` (`open` or `closed`), and a start-time window `from`/`to` (ISO timestamps). An open episode's `durationMs` is its elapsed time to now. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp, `state`, or `limit`.",
+        "description": "Returns `{ episodes, total, limit, nextCursor }` ordered by start time descending; pass `nextCursor` back as `?cursor=` for the next page (`null` on the last; a malformed cursor is `400`). Filters: `repo`, `reasonCode`, `resolver`, `subjectKind` (`task` or `pull_request`), `subjectId`, `state` (`open` or `closed`), and a start-time window `from`/`to` (ISO timestamps). An open episode's `durationMs` is its elapsed time to now. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp, `state`, `subjectKind`, or `limit`.",
         "parameters": [
           {
             "schema": {
@@ -4860,6 +4860,28 @@
             "required": false,
             "description": "human | automation | either | unknown",
             "name": "resolver",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "task",
+              "description": "`task` or `pull_request`; only that subject kind."
+            },
+            "required": false,
+            "description": "`task` or `pull_request`; only that subject kind.",
+            "name": "subjectKind",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "my-task-1.1",
+              "description": "Only episodes for this subject id."
+            },
+            "required": false,
+            "description": "Only episodes for this subject id.",
+            "name": "subjectId",
             "in": "query"
           },
           {

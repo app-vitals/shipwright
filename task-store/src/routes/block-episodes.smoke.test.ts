@@ -163,6 +163,28 @@ describe("GET /block-episodes", () => {
     }
   });
 
+  it("filters by subjectKind and subjectId, and 400s on a bad kind", async () => {
+    const app = makeApp([
+      ep({ id: "a", subjectId: "t-1" }),
+      ep({ id: "b", subjectId: "t-1", subjectKind: "pull_request" }),
+      ep({ id: "c", subjectId: "t-2" }),
+    ]);
+    const get = async (q: string) =>
+      (await (
+        await app.request(`/block-episodes?accountId=acct-1&${q}`, {
+          headers: admin,
+        })
+      ).json()) as { episodes: { id: string }[]; total: number };
+    const one = await get("subjectKind=task&subjectId=t-1");
+    expect(one.episodes.map((e) => e.id)).toEqual(["a"]);
+    expect((await get("subjectId=t-1")).total).toBe(2);
+    expect((await get("")).total).toBe(3);
+    const bad = await app.request("/block-episodes?subjectKind=nope", {
+      headers: admin,
+    });
+    expect(bad.status).toBe(400);
+  });
+
   it("pins agent tokens to their own account and repos", async () => {
     const app = makeApp(seeded(), async () => ({
       repos: ["org/a"],

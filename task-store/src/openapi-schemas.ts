@@ -4449,6 +4449,14 @@ export const BlockEpisodeListQuerySchema = z
       example: "human",
       description: "human | automation | either | unknown",
     }),
+    subjectKind: z.string().optional().openapi({
+      example: "task",
+      description: "`task` or `pull_request`; only that subject kind.",
+    }),
+    subjectId: z.string().optional().openapi({
+      example: "my-task-1.1",
+      description: "Only episodes for this subject id.",
+    }),
     state: z
       .string()
       .optional()

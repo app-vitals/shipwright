@@ -257,13 +257,14 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
     hitl?: boolean;
     startMin?: number;
     reasonCode?: string;
+    subjectKind?: "task" | "pull_request";
   }) {
     const accountId = o.accountId ?? DEFAULT_ACCOUNT_ID;
     const at = new Date(T0.getTime() + (o.startMin ?? 0) * MIN);
     const writer = new BlockEpisodeService(prisma);
     await writer.open({
       accountId,
-      subjectKind: "task",
+      subjectKind: o.subjectKind ?? "task",
       subjectId: o.subjectId,
       repo: o.repo ?? "org/r",
       reasonText: o.reasonText,
@@ -388,6 +389,30 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
     );
     expect(s.byReasonCode.map((g) => g.key)).toEqual(["gate"]);
     expect(s.byReasonCode[0]?.episodes).toBe(1);
+  });
+
+  it("list narrows to one subject by subjectKind and subjectId", async () => {
+    await seed({
+      subjectId: "g1",
+      reasonText: "gate: pr side",
+      mins: null,
+      subjectKind: "pull_request",
+    });
+    const rows = async (q: Parameters<BlockEpisodeService["list"]>[0]) =>
+      (await svc.list(q, scope)).episodes.map((e) => [
+        e.subjectKind,
+        e.subjectId,
+      ]);
+    expect(await rows({ subjectKind: "task", subjectId: "g1" })).toEqual([
+      ["task", "g1"],
+    ]);
+    expect(
+      await rows({ subjectKind: "pull_request", subjectId: "g1" }),
+    ).toEqual([["pull_request", "g1"]]);
+    expect((await rows({ subjectId: "g1" })).length).toBe(2);
+    expect(await rows({ subjectKind: "task", subjectId: "nope" })).toEqual([]);
+    // Unfiltered list is unchanged by the new params existing.
+    expect((await svc.list({}, scope)).total).toBe(11);
   });
 
   it("list returns only the caller's account and honours each filter", async () => {
