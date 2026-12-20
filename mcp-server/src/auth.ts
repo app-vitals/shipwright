@@ -22,7 +22,9 @@
  */
 
 import { timingSafeEqual } from "node:crypto";
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
+import { verifyAccessToken } from "./oauth/index.ts";
+import type { Identity } from "./tools/tool-module.ts";
 
 /**
  * Constant-time string comparison. Returns `false` immediately on a length
@@ -58,6 +60,81 @@ export function createBearerAuthMiddleware(token: string): MiddlewareHandler {
       });
     }
 
+    return next();
+  };
+}
+
+export interface McpAuthOptions {
+  /** Static service token; absent when only OAuth is configured. */
+  serviceToken?: string;
+  /** OAuth access-token verification; absent when OAuth is off. */
+  oauth?: {
+    signingKey: Buffer;
+    /** The public MCP URL, the required audience. */
+    audience: string;
+    /** Advertised in the 401 challenge so clients can discover the server. */
+    resourceMetadataUrl: string;
+  };
+  now?: () => number;
+}
+
+/** Read the identity the auth middleware attached to this request. */
+export const getIdentity = (c: Context): Identity | undefined =>
+  c.get("identity" as never) as Identity | undefined;
+
+/**
+ * Bearer check accepting the optional service token and OAuth access tokens.
+ * A request with no credentials gets 401 with
+ * `WWW-Authenticate: Bearer resource_metadata="..."` (when OAuth is on) so an
+ * MCP client can start discovery. The matched identity is stored on the
+ * context for the MCP transport to hand to tools.
+ */
+export function createMcpAuthMiddleware(
+  options: McpAuthOptions,
+): MiddlewareHandler {
+  const { serviceToken, oauth } = options;
+  const challenge = (error?: string) => {
+    const params = [
+      ...(oauth ? [`resource_metadata="${oauth.resourceMetadataUrl}"`] : []),
+      ...(error ? [`error="${error}"`] : []),
+    ];
+    return params.length > 0 ? `Bearer ${params.join(", ")}` : "Bearer";
+  };
+
+  return async (c, next) => {
+    const authHeader = c.req.header("Authorization");
+    if (authHeader === undefined || !authHeader.startsWith("Bearer ")) {
+      return c.json({ error: "Unauthorized" }, 401, {
+        "WWW-Authenticate": challenge(),
+      });
+    }
+
+    const raw = authHeader.slice(7).trim();
+    let identity: Identity | undefined;
+    if (serviceToken && constantTimeEqual(raw, serviceToken)) {
+      identity = { kind: "service" };
+    } else if (oauth) {
+      try {
+        const claims = verifyAccessToken(oauth.signingKey, raw, oauth.audience, {
+          now: options.now,
+        });
+        identity = {
+          kind: "user",
+          userId: claims.userId,
+          email: claims.email,
+          admin: claims.admin,
+        };
+      } catch {
+        // fall through to invalid_token
+      }
+    }
+
+    if (!identity) {
+      return c.json({ error: "Unauthorized" }, 401, {
+        "WWW-Authenticate": challenge("invalid_token"),
+      });
+    }
+    c.set("identity" as never, identity as never);
     return next();
   };
 }
