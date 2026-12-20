@@ -64,6 +64,8 @@ Postgres-backed task queue, PR tracking, coverage snapshots, repo cron runs, pat
 
 A Model Context Protocol (MCP) server (`@shipwright/mcp-server`). It serves a hand-written registry of read-only tools (`mcp-server/src/tools/registry.ts`) over a stateless HTTP transport. The registry currently exposes identity tools (`whoami` and `accounts_list`, in `mcp-server/src/tools/identity-tools.ts`), session tools (`sessions_list` and `session_get`, in `mcp-server/src/tools/sessions.ts`), the pull-request tools `prs_list` and `pr_get` (in `mcp-server/src/tools/prs-list.ts` and `mcp-server/src/tools/pr-get.ts`), task tools: `tasks_list` (paged task listing with filters) and `task_get` (one task with its events, block episodes, dependencies, blockers and linked PR), defined in `mcp-server/src/tools/tasks.ts`, the metrics tools `metrics_catalog` and `metric_get` (in `mcp-server/src/tools/metrics-catalog.ts` and `mcp-server/src/tools/metric-get.ts`), the `perfect_pr` tool (Perfect PR rate, in `mcp-server/src/tools/perfect-pr.ts`), and the skill-adherence tools `adherence_trend`, `adherence_explain`, `adherence_skipped` and `adherence_run` (in `mcp-server/src/tools/adherence-tools.ts`), which read the metrics `/metrics/quality/adherence/*` routes.
 
+The generated reference also opens with a "Questions you can ask" table mapping the eight maintainer questions (session and task status, blocked work, per-account or per-repo views, any metric, adherence trend and cause, Perfect PR, review findings) to tools, and the steps to add the server to Claude as a custom connector.
+
 For the current tool-by-tool reference (name, description, HTTP method, path, parameters, body) — kept in sync automatically as tools are added or removed — see the generated **[mcp-tools.md](./mcp-tools.md)**. Regenerate it with `bun run generate:mcp-docs` after any change to the tool registry.
 
 **Inbound auth (TSM-2.6):**
@@ -127,6 +129,6 @@ shipwright/
 - **[metrics.md](./metrics.md)** — metrics service API and dashboard.
 - **[self-serve.md](./platform/self-serve.md)** — accounts, the open-signup setting, quota and tenant isolation.
 - **[agent.md](./agent.md)** — Shipwright agent runtime + admin APIs and data model.
-- **[mcp-tools.md](./mcp-tools.md)** — generated MCP server tool reference (name, method, path, params, body).
+- **[mcp-tools.md](./mcp-tools.md)** — generated MCP server tool reference (questions you can ask, connector setup, per-tool inputs and row fields).
 - **[configuration.md](./configuration.md)** — all configuration options: plugin env vars, agent env vars, and policy fields.
 - `CLAUDE.md` — contributor conventions and the pre-public scrub rule.

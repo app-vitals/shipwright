@@ -138,8 +138,8 @@ The optional MCP server (`@shipwright/mcp-server`) serves a hand-written registr
 read-only tools over the [Model Context Protocol](https://modelcontextprotocol.io/) (a
 stateless HTTP transport), for remote MCP clients such as Claude Desktop custom
 connectors. The registry currently exposes identity tools (`whoami`, `accounts_list`),
-session tools (`sessions_list`, `session_get`) and pull-request tools (`prs_list`, `pr_get`);
-further read tools over tasks and metrics land in later tasks. By
+session, task, pull-request, metrics, adherence, Perfect PR and review-finding tools; see the
+generated [mcp-tools.md](./mcp-tools.md) for the full list and the questions each answers. By
 default it is **disabled** (`mcpServer.enabled=false`) — purely additive and safe to deploy
 without. To enable it:
 
@@ -170,6 +170,15 @@ reachable only from within the cluster. **Deliberately exposing it externally
 (e.g. via `networking.type=ingress` or `networking.type=gateway`) is a separate, human
 decision outside this chart.** The chart only renders the internal ClusterIP Service; any
 external path routing is operator-driven.
+
+To let Claude connect as a custom connector, set `mcpServer.oauth.enabled=true` and
+`mcpServer.publicUrl`, then opt in to exposure with `mcpServer.expose.enabled=true`. With
+`networking.type=gateway` the chart renders one HTTPRoute (no prefix stripping) for these
+four paths, and admits the gateway namespace in the server's NetworkPolicy. An edge you
+manage yourself must forward the same paths **unauthenticated** (the server does its own
+bearer and OAuth checks): `/mcp`, `/mcp/oauth/*`, `/.well-known/oauth-authorization-server`
+and `/.well-known/oauth-protected-resource`. `/health` need not be exposed. How to add the
+connector and the questions it answers: [mcp-tools.md](./mcp-tools.md).
 
 See [configuration-agent.md](./configuration-agent.md#metrics--admin--chat--task-store-services)
 for the full list of MCP server env vars and their defaults.
