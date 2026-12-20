@@ -17,6 +17,11 @@ import {
   FixedClock,
 } from "@app-vitals/agent-admin/services";
 import {
+  ALL_ACCOUNTS,
+  accountScope,
+  scopeFromAccountId,
+} from "./account-scope.ts";
+import {
   type AdherenceCommand,
   adherenceTrend,
   DevTaskAdherenceService,
@@ -189,7 +194,7 @@ describeOrSkip("adherenceTrend (integration)", () => {
     const t = await adherenceTrend(service, {
       from: FROM,
       to: TO,
-      accountId: acctA,
+      scope: scopeFromAccountId(acctA),
     });
     expect(t.commands.map((c) => c.command)).toEqual([
       "dev-task",
@@ -221,7 +226,7 @@ describeOrSkip("adherenceTrend (integration)", () => {
     const t = await adherenceTrend(service, {
       from: FROM,
       to: TO,
-      accountId: acctA,
+      scope: scopeFromAccountId(acctA),
       bucket: "day",
       command: "dev-task",
     });
@@ -236,8 +241,11 @@ describeOrSkip("adherenceTrend (integration)", () => {
 
   it("narrows by repo", async () => {
     const { service } = await seed();
-    const win = { from: FROM, to: TO, accountId: acctA };
-    const b = await adherenceTrend(service, { ...win, repo: REPO_B });
+    const win = { from: FROM, to: TO, scope: accountScope(acctA) };
+    const b = await adherenceTrend(service, {
+      ...win,
+      repo: REPO_B,
+    });
     expect(
       devTask(b)?.buckets.map((x) => [x.bucketStart, x.runs, x.rate]),
     ).toEqual([["2026-01-12", 1, 0]]);
@@ -247,7 +255,10 @@ describeOrSkip("adherenceTrend (integration)", () => {
         .find((c) => c.command === "patch")
         ?.buckets.map((x) => x.bucketStart),
     ).toEqual(["2026-01-12"]);
-    const a = await adherenceTrend(service, { ...win, repo: REPO_A });
+    const a = await adherenceTrend(service, {
+      ...win,
+      repo: REPO_A,
+    });
     expect(devTask(a)?.buckets.map((x) => [x.runs, x.rate])).toEqual([
       [3, 1],
       [1, 1],
@@ -261,11 +272,17 @@ describeOrSkip("adherenceTrend (integration)", () => {
 
   it("narrows by command and by agent", async () => {
     const { service, y } = await seed();
-    const win = { from: FROM, to: TO, accountId: acctA };
-    const only = await adherenceTrend(service, { ...win, command: "patch" });
+    const win = { from: FROM, to: TO, scope: accountScope(acctA) };
+    const only = await adherenceTrend(service, {
+      ...win,
+      command: "patch",
+    });
     expect(only.commands.map((c) => c.command)).toEqual(["patch"]);
     expect(only.commands[0].buckets.map((b) => b.runs)).toEqual([1, 1]);
-    const byAgent = await adherenceTrend(service, { ...win, agent: y.id });
+    const byAgent = await adherenceTrend(service, {
+      ...win,
+      agent: y.id,
+    });
     expect(
       devTask(byAgent)?.buckets.map((b) => [b.bucketStart, b.runs]),
     ).toEqual([["2026-01-05", 1]]);
@@ -276,8 +293,11 @@ describeOrSkip("adherenceTrend (integration)", () => {
 
   it("holds the read to the account, and omitting it reads every account", async () => {
     const { service } = await seed();
-    const win = { from: FROM, to: TO };
-    const b = await adherenceTrend(service, { ...win, accountId: acctB });
+    const win = { from: FROM, to: TO, scope: ALL_ACCOUNTS };
+    const b = await adherenceTrend(service, {
+      ...win,
+      scope: scopeFromAccountId(acctB),
+    });
     expect(devTask(b)?.buckets.map((x) => [x.runs, x.adherentRuns])).toEqual([
       [1, 0],
     ]);

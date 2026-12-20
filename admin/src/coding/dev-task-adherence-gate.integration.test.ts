@@ -55,7 +55,16 @@ function makeApp(rows: unknown[], fetchers: object) {
     fetchers,
   );
   return createCodingAdminApiApp({
-    agentService: { exists: async () => true },
+    agentService: {
+      exists: async () => true,
+      getSummary: async (id: string) => ({
+        id,
+        name: id,
+        selfHosted: false,
+        specialty: "coding",
+        accountId: "acct-1",
+      }),
+    },
     agentPhaseMethodologyService: {} as never,
     agentWorkQueueService: {} as never,
     devTaskAdherenceService: service,

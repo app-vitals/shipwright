@@ -14,6 +14,7 @@ import {
   createAdminPrismaClient,
   FixedClock,
 } from "@app-vitals/agent-admin/services";
+import { ALL_ACCOUNTS, accountScope } from "./account-scope.ts";
 import {
   type AdherenceCommand,
   adherenceSummary,
@@ -210,7 +211,7 @@ describeOrSkip("adherence summary over long ranges (integration)", () => {
   const window = (days: number) => ({
     from: iso(days),
     to: TO.toISOString(),
-    accountId,
+    scope: accountScope(accountId),
   });
 
   async function measure(n: number, days: number) {
@@ -266,7 +267,13 @@ describeOrSkip("adherence summary over long ranges (integration)", () => {
   it("the detailed report (no options) still carries cost and per-run rows", async () => {
     await seed(5, 30);
     const svc = new DevTaskAdherenceService(prisma, undefined, {});
-    const report = await svc.report(iso(30), TO.toISOString());
+    const report = await svc.report(
+      iso(30),
+      TO.toISOString(),
+      undefined,
+      undefined,
+      { scope: ALL_ACCOUNTS },
+    );
     expect(report.runs).toHaveLength(5);
     expect(report.overall.cost.totalCostUsd).toBeGreaterThan(0);
     expect(report.gate).toBeDefined();

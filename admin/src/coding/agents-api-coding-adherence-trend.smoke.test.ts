@@ -10,6 +10,7 @@ import { describe, expect, it } from "bun:test";
 import type { CallerScope } from "@app-vitals/agent-admin/auth";
 import { parseAdminApiKeys } from "@app-vitals/agent-admin/openapi";
 import { Hono } from "hono";
+import { type AccountScope, scopeAccountId } from "./account-scope.ts";
 import {
   type CodingAdminApiDeps,
   createCodingAdminApiApp,
@@ -116,7 +117,9 @@ describe("GET /agents/all/cron-runs/adherence-trend", () => {
     ]);
     expect(calls).toHaveLength(1);
     expect(calls[0].agent).toBe("agent-7");
-    expect(calls[0].options?.accountId).toBe("acct-9");
+    expect(scopeAccountId(calls[0].options?.scope as AccountScope)).toBe(
+      "acct-9",
+    );
   });
 
   it("refuses a scoped agent key and rejects bad query values", async () => {
@@ -171,7 +174,12 @@ describe("adherence-trend account enforcement for a pre-authenticated account ca
       const res = await app.request(`${URL_PATH}${q}`);
       expect([q, res.status]).toEqual([q, 200]);
       expect(calls.length).toBeGreaterThan(0);
-      expect(calls.every((c) => c.options?.accountId === "acct-a")).toBe(true);
+      expect(
+        calls.every(
+          (c) =>
+            c.options?.scope && scopeAccountId(c.options.scope) === "acct-a",
+        ),
+      ).toBe(true);
     }
   });
 

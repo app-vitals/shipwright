@@ -20,6 +20,7 @@ import {
   createAdminPrismaClient,
   FixedClock,
 } from "@app-vitals/agent-admin/services";
+import { ALL_ACCOUNTS, scopeFromAccountId } from "./account-scope.ts";
 import {
   type AdherenceCommand,
   type AdherenceFetchers,
@@ -278,21 +279,23 @@ describeOrSkip(
       const svc = service({});
       for (const command of ["dev-task", "patch", "review"] as const) {
         const scoped = await svc.report(FROM, TO, undefined, command, {
-          accountId: acctA,
+          scope: scopeFromAccountId(acctA),
         });
         expect(scoped.runs.map((r) => r.agentId)).toEqual([a.id, a.id]);
         const other = await svc.report(FROM, TO, undefined, command, {
-          accountId: acctB,
+          scope: scopeFromAccountId(acctB),
         });
         expect(other.runs.map((r) => r.agentId)).toEqual([b.id, b.id]);
         // No filter: both accounts, as before.
-        const all = await svc.report(FROM, TO, undefined, command);
+        const all = await svc.report(FROM, TO, undefined, command, {
+          scope: ALL_ACCOUNTS,
+        });
         expect(all.runs).toHaveLength(4);
       }
       // An account with no agents reports nothing.
       const empty = await prisma.account.create({ data: { name: "Empty" } });
       const none = await svc.report(FROM, TO, undefined, "dev-task", {
-        accountId: empty.id,
+        scope: scopeFromAccountId(empty.id),
       });
       expect(none.counts.totalRuns).toBe(0);
     });
@@ -305,7 +308,7 @@ describeOrSkip(
         TO,
         undefined,
         "dev-task",
-        { accountId: acctA },
+        { scope: scopeFromAccountId(acctA) },
       );
       expect(store.requests.length).toBeGreaterThan(0);
       for (const url of store.requests) {
@@ -322,7 +325,9 @@ describeOrSkip(
     it("without an account filter the per-run reads carry no accountId (unchanged default)", async () => {
       await seedBothAccounts(1);
       const store = taskStoreDouble(storeRows(1));
-      await service(store.fetchers).report(FROM, TO);
+      await service(store.fetchers).report(FROM, TO, undefined, undefined, {
+        scope: ALL_ACCOUNTS,
+      });
       expect(store.requests.length).toBeGreaterThan(0);
       for (const url of store.requests) {
         expect(url.searchParams.has("accountId")).toBe(false);
@@ -344,7 +349,7 @@ describeOrSkip(
             TO,
             undefined,
             command,
-            { accountId: acctA, bulk: true },
+            { scope: scopeFromAccountId(acctA), bulk: true },
           );
           expect(report.counts.taskBearingRuns).toBe(n);
           for (const url of store.requests) {
@@ -364,7 +369,7 @@ describeOrSkip(
       await seedBothAccounts(12);
       const perRun = taskStoreDouble(storeRows(12));
       await service(perRun.fetchers).report(FROM, TO, undefined, "dev-task", {
-        accountId: acctA,
+        scope: scopeFromAccountId(acctA),
       });
       expect(perRun.requests.length).toBeGreaterThan(12);
     });
@@ -375,16 +380,15 @@ describeOrSkip(
         for (const accountId of [acctA, acctB, undefined]) {
           const perRun = await service(
             taskStoreDouble(storeRows(3)).fetchers,
-          ).report(
-            FROM,
-            TO,
-            undefined,
-            command,
-            accountId ? { accountId } : {},
-          );
+          ).report(FROM, TO, undefined, command, {
+            scope: scopeFromAccountId(accountId),
+          });
           const bulk = await service(
             taskStoreDouble(storeRows(3)).fetchers,
-          ).report(FROM, TO, undefined, command, { accountId, bulk: true });
+          ).report(FROM, TO, undefined, command, {
+            scope: scopeFromAccountId(accountId),
+            bulk: true,
+          });
           const strip = (r: typeof perRun) => ({
             counts: r.counts,
             runs: r.runs.map((x) => ({
@@ -416,11 +420,11 @@ describeOrSkip(
         },
       });
       const devTask = await svc.report(FROM, TO, undefined, "dev-task", {
-        accountId: acctA,
+        scope: scopeFromAccountId(acctA),
         bulk: true,
       });
       const review = await svc.report(FROM, TO, undefined, "review", {
-        accountId: acctA,
+        scope: scopeFromAccountId(acctA),
         bulk: true,
       });
       expect(devTask.gate).toBeUndefined();
@@ -439,7 +443,7 @@ describeOrSkip(
           throw new Error("task-store down");
         },
       }).report(FROM, TO, undefined, "dev-task", {
-        accountId: acctA,
+        scope: scopeFromAccountId(acctA),
         bulk: true,
       });
       const step8 = report.overall.steps.find((s) => s.stepNumber === "8");
@@ -455,12 +459,12 @@ describeOrSkip(
       const a = await adherenceSummary(svc, {
         from: FROM,
         to: TO,
-        accountId: acctA,
+        scope: scopeFromAccountId(acctA),
       });
       const b = await adherenceSummary(svc, {
         from: FROM,
         to: TO,
-        accountId: acctB,
+        scope: scopeFromAccountId(acctB),
       });
       expect(a.accountId).toBe(acctA);
       expect(a.commands.map((c) => c.command)).toEqual([
@@ -491,7 +495,11 @@ describeOrSkip(
         );
       }
       // Both accounts together: the unscoped summary sees all four runs.
-      const all = await adherenceSummary(service({}), { from: FROM, to: TO });
+      const all = await adherenceSummary(service({}), {
+        scope: ALL_ACCOUNTS,
+        from: FROM,
+        to: TO,
+      });
       expect(all.accountId).toBeNull();
       for (const c of all.commands) expect(c.runs).toBe(4);
     });

@@ -98,7 +98,7 @@
  * repeatReviewRate without the review itself having been wrong.
  *
  * Account filter and bulk enrichment (metrics-quality-tab 4.4): report()
- * takes optional AdherenceReportOptions. `accountId` keeps only runs whose
+ * takes AdherenceReportOptions. `scope` keeps only runs whose
  * cron belongs to that account's agents and passes the account to every
  * task-store read. `bulk` reads the window's task-store facts once
  * (getAdherenceFacts: tasks and PRs updated since `from`, checks recorded
@@ -153,6 +153,7 @@ import {
   type AbVerdictReport,
   computeAbVerdict,
 } from "./ab-verdict.ts";
+import { type AccountScope, scopeAccountId } from "./account-scope.ts";
 import {
   type SkippedStepRow,
   skippedStepRows,
@@ -304,42 +305,42 @@ export interface AdherenceFactsInput {
 
 /**
  * Subset of the task-store fetchers the report uses; all optional. The
- * per-run reads take a trailing `accountId`, passed only when the report is
- * filtered to an account (the task store then answers for that account only).
+ * per-run reads take a required `AccountScope`; a single-account scope makes the
+ * task store answer for that account only.
  */
 export interface AdherenceFetchers {
   getTask?: (
     itemId: string,
-    accountId?: string,
+    scope: AccountScope,
   ) => Promise<(RunEnrichment["task"] & { repo?: string | null }) | null>;
   getPrByNumber?: (
     repo: string,
     pr: number,
-    accountId?: string,
+    scope: AccountScope,
   ) => Promise<RunEnrichment["pr"]>;
   getVerificationChecks?: (
     itemId: string,
-    accountId?: string,
+    scope: AccountScope,
   ) => Promise<{ status: string }[]>;
   /** Task audit events, oldest first (GET /tasks/:id/events); gate outcomes. */
   getTaskEvents?: (
     taskId: string,
-    accountId?: string,
+    scope: AccountScope,
   ) => Promise<GateEventRow[]>;
   /** PR record by id (GET /prs/:id); null when absent or out of scope. */
   getPrById?: (
     prId: string,
-    accountId?: string,
+    scope: AccountScope,
   ) => Promise<{ repo: string; prNumber: number } | null>;
   /** PR audit events, oldest first (GET /prs/:id/events); gate outcomes. */
-  getPrEvents?: (prId: string, accountId?: string) => Promise<GateEventRow[]>;
+  getPrEvents?: (prId: string, scope: AccountScope) => Promise<GateEventRow[]>;
   /**
    * Bulk mode: every task-store fact the step scoring needs for a window, in
    * a bounded number of requests that does not grow with the run count.
    */
   getAdherenceFacts?: (
     window: { since?: string },
-    accountId?: string,
+    scope: AccountScope,
   ) => Promise<AdherenceFactsInput>;
   /** The agent's phaseMethodology.review value; null/absent = default reviewer. */
   getReviewSubagentType?: (agentId: string) => Promise<string | null>;
@@ -349,7 +350,7 @@ export interface AdherenceFetchers {
    */
   getReviewPasses?: (
     prId: string,
-    accountId?: string,
+    scope: AccountScope,
   ) => Promise<ReviewPassRecord[]>;
 }
 
@@ -2107,9 +2108,10 @@ export function buildReport(
 export interface AdherenceReportOptions {
   /**
    * Only runs of this account's agents, and every task-store read narrowed to
-   * the account. Omitted = every account, exactly as before.
+   * the account. Required: `ALL_ACCOUNTS` (platform callers) reads every
+   * account; a single-account scope never sees another account's runs.
    */
-  accountId?: string;
+  scope: AccountScope;
   /**
    * Read the task-store facts once for the window (getAdherenceFacts) instead
    * of per run, so requests stay bounded. Step scoring is unchanged; the
@@ -2147,11 +2149,6 @@ export interface AdherenceReportOptions {
 export interface BulkFacts {
   facts: AdherenceFactsInput;
   truncated: boolean;
-}
-
-/** Trailing accountId argument for a per-run fetcher; empty when unfiltered. */
-function accountArg(accountId: string | undefined): [] | [string] {
-  return accountId ? [accountId] : [];
 }
 
 /**
@@ -2271,15 +2268,15 @@ export class DevTaskAdherenceService {
     itemId: string | null,
     cache: Map<string, Promise<RunEnrichment | undefined>>,
     command: AdherenceCommand,
-    accountId: string | undefined,
+    scope: AccountScope,
   ): Promise<RunEnrichment | undefined> {
     if (!itemId) return Promise.resolve(undefined);
     let pending = cache.get(itemId);
     if (!pending) {
       pending =
         command !== "dev-task"
-          ? this.fetchPatchEnrichment(itemId, accountId)
-          : this.fetchEnrichment(itemId, accountId);
+          ? this.fetchPatchEnrichment(itemId, scope)
+          : this.fetchEnrichment(itemId, scope);
       cache.set(itemId, pending);
     }
     return pending;
@@ -2294,14 +2291,14 @@ export class DevTaskAdherenceService {
     itemId: string | null,
     enrichment: RunEnrichment | undefined,
     cache: Map<string, Promise<GateEventRow[] | null>>,
-    accountId: string | undefined,
+    scope: AccountScope,
   ): Promise<ReturnType<typeof latestGateOutcome>> {
     const events = await this.cachedGateEvents(
       command,
       itemId,
       enrichment,
       cache,
-      accountId,
+      scope,
     );
     return events ? latestGateOutcome(events) : { outcome: "unrecorded" };
   }
@@ -2316,7 +2313,7 @@ export class DevTaskAdherenceService {
     itemId: string | null,
     enrichment: RunEnrichment | undefined,
     cache: Map<string, Promise<GateEventRow[] | null>>,
-    accountId: string | undefined,
+    scope: AccountScope,
   ): Promise<GateEventRow[] | null> {
     const { getTaskEvents, getPrEvents } = this.fetchers;
     const target =
@@ -2333,7 +2330,7 @@ export class DevTaskAdherenceService {
       const id = target.id;
       pending = (async () => {
         try {
-          return await get(id, ...accountArg(accountId));
+          return await get(id, scope);
         } catch {
           return null;
         }
@@ -2419,7 +2416,7 @@ export class DevTaskAdherenceService {
   /** All recorded review passes of a review run's PR; [] on any failure. */
   private async reviewPasses(
     enrichment: RunEnrichment | undefined,
-    accountId: string | undefined,
+    scope: AccountScope,
     cache: Map<string, Promise<ReviewPassRecord[]>>,
   ): Promise<ReviewPassRecord[]> {
     const get = this.fetchers.getReviewPasses;
@@ -2427,7 +2424,7 @@ export class DevTaskAdherenceService {
     if (!get || !prId) return [];
     let pending = cache.get(prId);
     if (!pending) {
-      pending = get(prId, ...accountArg(accountId)).catch(() => []);
+      pending = get(prId, scope).catch(() => []);
       cache.set(prId, pending);
     }
     return pending;
@@ -2436,11 +2433,11 @@ export class DevTaskAdherenceService {
   /** Recorded review pass for a review run's PR; null on any failure/absence. */
   private async reviewPass(
     enrichment: RunEnrichment | undefined,
-    accountId: string | undefined,
+    scope: AccountScope,
     cache: Map<string, Promise<ReviewPassRecord[]>>,
   ): Promise<ReviewPassRecord | null> {
     return selectReviewPass(
-      await this.reviewPasses(enrichment, accountId, cache),
+      await this.reviewPasses(enrichment, scope, cache),
       enrichment?.pr?.reviewedCommitSha,
     );
   }
@@ -2454,7 +2451,7 @@ export class DevTaskAdherenceService {
     keys: ReviewPassKey[],
     events: GateEventRow[] | undefined,
     enrichment: RunEnrichment | undefined,
-    accountId: string | undefined,
+    scope: AccountScope,
     cache: Map<string, Promise<ReviewPassRecord[]>>,
   ): Promise<StoredProof> {
     return {
@@ -2462,7 +2459,7 @@ export class DevTaskAdherenceService {
       ...(command === "review"
         ? {
             privateScanStatuses: (
-              await this.reviewPasses(enrichment, accountId, cache)
+              await this.reviewPasses(enrichment, scope, cache)
             ).map((p) => p.privateScanStatus),
           }
         : {}),
@@ -2472,19 +2469,18 @@ export class DevTaskAdherenceService {
   /** PR-record enrichment for a patch or review run; undefined on any failure. */
   private async fetchPatchEnrichment(
     itemId: string,
-    accountId: string | undefined,
+    scope: AccountScope,
   ): Promise<RunEnrichment | undefined> {
     const { getTask, getPrByNumber } = this.fetchers;
     if (!getPrByNumber) return undefined;
-    const acct = accountArg(accountId);
     try {
       let ref = parsePrRef(itemId);
       if (!ref && getTask) {
-        const t = await getTask(itemId, ...acct);
+        const t = await getTask(itemId, scope);
         if (t?.repo && t.pr != null) ref = { repo: t.repo, pr: t.pr };
       }
       if (!ref) return undefined;
-      const pr = await getPrByNumber(ref.repo, ref.pr, ...acct);
+      const pr = await getPrByNumber(ref.repo, ref.pr, scope);
       return {
         task: {
           repo: ref.repo,
@@ -2502,20 +2498,19 @@ export class DevTaskAdherenceService {
 
   private async fetchEnrichment(
     itemId: string,
-    accountId: string | undefined,
+    scope: AccountScope,
   ): Promise<RunEnrichment | undefined> {
     const { getTask, getVerificationChecks, getPrByNumber } = this.fetchers;
     if (!getTask) return undefined;
-    const acct = accountArg(accountId);
     try {
-      const task = await getTask(itemId, ...acct);
+      const task = await getTask(itemId, scope);
       if (!task) return undefined;
       const checks = getVerificationChecks
-        ? await getVerificationChecks(itemId, ...acct)
+        ? await getVerificationChecks(itemId, scope)
         : [];
       const pr =
         getPrByNumber && task.repo && task.pr != null
-          ? await getPrByNumber(task.repo, task.pr, ...acct)
+          ? await getPrByNumber(task.repo, task.pr, scope)
           : null;
       return { task, checks, pr };
     } catch {
@@ -2533,7 +2528,7 @@ export class DevTaskAdherenceService {
     rows: CronRunRow[],
     command: AdherenceCommand,
     from: string | undefined,
-    accountId: string | undefined,
+    scope: AccountScope,
     preread?: BulkFacts | null,
   ): Promise<{
     enrichments: Map<string, RunEnrichment | undefined>;
@@ -2548,7 +2543,7 @@ export class DevTaskAdherenceService {
     const itemIds = new Set(rows.flatMap((r) => (r.itemId ? [r.itemId] : [])));
     if (itemIds.size === 0) return none;
     const read =
-      preread !== undefined ? preread : await this.readFacts(from, accountId);
+      preread !== undefined ? preread : await this.readFacts(from, scope);
     if (!read) return none;
     return {
       enrichments: enrichmentsFromFacts(itemIds, read.facts, command),
@@ -2564,15 +2559,12 @@ export class DevTaskAdherenceService {
    */
   async readFacts(
     from: string | undefined,
-    accountId: string | undefined,
+    scope: AccountScope,
   ): Promise<BulkFacts | null> {
     const get = this.fetchers.getAdherenceFacts;
     if (!get) return null;
     try {
-      const facts = await get(
-        from ? { since: from } : {},
-        ...accountArg(accountId),
-      );
+      const facts = await get(from ? { since: from } : {}, scope);
       return { facts, truncated: facts.truncated === true };
     } catch {
       return null;
@@ -2586,12 +2578,12 @@ export class DevTaskAdherenceService {
    */
   private async candidateItemIds(
     itemId: string,
-    accountId: string | undefined,
+    scope: AccountScope,
   ): Promise<string[]> {
     const get = this.fetchers.getPrById;
     if (!get) return [itemId];
     try {
-      const pr = await get(itemId, ...accountArg(accountId));
+      const pr = await get(itemId, scope);
       return pr ? [itemId, `${pr.repo}#${pr.prNumber}`] : [itemId];
     } catch {
       return [itemId];
@@ -2606,7 +2598,7 @@ export class DevTaskAdherenceService {
     command: AdherenceCommand,
     itemId: string | null,
     enrichment: RunEnrichment | undefined,
-    accountId: string | undefined,
+    scope: AccountScope,
   ): Promise<GateEventRow[]> {
     const { getTaskEvents, getPrEvents } = this.fetchers;
     const prEvents = command !== "dev-task";
@@ -2614,7 +2606,7 @@ export class DevTaskAdherenceService {
     const get = prEvents ? getPrEvents : getTaskEvents;
     if (!id || !get) return [];
     try {
-      return await get(id, ...accountArg(accountId));
+      return await get(id, scope);
     } catch {
       return [];
     }
@@ -2650,9 +2642,9 @@ export class DevTaskAdherenceService {
       startedAt: Date | null;
       skipReason: string | null;
     }[];
-    accountId: string | undefined;
+    scope: AccountScope;
   }): Promise<ItemRunRow[]> {
-    const { command, steps, rawRows, enrichments, accountId } = input;
+    const { command, steps, rawRows, enrichments, scope } = input;
     const titles = new Map(steps.map((s) => [s.stepNumber, s.title]));
     const groups = groupRunRows(rawRows, sessionKey);
     const rows = groups.map(mergeRunGroup);
@@ -2683,16 +2675,11 @@ export class DevTaskAdherenceService {
         const itemId = rows[i].itemId;
         const enrichment = itemId ? enrichments.get(itemId) : undefined;
         if (!itemId) {
-          events[i] = await this.gateEvents(
-            command,
-            itemId,
-            enrichment,
-            accountId,
-          );
+          events[i] = await this.gateEvents(command, itemId, enrichment, scope);
         } else {
           let pending = eventCache.get(itemId);
           if (!pending) {
-            pending = this.gateEvents(command, itemId, enrichment, accountId);
+            pending = this.gateEvents(command, itemId, enrichment, scope);
             eventCache.set(itemId, pending);
           }
           events[i] = await pending;
@@ -2827,7 +2814,7 @@ export class DevTaskAdherenceService {
         if (!lastSkips.has(s.itemId)) {
           const e =
             enrichments.get(s.itemId) ??
-            (await this.fetchEnrichment(s.itemId, accountId));
+            (await this.fetchEnrichment(s.itemId, scope));
           lastSkips.set(s.itemId, e?.task.lastSkipReason ?? null);
         }
         lastSkip = lastSkips.get(s.itemId) ?? null;
@@ -2857,11 +2844,11 @@ export class DevTaskAdherenceService {
    * omitted, the report is the detailed one, unchanged.
    */
   async report(
-    from?: string,
-    to?: string,
-    agentId?: string,
-    command?: AdherenceCommand,
-    options: AdherenceReportOptions = {},
+    from: string | undefined,
+    to: string | undefined,
+    agentId: string | undefined,
+    command: AdherenceCommand | undefined,
+    options: AdherenceReportOptions,
   ): Promise<DevTaskAdherenceReport> {
     if (command !== undefined || !options.itemId) {
       return this.reportCommand(from, to, agentId, command, options);
@@ -2896,7 +2883,7 @@ export class DevTaskAdherenceService {
   ): Promise<DevTaskAdherenceReport> {
     const command = commandArg ?? "dev-task";
     const {
-      accountId,
+      scope,
       bulk = false,
       facts,
       skipCost = false,
@@ -2905,12 +2892,13 @@ export class DevTaskAdherenceService {
     } = options;
     const steps = COMMAND_STEPS[command] ?? this.steps;
     const itemIds = itemId
-      ? await this.candidateItemIds(itemId, accountId)
+      ? await this.candidateItemIds(itemId, scope)
       : undefined;
     const startedAt: { gte?: Date; lt?: Date } = {};
     if (from) startedAt.gte = new Date(from);
     if (to) startedAt.lt = new Date(to);
 
+    const accountId = scopeAccountId(scope);
     const where = (skipped: boolean) => ({
       skipped,
       phaseCron: { name: PHASE_CRON_NAME[command] },
@@ -2960,7 +2948,7 @@ export class DevTaskAdherenceService {
     const reviewerCache = new Map<string, Promise<string | null>>();
     const passCache = new Map<string, Promise<ReviewPassRecord[]>>();
     const bulkRead = bulk
-      ? await this.bulkEnrichments(rows, command, from, accountId, facts)
+      ? await this.bulkEnrichments(rows, command, from, scope, facts)
       : undefined;
     const bulkFacts = bulkRead?.enrichments;
     const enrichments = new Map<string, RunEnrichment | undefined>();
@@ -2987,7 +2975,7 @@ export class DevTaskAdherenceService {
         const key = enrichment.pr.id;
         let pending = eventsCache.get(key);
         if (!pending) {
-          pending = this.gateEvents(command, row.itemId, enrichment, accountId);
+          pending = this.gateEvents(command, row.itemId, enrichment, scope);
           eventsCache.set(key, pending);
         }
         events = await pending;
@@ -3020,13 +3008,13 @@ export class DevTaskAdherenceService {
             row.itemId,
             enrichment,
             gateCache,
-            accountId,
+            scope,
           )) ?? []
         );
       }
       let pending = skipEventCache.get(row.itemId);
       if (!pending) {
-        pending = this.gateEvents(command, row.itemId, enrichment, accountId);
+        pending = this.gateEvents(command, row.itemId, enrichment, scope);
         skipEventCache.set(row.itemId, pending);
       }
       return pending;
@@ -3041,7 +3029,7 @@ export class DevTaskAdherenceService {
           ? row.itemId
             ? bulkFacts.get(row.itemId)
             : undefined
-          : await this.enrich(row.itemId, cache, command, accountId);
+          : await this.enrich(row.itemId, cache, command, scope);
         if (row.itemId) enrichments.set(row.itemId, enrichment);
         const configured = await this.configuredReviewers(
           command,
@@ -3062,7 +3050,7 @@ export class DevTaskAdherenceService {
                 rc.passes,
                 rc.events,
                 enrichment,
-                accountId,
+                scope,
                 passCache,
               )
             : row.itemId
@@ -3077,7 +3065,7 @@ export class DevTaskAdherenceService {
                   ],
                   await skipEvents(row, enrichment),
                   enrichment,
-                  accountId,
+                  scope,
                   passCache,
                 )
               : undefined;
@@ -3119,7 +3107,7 @@ export class DevTaskAdherenceService {
           runs[i].postedComment = scorePostedComment({
             reviewerTypes: requiredReviewerTypes(configured),
             usage: row.skillUsage,
-            pass: await this.reviewPass(enrichment, accountId, passCache),
+            pass: await this.reviewPass(enrichment, scope, passCache),
           });
         }
         if (command !== "patch" && row.itemId) {
@@ -3128,7 +3116,7 @@ export class DevTaskAdherenceService {
             row.itemId,
             enrichment,
             gateCache,
-            accountId,
+            scope,
           );
           runs[i].gate = gate.outcome;
           if (gate.phase) runs[i].gatePhase = gate.phase;
@@ -3174,7 +3162,7 @@ export class DevTaskAdherenceService {
                   ],
               events,
               enrichment,
-              accountId,
+              scope,
               passCache,
             ),
           ),
@@ -3189,7 +3177,7 @@ export class DevTaskAdherenceService {
           },
           orderBy: { startedAt: "asc" },
         }),
-        accountId,
+        scope,
       });
     }
     if (!bulk) return report;
@@ -3295,19 +3283,19 @@ function countSummarySteps(
 export async function adherenceSummary(
   service: Pick<DevTaskAdherenceService, "report"> &
     Partial<Pick<DevTaskAdherenceService, "readFacts">>,
-  window: { from?: string; to?: string; accountId?: string },
+  window: { from?: string; to?: string; scope: AccountScope },
 ): Promise<AdherenceSummary> {
-  const { from, to, accountId } = window;
+  const { from, to, scope } = window;
   // The three commands read the same window of task-store facts: read once.
   const facts = service.readFacts
-    ? await service.readFacts(from, accountId)
+    ? await service.readFacts(from, scope)
     : undefined;
   const commands = await Promise.all(
     SUMMARY_COMMANDS.map(async (command) =>
       buildAdherenceSummary(
         command,
         await service.report(from, to, undefined, command, {
-          ...(accountId ? { accountId } : {}),
+          scope,
           bulk: true,
           skipCost: true,
           ...(facts !== undefined ? { facts } : {}),
@@ -3318,7 +3306,7 @@ export async function adherenceSummary(
   return {
     from: from ?? null,
     to: to ?? null,
-    accountId: accountId ?? null,
+    accountId: scopeAccountId(scope) ?? null,
     commands,
     ...(commands.some((c) => c.truncated) ? { truncated: true as const } : {}),
   };
@@ -3417,24 +3405,24 @@ export async function adherenceTrend(
   window: {
     from?: string;
     to?: string;
-    accountId?: string;
+    scope: AccountScope;
     bucket?: TrendBucket;
     repo?: string;
     command?: AdherenceCommand;
     agent?: string;
   },
 ): Promise<AdherenceTrend> {
-  const { from, to, accountId, repo, agent, command } = window;
+  const { from, to, scope, repo, agent, command } = window;
   const bucket = window.bucket ?? "week";
   const facts = service.readFacts
-    ? await service.readFacts(from, accountId)
+    ? await service.readFacts(from, scope)
     : undefined;
   const commands = await Promise.all(
     (command ? [command] : SUMMARY_COMMANDS).map(async (c) =>
       buildAdherenceTrend(
         c,
         await service.report(from, to, agent, c, {
-          ...(accountId ? { accountId } : {}),
+          scope,
           bulk: true,
           skipCost: true,
           ...(facts !== undefined ? { facts } : {}),
@@ -3446,7 +3434,7 @@ export async function adherenceTrend(
   return {
     from: from ?? null,
     to: to ?? null,
-    accountId: accountId ?? null,
+    accountId: scopeAccountId(scope) ?? null,
     bucket,
     repo: repo ?? null,
     agent: agent ?? null,
@@ -3724,7 +3712,7 @@ export function buildAdherenceCompare(
     periods: { current: ComparePeriod; baseline: ComparePeriod };
     repo?: string;
     minRuns?: number;
-    accountId?: string;
+    scope: AccountScope;
     agent?: string;
   },
 ): AdherenceCompare {
@@ -3739,7 +3727,7 @@ export function buildAdherenceCompare(
   const enoughData = curCounts.runs >= minRuns && baseCounts.runs >= minRuns;
   const out: AdherenceCompare = {
     command,
-    accountId: opts.accountId ?? null,
+    accountId: scopeAccountId(opts.scope) ?? null,
     repo: repo ?? null,
     agent: opts.agent ?? null,
     minRuns,
@@ -3812,14 +3800,14 @@ export async function adherenceCompare(
     to: string;
     baselineFrom?: string;
     baselineTo?: string;
-    accountId?: string;
+    scope: AccountScope;
     repo?: string;
     command?: AdherenceCommand;
     agent?: string;
     minRuns?: number;
   },
 ): Promise<AdherenceCompare> {
-  const { accountId, repo, agent, minRuns } = window;
+  const { scope, repo, agent, minRuns } = window;
   const command = window.command ?? "dev-task";
   const periods = comparePeriods(
     { from: window.from, to: window.to },
@@ -3830,11 +3818,11 @@ export async function adherenceCompare(
       ? periods.baseline.from
       : periods.current.from;
   const facts = service.readFacts
-    ? await service.readFacts(since, accountId)
+    ? await service.readFacts(since, scope)
     : undefined;
   const read = (p: ComparePeriod) =>
     service.report(p.from, p.to, agent, command, {
-      ...(accountId ? { accountId } : {}),
+      scope,
       bulk: true,
       skipCost: true,
       ...(facts !== undefined ? { facts } : {}),
@@ -3847,7 +3835,7 @@ export async function adherenceCompare(
     periods,
     repo,
     minRuns,
-    accountId,
+    scope,
     agent,
   });
 }
@@ -3884,7 +3872,7 @@ export async function adherenceSkippedSteps(
   window: {
     from?: string;
     to?: string;
-    accountId?: string;
+    scope: AccountScope;
     command?: AdherenceCommand;
     repo?: string;
     agent?: string;
@@ -3892,7 +3880,7 @@ export async function adherenceSkippedSteps(
     offset?: number;
   },
 ): Promise<AdherenceSkippedPage> {
-  const { from, to, accountId, command, repo, agent } = window;
+  const { from, to, scope, command, repo, agent } = window;
   const limit = Math.min(
     Math.max(1, window.limit ?? SKIPPED_STEPS_DEFAULT_LIMIT),
     SKIPPED_STEPS_MAX_LIMIT,
@@ -3902,7 +3890,7 @@ export async function adherenceSkippedSteps(
   for (const c of command ? [command] : SUMMARY_COMMANDS) {
     const report = await service.report(from, to, agent, c, {
       allItemRuns: true,
-      ...(accountId ? { accountId } : {}),
+      scope,
     });
     const rows = skippedStepRows(report.itemRuns ?? []);
     all.push(...(repo ? rows.filter((r) => r.repo === repo) : rows));
@@ -3911,7 +3899,7 @@ export async function adherenceSkippedSteps(
   return {
     from: from ?? null,
     to: to ?? null,
-    accountId: accountId ?? null,
+    accountId: scopeAccountId(scope) ?? null,
     command: command ?? null,
     repo: repo ?? null,
     agent: agent ?? null,
@@ -3942,23 +3930,23 @@ export async function adherenceItemRuns(
     itemId: string;
     from?: string;
     to?: string;
-    accountId?: string;
+    scope: AccountScope;
     command?: AdherenceCommand;
   },
 ): Promise<AdherenceItemRuns> {
-  const { itemId, from, to, accountId, command } = params;
+  const { itemId, from, to, scope, command } = params;
   const runs: ItemRunRow[] = [];
   for (const c of command ? [command] : SUMMARY_COMMANDS) {
     const report = await service.report(from, to, undefined, c, {
       itemId,
-      ...(accountId ? { accountId } : {}),
+      scope,
     });
     runs.push(...(report.itemRuns ?? []));
   }
   runs.sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
   return {
     itemId,
-    accountId: accountId ?? null,
+    accountId: scopeAccountId(scope) ?? null,
     command: command ?? null,
     runs,
   };

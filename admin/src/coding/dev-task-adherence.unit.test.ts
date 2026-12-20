@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { ALL_ACCOUNTS } from "./account-scope.ts";
 import {
   ADHERENCE_DISCLAIMER,
   aggregateGate,
@@ -354,7 +355,13 @@ describe("dev-task adherence", () => {
       ).toBe(2);
 
       const p = { agentCronRun: { findMany: async () => rows } } as never;
-      const report = await new DevTaskAdherenceService(p).report();
+      const report = await new DevTaskAdherenceService(p).report(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { scope: ALL_ACCOUNTS },
+      );
       expect(report.counts).toEqual({
         totalRuns: 3,
         taskBearingRuns: 1,
@@ -437,7 +444,13 @@ describe("dev-task adherence", () => {
           { status: "ran_passed" },
         ]) as never,
       });
-      const report = await svc.report();
+      const report = await svc.report(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { scope: ALL_ACCOUNTS },
+      );
       const st = (i: number, n: string) =>
         report.runs[i]?.steps.find((s) => s.stepNumber === n)?.status;
       expect(st(0, "8")).toBe("ran");
@@ -472,7 +485,13 @@ describe("dev-task adherence", () => {
           return task;
         },
       });
-      const report = await svc.report();
+      const report = await svc.report(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { scope: ALL_ACCOUNTS },
+      );
       expect(report.runs).toHaveLength(30);
       expect(max).toBeGreaterThan(1);
       expect(max).toBeLessThanOrEqual(ENRICHMENT_CONCURRENCY);
@@ -499,14 +518,24 @@ describe("dev-task adherence", () => {
           return { commitsCiFix: 1 };
         },
       });
-      await svc.report();
+      await svc.report(undefined, undefined, undefined, undefined, {
+        scope: ALL_ACCOUNTS,
+      });
       expect(calls).toEqual({ task: 2, checks: 2, pr: 2 });
-      await svc.report();
+      await svc.report(undefined, undefined, undefined, undefined, {
+        scope: ALL_ACCOUNTS,
+      });
       expect(calls).toEqual({ task: 4, checks: 4, pr: 4 });
     });
 
     it("behaves as before with no fetchers", async () => {
-      const report = await new DevTaskAdherenceService(prisma).report();
+      const report = await new DevTaskAdherenceService(prisma).report(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { scope: ALL_ACCOUNTS },
+      );
       expect(
         report.runs[0]?.steps.find((s) => s.stepNumber === "9")?.status,
       ).toBe("unmeasured");
@@ -525,24 +554,35 @@ describe("dev-task adherence", () => {
         prisma,
         REQUIRED_STEPS,
         bulkFacts(true),
-      ).report(undefined, undefined, undefined, "dev-task", { bulk: true });
+      ).report(undefined, undefined, undefined, "dev-task", {
+        scope: ALL_ACCOUNTS,
+        bulk: true,
+      });
       expect(cut.truncated).toBe(true);
       const whole = await new DevTaskAdherenceService(
         prisma,
         REQUIRED_STEPS,
         bulkFacts(false),
-      ).report(undefined, undefined, undefined, "dev-task", { bulk: true });
+      ).report(undefined, undefined, undefined, "dev-task", {
+        scope: ALL_ACCOUNTS,
+        bulk: true,
+      });
       expect("truncated" in whole).toBe(false);
       const perRun = await new DevTaskAdherenceService(prisma, REQUIRED_STEPS, {
         ...bulkFacts(true),
         getTask: async () => task,
-      }).report();
+      }).report(undefined, undefined, undefined, undefined, {
+        scope: ALL_ACCOUNTS,
+      });
       expect("truncated" in perRun).toBe(false);
       const failed = await new DevTaskAdherenceService(prisma, REQUIRED_STEPS, {
         getAdherenceFacts: async () => {
           throw new Error("down");
         },
-      }).report(undefined, undefined, undefined, "dev-task", { bulk: true });
+      }).report(undefined, undefined, undefined, "dev-task", {
+        scope: ALL_ACCOUNTS,
+        bulk: true,
+      });
       expect("truncated" in failed).toBe(false);
     });
   });
@@ -712,7 +752,9 @@ describe("per-arm outcomes (DTA-8.2)", () => {
         },
       },
     );
-    const rep = await svc.report();
+    const rep = await svc.report(undefined, undefined, undefined, undefined, {
+      scope: ALL_ACCOUNTS,
+    });
     expect(calls).toEqual({ task: 2, pr: 2 });
     expect(rep.counts.mixedTasks).toBe(1);
     expect(arm(rep, "default")).toMatchObject({
@@ -948,7 +990,13 @@ describe("patch adherence (DTA-9.2)", () => {
           return { commitsCiFix: null, patchCycles: 1, commitSha: "s" };
         },
       });
-      const report = await svc.report(undefined, undefined, "agent-1", "patch");
+      const report = await svc.report(
+        undefined,
+        undefined,
+        "agent-1",
+        "patch",
+        { scope: ALL_ACCOUNTS },
+      );
       expect(where[0]).toMatchObject({
         skipped: false,
         phaseCron: { name: "shipwright-patch" },
@@ -971,7 +1019,13 @@ describe("patch adherence (DTA-9.2)", () => {
 
     it("defaults to dev-task with unchanged output (no command key)", async () => {
       const { prisma, where } = make();
-      const report = await new DevTaskAdherenceService(prisma).report();
+      const report = await new DevTaskAdherenceService(prisma).report(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { scope: ALL_ACCOUNTS },
+      );
       expect(where[0]).toMatchObject({
         phaseCron: { name: "shipwright-dev-task" },
       });
@@ -1683,7 +1737,13 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
             ? [{ field: "gate", method: "recordGate", newValue: stated }]
             : [],
       } as never);
-      const report = await svc.report();
+      const report = await svc.report(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { scope: ALL_ACCOUNTS },
+      );
       const dispatched = report.overall.steps.find((x) => x.stepNumber === "5");
       expect(dispatched?.skippedWithReason).toBe(1);
       expect(dispatched?.skippedNoReason).toBe(1);
@@ -1749,7 +1809,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
         undefined,
         undefined,
         "review",
-        { bulk: true },
+        { scope: ALL_ACCOUNTS, bulk: true },
       );
       const step = stepOf(report, "11b");
       expect(step?.skipped).toBe(2);
@@ -1773,6 +1833,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
         undefined,
         undefined,
         "review",
+        { scope: ALL_ACCOUNTS },
       );
       const step = stepOf(report, "11b");
       expect(step?.skippedWithReason).toBe(1);
@@ -1799,7 +1860,13 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
             id === "pr-id-5" ? [closing] : [],
         } as never,
       );
-      const report = await svc.report(undefined, undefined, undefined, "patch");
+      const report = await svc.report(
+        undefined,
+        undefined,
+        undefined,
+        "patch",
+        { scope: ALL_ACCOUNTS },
+      );
       const step = stepOf(report, "4c.5");
       expect(step?.skippedWithReason).toBe(1);
       expect(step?.skippedNoReason).toBe(0);
@@ -1835,7 +1902,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
         undefined,
         undefined,
         "patch",
-        { bulk: true },
+        { scope: ALL_ACCOUNTS, bulk: true },
       );
       const step = stepOf(report, "4c.5");
       expect(step?.skipped).toBe(1);
@@ -1877,7 +1944,13 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
           getTask: async () => devTask({ blockedReason: "waiting on infra" }),
         } as never,
       );
-      const report = await svc.report();
+      const report = await svc.report(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { scope: ALL_ACCOUNTS },
+      );
       const step = stepOf(report, "5");
       expect(step?.skipped).toBe(1);
       expect(step?.skippedWithReason).toBe(1);
@@ -1896,7 +1969,13 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
           ],
         } as never,
       );
-      const report = await svc.report();
+      const report = await svc.report(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { scope: ALL_ACCOUNTS },
+      );
       const step = stepOf(report, "8");
       expect(step?.skipped).toBe(1);
       expect(step?.skippedWithReason).toBe(1);
@@ -1915,7 +1994,13 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
             getTask: async () => devTask({ docsSkipReason: "no docs touched" }),
           } as never,
         );
-        const report = await svc.report();
+        const report = await svc.report(
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { scope: ALL_ACCOUNTS },
+        );
         const step = stepOf(report, "8.5");
         expect(step?.skipped).toBe(1);
         expect(step?.skippedWithReasonBySource).toEqual({ "docs-skip": 1 });
@@ -1966,7 +2051,13 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
           return [];
         },
       });
-      const report = await svc.report();
+      const report = await svc.report(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { scope: ALL_ACCOUNTS },
+      );
       expect(report.gate?.counts).toEqual({
         pass: 1,
         miss: 1,
@@ -1983,7 +2074,13 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
     });
 
     it("without gate fetchers every run is unrecorded, never pass", async () => {
-      const report = await new DevTaskAdherenceService(prisma).report();
+      const report = await new DevTaskAdherenceService(prisma).report(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { scope: ALL_ACCOUNTS },
+      );
       expect(report.gate?.counts).toEqual({
         pass: 0,
         miss: 0,
@@ -1998,6 +2095,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
         undefined,
         undefined,
         "patch",
+        { scope: ALL_ACCOUNTS },
       );
       expect(report.gate).toBeUndefined();
     });
@@ -2023,6 +2121,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
         undefined,
         undefined,
         "review",
+        { scope: ALL_ACCOUNTS },
       );
       expect(report.gate?.counts.miss).toBe(1);
       expect(report.gate?.byPhase[0].phase).toBe("review");

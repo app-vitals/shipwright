@@ -6,6 +6,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { ALL_ACCOUNTS, accountScope } from "./account-scope.ts";
 import {
   type AdherenceCommand,
   type AdherenceReportOptions,
@@ -107,7 +108,7 @@ describe("buildAdherenceCompare", () => {
         ...times(5, { adherent: false, steps: [skip("6")] }),
       ]),
       report(times(20, { adherent: true, steps: ALL_RAN })),
-      { periods: PERIODS },
+      { scope: ALL_ACCOUNTS, periods: PERIODS },
     );
     expect(c.enoughData).toBe(true);
     expect(c.current).toMatchObject({ runs: 25, adherentRuns: 20, rate: 0.8 });
@@ -131,6 +132,7 @@ describe("buildAdherenceCompare", () => {
       ...times(12, { adherent: true, steps: [] }),
     ];
     const c = buildAdherenceCompare("dev-task", report(cur), report(base), {
+      scope: ALL_ACCOUNTS,
       periods: PERIODS,
     });
     const order = (c.steps ?? []).map((s) => s.stepNumber);
@@ -165,7 +167,7 @@ describe("buildAdherenceCompare", () => {
       "dev-task",
       report(cur),
       report(times(20, { adherent: true, steps: [ran("8")] })),
-      { periods: PERIODS },
+      { scope: ALL_ACCOUNTS, periods: PERIODS },
     );
     const top = c.steps?.[0];
     expect(top?.stepNumber).toBe("8");
@@ -241,6 +243,7 @@ describe("buildAdherenceCompare", () => {
       }),
     ];
     const c = buildAdherenceCompare("dev-task", report(cur), report(base), {
+      scope: ALL_ACCOUNTS,
       periods: PERIODS,
     });
     const byRepo = c.splits?.byRepo ?? [];
@@ -274,7 +277,7 @@ describe("buildAdherenceCompare", () => {
         { adherent: true, taskBearing: false },
       ]),
       report(times(4, { adherent: true, repo: "o/a" })),
-      { periods: PERIODS, repo: "o/a", minRuns: 1 },
+      { scope: ALL_ACCOUNTS, periods: PERIODS, repo: "o/a", minRuns: 1 },
     );
     expect([c.current.runs, c.baseline.runs]).toEqual([3, 4]);
     expect(c.repo).toBe("o/a");
@@ -285,7 +288,7 @@ describe("buildAdherenceCompare", () => {
       "dev-task",
       report([{ adherent: true }, { adherent: false, notJudged: true }]),
       report([{ adherent: true }]),
-      { periods: PERIODS, minRuns: 1 },
+      { scope: ALL_ACCOUNTS, periods: PERIODS, minRuns: 1 },
     );
     expect(c.current).toMatchObject({ runs: 1, notJudgedRuns: 1, rate: 1 });
   });
@@ -301,7 +304,7 @@ describe("minimum-runs guard", () => {
       "dev-task",
       report(times(5, { adherent: false, steps: [skip("8")] })),
       report(times(30, { adherent: true, steps: ALL_RAN })),
-      { periods: PERIODS },
+      { scope: ALL_ACCOUNTS, periods: PERIODS },
     );
     expect(c.enoughData).toBe(false);
     expect(c.minRuns).toBe(20);
@@ -314,10 +317,13 @@ describe("minimum-runs guard", () => {
     const cur = report(times(25, { adherent: true }));
     const base = report(times(19, { adherent: true }));
     expect(
-      buildAdherenceCompare("dev-task", cur, base, { periods: PERIODS })
-        .enoughData,
+      buildAdherenceCompare("dev-task", cur, base, {
+        scope: ALL_ACCOUNTS,
+        periods: PERIODS,
+      }).enoughData,
     ).toBe(false);
     const ok = buildAdherenceCompare("dev-task", cur, base, {
+      scope: ALL_ACCOUNTS,
       periods: PERIODS,
       minRuns: 10,
     });
@@ -330,7 +336,7 @@ describe("minimum-runs guard", () => {
       "patch",
       report([]),
       report([], { truncated: true }),
-      { periods: PERIODS },
+      { scope: ALL_ACCOUNTS, periods: PERIODS },
     );
     expect(c.truncated).toBe(true);
     expect(c.enoughData).toBe(false);
@@ -361,7 +367,7 @@ describe("adherenceCompare", () => {
     const c = await adherenceCompare(service, {
       from: PERIODS.current.from,
       to: PERIODS.current.to,
-      accountId: "acct-1",
+      scope: accountScope("acct-1"),
       agent: "agent-7",
     });
     expect(c.command).toBe("dev-task");
@@ -374,7 +380,7 @@ describe("adherenceCompare", () => {
       expect(x.options).toMatchObject({
         bulk: true,
         skipCost: true,
-        accountId: "acct-1",
+        scope: accountScope("acct-1"),
       });
     }
     expect([c.accountId, c.agent, c.enoughData]).toEqual([

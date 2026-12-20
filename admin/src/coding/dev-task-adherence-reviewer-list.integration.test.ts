@@ -6,7 +6,9 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { ALL_ACCOUNTS } from "./account-scope.ts";
 import {
+  type AdherenceReportOptions,
   adherenceSummary,
   DevTaskAdherenceService,
   REQUIRED_STEPS,
@@ -131,8 +133,14 @@ function fetchersFor(
 const step7 = (r: { steps: { stepNumber: string; status: string }[] }) =>
   r.steps.find((s) => s.stepNumber === "7")?.status;
 
-const review = (svc: DevTaskAdherenceService, opts = {}) =>
-  svc.report(undefined, undefined, undefined, "review", opts);
+const review = (
+  svc: DevTaskAdherenceService,
+  opts: Partial<AdherenceReportOptions> = {},
+) =>
+  svc.report(undefined, undefined, undefined, "review", {
+    scope: ALL_ACCOUNTS,
+    ...opts,
+  });
 
 describe("review against the list in force when it ran", () => {
   it("a recorded pass still reads ran after a type is added to the list", async () => {
@@ -240,8 +248,12 @@ describe("review against the list in force when it ran", () => {
     const a = makeService(rows, fetchersFor([], CODE));
     const b = makeService(rows, {});
     for (const command of ["dev-task", "patch"] as const) {
-      const x = await a.report(undefined, undefined, undefined, command);
-      const y = await b.report(undefined, undefined, undefined, command);
+      const x = await a.report(undefined, undefined, undefined, command, {
+        scope: ALL_ACCOUNTS,
+      });
+      const y = await b.report(undefined, undefined, undefined, command, {
+        scope: ALL_ACCOUNTS,
+      });
       expect(x.overall.steps).toEqual(y.overall.steps);
       expect(x.counts).toEqual(y.counts);
     }
@@ -275,9 +287,9 @@ describe("bulk path and summary", () => {
       const svc = makeService(rows, fetchersFor(events, configured));
       const detailed = await review(svc);
       const bulk = await review(svc, { bulk: true });
-      const summary = (await adherenceSummary(svc, {})).commands.find(
-        (c) => c.command === "review",
-      );
+      const summary = (
+        await adherenceSummary(svc, { scope: ALL_ACCOUNTS })
+      ).commands.find((c) => c.command === "review");
       const d = detailed.overall.steps.find((s) => s.stepNumber === "7");
       const b = bulk.overall.steps.find((s) => s.stepNumber === "7");
       expect(b).toEqual(d);
@@ -299,7 +311,7 @@ describe("bulk path and summary", () => {
       many,
       fetchersFor([gate("pass", { runId: "r1" })], CODE, counter),
     );
-    await adherenceSummary(svc, {});
+    await adherenceSummary(svc, { scope: ALL_ACCOUNTS });
     expect(counter.factReads).toBe(1);
   });
 
@@ -313,7 +325,7 @@ describe("bulk path and summary", () => {
         checks: [],
       }),
     });
-    const summary = await adherenceSummary(svc, {});
+    const summary = await adherenceSummary(svc, { scope: ALL_ACCOUNTS });
     const r = summary.commands.find((c) => c.command === "review");
     expect(r?.notJudgedRuns).toBe(1);
   });
@@ -325,7 +337,7 @@ describe("bulk path and summary", () => {
         throw new Error("task store down");
       },
     });
-    const summary = await adherenceSummary(svc, {});
+    const summary = await adherenceSummary(svc, { scope: ALL_ACCOUNTS });
     expect(summary.commands).toHaveLength(3);
   });
 
@@ -341,6 +353,8 @@ describe("bulk path and summary", () => {
         truncated: true,
       }),
     });
-    expect((await adherenceSummary(svc, {})).truncated).toBe(true);
+    expect(
+      (await adherenceSummary(svc, { scope: ALL_ACCOUNTS })).truncated,
+    ).toBe(true);
   });
 });

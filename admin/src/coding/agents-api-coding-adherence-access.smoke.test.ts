@@ -4,7 +4,8 @@
  * the dev-task report's admin-only rule with its itemRuns=all platform-key
  * carve-out, the account rule of the other six reads, and the order of
  * checks (account check before the not-configured 404; period validation
- * before the account check on adherence-compare).
+ * before the account check on adherence-compare), and the self-serve
+ * per-agent report's hold to the agent's own account.
  *
  * Uses app.request() with an injected service double — no server, no DB.
  */
@@ -38,7 +39,11 @@ function makeApp(opts: { configured?: boolean } = {}) {
   const calls: unknown[] = [];
   const emptyReport = { runs: [], overall: { runs: 0, adherentRuns: 0 } };
   const deps = {
-    agentService: { exists: async () => true },
+    agentService: {
+      exists: async () => true,
+      getSummary: async (id: string) =>
+        id === "agent-1" ? { id, accountId: "acct-1" } : null,
+    },
     agentPhaseMethodologyService: {} as never,
     agentWorkQueueService: {} as never,
     devTaskAdherenceService: configured
@@ -218,5 +223,37 @@ describe("account-scoped adherence reads access", () => {
     expect(
       (await denied.app.request(`${BASE}/adherence-compare?${WINDOW}`)).status,
     ).toBe(403);
+  });
+});
+
+describe("self-serve /agents/{id}/dev-task-adherence scope", () => {
+  const SELF = "/agents/agent-1/dev-task-adherence";
+
+  it("holds an agent key to the agent's own account", async () => {
+    const { app, calls } = makeApp();
+    expect((await get(app, SELF, "agent-tok")).status).toBe(200);
+    expect(calls).toHaveLength(1);
+    const [, , agentId, , opts] = calls[0] as unknown[];
+    expect(agentId).toBe("agent-1");
+    expect(opts).toEqual({ scope: { kind: "account", accountId: "acct-1" } });
+  });
+
+  it("scopes a platform admin's read to the agent's account too", async () => {
+    const { app, calls } = makeApp();
+    expect((await get(app, SELF, "admin-tok")).status).toBe(200);
+    expect((calls[0] as unknown[])[4]).toEqual({
+      scope: { kind: "account", accountId: "acct-1" },
+    });
+  });
+
+  it("404s an unknown agent without reading", async () => {
+    const { app, calls } = makeApp();
+    const res = await get(
+      app,
+      "/agents/agent-x/dev-task-adherence",
+      "admin-tok",
+    );
+    expect(res.status).toBe(404);
+    expect(calls).toHaveLength(0);
   });
 });

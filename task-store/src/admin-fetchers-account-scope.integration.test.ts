@@ -19,6 +19,10 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import {
+  ALL_ACCOUNTS,
+  accountScope,
+} from "@shipwright/admin/coding/account-scope";
 import { createTaskStoreFetchers } from "@shipwright/admin/coding/task-store-fetchers";
 import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
@@ -113,50 +117,65 @@ describeOrSkip(
     it("lists only the requested account's tasks; no accountId lists every account", async () => {
       const a = await fetchers.fetchTaskStoreTasks<{ tasks: { id: string }[] }>(
         new URLSearchParams(),
-        ACCT_A,
+        accountScope(ACCT_A),
       );
       expect(a.tasks.map((t) => t.id)).toEqual(["A-1"]);
 
       const all = await fetchers.fetchTaskStoreTasks<{
         tasks: { id: string }[];
-      }>(new URLSearchParams());
+      }>(new URLSearchParams(), ALL_ACCOUNTS);
       expect(all.tasks.map((t) => t.id).sort()).toEqual(["A-1", "B-1", "D-1"]);
     });
 
     it("another account's task id reads and releases as not found", async () => {
-      expect(await fetchers.fetchTaskStoreTask("B-1", ACCT_A)).toBeNull();
       expect(
-        await fetchers.fetchTaskStoreTask<{ id: string }>("A-1", ACCT_A),
+        await fetchers.fetchTaskStoreTask("B-1", accountScope(ACCT_A)),
+      ).toBeNull();
+      expect(
+        await fetchers.fetchTaskStoreTask<{ id: string }>(
+          "A-1",
+          accountScope(ACCT_A),
+        ),
       ).toMatchObject({ id: "A-1" });
-      await expect(fetchers.releaseTask("B-1", ACCT_A)).rejects.toThrow("404");
+      await expect(
+        fetchers.releaseTask("B-1", accountScope(ACCT_A)),
+      ).rejects.toThrow("404");
     });
 
     it("scopes PR lists and by-id reads to the account", async () => {
       const a = await fetchers.fetchTaskStorePrs<{
         prs: { id: string; accountId: string }[];
-      }>(new URLSearchParams({ repo: REPO, prNumber: "1" }), ACCT_A);
+      }>(
+        new URLSearchParams({ repo: REPO, prNumber: "1" }),
+        accountScope(ACCT_A),
+      );
       expect(a.prs.map((p) => p.accountId)).toEqual([ACCT_A]);
 
       const b = await fetchers.fetchTaskStorePrs<{ prs: { id: string }[] }>(
         new URLSearchParams(),
-        ACCT_B,
+        accountScope(ACCT_B),
       );
       const bId = b.prs[0]?.id as string;
-      expect(await fetchers.fetchTaskStorePrById(bId, ACCT_A)).toBeNull();
       expect(
-        await fetchers.fetchTaskStorePrById<{ id: string }>(bId, ACCT_B),
+        await fetchers.fetchTaskStorePrById(bId, accountScope(ACCT_A)),
+      ).toBeNull();
+      expect(
+        await fetchers.fetchTaskStorePrById<{ id: string }>(
+          bId,
+          accountScope(ACCT_B),
+        ),
       ).toMatchObject({ id: bId });
     });
 
     it("scopes sessions, and a session patch never crosses accounts", async () => {
       const a = await fetchers.fetchTaskStoreSessions<{
         sessions: { accountId: string }[];
-      }>(new URLSearchParams({ state: "all" }), ACCT_A);
+      }>(new URLSearchParams({ state: "all" }), accountScope(ACCT_A));
       expect(a.sessions.map((s) => s.accountId)).toEqual([ACCT_A]);
 
       const all = await fetchers.fetchTaskStoreSessions<{
         sessions: { accountId: string }[];
-      }>(new URLSearchParams({ state: "all" }));
+      }>(new URLSearchParams({ state: "all" }), ALL_ACCOUNTS);
       expect(all.sessions.map((s) => s.accountId).sort()).toEqual(
         [ACCT_A, ACCT_B, DEFAULT_ACCOUNT_ID].sort(),
       );
@@ -166,7 +185,7 @@ describeOrSkip(
       await fetchers.patchTaskStoreSession(
         SLUG,
         { homeRepo: "org/a-home" } as { owner?: string },
-        ACCT_A,
+        accountScope(ACCT_A),
       );
       const rows = await prisma.session.findMany({
         orderBy: { accountId: "asc" },
@@ -190,11 +209,13 @@ describeOrSkip(
           accountId: ACCT_B,
         },
       });
-      expect((await fetchers.fetchDistinctTaskValues(ACCT_A)).repos).toEqual([
-        REPO,
-      ]);
       expect(
-        (await fetchers.fetchDistinctTaskValues(ACCT_B)).repos.sort(),
+        (await fetchers.fetchDistinctTaskValues(accountScope(ACCT_A))).repos,
+      ).toEqual([REPO]);
+      expect(
+        (
+          await fetchers.fetchDistinctTaskValues(accountScope(ACCT_B))
+        ).repos.sort(),
       ).toEqual(["org/b-only", REPO].sort());
     });
 
@@ -252,7 +273,10 @@ describeOrSkip(
       }
 
       const since = "2026-01-01T00:00:00.000Z";
-      const a = await fetchers.getAdherenceFacts({ since }, ACCT_A);
+      const a = await fetchers.getAdherenceFacts(
+        { since },
+        accountScope(ACCT_A),
+      );
       expect(
         a.gateEvents.map((e) => [
           e.repo,
@@ -267,7 +291,7 @@ describeOrSkip(
       ]);
       expect(a.truncated).toBe(false);
 
-      const all = await fetchers.getAdherenceFacts({ since });
+      const all = await fetchers.getAdherenceFacts({ since }, ALL_ACCOUNTS);
       expect(all.tasks.map((t) => t.id).sort()).toEqual(["A-1", "B-1", "D-1"]);
       expect(all.checks.map((c) => c.taskId).sort()).toEqual(["A-1", "B-1"]);
       expect(all.gateEvents).toHaveLength(2);

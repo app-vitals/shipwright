@@ -18,6 +18,11 @@ import {
   FixedClock,
 } from "@app-vitals/agent-admin/services";
 import {
+  ALL_ACCOUNTS,
+  accountScope,
+  scopeFromAccountId,
+} from "./account-scope.ts";
+import {
   type AdherenceCommand,
   adherenceCompare,
   DevTaskAdherenceService,
@@ -209,7 +214,7 @@ describeOrSkip("adherenceCompare (integration)", () => {
   const win = (accountId: string) => ({
     from: FROM,
     to: TO,
-    accountId,
+    scope: accountScope(accountId),
     minRuns: 4,
   });
 
@@ -277,12 +282,21 @@ describeOrSkip("adherenceCompare (integration)", () => {
 
   it("narrows by repo and agent, and holds the read to the account", async () => {
     const { service, x } = await seed();
-    const a = await adherenceCompare(service, { ...win(acctA), repo: REPO_A });
+    const a = await adherenceCompare(service, {
+      ...win(acctA),
+      repo: REPO_A,
+    });
     expect([a.current.runs, a.baseline.runs, a.change.rate]).toEqual([5, 4, 0]);
     expect(a.steps?.every((s) => s.contribution === 0)).toBe(true);
-    const ax = await adherenceCompare(service, { ...win(acctA), agent: x.id });
+    const ax = await adherenceCompare(service, {
+      ...win(acctA),
+      agent: x.id,
+    });
     expect([ax.current.runs, ax.baseline.runs]).toEqual([5, 4]);
-    const b = await adherenceCompare(service, { ...win(acctB), minRuns: 1 });
+    const b = await adherenceCompare(service, {
+      ...win(acctB),
+      minRuns: 1,
+    });
     expect([b.current.runs, b.baseline.runs, b.enoughData]).toEqual([
       1,
       0,
@@ -295,7 +309,7 @@ describeOrSkip("adherenceCompare (integration)", () => {
     const c = await adherenceCompare(service, {
       from: FROM,
       to: TO,
-      accountId: acctA,
+      scope: scopeFromAccountId(acctA),
       repo: REPO_A,
     });
     expect(c.minRuns).toBe(20);

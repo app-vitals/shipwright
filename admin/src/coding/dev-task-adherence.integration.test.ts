@@ -13,6 +13,7 @@ import {
   createAdminPrismaClient,
   FixedClock,
 } from "@app-vitals/agent-admin/services";
+import { ALL_ACCOUNTS } from "./account-scope.ts";
 import { DevTaskAdherenceService } from "./dev-task-adherence.ts";
 
 const TEST_DB = process.env.DATABASE_URL_ADMIN_TEST;
@@ -68,18 +69,14 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
       itemId: opts.itemId,
       commandVariant: opts.commandVariant,
     });
-    // Seeded runs are completed unless a test says otherwise: a row with no
-    // completedAt and no usage is a lost record, which is scored separately.
-    {
-      await prisma.agentCronRun.update({
-        where: { id: run.id },
-        data: {
-          completedAt: new Date(opts.completedAt ?? opts.startedAt),
-          turns: opts.turns ?? null,
-          baselineContextTokens: opts.baselineContextTokens ?? null,
-        },
-      });
-    }
+    await prisma.agentCronRun.update({
+      where: { id: run.id },
+      data: {
+        completedAt: new Date(opts.completedAt ?? opts.startedAt),
+        turns: opts.turns ?? null,
+        baselineContextTokens: opts.baselineContextTokens ?? null,
+      },
+    });
     for (const u of opts.usage) {
       await prisma.agentCronRunSkillUsage.create({
         data: {
@@ -149,6 +146,9 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
     const report = await service.report(
       "2026-01-01T00:00:00Z",
       "2026-02-01T00:00:00Z",
+      undefined,
+      undefined,
+      { scope: ALL_ACCOUNTS },
     );
 
     expect(report.runs.map((r) => r.itemId)).toEqual([
@@ -195,7 +195,13 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
       startedAt: "2026-01-10T11:00:00Z",
       usage: [{ name: "general-purpose", invocations: 2 }],
     });
-    const report = await service.report();
+    const report = await service.report(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { scope: ALL_ACCOUNTS },
+    );
     expect(report.counts.taskBearingRuns).toBe(1);
     expect(
       report.runs[0]?.steps.find((s) => s.stepNumber === "5")?.status,
@@ -259,6 +265,7 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
       "2026-02-01T00:00:00Z",
       undefined,
       "patch",
+      { scope: ALL_ACCOUNTS },
     );
     expect(report.command).toBe("patch");
     expect(report.counts).toEqual({
@@ -279,7 +286,13 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
       null,
     ]);
     // Default selector is still dev-task, unchanged.
-    const dev = await service.report();
+    const dev = await service.report(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { scope: ALL_ACCOUNTS },
+    );
     expect("command" in dev).toBe(false);
     expect(dev.runs.map((r) => r.itemId)).toEqual(["DT-1"]);
   });
@@ -327,6 +340,7 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
       "2026-02-01T00:00:00Z",
       undefined,
       "review",
+      { scope: ALL_ACCOUNTS },
     );
     expect(report.command).toBe("review");
     expect(report.counts).toMatchObject({
@@ -395,6 +409,7 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
         "2026-02-01T00:00:00Z",
         undefined,
         command,
+        { scope: ALL_ACCOUNTS },
       );
       const arm = (v: string) =>
         report.byCommandVariant.find((c) => c.commandVariant === v)?.effort;
@@ -461,6 +476,7 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
         "2026-02-01T00:00:00Z",
         undefined,
         command,
+        { scope: ALL_ACCOUNTS },
       );
     for (const command of ["dev-task", "patch", "review"] as const) {
       const v = (await run(command)).abVerdict;

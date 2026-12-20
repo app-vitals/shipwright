@@ -13,6 +13,7 @@
  */
 
 import { ForbiddenError } from "@app-vitals/agent-admin/auth";
+import { type AccountScope, scopeFromAccountId } from "./account-scope.ts";
 import type { CodingPrincipal } from "./coding-principal.ts";
 
 export type AdherenceAccessKind =
@@ -51,6 +52,21 @@ export async function resolveAdherenceAccount(
     throw new ForbiddenError("Account not accessible");
   }
   return own;
+}
+
+/**
+ * The same rule as `resolveAdherenceAccount`, as the `AccountScope` every
+ * adherence fetcher requires: `ALL_ACCOUNTS` only for a platform caller who
+ * named no account, otherwise exactly one account.
+ */
+export async function resolveAdherenceScope(
+  principal: CodingPrincipal,
+  requested: string | undefined,
+  ownAccount: OwnAccountResolver,
+): Promise<AccountScope> {
+  return scopeFromAccountId(
+    await resolveAdherenceAccount(principal, requested, ownAccount),
+  );
 }
 
 /**

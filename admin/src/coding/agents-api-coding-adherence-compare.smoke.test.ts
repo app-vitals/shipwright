@@ -11,6 +11,7 @@ import { describe, expect, it } from "bun:test";
 import type { CallerScope } from "@app-vitals/agent-admin/auth";
 import { parseAdminApiKeys } from "@app-vitals/agent-admin/openapi";
 import { Hono } from "hono";
+import { scopeAccountId } from "./account-scope.ts";
 import {
   type CodingAdminApiDeps,
   createCodingAdminApiApp,
@@ -135,7 +136,11 @@ describe("GET /agents/all/cron-runs/adherence-compare", () => {
     expect(body.splits.byRepo[0].key).toBe("org/a");
     expect(calls).toHaveLength(2);
     expect(calls.every((c) => c.agent === "agent-7")).toBe(true);
-    expect(calls.every((c) => c.options?.accountId === "acct-9")).toBe(true);
+    expect(
+      calls.every(
+        (c) => c.options?.scope && scopeAccountId(c.options.scope) === "acct-9",
+      ),
+    ).toBe(true);
   });
 
   it("refuses a scoped agent key and rejects bad query values", async () => {
@@ -199,7 +204,12 @@ describe("adherence-compare account enforcement for a pre-authenticated account 
       const res = await app.request(`${URL_PATH}?${q}`);
       expect([q, res.status]).toEqual([q, 200]);
       expect(calls.length).toBe(2);
-      expect(calls.every((c) => c.options?.accountId === "acct-a")).toBe(true);
+      expect(
+        calls.every(
+          (c) =>
+            c.options?.scope && scopeAccountId(c.options.scope) === "acct-a",
+        ),
+      ).toBe(true);
     }
   });
 

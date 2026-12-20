@@ -7,6 +7,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { ALL_ACCOUNTS } from "./account-scope.ts";
 import {
   adherenceSummary,
   DevTaskAdherenceService,
@@ -112,7 +113,13 @@ describe("lost run record", () => {
       row("r2", "T-1", 10, { sessionId: "s2" }),
       row("r3", "T-2", 20, { skillUsage: IMPL }),
     ]);
-    const report = await svc.report();
+    const report = await svc.report(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { scope: ALL_ACCOUNTS },
+    );
     expect(report.counts.notJudgedRuns).toBe(1);
     const t1 = report.runs.find((r) => r.itemId === "T-1");
     expect(t1?.steps.find((s) => s.stepNumber === "5")?.status).toBe(
@@ -132,8 +139,16 @@ describe("lost run record", () => {
     const without = makeService([
       row("r2", "T-1", 10, { skillUsage: IMPL, turns: 3 } as Partial<Row>),
     ]);
-    const a = await withLost.report();
-    const b = await without.report();
+    const a = await withLost.report(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { scope: ALL_ACCOUNTS },
+    );
+    const b = await without.report(undefined, undefined, undefined, undefined, {
+      scope: ALL_ACCOUNTS,
+    });
     expect(a.gate).toEqual(b.gate);
     expect(a.overall.cost).toEqual(b.overall.cost);
     expect(a.overall.outcomes).toEqual(b.overall.outcomes);
@@ -150,7 +165,7 @@ describe("lost run record", () => {
       getAdherenceFacts: async () => ({ tasks: [], prs: [], checks: [] }),
     };
     const svc = makeService(rows, fetchers);
-    const summary = await adherenceSummary(svc, {});
+    const summary = await adherenceSummary(svc, { scope: ALL_ACCOUNTS });
     for (const bulk of [false, true]) {
       for (const command of ["dev-task", "review"] as const) {
         const report = await svc.report(
@@ -158,9 +173,7 @@ describe("lost run record", () => {
           undefined,
           undefined,
           command,
-          {
-            bulk,
-          },
+          { scope: ALL_ACCOUNTS, bulk },
         );
         const s = summary.commands.find((c) => c.command === command);
         expect(s?.notJudgedRuns).toBe(report.counts.notJudgedRuns);
@@ -210,9 +223,7 @@ describe("lost run record", () => {
       undefined,
       undefined,
       "dev-task",
-      {
-        itemId: "T-1",
-      },
+      { scope: ALL_ACCOUNTS, itemId: "T-1" },
     );
     const [cut, later] = report.itemRuns ?? [];
     const by = (r: typeof cut, n: string) =>
@@ -243,9 +254,7 @@ describe("lost run record", () => {
       undefined,
       undefined,
       "dev-task",
-      {
-        itemId: "T-1",
-      },
+      { scope: ALL_ACCOUNTS, itemId: "T-1" },
     );
     expect(
       report.itemRuns?.[0].steps.find((s) => s.stepNumber === "5")?.status,
@@ -274,14 +283,14 @@ describe("lost run record", () => {
         undefined,
         undefined,
         "dev-task",
-        { bulk },
+        { scope: ALL_ACCOUNTS, bulk },
       );
       const b = await without.report(
         undefined,
         undefined,
         undefined,
         "dev-task",
-        { bulk },
+        { scope: ALL_ACCOUNTS, bulk },
       );
       expect(a.gate).toEqual(b.gate);
       expect(a.overall.cost).toEqual(b.overall.cost);
@@ -316,7 +325,7 @@ describe("lost run record", () => {
       undefined,
       undefined,
       "dev-task",
-      { itemId: "T-1" },
+      { scope: ALL_ACCOUNTS, itemId: "T-1" },
     );
     const later = report.itemRuns?.[1];
     expect(later?.runId).toBe("r2");

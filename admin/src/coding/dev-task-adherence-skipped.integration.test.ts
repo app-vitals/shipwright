@@ -18,6 +18,11 @@ import {
   FixedClock,
 } from "@app-vitals/agent-admin/services";
 import {
+  ALL_ACCOUNTS,
+  accountScope,
+  scopeFromAccountId,
+} from "./account-scope.ts";
+import {
   skippedStepCsvCells,
   skippedStepRows,
 } from "./adherence-skipped-rows.ts";
@@ -194,13 +199,13 @@ describeOrSkip("adherence skipped steps and item runs (integration)", () => {
     };
   }
 
-  const win = () => ({ from: FROM, to: TO });
+  const win = () => ({ from: FROM, to: TO, scope: ALL_ACCOUNTS });
 
   it("returns the rows the CSV builder makes from the same per-run reads", async () => {
     const { service } = await seed();
     const page = await adherenceSkippedSteps(service, {
       ...win(),
-      accountId: acctA,
+      scope: scopeFromAccountId(acctA),
       limit: 1000,
     });
     expect(page.total).toBeGreaterThan(0);
@@ -210,7 +215,7 @@ describeOrSkip("adherence skipped steps and item runs (integration)", () => {
     for (const command of ["dev-task", "review", "patch"] as const) {
       const report = await service.report(FROM, TO, undefined, command, {
         allItemRuns: true,
-        accountId: acctA,
+        scope: scopeFromAccountId(acctA),
       });
       for (const r of skippedStepRows(report.itemRuns ?? [])) {
         csv.push(skippedStepCsvCells(r));
@@ -231,7 +236,7 @@ describeOrSkip("adherence skipped steps and item runs (integration)", () => {
 
   it("narrows by repo, command and agent, and holds to the account", async () => {
     const { service, y } = await seed();
-    const base = { ...win(), accountId: acctA, limit: 1000 };
+    const base = { ...win(), scope: accountScope(acctA), limit: 1000 };
     const all = await adherenceSkippedSteps(service, base);
     const byRepo = await adherenceSkippedSteps(service, {
       ...base,
@@ -256,7 +261,7 @@ describeOrSkip("adherence skipped steps and item runs (integration)", () => {
     // Account B's run does not leak into account A.
     const b = await adherenceSkippedSteps(service, {
       ...win(),
-      accountId: acctB,
+      scope: scopeFromAccountId(acctB),
       limit: 1000,
     });
     expect(b.rows.every((r) => r.repo === REPO_A && r.prNumber === 99)).toBe(
@@ -272,9 +277,15 @@ describeOrSkip("adherence skipped steps and item runs (integration)", () => {
 
   it("pages with limit and offset", async () => {
     const { service } = await seed();
-    const base = { ...win(), accountId: acctA };
-    const full = await adherenceSkippedSteps(service, { ...base, limit: 1000 });
-    const first = await adherenceSkippedSteps(service, { ...base, limit: 2 });
+    const base = { ...win(), scope: accountScope(acctA) };
+    const full = await adherenceSkippedSteps(service, {
+      ...base,
+      limit: 1000,
+    });
+    const first = await adherenceSkippedSteps(service, {
+      ...base,
+      limit: 2,
+    });
     expect(first.rows).toEqual(full.rows.slice(0, 2));
     expect(first.total).toBe(full.total);
     expect(first.nextOffset).toBe(2);
@@ -304,7 +315,7 @@ describeOrSkip("adherence skipped steps and item runs (integration)", () => {
     const res = await adherenceItemRuns(service, {
       itemId: "T-2",
       ...win(),
-      accountId: acctA,
+      scope: scopeFromAccountId(acctA),
     });
     expect(res.itemId).toBe("T-2");
     expect(res.runs).toHaveLength(2);
@@ -325,16 +336,19 @@ describeOrSkip("adherence skipped steps and item runs (integration)", () => {
     const patch = await adherenceItemRuns(service, {
       itemId: `${REPO_A}#1`,
       ...win(),
-      accountId: acctA,
+      scope: scopeFromAccountId(acctA),
     });
     expect(patch.runs.map((r) => r.command)).toEqual(["patch"]);
     const other = await adherenceItemRuns(service, {
       itemId: "T-9",
       ...win(),
-      accountId: acctA,
+      scope: scopeFromAccountId(acctA),
     });
     expect(other.runs).toEqual([]);
-    const unknown = await adherenceItemRuns(service, { itemId: "T-404" });
+    const unknown = await adherenceItemRuns(service, {
+      scope: ALL_ACCOUNTS,
+      itemId: "T-404",
+    });
     expect(unknown.runs).toEqual([]);
   });
 });

@@ -812,7 +812,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description Adherence reporting not configured */
+                /** @description Adherence reporting not configured, or agent not found */
                 404: {
                     headers: {
                         [name: string]: unknown;

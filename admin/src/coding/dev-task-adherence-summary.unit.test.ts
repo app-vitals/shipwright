@@ -6,6 +6,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { ALL_ACCOUNTS, accountScope } from "./account-scope.ts";
 import {
   type AdherenceCommand,
   type AdherenceReportOptions,
@@ -163,7 +164,7 @@ describe("adherenceSummary", () => {
     const out = await adherenceSummary(svc, {
       from: "2026-01-01T00:00:00.000Z",
       to: "2026-02-01T00:00:00.000Z",
-      accountId: "acct-1",
+      scope: accountScope("acct-1"),
     });
     expect(out.commands.map((c) => c.command)).toEqual([
       "dev-task",
@@ -175,7 +176,7 @@ describe("adherenceSummary", () => {
     expect(calls).toHaveLength(3);
     for (const c of calls) {
       expect(c.options).toEqual({
-        accountId: "acct-1",
+        scope: accountScope("acct-1"),
         bulk: true,
         skipCost: true,
       });
@@ -196,7 +197,7 @@ describe("adherenceSummary", () => {
         return report([], command === "patch" ? { truncated: true } : {});
       },
     };
-    const out = await adherenceSummary(svc, {});
+    const out = await adherenceSummary(svc, { scope: ALL_ACCOUNTS });
     expect(out.accountId).toBeNull();
     expect(seen.every((o) => o && !("accountId" in o) && o.bulk)).toBe(true);
     expect(out.truncated).toBe(true);

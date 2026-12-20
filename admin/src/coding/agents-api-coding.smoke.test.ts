@@ -83,6 +83,7 @@ function makeMockDeps(): CodingAdminApiDeps {
   return {
     agentService: {
       exists: async (id: string) => id === AGENT_ID,
+      getSummary: async () => null,
     },
     agentPhaseMethodologyService: {
       remove: async () => {},
