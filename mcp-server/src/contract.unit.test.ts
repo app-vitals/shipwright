@@ -82,16 +82,57 @@ async function recordCalls(tool: ToolModule): Promise<Call[]> {
   return (await Promise.all(inputs.map((i) => recordOne(tool, i)))).flat();
 }
 
+/**
+ * Canned task-store bodies, keyed by exact path, so tools that read a row and
+ * then follow it (pr_get, task_get, session_get, blocked_overview) reach their
+ * follow-up routes. A number is answered as that HTTP status with an empty body.
+ * No body carries `nextCursor`, so every paged read stops after one page.
+ */
+const CANNED: Record<string, unknown> = {
+  // pr_get resolves its id here; the blocked PR (o/r#2) matches no listed task,
+  // so blocked_overview looks up its linked task and its open block episode.
+  "/prs": {
+    prs: [{ id: "p1", repo: "o/r", prNumber: 2, blocked: true }],
+  },
+  "/prs/p1": {
+    id: "p1",
+    repo: "o/r",
+    prNumber: 1,
+    taskId: "t1",
+    prCreatedAt: "2026-01-01T00:00:00Z",
+  },
+  // A finding id makes pr_get read /review-findings for its outcome.
+  "/prs/p1/review-passes": {
+    passes: [{ passKey: "k1", findings: [{ id: "f1" }] }],
+  },
+  "/tasks": {
+    tasks: [{ id: "t1", repo: "o/r", pr: 1, session: "s1", status: "blocked" }],
+  },
+  "/tasks/t1": {
+    id: "t1",
+    repo: "o/r",
+    pr: 1,
+    createdAt: "2026-01-01T00:00:00Z",
+  },
+  "/sessions/my-session": { slug: "my-session", accountId: "a1" },
+  // An ambiguous slug makes session_get list the accounts holding it.
+  "/sessions/ambiguous": 422,
+};
+
 async function recordOne(tool: ToolModule, input: unknown): Promise<Call[]> {
   const calls: Call[] = [];
   const fetchImpl = (async (url: string) => {
     const u = new URL(url);
+    const upstream = u.host.startsWith("metrics") ? "metrics" : "task-store";
     calls.push({
-      upstream: u.host.startsWith("metrics") ? "metrics" : "task-store",
+      upstream,
       path: u.pathname,
       params: [...new Set(u.searchParams.keys())],
     });
-    return new Response("{}", { status: 200 });
+    const canned = upstream === "task-store" ? CANNED[u.pathname] : undefined;
+    if (typeof canned === "number")
+      return new Response("{}", { status: canned });
+    return new Response(JSON.stringify(canned ?? {}), { status: 200 });
   }) as unknown as typeof fetch;
   const args = tool.inputSchema.parse(input);
   try {
@@ -186,6 +227,31 @@ const EXTRA_INPUTS: Record<string, readonly Record<string, unknown>[]> = {
   review_findings: [
     { period: "30d", groupBy: "severity", listGroup: "important" },
   ],
+  session_get: [{ slug: "ambiguous" }],
+};
+
+/** Tools that answer from in-repo data and never call an upstream. */
+const NO_UPSTREAM = new Set(["metrics_catalog"]);
+
+/** Follow-up routes each tool must reach with the canned bodies above. */
+const FOLLOW_UPS: Record<string, readonly string[]> = {
+  pr_get: [
+    "/prs",
+    "/prs/p1",
+    "/prs/p1/ci-results",
+    "/prs/p1/review-passes",
+    "/prs/p1/events",
+    "/tasks/t1",
+    "/review-findings",
+  ],
+  task_get: ["/tasks/t1", "/tasks/t1/events", "/block-episodes", "/prs"],
+  session_get: ["/sessions/my-session", "/tasks", "/prs", "/sessions"],
+  blocked_overview: [
+    "/tasks",
+    "/prs",
+    "/block-episodes",
+    "/block-episodes/summary",
+  ],
 };
 
 interface Specs {
@@ -254,6 +320,59 @@ describe("tool-to-upstream contract", () => {
     const { specs, calls } = await setup();
     expect([...calls.values()].flat().length).toBeGreaterThan(10);
     expect(contractProblems(specs, calls)).toEqual([]);
+  });
+
+  it("walks every tool and reaches the follow-up routes of the tools that chain reads", async () => {
+    const { calls } = await setup();
+    const silent = registry
+      .map((t) => t.name)
+      .filter((name) => !NO_UPSTREAM.has(name))
+      .filter((name) => (calls.get(name) ?? []).length === 0);
+    expect(silent).toEqual([]);
+    for (const [tool, paths] of Object.entries(FOLLOW_UPS)) {
+      const seen = new Set((calls.get(tool) ?? []).map((c) => c.path));
+      expect({ tool, missing: paths.filter((p) => !seen.has(p)) }).toEqual({
+        tool,
+        missing: [],
+      });
+    }
+    // blocked_overview looks up the linked task of a PR no listed task matches.
+    expect(
+      (calls.get("blocked_overview") ?? []).some(
+        (c) => c.path === "/tasks" && c.params.includes("pr"),
+      ),
+    ).toBe(true);
+  });
+
+  it("fails and names the tool when a follow-up route is removed", async () => {
+    const { specs, calls } = await setup();
+    const mutated = structuredClone(specs["task-store"]);
+    const template = findOperation(mutated, "/prs/p1/review-passes")
+      ?.template as string;
+    expect(template).toBeDefined();
+    delete mutated.paths[template];
+    const problems = contractProblems(
+      { ...specs, "task-store": mutated },
+      calls,
+    );
+    expect(
+      problems.some(
+        (p) => p.startsWith("pr_get:") && p.includes("/prs/p1/review-passes"),
+      ),
+    ).toBe(true);
+  });
+
+  it("fails and names the tool when a row field is not in any response schema", async () => {
+    const { specs, calls } = await setup();
+    const tool = registry.find((t) => t.name === "tasks_list") as ToolModule;
+    expect(tool.rowFields?.length).toBeGreaterThan(0);
+    const mutated = {
+      ...tool,
+      rowFields: [...(tool.rowFields ?? []), "notAField"],
+    };
+    expect(contractProblems(specs, calls, [mutated])).toEqual([
+      'tasks_list: row field "notAField" is not in the response schema of any route the tool calls',
+    ]);
   });
 
   it("fails and names the tool when a parameter it uses is removed from the API description", async () => {
