@@ -16,6 +16,21 @@ List the accounts you may see, with id and name. Use the id or exact name as the
 - **Row fields:** `id`, `name`
 - **Example question:** Which accounts can I look at?
 
+## `blocked_overview`
+
+What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, plus the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Follows the task store's pages itself up to a cap and says so in a note when capped. `owner` applies to tasks only. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.
+
+- **Inputs:** 
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+  - `repo` (array, optional): One or more repositories as org/repo.
+  - `owner` (string, optional): A task owner's email address, or `me`. Applies to tasks only, not PRs.
+  - `session` (string, optional): Only blocked tasks of this session, and PRs of its tasks.
+  - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
+  - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
+  - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
+- **Row fields:** Not documented
+- **Example question:** What is blocked right now, and for what reasons?
+
 ## `metric_get`
 
 Read one Shipwright metric by id (see metrics_catalog), for a period, optionally per account or repo, grouped, or compared with the previous period. Returns the upstream figures, the comparison when requested, and what the metric means. Filters the metric does not support are rejected with the list it supports.
