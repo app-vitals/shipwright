@@ -10,6 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import {
   type RecordRepoCronRunInput,
@@ -54,39 +55,48 @@ describeOrSkip("RepoCronRunService (integration)", () => {
   });
 
   it("two records for the same (cronId, repo) create two rows; latest returns the newer ok one", async () => {
-    await service.record(input({ commitSha: "older" }));
+    await service.record(input({ commitSha: "older" }), SYSTEM_PRINCIPAL);
     await service.record(
       input({ commitSha: "newer", finishedAt: "2026-11-27T07:00:00.000Z" }),
+      SYSTEM_PRINCIPAL,
     );
     expect(await prisma.repoCronRun.count()).toBe(2);
 
-    const latest = await service.latest("error-patrol", REPO);
+    const latest = await service.latest("error-patrol", REPO, SYSTEM_PRINCIPAL);
     expect(latest?.commitSha).toBe("newer");
     expect(latest?.machineState).toEqual({ page: 2 });
   });
 
   it("latest skips failed runs and returns null when none is ok/no_op", async () => {
-    await service.record(input({ outcome: "failed" }));
-    expect(await service.latest("error-patrol", REPO)).toBeNull();
+    await service.record(input({ outcome: "failed" }), SYSTEM_PRINCIPAL);
+    expect(
+      await service.latest("error-patrol", REPO, SYSTEM_PRINCIPAL),
+    ).toBeNull();
     await service.record(
       input({ outcome: "no_op", finishedAt: "2026-11-26T00:00:00.000Z" }),
+      SYSTEM_PRINCIPAL,
     );
     await service.record(
       input({ outcome: "failed", finishedAt: "2026-11-28T00:00:00.000Z" }),
+      SYSTEM_PRINCIPAL,
     );
-    expect((await service.latest("error-patrol", REPO))?.outcome).toBe("no_op");
+    expect(
+      (await service.latest("error-patrol", REPO, SYSTEM_PRINCIPAL))?.outcome,
+    ).toBe("no_op");
   });
 
   it("scopes by account and repo", async () => {
-    await service.record(input({ accountId: "acct-b" }));
+    await service.record(input({ accountId: "acct-b" }), SYSTEM_PRINCIPAL);
     expect(
       await service.latest("error-patrol", REPO, {
+        agentId: "test-agent",
         repos: [REPO],
         accountId: "acct-a",
       }),
     ).toBeNull();
     expect(
       await service.latest("error-patrol", REPO, {
+        agentId: "test-agent",
         repos: ["other/repo"],
         accountId: "acct-b",
       }),
@@ -94,27 +104,41 @@ describeOrSkip("RepoCronRunService (integration)", () => {
   });
 
   it("list omits machineState unless includeDetail", async () => {
-    await service.record(input());
-    const plain = await service.list();
+    await service.record(input(), SYSTEM_PRINCIPAL);
+    const plain = await service.list(undefined, SYSTEM_PRINCIPAL);
     expect("machineState" in (plain.runs[0] as object)).toBe(false);
-    const detail = await service.list({ includeDetail: true });
+    const detail = await service.list(
+      { includeDetail: true },
+      SYSTEM_PRINCIPAL,
+    );
     expect(detail.runs[0]?.machineState).toEqual({ page: 2 });
   });
 
   it("latestByRepo returns the newest run per repo, any outcome, without machineState", async () => {
     const OTHER = "app-vitals/other";
-    await service.record(input({ commitSha: "a-old" }));
+    await service.record(input({ commitSha: "a-old" }), SYSTEM_PRINCIPAL);
     await service.record(
       input({
         commitSha: "a-new",
         outcome: "failed",
         finishedAt: "2026-11-28T00:00:00.000Z",
       }),
+      SYSTEM_PRINCIPAL,
     );
-    await service.record(input({ repo: OTHER, commitSha: "b-only" }));
-    await service.record(input({ cronId: "other-cron", commitSha: "x" }));
+    await service.record(
+      input({ repo: OTHER, commitSha: "b-only" }),
+      SYSTEM_PRINCIPAL,
+    );
+    await service.record(
+      input({ cronId: "other-cron", commitSha: "x" }),
+      SYSTEM_PRINCIPAL,
+    );
 
-    const runs = await service.latestByRepo("error-patrol");
+    const runs = await service.latestByRepo(
+      "error-patrol",
+      undefined,
+      SYSTEM_PRINCIPAL,
+    );
     expect(runs.map((r) => [r.repo, r.commitSha])).toEqual([
       [OTHER, "b-only"],
       [REPO, "a-new"],
@@ -123,27 +147,47 @@ describeOrSkip("RepoCronRunService (integration)", () => {
   });
 
   it("latestByRepo breaks finishedAt ties deterministically by id", async () => {
-    const a = await service.record(input({ commitSha: "tie-1" }));
-    const b = await service.record(input({ commitSha: "tie-2" }));
-    const [run] = await service.latestByRepo("error-patrol");
+    const a = await service.record(
+      input({ commitSha: "tie-1" }),
+      SYSTEM_PRINCIPAL,
+    );
+    const b = await service.record(
+      input({ commitSha: "tie-2" }),
+      SYSTEM_PRINCIPAL,
+    );
+    const [run] = await service.latestByRepo(
+      "error-patrol",
+      undefined,
+      SYSTEM_PRINCIPAL,
+    );
     expect(run?.id).toBe(a.id > b.id ? a.id : b.id);
   });
 
   it("latestByRepo is empty for a cron with no runs", async () => {
-    await service.record(input());
-    expect(await service.latestByRepo("never-ran")).toEqual([]);
+    await service.record(input(), SYSTEM_PRINCIPAL);
+    expect(
+      await service.latestByRepo("never-ran", undefined, SYSTEM_PRINCIPAL),
+    ).toEqual([]);
   });
 
   it("latestByRepo honours the repos filter, account and repo scope", async () => {
     const OTHER = "app-vitals/other";
-    await service.record(input());
-    await service.record(input({ repo: OTHER }));
-    await service.record(input({ accountId: "acct-b", commitSha: "b-acct" }));
+    await service.record(input(), SYSTEM_PRINCIPAL);
+    await service.record(input({ repo: OTHER }), SYSTEM_PRINCIPAL);
+    await service.record(
+      input({ accountId: "acct-b", commitSha: "b-acct" }),
+      SYSTEM_PRINCIPAL,
+    );
 
-    const filtered = await service.latestByRepo("error-patrol", [OTHER]);
+    const filtered = await service.latestByRepo(
+      "error-patrol",
+      [OTHER],
+      SYSTEM_PRINCIPAL,
+    );
     expect(filtered.map((r) => r.repo)).toEqual([OTHER]);
 
     const scoped = await service.latestByRepo("error-patrol", undefined, {
+      agentId: "test-agent",
       repos: [REPO],
       accountId: "acct-a",
     });
@@ -153,6 +197,7 @@ describeOrSkip("RepoCronRunService (integration)", () => {
 
     expect(
       await service.latestByRepo("error-patrol", [OTHER], {
+        agentId: "test-agent",
         repos: [REPO],
         accountId: "acct-a",
       }),
@@ -161,8 +206,8 @@ describeOrSkip("RepoCronRunService (integration)", () => {
 
   it("latestByRepo rejects more repos than the cap", async () => {
     const many = Array.from({ length: 501 }, (_, i) => `org/r${i}`);
-    await expect(service.latestByRepo("error-patrol", many)).rejects.toThrow(
-      /at most/,
-    );
+    await expect(
+      service.latestByRepo("error-patrol", many, SYSTEM_PRINCIPAL),
+    ).rejects.toThrow(/at most/);
   });
 });

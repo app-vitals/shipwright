@@ -1,0 +1,24 @@
+{
+  "mappings": [
+    {
+      "src": "plugin-src/shipwright/agents",
+      "out": "plugins/shipwright/agents",
+      "target": "claude"
+    },
+    {
+      "src": "plugin-src/shipwright/references",
+      "out": "plugins/shipwright/references",
+      "target": "claude"
+    },
+    {
+      "src": "plugin-src/shipwright/skills",
+      "out": "plugins/shipwright/skills",
+      "target": "claude"
+    },
+    {
+      "src": "plugin-src/shipwright/commands",
+      "out": "plugins/shipwright/commands",
+      "target": "claude"
+    }
+  ]
+}

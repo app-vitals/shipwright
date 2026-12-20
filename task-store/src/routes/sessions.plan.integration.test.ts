@@ -13,6 +13,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { principalFromAuth } from "../access-policy.ts";
 import { createStandaloneAccountLookup } from "../account-lookup.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import type { Clock } from "../clock.ts";
@@ -558,9 +559,16 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
       tasks: [],
       specs: [],
     };
-    await expect(planner.plan(input, { repos: ["org/a"] })).rejects.toThrow(
-      "outside this token's scope",
-    );
+    await expect(
+      planner.plan(
+        input,
+        principalFromAuth({
+          agentId: "agent-1",
+          repos: ["org/a"],
+          accountId: "default",
+        }),
+      ),
+    ).rejects.toThrow("outside this token's scope");
     await expectNothingWritten("fresh", []);
   });
 
@@ -708,7 +716,7 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
       expect(tasks.tasks.map((t) => t.id)).toEqual(["F-1.1"]);
       const docs = await new DocumentService(prisma).list(
         { session: "Filtered" },
-        { repos: null, accountId: null },
+        { agentId: null, repos: null, accountId: null },
       );
       expect(docs.documents).toHaveLength(1);
     });
@@ -932,7 +940,7 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
           originTaskId: "INI-1",
         },
         "default",
-        { repos: null, accountId: null },
+        { agentId: null, repos: null, accountId: null },
       );
       const afterSpec = await prisma.task.findUnique({
         where: { id: "INI-1" },

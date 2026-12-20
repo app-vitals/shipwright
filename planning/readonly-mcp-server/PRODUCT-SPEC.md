@@ -553,9 +553,13 @@ they already use.
   (`/mcp/oauth/resume`) that picks them up.
 - The token endpoint accepts `application/x-www-form-urlencoded`, checks the PKCE verifier,
   and issues an access token (1 hour) and a refresh token (30 days). A refresh issues a new
-  pair. On every refresh the server re-checks through the metrics service (API key,
-  `/metrics/me?userId=`) that the user is still a platform admin; if not, or if the refresh
-  token is expired or malformed, the answer is `invalid_grant`.
+  pair. On every refresh the server checks the refresh token's email against the admin
+  allowlist (`SHIPWRIGHT_ADMIN_ALLOWED_EMAILS`, comma-separated, trimmed, compared
+  case-insensitively: the rule the admin UI applies when it renews a session). The metrics
+  service is not used for this check, because `/metrics/me?userId=` with an API key never
+  reports a platform admin. If the email is not on the list, or if the refresh token is
+  expired or malformed, the answer is `invalid_grant`. With OAuth on and no allowlist
+  configured the server refuses to start. The list is never logged.
 - Tokens are signed values (HS256). The signing key is derived (HKDF, with a label unique to
   this server) from a dedicated signing key secret (`SHIPWRIGHT_MCP_SERVER_SIGNING_KEY`), not
   the admin session secret, so a compromised MCP server cannot mint an admin session and a
@@ -576,7 +580,8 @@ they already use.
 - [ ] Authorize with no session redirects to the admin sign-in with a return address; with a non-admin session returns the refusal page and no code
 - [ ] After the sign-in redirect returns to `/mcp/oauth/resume`, the original client, redirect URI, state and PKCE challenge are restored from the signed cookie; a tampered or expired cookie is rejected
 - [ ] A token request with a wrong PKCE verifier, a reused or expired code, or a redirect URI outside the allow list is rejected
-- [ ] A refresh for a user who is no longer an admin returns `invalid_grant`
+- [ ] A refresh for an email not on the allowlist (after trimming and case-folding) returns `invalid_grant`; one on it succeeds
+- [ ] With OAuth on and no allowlist the server refuses to start, and the allowlist never appears in logs or errors
 - [ ] An access token with another audience, an admin session cookie presented as a bearer token, and an expired token are each rejected with 401
 - [ ] With the service token set and OAuth unset, the bearer path works and `owner: "me"` is refused
 

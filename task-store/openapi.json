@@ -1961,7 +1961,7 @@
           "PRs"
         ],
         "summary": "List pull requests",
-        "description": "Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?fields=a,b` projects each record to exactly `id` plus the named fields (unknown field: 400; `limit` up to 1000 only with `fields`) — see the `fields` parameter; it composes with `?ready` and `?blocked` and leaves cursors unchanged. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is). `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all. Each unprojected record also carries the derived `mainGreen`, `held` and `strictPerfect`. Under `?fields=` only `strictPerfect` is available, and only when named (derived with the service clock; it is `true`, `false` or `null` for unknown); `mainGreen` and `held` are not returned; `coverageLinesDelta` is always `null` on a list - read `GET /prs/:id` for it.",
+        "description": "Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?fields=a,b` projects each record to exactly `id` plus the named fields (unknown field: 400; `limit` up to 1000 only with `fields`) — see the `fields` parameter; it composes with `?ready` and `?blocked` and leaves cursors unchanged. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is); `?blocked=false` returns exactly the complement. `?verdict=perfect|missed` keeps PRs with that `verdictOutcome` (any other value is a 400); `?session=<slug>` keeps PRs whose linked task belongs to that session (the stored `taskId`, falling back to a session task pointing at the PR by repo and PR number). `total` counts the filtered set for all three. `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all. Each unprojected record also carries the derived `mainGreen`, `held` and `strictPerfect`. Under `?fields=` only `strictPerfect` is available, and only when named (derived with the service clock; it is `true`, `false` or `null` for unknown); `mainGreen` and `held` are not returned; `coverageLinesDelta` is always `null` on a list - read `GET /prs/:id` for it.",
         "parameters": [
           {
             "schema": {
@@ -2120,11 +2120,37 @@
                 "false"
               ],
               "example": "true",
-              "description": "When true, return only PRs considered blocked: pr.blocked===true OR (linked task exists AND task.status==='blocked'). Task.hitl is not consulted — post-redesign, Type A tasks (the only ones that keep hitl:true) never have a linked PR. Composable with other filters (e.g. state=open)."
+              "description": "When true, return only PRs considered blocked: pr.blocked===true OR (linked task exists AND task.status==='blocked'). When false, return exactly the complement (PRs that are not blocked by that predicate). Task.hitl is not consulted — post-redesign, Type A tasks (the only ones that keep hitl:true) never have a linked PR. Composable with other filters (e.g. state=open)."
             },
             "required": false,
-            "description": "When true, return only PRs considered blocked: pr.blocked===true OR (linked task exists AND task.status==='blocked'). Task.hitl is not consulted — post-redesign, Type A tasks (the only ones that keep hitl:true) never have a linked PR. Composable with other filters (e.g. state=open).",
+            "description": "When true, return only PRs considered blocked: pr.blocked===true OR (linked task exists AND task.status==='blocked'). When false, return exactly the complement (PRs that are not blocked by that predicate). Task.hitl is not consulted — post-redesign, Type A tasks (the only ones that keep hitl:true) never have a linked PR. Composable with other filters (e.g. state=open).",
             "name": "blocked",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "perfect",
+                "missed"
+              ],
+              "example": "missed",
+              "description": "Only PRs whose quality verdict outcome (`verdictOutcome`) is this. `total` counts the filtered set. Any other value is a 400."
+            },
+            "required": false,
+            "description": "Only PRs whose quality verdict outcome (`verdictOutcome`) is this. `total` counts the filtered set. Any other value is a 400.",
+            "name": "verdict",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "my-session",
+              "description": "Only PRs whose linked task belongs to this session: the PR's stored `taskId` is a task of the session, or a task of the session points at the PR by repo and PR number. `total` counts the filtered set."
+            },
+            "required": false,
+            "description": "Only PRs whose linked task belongs to this session: the PR's stored `taskId` is a task of the session, or a task of the session points at the PR by repo and PR number. `total` counts the filtered set.",
+            "name": "session",
             "in": "query"
           },
           {
@@ -4796,7 +4822,7 @@
           "Block Episodes"
         ],
         "summary": "List block episodes, newest first",
-        "description": "Returns `{ episodes, total, limit, nextCursor }` ordered by start time descending; pass `nextCursor` back as `?cursor=` for the next page (`null` on the last; a malformed cursor is `400`). Filters: `repo`, `reasonCode`, `resolver`, `state` (`open` or `closed`), and a start-time window `from`/`to` (ISO timestamps). An open episode's `durationMs` is its elapsed time to now. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp, `state`, or `limit`.",
+        "description": "Returns `{ episodes, total, limit, nextCursor }` ordered by start time descending; pass `nextCursor` back as `?cursor=` for the next page (`null` on the last; a malformed cursor is `400`). Filters: `repo`, `reasonCode`, `resolver`, `subjectKind` (`task` or `pull_request`), `subjectId`, `state` (`open` or `closed`), and a start-time window `from`/`to` (ISO timestamps). An open episode's `durationMs` is its elapsed time to now. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp, `state`, `subjectKind`, or `limit`.",
         "parameters": [
           {
             "schema": {
@@ -4860,6 +4886,28 @@
             "required": false,
             "description": "human | automation | either | unknown",
             "name": "resolver",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "task",
+              "description": "`task` or `pull_request`; only that subject kind."
+            },
+            "required": false,
+            "description": "`task` or `pull_request`; only that subject kind.",
+            "name": "subjectKind",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "my-task-1.1",
+              "description": "Only episodes for this subject id."
+            },
+            "required": false,
+            "description": "Only episodes for this subject id.",
+            "name": "subjectId",
             "in": "query"
           },
           {

@@ -9,6 +9,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DocumentService } from "./document-service.ts";
 import type { PrismaClient } from "./index.ts";
 
@@ -57,7 +58,11 @@ describe("DocumentService.register shared transaction (unit)", () => {
       },
     } as unknown as PrismaClient;
 
-    const doc = await new DocumentService(root).register(PLAN, "default");
+    const doc = await new DocumentService(root).register(
+      PLAN,
+      "default",
+      SYSTEM_PRINCIPAL,
+    );
     expect(doc.id).toBe("doc-1");
     expect(opened).toBe(1);
     expect(calls.every((c) => c.startsWith("own-tx:"))).toBe(true);
@@ -75,7 +80,7 @@ describe("DocumentService.register shared transaction (unit)", () => {
     const doc = await new DocumentService(root).register(
       PLAN,
       "default",
-      { repos: ["org/home"], accountId: "default" },
+      { agentId: "test-agent", repos: ["org/home"], accountId: "default" },
       tx as never,
     );
     expect(doc.id).toBe("doc-1");

@@ -236,7 +236,7 @@ are human-reviewed entries in `.shipwright/suppressions.yml` in the **scanned re
 2. **Filter.** Write the candidates to a temp JSON array and run the shared script from the
    repo being scanned:
    ```bash
-   bun "$CLAUDE_PLUGIN_ROOT/scripts/suppressions.ts" --filter .shipwright/suppressions.yml candidates.json
+   bun "${CLAUDE_PLUGIN_ROOT}/scripts/suppressions.ts" --filter .shipwright/suppressions.yml candidates.json
    ```
    It prints `{kept, suppressed, expired}`. A missing suppressions file is valid (nothing
    suppressed). A non-zero exit means the file is invalid — print the error, treat it as "no

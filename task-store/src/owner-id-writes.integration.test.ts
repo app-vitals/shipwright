@@ -11,6 +11,7 @@ import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DocumentService } from "./document-service.ts";
 import type { PrincipalLookup } from "./owner-sync.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
@@ -20,7 +21,7 @@ import { TaskService } from "./task-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
-const ADMIN = { repos: null, accountId: null };
+const ADMIN = { agentId: null, repos: null, accountId: null };
 
 describeOrSkip("ownerId/ownerType write paths (integration)", () => {
   let prisma: PrismaClient;
@@ -292,7 +293,7 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
           releaseLock: true,
           closes: null,
         },
-        { repos: null },
+        SYSTEM_PRINCIPAL,
       );
       expect((await row("plan-ok")).ownerId).toBe("mem_dev");
       await plans.plan(
@@ -306,7 +307,7 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
           releaseLock: true,
           closes: null,
         },
-        { repos: null },
+        SYSTEM_PRINCIPAL,
       );
       const down = await row("plan-down");
       expect([down.ownerId, down.ownerType]).toEqual([null, null]);

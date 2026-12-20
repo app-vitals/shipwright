@@ -6,11 +6,13 @@
  * that throw if an unauthenticated request reaches them.
  */
 
-import { describe, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import {
   assertRoutesAuthenticated,
   type PublicRoute,
+  sweepRouteAuth,
 } from "@app-vitals/agent-lib/route-auth-sweep";
+import { Hono } from "hono";
 import { createTaskStoreApp, type TaskStoreDeps } from "./app.ts";
 
 /** A fake service whose every method fails the test if it is reached. */
@@ -65,5 +67,35 @@ describe("task-store route authentication sweep", () => {
     await assertRoutesAuthenticated(makeApp(), {
       publicRoutes: PUBLIC_ROUTES,
     });
+  });
+
+  it("the public allowlist is exactly /health and /health/ready", () => {
+    expect(PUBLIC_ROUTES.map((r) => `${r.method} ${r.path}`).sort()).toEqual([
+      "GET /health",
+      "GET /health/ready",
+    ]);
+  });
+
+  it("flags a route registered above the auth middleware that is not allowlisted", async () => {
+    const fixture = new Hono();
+    fixture.get("/health", (c) => c.json({ ok: true }));
+    fixture.get("/leaky", (c) => c.json({ secret: true }));
+    fixture.use("*", async (c, next) => {
+      if (c.req.header("authorization") !== "Bearer valid") {
+        return c.json({ error: "unauthorized" }, 401);
+      }
+      await next();
+    });
+    fixture.get("/protected", (c) => c.json({ ok: true }));
+
+    const { open } = await sweepRouteAuth(fixture, {
+      publicRoutes: [PUBLIC_ROUTES[0] as PublicRoute],
+    });
+    expect(open).toEqual([{ method: "GET", path: "/leaky", status: 200 }]);
+    await expect(
+      assertRoutesAuthenticated(fixture, {
+        publicRoutes: [PUBLIC_ROUTES[0] as PublicRoute],
+      }),
+    ).rejects.toThrow("GET /leaky -> 200");
   });
 });

@@ -24,13 +24,23 @@
  * only createdAt/updatedAt are DateTime columns.
  */
 
+import {
+  assertAccountAccess,
+  assertRepoInScope,
+  assertRepoInScopeForbidden,
+  type Principal,
+} from "./access-policy.ts";
 import { isAccountScoped } from "./account-scope.ts";
 import {
   fireTransition,
   type TransitionCallback,
 } from "./block-episode-recorder.ts";
 import { isUnbundledBranch, type UnbundledLookup } from "./branches-config.ts";
-import { type CiResultInput, normalizeCiResult } from "./ci-results.ts";
+import {
+  type CiResultInput,
+  ciResultsInputError,
+  normalizeCiResult,
+} from "./ci-results.ts";
 import {
   baseRedAfterMerge,
   isFailure,
@@ -59,6 +69,10 @@ import {
   gatePrBlockChange,
 } from "./gate.ts";
 import {
+  HUMAN_FRICTION_FIELDS,
+  humanFrictionInputError,
+} from "./human-friction.ts";
+import {
   type CiCheckResult,
   type PrFinding,
   type PrFindingDisposition,
@@ -66,7 +80,7 @@ import {
   Prisma,
   type PrismaClient,
   type PrOrigin,
-  type PrPhase,
+  PrPhase,
   type PrState,
   type PullRequest,
   type PullRequestEvent,
@@ -93,6 +107,8 @@ import {
   PRIORITIES,
   type Priority,
 } from "./priority.ts";
+import { moveReasonCode } from "./routes/reason-code-field.ts";
+import { isOrgRepo } from "./validate.ts";
 
 /**
  * The Prisma client surface shared by the top-level client and a $transaction
@@ -346,6 +362,18 @@ export interface PullRequestListFilters {
    */
   blocked?: boolean;
   /**
+   * Only PRs whose quality verdict outcome is this (`verdictOutcome`).
+   * Applied in the database query, so `total` counts the filtered set.
+   */
+  verdict?: "perfect" | "missed";
+  /**
+   * Only PRs whose linked task belongs to this session: the PR's stored
+   * `taskId` is a task of the session, or a task of the session points at the
+   * PR by (repo, pr). Tasks are looked up within the caller's account scope.
+   * Applied in the database query, so `total` counts the filtered set.
+   */
+  session?: string;
+  /**
    * Parsed `?fields=` projection (lib/fields-projection.ts). When set, the
    * page query selects only the needed columns (and skips the findings/events
    * joins unless requested). Rows still carry the keyset sort fields; the
@@ -560,6 +588,112 @@ export type PullRequestUpdate = Partial<PullRequest> & {
   ciFinalize?: boolean;
 };
 
+// Valid pipeline phases, derived from the Prisma PrPhase enum so a dropped
+// value (e.g. `deploy`, MPD-3.5) is rejected with a 400 rather than reaching
+// Prisma and surfacing as a raw 500.
+const PR_PHASE_VALUES = new Set<string>(Object.values(PrPhase));
+
+/**
+ * Only these fields are writable via PATCH /prs/:id. All other fields are
+ * managed by dedicated lifecycle endpoints (claim, complete, patch, release)
+ * that enforce valid state transitions atomically.
+ */
+export const PR_PATCH_ALLOWED_FIELDS: Array<keyof PullRequest> = [
+  "staged",
+  "commitSha",
+  "reviewedCommitSha",
+  "agentId",
+  "state",
+  "mergedAt",
+  "reviewState",
+  // reviewedAt is normally set by POST /:id/complete, but review.md's
+  // terminal-skip write-back paths need to advance it directly via PATCH too —
+  // it's the watermark hasFreshNonAgentComment (agent/src/coding/check-review.ts)
+  // uses to decide whether PR activity is "fresh" (RWA-1.2).
+  "reviewedAt",
+  "phase",
+  "readyForReviewAt",
+  "readyForPatchAt",
+  "readyForMergeAt",
+  "blocked",
+  "blockedReason",
+  "blockedReasonCode",
+  "blockedHeadSha",
+  // Quality recording 1.1: commit totals at open and at merge/close.
+  "commitsAtOpen",
+  "commitsAtMerge",
+  // Quality recording 6.3: human-friction counts and their recorded-at time.
+  ...HUMAN_FRICTION_FIELDS,
+];
+
+/**
+ * Validate and normalize a raw PATCH /prs/:id body into the update the service
+ * applies: allowlist filtering (unknown fields dropped), reasonCode moved to
+ * blockedReasonCode, shape checks, null-count dropping and ciResults parsing.
+ * Throws BadRequestError(400). Mutates `body` (reasonCode move) like the
+ * handler it replaced.
+ */
+export function parsePrPatchInput(
+  body: Record<string, unknown>,
+): PullRequestUpdate {
+  // Pipeline-friction 1.3: optional explicit block reason code; stored on the
+  // record as blockedReasonCode. Absent changes nothing (older plugins).
+  moveReasonCode(body);
+
+  const filtered: Partial<PullRequest> = {};
+  for (const key of PR_PATCH_ALLOWED_FIELDS) {
+    if (key in body) {
+      (filtered as Record<string, unknown>)[key] = body[key];
+    }
+  }
+  if (
+    "blockedHeadSha" in filtered &&
+    filtered.blockedHeadSha !== null &&
+    typeof filtered.blockedHeadSha !== "string"
+  ) {
+    throw new BadRequestError("blockedHeadSha must be a string or null");
+  }
+  // A count is written only when actually supplied: null is "not supplied"
+  // (dropped, never stored), anything else must be a non-negative integer.
+  for (const key of ["commitsAtOpen", "commitsAtMerge"] as const) {
+    if (!(key in filtered)) continue;
+    const value = filtered[key] as unknown;
+    if (value === null || value === undefined) {
+      delete filtered[key];
+    } else if (!Number.isInteger(value) || (value as number) < 0) {
+      throw new BadRequestError(`${key} must be a non-negative integer`);
+    }
+  }
+  // Human friction: all four together or none (null is "not supplied").
+  const frictionError = humanFrictionInputError(body);
+  if (frictionError) throw new BadRequestError(frictionError);
+  for (const key of HUMAN_FRICTION_FIELDS) {
+    if (key in filtered && filtered[key] == null) delete filtered[key];
+  }
+  let ciUpdate: Pick<PullRequestUpdate, "ciResults" | "ciFinalize"> = {};
+  if (body.ciResults !== undefined) {
+    const error = ciResultsInputError(body.ciResults);
+    if (error) throw new BadRequestError(error);
+    ciUpdate = {
+      ciResults: body.ciResults as CiResultInput[],
+      ciFinalize: body.ciFinalize === true,
+    };
+  }
+  if (
+    "phase" in filtered &&
+    filtered.phase !== null &&
+    !(typeof filtered.phase === "string" && PR_PHASE_VALUES.has(filtered.phase))
+  ) {
+    throw new BadRequestError(
+      `invalid phase: '${String(filtered.phase)}' (expected one of ${[...PR_PHASE_VALUES].join(", ")} or null)`,
+    );
+  }
+  if (Object.keys(filtered).length === 0 && !ciUpdate.ciResults) {
+    throw new BadRequestError("no updatable fields provided");
+  }
+  return { ...filtered, ...ciUpdate };
+}
+
 /** The subset of PullRequestService the routes depend on. */
 export interface PullRequestServiceLike {
   list(filters?: PullRequestListFilters): Promise<PullRequestListResult>;
@@ -664,6 +798,209 @@ export interface PullRequestServiceLike {
    * in `accountId` are considered.
    */
   getCensusCursor(repo: string, accountId: string): Promise<string | null>;
+  /**
+   * Principal-aware entry points used by the routes. They own the repo-scope
+   * and claim-pinning rules the handlers used to carry, then delegate to the
+   * unscoped claim()/claimNext()/census()/getCensusCursor() above. Internal
+   * callers (crons, sweepers) pass SYSTEM_PRINCIPAL.
+   */
+  claimAs(
+    principal: Principal,
+    input: ClaimAsInput,
+    resolveAccountId: () => string,
+  ): Promise<{ status: 200 | 201; record: PullRequest }>;
+  claimNextAs(
+    principal: Principal,
+    input: ClaimNextAsInput,
+    accountScope: string | null,
+  ): Promise<{ pr: PullRequest; phase: PrPhase } | null>;
+  censusAs(
+    principal: Principal,
+    entries: CensusEntryInput[],
+    accountId: string,
+  ): Promise<PullRequest[]>;
+  getCensusCursorAs(
+    principal: Principal,
+    repo: string,
+    accountId: string,
+  ): Promise<string | null>;
+  /** Refuses a no-access-account principal (403). */
+  assertAccountAccess(principal: Principal): void;
+}
+
+/** Parsed POST /prs/claim body; `claimedBy` is the raw admin-supplied value. */
+export interface ClaimAsInput {
+  repo: string;
+  prNumber: number;
+  commitSha: string;
+  claimedBy?: unknown;
+  phase?: PrPhase;
+  prCreatedAt?: string;
+  authorLogin?: string | null;
+  headRef?: string | null;
+  title?: string | null;
+  authorIsBot?: boolean;
+  hasAutomatedLabel?: boolean;
+  hasShipwrightLabel?: boolean;
+}
+
+/** Parsed POST /prs/claim-next body; `agentId` is the raw admin-supplied value. */
+export interface ClaimNextAsInput {
+  agentId?: unknown;
+  maxConcurrent: number;
+}
+
+type PrincipalAwareInner = Pick<
+  PullRequestServiceLike,
+  "claim" | "claimNext" | "census" | "getCensusCursor"
+>;
+type PrincipalAwareMethods = Pick<
+  PullRequestServiceLike,
+  | "claimAs"
+  | "claimNextAs"
+  | "censusAs"
+  | "getCensusCursorAs"
+  | "assertAccountAccess"
+>;
+
+/** Census scope (POM-1.1): bad format is 400, out-of-scope repo is 403. */
+function assertCensusRepo(principal: Principal, repo: string): void {
+  if (!isOrgRepo(repo)) {
+    throw new BadRequestError(`repo '${repo}' must be in org/repo format`);
+  }
+  assertRepoInScopeForbidden(principal, repo);
+}
+
+/**
+ * The repo-scope, claim-pinning and no-access-account rules for the PR
+ * routes, layered over the unscoped claim()/claimNext()/census()/
+ * getCensusCursor() of `inner`. PullRequestService delegates to this with
+ * itself; in-memory fakes of PullRequestServiceLike reuse it so they enforce
+ * the same rules as the real service.
+ */
+export function principalAwareMethods(
+  inner: PrincipalAwareInner,
+): PrincipalAwareMethods {
+  return {
+    assertAccountAccess,
+
+    async claimAs(principal, input, resolveAccountId) {
+      // Repo format, then scope (400 for both). An unrestricted principal
+      // has repos === null and skips the scope check.
+      if (!isOrgRepo(input.repo)) {
+        throw new BadRequestError(
+          `repo '${input.repo}' must be in org/repo format`,
+        );
+      }
+      assertRepoInScope(principal, input.repo);
+
+      // Agent principals: claimedBy is pinned to their own id. Unrestricted
+      // principals supply it in the request.
+      let claimedBy: string;
+      if (principal.agentId !== null) {
+        claimedBy = principal.agentId;
+      } else {
+        if (typeof input.claimedBy !== "string" || !input.claimedBy) {
+          throw new BadRequestError("claimedBy is required");
+        }
+        claimedBy = input.claimedBy;
+      }
+
+      return inner.claim(
+        input.repo,
+        input.prNumber,
+        input.commitSha,
+        claimedBy,
+        input.phase,
+        input.prCreatedAt,
+        input.authorLogin,
+        input.headRef,
+        input.title,
+        input.authorIsBot,
+        input.hasAutomatedLabel,
+        input.hasShipwrightLabel,
+        resolveAccountId(),
+      );
+    },
+
+    async claimNextAs(principal, input, accountScope) {
+      assertAccountAccess(principal);
+
+      let agentId: string;
+      if (principal.agentId !== null) {
+        agentId = principal.agentId;
+      } else {
+        if (typeof input.agentId !== "string" || !input.agentId) {
+          throw new BadRequestError("agentId is required");
+        }
+        agentId = input.agentId;
+      }
+
+      // Agent principals only ever claim in-scope PRs.
+      return inner.claimNext(
+        agentId,
+        input.maxConcurrent,
+        principal.agentId !== null ? (principal.repos ?? undefined) : undefined,
+        accountScope,
+      );
+    },
+
+    async censusAs(principal, entries, accountId) {
+      assertAccountAccess(principal);
+      for (const entry of entries) assertCensusRepo(principal, entry.repo);
+      return inner.census(entries, accountId);
+    },
+
+    async getCensusCursorAs(principal, repo, accountId) {
+      assertAccountAccess(principal);
+      assertCensusRepo(principal, repo);
+      return inner.getCensusCursor(repo, accountId);
+    },
+  };
+}
+
+/**
+ * Completes an in-memory PullRequestServiceLike fake (or stub) with the
+ * principal-aware methods, enforcing the same rules as the real service.
+ */
+export function withPrincipalAwareMethods(
+  base: Omit<PullRequestServiceLike, keyof PrincipalAwareMethods>,
+): PullRequestServiceLike {
+  // Resolved against `this` at call time: tests spread this fake and
+  // override claim()/claimNext()/census(), and the principal-aware methods
+  // must call whatever the final object exposes rather than `base`.
+  return {
+    ...base,
+    claimAs(principal, input, resolveAccountId) {
+      return principalAwareMethods(this).claimAs(
+        principal,
+        input,
+        resolveAccountId,
+      );
+    },
+    claimNextAs(principal, input, accountScope) {
+      return principalAwareMethods(this).claimNextAs(
+        principal,
+        input,
+        accountScope,
+      );
+    },
+    censusAs(principal, entries, accountId) {
+      return principalAwareMethods(this).censusAs(
+        principal,
+        entries,
+        accountId,
+      );
+    },
+    getCensusCursorAs(principal, repo, accountId) {
+      return principalAwareMethods(this).getCensusCursorAs(
+        principal,
+        repo,
+        accountId,
+      );
+    },
+    assertAccountAccess,
+  };
 }
 
 /** A transition waiting for its transaction to commit: before, after, method, actor. */
@@ -858,6 +1195,48 @@ export class PullRequestService implements PullRequestServiceLike {
     }));
   }
 
+  /**
+   * `where` clause for the `session` filter: PRs whose stored `taskId` is a
+   * task of the session, or that a task of the session points at by
+   * (account, repo, pr). Matches nothing for a session with no tasks.
+   */
+  private async sessionWhere(
+    filters: PullRequestListFilters,
+  ): Promise<Prisma.PullRequestWhereInput> {
+    const tasks = await this.prisma.task.findMany({
+      where: {
+        session: filters.session,
+        ...(isAccountScoped(filters.accountScope)
+          ? { accountId: filters.accountScope }
+          : {}),
+      },
+      select: { id: true, accountId: true, repo: true, pr: true },
+    });
+    if (tasks.length === 0) return { id: { in: [] } };
+    const byRepo = new Map<
+      string,
+      { accountId: string; repo: string; prs: number[] }
+    >();
+    for (const t of tasks) {
+      if (t.repo === null || t.pr === null) continue;
+      const key = `${t.accountId}|${t.repo}`;
+      const entry = byRepo.get(key);
+      if (entry) entry.prs.push(t.pr);
+      else
+        byRepo.set(key, { accountId: t.accountId, repo: t.repo, prs: [t.pr] });
+    }
+    return {
+      OR: [
+        { taskId: { in: tasks.map((t) => t.id) } },
+        ...[...byRepo.values()].map((e) => ({
+          accountId: e.accountId,
+          repo: e.repo,
+          prNumber: { in: e.prs },
+        })),
+      ],
+    };
+  }
+
   private async listRows(
     filters: PullRequestListFilters,
   ): Promise<PullRequestListResult> {
@@ -891,6 +1270,7 @@ export class PullRequestService implements PullRequestServiceLike {
     if (filters.updatedSince) {
       callerWhere.updatedAt = { gte: parseUpdatedSince(filters.updatedSince) };
     }
+    if (filters.verdict) callerWhere.verdictOutcome = filters.verdict;
 
     // AND the token scope on top of the caller's own repo/org filters (never
     // merged into callerWhere — buildRepoOrgWhere may already own `AND`/`OR`).
@@ -899,6 +1279,9 @@ export class PullRequestService implements PullRequestServiceLike {
       scopeClauses.push({ repo: { in: filters.repoScope } });
     if (isAccountScoped(filters.accountScope))
       scopeClauses.push({ accountId: filters.accountScope });
+    if (filters.session !== undefined) {
+      scopeClauses.push(await this.sessionWhere(filters));
+    }
     const where: Prisma.PullRequestWhereInput =
       scopeClauses.length > 0
         ? { AND: [callerWhere, ...scopeClauses] }
@@ -908,7 +1291,7 @@ export class PullRequestService implements PullRequestServiceLike {
     const sortDir = filters.sort ?? ("asc" as const);
     const orderBy = [{ createdAt: sortDir }, { id: sortDir }];
 
-    if (filters.blocked) {
+    if (filters.blocked !== undefined) {
       // The blocked predicate depends on linked Task rows, which are joined
       // by (Task.repo, Task.pr) — there is no relation and no stored
       // PullRequest→Task column (PTL-3.1 dropped taskId) — so it can't be
@@ -967,15 +1350,18 @@ export class PullRequestService implements PullRequestServiceLike {
         else tasksByPr.set(key, [task]);
       }
 
-      const blockedPrs = candidates.filter((pr) =>
-        isPrBlocked(
-          pr,
-          rollupTasks(
-            pr.repo,
-            tasksByPr.get(prKey(pr.accountId, pr.repo, pr.prNumber)) ?? [],
-            this.isUnbundled,
-          ),
-        ),
+      // blocked=false is the exact complement of blocked=true.
+      const wantBlocked = filters.blocked;
+      const blockedPrs = candidates.filter(
+        (pr) =>
+          isPrBlocked(
+            pr,
+            rollupTasks(
+              pr.repo,
+              tasksByPr.get(prKey(pr.accountId, pr.repo, pr.prNumber)) ?? [],
+              this.isUnbundled,
+            ),
+          ) === wantBlocked,
       );
 
       // The blocked set is derived in memory, so the cursor wraps an offset.
@@ -2533,6 +2919,54 @@ export class PullRequestService implements PullRequestServiceLike {
     return this.prisma.$transaction((tx) =>
       this.upsertOriginFields(tx, entry, accountId),
     );
+  }
+
+  claimAs(
+    principal: Principal,
+    input: ClaimAsInput,
+    resolveAccountId: () => string,
+  ): Promise<{ status: 200 | 201; record: PullRequest }> {
+    return principalAwareMethods(this).claimAs(
+      principal,
+      input,
+      resolveAccountId,
+    );
+  }
+
+  claimNextAs(
+    principal: Principal,
+    input: ClaimNextAsInput,
+    accountScope: string | null,
+  ): Promise<{ pr: PullRequest; phase: PrPhase } | null> {
+    return principalAwareMethods(this).claimNextAs(
+      principal,
+      input,
+      accountScope,
+    );
+  }
+
+  censusAs(
+    principal: Principal,
+    entries: CensusEntryInput[],
+    accountId: string,
+  ): Promise<PullRequest[]> {
+    return principalAwareMethods(this).censusAs(principal, entries, accountId);
+  }
+
+  getCensusCursorAs(
+    principal: Principal,
+    repo: string,
+    accountId: string,
+  ): Promise<string | null> {
+    return principalAwareMethods(this).getCensusCursorAs(
+      principal,
+      repo,
+      accountId,
+    );
+  }
+
+  assertAccountAccess(principal: Principal): void {
+    assertAccountAccess(principal);
   }
 
   async census(

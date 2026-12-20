@@ -19,6 +19,8 @@
     "generate:admin-types": "bunx openapi-typescript@7.13.0 ./admin/src/coding/openapi.coding.json --output ./admin/src/coding/admin-types.ts",
     "generate:task-store-spec": "bun run scripts/generate-task-store-spec.ts",
     "generate:mcp-docs": "bun run scripts/generate-mcp-docs.ts",
+    "generate:plugin": "bun run scripts/generate-plugin.ts generate",
+    "check:plugin": "bun run scripts/generate-plugin.ts check",
     "test:integration:env": "bun run scripts/test-integration-env.ts"
   },
   "devDependencies": {
@@ -30,9 +32,9 @@
   },
   "dependencies": {
     "@shipwright/admin": "workspace:*",
-    "@app-vitals/agent-admin": "13.0.2",
-    "@app-vitals/agent-lib": "13.0.2",
-    "@app-vitals/agent-runtime": "13.0.2",
+    "@app-vitals/agent-admin": "13.2.1",
+    "@app-vitals/agent-lib": "13.2.1",
+    "@app-vitals/agent-runtime": "13.2.1",
     "@prisma/client": "^7.0.0",
     "prisma": "^7.0.0"
   },

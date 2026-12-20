@@ -10,6 +10,31 @@ conceptual label for any invocable workflow unit.
 
 ---
 
+## Authoring plugin markdown (`plugin-src/`)
+
+Plugin markdown is **edited in `plugin-src/shipwright/`** (`agents/`, `references/`, `skills/`,
+`commands/`), never in `plugins/shipwright/`. The mapping from each source tree to its output
+directory lives in `plugin-src/plugin-gen.json`.
+
+Workflow: edit the source, run `bun run generate:plugin` to regenerate `plugins/shipwright/`, then
+commit the source and the regenerated output together. `bun run check:plugin` reports stale,
+missing or orphan output without writing anything. CI's drift gate (the "Check generated plugin
+files are current" step in the `ci` job of `.github/workflows/ci.yml`) reruns `generate:plugin`
+and fails if `plugins/shipwright` differs from what is committed.
+
+Source files use a closed set of four `{% %}` tags; any other `{%` is a generator error:
+
+- `{% plugin_root %}` renders the target's plugin root (Claude: `${CLAUDE_PLUGIN_ROOT}`).
+- `{% config_dir %}` renders the target's config directory (Claude: `.claude/shipwright`).
+- `{% cmd <plugin>:<name> %}` renders the target's command form (Claude: `/<plugin>:<name>`).
+- `{% include <name> %}` inlines `plugin-src/fragments/<target>/<name>.md`, rendered in place.
+
+Per-target fragments live under `plugin-src/fragments/<target>/`; the only target today is `claude`
+(`plugin-src/fragments/claude/`), and no fragments are checked in yet. Do not write
+target-specific literals into source; use a tag so the output stays correct for every target.
+
+---
+
 ## Independence Principles
 
 Shipwright skills are designed to operate without requiring preconditions set by other

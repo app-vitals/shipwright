@@ -10,6 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TaskService } from "./task-service.ts";
@@ -61,7 +62,7 @@ describeOrSkip("task dev-task hand-off fields (integration)", () => {
     expect(t.specComplianceResult).toEqual(SPEC);
     expect(t.ciGateResult).toBe("passed");
 
-    const read = await tasks.get("h1");
+    const read = await tasks.get(SYSTEM_PRINCIPAL, "h1");
     expect(read?.docsSkipReason).toBe("no docs affected");
     expect(read?.specComplianceResult).toEqual(SPEC);
     expect(read?.ciGateResult).toBe("passed");
@@ -85,12 +86,12 @@ describeOrSkip("task dev-task hand-off fields (integration)", () => {
 
   it("update sets the fields, then null clears specComplianceResult only", async () => {
     await tasks.create(base("h2") as never);
-    const set = await tasks.update("h2", HANDOFF as never);
+    const set = await tasks.update(SYSTEM_PRINCIPAL, "h2", HANDOFF as never);
     expect(set.specComplianceResult).toEqual(SPEC);
     expect(set.docsSkipReason).toBe("no docs affected");
     expect(set.ciGateResult).toBe("passed");
 
-    const cleared = await tasks.update("h2", {
+    const cleared = await tasks.update(SYSTEM_PRINCIPAL, "h2", {
       specComplianceResult: null,
     } as never);
     expect(cleared.specComplianceResult).toBeNull();
@@ -111,7 +112,7 @@ describeOrSkip("task dev-task hand-off fields (integration)", () => {
     expect(b1.ciGateResult).toBe("passed");
     expect((await row("b2")).specComplianceResult).toBeNull();
 
-    const cleared = await tasks.update("b1", {
+    const cleared = await tasks.update(SYSTEM_PRINCIPAL, "b1", {
       specComplianceResult: null,
     } as never);
     expect(cleared.specComplianceResult).toBeNull();

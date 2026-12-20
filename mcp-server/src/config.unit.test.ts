@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   ConfigError,
+  loadAdminAllowedEmails,
   loadConfig,
   loadExtraRedirectUris,
   METRICS_UPSTREAM_VARS,
@@ -112,6 +113,26 @@ describe("loadExtraRedirectUris", () => {
         expect(e).toBeInstanceOf(ConfigError);
         expect((e as Error).message).toContain(V);
         expect((e as Error).message).not.toContain(bad);
+      }
+    }
+  });
+});
+
+describe("loadAdminAllowedEmails", () => {
+  const V = "SHIPWRIGHT_ADMIN_ALLOWED_EMAILS";
+  test("splits, trims, lowercases and drops empty entries", () => {
+    expect(
+      loadAdminAllowedEmails({ [V]: " A@X.test, ,b@y.test ,, C@Z.test " }),
+    ).toEqual(["a@x.test", "b@y.test", "c@z.test"]);
+  });
+  test("unset, blank or only separators is a ConfigError naming only the variable", () => {
+    for (const raw of [undefined, "", "  ", " , ,"]) {
+      try {
+        loadAdminAllowedEmails({ [V]: raw });
+        throw new Error("expected throw");
+      } catch (e) {
+        expect(e).toBeInstanceOf(ConfigError);
+        expect((e as Error).message).toContain(V);
       }
     }
   });

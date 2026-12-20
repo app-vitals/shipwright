@@ -26,6 +26,7 @@
  * scope behaves as not-found.
  */
 
+import type { Principal } from "./access-policy.ts";
 import {
   type PlanDocumentView,
   withDerivedFields,
@@ -48,11 +49,8 @@ import { withSessionPrincipal } from "./session-owner.ts";
 import { isBlankSession } from "./session-service.ts";
 import { closeOutTask } from "./task-close-out.ts";
 
-/** Caller scope. `repos: null` = unrestricted (admin); `accountId: null` = no account restriction. */
-export interface DocumentScope {
-  repos: string[] | null;
-  accountId: string | null;
-}
+/** Caller identity; the service applies its account and repo scope. */
+export type DocumentScope = Principal;
 
 export interface RegisterDocumentInput {
   session: string;
@@ -153,7 +151,7 @@ export class DocumentService implements DocumentServiceLike {
   async register(
     input: RegisterDocumentInput,
     accountId: string,
-    scope: DocumentScope = { repos: null, accountId: null },
+    scope: DocumentScope,
     tx?: DocumentTxClient,
     sessionPrincipal?: SessionPrincipal | null,
   ): Promise<PlanDocument> {
@@ -308,7 +306,7 @@ export class DocumentService implements DocumentServiceLike {
 
   async list(
     filters: DocumentListFilters = {},
-    scope: DocumentScope = { repos: null, accountId: null },
+    scope: DocumentScope,
   ): Promise<{ documents: PlanDocumentView[]; total: number }> {
     const and: object[] = [];
     if (scope.accountId !== null) and.push({ accountId: scope.accountId });
@@ -348,7 +346,7 @@ export class DocumentService implements DocumentServiceLike {
   async patch(
     id: string,
     patch: PatchDocumentInput,
-    scope: DocumentScope = { repos: null, accountId: null },
+    scope: DocumentScope,
   ): Promise<PlanDocument> {
     const existing = await this.prisma.planDocument.findUnique({
       where: { id },

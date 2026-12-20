@@ -12,6 +12,7 @@
  * unrestricted) and `repos` (null = every repo; [] matches nothing).
  */
 
+import type { Principal } from "./access-policy.ts";
 import { BadRequestError } from "./errors.ts";
 import type { PrismaClient } from "./index.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
@@ -19,10 +20,8 @@ import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
 export const DEFAULT_SIBLING_USAGE_LIMIT = 500;
 export const MAX_SIBLING_USAGE_LIMIT = 1000;
 
-export interface SiblingUsageScope {
-  accountId: string | null;
-  repos: string[] | null;
-}
+/** Caller identity; the service applies its account and repo scope. */
+export type SiblingUsageScope = Principal;
 
 export interface SiblingUsageFilter {
   repo?: string;

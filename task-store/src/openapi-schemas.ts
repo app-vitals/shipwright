@@ -2040,7 +2040,17 @@ export const PrListQuerySchema = z
     blocked: z.enum(["true", "false"]).optional().openapi({
       example: "true",
       description:
-        "When true, return only PRs considered blocked: pr.blocked===true OR (linked task exists AND task.status==='blocked'). Task.hitl is not consulted — post-redesign, Type A tasks (the only ones that keep hitl:true) never have a linked PR. Composable with other filters (e.g. state=open).",
+        "When true, return only PRs considered blocked: pr.blocked===true OR (linked task exists AND task.status==='blocked'). When false, return exactly the complement (PRs that are not blocked by that predicate). Task.hitl is not consulted — post-redesign, Type A tasks (the only ones that keep hitl:true) never have a linked PR. Composable with other filters (e.g. state=open).",
+    }),
+    verdict: z.enum(["perfect", "missed"]).optional().openapi({
+      example: "missed",
+      description:
+        "Only PRs whose quality verdict outcome (`verdictOutcome`) is this. `total` counts the filtered set. Any other value is a 400.",
+    }),
+    session: z.string().optional().openapi({
+      example: "my-session",
+      description:
+        "Only PRs whose linked task belongs to this session: the PR's stored `taskId` is a task of the session, or a task of the session points at the PR by repo and PR number. `total` counts the filtered set.",
     }),
     fields: z.string().optional().openapi({
       example: "state,reviewState",
@@ -4448,6 +4458,14 @@ export const BlockEpisodeListQuerySchema = z
     resolver: z.string().optional().openapi({
       example: "human",
       description: "human | automation | either | unknown",
+    }),
+    subjectKind: z.string().optional().openapi({
+      example: "task",
+      description: "`task` or `pull_request`; only that subject kind.",
+    }),
+    subjectId: z.string().optional().openapi({
+      example: "my-task-1.1",
+      description: "Only episodes for this subject id.",
     }),
     state: z
       .string()

@@ -115,7 +115,7 @@ finding against `.shipwright/suppressions.yml` in the **repo being fixed** (sche
    through unchanged.
 2. **Filter** with the shared script, from the repo being fixed:
    ```bash
-   bun "$CLAUDE_PLUGIN_ROOT/scripts/suppressions.ts" --filter .shipwright/suppressions.yml candidates.json
+   bun "${CLAUDE_PLUGIN_ROOT}/scripts/suppressions.ts" --filter .shipwright/suppressions.yml candidates.json
    ```
    A missing file is valid (nothing suppressed). A non-zero exit means the file is invalid —
    print the error and treat it as "no suppressions applied"; never abort. `expired` entries do

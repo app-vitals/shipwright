@@ -23,6 +23,7 @@ import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import {
+  principalFromContext,
   resolveAccountScope,
   resolveWriteAccountId,
 } from "../account-scope.ts";
@@ -105,11 +106,6 @@ const listRoute = createRoute({
 
 // ─── Factory ──────────────────────────────────────────────────────────────────
 
-/** Caller scope: repos null = admin; accountId null = admin without ?accountId=. */
-function callerScope(c: Context<TaskStoreAuthEnv>): PatrolFindingScope {
-  return { repos: c.get("repos"), accountId: resolveAccountScope(c) };
-}
-
 function parseIntParam(raw: string | undefined): number | undefined {
   return raw !== undefined ? Number.parseInt(raw, 10) || undefined : undefined;
 }
@@ -138,7 +134,7 @@ export function createPatrolFindingsRoutes(
         observedAt: str(body.observedAt) || undefined,
         findings: body.findings as PatrolFindingInput[],
       },
-      callerScope(c),
+      principalFromContext(c),
     );
     return c.json({ findings }, 200);
   });
@@ -154,7 +150,7 @@ export function createPatrolFindingsRoutes(
         limit,
         cursor: c.req.query("cursor"),
       },
-      callerScope(c),
+      principalFromContext(c),
     );
     return c.json(
       {

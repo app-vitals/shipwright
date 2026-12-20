@@ -10,6 +10,7 @@ import {
   resourceUrl,
 } from "./oauth/metadata.ts";
 import { createRegistrationHandler } from "./oauth/register.ts";
+import { createTokenHandler } from "./oauth/token.ts";
 import { registry } from "./tools/registry.ts";
 
 export interface CreateAppOptions extends CreateMcpServerOptions {
@@ -18,17 +19,24 @@ export interface CreateAppOptions extends CreateMcpServerOptions {
   /**
    * OAuth on: public origin and derived signing key (see auth-config.ts),
    * plus optional extra exact-match redirect URIs for client registration.
-   * When omitted, POST /mcp/oauth/register answers 503.
+   * When omitted, POST /mcp/oauth/register and /token answer 503.
    */
   oauth?: {
     publicUrl: string;
     signingKey: Buffer;
     extraRedirectUris?: readonly string[];
+    /**
+     * Admin allow list checked on refresh (never logged). Unset means empty,
+     * so every refresh is refused; main.ts refuses to start without it.
+     */
+    adminAllowedEmails?: readonly string[];
     /** Metrics service base URL, used to ask who a browser session belongs to. */
     metricsUrl?: string;
     /** Injectable for tests. */
     fetch?: typeof fetch;
     now?: () => number;
+    /** Token endpoint log sink (user id only); defaults to console.log. */
+    log?: (line: string) => void;
   };
 }
 
@@ -74,6 +82,26 @@ export function createApp(options: CreateAppOptions): Hono {
     app.get("/mcp/oauth/resume", h.resume);
     app.post("/mcp/oauth/consent", h.decide);
   }
+
+  // The token endpoint is public like registration (clients hold no bearer yet);
+  // it is gated by the signed code + PKCE or the signed refresh token.
+  app.post(
+    "/mcp/oauth/token",
+    oauth
+      ? createTokenHandler({
+          ...oauth,
+          adminAllowedEmails: oauth.adminAllowedEmails ?? [],
+        })
+      : (c) =>
+          c.json(
+            {
+              error: "temporarily_unavailable",
+              error_description: "OAuth is not configured on this server.",
+            },
+            503,
+            { "cache-control": "no-store" },
+          ),
+  );
 
   // Everything below this line requires a valid bearer token — this is the
   // ONLY inbound auth gate for the service (TSM-2.6). Without it, exposing

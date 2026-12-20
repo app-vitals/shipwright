@@ -216,6 +216,14 @@ jobs:
           bun run generate:mcp-docs
           git diff --exit-code -- docs/mcp-tools.md
 
+      - name: Check generated plugin files are current
+        run: |
+          bun run generate:plugin
+          git diff --exit-code -- plugins/shipwright || {
+            echo "::error::plugins/shipwright is out of date with plugin-src. Edit the source under plugin-src/ and run 'bun run generate:plugin', then commit the result."
+            exit 1
+          }
+
       - name: Install Playwright chromium-headless-shell
         uses: ./.github/actions/install-playwright
         with:

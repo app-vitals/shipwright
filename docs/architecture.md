@@ -40,6 +40,8 @@ cron toggle. The `merge` phase is dispatched as `/shipwright:merge {org/repo}#{p
 
 The `review` command performs dependency-risk-aware analysis on pull requests that modify dependency manifests (e.g., `package.json`, `Gemfile`), analyzing the nature and scope of version changes and producing a risk assessment that informs the review verdict — see `commands/review.md` for details.
 
+Plugin markdown is authored in `plugin-src/shipwright/` (the provider-neutral source tree) and generated into `plugins/shipwright/` by `bun run generate:plugin`; the mapping is in `plugin-src/plugin-gen.json`. Never edit the generated markdown directly. CI's drift gate reruns the generator and fails if the committed output is stale. See `plugins/shipwright/CLAUDE.md` for the authoring workflow.
+
 The plugin is pure TypeScript with **no server, no database, and no external HTTP in production code** — only `unit` and `integration` test layers apply.
 
 A repo or team can extend this loop with its own commands, skills, or scheduled automation — via a companion marketplace plugin and/or a custom cron — without forking `plugins/shipwright/`. See **[extending.md](./extending.md)**.
@@ -66,7 +68,7 @@ For the current tool-by-tool reference (name, description, HTTP method, path, pa
 
 **Inbound auth (TSM-2.6):**
 
-The HTTP entry point (`mcp-server/src/main.ts`) requires an inbound bearer token on every request except `/health` (which stays unauthenticated for Kubernetes liveness/readiness probes), the OAuth discovery documents, and `POST /mcp/oauth/register` (RFC 7591 dynamic client registration, which clients call before they hold any credential; it is gated by the redirect allow list instead, and answers 503 when OAuth is not configured). This prevents unauthorized access to the tool proxy surface, since the server holds `SHIPWRIGHT_TASK_STORE_TOKEN` and proxies fully-authenticated calls into the task store on behalf of any connected client. Credentials: the optional service token `SHIPWRIGHT_MCP_SERVER_TOKEN` (service identity) and/or OAuth, on when `SHIPWRIGHT_MCP_SERVER_PUBLIC_URL` and `SHIPWRIGHT_MCP_SERVER_SIGNING_KEY` are both set (public discovery documents under `/.well-known/oauth-*`; an unauthenticated `/mcp` gets a 401 with `WWW-Authenticate: Bearer resource_metadata=...`). With neither configured the service fails closed and refuses to start. Bearer auth is enforced by `createMcpAuthMiddleware` (defined in `mcp-server/src/auth.ts`) and uses constant-time comparison to avoid leaking the secret's length or content via timing side channels.
+The HTTP entry point (`mcp-server/src/main.ts`) requires an inbound bearer token on every request except `/health` (which stays unauthenticated for Kubernetes liveness/readiness probes), the OAuth discovery documents, `POST /mcp/oauth/register` (RFC 7591 dynamic client registration, which clients call before they hold any credential; it is gated by the redirect allow list instead, and answers 503 when OAuth is not configured), and `POST /mcp/oauth/token` (form-urlencoded; `authorization_code` with PKCE S256 and `refresh_token` grants, issuing a 1-hour access token and a 30-day refresh token; authorization codes are single-use via an in-memory set that is per-process, and a refresh is refused with `invalid_grant` unless the token's email is on `SHIPWRIGHT_ADMIN_ALLOWED_EMAILS`; no upstream calls). This prevents unauthorized access to the tool proxy surface, since the server holds `SHIPWRIGHT_TASK_STORE_TOKEN` and proxies fully-authenticated calls into the task store on behalf of any connected client. Credentials: the optional service token `SHIPWRIGHT_MCP_SERVER_TOKEN` (service identity) and/or OAuth, on when `SHIPWRIGHT_MCP_SERVER_PUBLIC_URL` and `SHIPWRIGHT_MCP_SERVER_SIGNING_KEY` are both set (public discovery documents under `/.well-known/oauth-*`; an unauthenticated `/mcp` gets a 401 with `WWW-Authenticate: Bearer resource_metadata=...`). With neither configured the service fails closed and refuses to start. Bearer auth is enforced by `createMcpAuthMiddleware` (defined in `mcp-server/src/auth.ts`) and uses constant-time comparison to avoid leaking the secret's length or content via timing side channels.
 
 **Transport:**
 
@@ -83,7 +85,7 @@ Tool handlers read the task-store (and metrics) HTTP APIs through GET-only upstr
 
 **Discovery:**
 
-The Hono app (`mcp-server/src/index.ts`) exposes a lightweight `GET /mcp/tools` endpoint for humans to inspect the tool catalog without speaking the MCP protocol. This endpoint is gated by the same bearer-auth middleware as all other routes (except `/health` and `POST /mcp/oauth/register`), preventing unauthenticated enumeration of the server's capabilities.
+The Hono app (`mcp-server/src/index.ts`) exposes a lightweight `GET /mcp/tools` endpoint for humans to inspect the tool catalog without speaking the MCP protocol. This endpoint is gated by the same bearer-auth middleware as all other routes (except `/health`, `POST /mcp/oauth/register` and `POST /mcp/oauth/token`), preventing unauthenticated enumeration of the server's capabilities.
 
 ## Chat Service
 

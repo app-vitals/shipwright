@@ -14,7 +14,7 @@
  * Admin tokens (agentId null) have no restrictions.
  *
  * Routes:
- *   GET    /prs               list (?repo, ?org, ?prNumber, ?state, ?reviewState, ?staged, ?ready, ?ciChecked, ?blocked, ?fields, ?sort)
+ *   GET    /prs               list (?repo, ?org, ?prNumber, ?state, ?reviewState, ?staged, ?ready, ?ciChecked, ?blocked, ?verdict, ?session, ?fields, ?sort)
  *                              — ?repo and ?org accept repeated query params (e.g. ?repo=a&repo=b)
  *   POST   /prs/claim         atomic claim (201 new, 200 update, 409 conflict)
  *   POST   /prs/claim-next    atomic find-and-claim oldest eligible PR (200+{pr,phase} or 204)
@@ -56,24 +56,14 @@ import {
   resolveAccountScope,
   resolveWriteAccountId,
 } from "../account-scope.ts";
-import {
-  adminReposNarrowing,
-  NO_ACCESS_ACCOUNT_ID,
-  type TaskStoreAuthEnv,
-} from "../auth.ts";
-import { type CiResultInput, ciResultsInputError } from "../ci-results.ts";
+import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
 import { withCommitsAfterOpen } from "../commits-after-open.ts";
-import { BadRequestError, ForbiddenError, NotFoundError } from "../errors.ts";
+import { BadRequestError, NotFoundError } from "../errors.ts";
 import { gateInputError } from "../gate.ts";
-import {
-  HUMAN_FRICTION_FIELDS,
-  humanFrictionInputError,
-} from "../human-friction.ts";
 import type {
   PrFindingDisposition,
   PrFindingSource,
   PrState,
-  PullRequest,
 } from "../index.ts";
 import { Prisma, PrOrigin, PrPhase } from "../index.ts";
 import {
@@ -118,38 +108,12 @@ import {
   type GetPullRequestOptions,
   MAX_CENSUS_ENTRIES,
   type PullRequestServiceLike,
-  type PullRequestUpdate,
   type PullRequestWithLinkedDefects,
+  parsePrPatchInput,
 } from "../pull-request-service.ts";
 import { reviewPassInputError } from "../review-pass.ts";
 import type { ReviewPassServiceLike } from "../review-pass-service.ts";
 import { isOrgRepo } from "../validate.ts";
-import { moveReasonCode } from "./reason-code-field.ts";
-
-// repos === null means admin token — bypass scope check; still enforce format.
-function validateRepo(repo: unknown, repos: string[] | null): void {
-  if (repo === undefined || repo === null) return;
-  if (typeof repo !== "string" || !isOrgRepo(repo)) {
-    throw new BadRequestError(`repo '${repo}' must be in org/repo format`);
-  }
-  if (repos !== null && !repos.includes(repo)) {
-    throw new BadRequestError(`repo '${repo}' is not in this agent's scope`);
-  }
-}
-
-// Census-specific repo scope check (POM-1.1): format violations are still
-// 400 (matches validateRepo() above), but an out-of-scope repo is 403 —
-// deliberately NOT reusing validateRepo()'s own 400-for-everything shape,
-// per POM-1.1's acceptance criteria for POST /prs/census and
-// GET /prs/census/cursor.
-function validateCensusRepoScope(repo: string, repos: string[] | null): void {
-  if (!isOrgRepo(repo)) {
-    throw new BadRequestError(`repo '${repo}' must be in org/repo format`);
-  }
-  if (repos !== null && !repos.includes(repo)) {
-    throw new ForbiddenError(`repo '${repo}' is not in this agent's scope`);
-  }
-}
 
 // Derived from the runtime PrOrigin enum rather than hand-listed, so this
 // stays in sync with the Prisma schema without a second literal to update.
@@ -227,7 +191,7 @@ const listRoute = createRoute({
   tags: ["PRs"],
   summary: "List pull requests",
   description:
-    "Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?fields=a,b` projects each record to exactly `id` plus the named fields (unknown field: 400; `limit` up to 1000 only with `fields`) — see the `fields` parameter; it composes with `?ready` and `?blocked` and leaves cursors unchanged. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is). `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all. Each unprojected record also carries the derived `mainGreen`, `held` and `strictPerfect`. Under `?fields=` only `strictPerfect` is available, and only when named (derived with the service clock; it is `true`, `false` or `null` for unknown); `mainGreen` and `held` are not returned; `coverageLinesDelta` is always `null` on a list - read `GET /prs/:id` for it.",
+    "Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?fields=a,b` projects each record to exactly `id` plus the named fields (unknown field: 400; `limit` up to 1000 only with `fields`) — see the `fields` parameter; it composes with `?ready` and `?blocked` and leaves cursors unchanged. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is); `?blocked=false` returns exactly the complement. `?verdict=perfect|missed` keeps PRs with that `verdictOutcome` (any other value is a 400); `?session=<slug>` keeps PRs whose linked task belongs to that session (the stored `taskId`, falling back to a session task pointing at the PR by repo and PR number). `total` counts the filtered set for all three. `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all. Each unprojected record also carries the derived `mainGreen`, `held` and `strictPerfect`. Under `?fields=` only `strictPerfect` is available, and only when named (derived with the service clock; it is `true`, `false` or `null` for unknown); `mainGreen` and `held` are not returned; `coverageLinesDelta` is always `null` on a list - read `GET /prs/:id` for it.",
   request: {
     query: PrListQuerySchema,
   },
@@ -901,7 +865,9 @@ export function createPrsRoutes(
     const staged =
       stagedRaw === "true" ? true : stagedRaw === "false" ? false : undefined;
     const ready = c.req.query("ready") === "true" ? true : undefined;
-    const blocked = c.req.query("blocked") === "true" ? true : undefined;
+    const blockedRaw = c.req.query("blocked");
+    const blocked =
+      blockedRaw === "true" ? true : blockedRaw === "false" ? false : undefined;
     const sort = c.req.query("sort") === "desc" ? "desc" : undefined;
     const ciCheckedRaw = c.req.query("ciChecked");
     const ciChecked =
@@ -933,6 +899,9 @@ export function createPrsRoutes(
       ready,
       ciChecked,
       blocked,
+      // Enum-validated by PrListQuerySchema (400 otherwise).
+      verdict: c.req.query("verdict") as "perfect" | "missed" | undefined,
+      session: c.req.query("session") || undefined,
       sort,
       origin,
       cursor,
@@ -971,8 +940,6 @@ export function createPrsRoutes(
   // ─── Claim (atomic) — must be before /:id to avoid param capture ───────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(claimRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
     const body = await readJson(c);
 
     const {
@@ -1004,21 +971,6 @@ export function createPrsRoutes(
       throw new BadRequestError("commitSha is required");
     }
 
-    // Validate repo scope for agent tokens
-    validateRepo(repo, agentId !== null ? repos : null);
-
-    // Agent tokens: pin claimedBy to the token's agentId.
-    // Admin tokens: read claimedBy from the request body.
-    let resolvedClaimedBy: string;
-    if (agentId !== null) {
-      resolvedClaimedBy = agentId;
-    } else {
-      if (typeof claimedBy !== "string" || !claimedBy) {
-        throw new BadRequestError("claimedBy is required");
-      }
-      resolvedClaimedBy = claimedBy;
-    }
-
     // Only pass an explicit phase when the caller supplied one — leaving it
     // undefined lets the service's own `= "review"` default parameter apply,
     // matching callers (like review.md) that don't send phase at all.
@@ -1029,69 +981,50 @@ export function createPrsRoutes(
     const resolvedPrCreatedAt =
       typeof prCreatedAt === "string" && prCreatedAt ? prCreatedAt : undefined;
 
-    const { status, record } = await prService.claim(
-      repo,
-      prNumber,
-      commitSha,
-      resolvedClaimedBy,
-      resolvedPhase,
-      resolvedPrCreatedAt,
-      stringOrNull(authorLogin),
-      stringOrNull(headRef),
-      stringOrNull(title),
-      boolOrUndefined(authorIsBot),
-      boolOrUndefined(hasAutomatedLabel),
-      boolOrUndefined(hasShipwrightLabel),
+    // Scope validation and claimedBy pinning live in the service; the
+    // account resolves lazily so its 403/422 still follows them.
+    const { status, record } = await prService.claimAs(
+      c.get("principal"),
+      {
+        repo,
+        prNumber,
+        commitSha,
+        claimedBy,
+        phase: resolvedPhase,
+        prCreatedAt: resolvedPrCreatedAt,
+        authorLogin: stringOrNull(authorLogin),
+        headRef: stringOrNull(headRef),
+        title: stringOrNull(title),
+        authorIsBot: boolOrUndefined(authorIsBot),
+        hasAutomatedLabel: boolOrUndefined(hasAutomatedLabel),
+        hasShipwrightLabel: boolOrUndefined(hasShipwrightLabel),
+      },
       // SSP-6.3: key/stamp the PR by the caller's account (agent token:
       // resolved account; admin token: ?accountId=, else a 422).
-      resolveWriteAccountId(c),
+      () => resolveWriteAccountId(c),
     );
 
     return c.json(record, status);
   });
 
-  // An agent whose account lookup failed carries the empty no-access scope;
-  // the PR routes refuse it up front (as the task routes do) rather than
-  // running unscoped.
-  function assertAccountAccess(c: Context<TaskStoreAuthEnv>): void {
-    if (c.get("accountId") === NO_ACCESS_ACCOUNT_ID) {
-      throw new ForbiddenError("account scope unavailable");
-    }
-  }
-
   // ─── Claim-next (atomic find-and-claim) ───────────────────────────────────
   // Must be before /:id to avoid param capture.
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(claimNextRoute, async (c): Promise<any> => {
-    assertAccountAccess(c);
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
+    const principal = c.get("principal");
+    prService.assertAccountAccess(principal);
     const body = await readJson(c);
 
     const { maxConcurrent } = body;
-
-    // Agent tokens: pin agentId from the token.
-    // Admin tokens: read agentId from the request body.
-    let resolvedAgentId: string;
-    if (agentId !== null) {
-      resolvedAgentId = agentId;
-    } else {
-      if (typeof body.agentId !== "string" || !body.agentId) {
-        throw new BadRequestError("agentId is required");
-      }
-      resolvedAgentId = body.agentId as string;
-    }
 
     const resolvedMaxConcurrent =
       typeof maxConcurrent === "number" && maxConcurrent > 0
         ? maxConcurrent
         : 1;
 
-    // Pass repo scope for agent tokens so claimNext only returns in-scope PRs
-    const result = await prService.claimNext(
-      resolvedAgentId,
-      resolvedMaxConcurrent,
-      agentId !== null ? (repos ?? undefined) : undefined,
+    const result = await prService.claimNextAs(
+      principal,
+      { agentId: body.agentId, maxConcurrent: resolvedMaxConcurrent },
       resolveAccountScope(c),
     );
 
@@ -1105,9 +1038,8 @@ export function createPrsRoutes(
   // ─── Census (batch upsert) — must be before /:id to avoid param capture ───
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(censusRoute, async (c): Promise<any> => {
-    assertAccountAccess(c);
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
+    const principal = c.get("principal");
+    prService.assertAccountAccess(principal);
     // readJson() deliberately collapses an array body to {} (it's built for
     // object-shaped PATCH bodies) — read the raw JSON directly here, mirroring
     // routes/tasks.ts's bulkRoute handler for the same array-body shape.
@@ -1135,8 +1067,6 @@ export function createPrsRoutes(
         if (typeof prNumber !== "number" || !Number.isInteger(prNumber)) {
           throw new BadRequestError(`entry ${i}: prNumber must be an integer`);
         }
-        validateCensusRepoScope(repo, agentId !== null ? repos : null);
-
         const origin =
           typeof raw.origin === "string" && PR_ORIGIN_VALUES.has(raw.origin)
             ? (raw.origin as PrOrigin)
@@ -1167,23 +1097,25 @@ export function createPrsRoutes(
       },
     );
 
-    const prs = await prService.census(entries, resolveWriteAccountId(c));
+    const prs = await prService.censusAs(
+      principal,
+      entries,
+      resolveWriteAccountId(c),
+    );
     return c.json({ prs }, 200);
   });
 
   // ─── Census cursor — must be before /:id to avoid param capture ───────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(censusCursorRoute, async (c): Promise<any> => {
-    assertAccountAccess(c);
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
+    const principal = c.get("principal");
+    prService.assertAccountAccess(principal);
     const repo = c.req.query("repo");
     if (typeof repo !== "string" || !repo) {
       throw new BadRequestError("repo is required");
     }
-    validateCensusRepoScope(repo, agentId !== null ? repos : null);
-
-    const cursor = await prService.getCensusCursor(
+    const cursor = await prService.getCensusCursorAs(
+      principal,
       repo,
       resolveWriteAccountId(c),
     );
@@ -1202,114 +1134,15 @@ export function createPrsRoutes(
   });
 
   // ─── Update ────────────────────────────────────────────────────────────────
-  // Only these fields are writable via PATCH. All other fields are managed by
-  // dedicated lifecycle endpoints (claim, complete, patch, release) that enforce
-  // valid state transitions atomically.
-  //
-  // Extensions for merge.md upsert flow:
-  //   state, mergedAt, reviewState — set when marking a PR as merged
-  //
-  // Pipeline phase tracking:
-  //   phase, readyForReviewAt, readyForPatchAt, readyForMergeAt — set by the
-  //   review/patch/merge skills to record when a PR enters each phase
-  //
-  // PR-level block (blocks automation on a PR with no linked Task):
-  //   blocked, blockedReason, blockedHeadSha
-  const PATCH_ALLOWED_FIELDS: Array<keyof PullRequest> = [
-    "staged",
-    "commitSha",
-    "reviewedCommitSha",
-    "agentId",
-    "state",
-    "mergedAt",
-    "reviewState",
-    // reviewedAt is normally set by POST /:id/complete, but review.md's terminal-skip
-    // write-back paths (Step 5, Step 14.3, Live-Review Pre-Check) need to advance it
-    // directly via PATCH too — it's the watermark hasFreshNonAgentComment
-    // (agent/src/coding/check-review.ts) uses to decide whether PR activity is "fresh"; without
-    // this, a PR skipped via those paths keeps a frozen reviewedAt and gets re-selected
-    // for review on every subsequent tick (RWA-1.2).
-    "reviewedAt",
-    "phase",
-    "readyForReviewAt",
-    "readyForPatchAt",
-    "readyForMergeAt",
-    "blocked",
-    "blockedReason",
-    "blockedReasonCode",
-    "blockedHeadSha",
-    // Quality recording 1.1: commit totals at open and at merge/close.
-    "commitsAtOpen",
-    "commitsAtMerge",
-    // Quality recording 6.3: human-friction counts and their recorded-at time.
-    ...HUMAN_FRICTION_FIELDS,
-  ];
-
+  // Field allowlist and validation live in the service layer (parsePrPatchInput).
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(updateRoute, async (c): Promise<any> => {
     const body = await readJson(c);
     await loadScopedPr(c);
-    // Pipeline-friction 1.3: optional explicit block reason code; stored on the
-    // record as blockedReasonCode. Absent changes nothing (older plugins).
-    moveReasonCode(body);
-
-    // Apply field allowlist — silently drop any fields not in the list
-    const filtered: Partial<PullRequest> = {};
-    for (const key of PATCH_ALLOWED_FIELDS) {
-      if (key in body) {
-        (filtered as Record<string, unknown>)[key] = body[key];
-      }
-    }
-    if (
-      "blockedHeadSha" in filtered &&
-      filtered.blockedHeadSha !== null &&
-      typeof filtered.blockedHeadSha !== "string"
-    ) {
-      throw new BadRequestError("blockedHeadSha must be a string or null");
-    }
-    // A count is written only when actually supplied: null is "not supplied"
-    // (dropped, never stored), anything else must be a non-negative integer.
-    for (const key of ["commitsAtOpen", "commitsAtMerge"] as const) {
-      if (!(key in filtered)) continue;
-      const value = filtered[key] as unknown;
-      if (value === null || value === undefined) {
-        delete filtered[key];
-      } else if (!Number.isInteger(value) || (value as number) < 0) {
-        throw new BadRequestError(`${key} must be a non-negative integer`);
-      }
-    }
-    // Human friction: all four together or none (null is "not supplied").
-    const frictionError = humanFrictionInputError(body);
-    if (frictionError) throw new BadRequestError(frictionError);
-    for (const key of HUMAN_FRICTION_FIELDS) {
-      if (key in filtered && filtered[key] == null) delete filtered[key];
-    }
-    let ciUpdate: Pick<PullRequestUpdate, "ciResults" | "ciFinalize"> = {};
-    if (body.ciResults !== undefined) {
-      const error = ciResultsInputError(body.ciResults);
-      if (error) throw new BadRequestError(error);
-      ciUpdate = {
-        ciResults: body.ciResults as CiResultInput[],
-        ciFinalize: body.ciFinalize === true,
-      };
-    }
-    if (
-      "phase" in filtered &&
-      filtered.phase !== null &&
-      !isPrPhase(filtered.phase)
-    ) {
-      throw new BadRequestError(
-        `invalid phase: '${String(filtered.phase)}' (expected one of ${[...PR_PHASE_VALUES].join(", ")} or null)`,
-      );
-    }
-    if (Object.keys(filtered).length === 0 && !ciUpdate.ciResults) {
-      throw new BadRequestError("no updatable fields provided");
-    }
-
-    const updated = await prService.update(c.req.param("id"), {
-      ...filtered,
-      ...ciUpdate,
-    });
+    const updated = await prService.update(
+      c.req.param("id"),
+      parsePrPatchInput(body),
+    );
     return c.json(withCommitsAfterOpen(updated), 200);
   });
 

@@ -10,6 +10,7 @@
  * stored; use `episodeDurationMs` on read.
  */
 
+import type { Principal } from "./access-policy.ts";
 import type { BlockEndedBy } from "./block-episode.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
@@ -82,11 +83,8 @@ export function episodeDurationMs(e: {
 
 // ─── Reads (pipeline-friction 3.1) ───────────────────────────────────────────
 
-/** Caller scope: `accountId: null` = unrestricted (admin); `repos: null` = every repo. */
-export interface BlockEpisodeScope {
-  accountId: string | null;
-  repos: string[] | null;
-}
+/** Caller identity; the service applies its account and repo scope. */
+export type BlockEpisodeScope = Principal;
 
 export interface BlockEpisodeFilter {
   repo?: string;
@@ -98,6 +96,10 @@ export interface BlockEpisodeFilter {
 export interface ListEpisodesQuery extends BlockEpisodeFilter {
   reasonCode?: string;
   resolver?: string;
+  /** Narrow to one subject: `task` or `pull_request`. */
+  subjectKind?: "task" | "pull_request";
+  /** Narrow to one subject id (a task id, or a PR record id). */
+  subjectId?: string;
   state?: "open" | "closed";
   limit?: number;
   /** Opaque keyset cursor on (startTime, id), newest first. */
@@ -239,6 +241,8 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
       ...base,
       ...(query.reasonCode ? { reasonCode: query.reasonCode } : {}),
       ...(query.resolver ? { resolver: query.resolver } : {}),
+      ...(query.subjectKind ? { subjectKind: query.subjectKind } : {}),
+      ...(query.subjectId ? { subjectId: query.subjectId } : {}),
       ...(query.state === "open" ? { endTime: null } : {}),
       ...(query.state === "closed" ? { endTime: { not: null } } : {}),
     };

@@ -19,7 +19,7 @@ const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
 
 const ACCOUNT = "default";
-const ADMIN = { repos: null, accountId: null };
+const ADMIN = { agentId: null, repos: null, accountId: null };
 
 /** Resolves any @x.com / @example.com email to a user principal (mem_<local>). */
 const lookup: PrincipalLookup = async (email) =>
@@ -140,6 +140,7 @@ describeOrSkip("DocumentService (integration)", () => {
   it("rejects a home repo outside the caller's repo scope and writes nothing", async () => {
     await expect(
       service.register(spec(1), ACCOUNT, {
+        agentId: "test-agent",
         repos: ["org/else"],
         accountId: ACCOUNT,
       }),
@@ -157,7 +158,11 @@ describeOrSkip("DocumentService (integration)", () => {
     const sessionBefore = await prisma.session.findFirst({
       where: { slug: "x" },
     });
-    const scopeA = { repos: ["org/a"], accountId: ACCOUNT };
+    const scopeA = {
+      agentId: "test-agent",
+      repos: ["org/a"],
+      accountId: ACCOUNT,
+    };
 
     await expect(
       service.register(
@@ -351,7 +356,12 @@ describeOrSkip("DocumentService (integration)", () => {
     await service.register(spec(1), ACCOUNT, ADMIN);
     await service.register(spec(2, { session: "y" }), "other", ADMIN);
     expect(
-      (await service.list({}, { repos: null, accountId: "other" })).documents,
+      (
+        await service.list(
+          {},
+          { agentId: null, repos: null, accountId: "other" },
+        )
+      ).documents,
     ).toHaveLength(1);
     expect((await service.list({ session: "x" }, ADMIN)).total).toBe(1);
   });
@@ -364,10 +374,7 @@ describeOrSkip("DocumentService (integration)", () => {
       service.patch(
         doc.id,
         { prUrl: "v" },
-        {
-          repos: ["org/else"],
-          accountId: null,
-        },
+        { agentId: "test-agent", repos: ["org/else"], accountId: null },
       ),
     ).rejects.toBeInstanceOf(NotFoundError);
     await expect(service.patch("nope", {}, ADMIN)).rejects.toBeInstanceOf(

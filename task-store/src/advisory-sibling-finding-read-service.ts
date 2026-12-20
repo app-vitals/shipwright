@@ -15,6 +15,7 @@
  * is read only by GET /prs/:id/review-passes.
  */
 
+import type { Principal } from "./access-policy.ts";
 import { BadRequestError } from "./errors.ts";
 import type { PrismaClient, ReviewFinding } from "./index.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
@@ -26,10 +27,8 @@ import {
 export const DEFAULT_ADVISORY_SIBLING_LIMIT = 100;
 export const MAX_ADVISORY_SIBLING_LIMIT = 500;
 
-export interface AdvisorySiblingScope {
-  accountId: string | null;
-  repos: string[] | null;
-}
+/** Caller identity; the service applies its account and repo scope. */
+export type AdvisorySiblingScope = Principal;
 
 export interface AdvisorySiblingFilter {
   repo?: string;

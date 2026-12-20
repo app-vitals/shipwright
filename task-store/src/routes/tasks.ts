@@ -76,6 +76,7 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
+import { type Principal, principalFromAuth } from "../access-policy.ts";
 import type { AccountLookup } from "../account-lookup.ts";
 import {
   resolveAccountScope,
@@ -87,12 +88,7 @@ import {
   type TaskStoreAuthEnv,
 } from "../auth.ts";
 import { validateDependencyEntry } from "../dependency.ts";
-import {
-  BadRequestError,
-  ConflictError,
-  ForbiddenError,
-  NotFoundError,
-} from "../errors.ts";
+import { BadRequestError, ConflictError, ForbiddenError } from "../errors.ts";
 import { gateInputError } from "../gate.ts";
 import type { Prisma, TaskKind } from "../index.ts";
 import {
@@ -123,8 +119,8 @@ import {
   TaskListQuerySchema,
   TaskListResponseSchema,
   TaskSchema,
-  UpdatedTaskSchema,
   UnblockBodySchema,
+  UpdatedTaskSchema,
   UpdateTaskBodySchema,
   WriteAccountQuerySchema,
 } from "../openapi-schemas.ts";
@@ -147,15 +143,15 @@ import {
 import {
   causedByPrError,
   isOrgRepo,
-  normalizePr,
   normalizeHandoffFields,
+  normalizePr,
   specComplianceResultError,
 } from "../validate.ts";
 import { moveReasonCode } from "./reason-code-field.ts";
 
 // Fields that gate task claim ownership. Agent tokens must go through the
 // dedicated /claim and /release routes to change these — never generic PATCH.
-// requireOwnership() grants PATCH access via repo scope alone (not just
+// The access policy (assertCanAccessTask) grants PATCH access via repo scope alone (not just
 // assignee/claimant match), so without this guard a repo-scoped agent token
 // could overwrite an actively claimed task's status back to "pending",
 // making it immediately re-claimable by a different agent while the
@@ -175,7 +171,7 @@ const LIFECYCLE_GUARD_KEYS = ["claimedBy", "claimedAt", "heartbeatAt"] as const;
 const VALID_STATUSES = new Set<string>([...OPEN_STATUSES, ...CLOSED_STATUSES]);
 
 // admin tokens (agentId === null) are unrestricted, mirroring the existing
-// admin-bypass convention already used by requireOwnership.
+// admin-bypass convention already used by the access policy.
 function assertNoLifecycleFieldWrite(
   body: Record<string, unknown>,
   agentId: string | null,
@@ -536,35 +532,21 @@ async function withGenericIdConflict<T>(
   }
 }
 
-/** Fetch a task and enforce account scope + agent ownership. Throws 404 or 403 as appropriate.
- *
- * A task outside `accountId` (non-null = account-scoped caller) is a 404,
- * exactly like a missing id — never a 403 (SSP-6.5).
- *
- * Ownership is granted when any of:
- *   1. agentId is null (admin token — unrestricted)
- *   2. task.assignee === agentId (explicitly assigned)
- *   3. task.claimedBy === agentId (claimed pool task)
- *   4. task.repo is in repos (repo-scoped token with matching repo)
+/**
+ * The caller's Principal. An admin token is unrestricted, but an admin
+ * `?accountId=` narrows it to that account (resolveAccountScope), so the
+ * unrestricted SYSTEM_PRINCIPAL is widened only by account, never by owner.
  */
-async function requireOwnership(
-  taskService: TaskServiceLike,
-  id: string,
-  agentId: string | null,
-  repos: string[],
-  accountId: string | null,
-) {
-  const task = await taskService.get(id, accountId);
-  if (!task) throw new NotFoundError("task not found");
-  if (agentId !== null) {
-    const ownedByAssignee = task.assignee === agentId;
-    const ownedByClaim = task.claimedBy === agentId;
-    const inRepoScope = task.repo !== null && repos.includes(task.repo);
-    if (!ownedByAssignee && !ownedByClaim && !inRepoScope) {
-      throw new ForbiddenError("task belongs to a different agent");
-    }
-  }
-  return task;
+function principalFor(c: Context<TaskStoreAuthEnv>): Principal {
+  const accountId = resolveAccountScope(c);
+  const principal = principalFromAuth({
+    agentId: c.get("agentId"),
+    repos: c.get("repos"),
+    accountId,
+  });
+  return principal.agentId === null && accountId !== null
+    ? { ...principal, accountId }
+    : principal;
 }
 
 /**
@@ -1618,15 +1600,7 @@ export function createTasksRoutes(
   // ─── Get one ───────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(getOneRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const task = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
-    );
+    const task = await taskService.get(principalFor(c), c.req.param("id"));
     return c.json(task, 200);
   });
 
@@ -1635,41 +1609,21 @@ export function createTasksRoutes(
   app.openapi(updateRoute, async (c): Promise<any> => {
     const agentId = c.get("agentId");
     const repos = c.get("repos");
-    const task = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      repos ?? [],
-      resolveAccountScope(c),
-    );
+    const principal = principalFor(c);
+    // Ownership (404/403) is decided before any body-parse error.
+    const task = await taskService.get(principal, c.req.param("id"));
     const body = await readJson(c);
     stripRemovedFields(body);
     assertKnownTaskFields(body);
     assertNoLifecycleFieldWrite(body, agentId);
-    // Only admin tokens may move a task between accounts.
-    if (agentId !== null && "accountId" in body) {
-      throw new BadRequestError("agent tokens cannot set 'accountId'");
-    }
     validateRepo(body.repo, agentId !== null ? repos : null);
     normalizePrField(body);
     // A malformed reporting field never fails the hand-off: it is dropped
     // (stored value kept) and named in the response; everything else applies.
     const ignoredFields = normalizeHandoffFields(body);
     assertTaskFieldTypes(body);
-    // Prevent agent tokens from reassigning tasks outside their ownership scope.
-    // Only force-assign when the acting agent is the explicit assignee or claimedBy.
-    // Skip force-assign when access is purely via repo scope — the task may belong
-    // to a different agent and we should not silently steal it.
-    const ownedByAssignee = task.assignee === agentId;
-    const ownedByClaim = task.claimedBy === agentId;
-    if (
-      agentId !== null &&
-      task.assignee !== null &&
-      (ownedByAssignee || ownedByClaim)
-    ) {
-      body.assignee = agentId;
-    }
     const updated = await taskService.update(
+      principal,
       task.id,
       body as Prisma.TaskUpdateInput,
     );
@@ -1682,129 +1636,77 @@ export function createTasksRoutes(
   // ─── Delete ────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(deleteRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const task = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
-    );
-    await taskService.remove(task.id);
+    await taskService.remove(principalFor(c), c.req.param("id"));
     return c.body(null, 204);
   });
 
   // ─── Claim (atomic) ────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(claimRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const owned = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
-    );
-    // Agent tokens: pin claimedBy to the token's agentId (ignore request body).
-    // Admin tokens: read claimedBy from the request body (existing behaviour).
-    let claimedBy: string;
-    if (agentId !== null) {
-      claimedBy = agentId;
-    } else {
+    const principal = principalFor(c);
+    // Ownership (404/403) is decided before the body is read.
+    const owned = await taskService.get(principal, c.req.param("id"));
+    // Agent principals are pinned to their own agentId by the service (the
+    // body is ignored); admin tokens name the claimer in the body.
+    let claimedBy: string | undefined;
+    if (principal.agentId === null) {
       const body = await readJson(c);
-      if (typeof body.claimedBy !== "string" || !body.claimedBy) {
-        throw new BadRequestError("claimedBy is required");
-      }
-      claimedBy = body.claimedBy;
+      claimedBy =
+        typeof body.claimedBy === "string" ? body.claimedBy : undefined;
     }
-    const task = await taskService.claim(owned.id, claimedBy);
+    const task = await taskService.claim(principal, owned.id, claimedBy);
     return c.json(task, 200);
   });
 
   // ─── Heartbeat ─────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(heartbeatRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const owned = await requireOwnership(
-      taskService,
+    const task = await taskService.heartbeat(
+      principalFor(c),
       c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
     );
-    const task = await taskService.heartbeat(owned.id);
     return c.json(task, 200);
   });
 
   // ─── Complete ──────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(completeRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const owned = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
-    );
-    const task = await taskService.complete(owned.id);
+    const task = await taskService.complete(principalFor(c), c.req.param("id"));
     return c.json(task, 200);
   });
 
   // ─── Fail ──────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(failRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const owned = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
-    );
+    const principal = principalFor(c);
+    // Ownership (404/403) is decided before the body is parsed.
+    const owned = await taskService.get(principal, c.req.param("id"));
     const body = await readJson(c);
     const reason = typeof body.reason === "string" ? body.reason : undefined;
     const reasonCode =
       typeof body.reasonCode === "string" && body.reasonCode.trim() !== ""
         ? body.reasonCode.trim()
         : undefined;
-    const task = await taskService.fail(owned.id, reason, reasonCode);
+    const task = await taskService.fail(
+      principal,
+      owned.id,
+      reason,
+      reasonCode,
+    );
     return c.json(task, 200);
   });
 
   // ─── Release ───────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(releaseRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const owned = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
-    );
-    const task = await taskService.release(owned.id);
+    const task = await taskService.release(principalFor(c), c.req.param("id"));
     return c.json(task, 200);
   });
 
   // ─── Skip ──────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(skipRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const owned = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
-    );
+    const owned = await taskService.get(principalFor(c), c.req.param("id"));
     const body = await readJson(c);
     // SRB-1.1: default server-side so recordSkip() always compares against a
     // concrete string, never undefined.
@@ -1817,15 +1719,7 @@ export function createTasksRoutes(
   // ─── Skip reset ────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(skipResetRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const owned = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
-    );
+    const owned = await taskService.get(principalFor(c), c.req.param("id"));
     const task = await taskService.resetSkip(owned.id);
     return c.json(task, 200);
   });
@@ -1833,15 +1727,7 @@ export function createTasksRoutes(
   // ─── Unblock (atomic) ──────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(unblockRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const owned = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
-    );
+    const owned = await taskService.get(principalFor(c), c.req.param("id"));
     // Body is optional: an absent/empty body is the legacy no-arg call.
     // `required: false` skips zod validation when no JSON content-type is
     // sent, so read defensively and let the service reject unknown targets.
@@ -1869,14 +1755,8 @@ export function createTasksRoutes(
   // ─── Gate ──────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(gateRoute, async (c): Promise<any> => {
+    const owned = await taskService.get(principalFor(c), c.req.param("id"));
     const agentId = c.get("agentId");
-    const owned = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      c.get("repos") ?? [],
-      resolveAccountScope(c),
-    );
     const input = c.req.valid("json");
     const error = gateInputError(input);
     if (error) throw new BadRequestError(error);
@@ -1891,14 +1771,8 @@ export function createTasksRoutes(
   // ─── Closing message ───────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(closingMessageRoute, async (c): Promise<any> => {
+    const owned = await taskService.get(principalFor(c), c.req.param("id"));
     const agentId = c.get("agentId");
-    const owned = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      c.get("repos") ?? [],
-      resolveAccountScope(c),
-    );
     const task = await taskService.recordClosingMessage(
       owned.id,
       c.req.valid("json"),
@@ -1910,15 +1784,7 @@ export function createTasksRoutes(
   // ─── Events ────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(eventsRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const owned = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
-    );
+    const owned = await taskService.get(principalFor(c), c.req.param("id"));
 
     const limitRaw = c.req.query("limit");
     const cursor = c.req.query("cursor");

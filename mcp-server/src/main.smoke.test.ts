@@ -22,6 +22,11 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import {
+  deriveSigningKey,
+  SIGNING_KEY_VAR,
+  signRefreshToken,
+} from "./oauth/index.ts";
 
 const MCP_SERVER_DIR = new URL("..", import.meta.url).pathname;
 
@@ -144,6 +149,7 @@ describe("mcp-server main.ts OAuth registration wiring", () => {
       SHIPWRIGHT_MCP_SERVER_PUBLIC_URL: "https://mcp.example.com",
       SHIPWRIGHT_MCP_SERVER_SIGNING_KEY: undefined,
       SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS: undefined,
+      SHIPWRIGHT_ADMIN_ALLOWED_EMAILS: "admin@example.test",
       PORT: "0",
       ...oauthEnv,
     };
@@ -197,10 +203,23 @@ describe("mcp-server main.ts OAuth registration wiring", () => {
     expect(stderr).not.toContain(SIGNING_KEY);
   }, 10_000);
 
-  // Spawn main, wait for it to listen, POST /mcp/oauth/register, return status.
-  async function registerStatus(
+  it("exits 78 naming SHIPWRIGHT_ADMIN_ALLOWED_EMAILS when OAuth is on and the list is unset or empty", async () => {
+    for (const value of [undefined, "", " , "]) {
+      const { exitCode, stderr } = await exitOf({
+        SHIPWRIGHT_MCP_SERVER_SIGNING_KEY: SIGNING_KEY,
+        SHIPWRIGHT_ADMIN_ALLOWED_EMAILS: value,
+      });
+      expect(exitCode).toBe(78);
+      expect(stderr).toContain("SHIPWRIGHT_ADMIN_ALLOWED_EMAILS");
+      expect(stderr).not.toContain(SIGNING_KEY);
+    }
+  }, 20_000);
+
+  // Spawn main, wait for it to listen, run fn against its bound port.
+  async function withListening<T>(
     oauthEnv: Record<string, string | undefined>,
-  ): Promise<number> {
+    fn: (port: string) => Promise<T>,
+  ): Promise<T> {
     return withTaskStore(async (url) => {
       const proc = spawnMain(url, oauthEnv);
       try {
@@ -216,16 +235,25 @@ describe("mcp-server main.ts OAuth registration wiring", () => {
           port = /listening on http:\/\/localhost:(\d+)/.exec(out)?.[1];
         }
         reader.releaseLock();
-        const res = await fetch(`http://127.0.0.1:${port}/mcp/oauth/register`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ redirect_uris: [EXTRA_URI] }),
-        });
-        return res.status;
+        return await fn(port);
       } finally {
         proc.kill();
         await proc.exited;
       }
+    });
+  }
+
+  // POST /mcp/oauth/register against a spawned main, return status.
+  async function registerStatus(
+    oauthEnv: Record<string, string | undefined>,
+  ): Promise<number> {
+    return withListening(oauthEnv, async (port) => {
+      const res = await fetch(`http://127.0.0.1:${port}/mcp/oauth/register`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ redirect_uris: [EXTRA_URI] }),
+      });
+      return res.status;
     });
   }
 
@@ -235,6 +263,43 @@ describe("mcp-server main.ts OAuth registration wiring", () => {
       SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS: EXTRA_URI,
     });
     expect(status).toBe(201);
+  }, 10_000);
+
+  // main.ts must hand the parsed SHIPWRIGHT_ADMIN_ALLOWED_EMAILS to the token
+  // handler: without it the handler falls back to [] and refuses every refresh.
+  it("checks token refresh against SHIPWRIGHT_ADMIN_ALLOWED_EMAILS", async () => {
+    const key = deriveSigningKey({ [SIGNING_KEY_VAR]: SIGNING_KEY });
+    const refreshFor = (email: string) =>
+      signRefreshToken(key, {
+        aud: "https://mcp.example.com/mcp",
+        sub: "u1",
+        email,
+        admin: true,
+      });
+    const results = await withListening(
+      { SHIPWRIGHT_MCP_SERVER_SIGNING_KEY: SIGNING_KEY },
+      async (port) => {
+        const refresh = (email: string) =>
+          fetch(`http://127.0.0.1:${port}/mcp/oauth/token`, {
+            method: "POST",
+            headers: { "content-type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+              grant_type: "refresh_token",
+              refresh_token: refreshFor(email),
+            }).toString(),
+          });
+        const allowed = await refresh("admin@example.test");
+        const other = await refresh("other@example.test");
+        return {
+          allowed: allowed.status,
+          other: other.status,
+          otherBody: (await other.json()) as { error?: string },
+        };
+      },
+    );
+    expect(results.allowed).toBe(200);
+    expect(results.other).toBe(400);
+    expect(results.otherBody.error).toBe("invalid_grant");
   }, 10_000);
 
   // The default for existing chart deployments: the optional signing key (and

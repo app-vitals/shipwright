@@ -38,6 +38,7 @@ import type {
   PullRequestListResult,
   PullRequestServiceLike,
 } from "./pull-request-service.ts";
+import { withPrincipalAwareMethods } from "./pull-request-service.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskServiceLike } from "./task-service.ts";
 import type { TokenServiceLike } from "./token-service.ts";
@@ -259,7 +260,7 @@ function fakePrService(
 ): PullRequestServiceLike {
   const store = opts.store ?? new Map<string, PullRequest>();
 
-  return {
+  return withPrincipalAwareMethods({
     async listCiResults() {
       return [];
     },
@@ -653,7 +654,7 @@ function fakePrService(
         .sort()
         .at(-1) as string;
     },
-  };
+  });
 }
 
 /** Minimal TaskServiceLike fake for app construction. */
@@ -672,30 +673,30 @@ function fakeTaskService(): TaskServiceLike {
       return [];
     },
     async get() {
-      return null;
+      throw new NotFoundError("task not found");
     },
     async create(data) {
       return data as never;
     },
-    async update(_id, data) {
+    async update(_principal, _id, data) {
       return data as never;
     },
     async remove() {
       return;
     },
-    async claim(_id, _claimedBy) {
+    async claim(_principal, _id, _claimedBy) {
       return {} as never;
     },
-    async heartbeat(_id) {
+    async heartbeat(_principal, _id) {
       return {} as never;
     },
-    async complete(_id) {
+    async complete(_principal, _id) {
       return {} as never;
     },
-    async fail(_id) {
+    async fail(_principal, _id) {
       return {} as never;
     },
-    async release(_id) {
+    async release(_principal, _id) {
       return {} as never;
     },
     async recordSkip(_id) {

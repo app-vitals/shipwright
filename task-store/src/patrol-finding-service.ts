@@ -14,20 +14,14 @@
  * `accountId` and passes it in alongside the caller's scope.
  */
 
+import type { Principal } from "./access-policy.ts";
 import { BadRequestError, ForbiddenError } from "./errors.ts";
 import type { PatrolFinding, PrismaClient } from "./index.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
 import { isOrgRepo } from "./validate.ts";
 
-/** Caller scope: `accountId: null` = unrestricted (admin). */
-export interface PatrolFindingScope {
-  /** null = admin (any repo); an array restricts both writes and reads. */
-  repos: string[] | null;
-  /** null = no account restriction (admin); a string restricts to it. */
-  accountId: string | null;
-}
-
-const UNRESTRICTED_SCOPE: PatrolFindingScope = { repos: null, accountId: null };
+/** Caller identity; the service applies its account and repo scope. */
+export type PatrolFindingScope = Principal;
 
 export const PATROL_FINDING_STATUSES = [
   "tracking",
@@ -85,11 +79,11 @@ export interface ListPatrolFindingsResult {
 export interface PatrolFindingServiceLike {
   upsertBatch(
     data: UpsertPatrolFindingsInput,
-    scope?: PatrolFindingScope,
+    scope: PatrolFindingScope,
   ): Promise<PatrolFinding[]>;
   list(
-    opts?: ListPatrolFindingsOptions,
-    scope?: PatrolFindingScope,
+    opts: ListPatrolFindingsOptions | undefined,
+    scope: PatrolFindingScope,
   ): Promise<ListPatrolFindingsResult>;
 }
 
@@ -121,7 +115,7 @@ export class PatrolFindingService implements PatrolFindingServiceLike {
 
   async upsertBatch(
     data: UpsertPatrolFindingsInput,
-    scope: PatrolFindingScope = UNRESTRICTED_SCOPE,
+    scope: PatrolFindingScope,
   ): Promise<PatrolFinding[]> {
     if (!data.cronId) throw new BadRequestError("cronId is required");
     if (!data.repo || !isOrgRepo(data.repo)) {
@@ -242,7 +236,7 @@ export class PatrolFindingService implements PatrolFindingServiceLike {
 
   async list(
     opts: ListPatrolFindingsOptions = {},
-    scope: PatrolFindingScope = UNRESTRICTED_SCOPE,
+    scope: PatrolFindingScope,
   ): Promise<ListPatrolFindingsResult> {
     const limit = opts.limit ?? 50;
     if (scope.repos !== null) {

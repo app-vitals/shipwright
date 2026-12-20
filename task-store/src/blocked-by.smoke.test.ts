@@ -8,8 +8,10 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { computeBlockedBy } from "./blocked-by.ts";
+import { ownedGet } from "./fake-owned-get.ts";
 import type { Task } from "./index.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type {
@@ -134,36 +136,36 @@ function fakeTaskService(
         withBlockedBy(t, allTasks),
       );
     },
-    async get(id: string) {
+    get: ownedGet(async (id: string) => {
       if ("getResult" in opts) {
         if (!opts.getResult) return null;
         return withBlockedBy(opts.getResult, allTasks);
       }
       const found = allTasks.find((t) => t.id === id) ?? makeTask({ id });
       return withBlockedBy(found, allTasks);
-    },
+    }),
     async create(data) {
       return makeTask({ ...(data as Partial<Task>), id: "created-1" });
     },
-    async update(id, data) {
+    async update(_principal: Principal, id, data) {
       return makeTask({ ...(data as Partial<Task>), id });
     },
     async remove() {
       return;
     },
-    async claim(id: string, claimedBy: string) {
+    async claim(_principal: Principal, id: string, claimedBy?: string) {
       return makeTask({ id, status: "in_progress", claimedBy });
     },
-    async heartbeat(id: string) {
+    async heartbeat(_principal: Principal, id: string) {
       return makeTask({ id, status: "in_progress" });
     },
-    async complete(id: string) {
+    async complete(_principal: Principal, id: string) {
       return makeTask({ id, status: "done" });
     },
-    async fail(id: string) {
+    async fail(_principal: Principal, id: string) {
       return makeTask({ id, status: "blocked" });
     },
-    async release(id: string) {
+    async release(_principal: Principal, id: string) {
       return makeTask({ id, status: "pending" });
     },
     async recordSkip(id: string) {

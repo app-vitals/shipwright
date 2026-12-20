@@ -9,6 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
@@ -153,9 +154,13 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
 
   it("first write wins: updating an already-set causedByPr leaves it unchanged", async () => {
     await mk("d1", { causedByPr: "org/repo#12" });
-    const u = await tasks.update("d1", { causedByPr: "org/repo#99" } as never);
+    const u = await tasks.update(SYSTEM_PRINCIPAL, "d1", {
+      causedByPr: "org/repo#99",
+    } as never);
     expect(u.causedByPr).toBe("org/repo#12");
-    const n = await tasks.update("d1", { causedByPr: null } as never);
+    const n = await tasks.update(SYSTEM_PRINCIPAL, "d1", {
+      causedByPr: null,
+    } as never);
     expect(n.causedByPr).toBe("org/repo#12");
     expect(
       (await prisma.task.findUniqueOrThrow({ where: { id: "d1" } })).causedByPr,
@@ -164,13 +169,13 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
 
   it("an unset causedByPr can be set once by update, other fields still update", async () => {
     await mk("d1");
-    const u = await tasks.update("d1", {
+    const u = await tasks.update(SYSTEM_PRINCIPAL, "d1", {
       causedByPr: "org/repo#12",
       title: "renamed",
     } as never);
     expect(u.causedByPr).toBe("org/repo#12");
     expect(u.title).toBe("renamed");
-    const again = await tasks.update("d1", {
+    const again = await tasks.update(SYSTEM_PRINCIPAL, "d1", {
       causedByPr: "org/repo#13",
       title: "again",
     } as never);

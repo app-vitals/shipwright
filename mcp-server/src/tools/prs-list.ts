@@ -3,14 +3,12 @@
  * `prs_list`: pull requests with fixed row fields, verdict outcome and missed
  * parts.
  *
- * GET /prs has no `verdict` or `session` filter and ignores unknown params, so
- * this tool never sends them. It pages newest first (`sort=desc`) with the
- * filters the route supports, projected to the row fields (`fields=`), applies
- * `verdict`, `session` (and `blocked: false`) on the MCP side, and lets the
- * envelope's size cap truncate with a resumable cursor.
- *
- * `blocked: false` excludes exactly the PRs upstream `blocked=true` returns
- * (the row flag OR a blocked linked task), so the two never overlap.
+ * Every filter (`verdict`, `session`, `blocked` true or false, and the rest)
+ * is applied by GET /prs, newest first (`sort=desc`), projected to the row
+ * fields (`fields=`). `total` is the upstream filtered count and `nextCursor`
+ * is the upstream cursor. When the envelope's size cap drops rows, one more
+ * upstream request for exactly the returned rows yields the cursor that
+ * resumes after them.
  *
  * Note: this module takes its types from tool-module.ts (never registry.ts) so the
  * registry can import it without an import cycle.
@@ -26,7 +24,6 @@ import {
   repoInput,
   resolveAccount,
 } from "./common-inputs.ts";
-import { ToolInputError } from "./errors.ts";
 import type { ToolContext, ToolModule } from "./tool-module.ts";
 
 const STATES = ["open", "merged", "closed"] as const;
@@ -38,15 +35,6 @@ const ORIGINS = [
   "human",
   "unknown",
 ] as const;
-
-/** Rows fetched per upstream request. */
-const UPSTREAM_PAGE = 100;
-/** Upstream pages one call may read while filtering MCP-side. */
-const MAX_PAGES = 10;
-/** Task pages read to resolve a session. */
-const MAX_TASK_PAGES = 20;
-/** Upstream pages read to collect the blocked PR ids for `blocked: false`. */
-const MAX_BLOCKED_PAGES = 20;
 
 /** Fields always returned on a row (null when unset). */
 const FIXED_FIELDS = [
@@ -86,7 +74,7 @@ const inputSchema = z.object({
     .string()
     .min(1)
     .optional()
-    .describe("Only PRs of this session's tasks (filtered on the MCP side)."),
+    .describe("Only PRs of this session's tasks."),
   state: z.enum(STATES).optional().describe("PR state."),
   reviewState: z.enum(REVIEW_STATES).optional().describe("Review state."),
   blocked: z
@@ -103,9 +91,7 @@ const inputSchema = z.object({
   verdict: z
     .enum(["perfect", "missed"])
     .optional()
-    .describe(
-      "Only PRs whose verdict outcome is this (filtered on the MCP side).",
-    ),
+    .describe("Only PRs whose verdict outcome is this."),
   updatedSince: z
     .string()
     .refine((s) => !Number.isNaN(Date.parse(s)), "must be an ISO timestamp")
@@ -117,106 +103,6 @@ const inputSchema = z.object({
 
 type Args = z.output<typeof inputSchema>;
 type Row = Record<string, unknown>;
-
-// ─── Cursor: position in the upstream paging, so MCP-side filtering and the
-// size cap can resume exactly after the last returned row. ────────────────────
-
-interface Pos {
-  /** Upstream cursor of the page, null for the first page. */
-  p: string | null;
-  /** Rows of that page already consumed. */
-  o: number;
-}
-
-function encodeCursor(pos: Pos): string {
-  return Buffer.from(JSON.stringify(pos)).toString("base64url");
-}
-
-function decodeCursor(cursor: string | undefined): Pos {
-  if (cursor === undefined) return { p: null, o: 0 };
-  try {
-    const v = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-    if (
-      v &&
-      (v.p === null || typeof v.p === "string") &&
-      Number.isInteger(v.o) &&
-      v.o >= 0
-    ) {
-      return { p: v.p, o: v.o };
-    }
-  } catch {
-    // fall through
-  }
-  throw new ToolInputError(
-    "Invalid cursor. Pass the nextCursor from a previous prs_list result unchanged.",
-  );
-}
-
-// ─── Session join ────────────────────────────────────────────────────────────
-
-interface SessionTasks {
-  ids: Set<string>;
-  /** `repo#pr` of each session task that has a PR. */
-  refs: Set<string>;
-}
-
-async function sessionTasks(
-  ctx: ToolContext,
-  session: string,
-  accountId: string | undefined,
-): Promise<SessionTasks> {
-  const out: SessionTasks = { ids: new Set(), refs: new Set() };
-  let cursor: string | undefined;
-  for (let i = 0; i < MAX_TASK_PAGES; i++) {
-    const body = (await ctx.taskStore.get("/tasks", {
-      session,
-      accountId,
-      fields: "repo,pr",
-      limit: 1000,
-      cursor,
-    })) as {
-      tasks?: { id?: string; repo?: string | null; pr?: number | null }[];
-      nextCursor?: string | null;
-    } | null;
-    for (const t of body?.tasks ?? []) {
-      if (typeof t.id === "string") out.ids.add(t.id);
-      if (t.repo && typeof t.pr === "number") out.refs.add(`${t.repo}#${t.pr}`);
-    }
-    cursor = body?.nextCursor ?? undefined;
-    if (!cursor) break;
-  }
-  return out;
-}
-
-// ─── Blocked set (for `blocked: false`) ────────────────────────────────────────
-
-/**
- * Ids of the PRs upstream `blocked=true` returns for the same filters, so
- * `blocked: false` uses the same predicate (row flag OR blocked linked task).
- * `complete` is false when the page cap stopped the read early.
- */
-async function blockedIds(
-  ctx: ToolContext,
-  upstream: Record<string, unknown>,
-): Promise<{ ids: Set<string>; complete: boolean }> {
-  const ids = new Set<string>();
-  let cursor: string | undefined;
-  for (let i = 0; i < MAX_BLOCKED_PAGES; i++) {
-    const body = (await ctx.taskStore.get("/prs", {
-      ...upstream,
-      blocked: true,
-      fields: "blocked",
-      limit: 1000,
-      cursor,
-    })) as { prs?: Row[]; nextCursor?: string | null } | null;
-    for (const p of body?.prs ?? []) {
-      if (typeof p.id === "string") ids.add(p.id);
-    }
-    cursor = body?.nextCursor ?? undefined;
-    if (!cursor) return { ids, complete: true };
-  }
-  return { ids, complete: false };
-}
 
 // ─── Handler ─────────────────────────────────────────────────────────────────
 
@@ -231,102 +117,29 @@ function toRow(raw: Row): Row {
 
 async function handler(args: Args, ctx: ToolContext) {
   const account = await resolveAccount(ctx, args.account);
-  const start = decodeCursor(args.cursor);
-  const session = args.session
-    ? await sessionTasks(ctx, args.session, account?.id)
-    : undefined;
-
-  const filters = {
+  const upstream = {
     accountId: account?.id,
     repo: args.repo,
     state: args.state,
     reviewState: args.reviewState,
     origin: args.origin?.join(","),
     updatedSince: args.updatedSince,
-  };
-  const upstream = {
-    ...filters,
-    blocked: args.blocked === true ? true : undefined,
+    verdict: args.verdict,
+    session: args.session,
+    blocked: args.blocked,
     sort: "desc",
     fields: UPSTREAM_FIELDS,
-    limit: UPSTREAM_PAGE,
   };
-  const blocked =
-    args.blocked === false ? await blockedIds(ctx, filters) : undefined;
-
-  const rows: Row[] = [];
-  /** Cursor that resumes right after rows[i]. */
-  const after: (string | null)[] = [];
-  let fallbackUsed = false;
-  let total: number | null = null;
-  let pageCursor = start.p;
-  let skip = start.o;
-  let next: string | null = null;
-
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const body = (await ctx.taskStore.get("/prs", {
-      ...upstream,
-      cursor: pageCursor ?? undefined,
-    })) as { prs?: Row[]; total?: number; nextCursor?: string | null } | null;
-    const prs = body?.prs ?? [];
-    if (page === 0) total = body?.total ?? null;
-    const nextPage = body?.nextCursor ?? null;
-
-    for (let i = skip; i < prs.length; i++) {
-      if (rows.length >= args.limit) break;
-      const p = prs[i];
-      const resume = () =>
-        i + 1 < prs.length
-          ? encodeCursor({ p: pageCursor, o: i + 1 })
-          : nextPage
-            ? encodeCursor({ p: nextPage, o: 0 })
-            : null;
-      if (args.verdict && p.verdictOutcome !== args.verdict) continue;
-      if (blocked && (p.blocked === true || blocked.ids.has(p.id as string)))
-        continue;
-      if (session) {
-        const linked =
-          typeof p.taskId === "string" && session.ids.has(p.taskId);
-        const byRef = session.refs.has(`${p.repo}#${p.prNumber}`);
-        if (!linked && !byRef) continue;
-        if (!linked) fallbackUsed = true;
-      }
-      rows.push(p);
-      after.push(resume());
-    }
-    skip = 0;
-
-    // Resume point if we stop here: after the last row examined.
-    if (rows.length >= args.limit) {
-      next = after[after.length - 1] ?? null;
-      break;
-    }
-    if (!nextPage) {
-      next = null;
-      break;
-    }
-    pageCursor = nextPage;
-    next = encodeCursor({ p: nextPage, o: 0 });
-  }
+  const body = (await ctx.taskStore.get("/prs", {
+    ...upstream,
+    limit: args.limit,
+    cursor: args.cursor,
+  })) as { prs?: Row[]; total?: number; nextCursor?: string | null } | null;
+  const rows = body?.prs ?? [];
+  const total = typeof body?.total === "number" ? body.total : null;
+  const next = body?.nextCursor ?? null;
 
   const notes: string[] = [];
-  const filteredClientSide = args.verdict || session || args.blocked === false;
-  if (filteredClientSide) {
-    notes.push(
-      "verdict, session and blocked=false are applied on the MCP side, so `total` is unknown.",
-    );
-    total = null;
-  }
-  if (fallbackUsed) {
-    notes.push(
-      "Some PRs were matched to the session by repo and PR number, falling back from the task link (the PR has no linked task id).",
-    );
-  }
-  if (blocked && !blocked.complete) {
-    notes.push(
-      "Too many blocked PRs to read in full: some PRs blocked only by their linked task may still appear under blocked=false.",
-    );
-  }
   const absent = EVIDENCE_FIELDS.filter((f) => rows.some((r) => r[f] == null));
   if (absent.length) {
     notes.push(
@@ -359,10 +172,20 @@ async function handler(args: Args, ctx: ToolContext) {
       }),
     },
   });
-  // The size cap dropped rows: resume right after the last one returned.
+  // The size cap dropped rows: ask upstream for the cursor right after the
+  // last row returned.
   if (env.returned < rows.length) {
-    env.nextCursor =
-      env.returned === 0 ? (args.cursor ?? null) : after[env.returned - 1];
+    if (env.returned === 0) {
+      env.nextCursor = args.cursor ?? null;
+    } else {
+      const resume = (await ctx.taskStore.get("/prs", {
+        ...upstream,
+        fields: "blocked",
+        limit: env.returned,
+        cursor: args.cursor,
+      })) as { nextCursor?: string | null } | null;
+      env.nextCursor = resume?.nextCursor ?? null;
+    }
   }
   return env;
 }

@@ -24,7 +24,12 @@
  */
 
 import { type AuthConfig, loadAuthConfig } from "./auth-config.ts";
-import { ConfigError, loadConfig, loadExtraRedirectUris } from "./config.ts";
+import {
+  ConfigError,
+  loadAdminAllowedEmails,
+  loadConfig,
+  loadExtraRedirectUris,
+} from "./config.ts";
 import { createApp } from "./index.ts";
 import { runStartCheck } from "./start-check.ts";
 
@@ -63,10 +68,16 @@ try {
 const port = Number(process.env.PORT ?? DEFAULT_PORT);
 
 // OAuth client registration is enabled with OAuth (public URL + signing key);
-// a set-but-invalid extra redirect list fails startup (exit 78).
+// a set-but-invalid extra redirect list, or a missing/empty admin allow list
+// (SHIPWRIGHT_ADMIN_ALLOWED_EMAILS, checked on token refresh), fails startup
+// (exit 78). The allow list is never logged.
 let extraRedirectUris: string[] = [];
+let adminAllowedEmails: string[] = [];
 try {
-  if (auth.oauth) extraRedirectUris = loadExtraRedirectUris(process.env);
+  if (auth.oauth) {
+    extraRedirectUris = loadExtraRedirectUris(process.env);
+    adminAllowedEmails = loadAdminAllowedEmails(process.env);
+  }
 } catch (err) {
   if (!(err instanceof ConfigError)) throw err;
   console.error(`[mcp-server] ${err.message}`);
@@ -78,6 +89,7 @@ const app = createApp({
   oauth: auth.oauth && {
     ...auth.oauth,
     extraRedirectUris,
+    adminAllowedEmails,
     metricsUrl: loadConfig(process.env).metrics?.baseUrl,
   },
 });

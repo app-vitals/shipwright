@@ -1,3 +1,4 @@
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 /**
  * task-store/src/readiness-summary-service.integration.test.ts
@@ -26,7 +27,7 @@ const describeOrSkip = TEST_DB ? describe : describe.skip;
 const NOW = new Date("2026-11-28T12:00:00.000Z");
 const DAY = 24 * 60 * 60 * 1000;
 const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
-const ALL = { repos: null, accountId: null };
+const ALL = { agentId: null, repos: null, accountId: null };
 
 describeOrSkip("ReadinessSummaryService (integration)", () => {
   let prisma: PrismaClient;
@@ -40,17 +41,20 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
     ageMs: number,
     over: { commitSha?: string; checks?: unknown; accountId?: string } = {},
   ) =>
-    snapshots.record({
-      accountId: over.accountId ?? "default",
-      repo,
-      commitSha: over.commitSha ?? `${repo}-${ageMs}`,
-      level,
-      passing: 1,
-      failing: 0,
-      checks: over.checks ?? [],
-      catalogueVersion: "2",
-      measuredAt: ago(ageMs),
-    });
+    snapshots.record(
+      {
+        accountId: over.accountId ?? "default",
+        repo,
+        commitSha: over.commitSha ?? `${repo}-${ageMs}`,
+        level,
+        passing: 1,
+        failing: 0,
+        checks: over.checks ?? [],
+        catalogueVersion: "2",
+        measuredAt: ago(ageMs),
+      },
+      SYSTEM_PRINCIPAL,
+    );
 
   beforeEach(async () => {
     prisma = createPrismaClient(TEST_DB as string);
@@ -377,6 +381,7 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
       await task("org/b", "entropy-patrol", "pending");
       await task("org/a", "entropy-patrol", "pending", { accountId: "acct-b" });
       const scoped = await service.summary({
+        agentId: "test-agent",
         repos: ["org/a"],
         accountId: "default",
       });

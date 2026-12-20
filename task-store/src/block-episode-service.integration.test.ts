@@ -257,13 +257,14 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
     hitl?: boolean;
     startMin?: number;
     reasonCode?: string;
+    subjectKind?: "task" | "pull_request";
   }) {
     const accountId = o.accountId ?? DEFAULT_ACCOUNT_ID;
     const at = new Date(T0.getTime() + (o.startMin ?? 0) * MIN);
     const writer = new BlockEpisodeService(prisma);
     await writer.open({
       accountId,
-      subjectKind: "task",
+      subjectKind: o.subjectKind ?? "task",
       subjectId: o.subjectId,
       repo: o.repo ?? "org/r",
       reasonText: o.reasonText,
@@ -332,7 +333,7 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
     await prisma.$disconnect();
   });
 
-  const scope = { accountId: DEFAULT_ACCOUNT_ID, repos: null };
+  const scope = { agentId: null, accountId: DEFAULT_ACCOUNT_ID, repos: null };
 
   it("summary groups by reason code with counts, open count and durations", async () => {
     const s = await svc.summary({ repo: "org/r" }, scope);
@@ -390,13 +391,40 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
     expect(s.byReasonCode[0]?.episodes).toBe(1);
   });
 
+  it("list narrows to one subject by subjectKind and subjectId", async () => {
+    await seed({
+      subjectId: "g1",
+      reasonText: "gate: pr side",
+      mins: null,
+      subjectKind: "pull_request",
+    });
+    const rows = async (q: Parameters<BlockEpisodeService["list"]>[0]) =>
+      (await svc.list(q, scope)).episodes.map((e) => [
+        e.subjectKind,
+        e.subjectId,
+      ]);
+    expect(await rows({ subjectKind: "task", subjectId: "g1" })).toEqual([
+      ["task", "g1"],
+    ]);
+    expect(
+      await rows({ subjectKind: "pull_request", subjectId: "g1" }),
+    ).toEqual([["pull_request", "g1"]]);
+    expect((await rows({ subjectId: "g1" })).length).toBe(2);
+    expect(await rows({ subjectKind: "task", subjectId: "nope" })).toEqual([]);
+    // Unfiltered list is unchanged by the new params existing.
+    expect((await svc.list({}, scope)).total).toBe(11);
+  });
+
   it("list returns only the caller's account and honours each filter", async () => {
     const all = await svc.list({}, scope);
     expect(all.total).toBe(10);
     expect(all.episodes.every((e) => e.accountId === DEFAULT_ACCOUNT_ID)).toBe(
       true,
     );
-    const other = await svc.list({}, { accountId: ACCT_B, repos: null });
+    const other = await svc.list(
+      {},
+      { agentId: null, accountId: ACCT_B, repos: null },
+    );
     expect(other.episodes.map((e) => e.subjectId)).toEqual(["o1"]);
 
     const ids = async (q: Parameters<BlockEpisodeService["list"]>[0]) =>
@@ -422,12 +450,16 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
     expect(limited.total).toBe(10);
     const scoped = await svc.list(
       {},
-      { accountId: DEFAULT_ACCOUNT_ID, repos: ["org/other"] },
+      {
+        agentId: "test-agent",
+        accountId: DEFAULT_ACCOUNT_ID,
+        repos: ["org/other"],
+      },
     );
     expect(scoped.episodes.map((e) => e.subjectId)).toEqual(["r1"]);
     const none = await svc.list(
       {},
-      { accountId: DEFAULT_ACCOUNT_ID, repos: [] },
+      { agentId: "test-agent", accountId: DEFAULT_ACCOUNT_ID, repos: [] },
     );
     expect(none).toEqual({ episodes: [], total: 0, nextCursor: null });
   });

@@ -16,6 +16,7 @@
  */
 
 import type { Context } from "hono";
+import { type Principal, principalFromAuth } from "./access-policy.ts";
 import { type AccountLookup, chooseAccountForRepos } from "./account-lookup.ts";
 import { NO_ACCESS_ACCOUNT_ID, type TaskStoreAuthEnv } from "./auth.ts";
 import {
@@ -43,6 +44,24 @@ export function resolveAccountScope(
   if (callerAccountId !== null) return callerAccountId;
   const requested = c.req.query("accountId");
   return requested ? requested : null;
+}
+
+/**
+ * The caller's Principal for service calls. An admin token is unrestricted,
+ * but an admin `?accountId=` narrows it to that account (resolveAccountScope),
+ * so the unrestricted SYSTEM_PRINCIPAL is widened only by account, never by
+ * owner. Services apply every account/repo rule against it.
+ */
+export function principalFromContext(c: Context<TaskStoreAuthEnv>): Principal {
+  const accountId = resolveAccountScope(c);
+  const principal = principalFromAuth({
+    agentId: c.get("agentId"),
+    repos: c.get("repos"),
+    accountId,
+  });
+  return principal.agentId === null && accountId !== null
+    ? { ...principal, accountId }
+    : principal;
 }
 
 /**

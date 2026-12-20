@@ -39,6 +39,7 @@
  * shared with POST /tasks/bulk.
  */
 
+import { type Principal, reposOutsideScope } from "./access-policy.ts";
 import type { Clock } from "./clock.ts";
 import { SystemClock } from "./clock.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
@@ -102,15 +103,15 @@ export interface SessionPlanResult {
   inserted: number;
 }
 
-/** Caller scope: `repos: null` = admin = unrestricted. */
-export interface SessionPlanScope {
-  repos: string[] | null;
-}
-
 export interface SessionPlanServiceLike {
+  /**
+   * `principal` is required: the service enforces its repo scope (403) and
+   * masks task-id collisions for account-scoped callers. Internal callers
+   * pass SYSTEM_PRINCIPAL explicitly.
+   */
   plan(
     input: SessionPlanInput,
-    scope: SessionPlanScope,
+    principal: Principal,
   ): Promise<SessionPlanResult>;
 }
 
@@ -141,8 +142,30 @@ export class SessionPlanService implements SessionPlanServiceLike {
 
   async plan(
     input: SessionPlanInput,
-    scope: SessionPlanScope,
+    principal: Principal,
   ): Promise<SessionPlanResult> {
+    try {
+      return await this.planScoped(input, principal);
+    } catch (err) {
+      // Same no-leak rule as POST /tasks/bulk for a task id collision (task
+      // ids are global): account-scoped callers get one fixed body. The lock
+      // 409 carries its details and passes through.
+      if (
+        err instanceof ConflictError &&
+        err.details === undefined &&
+        principal.accountId !== null
+      ) {
+        throw new ConflictError("task id unavailable");
+      }
+      throw err;
+    }
+  }
+
+  private async planScoped(
+    input: SessionPlanInput,
+    principal: Principal,
+  ): Promise<SessionPlanResult> {
+    const scope = { repos: principal.repos };
     const slug = input.session;
     if (isBlankSession(slug)) throw new BadRequestError("session is required");
     if (input.tasks.length > MAX_BULK_TASKS) {
@@ -150,16 +173,14 @@ export class SessionPlanService implements SessionPlanServiceLike {
         `a plan accepts at most ${MAX_BULK_TASKS} tasks per call (received ${input.tasks.length}) — split the batch`,
       );
     }
-    if (scope.repos !== null) {
-      const allowed = scope.repos;
-      const outside = requestRepos(input.plan, input.tasks).filter(
-        (r) => !allowed.includes(r),
+    const outside = reposOutsideScope(
+      principal,
+      requestRepos(input.plan, input.tasks),
+    );
+    if (outside.length > 0) {
+      throw new ForbiddenError(
+        `repos outside this token's scope: ${outside.join(", ")}`,
       );
-      if (outside.length > 0) {
-        throw new ForbiddenError(
-          `repos outside this token's scope: ${outside.join(", ")}`,
-        );
-      }
     }
     const specs = [...new Set(input.specs)];
     const { accountId } = input;
@@ -230,7 +251,7 @@ export class SessionPlanService implements SessionPlanServiceLike {
             ranBy: input.plan.ranBy,
           },
           accountId,
-          { repos: scope.repos, accountId },
+          { ...principal, accountId },
           tx,
           sessionPrincipal ?? null,
         );

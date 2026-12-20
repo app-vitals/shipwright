@@ -29,7 +29,7 @@ const WITH_EVIDENCE = { patchPluginVersion: "1.2.3", patchStampModel: "m1" };
 
 async function setup(
   prs: Pr[],
-  opts: { pageSize?: number; tasks?: Pr[] } = {},
+  opts: { pageSize?: number; sessionTaskIds?: string[] } = {},
 ) {
   const requests: URL[] = [];
   const fetchImpl = (async (url: string) => {
@@ -40,23 +40,27 @@ async function setup(
         JSON.stringify({ accounts: [{ id: "a1", name: "Acme" }] }),
       );
     }
-    if (u.pathname === "/tasks") {
-      return new Response(
-        JSON.stringify({ tasks: opts.tasks ?? [], nextCursor: null }),
-      );
-    }
     // Emulates GET /prs: fixtures are in ascending createdAt order (the
-    // upstream default); filters repo and blocked=true (row flag OR a blocked
-    // linked task, modelled by `linkedTaskBlocked`), honours sort=desc and
-    // fields= (named columns missing from a fixture come back null, as Prisma
-    // returns them), ignores unknown params, pages by index.
+    // upstream default); filters repo, verdict, session (via the linked task
+    // id), blocked=true|false (row flag OR a blocked linked task, modelled by
+    // `linkedTaskBlocked`), honours sort=desc and fields= (named columns
+    // missing from a fixture come back null, as Prisma returns them), pages
+    // by index, and reports `total` of the filtered set.
     const repos = u.searchParams.getAll("repo");
     let rows = prs.filter(
       (p) => !repos.length || repos.includes(p.repo as string),
     );
-    if (u.searchParams.get("blocked") === "true") {
-      rows = rows.filter((p) => p.blocked === true || p.linkedTaskBlocked);
+    const verdict = u.searchParams.get("verdict");
+    if (verdict) rows = rows.filter((p) => p.verdictOutcome === verdict);
+    if (u.searchParams.get("session")) {
+      rows = rows.filter((p) =>
+        (opts.sessionTaskIds ?? []).includes(p.taskId as string),
+      );
     }
+    const isBlocked = (p: Pr) => p.blocked === true || !!p.linkedTaskBlocked;
+    const blockedQ = u.searchParams.get("blocked");
+    if (blockedQ === "true") rows = rows.filter(isBlocked);
+    if (blockedQ === "false") rows = rows.filter((p) => !isBlocked(p));
     if (u.searchParams.get("sort") === "desc") rows = [...rows].reverse();
     const fields = u.searchParams.get("fields");
     if (fields) {
@@ -66,7 +70,10 @@ async function setup(
       );
     }
     const total = rows.length;
-    const size = opts.pageSize ?? Number(u.searchParams.get("limit") ?? 100);
+    const size = Math.min(
+      opts.pageSize ?? Infinity,
+      Number(u.searchParams.get("limit") ?? 100),
+    );
     const start = Number(u.searchParams.get("cursor") ?? 0);
     rows = rows.slice(start, start + size);
     const next = start + size < total ? String(start + size) : null;
@@ -95,7 +102,7 @@ async function setup(
 }
 
 describe("prs_list", () => {
-  it("returns only the repo's missed PRs, filtering verdict MCP-side", async () => {
+  it("forwards verdict upstream and reports the filtered total", async () => {
     const prs = [
       pr(1, { verdictOutcome: "missed", verdictMissedParts: ["ci"] }),
       pr(2),
@@ -107,9 +114,11 @@ describe("prs_list", () => {
     expect(env.data.map((r: Pr) => r.prNumber)).toEqual([4, 1]);
     expect(env.data[1].verdictMissedParts).toEqual(["ci"]);
     expect(env.filters.verdict).toBe("missed");
+    expect(env.total).toBe(2);
+    expect(env.notes.join(" ")).not.toContain("unknown");
     const sent = requests.find((u) => u.pathname === "/prs");
     expect(sent?.searchParams.getAll("repo")).toEqual(["org/x"]);
-    expect(sent?.searchParams.has("verdict")).toBe(false);
+    expect(sent?.searchParams.get("verdict")).toBe("missed");
   });
 
   it("asks upstream for newest first, projected to the row fields", async () => {
@@ -126,39 +135,21 @@ describe("prs_list", () => {
     expect(fields).not.toContain("events");
   });
 
-  it("pages across upstream pages and resumes from nextCursor", async () => {
-    // Newest first, 2 per upstream page: [6,5] [4,3] [2,1]. Matches sit on
-    // pages 1 and 3, and one more after the resume point on page 3.
-    const missed = new Set([6, 2, 1]);
-    const prs = Array.from({ length: 6 }, (_, i) =>
-      pr(i + 1, { verdictOutcome: missed.has(i + 1) ? "missed" : "perfect" }),
-    );
+  it("pages with the upstream cursor and a single upstream request per call", async () => {
+    const prs = Array.from({ length: 5 }, (_, i) => pr(i + 1));
     const { call, requests } = await setup(prs, { pageSize: 2 });
-    const first = (await call({ verdict: "missed", limit: 2 })).env;
-    expect(first.data.map((r: Pr) => r.prNumber)).toEqual([6, 2]);
-    expect(first.nextCursor).not.toBeNull();
-    expect(requests.filter((u) => u.pathname === "/prs")).toHaveLength(3);
-    const second = (
-      await call({ verdict: "missed", limit: 2, cursor: first.nextCursor })
-    ).env;
-    expect(second.data.map((r: Pr) => r.prNumber)).toEqual([1]);
-    expect(second.nextCursor).toBeNull();
-  });
-
-  it("stops at the upstream page cap with a cursor that resumes past it", async () => {
-    // 1 row per upstream page; the only match is on page 12, past the cap of 10.
-    const prs = Array.from({ length: 15 }, (_, i) =>
-      pr(i + 1, { verdictOutcome: i + 1 === 4 ? "missed" : "perfect" }),
-    );
-    const { call } = await setup(prs, { pageSize: 1 });
-    const first = (await call({ verdict: "missed", limit: 2 })).env;
-    expect(first.data).toEqual([]);
-    expect(first.nextCursor).not.toBeNull();
-    const second = (
-      await call({ verdict: "missed", limit: 2, cursor: first.nextCursor })
-    ).env;
-    expect(second.data.map((r: Pr) => r.prNumber)).toEqual([4]);
-    expect(second.nextCursor).toBeNull();
+    const first = (await call({ limit: 2 })).env;
+    expect(first.data.map((r: Pr) => r.prNumber)).toEqual([5, 4]);
+    expect(first.total).toBe(5);
+    expect(first.nextCursor).toBe("2");
+    expect(requests.filter((u) => u.pathname === "/prs")).toHaveLength(1);
+    const second = (await call({ limit: 2, cursor: first.nextCursor })).env;
+    expect(second.data.map((r: Pr) => r.prNumber)).toEqual([3, 2]);
+    const third = (await call({ limit: 2, cursor: second.nextCursor })).env;
+    expect(third.data.map((r: Pr) => r.prNumber)).toEqual([1]);
+    expect(third.nextCursor).toBeNull();
+    const sent = requests.filter((u) => u.pathname === "/prs").at(1);
+    expect(sent?.searchParams.get("cursor")).toBe("2");
   });
 
   it("returns present one-shot-evidence fields with no note", async () => {
@@ -179,26 +170,16 @@ describe("prs_list", () => {
     expect(note).toContain("omitted");
   });
 
-  it("joins session via the linked task id", async () => {
+  it("forwards session upstream with no task lookup and reports the total", async () => {
     const prs = [pr(1, { taskId: "s-1.1" }), pr(2, { taskId: "other" })];
-    const { call, requests } = await setup(prs, {
-      tasks: [{ id: "s-1.1", repo: "org/x", pr: 1 }],
-    });
+    const { call, requests } = await setup(prs, { sessionTaskIds: ["s-1.1"] });
     const { env } = await call({ session: "s" });
     expect(env.data.map((r: Pr) => r.prNumber)).toEqual([1]);
+    expect(env.total).toBe(1);
     expect(env.notes.join(" ")).not.toContain("falling back");
-    const t = requests.find((u) => u.pathname === "/tasks");
-    expect(t?.searchParams.get("session")).toBe("s");
-  });
-
-  it("falls back to repo and PR number with a note when the PR has no task link", async () => {
-    const prs = [pr(1), pr(2)];
-    const { call } = await setup(prs, {
-      tasks: [{ id: "s-1.1", repo: "org/x", pr: 2 }],
-    });
-    const { env } = await call({ session: "s" });
-    expect(env.data.map((r: Pr) => r.prNumber)).toEqual([2]);
-    expect(env.notes.join(" ")).toContain("repo and PR number");
+    expect(requests.some((u) => u.pathname === "/tasks")).toBe(false);
+    const sent = requests.find((u) => u.pathname === "/prs");
+    expect(sent?.searchParams.get("session")).toBe("s");
   });
 
   it("applies the result cap with the truncated note and a resumable cursor", async () => {
@@ -213,15 +194,15 @@ describe("prs_list", () => {
     expect(next.data[0].prNumber).toBe(10 - env.returned);
   });
 
-  it("filters blocked=false MCP-side and sends blocked=true upstream", async () => {
+  it("forwards blocked=false upstream and blocked=true alongside the other filters", async () => {
     const prs = [pr(1, { blocked: true }), pr(2)];
     const { call, requests } = await setup(prs);
     const f = (await call({ blocked: false })).env;
     expect(f.data.map((r: Pr) => r.prNumber)).toEqual([2]);
-    const listed = requests.filter(
-      (r) => r.pathname === "/prs" && r.searchParams.get("blocked") !== "true",
-    );
-    expect(listed.every((r) => !r.searchParams.has("blocked"))).toBe(true);
+    expect(f.total).toBe(1);
+    const listed = requests.filter((r) => r.pathname === "/prs");
+    expect(listed).toHaveLength(1);
+    expect(listed[0].searchParams.get("blocked")).toBe("false");
     await call({
       blocked: true,
       state: "open",
@@ -244,14 +225,8 @@ describe("prs_list", () => {
     const { call } = await setup(prs);
     const notBlocked = (await call({ blocked: false })).env;
     expect(notBlocked.data.map((r: Pr) => r.prNumber)).toEqual([3, 2]);
+    expect(notBlocked.total).toBe(2);
     const isBlocked = (await call({ blocked: true })).env;
     expect(isBlocked.data.map((r: Pr) => r.prNumber)).toEqual([1]);
-  });
-
-  it("rejects an invalid cursor", async () => {
-    const { call } = await setup([pr(1)]);
-    const r = await call({ cursor: "garbage" });
-    expect(r.isError).toBe(true);
-    expect(r.text).toContain("cursor");
   });
 });

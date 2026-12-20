@@ -19,7 +19,7 @@ import { TaskService } from "./task-service.ts";
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
 
-const ADMIN = { repos: null, accountId: null };
+const ADMIN = { agentId: null, repos: null, accountId: null };
 const OWNER = "a@example.com";
 /** Resolves any @example.com email to a user principal (mem_<local>). */
 const lookup: PrincipalLookup = async (email) =>
@@ -129,12 +129,12 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
     await registerSpec("s1", "org/home", ["org/target"]);
     const viaTarget = await docs.list(
       {},
-      { repos: ["org/target"], accountId: "default" },
+      { agentId: "test-agent", repos: ["org/target"], accountId: "default" },
     );
     expect(viaTarget.total).toBe(1);
     const none = await docs.list(
       {},
-      { repos: ["org/other"], accountId: "default" },
+      { agentId: "test-agent", repos: ["org/other"], accountId: "default" },
     );
     expect(none.total).toBe(0);
   });
