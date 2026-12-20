@@ -15,6 +15,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { ownedGet } from "./fake-owned-get.ts";
 import type { GateOutcomeInput } from "./gate.ts";
@@ -95,18 +96,23 @@ function makeApp() {
       return prs.find((p) => p.id === id) as PullRequest;
     },
   });
+  const taskGet = ownedGet(async (id: string, principal) => {
+    const task = tasks.find((t) => t.id === id);
+    if (!task) return null;
+    if (principal.accountId !== null && task.accountId !== principal.accountId)
+      return null;
+    return { ...task, blockedBy: [] };
+  });
   const taskService = notImplemented<TaskServiceLike>({
-    get: ownedGet(async (id: string, principal) => {
-      const task = tasks.find((t) => t.id === id);
-      if (!task) return null;
-      if (
-        principal.accountId !== null &&
-        task.accountId !== principal.accountId
-      )
-        return null;
-      return { ...task, blockedBy: [] };
-    }),
-    async recordGate(id: string, input: GateOutcomeInput, actor: string) {
+    get: taskGet,
+    async recordGate(
+      principal: Principal,
+      id: string,
+      input: GateOutcomeInput,
+      actor: string,
+    ) {
+      // The real service resolves the task through loadAccessible (404/403).
+      await taskGet(principal, id);
       taskCalls.push({ id, input, actor });
       return tasks.find((t) => t.id === id) as Task;
     },

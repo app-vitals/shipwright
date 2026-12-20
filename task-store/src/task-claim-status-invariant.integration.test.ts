@@ -27,6 +27,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { ConflictError } from "./errors.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
@@ -144,7 +145,7 @@ describeOrSkip("Task pending/claimedBy DB invariant (integration)", () => {
     });
 
     const service = new TaskService(prisma);
-    const result = await service.unblock("t-unb11-real-db");
+    const result = await service.unblock(SYSTEM_PRINCIPAL, "t-unb11-real-db");
 
     expect(result.status).toBe("pending");
     expect(result.claimedBy).toBeNull();
@@ -196,7 +197,11 @@ describeOrSkip("Task pending/claimedBy DB invariant (integration)", () => {
         },
       });
 
-      const result = await new TaskService(prisma).unblock(id, { to });
+      const result = await new TaskService(prisma).unblock(
+        SYSTEM_PRINCIPAL,
+        id,
+        { to },
+      );
 
       const row = await prisma.task.findUniqueOrThrow({ where: { id } });
       expect(result.status).toBe(to);
@@ -247,14 +252,14 @@ describeOrSkip("Task pending/claimedBy DB invariant (integration)", () => {
         },
       });
     }
-    expect((await service.unblock("t-ubl11-infer-open")).status).toBe(
-      "pr_open",
-    );
-    expect((await service.unblock("t-ubl11-infer-merged")).status).toBe(
-      "merged",
-    );
-    await expect(service.unblock("t-ubl11-infer-closed")).rejects.toThrow(
-      ConflictError,
-    );
+    expect(
+      (await service.unblock(SYSTEM_PRINCIPAL, "t-ubl11-infer-open")).status,
+    ).toBe("pr_open");
+    expect(
+      (await service.unblock(SYSTEM_PRINCIPAL, "t-ubl11-infer-merged")).status,
+    ).toBe("merged");
+    await expect(
+      service.unblock(SYSTEM_PRINCIPAL, "t-ubl11-infer-closed"),
+    ).rejects.toThrow(ConflictError);
   });
 });

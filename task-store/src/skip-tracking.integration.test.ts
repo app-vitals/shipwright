@@ -19,6 +19,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { ConflictError, NotFoundError } from "./errors.ts";
@@ -65,7 +66,7 @@ describeOrSkip("TaskService.recordSkip/resetSkip (integration)", () => {
       },
     });
 
-    const updated = await service.recordSkip(task.id);
+    const updated = await service.recordSkip(SYSTEM_PRINCIPAL, task.id);
     expect(updated.skipCount).toBe(1);
     expect(updated.lastSkippedAt).toBe(now.toISOString());
     expect(updated.hitl).not.toBe(true);
@@ -84,12 +85,12 @@ describeOrSkip("TaskService.recordSkip/resetSkip (integration)", () => {
     });
 
     const service1 = new TaskService(prisma, FixedClock(t1));
-    const first = await service1.recordSkip(task.id);
+    const first = await service1.recordSkip(SYSTEM_PRINCIPAL, task.id);
     expect(first.skipCount).toBe(1);
     expect(first.lastSkippedAt).toBe(t1.toISOString());
 
     const service2 = new TaskService(prisma, FixedClock(t2));
-    const second = await service2.recordSkip(task.id);
+    const second = await service2.recordSkip(SYSTEM_PRINCIPAL, task.id);
     expect(second.skipCount).toBe(2);
     expect(second.lastSkippedAt).toBe(t2.toISOString());
   });
@@ -107,9 +108,9 @@ describeOrSkip("TaskService.recordSkip/resetSkip (integration)", () => {
       },
     });
 
-    await service.recordSkip(task.id);
-    await service.recordSkip(task.id);
-    const third = await service.recordSkip(task.id);
+    await service.recordSkip(SYSTEM_PRINCIPAL, task.id);
+    await service.recordSkip(SYSTEM_PRINCIPAL, task.id);
+    const third = await service.recordSkip(SYSTEM_PRINCIPAL, task.id);
 
     expect(third.skipCount).toBe(3);
     expect(third.status).toBe("blocked");
@@ -131,10 +132,10 @@ describeOrSkip("TaskService.recordSkip/resetSkip (integration)", () => {
       },
     });
 
-    await service.recordSkip(task.id);
-    await service.recordSkip(task.id);
-    await service.recordSkip(task.id);
-    const fourth = await service.recordSkip(task.id);
+    await service.recordSkip(SYSTEM_PRINCIPAL, task.id);
+    await service.recordSkip(SYSTEM_PRINCIPAL, task.id);
+    await service.recordSkip(SYSTEM_PRINCIPAL, task.id);
+    const fourth = await service.recordSkip(SYSTEM_PRINCIPAL, task.id);
 
     expect(fourth.skipCount).toBe(4);
     expect(fourth.status).toBe("blocked");
@@ -154,10 +155,10 @@ describeOrSkip("TaskService.recordSkip/resetSkip (integration)", () => {
       },
     });
 
-    await service.recordSkip(task.id);
-    await service.recordSkip(task.id);
+    await service.recordSkip(SYSTEM_PRINCIPAL, task.id);
+    await service.recordSkip(SYSTEM_PRINCIPAL, task.id);
 
-    const reset = await service.resetSkip(task.id);
+    const reset = await service.resetSkip(SYSTEM_PRINCIPAL, task.id);
     expect(reset.skipCount).toBe(0);
     expect(reset.lastSkippedAt).toBeNull();
     expect(reset.lastSkipReason).toBeNull();
@@ -173,7 +174,7 @@ describeOrSkip("TaskService.recordSkip/resetSkip (integration)", () => {
       },
     });
 
-    const reset = await service.resetSkip(task.id);
+    const reset = await service.resetSkip(SYSTEM_PRINCIPAL, task.id);
     expect(reset.skipCount).toBe(0);
     expect(reset.lastSkippedAt).toBeNull();
     expect(reset.lastSkipReason).toBeNull();
@@ -183,7 +184,10 @@ describeOrSkip("TaskService.recordSkip/resetSkip (integration)", () => {
     const service = new TaskService(prisma);
     let caught: unknown;
     try {
-      await service.recordSkip("00000000-0000-0000-0000-000000000000");
+      await service.recordSkip(
+        SYSTEM_PRINCIPAL,
+        "00000000-0000-0000-0000-000000000000",
+      );
     } catch (err) {
       caught = err;
     }
@@ -194,7 +198,10 @@ describeOrSkip("TaskService.recordSkip/resetSkip (integration)", () => {
     const service = new TaskService(prisma);
     let caught: unknown;
     try {
-      await service.resetSkip("00000000-0000-0000-0000-000000000000");
+      await service.resetSkip(
+        SYSTEM_PRINCIPAL,
+        "00000000-0000-0000-0000-000000000000",
+      );
     } catch (err) {
       caught = err;
     }
@@ -237,6 +244,7 @@ describeOrSkip("TaskService.recordSkip() reason-aware streak (SRB-1.1)", () => {
     });
 
     const updated = await service.recordSkip(
+      SYSTEM_PRINCIPAL,
       task.id,
       "dev-task:deferred:unmet-hidden-requirement",
     );
@@ -261,10 +269,12 @@ describeOrSkip("TaskService.recordSkip() reason-aware streak (SRB-1.1)", () => {
     });
 
     await service.recordSkip(
+      SYSTEM_PRINCIPAL,
       task.id,
       "dev-task:deferred:unmet-hidden-requirement",
     );
     const second = await service.recordSkip(
+      SYSTEM_PRINCIPAL,
       task.id,
       "dev-task:deferred:unmet-hidden-requirement",
     );
@@ -289,9 +299,13 @@ describeOrSkip("TaskService.recordSkip() reason-aware streak (SRB-1.1)", () => {
       },
     });
 
-    await service.recordSkip(task.id, "reason-a");
-    await service.recordSkip(task.id, "reason-a");
-    const third = await service.recordSkip(task.id, "reason-b");
+    await service.recordSkip(SYSTEM_PRINCIPAL, task.id, "reason-a");
+    await service.recordSkip(SYSTEM_PRINCIPAL, task.id, "reason-a");
+    const third = await service.recordSkip(
+      SYSTEM_PRINCIPAL,
+      task.id,
+      "reason-b",
+    );
 
     expect(third.skipCount).toBe(1);
     expect(third.lastSkipReason).toBe("reason-b");
@@ -312,14 +326,17 @@ describeOrSkip("TaskService.recordSkip() reason-aware streak (SRB-1.1)", () => {
     });
 
     await service.recordSkip(
+      SYSTEM_PRINCIPAL,
       task.id,
       "dev-task:deferred:unmet-hidden-requirement",
     );
     await service.recordSkip(
+      SYSTEM_PRINCIPAL,
       task.id,
       "dev-task:deferred:unmet-hidden-requirement",
     );
     const third = await service.recordSkip(
+      SYSTEM_PRINCIPAL,
       task.id,
       "dev-task:deferred:unmet-hidden-requirement",
     );
@@ -346,9 +363,13 @@ describeOrSkip("TaskService.recordSkip() reason-aware streak (SRB-1.1)", () => {
       },
     });
 
-    await service.recordSkip(task.id, "reason-a");
-    await service.recordSkip(task.id, "reason-a");
-    const third = await service.recordSkip(task.id, "reason-b");
+    await service.recordSkip(SYSTEM_PRINCIPAL, task.id, "reason-a");
+    await service.recordSkip(SYSTEM_PRINCIPAL, task.id, "reason-a");
+    const third = await service.recordSkip(
+      SYSTEM_PRINCIPAL,
+      task.id,
+      "reason-b",
+    );
 
     expect(third.skipCount).toBe(1);
     expect(third.status).not.toBe("blocked");
@@ -369,10 +390,10 @@ describeOrSkip("TaskService.recordSkip() reason-aware streak (SRB-1.1)", () => {
       },
     });
 
-    const first = await service.recordSkip(task.id);
+    const first = await service.recordSkip(SYSTEM_PRINCIPAL, task.id);
     expect(first.lastSkipReason).toBe("unspecified");
 
-    const second = await service.recordSkip(task.id);
+    const second = await service.recordSkip(SYSTEM_PRINCIPAL, task.id);
     expect(second.skipCount).toBe(2);
     expect(second.lastSkipReason).toBe("unspecified");
   });

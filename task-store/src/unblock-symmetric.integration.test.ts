@@ -12,6 +12,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { ConflictError } from "./errors.ts";
@@ -131,7 +132,7 @@ describeOrSkip("symmetric unblock (integration)", () => {
     const pr = await makePr(true);
     await makeTask("T-1", true);
 
-    const task = await taskService.unblock("T-1");
+    const task = await taskService.unblock(SYSTEM_PRINCIPAL, "T-1");
 
     expect(task.status).toBe("pr_open");
     const row = await prisma.pullRequest.findUniqueOrThrow({
@@ -185,7 +186,7 @@ describeOrSkip("symmetric unblock (integration)", () => {
     const pr = await makePr(false);
     await makeTask("T-1", true);
 
-    await taskService.unblock("T-1");
+    await taskService.unblock(SYSTEM_PRINCIPAL, "T-1");
 
     expect(
       await prisma.pullRequestEvent.count({ where: { prRecordId: pr.id } }),
@@ -216,7 +217,7 @@ describeOrSkip("symmetric unblock (integration)", () => {
       },
     });
 
-    const task = await taskService.unblock("T-nopr");
+    const task = await taskService.unblock(SYSTEM_PRINCIPAL, "T-nopr");
 
     expect(task.status).toBe("pending");
     expect(
@@ -232,18 +233,18 @@ describeOrSkip("symmetric unblock (integration)", () => {
     await expect(prService.unblock(pr.id)).rejects.toBeInstanceOf(
       ConflictError,
     );
-    await expect(taskService.unblock("T-1")).rejects.toBeInstanceOf(
-      ConflictError,
-    );
+    await expect(
+      taskService.unblock(SYSTEM_PRINCIPAL, "T-1"),
+    ).rejects.toBeInstanceOf(ConflictError);
   });
 
   it("task entry stays 409 when the task is not blocked even if the PR is", async () => {
     const pr = await makePr(true);
     await makeTask("T-1", false);
 
-    await expect(taskService.unblock("T-1")).rejects.toBeInstanceOf(
-      ConflictError,
-    );
+    await expect(
+      taskService.unblock(SYSTEM_PRINCIPAL, "T-1"),
+    ).rejects.toBeInstanceOf(ConflictError);
     expect(
       (await prisma.pullRequest.findUniqueOrThrow({ where: { id: pr.id } }))
         .blocked,

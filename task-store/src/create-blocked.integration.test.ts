@@ -9,6 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
@@ -56,7 +57,7 @@ describeOrSkip("create-as-blocked (integration, PCR-1.3)", () => {
     expect(task.blockedAt).toBe(NOW.toISOString());
     expect(await readyIds()).not.toContain("PCR-T1");
 
-    const unblocked = await service.unblock("PCR-T1");
+    const unblocked = await service.unblock(SYSTEM_PRINCIPAL, "PCR-T1");
     expect(unblocked.status).toBe("pending");
     expect(unblocked.blockedReason).toBeNull();
     expect(unblocked.blockedAt).toBeNull();
@@ -94,7 +95,7 @@ describeOrSkip("create-as-blocked (integration, PCR-1.3)", () => {
     expect(b2.blockedAt).toBe("2026-01-01T00:00:00.000Z");
     expect(await readyIds()).not.toContain("PCR-B1");
 
-    const unblocked = await service.unblock("PCR-B1");
+    const unblocked = await service.unblock(SYSTEM_PRINCIPAL, "PCR-B1");
     expect(unblocked.status).toBe("pending");
     expect(unblocked.blockedAt).toBeNull();
     expect(unblocked.blockedReason).toBeNull();

@@ -143,7 +143,7 @@ const SETUPS: Record<string, Setup> = {
               blockedBy: [],
             };
           }),
-          async getEvents(_id: string, opts: unknown) {
+          async getEvents(_principal: unknown, _id: string, opts: unknown) {
             calls.push(opts);
             return { events: [], total: 0, nextCursor };
           },
