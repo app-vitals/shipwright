@@ -42,6 +42,7 @@ export const ACCESS_TTL_SECONDS = 60 * 60;
 export const REFRESH_TTL_SECONDS = 30 * 24 * 60 * 60;
 export const CLIENT_ID_TTL_SECONDS = 365 * 24 * 60 * 60;
 export const RESUME_COOKIE_TTL_SECONDS = 10 * 60;
+export const AUTH_CODE_TTL_SECONDS = 60;
 
 export function deriveSigningKey(
   env: Record<string, string | undefined>,
@@ -78,7 +79,7 @@ export interface TtlOptions extends ClockOptions {
   ttlSeconds?: number;
 }
 
-type TokenType = "access" | "refresh" | "client" | "resume";
+type TokenType = "access" | "refresh" | "client" | "resume" | "code";
 
 function sign(
   key: Buffer,
@@ -219,4 +220,62 @@ export function verifyResumeCookie(
     throw new OAuthError("invalid token");
   }
   return p.data as Record<string, string>;
+}
+
+export interface AuthCodeClaims {
+  userId: string;
+  email: string;
+  admin: boolean;
+  clientId: string;
+  redirectUri: string;
+  codeChallenge: string;
+}
+
+/** Stateless 60-second authorization code bound to PKCE challenge, client and redirect URI. */
+export function signAuthCode(
+  key: Buffer,
+  c: AuthCodeClaims,
+  opts: TtlOptions = {},
+): string {
+  return sign(
+    key,
+    "code",
+    {
+      sub: c.userId,
+      email: c.email,
+      admin: c.admin,
+      cid: c.clientId,
+      ru: c.redirectUri,
+      cc: c.codeChallenge,
+    },
+    AUTH_CODE_TTL_SECONDS,
+    opts,
+  );
+}
+
+export function verifyAuthCode(
+  key: Buffer,
+  code: string,
+  opts: ClockOptions = {},
+): AuthCodeClaims {
+  const p = verify(key, code, "code", opts);
+  if (
+    typeof p.sub !== "string" ||
+    !p.sub ||
+    typeof p.email !== "string" ||
+    typeof p.admin !== "boolean" ||
+    typeof p.cid !== "string" ||
+    typeof p.ru !== "string" ||
+    typeof p.cc !== "string"
+  ) {
+    throw new OAuthError("invalid token");
+  }
+  return {
+    userId: p.sub,
+    email: p.email,
+    admin: p.admin,
+    clientId: p.cid,
+    redirectUri: p.ru,
+    codeChallenge: p.cc,
+  };
 }
