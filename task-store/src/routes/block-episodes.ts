@@ -4,7 +4,7 @@
  * caller's account (and repos for agent tokens). Kept off the MCP surface.
  *
  * Routes (mounted at /block-episodes):
- *   GET /          ?repo=&reasonCode=&resolver=&state=open|closed&from=&to=&limit=&cursor=
+ *   GET /          ?repo=&reasonCode=&resolver=&subjectKind=&subjectId=&state=open|closed&from=&to=&limit=&cursor=
  *   GET /summary   ?repo=&from=&to= — grouped by reason code and by resolver
  */
 
@@ -30,7 +30,7 @@ const listRoute = createRoute({
   tags: ["Block Episodes"],
   summary: "List block episodes, newest first",
   description:
-    "Returns `{ episodes, total, limit, nextCursor }` ordered by start time descending; pass `nextCursor` back as `?cursor=` for the next page (`null` on the last; a malformed cursor is `400`). Filters: `repo`, `reasonCode`, `resolver`, `state` (`open` or `closed`), and a start-time window `from`/`to` (ISO timestamps). An open episode's `durationMs` is its elapsed time to now. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp, `state`, or `limit`.",
+    "Returns `{ episodes, total, limit, nextCursor }` ordered by start time descending; pass `nextCursor` back as `?cursor=` for the next page (`null` on the last; a malformed cursor is `400`). Filters: `repo`, `reasonCode`, `resolver`, `subjectKind` (`task` or `pull_request`), `subjectId`, `state` (`open` or `closed`), and a start-time window `from`/`to` (ISO timestamps). An open episode's `durationMs` is its elapsed time to now. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp, `state`, `subjectKind`, or `limit`.",
   request: { query: BlockEpisodeListQuerySchema },
   responses: {
     200: {
@@ -86,6 +86,13 @@ export function createBlockEpisodesRoutes(
     if (q.state && q.state !== "open" && q.state !== "closed") {
       throw new BadRequestError("state must be 'open' or 'closed'");
     }
+    if (
+      q.subjectKind &&
+      q.subjectKind !== "task" &&
+      q.subjectKind !== "pull_request"
+    ) {
+      throw new BadRequestError("subjectKind must be 'task' or 'pull_request'");
+    }
     let limit: number | undefined;
     if (q.limit !== undefined) {
       limit = Number(q.limit);
@@ -98,6 +105,9 @@ export function createBlockEpisodesRoutes(
         repo: q.repo || undefined,
         reasonCode: q.reasonCode || undefined,
         resolver: q.resolver || undefined,
+        subjectKind:
+          (q.subjectKind as "task" | "pull_request" | undefined) || undefined,
+        subjectId: q.subjectId || undefined,
         state: (q.state as "open" | "closed" | undefined) || undefined,
         from: parseDate("from", q.from),
         to: parseDate("to", q.to),
