@@ -8,6 +8,12 @@
  */
 
 import { z } from "zod";
+import {
+  adherenceExplainTool,
+  adherenceRunTool,
+  adherenceSkippedTool,
+  adherenceTrendTool,
+} from "./adherence-tools.ts";
 import { accountsListTool, whoamiTool } from "./identity-tools.ts";
 import { metricGetTool } from "./metric-get.ts";
 import { metricsCatalogTool } from "./metrics-catalog.ts";
@@ -34,6 +40,10 @@ export const registry: readonly ToolModule[] = [
   taskGet as ToolModule,
   metricsCatalogTool,
   metricGetTool,
+  adherenceTrendTool,
+  adherenceExplainTool,
+  adherenceSkippedTool,
+  adherenceRunTool,
 ];
 
 /** JSON Schema for a tool's input, as the client sees it. */

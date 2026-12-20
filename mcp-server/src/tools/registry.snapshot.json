@@ -1,1 +1,15 @@
-["accounts_list", "metric_get", "metrics_catalog", "prs_list", "session_get", "sessions_list", "task_get", "tasks_list", "whoami"]
+[
+  "accounts_list",
+  "adherence_explain",
+  "adherence_run",
+  "adherence_skipped",
+  "adherence_trend",
+  "metric_get",
+  "metrics_catalog",
+  "prs_list",
+  "session_get",
+  "sessions_list",
+  "task_get",
+  "tasks_list",
+  "whoami"
+]
