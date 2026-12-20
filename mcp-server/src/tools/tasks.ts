@@ -374,27 +374,18 @@ export const taskGet = defineTool({
       );
     }
 
-    // The episodes route has no subject filter: page by repo and creation
-    // time, then keep this task's rows.
-    let episodes: Row[] = [];
-    if (repo) {
-      const created = str(task.createdAt);
-      const found = await pageAll(
-        ctx,
-        "/block-episodes",
-        { repo, limit: 100, ...(created ? { from: created } : {}) },
-        "episodes",
+    // The episodes route filters by subject; it returns newest first.
+    const found = await pageAll(
+      ctx,
+      "/block-episodes",
+      { subjectKind: "task", subjectId: id, limit: 100 },
+      "episodes",
+    );
+    const episodes = [...found.items].reverse();
+    if (found.capped) {
+      notes.push(
+        `Block episodes stopped after ${MAX_PAGES} pages (${found.items.length} episodes); older ones follow in the task store.`,
       );
-      episodes = found.items
-        .filter((e) => e.subjectKind === "task" && e.subjectId === task.id)
-        .reverse();
-      if (found.capped) {
-        notes.push(
-          `Block episodes were scanned for ${MAX_PAGES} pages only; this task's list may be incomplete.`,
-        );
-      }
-    } else {
-      notes.push("The task has no repo, so block episodes are not listed.");
     }
 
     let pullRequest: Row | null = null;

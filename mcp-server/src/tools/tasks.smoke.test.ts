@@ -281,33 +281,20 @@ describe("task_get", () => {
           };
     }
     if (p === "/block-episodes") {
+      // Emulates the upstream subject filter; newest first.
+      const kind = url.searchParams.get("subjectKind");
+      const sid = url.searchParams.get("subjectId");
+      const all = [
+        { subjectKind: "task", subjectId: "t1", reasonCode: "late" },
+        { subjectKind: "task", subjectId: "other", reasonCode: "x" },
+        { subjectKind: "pull_request", subjectId: "t1", reasonCode: "y" },
+        { subjectKind: "task", subjectId: "t1", reasonCode: "early" },
+      ];
       return {
-        episodes: [
-          {
-            subjectKind: "task",
-            subjectId: "t1",
-            reasonCode: "late",
-            startTime: "2026-11-03",
-          },
-          {
-            subjectKind: "task",
-            subjectId: "other",
-            reasonCode: "x",
-            startTime: "2026-11-02",
-          },
-          {
-            subjectKind: "pull_request",
-            subjectId: "t1",
-            reasonCode: "y",
-            startTime: "2026-11-02",
-          },
-          {
-            subjectKind: "task",
-            subjectId: "t1",
-            reasonCode: "early",
-            startTime: "2026-11-01",
-          },
-        ],
+        episodes: all.filter(
+          (e) =>
+            (!kind || e.subjectKind === kind) && (!sid || e.subjectId === sid),
+        ),
         nextCursor: null,
       };
     }
@@ -350,7 +337,10 @@ describe("task_get", () => {
     const prs = urls.find((u) => u.pathname === "/prs");
     expect(prs?.searchParams.get("prNumber")).toBe("7");
     const eps = urls.find((u) => u.pathname === "/block-episodes");
-    expect(eps?.searchParams.get("repo")).toBe("org/r");
+    expect(eps?.searchParams.get("subjectKind")).toBe("task");
+    expect(eps?.searchParams.get("subjectId")).toBe("t1");
+    expect(eps?.searchParams.has("repo")).toBe(false);
+    expect(eps?.searchParams.has("from")).toBe(false);
   });
 
   it("notes that later events are missing when the events cap is hit", async () => {
@@ -368,9 +358,9 @@ describe("task_get", () => {
     const d = r.env.data as unknown as { events: { at: string }[] };
     expect(d.events).toHaveLength(10);
     expect(d.events[0].at).toBe("2026-11-1");
-    expect(
-      urls.filter((u) => u.pathname === "/tasks/t1/events"),
-    ).toHaveLength(10);
+    expect(urls.filter((u) => u.pathname === "/tasks/t1/events")).toHaveLength(
+      10,
+    );
     const notes = r.env.notes.join(" ");
     expect(notes).toContain("Events stopped after 10 pages (10 events");
     expect(notes).toContain("later ones follow in the task store");
