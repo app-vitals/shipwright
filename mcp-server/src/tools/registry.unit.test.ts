@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { z } from "zod";
 import { MetricsReader, TaskStoreReader } from "../upstream/upstream-reader.ts";
+import { ToolInputError } from "./errors.ts";
 import { echoTool } from "./fixture-tool.ts";
 import snapshot from "./registry.snapshot.json" with { type: "json" };
 import {
@@ -49,7 +50,12 @@ describe("tool registry", () => {
     for (const tool of [...registry, echoTool]) {
       const { ctx, methods } = recordingContext();
       const args = tool.inputSchema.parse(tool.exampleInput ?? {});
-      await (tool as ToolModule).handler(args, ctx);
+      try {
+        await (tool as ToolModule).handler(args, ctx);
+      } catch (err) {
+        // An empty upstream may legitimately mean "not found" for a lookup tool.
+        if (!(err instanceof ToolInputError)) throw err;
+      }
       for (const m of methods) expect(m).toBe("GET");
     }
     const { ctx, methods } = recordingContext();
