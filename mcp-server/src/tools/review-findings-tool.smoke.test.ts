@@ -327,6 +327,53 @@ describe("review_findings", () => {
     ]);
   });
 
+  it("lists by category group", async () => {
+    const rows = [
+      finding({ title: "sec", severity: "important", category: "security" }),
+      finding({ title: "bug", severity: "important", category: "bug" }),
+      finding({ title: "none", severity: "important", category: null }),
+    ];
+    for (const [group, title] of [
+      ["security", "sec"],
+      [NR, "none"],
+    ]) {
+      const { call } = await setup({
+        summary: { groups: [], total: 0 },
+        allTime: { groups: [] },
+        pages: [{ findings: rows, nextCursor: null }],
+      });
+      const body = JSON.parse(
+        (await call({ period: "7d", groupBy: "category", listGroup: group }))
+          .text,
+      );
+      expect(body.data.findings.map((f: { title: string }) => f.title)).toEqual(
+        [title],
+      );
+    }
+  });
+
+  it("lists by repo group", async () => {
+    const { call } = await setup({
+      summary: { groups: [], total: 0 },
+      allTime: { groups: [] },
+      pages: [
+        {
+          findings: [
+            finding({ title: "in a", repo: "o/a", severity: "important" }),
+            finding({ title: "in b", repo: "o/b", severity: "important" }),
+          ],
+          nextCursor: null,
+        },
+      ],
+    });
+    const body = JSON.parse(
+      (await call({ period: "7d", groupBy: "repo", listGroup: "o/b" })).text,
+    );
+    expect(body.data.findings.map((f: { title: string }) => f.title)).toEqual([
+      "in b",
+    ]);
+  });
+
   it("rejects multiple repos and a cursor without listGroup", async () => {
     const { call } = await setup({ summary: {}, allTime: {} });
     expect((await call({ repo: ["o/a", "o/b"] })).isError).toBe(true);
