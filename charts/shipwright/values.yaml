@@ -1208,8 +1208,14 @@ mcpServer:
     # -- Key in existingSecret that holds SHIPWRIGHT_MCP_SERVER_SIGNING_KEY
     # (OAuth client registration signing secret, at least 32 characters).
     # Optional: when the Secret lacks this key, OAuth registration is disabled
-    # and POST /mcp/oauth/register answers 503.
+    # and POST /mcp/oauth/register answers 503. Adding it requires
+    # mcpServer.publicUrl too, or startup fails (exit 78).
     signingKeyKey: SHIPWRIGHT_MCP_SERVER_SIGNING_KEY
+  # -- Public origin of this MCP server for OAuth, e.g. https://mcp.example.com
+  # (sets SHIPWRIGHT_MCP_SERVER_PUBLIC_URL). Empty = not rendered, OAuth off.
+  # Must be set together with the signing key in existingSecret
+  # (auth.signingKeyKey): setting only one of the pair fails startup (exit 78).
+  publicUrl: ""
   # -- Extra exact-match OAuth redirect URIs, comma-separated absolute https
   # URLs (sets SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS). Empty = only the
   # built-in allow list. An invalid entry fails startup (exit 78).

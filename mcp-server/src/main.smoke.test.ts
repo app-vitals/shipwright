@@ -197,12 +197,12 @@ describe("mcp-server main.ts OAuth registration wiring", () => {
     expect(stderr).not.toContain(SIGNING_KEY);
   }, 10_000);
 
-  it("enables registration with the configured extra URIs when the key is valid", async () => {
-    await withTaskStore(async (url) => {
-      const proc = spawnMain(url, {
-        SHIPWRIGHT_MCP_SERVER_SIGNING_KEY: SIGNING_KEY,
-        SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS: EXTRA_URI,
-      });
+  // Spawn main, wait for it to listen, POST /mcp/oauth/register, return status.
+  async function registerStatus(
+    oauthEnv: Record<string, string | undefined>,
+  ): Promise<number> {
+    return withTaskStore(async (url) => {
+      const proc = spawnMain(url, oauthEnv);
       try {
         // Read stdout until main.ts logs the bound port.
         const reader = proc.stdout.getReader();
@@ -221,11 +221,31 @@ describe("mcp-server main.ts OAuth registration wiring", () => {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ redirect_uris: [EXTRA_URI] }),
         });
-        expect(res.status).toBe(201);
+        return res.status;
       } finally {
         proc.kill();
         await proc.exited;
       }
     });
+  }
+
+  it("enables registration with the configured extra URIs when the key is valid", async () => {
+    const status = await registerStatus({
+      SHIPWRIGHT_MCP_SERVER_SIGNING_KEY: SIGNING_KEY,
+      SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS: EXTRA_URI,
+    });
+    expect(status).toBe(201);
+  }, 10_000);
+
+  // The default for existing chart deployments: the optional signing key (and
+  // its public URL pair) is absent, so main must still start on the service
+  // token and answer registration with 503 rather than crash-loop.
+  it("starts and answers 503 on registration when the signing key is unset", async () => {
+    const status = await registerStatus({
+      SHIPWRIGHT_MCP_SERVER_PUBLIC_URL: undefined,
+      SHIPWRIGHT_MCP_SERVER_SIGNING_KEY: undefined,
+      SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS: EXTRA_URI,
+    });
+    expect(status).toBe(503);
   }, 10_000);
 });

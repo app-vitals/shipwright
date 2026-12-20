@@ -75,10 +75,18 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.mcpServer.auth.existingSecret }}
                   key: {{ .Values.mcpServer.auth.taskStoreTokenKey | default "SHIPWRIGHT_TASK_STORE_TOKEN" }}
+            {{- with .Values.mcpServer.publicUrl }}
+            # OAuth public origin. auth-config.ts requires it together with
+            # SHIPWRIGHT_MCP_SERVER_SIGNING_KEY below: setting only one of the
+            # pair fails startup (exit 78).
+            - name: SHIPWRIGHT_MCP_SERVER_PUBLIC_URL
+              value: {{ . | quote }}
+            {{- end }}
             # OAuth client registration signing key. optional: true keeps
             # existing Secrets without this key working — the var is then
-            # unset and POST /mcp/oauth/register answers 503. A key that is set
-            # but shorter than 32 characters fails startup (exit 78).
+            # unset and POST /mcp/oauth/register answers 503. It must be paired
+            # with mcpServer.publicUrl (rendered above). A key that is set but
+            # shorter than 32 characters fails startup (exit 78).
             - name: SHIPWRIGHT_MCP_SERVER_SIGNING_KEY
               valueFrom:
                 secretKeyRef:

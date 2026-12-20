@@ -260,6 +260,31 @@ tests:
                 key: CUSTOM_SIGNING_KEY
                 optional: true
 
+  - it: omits SHIPWRIGHT_MCP_SERVER_PUBLIC_URL by default
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://shipwright-task-store:3000
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_PUBLIC_URL
+          any: true
+
+  - it: renders mcpServer.publicUrl as SHIPWRIGHT_MCP_SERVER_PUBLIC_URL
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://shipwright-task-store:3000
+      mcpServer.publicUrl: https://mcp.example.com
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_PUBLIC_URL
+            value: https://mcp.example.com
+
   - it: omits SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS by default
     template: templates/mcp-server-deployment.yaml
     set:

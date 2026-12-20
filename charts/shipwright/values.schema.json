@@ -647,6 +647,7 @@
                 "signingKeyKey": { "type": "string" }
               }
             },
+            "publicUrl": { "type": "string" },
             "extraRedirectUris": { "type": "string" },
             "extraEnv": {
               "type": "array",
