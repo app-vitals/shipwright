@@ -569,12 +569,19 @@ describe("resolveReadyTasks flagged dependency edges", () => {
   const T = "2026-01-01T00:00:00.000Z";
 
   it("B@released is gated on releasedAt, not on the exact status", async () => {
-    for (const s of ["merged", "deployed", "pr_open", "approved", "pending"])
+    for (const s of ["merged", "pr_open", "approved", "pending"])
       expect(await ready("B@released", s)).toBe(false);
     for (const s of ["merged", "released", "deployed"])
       expect(await ready("B@released", s, { releasedAt: T })).toBe(true);
     for (const s of ["done", "cancelled"])
       expect(await ready("B@released", s)).toBe(true);
+  });
+
+  it("B@released is satisfied by a deployed task without releasedAt", async () => {
+    expect(await ready("B@released", "deployed")).toBe(true);
+    expect(await ready("B@released", "deployed", { deployedAt: T })).toBe(
+      true,
+    );
   });
 
   it("B@deployed is gated on deployedAt", async () => {
