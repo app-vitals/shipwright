@@ -30,7 +30,7 @@ export const SEEDED_REASON_CODES: readonly SeededReasonCode[] = [
   { code: "main_red", resolver: "either", prefix: "main_red:", sample: "main_red: main @ abc1234 is failing build, test", inUnblock: true },
   { code: "external_ci", resolver: "human", prefix: "external_ci:", sample: "external_ci: deploy-preview — registry outage", inUnblock: true },
   { code: "ci_flaky", resolver: "automation", prefix: "ci_flaky:", sample: "ci_flaky: e2e failed again after one rerun", inUnblock: true },
-  { code: "ci_needs_human", resolver: "human", prefix: "ci_needs_human:", sample: "ci_needs_human: needs a credential rotation", inUnblock: false },
+  { code: "ci_needs_human", resolver: "human", prefix: "ci_needs_human:", sample: "ci_needs_human: needs a credential rotation", inUnblock: true },
   { code: "post_merge_ci_failed", resolver: "human", substring: "Post-merge CI failed", sample: "Post-merge CI failed — run 123", inUnblock: true },
   { code: "squash_merge_failed", resolver: "either", substring: "Squash merge failed", sample: "Squash merge failed — conflict", inUnblock: true },
   { code: "branch_protection", resolver: "human", substring: "Merge blocked by branch protection", sample: "Merge blocked by branch protection — needs approval", inUnblock: true },
