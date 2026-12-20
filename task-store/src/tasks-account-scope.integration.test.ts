@@ -12,9 +12,11 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { ScopeResolver } from "./auth.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import { NotFoundError } from "./errors.ts";
 import type { Task } from "./index.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { SessionService } from "./session-service.ts";
@@ -198,11 +200,15 @@ describeOrSkip("Task account scope — TaskService (integration)", () => {
     expect(all.total).toBe(3);
   });
 
-  it("get(id, accountId) returns null for another account's task", async () => {
+  it("get(principal, id) throws NotFoundError for another account's task", async () => {
     await seed(prisma, { id: "B-1", accountId: ACCT_B });
-    expect(await service.get("B-1", ACCT_A)).toBeNull();
-    expect((await service.get("B-1", ACCT_B))?.id).toBe("B-1");
-    expect((await service.get("B-1"))?.id).toBe("B-1");
+    await expect(
+      service.get({ ...SYSTEM_PRINCIPAL, accountId: ACCT_A }, "B-1"),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    expect(
+      (await service.get({ ...SYSTEM_PRINCIPAL, accountId: ACCT_B }, "B-1")).id,
+    ).toBe("B-1");
+    expect((await service.get(SYSTEM_PRINCIPAL, "B-1")).id).toBe("B-1");
   });
 
   it("distinct(…, accountId) only surfaces the account's sessions", async () => {

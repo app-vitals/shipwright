@@ -8,6 +8,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { createTaskStoreApp } from "./app.ts";
+import { ownedGet } from "./fake-owned-get.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskServiceLike } from "./task-service.ts";
 import type { TokenServiceLike } from "./token-service.ts";
@@ -23,7 +24,7 @@ describe("GET /tasks/:id mixed case (smoke)", () => {
   it("resolves a mixed-case id to the canonical stored task", async () => {
     const seen: string[] = [];
     const taskService = {
-      async get(id: string) {
+      get: ownedGet(async (id: string) => {
         seen.push(id);
         return id.toLowerCase() === "swi-10"
           ? {
@@ -34,7 +35,7 @@ describe("GET /tasks/:id mixed case (smoke)", () => {
               blockedBy: [],
             }
           : null;
-      },
+      }),
     } as unknown as TaskServiceLike;
     const app = createTaskStoreApp({
       taskService,

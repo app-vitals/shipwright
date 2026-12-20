@@ -1,4 +1,5 @@
 import { describe, expect, it, spyOn } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { computeBlockedBy } from "./blocked-by.ts";
 import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
@@ -1280,6 +1281,9 @@ describe("TaskService.claim() defense-in-depth claimedBy guard (unit)", () => {
     ): Promise<number>;
     task: {
       findUnique(args: { where: { id: string } }): Promise<Task | null>;
+      findFirst(args: {
+        where: { id: { equals: string } };
+      }): Promise<Task | null>;
     };
     taskEvent: {
       create(): Promise<void>;
@@ -1335,6 +1339,18 @@ describe("TaskService.claim() defense-in-depth claimedBy guard (unit)", () => {
           }
           return Promise.resolve(null);
         },
+        // The principal's ownership pre-read (case-insensitive id match).
+        findFirst({
+          where,
+        }: {
+          where: { id: { equals: string } };
+        }): Promise<Task | null> {
+          return Promise.resolve(
+            where.id.equals.toLowerCase() === row.id.toLowerCase()
+              ? { ...row }
+              : null,
+          );
+        },
       },
       taskEvent: {
         create(): Promise<void> {
@@ -1367,7 +1383,7 @@ describe("TaskService.claim() defense-in-depth claimedBy guard (unit)", () => {
     const clock = FixedClock(new Date("2026-08-10T12:00:00.000Z"));
     const service = new TaskService(prisma, clock);
 
-    const result = await service.claim("task-1", "agent-1");
+    const result = await service.claim(SYSTEM_PRINCIPAL, "task-1", "agent-1");
 
     expect(result.id).toBe("task-1");
     expect(result.status).toBe("in_progress");
@@ -1385,9 +1401,9 @@ describe("TaskService.claim() defense-in-depth claimedBy guard (unit)", () => {
     const clock = FixedClock(new Date("2026-08-10T12:00:00.000Z"));
     const service = new TaskService(prisma, clock);
 
-    await expect(service.claim("task-1", "agent-new")).rejects.toThrow(
-      ConflictError,
-    );
+    await expect(
+      service.claim(SYSTEM_PRINCIPAL, "task-1", "agent-new"),
+    ).rejects.toThrow(ConflictError);
   });
 
   it("claim() throws NotFoundError when task does not exist", async () => {
@@ -1401,9 +1417,9 @@ describe("TaskService.claim() defense-in-depth claimedBy guard (unit)", () => {
     const clock = FixedClock(new Date("2026-08-10T12:00:00.000Z"));
     const service = new TaskService(prisma, clock);
 
-    await expect(service.claim("task-missing", "agent-1")).rejects.toThrow(
-      NotFoundError,
-    );
+    await expect(
+      service.claim(SYSTEM_PRINCIPAL, "task-missing", "agent-1"),
+    ).rejects.toThrow(NotFoundError);
   });
 
   it("claim() throws ConflictError when task status is not pending", async () => {
@@ -1417,14 +1433,15 @@ describe("TaskService.claim() defense-in-depth claimedBy guard (unit)", () => {
     const clock = FixedClock(new Date("2026-08-10T12:00:00.000Z"));
     const service = new TaskService(prisma, clock);
 
-    await expect(service.claim("task-1", "agent-1")).rejects.toThrow(
-      ConflictError,
-    );
+    await expect(
+      service.claim(SYSTEM_PRINCIPAL, "task-1", "agent-1"),
+    ).rejects.toThrow(ConflictError);
   });
 
   it("claim() logs task id and claimedBy before rethrowing an unexpected DB error (TCS-5.1)", async () => {
     const dbError = new Error("connection terminated unexpectedly");
     const prisma = {
+      task: { findFirst: async () => ({ id: "task-1" }) },
       $transaction(fn: (tx: unknown) => Promise<unknown>) {
         return fn({
           task: {
@@ -1445,7 +1462,9 @@ describe("TaskService.claim() defense-in-depth claimedBy guard (unit)", () => {
       () => {},
     );
     try {
-      await expect(service.claim("task-1", "agent-1")).rejects.toThrow(dbError);
+      await expect(
+        service.claim(SYSTEM_PRINCIPAL, "task-1", "agent-1"),
+      ).rejects.toThrow(dbError);
 
       expect(consoleErrorSpy).toHaveBeenCalled();
       const loggedArgs = consoleErrorSpy.mock.calls.flat().join(" ");
@@ -1471,9 +1490,9 @@ describe("TaskService.claim() defense-in-depth claimedBy guard (unit)", () => {
       () => {},
     );
     try {
-      await expect(service.claim("task-1", "agent-new")).rejects.toThrow(
-        ConflictError,
-      );
+      await expect(
+        service.claim(SYSTEM_PRINCIPAL, "task-1", "agent-new"),
+      ).rejects.toThrow(ConflictError);
       expect(consoleErrorSpy).not.toHaveBeenCalled();
     } finally {
       consoleErrorSpy.mockRestore();
@@ -1495,9 +1514,9 @@ describe("TaskService.claim() defense-in-depth claimedBy guard (unit)", () => {
       () => {},
     );
     try {
-      await expect(service.claim("task-missing", "agent-1")).rejects.toThrow(
-        NotFoundError,
-      );
+      await expect(
+        service.claim(SYSTEM_PRINCIPAL, "task-missing", "agent-1"),
+      ).rejects.toThrow(NotFoundError);
       expect(consoleErrorSpy).not.toHaveBeenCalled();
     } finally {
       consoleErrorSpy.mockRestore();
@@ -2648,6 +2667,9 @@ describe("TaskService task.write transaction timeout (TSW-1.2)", () => {
         findUnique(): Promise<Task> {
           return Promise.resolve({ ...row });
         },
+        findFirst(): Promise<Task> {
+          return Promise.resolve({ ...row });
+        },
         update({ data }: { data: Record<string, unknown> }): Promise<Task> {
           applyData(data);
           return Promise.resolve({ ...row });
@@ -2690,27 +2712,27 @@ describe("TaskService task.write transaction timeout (TSW-1.2)", () => {
     {
       name: "update",
       seed: makeTask(),
-      run: (s) => s.update("task-1", { title: "renamed" }),
+      run: (s) => s.update(SYSTEM_PRINCIPAL, "task-1", { title: "renamed" }),
     },
     {
       name: "claim",
       seed: makeTask({ status: "pending", claimedBy: null }),
-      run: (s) => s.claim("task-1", "agent-a"),
+      run: (s) => s.claim(SYSTEM_PRINCIPAL, "task-1", "agent-a"),
     },
     {
       name: "complete",
       seed: makeTask({ status: "in_progress" }),
-      run: (s) => s.complete("task-1"),
+      run: (s) => s.complete(SYSTEM_PRINCIPAL, "task-1"),
     },
     {
       name: "fail",
       seed: makeTask({ status: "in_progress" }),
-      run: (s) => s.fail("task-1", "because"),
+      run: (s) => s.fail(SYSTEM_PRINCIPAL, "task-1", "because"),
     },
     {
       name: "release",
       seed: makeTask({ status: "in_progress", claimedBy: "agent-a" }),
-      run: (s) => s.release("task-1"),
+      run: (s) => s.release(SYSTEM_PRINCIPAL, "task-1"),
     },
     {
       name: "recordSkip",
@@ -2762,6 +2784,7 @@ describe("TaskService.release() terminal-state guard (CRT-1.1)", () => {
   interface TaskReleaseDouble {
     task: {
       findUnique: (args: { where: { id: string } }) => Promise<Task | null>;
+      findFirst: (args: unknown) => Promise<Task | null>;
       update: (args: TaskUpdateCall) => Promise<Task>;
     };
     taskEvent: {
@@ -2782,6 +2805,9 @@ describe("TaskService.release() terminal-state guard (CRT-1.1)", () => {
     const double: TaskReleaseDouble = {
       task: {
         findUnique(_args: unknown): Promise<Task | null> {
+          return Promise.resolve(findUniqueResult as Task | null);
+        },
+        findFirst(_args: unknown): Promise<Task | null> {
           return Promise.resolve(findUniqueResult as Task | null);
         },
         update(args: TaskUpdateCall): Promise<Task> {
@@ -2839,7 +2865,7 @@ describe("TaskService.release() terminal-state guard (CRT-1.1)", () => {
       noopDispatcher,
     );
 
-    await svc.release("task-1");
+    await svc.release(SYSTEM_PRINCIPAL, "task-1");
 
     expect(double._updateCalls).toHaveLength(1);
     const { data } = double._updateCalls[0];
@@ -2863,7 +2889,7 @@ describe("TaskService.release() terminal-state guard (CRT-1.1)", () => {
       noopDispatcher,
     );
 
-    await svc.release("task-1");
+    await svc.release(SYSTEM_PRINCIPAL, "task-1");
 
     expect(double._updateCalls).toHaveLength(1);
     const { data } = double._updateCalls[0];
@@ -2887,7 +2913,7 @@ describe("TaskService.release() terminal-state guard (CRT-1.1)", () => {
       noopDispatcher,
     );
 
-    await svc.release("task-1");
+    await svc.release(SYSTEM_PRINCIPAL, "task-1");
 
     expect(double._updateCalls).toHaveLength(1);
     const { data } = double._updateCalls[0];
@@ -2911,7 +2937,7 @@ describe("TaskService.release() terminal-state guard (CRT-1.1)", () => {
       noopDispatcher,
     );
 
-    await svc.release("task-1");
+    await svc.release(SYSTEM_PRINCIPAL, "task-1");
 
     expect(double._updateCalls).toHaveLength(1);
     const { data } = double._updateCalls[0];
@@ -2935,7 +2961,7 @@ describe("TaskService.release() terminal-state guard (CRT-1.1)", () => {
       noopDispatcher,
     );
 
-    await svc.release("task-1");
+    await svc.release(SYSTEM_PRINCIPAL, "task-1");
 
     expect(double._updateCalls).toHaveLength(1);
     const { data } = double._updateCalls[0];
@@ -2959,7 +2985,7 @@ describe("TaskService.release() terminal-state guard (CRT-1.1)", () => {
       noopDispatcher,
     );
 
-    await svc.release("task-1");
+    await svc.release(SYSTEM_PRINCIPAL, "task-1");
 
     expect(double._updateCalls).toHaveLength(1);
     const { data } = double._updateCalls[0];
@@ -3844,6 +3870,7 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
       session: { findMany: async () => [] },
       task: {
         findUnique: async () => existing,
+        findFirst: async () => existing ?? { id: "t1" },
         update: async ({ data }: { data: Record<string, unknown> }) => {
           updateData.push(data);
           return { id: "t1", ...(existing ?? {}), ...data };
@@ -3866,7 +3893,10 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
     const service = new TaskService(prisma, undefined, undefined, stamper);
 
     await expect(
-      service.update("t1", { status: "pr_open", pr: null } as never),
+      service.update(SYSTEM_PRINCIPAL, "t1", {
+        status: "pr_open",
+        pr: null,
+      } as never),
     ).rejects.toThrow(BadRequestError);
     expect(calls).toHaveLength(0);
   });
@@ -3885,7 +3915,7 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
     const service = new TaskService(prisma, undefined, undefined, stamper);
 
     await expect(
-      service.update("t1", { note: "unrelated" } as never),
+      service.update(SYSTEM_PRINCIPAL, "t1", { note: "unrelated" } as never),
     ).rejects.toThrow(BadRequestError);
     expect(calls).toHaveLength(0);
   });
@@ -3900,7 +3930,7 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
     const { stamper, calls } = makeStamperDouble();
     const service = new TaskService(prisma, undefined, undefined, stamper);
 
-    const result = await service.update("t1", {
+    const result = await service.update(SYSTEM_PRINCIPAL, "t1", {
       status: "pr_open",
       pr: 42,
     } as never);
@@ -3925,7 +3955,9 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
     const { stamper, calls } = makeStamperDouble();
     const service = new TaskService(prisma, undefined, undefined, stamper);
 
-    await service.update("t1", { status: "pr_open" } as never);
+    await service.update(SYSTEM_PRINCIPAL, "t1", {
+      status: "pr_open",
+    } as never);
 
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
@@ -3945,7 +3977,9 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
     const { stamper, calls } = makeStamperDouble();
     const service = new TaskService(prisma, undefined, undefined, stamper);
 
-    await service.update("t1", { note: "just a note" } as never);
+    await service.update(SYSTEM_PRINCIPAL, "t1", {
+      note: "just a note",
+    } as never);
 
     expect(calls).toHaveLength(0);
   });
@@ -3960,7 +3994,7 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
     const { stamper, calls } = makeStamperDouble();
     const service = new TaskService(prisma, undefined, undefined, stamper);
 
-    const result = await service.update("t1", {
+    const result = await service.update(SYSTEM_PRINCIPAL, "t1", {
       status: "pr_open",
       pr: 10,
     } as never);
@@ -3979,7 +4013,10 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
     const { stamper, calls } = makeStamperDouble();
     const service = new TaskService(prisma, undefined, undefined, stamper);
 
-    await service.update("t1", { status: "pr_open", pr: 1 } as never);
+    await service.update(SYSTEM_PRINCIPAL, "t1", {
+      status: "pr_open",
+      pr: 1,
+    } as never);
 
     // $transaction's callback-form double invokes fn(prisma) — the `tx`
     // handed to stampOrigin is that same object, proving the call happens

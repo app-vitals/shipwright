@@ -6,8 +6,10 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createStandaloneAccountLookup } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
+import { ownedGet } from "./fake-owned-get.ts";
 import type { Task } from "./index.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskServiceLike } from "./task-service.ts";
@@ -150,17 +152,17 @@ function fakeTaskService(
     async listBlocked() {
       return [];
     },
-    async get(id: string) {
+    get: ownedGet(async (id: string) => {
       const task = storedTasks.get(id);
       return task ? withBlockedBy(task) : null;
-    },
+    }),
     async create(data) {
       const id = `created-${Date.now()}`;
       const newTask = makeTask({ ...(data as Partial<Task>), id });
       storedTasks.set(id, newTask);
       return newTask;
     },
-    async update(id, data) {
+    async update(_principal: Principal, id, data) {
       const existing = storedTasks.get(id);
       if (!existing) throw new Error("Task not found");
       const updated = { ...existing, ...(data as Partial<Task>) };
@@ -170,39 +172,40 @@ function fakeTaskService(
     async remove() {
       return;
     },
-    async claim(id: string, claimedBy: string) {
+    async claim(principal: Principal, id: string, claimedBy?: string) {
+      claimedBy = principal.agentId ?? claimedBy;
       const existing = storedTasks.get(id);
       if (!existing) throw new Error("Task not found");
       const updated = {
         ...existing,
         status: "in_progress" as const,
-        claimedBy,
+        claimedBy: claimedBy as string,
       };
       storedTasks.set(id, updated);
       return updated;
     },
-    async heartbeat(id: string) {
+    async heartbeat(_principal: Principal, id: string) {
       const existing = storedTasks.get(id);
       if (!existing) throw new Error("Task not found");
       const updated = { ...existing, status: "in_progress" as const };
       storedTasks.set(id, updated);
       return updated;
     },
-    async complete(id: string) {
+    async complete(_principal: Principal, id: string) {
       const existing = storedTasks.get(id);
       if (!existing) throw new Error("Task not found");
       const updated = { ...existing, status: "done" as const };
       storedTasks.set(id, updated);
       return updated;
     },
-    async fail(id: string) {
+    async fail(_principal: Principal, id: string) {
       const existing = storedTasks.get(id);
       if (!existing) throw new Error("Task not found");
       const updated = { ...existing, status: "blocked" as const };
       storedTasks.set(id, updated);
       return updated;
     },
-    async release(id: string) {
+    async release(_principal: Principal, id: string) {
       const existing = storedTasks.get(id);
       if (!existing) throw new Error("Task not found");
       const updated = { ...existing, status: "pending" as const };

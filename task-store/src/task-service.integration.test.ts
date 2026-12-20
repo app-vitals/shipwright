@@ -17,6 +17,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import {
   BadRequestError,
@@ -74,8 +75,8 @@ describeOrSkip(
       // affect the row, the other affects zero rows and must throw
       // ConflictError.
       const results = await Promise.allSettled([
-        service.claim(task.id, "agent-a"),
-        service.claim(task.id, "agent-b"),
+        service.claim(SYSTEM_PRINCIPAL, task.id, "agent-a"),
+        service.claim(SYSTEM_PRINCIPAL, task.id, "agent-b"),
       ]);
 
       const fulfilled = results.filter((r) => r.status === "fulfilled");
@@ -125,7 +126,7 @@ describeOrSkip(
       });
 
       // First claim wins outright.
-      const first = await service.claim(task.id, "agent-a");
+      const first = await service.claim(SYSTEM_PRINCIPAL, task.id, "agent-a");
       expect(first.claimedBy).toBe("agent-a");
       expect(first.status).toBe("in_progress");
 
@@ -134,7 +135,7 @@ describeOrSkip(
       // reliably in the sequential case as in the concurrent race above.
       let caught: unknown;
       try {
-        await service.claim(task.id, "agent-b");
+        await service.claim(SYSTEM_PRINCIPAL, task.id, "agent-b");
       } catch (err) {
         caught = err;
       }
@@ -155,7 +156,7 @@ describeOrSkip(
         },
       });
 
-      const claimed = await service.claim(task.id, "agent-a");
+      const claimed = await service.claim(SYSTEM_PRINCIPAL, task.id, "agent-a");
       expect(claimed.status).toBe("in_progress");
 
       const events = await prisma.taskEvent.findMany({
@@ -206,7 +207,7 @@ describeOrSkip(
           status: "pending",
         },
       });
-      await service.claim(task.id, "agent-a");
+      await service.claim(SYSTEM_PRINCIPAL, task.id, "agent-a");
 
       const eventsBefore = await prisma.taskEvent.count({
         where: { taskId: task.id },
@@ -216,7 +217,7 @@ describeOrSkip(
       // TaskEvent's FK is ON DELETE RESTRICT — a naive prisma.task.delete()
       // would throw a foreign-key violation here. remove() must clear the
       // task's TaskEvent rows first, in the same transaction.
-      await service.remove(task.id);
+      await service.remove(SYSTEM_PRINCIPAL, task.id);
 
       const row = await prisma.task.findUnique({ where: { id: task.id } });
       expect(row).toBeNull();
@@ -236,8 +237,8 @@ describeOrSkip(
         },
       });
 
-      await service.claim(task.id, "agent-x");
-      await service.release(task.id);
+      await service.claim(SYSTEM_PRINCIPAL, task.id, "agent-x");
+      await service.release(SYSTEM_PRINCIPAL, task.id);
 
       const result = await service.getEvents(task.id);
 
@@ -332,7 +333,7 @@ describeOrSkip("TaskService dispatcher wiring (TSW-1.2, integration)", () => {
     const service = new TaskService(prisma, undefined, throwingDispatcher());
 
     await expect(
-      service.update(seeded.id, { title: "new-title" }),
+      service.update(SYSTEM_PRINCIPAL, seeded.id, { title: "new-title" }),
     ).rejects.toBeInstanceOf(WebhookDeliveryError);
 
     const row = await prisma.task.findUnique({ where: { id: seeded.id } });
@@ -349,9 +350,9 @@ describeOrSkip("TaskService dispatcher wiring (TSW-1.2, integration)", () => {
     });
     const service = new TaskService(prisma, undefined, throwingDispatcher());
 
-    await expect(service.claim(seeded.id, "agent-a")).rejects.toBeInstanceOf(
-      WebhookDeliveryError,
-    );
+    await expect(
+      service.claim(SYSTEM_PRINCIPAL, seeded.id, "agent-a"),
+    ).rejects.toBeInstanceOf(WebhookDeliveryError);
 
     const row = await prisma.task.findUnique({ where: { id: seeded.id } });
     expect(row?.status).toBe("pending");
@@ -374,7 +375,7 @@ describeOrSkip("TaskService dispatcher wiring (TSW-1.2, integration)", () => {
     };
     const service = new TaskService(prisma, undefined, dispatcher);
 
-    const result = await service.complete(seeded.id);
+    const result = await service.complete(SYSTEM_PRINCIPAL, seeded.id);
 
     expect(calls).toHaveLength(1);
     expect(calls[0]?.type).toBe("task.write");
@@ -443,7 +444,7 @@ describeOrSkip("TaskService colliding pr link warning (integration)", () => {
         branch: "feat/b",
       },
     });
-    const updated = await service.update("NEW-1", { pr: 42 });
+    const updated = await service.update(SYSTEM_PRINCIPAL, "NEW-1", { pr: 42 });
     expect(updated.pr).toBe(42);
     expect(collisionWarnings()).toHaveLength(1);
     expect(collisionWarnings()[0]).toContain("HOLDER-1");
@@ -525,7 +526,7 @@ describeOrSkip("TaskService colliding pr link warning (integration)", () => {
 
   it("does not warn when re-setting the task's own pr", async () => {
     await seedHolder();
-    await service.update("HOLDER-1", { pr: 42 });
+    await service.update(SYSTEM_PRINCIPAL, "HOLDER-1", { pr: 42 });
     expect(collisionWarnings()).toHaveLength(0);
   });
 });
@@ -641,7 +642,9 @@ describeOrSkip("TaskService cron session derivation (integration)", () => {
       status: "pending",
     });
     expect(await sessionRow("patched-session")).toBeNull();
-    await service.update("CS-8", { session: "patched-session" });
+    await service.update(SYSTEM_PRINCIPAL, "CS-8", {
+      session: "patched-session",
+    });
     expect(await sessionRow("patched-session")).not.toBeNull();
   });
 });
@@ -670,12 +673,16 @@ describeOrSkip(
         title: "t",
         status: "pending",
       });
-      await service.update("MP-1", { metadata: { a: { b: 1 }, list: [1, 2] } });
-      const merged = await service.update("MP-1", {
+      await service.update(SYSTEM_PRINCIPAL, "MP-1", {
+        metadata: { a: { b: 1 }, list: [1, 2] },
+      });
+      const merged = await service.update(SYSTEM_PRINCIPAL, "MP-1", {
         metadata: { a: { c: 2 }, list: [3] },
       });
       expect(merged.metadata).toEqual({ a: { b: 1, c: 2 }, list: [3] });
-      const deleted = await service.update("MP-1", { metadata: { a: null } });
+      const deleted = await service.update(SYSTEM_PRINCIPAL, "MP-1", {
+        metadata: { a: null },
+      });
       expect(deleted.metadata).toEqual({ list: [3] });
     });
 
@@ -686,7 +693,9 @@ describeOrSkip(
         title: "t",
         status: "pending",
       });
-      const updated = await service.update("MP-2", { metadata: { k: "v" } });
+      const updated = await service.update(SYSTEM_PRINCIPAL, "MP-2", {
+        metadata: { k: "v" },
+      });
       expect(updated.metadata).toEqual({ k: "v" });
     });
 
@@ -700,7 +709,7 @@ describeOrSkip(
       for (const bad of [[1], "str", 5, null]) {
         await expect(
           (async () =>
-            service.update("MP-3", {
+            service.update(SYSTEM_PRINCIPAL, "MP-3", {
               metadata: bad as unknown as Prisma.InputJsonValue,
             }))(),
         ).rejects.toBeInstanceOf(BadRequestError);
@@ -714,8 +723,10 @@ describeOrSkip(
         title: "t",
         status: "pending",
       });
-      await service.update("MP-4", { metadata: { keep: 1 } });
-      const updated = await service.update("MP-4", { note: "x" });
+      await service.update(SYSTEM_PRINCIPAL, "MP-4", { metadata: { keep: 1 } });
+      const updated = await service.update(SYSTEM_PRINCIPAL, "MP-4", {
+        note: "x",
+      });
       expect(updated.metadata).toEqual({ keep: 1 });
     });
 
@@ -728,7 +739,9 @@ describeOrSkip(
       });
       await Promise.all(
         Array.from({ length: 8 }, (_, i) =>
-          service.update("MP-5", { metadata: { [`writer${i}`]: { n: i } } }),
+          service.update(SYSTEM_PRINCIPAL, "MP-5", {
+            metadata: { [`writer${i}`]: { n: i } },
+          }),
         ),
       );
       const row = await prisma.task.findUnique({ where: { id: "MP-5" } });
@@ -744,8 +757,8 @@ describeOrSkip(
         title: "t",
         status: "pending",
       });
-      await service.update("MP-6", { metadata: { a: 1 } });
-      await service.update("MP-6", { metadata: { b: 2 } });
+      await service.update(SYSTEM_PRINCIPAL, "MP-6", { metadata: { a: 1 } });
+      await service.update(SYSTEM_PRINCIPAL, "MP-6", { metadata: { b: 2 } });
       const events = await prisma.taskEvent.findMany({
         where: { taskId: "MP-6", field: "metadata" },
         orderBy: { createdAt: "asc" },
@@ -787,13 +800,13 @@ describeOrSkip(
         status: "pending",
         dependencies: ["FD-B@released"],
       });
-      const blocked = await service.get("FD-A");
+      const blocked = await service.get(SYSTEM_PRINCIPAL, "FD-A");
       expect(blocked?.blockedBy).toEqual([
         { type: "dependency", id: "FD-B", status: "merged" },
       ]);
 
-      await service.update("FD-B", { status: "released" });
-      const cleared = await service.get("FD-A");
+      await service.update(SYSTEM_PRINCIPAL, "FD-B", { status: "released" });
+      const cleared = await service.get(SYSTEM_PRINCIPAL, "FD-A");
       expect(cleared?.blockedBy).toEqual([]);
     });
 

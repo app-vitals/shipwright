@@ -7,7 +7,9 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
+import { ownedGet } from "./fake-owned-get.ts";
 import { buildTaskStoreSpec } from "./generate-spec.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskServiceLike } from "./task-service.ts";
@@ -35,14 +37,19 @@ function makeApp() {
     fail: [],
   };
   const taskService = {
-    async get(id: string) {
+    get: ownedGet(async (id: string) => {
       return task(id);
-    },
-    async update(id: string, data: unknown) {
+    }),
+    async update(_principal: Principal, id: string, data: unknown) {
       calls.update.push(data);
       return task(id);
     },
-    async fail(id: string, reason?: string, reasonCode?: string) {
+    async fail(
+      _principal: Principal,
+      id: string,
+      reason?: string,
+      reasonCode?: string,
+    ) {
       calls.fail.push({ reason, reasonCode });
       return task(id);
     },

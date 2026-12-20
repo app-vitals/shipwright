@@ -17,6 +17,7 @@
 import { describe, expect, it } from "bun:test";
 import { createTaskStoreApp } from "./app.ts";
 import type { ClosingMessageInput } from "./closing-message.ts";
+import { ownedGet } from "./fake-owned-get.ts";
 import type { PullRequest, Task } from "./index.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { SessionServiceLike } from "./session-service.ts";
@@ -99,12 +100,16 @@ function makeApp() {
     },
   });
   const taskService = notImplemented<TaskServiceLike>({
-    async get(id: string, accountId?: string | null) {
+    get: ownedGet(async (id: string, principal) => {
       const task = tasks.find((t) => t.id === id);
       if (!task) return null;
-      if (accountId != null && task.accountId !== accountId) return null;
+      if (
+        principal.accountId !== null &&
+        task.accountId !== principal.accountId
+      )
+        return null;
       return { ...task, blockedBy: [] };
-    },
+    }),
     async recordClosingMessage(
       id: string,
       input: ClosingMessageInput,

@@ -12,6 +12,7 @@
  * application contract; only createdAt/updatedAt are DateTime columns.
  */
 
+import { assertCanAccessTask, type Principal } from "./access-policy.ts";
 import { isAccountScoped } from "./account-scope.ts";
 import { type BlockedByEntry, computeBlockedBy } from "./blocked-by.ts";
 import { type Clock, SystemClock } from "./clock.ts";
@@ -667,7 +668,11 @@ export interface TaskServiceLike {
     scopeRepos?: string[],
     accountId?: string | null,
   ): Promise<{ sessions: string[]; repos: string[]; orgs: string[] }>;
-  get(id: string, accountId?: string | null): Promise<TaskWithBlockedBy | null>;
+  /**
+   * Account-scoped, ownership-checked read. Throws NotFoundError (missing or
+   * out-of-account) / ForbiddenError (not owned) per assertCanAccessTask.
+   */
+  get(principal: Principal, id: string): Promise<TaskWithBlockedBy>;
   create(data: Prisma.TaskCreateInput): Promise<Task>;
   bulk(
     tasks: Prisma.TaskCreateInput[],
@@ -682,13 +687,22 @@ export interface TaskServiceLike {
     /** Account scope: string restricts to that account, null/undefined is unrestricted. */
     accountId?: string | null;
   }): Promise<MarkMergedByPrResult>;
-  update(id: string, data: Prisma.TaskUpdateInput): Promise<Task>;
-  remove(id: string): Promise<void>;
-  claim(id: string, claimedBy: string): Promise<Task>;
-  heartbeat(id: string): Promise<Task>;
-  complete(id: string): Promise<Task>;
-  fail(id: string, reason?: string, reasonCode?: string): Promise<Task>;
-  release(id: string): Promise<Task>;
+  update(
+    principal: Principal,
+    id: string,
+    data: Prisma.TaskUpdateInput,
+  ): Promise<Task>;
+  remove(principal: Principal, id: string): Promise<void>;
+  claim(principal: Principal, id: string, claimedBy?: string): Promise<Task>;
+  heartbeat(principal: Principal, id: string): Promise<Task>;
+  complete(principal: Principal, id: string): Promise<Task>;
+  fail(
+    principal: Principal,
+    id: string,
+    reason?: string,
+    reasonCode?: string,
+  ): Promise<Task>;
+  release(principal: Principal, id: string): Promise<Task>;
   recordSkip(id: string, reason?: string): Promise<Task>;
   resetSkip(id: string): Promise<Task>;
   unblock(id: string, opts?: { to?: UnblockTarget }): Promise<Task>;
@@ -1324,26 +1338,37 @@ export class TaskService implements TaskServiceLike {
   }
 
   /**
-   * `accountId` (SSP-6.5): when set, a task in any other account is reported
-   * as missing (null → 404 at the route), never as forbidden, so its
-   * existence isn't revealed. null/undefined = unrestricted (admin).
+   * The bare task row for `id`, account-scoped and ownership-checked for
+   * `principal` (see get()). The shared first step of every single-record op.
+   * STI-1.3: ids resolve case-insensitively (backed by STI-1.1's lower(id)
+   * unique index, so at most one row can match); callers use the returned
+   * row's canonical `id` for any follow-up write.
    */
-  async get(
+  private async loadAccessible(
+    principal: Principal,
     id: string,
-    accountId?: string | null,
-  ): Promise<TaskWithBlockedBy | null> {
-    // findUnique on the id PK plus a non-unique accountId filter (Prisma's
-    // extended unique where) — a row in another account reads as missing.
-    // STI-1.3: ids resolve case-insensitively (backed by STI-1.1's lower(id)
-    // unique index, so at most one row can match); callers should use the
-    // returned task's canonical `id` for any follow-up write.
+  ): Promise<Task> {
+    const accountId = principal.accountId;
+    // A row in another account reads as missing (filtered in the query).
     const task = await this.prisma.task.findFirst({
       where: {
         id: { equals: id, mode: "insensitive" },
         ...(isAccountScoped(accountId) ? { accountId } : {}),
       },
     });
-    if (!task) return null;
+    if (!task) throw new NotFoundError("task not found");
+    assertCanAccessTask(principal, task);
+    return task;
+  }
+
+  /**
+   * Account-scoped, ownership-checked read (SSP-6.5). A task outside the
+   * principal's account reads as missing (NotFoundError), never forbidden, so
+   * its existence isn't revealed; a task in scope but not owned is a
+   * ForbiddenError. SYSTEM_PRINCIPAL is unrestricted.
+   */
+  async get(principal: Principal, id: string): Promise<TaskWithBlockedBy> {
+    const task = await this.loadAccessible(principal, id);
     // Scope the dependency lookup to only the IDs this task depends on —
     // avoids a full-table scan when GET /tasks/:id is called frequently.
     const allTasks = task.dependencies?.length
@@ -1363,31 +1388,75 @@ export class TaskService implements TaskServiceLike {
     return withSessionOwner(this.prisma, await this.createRow(input));
   }
 
-  async update(id: string, data: Prisma.TaskUpdateInput): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.updateRow(id, data));
+  async update(
+    principal: Principal,
+    id: string,
+    data: Prisma.TaskUpdateInput,
+  ): Promise<Task> {
+    const task = await this.loadAccessible(principal, id);
+    if (principal.agentId !== null) {
+      // Only admin/system callers may move a task between accounts.
+      if ("accountId" in data) {
+        throw new BadRequestError("agent tokens cannot set 'accountId'");
+      }
+      // Prevent agent tokens from reassigning tasks outside their ownership
+      // scope. Only force-assign when the acting agent is the explicit
+      // assignee or claimedBy. Skip when access is purely via repo scope — the
+      // task may belong to a different agent and we must not silently steal it.
+      if (
+        task.assignee !== null &&
+        (task.assignee === principal.agentId ||
+          task.claimedBy === principal.agentId)
+      ) {
+        data = { ...data, assignee: principal.agentId };
+      }
+    }
+    return withSessionOwner(this.prisma, await this.updateRow(task.id, data));
   }
 
-  async claim(id: string, claimedBy: string): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.claimRow(id, claimedBy));
+  /**
+   * An agent principal's claimedBy is pinned to its own agentId (the argument
+   * is ignored); an admin/system principal must supply `claimedBy`.
+   */
+  async claim(
+    principal: Principal,
+    id: string,
+    claimedBy?: string,
+  ): Promise<Task> {
+    const task = await this.loadAccessible(principal, id);
+    const claimer = principal.agentId ?? claimedBy;
+    if (typeof claimer !== "string" || !claimer) {
+      throw new BadRequestError("claimedBy is required");
+    }
+    return withSessionOwner(this.prisma, await this.claimRow(task.id, claimer));
   }
 
-  async heartbeat(id: string): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.heartbeatRow(id));
+  async heartbeat(principal: Principal, id: string): Promise<Task> {
+    const task = await this.loadAccessible(principal, id);
+    return withSessionOwner(this.prisma, await this.heartbeatRow(task.id));
   }
 
-  async complete(id: string): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.completeRow(id));
+  async complete(principal: Principal, id: string): Promise<Task> {
+    const task = await this.loadAccessible(principal, id);
+    return withSessionOwner(this.prisma, await this.completeRow(task.id));
   }
 
-  async fail(id: string, reason?: string, reasonCode?: string): Promise<Task> {
+  async fail(
+    principal: Principal,
+    id: string,
+    reason?: string,
+    reasonCode?: string,
+  ): Promise<Task> {
+    const task = await this.loadAccessible(principal, id);
     return withSessionOwner(
       this.prisma,
-      await this.failRow(id, reason, reasonCode),
+      await this.failRow(task.id, reason, reasonCode),
     );
   }
 
-  async release(id: string): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.releaseRow(id));
+  async release(principal: Principal, id: string): Promise<Task> {
+    const task = await this.loadAccessible(principal, id);
+    return withSessionOwner(this.prisma, await this.releaseRow(task.id));
   }
 
   async recordSkip(id: string, reason?: string): Promise<Task> {
@@ -2094,11 +2163,12 @@ export class TaskService implements TaskServiceLike {
    * to send as `data: [task]`; a "this task was deleted" event is a
    * different, not-yet-specified event shape, not `task.write`.
    */
-  async remove(id: string): Promise<void> {
+  async remove(principal: Principal, id: string): Promise<void> {
+    const { id: taskId } = await this.loadAccessible(principal, id);
     try {
       await this.prisma.$transaction([
-        this.prisma.taskEvent.deleteMany({ where: { taskId: id } }),
-        this.prisma.task.delete({ where: { id } }),
+        this.prisma.taskEvent.deleteMany({ where: { taskId } }),
+        this.prisma.task.delete({ where: { id: taskId } }),
       ]);
     } catch (err: unknown) {
       throw this.translateNotFound(err, "task not found");

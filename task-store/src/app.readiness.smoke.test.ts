@@ -12,7 +12,9 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
+import { NotFoundError } from "./errors.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskServiceLike } from "./task-service.ts";
 import type { TokenServiceLike } from "./token-service.ts";
@@ -24,7 +26,7 @@ function fakeSessionService(): SessionServiceLike {
       return { sessions: [], total: 0, limit: 50 };
     },
     async get() {
-      return null;
+      throw new NotFoundError("task not found");
     },
     async update() {
       throw new Error("not implemented");
@@ -53,12 +55,12 @@ function fakeTaskService(): TaskServiceLike {
       return [];
     },
     async get() {
-      return null;
+      throw new NotFoundError("task not found");
     },
     async create(data) {
       return data as never;
     },
-    async update(_id, data) {
+    async update(_principal: Principal, _id, data) {
       return data as never;
     },
     async remove() {

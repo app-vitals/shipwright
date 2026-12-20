@@ -9,6 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TaskService } from "./task-service.ts";
@@ -208,7 +209,9 @@ describeOrSkip("task provenance (integration)", () => {
 
   it("PATCH-style update writes the fields", async () => {
     await seed();
-    const updated = await service.update("p-c", { originKind: "human" });
+    const updated = await service.update(SYSTEM_PRINCIPAL, "p-c", {
+      originKind: "human",
+    });
     expect(updated.originKind).toBe("human");
   });
 });

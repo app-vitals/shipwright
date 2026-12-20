@@ -8,8 +8,10 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createStandaloneAccountLookup } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
+import { ownedGet } from "./fake-owned-get.ts";
 import type { Task } from "./index.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskListFilters, TaskServiceLike } from "./task-service.ts";
@@ -56,10 +58,10 @@ function makeApp(captured: {
       captured.bulk.push(...tasks);
       return { inserted: tasks.length, updated: 0, skipped: [] };
     },
-    async get(id: string) {
+    get: ownedGet(async (id: string) => {
       return { id, assignee: null, claimedBy: null, repo: null, blockedBy: [] };
-    },
-    async update(id: string, data: unknown) {
+    }),
+    async update(_principal: Principal, id: string, data: unknown) {
       captured.updated.push(data);
       return { id, ...(data as object) };
     },

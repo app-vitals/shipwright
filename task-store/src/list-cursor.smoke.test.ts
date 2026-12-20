@@ -12,6 +12,7 @@
 import { describe, expect, it } from "bun:test";
 import { createTaskStoreApp } from "./app.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
+import { ownedGet } from "./fake-owned-get.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
@@ -116,9 +117,9 @@ const SETUPS: Record<string, Setup> = {
     build: (calls, nextCursor) =>
       app({
         pullRequestService: stub<PullRequestServiceLike>({
-          async get(id: string) {
+          get: ownedGet(async (id: string) => {
             return { id, repo: "org/repo", accountId: "default" };
-          },
+          }),
           async getEvents(_id: string, opts: unknown) {
             calls.push(opts);
             return { events: [], total: 0, nextCursor };
@@ -133,7 +134,7 @@ const SETUPS: Record<string, Setup> = {
     build: (calls, nextCursor) =>
       app({
         taskService: stub<TaskServiceLike>({
-          async get(id: string) {
+          get: ownedGet(async (id: string) => {
             return {
               id,
               repo: null,
@@ -141,7 +142,7 @@ const SETUPS: Record<string, Setup> = {
               accountId: "default",
               blockedBy: [],
             };
-          },
+          }),
           async getEvents(_id: string, opts: unknown) {
             calls.push(opts);
             return { events: [], total: 0, nextCursor };
