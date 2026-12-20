@@ -203,6 +203,7 @@ subagent's own detail) after a fixed prefix.
 | **patch** | `external_ci:` (the PR's CI failure has a cause outside the repo; `blockedReason` is `external_ci: {check} — {cause}`) | task: `blockedReason`; PR: `blockedReason` |
 | **patch** | `ci_flaky:` (a possibly intermittent failure was rerun once at this head commit and failed again; `blockedReason` says it was retried) | task: `blockedReason`; PR: `blockedReason` |
 | **patch** | `CI-fix blocked` | task: `blockedReason` |
+| **patch** | `ci_needs_human:` (repo-declared CI escalation from the base branch's `.shipwright/ci-escalations.json`; the text after the prefix is the repo's remedy — see "`ci_needs_human:` blocks (patch)" in Step 6b) | task: `blockedReason`; PR: `blockedReason` |
 | **merge** | `Post-merge CI failed` | task: `blockedReason`; PR: `blockedReason` |
 | **merge** | `Squash merge failed` | task: `blockedReason`; PR: `blockedReason` |
 | **merge** | `Merge blocked by branch protection` (a self-review APPROVE does not satisfy the required-review rule — a human adds a real approval or configures a ruleset bypass actor before retry) | task: `blockedReason`; PR: `blockedReason` |
@@ -329,6 +330,23 @@ named in `blockedReason` (external service, credential, or flaky check) and reru
 until it is green. Patch rechecks the failure on the next cycle. For `ci_flaky:`, the single rerun at
 this head commit is already spent (recorded as a `ci-retry:` finding), so retrying at the same commit
 without a green rerun or a new commit re-blocks with a reason saying it was already retried.
+
+**`ci_needs_human:` blocks (patch).** Retrying alone does not fix this block: the repo declared that
+CI needs a human, and patch (`references/patch/guards-ci.md`) re-blocks on the next cycle unless the
+remedy was followed. Show the remedy text from `blockedReason` to the human and follow it before
+offering retry.
+
+When the remedy asks for missing downstream tasks (the contract-change pairing gate):
+
+1. Check whether the change is a real contract break (breaking if a consumer could break).
+2. **Real break:** plan the consumer tasks exactly as plan-session's "Contract-change pairing" step
+   does, including its `@released` verification and plain-edge fallback. Then retry.
+3. **False positive:** propose a fix to the gate's classifier in the gate's repo. Do not retry until
+   it lands.
+
+Before retrying after either path, tell the human to refresh CI: re-run the failing gate check (or
+push a new commit) and wait for green. Patch re-matches the failing job log against the base
+`.shipwright/ci-escalations.json`, so retrying with the same failed run re-blocks the PR.
 
 ### 6c. Redirect
 
