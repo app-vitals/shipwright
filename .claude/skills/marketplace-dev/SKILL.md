@@ -4,7 +4,7 @@ description: >
   This skill MUST activate when creating, modifying, or reviewing the shipwright
   plugin or its marketplace entry. Triggers on: editing files under
   plugins/shipwright/, modifying plugin.json or .claude-plugin/marketplace.json,
-  adding commands/skills/agents/hooks to the shipwright plugin, editing TESTING.md,
+  adding skills/agents/hooks to the shipwright plugin, editing TESTING.md,
   reviewing or creating pull requests that touch plugins/shipwright/, or when user
   mentions "version bump", "release", "add command", "add skill", "add hook",
   "add agent", "marketplace update", "plugin checklist", "plugin.json", or
@@ -82,8 +82,7 @@ This repo is both the plugin source and the marketplace host. The single plugin 
 plugins/shipwright/
 ├── .claude-plugin/
 │   └── plugin.json          # Plugin manifest (name, version, description, hooks)
-├── commands/                # Slash commands (*.md files with YAML frontmatter)
-├── skills/                  # Skill definitions
+├── skills/                  # Every invocable unit, slash commands included
 │   └── <skill-name>/
 │       ├── SKILL.md
 │       ├── references/      # On-demand guidance docs
@@ -98,7 +97,7 @@ plugins/shipwright/
 └── TESTING.md               # Manual test plan
 ```
 
-**Generated vs. source:** the markdown under `plugins/shipwright/` (`commands/`, `skills/`,
+**Generated vs. source:** the markdown under `plugins/shipwright/` (`skills/`,
 `agents/`, `references/`) is **generated**. Edit the provider-neutral source in
 `plugin-src/shipwright/` (mapping in `plugin-src/plugin-gen.json`), then run
 `bun run generate:plugin` and commit both the source and regenerated output. Never edit the
@@ -115,7 +114,7 @@ does not exist yet — it is created in MKT-1.2.
 
 When modifying the `shipwright` plugin:
 
-### Adding a New Component (command, skill, agent, hook)
+### Adding a New Component (skill, agent, hook)
 
 1. Create the component file in `plugin-src/shipwright/` following conventions (see
    `references/frontmatter-schemas.md`), then run `bun run generate:plugin`
@@ -145,19 +144,10 @@ If you change the description in `plugin.json`, also sync it to:
 
 ## Component Conventions
 
-### Commands (`commands/*.md`)
+### Commands
 
-```yaml
----
-description: Short action-oriented description     # Required
-argument-hint: <required-arg> [optional-arg]        # Optional
-allowed-tools: [Read, Glob, Grep, Bash]             # Optional
----
-```
-
-- Filename = command name + `.md` (e.g., `plan-session.md` -> `/plan-session`)
-- Kebab-case filenames only
-- For new work, consider the `skills/<name>/SKILL.md` layout instead (preferred by Anthropic)
+There is no `commands/` directory. A slash command is a skill: `/shipwright:<name>` resolves to
+`skills/<name>/SKILL.md`, so add commands under Skills below.
 
 ### Skills (`skills/<name>/SKILL.md`)
 

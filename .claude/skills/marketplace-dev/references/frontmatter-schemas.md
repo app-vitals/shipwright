@@ -4,31 +4,10 @@ Complete YAML frontmatter schemas for every component type in the shipwright plu
 These are sourced from our conventions and validated against Anthropic's official
 example-plugin.
 
-## Commands (`commands/<command-name>.md`)
+## Commands
 
-```yaml
----
-description: Short action-oriented description       # Required
-argument-hint: <required-arg> [optional-arg]          # Optional — shown to user
-allowed-tools: [Read, Glob, Grep, Bash]               # Optional — pre-approved tools
-model: sonnet                                         # Optional — override model
----
-```
-
-**Notes**:
-- The filename determines the command name: `plan-session.md` -> `/plan-session`
-- `name` field is optional in commands — defaults to filename without extension
-- `allowed-tools` reduces permission prompts for tools the command always needs
-- For new work, Anthropic recommends the `skills/<name>/SKILL.md` layout instead
-
-**Example** (from shipwright):
-```yaml
----
-description: Run a structured planning session
-argument-hint: [path-to-input-docs]
-allowed-tools: [Read, Glob, Grep, Bash, WebFetch, Agent, AskUserQuestion]
----
-```
+There is no `commands/` directory. A slash command is a skill: `/shipwright:<name>` resolves to
+`skills/<name>/SKILL.md`. Use the Skills schema below.
 
 ## Skills (`skills/<skill-name>/SKILL.md`)
 
