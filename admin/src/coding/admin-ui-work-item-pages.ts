@@ -1634,7 +1634,7 @@ const SESSION_CLOSED_STATUSES = new Set([
  * (hitl) buckets as blocked, not in_progress. Shared by the session task
  * table and the dependency graph card below so both use the same grouping.
  */
-type TaskState = "ready" | "in_progress" | "blocked" | "closed";
+export type TaskState = "ready" | "in_progress" | "blocked" | "closed";
 
 export function classifyTaskState(t: TaskItem): TaskState {
   if (SESSION_CLOSED_STATUSES.has(t.status)) return "closed";
@@ -1668,7 +1668,7 @@ const TASK_STATE_GROUPS: { key: TaskState; label: string }[] = [
 
 type WaitingKind = "hitl" | "blocked" | "pr_blocked";
 
-interface SessionWaitingTask {
+export interface SessionWaitingTask {
   task: TaskItem;
   kind: WaitingKind;
 }
@@ -1694,7 +1694,7 @@ function classifyWaitingTask(
  * SESSION_CLOSED_STATUSES) that classify into a WaitingKind. `prsByTaskId`
  * defaults to `{}` so callers with no PR join simply never surface
  * "pr_blocked" rows. */
-function computeSessionWaitingTasks(
+export function computeSessionWaitingTasks(
   tasks: TaskItem[],
   prsByTaskId: Record<string, PrListItem> = {},
 ): SessionWaitingTask[] {
@@ -1711,7 +1711,7 @@ type SessionRollupState = "waiting" | "active" | "closed" | "empty";
 
 /** Session-level state: "empty" with zero tasks; "closed" when every task is
  * closed; "waiting" when at least one open task is waiting; else "active". */
-function computeSessionState(
+export function computeSessionState(
   tasks: TaskItem[],
   waitingTasks: SessionWaitingTask[],
 ): SessionRollupState {
@@ -1727,7 +1727,7 @@ function computeSessionState(
 /** Earliest `updatedAt` among the session's waiting tasks (mirrors
  * session-rollup.ts's `waitingSince`) — null when no waiting task carries an
  * `updatedAt`. */
-function computeWaitingSince(
+export function computeWaitingSince(
   waitingTasks: SessionWaitingTask[],
 ): string | null {
   let earliest: string | null = null;
