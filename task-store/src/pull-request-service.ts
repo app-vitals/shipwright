@@ -24,6 +24,12 @@
  * only createdAt/updatedAt are DateTime columns.
  */
 
+import {
+  assertAccountAccess,
+  assertRepoInScope,
+  assertRepoInScopeForbidden,
+  type Principal,
+} from "./access-policy.ts";
 import { isAccountScoped } from "./account-scope.ts";
 import {
   fireTransition,
@@ -93,6 +99,7 @@ import {
   PRIORITIES,
   type Priority,
 } from "./priority.ts";
+import { isOrgRepo } from "./validate.ts";
 
 /**
  * The Prisma client surface shared by the top-level client and a $transaction
@@ -664,6 +671,209 @@ export interface PullRequestServiceLike {
    * in `accountId` are considered.
    */
   getCensusCursor(repo: string, accountId: string): Promise<string | null>;
+  /**
+   * Principal-aware entry points used by the routes. They own the repo-scope
+   * and claim-pinning rules the handlers used to carry, then delegate to the
+   * unscoped claim()/claimNext()/census()/getCensusCursor() above. Internal
+   * callers (crons, sweepers) pass SYSTEM_PRINCIPAL.
+   */
+  claimAs(
+    principal: Principal,
+    input: ClaimAsInput,
+    resolveAccountId: () => string,
+  ): Promise<{ status: 200 | 201; record: PullRequest }>;
+  claimNextAs(
+    principal: Principal,
+    input: ClaimNextAsInput,
+    accountScope: string | null,
+  ): Promise<{ pr: PullRequest; phase: PrPhase } | null>;
+  censusAs(
+    principal: Principal,
+    entries: CensusEntryInput[],
+    accountId: string,
+  ): Promise<PullRequest[]>;
+  getCensusCursorAs(
+    principal: Principal,
+    repo: string,
+    accountId: string,
+  ): Promise<string | null>;
+  /** Refuses a no-access-account principal (403). */
+  assertAccountAccess(principal: Principal): void;
+}
+
+/** Parsed POST /prs/claim body; `claimedBy` is the raw admin-supplied value. */
+export interface ClaimAsInput {
+  repo: string;
+  prNumber: number;
+  commitSha: string;
+  claimedBy?: unknown;
+  phase?: PrPhase;
+  prCreatedAt?: string;
+  authorLogin?: string | null;
+  headRef?: string | null;
+  title?: string | null;
+  authorIsBot?: boolean;
+  hasAutomatedLabel?: boolean;
+  hasShipwrightLabel?: boolean;
+}
+
+/** Parsed POST /prs/claim-next body; `agentId` is the raw admin-supplied value. */
+export interface ClaimNextAsInput {
+  agentId?: unknown;
+  maxConcurrent: number;
+}
+
+type PrincipalAwareInner = Pick<
+  PullRequestServiceLike,
+  "claim" | "claimNext" | "census" | "getCensusCursor"
+>;
+type PrincipalAwareMethods = Pick<
+  PullRequestServiceLike,
+  | "claimAs"
+  | "claimNextAs"
+  | "censusAs"
+  | "getCensusCursorAs"
+  | "assertAccountAccess"
+>;
+
+/** Census scope (POM-1.1): bad format is 400, out-of-scope repo is 403. */
+function assertCensusRepo(principal: Principal, repo: string): void {
+  if (!isOrgRepo(repo)) {
+    throw new BadRequestError(`repo '${repo}' must be in org/repo format`);
+  }
+  assertRepoInScopeForbidden(principal, repo);
+}
+
+/**
+ * The repo-scope, claim-pinning and no-access-account rules for the PR
+ * routes, layered over the unscoped claim()/claimNext()/census()/
+ * getCensusCursor() of `inner`. PullRequestService delegates to this with
+ * itself; in-memory fakes of PullRequestServiceLike reuse it so they enforce
+ * the same rules as the real service.
+ */
+export function principalAwareMethods(
+  inner: PrincipalAwareInner,
+): PrincipalAwareMethods {
+  return {
+    assertAccountAccess,
+
+    async claimAs(principal, input, resolveAccountId) {
+      // Repo format, then scope (400 for both). An unrestricted principal
+      // has repos === null and skips the scope check.
+      if (!isOrgRepo(input.repo)) {
+        throw new BadRequestError(
+          `repo '${input.repo}' must be in org/repo format`,
+        );
+      }
+      assertRepoInScope(principal, input.repo);
+
+      // Agent principals: claimedBy is pinned to their own id. Unrestricted
+      // principals supply it in the request.
+      let claimedBy: string;
+      if (principal.agentId !== null) {
+        claimedBy = principal.agentId;
+      } else {
+        if (typeof input.claimedBy !== "string" || !input.claimedBy) {
+          throw new BadRequestError("claimedBy is required");
+        }
+        claimedBy = input.claimedBy;
+      }
+
+      return inner.claim(
+        input.repo,
+        input.prNumber,
+        input.commitSha,
+        claimedBy,
+        input.phase,
+        input.prCreatedAt,
+        input.authorLogin,
+        input.headRef,
+        input.title,
+        input.authorIsBot,
+        input.hasAutomatedLabel,
+        input.hasShipwrightLabel,
+        resolveAccountId(),
+      );
+    },
+
+    async claimNextAs(principal, input, accountScope) {
+      assertAccountAccess(principal);
+
+      let agentId: string;
+      if (principal.agentId !== null) {
+        agentId = principal.agentId;
+      } else {
+        if (typeof input.agentId !== "string" || !input.agentId) {
+          throw new BadRequestError("agentId is required");
+        }
+        agentId = input.agentId;
+      }
+
+      // Agent principals only ever claim in-scope PRs.
+      return inner.claimNext(
+        agentId,
+        input.maxConcurrent,
+        principal.agentId !== null ? (principal.repos ?? undefined) : undefined,
+        accountScope,
+      );
+    },
+
+    async censusAs(principal, entries, accountId) {
+      assertAccountAccess(principal);
+      for (const entry of entries) assertCensusRepo(principal, entry.repo);
+      return inner.census(entries, accountId);
+    },
+
+    async getCensusCursorAs(principal, repo, accountId) {
+      assertAccountAccess(principal);
+      assertCensusRepo(principal, repo);
+      return inner.getCensusCursor(repo, accountId);
+    },
+  };
+}
+
+/**
+ * Completes an in-memory PullRequestServiceLike fake (or stub) with the
+ * principal-aware methods, enforcing the same rules as the real service.
+ */
+export function withPrincipalAwareMethods(
+  base: Omit<PullRequestServiceLike, keyof PrincipalAwareMethods>,
+): PullRequestServiceLike {
+  // Resolved against `this` at call time: tests spread this fake and
+  // override claim()/claimNext()/census(), and the principal-aware methods
+  // must call whatever the final object exposes rather than `base`.
+  return {
+    ...base,
+    claimAs(principal, input, resolveAccountId) {
+      return principalAwareMethods(this).claimAs(
+        principal,
+        input,
+        resolveAccountId,
+      );
+    },
+    claimNextAs(principal, input, accountScope) {
+      return principalAwareMethods(this).claimNextAs(
+        principal,
+        input,
+        accountScope,
+      );
+    },
+    censusAs(principal, entries, accountId) {
+      return principalAwareMethods(this).censusAs(
+        principal,
+        entries,
+        accountId,
+      );
+    },
+    getCensusCursorAs(principal, repo, accountId) {
+      return principalAwareMethods(this).getCensusCursorAs(
+        principal,
+        repo,
+        accountId,
+      );
+    },
+    assertAccountAccess,
+  };
 }
 
 /** A transition waiting for its transaction to commit: before, after, method, actor. */
@@ -2533,6 +2743,54 @@ export class PullRequestService implements PullRequestServiceLike {
     return this.prisma.$transaction((tx) =>
       this.upsertOriginFields(tx, entry, accountId),
     );
+  }
+
+  claimAs(
+    principal: Principal,
+    input: ClaimAsInput,
+    resolveAccountId: () => string,
+  ): Promise<{ status: 200 | 201; record: PullRequest }> {
+    return principalAwareMethods(this).claimAs(
+      principal,
+      input,
+      resolveAccountId,
+    );
+  }
+
+  claimNextAs(
+    principal: Principal,
+    input: ClaimNextAsInput,
+    accountScope: string | null,
+  ): Promise<{ pr: PullRequest; phase: PrPhase } | null> {
+    return principalAwareMethods(this).claimNextAs(
+      principal,
+      input,
+      accountScope,
+    );
+  }
+
+  censusAs(
+    principal: Principal,
+    entries: CensusEntryInput[],
+    accountId: string,
+  ): Promise<PullRequest[]> {
+    return principalAwareMethods(this).censusAs(principal, entries, accountId);
+  }
+
+  getCensusCursorAs(
+    principal: Principal,
+    repo: string,
+    accountId: string,
+  ): Promise<string | null> {
+    return principalAwareMethods(this).getCensusCursorAs(
+      principal,
+      repo,
+      accountId,
+    );
+  }
+
+  assertAccountAccess(principal: Principal): void {
+    assertAccountAccess(principal);
   }
 
   async census(

@@ -56,14 +56,10 @@ import {
   resolveAccountScope,
   resolveWriteAccountId,
 } from "../account-scope.ts";
-import {
-  adminReposNarrowing,
-  NO_ACCESS_ACCOUNT_ID,
-  type TaskStoreAuthEnv,
-} from "../auth.ts";
+import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
 import { type CiResultInput, ciResultsInputError } from "../ci-results.ts";
 import { withCommitsAfterOpen } from "../commits-after-open.ts";
-import { BadRequestError, ForbiddenError, NotFoundError } from "../errors.ts";
+import { BadRequestError, NotFoundError } from "../errors.ts";
 import { gateInputError } from "../gate.ts";
 import {
   HUMAN_FRICTION_FIELDS,
@@ -125,31 +121,6 @@ import { reviewPassInputError } from "../review-pass.ts";
 import type { ReviewPassServiceLike } from "../review-pass-service.ts";
 import { isOrgRepo } from "../validate.ts";
 import { moveReasonCode } from "./reason-code-field.ts";
-
-// repos === null means admin token — bypass scope check; still enforce format.
-function validateRepo(repo: unknown, repos: string[] | null): void {
-  if (repo === undefined || repo === null) return;
-  if (typeof repo !== "string" || !isOrgRepo(repo)) {
-    throw new BadRequestError(`repo '${repo}' must be in org/repo format`);
-  }
-  if (repos !== null && !repos.includes(repo)) {
-    throw new BadRequestError(`repo '${repo}' is not in this agent's scope`);
-  }
-}
-
-// Census-specific repo scope check (POM-1.1): format violations are still
-// 400 (matches validateRepo() above), but an out-of-scope repo is 403 —
-// deliberately NOT reusing validateRepo()'s own 400-for-everything shape,
-// per POM-1.1's acceptance criteria for POST /prs/census and
-// GET /prs/census/cursor.
-function validateCensusRepoScope(repo: string, repos: string[] | null): void {
-  if (!isOrgRepo(repo)) {
-    throw new BadRequestError(`repo '${repo}' must be in org/repo format`);
-  }
-  if (repos !== null && !repos.includes(repo)) {
-    throw new ForbiddenError(`repo '${repo}' is not in this agent's scope`);
-  }
-}
 
 // Derived from the runtime PrOrigin enum rather than hand-listed, so this
 // stays in sync with the Prisma schema without a second literal to update.
@@ -971,8 +942,6 @@ export function createPrsRoutes(
   // ─── Claim (atomic) — must be before /:id to avoid param capture ───────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(claimRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
     const body = await readJson(c);
 
     const {
@@ -1004,21 +973,6 @@ export function createPrsRoutes(
       throw new BadRequestError("commitSha is required");
     }
 
-    // Validate repo scope for agent tokens
-    validateRepo(repo, agentId !== null ? repos : null);
-
-    // Agent tokens: pin claimedBy to the token's agentId.
-    // Admin tokens: read claimedBy from the request body.
-    let resolvedClaimedBy: string;
-    if (agentId !== null) {
-      resolvedClaimedBy = agentId;
-    } else {
-      if (typeof claimedBy !== "string" || !claimedBy) {
-        throw new BadRequestError("claimedBy is required");
-      }
-      resolvedClaimedBy = claimedBy;
-    }
-
     // Only pass an explicit phase when the caller supplied one — leaving it
     // undefined lets the service's own `= "review"` default parameter apply,
     // matching callers (like review.md) that don't send phase at all.
@@ -1029,69 +983,50 @@ export function createPrsRoutes(
     const resolvedPrCreatedAt =
       typeof prCreatedAt === "string" && prCreatedAt ? prCreatedAt : undefined;
 
-    const { status, record } = await prService.claim(
-      repo,
-      prNumber,
-      commitSha,
-      resolvedClaimedBy,
-      resolvedPhase,
-      resolvedPrCreatedAt,
-      stringOrNull(authorLogin),
-      stringOrNull(headRef),
-      stringOrNull(title),
-      boolOrUndefined(authorIsBot),
-      boolOrUndefined(hasAutomatedLabel),
-      boolOrUndefined(hasShipwrightLabel),
+    // Scope validation and claimedBy pinning live in the service; the
+    // account resolves lazily so its 403/422 still follows them.
+    const { status, record } = await prService.claimAs(
+      c.get("principal"),
+      {
+        repo,
+        prNumber,
+        commitSha,
+        claimedBy,
+        phase: resolvedPhase,
+        prCreatedAt: resolvedPrCreatedAt,
+        authorLogin: stringOrNull(authorLogin),
+        headRef: stringOrNull(headRef),
+        title: stringOrNull(title),
+        authorIsBot: boolOrUndefined(authorIsBot),
+        hasAutomatedLabel: boolOrUndefined(hasAutomatedLabel),
+        hasShipwrightLabel: boolOrUndefined(hasShipwrightLabel),
+      },
       // SSP-6.3: key/stamp the PR by the caller's account (agent token:
       // resolved account; admin token: ?accountId=, else a 422).
-      resolveWriteAccountId(c),
+      () => resolveWriteAccountId(c),
     );
 
     return c.json(record, status);
   });
 
-  // An agent whose account lookup failed carries the empty no-access scope;
-  // the PR routes refuse it up front (as the task routes do) rather than
-  // running unscoped.
-  function assertAccountAccess(c: Context<TaskStoreAuthEnv>): void {
-    if (c.get("accountId") === NO_ACCESS_ACCOUNT_ID) {
-      throw new ForbiddenError("account scope unavailable");
-    }
-  }
-
   // ─── Claim-next (atomic find-and-claim) ───────────────────────────────────
   // Must be before /:id to avoid param capture.
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(claimNextRoute, async (c): Promise<any> => {
-    assertAccountAccess(c);
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
+    const principal = c.get("principal");
+    prService.assertAccountAccess(principal);
     const body = await readJson(c);
 
     const { maxConcurrent } = body;
-
-    // Agent tokens: pin agentId from the token.
-    // Admin tokens: read agentId from the request body.
-    let resolvedAgentId: string;
-    if (agentId !== null) {
-      resolvedAgentId = agentId;
-    } else {
-      if (typeof body.agentId !== "string" || !body.agentId) {
-        throw new BadRequestError("agentId is required");
-      }
-      resolvedAgentId = body.agentId as string;
-    }
 
     const resolvedMaxConcurrent =
       typeof maxConcurrent === "number" && maxConcurrent > 0
         ? maxConcurrent
         : 1;
 
-    // Pass repo scope for agent tokens so claimNext only returns in-scope PRs
-    const result = await prService.claimNext(
-      resolvedAgentId,
-      resolvedMaxConcurrent,
-      agentId !== null ? (repos ?? undefined) : undefined,
+    const result = await prService.claimNextAs(
+      principal,
+      { agentId: body.agentId, maxConcurrent: resolvedMaxConcurrent },
       resolveAccountScope(c),
     );
 
@@ -1105,9 +1040,8 @@ export function createPrsRoutes(
   // ─── Census (batch upsert) — must be before /:id to avoid param capture ───
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(censusRoute, async (c): Promise<any> => {
-    assertAccountAccess(c);
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
+    const principal = c.get("principal");
+    prService.assertAccountAccess(principal);
     // readJson() deliberately collapses an array body to {} (it's built for
     // object-shaped PATCH bodies) — read the raw JSON directly here, mirroring
     // routes/tasks.ts's bulkRoute handler for the same array-body shape.
@@ -1135,8 +1069,6 @@ export function createPrsRoutes(
         if (typeof prNumber !== "number" || !Number.isInteger(prNumber)) {
           throw new BadRequestError(`entry ${i}: prNumber must be an integer`);
         }
-        validateCensusRepoScope(repo, agentId !== null ? repos : null);
-
         const origin =
           typeof raw.origin === "string" && PR_ORIGIN_VALUES.has(raw.origin)
             ? (raw.origin as PrOrigin)
@@ -1167,23 +1099,25 @@ export function createPrsRoutes(
       },
     );
 
-    const prs = await prService.census(entries, resolveWriteAccountId(c));
+    const prs = await prService.censusAs(
+      principal,
+      entries,
+      resolveWriteAccountId(c),
+    );
     return c.json({ prs }, 200);
   });
 
   // ─── Census cursor — must be before /:id to avoid param capture ───────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(censusCursorRoute, async (c): Promise<any> => {
-    assertAccountAccess(c);
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
+    const principal = c.get("principal");
+    prService.assertAccountAccess(principal);
     const repo = c.req.query("repo");
     if (typeof repo !== "string" || !repo) {
       throw new BadRequestError("repo is required");
     }
-    validateCensusRepoScope(repo, agentId !== null ? repos : null);
-
-    const cursor = await prService.getCensusCursor(
+    const cursor = await prService.getCensusCursorAs(
+      principal,
       repo,
       resolveWriteAccountId(c),
     );

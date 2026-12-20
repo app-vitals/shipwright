@@ -66,7 +66,10 @@ import {
 } from "./errors.ts";
 import type { GateEventReadServiceLike } from "./gate-event-read-service.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
-import type { PullRequestServiceLike } from "./pull-request-service.ts";
+import {
+  type PullRequestServiceLike,
+  withPrincipalAwareMethods,
+} from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
 import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts";
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
@@ -104,7 +107,7 @@ import type { TokenServiceLike } from "./token-service.ts";
 import type { VerificationCheckServiceLike } from "./verification-check-service.ts";
 
 /** No-op PullRequestService used when the feature is not wired up in a test context. */
-const noopPrService: PullRequestServiceLike = {
+const noopPrService: PullRequestServiceLike = withPrincipalAwareMethods({
   async list() {
     return { prs: [], total: 0, limit: 50 };
   },
@@ -168,7 +171,7 @@ const noopPrService: PullRequestServiceLike = {
   async getCensusCursor(_repo) {
     return null;
   },
-};
+});
 
 /** No-op VerificationCheckService used when the feature is not wired up in a test context. */
 const noopVerificationCheckService: VerificationCheckServiceLike = {

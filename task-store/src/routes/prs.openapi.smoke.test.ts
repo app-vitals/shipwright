@@ -10,6 +10,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { SYSTEM_PRINCIPAL } from "../access-policy.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { ApiError, ConflictError, NotFoundError } from "../errors.ts";
 import type { PullRequest } from "../index.ts";
@@ -19,6 +20,7 @@ import type {
   PullRequestListResult,
   PullRequestServiceLike,
 } from "../pull-request-service.ts";
+import { withPrincipalAwareMethods } from "../pull-request-service.ts";
 import { createPrsRoutes } from "./prs.ts";
 
 // ─── Minimal fake PR service ──────────────────────────────────────────────────
@@ -59,7 +61,7 @@ function fakePrService(
 ): PullRequestServiceLike {
   const store = opts.store ?? new Map<string, PullRequest>();
 
-  return {
+  return withPrincipalAwareMethods({
     async listCiResults() {
       return [];
     },
@@ -283,7 +285,7 @@ function fakePrService(
     async getCensusCursor() {
       return null;
     },
-  };
+  });
 }
 
 /**
@@ -297,6 +299,7 @@ function makeAdminParent(app: OpenAPIHono<TaskStoreAuthEnv>) {
   parent.use("*", async (c, next) => {
     c.set("agentId", null);
     c.set("repos", null);
+    c.set("principal", SYSTEM_PRINCIPAL);
     c.set("scopeDegraded", false);
     await next();
   });
