@@ -8,7 +8,8 @@ import {
   SYSTEM_PRINCIPAL,
 } from "./access-policy.ts";
 import { NO_ACCESS_ACCOUNT_ID } from "./auth.ts";
-import { BadRequestError, ForbiddenError } from "./errors.ts";
+import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
+import type { AccessibleTask } from "./access-policy.ts";
 
 const agent = principalFromAuth({
   agentId: "a1",
@@ -48,9 +49,26 @@ describe("canAccessTask", () => {
     const p = principalFromAuth({ agentId: "a1", repos: ["org/in"], accountId: NO_ACCESS_ACCOUNT_ID });
     expect(canAccessTask(p, task({ repo: "org/in", assignee: "a1" }))).toBe(false);
   });
-  it("assertCanAccessTask throws 403", () => {
+  it("denies an account-scoped principal when task.accountId is missing", () => {
+    const noAccount = { assignee: "a1", claimedBy: null, repo: "org/in" } as unknown as AccessibleTask;
+    expect(canAccessTask(agent, noAccount)).toBe(false);
+    expect(() => assertCanAccessTask(agent, noAccount)).toThrow(NotFoundError);
+    expect(canAccessTask(SYSTEM_PRINCIPAL, noAccount)).toBe(true);
+  });
+  it("assertCanAccessTask throws 403 for an in-account task the agent does not own", () => {
     expect(() => assertCanAccessTask(agent, task())).toThrow(ForbiddenError);
     expect(() => assertCanAccessTask(agent, task({ assignee: "a1" }))).not.toThrow();
+  });
+  it("assertCanAccessTask throws 404 (not 403) for a task in another account", () => {
+    const other = task({ repo: "org/in", accountId: "x" });
+    expect(() => assertCanAccessTask(agent, other)).toThrow(NotFoundError);
+    expect(() => assertCanAccessTask(agent, other)).not.toThrow(ForbiddenError);
+  });
+  it("assertCanAccessTask throws 404 (not 403) for the NO_ACCESS principal", () => {
+    const p = principalFromAuth({ agentId: "a1", repos: ["org/in"], accountId: NO_ACCESS_ACCOUNT_ID });
+    const owned = task({ repo: "org/in", assignee: "a1" });
+    expect(() => assertCanAccessTask(p, owned)).toThrow(NotFoundError);
+    expect(() => assertCanAccessTask(p, owned)).not.toThrow(ForbiddenError);
   });
 });
 

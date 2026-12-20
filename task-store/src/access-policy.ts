@@ -8,7 +8,7 @@
  * the logging-only `Caller` in @app-vitals/agent-lib/request-context.)
  */
 
-import { BadRequestError, ForbiddenError } from "./errors.ts";
+import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
 
 export interface Principal {
   /** null = admin token or internal caller (unrestricted). */
@@ -59,32 +59,42 @@ export function isAdmin(principal: Principal): boolean {
 
 /** Task fields the ownership rules read. */
 export interface AccessibleTask {
-  accountId?: string | null;
+  /** Required (Task.accountId is non-null) so the account check cannot be skipped. */
+  accountId: string;
   assignee: string | null;
   claimedBy: string | null;
   repo: string | null;
 }
 
 /**
- * Ownership is granted when any of:
+ * Account scope: an unrestricted principal sees every account; an
+ * account-scoped one sees only its own (the NO_ACCESS sentinel matches
+ * nothing). Fails closed when the task's accountId is missing at runtime.
+ * Mirrors the `taskService.get(id, accountId)` filter in requireOwnership.
+ */
+function isInPrincipalAccount(
+  principal: Principal,
+  task: AccessibleTask,
+): boolean {
+  if (principal.accountId === null) return true;
+  return (
+    typeof task.accountId === "string" &&
+    task.accountId !== NO_ACCESS_SENTINEL &&
+    task.accountId === principal.accountId
+  );
+}
+
+/** NO_ACCESS_ACCOUNT_ID in auth.ts; inlined to keep this module import-free of auth. */
+const NO_ACCESS_SENTINEL = "";
+
+/**
+ * Ownership rules (after the account check), granted when any of:
  *   1. the principal is admin/system (unrestricted)
  *   2. task.assignee === agentId
  *   3. task.claimedBy === agentId
  *   4. task.repo is in the principal's repo scope
- * An account-scoped principal never reaches a task in another account
- * (including any task when the account is the NO_ACCESS sentinel).
  */
-export function canAccessTask(
-  principal: Principal,
-  task: AccessibleTask,
-): boolean {
-  if (
-    principal.accountId !== null &&
-    task.accountId !== undefined &&
-    task.accountId !== principal.accountId
-  ) {
-    return false;
-  }
+function isOwnedBy(principal: Principal, task: AccessibleTask): boolean {
   if (principal.agentId === null) return true;
   const ownedByAssignee = task.assignee === principal.agentId;
   const ownedByClaim = task.claimedBy === principal.agentId;
@@ -93,12 +103,32 @@ export function canAccessTask(
   return ownedByAssignee || ownedByClaim || inRepoScope;
 }
 
-/** Throws 403 unless the principal may access the task. */
+/**
+ * True when the principal may access the task: it must be in the
+ * principal's account scope AND pass the ownership rules. An
+ * account-scoped principal never reaches a task in another account
+ * (including any task when the account is the NO_ACCESS sentinel).
+ */
+export function canAccessTask(
+  principal: Principal,
+  task: AccessibleTask,
+): boolean {
+  return isInPrincipalAccount(principal, task) && isOwnedBy(principal, task);
+}
+
+/**
+ * Throws like requireOwnership: 404 when the task is outside the
+ * principal's account scope (so its existence is not revealed — SSP-6.5),
+ * 403 when it is in scope but not owned by the principal.
+ */
 export function assertCanAccessTask(
   principal: Principal,
   task: AccessibleTask,
 ): void {
-  if (!canAccessTask(principal, task)) {
+  if (!isInPrincipalAccount(principal, task)) {
+    throw new NotFoundError("task not found");
+  }
+  if (!isOwnedBy(principal, task)) {
     throw new ForbiddenError("task belongs to a different agent");
   }
 }
