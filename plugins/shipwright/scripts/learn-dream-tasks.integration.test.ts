@@ -3,6 +3,8 @@
  * task must pass validateBulkTasks (the validator behind POST /tasks/bulk).
  */
 import { describe, expect, it } from "bun:test";
+import { scopeTaskCreates } from "../../../task-store/src/access-policy.ts";
+import { testPrincipal } from "../../../task-store/src/test-principal.ts";
 import { stampAccountId, validateBulkTasks } from "../../../task-store/src/routes/tasks.ts";
 import {
   buildLearnDreamTasks,
@@ -34,8 +36,9 @@ describe("learn-dream tasks pass the task-store bulk validator", () => {
     );
     expect(tasks).toHaveLength(3);
     const copy = tasks.map((t) => ({ ...t })) as Record<string, unknown>[];
+    expect(() => validateBulkTasks(copy)).not.toThrow();
     expect(() =>
-      validateBulkTasks(copy, ["acme/widgets"]),
+      scopeTaskCreates(testPrincipal({ repos: ["acme/widgets"] }), copy),
     ).not.toThrow();
     stampAccountId(copy, "acct");
     for (const t of copy) {
