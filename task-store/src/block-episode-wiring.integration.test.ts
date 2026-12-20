@@ -8,6 +8,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createBlockEpisodeRecorder } from "./block-episode-recorder.ts";
 import { BlockEpisodeService } from "./block-episode-service.ts";
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
@@ -96,7 +97,7 @@ describeOrSkip("block episodes through the services (integration)", () => {
   describe("tasks", () => {
     it("block then unblock leaves one closed episode ended by a human", async () => {
       await seedTask("T-1", { hitl: true });
-      await tasks.update("T-1", {
+      await tasks.update(SYSTEM_PRINCIPAL, "T-1", {
         status: "blocked",
         blockedReason: GATE_TEXT,
       });
@@ -119,8 +120,11 @@ describeOrSkip("block episodes through the services (integration)", () => {
 
     it("fail() blocks and a PATCH back to pending closes it as auto", async () => {
       await seedTask("T-2");
-      await tasks.fail("T-2", "pr_creation_failed");
-      await tasks.update("T-2", { status: "pending", blockedReason: null });
+      await tasks.fail(SYSTEM_PRINCIPAL, "T-2", "pr_creation_failed");
+      await tasks.update(SYSTEM_PRINCIPAL, "T-2", {
+        status: "pending",
+        blockedReason: null,
+      });
       const [e] = await taskEpisodes("T-2");
       expect([e?.reasonCode, e?.endedBy]).toEqual([
         "pr_creation_failed",
@@ -130,8 +134,11 @@ describeOrSkip("block episodes through the services (integration)", () => {
 
     it("merging a blocked task closes the episode as merged", async () => {
       await seedTask("T-3");
-      await tasks.update("T-3", { status: "blocked", blockedReason: "x" });
-      await tasks.update("T-3", { status: "merged" });
+      await tasks.update(SYSTEM_PRINCIPAL, "T-3", {
+        status: "blocked",
+        blockedReason: "x",
+      });
+      await tasks.update(SYSTEM_PRINCIPAL, "T-3", { status: "merged" });
       const all = await taskEpisodes("T-3");
       expect(all).toHaveLength(1);
       expect(all[0]?.endedBy).toBe("merged");
@@ -139,8 +146,11 @@ describeOrSkip("block episodes through the services (integration)", () => {
 
     it("cancelling a blocked task closes the episode as cancelled", async () => {
       await seedTask("T-4");
-      await tasks.update("T-4", { status: "blocked", blockedReason: "x" });
-      await tasks.update("T-4", { status: "cancelled" });
+      await tasks.update(SYSTEM_PRINCIPAL, "T-4", {
+        status: "blocked",
+        blockedReason: "x",
+      });
+      await tasks.update(SYSTEM_PRINCIPAL, "T-4", { status: "cancelled" });
       const all = await taskEpisodes("T-4");
       expect(all).toHaveLength(1);
       expect(all[0]?.endedBy).toBe("cancelled");
@@ -161,23 +171,30 @@ describeOrSkip("block episodes through the services (integration)", () => {
 
     it("an explicit blockedReasonCode wins over parsing and is returned on read", async () => {
       await seedTask("T-6");
-      await tasks.update("T-6", {
+      await tasks.update(SYSTEM_PRINCIPAL, "T-6", {
         status: "blocked",
         blockedReason: GATE_TEXT,
         blockedReasonCode: "needs_decision",
       });
       const [e] = await taskEpisodes("T-6");
       expect([e?.reasonCode, e?.resolver]).toEqual(["needs_decision", "human"]);
-      expect((await tasks.get("T-6"))?.blockedReasonCode).toBe(
-        "needs_decision",
-      );
+      expect(
+        (await tasks.get(SYSTEM_PRINCIPAL, "T-6"))?.blockedReasonCode,
+      ).toBe("needs_decision");
       await tasks.unblock("T-6");
-      expect((await tasks.get("T-6"))?.blockedReasonCode).toBeNull();
+      expect(
+        (await tasks.get(SYSTEM_PRINCIPAL, "T-6"))?.blockedReasonCode,
+      ).toBeNull();
     });
 
     it("an unseeded explicit code is stored as given with resolver unknown", async () => {
       await seedTask("T-7");
-      await tasks.fail("T-7", "something odd", "brand_new_code");
+      await tasks.fail(
+        SYSTEM_PRINCIPAL,
+        "T-7",
+        "something odd",
+        "brand_new_code",
+      );
       const [e] = await taskEpisodes("T-7");
       expect([e?.reasonCode, e?.resolver]).toEqual([
         "brand_new_code",
@@ -199,7 +216,7 @@ describeOrSkip("block episodes through the services (integration)", () => {
           },
         );
         await seedTask("T-8");
-        const updated = await throwing.update("T-8", {
+        const updated = await throwing.update(SYSTEM_PRINCIPAL, "T-8", {
           status: "blocked",
           blockedReason: "x",
         });
@@ -228,7 +245,10 @@ describeOrSkip("block episodes through the services (integration)", () => {
         },
       );
       await seedTask("T-9");
-      await probing.update("T-9", { status: "blocked", blockedReason: "x" });
+      await probing.update(SYSTEM_PRINCIPAL, "T-9", {
+        status: "blocked",
+        blockedReason: "x",
+      });
       expect(seen).toBe("blocked");
     });
 
@@ -245,14 +265,19 @@ describeOrSkip("block episodes through the services (integration)", () => {
         },
       );
       await seedTask("T-10");
-      await expect(svc.update("T-10", { status: "pr_open" })).rejects.toThrow();
+      await expect(
+        svc.update(SYSTEM_PRINCIPAL, "T-10", { status: "pr_open" }),
+      ).rejects.toThrow();
       expect(calls).toEqual([]);
     });
 
     it("a service with no callback behaves as before and records nothing", async () => {
       const plain = new TaskService(prisma);
       await seedTask("T-11");
-      await plain.update("T-11", { status: "blocked", blockedReason: "x" });
+      await plain.update(SYSTEM_PRINCIPAL, "T-11", {
+        status: "blocked",
+        blockedReason: "x",
+      });
       await plain.unblock("T-11");
       expect(await taskEpisodes("T-11")).toHaveLength(0);
     });

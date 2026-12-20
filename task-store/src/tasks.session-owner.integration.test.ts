@@ -12,6 +12,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { DocumentService } from "./document-service.ts";
 import type { PrincipalLookup } from "./owner-sync.ts";
@@ -170,7 +171,12 @@ describeOrSkip("session-derived task owners (integration)", () => {
       await service.listReady(undefined, undefined, missing.filters),
     ).toEqual([]);
     expect(
-      await service.listBlocked(undefined, undefined, undefined, missing.filters),
+      await service.listBlocked(
+        undefined,
+        undefined,
+        undefined,
+        missing.filters,
+      ),
     ).toEqual([]);
 
     expect(
@@ -197,9 +203,14 @@ describeOrSkip("session-derived task owners (integration)", () => {
         ownerType: null,
       });
     }
-    const other = await service.get("t-b", "acct-b");
+    const other = await service.get(
+      { ...SYSTEM_PRINCIPAL, accountId: "acct-b" },
+      "t-b",
+    );
     expect(other).toMatchObject({ ownerId: "agt_b", ownerType: "agent" });
-    expect(await service.get("t-b", "acct-a")).toBeNull();
+    await expect(
+      service.get({ ...SYSTEM_PRINCIPAL, accountId: "acct-a" }, "t-b"),
+    ).rejects.toThrow("task not found");
   });
 
   it("a list page resolves session owners in one query, not one per row", async () => {
@@ -234,7 +245,9 @@ describeOrSkip("session-derived task owners (integration)", () => {
     expect(ids(await service.list({ owner: "new@example.com" }))).toEqual([
       "t-a",
     ]);
-    expect(owned(await service.get("t-a"))?.ownerId).toBe("mem_new");
+    expect(owned(await service.get(SYSTEM_PRINCIPAL, "t-a"))?.ownerId).toBe(
+      "mem_new",
+    );
   });
 
   it("listReady and listBlocked filter and fill owners via the session", async () => {
@@ -270,7 +283,7 @@ describeOrSkip("session-derived task owners (integration)", () => {
       ownerType: "agent",
     } as never);
     expect(created).toMatchObject({ ownerId: "mem_w" });
-    const updated = await service.update("w-1", {
+    const updated = await service.update(SYSTEM_PRINCIPAL, "w-1", {
       owner: "x@example.com",
       ownerId: "ignored",
     } as never);

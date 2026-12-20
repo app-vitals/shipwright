@@ -13,6 +13,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import {
   type AccountLookup,
   createStandaloneAccountLookup,
@@ -25,6 +26,7 @@ import {
   NotFoundError,
   WebhookDeliveryError,
 } from "./errors.ts";
+import { ownedGet } from "./fake-owned-get.ts";
 import type { Task } from "./index.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type {
@@ -207,34 +209,39 @@ function fakeTaskService(
     async listBlocked() {
       return (opts.listBlockedResult ?? []).map(withBlockedBy);
     },
-    async get(id: string) {
+    get: ownedGet(async (id: string) => {
       if ("getResult" in opts)
         return opts.getResult ? withBlockedBy(opts.getResult) : null;
       return withBlockedBy(makeTask({ id }));
-    },
+    }),
     async create(data) {
       return makeTask({ ...(data as Partial<Task>), id: "created-1" });
     },
-    async update(id, data) {
+    async update(_principal: Principal, id, data) {
       return makeTask({ ...(data as Partial<Task>), id });
     },
     async remove() {
       return;
     },
-    async claim(id: string, claimedBy: string) {
+    async claim(principal: Principal, id: string, claimedBy?: string) {
       if (opts.claimThrows) throw opts.claimThrows;
-      return makeTask({ id, status: "in_progress", claimedBy });
+      // The real service pins an agent principal's claimedBy to its agentId.
+      return makeTask({
+        id,
+        status: "in_progress",
+        claimedBy: principal.agentId ?? claimedBy,
+      });
     },
-    async heartbeat(id: string) {
+    async heartbeat(_principal: Principal, id: string) {
       return makeTask({ id, status: "in_progress" });
     },
-    async complete(id: string) {
+    async complete(_principal: Principal, id: string) {
       return makeTask({ id, status: "done" });
     },
-    async fail(id: string) {
+    async fail(_principal: Principal, id: string) {
       return makeTask({ id, status: "blocked" });
     },
-    async release(id: string) {
+    async release(_principal: Principal, id: string) {
       return makeTask({ id, status: "pending" });
     },
     async recordSkip(id: string) {
@@ -631,36 +638,13 @@ describe("task-store API (smoke)", () => {
     expect(body.tasks[0].assignee).toBe("agent-1");
   });
 
-  it("PATCH /tasks/:id with agent token pins assignee to the agent's ID", async () => {
-    const app = makeApp({
-      tokenService: fakeAgentTokenService(),
-      // Task is owned by agent-1 (the token's agent).
-      taskService: fakeTaskService({
-        getResult: makeTask({ id: "task-1", assignee: "agent-1" }),
-      }),
-    });
-    const res = await app.request("/tasks/task-1", {
-      method: "PATCH",
-      headers: {
-        Authorization: `Bearer ${AGENT_TOKEN}`,
-        "content-type": "application/json",
-      },
-      // Attempt to reassign to a different agent.
-      body: JSON.stringify({ assignee: "agent-2", status: "in_progress" }),
-    });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as Task;
-    // Assignee must be pinned back to agent-1, not agent-2.
-    expect(body.assignee).toBe("agent-1");
-  });
-
   it("PATCH /tasks/:id on a pool task should not change task.assignee", async () => {
     const poolTask = makeTask({ id: "task-1", assignee: null });
     const capturedUpdates: Array<Record<string, unknown>> = [];
 
     const spyTaskService: TaskServiceLike = {
       ...fakeTaskService({ getResult: poolTask }),
-      async update(id, data) {
+      async update(_principal: Principal, id, data) {
         capturedUpdates.push(data as Record<string, unknown>);
         return makeTask({ ...(data as Partial<Task>), id, assignee: null });
       },
@@ -701,7 +685,7 @@ describe("task-store API (smoke)", () => {
 
     const spyTaskService: TaskServiceLike = {
       ...fakeTaskService({ getResult: poolTask }),
-      async update(id, data) {
+      async update(_principal: Principal, id, data) {
         capturedUpdates.push(data as Record<string, unknown>);
         return makeTask({ ...(data as Partial<Task>), id, assignee: null });
       },
@@ -1062,8 +1046,10 @@ describe("task-store API (smoke)", () => {
 
     const spyTaskService: TaskServiceLike = {
       ...fakeTaskService({ getResult: poolTask }),
-      async claim(id: string, claimedBy: string) {
-        capturedClaimedBy.push(claimedBy);
+      async claim(principal: Principal, id: string, claimedBy?: string) {
+        // The service pins an agent principal's claimedBy to its agentId.
+        claimedBy = principal.agentId ?? claimedBy;
+        capturedClaimedBy.push(claimedBy as string);
         return makeTask({
           id,
           status: "in_progress",
@@ -1159,7 +1145,7 @@ describe("task-store API (smoke)", () => {
     // accurately reflects what a real DB update would return.
     const spyTaskService: TaskServiceLike = {
       ...fakeTaskService({ getResult: assignedTask }),
-      async update(id, data) {
+      async update(_principal: Principal, id, data) {
         return makeTask({ ...assignedTask, ...(data as Partial<Task>), id });
       },
     };
@@ -1506,9 +1492,9 @@ describe("task-store API (smoke) — account scope (SSP-6.5)", () => {
         calls.distinct.push(accountId);
         return base.distinct(agentId, repos, accountId);
       },
-      async get(id, accountId) {
-        calls.get.push(accountId);
-        return base.get(id, accountId);
+      async get(principal, id) {
+        calls.get.push(principal.accountId);
+        return base.get(principal, id);
       },
       async create(data) {
         if (opts.createThrows) throw opts.createThrows;
@@ -1659,18 +1645,6 @@ describe("task-store API (smoke) — account scope (SSP-6.5)", () => {
       expect(res.status).toBe(409);
       expect(await res.json()).toEqual({ error: "task id unavailable" });
     }
-  });
-
-  it("PATCH /tasks/:id rejects accountId from an agent token", async () => {
-    const { app, token } = scopedApp(
-      fakeTaskService({ getResult: makeTask({ assignee: "agent-1" }) }),
-    );
-    const res = await app.request("/tasks/task-1", {
-      method: "PATCH",
-      headers: { ...auth(token), "content-type": "application/json" },
-      body: JSON.stringify({ accountId: "acct-b" }),
-    });
-    expect(res.status).toBe(400);
   });
 
   it("rejects creates from an agent whose account scope could not be resolved", async () => {

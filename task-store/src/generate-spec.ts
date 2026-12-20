@@ -18,6 +18,7 @@ import type { CiResultReadServiceLike } from "./ci-result-read-service.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
 import type { EditedAfterPlanningServiceLike } from "./edited-after-planning-service.ts";
+import { NotFoundError } from "./errors.ts";
 import type { GateEventReadServiceLike } from "./gate-event-read-service.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
@@ -73,7 +74,7 @@ const stubTaskService: TaskServiceLike = {
     return { sessions: [], repos: [], orgs: [] };
   },
   async get() {
-    return null;
+    throw new NotFoundError("task not found");
   },
   async create() {
     return {} as never;
@@ -146,7 +147,7 @@ const stubPrService: PullRequestServiceLike = {
     return [];
   },
   async get() {
-    return null;
+    throw new NotFoundError("task not found");
   },
   async update() {
     return {} as never;
@@ -209,7 +210,7 @@ const stubSessionService: SessionServiceLike = {
     return { sessions: [], total: 0, limit: 50 };
   },
   async get() {
-    return null;
+    throw new NotFoundError("task not found");
   },
   async update() {
     throw new Error("not implemented");
