@@ -1,10 +1,10 @@
 /**
  * tools/perfect-pr.ts
- * `perfect_pr`: the Perfect PR rate in one call. The headline, each part's
- * pass rate and the trend come from the `perfect-pr` metrics route (the one
- * `metric_get` reads); the per-repo and per-account splits call that route once
- * per repo or account (bounded); the period's missed PRs come from the task
- * store's GET /prs with their verdict's missed parts.
+ * `perfect_pr`: the Perfect PR rate in one call. Everything comes from the
+ * `perfect-pr` metrics route (the one `metric_get` reads): the headline, part
+ * rates and trend, the per-repo and per-account groups (`groupBy=repo|account`)
+ * and the period's missed PRs (`includeMissed=true`). A fixed number of route
+ * calls, whatever the repo and account count.
  *
  * The route has no entry-point split and PR rows carry no entry point, so that
  * split is omitted with a note.
@@ -21,22 +21,14 @@ import {
   periodInput,
   periodQuery,
   repoInput,
-  reportingMidnightUtc,
   resolveAccount,
   resolvePeriod,
 } from "./common-inputs.ts";
 import { ToolInputError } from "./errors.ts";
-import { nextDay, QUALITY_OFF_MESSAGE } from "./metric-get.ts";
+import { QUALITY_OFF_MESSAGE } from "./metric-get.ts";
 import { defineTool, type ToolContext } from "./tool-module.ts";
 
 const ROUTE = "/metrics/quality/perfect-pr";
-/** Most repos, and most accounts, split out per call (one route call each). */
-const MAX_SPLITS = 10;
-/** GET /prs rows per page, and pages read to find the period's PRs. */
-const PRS_PAGE = 100;
-const MAX_PRS_PAGES = 10;
-
-type Row = Record<string, unknown>;
 
 interface Figures {
   headline?: unknown;
@@ -58,52 +50,9 @@ async function readFigures(
   }
 }
 
-interface PeriodPrs {
-  repos: string[];
-  missed: Row[];
-  complete: boolean;
-}
-
-/** Shipwright-origin PRs with a final verdict placed in [start, end). */
-async function periodPrs(
-  ctx: ToolContext,
-  query: { accountId?: string; repo?: string[] },
-  start: string,
-  end: string,
-): Promise<PeriodPrs> {
-  const repos = new Set<string>();
-  const missed: Row[] = [];
-  let cursor: string | undefined;
-  let complete = false;
-  for (let page = 0; page < MAX_PRS_PAGES; page++) {
-    const body = (await ctx.taskStore.get("/prs", {
-      accountId: query.accountId,
-      repo: query.repo,
-      origin: "shipwright",
-      // A PR placed in the window was updated at or after its start.
-      updatedSince: start,
-      sort: "desc",
-      fields:
-        "repo,prNumber,title,mergedAt,verdictOutcome,verdictMissedParts,verdictEvaluatedAt",
-      limit: PRS_PAGE,
-      cursor,
-    })) as { prs?: Row[]; nextCursor?: string | null } | null;
-    for (const p of body?.prs ?? []) {
-      if (p.verdictOutcome !== "perfect" && p.verdictOutcome !== "missed")
-        continue;
-      // A merged PR is placed by its merge time, a closed one by its verdict.
-      const placed = (p.mergedAt ?? p.verdictEvaluatedAt) as string | null;
-      if (!placed || placed < start || placed >= end) continue;
-      if (typeof p.repo === "string") repos.add(p.repo);
-      if (p.verdictOutcome === "missed") missed.push(p);
-    }
-    cursor = body?.nextCursor ?? undefined;
-    if (!cursor) {
-      complete = true;
-      break;
-    }
-  }
-  return { repos: [...repos].sort(), missed, complete };
+interface Group {
+  key: string;
+  headline: unknown;
 }
 
 export const perfectPrTool = defineTool({
@@ -130,83 +79,48 @@ export const perfectPrTool = defineTool({
     const period = resolvePeriod(args, ctx.now());
     const notes: string[] = [];
 
-    const base: Record<string, QueryValue> = {
-      ...periodQuery(period),
-      groupBy: args.groupBy ?? "week",
-    };
+    const base: Record<string, QueryValue> = { ...periodQuery(period) };
     if (account) base.accountId = account.id;
     if (args.repo) base.repo = args.repo;
-    const figures = await readFigures(ctx, base);
 
-    const start = reportingMidnightUtc(period.from);
-    const end = reportingMidnightUtc(nextDay(period.to));
-    const prs = await periodPrs(
-      ctx,
-      { accountId: account?.id, repo: args.repo },
-      start,
-      end,
-    );
-    if (!prs.complete) {
-      notes.push(
-        "Too many PRs to read in full: the missed list and the repo split cover the most recently updated PRs only.",
-      );
-    }
-
-    const split = async (extra: Record<string, QueryValue>) => {
-      const f = await readFigures(ctx, { ...base, ...extra });
-      return f.headline ?? null;
+    const bucket = args.groupBy ?? "week";
+    const figures = await readFigures(ctx, {
+      ...base,
+      groupBy: bucket,
+      includeMissed: "true",
+      limit: args.limit,
+    });
+    const groupsBy = async (by: "repo" | "account"): Promise<Group[]> => {
+      const f = await readFigures(ctx, { ...base, groupBy: by });
+      return (f.groups as Group[] | undefined) ?? [];
     };
 
-    const repos = args.repo ?? prs.repos;
-    const byRepo = [];
-    for (const repo of repos.slice(0, MAX_SPLITS)) {
-      byRepo.push({ repo, headline: await split({ repo }) });
-    }
-    if (repos.length > MAX_SPLITS) {
-      notes.push(
-        `The repo split covers ${MAX_SPLITS} of ${repos.length} repos; pass \`repo\` to see others.`,
-      );
-    }
+    const byRepo = (await groupsBy("repo")).map((g) => ({
+      repo: g.key,
+      headline: g.headline,
+    }));
 
     let byAccount: { account: unknown; headline: unknown }[] | undefined;
     if (!account) {
-      const accounts = await listAccounts(ctx);
-      byAccount = [];
-      for (const a of accounts.slice(0, MAX_SPLITS)) {
-        byAccount.push({
-          account: { id: a.id, name: a.name },
-          headline: await split({ accountId: a.id }),
-        });
-      }
-      if (accounts.length > MAX_SPLITS) {
-        notes.push(
-          `The account split covers ${MAX_SPLITS} of ${accounts.length} accounts; pass \`account\` to see others.`,
-        );
-      }
+      const names = new Map(
+        (await listAccounts(ctx)).map((a) => [a.id, a.name]),
+      );
+      byAccount = (await groupsBy("account")).map((g) => ({
+        account: { id: g.key, name: names.get(g.key) ?? null },
+        headline: g.headline,
+      }));
     }
 
     notes.push(
       "The entry-point split is omitted: the entry point (how the PR was started) is not recorded on pull requests or in the Perfect PR figures.",
     );
 
-    const missedPrs = prs.missed.slice(0, args.limit).map((p) => ({
-      repo: p.repo,
-      prNumber: p.prNumber,
-      title: p.title ?? null,
-      missedParts: Array.isArray(p.verdictMissedParts)
-        ? p.verdictMissedParts
-        : [],
-      mergedAt: p.mergedAt ?? null,
-    }));
-
-    const { meta: _meta, ...rest } = figures;
+    const { meta: _meta, groups: _groups, ...rest } = figures;
     return buildEnvelope({
       data: {
         ...rest,
         byRepo,
         ...(byAccount ? { byAccount } : {}),
-        missedPrs,
-        missedTotal: prs.missed.length,
       },
       asOf: ctx.now().toISOString(),
       notes,
@@ -217,7 +131,7 @@ export const perfectPrTool = defineTool({
           repo: args.repo,
           limit: args.limit,
         }),
-        groupBy: args.groupBy ?? "week",
+        groupBy: bucket,
       },
     });
   },
