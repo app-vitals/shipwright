@@ -242,6 +242,12 @@ export type ResolvedSystemCron = Omit<
 
 /** The subset of SystemCronService the routes depend on. */
 export interface SystemCronServiceLike {
+  /**
+   * Throws 403 unless the principal may write system crons (admin only).
+   * Routes call this before request validation so a denied caller gets 403,
+   * not a body-validation error.
+   */
+  assertCanWrite(principal: Principal): void;
   list(
     principal: Principal,
     filters: { accountId: string | null; enabled?: boolean },
@@ -514,6 +520,10 @@ function repoScopeOf(principal: Principal): string[] | null {
 }
 
 export class SystemCronService implements SystemCronServiceLike {
+  assertCanWrite(principal: Principal): void {
+    assertCronAdmin(principal);
+  }
+
   constructor(
     private prisma: PrismaClient,
     private clock: Clock = SystemClock(),

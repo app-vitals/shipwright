@@ -362,6 +362,9 @@ const noopReadinessSummaryService: ReadinessSummaryServiceLike = {
 
 /** Disabled SystemCronService used when the feature is not wired up in a test context. */
 const unwiredSystemCronService: SystemCronServiceLike = {
+  assertCanWrite(principal) {
+    assertAdminForbidden(principal, "system-cron routes are admin-only");
+  },
   async list() {
     return [];
   },

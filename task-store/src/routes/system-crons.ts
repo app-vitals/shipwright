@@ -376,7 +376,13 @@ export function createSystemCronsRoutes(
   const app = new OpenAPIHono<TaskStoreAuthEnv>();
 
   // Writes are admin-only and GET routes (list, last-trigger, triggers) are
-  // open to agents, narrowed to their repo scope — both enforced by the service.
+  // open to agents, narrowed to their repo scope — both enforced by the
+  // service. The write gate runs ahead of request validation so a denied
+  // caller always sees 403.
+  app.use("*", async (c, next) => {
+    if (c.req.method !== "GET") service.assertCanWrite(principalOf(c));
+    return next();
+  });
 
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(listRoute, async (c): Promise<any> => {

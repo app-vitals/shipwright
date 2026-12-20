@@ -367,6 +367,7 @@ const stubPatrolFindingService: PatrolFindingServiceLike = {
 };
 
 const stubSystemCronService: SystemCronServiceLike = {
+  assertCanWrite() {},
   async list() {
     return [];
   },

@@ -88,6 +88,7 @@ function fakeService(
   const calls: Call[] = [];
   return {
     calls,
+    assertCanWrite: adminOnly,
     async list(principal, filters) {
       const agentRepos = scopeOf(principal);
       calls.push({ method: "list", args: [{ ...filters, agentRepos }] });
@@ -845,6 +846,7 @@ function perAccountService(): SystemCronServiceLike & {
   return {
     calls,
     rows,
+    assertCanWrite: adminOnly,
     async list(_principal, filters) {
       calls.push({ method: "list", args: [filters] });
       const all = [...rows.values()];
