@@ -10,3 +10,13 @@ export const CLAIM_TTL_BUFFER_MS = 300_000;
  */
 export const DEFAULT_CLAIM_TTL_MS =
   DEFAULT_CLAUDE_TIMEOUT_MS + CLAIM_TTL_BUFFER_MS;
+
+/**
+ * Resolve the effective claim TTL: SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS when set,
+ * otherwise DEFAULT_CLAIM_TTL_MS. Parsed with `Number(...)` (unset → default).
+ */
+export function resolveClaimTtlMs(
+  env: Record<string, string | undefined> = process.env,
+): number {
+  return Number(env.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS ?? DEFAULT_CLAIM_TTL_MS);
+}

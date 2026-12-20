@@ -21,6 +21,8 @@
  * first dispatch is never held up for long.
  */
 
+import { resolveTaskStoreConfig } from "./task-store-client.ts";
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 /** The fields of a task or PR record this pass reads. */
@@ -206,14 +208,7 @@ export function buildProductionDeps(opts: {
   getScopedRepos: () => string[];
   fetchFn?: (url: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 }): StartupClaimReleaseDeps {
-  const baseUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "")
-    .trim()
-    .replace(/\/$/, "");
-  const token = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
-  const headers = {
-    Authorization: `Bearer ${token}`,
-    "Content-Type": "application/json",
-  };
+  const { baseUrl, headers } = resolveTaskStoreConfig();
   const doFetch = opts.fetchFn ?? fetch;
 
   async function getJson(path: string): Promise<unknown | null> {
