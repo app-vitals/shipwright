@@ -16,8 +16,10 @@ Caller matrix (pod/container port: admitted callers):
                     namespace when taskStore.expose.enabled; plus the helm test
                     pod (test-connection probes /health)
   metrics     3460  ingress/gateway namespace when exposed (/dashboard); plus the
-                    helm test pod (test-connection probes /dashboard), so with no
-                    other peers (ClusterIP, no extraIngress) only the test pod is admitted
+                    helm test pod (test-connection probes /dashboard), and mcp-server
+                    pods when mcpServer.enabled and mcpServer.metricsUrl are set (its
+                    startup check GETs /metrics/summary), so with no other peers
+                    (ClusterIP, no extraIngress) only those in-release pods are admitted
   mcp-server  3010  agent pods
 The helm test pod is admitted only to the services test-connection probes
 directly (admin, chat, task-store, metrics); never whisper or mcp-server.
@@ -75,6 +77,11 @@ reads as allow-all — render deny-all (no ingress rules) instead. */}}
 {{- end }}
 {{- /* Helm test pod probes /dashboard: separate rule so the peer rule above is untouched. */}}
 {{- $_ := set $mp.spec "ingress" (append ($mp.spec.ingress | default list) (dict "from" (list $testPeer) "ports" (list (dict "protocol" "TCP" "port" 3460)))) }}
+{{- /* mcp-server startup check GETs /metrics/summary when metricsUrl is set. */}}
+{{- if and .Values.mcpServer.enabled .Values.mcpServer.metricsUrl }}
+{{- $mcpPeer := dict "namespaceSelector" (dict "matchLabels" $ns) "podSelector" (dict "matchLabels" (include "shipwright.mcpServer.selectorLabels" . | fromYaml)) }}
+{{- $_ := set $mp.spec "ingress" (append ($mp.spec.ingress | default list) (dict "from" (list $mcpPeer) "ports" (list (dict "protocol" "TCP" "port" 3460)))) }}
+{{- end }}
 {{- $docs = append $docs (toYaml $mp | trim) }}
 {{- end }}
 {{- if .Values.mcpServer.enabled }}

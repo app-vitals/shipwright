@@ -1,4 +1,13 @@
 {{- if .Values.mcpServer.enabled }}
+{{- $oauth := .Values.mcpServer.oauth.enabled }}
+{{- if $oauth }}
+{{- if not .Values.mcpServer.publicUrl }}
+{{- fail "mcpServer.oauth.enabled=true requires mcpServer.publicUrl (the public https origin of this server, used for OAuth metadata and redirects)." }}
+{{- end }}
+{{- if not .Values.mcpServer.auth.signingKeySecret }}
+{{- fail "mcpServer.oauth.enabled=true requires mcpServer.auth.signingKeySecret (name of a Secret holding the OAuth signing key; the chart never generates it)." }}
+{{- end }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -58,11 +67,15 @@ spec:
             # Inbound auth (TSM-2.6): main.ts throws at startup if this is
             # unset, so it is always sourced here — never plaintext env — from
             # mcpServer.auth.existingSecret (bring-your-own, always).
+            # With oauth.enabled the static service token becomes optional.
             - name: SHIPWRIGHT_MCP_SERVER_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.mcpServer.auth.existingSecret }}
                   key: {{ .Values.mcpServer.auth.mcpServerTokenKey | default "SHIPWRIGHT_MCP_SERVER_TOKEN" }}
+                  {{- if $oauth }}
+                  optional: true
+                  {{- end }}
             # Outbound: the task-store this instance proxies to. Required —
             # main.ts has no fallback. Not auto-derived from taskStore.* since
             # mcp-server may point at a task-store outside this chart.
@@ -75,24 +88,26 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.mcpServer.auth.existingSecret }}
                   key: {{ .Values.mcpServer.auth.taskStoreTokenKey | default "SHIPWRIGHT_TASK_STORE_TOKEN" }}
-            {{- with .Values.mcpServer.publicUrl }}
-            # OAuth public origin. auth-config.ts requires it together with
-            # SHIPWRIGHT_MCP_SERVER_SIGNING_KEY below: setting only one of the
-            # pair fails startup (exit 78).
-            - name: SHIPWRIGHT_MCP_SERVER_PUBLIC_URL
-              value: {{ . | quote }}
-            {{- end }}
-            # OAuth client registration signing key. optional: true keeps
-            # existing Secrets without this key working — the var is then
-            # unset and POST /mcp/oauth/register answers 503. It must be paired
-            # with mcpServer.publicUrl (rendered above). A key that is set but
-            # shorter than 32 characters fails startup (exit 78).
-            - name: SHIPWRIGHT_MCP_SERVER_SIGNING_KEY
+            {{- if .Values.mcpServer.metricsUrl }}
+            # Optional metrics upstream: URL and API key are set together.
+            - name: SHIPWRIGHT_METRICS_URL
+              value: {{ .Values.mcpServer.metricsUrl | quote }}
+            - name: SHIPWRIGHT_METRICS_API_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.mcpServer.auth.existingSecret }}
+                  key: {{ .Values.mcpServer.auth.metricsApiKeyKey | default "SHIPWRIGHT_METRICS_API_KEY" }}
+            {{- end }}
+            {{- if $oauth }}
+            # OAuth: on in the server when the public URL and signing key are both set.
+            - name: SHIPWRIGHT_MCP_SERVER_PUBLIC_URL
+              value: {{ .Values.mcpServer.publicUrl | quote }}
+            - name: SHIPWRIGHT_MCP_SERVER_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.mcpServer.auth.signingKeySecret }}
                   key: {{ .Values.mcpServer.auth.signingKeyKey | default "SHIPWRIGHT_MCP_SERVER_SIGNING_KEY" }}
-                  optional: true
+            {{- end }}
             {{- with .Values.mcpServer.extraRedirectUris }}
             # Extra exact-match OAuth redirect URIs (comma-separated https URLs).
             - name: SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS

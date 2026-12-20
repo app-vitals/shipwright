@@ -1191,6 +1191,16 @@ mcpServer:
   # http://<release>-task-store:3000) or at a task-store outside this chart;
   # the chart does not auto-derive it from taskStore.* so either is supported.
   taskStoreUrl: ""
+  # -- Optional metrics service base URL (sets SHIPWRIGHT_METRICS_URL). When set,
+  # the API key is read from auth.existingSecret / auth.metricsApiKeyKey.
+  metricsUrl: ""
+  # -- Public https origin of this server (sets SHIPWRIGHT_MCP_SERVER_PUBLIC_URL).
+  # Required when oauth.enabled=true.
+  publicUrl: ""
+  oauth:
+    # -- Turn on OAuth for /mcp. Requires publicUrl and auth.signingKeySecret;
+    # the static service token then becomes optional. Off by default.
+    enabled: false
   # -- Auth wiring: both the inbound bearer token mcp-server itself requires
   # (SHIPWRIGHT_MCP_SERVER_TOKEN — main.ts refuses to start without it) and the
   # outbound task-store bearer token (SHIPWRIGHT_TASK_STORE_TOKEN) are ALWAYS
@@ -1205,17 +1215,13 @@ mcpServer:
     mcpServerTokenKey: SHIPWRIGHT_MCP_SERVER_TOKEN
     # -- Key in existingSecret that holds SHIPWRIGHT_TASK_STORE_TOKEN.
     taskStoreTokenKey: SHIPWRIGHT_TASK_STORE_TOKEN
-    # -- Key in existingSecret that holds SHIPWRIGHT_MCP_SERVER_SIGNING_KEY
-    # (OAuth client registration signing secret, at least 32 characters).
-    # Optional: when the Secret lacks this key, OAuth registration is disabled
-    # and POST /mcp/oauth/register answers 503. Adding it requires
-    # mcpServer.publicUrl too, or startup fails (exit 78).
+    # -- Key in existingSecret that holds SHIPWRIGHT_METRICS_API_KEY (used when metricsUrl is set).
+    metricsApiKeyKey: SHIPWRIGHT_METRICS_API_KEY
+    # -- Name of the pre-existing Secret holding the OAuth signing key. Required
+    # when oauth.enabled=true; deliberately has no fallback to existingSecret.
+    signingKeySecret: ""
+    # -- Key in signingKeySecret that holds SHIPWRIGHT_MCP_SERVER_SIGNING_KEY.
     signingKeyKey: SHIPWRIGHT_MCP_SERVER_SIGNING_KEY
-  # -- Public origin of this MCP server for OAuth, e.g. https://mcp.example.com
-  # (sets SHIPWRIGHT_MCP_SERVER_PUBLIC_URL). Empty = not rendered, OAuth off.
-  # Must be set together with the signing key in existingSecret
-  # (auth.signingKeyKey): setting only one of the pair fails startup (exit 78).
-  publicUrl: ""
   # -- Extra exact-match OAuth redirect URIs, comma-separated absolute https
   # URLs (sets SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS). Empty = only the
   # built-in allow list. An invalid entry fails startup (exit 78).

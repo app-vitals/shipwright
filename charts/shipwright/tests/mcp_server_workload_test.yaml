@@ -227,27 +227,14 @@ tests:
 
   # ── OAuth client registration ─────────────────────────────────────────────
 
-  - it: wires SHIPWRIGHT_MCP_SERVER_SIGNING_KEY as an optional secretKeyRef
+  - it: honors a custom signing key name when oauth is enabled
     template: templates/mcp-server-deployment.yaml
     set:
       mcpServer.enabled: true
       mcpServer.taskStoreUrl: http://shipwright-task-store:3000
-    asserts:
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: SHIPWRIGHT_MCP_SERVER_SIGNING_KEY
-            valueFrom:
-              secretKeyRef:
-                name: shipwright-secrets
-                key: SHIPWRIGHT_MCP_SERVER_SIGNING_KEY
-                optional: true
-
-  - it: honors a custom signing key name
-    template: templates/mcp-server-deployment.yaml
-    set:
-      mcpServer.enabled: true
-      mcpServer.taskStoreUrl: http://shipwright-task-store:3000
+      mcpServer.oauth.enabled: true
+      mcpServer.publicUrl: https://mcp.example.com
+      mcpServer.auth.signingKeySecret: mcp-signing
       mcpServer.auth.signingKeyKey: CUSTOM_SIGNING_KEY
     asserts:
       - contains:
@@ -256,34 +243,18 @@ tests:
             name: SHIPWRIGHT_MCP_SERVER_SIGNING_KEY
             valueFrom:
               secretKeyRef:
-                name: shipwright-secrets
+                name: mcp-signing
                 key: CUSTOM_SIGNING_KEY
-                optional: true
 
-  - it: omits SHIPWRIGHT_MCP_SERVER_PUBLIC_URL by default
-    template: templates/mcp-server-deployment.yaml
-    set:
-      mcpServer.enabled: true
-      mcpServer.taskStoreUrl: http://shipwright-task-store:3000
-    asserts:
-      - notContains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: SHIPWRIGHT_MCP_SERVER_PUBLIC_URL
-          any: true
-
-  - it: renders mcpServer.publicUrl as SHIPWRIGHT_MCP_SERVER_PUBLIC_URL
+  - it: omits SHIPWRIGHT_MCP_SERVER_PUBLIC_URL when oauth is off, even if publicUrl is set
     template: templates/mcp-server-deployment.yaml
     set:
       mcpServer.enabled: true
       mcpServer.taskStoreUrl: http://shipwright-task-store:3000
       mcpServer.publicUrl: https://mcp.example.com
     asserts:
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: SHIPWRIGHT_MCP_SERVER_PUBLIC_URL
-            value: https://mcp.example.com
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == "SHIPWRIGHT_MCP_SERVER_PUBLIC_URL")]
 
   - it: omits SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS by default
     template: templates/mcp-server-deployment.yaml
@@ -456,3 +427,104 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].securityContext.capabilities.drop
           value: [ALL]
+
+  # ── OAuth + metrics env (readonly-mcp-server 9.1) ────────────────────────
+
+  - it: renders no OAuth or metrics env by default when enabled
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://shipwright-task-store:3000
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_PUBLIC_URL
+            value: ""
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == "SHIPWRIGHT_MCP_SERVER_SIGNING_KEY")]
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == "SHIPWRIGHT_METRICS_URL")]
+
+  - it: renders the OAuth env and makes the service token optional
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://shipwright-task-store:3000
+      mcpServer.oauth.enabled: true
+      mcpServer.publicUrl: https://mcp.example.com
+      mcpServer.auth.signingKeySecret: mcp-signing
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_PUBLIC_URL
+            value: https://mcp.example.com
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_SIGNING_KEY
+            valueFrom:
+              secretKeyRef:
+                name: mcp-signing
+                key: SHIPWRIGHT_MCP_SERVER_SIGNING_KEY
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: shipwright-secrets
+                key: SHIPWRIGHT_MCP_SERVER_TOKEN
+                optional: true
+
+  - it: fails when oauth is enabled without publicUrl
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://shipwright-task-store:3000
+      mcpServer.oauth.enabled: true
+      mcpServer.auth.signingKeySecret: mcp-signing
+    asserts:
+      - failedTemplate:
+          errorMessage: "mcpServer.oauth.enabled=true requires mcpServer.publicUrl (the public https origin of this server, used for OAuth metadata and redirects)."
+
+  - it: fails when oauth is enabled without a signing key secret
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://shipwright-task-store:3000
+      mcpServer.oauth.enabled: true
+      mcpServer.publicUrl: https://mcp.example.com
+    asserts:
+      - failedTemplate:
+          errorMessage: "mcpServer.oauth.enabled=true requires mcpServer.auth.signingKeySecret (name of a Secret holding the OAuth signing key; the chart never generates it)."
+
+  - it: renders metrics env when metricsUrl is set
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://shipwright-task-store:3000
+      mcpServer.metricsUrl: http://shipwright-metrics:3000
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_METRICS_URL
+            value: http://shipwright-metrics:3000
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_METRICS_API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: shipwright-secrets
+                key: SHIPWRIGHT_METRICS_API_KEY
+
+  - it: renders nothing when oauth is enabled but the server is disabled
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.oauth.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 0
