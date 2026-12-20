@@ -12,6 +12,7 @@ import {
 } from "@app-vitals/agent-lib/sentry";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { sentry } from "@sentry/hono/bun";
+import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { verify } from "hono/jwt";
@@ -58,7 +59,7 @@ import {
   compareFigures,
   previousPeriod,
 } from "./lib/compare.ts";
-import { ApiError, makeOnError } from "./lib/errors.ts";
+import { ApiError, ForbiddenError, makeOnError } from "./lib/errors.ts";
 import { createExportSessionGuard } from "./lib/export-guard.ts";
 import { toReviewerRow } from "./lib/reviewer-ratios.ts";
 import {
@@ -426,7 +427,7 @@ const perfectPrRoute = createRoute({
   path: "/metrics/quality/perfect-pr",
   summary: "Quality tab: the perfect pull request",
   description:
-    "Perfect-PR figures for Shipwright-origin PRs in a range and account. Headline is perfect / (perfect + missed); a blank verdict is in neither side. Each of the three parts (commits, ci, review) is pass / (pass + miss) with unknown reported separately. Also returns the blank and closed-without-merge counts, the stricter 30-day outcome as known-perfect out of known, and a trend with one bucket per week (default, Monday-anchored) or per day (`groupBy=day`). `compare=previous` adds the same figures for the equal-length period before, with the change per figure. A merged PR is placed by its merge time, a PR closed without merge by its verdict's evaluation time. trend.releases is always empty for now. Answers 404 while the Quality tab switch is off.",
+    "Perfect-PR figures for Shipwright-origin PRs in a range and account. Headline is perfect / (perfect + missed); a blank verdict is in neither side. Each of the three parts (commits, ci, review) is pass / (pass + miss) with unknown reported separately. Also returns the blank and closed-without-merge counts, the stricter 30-day outcome as known-perfect out of known, and a trend with one bucket per week (default, Monday-anchored) or per day (`groupBy=day`). `groupBy=repo|account` keeps the weekly trend and adds `groups` (headline and parts per repo or account); `includeMissed=true` adds `missedPrs` and `missedTotal` (`limit`, default 50, max 200). `compare=previous` adds the same figures for the equal-length period before, with the change per figure. A merged PR is placed by its merge time, a PR closed without merge by its verdict's evaluation time. trend.releases is always empty for now. Answers 404 while the Quality tab switch is off.",
   request: { query: PerfectPrQuerySchema },
   responses: {
     200: {
@@ -1229,7 +1230,8 @@ function makePerfectPrHandler(
   provider: MetricsProvider,
 ): AppHandler<typeof perfectPrRoute> {
   return async (c) => {
-    const { preset, from, to, groupBy, compare } = c.req.valid("query");
+    const { preset, from, to, groupBy, compare, includeMissed, limit } =
+      c.req.valid("query");
 
     if ((from && !to) || (!from && to)) {
       return c.json({ error: "custom range requires both from and to" }, 400);
@@ -1247,15 +1249,19 @@ function makePerfectPrHandler(
 
     try {
       const grouping = groupBy ?? "week";
+      // The previous period keeps the trend bucket only: groups and the
+      // missed list describe the current period.
+      const trendBucket = grouping === "day" ? "day" : "week";
       const result = await perfectPr(
         scope,
         resolveDateRange(preset, from, to),
         grouping,
+        includeMissed ? { includeMissed: true, limit } : undefined,
       );
       if (!compare) return c.json(withFilters(result, repos), 200);
 
       const cmp = previousComparison(resolveDateRangeForMeta(preset, from, to));
-      const previous = await perfectPr(scope, cmp.range, grouping);
+      const previous = await perfectPr(scope, cmp.range, trendBucket);
       const withMeta = (r: typeof result) => ({
         ...withFilters(r, repos),
         meta: { ...withFilters(r, repos).meta, compare: cmp.meta },
@@ -2197,6 +2203,26 @@ function accountMeta(c: {
 
 const AccountListItemSchema = z.object({ id: z.string(), name: z.string() });
 
+const qualityStatusRoute = createRoute({
+  method: "get",
+  path: "/metrics/quality/status",
+  summary: "Quality tab: switch status",
+  description:
+    "Answers `{ enabled: true }` while the Quality tab switch is on (the route is not mounted otherwise). Authenticated like every /metrics/* route.",
+  responses: {
+    200: {
+      description: "Quality tab is enabled",
+      content: {
+        "application/json": { schema: z.object({ enabled: z.literal(true) }) },
+      },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
 const accountsRoute = createRoute({
   method: "get",
   path: "/metrics/accounts",
@@ -2532,15 +2558,19 @@ export function createMetricsApp(
   // compare/groupBy on a route without a rate/count or trend: 400, after auth.
   app.use("/metrics/*", rejectUnsupportedParams);
 
-  // Metrics combined-auth middleware accepts either an admin bearer token
-  // (scope === "*", scoped tokens already 403'd above) or an OWNER session
-  // cookie. The kind="custom" policy documents that this dual gate is
-  // applied at middleware-time, not in the route handler.
+  // Access rule for every /metrics/* route: the caller must hold a `*`-scope
+  // bearer token (or the dashboard token / dev auth) or an OWNER session
+  // (the owner-role check lives in createCombinedAuthMiddleware when
+  // METRICS_REQUIRE_OWNER_ROLE is on). Scoped tokens are already 403'd there;
+  // this check restates the rule at the route so a route mounted without that
+  // middleware fails closed instead of serving. Account scoping
+  // (`allowedAccounts` / `accountId`) is applied by the /metrics/* middleware
+  // above and asserted by route-auth-sweep.smoke.test.ts.
   const metricsPolicy = {
     kind: "custom" as const,
-    check: () => {},
+    check: assertMetricsCaller,
     justification:
-      "Mixed auth: admin bearer token OR OWNER session cookie (enforced by createCombinedAuthMiddleware on /metrics/*)",
+      "Mixed auth: `*`-scope bearer token OR session (owner role when METRICS_REQUIRE_OWNER_ROLE is on); account scope applied by middleware on /metrics/*",
   };
 
   // ─── /metrics/accounts, /metrics/me ───────────────────────────────
@@ -2687,7 +2717,9 @@ export function createMetricsApp(
       metricsPolicy,
       makeStagesHandler(provider),
     );
-    app.get("/metrics/quality/status", (c) => c.json({ enabled: true }, 200));
+    registerWithAuthz(app, qualityStatusRoute, metricsPolicy, async (c) =>
+      c.json({ enabled: true as const }, 200),
+    );
     registerWithAuthz(
       app,
       reviewersRoute,
@@ -2922,6 +2954,12 @@ export function createMetricsApp(
  * admin_session cookie (browser dashboard). Returns 401 JSON on failure
  * so API clients get a machine-readable error rather than a redirect.
  */
+function assertMetricsCaller(c: Context<AuthEnv>): void {
+  const caller = c.get("caller");
+  if (!caller) throw new ForbiddenError("No authenticated caller");
+  if (caller.scope !== "*") throw new ForbiddenError("Forbidden");
+}
+
 function createCombinedAuthMiddleware(
   apiKeys: Map<string, Caller>,
   sessionSecret: string,

@@ -215,3 +215,100 @@ export function aggregatePerfectPrs(
     trend: { groupBy, weeks: [...weeks.values()], releases: [] },
   };
 }
+
+// ─── Per-repo / per-account groups and the missed-PR list ────────────────────
+
+/** A PR row with the extra columns the groups and the missed list read. */
+export type PerfectPrDetailRecord = QualityPrRecord & {
+  title?: string | null;
+  verdictMissedParts?: string[] | null;
+  accountId?: string | null;
+};
+
+/** Extra columns the detail read adds to the quality field list. */
+export const PERFECT_PR_DETAIL_FIELDS = {
+  account: ["accountId"],
+  missed: ["title", "verdictMissedParts"],
+} as const;
+
+/** Missed PRs listed when `limit` is not given. */
+export const DEFAULT_MISSED_LIMIT = 50;
+
+export interface PerfectPrGroup {
+  /** The repo (`org/name`) or the account id. */
+  key: string;
+  headline: PerfectPrResult["headline"];
+  parts: PerfectPrResult["parts"];
+}
+
+export interface MissedPr {
+  repo: string;
+  prNumber: number;
+  title: string | null;
+  missedParts: string[];
+  mergedAt: string | null;
+}
+
+type AggregateOpts = Parameters<typeof aggregatePerfectPrs>[1];
+
+/**
+ * One figure set per repo or per account, over the same rows the headline is
+ * computed from. A group appears when it has at least one PR placed in the
+ * range; sorted by key.
+ */
+export function groupPerfectPrs(
+  prs: readonly PerfectPrDetailRecord[],
+  by: "repo" | "account",
+  opts: AggregateOpts,
+): PerfectPrGroup[] {
+  const buckets = new Map<string, PerfectPrDetailRecord[]>();
+  for (const pr of prs) {
+    const key = by === "repo" ? pr.repo : pr.accountId;
+    const k = typeof key === "string" && key ? key : "unknown";
+    const list = buckets.get(k);
+    if (list) list.push(pr);
+    else buckets.set(k, [pr]);
+  }
+  const groups: PerfectPrGroup[] = [];
+  for (const key of [...buckets.keys()].sort()) {
+    const r = aggregatePerfectPrs(buckets.get(key) ?? [], opts);
+    if (r.headline.final + r.blank + r.closedWithoutMerge === 0) continue;
+    groups.push({ key, headline: r.headline, parts: r.parts });
+  }
+  return groups;
+}
+
+/**
+ * Shipwright-origin PRs with a missed verdict placed in the range, newest
+ * first. `total` is the full count before `limit`.
+ */
+export function missedPerfectPrs(
+  prs: readonly PerfectPrDetailRecord[],
+  opts: { from: string; to: string },
+  limit: number,
+): { missedPrs: MissedPr[]; missedTotal: number } {
+  const from = Date.parse(opts.from);
+  const to = Date.parse(opts.to);
+  const missed: { pr: PerfectPrDetailRecord; at: number }[] = [];
+  for (const pr of prs) {
+    if (pr.origin !== "shipwright" || pr.verdictOutcome !== "missed") continue;
+    const anchor = qualityPrAnchor(pr);
+    if (!anchor) continue;
+    const at = Date.parse(anchor);
+    if (Number.isNaN(at) || at < from || at > to) continue;
+    missed.push({ pr, at });
+  }
+  missed.sort((a, b) => b.at - a.at || b.pr.prNumber - a.pr.prNumber);
+  return {
+    missedTotal: missed.length,
+    missedPrs: missed.slice(0, limit).map(({ pr }) => ({
+      repo: pr.repo,
+      prNumber: pr.prNumber,
+      title: pr.title ?? null,
+      missedParts: Array.isArray(pr.verdictMissedParts)
+        ? [...pr.verdictMissedParts]
+        : [],
+      mergedAt: pr.mergedAt ?? null,
+    })),
+  };
+}

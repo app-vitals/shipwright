@@ -83,3 +83,105 @@ Task ids carry the `service-layer-consolidation-` prefix.
 - `blockedReasonCode` and the extra filters are additive; existing callers unchanged. `state=ready|blocked` stays unpaged by default: only an explicit `limit`/`cursor` opts in (no behavior change for current callers).
 - Session slug `service-layer-consolidation`: derived from the request.
 - Not carried: no spec file; the originating discussion is the spec.
+
+## Pass 2 — 2026-12-20 — no spec (verbal description)
+
+### Context
+
+Pass 1 covered `task-store/` and the MCP slimming. A follow-up audit of the `metrics/` service and the `admin/` coding extension (`admin/src/coding/`) found the same shape of problem. Findings below were checked against the current tree for the anchors cited; everything else is stated in the task acceptance criteria as something the task must verify.
+
+- **metrics:** `metrics/src/api.ts` rebinds about 14 optional provider methods through a `scoped()` wrapper to inject account and repo scope. A new provider method that is not added there silently skips scoping (fail-open). `/metrics/*` routes share a `metricsPolicy` whose `check` is a no-op; enforcement lives in the combined auth middleware plus the wrapper. The MCP `perfect_pr` tool fans out per repo and account and pages task-store `/prs` because the metrics perfect-PR route has no `groupBy` or missed-PR list.
+- **admin:** `admin/src/coding/agents-api-coding.ts` holds the adherence access rule in a closure (`resolveAdherenceAccount`) used by six handlers, with a seventh handler re-implementing it inline (and differently). Routes are authenticated one `app.use("/agents/...")` at a time, so a new route without one is not protected at this layer (whether the parent platform app default-denies is unverified).
+
+### Design
+
+**Business logic.**
+- metrics: replace the `scoped()` wrapper with an explicit, required `Scope {account, repos}` argument on every provider method, so a missing scope is a compile error. Give `/metrics/*` a real authorization policy instead of the no-op, and route bare `app.get` registrations through `registerWithAuthz`.
+- admin: define a `CodingPrincipal` (isAdmin, scope, callerEmail, accountId) and a route-coverage test that fails when an `/agents/...` route lacks authentication. Extract one shared `AdherenceAccessPolicy` module used by all adherence handlers, reconciling the inline copy, with the existing carve-out pinned by tests.
+- perfect-PR: add `groupBy=repo|account` and a missed-PR list to the metrics route (additive), then delete the MCP fan-out and paging.
+
+**Views/UX.** None. **DB.** None.
+
+**APIs.** One additive route capability (perfect-PR grouping and missed-PR list). All other changes are behavior-preserving; no behavior is tightened, so who can read what does not change.
+
+**Tests.** Unit for the policy modules; smoke (in-process `app.request()`) for route coverage and the authorization sweep; existing smoke tests must pass unchanged.
+
+### Sequencing
+
+Metrics and admin streams are independent. 8.4 follows 8.3. 10.1 follows the layering doc (7.1) and the Pass 2 refactors.
+
+### Breaking Change Safety
+
+All additive or behavior-preserving. Safe to deploy standalone: yes for every task.
+
+### Tasks
+
+| ID | Title | Layer | Hours | Cx | Model | Deps |
+|---|---|---|---|---|---|---|
+| 8.1 | refactor: required Scope argument on every metrics provider method | API | 6 | 4 | sonnet | — |
+| 8.2 | refactor: real authorization policy and account-scope sweep for `/metrics/*` | API | 5 | 3 | sonnet | 8.1 |
+| 8.3 | feat: add groupBy and missed-PR list to the perfect-PR route | API | 6 | 4 | sonnet | — |
+| 8.4 | refactor: drop the MCP perfect_pr fan-out and paging | Shared | 4 | 3 | sonnet | 8.3 |
+| 9.1 | feat: add CodingPrincipal and admin route-coverage test | API | 5 | 3 | sonnet | — |
+| 9.2 | refactor: extract shared AdherenceAccessPolicy | API | 4 | 3 | sonnet | 9.1 |
+| 10.1 | docs: extend the layering rule to metrics and admin | CLI | 2 | 1 | haiku | 7.1, 8.2, 9.2 |
+
+### Decision Log
+
+- Scope of Pass 2: Dan chose the five highest-value items (explicit Scope, metrics authz policy, CodingPrincipal plus coverage test, shared adherence policy, perfect-PR grouping) and deferred the merged-PRs aggregation move, shared range parsing, the declarative filter table, the `dev-task-adherence.ts` split and admin UI scope unification.
+- 8.2 and 9.2 preserve who has access today; tightening is not part of this pass.
+- Task ids continue at milestone 8 (Pass 1 ended at 7).
+
+## Pass 3 — 2026-12-20 — no spec (verbal description)
+
+### Context
+
+After Pass 1 shipped, a verification audit of `task-store/` plus an audit of the remaining areas (admin renderers, agent reconcilers, plugin scripts, MCP tools, metrics client) found what is left. Findings come from read-only audits; the one checked directly is that `loadScopedPr` in `task-store/src/routes/prs.ts` still holds the PR repo and account access rule, and only four `PullRequestService` methods take a `Principal`. Each task's acceptance criteria require the implementer to confirm its own anchor before changing code.
+
+Gaps this pass closes:
+- `PullRequestService` is half-migrated: most reads and writes still take scope values, and the access rule sits in the route.
+- `TaskService` lifecycle methods (`unblock`, `recordGate`, `recordClosingMessage`, `recordSkip`, `resetSkip`, `getEvents`) carry no `Principal` and rely on the route calling `get` first.
+- `TokenService` and `SystemCronService` have their admin checks in the route.
+- `session-plan-service.ts` passes `SYSTEM_PRINCIPAL` to `taskService.bulk` on a request path.
+- `stale-claim-reaper.ts` and `session-retention-reaper.ts` use Prisma and raw SQL directly and duplicate lifecycle rules.
+- Admin: adherence takes an optional trailing `accountId` (omitting it means unfiltered); task-state classification is reimplemented in a renderer and has drifted from `task-store/src/session-rollup.ts`; adherence facts truncate silently at 25 pages.
+- MCP `sessions` re-derives counts and joins PRs one call at a time though `/prs?session=` now exists.
+- The agent coding code builds its own task-store client in five or more files.
+
+### Design
+
+**Business logic.** Same rule as Pass 1: services own access rules and take a required `Principal` (task-store) or a required scope value (admin); routes, renderers and MCP tools parse, call and shape. Internal callers pass an explicit principal. **APIs.** Additive only: one new read endpoint for adherence facts. **DB.** None. **Views/UX.** None intended; the state-classifier task must list any case where the admin output would change.
+
+**Tests.** Integration on services for each moved rule; existing smoke tests pass unchanged; unit tests pin the admin classifier against the task-store rollup.
+
+### Sequencing
+
+Task-service work (12.1) waits for 2.3 because it edits the same file. 13.1 waits for 2.2 (`bulk` signature). The reapers (13.2) wait for the service methods they will call (11.2, 12.1). 14.1 waits for 9.2 (same adherence area). 15.2 waits for 15.1 and 14.1. Docs (16.2) wait for 10.1 and the refactors.
+
+### Breaking Change Safety
+
+All behavior-preserving or additive. Safe to deploy standalone: yes for every task. 14.2 may change admin output where the two classifiers disagree; the task must enumerate those cases.
+
+### Tasks
+
+| ID | Title | Layer | Hours | Cx | Model | Deps |
+|---|---|---|---|---|---|---|
+| 11.1 | refactor: PR reads and core writes take Principal; move loadScopedPr into the service | API | 6 | 4 | sonnet | — |
+| 11.2 | refactor: remaining PR lifecycle methods take Principal | API | 6 | 4 | sonnet | 11.1 |
+| 12.1 | refactor: task lifecycle methods take Principal | API | 5 | 4 | sonnet | 2.3 |
+| 12.2 | refactor: token and system-cron services take Principal | API | 5 | 3 | sonnet | — |
+| 13.1 | refactor: plan service passes the caller's Principal to bulk | API | 3 | 3 | sonnet | 2.2 |
+| 13.2 | refactor: reapers go through the service layer | Background | 6 | 4 | sonnet | 11.2, 12.1 |
+| 14.1 | refactor: required AccountScope in adherence fetchers | API | 6 | 4 | sonnet | 9.2 |
+| 14.2 | refactor: one shared task-state classifier for admin and task-store | API | 5 | 3 | sonnet | — |
+| 15.1 | feat: add an adherence-facts read endpoint to task-store | API | 6 | 4 | sonnet | — |
+| 15.2 | refactor: admin adherence uses the facts endpoint | API | 5 | 4 | sonnet | 15.1, 14.1 |
+| 15.3 | refactor: MCP sessions tool uses /prs?session= and server counts | Shared | 4 | 3 | sonnet | 3.3 |
+| 16.1 | refactor: one task-store client factory for agent coding code | Shared | 5 | 3 | sonnet | — |
+| 16.2 | docs: extend the layering doc for Pass 3 | CLI | 2 | 1 | haiku | 10.1, 11.2, 12.1, 12.2, 13.1, 13.2, 14.1 |
+
+### Decision Log
+
+- Scope: Dan approved items 1-7 of the gap list; the metrics bulk-fetch and server-side aggregation, plugin and jq cleanups, the `pr_get` composition endpoint and `admin-ui-system-crons` validation are deferred to a possible Pass 4.
+- 14.2 is the only task that can change visible behavior; it must list differing cases rather than silently pick one.
+- Task ids continue at milestone 11 (Pass 2 ended at 10).

@@ -36,7 +36,6 @@ import {
   type AdminAuthEnv,
   type CallerScopeResolver,
   createAdminAuthMiddleware,
-  ForbiddenError,
   memberOnlyCallerScopeResolver,
   NotFoundError,
 } from "@app-vitals/agent-admin/auth";
@@ -60,10 +59,16 @@ import type { ErrorCapturingClient } from "@app-vitals/agent-lib/sentry";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Context, MiddlewareHandler } from "hono";
 import {
+  assertDevTaskAdherenceAccess,
+  type OwnAccountResolver,
+  resolveAdherenceAccount as resolveAdherenceAccountFor,
+} from "./adherence-access-policy.ts";
+import {
   type AgentPhaseMethodologyService,
   normalizeSubagentList,
 } from "./agent-phase-methodology.ts";
 import type { AgentWorkQueueService } from "./agent-work-queue.ts";
+import { codingPrincipalFromContext } from "./coding-principal.ts";
 import {
   ADHERENCE_COMMANDS,
   type AdherenceCommand,
@@ -1094,18 +1099,10 @@ export function createCodingAdminApiApp(
   app.openapi(devTaskAdherenceRoute, async (c) => {
     const { from, to, command, itemId, itemRuns, accountId } =
       c.req.valid("query");
-    // The all-runs read (the metrics CSV export) also takes a platform key,
-    // as adherence-summary does; every other read stays admin-only.
-    const scopeKind = (c.get("scope") as { kind?: string } | undefined)?.kind;
-    const platformRead =
-      itemRuns === "all" &&
-      !itemId &&
-      (scopeKind === "platform-read" || scopeKind === "platform-ops");
-    if (c.get("isAdmin") !== true && !platformRead) {
-      throw new ForbiddenError(
-        "Only admin bearers and session users can access cross-agent stats",
-      );
-    }
+    assertDevTaskAdherenceAccess(codingPrincipalFromContext(c), {
+      itemRuns,
+      itemId,
+    });
     if (!devTaskAdherenceService) {
       return c.json({ error: "Adherence reporting not configured" }, 404);
     }
@@ -1123,26 +1120,21 @@ export function createCodingAdminApiApp(
     return c.json(report, 200);
   });
 
-  // Admins and platform keys (the metrics service key) may name any account;
-  // everyone else is held to their own, resolved from their session email.
-  const resolveAdherenceAccount = async (
+  // Account rule shared by every account-scoped adherence read: see
+  // adherence-access-policy.ts.
+  const ownAccountOf: OwnAccountResolver = async (email) => {
+    const scope = await callerScopeResolver(email, false);
+    return scope?.kind === "scoped" ? scope.accountId : null;
+  };
+  const resolveAdherenceAccount = (
     c: Context<AdminAuthEnv>,
     requested: string | undefined,
-  ): Promise<string | undefined> => {
-    const scopeKind = (c.get("scope") as { kind?: string } | undefined)?.kind;
-    const platform =
-      c.get("isAdmin") === true ||
-      scopeKind === "platform-read" ||
-      scopeKind === "platform-ops";
-    if (platform) return requested;
-    const email = c.get("callerEmail");
-    const scope = email ? await callerScopeResolver(email, false) : null;
-    const own = scope?.kind === "scoped" ? scope.accountId : null;
-    if (!own || (requested && requested !== own)) {
-      throw new ForbiddenError("Account not accessible");
-    }
-    return own;
-  };
+  ): Promise<string | undefined> =>
+    resolveAdherenceAccountFor(
+      codingPrincipalFromContext(c),
+      requested,
+      ownAccountOf,
+    );
 
   // GET /agents/all/cron-runs/adherence-summary — counts per command, no runs.
   app.openapi(adherenceSummaryRoute, async (c) => {

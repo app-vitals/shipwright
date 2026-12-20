@@ -9,12 +9,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { parseFields } from "./lib/fields-projection.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
-import { PR_FIELDS_SPEC } from "./routes/prs.ts";
 import { PullRequestService } from "./pull-request-service.ts";
+import { PR_FIELDS_SPEC } from "./routes/prs.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -89,7 +90,7 @@ describeOrSkip("PR outcome fields (integration)", () => {
 
   it("strictPerfect is null before 30 days and true after", async () => {
     const pr = await seedPr(1);
-    const before = await svc(BEFORE_30D).get(pr.id, {
+    const before = await svc(BEFORE_30D).get(SYSTEM_PRINCIPAL, pr.id, {
       withOutcomeFields: true,
     });
     expect(before).toMatchObject({
@@ -97,7 +98,9 @@ describeOrSkip("PR outcome fields (integration)", () => {
       held: null,
       strictPerfect: null,
     });
-    const after = await svc(AFTER_30D).get(pr.id, { withOutcomeFields: true });
+    const after = await svc(AFTER_30D).get(SYSTEM_PRINCIPAL, pr.id, {
+      withOutcomeFields: true,
+    });
     expect(after).toMatchObject({
       mainGreen: "pass",
       held: true,
@@ -115,7 +118,9 @@ describeOrSkip("PR outcome fields (integration)", () => {
         causedByPr: `${REPO}#2`,
       },
     });
-    const read = await svc(AFTER_30D).get(pr.id, { withOutcomeFields: true });
+    const read = await svc(AFTER_30D).get(SYSTEM_PRINCIPAL, pr.id, {
+      withOutcomeFields: true,
+    });
     expect(read).toMatchObject({ held: false, strictPerfect: false });
   });
 
@@ -134,13 +139,15 @@ describeOrSkip("PR outcome fields (integration)", () => {
         attemptCount: 2,
       },
     });
-    const read = await svc(AFTER_30D).get(pr.id, { withOutcomeFields: true });
+    const read = await svc(AFTER_30D).get(SYSTEM_PRINCIPAL, pr.id, {
+      withOutcomeFields: true,
+    });
     expect(read).toMatchObject({ held: true, strictPerfect: false });
   });
 
   it("a non-Shipwright PR reads all four fields as null", async () => {
     const pr = await seedPr(4, { origin: "human", verdictOutcome: null });
-    const read = await svc(AFTER_30D).get(pr.id, {
+    const read = await svc(AFTER_30D).get(SYSTEM_PRINCIPAL, pr.id, {
       withOutcomeFields: true,
       withCoverage: true,
     });
@@ -171,7 +178,7 @@ describeOrSkip("PR outcome fields (integration)", () => {
     await snapshot("merge5", 85.5, MERGED_AT);
     // a later default-branch snapshot must not be picked either
     await snapshot("later", 99, "2026-01-02T00:00:00.000Z");
-    const read = await svc(AFTER_30D).get(pr.id, {
+    const read = await svc(AFTER_30D).get(SYSTEM_PRINCIPAL, pr.id, {
       withOutcomeFields: true,
       withCoverage: true,
     });
@@ -190,13 +197,13 @@ describeOrSkip("PR outcome fields (integration)", () => {
         mergeCommit: "merge6",
       },
     });
-    const none = await svc(AFTER_30D).get(pr.id, {
+    const none = await svc(AFTER_30D).get(SYSTEM_PRINCIPAL, pr.id, {
       withOutcomeFields: true,
       withCoverage: true,
     });
     expect(none?.coverageLinesDelta).toBeNull();
     await snapshot("merge6", 85, MERGED_AT);
-    const noPrior = await svc(AFTER_30D).get(pr.id, {
+    const noPrior = await svc(AFTER_30D).get(SYSTEM_PRINCIPAL, pr.id, {
       withOutcomeFields: true,
       withCoverage: true,
     });
@@ -226,7 +233,7 @@ describeOrSkip("PR outcome fields (integration)", () => {
     });
     await snapshot("p", 50, "2025-12-01T00:00:00.000Z");
     await snapshot("merge7", 60, MERGED_AT);
-    const { prs } = await svc(AFTER_30D).list({
+    const { prs } = await svc(AFTER_30D).list(SYSTEM_PRINCIPAL, {
       repo: REPO,
       withOutcomeFields: true,
     });
@@ -241,7 +248,7 @@ describeOrSkip("PR outcome fields (integration)", () => {
   });
   describe("strictPerfect under ?fields projection", () => {
     const project = (names: string, now: Date = AFTER_30D) =>
-      svc(now).list({
+      svc(now).list(SYSTEM_PRINCIPAL, {
         repo: REPO,
         fields: parseFields(names, PR_FIELDS_SPEC),
       });

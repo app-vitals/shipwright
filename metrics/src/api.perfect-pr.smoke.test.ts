@@ -7,6 +7,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { createMetricsApp } from "./api.ts";
+import { createFixtureTaskStoreProvider } from "./fixtures/task-store-fixtures.ts";
 import { aggregatePerfectPrs } from "./lib/perfect-pr.ts";
 import { makeAccountsClientMock } from "./lib/test-helpers.ts";
 import type {
@@ -91,5 +92,64 @@ describe("GET /metrics/quality/perfect-pr", () => {
       false,
     ).request("/metrics/quality/perfect-pr");
     expect(res.status).toBe(404);
+  });
+
+  test("without the new params the response has no groups or missed keys, byte-identical", async () => {
+    const app = makeApp({ ...base, perfectPr: async () => RESULT });
+    const text = await (
+      await app.request("/metrics/quality/perfect-pr?preset=7d")
+    ).text();
+    expect(text).toBe(JSON.stringify(RESULT));
+    const week = await (
+      await app.request("/metrics/quality/perfect-pr?preset=7d&groupBy=week")
+    ).text();
+    expect(week).toBe(text);
+  });
+
+  test("groupBy=repo|account and includeMissed/limit reach the provider; compare keeps the trend bucket", async () => {
+    const calls: unknown[][] = [];
+    const app = makeApp({
+      ...base,
+      perfectPr: async (_scope, _r, groupBy, opts) => {
+        calls.push([groupBy, opts]);
+        return RESULT;
+      },
+    });
+    await app.request("/metrics/quality/perfect-pr?groupBy=repo");
+    await app.request(
+      "/metrics/quality/perfect-pr?groupBy=account&includeMissed=true&limit=5&compare=previous",
+    );
+    expect(calls).toEqual([
+      ["repo", undefined],
+      ["account", { includeMissed: true, limit: 5 }],
+      ["week", undefined],
+    ]);
+  });
+
+  test("rejects a bad groupBy or an out-of-range limit", async () => {
+    const app = makeApp({ ...base, perfectPr: async () => RESULT });
+    for (const q of [
+      "groupBy=hour",
+      "limit=0",
+      "limit=201",
+      "includeMissed=1",
+    ]) {
+      const res = await app.request(`/metrics/quality/perfect-pr?${q}`);
+      expect(res.status).toBe(400);
+    }
+  });
+
+  test("fixture provider serves groupBy=repo and includeMissed in the response schema", async () => {
+    const app = makeApp(createFixtureTaskStoreProvider());
+    const res = await app.request(
+      "/metrics/quality/perfect-pr?preset=30d&groupBy=repo&includeMissed=true",
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(PerfectPrResultSchema.safeParse(body).success).toBe(true);
+    expect(Array.isArray(body.groups)).toBe(true);
+    expect(Array.isArray(body.missedPrs)).toBe(true);
+    expect(typeof body.missedTotal).toBe("number");
+    expect(body.trend.groupBy).toBe("week");
   });
 });

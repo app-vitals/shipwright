@@ -8,6 +8,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
@@ -944,7 +945,9 @@ describeOrSkip(
       );
       expect(created.readyForMergeAt).toBeNull();
 
-      const updated = await svc.update(created.id, { reviewState: "approved" });
+      const updated = await svc.update(SYSTEM_PRINCIPAL, created.id, {
+        reviewState: "approved",
+      });
       expect(updated.reviewState).toBe("approved");
       expect(updated.readyForMergeAt).toBe(now.toISOString());
     });
@@ -974,7 +977,7 @@ describeOrSkip(
       const later = new Date("2026-07-01T13:00:00.000Z");
       const laterClock = FixedClock(later);
       const svcLater = new PullRequestService(prisma, laterClock);
-      const updated = await svcLater.update(created.id, {
+      const updated = await svcLater.update(SYSTEM_PRINCIPAL, created.id, {
         reviewState: "approved",
       });
       expect(updated.readyForMergeAt).toBe(now.toISOString());
@@ -1003,7 +1006,7 @@ describeOrSkip(
       expect(created.readyForMergeAt).toBeNull();
 
       const explicit = "2026-06-30T00:00:00.000Z";
-      const updated = await svc.update(created.id, {
+      const updated = await svc.update(SYSTEM_PRINCIPAL, created.id, {
         reviewState: "approved",
         readyForMergeAt: explicit,
       });
@@ -1308,7 +1311,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       ],
     });
 
-    const result = await service.list();
+    const result = await service.list(SYSTEM_PRINCIPAL);
     expect(result.total).toBe(2);
     expect(result.limit).toBe(50);
     expect(result.prs).toHaveLength(2);
@@ -1336,23 +1339,27 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       },
     });
 
-    const byRepo = await service.list({ repo: "app-vitals/shipwright" });
+    const byRepo = await service.list(SYSTEM_PRINCIPAL, {
+      repo: "app-vitals/shipwright",
+    });
     expect(byRepo.total).toBe(1);
     expect(byRepo.prs[0].prNumber).toBe(1010);
 
-    const byPrNumber = await service.list({ prNumber: 1011 });
+    const byPrNumber = await service.list(SYSTEM_PRINCIPAL, { prNumber: 1011 });
     expect(byPrNumber.total).toBe(1);
     expect(byPrNumber.prs[0].repo).toBe("app-vitals/other-repo");
 
-    const byState = await service.list({ state: "closed" });
+    const byState = await service.list(SYSTEM_PRINCIPAL, { state: "closed" });
     expect(byState.total).toBe(1);
     expect(byState.prs[0].prNumber).toBe(1011);
 
-    const byReviewState = await service.list({ reviewState: "approved" });
+    const byReviewState = await service.list(SYSTEM_PRINCIPAL, {
+      reviewState: "approved",
+    });
     expect(byReviewState.total).toBe(1);
     expect(byReviewState.prs[0].prNumber).toBe(1011);
 
-    const byStaged = await service.list({ staged: true });
+    const byStaged = await service.list(SYSTEM_PRINCIPAL, { staged: true });
     expect(byStaged.total).toBe(1);
     expect(byStaged.prs[0].prNumber).toBe(1010);
   });
@@ -1379,7 +1386,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       ],
     });
 
-    const byRepoList = await service.list({
+    const byRepoList = await service.list(SYSTEM_PRINCIPAL, {
       repo: ["app-vitals/shipwright", "acme/widgets"],
     });
     expect(byRepoList.total).toBe(2);
@@ -1387,11 +1394,11 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       2001, 2003,
     ]);
 
-    const byOrg = await service.list({ org: "app-vitals" });
+    const byOrg = await service.list(SYSTEM_PRINCIPAL, { org: "app-vitals" });
     expect(byOrg.total).toBe(2);
     expect(byOrg.prs.map((pr) => pr.prNumber).sort()).toEqual([2001, 2002]);
 
-    const combined = await service.list({
+    const combined = await service.list(SYSTEM_PRINCIPAL, {
       repo: ["app-vitals/shipwright", "acme/widgets"],
       org: "app-vitals",
     });
@@ -1420,13 +1427,13 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       ],
     });
 
-    const page1 = await service.list({ limit: 2 });
+    const page1 = await service.list(SYSTEM_PRINCIPAL, { limit: 2 });
     expect(page1.prs).toHaveLength(2);
     expect(page1.total).toBe(3);
     expect(page1.limit).toBe(2);
     expect(page1.nextCursor).not.toBeNull();
 
-    const page2 = await service.list({
+    const page2 = await service.list(SYSTEM_PRINCIPAL, {
       limit: 2,
       cursor: page1.nextCursor ?? undefined,
     });
@@ -1443,13 +1450,16 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       },
     });
 
-    const found = await service.get(created.id);
+    const found = await service.get(SYSTEM_PRINCIPAL, created.id);
     expect(found).not.toBeNull();
     expect(found?.id).toBe(created.id);
   });
 
   it("get() returns null when the PR does not exist", async () => {
-    const found = await service.get("00000000-0000-0000-0000-000000000000");
+    const found = await service.get(
+      SYSTEM_PRINCIPAL,
+      "00000000-0000-0000-0000-000000000000",
+    );
     expect(found).toBeNull();
   });
 
@@ -1473,7 +1483,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       },
     });
 
-    const readyResult = await service.list({ ready: true });
+    const readyResult = await service.list(SYSTEM_PRINCIPAL, { ready: true });
     expect(readyResult.total).toBe(1);
     expect(readyResult.prs).toHaveLength(1);
     expect(readyResult.prs[0].id).toBe(unclaimed.id);
@@ -1509,21 +1519,21 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       },
     });
 
-    const ascDefault = await service.list();
+    const ascDefault = await service.list(SYSTEM_PRINCIPAL);
     expect(ascDefault.prs.map((p) => p.id)).toEqual([
       first.id,
       second.id,
       third.id,
     ]);
 
-    const ascExplicit = await service.list({ sort: "asc" });
+    const ascExplicit = await service.list(SYSTEM_PRINCIPAL, { sort: "asc" });
     expect(ascExplicit.prs.map((p) => p.id)).toEqual([
       first.id,
       second.id,
       third.id,
     ]);
 
-    const desc = await service.list({ sort: "desc" });
+    const desc = await service.list(SYSTEM_PRINCIPAL, { sort: "desc" });
     expect(desc.prs.map((p) => p.id)).toEqual([third.id, second.id, first.id]);
   });
 
@@ -1547,7 +1557,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       },
     });
 
-    const result = await service.list();
+    const result = await service.list(SYSTEM_PRINCIPAL);
     expect(result.total).toBe(2);
     expect(result.prs).toHaveLength(2);
   });
@@ -1572,7 +1582,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       },
     });
 
-    const result = await service.list({
+    const result = await service.list(SYSTEM_PRINCIPAL, {
       updatedSince: "2026-03-01T00:00:00.000Z",
     });
 
@@ -1598,7 +1608,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       },
     });
 
-    const result = await service.list({});
+    const result = await service.list(SYSTEM_PRINCIPAL, {});
 
     expect(result.total).toBe(2);
   });
@@ -1629,7 +1639,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       },
     });
 
-    const result = await service.list({
+    const result = await service.list(SYSTEM_PRINCIPAL, {
       updatedSince: "2026-03-01T00:00:00.000Z",
       repo: "app-vitals/shipwright",
     });
@@ -1649,14 +1659,16 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       },
     });
 
-    const result = await service.list({ updatedSince: cutoff });
+    const result = await service.list(SYSTEM_PRINCIPAL, {
+      updatedSince: cutoff,
+    });
 
     expect(result.prs.map((p) => p.id)).toContain(boundaryPr.id);
   });
 
   it("list({ updatedSince: 'not-a-date' }) throws instead of silently matching or 500ing", async () => {
     await expect(
-      service.list({ updatedSince: "not-a-date" }),
+      service.list(SYSTEM_PRINCIPAL, { updatedSince: "not-a-date" }),
     ).rejects.toThrow();
   });
 });
@@ -1833,7 +1845,7 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({ blocked: true });
+      const result = await service.list(SYSTEM_PRINCIPAL, { blocked: true });
 
       expect(result.prs.map((p) => p.id)).toEqual([ownBlocked.id]);
       expect(result.total).toBe(1);
@@ -1859,7 +1871,7 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({ blocked: true });
+      const result = await service.list(SYSTEM_PRINCIPAL, { blocked: true });
 
       expect(result.prs.map((p) => p.id)).toEqual([pr.id]);
       expect(result.total).toBe(1);
@@ -1893,7 +1905,7 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({ blocked: true });
+      const result = await service.list(SYSTEM_PRINCIPAL, { blocked: true });
 
       expect(result.prs.map((p) => p.id)).toEqual([pr.id]);
     });
@@ -1917,7 +1929,7 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({ blocked: true });
+      const result = await service.list(SYSTEM_PRINCIPAL, { blocked: true });
 
       expect(result.prs).toHaveLength(0);
       expect(result.total).toBe(0);
@@ -1944,7 +1956,7 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({ blocked: true });
+      const result = await service.list(SYSTEM_PRINCIPAL, { blocked: true });
 
       expect(result.prs).toHaveLength(0);
       expect(result.total).toBe(0);
@@ -1970,7 +1982,7 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({ blocked: true });
+      const result = await service.list(SYSTEM_PRINCIPAL, { blocked: true });
 
       expect(result.prs).toHaveLength(0);
       expect(result.total).toBe(0);
@@ -1994,7 +2006,7 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({ blocked: true });
+      const result = await service.list(SYSTEM_PRINCIPAL, { blocked: true });
 
       expect(result.prs.map((p) => p.id)).toEqual([ownBlockedNoTask.id]);
     });
@@ -2044,7 +2056,10 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({ blocked: true, state: "open" });
+      const result = await service.list(SYSTEM_PRINCIPAL, {
+        blocked: true,
+        state: "open",
+      });
 
       expect(result.prs.map((p) => p.id)).toEqual([blockedOpen.id]);
       expect(result.total).toBe(1);
@@ -2075,7 +2090,7 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({});
+      const result = await service.list(SYSTEM_PRINCIPAL, {});
 
       expect(result.total).toBe(2);
     });
@@ -2180,7 +2195,7 @@ describeOrSkip(
         },
       });
 
-      const patched = await svc.patch(created.id);
+      const patched = await svc.patch(SYSTEM_PRINCIPAL, created.id);
       expect(patched.patchCycles).toBe(2);
       expect(patched.patchedAt).toBe(now.toISOString());
       expect(patched.reviewState).toBe("pending");
@@ -2189,7 +2204,10 @@ describeOrSkip(
     it("patch() throws NotFoundError when the PR does not exist", async () => {
       let caught: unknown;
       try {
-        await service.patch("00000000-0000-0000-0000-000000000000");
+        await service.patch(
+          SYSTEM_PRINCIPAL,
+          "00000000-0000-0000-0000-000000000000",
+        );
       } catch (err) {
         caught = err;
       }
@@ -2214,18 +2232,33 @@ describeOrSkip(
       });
 
       const svc1 = new PullRequestService(prisma, FixedClock(t1));
-      const first = await svc1.patch(created.id, sha, signature);
+      const first = await svc1.patch(
+        SYSTEM_PRINCIPAL,
+        created.id,
+        sha,
+        signature,
+      );
       expect(first.consecutiveCiFailureCount).toBe(1);
       expect(first.lastCiFailureSignature).toBe(signature);
       expect(first.blocked).toBe(false);
 
       const svc2 = new PullRequestService(prisma, FixedClock(t2));
-      const second = await svc2.patch(created.id, sha, signature);
+      const second = await svc2.patch(
+        SYSTEM_PRINCIPAL,
+        created.id,
+        sha,
+        signature,
+      );
       expect(second.consecutiveCiFailureCount).toBe(2);
       expect(second.blocked).toBe(false);
 
       const svc3 = new PullRequestService(prisma, FixedClock(t3));
-      const third = await svc3.patch(created.id, sha, signature);
+      const third = await svc3.patch(
+        SYSTEM_PRINCIPAL,
+        created.id,
+        sha,
+        signature,
+      );
       expect(third.consecutiveCiFailureCount).toBe(3);
       expect(third.blocked).toBe(true);
       expect(third.blockedReason).toBeTruthy();
@@ -2253,9 +2286,10 @@ describeOrSkip(
         },
       });
 
-      await service.patch(created.id, sha, "signature-a");
-      await service.patch(created.id, sha, "signature-a");
+      await service.patch(SYSTEM_PRINCIPAL, created.id, sha, "signature-a");
+      await service.patch(SYSTEM_PRINCIPAL, created.id, sha, "signature-a");
       const afterDifferentSignature = await service.patch(
+        SYSTEM_PRINCIPAL,
         created.id,
         sha,
         "signature-b",
@@ -2280,7 +2314,7 @@ describeOrSkip(
         },
       });
 
-      const patched = await service.patch(created.id);
+      const patched = await service.patch(SYSTEM_PRINCIPAL, created.id);
       expect(patched.lastCiFailureSignature).toBe("pre-existing-signature");
       expect(patched.consecutiveCiFailureCount).toBe(2);
       expect(patched.blocked).toBe(false);
@@ -2289,9 +2323,13 @@ describeOrSkip(
     it("update() throws NotFoundError when the PR does not exist", async () => {
       let caught: unknown;
       try {
-        await service.update("00000000-0000-0000-0000-000000000000", {
-          state: "closed",
-        });
+        await service.update(
+          SYSTEM_PRINCIPAL,
+          "00000000-0000-0000-0000-000000000000",
+          {
+            state: "closed",
+          },
+        );
       } catch (err) {
         caught = err;
       }
@@ -2499,7 +2537,7 @@ describeOrSkip("PullRequestService.getEvents() (integration)", () => {
 
     // 3. patch() — patchCycles 0 -> 1, reviewState -> pending.
     const svc3 = new PullRequestService(prisma, FixedClock(t3));
-    await svc3.patch(seeded.id);
+    await svc3.patch(SYSTEM_PRINCIPAL, seeded.id);
 
     const result = await svc3.getEvents(seeded.id);
 
@@ -2596,7 +2634,7 @@ describeOrSkip("PullRequestService.getEvents() (integration)", () => {
     await svcComplete.complete(seeded.id);
 
     const svcPatch = new PullRequestService(prisma, FixedClock(times[2]));
-    await svcPatch.patch(seeded.id);
+    await svcPatch.patch(SYSTEM_PRINCIPAL, seeded.id);
 
     const full = await svcPatch.getEvents(seeded.id);
     expect(full.total).toBeGreaterThanOrEqual(3);

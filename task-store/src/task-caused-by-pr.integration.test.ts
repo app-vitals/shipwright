@@ -66,16 +66,21 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
     const row = await pr();
     const t = await mk("d1", { causedByPr: "org/repo#12" });
     expect(t.causedByPr).toBe("org/repo#12");
-    const read = await prs.get(row.id, { withLinkedDefects: true });
+    const read = await prs.get(SYSTEM_PRINCIPAL, row.id, {
+      withLinkedDefects: true,
+    });
     expect(read?.linkedDefects).toBe(1);
   });
 
   it("linkedDefects is 0 with no linking tasks, and absent unless requested", async () => {
     const row = await pr();
     expect(
-      (await prs.get(row.id, { withLinkedDefects: true }))?.linkedDefects,
+      (await prs.get(SYSTEM_PRINCIPAL, row.id, { withLinkedDefects: true }))
+        ?.linkedDefects,
     ).toBe(0);
-    expect(await prs.get(row.id)).not.toHaveProperty("linkedDefects");
+    expect(await prs.get(SYSTEM_PRINCIPAL, row.id)).not.toHaveProperty(
+      "linkedDefects",
+    );
   });
 
   it("does not count cancelled tasks", async () => {
@@ -83,7 +88,8 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
     await mk("d1", { causedByPr: "org/repo#12" });
     await mk("d2", { causedByPr: "org/repo#12", status: "cancelled" });
     expect(
-      (await prs.get(row.id, { withLinkedDefects: true }))?.linkedDefects,
+      (await prs.get(SYSTEM_PRINCIPAL, row.id, { withLinkedDefects: true }))
+        ?.linkedDefects,
     ).toBe(1);
   });
 
@@ -101,7 +107,8 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
       pr: 12,
     });
     expect(
-      (await prs.get(row.id, { withLinkedDefects: true }))?.linkedDefects,
+      (await prs.get(SYSTEM_PRINCIPAL, row.id, { withLinkedDefects: true }))
+        ?.linkedDefects,
     ).toBe(2);
   });
 
@@ -110,7 +117,8 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
     await mk("x", { causedByPr: "org/repo#99" });
     await mk("y", { causedByPr: "org/other#12" });
     expect(
-      (await prs.get(row.id, { withLinkedDefects: true }))?.linkedDefects,
+      (await prs.get(SYSTEM_PRINCIPAL, row.id, { withLinkedDefects: true }))
+        ?.linkedDefects,
     ).toBe(0);
   });
 
@@ -126,15 +134,19 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
     // Single-PR read: the same repo#number in the default account reads 0,
     // the second account's PR reads 1.
     expect(
-      (await prs.get(mine.id, { withLinkedDefects: true }))?.linkedDefects,
+      (await prs.get(SYSTEM_PRINCIPAL, mine.id, { withLinkedDefects: true }))
+        ?.linkedDefects,
     ).toBe(0);
     expect(
-      (await prs.get(theirs.id, { withLinkedDefects: true }))?.linkedDefects,
+      (await prs.get(SYSTEM_PRINCIPAL, theirs.id, { withLinkedDefects: true }))
+        ?.linkedDefects,
     ).toBe(1);
 
     // Batched list read spanning both accounts: one query covers both rows,
     // so the per-account count key is what keeps them apart.
-    const { prs: rows } = await prs.list({ withLinkedDefects: true });
+    const { prs: rows } = await prs.list(SYSTEM_PRINCIPAL, {
+      withLinkedDefects: true,
+    });
     const by = Object.fromEntries(
       rows.map((r) => [r.accountId, r.linkedDefects]),
     );
@@ -146,7 +158,9 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
     await pr(13);
     await mk("a", { causedByPr: "org/repo#12" });
     await mk("b", { causedByPr: "org/repo#12" });
-    const { prs: rows } = await prs.list({ withLinkedDefects: true });
+    const { prs: rows } = await prs.list(SYSTEM_PRINCIPAL, {
+      withLinkedDefects: true,
+    });
     const by = Object.fromEntries(
       rows.map((r) => [r.prNumber, r.linkedDefects]),
     );

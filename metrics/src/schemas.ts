@@ -107,10 +107,26 @@ export const ComparableQuerySchema = RepoDateRangeQuerySchema.extend(
 
 /** Perfect-PR: comparable, plus a day or week trend (week is Monday-anchored). */
 export const PerfectPrQuerySchema = ComparableQuerySchema.extend({
-  groupBy: z.enum(["day", "week"]).optional().openapi({
+  groupBy: z.enum(["day", "week", "repo", "account"]).optional().openapi({
     description:
-      "Trend bucket: week (default, Monday-anchored LA week) or day. trend.weeks[].week is the first day of the bucket.",
+      "Trend bucket: week (default, Monday-anchored LA week) or day. trend.weeks[].week is the first day of the bucket. repo or account keeps the weekly trend and adds `groups`: one headline and parts per repo or account, computed in the same read.",
     example: "week",
+  }),
+  includeMissed: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((v) => v === "true")
+    .openapi({
+      type: "string",
+      enum: ["true", "false"],
+      description:
+        "true adds `missedPrs` (the period's missed PRs, newest first, up to `limit`) and `missedTotal` (the full count). Current period only.",
+      example: "true",
+    }),
+  limit: z.coerce.number().int().min(1).max(200).optional().openapi({
+    description:
+      "includeMissed only: most missed PRs listed (default 50, max 200). missedTotal is the full count.",
+    example: 50,
   }),
 });
 
@@ -1067,7 +1083,41 @@ const PerfectPrFiguresSchema = z.object({
   }),
 });
 
+const PerfectPrGroupSchema = z
+  .object({
+    key: z.string().openapi({
+      description: "The repo (org/name) or the account id.",
+      example: "org/alpha",
+    }),
+    headline: PerfectPrFiguresSchema.shape.headline,
+    parts: PerfectPrFiguresSchema.shape.parts,
+  })
+  .openapi("PerfectPrGroup");
+
+const MissedPrSchema = z
+  .object({
+    repo: z.string(),
+    prNumber: z.number().int(),
+    title: z.string().nullable(),
+    missedParts: z.array(z.string()).openapi({
+      description: "The verdict's missed parts: commits, ci, review.",
+    }),
+    mergedAt: z.string().nullable(),
+  })
+  .openapi("PerfectPrMissed");
+
 export const PerfectPrResultSchema = PerfectPrFiguresSchema.extend({
+  groups: z.array(PerfectPrGroupSchema).optional().openapi({
+    description:
+      "groupBy=repo|account only: one entry per repo or account with a PR placed in the range, sorted by key. Current period only.",
+  }),
+  missedPrs: z.array(MissedPrSchema).optional().openapi({
+    description:
+      "includeMissed only: Shipwright-origin PRs with a missed verdict placed in the range, newest first, up to limit. Current period only.",
+  }),
+  missedTotal: z.number().int().optional().openapi({
+    description: "includeMissed only: the full missed count before limit.",
+  }),
   previous: PerfectPrFiguresSchema.optional().openapi({
     description:
       "compare=previous only: the same figures for the equal-length period immediately before the range.",

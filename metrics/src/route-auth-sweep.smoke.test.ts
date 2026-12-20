@@ -12,6 +12,7 @@ import {
   assertRoutesAuthenticated,
   type PublicRoute,
 } from "@app-vitals/agent-lib/route-auth-sweep";
+import { Hono } from "hono";
 import { createMetricsApp, createPublicMetricsApp } from "./api.ts";
 import { parseApiKeys } from "./lib/api-auth.ts";
 import { enumerateRoutes } from "./lib/api-utils.ts";
@@ -55,6 +56,54 @@ const PUBLIC_APP_ROUTES: PublicRoute[] = [
     reason: "public dashboard static asset",
   })),
 ];
+
+/**
+ * Routes under /metrics/* that may be registered outside registerWithAuthz,
+ * each with the reason. The CSV exports are plain streaming routes (no
+ * OpenAPI schema) gated by the session-only export guard on top of combined
+ * auth and account scope; the sweep below still checks they apply both.
+ */
+const UNDECLARED_METRICS_ROUTE_ALLOWLIST: Array<{
+  pattern: RegExp;
+  reason: string;
+}> = [
+  {
+    pattern: /^GET \/metrics\/export\/[a-z/-]+$/,
+    reason:
+      "session-only CSV export routes guarded by createExportSessionGuard",
+  },
+];
+
+const metricsPath = (path: string) => path.replace(/:[A-Za-z]+/g, "x");
+
+/**
+ * Asserts every concrete /metrics/* route applies account scope: a bearer
+ * request naming an unknown account is refused with 400 before the handler
+ * (and so the provider) is reached. A route that skips the account-scope
+ * middleware answers something else and is reported.
+ */
+async function assertMetricsRoutesApplyAccountScope(app: {
+  routes: Array<{ method: string; path: string }>;
+  request: (path: string, init?: RequestInit) => Response | Promise<Response>;
+}): Promise<void> {
+  const unscoped: string[] = [];
+  const paths = new Set(
+    app.routes
+      .filter((r) => r.method === "GET" && r.path.startsWith("/metrics/"))
+      .map((r) => metricsPath(r.path)),
+  );
+  for (const path of paths) {
+    const res = await app.request(`${path}?accountId=acct_unknown_sweep`, {
+      headers: { Authorization: "Bearer sk_sweep_key" },
+    });
+    if (res.status !== 400) unscoped.push(`${path} -> ${res.status}`);
+  }
+  if (unscoped.length > 0) {
+    throw new Error(
+      `/metrics/* routes that do not apply account scope: ${unscoped.join(", ")}`,
+    );
+  }
+}
 
 function makeMetricsApp(qualityTabEnabled = false) {
   return createMetricsApp(
@@ -168,5 +217,52 @@ describe("metrics route authentication sweep", () => {
       expect((await pub.request(`/public${path}`)).status).toBe(404);
     }
     expect(declared.filter((r) => !r.policy)).toEqual([]);
+  });
+
+  it("every /metrics/* route is registered through registerWithAuthz with a real policy, unless allowlisted", () => {
+    for (const quality of [false, true]) {
+      const app = makeMetricsApp(quality);
+      const declared = enumerateRoutes(app);
+      const declaredKeys = new Set(
+        declared.map((r) => `${r.method} ${r.path}`),
+      );
+      const bare = app.routes
+        .filter((r) => r.method !== "ALL" && r.path.startsWith("/metrics/"))
+        .map((r) => `${r.method} ${r.path}`)
+        .filter((k) => !declaredKeys.has(k))
+        .filter(
+          (k) =>
+            !UNDECLARED_METRICS_ROUTE_ALLOWLIST.some((a) => a.pattern.test(k)),
+        );
+      expect(bare).toEqual([]);
+      for (const r of declared.filter((d) => d.path.startsWith("/metrics/"))) {
+        const policy = r.policy;
+        expect(policy).toBeDefined();
+        if (policy?.kind === "custom") {
+          // The policy is a real check, not a no-op: it rejects a missing
+          // caller and a scoped token.
+          const ctx = (caller?: { name: string; scope: string }) =>
+            ({ get: () => caller }) as never;
+          expect(() => policy.check(ctx())).toThrow();
+          expect(() => policy.check(ctx({ name: "t", scope: "c1" }))).toThrow();
+          expect(() =>
+            policy.check(ctx({ name: "t", scope: "*" })),
+          ).not.toThrow();
+        }
+      }
+    }
+  });
+
+  it("every /metrics/* route applies account scope", async () => {
+    await assertMetricsRoutesApplyAccountScope(makeMetricsApp(false));
+    await assertMetricsRoutesApplyAccountScope(makeMetricsApp(true));
+  });
+
+  it("the account-scope sweep fails for a route that does not apply account scope", async () => {
+    const unscoped = new Hono();
+    unscoped.get("/metrics/unscoped", (c) => c.json({ ok: true }));
+    await expect(
+      assertMetricsRoutesApplyAccountScope(unscoped),
+    ).rejects.toThrow(/\/metrics\/unscoped/);
   });
 });

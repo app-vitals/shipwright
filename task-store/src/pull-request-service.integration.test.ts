@@ -16,6 +16,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { ConflictError, NotFoundError } from "./errors.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
@@ -315,7 +316,7 @@ describeOrSkip("PullRequestService.appendFinding() (integration)", () => {
     expect(finding.disposition).toBe("resolved");
     expect(finding.source).toBe("review");
 
-    const fetched = await service.get(pr.id);
+    const fetched = await service.get(SYSTEM_PRINCIPAL, pr.id);
     expect(fetched).not.toBeNull();
     if (!fetched) return;
     const withFindings = fetched as typeof fetched & {
@@ -387,7 +388,7 @@ describeOrSkip("PullRequestService.appendFinding() (integration)", () => {
 
     expect(results).toHaveLength(5);
 
-    const fetched = await service.get(pr.id);
+    const fetched = await service.get(SYSTEM_PRINCIPAL, pr.id);
     const withFindings = fetched as typeof fetched & {
       findings: unknown[];
     };
@@ -567,7 +568,7 @@ describeOrSkip(
         DEFAULT_ACCOUNT_ID,
       );
 
-      const fetched = await service.get(record.id);
+      const fetched = await service.get(SYSTEM_PRINCIPAL, record.id);
       expect(fetched).not.toBeNull();
       if (!fetched) return;
       const withEvents = fetched as typeof fetched & {
@@ -614,7 +615,7 @@ describeOrSkip(
         DEFAULT_ACCOUNT_ID,
       );
 
-      const { prs } = await service.list({ repo, prNumber });
+      const { prs } = await service.list(SYSTEM_PRINCIPAL, { repo, prNumber });
       expect(prs).toHaveLength(1);
       const withEvents = prs[0] as (typeof prs)[0] & {
         events: Array<{ field: string }>;
@@ -676,7 +677,7 @@ describeOrSkip(
         },
       });
 
-      await service.patch(pr.id, "new-sha");
+      await service.patch(SYSTEM_PRINCIPAL, pr.id, "new-sha");
 
       const byField = Object.fromEntries(
         (await events(pr.id)).map((r) => [r.field, r]),
@@ -809,34 +810,49 @@ describeOrSkip("PullRequestService.list() repoScope (integration)", () => {
     r.prs.map((p) => p.repo).sort();
 
   it("restricts results to the scoped repos", async () => {
-    const r = await service.list({ repoScope: [A, B] });
+    const r = await service.list({ ...SYSTEM_PRINCIPAL, repos: [A, B] });
     expect(repos(r)).toEqual([A, B].sort());
     expect(r.total).toBe(2);
   });
 
   it("intersects with caller repo/org filters; out-of-scope filter yields empty", async () => {
-    expect(repos(await service.list({ repoScope: [A, B], repo: A }))).toEqual([
-      A,
-    ]);
     expect(
-      repos(await service.list({ repoScope: [A, B], org: "app-vitals" })),
+      repos(
+        await service.list({ ...SYSTEM_PRINCIPAL, repos: [A, B] }, { repo: A }),
+      ),
+    ).toEqual([A]);
+    expect(
+      repos(
+        await service.list(
+          { ...SYSTEM_PRINCIPAL, repos: [A, B] },
+          { org: "app-vitals" },
+        ),
+      ),
     ).toEqual([A, B].sort());
-    const out = await service.list({ repoScope: [A], repo: C });
+    const out = await service.list(
+      { ...SYSTEM_PRINCIPAL, repos: [A] },
+      { repo: C },
+    );
     expect(out.prs).toEqual([]);
     expect(out.total).toBe(0);
-    const outOrg = await service.list({ repoScope: [A], org: "other-org" });
+    const outOrg = await service.list(
+      { ...SYSTEM_PRINCIPAL, repos: [A] },
+      { org: "other-org" },
+    );
     expect(outOrg.total).toBe(0);
   });
 
   it("empty scope returns nothing", async () => {
-    const r = await service.list({ repoScope: [] });
+    const r = await service.list({ ...SYSTEM_PRINCIPAL, repos: [] });
     expect(r.prs).toEqual([]);
     expect(r.total).toBe(0);
   });
 
   it("no scope (null/undefined) is unrestricted", async () => {
-    expect((await service.list({ repoScope: null })).total).toBe(3);
-    expect((await service.list()).total).toBe(3);
+    expect(
+      (await service.list({ ...SYSTEM_PRINCIPAL, repos: null })).total,
+    ).toBe(3);
+    expect((await service.list(SYSTEM_PRINCIPAL)).total).toBe(3);
   });
 });
 
@@ -874,7 +890,7 @@ describeOrSkip(
 
     it("closed clears the persisted block regardless of reason", async () => {
       const pr = await seedBlocked(6001, "Post-merge CI failed — run ID: 1");
-      await service.update(pr.id, { state: "closed" });
+      await service.update(SYSTEM_PRINCIPAL, pr.id, { state: "closed" });
       const row = await prisma.pullRequest.findUniqueOrThrow({
         where: { id: pr.id },
       });
@@ -888,7 +904,7 @@ describeOrSkip(
         6002,
         "Auto-blocked after 3 consecutive skips (dispatched but found nothing to do)",
       );
-      await service.update(pr.id, { state: "merged" });
+      await service.update(SYSTEM_PRINCIPAL, pr.id, { state: "merged" });
       const row = await prisma.pullRequest.findUniqueOrThrow({
         where: { id: pr.id },
       });
@@ -898,7 +914,7 @@ describeOrSkip(
 
     it("merged keeps a merge-phase block", async () => {
       const pr = await seedBlocked(6003, "Post-merge CI failed — run ID: 9");
-      await service.update(pr.id, { state: "merged" });
+      await service.update(SYSTEM_PRINCIPAL, pr.id, { state: "merged" });
       const row = await prisma.pullRequest.findUniqueOrThrow({
         where: { id: pr.id },
       });
@@ -951,7 +967,10 @@ describeOrSkip(
       await mk("pj-3a", 3, "low");
       await mk("pj-3b", 3, "high");
 
-      const { prs } = await service.list({ repo, ready: true });
+      const { prs } = await service.list(SYSTEM_PRINCIPAL, {
+        repo,
+        ready: true,
+      });
       const byNumber = Object.fromEntries(
         prs.map((p) => [
           p.prNumber,

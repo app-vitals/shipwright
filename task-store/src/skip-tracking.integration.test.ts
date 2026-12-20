@@ -731,9 +731,14 @@ describeOrSkip("PullRequestService.unblock() (integration, UBL-1.2)", () => {
         prNumber: 9101,
       },
     });
-    await service.patch(pr.id, undefined, "sig-a");
-    await service.patch(pr.id, undefined, "sig-a");
-    const blocked = await service.patch(pr.id, undefined, "sig-a");
+    await service.patch(SYSTEM_PRINCIPAL, pr.id, undefined, "sig-a");
+    await service.patch(SYSTEM_PRINCIPAL, pr.id, undefined, "sig-a");
+    const blocked = await service.patch(
+      SYSTEM_PRINCIPAL,
+      pr.id,
+      undefined,
+      "sig-a",
+    );
     expect(blocked.blocked).toBe(true);
     expect(blocked.consecutiveCiFailureCount).toBe(3);
     await prisma.pullRequest.update({
@@ -750,7 +755,12 @@ describeOrSkip("PullRequestService.unblock() (integration, UBL-1.2)", () => {
     expect(unblocked.consecutiveCiFailureCount).toBe(0);
     expect(unblocked.lastCiFailureSignature).toBeNull();
 
-    const next = await service.patch(pr.id, undefined, "sig-b");
+    const next = await service.patch(
+      SYSTEM_PRINCIPAL,
+      pr.id,
+      undefined,
+      "sig-b",
+    );
     expect(next.blocked).toBe(false);
     expect(next.consecutiveCiFailureCount).toBe(1);
     expect(next.lastCiFailureSignature).toBe("sig-b");

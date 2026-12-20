@@ -36,7 +36,15 @@ import { type Clock, SystemClock } from "../lib/clock.ts";
 import { CoalescingCache } from "../lib/coalescing-cache.ts";
 import type { CsvCell } from "../lib/csv.ts";
 import { deriveEntryPoint, type EntryPoint } from "../lib/entry-point.ts";
-import { aggregatePerfectPrs, qualityPrAnchor } from "../lib/perfect-pr.ts";
+import {
+  aggregatePerfectPrs,
+  DEFAULT_MISSED_LIMIT,
+  groupPerfectPrs,
+  missedPerfectPrs,
+  PERFECT_PR_DETAIL_FIELDS,
+  type PerfectPrDetailRecord,
+  qualityPrAnchor,
+} from "../lib/perfect-pr.ts";
 import { aggregateSiblingUsefulness } from "../lib/sibling-usefulness.ts";
 import { computeStageNumbers } from "../lib/stage-metrics.ts";
 import {
@@ -71,7 +79,9 @@ import type {
   MetricQuery,
   MetricsProvider,
   MetricTable,
+  PerfectPrGroupBy,
   PerfectPrMetrics,
+  PerfectPrOptions,
   QualityExportGroup,
   QueryDateRange,
   Scope,
@@ -1007,33 +1017,48 @@ export class TaskStoreProvider implements MetricsProvider {
   async perfectPr(
     scope: Scope,
     range: QueryDateRange,
-    groupBy: "day" | "week" = "week",
+    groupBy: PerfectPrGroupBy = "week",
+    opts: PerfectPrOptions = {},
   ): Promise<PerfectPrMetrics> {
     const view = this.forView(scope.account, scope.repos);
-    if (view !== this) return view.perfectPr(OWN_SCOPE, range, groupBy);
+    if (view !== this) return view.perfectPr(OWN_SCOPE, range, groupBy, opts);
     const win = resolveQueryRange(range, this.clock);
-    const prs = await this.cache.get(
+    const trendBy = groupBy === "day" ? "day" : "week";
+    const splitBy =
+      groupBy === "repo" || groupBy === "account" ? groupBy : null;
+    const extraFields: string[] = [
+      ...(splitBy === "account" ? PERFECT_PR_DETAIL_FIELDS.account : []),
+      ...(opts.includeMissed ? PERFECT_PR_DETAIL_FIELDS.missed : []),
+    ];
+    const prs = (await this.cache.get(
       readKey({
         kind: "qualityPrs",
         ...win,
         scope: repoKey(this.repoScope),
         account: this.account,
+        ...(extraFields.length ? { extraFields } : {}),
       }),
       () =>
         this.taskStore.listQualityPrs({
           ...win,
           repo: this.repoScope,
           accountId: this.account,
+          ...(extraFields.length ? { extraFields } : {}),
         }),
-    );
+    )) as PerfectPrDetailRecord[];
+    const aggOpts = {
+      ...win,
+      weekOf: trendBy === "day" ? dayBucket : weekBucket,
+      groupBy: trendBy,
+    } as const;
     return {
       from: win.from,
       to: win.to,
-      ...aggregatePerfectPrs(prs, {
-        ...win,
-        weekOf: groupBy === "day" ? dayBucket : weekBucket,
-        groupBy,
-      }),
+      ...aggregatePerfectPrs(prs, aggOpts),
+      ...(splitBy ? { groups: groupPerfectPrs(prs, splitBy, aggOpts) } : {}),
+      ...(opts.includeMissed
+        ? missedPerfectPrs(prs, win, opts.limit ?? DEFAULT_MISSED_LIMIT)
+        : {}),
       meta: { generatedAt: this.clock.now().toISOString() },
     };
   }

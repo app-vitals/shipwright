@@ -38,30 +38,13 @@ function figures(perfect: number, missed: number) {
   };
 }
 
-function pr(n: number, over: Row = {}): Row {
-  return {
-    id: `pr${n}`,
-    repo: "org/x",
-    prNumber: n,
-    title: `PR ${n}`,
-    verdictOutcome: "perfect",
-    verdictMissedParts: [],
-    mergedAt: "2025-12-30T12:00:00.000Z",
-    verdictEvaluatedAt: "2025-12-30T13:00:00.000Z",
-    ...over,
-  };
-}
+const MISSED = [
+  { repo: "org/x", prNumber: 1, title: "PR 1", missedParts: ["ci"], mergedAt: "2025-12-30T12:00:00.000Z" },
+  { repo: "org/y", prNumber: 3, title: null, missedParts: ["commits", "review"], mergedAt: null },
+];
 
 async function setup(
-  prs: Row[],
-  opts: {
-    metricsStatus?: number;
-    accounts?: number;
-    /** Serve `/prs` in pages: page i+1 is reached with cursor `c{i+1}`. */
-    prsPages?: Row[][];
-    /** Hand back a next cursor on every page, so paging never ends. */
-    endlessPrs?: boolean;
-  } = {},
+  opts: { metricsStatus?: number; accounts?: number; repos?: number } = {},
 ) {
   const requests: URL[] = [];
   const fetchImpl = (async (url: string) => {
@@ -82,29 +65,22 @@ async function setup(
       if (opts.metricsStatus) {
         return new Response("{}", { status: opts.metricsStatus });
       }
-      const repo = u.searchParams.get("repo");
-      const acct = u.searchParams.get("accountId");
-      if (repo === "org/x") return new Response(JSON.stringify(figures(1, 1)));
-      if (repo) return new Response(JSON.stringify(figures(3, 0)));
-      if (acct === "a2") return new Response(JSON.stringify(figures(0, 2)));
-      return new Response(JSON.stringify(figures(4, 1)));
-    }
-    if (u.pathname === "/prs") {
-      const origin = u.searchParams.get("origin");
-      const accountId = u.searchParams.get("accountId");
-      const cursor = u.searchParams.get("cursor");
-      const pages = opts.prsPages ?? [prs];
-      const index = cursor ? Number(cursor.slice(1)) - 1 : 0;
-      let rows = origin && origin !== "shipwright" ? [] : (pages[index] ?? []);
-      if (accountId) rows = rows.filter((r) => r.accountId === accountId);
-      const repos = u.searchParams.getAll("repo");
-      if (repos.length)
-        rows = rows.filter((r) => repos.includes(r.repo as string));
-      const nextCursor =
-        opts.endlessPrs || index + 1 < pages.length ? `c${index + 2}` : null;
-      return new Response(
-        JSON.stringify({ prs: rows, total: rows.length, nextCursor }),
-      );
+      const by = u.searchParams.get("groupBy");
+      if (by === "repo" || by === "account") {
+        const n = (by === "repo" ? opts.repos : opts.accounts) ?? 2;
+        const groups = Array.from({ length: n }, (_, i) => ({
+          key: by === "repo" ? `org/${"xyz"[i] ?? `r${i}`}` : `a${i + 1}`,
+          headline: figures(i === 0 ? 1 : 0, 1).headline,
+          parts: figures(1, 1).parts,
+        }));
+        return new Response(JSON.stringify({ ...figures(4, 1), groups }));
+      }
+      const body: Row = figures(4, 1);
+      if (u.searchParams.get("includeMissed") === "true") {
+        body.missedPrs = MISSED.slice(0, Number(u.searchParams.get("limit") ?? 50));
+        body.missedTotal = MISSED.length;
+      }
+      return new Response(JSON.stringify(body));
     }
     return new Response("{}", { status: 404 });
   }) as unknown as typeof fetch;
@@ -130,27 +106,12 @@ async function setup(
   return { call, requests };
 }
 
-const PRS = [
-  pr(1, { verdictOutcome: "missed", verdictMissedParts: ["ci"] }),
-  pr(2),
-  pr(3, {
-    repo: "org/y",
-    verdictOutcome: "missed",
-    verdictMissedParts: ["commits", "review"],
-  }),
-  // merged before the period: not part of it
-  pr(4, {
-    verdictOutcome: "missed",
-    verdictMissedParts: ["ci"],
-    mergedAt: "2025-12-01T00:00:00.000Z",
-  }),
-  // no verdict yet
-  pr(5, { verdictOutcome: null }),
-];
+const routeCalls = (requests: URL[]) =>
+  requests.filter((u) => u.pathname === "/metrics/quality/perfect-pr");
 
 describe("perfect_pr", () => {
   it("returns the headline, part rates, trend and the period's missed PRs", async () => {
-    const { call, requests } = await setup(PRS);
+    const { call, requests } = await setup();
     const { env } = await call({ period: "7d" });
     expect(env.data.headline.rate).toBe(0.8);
     expect(env.data.parts.ci.rate).toBe(0.5);
@@ -161,191 +122,86 @@ describe("perfect_pr", () => {
       ["org/x", 1, ["ci"]],
       ["org/y", 3, ["commits", "review"]],
     ]);
-    expect(env.data.missedPrs[0].title).toBe("PR 1");
     expect(env.data.missedTotal).toBe(2);
-    const main = requests.find(
-      (u) =>
-        u.pathname === "/metrics/quality/perfect-pr" &&
-        !u.searchParams.has("repo"),
+    expect(env.data.groups).toBeUndefined();
+    const main = routeCalls(requests).find(
+      (u) => !["repo", "account"].includes(u.searchParams.get("groupBy") ?? ""),
     );
     expect(main?.searchParams.get("preset")).toBe("7d");
     expect(main?.searchParams.get("groupBy")).toBe("week");
-    const prsReq = requests.find((u) => u.pathname === "/prs");
-    expect(prsReq?.searchParams.get("origin")).toBe("shipwright");
-    expect(prsReq?.searchParams.get("updatedSince")).toBe(
-      "2025-12-25T08:00:00.000Z",
-    );
+    expect(main?.searchParams.get("includeMissed")).toBe("true");
+    expect(requests.some((u) => u.pathname === "/prs")).toBe(false);
   });
 
-  it("splits by repo with one bounded route call per repo", async () => {
-    const { call, requests } = await setup(PRS);
+  it("forwards groupBy=repo and groupBy=account to the route and maps the groups", async () => {
+    const { call, requests } = await setup({ accounts: 2 });
     const { env } = await call({ period: "7d" });
-    expect(env.data.byRepo).toEqual([
-      { repo: "org/x", headline: expect.objectContaining({ rate: 0.5 }) },
-      { repo: "org/y", headline: expect.objectContaining({ rate: 1 }) },
-    ]);
-    const perRepo = requests.filter(
-      (u) =>
-        u.pathname === "/metrics/quality/perfect-pr" &&
-        u.searchParams.has("repo"),
+    const groupBys = routeCalls(requests).map((u) =>
+      u.searchParams.get("groupBy"),
     );
-    expect(perRepo.map((u) => u.searchParams.get("repo")).sort()).toEqual([
-      "org/x",
-      "org/y",
-    ]);
-  });
-
-  it("splits by account, and not when one account is chosen", async () => {
-    const { call } = await setup(PRS, { accounts: 2 });
-    const all = (await call({ period: "7d" })).env;
-    expect(all.data.byAccount.map((a: Row) => a.account)).toEqual([
+    expect(groupBys.sort()).toEqual(["account", "repo", "week"]);
+    expect(env.data.byRepo.map((r: Row) => r.repo)).toEqual(["org/x", "org/y"]);
+    expect(env.data.byRepo[0].headline.rate).toBe(0.5);
+    expect(env.data.byAccount.map((a: Row) => a.account)).toEqual([
       { id: "a1", name: "Acme" },
       { id: "a2", name: "Acct2" },
     ]);
-    expect(all.data.byAccount[1].headline.rate).toBe(0);
-    const one = (await call({ period: "7d", account: "acme" })).env;
-    expect(one.data.byAccount).toBeUndefined();
-    expect(one.filters.account).toEqual({ id: "a1", name: "Acme" });
+  });
+
+  it("makes the same number of route calls however many repos and accounts there are", async () => {
+    const small = await setup({ accounts: 1, repos: 1 });
+    await small.call({ period: "7d" });
+    const big = await setup({ accounts: 30, repos: 40 });
+    const { env } = await big.call({ period: "7d" });
+    expect(routeCalls(big.requests)).toHaveLength(
+      routeCalls(small.requests).length,
+    );
+    expect(big.requests.length).toBe(small.requests.length);
+    expect(env.data.byRepo).toHaveLength(40);
+    expect(env.data.byAccount).toHaveLength(30);
+  });
+
+  it("skips the account group when one account is chosen", async () => {
+    const { call, requests } = await setup({ accounts: 2 });
+    const { env } = await call({ period: "7d", account: "acme" });
+    expect(env.data.byAccount).toBeUndefined();
+    expect(env.filters.account).toEqual({ id: "a1", name: "Acme" });
+    for (const u of routeCalls(requests)) {
+      expect(u.searchParams.get("accountId")).toBe("a1");
+      expect(u.searchParams.get("groupBy")).not.toBe("account");
+    }
+  });
+
+  it("forwards the repo filter, day bucket and limit", async () => {
+    const { call, requests } = await setup();
+    const { env } = await call({
+      period: "7d",
+      repo: ["org/y"],
+      groupBy: "day",
+      limit: 1,
+    });
+    for (const u of routeCalls(requests)) {
+      expect(u.searchParams.getAll("repo")).toEqual(["org/y"]);
+    }
+    const main = routeCalls(requests)[0];
+    expect(main.searchParams.get("groupBy")).toBe("day");
+    expect(main.searchParams.get("limit")).toBe("1");
+    expect(env.data.missedPrs).toHaveLength(1);
+    expect(env.data.missedTotal).toBe(2);
   });
 
   it("omits the entry-point split with a note when it is not recorded", async () => {
-    const { call } = await setup(PRS);
+    const { call } = await setup();
     const { env } = await call({ period: "7d" });
     expect(env.data.byEntryPoint).toBeUndefined();
     expect(env.notes.join(" ")).toContain("entry point");
     expect(env.notes.join(" ")).toContain("not recorded");
   });
 
-  it("limits the missed list and says how many there are", async () => {
-    const { call } = await setup(PRS);
-    const { env } = await call({ period: "7d", limit: 1 });
-    expect(env.data.missedPrs).toHaveLength(1);
-    expect(env.data.missedTotal).toBe(2);
-  });
-
   it("says quality metrics are off on a 404", async () => {
-    const { call } = await setup(PRS, { metricsStatus: 404 });
+    const { call } = await setup({ metricsStatus: 404 });
     const r = await call({ period: "7d" });
     expect(r.isError).toBe(true);
     expect(r.text).toContain("quality metrics are switched off");
-  });
-
-  it("follows the /prs cursor to the last page without repeating PRs", async () => {
-    const { call, requests } = await setup([], {
-      prsPages: [
-        [pr(1, { verdictOutcome: "missed", verdictMissedParts: ["ci"] })],
-        [
-          pr(2, {
-            repo: "org/y",
-            verdictOutcome: "missed",
-            verdictMissedParts: ["review"],
-          }),
-        ],
-      ],
-    });
-    const { env } = await call({ period: "7d" });
-    const prsReqs = requests.filter((u) => u.pathname === "/prs");
-    expect(prsReqs).toHaveLength(2);
-    expect(prsReqs[0].searchParams.has("cursor")).toBe(false);
-    expect(prsReqs[1].searchParams.get("cursor")).toBe("c2");
-    expect(env.data.missedPrs.map((p: Row) => p.prNumber)).toEqual([1, 2]);
-    expect(env.data.missedTotal).toBe(2);
-    expect(env.data.byRepo.map((r: Row) => r.repo)).toEqual(["org/x", "org/y"]);
-    expect(env.notes.join(" ")).not.toContain("Too many PRs");
-  });
-
-  it("stops paging at the cap and says the PR list is partial", async () => {
-    const { call, requests } = await setup(PRS, { endlessPrs: true });
-    const { env } = await call({ period: "7d" });
-    expect(requests.filter((u) => u.pathname === "/prs")).toHaveLength(10);
-    expect(env.notes.join(" ")).toContain("Too many PRs");
-  });
-
-  it("reads only the chosen account's PRs", async () => {
-    const { call, requests } = await setup(
-      [
-        pr(1, {
-          accountId: "a1",
-          verdictOutcome: "missed",
-          verdictMissedParts: ["ci"],
-        }),
-        pr(2, {
-          accountId: "a2",
-          verdictOutcome: "missed",
-          verdictMissedParts: ["ci"],
-        }),
-      ],
-      { accounts: 2 },
-    );
-    const { env } = await call({ period: "7d", account: "acme" });
-    const prsReq = requests.find((u) => u.pathname === "/prs");
-    expect(prsReq?.searchParams.get("accountId")).toBe("a1");
-    expect(env.data.missedPrs.map((p: Row) => p.prNumber)).toEqual([1]);
-    expect(env.data.missedTotal).toBe(1);
-  });
-
-  it("places a closed, unmerged PR by its verdict time", async () => {
-    const { call } = await setup([
-      pr(7, {
-        mergedAt: null,
-        verdictOutcome: "missed",
-        verdictMissedParts: ["review"],
-        verdictEvaluatedAt: "2025-12-30T13:00:00.000Z",
-      }),
-      // closed and judged before the period: not part of it
-      pr(8, {
-        mergedAt: null,
-        verdictOutcome: "missed",
-        verdictMissedParts: ["ci"],
-        verdictEvaluatedAt: "2025-12-01T00:00:00.000Z",
-      }),
-    ]);
-    const { env } = await call({ period: "7d" });
-    expect(env.data.missedPrs).toEqual([
-      {
-        repo: "org/x",
-        prNumber: 7,
-        title: "PR 7",
-        missedParts: ["review"],
-        mergedAt: null,
-      },
-    ]);
-    expect(env.data.missedTotal).toBe(1);
-  });
-  it("leaves out PRs placed on or after the period end", async () => {
-    const { call } = await setup([
-      pr(1, {
-        verdictOutcome: "missed",
-        verdictMissedParts: ["ci"],
-        mergedAt: "2025-12-27T20:00:00Z",
-      }),
-      // after midnight 2025-12-28 in the reporting time zone: past the end
-      pr(2, {
-        verdictOutcome: "missed",
-        verdictMissedParts: ["ci"],
-        mergedAt: "2025-12-28T09:00:00Z",
-      }),
-    ]);
-    const { env } = await call({ from: "2025-12-20", to: "2025-12-27" });
-    expect(env.data.missedPrs.map((p: Row) => p.prNumber)).toEqual([1]);
-    expect(env.data.missedTotal).toBe(1);
-  });
-
-  it("reads only the chosen repo's PRs and figures", async () => {
-    const { call, requests } = await setup(PRS);
-    const { env } = await call({ period: "7d", repo: ["org/y"] });
-    const prsReq = requests.find((u) => u.pathname === "/prs");
-    expect(prsReq?.searchParams.getAll("repo")).toEqual(["org/y"]);
-    const main = requests.find(
-      (u) =>
-        u.pathname === "/metrics/quality/perfect-pr" &&
-        u.searchParams.get("groupBy") === "week" &&
-        !u.searchParams.has("accountId"),
-    );
-    expect(main?.searchParams.getAll("repo")).toEqual(["org/y"]);
-    expect(env.data.headline.rate).toBe(1);
-    expect(env.data.byRepo.map((r: Row) => r.repo)).toEqual(["org/y"]);
-    expect(env.data.missedPrs.map((p: Row) => p.prNumber)).toEqual([3]);
-    expect(env.data.missedTotal).toBe(1);
   });
 });
