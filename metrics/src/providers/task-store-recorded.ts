@@ -215,6 +215,7 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     to: string;
     repo?: string;
     accountId?: string;
+    extraFields?: readonly string[];
   }): Promise<QualityPrRecord[]> {
     const rows = this.prs.filter(
       (p) =>
@@ -223,7 +224,12 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
         inWindow(qualityPrAnchor(p as QualityPrRecord), params),
     );
     return (
-      this.projected ? projectRows(rows, QUALITY_PR_FIELDS) : rows
+      this.projected
+        ? projectRows(rows, [
+            ...QUALITY_PR_FIELDS,
+            ...(params.extraFields ?? []),
+          ])
+        : rows
     ) as QualityPrRecord[];
   }
 

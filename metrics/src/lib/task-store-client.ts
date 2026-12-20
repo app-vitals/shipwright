@@ -977,6 +977,8 @@ export interface TaskStoreClient {
     to: string;
     repo?: RepoScope;
     accountId?: string;
+    /** Columns read beyond QUALITY_PR_FIELDS (per-account split, missed list). */
+    extraFields?: readonly string[];
   }): Promise<QualityPrRecord[]>;
   /** Registered specs (GET /documents?kind=spec), one request. */
   listSpecs(params?: AccountScope): Promise<SpecDocumentRecord[]>;
@@ -1447,6 +1449,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     to: string;
     repo?: RepoScope;
     accountId?: string;
+    extraFields?: readonly string[];
   }): Promise<QualityPrRecord[]> {
     const prs = await this.fetchAllPages<QualityPrRecord>(
       "/prs",
@@ -1456,7 +1459,9 @@ export class HttpTaskStoreClient implements TaskStoreClient {
         repo: serverRepo(params.repo),
         accountId: this.account(params.accountId),
       },
-      QUALITY_PR_FIELDS,
+      params.extraFields?.length
+        ? [...QUALITY_PR_FIELDS, ...params.extraFields]
+        : QUALITY_PR_FIELDS,
     );
     return prs.filter(
       (p) =>

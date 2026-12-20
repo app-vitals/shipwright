@@ -427,7 +427,7 @@ const perfectPrRoute = createRoute({
   path: "/metrics/quality/perfect-pr",
   summary: "Quality tab: the perfect pull request",
   description:
-    "Perfect-PR figures for Shipwright-origin PRs in a range and account. Headline is perfect / (perfect + missed); a blank verdict is in neither side. Each of the three parts (commits, ci, review) is pass / (pass + miss) with unknown reported separately. Also returns the blank and closed-without-merge counts, the stricter 30-day outcome as known-perfect out of known, and a trend with one bucket per week (default, Monday-anchored) or per day (`groupBy=day`). `compare=previous` adds the same figures for the equal-length period before, with the change per figure. A merged PR is placed by its merge time, a PR closed without merge by its verdict's evaluation time. trend.releases is always empty for now. Answers 404 while the Quality tab switch is off.",
+    "Perfect-PR figures for Shipwright-origin PRs in a range and account. Headline is perfect / (perfect + missed); a blank verdict is in neither side. Each of the three parts (commits, ci, review) is pass / (pass + miss) with unknown reported separately. Also returns the blank and closed-without-merge counts, the stricter 30-day outcome as known-perfect out of known, and a trend with one bucket per week (default, Monday-anchored) or per day (`groupBy=day`). `groupBy=repo|account` keeps the weekly trend and adds `groups` (headline and parts per repo or account); `includeMissed=true` adds `missedPrs` and `missedTotal` (`limit`, default 50, max 200). `compare=previous` adds the same figures for the equal-length period before, with the change per figure. A merged PR is placed by its merge time, a PR closed without merge by its verdict's evaluation time. trend.releases is always empty for now. Answers 404 while the Quality tab switch is off.",
   request: { query: PerfectPrQuerySchema },
   responses: {
     200: {
@@ -1230,7 +1230,8 @@ function makePerfectPrHandler(
   provider: MetricsProvider,
 ): AppHandler<typeof perfectPrRoute> {
   return async (c) => {
-    const { preset, from, to, groupBy, compare } = c.req.valid("query");
+    const { preset, from, to, groupBy, compare, includeMissed, limit } =
+      c.req.valid("query");
 
     if ((from && !to) || (!from && to)) {
       return c.json({ error: "custom range requires both from and to" }, 400);
@@ -1248,15 +1249,19 @@ function makePerfectPrHandler(
 
     try {
       const grouping = groupBy ?? "week";
+      // The previous period keeps the trend bucket only: groups and the
+      // missed list describe the current period.
+      const trendBucket = grouping === "day" ? "day" : "week";
       const result = await perfectPr(
         scope,
         resolveDateRange(preset, from, to),
         grouping,
+        includeMissed ? { includeMissed: true, limit } : undefined,
       );
       if (!compare) return c.json(withFilters(result, repos), 200);
 
       const cmp = previousComparison(resolveDateRangeForMeta(preset, from, to));
-      const previous = await perfectPr(scope, cmp.range, grouping);
+      const previous = await perfectPr(scope, cmp.range, trendBucket);
       const withMeta = (r: typeof result) => ({
         ...withFilters(r, repos),
         meta: { ...withFilters(r, repos).meta, compare: cmp.meta },
