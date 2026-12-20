@@ -1,0 +1,51 @@
+import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+
+const root = join(import.meta.dir, "..");
+const srcDir = join(root, "plugin-src/shipwright");
+const allowlist = JSON.parse(
+  readFileSync(join(import.meta.dir, "neutral-wording-allowlist.json"), "utf8"),
+) as { entries: { file: string; line: string; reason: string }[] };
+
+// Literals that must be written as target-keyed tags in the neutral source.
+const REPLACED = [
+  { literal: /CLAUDE\.md/, tag: "{% context_file %}" },
+  { literal: /Claude Code/, tag: "{% product %}" },
+  { literal: /\$ARGUMENTS\b/, tag: "{% args %}" },
+];
+
+function* markdownFiles(dir: string): Generator<string> {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) yield* markdownFiles(p);
+    else if (e.name.endsWith(".md")) yield p;
+  }
+}
+
+describe("plugin-src neutral wording", () => {
+  test("allowlist entries state a reason", () => {
+    for (const e of allowlist.entries)
+      expect(e.reason.length).toBeGreaterThan(0);
+  });
+
+  test("replaced literals appear only on allowlisted lines", () => {
+    const offenders: string[] = [];
+    for (const file of markdownFiles(srcDir)) {
+      const rel = relative(srcDir, file);
+      const allowed = allowlist.entries
+        .filter((e) => e.file === rel)
+        .map((e) => new RegExp(e.line));
+      readFileSync(file, "utf8")
+        .split("\n")
+        .forEach((text, i) => {
+          for (const { literal, tag } of REPLACED) {
+            if (literal.test(text) && !allowed.some((re) => re.test(text))) {
+              offenders.push(`${rel}:${i + 1} use ${tag}`);
+            }
+          }
+        });
+    }
+    expect(offenders).toEqual([]);
+  });
+});

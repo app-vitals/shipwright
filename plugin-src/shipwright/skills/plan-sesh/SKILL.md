@@ -15,6 +15,6 @@ arguments:
     required: false
 ---
 
-Alias for `/plan-session`. Forwarding to `/plan-session $ARGUMENTS` now.
+Alias for `/plan-session`. Forwarding to `/plan-session {% args %}` now.
 
-/plan-session $ARGUMENTS
+/plan-session {% args %}

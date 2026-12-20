@@ -45,7 +45,7 @@ specifies the wire shape, not implementation policy.
   - **`worktree-path`** — the already-prepared worktree the subagent works inside. The
     subagent does **not** create a new branch — Step 4 has already created and checked out
     the task's branch before dispatch; the subagent commits directly onto it.
-  - **CLAUDE.md contents** — the project's root `CLAUDE.md`, read by the caller in Step 5a
+  - **{% context_file %} contents** — the project's root `{% context_file %}`, read by the caller in Step 5a
     and passed in full so the subagent follows existing conventions.
   - **Toolchain commands** — resolved by Step 0/0b before dispatch: the test command, any
     per-layer test commands (`tests` from the toolchain cache, when the project has more than

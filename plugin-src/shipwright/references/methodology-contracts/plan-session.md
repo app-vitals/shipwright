@@ -5,7 +5,7 @@ step must satisfy — whether that's the built-in behavior (Steps 2 through 5.5 
 `plugins/shipwright/skills/plan-session/SKILL.md`) or a custom, operator-supplied subagent
 swapped in via a per-agent, per-phase `AgentPhaseMethodology` override (`phase ->
 subagentType or null`, phase value `"plan-session"`). The `{% cmd shipwright:plan-session %}` command
-is the caller: it owns Step 1 (loading CLAUDE.md, scanning for existing/duplicate tasks in
+is the caller: it owns Step 1 (loading {% context_file %}, scanning for existing/duplicate tasks in
 this session, scanning open cross-session tasks, and — under `--autonomous` — materializing
 `planning/{session}/PRODUCT-SPEC.md` (spec 1) from the originating PRD task's `description`) and Step 6
 (writing `PLAN.md` to disk, the `POST /sessions/{session}/plan` write, the plan-viz link, autonomous PRD

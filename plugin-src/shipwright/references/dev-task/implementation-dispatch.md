@@ -14,7 +14,7 @@ at dispatch; Step 10 writes it back as `model`.
 
 ## Subagent brief
 Working dir = worktree; no new branch; conventional commits. Include the Step 3 implementation brief,
-CLAUDE.md contents, and toolchain (test, test layers, validate, typecheck). Instructions: [A] discover and spawn
+{% context_file %} contents, and toolchain (test, test layers, validate, typecheck). Instructions: [A] discover and spawn
 `shipwright:researcher`; [B] plan minimal architecture; [C] RED: write failing tests first (Expected Tests verbatim,
 must fail); [D] GREEN: minimal code, all tests pass; [E] refactor green; [F] run validation and record each outcome
 (`ran_passed|ran_failed|skipped|timed_out`) per `pre-ship-checks.md`. Report `STATUS` / `CONCERNS` / `BLOCKER`.

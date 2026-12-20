@@ -19,7 +19,7 @@ affected tasks for a human; there is no canary and no promote.
 
 ## Arguments
 
-Parse `$ARGUMENTS` to extract `org`, `repo`, and `pr` number. `$ARGUMENTS` is required —
+Parse `{% args %}` to extract `org`, `repo`, and `pr` number. `{% args %}` is required —
 this command always targets an explicit PR:
 - `org/repo#number` (e.g. `app-vitals/shipwright#123`): explicit
 - `number` or `#number`: infer org/repo from the agent config (`curl -sf -H "Authorization: Bearer $SHIPWRIGHT_AGENT_API_KEY" "$SHIPWRIGHT_API_URL/agents/$SHIPWRIGHT_AGENT_ID/config" | jq -r '.repos[0] // empty'`),
@@ -40,7 +40,7 @@ this command always targets an explicit PR:
 
 ## Step 1: Resolve Target PR
 
-Parse `$ARGUMENTS` using the rules in the Arguments section above to extract `org`, `repo`,
+Parse `{% args %}` using the rules in the Arguments section above to extract `org`, `repo`,
 and `pr`.
 
 Look up the task via the task store:

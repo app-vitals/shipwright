@@ -3,7 +3,7 @@ description: Load relevant project docs and web research for a given task
 argument-hint: <task description>
 ---
 
-# Research: $ARGUMENTS
+# Research: {% args %}
 
 Load task-relevant documentation and research context using an isolated sub-agent. All reasoning happens in the sub-agent — only the distilled result enters this session.
 
@@ -15,20 +15,20 @@ Check for a documentation directory in the project root:
 2. If not found, check `documentation/`
 3. If not found, check `doc/`
 
-Also note whether `CLAUDE.md` exists at project root.
+Also note whether `{% context_file %}` exists at project root.
 
 If no docs directory exists, inform the user and offer web-only research:
 
 ```
 No docs/ directory found in this project.
-Running web-only research for: $ARGUMENTS
+Running web-only research for: {% args %}
 ```
 
 ## Step 2: Launch Research Agent
 
 Spawn the `researcher` agent via the Agent tool with `run_in_background: false`. Pass a prompt that includes:
 
-1. **The task:** `$ARGUMENTS`
+1. **The task:** `{% args %}`
 2. **The docs directory path** (if found)
 3. **Project name** (from `package.json` name field, or the current directory name)
 
@@ -38,7 +38,7 @@ Example agent prompt:
 ```
 Research the following task for this project:
 
-Task: $ARGUMENTS
+Task: {% args %}
 Project: {project name}
 Docs directory: {docs path, or "none — web search only"}
 

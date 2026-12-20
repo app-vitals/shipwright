@@ -25,7 +25,7 @@ decision before acting on it — do not batch-act or assume a default choice.**
 
 ## Step 1: Parse Arguments
 
-`$ARGUMENTS` is an optional, space-separated list. Each token is one of three forms,
+`{% args %}` is an optional, space-separated list. Each token is one of three forms,
 classified by its shape:
 
 - **Task id** — a task id with no `/` and no `#` (e.g. `task-123`). Targets one task.
@@ -33,7 +33,7 @@ classified by its shape:
 - **org/repo filter** — `org/repo` (contains `/` and no `#`). Narrows discovery.
 
 ```bash
-read -ra ARG_TOKENS <<< "$ARGUMENTS"
+read -ra ARG_TOKENS <<< "{% args %}"
 TARGETS=(); REPO_ARGS=()
 for t in "${ARG_TOKENS[@]}"; do
   case "$t" in

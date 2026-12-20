@@ -6,7 +6,7 @@ arguments:
     required: true
 ---
 
-# Refresh Plan: $ARGUMENTS
+# Refresh Plan: {% args %}
 
 > **Task store setup:** This command updates task metadata in the Shipwright task store after refreshing a planning doc. If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke `{% cmd shipwright:task-store %}` for setup instructions.
 
@@ -16,15 +16,15 @@ Follow all steps in order.
 
 ## Step 1: Load Planning Doc
 
-1. Search for `planning/$ARGUMENTS/*_Task_Breakdown.md`
+1. Search for `planning/{% args %}/*_Task_Breakdown.md`
 2. If not found, also try `planning/**/*_Task_Breakdown.md` and match against the folder name
-3. If still not found, tell the user: "No task breakdown doc found in planning/$ARGUMENTS/. Check the folder name and try again." and stop.
+3. If still not found, tell the user: "No task breakdown doc found in planning/{% args %}/. Check the folder name and try again." and stop.
 4. Read the full document
 5. Query task_store for live statuses:
 
 ```bash
 curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks?session=$ARGUMENTS" | jq '.tasks'
+  "$SHIPWRIGHT_TASK_STORE_URL/tasks?session={% args %}" | jq '.tasks'
 ```
 
 If the result is a non-empty array (unwrapped from `.tasks`), use these live statuses to build the status summary:
@@ -122,7 +122,7 @@ NO CHANGES NEEDED: {count} tasks still current
 If the user approved:
 
 1. Write all changes to the planning doc
-2. Commit: `chore: refresh planning doc for $ARGUMENTS`
+2. Commit: `chore: refresh planning doc for {% args %}`
 
 Print the completion block:
 
@@ -136,7 +136,7 @@ Tasks updated: {count}
 
 AVAILABLE TASKS
 ───────────────
-{Run: curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" "$SHIPWRIGHT_TASK_STORE_URL/tasks?ready=true&session=$ARGUMENTS" | jq '.tasks'
+{Run: curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" "$SHIPWRIGHT_TASK_STORE_URL/tasks?ready=true&session={% args %}" | jq '.tasks'
 If this returns tasks, list those. If empty (pre-task-store doc), fall back to listing [ ] tasks with all deps satisfied from the Appendix.}
 - {session-slug-N.M}: {task title} ({hours}h)
 

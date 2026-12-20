@@ -45,7 +45,7 @@ reference; this is the routing summary.
 
 | Tier | Scope | Where it lives | How to set it |
 |---|---|---|---|
-| **Plugin Config** | The Shipwright Claude Code plugin (`plugins/shipwright/`) — workspace discovery, task-store backend, `gh` CLI | Plain env vars, e.g. `SHIPWRIGHT_REPO_DIR`, `SHIPWRIGHT_WORKTREE_DIR`, `SHIPWRIGHT_TASK_STORE_URL`, `SHIPWRIGHT_TASK_STORE_TOKEN` | Set in the local shell for direct plugin use, or injected by the provisioner for managed agents |
+| **Plugin Config** | The Shipwright {% product %} plugin (`plugins/shipwright/`) — workspace discovery, task-store backend, `gh` CLI | Plain env vars, e.g. `SHIPWRIGHT_REPO_DIR`, `SHIPWRIGHT_WORKTREE_DIR`, `SHIPWRIGHT_TASK_STORE_URL`, `SHIPWRIGHT_TASK_STORE_TOKEN` | Set in the local shell for direct plugin use, or injected by the provisioner for managed agents |
 | **Agent Config** | The agent runtime (`agent/`) and admin service (`admin/`) — model selection, Slack tokens, GitHub auth, Sentry, etc. | Env vars only — no file-based fallback | Admin API (`POST`/`PATCH /agents/:id/envs`) or the admin UI's agent-detail Env Vars card; secrets are masked once set |
 | **Policy Config** | Per-agent behavior — review posting, merge permissions, autonomy | Agent DB fields, synced to the runtime via `GET /agents/:id/config` (hardcoded defaults apply until the first sync) | Admin API (`PATCH /agents/:id`) or the admin UI; takes effect on the next config sync (~60s) without a restart or reconfiguring crons |
 
@@ -66,7 +66,7 @@ Full reference: [`reference.mdx`](../../../site/src/content/docs/reference.mdx) 
 
 ### Add an MCP server
 
-Register an MCP server the same way you would in any Claude Code session:
+Register an MCP server the same way you would in any {% product %} session:
 
 ```bash
 claude mcp add <name> <command> [args...]
@@ -84,7 +84,7 @@ This matters because `~/.claude.json` is where MCP server registrations actually
 **outside** `~/.claude/`, as a sibling file — so it needs its own symlink distinct from the
 `~/.claude` directory symlink. Without it, a server you register with `claude mcp add` would
 be written into the ephemeral image copy of `~/.claude.json` and silently vanish the next time
-the pod restarts, because Claude Code would read the fresh image copy instead of the PVC's
+the pod restarts, because {% product %} would read the fresh image copy instead of the PVC's
 persisted one. If an MCP server you registered "disappeared," this symlink is the first thing
 to check — confirm `~/.claude.json` is actually a symlink (`ls -la ~/.claude.json`) pointing at
 `$AGENT_HOME/claude.json`, and that the target file exists and contains your registration.
@@ -103,7 +103,7 @@ Agent provisioning is done through the admin console, not a CLI command. Go to
 1. **Agent** — create a new agent or attach Slack to an existing one.
 2. **GitHub Authentication** — a Personal Access Token, or GitHub App credentials (App ID,
    Installation ID, PEM key).
-3. **AI Credentials** (optional) — an Anthropic API key or a Claude Code OAuth token.
+3. **AI Credentials** (optional) — an Anthropic API key or a {% product %} OAuth token.
 
 Provisioning also needs a **Slack App Configuration Token** (`xoxe.xoxp-...`) to create the
 Slack app manifest via the Slack API — it's used once and never stored. After the wizard

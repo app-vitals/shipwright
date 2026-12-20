@@ -18,13 +18,13 @@ arguments:
     required: false
 ---
 
-# Plan Session: $ARGUMENTS
+# Plan Session: {% args %}
 
 > **Task store setup:** This command appends planned tasks to the Shipwright task store. If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke `{% cmd shipwright:task-store %}` for setup instructions.
 
 **Form:** `{% cmd shipwright:plan-session %} {session} [--repos a,b] [--owner email] [--initiative id] [--account id]`. The two-argument form `{repo} {session}` (used by the autonomous dispatcher) keeps working: for a new session that repo is home and sole target; for an existing session the stored home repo wins and the named repo is added as a target.
 
-Parse `$ARGUMENTS` to extract:
+Parse `{% args %}` to extract:
 - **repo** (two-argument form only): the first positional argument when two are given
 - **session**: the last positional argument (the only one in the new form)
 - **`--account id`** (optional): the account for admin-token writes; see Step 0.1a
@@ -36,7 +36,7 @@ Parse `$ARGUMENTS` to extract:
   task-store queries, no planning work. This command always targets one explicitly-named
   planning session; it never self-selects work.
 
-**If `$ARGUMENTS` is empty, respond `[silent]` and stop** — do not run `git remote get-url origin`,
+**If `{% args %}` is empty, respond `[silent]` and stop** — do not run `git remote get-url origin`,
 do not print the auto-detect warning, do not wait for confirmation. A `session` slug is required
 and cannot be inferred, so there is nothing to plan. This matches the no-target behavior of the
 other loop-driven pipeline commands (`dev-task`, `review`, `patch`, `merge`) and is what makes a
@@ -146,7 +146,7 @@ On `PLAN_LOCK=held` **stop**: print the holder and time it reported and write no
 
 ## Step 1: Load Context
 
-1. Read `CLAUDE.md` for each target repo from its worktree if available, otherwise read from `${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo-slug}/`
+1. Read `{% context_file %}` for each target repo from its worktree if available, otherwise read from `${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo-slug}/`
 2. Glob each target repo's structure to understand the codebase layout
 3. Check for any existing tasks in this session to avoid duplicates. Under `--autonomous {task-id}`, set `AUTONOMOUS_TASK_ID` to `{task-id}` first; otherwise leave it unset and the filter is a no-op:
    ```bash
@@ -440,7 +440,7 @@ If a task has no breaking change, mark it: `Safe to deploy standalone: yes`.
 
 **Dependency status gates (`@released` / `@deployed`).** By default a dependency edge is satisfied once the upstream task is merged (or `pr_open` for a same-branch bundle-mate). When a task needs the upstream work to be live — released or deployed — before it can start (for example a consumer in another repo that needs a published version of a producer's change), suffix that edge in `dependencies`: `{ID}@released` or `{ID}@deployed`. A flagged edge is gated on the dependency's `releasedAt` / `deployedAt` timestamp (status closed); `merged` with no timestamp does not satisfy it, and a `deployed` task that kept its `releasedAt` satisfies both gates. See [task-store.md](../../../../docs/task-store.md#per-edge-status-gates) for the exact semantics.
 
-**Required verification before emitting a flagged edge.** A gate on a status that tasks in the dependency's repo never reach would block the task forever. Before writing `{ID}@released` or `{ID}@deployed`, query the task store (`GET /tasks?repo={dependency repo}`) and confirm that tasks in the dependency's repo actually reach that status, e.g. a recent task there with a non-null `releasedAt` (for `@released`) or `deployedAt` (for `@deployed`). If you cannot confirm it, emit a plain edge (`{ID}`) instead and say so in the plan — in the Dependency Map or, under `--autonomous`, the `## Decision Log` — naming the edge and why the flag was dropped. Repo-specific release or migration guidance belongs in that repo's CLAUDE.md, not here.
+**Required verification before emitting a flagged edge.** A gate on a status that tasks in the dependency's repo never reach would block the task forever. Before writing `{ID}@released` or `{ID}@deployed`, query the task store (`GET /tasks?repo={dependency repo}`) and confirm that tasks in the dependency's repo actually reach that status, e.g. a recent task there with a non-null `releasedAt` (for `@released`) or `deployedAt` (for `@deployed`). If you cannot confirm it, emit a plain edge (`{ID}`) instead and say so in the plan — in the Dependency Map or, under `--autonomous`, the `## Decision Log` — naming the edge and why the flag was dropped. Repo-specific release or migration guidance belongs in that repo's {% context_file %}, not here.
 
 **Contract-change pairing (optional, config-driven).** Skip this step unless both hold: the repo being planned has a `.shipwright/contract.json` that lists contract paths, and both `DOWNSTREAM_CONSUMERS_URL` and `DOWNSTREAM_CONSUMERS_KEY` are set in the environment. If either is missing, plan exactly as before and add nothing.
 
@@ -509,8 +509,8 @@ Even without a keyword match, flag the task Type A HITL if it fundamentally requ
 - Provisioning or rotating a credential, secret, or API key
 - Approving a privileged workflow that requires human authorization
 - Any action that cannot be expressed as a CLI command the agent can run
-- Reading live production data to verify something (a backfill/attribution mapping, a data shape assumption) in a repo where the dev-task agent's normal execution environment cannot reach production databases directly — check the repo's `CLAUDE.md` for a rule to this effect. The keyword scan above won't catch this on its own since the trigger words (`kubectl`, `Cloud SQL`, etc.) typically show up only in acceptance criteria, not the task title/description — apply this judgment check explicitly for any backfill/migration task.
-- Creating or modifying a file under `.claude/**` in the target repo — this is a distinct case from the others above: it is not blocked by any tool-permission configuration Shipwright controls, it is blocked unconditionally by the Claude Code CLI's own protection of its config/permissions/hooks directory. No amount of granted tool access changes this — flag it Type A HITL whenever the description, acceptance criteria, or identified file scope names a `.claude/**` path (e.g. `.claude/commands/*.md`, `.claude/settings.json`, `.claude/agents/*.md`).
+- Reading live production data to verify something (a backfill/attribution mapping, a data shape assumption) in a repo where the dev-task agent's normal execution environment cannot reach production databases directly — check the repo's `{% context_file %}` for a rule to this effect. The keyword scan above won't catch this on its own since the trigger words (`kubectl`, `Cloud SQL`, etc.) typically show up only in acceptance criteria, not the task title/description — apply this judgment check explicitly for any backfill/migration task.
+- Creating or modifying a file under `.claude/**` in the target repo — this is a distinct case from the others above: it is not blocked by any tool-permission configuration Shipwright controls, it is blocked unconditionally by the {% product %} CLI's own protection of its config/permissions/hooks directory. No amount of granted tool access changes this — flag it Type A HITL whenever the description, acceptance criteria, or identified file scope names a `.claude/**` path (e.g. `.claude/commands/*.md`, `.claude/settings.json`, `.claude/agents/*.md`).
 
 **CI workflow secret scan**: if a task adds or modifies a CI workflow file, extract every `${{ secrets.* }}` reference in the changed file and check whether each secret name already appears in other workflow files in the repo. Any secret that is net-new — not referenced anywhere else — requires a human to provision it. Flag the task Type A HITL and list the new secret names in the `## Human steps` section.
 
@@ -548,7 +548,7 @@ Pre-requisite: Ensure kube-context is pointed at the production cluster before r
 
 ## Human steps
 Requires: direct repo write access outside the agent's own tooling.
-Reason: the Claude Code CLI blocks agent writes under .claude/** unconditionally — this is not a Shipwright permission setting.
+Reason: the {% product %} CLI blocks agent writes under .claude/** unconditionally — this is not a Shipwright permission setting.
 Action: a human applies the change to .claude/commands/docs-sync.md directly and pushes it to the branch.
 ```
 
@@ -940,7 +940,7 @@ bun "{% plugin_root %}/scripts/open-docs-pr.ts" --session "{session}" \
   --doc "plan:1:$PLAN_DOC_ID" --doc "spec:{N}:{spec doc id}"   # one --doc per spec this pass planned
 ```
 
-The script stages in the docs worktree passed as `--worktree` (see `open-docs-pr.ts`) — the session's `PLAN.md`, `PRODUCT-SPEC.md` and `SPEC-*.md`, stages them with plain `git add` of the specific files (never `-A`), runs the secret-pattern scrub, reuses the open `docs/plan-{session}` PR or opens `docs/plan-{session}` / `docs/plan-{session}-{n}`, labels it `shipwright`, PATCHes `prUrl` on every `--doc` (also when it reused an open PR) and prints the PR URL (empty when none). A repo's own stricter hygiene (banned-string scan, CLAUDE.md rules) still applies before you run it. Warnings go to stderr; on any failure print `⚠ Plan PR not opened — {reason}` and continue. Spec document ids come from the Step 0.1 read (or the id returned when Step 1 registered an autonomous spec).
+The script stages in the docs worktree passed as `--worktree` (see `open-docs-pr.ts`) — the session's `PLAN.md`, `PRODUCT-SPEC.md` and `SPEC-*.md`, stages them with plain `git add` of the specific files (never `-A`), runs the secret-pattern scrub, reuses the open `docs/plan-{session}` PR or opens `docs/plan-{session}` / `docs/plan-{session}-{n}`, labels it `shipwright`, PATCHes `prUrl` on every `--doc` (also when it reused an open PR) and prints the PR URL (empty when none). A repo's own stricter hygiene (banned-string scan, {% context_file %} rules) still applies before you run it. Warnings go to stderr; on any failure print `⚠ Plan PR not opened — {reason}` and continue. Spec document ids come from the Step 0.1 read (or the id returned when Step 1 registered an autonomous spec).
 
 When a PR URL was printed, surface it in the confirmation as `Plan PR: {url}`; otherwise omit that line.
 

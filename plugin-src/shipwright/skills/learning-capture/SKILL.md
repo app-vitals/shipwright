@@ -11,7 +11,7 @@ description: >
 # Learning Capture
 
 When the user teaches you something durable, put it in its permanent home **now** —
-edit `CLAUDE.md` or the relevant skill in the same turn. Git is the audit trail. There
+edit `{% context_file %}` or the relevant skill in the same turn. Git is the audit trail. There
 is no staging file and no separate promotion step.
 
 This skill replaces the old capture → stage → promote flow. That flow added three
@@ -30,13 +30,13 @@ both** are true:
 2. **It is not already captured by the code.** If the change you just committed already
    embodies the rule — the code does it the right way now, a test enforces it, a type
    makes the wrong version impossible, a lint rule will catch it — then **the code is the
-   memory.** A `CLAUDE.md` line that restates what the diff already shows is noise and
+   memory.** A `{% context_file %}` line that restates what the diff already shows is noise and
    will rot. Skip it.
 
 If you are unsure whether something generalizes, it probably does not. See
 `references/generalization-gate.md` for the full criteria, signal patterns, and worked
 examples. **When in doubt, do not capture.** A missed learning costs nothing; a noisy
-`CLAUDE.md` costs every future session.
+`{% context_file %}` costs every future session.
 
 ## What passes the gate (capture these)
 
@@ -52,7 +52,7 @@ examples. **When in doubt, do not capture.** A missed learning costs nothing; a 
 
 - A correction that the committed change now embodies. The diff is the record.
 - A fix scoped to one symbol, file, or ticket — "in this case", "just here", "for now".
-- A restatement of something already in `CLAUDE.md`, a skill, the linter, or the types.
+- A restatement of something already in `{% context_file %}`, a skill, the linter, or the types.
 - A vague preference ("do it better") with no actionable content.
 - A question, a hypothetical, or a quote from docs being discussed.
 
@@ -73,8 +73,8 @@ unrelated work.
 
 | Scope | Home | True for... |
 |-------|------|-------------|
-| **Package** | `./packages/<x>/CLAUDE.md` (nearest) | one part of one repo |
-| **Project · team** | `./CLAUDE.md` (committed) | this repo, everyone on it |
+| **Package** | `./packages/<x>/{% context_file %}` (nearest) | one part of one repo |
+| **Project · team** | `./{% context_file %}` (committed) | this repo, everyone on it |
 | **Project · personal** | `./CLAUDE.local.md` (gitignored) | this repo, just you |
 | **User** | `~/.claude/CLAUDE.md` | every repo you work in, just you |
 | **Person / agent** | the harness's own memory system (`~/.claude/projects/.../memory/*.md`, type: user) when present, else `workspace/LEARNINGS.md` as fallback | durable facts about a specific person or agent that the user interacts with (role, review authority, tone preference) |
@@ -89,7 +89,7 @@ allows you to remember facts about teammates, collaborators, or agents you inter
 separate from your own working preferences.
 
 The team-vs-personal split at the project level is the one to get right: if a teammate
-would benefit, it is `CLAUDE.md`; if it is your taste alone, it is `CLAUDE.local.md`.
+would benefit, it is `{% context_file %}`; if it is your taste alone, it is `CLAUDE.local.md`.
 Ask the user if it is genuinely unclear.
 
 The **Plugin / org** row is the tricky one: a plugin's home is its *own repo*, usually a
@@ -97,11 +97,11 @@ sibling of the project you are in, not a file under it. See **The home is often 
 repo** below before routing one of these.
 
 **Question 2 — instruction or skill?** A one-line rule is an *instruction* — it goes in a
-`CLAUDE.md` at the scope above. A multi-step procedure or reusable workflow is a *skill*.
+`{% context_file %}` at the scope above. A multi-step procedure or reusable workflow is a *skill*.
 A skill is itself scoped: `./.claude/skills/` (project), `~/.claude/skills/` (user), or a
 plugin (org). Same ladder, different form.
 
-Keep `CLAUDE.md` edits to **one concise line per concept** — it is part of every prompt.
+Keep `{% context_file %}` edits to **one concise line per concept** — it is part of every prompt.
 For a skill, add the guidance to the right section and keep the SKILL.md focused.
 
 ### Confirm in one line
@@ -109,7 +109,7 @@ For a skill, add the guidance to the right section and keep the SKILL.md focused
 After editing, say what you did and where, so it shows in the transcript:
 
 ```
-Noted in CLAUDE.md: use `uv`, not `pip`, for Python package management.
+Noted in {% context_file %}: use `uv`, not `pip`, for Python package management.
 ```
 
 That is the whole interaction. No preview, no "stage this?", no follow-up command.
@@ -122,7 +122,7 @@ and that harness lives in its own repo, a sibling of the project you are in.
 
 Two things are true at once:
 
-1. The learning belongs in the **tool's repo**, not this project's `CLAUDE.md`. Writing
+1. The learning belongs in the **tool's repo**, not this project's `{% context_file %}`. Writing
    it here buries it where nobody who maintains the tool will see it.
 2. Reaching across to another repo mid-session — opening it, editing it, branching,
    committing, opening a PR — while you are in the middle of something else, *is* the

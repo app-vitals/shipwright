@@ -1,0 +1,10 @@
+{
+  "_comment": "Literals allowed in plugin-src/shipwright despite the neutral-wording rule. Each entry is a file, a regex source matched per line, and the reason the text is not about the target tool.",
+  "entries": [
+    { "file": "references/methodology-contracts/prd.md", "line": "plugins/shipwright/CLAUDE\\.md", "reason": "repo file path of this repository, not the target context file" },
+    { "file": "skills/unblock/SKILL.md", "line": "plugins/shipwright/CLAUDE\\.md", "reason": "repo file path of this repository, not the target context file" },
+    { "file": "skills/prd/SKILL.md", "line": "plugins/shipwright/CLAUDE\\.md", "reason": "repo file path of this repository, not the target context file" },
+    { "file": "skills/learn/SKILL.md", "line": "~/\\.claude/CLAUDE\\.md", "reason": "Claude-specific user-level memory path described as an example scope" },
+    { "file": "skills/learning-capture/SKILL.md", "line": "~/\\.claude/CLAUDE\\.md", "reason": "Claude-specific user-level memory path described as an example scope" }
+  ]
+}

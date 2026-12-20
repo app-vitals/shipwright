@@ -14,7 +14,7 @@ counts as skipping the subagent. Guards stay here; when one fires, apply its sto
 
 ## Step 0: Require Explicit Target
 
-`org/repo#number` is **required**. If `$ARGUMENTS` is empty (no arguments), append `[silent]` and stop — no GitHub scan, no PR discovery.
+`org/repo#number` is **required**. If `{% args %}` is empty (no arguments), append `[silent]` and stop — no GitHub scan, no PR discovery.
 An optional trailing `[preclaim:{recordId}:{commitSha}]` marker (loop orchestrator only, CBD-1.3): extract `PRECLAIM_RECORD_ID` and
 `PRECLAIM_COMMIT_SHA` once and strip it before parsing the target. Each claim site re-validates it against the live head.
 

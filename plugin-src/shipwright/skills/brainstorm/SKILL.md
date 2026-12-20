@@ -9,6 +9,6 @@ arguments:
 > **Deprecated:** `/brainstorm` has been renamed to `/prd`. This command will be removed in a future release.
 > Please update any cron prompts or scripts that reference `{% cmd shipwright:brainstorm %}` to use `{% cmd shipwright:prd %}` instead.
 
-Forwarding to `/prd $ARGUMENTS` now.
+Forwarding to `/prd {% args %}` now.
 
-/prd $ARGUMENTS
+/prd {% args %}

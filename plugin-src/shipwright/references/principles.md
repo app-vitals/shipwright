@@ -149,7 +149,7 @@ which exported symbols genuinely warrant documentation.
 files, check if there is a JSDoc comment (`/** ... */`) immediately preceding it. Flag
 exports with no JSDoc. Skip very short utility functions (< 5 lines body) and test files.
 Prioritize: public API modules, functions with complex signatures (3+ params), and
-functions that have caused bugs before (check CLAUDE.md or commit messages for hints).
+functions that have caused bugs before (check {% context_file %} or commit messages for hints).
 **PR-worthy:** false
 **HITL:** never
 
@@ -366,7 +366,7 @@ client/integration). Each layer may only call the layer directly beneath it: a h
 calls a service, a service calls the data layer; a handler must not reach past the service
 into the data layer directly. The principle concerns the *relationship* between layers,
 not literal naming — it applies whether a repo calls them handler/service/data or
-controller/service/repository, and each repo's own `CLAUDE.md` should declare its concrete
+controller/service/repository, and each repo's own `{% context_file %}` should declare its concrete
 layer names.
 
 Classification is **per-finding** with no default lean: a violation whose fix is a trivial

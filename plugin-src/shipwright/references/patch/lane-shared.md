@@ -38,7 +38,7 @@ Check the cache before fresh detection, then docs-first discovery and config-fil
 
 1. Compute the fingerprint against `{worktree-path}` and read `state/toolchain-cache/{repo}.json`. On
    a fingerprint match, reuse the cached **lint**/**test**/**tests** commands and go to item 5.
-2. Otherwise read `CLAUDE.md` + `docs/*.md`/`ai-docs/*.md` for explicit lint/test commands first
+2. Otherwise read `{% context_file %}` + `docs/*.md`/`ai-docs/*.md` for explicit lint/test commands first
    (authoritative if found), then fill gaps from the config-file lookup table.
 3. Store **{lint command}** (e.g. `bun run lint`), **{test command}** (e.g. `bun test`), and optional
    **{tests}** (extra layers, e.g. `{"integration": "pytest tests/integration"}`; omit when there is one).

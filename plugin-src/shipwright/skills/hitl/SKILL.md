@@ -18,13 +18,13 @@ mark the task `done` when the human confirms completion.
 
 ## Step 1: Parse Arguments
 
-Extract the task ID from `$ARGUMENTS`:
+Extract the task ID from `{% args %}`:
 
 ```bash
-TASK_ID="$ARGUMENTS"
+TASK_ID="{% args %}"
 ```
 
-If `$ARGUMENTS` is empty, print and stop:
+If `{% args %}` is empty, print and stop:
 ```
 Usage: {% cmd shipwright:hitl %} {task-id}
 Example: {% cmd shipwright:hitl %} HIT-3.1

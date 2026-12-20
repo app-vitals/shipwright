@@ -6,7 +6,7 @@ argument-hint: "[insight]"
 
 # /learn — Capture a Learning
 
-Capture a learning and put it in its permanent home **now** — `CLAUDE.md`, the relevant
+Capture a learning and put it in its permanent home **now** — `{% context_file %}`, the relevant
 skill, or (for installed plugins) the right place per the routing rules. No staging file,
 no separate promote step. Git is the audit trail.
 
@@ -39,8 +39,8 @@ no separate promote step. Git is the audit trail.
    handler is the pattern future handlers will copy). The code is the memory here.
    ```
 
-3. **Route it** using the table in the `learning-capture` skill. Project `CLAUDE.md`,
-   package `CLAUDE.md`, `~/.claude/CLAUDE.md` / `CLAUDE.local.md` for personal, a skill,
+3. **Route it** using the table in the `learning-capture` skill. Project `{% context_file %}`,
+   package `{% context_file %}`, `~/.claude/CLAUDE.md` / `CLAUDE.local.md` for personal, a skill,
    or — for installed plugins — the plugin source (local marketplace) or a local override
    plus a PR note (remote marketplace).
 
@@ -50,7 +50,7 @@ no separate promote step. Git is the audit trail.
 5. **Make the edit and confirm in one line:**
 
    ```
-   Noted in CLAUDE.md: use `uv`, not `pip`, for Python package management.
+   Noted in {% context_file %}: use `uv`, not `pip`, for Python package management.
    ```
 
 ## Notes

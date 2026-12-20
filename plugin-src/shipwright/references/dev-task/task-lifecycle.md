@@ -29,7 +29,7 @@ ignored; the Reality Check handles their abandoned branch.
 
 ## Toolchain detection
 Compute the fingerprint and read `state/toolchain-cache/{repo-slug}.json` (see `toolchain-patterns.md`,
-"Caching Across Runs"). Hit → reuse. Miss → docs-first discovery (CLAUDE.md, `docs/*.md`), then config-file
+"Caching Across Runs"). Hit → reuse. Miss → docs-first discovery ({% context_file %}, `docs/*.md`), then config-file
 fallback. Store validate/test/tests/lint/`lintScoped`/typecheck/build; omit `lintScoped` rather than writing
 `null`. Results go only to the cache, never into the project's docs.
 
