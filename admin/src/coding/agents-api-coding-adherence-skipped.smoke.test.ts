@@ -11,6 +11,7 @@ import { describe, expect, it } from "bun:test";
 import type { CallerScope } from "@app-vitals/agent-admin/auth";
 import { parseAdminApiKeys } from "@app-vitals/agent-admin/openapi";
 import { Hono } from "hono";
+import { scopeAccountId } from "./account-scope.ts";
 import {
   type CodingAdminApiDeps,
   createCodingAdminApiApp,
@@ -193,7 +194,11 @@ describe("GET /agents/all/cron-runs/adherence-runs", () => {
       "patch",
     ]);
     expect(calls.every((c) => c.options?.itemId === "T-1")).toBe(true);
-    expect(calls.every((c) => c.options?.accountId === "acct-1")).toBe(true);
+    expect(
+      calls.every(
+        (c) => c.options?.scope && scopeAccountId(c.options.scope) === "acct-1",
+      ),
+    ).toBe(true);
   });
 
   it("narrows to one command", async () => {
@@ -237,6 +242,10 @@ describe("adherence-skipped account enforcement for an account caller", () => {
     const { app, calls } = viaAccountCaller("a@example.com");
     expect((await app.request(SKIPPED)).status).toBe(200);
     expect((await app.request(`${RUNS}?itemId=T-1`)).status).toBe(200);
-    expect(calls.every((c) => c.options?.accountId === "acct-a")).toBe(true);
+    expect(
+      calls.every(
+        (c) => c.options?.scope && scopeAccountId(c.options.scope) === "acct-a",
+      ),
+    ).toBe(true);
   });
 });

@@ -6,6 +6,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { ALL_ACCOUNTS, accountScope } from "./account-scope.ts";
 import {
   DevTaskAdherenceService,
   REQUIRED_STEPS,
@@ -106,9 +107,7 @@ describe("per-item run rows", () => {
       undefined,
       undefined,
       "dev-task",
-      {
-        itemId: "T-1",
-      },
+      { scope: ALL_ACCOUNTS, itemId: "T-1" },
     );
     expect(report.runs.map((r) => r.itemId)).toEqual(["T-1"]);
     const rows = report.itemRuns ?? [];
@@ -140,14 +139,14 @@ describe("per-item run rows", () => {
       undefined,
       undefined,
       "dev-task",
-      { itemId: "T-1" },
+      { scope: ALL_ACCOUNTS, itemId: "T-1" },
     );
     const b = await makeService(withExtra, fetchers).report(
       undefined,
       undefined,
       undefined,
       "dev-task",
-      { itemId: "T-1" },
+      { scope: ALL_ACCOUNTS, itemId: "T-1" },
     );
     expect(b.overall).toEqual(a.overall);
     expect(b.counts).toEqual(a.counts);
@@ -160,7 +159,7 @@ describe("per-item run rows", () => {
 
   it("keeps an exempt run's steps and counts it in the rates as before", async () => {
     const rows = [row("r1", "T-1", 5)];
-    const opts = { itemId: "T-1" };
+    const opts = { itemId: "T-1", scope: ALL_ACCOUNTS };
     const plain = await makeService(rows).report(
       undefined,
       undefined,
@@ -201,6 +200,7 @@ describe("per-item run rows", () => {
       },
     });
     const report = await svc.report(undefined, undefined, undefined, "review", {
+      scope: ALL_ACCOUNTS,
       itemId: "pr-rec-7",
     });
     expect(seen.length).toBeGreaterThan(0);
@@ -225,7 +225,7 @@ describe("per-item run rows", () => {
       undefined,
       undefined,
       "dev-task",
-      { itemId: "T-1" },
+      { scope: ALL_ACCOUNTS, itemId: "T-1" },
     );
     expect(report.itemRuns?.[0]).toMatchObject({
       state: "exempt",
@@ -240,6 +240,7 @@ describe("per-item run rows", () => {
         id === "pr-rec-7" ? { repo: "o/r", prNumber: 7 } : null,
     });
     const report = await svc.report(undefined, undefined, undefined, "review", {
+      scope: ALL_ACCOUNTS,
       itemId: "pr-rec-7",
     });
     expect(report.itemRuns?.map((r) => r.runId)).toEqual(["r1"]);
@@ -255,7 +256,7 @@ describe("per-item run rows", () => {
       "dev-task",
       {
         itemId: "T-1",
-        accountId: "acct-1",
+        scope: accountScope("acct-1"),
       },
     );
     expect(report.itemRuns).toEqual([]);
@@ -263,7 +264,13 @@ describe("per-item run rows", () => {
   });
 
   it("without itemId the report has no itemRuns field", async () => {
-    const report = await makeService([row("r1", "T-1", 1)]).report();
+    const report = await makeService([row("r1", "T-1", 1)]).report(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { scope: ALL_ACCOUNTS },
+    );
     expect("itemRuns" in report).toBe(false);
   });
 
@@ -272,6 +279,7 @@ describe("per-item run rows", () => {
       row("r1", "T-1", 5),
       row("r2", "T-2", 10),
     ]).report(undefined, undefined, undefined, "dev-task", {
+      scope: ALL_ACCOUNTS,
       allItemRuns: true,
     });
     expect(report.runs.map((r) => r.itemId)).toEqual(["T-1", "T-2"]);
@@ -283,7 +291,7 @@ describe("per-item run rows", () => {
 });
 
 describe("stored skip reasons (adherence-reasons 4.1)", () => {
-  const opts = { itemId: "T-1" };
+  const opts = { itemId: "T-1", scope: ALL_ACCOUNTS };
   const run = (svc: ReturnType<typeof makeService>) =>
     svc.report(undefined, undefined, undefined, "dev-task", opts);
 
@@ -547,6 +555,7 @@ describe("stored skip reasons (adherence-reasons 4.1)", () => {
           : [],
     });
     const report = await svc.report(undefined, undefined, undefined, "review", {
+      scope: ALL_ACCOUNTS,
       itemId: "pr-rec-7",
     });
     const s7 = report.itemRuns?.[0].steps.find((s) => s.stepNumber === "7");
@@ -629,6 +638,7 @@ describe("one row per run (adherence-reasons 3.3)", () => {
       prFetchers,
     );
     const report = await svc.report(undefined, undefined, undefined, "review", {
+      scope: ALL_ACCOUNTS,
       itemId: "pr-rec-7",
     });
     // The rates still count one merged run.
@@ -658,6 +668,7 @@ describe("one row per run (adherence-reasons 3.3)", () => {
       prFetchers,
     );
     const report = await svc.report(undefined, undefined, undefined, "review", {
+      scope: ALL_ACCOUNTS,
       itemId: "pr-rec-7",
     });
     const rows = report.itemRuns ?? [];
@@ -674,6 +685,7 @@ describe("one row per run (adherence-reasons 3.3)", () => {
     ];
     const run = (rows: Row[]) =>
       makeService(rows).report(undefined, undefined, undefined, "dev-task", {
+        scope: ALL_ACCOUNTS,
         itemId: "T-1",
       });
     const same = await run(mk("s", "s"));
@@ -704,7 +716,7 @@ describe("one row per run (adherence-reasons 3.3)", () => {
       undefined,
       undefined,
       "dev-task",
-      { itemId: "T-1" },
+      { scope: ALL_ACCOUNTS, itemId: "T-1" },
     );
     expect(
       one.itemRuns?.[0].steps.find((s) => s.stepNumber === "8")?.status,
@@ -715,7 +727,10 @@ describe("one row per run (adherence-reasons 3.3)", () => {
         row("b", "T-1", 9, { sessionId: "s2" }),
       ],
       fetchers,
-    ).report(undefined, undefined, undefined, "dev-task", { itemId: "T-1" });
+    ).report(undefined, undefined, undefined, "dev-task", {
+      scope: ALL_ACCOUNTS,
+      itemId: "T-1",
+    });
     for (const r of two.itemRuns ?? []) {
       expect(r.steps.find((s) => s.stepNumber === "8")?.status).toBe(
         "unmeasured",
@@ -739,9 +754,7 @@ describe("one row per run (adherence-reasons 3.3)", () => {
       undefined,
       undefined,
       undefined,
-      {
-        itemId: "pr-rec-7",
-      },
+      { scope: ALL_ACCOUNTS, itemId: "pr-rec-7" },
     );
     expect((report.itemRuns ?? []).map((r) => [r.runId, r.command])).toEqual([
       ["rv1", "review"],
@@ -761,7 +774,7 @@ describe("one row per run (adherence-reasons 3.3)", () => {
       undefined,
       undefined,
       undefined,
-      { itemId: "T-1" },
+      { scope: ALL_ACCOUNTS, itemId: "T-1" },
     );
     expect((none.itemRuns ?? []).map((r) => r.runId)).toEqual(["dt1", "pa1"]);
     const only = await makeService(rows).report(
@@ -769,7 +782,7 @@ describe("one row per run (adherence-reasons 3.3)", () => {
       undefined,
       undefined,
       "dev-task",
-      { itemId: "T-1" },
+      { scope: ALL_ACCOUNTS, itemId: "T-1" },
     );
     expect((only.itemRuns ?? []).map((r) => r.runId)).toEqual(["dt1"]);
   });
@@ -803,6 +816,7 @@ describe("PR-wide steps on items with several rows (adherence-reasons 3.3)", () 
         [row("x1", "o/r#7", 1, { sessionId: "s1", phase: command })],
         prFetchers,
       ).report(undefined, undefined, undefined, command, {
+        scope: ALL_ACCOUNTS,
         itemId: "pr-rec-7",
       });
       expect((one.itemRuns ?? []).map(status)).toEqual(["skipped"]);
@@ -813,6 +827,7 @@ describe("PR-wide steps on items with several rows (adherence-reasons 3.3)", () 
         ],
         prFetchers,
       ).report(undefined, undefined, undefined, command, {
+        scope: ALL_ACCOUNTS,
         itemId: "pr-rec-7",
       });
       expect((two.itemRuns ?? []).map(status)).toEqual([
@@ -855,6 +870,7 @@ describe("hand-off fields and closing message (adherence-reasons 5.4)", () => {
     const rows =
       (
         await svc.report(undefined, undefined, undefined, "dev-task", {
+          scope: ALL_ACCOUNTS,
           itemId: "T-1",
         })
       ).itemRuns ?? [];
@@ -876,6 +892,7 @@ describe("hand-off fields and closing message (adherence-reasons 5.4)", () => {
     });
     const r = (
       await svc.report(undefined, undefined, undefined, "dev-task", {
+        scope: ALL_ACCOUNTS,
         itemId: "T-1",
       })
     ).itemRuns?.[0];
@@ -896,6 +913,7 @@ describe("hand-off fields and closing message (adherence-reasons 5.4)", () => {
       });
       const r = (
         await svc.report(undefined, undefined, undefined, command, {
+          scope: ALL_ACCOUNTS,
           itemId: "pr-rec-7",
         })
       ).itemRuns?.[0];
@@ -928,6 +946,7 @@ describe("hand-off fields and closing message (adherence-reasons 5.4)", () => {
     const steps =
       (
         await svc.report(undefined, undefined, undefined, "patch", {
+          scope: ALL_ACCOUNTS,
           itemId: "pr-rec-7",
         })
       ).itemRuns?.[0].steps ?? [];
@@ -978,7 +997,10 @@ describe("per-item run rows: stored proof (one-shot-evidence 5.1)", () => {
         ],
         [],
       ),
-    ).report(undefined, undefined, undefined, "review", { itemId: "o/r#7" });
+    ).report(undefined, undefined, undefined, "review", {
+      scope: ALL_ACCOUNTS,
+      itemId: "o/r#7",
+    });
     expect(stepOf(withLine, "9.5")).toMatchObject({
       status: "ran",
       proofKind: "selfReported",
@@ -986,7 +1008,10 @@ describe("per-item run rows: stored proof (one-shot-evidence 5.1)", () => {
     const without = await makeService(
       [row("r1", "o/r#7", 1)],
       reviewFetchers([gate("pass", { phase: "review", runId: "r1" })], []),
-    ).report(undefined, undefined, undefined, "review", { itemId: "o/r#7" });
+    ).report(undefined, undefined, undefined, "review", {
+      scope: ALL_ACCOUNTS,
+      itemId: "o/r#7",
+    });
     expect(stepOf(without, "9.5")).toMatchObject({
       status: "unmeasured",
       proofKind: "selfReported",
@@ -1001,12 +1026,18 @@ describe("per-item run rows: stored proof (one-shot-evidence 5.1)", () => {
         [],
         [{ privateScanStatus: null }, { privateScanStatus: "clean" }],
       ),
-    ).report(undefined, undefined, undefined, "review", { itemId: "o/r#7" });
+    ).report(undefined, undefined, undefined, "review", {
+      scope: ALL_ACCOUNTS,
+      itemId: "o/r#7",
+    });
     expect(stepOf(stored, "10.4")?.status).toBe("ran");
     const none = await makeService(
       [row("r1", "o/r#7", 1)],
       reviewFetchers([], [{ privateScanStatus: null }]),
-    ).report(undefined, undefined, undefined, "review", { itemId: "o/r#7" });
+    ).report(undefined, undefined, undefined, "review", {
+      scope: ALL_ACCOUNTS,
+      itemId: "o/r#7",
+    });
     expect(stepOf(none, "10.4")?.status).toBe("unmeasured");
     // The counted report (not just the item rows) agrees.
     expect(
@@ -1044,7 +1075,9 @@ describe("aggregate report: stored proof for dev-task and patch (one-shot-eviden
         runId: "r1",
         stepsRan: [{ step: "7", result: "docs refreshed" }],
       }),
-    ]).report(undefined, undefined, undefined, "dev-task", {});
+    ]).report(undefined, undefined, undefined, "dev-task", {
+      scope: ALL_ACCOUNTS,
+    });
     expect(runStep(withLine, "7")?.status).toBe("ran");
     expect(overall(withLine, "7")).toMatchObject({
       measured: true,
@@ -1056,7 +1089,7 @@ describe("aggregate report: stored proof for dev-task and patch (one-shot-eviden
       undefined,
       undefined,
       "dev-task",
-      {},
+      { scope: ALL_ACCOUNTS },
     );
     expect(runStep(without, "7")?.status).toBe("unmeasured");
     expect(overall(without, "7")).toMatchObject({ ran: 0, rate: null });
@@ -1087,7 +1120,9 @@ describe("aggregate report: stored proof for dev-task and patch (one-shot-eviden
       closing("x1", {
         stepsRan: [{ step: "5a.6b", result: "threads resolved" }],
       }),
-    ]).report(undefined, undefined, undefined, "patch", {});
+    ]).report(undefined, undefined, undefined, "patch", {
+      scope: ALL_ACCOUNTS,
+    });
     expect(runStep(withLine, "5a.6b")?.status).toBe("ran");
     expect(overall(withLine, "5a.6b")).toMatchObject({
       measured: true,
@@ -1098,7 +1133,9 @@ describe("aggregate report: stored proof for dev-task and patch (one-shot-eviden
       closing("other", {
         stepsRan: [{ step: "5a.6b", result: "threads resolved" }],
       }),
-    ]).report(undefined, undefined, undefined, "patch", {});
+    ]).report(undefined, undefined, undefined, "patch", {
+      scope: ALL_ACCOUNTS,
+    });
     expect(runStep(otherRun, "5a.6b")?.status).toBe("unmeasured");
     expect(overall(otherRun, "5a.6b")).toMatchObject({ ran: 0, rate: null });
   });

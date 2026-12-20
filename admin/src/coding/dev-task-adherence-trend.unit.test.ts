@@ -5,6 +5,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { ALL_ACCOUNTS, accountScope } from "./account-scope.ts";
 import {
   type AdherenceCommand,
   type AdherenceReportOptions,
@@ -177,7 +178,7 @@ describe("adherenceTrend", () => {
 
   it("reads all three commands in bulk by default, week buckets", async () => {
     const { calls, service } = fake();
-    const t = await adherenceTrend(service, { accountId: "acct-1" });
+    const t = await adherenceTrend(service, { scope: accountScope("acct-1") });
     expect(t.commands.map((c) => c.command)).toEqual([
       "dev-task",
       "review",
@@ -189,7 +190,7 @@ describe("adherenceTrend", () => {
       expect(c.options).toMatchObject({
         bulk: true,
         skipCost: true,
-        accountId: "acct-1",
+        scope: accountScope("acct-1"),
       });
     }
   });
@@ -197,6 +198,7 @@ describe("adherenceTrend", () => {
   it("narrows to one command and passes the agent filter as the agent id", async () => {
     const { calls, service } = fake();
     const t = await adherenceTrend(service, {
+      scope: ALL_ACCOUNTS,
       command: "review",
       agent: "agent-7",
       repo: "o/a",

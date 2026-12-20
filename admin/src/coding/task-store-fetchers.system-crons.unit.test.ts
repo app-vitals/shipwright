@@ -6,6 +6,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { ALL_ACCOUNTS, accountScope } from "./account-scope.ts";
 import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
 
 function make(status = 200, body: unknown = { ok: true }) {
@@ -37,7 +38,7 @@ describe("system-cron fetchers", () => {
   it("fetchSystemCrons GETs /system-crons with the admin token", async () => {
     const { fetchers, calls } = make(200, { systemCrons: [] });
     expect(
-      await fetchers.fetchSystemCrons<{ systemCrons: unknown[] }>(),
+      await fetchers.fetchSystemCrons<{ systemCrons: unknown[] }>(ALL_ACCOUNTS),
     ).toEqual({ systemCrons: [] });
     expect(calls[0]?.url.pathname).toBe("/system-crons");
     expect(calls[0]?.auth).toBe("Bearer tok");
@@ -49,13 +50,13 @@ describe("system-cron fetchers", () => {
       triggers: [],
       runs: [],
     });
-    await fetchers.fetchSystemCrons("acct-a");
-    await fetchers.fetchSystemCronTriggers("c1", 5, "acct-a");
-    await fetchers.fetchLatestCronRunsByRepo("c1", "acct-a");
-    await fetchers.patchSystemCron("c1", {}, "acct-a");
-    await fetchers.setSystemCronEnabled("c1", true, "acct-a");
-    await fetchers.createSystemCron({ id: "c1" }, "acct-a");
-    await fetchers.deleteSystemCron("c1", "acct-a");
+    await fetchers.fetchSystemCrons(accountScope("acct-a"));
+    await fetchers.fetchSystemCronTriggers("c1", 5, accountScope("acct-a"));
+    await fetchers.fetchLatestCronRunsByRepo("c1", accountScope("acct-a"));
+    await fetchers.patchSystemCron("c1", {}, accountScope("acct-a"));
+    await fetchers.setSystemCronEnabled("c1", true, accountScope("acct-a"));
+    await fetchers.createSystemCron({ id: "c1" }, accountScope("acct-a"));
+    await fetchers.deleteSystemCron("c1", accountScope("acct-a"));
     expect(calls).toHaveLength(7);
     for (const c of calls)
       expect(c.url.searchParams.get("accountId")).toBe("acct-a");
@@ -63,14 +64,17 @@ describe("system-cron fetchers", () => {
 
   it("fetchSystemCronTriggers encodes the id and sends limit", async () => {
     const { fetchers, calls } = make(200, { triggers: [] });
-    await fetchers.fetchSystemCronTriggers<unknown>("a/b", 5);
+    await fetchers.fetchSystemCronTriggers<unknown>("a/b", 5, ALL_ACCOUNTS);
     expect(calls[0]?.url.pathname).toBe("/system-crons/a%2Fb/triggers");
     expect(calls[0]?.url.searchParams.get("limit")).toBe("5");
   });
 
   it("fetchLatestCronRunsByRepo GETs /cron-runs/latest-by-repo with only cronId", async () => {
     const { fetchers, calls } = make(200, { runs: [] });
-    await fetchers.fetchLatestCronRunsByRepo<unknown>("dep-audit");
+    await fetchers.fetchLatestCronRunsByRepo<unknown>(
+      "dep-audit",
+      ALL_ACCOUNTS,
+    );
     expect(calls[0]?.url.pathname).toBe("/cron-runs/latest-by-repo");
     expect(calls[0]?.url.searchParams.get("cronId")).toBe("dep-audit");
     expect(calls[0]?.url.searchParams.has("repo")).toBe(false);
@@ -78,7 +82,9 @@ describe("system-cron fetchers", () => {
 
   it("patchSystemCron PATCHes JSON and returns the body", async () => {
     const { fetchers, calls } = make();
-    expect(await fetchers.patchSystemCron("c1", { enabled: false })).toEqual({
+    expect(
+      await fetchers.patchSystemCron("c1", { enabled: false }, ALL_ACCOUNTS),
+    ).toEqual({
       ok: true,
     });
     expect(calls[0]?.method).toBe("PATCH");
@@ -86,28 +92,30 @@ describe("system-cron fetchers", () => {
   });
 
   it("patchSystemCron resolves null on 404 and throws on other errors", async () => {
-    expect(await make(404).fetchers.patchSystemCron("c1", {})).toBeNull();
-    await expect(make(500).fetchers.patchSystemCron("c1", {})).rejects.toThrow(
-      /PATCH \/system-crons\/c1 → 500/,
-    );
+    expect(
+      await make(404).fetchers.patchSystemCron("c1", {}, ALL_ACCOUNTS),
+    ).toBeNull();
+    await expect(
+      make(500).fetchers.patchSystemCron("c1", {}, ALL_ACCOUNTS),
+    ).rejects.toThrow(/PATCH \/system-crons\/c1 → 500/);
   });
 
   it("setSystemCronEnabled POSTs enable/disable", async () => {
     const on = make();
-    await on.fetchers.setSystemCronEnabled("c1", true);
+    await on.fetchers.setSystemCronEnabled("c1", true, ALL_ACCOUNTS);
     expect(on.calls[0]?.method).toBe("POST");
     expect(on.calls[0]?.url.pathname).toBe("/system-crons/c1/enable");
     const off = make();
-    await off.fetchers.setSystemCronEnabled("c1", false);
+    await off.fetchers.setSystemCronEnabled("c1", false, ALL_ACCOUNTS);
     expect(off.calls[0]?.url.pathname).toBe("/system-crons/c1/disable");
   });
 
   it("setSystemCronEnabled resolves null on 404 and throws on other errors", async () => {
     expect(
-      await make(404).fetchers.setSystemCronEnabled("c1", true),
+      await make(404).fetchers.setSystemCronEnabled("c1", true, ALL_ACCOUNTS),
     ).toBeNull();
     await expect(
-      make(500).fetchers.setSystemCronEnabled("c1", false),
+      make(500).fetchers.setSystemCronEnabled("c1", false, ALL_ACCOUNTS),
     ).rejects.toThrow(/POST \/system-crons\/c1\/disable → 500/);
   });
 });
@@ -115,7 +123,9 @@ describe("system-cron fetchers", () => {
 describe("create and delete system-cron fetchers", () => {
   it("createSystemCron POSTs the JSON body and returns the created cron", async () => {
     const { fetchers, calls } = make(201, { id: "c1" });
-    expect(await fetchers.createSystemCron({ id: "c1" }, "a")).toEqual({
+    expect(
+      await fetchers.createSystemCron({ id: "c1" }, accountScope("a")),
+    ).toEqual({
       id: "c1",
     });
     expect(calls[0]?.method).toBe("POST");
@@ -126,7 +136,7 @@ describe("create and delete system-cron fetchers", () => {
   it("createSystemCron throws a rejection carrying status and message", async () => {
     const { fetchers } = make(409, { error: "already exists" });
     const err = await fetchers
-      .createSystemCron({ id: "c1" }, "a")
+      .createSystemCron({ id: "c1" }, accountScope("a"))
       .catch((e: unknown) => e);
     expect((err as { status?: number }).status).toBe(409);
     expect((err as Error).message).toContain("already exists");
@@ -134,12 +144,16 @@ describe("create and delete system-cron fetchers", () => {
 
   it("deleteSystemCron DELETEs, resolves true on 204, null on 404, throws otherwise", async () => {
     const ok = make(204, null);
-    expect(await ok.fetchers.deleteSystemCron("a/b", "x")).toBe(true);
+    expect(await ok.fetchers.deleteSystemCron("a/b", accountScope("x"))).toBe(
+      true,
+    );
     expect(ok.calls[0]?.method).toBe("DELETE");
     expect(ok.calls[0]?.url.pathname).toBe("/system-crons/a%2Fb");
-    expect(await make(404).fetchers.deleteSystemCron("c1")).toBeNull();
+    expect(
+      await make(404).fetchers.deleteSystemCron("c1", ALL_ACCOUNTS),
+    ).toBeNull();
     const err = await make(409, { error: "built in" })
-      .fetchers.deleteSystemCron("c1")
+      .fetchers.deleteSystemCron("c1", ALL_ACCOUNTS)
       .catch((e: unknown) => e);
     expect((err as { status?: number }).status).toBe(409);
   });

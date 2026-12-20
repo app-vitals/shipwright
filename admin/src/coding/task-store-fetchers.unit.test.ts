@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { ALL_ACCOUNTS, accountScope } from "./account-scope.ts";
 import {
   AccountChoiceRequiredError,
   ADHERENCE_FACTS_MAX_PAGES,
@@ -57,7 +58,10 @@ function make(respond?: (url: URL) => Response) {
 describe("createTaskStoreFetchers — accountId forwarding (SSP-6.8)", () => {
   it("omits accountId entirely when none is given (admin: every account)", async () => {
     const { calls, fetchers } = make();
-    await fetchers.fetchTaskStoreTasks(new URLSearchParams({ limit: "5" }));
+    await fetchers.fetchTaskStoreTasks(
+      new URLSearchParams({ limit: "5" }),
+      ALL_ACCOUNTS,
+    );
     expect(calls[0]?.url.pathname).toBe("/tasks");
     expect(calls[0]?.url.searchParams.get("limit")).toBe("5");
     expect(calls[0]?.url.searchParams.has("accountId")).toBe(false);
@@ -67,11 +71,11 @@ describe("createTaskStoreFetchers — accountId forwarding (SSP-6.8)", () => {
   it("forwards ?accountId= on every list fetcher without mutating the caller's params", async () => {
     const { calls, fetchers } = make();
     const params = new URLSearchParams({ repo: "org/r" });
-    await fetchers.fetchTaskStoreTasks(params, "acct-a");
-    await fetchers.fetchTaskStorePrs(params, "acct-a");
-    await fetchers.fetchVerificationChecks(params, "acct-a");
-    await fetchers.fetchTaskStoreSessions(params, "acct-a");
-    await fetchers.fetchDistinctTaskValues("acct-a");
+    await fetchers.fetchTaskStoreTasks(params, accountScope("acct-a"));
+    await fetchers.fetchTaskStorePrs(params, accountScope("acct-a"));
+    await fetchers.fetchVerificationChecks(params, accountScope("acct-a"));
+    await fetchers.fetchTaskStoreSessions(params, accountScope("acct-a"));
+    await fetchers.fetchDistinctTaskValues(accountScope("acct-a"));
     expect(calls.map((c) => c.url.pathname)).toEqual([
       "/tasks",
       "/prs",
@@ -88,14 +92,14 @@ describe("createTaskStoreFetchers — accountId forwarding (SSP-6.8)", () => {
 
   it("forwards ?accountId= on by-id fetchers, release and session patch", async () => {
     const { calls, fetchers } = make();
-    await fetchers.fetchTaskStoreTask("T-1", "acct-a");
-    await fetchers.releaseTask("T-1", "acct-a");
-    await fetchers.fetchTaskStorePrById("pr-1", "acct-a");
-    await fetchers.fetchTaskStoreSession("my slug", "acct-a");
+    await fetchers.fetchTaskStoreTask("T-1", accountScope("acct-a"));
+    await fetchers.releaseTask("T-1", accountScope("acct-a"));
+    await fetchers.fetchTaskStorePrById("pr-1", accountScope("acct-a"));
+    await fetchers.fetchTaskStoreSession("my slug", accountScope("acct-a"));
     await fetchers.patchTaskStoreSession(
       "my slug",
       { owner: "me@example.com" },
-      "acct-a",
+      accountScope("acct-a"),
     );
     expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual([
       "GET /tasks/T-1",
@@ -113,9 +117,9 @@ describe("createTaskStoreFetchers — accountId forwarding (SSP-6.8)", () => {
   it("percent-encodes by-id path segments so #, ? and / cannot truncate the accountId query", async () => {
     const { calls, fetchers } = make();
     for (const id of ["B-1#", "B-1?x=1", "B/../admin"]) {
-      await fetchers.fetchTaskStoreTask(id, "acct-a");
-      await fetchers.releaseTask(id, "acct-a");
-      await fetchers.fetchTaskStorePrById(id, "acct-a");
+      await fetchers.fetchTaskStoreTask(id, accountScope("acct-a"));
+      await fetchers.releaseTask(id, accountScope("acct-a"));
+      await fetchers.fetchTaskStorePrById(id, accountScope("acct-a"));
     }
     expect(calls).toHaveLength(9);
     for (const call of calls) {
@@ -130,18 +134,35 @@ describe("createTaskStoreFetchers — accountId forwarding (SSP-6.8)", () => {
 
   it("maps a 404 on by-id reads and the session patch to null", async () => {
     const { fetchers } = make(() => new Response("{}", { status: 404 }));
-    expect(await fetchers.fetchTaskStoreTask("T-x", "acct-a")).toBeNull();
-    expect(await fetchers.fetchTaskStorePrById("pr-x", "acct-a")).toBeNull();
-    expect(await fetchers.fetchTaskStoreSession("s", "acct-a")).toBeNull();
     expect(
-      await fetchers.patchTaskStoreSession("s", { owner: "t" }, "acct-a"),
+      await fetchers.fetchTaskStoreTask("T-x", accountScope("acct-a")),
+    ).toBeNull();
+    expect(
+      await fetchers.fetchTaskStorePrById("pr-x", accountScope("acct-a")),
+    ).toBeNull();
+    expect(
+      await fetchers.fetchTaskStoreSession("s", accountScope("acct-a")),
+    ).toBeNull();
+    expect(
+      await fetchers.patchTaskStoreSession(
+        "s",
+        { owner: "t" },
+        accountScope("acct-a"),
+      ),
     ).toBeNull();
   });
 
   it("createTask POSTs JSON to /tasks and patchTask PATCHes /tasks/:id, both account-scoped", async () => {
     const { calls, fetchers } = make(() => new Response("{}"));
-    await fetchers.createTask({ title: "t", kind: "idea" }, "acct-a");
-    await fetchers.patchTask("T-1", { kind: "initiative" }, "acct-a");
+    await fetchers.createTask(
+      { title: "t", kind: "idea" },
+      accountScope("acct-a"),
+    );
+    await fetchers.patchTask(
+      "T-1",
+      { kind: "initiative" },
+      accountScope("acct-a"),
+    );
     expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual([
       "POST /tasks",
       "PATCH /tasks/T-1",
@@ -155,12 +176,16 @@ describe("createTaskStoreFetchers — accountId forwarding (SSP-6.8)", () => {
 
   it("patchTask maps 404 to null; createTask/patchTask throw on other failures", async () => {
     const nf = make(() => new Response("{}", { status: 404 }));
-    expect(await nf.fetchers.patchTask("T-x", { kind: "prd" })).toBeNull();
+    expect(
+      await nf.fetchers.patchTask("T-x", { kind: "prd" }, ALL_ACCOUNTS),
+    ).toBeNull();
     const bad = make(() => new Response("{}", { status: 400 }));
-    await expect(bad.fetchers.createTask({ title: "t" })).rejects.toThrow(
-      "400",
-    );
-    await expect(bad.fetchers.patchTask("T-1", {})).rejects.toThrow("400");
+    await expect(
+      bad.fetchers.createTask({ title: "t" }, ALL_ACCOUNTS),
+    ).rejects.toThrow("400");
+    await expect(
+      bad.fetchers.patchTask("T-1", {}, ALL_ACCOUNTS),
+    ).rejects.toThrow("400");
   });
 
   it("createTask turns a task-store 'choose an account' answer into AccountChoiceRequiredError (multi-account-3.2)", async () => {
@@ -176,7 +201,7 @@ describe("createTaskStoreFetchers — accountId forwarding (SSP-6.8)", () => {
         ),
       );
       const err = await fetchers
-        .createTask({ title: "t", repo: "org/repo-a" })
+        .createTask({ title: "t", repo: "org/repo-a" }, ALL_ACCOUNTS)
         .catch((e: unknown) => e);
       expect(err).toBeInstanceOf(AccountChoiceRequiredError);
       expect((err as AccountChoiceRequiredError).accountIds).toEqual([
@@ -192,9 +217,11 @@ describe("createTaskStoreFetchers — accountId forwarding (SSP-6.8)", () => {
   it("throws on non-404 failures", async () => {
     const { fetchers } = make(() => new Response("{}", { status: 500 }));
     await expect(
-      fetchers.fetchTaskStoreTasks(new URLSearchParams()),
+      fetchers.fetchTaskStoreTasks(new URLSearchParams(), ALL_ACCOUNTS),
     ).rejects.toThrow("500");
-    await expect(fetchers.releaseTask("T-1")).rejects.toThrow("500");
+    await expect(fetchers.releaseTask("T-1", ALL_ACCOUNTS)).rejects.toThrow(
+      "500",
+    );
   });
 });
 
@@ -210,7 +237,9 @@ describe("createTaskStoreFetchers — adherence lookups (DTA-6.1)", () => {
       ciFixAttempts: 2,
     };
     const { calls, fetchers } = make(() => new Response(JSON.stringify(task)));
-    expect(await fetchers.getTask("DTA-6.1", "acct-a")).toEqual(task);
+    expect(await fetchers.getTask("DTA-6.1", accountScope("acct-a"))).toEqual(
+      task,
+    );
     expect(calls[0]?.url.pathname).toBe("/tasks/DTA-6.1");
     expect(calls[0]?.url.searchParams.get("accountId")).toBe("acct-a");
   });
@@ -220,7 +249,9 @@ describe("createTaskStoreFetchers — adherence lookups (DTA-6.1)", () => {
     const { calls, fetchers } = make(
       () => new Response(JSON.stringify({ prs: [pr], total: 1 })),
     );
-    expect(await fetchers.getPrByNumber("org/r", 42)).toEqual(pr as never);
+    expect(await fetchers.getPrByNumber("org/r", 42, ALL_ACCOUNTS)).toEqual(
+      pr as never,
+    );
     expect(calls[0]?.url.pathname).toBe("/prs");
     expect(calls[0]?.url.searchParams.get("repo")).toBe("org/r");
     expect(calls[0]?.url.searchParams.get("prNumber")).toBe("42");
@@ -231,7 +262,9 @@ describe("createTaskStoreFetchers — adherence lookups (DTA-6.1)", () => {
     const { calls, fetchers } = make(
       () => new Response(JSON.stringify({ checks, total: 1 })),
     );
-    expect(await fetchers.getVerificationChecks("DTA-6.1")).toEqual(checks);
+    expect(
+      await fetchers.getVerificationChecks("DTA-6.1", ALL_ACCOUNTS),
+    ).toEqual(checks);
     expect(calls[0]?.url.pathname).toBe("/verification-checks");
     expect(calls[0]?.url.searchParams.get("taskId")).toBe("DTA-6.1");
   });
@@ -246,30 +279,35 @@ describe("createTaskStoreFetchers — adherence lookups (DTA-6.1)", () => {
             JSON.stringify({ events: [{ field: "a" }], nextCursor: "c1" }),
           ),
     );
-    expect((await fetchers.getTaskEvents("T-1")).map((e) => e.field)).toEqual([
-      "a",
-      "b",
-    ]);
+    expect(
+      (await fetchers.getTaskEvents("T-1", ALL_ACCOUNTS)).map((e) => e.field),
+    ).toEqual(["a", "b"]);
     expect(calls[0]?.url.pathname).toBe("/tasks/T-1/events");
     expect(calls[1]?.url.searchParams.get("cursor")).toBe("c1");
-    await fetchers.getPrEvents("pr-1");
+    await fetchers.getPrEvents("pr-1", ALL_ACCOUNTS);
     expect(calls[2]?.url.pathname).toBe("/prs/pr-1/events");
   });
 
   it("maps a missing task / PR to null", async () => {
     const missingTask = make(() => new Response("{}", { status: 404 }));
-    expect(await missingTask.fetchers.getTask("T-x")).toBeNull();
+    expect(await missingTask.fetchers.getTask("T-x", ALL_ACCOUNTS)).toBeNull();
     const noPr = make(
       () => new Response(JSON.stringify({ prs: [], total: 0 })),
     );
-    expect(await noPr.fetchers.getPrByNumber("org/r", 1)).toBeNull();
+    expect(
+      await noPr.fetchers.getPrByNumber("org/r", 1, ALL_ACCOUNTS),
+    ).toBeNull();
   });
 
   it("throws on non-404 failures", async () => {
     const { fetchers } = make(() => new Response("{}", { status: 500 }));
-    await expect(fetchers.getTask("T-1")).rejects.toThrow("500");
-    await expect(fetchers.getPrByNumber("org/r", 1)).rejects.toThrow("500");
-    await expect(fetchers.getVerificationChecks("T-1")).rejects.toThrow("500");
+    await expect(fetchers.getTask("T-1", ALL_ACCOUNTS)).rejects.toThrow("500");
+    await expect(
+      fetchers.getPrByNumber("org/r", 1, ALL_ACCOUNTS),
+    ).rejects.toThrow("500");
+    await expect(
+      fetchers.getVerificationChecks("T-1", ALL_ACCOUNTS),
+    ).rejects.toThrow("500");
   });
 });
 
@@ -296,7 +334,7 @@ describe("getAdherenceFacts (bulk adherence reads)", () => {
     });
     const facts = await fetchers.getAdherenceFacts(
       { since: "2026-01-01T00:00:00.000Z" },
-      "acct-1",
+      accountScope("acct-1"),
     );
     expect(calls.map((c) => c.url.pathname).sort()).toEqual([
       "/gate-events",
@@ -346,7 +384,7 @@ describe("getAdherenceFacts (bulk adherence reads)", () => {
     const { calls, fetchers } = make((url) =>
       Response.json({ [listKey[url.pathname] as string]: [] }),
     );
-    await fetchers.getAdherenceFacts({});
+    await fetchers.getAdherenceFacts({}, ALL_ACCOUNTS);
     const by = (p: string) => calls.find((c) => c.url.pathname === p)?.url;
     expect(by("/tasks")?.searchParams.has("updatedSince")).toBe(false);
     expect(by("/prs")?.searchParams.has("updatedSince")).toBe(false);
@@ -367,7 +405,10 @@ describe("getAdherenceFacts (bulk adherence reads)", () => {
         nextCursor: more ? String(page + 1) : null,
       });
     });
-    const facts = await fetchers.getAdherenceFacts({ since: "2026-01-01" });
+    const facts = await fetchers.getAdherenceFacts(
+      { since: "2026-01-01" },
+      ALL_ACCOUNTS,
+    );
     const count = (p: string) =>
       calls.filter((c) => c.url.pathname === p).length;
     expect(count("/tasks")).toBe(ADHERENCE_FACTS_MAX_PAGES);
@@ -385,7 +426,7 @@ describe("getAdherenceFacts (bulk adherence reads)", () => {
     const { calls, fetchers } = make((url) =>
       Response.json({ [listKey[url.pathname] as string]: [] }),
     );
-    await fetchers.getAdherenceFacts({ since: "2026-01-01" });
+    await fetchers.getAdherenceFacts({ since: "2026-01-01" }, ALL_ACCOUNTS);
     expect(calls).toHaveLength(4);
   });
 
@@ -398,7 +439,7 @@ describe("getAdherenceFacts (bulk adherence reads)", () => {
             nextCursor: null,
           }),
     );
-    const facts = await fetchers.getAdherenceFacts({});
+    const facts = await fetchers.getAdherenceFacts({}, ALL_ACCOUNTS);
     expect(facts.gateEvents).toEqual([]);
     expect(facts.tasks).toHaveLength(1);
     expect(facts.truncated).toBe(false);
@@ -413,7 +454,9 @@ describe("getAdherenceFacts (bulk adherence reads)", () => {
             nextCursor: null,
           }),
     );
-    expect((await fetchers.getAdherenceFacts({})).gateEvents).toEqual([]);
+    expect(
+      (await fetchers.getAdherenceFacts({}, ALL_ACCOUNTS)).gateEvents,
+    ).toEqual([]);
   });
 
   it("flags truncation when the gate-events read hits the page cap", async () => {
@@ -425,7 +468,7 @@ describe("getAdherenceFacts (bulk adherence reads)", () => {
         nextCursor: url.pathname === "/gate-events" ? String(page + 1) : null,
       });
     });
-    const facts = await fetchers.getAdherenceFacts({});
+    const facts = await fetchers.getAdherenceFacts({}, ALL_ACCOUNTS);
     expect(calls.filter((c) => c.url.pathname === "/gate-events")).toHaveLength(
       ADHERENCE_FACTS_MAX_PAGES,
     );
@@ -434,7 +477,9 @@ describe("getAdherenceFacts (bulk adherence reads)", () => {
 
   it("throws on a failed read", async () => {
     const { fetchers } = make(() => new Response("{}", { status: 503 }));
-    await expect(fetchers.getAdherenceFacts({})).rejects.toThrow("503");
+    await expect(fetchers.getAdherenceFacts({}, ALL_ACCOUNTS)).rejects.toThrow(
+      "503",
+    );
   });
 });
 

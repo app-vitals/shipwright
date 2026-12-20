@@ -12,6 +12,7 @@ import type { CallerScope } from "@app-vitals/agent-admin/auth";
 import { parseAdminApiKeys } from "@app-vitals/agent-admin/openapi";
 import { Hono } from "hono";
 import { sign } from "hono/jwt";
+import { scopeAccountId } from "./account-scope.ts";
 import {
   type CodingAdminApiDeps,
   createCodingAdminApiApp,
@@ -161,7 +162,11 @@ describe("GET /agents/all/cron-runs/adherence-summary", () => {
       headers: bearer("metrics-tok"),
     });
     expect(res.status).toBe(200);
-    expect(calls.every((c) => c.options?.accountId === "acct-9")).toBe(true);
+    expect(
+      calls.every(
+        (c) => c.options?.scope && scopeAccountId(c.options.scope) === "acct-9",
+      ),
+    ).toBe(true);
   });
 
   it("lets a platform admin ask for every account by omitting accountId", async () => {
@@ -169,9 +174,7 @@ describe("GET /agents/all/cron-runs/adherence-summary", () => {
     const res = await app.request(URL_PATH, { headers: bearer("admin-tok") });
     expect(res.status).toBe(200);
     expect((await res.json()).accountId).toBeNull();
-    expect(calls.every((c) => c.options && !("accountId" in c.options))).toBe(
-      true,
-    );
+    expect(calls.every((c) => c.options?.scope.kind === "all")).toBe(true);
   });
 
   it("refuses a scoped agent key", async () => {
@@ -251,7 +254,12 @@ describe("adherence-summary account enforcement for a pre-authenticated account 
       calls.length = 0;
       const res = await app.request(`${URL_PATH}${q}`);
       expect(res.status).toBe(200);
-      expect(calls.every((c) => c.options?.accountId === "acct-a")).toBe(true);
+      expect(
+        calls.every(
+          (c) =>
+            c.options?.scope && scopeAccountId(c.options.scope) === "acct-a",
+        ),
+      ).toBe(true);
     }
   });
 

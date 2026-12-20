@@ -4,10 +4,12 @@
 
 import { describe, expect, it } from "bun:test";
 import { ForbiddenError } from "@app-vitals/agent-admin/auth";
+import { ALL_ACCOUNTS, accountScope } from "./account-scope.ts";
 import {
   adherenceAccessKind,
   assertDevTaskAdherenceAccess,
   resolveAdherenceAccount,
+  resolveAdherenceScope,
 } from "./adherence-access-policy.ts";
 import type { CodingPrincipal } from "./coding-principal.ts";
 
@@ -63,6 +65,32 @@ describe("resolveAdherenceAccount", () => {
     ).rejects.toBeInstanceOf(ForbiddenError);
     await expect(
       resolveAdherenceAccount(agent, undefined, own),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
+
+describe("resolveAdherenceScope", () => {
+  it("platform callers get ALL_ACCOUNTS only when they name no account", async () => {
+    for (const p of [admin, read, ops]) {
+      expect(await resolveAdherenceScope(p, undefined, own)).toBe(ALL_ACCOUNTS);
+      expect(await resolveAdherenceScope(p, "acct-z", own)).toEqual(
+        accountScope("acct-z"),
+      );
+    }
+  });
+
+  it("an own-account caller is always held to exactly their account", async () => {
+    expect(await resolveAdherenceScope(owner, undefined, own)).toEqual(
+      accountScope("acct-a"),
+    );
+    expect(await resolveAdherenceScope(owner, "acct-a", own)).toEqual(
+      accountScope("acct-a"),
+    );
+    await expect(
+      resolveAdherenceScope(owner, "acct-b", own),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(
+      resolveAdherenceScope(agent, undefined, own),
     ).rejects.toBeInstanceOf(ForbiddenError);
   });
 });

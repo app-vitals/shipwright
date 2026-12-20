@@ -59,9 +59,15 @@ import type { ErrorCapturingClient } from "@app-vitals/agent-lib/sentry";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Context, MiddlewareHandler } from "hono";
 import {
+  type AccountScope,
+  ALL_ACCOUNTS,
+  scopeAccountId,
+  scopeFromAccountId,
+} from "./account-scope.ts";
+import {
   assertDevTaskAdherenceAccess,
   type OwnAccountResolver,
-  resolveAdherenceAccount as resolveAdherenceAccountFor,
+  resolveAdherenceScope as resolveAdherenceScopeFor,
 } from "./adherence-access-policy.ts";
 import {
   type AgentPhaseMethodologyService,
@@ -1114,7 +1120,7 @@ export function createCodingAdminApiApp(
       {
         ...(itemId ? { itemId } : {}),
         ...(itemRuns === "all" ? { allItemRuns: true } : {}),
-        ...(accountId ? { accountId } : {}),
+        scope: scopeFromAccountId(accountId),
       },
     );
     return c.json(report, 200);
@@ -1126,11 +1132,11 @@ export function createCodingAdminApiApp(
     const scope = await callerScopeResolver(email, false);
     return scope?.kind === "scoped" ? scope.accountId : null;
   };
-  const resolveAdherenceAccount = (
+  const resolveAdherenceScope = (
     c: Context<AdminAuthEnv>,
     requested: string | undefined,
-  ): Promise<string | undefined> =>
-    resolveAdherenceAccountFor(
+  ): Promise<AccountScope> =>
+    resolveAdherenceScopeFor(
       codingPrincipalFromContext(c),
       requested,
       ownAccountOf,
@@ -1139,7 +1145,7 @@ export function createCodingAdminApiApp(
   // GET /agents/all/cron-runs/adherence-summary — counts per command, no runs.
   app.openapi(adherenceSummaryRoute, async (c) => {
     const { accountId: requested, from, to } = c.req.valid("query");
-    const accountId = await resolveAdherenceAccount(c, requested);
+    const scope = await resolveAdherenceScope(c, requested);
     if (!devTaskAdherenceService) {
       return c.json({ error: "Adherence reporting not configured" }, 404);
     }
@@ -1147,7 +1153,7 @@ export function createCodingAdminApiApp(
       await adherenceSummary(devTaskAdherenceService, {
         from,
         to,
-        accountId,
+        scope,
       }),
       200,
     );
@@ -1156,7 +1162,7 @@ export function createCodingAdminApiApp(
   // GET /agents/all/cron-runs/adherence-trend — the summary per day/week bucket.
   app.openapi(adherenceTrendRoute, async (c) => {
     const { accountId: requested, command, ...rest } = c.req.valid("query");
-    const accountId = await resolveAdherenceAccount(c, requested);
+    const scope = await resolveAdherenceScope(c, requested);
     if (!devTaskAdherenceService) {
       return c.json({ error: "Adherence reporting not configured" }, 404);
     }
@@ -1164,7 +1170,7 @@ export function createCodingAdminApiApp(
       await adherenceTrend(devTaskAdherenceService, {
         ...rest,
         command: command as AdherenceCommand | undefined,
-        accountId,
+        scope,
       }),
       200,
     );
@@ -1173,7 +1179,7 @@ export function createCodingAdminApiApp(
   // GET /agents/all/cron-runs/adherence-skipped — the CSV's rows, paged.
   app.openapi(adherenceSkippedRoute, async (c) => {
     const { accountId: requested, command, ...rest } = c.req.valid("query");
-    const accountId = await resolveAdherenceAccount(c, requested);
+    const scope = await resolveAdherenceScope(c, requested);
     if (!devTaskAdherenceService) {
       return c.json({ error: "Adherence reporting not configured" }, 404);
     }
@@ -1181,7 +1187,7 @@ export function createCodingAdminApiApp(
       await adherenceSkippedSteps(devTaskAdherenceService, {
         ...rest,
         command: command as AdherenceCommand | undefined,
-        accountId,
+        scope,
       }),
       200,
     );
@@ -1190,7 +1196,7 @@ export function createCodingAdminApiApp(
   // GET /agents/all/cron-runs/adherence-runs — every run on one item.
   app.openapi(adherenceRunsRoute, async (c) => {
     const { accountId: requested, command, ...rest } = c.req.valid("query");
-    const accountId = await resolveAdherenceAccount(c, requested);
+    const scope = await resolveAdherenceScope(c, requested);
     if (!devTaskAdherenceService) {
       return c.json({ error: "Adherence reporting not configured" }, 404);
     }
@@ -1198,7 +1204,7 @@ export function createCodingAdminApiApp(
       await adherenceItemRuns(devTaskAdherenceService, {
         ...rest,
         command: command as AdherenceCommand | undefined,
-        accountId,
+        scope,
       }),
       200,
     );
@@ -1215,7 +1221,7 @@ export function createCodingAdminApiApp(
     } catch (err) {
       return c.json({ error: (err as Error).message }, 400);
     }
-    const accountId = await resolveAdherenceAccount(c, requested);
+    const scope = await resolveAdherenceScope(c, requested);
     if (!devTaskAdherenceService) {
       return c.json({ error: "Adherence reporting not configured" }, 404);
     }
@@ -1223,7 +1229,7 @@ export function createCodingAdminApiApp(
       await adherenceCompare(devTaskAdherenceService, {
         ...rest,
         command: command as AdherenceCommand | undefined,
-        accountId,
+        scope,
       }),
       200,
     );
@@ -1232,12 +1238,16 @@ export function createCodingAdminApiApp(
   // GET /agents/all/cron-runs/summary — runs, cost, tokens, duration.
   app.openapi(runsSummaryRoute, async (c) => {
     const { accountId: requested, from, to } = c.req.valid("query");
-    const accountId = await resolveAdherenceAccount(c, requested);
+    const scope = await resolveAdherenceScope(c, requested);
     if (!runsSummaryService) {
       return c.json({ error: "Run summaries not configured" }, 404);
     }
     return c.json(
-      await runsSummaryService.summary({ from, to, accountId }),
+      await runsSummaryService.summary({
+        from,
+        to,
+        accountId: scopeAccountId(scope),
+      }),
       200,
     );
   });
@@ -1257,6 +1267,7 @@ export function createCodingAdminApiApp(
       to,
       agentId,
       command as AdherenceCommand | undefined,
+      { scope: ALL_ACCOUNTS },
     );
     return c.json(report, 200);
   });

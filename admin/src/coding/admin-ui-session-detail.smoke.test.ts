@@ -20,6 +20,7 @@ import {
 } from "./admin-ui-coding.fixtures.ts";
 import type { PrListItem } from "./admin-ui-work-item-pages.ts";
 import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
+import { uiTaskStoreFetchers } from "./task-store-ui-fetchers.ts";
 
 // ─── Session detail page (ASV-1.1) ──────────────────────────────────────────
 
@@ -1191,7 +1192,8 @@ describe("admin UI — session detail documents block", () => {
           total: 0,
           limit: 500,
         }),
-        fetchTaskStoreSession: fetchers.fetchTaskStoreSession,
+        fetchTaskStoreSession:
+          uiTaskStoreFetchers(fetchers).fetchTaskStoreSession,
       }),
     );
     const res = await app.request("/admin/sessions/s", {
