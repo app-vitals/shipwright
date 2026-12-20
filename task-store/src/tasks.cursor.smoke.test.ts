@@ -109,6 +109,7 @@ function fakeTaskService(opts: {
   listBlockedResult?: Task[];
   capturedListFilters?: TaskListFilters[];
   capturedListReadyArgs?: Array<string | undefined>;
+  capturedListReadyFilters?: Array<Record<string, unknown> | undefined>;
   capturedListBlockedCalls?: number[];
   capturedListBlockedArgs?: Array<string | undefined>;
   capturedListBlockedSortArgs?: Array<"asc" | "desc" | undefined>;
@@ -130,8 +131,14 @@ function fakeTaskService(opts: {
         nextCursor: opts.listNextCursor,
       };
     },
-    async listReady(agentId?: string) {
+    async listReady(
+      agentId?: string,
+      _repos?: string[],
+      filters?: Record<string, unknown>,
+    ) {
       if (opts.capturedListReadyArgs) opts.capturedListReadyArgs.push(agentId);
+      if (opts.capturedListReadyFilters)
+        opts.capturedListReadyFilters.push(filters);
       return opts.listReadyResult ?? [];
     },
     async listBlocked(
@@ -458,5 +465,108 @@ describe("GET /tasks blockedReasonCode + paged ready/blocked (smoke)", () => {
     const body2 = (await res2.json()) as TaskListResult;
     expect(body2.tasks.map((t) => t.id)).toEqual(["b3"]);
     expect(body2.nextCursor).toBeNull();
+  });
+
+  it("state=ready honors an explicit limit and returns a nextCursor", async () => {
+    const base = Date.UTC(2026, 0, 1);
+    const app = makeApp(
+      fakeTaskService({
+        listReadyResult: [1, 2, 3].map((n) =>
+          makeTask({ id: `r${n}`, createdAt: new Date(base + n * 1000) }),
+        ),
+      }),
+    );
+    const res = await app.request("/tasks?state=ready&limit=2", {
+      headers: auth(),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as TaskListResult;
+    expect(body.tasks.map((t) => t.id)).toEqual(["r1", "r2"]);
+    expect(body.total).toBe(3);
+    expect(typeof body.nextCursor).toBe("string");
+    const res2 = await app.request(
+      `/tasks?state=ready&limit=2&cursor=${body.nextCursor}`,
+      { headers: auth() },
+    );
+    const body2 = (await res2.json()) as TaskListResult;
+    expect(body2.tasks.map((t) => t.id)).toEqual(["r3"]);
+    expect(body2.total).toBe(3);
+    expect(body2.nextCursor).toBeNull();
+  });
+
+  it("state=ready stays unpaged without limit/cursor", async () => {
+    const app = makeApp(
+      fakeTaskService({
+        listReadyResult: [
+          makeTask({ id: "r1" }),
+          makeTask({ id: "r2" }),
+          makeTask({ id: "r3" }),
+        ],
+      }),
+    );
+    const res = await app.request("/tasks?state=ready", { headers: auth() });
+    const body = (await res.json()) as TaskListResult;
+    expect(body.tasks).toHaveLength(3);
+    expect(body.nextCursor).toBeNull();
+    expect(body.total).toBe(3);
+  });
+
+  it("forwards ?blockedReasonCode to listReady() with state=ready", async () => {
+    const filters: Array<Record<string, unknown> | undefined> = [];
+    const app = makeApp(fakeTaskService({ capturedListReadyFilters: filters }));
+    const res = await app.request("/tasks?state=ready&blockedReasonCode=gate", {
+      headers: auth(),
+    });
+    expect(res.status).toBe(200);
+    expect(filters[0]?.blockedReasonCode).toBe("gate");
+  });
+
+  it("admin ?repos= is passed to listReady() as repoIn; empty stays []", async () => {
+    const filters: Array<Record<string, unknown> | undefined> = [];
+    const app = makeApp(fakeTaskService({ capturedListReadyFilters: filters }));
+    await app.request("/tasks?state=ready&repos=org/a,org/b", {
+      headers: auth(),
+    });
+    await app.request("/tasks?state=ready&repos=", { headers: auth() });
+    await app.request("/tasks?state=ready", { headers: auth() });
+    expect(filters[0]?.repoIn).toEqual(["org/a", "org/b"]);
+    expect(filters[1]?.repoIn).toEqual([]);
+    expect(filters[2]?.repoIn).toBeUndefined();
+  });
+
+  it("admin ?repos= is passed to listBlocked() as repoIn; empty stays []", async () => {
+    const filters: Array<Record<string, unknown> | undefined> = [];
+    const app = makeApp(
+      fakeTaskService({ capturedListBlockedFilters: filters }),
+    );
+    await app.request("/tasks?state=blocked&repos=org/a,org/b", {
+      headers: auth(),
+    });
+    await app.request("/tasks?state=blocked&repos=", { headers: auth() });
+    await app.request("/tasks?state=blocked", { headers: auth() });
+    expect(filters[0]?.repoIn).toEqual(["org/a", "org/b"]);
+    expect(filters[1]?.repoIn).toEqual([]);
+    expect(filters[2]?.repoIn).toBeUndefined();
+  });
+
+  it("agent token: ?repos= never reaches listReady()/listBlocked() as repoIn", async () => {
+    const ready: Array<Record<string, unknown> | undefined> = [];
+    const blocked: Array<Record<string, unknown> | undefined> = [];
+    const app = makeApp(
+      fakeTaskService({
+        capturedListReadyFilters: ready,
+        capturedListBlockedFilters: blocked,
+      }),
+    );
+    const r1 = await app.request("/tasks?state=ready&repos=org/other", {
+      headers: agentAuth(),
+    });
+    const r2 = await app.request("/tasks?state=blocked&repos=org/other", {
+      headers: agentAuth(),
+    });
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
+    expect(ready[0]?.repoIn).toBeUndefined();
+    expect(blocked[0]?.repoIn).toBeUndefined();
   });
 });

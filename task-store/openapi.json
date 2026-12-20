@@ -168,10 +168,10 @@
             "schema": {
               "type": "string",
               "example": "main_red",
-              "description": "Only tasks whose `blockedReasonCode` equals this value (exact match, open string). Works on the paginated list, on `?state=blocked` and on `?state=ready`, and composes with every other filter, including `scopeAgentIds`/`scopeRepos` and `repos`."
+              "description": "Only tasks whose `blockedReasonCode` equals this value (exact match, open string). Works on the paginated list, on `?state=blocked` and on `?state=ready`, and composes with their other filters, including `repos`. The admin-only `scopeAgentIds`/`scopeRepos` apply to the paginated list only, not to `?state=ready|blocked`."
             },
             "required": false,
-            "description": "Only tasks whose `blockedReasonCode` equals this value (exact match, open string). Works on the paginated list, on `?state=blocked` and on `?state=ready`, and composes with every other filter, including `scopeAgentIds`/`scopeRepos` and `repos`.",
+            "description": "Only tasks whose `blockedReasonCode` equals this value (exact match, open string). Works on the paginated list, on `?state=blocked` and on `?state=ready`, and composes with their other filters, including `repos`. The admin-only `scopeAgentIds`/`scopeRepos` apply to the paginated list only, not to `?state=ready|blocked`.",
             "name": "blockedReasonCode",
             "in": "query"
           },

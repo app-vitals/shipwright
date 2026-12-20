@@ -1380,7 +1380,7 @@ export const TaskListQuerySchema = z.object({
   blockedReasonCode: z.string().optional().openapi({
     example: "main_red",
     description:
-      "Only tasks whose `blockedReasonCode` equals this value (exact match, open string). Works on the paginated list, on `?state=blocked` and on `?state=ready`, and composes with every other filter, including `scopeAgentIds`/`scopeRepos` and `repos`.",
+      "Only tasks whose `blockedReasonCode` equals this value (exact match, open string). Works on the paginated list, on `?state=blocked` and on `?state=ready`, and composes with their other filters, including `repos`. The admin-only `scopeAgentIds`/`scopeRepos` apply to the paginated list only, not to `?state=ready|blocked`.",
   }),
   claimedBy: z.string().optional().openapi({ example: "agent-id-123" }),
   branch: z.string().optional().openapi({ example: "feat/feature-x" }),

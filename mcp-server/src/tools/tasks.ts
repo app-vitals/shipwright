@@ -127,7 +127,7 @@ const tasksListInput = z.object({
     .min(1)
     .optional()
     .describe(
-      "Only tasks blocked with this reason code. Applied by the server after paging, so a rare code may need several pages.",
+      "Only tasks blocked with this reason code (exact match, filtered by the task store).",
     ),
   updatedSince: z
     .string()
@@ -149,12 +149,9 @@ export const tasksList = defineTool({
   exampleQuestion: "Which tasks in session onboarding are blocked, and why?",
   handler: async (args, ctx) => {
     const owner = ownerEmail(args.owner);
-    const unpaged = args.state === "blocked" || args.state === "ready";
-    if (unpaged && args.cursor !== undefined) {
-      throw new ToolInputError(
-        `The task store returns state "${args.state}" in one response, so \`cursor\` is not supported with it. Remove \`cursor\`.`,
-      );
-    }
+    // The task store pages ready/blocked by limit/cursor like any other state,
+    // but ignores status/updatedSince there, so this tool applies those two.
+    const localFilters = args.state === "blocked" || args.state === "ready";
     const account = await resolveAccount(ctx, args.account);
 
     const base: Record<string, string | number | boolean | string[]> = {};
@@ -164,7 +161,8 @@ export const tasksList = defineTool({
     if (owner) base.owner = owner;
     if (args.state) base.state = args.state;
     if (args.hitl !== undefined) base.hitl = String(args.hitl);
-    if (!unpaged) {
+    if (args.blockedReasonCode) base.blockedReasonCode = args.blockedReasonCode;
+    if (!localFilters) {
       if (args.status) base.status = args.status;
       if (args.updatedSince) base.updatedSince = args.updatedSince;
     }
@@ -173,24 +171,18 @@ export const tasksList = defineTool({
     if (args.updatedSince && Number.isNaN(since)) {
       throw new ToolInputError("`updatedSince` must be an ISO timestamp.");
     }
-    // Filters this tool applies itself; `blockedReasonCode` always.
+    // Filters this tool applies itself (status/updatedSince on ready/blocked).
+    const filtering =
+      localFilters && (args.status !== undefined || since !== null);
     const keep = (t: Row): boolean => {
-      if (
-        args.blockedReasonCode !== undefined &&
-        t.blockedReasonCode !== args.blockedReasonCode
-      ) {
-        return false;
-      }
-      if (unpaged) {
-        if (args.status && t.status !== args.status) return false;
-        if (since !== null) {
-          const at = Date.parse(str(t.updatedAt) ?? "");
-          if (Number.isNaN(at) || at < since) return false;
-        }
+      if (!filtering) return true;
+      if (args.status && t.status !== args.status) return false;
+      if (since !== null) {
+        const at = Date.parse(str(t.updatedAt) ?? "");
+        if (Number.isNaN(at) || at < since) return false;
       }
       return true;
     };
-    const filtering = args.blockedReasonCode !== undefined || unpaged;
 
     const rows: Row[] = [];
     const notes: string[] = [];
