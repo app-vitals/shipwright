@@ -2,7 +2,7 @@
 
 The interface any subagent plugged into the "dev-task" pipeline phase's **Step-5-only swap**
 must satisfy — whether that's the built-in behavior (Step 5 of
-`plugins/shipwright/commands/dev-task.md`) or a custom, operator-supplied subagent swapped in
+`plugins/shipwright/skills/dev-task/SKILL.md`) or a custom, operator-supplied subagent swapped in
 via a per-agent, per-phase `AgentPhaseMethodology` override (`phase -> subagentType or null`,
 phase value `"dev-task"`). The `/shipwright:dev-task` command is the caller: it owns task
 fetch/claim (Steps 1-2), building the implementation brief (Step 3), worktree setup and
@@ -17,14 +17,14 @@ and does no phase-specific adaptation.
 > **Subagent selection is wired up (DTM-1.2).** A per-agent, per-phase `AgentPhaseMethodology`
 > record (`{phase, subagentType | null}`, with `dev-task` as a valid phase key) exists as a
 > Prisma model plus CRUD service in `admin/src/coding/agent-phase-methodology.ts`.
-> `commands/dev-task.md` (via `references/dev-task/implementation-dispatch.md`, "Resolving the subagent type") reads `phaseMethodology["dev-task"]` off
+> `skills/dev-task/SKILL.md` (via `references/dev-task/implementation-dispatch.md`, "Resolving the subagent type") reads `phaseMethodology["dev-task"]` off
 > `GET /agents/{id}/config` once per run and resolves `DEV_TASK_SUBAGENT_TYPE` — falling back
 > to the built-in `general-purpose` when no override is configured, or on any lookup failure
 > (fail-closed, never fail-open). The Step 5 dispatch uses `DEV_TASK_SUBAGENT_TYPE` instead of a
 > hardcoded literal. This contract specifies the wire shape any subagent plugged in this way
 > — built-in or operator-configured — must satisfy.
 
-`plugins/shipwright/commands/dev-task.md`'s Step 5 (detailed in `references/dev-task/implementation-dispatch.md`) is the **reference
+`plugins/shipwright/skills/dev-task/SKILL.md`'s Step 5 (detailed in `references/dev-task/implementation-dispatch.md`) is the **reference
 implementation** this contract was extracted from — TDD red-green-refactor enforcement,
 spawning the `shipwright:researcher` agent for discovery, the model-escalation ladder on a
 BLOCKED report (haiku → sonnet → opus), and the claim-heartbeat renewal that brackets the
@@ -102,7 +102,7 @@ This contract covers only the wire shape between the caller and the dev-task pha
 Step-5-only implementation subagent — what goes in, what comes back. It says nothing about
 how the subagent internally decides its architecture, which patterns it follows, or how it
 structures its own discovery/testing/refactor passes; those are the concrete implementation's
-concern (see `commands/dev-task.md` Step 5 for the reference implementation's TDD and
+concern (see `skills/dev-task/SKILL.md` Step 5 for the reference implementation's TDD and
 discovery logic).
 
 **Steps 6, 6.5, 8.5, and 9b are unconditional and out of scope for this swap.** They run

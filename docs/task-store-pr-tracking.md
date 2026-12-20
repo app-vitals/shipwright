@@ -16,7 +16,7 @@ those three. Three call sites write these fields:
 1. `TaskService.update()` — when a PATCH sends `status: "pr_open"` and the resulting `pr` is
    non-null (either supplied in the same PATCH or already on the row), the task-store stamps
    `origin: "shipwright"` on the linked `(repo, pr)` PullRequest row **in the same transaction** as
-   the task write — no extra API call from `dev-task.md`/`unblock.md`. A PATCH that would leave
+   the task write — no extra API call from `dev-task/SKILL.md`/`unblock.md`. A PATCH that would leave
    `status: "pr_open"` with `pr` null (neither supplied nor already on the row) is rejected with
    `400` — this invariant is enforced server-side, not just by convention.
 2. `PullRequestService.claim()` (`POST /prs/claim`) — accepts optional `authorLogin`, `headRef`,

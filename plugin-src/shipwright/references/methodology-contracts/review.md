@@ -162,7 +162,7 @@ reviewers:
   unchanged, and the output shape above is unchanged.
 
 A compliant reviewer needs no awareness of any of this; the merged result conforms to the
-output shape above. See `commands/review.md` Step 7 for the full procedure.
+output shape above. See `skills/review/SKILL.md` Step 7 for the full procedure.
 
 ## Scope
 

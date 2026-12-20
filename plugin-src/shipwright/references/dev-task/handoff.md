@@ -1,6 +1,6 @@
 # Handoff (Step 10)
 
-Mechanics for `commands/dev-task.md`.
+Mechanics for `skills/dev-task/SKILL.md`.
 
 Build the PATCH body with `jq` so free-text values (skip reason, criterion text) are escaped, then send it in the same single PATCH. No extra call or agent.
 

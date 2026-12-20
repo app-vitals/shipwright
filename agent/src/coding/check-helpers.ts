@@ -110,7 +110,7 @@ export interface Task {
 export const VERDICT_APPROVE_LABEL = /verdict\**\s*:\s*\**approve\b/i;
 
 /**
- * The canonical TS-side pattern that `plugins/shipwright/commands/review.md`'s
+ * The canonical TS-side pattern that `plugins/shipwright/skills/review/SKILL.md`'s
  * Step 14 Live-Review Pre-Check (RVD-1.2) mirrors as a bash/jq regex, since
  * review.md is bash/gh/curl-driven and can't import TS. Unlike
  * `VERDICT_APPROVE_LABEL` (APPROVE only, used for self-review clean-approve
@@ -122,7 +122,7 @@ export const VERDICT_APPROVE_LABEL = /verdict\**\s*:\s*\**approve\b/i;
  * only needs to know whether ANY terminal review exists at the current head
  * commit). Not currently consumed anywhere in TS — it exists purely as the
  * source of truth for the bash regex embedded in review.md, verified in sync
- * via a content test in plugins/shipwright/commands/review.unit.test.ts.
+ * via a content test in plugins/shipwright/skills/review/review.unit.test.ts.
  */
 export const VERDICT_TERMINAL_LABEL =
   /verdict\**\s*:\s*\**(approve|comment)\b/i;
@@ -138,7 +138,7 @@ export const VERDICT_TERMINAL_LABEL =
  * mirror in review.md's jq program (`.state == "APPROVED"` ORed into the
  * `select(...)` predicate alongside the `test(...)` regex) MUST stay in sync
  * with this function's definition — verified via a content test in
- * `plugins/shipwright/commands/review.content.test.ts`.
+ * `plugins/shipwright/skills/review/review.content.test.ts`.
  */
 export function isTerminalReviewLabel(review: {
   state: string;

@@ -8,8 +8,9 @@ const PATCH_MD_PATH = join(
   import.meta.dir,
   "..",
   "..",
-  "commands",
-  "patch.md",
+  "skills",
+  "patch",
+  "SKILL.md",
 );
 
 interface RequiredStep {

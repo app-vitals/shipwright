@@ -26,7 +26,7 @@ describe("private-terms CI wiring", () => {
     for (const f of [
       "CLAUDE.md",
       "plugins/shipwright/commands/plan-session.md",
-      "plugins/shipwright/commands/dev-task.md",
+      "plugins/shipwright/skills/dev-task/SKILL.md",
     ]) {
       expect(read(f)).toContain("before pushing");
     }
