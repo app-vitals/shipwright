@@ -40,6 +40,8 @@ cron toggle. The `merge` phase is dispatched as `/shipwright:merge {org/repo}#{p
 
 The `review` command performs dependency-risk-aware analysis on pull requests that modify dependency manifests (e.g., `package.json`, `Gemfile`), analyzing the nature and scope of version changes and producing a risk assessment that informs the review verdict — see `commands/review.md` for details.
 
+Plugin markdown is authored in `plugin-src/shipwright/` (the provider-neutral source tree) and generated into `plugins/shipwright/` by `bun run generate:plugin`; the mapping is in `plugin-src/plugin-gen.json`. Never edit the generated markdown directly. CI's drift gate reruns the generator and fails if the committed output is stale. See `plugins/shipwright/CLAUDE.md` for the authoring workflow.
+
 The plugin is pure TypeScript with **no server, no database, and no external HTTP in production code** — only `unit` and `integration` test layers apply.
 
 A repo or team can extend this loop with its own commands, skills, or scheduled automation — via a companion marketplace plugin and/or a custom cron — without forking `plugins/shipwright/`. See **[extending.md](./extending.md)**.
