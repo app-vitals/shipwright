@@ -20,7 +20,7 @@ Caller matrix (pod/container port: admitted callers):
                     pods when mcpServer.enabled and mcpServer.metricsUrl are set (its
                     startup check GETs /metrics/summary), so with no other peers
                     (ClusterIP, no extraIngress) only those in-release pods are admitted
-  mcp-server  3010  agent pods
+  mcp-server  3010  agent pods; ingress/gateway namespace when mcpServer.expose.enabled
 The helm test pod is admitted only to the services test-connection probes
 directly (admin, chat, task-store, metrics); never whisper or mcp-server.
 networkPolicy.services.extraIngress peers are appended to every policy.
@@ -85,7 +85,7 @@ reads as allow-all — render deny-all (no ingress rules) instead. */}}
 {{- $docs = append $docs (toYaml $mp | trim) }}
 {{- end }}
 {{- if .Values.mcpServer.enabled }}
-{{- $docs = append $docs (include "agent-platform.serviceNetworkPolicy" (dict "context" . "component" "mcp-server" "ports" (list 3010) "fromAgents" true) | trim) }}
+{{- $docs = append $docs (include "agent-platform.serviceNetworkPolicy" (dict "context" . "component" "mcp-server" "ports" (list 3010) "fromAgents" true "fromExposure" .Values.mcpServer.expose.enabled) | trim) }}
 {{- end }}
 {{- range $i, $d := $docs }}
 {{- if $i }}

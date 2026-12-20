@@ -1159,8 +1159,9 @@ taskStore:
 #
 # SAFETY: mcp-server proxies a privileged SHIPWRIGHT_TASK_STORE_TOKEN. Enabling
 # this component only renders a ClusterIP Service — it does NOT expose anything
-# externally. Deliberately exposing it (e.g. via networking.type=ingress/gateway)
-# is a separate, human decision outside this chart.
+# externally. External exposure is a deliberate opt-in: set mcpServer.expose.enabled
+# (see below) when the chart renders its own Gateway routes, or route the paths
+# listed under expose at your own edge.
 #
 # Image provenance: the base image in mcp-server/Dockerfile is a floating tag
 # (oven/bun:1-slim), not a digest. Anyone running the image outside our own
@@ -1197,6 +1198,20 @@ mcpServer:
   # -- Public https origin of this server (sets SHIPWRIGHT_MCP_SERVER_PUBLIC_URL).
   # Required when oauth.enabled=true.
   publicUrl: ""
+  # -- Opt-in external routes for the server. Default OFF. When enabled with
+  # networking.type=gateway, httproute.yaml adds one HTTPRoute to the server with
+  # four path rules, none prefix-stripped, so the Service sees the full path:
+  #   /mcp, /mcp/oauth, /.well-known/oauth-authorization-server and
+  #   /.well-known/oauth-protected-resource.
+  # With networkPolicy.services.enabled it also admits the gateway/ingress
+  # namespace to the server's policy (the server reaching the metrics and
+  # task-store services is already covered by their policies). Deployments that
+  # route at their own edge leave this off and forward those same four paths.
+  # Requires mcpServer.enabled=true (no-op otherwise) and oauth.enabled=true is
+  # advised, since /mcp then no longer relies on the static token alone.
+  expose:
+    # -- Whether to render external routes and the exposure NetworkPolicy peer.
+    enabled: false
   oauth:
     # -- Turn on OAuth for /mcp. Requires publicUrl and auth.signingKeySecret;
     # the static service token then becomes optional. Off by default.

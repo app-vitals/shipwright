@@ -639,6 +639,13 @@
             "taskStoreUrl": { "type": "string" },
             "metricsUrl": { "type": "string" },
             "publicUrl": { "type": "string" },
+            "expose": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": { "type": "boolean" }
+              }
+            },
             "oauth": {
               "type": "object",
               "additionalProperties": false,

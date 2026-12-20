@@ -1,1 +1,30 @@
 {{ include "agent-platform.httproute" (dict "context" . "extensions" (include "shipwright.platformExtensions" . | fromYaml)) }}
+{{- if and (eq .Values.networking.type "gateway") .Values.mcpServer.enabled .Values.mcpServer.expose.enabled }}
+---
+# MCP server: one HTTPRoute with the four public paths (no prefix stripping, the
+# server serves them at these exact paths). More specific than the admin "/" route.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ include "shipwright.mcpServer.fullname" . }}
+  labels:
+    {{- include "shipwright.mcpServer.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ include "agent-platform.fullname" . }}
+      {{- if .Values.tls.certManager.enabled }}
+      sectionName: https
+      {{- end }}
+  hostnames:
+    - {{ .Values.networking.gateway.host | quote }}
+  rules:
+    - matches:
+        {{- range list "/mcp" "/mcp/oauth" "/.well-known/oauth-authorization-server" "/.well-known/oauth-protected-resource" }}
+        - path:
+            type: PathPrefix
+            value: {{ . }}
+        {{- end }}
+      backendRefs:
+        - name: {{ include "shipwright.mcpServer.fullname" . }}
+          port: {{ .Values.mcpServer.service.port }}
+{{- end }}
