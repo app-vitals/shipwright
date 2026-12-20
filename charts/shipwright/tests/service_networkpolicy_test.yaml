@@ -388,7 +388,39 @@ tests:
             namespaceSelector:
               matchLabels:
                 kubernetes.io/metadata.name: gateway-system
-        documentIndex: 3
+        documentSelector:
+          path: metadata.name
+          value: rel-shipwright-mcp-server-ingress
+      - contains:
+          path: spec.ingress[0].from
+          content:
+            namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: ns1
+            podSelector:
+              matchLabels:
+                app.kubernetes.io/name: shipwright-agent
+        documentSelector:
+          path: metadata.name
+          value: rel-shipwright-mcp-server-ingress
+      - contains:
+          path: spec.ingress
+          content:
+            from:
+              - namespaceSelector:
+                  matchLabels:
+                    kubernetes.io/metadata.name: ns1
+                podSelector:
+                  matchLabels:
+                    app.kubernetes.io/component: mcp-server
+                    app.kubernetes.io/instance: rel
+                    app.kubernetes.io/name: shipwright
+            ports:
+              - port: 3460
+                protocol: TCP
+        documentSelector:
+          path: metadata.name
+          value: rel-shipwright-metrics-ingress
       - contains:
           path: spec.ingress[0].from
           content:
@@ -400,19 +432,9 @@ tests:
                 app.kubernetes.io/name: shipwright
                 app.kubernetes.io/instance: rel
                 app.kubernetes.io/component: mcp-server
-        documentIndex: 2
-      - contains:
-          path: spec.ingress[0].from
-          content:
-            namespaceSelector:
-              matchLabels:
-                kubernetes.io/metadata.name: ns1
-            podSelector:
-              matchLabels:
-                app.kubernetes.io/name: shipwright
-                app.kubernetes.io/instance: rel
-                app.kubernetes.io/component: mcp-server
-        documentIndex: 1
+        documentSelector:
+          path: metadata.name
+          value: rel-shipwright-task-store-ingress
 
   - it: unexposed mcp-server does not admit the gateway namespace
     set:
@@ -422,7 +444,9 @@ tests:
       auth.allowInsecure: true
       mcpServer.enabled: true
       mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
-    documentIndex: 1
+    documentSelector:
+      path: metadata.name
+      value: rel-shipwright-mcp-server-ingress
     asserts:
       - notContains:
           path: spec.ingress[0].from

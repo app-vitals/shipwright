@@ -88,6 +88,81 @@ tests:
     set:
       networking.type: gateway
       networking.gateway.host: shipwright.example.com
+      metrics.enabled: false
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://ts:3000
+      mcpServer.expose.enabled: true
+    release:
+      name: r
+    asserts:
+      # admin route plus the mcp-server route (rendered last)
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: metadata.name
+          value: r-shipwright-mcp-server
+        documentIndex: 1
+      - equal:
+          path: spec.rules[0].matches
+          value:
+            - path: {type: PathPrefix, value: /mcp}
+            - path: {type: PathPrefix, value: /mcp/oauth}
+            - path: {type: PathPrefix, value: /.well-known/oauth-authorization-server}
+            - path: {type: PathPrefix, value: /.well-known/oauth-protected-resource}
+        documentIndex: 1
+      - isNull:
+          path: spec.rules[0].filters
+        documentIndex: 1
+      - equal:
+          path: spec.rules[0].backendRefs[0].name
+          value: r-shipwright-mcp-server
+        documentIndex: 1
+
+  - it: no mcp-server route when the server is enabled but not exposed
+    template: templates/httproute.yaml
+    set:
+      networking.type: gateway
+      networking.gateway.host: shipwright.example.com
+      metrics.enabled: false
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://ts:3000
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: no mcp-server route when exposed but the server is off
+    template: templates/httproute.yaml
+    set:
+      networking.type: gateway
+      networking.gateway.host: shipwright.example.com
+      metrics.enabled: false
+      mcpServer.enabled: false
+      mcpServer.expose.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: no mcp-server route in ingress mode even when exposed
+    template: templates/httproute.yaml
+    set:
+      networking.type: ingress
+      networking.ingress.host: shipwright.example.com
+      metrics.enabled: false
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://ts:3000
+      mcpServer.expose.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: adds an mcp-server /health check when the server is exposed
+    template: templates/healthcheckpolicy.yaml
+    set:
+      networking.type: gateway
+      networking.gateway.host: shipwright.example.com
+      networking.gateway.healthCheckPolicy.enabled: true
+      metrics.enabled: false
+      taskStore.enabled: false
       mcpServer.enabled: true
       mcpServer.taskStoreUrl: http://ts:3000
       mcpServer.expose.enabled: true
@@ -97,26 +172,22 @@ tests:
       - hasDocuments:
           count: 2
       - equal:
-          path: metadata.name
+          path: spec.targetRef.name
           value: r-shipwright-mcp-server
-        documentIndex: 0
+        documentIndex: 1
       - equal:
-          path: spec.rules[0].matches[*].path.value
-          value: [/mcp, /mcp/oauth, /.well-known/oauth-authorization-server, /.well-known/oauth-protected-resource]
-        documentIndex: 0
-      - isNull:
-          path: spec.rules[0].filters
-        documentIndex: 0
-      - equal:
-          path: spec.rules[0].backendRefs[0].name
-          value: r-shipwright-mcp-server
-        documentIndex: 0
+          path: spec.default.config.httpHealthCheck.requestPath
+          value: /health
+        documentIndex: 1
 
-  - it: no mcp-server route unless exposed or when the server is off
-    template: templates/httproute.yaml
+  - it: no mcp-server health check unless the server is exposed
+    template: templates/healthcheckpolicy.yaml
     set:
       networking.type: gateway
       networking.gateway.host: shipwright.example.com
+      networking.gateway.healthCheckPolicy.enabled: true
+      metrics.enabled: false
+      taskStore.enabled: false
       mcpServer.enabled: true
       mcpServer.taskStoreUrl: http://ts:3000
     asserts:

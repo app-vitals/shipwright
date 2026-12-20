@@ -937,6 +937,11 @@ healthChecks:
   {{- if .Values.taskStore.enabled }}
   - component: task-store
   {{- end }}
+  {{- /* Exposed mcp-server answers 401 on every path but /health, so the GKE
+  LB's default "/" probe would mark it unhealthy and /mcp would 503. */}}
+  {{- if and .Values.mcpServer.enabled .Values.mcpServer.expose.enabled }}
+  - component: mcp-server
+  {{- end }}
 networkPolicyEgress:
   - component: task-store
 databases:
