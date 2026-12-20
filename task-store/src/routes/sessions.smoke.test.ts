@@ -1377,7 +1377,7 @@ describe("POST /sessions/:slug/plan one-spec default link (smoke)", () => {
       $transaction: async (fn: (t: unknown) => unknown) => fn(tx),
     };
     const taskService = {
-      async bulk(rows: Record<string, unknown>[]) {
+      async bulk(_principal: unknown, rows: Record<string, unknown>[]) {
         bulked.push(rows);
         return { inserted: rows.length };
       },

@@ -45,6 +45,7 @@ import { NotFoundError } from "../errors.ts";
 import type { PrismaClient } from "../index.ts";
 import type { SessionServiceLike } from "../session-service.ts";
 import type { TaskServiceLike } from "../task-service.ts";
+import { scopeOne } from "../test-principal.ts";
 import type { TokenServiceLike } from "../token-service.ts";
 import { VerificationCheckService } from "../verification-check-service.ts";
 
@@ -90,7 +91,8 @@ function fakeTaskService(): TaskServiceLike {
     async get() {
       throw new NotFoundError("task not found");
     },
-    async create(data) {
+    async create(principal: Principal, data) {
+      data = scopeOne(principal, data);
       return data as never;
     },
     async bulk() {

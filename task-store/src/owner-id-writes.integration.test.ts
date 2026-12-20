@@ -1,4 +1,5 @@
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import { TEST_PRINCIPAL } from "./test-principal.ts";
 /**
  * task-store/src/owner-id-writes.integration.test.ts
  *
@@ -40,7 +41,7 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
 
   it("TaskService.create ignores owner fields and stores none on the row", async () => {
     const svc = new TaskService(prisma);
-    await svc.create({
+    await svc.create(TEST_PRINCIPAL, {
       id: "t-own",
       accountId: DEFAULT_ACCOUNT_ID,
       title: "owned",

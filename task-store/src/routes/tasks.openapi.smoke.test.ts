@@ -17,6 +17,7 @@ import { buildTaskStoreSpec } from "../generate-spec.ts";
 import type { Task, TaskEvent } from "../index.ts";
 import { type SpecParam, sampleValue } from "../lib/spec-param-sample.ts";
 import type { TaskServiceLike } from "../task-service.ts";
+import { scopeAll, scopeOne } from "../test-principal.ts";
 import { createTasksRoutes } from "./tasks.ts";
 
 function makeTask(overrides: Partial<Task> = {}): Task {
@@ -151,7 +152,8 @@ function fakeTaskService(
       const t = tasks.find((t) => t.id === id);
       return t ? withBlockedBy(t) : null;
     }),
-    async create(data) {
+    async create(principal: Principal, data) {
+      data = scopeOne(principal, data);
       opts.onCreate?.(data);
       return makeTask({ ...(data as Partial<Task>), id: "created-1" });
     },
@@ -186,7 +188,8 @@ function fakeTaskService(
     async unblock(id: string) {
       return makeTask({ id, status: "pending" });
     },
-    async bulk(data) {
+    async bulk(principal: Principal, data) {
+      data = scopeAll(principal, data);
       opts.onBulk?.(data);
       return { inserted: 0, updated: 0, skipped: [] };
     },
@@ -223,6 +226,7 @@ function makeParent(
   parent.use("*", async (c, next) => {
     c.set("agentId", agentId);
     c.set("repos", repos);
+    if (agentId !== null) c.set("accountId", "acct-test");
     c.set("scopeDegraded", scopeDegraded);
     await next();
   });

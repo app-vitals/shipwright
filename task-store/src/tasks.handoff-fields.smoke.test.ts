@@ -15,6 +15,7 @@ import { ownedGet } from "./fake-owned-get.ts";
 import type { Task } from "./index.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskServiceLike } from "./task-service.ts";
+import { scopeOne } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 const TOKEN = "valid-token";
@@ -39,7 +40,8 @@ const tokenService: TokenServiceLike = {
 function makeApp() {
   const store = new Map<string, Record<string, unknown>>();
   const taskService = {
-    async create(data: unknown) {
+    async create(principal: Principal, data: unknown) {
+      data = scopeOne(principal, data);
       const row = {
         ...(data as object),
         id: `t${store.size + 1}`,

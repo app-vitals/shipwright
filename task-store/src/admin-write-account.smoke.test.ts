@@ -11,6 +11,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import type {
   AccountLookup,
   AccountRepoLookupResult,
@@ -25,6 +26,7 @@ import type {
 } from "./session-plan-service.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskServiceLike } from "./task-service.ts";
+import { scopeAll, scopeOne } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 const TOKEN = "admin-token";
@@ -71,11 +73,13 @@ function makeApp(accountLookup: AccountLookup | undefined) {
     plans: SessionPlanInput[];
   } = { created: [], bulk: [], docAccounts: [], plans: [] };
   const taskService = {
-    async create(data: Record<string, unknown>) {
+    async create(principal: Principal, input: Record<string, unknown>) {
+      const data = scopeOne(principal, input);
       captured.created.push(data);
       return { id: "T-1", ...data } as unknown as Task;
     },
-    async bulk(tasks: Record<string, unknown>[]) {
+    async bulk(principal: Principal, input: Record<string, unknown>[]) {
+      const tasks = scopeAll(principal, input);
       captured.bulk.push(...tasks);
       return { inserted: tasks.length, updated: 0, skipped: [] };
     },

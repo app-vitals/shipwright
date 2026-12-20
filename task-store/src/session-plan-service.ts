@@ -39,7 +39,11 @@
  * shared with POST /tasks/bulk.
  */
 
-import { type Principal, reposOutsideScope } from "./access-policy.ts";
+import {
+  type Principal,
+  reposOutsideScope,
+  SYSTEM_PRINCIPAL,
+} from "./access-policy.ts";
 import type { Clock } from "./clock.ts";
 import { SystemClock } from "./clock.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
@@ -341,6 +345,7 @@ export class SessionPlanService implements SessionPlanServiceLike {
             originRef: doc.id,
           })) as Prisma.TaskCreateInput[];
           ({ inserted } = await this.taskService.bulk(
+            SYSTEM_PRINCIPAL,
             stamped,
             tx as BulkTxClient,
           ));

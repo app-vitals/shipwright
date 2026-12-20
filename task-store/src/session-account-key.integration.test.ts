@@ -25,6 +25,7 @@ import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { SessionRetentionReaper } from "./session-retention-reaper.ts";
 import { SessionService } from "./session-service.ts";
 import { TaskService } from "./task-service.ts";
+import { TEST_PRINCIPAL } from "./test-principal.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 
@@ -60,7 +61,7 @@ describeOrSkip("Session accountId stamping (integration)", () => {
   });
 
   it("create() stamps the Session row with the task's accountId", async () => {
-    await taskService.create({
+    await taskService.create(TEST_PRINCIPAL, {
       title: "acct-a task",
       status: "pending",
       session: SLUG,
@@ -75,7 +76,7 @@ describeOrSkip("Session accountId stamping (integration)", () => {
   });
 
   it("bulk() stamps each Session row with its own task's accountId", async () => {
-    await taskService.bulk([
+    await taskService.bulk(TEST_PRINCIPAL, [
       {
         id: "bulk-a",
         title: "a",
@@ -100,13 +101,13 @@ describeOrSkip("Session accountId stamping (integration)", () => {
   });
 
   it("the same slug under two accountIds yields two Session rows", async () => {
-    await taskService.create({
+    await taskService.create(TEST_PRINCIPAL, {
       title: "acct-a task",
       status: "pending",
       session: SLUG,
       accountId: ACCOUNT_A,
     });
-    await taskService.create({
+    await taskService.create(TEST_PRINCIPAL, {
       title: "acct-b task",
       status: "pending",
       session: SLUG,
@@ -155,7 +156,7 @@ describeOrSkip("Session [accountId, slug] isolation (integration)", () => {
   });
 
   async function seedBothAccounts(): Promise<void> {
-    await taskService.create({
+    await taskService.create(TEST_PRINCIPAL, {
       title: "a-1",
       status: "pending",
       session: SLUG,
@@ -163,7 +164,7 @@ describeOrSkip("Session [accountId, slug] isolation (integration)", () => {
       assignee: "agent-a",
       repo: "org/a",
     });
-    await taskService.create({
+    await taskService.create(TEST_PRINCIPAL, {
       title: "b-1",
       status: "pending",
       session: SLUG,
@@ -171,7 +172,7 @@ describeOrSkip("Session [accountId, slug] isolation (integration)", () => {
       assignee: "agent-b",
       repo: "org/b",
     });
-    await taskService.create({
+    await taskService.create(TEST_PRINCIPAL, {
       title: "b-2",
       status: "done",
       session: SLUG,
@@ -216,7 +217,7 @@ describeOrSkip("Session [accountId, slug] isolation (integration)", () => {
       data: { archivedAt: new Date(), archivedBy: "reaper" },
     });
 
-    await taskService.create({
+    await taskService.create(TEST_PRINCIPAL, {
       title: "a-2",
       status: "pending",
       session: SLUG,
@@ -234,7 +235,7 @@ describeOrSkip("Session [accountId, slug] isolation (integration)", () => {
   });
 
   it("update() for an account with no row under that slug rejects with NotFoundError", async () => {
-    await taskService.create({
+    await taskService.create(TEST_PRINCIPAL, {
       title: "a-1",
       status: "pending",
       session: SLUG,

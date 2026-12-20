@@ -20,6 +20,7 @@ import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import type { SessionOwner } from "./session-owner.ts";
 import { SessionService } from "./session-service.ts";
 import { TaskService } from "./task-service.ts";
+import { TEST_PRINCIPAL } from "./test-principal.ts";
 
 /** Reads fill owner fields from the session; the declared row types lack them. */
 const owned = <T>(row: T | null | undefined) =>
@@ -271,7 +272,7 @@ describeOrSkip("session-derived task owners (integration)", () => {
     await prisma.session.create({
       data: { accountId: DEFAULT_ACCOUNT_ID, slug: "w", ownerId: "mem_w" },
     });
-    const created = await service.create({
+    const created = await service.create(TEST_PRINCIPAL, {
       id: "w-1",
       accountId: DEFAULT_ACCOUNT_ID,
       title: "w",
@@ -292,7 +293,7 @@ describeOrSkip("session-derived task owners (integration)", () => {
     for (const dropped of ["owner", "ownerId", "ownerType"]) {
       expect(row).not.toHaveProperty(dropped);
     }
-    await service.bulk([
+    await service.bulk(TEST_PRINCIPAL, [
       {
         id: "w-2",
         accountId: DEFAULT_ACCOUNT_ID,

@@ -16,6 +16,7 @@ import { ConflictError } from "./errors.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import { TaskService } from "./task-service.ts";
+import { TEST_PRINCIPAL } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
@@ -133,7 +134,7 @@ describeOrSkip("task id case-insensitivity (integration)", () => {
 
   it("service.bulk and service.create throw ConflictError naming the existing id", async () => {
     await expect(
-      service.bulk([
+      service.bulk(TEST_PRINCIPAL, [
         {
           accountId: DEFAULT_ACCOUNT_ID,
           id: "swi-10",
@@ -143,7 +144,7 @@ describeOrSkip("task id case-insensitivity (integration)", () => {
       ]),
     ).rejects.toThrow(/SWI-10/);
     await expect(
-      service.create({
+      service.create(TEST_PRINCIPAL, {
         accountId: DEFAULT_ACCOUNT_ID,
         id: "Swi-10",
         title: "dup",

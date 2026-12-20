@@ -167,6 +167,40 @@ export function assertAccountAccess(principal: Principal): void {
   }
 }
 
+/**
+ * Create-path authorization shared by TaskService.create()/bulk(): every
+ * input's repo must be inside the principal's scope (400), an agent whose
+ * account lookup failed cannot create (403), and an account-scoped
+ * principal's own account is stamped over whatever the input carries. An
+ * unrestricted principal keeps the `accountId` the caller resolved.
+ */
+export function scopeTaskCreates<T extends { repo?: unknown }>(
+  principal: Principal,
+  inputs: T[],
+): (T & { accountId?: string })[] {
+  for (const input of inputs) assertRepoInScope(principal, input.repo);
+  if (principal.accountId === NO_ACCESS_SENTINEL) {
+    throw new ForbiddenError("account scope unavailable — cannot create tasks");
+  }
+  const accountId = principal.accountId;
+  if (accountId === null) return inputs;
+  return inputs.map((t) => ({ ...t, accountId }));
+}
+
+/**
+ * PATCH by PR authorization: the repo must be inside the principal's scope
+ * (403) and the account scope must be available (403).
+ */
+export function assertCanMarkMergedByPr(
+  principal: Principal,
+  repo: string,
+): void {
+  assertRepoInScopeForbidden(principal, repo);
+  if (principal.accountId === NO_ACCESS_SENTINEL) {
+    throw new ForbiddenError("account scope unavailable — cannot update tasks");
+  }
+}
+
 /** Throws 400 (matching the existing admin-only checks) for non-admin principals. */
 export function assertAdmin(principal: Principal, message: string): void {
   if (!isAdmin(principal)) throw new BadRequestError(message);

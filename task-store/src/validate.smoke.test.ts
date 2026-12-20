@@ -11,6 +11,7 @@ import type {
   TaskServiceLike,
   TaskWithBlockedBy,
 } from "./task-service.ts";
+import { scopeAll, scopeOne } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -153,7 +154,8 @@ function fakeTaskService(
         return opts.getResult ? withBlockedBy(opts.getResult) : null;
       return withBlockedBy(makeTask({ id }));
     }),
-    async create(data) {
+    async create(principal: Principal, data) {
+      data = scopeOne(principal, data);
       return makeTask({ ...(data as Partial<Task>), id: "created-1" });
     },
     async update(_principal: Principal, id, data) {
@@ -186,7 +188,8 @@ function fakeTaskService(
     async unblock(id: string) {
       return makeTask({ id, status: "pending" });
     },
-    async bulk(_tasks) {
+    async bulk(principal: Principal, _tasks) {
+      _tasks = scopeAll(principal, _tasks);
       return { inserted: 0, updated: 0, skipped: [] };
     },
     async distinct(

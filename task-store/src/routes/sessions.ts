@@ -565,7 +565,7 @@ export function createSessionsRoutes(
     // Format and field checks exactly as POST /tasks/bulk. Scope is passed as
     // unrestricted here because the service enforces it as a 403 across
     // every repo in the request (bulk answers an out-of-scope task repo 400).
-    validateBulkTasks(tasks, null);
+    validateBulkTasks(tasks);
     // multi-account-3.2: an admin plan without ?accountId= goes to the one
     // account every repo involved (tasks, plan home and target repos)
     // resolves to; repos spanning accounts are a 422 naming them.

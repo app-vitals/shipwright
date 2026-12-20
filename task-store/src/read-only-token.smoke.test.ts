@@ -14,9 +14,11 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskServiceLike } from "./task-service.ts";
+import { scopeOne } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 const TOKENS: Record<
@@ -76,7 +78,8 @@ function fakeTaskService(): TaskServiceLike {
     async get() {
       return null;
     },
-    async create(data: unknown) {
+    async create(principal: Principal, data: unknown) {
+      data = scopeOne(principal, data);
       return data as never;
     },
     async update(_id: string, data: unknown) {
