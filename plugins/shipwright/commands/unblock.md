@@ -344,6 +344,10 @@ When the remedy asks for missing downstream tasks (the contract-change pairing g
 3. **False positive:** propose a fix to the gate's classifier in the gate's repo. Do not retry until
    it lands.
 
+Before retrying after either path, tell the human to refresh CI: re-run the failing gate check (or
+push a new commit) and wait for green. Patch re-matches the failing job log against the base
+`.shipwright/ci-escalations.json`, so retrying with the same failed run re-blocks the PR.
+
 ### 6c. Redirect
 
 Ask the human what to change in the description and/or acceptance criteria. PATCH those
