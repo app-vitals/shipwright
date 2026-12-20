@@ -101,6 +101,7 @@ and omits all of this.
   - shipwright:code-reviewer (sonnet, no findings)
   - security:reviewer (opus, 1 finding)
   ```
+  `scripts/compute-review-roster.ts` builds this text (Step 10.3); do not write it by hand.
 - **Pre-post check (Step 10.6).** `scripts/check-review-prepost.ts` rejects a multi-reviewer body whose roster block is
   absent or lacks a line for any configured reviewer, and any configured reviewer without a saved well-formed response
   (`pr_{pr}_reviewer_{type}.json` in `state/reviews/`, saved by the main thread at Step 7). Single reviewer: no roster.
