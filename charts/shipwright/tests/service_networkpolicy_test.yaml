@@ -338,7 +338,7 @@ tests:
       - equal:
           path: metadata.name
           value: rel-shipwright-metrics-ingress
-        documentIndex: 1
+        documentIndex: 2
       - contains:
           path: spec.ingress
           content:
@@ -354,7 +354,7 @@ tests:
             ports:
               - port: 3460
                 protocol: TCP
-        documentIndex: 1
+        documentIndex: 2
 
   - it: metrics omits the mcp-server peer when mcpServer.metricsUrl is unset
     set:
@@ -367,4 +367,4 @@ tests:
       - lengthEqual:
           path: spec.ingress
           count: 1
-        documentIndex: 1
+        documentIndex: 2
