@@ -76,11 +76,7 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import {
-  assertRepoInScope,
-  type Principal,
-  principalFromAuth,
-} from "../access-policy.ts";
+import { type Principal, principalFromAuth } from "../access-policy.ts";
 import type { AccountLookup } from "../account-lookup.ts";
 import {
   resolveAccountScope,
@@ -153,18 +149,6 @@ import {
 } from "../validate.ts";
 import { moveReasonCode } from "./reason-code-field.ts";
 
-// Fields that gate task claim ownership. Agent tokens must go through the
-// dedicated /claim and /release routes to change these — never generic PATCH.
-// The access policy (assertCanAccessTask) grants PATCH access via repo scope alone (not just
-// assignee/claimant match), so without this guard a repo-scoped agent token
-// could overwrite an actively claimed task's status back to "pending",
-// making it immediately re-claimable by a different agent while the
-// original session still holds it (TaskService.claim()'s atomic UPDATE now
-// also gates on claimedBy IS NULL, but a PATCH bypassing /claim or /release
-// could still directly clear claimedBy/status, defeating that protection
-// outside the atomic claim path).
-const LIFECYCLE_GUARD_KEYS = ["claimedBy", "claimedAt", "heartbeatAt"] as const;
-
 // The full set of valid `TaskStatus` enum values (task-store/prisma/schema.prisma),
 // derived from the two existing single-source-of-truth exports rather than a
 // hand-written literal list, to avoid drift when new statuses are added.
@@ -173,27 +157,6 @@ const LIFECYCLE_GUARD_KEYS = ["claimedBy", "claimedAt", "heartbeatAt"] as const;
 // Prisma's `where: { status: ... }` throws a PrismaClientValidationError,
 // which is not an ApiError and surfaces as a raw 500 (Sentry 7603167547).
 const VALID_STATUSES = new Set<string>([...OPEN_STATUSES, ...CLOSED_STATUSES]);
-
-// admin tokens (agentId === null) are unrestricted, mirroring the existing
-// admin-bypass convention already used by the access policy.
-function assertNoLifecycleFieldWrite(
-  body: Record<string, unknown>,
-  agentId: string | null,
-): void {
-  if (agentId === null) return;
-  for (const key of LIFECYCLE_GUARD_KEYS) {
-    if (key in body) {
-      throw new BadRequestError(
-        `agent tokens cannot set '${key}' via PATCH — use /claim or /release`,
-      );
-    }
-  }
-  if (body.status === "pending") {
-    throw new BadRequestError(
-      "agent tokens cannot set status: 'pending' via PATCH — use /release to unclaim (or /claim to reclaim)",
-    );
-  }
-}
 
 // Fields that were removed from the Task model and must never reach
 // prisma.task.update() — Prisma throws an "unknown argument" validation error
@@ -436,8 +399,7 @@ function normalizePrField(body: Record<string, unknown>): void {
   body.pr = result.value;
 }
 
-// Shape only: repo scope is the service's job (create/bulk) or, for PATCH
-// /:id, asserted via assertRepoInScope.
+// Shape only: repo scope is the service's job (TaskService.create/bulk/update).
 function validateRepoFormat(repo: unknown): void {
   if (repo === undefined || repo === null) return;
   if (typeof repo !== "string" || !isOrgRepo(repo)) {
@@ -1594,16 +1556,13 @@ export function createTasksRoutes(
   // ─── Update ────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(updateRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
     const principal = principalFor(c);
     // Ownership (404/403) is decided before any body-parse error.
     const task = await taskService.get(principal, c.req.param("id"));
     const body = await readJson(c);
     stripRemovedFields(body);
     assertKnownTaskFields(body);
-    assertNoLifecycleFieldWrite(body, agentId);
     validateRepoFormat(body.repo);
-    assertRepoInScope(principal, body.repo);
     normalizePrField(body);
     // A malformed reporting field never fails the hand-off: it is dropped
     // (stored value kept) and named in the response; everything else applies.

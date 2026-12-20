@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
-import type { Principal } from "../access-policy.ts";
+import { assertCanUpdateTaskFields, type Principal } from "../access-policy.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { ApiError, BadRequestError, NotFoundError } from "../errors.ts";
 import { ownedGet } from "../fake-owned-get.ts";
@@ -157,7 +157,8 @@ function fakeTaskService(
       opts.onCreate?.(data);
       return makeTask({ ...(data as Partial<Task>), id: "created-1" });
     },
-    async update(_principal: Principal, id, data) {
+    async update(principal: Principal, id, data) {
+      assertCanUpdateTaskFields(principal, data as Record<string, unknown>);
       opts.onUpdate?.(id, data);
       return makeTask({ ...(data as Partial<Task>), id });
     },

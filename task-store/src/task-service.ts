@@ -15,6 +15,7 @@
 import {
   assertCanAccessTask,
   assertCanMarkMergedByPr,
+  assertCanUpdateTaskFields,
   type Principal,
   scopeTaskCreates,
 } from "./access-policy.ts";
@@ -1415,6 +1416,7 @@ export class TaskService implements TaskServiceLike {
     data: Prisma.TaskUpdateInput,
   ): Promise<Task> {
     const task = await this.loadAccessible(principal, id);
+    assertCanUpdateTaskFields(principal, data as Record<string, unknown>);
     if (principal.agentId !== null) {
       // Only admin/system callers may move a task between accounts.
       if ("accountId" in data) {

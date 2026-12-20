@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { Principal } from "./access-policy.ts";
+import { assertCanUpdateTaskFields, type Principal } from "./access-policy.ts";
 import { createStandaloneAccountLookup } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { ownedGet } from "./fake-owned-get.ts";
@@ -158,7 +158,8 @@ function fakeTaskService(
       data = scopeOne(principal, data);
       return makeTask({ ...(data as Partial<Task>), id: "created-1" });
     },
-    async update(_principal: Principal, id, data) {
+    async update(principal: Principal, id, data) {
+      assertCanUpdateTaskFields(principal, data as Record<string, unknown>);
       return makeTask({ ...(data as Partial<Task>), id });
     },
     async remove() {

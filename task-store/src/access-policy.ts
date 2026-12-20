@@ -187,6 +187,45 @@ export function scopeTaskCreates<T extends { repo?: unknown }>(
   return inputs.map((t) => ({ ...t, accountId }));
 }
 
+// Fields that gate task claim ownership. Agent tokens must go through the
+// dedicated /claim and /release routes to change these — never generic PATCH.
+// The access policy (assertCanAccessTask) grants PATCH access via repo scope
+// alone (not just assignee/claimant match), so without this guard a
+// repo-scoped agent token could overwrite an actively claimed task's status
+// back to "pending", making it immediately re-claimable by a different agent
+// while the original session still holds it (TaskService.claim()'s atomic
+// UPDATE also gates on claimedBy IS NULL, but an update bypassing /claim or
+// /release could still directly clear claimedBy/status, defeating that
+// protection outside the atomic claim path).
+const LIFECYCLE_GUARD_KEYS = ["claimedBy", "claimedAt", "heartbeatAt"] as const;
+
+/**
+ * Generic-update authorization for TaskService.update(): an agent principal
+ * may not write the claim-lifecycle fields or set status 'pending' (400),
+ * and any repo it sets must be inside its scope (400). An unrestricted
+ * principal (agentId null) is not restricted by the lifecycle guard.
+ */
+export function assertCanUpdateTaskFields(
+  principal: Principal,
+  data: Record<string, unknown>,
+): void {
+  if (principal.agentId !== null) {
+    for (const key of LIFECYCLE_GUARD_KEYS) {
+      if (key in data) {
+        throw new BadRequestError(
+          `agent tokens cannot set '${key}' via PATCH — use /claim or /release`,
+        );
+      }
+    }
+    if (data.status === "pending") {
+      throw new BadRequestError(
+        "agent tokens cannot set status: 'pending' via PATCH — use /release to unclaim (or /claim to reclaim)",
+      );
+    }
+  }
+  assertRepoInScope(principal, data.repo);
+}
+
 /**
  * PATCH by PR authorization: the repo must be inside the principal's scope
  * (403) and the account scope must be available (403).
