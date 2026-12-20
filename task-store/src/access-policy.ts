@@ -144,6 +144,29 @@ export function assertRepoInScope(principal: Principal, repo: unknown): void {
   }
 }
 
+/**
+ * Census flavour of assertRepoInScope: an out-of-scope repo is 403 rather
+ * than 400 (POM-1.1). Format validation stays with the caller.
+ */
+export function assertRepoInScopeForbidden(
+  principal: Principal,
+  repo: string,
+): void {
+  if (principal.repos !== null && !principal.repos.includes(repo)) {
+    throw new ForbiddenError(`repo '${repo}' is not in this agent's scope`);
+  }
+}
+
+/**
+ * An agent whose account lookup failed carries the empty no-access scope;
+ * the PR routes refuse it up front rather than running unscoped.
+ */
+export function assertAccountAccess(principal: Principal): void {
+  if (principal.accountId === NO_ACCESS_SENTINEL) {
+    throw new ForbiddenError("account scope unavailable");
+  }
+}
+
 /** Throws 400 (matching the existing admin-only checks) for non-admin principals. */
 export function assertAdmin(principal: Principal, message: string): void {
   if (!isAdmin(principal)) throw new BadRequestError(message);

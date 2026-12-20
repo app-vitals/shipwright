@@ -14,7 +14,7 @@ import { describe, expect, it } from "bun:test";
 import { createTaskStoreApp } from "./app.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
-import type { PullRequestServiceLike } from "./pull-request-service.ts";
+import { withPrincipalAwareMethods } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
 import type { SessionServiceLike } from "./session-service.ts";
@@ -49,7 +49,7 @@ function makeApp(opts: { accountsForSlug?: string[] } = {}) {
     accounts.push(String(accountId));
   };
 
-  const pullRequestService = {
+  const pullRequestService = withPrincipalAwareMethods({
     async claim(...args: unknown[]) {
       record(args[args.length - 1]);
       return { status: 201, record: { id: "pr-1" } };
@@ -58,7 +58,7 @@ function makeApp(opts: { accountsForSlug?: string[] } = {}) {
       record(accountId);
       return [];
     },
-  } as unknown as PullRequestServiceLike;
+  } as unknown as Parameters<typeof withPrincipalAwareMethods>[0]);
 
   const systemCronService = {
     async create(data: { id: string }, accountId: string) {

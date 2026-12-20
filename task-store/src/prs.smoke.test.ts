@@ -38,6 +38,7 @@ import type {
   PullRequestListResult,
   PullRequestServiceLike,
 } from "./pull-request-service.ts";
+import { withPrincipalAwareMethods } from "./pull-request-service.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskServiceLike } from "./task-service.ts";
 import type { TokenServiceLike } from "./token-service.ts";
@@ -259,7 +260,7 @@ function fakePrService(
 ): PullRequestServiceLike {
   const store = opts.store ?? new Map<string, PullRequest>();
 
-  return {
+  return withPrincipalAwareMethods({
     async listCiResults() {
       return [];
     },
@@ -653,7 +654,7 @@ function fakePrService(
         .sort()
         .at(-1) as string;
     },
-  };
+  });
 }
 
 /** Minimal TaskServiceLike fake for app construction. */

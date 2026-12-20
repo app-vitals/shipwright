@@ -21,7 +21,10 @@ import type { EditedAfterPlanningServiceLike } from "./edited-after-planning-ser
 import { NotFoundError } from "./errors.ts";
 import type { GateEventReadServiceLike } from "./gate-event-read-service.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
-import type { PullRequestServiceLike } from "./pull-request-service.ts";
+import {
+  type PullRequestServiceLike,
+  withPrincipalAwareMethods,
+} from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
 import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts";
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
@@ -139,7 +142,7 @@ const stubTokenService: TokenServiceLike = {
   },
 };
 
-const stubPrService: PullRequestServiceLike = {
+const stubPrService: PullRequestServiceLike = withPrincipalAwareMethods({
   async list() {
     return { prs: [], total: 0, limit: 50 };
   },
@@ -203,7 +206,7 @@ const stubPrService: PullRequestServiceLike = {
   async getCensusCursor() {
     return null;
   },
-};
+});
 
 const stubSessionService: SessionServiceLike = {
   async list() {
