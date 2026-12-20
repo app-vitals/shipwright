@@ -14,6 +14,7 @@ import {
   adherenceSkippedTool,
   adherenceTrendTool,
 } from "./adherence-tools.ts";
+import { blockedOverview } from "./blocked-overview.ts";
 import { accountsListTool, whoamiTool } from "./identity-tools.ts";
 import { metricGetTool } from "./metric-get.ts";
 import { metricsCatalogTool } from "./metrics-catalog.ts";
@@ -41,6 +42,7 @@ export const registry: readonly ToolModule[] = [
   sessionGet as ToolModule,
   tasksList as ToolModule,
   taskGet as ToolModule,
+  blockedOverview as ToolModule,
   metricsCatalogTool,
   metricGetTool,
   adherenceTrendTool,
