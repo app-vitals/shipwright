@@ -140,6 +140,15 @@ describeOrSkip("PullRequestService.list new filters (integration)", () => {
       expect(ids(r)).toEqual(["lf-1", "lf-2", "lf-3"]);
       expect(r.total).toBe(3);
     });
+    it("repo#pr fallback keys on repo, not just the PR number", async () => {
+      // Same number as lf-2 (REPO_A#2) but in REPO_B, with no sess-x task.
+      await pr("lf-7", REPO_B, 2, {
+        createdAt: new Date(Date.UTC(2026, 0, 7)),
+      });
+      const r = await service.list({ session: "sess-x" });
+      expect(ids(r)).toEqual(["lf-1", "lf-2", "lf-3"]);
+      expect(r.total).toBe(3);
+    });
     it("composes with repo scope", async () => {
       const r = await service.list({ session: "sess-y", repo: REPO_B });
       expect(ids(r)).toEqual(["lf-4"]);
