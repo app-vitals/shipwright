@@ -284,6 +284,31 @@ describe("POST /mcp/oauth/token refresh_token", () => {
     );
   });
 
+  test("a valid client_id on refresh is accepted", async () => {
+    const { app, now } = build();
+    const res = await post(app, {
+      ...refreshForm(refreshFor("admin@example.test", now)),
+      client_id: signClientId(key, [REDIRECT]),
+    });
+    expect(res.status).toBe(200);
+    const b = await json(res);
+    expect(
+      verifyAccessToken(key, b.access_token, AUDIENCE, { now }).userId,
+    ).toBe("u1");
+  });
+
+  test("an unknown client_id on refresh is invalid_client", async () => {
+    const { app, now } = build();
+    await expectError(
+      await post(app, {
+        ...refreshForm(refreshFor("admin@example.test", now)),
+        client_id: "nope",
+      }),
+      400,
+      "invalid_client",
+    );
+  });
+
   test("expired refresh token is invalid_grant", async () => {
     const { app, now, advance } = build();
     const r = refreshFor("admin@example.test", now);
