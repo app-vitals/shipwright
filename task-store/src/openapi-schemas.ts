@@ -4840,6 +4840,120 @@ export const GateEventListResponseSchema = z
   })
   .openapi("GateEventListResponse");
 
+// ─── Adherence facts (service-layer-consolidation 15.1) ──────────────────────
+
+/** Query params for GET /adherence-facts */
+export const AdherenceFactsQuerySchema = z
+  .object({
+    since: z.string().optional().openapi({
+      example: "2026-12-01T00:00:00.000Z",
+      description:
+        "ISO timestamp; only tasks and PR records updated at or after it.",
+    }),
+    taskIds: z.string().optional().openapi({
+      example: "task-1,task-2",
+      description:
+        "Comma-separated task ids (at most 500). Limits the tasks to these and adds the PR records they point at.",
+    }),
+    prRefs: z.string().optional().openapi({
+      example: "org/repo#12,org/repo#13",
+      description:
+        "Comma-separated `org/repo#N` PR references (at most 500). Adds those PR records, for review and patch runs that have no task.",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+    limit: z.string().optional().openapi({
+      example: "200",
+      description: "Max rows per page (default 200, at most 1000).",
+    }),
+    cursor: cursorQueryParam("adherence facts"),
+  })
+  .openapi("AdherenceFactsQuery");
+
+export const AdherenceFactCheckSchema = z
+  .object({
+    status: z.string().openapi({ example: "ran_passed" }),
+    checkName: z.string().openapi({ example: "lint" }),
+    at: z.string(),
+  })
+  .openapi("AdherenceFactCheck");
+
+export const AdherenceFactTaskSchema = z
+  .object({
+    id: z.string(),
+    repo: z.string().nullable(),
+    startedAt: z.string().nullable(),
+    pr: z.number().int().nullable(),
+    prCreatedAt: z.string().nullable(),
+    mergedAt: z.string().nullable(),
+    deployedAt: z.string().nullable(),
+    ciFixAttempts: z.number().int().nullable(),
+    simplifyTotal: z.number().int().nullable(),
+    docsSkipReason: z.string().nullable(),
+    blockedReason: z.string().nullable(),
+    blockedReasonCode: z.string().nullable(),
+    specComplianceResult: z.unknown().nullable().openapi({
+      description: "Per-criterion JSON array, as stored on the task.",
+    }),
+    ciGateResult: z.string().nullable(),
+    checks: z.array(AdherenceFactCheckSchema).openapi({
+      description: "The task's verification checks, oldest first.",
+    }),
+  })
+  .openapi("AdherenceFactTask");
+
+export const AdherenceFactGateEventSchema = z
+  .object({
+    id: z.string(),
+    field: z.string().openapi({ example: "gate" }),
+    method: z.string().openapi({ example: "recordGate" }),
+    newValue: z.string().nullable().openapi({
+      description:
+        "Gate payload as JSON: outcome, missing reviewer types and run id.",
+    }),
+    at: z.string(),
+  })
+  .openapi("AdherenceFactGateEvent");
+
+export const AdherenceFactPrSchema = z
+  .object({
+    id: z.string(),
+    repo: z.string(),
+    prNumber: z.number().int(),
+    accountId: z.string(),
+    state: z.string(),
+    mergedAt: z.string().nullable(),
+    prCreatedAt: z.string().nullable(),
+    commitCount: z.number().int().nullable(),
+    commitsCiFix: z.number().int().nullable(),
+    patchCycles: z.number().int(),
+    reviewCycles: z.number().int(),
+    commitSha: z.string().nullable(),
+    consecutiveCiFailureCount: z.number().int(),
+    reviewState: z.string(),
+    reviewedCommitSha: z.string().nullable(),
+    agentId: z.string().nullable(),
+    gateEvents: z.array(AdherenceFactGateEventSchema).openapi({
+      description: "The PR's gate events, oldest first.",
+    }),
+  })
+  .openapi("AdherenceFactPr");
+
+export const AdherenceFactsResponseSchema = z
+  .object({
+    phase: z.enum(["tasks", "prs"]).openapi({
+      description:
+        "Which collection this page carries: the other one is empty. Walks go tasks first, then prs.",
+    }),
+    tasks: z.array(AdherenceFactTaskSchema),
+    prs: z.array(AdherenceFactPrSchema),
+    limit: z.number().int().openapi({ example: 200 }),
+    nextCursor: nextCursorField,
+  })
+  .openapi("AdherenceFactsResponse");
+
 // ─── Task summaries (metrics-quality-tab 4.1) ────────────────────────────────
 
 /** Query params for GET /task-summaries/edited-after-planning */
