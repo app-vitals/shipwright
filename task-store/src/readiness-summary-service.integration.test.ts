@@ -123,9 +123,15 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
     over: { enabled?: boolean; repos?: string[]; accountId?: string } = {},
   ) => {
     const accountId = over.accountId ?? DEFAULT_ACCOUNT_ID;
-    await crons.setEnabled(id, over.enabled ?? true, accountId);
+    await crons.setEnabled(
+      SYSTEM_PRINCIPAL,
+      id,
+      over.enabled ?? true,
+      accountId,
+    );
     if (over.repos)
       await crons.update(
+        SYSTEM_PRINCIPAL,
         id,
         { repoScope: "selected", repos: over.repos },
         accountId,

@@ -8,8 +8,8 @@
 import { describe, expect, it } from "bun:test";
 import { FixedClock } from "./clock.ts";
 import {
-  type SessionRollupTaskLike,
   computeSessionRollup,
+  type SessionRollupTaskLike,
 } from "./session-rollup.ts";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────

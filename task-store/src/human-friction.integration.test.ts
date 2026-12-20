@@ -71,7 +71,9 @@ describeOrSkip("PR human-friction fields (integration)", () => {
     await prisma.pullRequestEvent.deleteMany();
     await prisma.pullRequest.deleteMany();
     const tokenService = new TaskTokenService(prisma);
-    const rawToken = (await tokenService.create("hf-integration")).rawToken;
+    const rawToken = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "hf-integration")
+    ).rawToken;
     app = createTaskStoreApp({
       taskService: new TaskService(prisma),
       tokenService,

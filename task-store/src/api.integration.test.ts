@@ -17,6 +17,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createStandaloneAccountLookup } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
@@ -47,7 +48,7 @@ describeOrSkip("task-store API (integration)", () => {
     const taskService = new TaskService(prisma);
     const tokenService = new TaskTokenService(prisma);
     const sessionService = new SessionService(prisma);
-    const created = await tokenService.create("integration");
+    const created = await tokenService.create(SYSTEM_PRINCIPAL, "integration");
     rawToken = created.rawToken;
 
     app = createTaskStoreApp({
@@ -99,8 +100,11 @@ describeOrSkip("task-store API (integration)", () => {
 
   it("rejects requests with a revoked token (401)", async () => {
     const tokenService = new TaskTokenService(prisma);
-    const { token, rawToken: revokedRaw } = await tokenService.create("temp");
-    await tokenService.revoke(token.id);
+    const { token, rawToken: revokedRaw } = await tokenService.create(
+      SYSTEM_PRINCIPAL,
+      "temp",
+    );
+    await tokenService.revoke(SYSTEM_PRINCIPAL, token.id);
     const res = await app.request("/tasks", {
       headers: { Authorization: `Bearer ${revokedRaw}` },
     });

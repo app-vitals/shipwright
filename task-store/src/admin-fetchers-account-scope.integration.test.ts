@@ -20,6 +20,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createTaskStoreFetchers } from "@shipwright/admin/coding/task-store-fetchers";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { GateEventReadService } from "./gate-event-read-service.ts";
@@ -57,7 +58,8 @@ describeOrSkip(
       await prisma.session.deleteMany();
 
       const tokenService = new TaskTokenService(prisma);
-      const adminToken = (await tokenService.create("admin")).rawToken;
+      const adminToken = (await tokenService.create(SYSTEM_PRINCIPAL, "admin"))
+        .rawToken;
       const sessionService = new SessionService(prisma);
       const app = createTaskStoreApp({
         taskService: new TaskService(prisma),

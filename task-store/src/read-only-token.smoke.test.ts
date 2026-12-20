@@ -40,7 +40,7 @@ interface CreateCall {
 
 function fakeTokenService(calls: CreateCall[] = []): TokenServiceLike {
   return {
-    async create(label, agentId, readOnly) {
+    async create(_principal, label, agentId, readOnly) {
       calls.push({ label, agentId, readOnly });
       return {
         token: {

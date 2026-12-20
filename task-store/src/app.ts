@@ -47,6 +47,7 @@ import {
 import { sentry } from "@sentry/hono/bun";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { assertAdminForbidden } from "./access-policy.ts";
 import type { AccountLookup } from "./account-lookup.ts";
 import type { AdvisorySiblingFindingReadServiceLike } from "./advisory-sibling-finding-read-service.ts";
 import {
@@ -358,22 +359,30 @@ const noopReadinessSummaryService: ReadinessSummaryServiceLike = {
 
 /** Disabled SystemCronService used when the feature is not wired up in a test context. */
 const unwiredSystemCronService: SystemCronServiceLike = {
+  assertCanWrite(principal) {
+    assertAdminForbidden(principal, "system-cron routes are admin-only");
+  },
   async list() {
     return [];
   },
-  async create() {
+  async create(principal) {
+    assertAdminForbidden(principal, "system-cron routes are admin-only");
     throw new Error("system crons are not configured");
   },
-  async update() {
+  async update(principal) {
+    assertAdminForbidden(principal, "system-cron routes are admin-only");
     throw new Error("system crons are not configured");
   },
-  async setEnabled() {
+  async setEnabled(principal) {
+    assertAdminForbidden(principal, "system-cron routes are admin-only");
     throw new Error("system crons are not configured");
   },
-  async delete() {
+  async delete(principal) {
+    assertAdminForbidden(principal, "system-cron routes are admin-only");
     throw new Error("system crons are not configured");
   },
-  async fire() {
+  async fire(principal) {
+    assertAdminForbidden(principal, "system-cron routes are admin-only");
     throw new Error("system crons are not configured");
   },
   async lastTrigger() {

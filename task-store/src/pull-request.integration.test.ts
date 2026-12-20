@@ -2406,7 +2406,8 @@ describeOrSkip(
       await prisma.pullRequest.deleteMany();
 
       const tokenService = new TaskTokenService(prisma);
-      rawToken = (await tokenService.create("integration")).rawToken;
+      rawToken = (await tokenService.create(SYSTEM_PRINCIPAL, "integration"))
+        .rawToken;
 
       app = createTaskStoreApp({
         taskService: new TaskService(prisma),

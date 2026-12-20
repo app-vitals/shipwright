@@ -152,7 +152,7 @@ function makeEvent(
 /** Admin token service (agentId: null). */
 function fakeAdminTokenService(): TokenServiceLike {
   return {
-    async create(label?: string) {
+    async create(_principal: Principal, label?: string) {
       return {
         token: {
           id: "tok-1",
@@ -183,7 +183,7 @@ function fakeAdminTokenService(): TokenServiceLike {
 /** Agent token service — agentId: "agent-1", scoped repos provided via scopeResolver. */
 function fakeAgentTokenService(): TokenServiceLike {
   return {
-    async create(label?: string) {
+    async create(_principal: Principal, label?: string) {
       return {
         token: {
           id: "tok-2",

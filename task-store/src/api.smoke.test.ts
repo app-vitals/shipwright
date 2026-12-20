@@ -13,7 +13,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import type { Principal } from "./access-policy.ts";
+import { assertAdminForbidden, type Principal } from "./access-policy.ts";
 import {
   type AccountLookup,
   createStandaloneAccountLookup,
@@ -73,7 +73,7 @@ const AGENT_TOKEN = "agent-token";
 
 function fakeTokenService(): TokenServiceLike {
   return {
-    async create(label?: string) {
+    async create(_principal: Principal, label?: string) {
       return {
         token: {
           id: "tok-1",
@@ -102,9 +102,14 @@ function fakeTokenService(): TokenServiceLike {
 }
 
 /** Token service that validates AGENT_TOKEN as a scoped agent-1 token. */
+/** Mirrors TokenService: token management is admin-only. */
+const denyNonAdmin = (principal: Principal) =>
+  assertAdminForbidden(principal, "token management requires an admin token");
+
 function fakeAgentTokenService(): TokenServiceLike {
   return {
-    async create(label?: string) {
+    async create(principal: Principal, label?: string) {
+      denyNonAdmin(principal);
       return {
         token: {
           id: "tok-2",
@@ -120,13 +125,18 @@ function fakeAgentTokenService(): TokenServiceLike {
     async validate(raw: string) {
       return raw === AGENT_TOKEN ? { id: "tok-2", agentId: "agent-1" } : null;
     },
-    async revoke() {
+    async revoke(principal: Principal) {
+      denyNonAdmin(principal);
+      denyNonAdmin(principal);
       return null;
     },
-    async list() {
+    async list(principal: Principal) {
+      denyNonAdmin(principal);
       return [];
     },
-    async update() {
+    async update(principal: Principal) {
+      denyNonAdmin(principal);
+      denyNonAdmin(principal);
       return null;
     },
   };
@@ -295,7 +305,7 @@ function fakeTaskService(
 /** Token service that validates AGENT_TOKEN as agent-1 with repos scope. */
 function fakeRepoAgentTokenService(_repos: string[]): TokenServiceLike {
   return {
-    async create(label?: string) {
+    async create(_principal: Principal, label?: string) {
       return {
         token: {
           id: "tok-3",

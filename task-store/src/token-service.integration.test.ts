@@ -13,7 +13,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { type PrismaClient, createPrismaClient } from "./prisma-client.ts";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
+import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TaskTokenService } from "./token-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
@@ -95,8 +96,8 @@ describeOrSkip("TaskTokenService.seed() (integration)", () => {
   });
 
   it("leaves other labels and already-revoked rows untouched", async () => {
-    const other = await tokenService.create("ci");
-    const old = await tokenService.create("seed");
+    const other = await tokenService.create(SYSTEM_PRINCIPAL, "ci");
+    const old = await tokenService.create(SYSTEM_PRINCIPAL, "seed");
     const revokedAt = new Date("2026-01-01T00:00:00Z");
     await prisma.taskToken.update({
       where: { id: old.token.id },
@@ -129,6 +130,7 @@ describeOrSkip("TaskTokenService readOnly scope (integration)", () => {
 
   it("persists readOnly: true and validate() reports it", async () => {
     const { rawToken, token } = await tokenService.create(
+      SYSTEM_PRINCIPAL,
       "ro",
       undefined,
       true,
@@ -138,7 +140,10 @@ describeOrSkip("TaskTokenService readOnly scope (integration)", () => {
   });
 
   it("defaults to writable when readOnly is not given", async () => {
-    const { rawToken, token } = await tokenService.create("rw");
+    const { rawToken, token } = await tokenService.create(
+      SYSTEM_PRINCIPAL,
+      "rw",
+    );
     expect(token.readOnly).toBe(false);
     expect((await tokenService.validate(rawToken))?.readOnly).toBe(false);
   });
@@ -227,7 +232,7 @@ describeOrSkip("TaskTokenService.seedReadOnly() (integration)", () => {
   });
 
   it("throws when the seed matches a token with another label", async () => {
-    const { rawToken } = await tokenService.create("ci");
+    const { rawToken } = await tokenService.create(SYSTEM_PRINCIPAL, "ci");
 
     await expect(tokenService.seedReadOnly(rawToken)).rejects.toThrow(
       /existing token with label "ci"/,

@@ -1,3 +1,4 @@
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 /**
  * task-store/src/review-pass-service.integration.test.ts
  *
@@ -675,8 +676,10 @@ describeOrSkip("ReviewPassService (integration)", () => {
     beforeEach(async () => {
       await prisma.taskToken.deleteMany();
       const tokens = new TaskTokenService(prisma);
-      ADMIN = (await tokens.create("rp-admin")).rawToken;
-      AGENT_B = (await tokens.create("rp-agent", "agent-rp-b")).rawToken;
+      ADMIN = (await tokens.create(SYSTEM_PRINCIPAL, "rp-admin")).rawToken;
+      AGENT_B = (
+        await tokens.create(SYSTEM_PRINCIPAL, "rp-agent", "agent-rp-b")
+      ).rawToken;
     });
 
     afterEach(async () => {

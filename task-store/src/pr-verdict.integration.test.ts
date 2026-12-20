@@ -290,7 +290,9 @@ describeOrSkip("PR quality verdict (integration)", () => {
     const pr = await seedPr(17);
     await seedTask(17, 0);
     const tokenService = new TaskTokenService(prisma);
-    const rawToken = (await tokenService.create("pv-integration")).rawToken;
+    const rawToken = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "pv-integration")
+    ).rawToken;
     const app = createTaskStoreApp({
       taskService: new TaskService(prisma),
       tokenService,

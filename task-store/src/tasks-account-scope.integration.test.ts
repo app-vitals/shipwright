@@ -255,11 +255,21 @@ describeOrSkip("Task account scope — HTTP (integration)", () => {
     await prisma.task.deleteMany();
 
     const tokenService = new TaskTokenService(prisma);
-    tokens.admin = (await tokenService.create("admin")).rawToken;
-    tokens.a = (await tokenService.create("a", "agent-a")).rawToken;
-    tokens.b = (await tokenService.create("b", "agent-b")).rawToken;
-    tokens.def = (await tokenService.create("def", "agent-def")).rawToken;
-    tokens.none = (await tokenService.create("none", "agent-none")).rawToken;
+    tokens.admin = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "admin")
+    ).rawToken;
+    tokens.a = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "a", "agent-a")
+    ).rawToken;
+    tokens.b = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "b", "agent-b")
+    ).rawToken;
+    tokens.def = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "def", "agent-def")
+    ).rawToken;
+    tokens.none = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "none", "agent-none")
+    ).rawToken;
 
     app = createTaskStoreApp({
       taskService: new TaskService(prisma),

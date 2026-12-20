@@ -18,6 +18,7 @@
 import { describe, expect, it, spyOn } from "bun:test";
 import { callerLabel } from "@app-vitals/agent-lib/request-context";
 import type { ErrorCapturingClient } from "@app-vitals/agent-lib/sentry";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { NotFoundError } from "./errors.ts";
 import type { SessionServiceLike } from "./session-service.ts";
@@ -51,7 +52,7 @@ const AGENT_ID = "agent-42";
 
 function fakeTokenService(): TokenServiceLike {
   return {
-    async create(label?: string) {
+    async create(_principal: Principal, label?: string) {
       return {
         token: {
           id: "tok-1",

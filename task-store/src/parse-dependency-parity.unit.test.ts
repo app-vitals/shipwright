@@ -6,8 +6,8 @@
 import { describe, expect, it } from "bun:test";
 import {
   DEPENDENCY_GATES as ADMIN_GATES,
-  isFlaggedEdgeSatisfied as adminSatisfied,
   parseDependency as adminParse,
+  isFlaggedEdgeSatisfied as adminSatisfied,
 } from "@shipwright/admin/coding/parse-dependency";
 import {
   DEPENDENCY_GATES,

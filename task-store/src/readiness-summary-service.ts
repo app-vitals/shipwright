@@ -47,6 +47,7 @@ import {
   READINESS_OWNERS,
 } from "../../plugins/shipwright/scripts/readiness-catalogue.ts";
 import { effectiveResult } from "../../plugins/shipwright/scripts/readiness-unknown.ts";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { deriveCronSession } from "./cron-session.ts";
 import type { PrismaClient } from "./index.ts";
@@ -186,7 +187,9 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
       ? [[], [], []]
       : await Promise.all([
           this.snapshots.latest(scope),
-          this.systemCrons.list({ accountId: scope.accountId }),
+          this.systemCrons.list(SYSTEM_PRINCIPAL, {
+            accountId: scope.accountId,
+          }),
           this.prisma.readinessSnapshot.findMany({
             where: {
               ...(scope.accountId !== null

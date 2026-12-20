@@ -31,6 +31,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
@@ -63,7 +64,7 @@ const ADMIN_TOKEN = "admin-token";
 
 function fakeAdminTokenService(): TokenServiceLike {
   return {
-    async create(label?: string, agentId?: string) {
+    async create(_principal: Principal, label?: string, agentId?: string) {
       return {
         token: {
           id: "tok-admin",

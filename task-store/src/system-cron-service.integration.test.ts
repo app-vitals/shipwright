@@ -17,6 +17,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { type Principal, SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import type { TaskStatus } from "./index.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
@@ -105,6 +106,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
 
   it("claims the slot and creates one task per repo with deterministic ids", async () => {
     const result = await service.fire(
+      SYSTEM_PRINCIPAL,
       CRON_ID,
       {
         scheduledFor: SCHEDULED_FOR,
@@ -156,11 +158,13 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
 
   it("a second fire for the same slot returns claimed:false and creates nothing", async () => {
     await service.fire(
+      SYSTEM_PRINCIPAL,
       CRON_ID,
       { scheduledFor: SCHEDULED_FOR, repos: REPOS },
       ACCOUNT,
     );
     const again = await service.fire(
+      SYSTEM_PRINCIPAL,
       CRON_ID,
       {
         scheduledFor: SCHEDULED_FOR,
@@ -187,6 +191,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
       const results = await Promise.all(
         clients.map((client) =>
           new SystemCronService(client, undefined, undefined, ACCOUNT).fire(
+            SYSTEM_PRINCIPAL,
             CRON_ID,
             {
               scheduledFor: SCHEDULED_FOR,
@@ -225,6 +230,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
 
     await expect(
       flaky.fire(
+        SYSTEM_PRINCIPAL,
         CRON_ID,
         { scheduledFor: SCHEDULED_FOR, repos: REPOS },
         ACCOUNT,
@@ -239,6 +245,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
 
     // Retry (same wrapper, failure budget now spent) claims cleanly.
     const retry = await flaky.fire(
+      SYSTEM_PRINCIPAL,
       CRON_ID,
       {
         scheduledFor: SCHEDULED_FOR,
@@ -251,6 +258,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
 
     // A further retry after success is a no-op — still exactly one set.
     const again = await flaky.fire(
+      SYSTEM_PRINCIPAL,
       CRON_ID,
       {
         scheduledFor: SCHEDULED_FOR,
@@ -267,6 +275,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
 
   it("distinct slots for the same cron each get their own tasks", async () => {
     const a = await service.fire(
+      SYSTEM_PRINCIPAL,
       CRON_ID,
       {
         scheduledFor: "2026-11-14T09:00:00Z",
@@ -276,6 +285,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
     );
     await closeScanTasks(prisma);
     const b = await service.fire(
+      SYSTEM_PRINCIPAL,
       CRON_ID,
       {
         scheduledFor: "2026-11-15T09:00:00Z",
@@ -304,8 +314,8 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
       },
     });
     const input = { scheduledFor: SCHEDULED_FOR, repos: ["acme/widgets"] };
-    const a = await service.fire(CRON_ID, input, ACCOUNT);
-    const b = await service.fire(CRON_ID, input, OTHER);
+    const a = await service.fire(SYSTEM_PRINCIPAL, CRON_ID, input, ACCOUNT);
+    const b = await service.fire(SYSTEM_PRINCIPAL, CRON_ID, input, OTHER);
 
     expect(a.claimed).toBe(true);
     expect(b.claimed).toBe(true);
@@ -341,6 +351,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
       },
     });
     const r = await new SystemCronService(prisma).fire(
+      SYSTEM_PRINCIPAL,
       CRON_ID,
       { scheduledFor: SCHEDULED_FOR, repos: ["acme/widgets"] },
       DEFAULT_ACCOUNT_ID,
@@ -350,6 +361,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
 
   it("sub-second variants of one instant map to the same slot", async () => {
     const a = await service.fire(
+      SYSTEM_PRINCIPAL,
       CRON_ID,
       {
         scheduledFor: "2026-11-14T09:00:00.000Z",
@@ -358,6 +370,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
       ACCOUNT,
     );
     const b = await service.fire(
+      SYSTEM_PRINCIPAL,
       CRON_ID,
       {
         scheduledFor: "2026-11-14T09:00:00.500Z",
@@ -375,7 +388,12 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
       ["Acme/Widgets", "acme/widgets"],
     ]) {
       await expect(
-        service.fire(CRON_ID, { scheduledFor: SCHEDULED_FOR, repos }, ACCOUNT),
+        service.fire(
+          SYSTEM_PRINCIPAL,
+          CRON_ID,
+          { scheduledFor: SCHEDULED_FOR, repos },
+          ACCOUNT,
+        ),
       ).rejects.toMatchObject({ statusCode: 400 });
     }
     expect(await prisma.systemCronTrigger.count()).toBe(0);
@@ -394,6 +412,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
     });
     await expect(
       service.fire(
+        SYSTEM_PRINCIPAL,
         CRON_ID,
         { scheduledFor: SCHEDULED_FOR, repos: REPOS },
         ACCOUNT,
@@ -409,6 +428,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
     });
     await expect(
       service.fire(
+        SYSTEM_PRINCIPAL,
         CRON_ID,
         { scheduledFor: SCHEDULED_FOR, repos: REPOS },
         ACCOUNT,
@@ -445,6 +465,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
       it(`skips a repo with an open system-cron task (${status})`, async () => {
         await seedTask(status, "acme/widgets", status, "system-cron");
         const result = await service.fire(
+          SYSTEM_PRINCIPAL,
           CRON_ID,
           {
             scheduledFor: SCHEDULED_FOR,
@@ -470,6 +491,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
       it(`does not skip a repo whose system-cron task is terminal (${status})`, async () => {
         await seedTask(status, "acme/widgets", status, "system-cron");
         const result = await service.fire(
+          SYSTEM_PRINCIPAL,
           CRON_ID,
           {
             scheduledFor: SCHEDULED_FOR,
@@ -484,6 +506,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
     it("does not skip a repo whose open task has a different source", async () => {
       await seedTask("fix", "acme/widgets", "pending", "security-fix");
       const result = await service.fire(
+        SYSTEM_PRINCIPAL,
         CRON_ID,
         {
           scheduledFor: SCHEDULED_FOR,
@@ -508,6 +531,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
         ACCOUNT,
       );
       const result = await svc.fire(
+        SYSTEM_PRINCIPAL,
         CRON_ID,
         {
           scheduledFor: SCHEDULED_FOR,
@@ -529,6 +553,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
 
     it("skips repos opened by an earlier slot's scan", async () => {
       await service.fire(
+        SYSTEM_PRINCIPAL,
         CRON_ID,
         {
           scheduledFor: SCHEDULED_FOR,
@@ -537,6 +562,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
         ACCOUNT,
       );
       const next = await service.fire(
+        SYSTEM_PRINCIPAL,
         CRON_ID,
         {
           scheduledFor: SECOND_SLOT,
@@ -568,6 +594,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
       await lockTaken;
       try {
         const result = await service.fire(
+          SYSTEM_PRINCIPAL,
           CRON_ID,
           {
             scheduledFor: SCHEDULED_FOR,
@@ -586,6 +613,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
         await holder;
       }
       const retry = await service.fire(
+        SYSTEM_PRINCIPAL,
         CRON_ID,
         {
           scheduledFor: SCHEDULED_FOR,
@@ -600,6 +628,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
   it("404s an unknown cron and a cron outside the caller's account", async () => {
     await expect(
       service.fire(
+        SYSTEM_PRINCIPAL,
         "nope",
         { scheduledFor: SCHEDULED_FOR, repos: REPOS },
         ACCOUNT,
@@ -607,6 +636,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
     ).rejects.toMatchObject({ statusCode: 404 });
     await expect(
       service.fire(
+        SYSTEM_PRINCIPAL,
         CRON_ID,
         { scheduledFor: SCHEDULED_FOR, repos: REPOS },
         "acct-other",
@@ -632,6 +662,7 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
 
   it("lastTrigger is null when never fired, else the max claimed slot", async () => {
     await service.create(
+      SYSTEM_PRINCIPAL,
       {
         id: CRON_ID,
         name: "Audit",
@@ -641,11 +672,14 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
       },
       "acct-scr",
     );
-    expect(await service.lastTrigger(CRON_ID, ACCOUNT)).toEqual({
+    expect(
+      await service.lastTrigger(SYSTEM_PRINCIPAL, CRON_ID, ACCOUNT),
+    ).toEqual({
       scheduledFor: null,
     });
 
     await service.fire(
+      SYSTEM_PRINCIPAL,
       CRON_ID,
       {
         scheduledFor: "2026-11-14T09:00:00Z",
@@ -653,12 +687,15 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
       },
       ACCOUNT,
     );
-    expect(await service.lastTrigger(CRON_ID, ACCOUNT)).toEqual({
+    expect(
+      await service.lastTrigger(SYSTEM_PRINCIPAL, CRON_ID, ACCOUNT),
+    ).toEqual({
       scheduledFor: "2026-11-14T09:00:00.000Z",
     });
 
     // Fire out of order: the max wins, not the latest insert.
     await service.fire(
+      SYSTEM_PRINCIPAL,
       CRON_ID,
       {
         scheduledFor: "2026-11-16T09:00:00Z",
@@ -667,6 +704,7 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
       ACCOUNT,
     );
     await service.fire(
+      SYSTEM_PRINCIPAL,
       CRON_ID,
       {
         scheduledFor: "2026-11-15T09:00:00Z",
@@ -674,20 +712,27 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
       },
       ACCOUNT,
     );
-    expect(await service.lastTrigger(CRON_ID, "acct-scr")).toEqual({
+    expect(
+      await service.lastTrigger(SYSTEM_PRINCIPAL, CRON_ID, "acct-scr"),
+    ).toEqual({
       scheduledFor: "2026-11-16T09:00:00.000Z",
     });
 
-    await expect(service.lastTrigger(CRON_ID, "other")).rejects.toMatchObject({
+    await expect(
+      service.lastTrigger(SYSTEM_PRINCIPAL, CRON_ID, "other"),
+    ).rejects.toMatchObject({
       statusCode: 404,
     });
-    await expect(service.lastTrigger("nope", ACCOUNT)).rejects.toMatchObject({
+    await expect(
+      service.lastTrigger(SYSTEM_PRINCIPAL, "nope", ACCOUNT),
+    ).rejects.toMatchObject({
       statusCode: 404,
     });
   });
 
   it("recentTriggers returns claimed slots newest first, capped by limit, account-scoped", async () => {
     await service.create(
+      SYSTEM_PRINCIPAL,
       {
         id: CRON_ID,
         name: "Audit",
@@ -698,13 +743,16 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
       "acct-scr",
     );
     // No triggers yet.
-    expect(await service.recentTriggers(CRON_ID, 5, ACCOUNT)).toEqual({
+    expect(
+      await service.recentTriggers(SYSTEM_PRINCIPAL, CRON_ID, 5, ACCOUNT),
+    ).toEqual({
       triggers: [],
       nextCursor: null,
     });
 
     // Fewer than limit; fired out of order, ordered by scheduledFor desc.
     await service.fire(
+      SYSTEM_PRINCIPAL,
       CRON_ID,
       {
         scheduledFor: "2026-11-14T09:00:00Z",
@@ -714,6 +762,7 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
     );
     await closeScanTasks(prisma);
     await service.fire(
+      SYSTEM_PRINCIPAL,
       CRON_ID,
       {
         scheduledFor: "2026-11-16T09:00:00Z",
@@ -723,6 +772,7 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
     );
     await closeScanTasks(prisma);
     await service.fire(
+      SYSTEM_PRINCIPAL,
       CRON_ID,
       {
         scheduledFor: "2026-11-15T09:00:00Z",
@@ -730,7 +780,12 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
       },
       ACCOUNT,
     );
-    const few = await service.recentTriggers(CRON_ID, 5, "acct-scr");
+    const few = await service.recentTriggers(
+      SYSTEM_PRINCIPAL,
+      CRON_ID,
+      5,
+      "acct-scr",
+    );
     expect(few.triggers.map((t) => t.scheduledFor)).toEqual([
       "2026-11-16T09:00:00.000Z",
       "2026-11-15T09:00:00.000Z",
@@ -745,6 +800,7 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
     for (const day of ["17", "18", "19"]) {
       await closeScanTasks(prisma);
       await service.fire(
+        SYSTEM_PRINCIPAL,
         CRON_ID,
         {
           scheduledFor: `2026-11-${day}T09:00:00Z`,
@@ -753,7 +809,12 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
         ACCOUNT,
       );
     }
-    const capped = await service.recentTriggers(CRON_ID, 2, ACCOUNT);
+    const capped = await service.recentTriggers(
+      SYSTEM_PRINCIPAL,
+      CRON_ID,
+      2,
+      ACCOUNT,
+    );
     expect(capped.triggers.map((t) => t.scheduledFor)).toEqual([
       "2026-11-19T09:00:00.000Z",
       "2026-11-18T09:00:00.000Z",
@@ -761,15 +822,16 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
 
     // Another account's definition is invisible; unknown id too.
     await expect(
-      service.recentTriggers(CRON_ID, 5, "other"),
+      service.recentTriggers(SYSTEM_PRINCIPAL, CRON_ID, 5, "other"),
     ).rejects.toMatchObject({ statusCode: 404 });
     await expect(
-      service.recentTriggers("nope", 5, ACCOUNT),
+      service.recentTriggers(SYSTEM_PRINCIPAL, "nope", 5, ACCOUNT),
     ).rejects.toMatchObject({ statusCode: 404 });
   });
 
   it("creates, lists, patches and enables/disables definitions", async () => {
     const created = await service.create(
+      SYSTEM_PRINCIPAL,
       {
         id: CRON_ID,
         name: "Audit",
@@ -785,6 +847,7 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
 
     await expect(
       service.create(
+        SYSTEM_PRINCIPAL,
         {
           id: CRON_ID,
           name: "dup",
@@ -798,6 +861,7 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
 
     // SCPA-1.3: ids are per account, so another account may reuse it.
     const otherAccount = await service.create(
+      SYSTEM_PRINCIPAL,
       {
         id: CRON_ID,
         name: "other account dup",
@@ -810,6 +874,7 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
     expect(otherAccount.accountId).toBe("acct-other");
 
     const patched = await service.update(
+      SYSTEM_PRINCIPAL,
       CRON_ID,
       { schedule: "0 10 * * 1", timezone: "UTC" },
       "acct-scr",
@@ -820,10 +885,16 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
 
     // Timezone is UTC-only on create and update.
     await expect(
-      service.update(CRON_ID, { timezone: "America/New_York" }, "acct-scr"),
+      service.update(
+        SYSTEM_PRINCIPAL,
+        CRON_ID,
+        { timezone: "America/New_York" },
+        "acct-scr",
+      ),
     ).rejects.toMatchObject({ statusCode: 422 });
     await expect(
       service.create(
+        SYSTEM_PRINCIPAL,
         {
           id: `${CRON_ID}-tz`,
           name: "tz",
@@ -836,28 +907,37 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
       ),
     ).rejects.toMatchObject({ statusCode: 422 });
 
-    const disabled = await service.setEnabled(CRON_ID, false, ACCOUNT);
+    const disabled = await service.setEnabled(
+      SYSTEM_PRINCIPAL,
+      CRON_ID,
+      false,
+      ACCOUNT,
+    );
     expect(disabled.enabled).toBe(false);
 
     const custom = (accountId: string) =>
       service
-        .list({ accountId })
+        .list(SYSTEM_PRINCIPAL, { accountId })
         .then((defs) => defs.filter((d) => !d.builtIn));
     expect((await custom("acct-scr")).map((d) => d.enabled)).toEqual([false]);
     expect((await custom("acct-other")).map((d) => d.enabled)).toEqual([true]);
     expect((await custom("acct-none")).length).toBe(0);
     expect(
-      (await service.list({ accountId: null, enabled: true })).map((d) => [
-        d.accountId,
-        d.id,
-      ]),
+      (
+        await service.list(SYSTEM_PRINCIPAL, { accountId: null, enabled: true })
+      ).map((d) => [d.accountId, d.id]),
     ).toEqual([["acct-other", CRON_ID]]);
 
     // Each account's copy is its own: patching one leaves the other.
-    await service.update(CRON_ID, { name: "other renamed" }, "acct-other");
+    await service.update(
+      SYSTEM_PRINCIPAL,
+      CRON_ID,
+      { name: "other renamed" },
+      "acct-other",
+    );
     expect((await custom("acct-scr"))[0]?.name).toBe("Audit");
     await expect(
-      service.update(CRON_ID, { name: "x" }, "acct-none"),
+      service.update(SYSTEM_PRINCIPAL, CRON_ID, { name: "x" }, "acct-none"),
     ).rejects.toMatchObject({ statusCode: 404 });
   });
 
@@ -876,9 +956,14 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
       descriptionTemplate: "Audit {repo}",
     };
 
-    const on = await clocked.create({ id: CRON_ID, ...base }, "acct-scr");
+    const on = await clocked.create(
+      SYSTEM_PRINCIPAL,
+      { id: CRON_ID, ...base },
+      "acct-scr",
+    );
     expect(on.enabledAt?.toISOString()).toBe("2026-11-14T08:00:00.000Z");
     const off = await clocked.create(
+      SYSTEM_PRINCIPAL,
       { id: `${CRON_ID}-off`, ...base, enabled: false },
       "acct-scr",
     );
@@ -886,18 +971,38 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
 
     // Re-enabling an already-enabled definition keeps the original stamp.
     now = new Date("2026-11-14T09:30:00.000Z");
-    const again = await clocked.setEnabled(CRON_ID, true, ACCOUNT);
+    const again = await clocked.setEnabled(
+      SYSTEM_PRINCIPAL,
+      CRON_ID,
+      true,
+      ACCOUNT,
+    );
     expect(again.enabledAt?.toISOString()).toBe("2026-11-14T08:00:00.000Z");
 
     // Template edits don't move it either.
-    const patched = await clocked.update(CRON_ID, { name: "Renamed" }, ACCOUNT);
+    const patched = await clocked.update(
+      SYSTEM_PRINCIPAL,
+      CRON_ID,
+      { name: "Renamed" },
+      ACCOUNT,
+    );
     expect(patched.enabledAt?.toISOString()).toBe("2026-11-14T08:00:00.000Z");
 
-    const disabled = await clocked.setEnabled(CRON_ID, false, ACCOUNT);
+    const disabled = await clocked.setEnabled(
+      SYSTEM_PRINCIPAL,
+      CRON_ID,
+      false,
+      ACCOUNT,
+    );
     expect(disabled.enabledAt).toBeNull();
 
     now = new Date("2026-11-20T12:00:00.000Z");
-    const reenabled = await clocked.setEnabled(CRON_ID, true, ACCOUNT);
+    const reenabled = await clocked.setEnabled(
+      SYSTEM_PRINCIPAL,
+      CRON_ID,
+      true,
+      ACCOUNT,
+    );
     expect(reenabled.enabledAt?.toISOString()).toBe("2026-11-20T12:00:00.000Z");
   });
 });
@@ -941,16 +1046,18 @@ describeOrSkip(
     });
 
     const resolved = async (accountId: string, id: string) =>
-      (await service.list({ accountId })).find((d) => d.id === id);
+      (await service.list(SYSTEM_PRINCIPAL, { accountId })).find(
+        (d) => d.id === id,
+      );
 
     it("listing built-ins writes no rows (nothing is seeded at boot or on read)", async () => {
-      await service.list({ accountId: A });
-      await service.list({ accountId: null });
+      await service.list(SYSTEM_PRINCIPAL, { accountId: A });
+      await service.list(SYSTEM_PRINCIPAL, { accountId: null });
       expect(await prisma.systemCronDefinition.count()).toBe(0);
     });
 
     it("an account with no stored rows sees every built-in disabled, scope all, from code", async () => {
-      const defs = await service.list({ accountId: A });
+      const defs = await service.list(SYSTEM_PRINCIPAL, { accountId: A });
       expect(defs.map((d) => d.id)).toEqual(BUILT_IN_IDS);
       for (const d of defs) {
         expect(d.builtIn).toBe(true);
@@ -989,11 +1096,18 @@ describeOrSkip(
       // Reading writes nothing, and with no stored row anywhere an admin
       // listing of every account is empty.
       expect(await prisma.systemCronDefinition.count()).toBe(0);
-      expect(await service.list({ accountId: null })).toEqual([]);
+      expect(await service.list(SYSTEM_PRINCIPAL, { accountId: null })).toEqual(
+        [],
+      );
     });
 
     it("enabling a built-in in one account creates its row and leaves other accounts disabled", async () => {
-      const on = await service.setEnabled("docs-freshness", true, A);
+      const on = await service.setEnabled(
+        SYSTEM_PRINCIPAL,
+        "docs-freshness",
+        true,
+        A,
+      );
       expect(on.enabled).toBe(true);
       expect(on.builtIn).toBe(true);
       expect(on.accountId).toBe(A);
@@ -1007,24 +1121,38 @@ describeOrSkip(
       ]);
 
       // Admin listing without an account: every account with a stored row.
-      const all = await service.list({ accountId: null });
+      const all = await service.list(SYSTEM_PRINCIPAL, { accountId: null });
       expect(new Set(all.map((d) => d.accountId))).toEqual(new Set([A]));
       expect(all).toHaveLength(BUILT_IN_IDS.length);
-      const enabled = await service.list({ accountId: null, enabled: true });
+      const enabled = await service.list(SYSTEM_PRINCIPAL, {
+        accountId: null,
+        enabled: true,
+      });
       expect(enabled.map((d) => [d.accountId, d.id])).toEqual([
         [A, "docs-freshness"],
       ]);
 
       // Re-enabling keeps the stamp.
       now = new Date("2026-11-15T08:00:00.000Z");
-      const again = await service.setEnabled("docs-freshness", true, A);
+      const again = await service.setEnabled(
+        SYSTEM_PRINCIPAL,
+        "docs-freshness",
+        true,
+        A,
+      );
       expect(again.enabledAt?.toISOString()).toBe("2026-11-14T08:00:00.000Z");
     });
 
     it("disabling or scoping a built-in with no stored row creates the row", async () => {
-      const off = await service.setEnabled("entropy-patrol", false, A);
+      const off = await service.setEnabled(
+        SYSTEM_PRINCIPAL,
+        "entropy-patrol",
+        false,
+        A,
+      );
       expect(off.enabled).toBe(false);
       const scoped = await service.update(
+        SYSTEM_PRINCIPAL,
         "security-patrol",
         { repoScope: "selected", repos: ["acme/widgets"] },
         B,
@@ -1054,7 +1182,7 @@ describeOrSkip(
       ]) {
         const field = Object.keys(patch)[0];
         await expect(
-          service.update("docs-freshness", patch, A),
+          service.update(SYSTEM_PRINCIPAL, "docs-freshness", patch, A),
         ).rejects.toMatchObject({
           statusCode: 422,
           message: expect.stringContaining(field),
@@ -1090,6 +1218,7 @@ describeOrSkip(
       expect(def?.repos).toEqual(["acme/widgets"]);
 
       const result = await service.fire(
+        SYSTEM_PRINCIPAL,
         "docs-freshness",
         { scheduledFor: "2026-11-14T07:00:00Z", repos: ["acme/widgets"] },
         A,
@@ -1105,8 +1234,9 @@ describeOrSkip(
     });
 
     it("firing security-patrol for 2 repos puts --repo on every command", async () => {
-      await service.setEnabled("security-patrol", true, A);
+      await service.setEnabled(SYSTEM_PRINCIPAL, "security-patrol", true, A);
       const result = await service.fire(
+        SYSTEM_PRINCIPAL,
         "security-patrol",
         {
           scheduledFor: "2026-11-23T06:00:00Z",
@@ -1140,6 +1270,7 @@ describeOrSkip(
     it("a disabled built-in (no stored row) is a 409 on fire and claims nothing", async () => {
       await expect(
         service.fire(
+          SYSTEM_PRINCIPAL,
           "docs-freshness",
           { scheduledFor: "2026-11-14T07:00:00Z", repos: ["acme/widgets"] },
           A,
@@ -1157,29 +1288,45 @@ describeOrSkip(
         descriptionTemplate: "Audit {repo}",
       };
       await expect(
-        service.create({ ...custom, id: "docs-freshness" }, A),
+        service.create(
+          SYSTEM_PRINCIPAL,
+          { ...custom, id: "docs-freshness" },
+          A,
+        ),
       ).rejects.toMatchObject({ statusCode: 409 });
-      const inA = await service.create(custom, A);
-      const inB = await service.create({ ...custom, name: "B audit" }, B);
+      const inA = await service.create(SYSTEM_PRINCIPAL, custom, A);
+      const inB = await service.create(
+        SYSTEM_PRINCIPAL,
+        { ...custom, name: "B audit" },
+        B,
+      );
       expect([inA.accountId, inB.accountId]).toEqual([A, B]);
       expect(inA.builtIn).toBe(false);
-      await expect(service.create(custom, A)).rejects.toMatchObject({
+      await expect(
+        service.create(SYSTEM_PRINCIPAL, custom, A),
+      ).rejects.toMatchObject({
         statusCode: 409,
       });
       expect((await resolved(B, "dep-audit"))?.name).toBe("B audit");
       // Each account's copy is addressed only through its own account.
-      await service.setEnabled("dep-audit", false, B);
+      await service.setEnabled(SYSTEM_PRINCIPAL, "dep-audit", false, B);
       expect((await resolved(A, "dep-audit"))?.enabled).toBe(true);
       await expect(
-        service.update("dep-audit", { name: "x" }, "acct-none"),
+        service.update(
+          SYSTEM_PRINCIPAL,
+          "dep-audit",
+          { name: "x" },
+          "acct-none",
+        ),
       ).rejects.toMatchObject({ statusCode: 404 });
     });
 
     it("an open scan task for a repo in account A does not stop the same cron filing for it in account B", async () => {
-      await service.setEnabled("entropy-patrol", true, A);
-      await service.setEnabled("entropy-patrol", true, B);
+      await service.setEnabled(SYSTEM_PRINCIPAL, "entropy-patrol", true, A);
+      await service.setEnabled(SYSTEM_PRINCIPAL, "entropy-patrol", true, B);
       const fire = (accountId: string, scheduledFor: string) =>
         service.fire(
+          SYSTEM_PRINCIPAL,
           "entropy-patrol",
           { scheduledFor, repos: ["acme/widgets"] },
           accountId,
@@ -1201,28 +1348,39 @@ describeOrSkip(
       expect(a2.taskIds).toEqual([]);
 
       // Triggers are per account.
-      expect(await service.lastTrigger("entropy-patrol", A)).toEqual({
+      expect(
+        await service.lastTrigger(SYSTEM_PRINCIPAL, "entropy-patrol", A),
+      ).toEqual({
         scheduledFor: "2026-11-23T04:00:00.000Z",
       });
-      const bTriggers = await service.recentTriggers("entropy-patrol", 5, B);
+      const bTriggers = await service.recentTriggers(
+        SYSTEM_PRINCIPAL,
+        "entropy-patrol",
+        5,
+        B,
+      );
       expect(bTriggers.triggers.map((t) => t.scheduledFor)).toEqual([
         "2026-11-23T04:00:00.000Z",
       ]);
-      expect(await service.lastTrigger("entropy-patrol", "acct-c")).toEqual({
+      expect(
+        await service.lastTrigger(SYSTEM_PRINCIPAL, "entropy-patrol", "acct-c"),
+      ).toEqual({
         scheduledFor: null,
       });
     });
 
     it("the same slot is claimed once per account", async () => {
-      await service.setEnabled("entropy-patrol", true, A);
-      await service.setEnabled("entropy-patrol", true, B);
+      await service.setEnabled(SYSTEM_PRINCIPAL, "entropy-patrol", true, A);
+      await service.setEnabled(SYSTEM_PRINCIPAL, "entropy-patrol", true, B);
       const slot = "2026-11-16T04:00:00Z";
       const a = await service.fire(
+        SYSTEM_PRINCIPAL,
         "entropy-patrol",
         { scheduledFor: slot, repos: ["acme/widgets"] },
         A,
       );
       const b = await service.fire(
+        SYSTEM_PRINCIPAL,
         "entropy-patrol",
         { scheduledFor: slot, repos: ["other/gizmo"] },
         B,
@@ -1232,8 +1390,8 @@ describeOrSkip(
     });
 
     it("the advisory lock is per (account, cron)", async () => {
-      await service.setEnabled("entropy-patrol", true, A);
-      await service.setEnabled("entropy-patrol", true, B);
+      await service.setEnabled(SYSTEM_PRINCIPAL, "entropy-patrol", true, A);
+      await service.setEnabled(SYSTEM_PRINCIPAL, "entropy-patrol", true, B);
       let release!: () => void;
       const held = new Promise<void>((r) => {
         release = r;
@@ -1257,10 +1415,12 @@ describeOrSkip(
           scheduledFor: "2026-11-16T04:00:00Z",
           repos: ["acme/widgets"],
         };
-        expect((await service.fire("entropy-patrol", input, A)).claimed).toBe(
-          false,
-        );
+        expect(
+          (await service.fire(SYSTEM_PRINCIPAL, "entropy-patrol", input, A))
+            .claimed,
+        ).toBe(false);
         const inB = await service.fire(
+          SYSTEM_PRINCIPAL,
           "entropy-patrol",
           { ...input, repos: ["other/gizmo"] },
           B,
@@ -1299,6 +1459,7 @@ describeOrSkip(
 
     it("defaults to 'all' with no repos (also for rows inserted without the columns)", async () => {
       const created = await service.create(
+        SYSTEM_PRINCIPAL,
         { id: "crs-default", ...base },
         DEFAULT_ACCOUNT_ID,
       );
@@ -1321,6 +1482,7 @@ describeOrSkip(
 
     it("creates a 'selected' definition with de-duplicated repos", async () => {
       const def = await service.create(
+        SYSTEM_PRINCIPAL,
         {
           id: "crs-sel",
           ...base,
@@ -1331,14 +1493,15 @@ describeOrSkip(
       );
       expect(def.repoScope).toBe("selected");
       expect(def.repos).toEqual(["acme/a", "acme/b"]);
-      const listed = (await service.list({ accountId: null })).find(
-        (d) => d.id === "crs-sel",
-      );
+      const listed = (
+        await service.list(SYSTEM_PRINCIPAL, { accountId: null })
+      ).find((d) => d.id === "crs-sel");
       expect(listed?.repos).toEqual(["acme/a", "acme/b"]);
     });
 
     it("'all' ignores repos on create", async () => {
       const def = await service.create(
+        SYSTEM_PRINCIPAL,
         {
           id: "crs-all",
           ...base,
@@ -1353,6 +1516,7 @@ describeOrSkip(
     it("rejects invalid scope, bad repos, empty selection and too many", async () => {
       const bad = (extra: Record<string, unknown>) =>
         service.create(
+          SYSTEM_PRINCIPAL,
           { id: "crs-bad", ...base, ...extra } as never,
           DEFAULT_ACCOUNT_ID,
         );
@@ -1375,10 +1539,15 @@ describeOrSkip(
     });
 
     it("update switches scope, keeps/clears repos, and validates", async () => {
-      await service.create({ id: "crs-upd", ...base }, DEFAULT_ACCOUNT_ID);
+      await service.create(
+        SYSTEM_PRINCIPAL,
+        { id: "crs-upd", ...base },
+        DEFAULT_ACCOUNT_ID,
+      );
       // 'selected' without repos fails against an 'all' definition.
       await expect(
         service.update(
+          SYSTEM_PRINCIPAL,
           "crs-upd",
           { repoScope: "selected" },
           DEFAULT_ACCOUNT_ID,
@@ -1386,6 +1555,7 @@ describeOrSkip(
       ).rejects.toThrow(/non-empty/);
 
       const sel = await service.update(
+        SYSTEM_PRINCIPAL,
         "crs-upd",
         { repoScope: "selected", repos: ["acme/a"] },
         DEFAULT_ACCOUNT_ID,
@@ -1394,6 +1564,7 @@ describeOrSkip(
 
       // repos-only patch on a 'selected' definition replaces the list.
       const next = await service.update(
+        SYSTEM_PRINCIPAL,
         "crs-upd",
         { repos: ["acme/b", "acme/b"] },
         DEFAULT_ACCOUNT_ID,
@@ -1403,6 +1574,7 @@ describeOrSkip(
 
       // unrelated patch leaves scope untouched.
       const same = await service.update(
+        SYSTEM_PRINCIPAL,
         "crs-upd",
         { name: "renamed" },
         DEFAULT_ACCOUNT_ID,
@@ -1410,13 +1582,24 @@ describeOrSkip(
       expect(same.repos).toEqual(["acme/b"]);
 
       await expect(
-        service.update("crs-upd", { repos: [] }, DEFAULT_ACCOUNT_ID),
+        service.update(
+          SYSTEM_PRINCIPAL,
+          "crs-upd",
+          { repos: [] },
+          DEFAULT_ACCOUNT_ID,
+        ),
       ).rejects.toThrow(/non-empty/);
       await expect(
-        service.update("crs-upd", { repos: ["bad repo"] }, DEFAULT_ACCOUNT_ID),
+        service.update(
+          SYSTEM_PRINCIPAL,
+          "crs-upd",
+          { repos: ["bad repo"] },
+          DEFAULT_ACCOUNT_ID,
+        ),
       ).rejects.toThrow(/org\/repo/);
 
       const all = await service.update(
+        SYSTEM_PRINCIPAL,
         "crs-upd",
         { repoScope: "all" },
         DEFAULT_ACCOUNT_ID,
@@ -1479,9 +1662,15 @@ describeOrSkip("SystemCronService agent repo scope (integration)", () => {
     await prisma.$disconnect();
   });
 
+  const agent = (repos: string[]): Principal => ({
+    agentId: "agent-x",
+    repos,
+    accountId: null,
+  });
+
   it("list narrows to the agent's repos and omits empty intersections", async () => {
     const defs = custom(
-      await service.list({ accountId: "acct-scr", agentRepos: ["acme/in"] }),
+      await service.list(agent(["acme/in"]), { accountId: "acct-scr" }),
     );
     expect(defs.map((d) => [d.id, d.repos])).toEqual([
       ["scope-all", []],
@@ -1491,9 +1680,11 @@ describeOrSkip("SystemCronService agent repo scope (integration)", () => {
 
   it("list is unrestricted when agentRepos is null or omitted", async () => {
     const withNull = custom(
-      await service.list({ accountId: "acct-scr", agentRepos: null }),
+      await service.list(SYSTEM_PRINCIPAL, { accountId: "acct-scr" }),
     );
-    const omitted = custom(await service.list({ accountId: "acct-scr" }));
+    const omitted = custom(
+      await service.list(SYSTEM_PRINCIPAL, { accountId: "acct-scr" }),
+    );
     expect(withNull).toHaveLength(3);
     expect(omitted).toHaveLength(3);
     expect(omitted.find((d) => d.id === "scope-mixed")?.repos).toEqual([
@@ -1503,7 +1694,7 @@ describeOrSkip("SystemCronService agent repo scope (integration)", () => {
   });
 
   it("an empty agent scope sees only repoScope=all definitions", async () => {
-    const defs = await service.list({ accountId: "acct-scr", agentRepos: [] });
+    const defs = await service.list(agent([]), { accountId: "acct-scr" });
     expect(custom(defs).map((d) => d.id)).toEqual(["scope-all"]);
     // Built-ins with no stored row are scope all, so they stay visible.
     expect(defs.filter((d) => d.builtIn)).toHaveLength(
@@ -1513,19 +1704,23 @@ describeOrSkip("SystemCronService agent repo scope (integration)", () => {
 
   it("lastTrigger and recentTriggers 404 a definition with no in-scope repo", async () => {
     await expect(
-      service.lastTrigger("scope-out", "acct-scr", ["acme/in"]),
+      service.lastTrigger(agent(["acme/in"]), "scope-out", "acct-scr"),
     ).rejects.toThrow(/not found/);
     await expect(
-      service.recentTriggers("scope-out", 5, "acct-scr", undefined, [
-        "acme/in",
-      ]),
+      service.recentTriggers(agent(["acme/in"]), "scope-out", 5, "acct-scr"),
     ).rejects.toThrow(/not found/);
-    const ok = await service.lastTrigger("scope-mixed", "acct-scr", [
-      "acme/in",
-    ]);
+    const ok = await service.lastTrigger(
+      agent(["acme/in"]),
+      "scope-mixed",
+      "acct-scr",
+    );
     expect(ok.scheduledFor).toBeNull();
     // Unrestricted caller still reads it.
-    const last = await service.lastTrigger("scope-out", "acct-scr");
+    const last = await service.lastTrigger(
+      SYSTEM_PRINCIPAL,
+      "scope-out",
+      "acct-scr",
+    );
     expect(last.scheduledFor).toBe("2026-11-14T09:00:00.000Z");
   });
 });
@@ -1556,23 +1751,25 @@ describeOrSkip("SystemCronService.delete (integration)", () => {
   });
 
   it("removes the cron and its triggers, keeps filed tasks and the other account's copy", async () => {
-    await service.create(input, A);
-    await service.create(input, B);
-    await service.setEnabled(ID, true, A);
-    await service.setEnabled(ID, true, B);
+    await service.create(SYSTEM_PRINCIPAL, input, A);
+    await service.create(SYSTEM_PRINCIPAL, input, B);
+    await service.setEnabled(SYSTEM_PRINCIPAL, ID, true, A);
+    await service.setEnabled(SYSTEM_PRINCIPAL, ID, true, B);
     const fired = await service.fire(
+      SYSTEM_PRINCIPAL,
       ID,
       { scheduledFor: "2026-11-14T09:00:00Z", repos: ["acme/widgets"] },
       A,
     );
     await service.fire(
+      SYSTEM_PRINCIPAL,
       ID,
       { scheduledFor: "2026-11-14T09:00:00Z", repos: ["acme/gadgets"] },
       B,
     );
     expect(fired.taskIds).toHaveLength(1);
 
-    await service.delete(ID, A);
+    await service.delete(SYSTEM_PRINCIPAL, ID, A);
 
     expect(
       await prisma.systemCronDefinition.count({
@@ -1599,14 +1796,18 @@ describeOrSkip("SystemCronService.delete (integration)", () => {
         where: { accountId: B, cronId: ID },
       }),
     ).toBe(1);
-    await expect(service.delete(ID, A)).rejects.toMatchObject({
-      statusCode: 404,
-    });
+    await expect(service.delete(SYSTEM_PRINCIPAL, ID, A)).rejects.toMatchObject(
+      {
+        statusCode: 404,
+      },
+    );
   });
 
   it("409s a built-in id and changes nothing; create of a built-in id is 409", async () => {
-    await service.setEnabled("docs-freshness", true, A);
-    await expect(service.delete("docs-freshness", A)).rejects.toMatchObject({
+    await service.setEnabled(SYSTEM_PRINCIPAL, "docs-freshness", true, A);
+    await expect(
+      service.delete(SYSTEM_PRINCIPAL, "docs-freshness", A),
+    ).rejects.toMatchObject({
       statusCode: 409,
     });
     expect(
@@ -1615,7 +1816,7 @@ describeOrSkip("SystemCronService.delete (integration)", () => {
       }),
     ).toBe(1);
     await expect(
-      service.create({ ...input, id: "docs-freshness" }, A),
+      service.create(SYSTEM_PRINCIPAL, { ...input, id: "docs-freshness" }, A),
     ).rejects.toMatchObject({ statusCode: 409 });
   });
 });

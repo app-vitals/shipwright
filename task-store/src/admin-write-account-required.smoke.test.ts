@@ -70,7 +70,8 @@ function makeApp(opts: { accountsForSlug?: string[] } = {}) {
   } as unknown as PullRequestServiceLike;
 
   const systemCronService = {
-    async create(data: { id: string }, accountId: string) {
+    assertCanWrite() {},
+    async create(_principal: unknown, data: { id: string }, accountId: string) {
       record(accountId);
       return { id: data.id, accountId };
     },

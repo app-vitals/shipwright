@@ -16,7 +16,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
-import type { Principal } from "./access-policy.ts";
+import { assertAdminForbidden, type Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { NotFoundError } from "./errors.ts";
 import { createTokensRoutes } from "./routes/tokens.ts";
@@ -61,7 +61,7 @@ function fakeAdminTokenService(
   opts: FakeTokenServiceOpts = {},
 ): TokenServiceLike {
   return {
-    async create(label?: string, agentId?: string) {
+    async create(_principal: Principal, label?: string, agentId?: string) {
       return {
         token: {
           id: "tok-new",
@@ -77,7 +77,7 @@ function fakeAdminTokenService(
     async validate(raw: string) {
       return raw === ADMIN_TOKEN ? { id: "tok-admin", agentId: null } : null;
     },
-    async revoke(tokenId: string) {
+    async revoke(_principal: Principal, tokenId: string) {
       if (tokenId === "nonexistent") return null;
       return {
         id: tokenId,
@@ -108,7 +108,11 @@ function fakeAdminTokenService(
         },
       ];
     },
-    async update(tokenId: string, data: { label?: string; agentId?: string }) {
+    async update(
+      _principal: Principal,
+      tokenId: string,
+      data: { label?: string; agentId?: string },
+    ) {
       // Simulate a revoked token
       if (opts.revokedTokenId && tokenId === opts.revokedTokenId) {
         const error = new Error("token is revoked");
@@ -132,9 +136,14 @@ function fakeAdminTokenService(
   };
 }
 
+/** Mirrors TokenService: token management is admin-only. */
+const denyNonAdmin = (principal: Principal) =>
+  assertAdminForbidden(principal, "token management requires an admin token");
+
 function fakeAgentTokenService(): TokenServiceLike {
   return {
-    async create(label?: string, agentId?: string) {
+    async create(principal: Principal, label?: string, agentId?: string) {
+      denyNonAdmin(principal);
       return {
         token: {
           id: "tok-agent",
@@ -152,13 +161,18 @@ function fakeAgentTokenService(): TokenServiceLike {
         ? { id: "tok-agent", agentId: "agent-1" }
         : null;
     },
-    async revoke() {
+    async revoke(principal: Principal) {
+      denyNonAdmin(principal);
+      denyNonAdmin(principal);
       return null;
     },
-    async list() {
+    async list(principal: Principal) {
+      denyNonAdmin(principal);
       return [];
     },
-    async update() {
+    async update(principal: Principal) {
+      denyNonAdmin(principal);
+      denyNonAdmin(principal);
       return null;
     },
   };

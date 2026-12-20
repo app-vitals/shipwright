@@ -24,7 +24,7 @@ const AGENT_ID = "agent-1";
 
 function fakeAdminTokenService(): TokenServiceLike {
   return {
-    async create(label?: string, agentId?: string) {
+    async create(_principal: Principal, label?: string, agentId?: string) {
       return {
         token: {
           id: "tok-admin",
@@ -55,7 +55,7 @@ function fakeAdminTokenService(): TokenServiceLike {
 /** Builds an agent token service where the agent is scoped to the given repos. */
 function fakeAgentTokenService(_scopedRepos: string[]): TokenServiceLike {
   return {
-    async create(label?: string, agentId?: string) {
+    async create(_principal: Principal, label?: string, agentId?: string) {
       return {
         token: {
           id: "tok-agent",

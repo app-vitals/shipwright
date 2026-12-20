@@ -48,7 +48,7 @@ describeOrSkip("released task status (MPD-1.1, integration)", () => {
     await prisma.task.deleteMany();
 
     const tokenService = new TaskTokenService(prisma);
-    const created = await tokenService.create("mpd-1-1");
+    const created = await tokenService.create(SYSTEM_PRINCIPAL, "mpd-1-1");
     rawToken = created.rawToken;
     app = createTaskStoreApp({
       taskService: new TaskService(prisma),

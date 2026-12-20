@@ -50,6 +50,11 @@
  * the trigger row carry that account.
  */
 
+import {
+  assertAdminForbidden,
+  isAdmin,
+  type Principal,
+} from "./access-policy.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import {
@@ -237,42 +242,51 @@ export type ResolvedSystemCron = Omit<
 
 /** The subset of SystemCronService the routes depend on. */
 export interface SystemCronServiceLike {
-  list(filters: {
-    accountId: string | null;
-    enabled?: boolean;
-    agentRepos?: readonly string[] | null;
-  }): Promise<ResolvedSystemCron[]>;
+  /**
+   * Throws 403 unless the principal may write system crons (admin only).
+   * Routes call this before request validation so a denied caller gets 403,
+   * not a body-validation error.
+   */
+  assertCanWrite(principal: Principal): void;
+  list(
+    principal: Principal,
+    filters: { accountId: string | null; enabled?: boolean },
+  ): Promise<ResolvedSystemCron[]>;
   create(
+    principal: Principal,
     data: CreateSystemCronInput,
     accountId: string,
   ): Promise<ResolvedSystemCron>;
   update(
+    principal: Principal,
     id: string,
     patch: UpdateSystemCronInput,
     accountId: string,
   ): Promise<ResolvedSystemCron>;
   setEnabled(
+    principal: Principal,
     id: string,
     enabled: boolean,
     accountId: string,
   ): Promise<ResolvedSystemCron>;
-  delete(id: string, accountId: string): Promise<void>;
+  delete(principal: Principal, id: string, accountId: string): Promise<void>;
   fire(
+    principal: Principal,
     id: string,
     input: FireSystemCronInput,
     accountId: string,
   ): Promise<FireSystemCronResult>;
   lastTrigger(
+    principal: Principal,
     id: string,
     accountId: string,
-    agentRepos?: readonly string[] | null,
   ): Promise<{ scheduledFor: string | null }>;
   recentTriggers(
+    principal: Principal,
     id: string,
     limit: number,
     accountId: string,
     cursor?: string,
-    agentRepos?: readonly string[] | null,
   ): Promise<{ triggers: RecentTrigger[]; nextCursor?: string | null }>;
 }
 
@@ -495,7 +509,21 @@ export function resolveRepoScope(
   return { repoScope: "selected", repos: validateRepos(repos) };
 }
 
+/** System-cron writes are admin-only: agent principals get 403. */
+function assertCronAdmin(principal: Principal): void {
+  assertAdminForbidden(principal, "system-cron routes are admin-only");
+}
+
+/** An agent principal's repo scope (never unrestricted); null for admin. */
+function repoScopeOf(principal: Principal): string[] | null {
+  return isAdmin(principal) ? null : (principal.repos ?? []);
+}
+
 export class SystemCronService implements SystemCronServiceLike {
+  assertCanWrite(principal: Principal): void {
+    assertCronAdmin(principal);
+  }
+
   constructor(
     private prisma: PrismaClient,
     private clock: Clock = SystemClock(),
@@ -513,11 +541,11 @@ export class SystemCronService implements SystemCronServiceLike {
    * sentinel ("") is not an account and sees nothing. `enabled` filters the
    * resolved state; `agentRepos` narrows to an agent token's repo scope.
    */
-  async list(filters: {
-    accountId: string | null;
-    enabled?: boolean;
-    agentRepos?: readonly string[] | null;
-  }): Promise<ResolvedSystemCron[]> {
+  async list(
+    principal: Principal,
+    filters: { accountId: string | null; enabled?: boolean },
+  ): Promise<ResolvedSystemCron[]> {
+    const agentRepos = repoScopeOf(principal);
     if (filters.accountId === "") return [];
     const rows = await this.prisma.systemCronDefinition.findMany({
       where: filters.accountId !== null ? { accountId: filters.accountId } : {},
@@ -541,7 +569,7 @@ export class SystemCronService implements SystemCronServiceLike {
     return resolved.flatMap((d) => {
       if (filters.enabled !== undefined && d.enabled !== filters.enabled)
         return [];
-      const narrowed = narrowToRepoScope(d, filters.agentRepos);
+      const narrowed = narrowToRepoScope(d, agentRepos);
       return narrowed ? [narrowed] : [];
     });
   }
@@ -552,9 +580,11 @@ export class SystemCronService implements SystemCronServiceLike {
    * a 409; the same custom id may exist in other accounts.
    */
   async create(
+    principal: Principal,
     data: CreateSystemCronInput,
     accountId: string,
   ): Promise<ResolvedSystemCron> {
+    assertCronAdmin(principal);
     if (typeof data.id !== "string" || !isValidCronId(data.id)) {
       throw new BadRequestError(
         "id must be a lowercase slug ([a-z0-9][a-z0-9-]*, max 63 chars)",
@@ -599,10 +629,12 @@ export class SystemCronService implements SystemCronServiceLike {
   }
 
   async update(
+    principal: Principal,
     id: string,
     patch: UpdateSystemCronInput,
     accountId: string,
   ): Promise<ResolvedSystemCron> {
+    assertCronAdmin(principal);
     assertPatchAllowed(id, patch);
     const existing = await this.findScoped(id, accountId);
     const data: Prisma.SystemCronDefinitionUpdateInput = {};
@@ -637,10 +669,12 @@ export class SystemCronService implements SystemCronServiceLike {
   }
 
   async setEnabled(
+    principal: Principal,
     id: string,
     enabled: boolean,
     accountId: string,
   ): Promise<ResolvedSystemCron> {
+    assertCronAdmin(principal);
     let def = await this.findScoped(id, accountId);
     // A built-in with no stored row gets one (disabled, scope all) so the
     // account's choice is recorded either way.
@@ -664,7 +698,12 @@ export class SystemCronService implements SystemCronServiceLike {
    * foreign key). A built-in is platform-owned and cannot be deleted (409);
    * an unknown id is 404.
    */
-  async delete(id: string, accountId: string): Promise<void> {
+  async delete(
+    principal: Principal,
+    id: string,
+    accountId: string,
+  ): Promise<void> {
+    assertCronAdmin(principal);
     if (builtInSystemCron(id)) {
       throw new ConflictError(
         `system cron '${id}' is a built-in and cannot be deleted; disable it instead`,
@@ -682,10 +721,12 @@ export class SystemCronService implements SystemCronServiceLike {
   }
 
   async fire(
+    principal: Principal,
     id: string,
     input: FireSystemCronInput,
     accountId: string,
   ): Promise<FireSystemCronResult> {
+    assertCronAdmin(principal);
     const scheduledFor = parseScheduledFor(input.scheduledFor);
     if (scheduledFor === null) {
       throw new BadRequestError(
@@ -806,11 +847,11 @@ export class SystemCronService implements SystemCronServiceLike {
 
   /** Most recent claimed slot for the definition, or null if it never fired. */
   async lastTrigger(
+    principal: Principal,
     id: string,
     accountId: string,
-    agentRepos?: readonly string[] | null,
   ): Promise<{ scheduledFor: string | null }> {
-    await this.findScoped(id, accountId, agentRepos);
+    await this.findScoped(id, accountId, repoScopeOf(principal));
     const latest = await this.prisma.systemCronTrigger.aggregate({
       where: { accountId, cronId: id },
       _max: { scheduledFor: true },
@@ -823,13 +864,13 @@ export class SystemCronService implements SystemCronServiceLike {
    * (createdAt breaks ties), capped at `limit`.
    */
   async recentTriggers(
+    principal: Principal,
     id: string,
     limit: number,
     accountId: string,
     cursor?: string,
-    agentRepos?: readonly string[] | null,
   ): Promise<{ triggers: RecentTrigger[]; nextCursor?: string | null }> {
-    await this.findScoped(id, accountId, agentRepos);
+    await this.findScoped(id, accountId, repoScopeOf(principal));
     // (accountId, cronId, scheduledFor) is unique, so (scheduledFor, id) is a
     // total order consistent with the newest-first listing. The cursor
     // encodes scheduledFor in the createdAt slot of the shared codec.

@@ -10,6 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
@@ -41,7 +42,8 @@ describeOrSkip("PATCH /tasks/by-pr (MPD-1.2, integration)", () => {
     failWebhook = false;
 
     const tokenService = new TaskTokenService(prisma);
-    rawToken = (await tokenService.create("mpd-1-2")).rawToken;
+    rawToken = (await tokenService.create(SYSTEM_PRINCIPAL, "mpd-1-2"))
+      .rawToken;
     app = createTaskStoreApp({
       taskService: new TaskService(prisma, FixedClock(NOW), async () => {
         dispatched++;
