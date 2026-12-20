@@ -153,7 +153,12 @@ describe("blocked_overview", () => {
       byReasonCode: summary.byReasonCode,
     });
     expect(r.env.truncated).toBeUndefined();
-    expect(urls.filter((u) => u.pathname === "/prs")).toHaveLength(2);
+    const prCalls = urls.filter((u) => u.pathname === "/prs");
+    expect(prCalls).toHaveLength(2);
+    for (const u of prCalls) {
+      expect(u.searchParams.get("blocked")).toBe("true");
+      expect(u.searchParams.getAll("repo")).toEqual(["org/r"]);
+    }
     expect(r.env.notes.join(" ")).not.toContain("no open block episode");
     const tasksCall = urls.find((u) => u.pathname === "/tasks");
     expect(tasksCall?.searchParams.get("state")).toBe("blocked");
@@ -317,6 +322,59 @@ describe("blocked_overview", () => {
     ).toBeUndefined();
     expect(d.byRepo[0]).toMatchObject({ key: "org/r", count: 2 });
     expect(r.env.notes.join(" ")).toContain("counted once, under the task");
+  });
+
+  it("lets a blocked linked task win the repo#pr link over a done one", async () => {
+    const { call } = await setup((url) => {
+      if (url.pathname === "/tasks") {
+        if (url.searchParams.get("pr") === "2") {
+          return {
+            tasks: [
+              {
+                id: "tdone",
+                repo: "org/r",
+                pr: 2,
+                session: "s-done",
+                status: "done",
+                blockedReasonCode: "main_red",
+                blockedAt: "2026-12-01T00:00:00Z",
+              },
+              {
+                id: "tblocked",
+                repo: "org/r",
+                pr: 2,
+                session: "s-blocked",
+                status: "blocked",
+                blockedReasonCode: "needs_decision",
+                blockedAt: "2026-12-02T00:00:00Z",
+              },
+            ],
+          };
+        }
+        return { tasks: [] };
+      }
+      if (url.pathname === "/prs") {
+        return {
+          prs: [pr(2, null, null, { blocked: false })],
+          nextCursor: null,
+        };
+      }
+      if (url.pathname === "/block-episodes") {
+        throw new Error("no PR is blocked on its own");
+      }
+      return summary;
+    });
+    const r = await call({ repo: ["org/r"] });
+    expect(r.isError).toBe(false);
+    expect(r.env.data.prs).toEqual([
+      expect.objectContaining({
+        prNumber: 2,
+        session: "s-blocked",
+        blockedVia: "task",
+        blockedReasonCode: "needs_decision",
+        blockedAt: "2026-12-02T00:00:00Z",
+      }),
+    ]);
   });
 
   it("calls the episode summary once per repo with the default 30d window", async () => {
