@@ -374,6 +374,45 @@ describe("review_findings", () => {
     ]);
   });
 
+  it("passes a non-default groupBy to the summary request", async () => {
+    const { call, urls } = await setup({
+      summary: { groups: [], total: 0 },
+      allTime: { groups: [] },
+    });
+    const r = await call({ period: "7d", groupBy: "category" });
+    expect(r.isError).toBe(false);
+    const summary = urls
+      .map((x) => new URL(x))
+      .find(
+        (u) =>
+          u.pathname === "/review-findings/summary" &&
+          u.searchParams.has("from"),
+      );
+    expect(summary?.searchParams.get("groupBy")).toBe("category");
+  });
+
+  it("stops after five pages without a match and returns the cursor", async () => {
+    const pages = ["c1", "c2", "c3", "c4", "c5", "c6"].map((c) => ({
+      findings: [finding({ severity: "minor" })],
+      nextCursor: c,
+    }));
+    const { call, urls } = await setup({
+      summary: { groups: [], total: 0 },
+      allTime: { groups: [] },
+      pages,
+    });
+    const body = JSON.parse(
+      (await call({ period: "7d", listGroup: "critical" })).text,
+    );
+    const lists = urls
+      .map((x) => new URL(x))
+      .filter((u) => u.pathname === "/review-findings");
+    expect(lists).toHaveLength(5);
+    expect(body.data.findings).toEqual([]);
+    expect(body.nextCursor).toBe("c5");
+    expect(body.notes.join(" ")).toContain("pass nextCursor to continue");
+  });
+
   it("rejects multiple repos and a cursor without listGroup", async () => {
     const { call } = await setup({ summary: {}, allTime: {} });
     expect((await call({ repo: ["o/a", "o/b"] })).isError).toBe(true);
