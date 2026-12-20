@@ -431,7 +431,7 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
       },
     });
 
-    const updated = await service.recordSkip(pr.id);
+    const updated = await service.recordSkip(SYSTEM_PRINCIPAL, pr.id);
     expect(updated.skipCount).toBe(1);
     expect(updated.lastSkippedAt).toBe(now.toISOString());
     expect(updated.blocked).toBe(false);
@@ -450,12 +450,12 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
     });
 
     const service1 = new PullRequestService(prisma, FixedClock(t1));
-    const first = await service1.recordSkip(pr.id);
+    const first = await service1.recordSkip(SYSTEM_PRINCIPAL, pr.id);
     expect(first.skipCount).toBe(1);
     expect(first.lastSkippedAt).toBe(t1.toISOString());
 
     const service2 = new PullRequestService(prisma, FixedClock(t2));
-    const second = await service2.recordSkip(pr.id);
+    const second = await service2.recordSkip(SYSTEM_PRINCIPAL, pr.id);
     expect(second.skipCount).toBe(2);
     expect(second.lastSkippedAt).toBe(t2.toISOString());
   });
@@ -473,9 +473,9 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
       },
     });
 
-    await service.recordSkip(pr.id);
-    await service.recordSkip(pr.id);
-    const third = await service.recordSkip(pr.id);
+    await service.recordSkip(SYSTEM_PRINCIPAL, pr.id);
+    await service.recordSkip(SYSTEM_PRINCIPAL, pr.id);
+    const third = await service.recordSkip(SYSTEM_PRINCIPAL, pr.id);
 
     expect(third.skipCount).toBe(3);
     expect(third.blocked).toBe(true);
@@ -496,9 +496,13 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
       },
     });
 
-    await service.recordSkip(pr.id, "no-progress");
-    await service.recordSkip(pr.id, "no-progress");
-    const third = await service.recordSkip(pr.id, "no-progress");
+    await service.recordSkip(SYSTEM_PRINCIPAL, pr.id, "no-progress");
+    await service.recordSkip(SYSTEM_PRINCIPAL, pr.id, "no-progress");
+    const third = await service.recordSkip(
+      SYSTEM_PRINCIPAL,
+      pr.id,
+      "no-progress",
+    );
 
     expect(third.skipCount).toBe(3);
     expect(third.blocked).toBe(true);
@@ -507,7 +511,7 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
       "Auto-blocked after 3 consecutive skips: no-progress",
     );
 
-    const unblocked = await service.unblock(pr.id);
+    const unblocked = await service.unblock(SYSTEM_PRINCIPAL, pr.id);
     expect(unblocked.lastSkipReason).toBeNull();
     expect(unblocked.skipCount).toBe(0);
   });
@@ -524,8 +528,8 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
         prNumber: 9014,
       },
     });
-    await service.recordSkip(pr.id, "no-progress");
-    const reset = await service.resetSkip(pr.id);
+    await service.recordSkip(SYSTEM_PRINCIPAL, pr.id, "no-progress");
+    const reset = await service.resetSkip(SYSTEM_PRINCIPAL, pr.id);
     expect(reset.lastSkipReason).toBeNull();
   });
 
@@ -542,10 +546,10 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
       },
     });
 
-    await service.recordSkip(pr.id);
-    await service.recordSkip(pr.id);
-    await service.recordSkip(pr.id);
-    const fourth = await service.recordSkip(pr.id);
+    await service.recordSkip(SYSTEM_PRINCIPAL, pr.id);
+    await service.recordSkip(SYSTEM_PRINCIPAL, pr.id);
+    await service.recordSkip(SYSTEM_PRINCIPAL, pr.id);
+    const fourth = await service.recordSkip(SYSTEM_PRINCIPAL, pr.id);
 
     expect(fourth.skipCount).toBe(4);
     expect(fourth.blocked).toBe(true);
@@ -565,10 +569,10 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
       },
     });
 
-    await service.recordSkip(pr.id);
-    await service.recordSkip(pr.id);
+    await service.recordSkip(SYSTEM_PRINCIPAL, pr.id);
+    await service.recordSkip(SYSTEM_PRINCIPAL, pr.id);
 
-    const reset = await service.resetSkip(pr.id);
+    const reset = await service.resetSkip(SYSTEM_PRINCIPAL, pr.id);
     expect(reset.skipCount).toBe(0);
     expect(reset.lastSkippedAt).toBeNull();
   });
@@ -583,7 +587,7 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
       },
     });
 
-    const reset = await service.resetSkip(pr.id);
+    const reset = await service.resetSkip(SYSTEM_PRINCIPAL, pr.id);
     expect(reset.skipCount).toBe(0);
     expect(reset.lastSkippedAt).toBeNull();
   });
@@ -592,7 +596,10 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
     const service = new PullRequestService(prisma);
     let caught: unknown;
     try {
-      await service.recordSkip("00000000-0000-0000-0000-000000000000");
+      await service.recordSkip(
+        SYSTEM_PRINCIPAL,
+        "00000000-0000-0000-0000-000000000000",
+      );
     } catch (err) {
       caught = err;
     }
@@ -603,7 +610,10 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
     const service = new PullRequestService(prisma);
     let caught: unknown;
     try {
-      await service.resetSkip("00000000-0000-0000-0000-000000000000");
+      await service.resetSkip(
+        SYSTEM_PRINCIPAL,
+        "00000000-0000-0000-0000-000000000000",
+      );
     } catch (err) {
       caught = err;
     }
@@ -624,8 +634,8 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
         },
       });
 
-      await service.recordSkip(pr.id);
-      const second = await service.recordSkip(pr.id);
+      await service.recordSkip(SYSTEM_PRINCIPAL, pr.id);
+      const second = await service.recordSkip(SYSTEM_PRINCIPAL, pr.id);
 
       expect(second.blocked).toBe(false);
       expect(second.blockedHeadSha).toBeNull();
@@ -668,9 +678,9 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
         },
       });
 
-      await service.recordSkip(pr.id);
-      await service.recordSkip(pr.id);
-      const third = await service.recordSkip(pr.id);
+      await service.recordSkip(SYSTEM_PRINCIPAL, pr.id);
+      await service.recordSkip(SYSTEM_PRINCIPAL, pr.id);
+      const third = await service.recordSkip(SYSTEM_PRINCIPAL, pr.id);
 
       expect(third.blocked).toBe(true);
       expect(third.blockedHeadSha).toBe("sha2");
@@ -690,11 +700,11 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
           commitSha: "sha3",
         },
       });
-      await service.recordSkip(pr.id);
-      await service.recordSkip(pr.id);
-      const blocked = await service.recordSkip(pr.id);
+      await service.recordSkip(SYSTEM_PRINCIPAL, pr.id);
+      await service.recordSkip(SYSTEM_PRINCIPAL, pr.id);
+      const blocked = await service.recordSkip(SYSTEM_PRINCIPAL, pr.id);
 
-      const reset = await service.resetSkip(pr.id);
+      const reset = await service.resetSkip(SYSTEM_PRINCIPAL, pr.id);
 
       expect(reset.blocked).toBe(false);
       expect(reset.blockedReason).toBeNull();
@@ -746,7 +756,7 @@ describeOrSkip("PullRequestService.unblock() (integration, UBL-1.2)", () => {
       data: { blockedHeadSha: "abc1234", skipCount: 2, lastSkippedAt: "x" },
     });
 
-    const unblocked = await service.unblock(pr.id);
+    const unblocked = await service.unblock(SYSTEM_PRINCIPAL, pr.id);
     expect(unblocked.blocked).toBe(false);
     expect(unblocked.blockedReason).toBeNull();
     expect(unblocked.blockedHeadSha).toBeNull();
@@ -788,9 +798,11 @@ describeOrSkip("PullRequestService.unblock() (integration, UBL-1.2)", () => {
         prNumber: 9102,
       },
     });
-    await expect(service.unblock(pr.id)).rejects.toBeInstanceOf(ConflictError);
-    await expect(service.unblock("does-not-exist")).rejects.toBeInstanceOf(
-      NotFoundError,
-    );
+    await expect(
+      service.unblock(SYSTEM_PRINCIPAL, pr.id),
+    ).rejects.toBeInstanceOf(ConflictError);
+    await expect(
+      service.unblock(SYSTEM_PRINCIPAL, "does-not-exist"),
+    ).rejects.toBeInstanceOf(NotFoundError);
   });
 });

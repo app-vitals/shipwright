@@ -13,6 +13,7 @@ import { createTaskStoreApp } from "./app.ts";
 import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { ConflictError, NotFoundError } from "./errors.ts";
+import { claimNextPr, claimPr } from "./pr-claim-test-helpers.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
 import { SessionService } from "./session-service.ts";
@@ -235,7 +236,8 @@ describeOrSkip("PullRequestService.claim() atomicity (integration)", () => {
 
     // Race two simultaneous claim() calls against an empty table.
     const results = await Promise.allSettled([
-      service.claim(
+      claimPr(
+        service,
         repo,
         prNumber,
         commitSha,
@@ -250,7 +252,8 @@ describeOrSkip("PullRequestService.claim() atomicity (integration)", () => {
         undefined,
         DEFAULT_ACCOUNT_ID,
       ),
-      service.claim(
+      claimPr(
+        service,
         repo,
         prNumber,
         commitSha,
@@ -303,7 +306,8 @@ describeOrSkip("PullRequestService.claim() atomicity (integration)", () => {
     const commitSha = "def456";
 
     // First claim — creates the record
-    const first = await service.claim(
+    const first = await claimPr(
+      service,
       repo,
       prNumber,
       commitSha,
@@ -324,7 +328,8 @@ describeOrSkip("PullRequestService.claim() atomicity (integration)", () => {
     // Second claim with same commitSha — should conflict (same sha + in_progress)
     let threw = false;
     try {
-      await service.claim(
+      await claimPr(
+        service,
         repo,
         prNumber,
         commitSha,
@@ -350,7 +355,8 @@ describeOrSkip("PullRequestService.claim() atomicity (integration)", () => {
     const prNumber = 300;
 
     // First claim
-    await service.claim(
+    await claimPr(
+      service,
       repo,
       prNumber,
       "sha-1",
@@ -367,7 +373,8 @@ describeOrSkip("PullRequestService.claim() atomicity (integration)", () => {
     );
 
     // Second claim with different sha — should reset (200)
-    const second = await service.claim(
+    const second = await claimPr(
+      service,
       repo,
       prNumber,
       "sha-2",
@@ -405,7 +412,8 @@ describeOrSkip("PullRequestService.claim() atomicity (integration)", () => {
     });
 
     // Claim should succeed (200) even with same sha because reviewState is pending
-    const result = await service.claim(
+    const result = await claimPr(
+      service,
       repo,
       prNumber,
       commitSha,
@@ -464,7 +472,8 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
     });
 
     // Claim with phase=patch — should NOT reset reviewState to pending/in_progress
-    const result = await service.claim(
+    const result = await claimPr(
+      service,
       repo,
       prNumber,
       commitSha,
@@ -507,7 +516,8 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
         },
       });
 
-      const result = await service.claim(
+      const result = await claimPr(
+        service,
         repo,
         prNumber,
         commitSha,
@@ -544,7 +554,8 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
       },
     });
 
-    const result = await service.claim(
+    const result = await claimPr(
+      service,
       repo,
       prNumber,
       commitSha,
@@ -569,7 +580,8 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
     const prNumber = 702;
     const commitSha = "sha-review";
 
-    const result = await service.claim(
+    const result = await claimPr(
+      service,
       repo,
       prNumber,
       commitSha,
@@ -598,7 +610,8 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
     const prNumber = 704;
     const commitSha = "sha-review-created";
 
-    const result = await svc.claim(
+    const result = await claimPr(
+      svc,
       repo,
       prNumber,
       commitSha,
@@ -622,7 +635,8 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
     const prNumber = 705;
     const commitSha = "sha-patch-created";
 
-    const result = await service.claim(
+    const result = await claimPr(
+      service,
       repo,
       prNumber,
       commitSha,
@@ -664,7 +678,8 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
 
     let threw = false;
     try {
-      await service.claim(
+      await claimPr(
+        service,
         repo,
         prNumber,
         commitSha,
@@ -692,7 +707,8 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
     const commitSha = "sha-idle-reclaim";
 
     // First claim creates the record and reviews it.
-    const first = await service.claim(
+    const first = await claimPr(
+      service,
       repo,
       prNumber,
       commitSha,
@@ -712,7 +728,7 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
     // Simulate the review flow completing: reviewState -> posted, claim
     // released (mirrors complete()/release()'s real behavior — claimedBy,
     // claimedAt, heartbeatAt, and phase are all cleared).
-    await service.complete(first.record.id);
+    await service.complete(SYSTEM_PRINCIPAL, first.record.id);
 
     const idle = await prisma.pullRequest.findUnique({
       where: { id: first.record.id },
@@ -724,7 +740,8 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
     // A fresh-author-reply re-candidacy claim attempt at the SAME commitSha
     // for phase=review must succeed (200), not 409 — nobody actually holds
     // the claim, so the legacy guard must not block it.
-    const result = await service.claim(
+    const result = await claimPr(
+      service,
       repo,
       prNumber,
       commitSha,
@@ -772,7 +789,8 @@ describeOrSkip(
       const prNumber = 800;
       const prCreatedAt = "2026-01-01T00:00:00.000Z";
 
-      const result = await service.claim(
+      const result = await claimPr(
+        service,
         repo,
         prNumber,
         "sha-1",
@@ -796,7 +814,8 @@ describeOrSkip(
       const repo = "app-vitals/shipwright";
       const prNumber = 801;
 
-      const result = await service.claim(
+      const result = await claimPr(
+        service,
         repo,
         prNumber,
         "sha-1",
@@ -822,7 +841,8 @@ describeOrSkip(
       const originalPrCreatedAt = "2026-01-01T00:00:00.000Z";
 
       // First claim sets prCreatedAt.
-      await service.claim(
+      await claimPr(
+        service,
         repo,
         prNumber,
         "sha-1",
@@ -851,9 +871,10 @@ describeOrSkip(
         },
       });
       if (!releaseTarget) throw new Error("expected record to exist");
-      await service.release(releaseTarget.id);
+      await service.release(SYSTEM_PRINCIPAL, releaseTarget.id);
 
-      const second = await service.claim(
+      const second = await claimPr(
+        service,
         repo,
         prNumber,
         "sha-2",
@@ -901,7 +922,8 @@ describeOrSkip(
       const clock = FixedClock(now);
       const svc = new PullRequestService(prisma, clock);
 
-      const { record: created } = await svc.claim(
+      const { record: created } = await claimPr(
+        svc,
         "app-vitals/shipwright",
         800,
         "sha-complete",
@@ -917,7 +939,7 @@ describeOrSkip(
         DEFAULT_ACCOUNT_ID,
       );
 
-      const completed = await svc.complete(created.id);
+      const completed = await svc.complete(SYSTEM_PRINCIPAL, created.id);
       expect(completed.reviewState).toBe("posted");
       expect(completed.reviewedAt).toBe(now.toISOString());
       expect(completed.readyForPatchAt).toBe(now.toISOString());
@@ -928,7 +950,8 @@ describeOrSkip(
       const clock = FixedClock(now);
       const svc = new PullRequestService(prisma, clock);
 
-      const { record: created } = await svc.claim(
+      const { record: created } = await claimPr(
+        svc,
         "app-vitals/shipwright",
         801,
         "sha-approve",
@@ -957,7 +980,8 @@ describeOrSkip(
       const clock = FixedClock(now);
       const svc = new PullRequestService(prisma, clock);
 
-      const { record: created } = await svc.claim(
+      const { record: created } = await claimPr(
+        svc,
         "app-vitals/shipwright",
         802,
         "sha-approve-2",
@@ -988,7 +1012,8 @@ describeOrSkip(
       const clock = FixedClock(now);
       const svc = new PullRequestService(prisma, clock);
 
-      const { record: created } = await svc.claim(
+      const { record: created } = await claimPr(
+        svc,
         "app-vitals/shipwright",
         803,
         "sha-approve-3",
@@ -1017,7 +1042,7 @@ describeOrSkip(
 
 // ─── claimNext() integration tests ───────────────────────────────────────────
 
-describeOrSkip("PullRequestService.claimNext() (integration)", () => {
+describeOrSkip("claimNextPr(PullRequestService, ) (integration)", () => {
   let prisma: PrismaClient;
   let service: PullRequestService;
 
@@ -1077,7 +1102,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
       },
     });
 
-    const result = await service.claimNext("agent-a", 2);
+    const result = await claimNextPr(service, "agent-a", 2);
     expect(result).toBeNull();
   });
 
@@ -1125,7 +1150,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
     });
 
     // Should pick PR 911 (oldest COALESCE timestamp = readyForReviewAt T+1)
-    const result = await service.claimNext("agent-z", 5);
+    const result = await claimNextPr(service, "agent-z", 5);
     expect(result).not.toBeNull();
     expect(result?.pr.prNumber).toBe(911);
     expect(result?.phase).toBe("review");
@@ -1146,7 +1171,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
       },
     });
 
-    const result = await service.claimNext("agent-z", 5);
+    const result = await claimNextPr(service, "agent-z", 5);
     expect(result).not.toBeNull();
     expect(result?.phase).toBe("patch");
     expect(result?.pr.phase).toBe("patch");
@@ -1169,7 +1194,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
       },
     });
 
-    const result = await svc.claimNext("agent-z", 5);
+    const result = await claimNextPr(svc, "agent-z", 5);
     expect(result).not.toBeNull();
     expect(result?.phase).toBe("merge");
     expect(result?.pr.phase).toBe("merge");
@@ -1193,7 +1218,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
       },
     });
 
-    const result = await svc.claimNext("agent-z", 5);
+    const result = await claimNextPr(svc, "agent-z", 5);
     expect(result).not.toBeNull();
     expect(result?.pr.readyForReviewAt).toBe(now.toISOString());
   });
@@ -1211,7 +1236,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
       },
     });
 
-    const result = await service.claimNext("agent-z", 5);
+    const result = await claimNextPr(service, "agent-z", 5);
     expect(result).toBeNull();
   });
 
@@ -1234,7 +1259,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
       },
     });
 
-    const result = await service.claimNext("agent-a", 5);
+    const result = await claimNextPr(service, "agent-a", 5);
     expect(result).toBeNull();
   });
 
@@ -1265,7 +1290,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
       },
     });
 
-    const result = await service.claimNext("agent-scoped", 5, [
+    const result = await claimNextPr(service, "agent-scoped", 5, [
       "app-vitals/shipwright",
     ]);
 
@@ -2131,14 +2156,17 @@ describeOrSkip(
         },
       });
 
-      const updated = await svc.heartbeat(created.id);
+      const updated = await svc.heartbeat(SYSTEM_PRINCIPAL, created.id);
       expect(updated.heartbeatAt).toBe(now.toISOString());
     });
 
     it("heartbeat() throws NotFoundError when the PR does not exist", async () => {
       let caught: unknown;
       try {
-        await service.heartbeat("00000000-0000-0000-0000-000000000000");
+        await service.heartbeat(
+          SYSTEM_PRINCIPAL,
+          "00000000-0000-0000-0000-000000000000",
+        );
       } catch (err) {
         caught = err;
       }
@@ -2146,7 +2174,8 @@ describeOrSkip(
     });
 
     it("release() resets claim fields and reviewState to pending for an existing PR", async () => {
-      const { record: created } = await service.claim(
+      const { record: created } = await claimPr(
+        service,
         "app-vitals/shipwright",
         1110,
         "sha-release",
@@ -2163,7 +2192,7 @@ describeOrSkip(
       );
       expect(created.claimedBy).toBe("agent-a");
 
-      const released = await service.release(created.id);
+      const released = await service.release(SYSTEM_PRINCIPAL, created.id);
       expect(released.reviewState).toBe("pending");
       expect(released.claimedBy).toBeNull();
       expect(released.claimedAt).toBeNull();
@@ -2173,7 +2202,10 @@ describeOrSkip(
     it("release() throws NotFoundError when the PR does not exist", async () => {
       let caught: unknown;
       try {
-        await service.release("00000000-0000-0000-0000-000000000000");
+        await service.release(
+          SYSTEM_PRINCIPAL,
+          "00000000-0000-0000-0000-000000000000",
+        );
       } catch (err) {
         caught = err;
       }
@@ -2339,7 +2371,10 @@ describeOrSkip(
     it("complete() throws NotFoundError when the PR does not exist", async () => {
       let caught: unknown;
       try {
-        await service.complete("00000000-0000-0000-0000-000000000000");
+        await service.complete(
+          SYSTEM_PRINCIPAL,
+          "00000000-0000-0000-0000-000000000000",
+        );
       } catch (err) {
         caught = err;
       }
@@ -2514,7 +2549,8 @@ describeOrSkip("PullRequestService.getEvents() (integration)", () => {
 
     // 1. claim() — reviewState pending -> in_progress.
     const svc1 = new PullRequestService(prisma, FixedClock(t1));
-    const claimed = await svc1.claim(
+    const claimed = await claimPr(
+      svc1,
       repo,
       prNumber,
       commitSha,
@@ -2533,13 +2569,13 @@ describeOrSkip("PullRequestService.getEvents() (integration)", () => {
 
     // 2. complete() — reviewState in_progress -> posted.
     const svc2 = new PullRequestService(prisma, FixedClock(t2));
-    await svc2.complete(seeded.id);
+    await svc2.complete(SYSTEM_PRINCIPAL, seeded.id);
 
     // 3. patch() — patchCycles 0 -> 1, reviewState -> pending.
     const svc3 = new PullRequestService(prisma, FixedClock(t3));
     await svc3.patch(SYSTEM_PRINCIPAL, seeded.id);
 
-    const result = await svc3.getEvents(seeded.id);
+    const result = await svc3.getEvents(SYSTEM_PRINCIPAL, seeded.id);
 
     expect(result.total).toBeGreaterThanOrEqual(3);
     expect(result.events.length).toBe(result.total);
@@ -2573,7 +2609,7 @@ describeOrSkip("PullRequestService.getEvents() (integration)", () => {
     });
 
     const service = new PullRequestService(prisma);
-    const result = await service.getEvents(created.id);
+    const result = await service.getEvents(SYSTEM_PRINCIPAL, created.id);
     expect(result.events).toEqual([]);
     expect(result.total).toBe(0);
   });
@@ -2582,7 +2618,10 @@ describeOrSkip("PullRequestService.getEvents() (integration)", () => {
     const service = new PullRequestService(prisma);
     let caught: unknown;
     try {
-      await service.getEvents("00000000-0000-0000-0000-000000000000");
+      await service.getEvents(
+        SYSTEM_PRINCIPAL,
+        "00000000-0000-0000-0000-000000000000",
+      );
     } catch (err) {
       caught = err;
     }
@@ -2614,7 +2653,8 @@ describeOrSkip("PullRequestService.getEvents() (integration)", () => {
     // claim() (pending -> in_progress), complete() (in_progress -> posted),
     // patch() (posted -> pending) — three distinct auditable transitions.
     const svcClaim = new PullRequestService(prisma, FixedClock(times[0]));
-    await svcClaim.claim(
+    await claimPr(
+      svcClaim,
       repo,
       prNumber,
       commitSha,
@@ -2631,20 +2671,22 @@ describeOrSkip("PullRequestService.getEvents() (integration)", () => {
     );
 
     const svcComplete = new PullRequestService(prisma, FixedClock(times[1]));
-    await svcComplete.complete(seeded.id);
+    await svcComplete.complete(SYSTEM_PRINCIPAL, seeded.id);
 
     const svcPatch = new PullRequestService(prisma, FixedClock(times[2]));
     await svcPatch.patch(SYSTEM_PRINCIPAL, seeded.id);
 
-    const full = await svcPatch.getEvents(seeded.id);
+    const full = await svcPatch.getEvents(SYSTEM_PRINCIPAL, seeded.id);
     expect(full.total).toBeGreaterThanOrEqual(3);
 
-    const page1 = await svcPatch.getEvents(seeded.id, { limit: 1 });
+    const page1 = await svcPatch.getEvents(SYSTEM_PRINCIPAL, seeded.id, {
+      limit: 1,
+    });
     expect(page1.events).toHaveLength(1);
     expect(page1.total).toBe(full.total);
     expect(page1.events[0]?.at).toBe(full.events[0]?.at);
 
-    const page2 = await svcPatch.getEvents(seeded.id, {
+    const page2 = await svcPatch.getEvents(SYSTEM_PRINCIPAL, seeded.id, {
       limit: 1,
       cursor: page1.nextCursor ?? undefined,
     });

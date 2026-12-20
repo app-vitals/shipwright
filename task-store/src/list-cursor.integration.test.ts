@@ -152,7 +152,10 @@ describeOrSkip("cursor walks on list services (integration)", () => {
     }
     const service = new PullRequestService(prisma);
     const rows = await walk(async (cursor) => {
-      const r = await service.getEvents(pr.id, { limit: LIMIT, cursor });
+      const r = await service.getEvents(SYSTEM_PRINCIPAL, pr.id, {
+        limit: LIMIT,
+        cursor,
+      });
       return { items: r.events, nextCursor: r.nextCursor };
     });
     const expected = (
@@ -523,7 +526,9 @@ describeOrSkip("cursor walks on list services (integration)", () => {
       }),
     ).rejects.toThrow(BadRequestError);
     await expect(
-      new PullRequestService(prisma).getEvents(pr.id, { cursor: "!!" }),
+      new PullRequestService(prisma).getEvents(SYSTEM_PRINCIPAL, pr.id, {
+        cursor: "!!",
+      }),
     ).rejects.toThrow(BadRequestError);
     await expect(
       new PullRequestService(prisma).list(SYSTEM_PRINCIPAL, { cursor: "!!" }),

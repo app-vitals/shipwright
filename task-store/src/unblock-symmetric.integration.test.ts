@@ -107,7 +107,7 @@ describeOrSkip("symmetric unblock (integration)", () => {
     const pr = await makePr(true);
     await makeTask("T-1", true);
 
-    const result = await prService.unblock(pr.id);
+    const result = await prService.unblock(SYSTEM_PRINCIPAL, pr.id);
 
     expect(result.blocked).toBe(false);
     const task = await prisma.task.findUniqueOrThrow({ where: { id: "T-1" } });
@@ -156,7 +156,7 @@ describeOrSkip("symmetric unblock (integration)", () => {
     await makeTask("T-3", false);
     await makeTask("T-other", true, 99);
 
-    await prService.unblock(pr.id);
+    await prService.unblock(SYSTEM_PRINCIPAL, pr.id);
 
     const rows = await prisma.task.findMany({ orderBy: { id: "asc" } });
     expect(rows.map((r) => [r.id, r.status])).toEqual([
@@ -172,7 +172,7 @@ describeOrSkip("symmetric unblock (integration)", () => {
     const pr = await makePr(false);
     await makeTask("T-1", true);
 
-    const result = await prService.unblock(pr.id);
+    const result = await prService.unblock(SYSTEM_PRINCIPAL, pr.id);
 
     expect(result.id).toBe(pr.id);
     expect(
@@ -197,7 +197,7 @@ describeOrSkip("symmetric unblock (integration)", () => {
   it("PR entry: only the PR is blocked (no linked task) behaves as before", async () => {
     const pr = await makePr(true);
 
-    const result = await prService.unblock(pr.id);
+    const result = await prService.unblock(SYSTEM_PRINCIPAL, pr.id);
 
     expect(result.blocked).toBe(false);
     expect(prFires).toEqual([["true->false", "unblock"]]);
@@ -230,9 +230,9 @@ describeOrSkip("symmetric unblock (integration)", () => {
     const pr = await makePr(false);
     await makeTask("T-1", false);
 
-    await expect(prService.unblock(pr.id)).rejects.toBeInstanceOf(
-      ConflictError,
-    );
+    await expect(
+      prService.unblock(SYSTEM_PRINCIPAL, pr.id),
+    ).rejects.toBeInstanceOf(ConflictError);
     await expect(
       taskService.unblock(SYSTEM_PRINCIPAL, "T-1"),
     ).rejects.toBeInstanceOf(ConflictError);
@@ -255,9 +255,9 @@ describeOrSkip("symmetric unblock (integration)", () => {
     const pr = await makePr(true, "closed");
     await makeTask("T-1", true);
 
-    await expect(prService.unblock(pr.id)).rejects.toBeInstanceOf(
-      ConflictError,
-    );
+    await expect(
+      prService.unblock(SYSTEM_PRINCIPAL, pr.id),
+    ).rejects.toBeInstanceOf(ConflictError);
 
     expect(
       (await prisma.pullRequest.findUniqueOrThrow({ where: { id: pr.id } }))
@@ -274,7 +274,7 @@ describeOrSkip("symmetric unblock (integration)", () => {
     const pr = await makePr(true, "merged");
     await makeTask("T-1", true);
 
-    await prService.unblock(pr.id);
+    await prService.unblock(SYSTEM_PRINCIPAL, pr.id);
 
     expect(
       (await prisma.task.findUniqueOrThrow({ where: { id: "T-1" } })).status,

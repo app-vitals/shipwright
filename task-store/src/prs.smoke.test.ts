@@ -39,7 +39,14 @@ import type {
   PullRequestListResult,
   PullRequestServiceLike,
 } from "./pull-request-service.ts";
-import { withPrincipalAwareMethods } from "./pull-request-service.ts";
+import {
+  assertCanCensus,
+  assertCanReadCensusCursor,
+  type ClaimInput,
+  type ClaimNextInput,
+  resolveClaimInput,
+  resolveClaimNextInput,
+} from "./pull-request-service.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskServiceLike } from "./task-service.ts";
 import { scopeOne } from "./test-principal.ts";
@@ -262,7 +269,7 @@ function fakePrService(
 ): PullRequestServiceLike {
   const store = opts.store ?? new Map<string, PullRequest>();
 
-  return withPrincipalAwareMethods({
+  return {
     async listCiResults() {
       return [];
     },
@@ -332,19 +339,24 @@ function fakePrService(
     },
 
     async claim(
-      repo: string,
-      prNumber: number,
-      commitSha: string,
-      claimedBy: string,
-      phase?: "review" | "patch" | "merge",
-      prCreatedAt?: string,
-      authorLogin?: string | null,
-      headRef?: string | null,
-      title?: string | null,
-      authorIsBot?: boolean,
-      hasAutomatedLabel?: boolean,
-      hasShipwrightLabel?: boolean,
+      principal: Principal,
+      input: ClaimInput,
+      resolveAccountId: () => string,
     ): Promise<{ status: 200 | 201; record: PullRequest }> {
+      const {
+        repo,
+        prNumber,
+        commitSha,
+        claimedBy,
+        phase,
+        prCreatedAt,
+        authorLogin,
+        headRef,
+        title,
+        authorIsBot,
+        hasAutomatedLabel,
+        hasShipwrightLabel,
+      } = resolveClaimInput(principal, input, resolveAccountId);
       opts.claimCalls?.push({
         repo,
         prNumber,
@@ -383,7 +395,9 @@ function fakePrService(
       return { status: 201, record };
     },
 
-    async heartbeat(id: string): Promise<PullRequest> {
+    async heartbeat(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id) ?? makePr({ id });
       const updated = {
         ...existing,
@@ -394,7 +408,9 @@ function fakePrService(
       return updated;
     },
 
-    async complete(id: string): Promise<PullRequest> {
+    async complete(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       const updated = {
@@ -437,7 +453,9 @@ function fakePrService(
       return updated;
     },
 
-    async release(id: string): Promise<PullRequest> {
+    async release(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       const updated = {
@@ -452,7 +470,13 @@ function fakePrService(
       return updated;
     },
 
-    async recordSkip(id: string, reason?: string): Promise<PullRequest> {
+    async recordSkip(
+      principal: Principal,
+      id: string,
+      reason?: string,
+    ): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       const updated = {
@@ -466,7 +490,9 @@ function fakePrService(
       return updated;
     },
 
-    async unblock(id: string): Promise<PullRequest> {
+    async unblock(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       if (!existing.blocked) {
@@ -488,7 +514,9 @@ function fakePrService(
       return updated;
     },
 
-    async resetSkip(id: string): Promise<PullRequest> {
+    async resetSkip(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       // Mirrors PullRequestService.resetSkip's block-clearing rule.
@@ -511,18 +539,20 @@ function fakePrService(
     },
 
     async claimNext(
-      _agentId: string,
-      _maxConcurrent: number,
-      _repos?: string[],
+      principal: Principal,
+      input: ClaimNextInput,
+      accountScope: string | null,
     ): Promise<{
       pr: PullRequest;
       phase: "review" | "patch" | "merge";
     } | null> {
+      resolveClaimNextInput(principal, input, accountScope);
       if ("claimNextResult" in opts) return opts.claimNextResult ?? null;
       return null;
     },
 
     async appendFinding(
+      principal: Principal,
       prId: string,
       data: {
         ref: string;
@@ -533,6 +563,8 @@ function fakePrService(
         agentId?: string;
       },
     ): Promise<PrFinding> {
+      const scopedRow = store.get(prId);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       opts.appendFindingCalls?.push({ prId, ...data });
       if (opts.appendFindingResult !== undefined) {
         if (opts.appendFindingResult instanceof Error) {
@@ -560,9 +592,12 @@ function fakePrService(
       throw new Error("not implemented");
     },
     async getEvents(
+      principal: Principal,
       prId: string,
       eventsOpts?: { limit?: number },
     ): Promise<GetEventsResult> {
+      const scopedRow = store.get(prId);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       opts.getEventsCalls?.push({ prId, opts: eventsOpts });
       if (opts.eventsResult !== undefined) {
         if (opts.eventsResult instanceof Error) throw opts.eventsResult;
@@ -613,7 +648,8 @@ function fakePrService(
       return created;
     },
 
-    async census(entries) {
+    async census(principal, entries) {
+      assertCanCensus(principal, entries);
       const results: PullRequest[] = [];
       for (const entry of entries) {
         const existing = Array.from(store.values()).find(
@@ -662,7 +698,8 @@ function fakePrService(
       return results;
     },
 
-    async getCensusCursor(repo) {
+    async getCensusCursor(principal, repo) {
+      assertCanReadCensusCursor(principal, repo);
       const candidates = Array.from(store.values()).filter(
         (pr) => pr.repo === repo && pr.origin !== null && pr.mergedAt !== null,
       );
@@ -672,7 +709,7 @@ function fakePrService(
         .sort()
         .at(-1) as string;
     },
-  });
+  };
 }
 
 /** Minimal TaskServiceLike fake for app construction. */
@@ -2414,8 +2451,12 @@ describe("/prs routes (smoke)", () => {
 
     const prServiceWithCapture: PullRequestServiceLike = {
       ...fakePrService({ claimNextResult: { pr, phase: "review" } }),
-      async claimNext(agentId, _maxConcurrent) {
-        capturedAgentId = agentId;
+      async claimNext(principal, input, accountScope) {
+        capturedAgentId = resolveClaimNextInput(
+          principal,
+          input,
+          accountScope,
+        ).agentId;
         return { pr, phase: "review" as const };
       },
     } as PullRequestServiceLike;
@@ -2442,8 +2483,12 @@ describe("/prs routes (smoke)", () => {
 
     const prServiceWithCapture: PullRequestServiceLike = {
       ...fakePrService({ claimNextResult: { pr, phase: "review" } }),
-      async claimNext(agentId, _maxConcurrent) {
-        capturedAgentId = agentId;
+      async claimNext(principal, input, accountScope) {
+        capturedAgentId = resolveClaimNextInput(
+          principal,
+          input,
+          accountScope,
+        ).agentId;
         return { pr, phase: "review" as const };
       },
     } as PullRequestServiceLike;
@@ -2471,8 +2516,12 @@ describe("/prs routes (smoke)", () => {
 
     const prServiceWithCapture: PullRequestServiceLike = {
       ...fakePrService({ claimNextResult: { pr, phase: "review" } }),
-      async claimNext(_agentId, _maxConcurrent, repos) {
-        capturedRepos = repos;
+      async claimNext(principal, input, accountScope) {
+        capturedRepos = resolveClaimNextInput(
+          principal,
+          input,
+          accountScope,
+        ).repos;
         return { pr, phase: "review" as const };
       },
     } as PullRequestServiceLike;
@@ -2499,8 +2548,12 @@ describe("/prs routes (smoke)", () => {
 
     const prServiceWithCapture: PullRequestServiceLike = {
       ...fakePrService({ claimNextResult: { pr, phase: "review" } }),
-      async claimNext(_agentId, _maxConcurrent, repos) {
-        capturedRepos = repos;
+      async claimNext(principal, input, accountScope) {
+        capturedRepos = resolveClaimNextInput(
+          principal,
+          input,
+          accountScope,
+        ).repos;
         return { pr, phase: "review" as const };
       },
     } as PullRequestServiceLike;

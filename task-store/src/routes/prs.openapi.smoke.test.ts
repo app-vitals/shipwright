@@ -20,11 +20,13 @@ import { ApiError, ConflictError, NotFoundError } from "../errors.ts";
 import type { PullRequest } from "../index.ts";
 import type {
   CensusEntryInput,
+  ClaimInput,
+  ClaimNextInput,
   PullRequestListFilters,
   PullRequestListResult,
   PullRequestServiceLike,
 } from "../pull-request-service.ts";
-import { withPrincipalAwareMethods } from "../pull-request-service.ts";
+import { resolveClaimInput } from "../pull-request-service.ts";
 import { createPrsRoutes } from "./prs.ts";
 
 // ─── Minimal fake PR service ──────────────────────────────────────────────────
@@ -65,7 +67,7 @@ function fakePrService(
 ): PullRequestServiceLike {
   const store = opts.store ?? new Map<string, PullRequest>();
 
-  return withPrincipalAwareMethods({
+  return {
     async listCiResults() {
       return [];
     },
@@ -102,11 +104,15 @@ function fakePrService(
     },
 
     async claim(
-      repo: string,
-      prNumber: number,
-      commitSha: string,
-      claimedBy: string,
+      principal: Principal,
+      input: ClaimInput,
+      resolveAccountId: () => string,
     ): Promise<{ status: 200 | 201; record: PullRequest }> {
+      const { repo, prNumber, commitSha, claimedBy } = resolveClaimInput(
+        principal,
+        input,
+        resolveAccountId,
+      );
       if (opts.claimResult !== undefined) {
         if (opts.claimResult instanceof Error) throw opts.claimResult;
         return opts.claimResult;
@@ -122,7 +128,9 @@ function fakePrService(
       return { status: 201, record };
     },
 
-    async heartbeat(id: string): Promise<PullRequest> {
+    async heartbeat(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const pr = store.get(id) ?? makePr({ id });
       const updated = {
         ...pr,
@@ -133,7 +141,9 @@ function fakePrService(
       return updated;
     },
 
-    async complete(id: string): Promise<PullRequest> {
+    async complete(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       const updated = {
@@ -174,7 +184,9 @@ function fakePrService(
       return updated;
     },
 
-    async release(id: string): Promise<PullRequest> {
+    async release(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       const updated = {
@@ -189,7 +201,13 @@ function fakePrService(
       return updated;
     },
 
-    async recordSkip(id: string, reason?: string): Promise<PullRequest> {
+    async recordSkip(
+      principal: Principal,
+      id: string,
+      reason?: string,
+    ): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       const updated = {
@@ -203,7 +221,9 @@ function fakePrService(
       return updated;
     },
 
-    async unblock(id: string): Promise<PullRequest> {
+    async unblock(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       if (!existing.blocked) {
@@ -225,7 +245,9 @@ function fakePrService(
       return updated;
     },
 
-    async resetSkip(id: string): Promise<PullRequest> {
+    async resetSkip(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       const updated = {
@@ -240,9 +262,9 @@ function fakePrService(
     },
 
     async claimNext(
-      _agentId: string,
-      _maxConcurrent: number,
-      _repos?: string[],
+      _principal: Principal,
+      _input: ClaimNextInput,
+      _accountScope: string | null,
     ): Promise<{
       pr: PullRequest;
       phase: "review" | "patch" | "merge";
@@ -272,7 +294,10 @@ function fakePrService(
       return {} as never;
     },
 
-    async census(entries: CensusEntryInput[]): Promise<PullRequest[]> {
+    async census(
+      _principal: Principal,
+      entries: CensusEntryInput[],
+    ): Promise<PullRequest[]> {
       return entries.map((entry) => {
         const record = makePr({
           id: `pr-${entry.repo}-${entry.prNumber}`,
@@ -299,7 +324,7 @@ function fakePrService(
     async getCensusCursor() {
       return null;
     },
-  });
+  };
 }
 
 /**
