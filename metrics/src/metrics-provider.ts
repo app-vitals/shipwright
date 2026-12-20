@@ -18,7 +18,11 @@ import type {
   RunsSummary,
 } from "./lib/admin-metrics-client.ts";
 import type { CsvCell } from "./lib/csv.ts";
-import type { PerfectPrResult } from "./lib/perfect-pr.ts";
+import type {
+  MissedPr,
+  PerfectPrGroup,
+  PerfectPrResult,
+} from "./lib/perfect-pr.ts";
 import type { SiblingUsefulnessResult } from "./lib/sibling-usefulness.ts";
 import type { StageNumbers } from "./lib/stage-metrics.ts";
 import type {
@@ -53,10 +57,29 @@ export interface SiblingUsefulnessMetrics extends SiblingUsefulnessResult {
   meta: { generatedAt: string };
 }
 
+/**
+ * Perfect-PR `groupBy`: `day`/`week` pick the trend bucket; `repo`/`account`
+ * keep the weekly trend and add per-group figures.
+ */
+export type PerfectPrGroupBy = "day" | "week" | "repo" | "account";
+
+/** Perfect-PR extras: the missed-PR list is opt-in. */
+export interface PerfectPrOptions {
+  includeMissed?: boolean;
+  /** Most missed PRs listed (default 50); `missedTotal` is the full count. */
+  limit?: number;
+}
+
 /** The perfect-PR figures over a resolved range (Quality tab). */
 export interface PerfectPrMetrics extends PerfectPrResult {
   from: string;
   to: string;
+  /** groupBy=repo|account only: one figure set per repo or account. */
+  groups?: PerfectPrGroup[];
+  /** includeMissed only: the period's missed PRs, newest first, up to `limit`. */
+  missedPrs?: MissedPr[];
+  /** includeMissed only: the full missed count before `limit`. */
+  missedTotal?: number;
   meta: { generatedAt: string };
 }
 
@@ -341,7 +364,8 @@ export interface MetricsProvider {
     range: QueryDateRange,
     account?: string | null,
     repos?: readonly string[],
-    groupBy?: "day" | "week",
+    groupBy?: PerfectPrGroupBy,
+    opts?: PerfectPrOptions,
   ): Promise<PerfectPrMetrics>;
   /**
    * Stage-by-stage numbers (Quality tab) from the existing task-store lists.

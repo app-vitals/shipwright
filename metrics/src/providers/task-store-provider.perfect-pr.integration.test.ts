@@ -194,3 +194,140 @@ describe("TaskStoreProvider.perfectPr", () => {
     expect(QUALITY_PR_FIELDS).toContain("verdictEvaluatedAt");
   });
 });
+
+// Rows with the detail columns the groups and the missed list read.
+const detailPrs = (prs as Row[]).map((p) => ({
+  ...p,
+  title: `PR ${p.prNumber}`,
+  verdictMissedParts:
+    p.verdictOutcome === "missed"
+      ? p.verdictCi === "miss"
+        ? ["ci"]
+        : ["commits"]
+      : [],
+}));
+
+function setupDetail(account?: string) {
+  const store = new CallCountingTaskStoreClient(
+    new RecordedTaskStoreClient([], detailPrs as never),
+  );
+  const provider = new TaskStoreProvider(
+    store,
+    new RecordedAdminMetricsClient({
+      totals: ZERO,
+      byAgent: [],
+      byCron: [],
+      byModel: [],
+      daily: [],
+      byCronModel: [],
+      byPhase: [],
+    } as never),
+    FixedClock("2026-06-10T12:00:00.000Z"),
+    undefined,
+    0,
+    account,
+  );
+  return { store, provider };
+}
+
+describe("TaskStoreProvider.perfectPr groups and missed list", () => {
+  test("without the new arguments the result carries no groups or missed keys", async () => {
+    const r = await setupDetail().provider.perfectPr("30d");
+    expect("groups" in r).toBe(false);
+    expect("missedPrs" in r).toBe(false);
+    expect("missedTotal" in r).toBe(false);
+  });
+
+  test("groupBy=repo: one figure set per repo in one list read, trend stays weekly", async () => {
+    const { store, provider } = setupDetail();
+    const r = await provider.perfectPr("30d", undefined, undefined, "repo");
+    expect(store.calls.map((c) => c.method)).toEqual(["listQualityPrs"]);
+    expect(r.trend.groupBy).toBe("week");
+    expect(r.groups?.map((g) => g.key)).toEqual(["org/alpha", "org/beta"]);
+    const alpha = r.groups?.find((g) => g.key === "org/alpha");
+    expect(alpha?.headline).toEqual({
+      perfect: 2,
+      missed: 1,
+      final: 3,
+      rate: 2 / 3,
+    });
+    expect(alpha?.parts.ci).toMatchObject({ pass: 3, miss: 1 });
+    const beta = r.groups?.find((g) => g.key === "org/beta");
+    expect(beta?.headline).toMatchObject({ perfect: 0, missed: 1, final: 1 });
+    // Per-group counts add up to the headline.
+    const sum = (k: "perfect" | "missed") =>
+      (r.groups ?? []).reduce((n, g) => n + g.headline[k], 0);
+    expect(sum("perfect")).toBe(r.headline.perfect);
+    expect(sum("missed")).toBe(r.headline.missed);
+  });
+
+  test("groupBy=account: one figure set per account id", async () => {
+    const { store, provider } = setupDetail();
+    const r = await provider.perfectPr("30d", undefined, undefined, "account");
+    expect(store.calls.map((c) => c.method)).toEqual(["listQualityPrs"]);
+    expect(r.groups?.map((g) => g.key)).toEqual(["a1", "a2"]);
+    expect(r.groups?.[0]?.headline).toMatchObject({ perfect: 2, missed: 1 });
+    expect(r.groups?.[1]?.headline).toMatchObject({ perfect: 0, missed: 1 });
+  });
+
+  test("groups are scoped to the provider's account", async () => {
+    const r = await setupDetail("a2").provider.perfectPr(
+      "30d",
+      undefined,
+      undefined,
+      "repo",
+    );
+    expect(r.groups?.map((g) => g.key)).toEqual(["org/beta"]);
+  });
+
+  test("includeMissed lists missed PRs newest first with the MCP fields and the full total", async () => {
+    const r = await setupDetail().provider.perfectPr(
+      "30d",
+      undefined,
+      undefined,
+      "week",
+      { includeMissed: true },
+    );
+    expect(r.missedTotal).toBe(2);
+    expect(r.missedPrs).toEqual([
+      {
+        repo: "org/beta",
+        prNumber: 8,
+        title: "PR 8",
+        missedParts: ["commits"],
+        mergedAt: "2026-06-05T08:00:00.000Z",
+      },
+      {
+        repo: "org/alpha",
+        prNumber: 3,
+        title: "PR 3",
+        missedParts: ["ci"],
+        mergedAt: "2026-06-02T08:00:00.000Z",
+      },
+    ]);
+  });
+
+  test("limit caps the list but not missedTotal", async () => {
+    const r = await setupDetail().provider.perfectPr(
+      "30d",
+      undefined,
+      undefined,
+      "week",
+      { includeMissed: true, limit: 1 },
+    );
+    expect(r.missedPrs?.length).toBe(1);
+    expect(r.missedTotal).toBe(2);
+  });
+
+  test("missed list respects the account scope", async () => {
+    const r = await setupDetail("a1").provider.perfectPr(
+      "30d",
+      undefined,
+      undefined,
+      "week",
+      { includeMissed: true },
+    );
+    expect(r.missedPrs?.map((p) => p.prNumber)).toEqual([3]);
+    expect(r.missedTotal).toBe(1);
+  });
+});
