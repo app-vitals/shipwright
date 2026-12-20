@@ -144,6 +144,14 @@ describeOrSkip("AdherenceFactReadService (integration)", () => {
   });
 
   afterAll(async () => {
+    // Leave no rows behind: other integration files delete tasks/PRs without
+    // clearing these children and would hit FK violations.
+    await prisma?.verificationCheck.deleteMany();
+    await prisma?.pullRequestEvent.deleteMany();
+    await prisma?.prFinding.deleteMany();
+    await prisma?.pullRequest.deleteMany();
+    await prisma?.taskEvent.deleteMany();
+    await prisma?.task.deleteMany();
     await prisma?.$disconnect();
   });
 
