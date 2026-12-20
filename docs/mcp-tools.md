@@ -152,12 +152,12 @@ List pull requests tracked by Shipwright, newest first. Filter by account, repo,
 - **Inputs:** 
   - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
   - `repo` (array, optional): One or more repositories as org/repo.
-  - `session` (string, optional): Only PRs of this session's tasks (filtered on the MCP side).
+  - `session` (string, optional): Only PRs of this session's tasks.
   - `state` (string, optional, one of `open`, `merged`, `closed`): PR state.
   - `reviewState` (string, optional, one of `pending`, `in_progress`, `posted`, `approved`): Review state.
   - `blocked` (boolean, optional): true: only blocked PRs (the PR is blocked or its linked task is). false: only PRs that are not.
   - `origin` (array, optional): Only PRs with one of these origins.
-  - `verdict` (string, optional, one of `perfect`, `missed`): Only PRs whose verdict outcome is this (filtered on the MCP side).
+  - `verdict` (string, optional, one of `perfect`, `missed`): Only PRs whose verdict outcome is this.
   - `updatedSince` (string, optional): Only PRs updated at or after this ISO timestamp.
   - `limit` (integer, optional, default `25`): Page size (default 25, at most 100).
   - `cursor` (string, optional): Opaque cursor from a previous result's nextCursor.
