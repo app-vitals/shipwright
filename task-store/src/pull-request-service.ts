@@ -26,6 +26,7 @@
 
 import {
   assertAccountAccess,
+  assertCanAccessPullRequest,
   assertRepoInScope,
   assertRepoInScopeForbidden,
   type Principal,
@@ -296,11 +297,6 @@ export interface PullRequestListFilters {
    */
   repo?: string | string[];
   /**
-   * Restrict to one account's rows (SSP-6.6). null/undefined = unrestricted
-   * (admin token with no ?accountId=). ANDed with the repo scope.
-   */
-  accountScope?: string | null;
-  /**
    * Org filter — matched via `repo: { startsWith: "<org>/" }` (there's no
    * dedicated org column). Built via the shared `buildRepoOrgWhere` helper.
    */
@@ -403,12 +399,12 @@ export interface PullRequestListFilters {
    */
   origin?: PrOrigin[];
   /**
-   * Agent-token repo scope (PRG-1.2). `null`/omitted = unrestricted (admin
-   * token); an array restricts results to PRs whose repo is a member, ANDed
-   * with any caller `repo`/`org` filter — so an out-of-scope filter yields an
-   * empty list rather than leaking. `[]` matches nothing (fail-closed).
+   * Admin `?repos=` narrowing: restricts results to PRs whose repo is a
+   * member, ANDed with the Principal's own repo scope and any caller
+   * `repo`/`org` filter. Omitted = no extra narrowing. The access scope
+   * itself (repos and account) comes from the Principal passed to list().
    */
-  repoScope?: string[] | null;
+  reposNarrowing?: string[] | null;
 }
 
 /** Paginated list result from PullRequestService.list. */
@@ -696,13 +692,32 @@ export function parsePrPatchInput(
 
 /** The subset of PullRequestService the routes depend on. */
 export interface PullRequestServiceLike {
-  list(filters?: PullRequestListFilters): Promise<PullRequestListResult>;
+  /**
+   * The Principal's repo and account scope is applied as a filter (an
+   * unrestricted principal sees everything).
+   */
+  list(
+    principal: Principal,
+    filters?: PullRequestListFilters,
+  ): Promise<PullRequestListResult>;
+  /**
+   * Null when the PR does not exist. Throws NotFoundError("pr not found")
+   * when it exists but its repo is outside the principal's scope or it
+   * belongs to another account — callers surface both as the same 404.
+   */
   get(
+    principal: Principal,
     id: string,
     opts?: GetPullRequestOptions,
   ): Promise<PullRequestWithLinkedDefects | null>;
-  update(id: string, data: PullRequestUpdate): Promise<PullRequest>;
-  listCiResults(id: string): Promise<CiCheckResult[]>;
+  /** NotFoundError("pr not found") when missing or out of the principal's scope. */
+  update(
+    principal: Principal,
+    id: string,
+    data: PullRequestUpdate,
+  ): Promise<PullRequest>;
+  /** NotFoundError("pr not found") when missing or out of the principal's scope. */
+  listCiResults(principal: Principal, id: string): Promise<CiCheckResult[]>;
   claim(
     repo: string,
     prNumber: number,
@@ -720,7 +735,9 @@ export interface PullRequestServiceLike {
   ): Promise<{ status: 200 | 201; record: PullRequest }>;
   heartbeat(id: string): Promise<PullRequest>;
   complete(id: string): Promise<PullRequest>;
+  /** NotFoundError("pr not found") when missing or out of the principal's scope. */
   patch(
+    principal: Principal,
     id: string,
     commitSha?: string,
     ciFailureSignature?: string,
@@ -1039,9 +1056,10 @@ export class PullRequestService implements PullRequestServiceLike {
   // ─── Reads ─────────────────────────────────────────────────────────────────
 
   async list(
+    principal: Principal,
     filters: PullRequestListFilters = {},
   ): Promise<PullRequestListResult> {
-    const result = await this.listRows(filters);
+    const result = await this.listRows(principal, filters);
     if (filters.fields) {
       // Opt-in: only a projection naming `strictPerfect` pays for the two
       // derivation queries. The rows already carry its stored inputs
@@ -1201,13 +1219,14 @@ export class PullRequestService implements PullRequestServiceLike {
    * (account, repo, pr). Matches nothing for a session with no tasks.
    */
   private async sessionWhere(
+    principal: Principal,
     filters: PullRequestListFilters,
   ): Promise<Prisma.PullRequestWhereInput> {
     const tasks = await this.prisma.task.findMany({
       where: {
         session: filters.session,
-        ...(isAccountScoped(filters.accountScope)
-          ? { accountId: filters.accountScope }
+        ...(isAccountScoped(principal.accountId)
+          ? { accountId: principal.accountId }
           : {}),
       },
       select: { id: true, accountId: true, repo: true, pr: true },
@@ -1238,6 +1257,7 @@ export class PullRequestService implements PullRequestServiceLike {
   }
 
   private async listRows(
+    principal: Principal,
     filters: PullRequestListFilters,
   ): Promise<PullRequestListResult> {
     const callerWhere: Prisma.PullRequestWhereInput = {};
@@ -1275,12 +1295,13 @@ export class PullRequestService implements PullRequestServiceLike {
     // AND the token scope on top of the caller's own repo/org filters (never
     // merged into callerWhere — buildRepoOrgWhere may already own `AND`/`OR`).
     const scopeClauses: Prisma.PullRequestWhereInput[] = [];
-    if (filters.repoScope)
-      scopeClauses.push({ repo: { in: filters.repoScope } });
-    if (isAccountScoped(filters.accountScope))
-      scopeClauses.push({ accountId: filters.accountScope });
+    if (principal.repos) scopeClauses.push({ repo: { in: principal.repos } });
+    if (filters.reposNarrowing)
+      scopeClauses.push({ repo: { in: filters.reposNarrowing } });
+    if (isAccountScoped(principal.accountId))
+      scopeClauses.push({ accountId: principal.accountId });
     if (filters.session !== undefined) {
-      scopeClauses.push(await this.sessionWhere(filters));
+      scopeClauses.push(await this.sessionWhere(principal, filters));
     }
     const where: Prisma.PullRequestWhereInput =
       scopeClauses.length > 0
@@ -1449,6 +1470,7 @@ export class PullRequestService implements PullRequestServiceLike {
   }
 
   async get(
+    principal: Principal,
     id: string,
     opts: GetPullRequestOptions = {},
   ): Promise<PullRequestWithLinkedDefects | null> {
@@ -1456,6 +1478,7 @@ export class PullRequestService implements PullRequestServiceLike {
       where: { id },
       include: { findings: true, events: true },
     });
+    if (row) assertCanAccessPullRequest(principal, row);
     if (!row || !(opts.withLinkedDefects || opts.withOutcomeFields)) return row;
     const withDefects = (await this.withLinkedDefects([row]))[0] ?? row;
     if (!opts.withOutcomeFields) return withDefects;
@@ -1468,15 +1491,37 @@ export class PullRequestService implements PullRequestServiceLike {
 
   // ─── Writes ────────────────────────────────────────────────────────────────
 
-  async listCiResults(id: string): Promise<CiCheckResult[]> {
+  async listCiResults(
+    principal: Principal,
+    id: string,
+  ): Promise<CiCheckResult[]> {
+    await this.assertPrAccess(principal, id);
     return this.prisma.ciCheckResult.findMany({
       where: { prRecordId: id },
       orderBy: [{ commitSha: "asc" }, { workflowName: "asc" }],
     });
   }
 
-  async update(id: string, input: PullRequestUpdate): Promise<PullRequest> {
+  /** Masking 404 when the PR is missing or outside the principal's scope. */
+  private async assertPrAccess(
+    principal: Principal,
+    id: string,
+  ): Promise<void> {
+    const row = await this.prisma.pullRequest.findUnique({
+      where: { id },
+      select: { repo: true, accountId: true },
+    });
+    if (!row) throw new NotFoundError("pr not found");
+    assertCanAccessPullRequest(principal, row);
+  }
+
+  async update(
+    principal: Principal,
+    id: string,
+    input: PullRequestUpdate,
+  ): Promise<PullRequest> {
     const { ciResults, ciFinalize, ...data } = input;
+    await this.assertPrAccess(principal, id);
     try {
       // Pipeline-friction 1.3: the pre-write snapshot the after-commit callback
       // needs. Skipped without a callback so the default path is unchanged.
@@ -2076,6 +2121,7 @@ export class PullRequestService implements PullRequestServiceLike {
    *     the prior count was at/above it.
    */
   async patch(
+    principal: Principal,
     id: string,
     commitSha?: string,
     ciFailureSignature?: string,
@@ -2107,6 +2153,7 @@ export class PullRequestService implements PullRequestServiceLike {
       if (!existing) {
         throw new NotFoundError("pr not found");
       }
+      assertCanAccessPullRequest(principal, existing);
 
       if (commitSha === undefined) {
         updateData.reviewState = "pending";

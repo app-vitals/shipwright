@@ -15,6 +15,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { assertCanAccessPullRequest, type Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { ownedGet } from "./fake-owned-get.ts";
 import type { GateOutcomeInput } from "./gate.ts";
@@ -87,8 +88,10 @@ function makeApp() {
   const taskCalls: GateCall[] = [];
 
   const pullRequestService = notImplemented<PullRequestServiceLike>({
-    async get(id: string) {
-      return prs.find((p) => p.id === id) ?? null;
+    async get(principal: Principal, id: string) {
+      const row = prs.find((p) => p.id === id) ?? null;
+      if (row) assertCanAccessPullRequest(principal, row);
+      return row;
     },
     async recordGate(id: string, input: GateOutcomeInput, actor: string) {
       prCalls.push({ id, input, actor });

@@ -321,7 +321,7 @@ describeOrSkip("block episodes through the services (integration)", () => {
   describe("pull requests", () => {
     it("block then unblock leaves one closed episode ended by a human", async () => {
       const pr = await seedPr(1);
-      await prs.update(pr.id, {
+      await prs.update(SYSTEM_PRINCIPAL, pr.id, {
         blocked: true,
         blockedReason: "main_red: main @ abc1234 is failing build",
       });
@@ -342,24 +342,32 @@ describeOrSkip("block episodes through the services (integration)", () => {
 
     it("a PATCH that lifts the block closes it as auto and drops the code", async () => {
       const pr = await seedPr(2);
-      await prs.update(pr.id, {
+      await prs.update(SYSTEM_PRINCIPAL, pr.id, {
         blocked: true,
         blockedReason: "x",
         blockedReasonCode: "needs_decision",
       });
-      await prs.update(pr.id, { blocked: false, blockedReason: null });
+      await prs.update(SYSTEM_PRINCIPAL, pr.id, {
+        blocked: false,
+        blockedReason: null,
+      });
       const [e] = await prEpisodes(pr.id);
       expect([e?.reasonCode, e?.endedBy]).toEqual(["needs_decision", "auto"]);
-      expect((await prs.get(pr.id))?.blockedReasonCode).toBeNull();
+      expect(
+        (await prs.get(SYSTEM_PRINCIPAL, pr.id))?.blockedReasonCode,
+      ).toBeNull();
     });
 
     it("merging a blocked PR closes the episode as merged", async () => {
       const pr = await seedPr(3);
-      await prs.update(pr.id, {
+      await prs.update(SYSTEM_PRINCIPAL, pr.id, {
         blocked: true,
         blockedReason: "Squash merge failed",
       });
-      await prs.update(pr.id, { state: "merged", blocked: true });
+      await prs.update(SYSTEM_PRINCIPAL, pr.id, {
+        state: "merged",
+        blocked: true,
+      });
       const all = await prEpisodes(pr.id);
       expect(all).toHaveLength(1);
       expect(all[0]?.endedBy).toBe("merged");
@@ -367,8 +375,11 @@ describeOrSkip("block episodes through the services (integration)", () => {
 
     it("closing a blocked PR closes the episode as cancelled", async () => {
       const pr = await seedPr(4);
-      await prs.update(pr.id, { blocked: true, blockedReason: "x" });
-      await prs.update(pr.id, { state: "closed" });
+      await prs.update(SYSTEM_PRINCIPAL, pr.id, {
+        blocked: true,
+        blockedReason: "x",
+      });
+      await prs.update(SYSTEM_PRINCIPAL, pr.id, { state: "closed" });
       const all = await prEpisodes(pr.id);
       expect(all).toHaveLength(1);
       expect(all[0]?.endedBy).toBe("cancelled");
@@ -389,13 +400,13 @@ describeOrSkip("block episodes through the services (integration)", () => {
 
     it("an explicit code wins; an unseeded code is stored as given with resolver unknown", async () => {
       const a = await seedPr(6);
-      await prs.update(a.id, {
+      await prs.update(SYSTEM_PRINCIPAL, a.id, {
         blocked: true,
         blockedReason: GATE_TEXT,
         blockedReasonCode: "brand_new_code",
       });
       const b = await seedPr(7);
-      await prs.update(b.id, {
+      await prs.update(SYSTEM_PRINCIPAL, b.id, {
         blocked: true,
         blockedReason: "free text",
         blockedReasonCode: "access_required",
@@ -424,14 +435,14 @@ describeOrSkip("block episodes through the services (integration)", () => {
           },
         );
         const pr = await seedPr(8);
-        const updated = await throwing.update(pr.id, {
+        const updated = await throwing.update(SYSTEM_PRINCIPAL, pr.id, {
           blocked: true,
           blockedReason: "x",
         });
         expect(updated.blocked).toBe(true);
-        expect((await prs.get(pr.id))?.blocked).toBe(true);
+        expect((await prs.get(SYSTEM_PRINCIPAL, pr.id))?.blocked).toBe(true);
         await throwing.unblock(pr.id);
-        expect((await prs.get(pr.id))?.blocked).toBe(false);
+        expect((await prs.get(SYSTEM_PRINCIPAL, pr.id))?.blocked).toBe(false);
         expect(warn).toHaveBeenCalledTimes(2);
         expect(await prEpisodes(pr.id)).toHaveLength(0);
       } finally {
@@ -442,7 +453,10 @@ describeOrSkip("block episodes through the services (integration)", () => {
     it("a service with no callback behaves as before and records nothing", async () => {
       const plain = new PullRequestService(prisma);
       const pr = await seedPr(9);
-      await plain.update(pr.id, { blocked: true, blockedReason: "x" });
+      await plain.update(SYSTEM_PRINCIPAL, pr.id, {
+        blocked: true,
+        blockedReason: "x",
+      });
       await plain.unblock(pr.id);
       expect(await prEpisodes(pr.id)).toHaveLength(0);
     });

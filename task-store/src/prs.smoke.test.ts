@@ -27,7 +27,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import type { Principal } from "./access-policy.ts";
+import { assertCanAccessPullRequest, type Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { ScopeResolver } from "./auth.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
@@ -267,6 +267,7 @@ function fakePrService(
       return [];
     },
     async list(
+      principal: Principal,
       filters?: PullRequestListFilters,
     ): Promise<PullRequestListResult> {
       opts.capturedListFilters?.push(filters ?? {});
@@ -289,8 +290,12 @@ function fakePrService(
           orgs.some((org) => p.repo.startsWith(`${org}/`)),
         );
       }
-      if (filters?.repoScope)
-        prs = prs.filter((p) => filters.repoScope?.includes(p.repo));
+      if (principal.repos)
+        prs = prs.filter((p) => principal.repos?.includes(p.repo));
+      if (filters?.reposNarrowing)
+        prs = prs.filter((p) => filters.reposNarrowing?.includes(p.repo));
+      if (principal.accountId !== null)
+        prs = prs.filter((p) => p.accountId === principal.accountId);
       if (filters?.staged !== undefined)
         prs = prs.filter((p) => p.staged === filters.staged);
       return {
@@ -300,14 +305,23 @@ function fakePrService(
       };
     },
 
-    async get(id: string): Promise<PullRequest | null> {
-      if ("getResult" in opts) return opts.getResult ?? null;
-      return store.get(id) ?? null;
+    async get(principal: Principal, id: string): Promise<PullRequest | null> {
+      const row =
+        "getResult" in opts
+          ? (opts.getResult ?? null)
+          : (store.get(id) ?? null);
+      if (row) assertCanAccessPullRequest(principal, row);
+      return row;
     },
 
-    async update(id: string, data: Partial<PullRequest>): Promise<PullRequest> {
+    async update(
+      principal: Principal,
+      id: string,
+      data: Partial<PullRequest>,
+    ): Promise<PullRequest> {
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
+      assertCanAccessPullRequest(principal, existing);
       const updated = {
         ...existing,
         ...data,
@@ -395,12 +409,14 @@ function fakePrService(
     },
 
     async patch(
+      principal: Principal,
       id: string,
       _commitSha?: string,
       ciFailureSignature?: string,
     ): Promise<PullRequest> {
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
+      assertCanAccessPullRequest(principal, existing);
       const updated = {
         ...existing,
         patchCycles: existing.patchCycles + 1,
@@ -1508,10 +1524,11 @@ describe("/prs routes (smoke)", () => {
     const prServiceWithCapture: PullRequestServiceLike = {
       ...baseFake,
       async list(
+        principal: Principal,
         filters?: PullRequestListFilters,
       ): Promise<PullRequestListResult> {
         capturedFilters = filters;
-        return baseFake.list(filters);
+        return baseFake.list(principal, filters);
       },
     };
     const app = makeApp({ prService: prServiceWithCapture });
@@ -1564,10 +1581,11 @@ describe("/prs routes (smoke)", () => {
     const prServiceWithCapture: PullRequestServiceLike = {
       ...baseFake,
       async list(
+        principal: Principal,
         filters?: PullRequestListFilters,
       ): Promise<PullRequestListResult> {
         capturedFilters = filters;
-        return baseFake.list(filters);
+        return baseFake.list(principal, filters);
       },
     };
     const app = makeApp({ prService: prServiceWithCapture });
@@ -1587,10 +1605,11 @@ describe("/prs routes (smoke)", () => {
     const prServiceWithCapture: PullRequestServiceLike = {
       ...baseFake,
       async list(
+        principal: Principal,
         filters?: PullRequestListFilters,
       ): Promise<PullRequestListResult> {
         capturedFilters = filters;
-        return baseFake.list(filters);
+        return baseFake.list(principal, filters);
       },
     };
     const app = makeApp({ prService: prServiceWithCapture });
@@ -1608,10 +1627,11 @@ describe("/prs routes (smoke)", () => {
     const prServiceWithCapture: PullRequestServiceLike = {
       ...baseFake,
       async list(
+        principal: Principal,
         filters?: PullRequestListFilters,
       ): Promise<PullRequestListResult> {
         capturedFilters = filters;
-        return baseFake.list(filters);
+        return baseFake.list(principal, filters);
       },
     };
     const app = makeApp({ prService: prServiceWithCapture });
@@ -1631,10 +1651,11 @@ describe("/prs routes (smoke)", () => {
     const prServiceWithCapture: PullRequestServiceLike = {
       ...baseFake,
       async list(
+        principal: Principal,
         filters?: PullRequestListFilters,
       ): Promise<PullRequestListResult> {
         capturedFilters = filters;
-        return baseFake.list(filters);
+        return baseFake.list(principal, filters);
       },
     };
     const app = makeApp({ prService: prServiceWithCapture });
@@ -1654,6 +1675,7 @@ describe("/prs routes (smoke)", () => {
     const prServiceWithValidation: PullRequestServiceLike = {
       ...baseFake,
       async list(
+        principal: Principal,
         filters?: PullRequestListFilters,
       ): Promise<PullRequestListResult> {
         if (
@@ -1664,7 +1686,7 @@ describe("/prs routes (smoke)", () => {
             `updatedSince '${filters.updatedSince}' is not a valid ISO timestamp`,
           );
         }
-        return baseFake.list(filters);
+        return baseFake.list(principal, filters);
       },
     };
     const app = makeApp({ prService: prServiceWithValidation });
@@ -1708,9 +1730,10 @@ describe("/prs routes (smoke)", () => {
     const prServiceWithSort: PullRequestServiceLike = {
       ...baseFake,
       async list(
+        principal: Principal,
         filters?: PullRequestListFilters,
       ): Promise<PullRequestListResult> {
-        const result = await baseFake.list(filters);
+        const result = await baseFake.list(principal, filters);
         const sorted = [...result.prs].sort((a, b) => {
           const diff = a.createdAt.getTime() - b.createdAt.getTime();
           return filters?.sort === "desc" ? -diff : diff;

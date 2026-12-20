@@ -18,6 +18,10 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import {
+  assertCanAccessPullRequest,
+  type Principal,
+} from "../access-policy.ts";
 import { createTaskStoreApp } from "../app.ts";
 import { NotFoundError } from "../errors.ts";
 import type { PullRequest } from "../index.ts";
@@ -179,8 +183,10 @@ function makeApp() {
     }),
     sessionService: notImplemented<SessionServiceLike>({}),
     pullRequestService: notImplemented<PullRequestServiceLike>({
-      async get(id: string) {
-        return prs.find((p) => p.id === id) ?? null;
+      async get(principal: Principal, id: string) {
+        const row = prs.find((p) => p.id === id) ?? null;
+        if (row) assertCanAccessPullRequest(principal, row);
+        return row;
       },
     }),
     reviewPassService,

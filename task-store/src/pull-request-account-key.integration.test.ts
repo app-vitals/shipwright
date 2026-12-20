@@ -18,6 +18,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { ConflictError } from "./errors.ts";
@@ -364,7 +365,7 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({ blocked: true });
+      const result = await service.list(SYSTEM_PRINCIPAL, { blocked: true });
       expect(result.prs).toHaveLength(0);
     });
   },

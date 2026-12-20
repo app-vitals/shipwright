@@ -5,6 +5,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
@@ -104,26 +105,32 @@ describeOrSkip("PullRequestService.list new filters (integration)", () => {
 
   describe("verdict", () => {
     it("narrows to perfect and counts the filtered set", async () => {
-      const r = await service.list({ verdict: "perfect" });
+      const r = await service.list(SYSTEM_PRINCIPAL, { verdict: "perfect" });
       expect(ids(r)).toEqual(["lf-1", "lf-3", "lf-4"]);
       expect(r.total).toBe(3);
     });
     it("narrows to missed", async () => {
-      const r = await service.list({ verdict: "missed" });
+      const r = await service.list(SYSTEM_PRINCIPAL, { verdict: "missed" });
       expect(ids(r)).toEqual(["lf-2", "lf-5"]);
       expect(r.total).toBe(2);
     });
     it("composes with repo scope", async () => {
-      const r = await service.list({ verdict: "perfect", repo: REPO_B });
+      const r = await service.list(SYSTEM_PRINCIPAL, {
+        verdict: "perfect",
+        repo: REPO_B,
+      });
       expect(ids(r)).toEqual(["lf-4"]);
       expect(r.total).toBe(1);
     });
     it("pages with a keyset cursor and a filtered total", async () => {
-      const p1 = await service.list({ verdict: "perfect", limit: 2 });
+      const p1 = await service.list(SYSTEM_PRINCIPAL, {
+        verdict: "perfect",
+        limit: 2,
+      });
       expect(ids(p1)).toEqual(["lf-1", "lf-3"]);
       expect(p1.total).toBe(3);
       expect(p1.nextCursor).not.toBeNull();
-      const p2 = await service.list({
+      const p2 = await service.list(SYSTEM_PRINCIPAL, {
         verdict: "perfect",
         limit: 2,
         cursor: p1.nextCursor as string,
@@ -136,7 +143,7 @@ describeOrSkip("PullRequestService.list new filters (integration)", () => {
 
   describe("session", () => {
     it("matches by linked taskId and by repo#pr fallback", async () => {
-      const r = await service.list({ session: "sess-x" });
+      const r = await service.list(SYSTEM_PRINCIPAL, { session: "sess-x" });
       expect(ids(r)).toEqual(["lf-1", "lf-2", "lf-3"]);
       expect(r.total).toBe(3);
     });
@@ -145,29 +152,38 @@ describeOrSkip("PullRequestService.list new filters (integration)", () => {
       await pr("lf-7", REPO_B, 2, {
         createdAt: new Date(Date.UTC(2026, 0, 7)),
       });
-      const r = await service.list({ session: "sess-x" });
+      const r = await service.list(SYSTEM_PRINCIPAL, { session: "sess-x" });
       expect(ids(r)).toEqual(["lf-1", "lf-2", "lf-3"]);
       expect(r.total).toBe(3);
     });
     it("composes with repo scope", async () => {
-      const r = await service.list({ session: "sess-y", repo: REPO_B });
+      const r = await service.list(SYSTEM_PRINCIPAL, {
+        session: "sess-y",
+        repo: REPO_B,
+      });
       expect(ids(r)).toEqual(["lf-4"]);
       expect(r.total).toBe(1);
     });
     it("composes with verdict", async () => {
-      const r = await service.list({ session: "sess-x", verdict: "perfect" });
+      const r = await service.list(SYSTEM_PRINCIPAL, {
+        session: "sess-x",
+        verdict: "perfect",
+      });
       expect(ids(r)).toEqual(["lf-1", "lf-3"]);
     });
     it("returns nothing for an unknown session", async () => {
-      const r = await service.list({ session: "nope" });
+      const r = await service.list(SYSTEM_PRINCIPAL, { session: "nope" });
       expect(r.prs).toEqual([]);
       expect(r.total).toBe(0);
     });
     it("pages with a filtered total", async () => {
-      const p1 = await service.list({ session: "sess-x", limit: 2 });
+      const p1 = await service.list(SYSTEM_PRINCIPAL, {
+        session: "sess-x",
+        limit: 2,
+      });
       expect(ids(p1)).toEqual(["lf-1", "lf-2"]);
       expect(p1.total).toBe(3);
-      const p2 = await service.list({
+      const p2 = await service.list(SYSTEM_PRINCIPAL, {
         session: "sess-x",
         limit: 2,
         cursor: p1.nextCursor as string,
@@ -179,15 +195,15 @@ describeOrSkip("PullRequestService.list new filters (integration)", () => {
 
   describe("blocked=false", () => {
     it("is the exact complement of blocked=true", async () => {
-      const yes = await service.list({ blocked: true });
-      const no = await service.list({ blocked: false });
+      const yes = await service.list(SYSTEM_PRINCIPAL, { blocked: true });
+      const no = await service.list(SYSTEM_PRINCIPAL, { blocked: false });
       expect(ids(yes)).toEqual(["lf-5", "lf-6"]);
       expect(ids(no)).toEqual(["lf-1", "lf-2", "lf-3", "lf-4"]);
       expect(no.total).toBe(4);
       expect(yes.total + no.total).toBe(6);
     });
     it("composes with repo scope and verdict", async () => {
-      const r = await service.list({
+      const r = await service.list(SYSTEM_PRINCIPAL, {
         blocked: false,
         repo: REPO_A,
         verdict: "perfect",
@@ -196,10 +212,13 @@ describeOrSkip("PullRequestService.list new filters (integration)", () => {
       expect(r.total).toBe(2);
     });
     it("pages the in-memory set with a correct total", async () => {
-      const p1 = await service.list({ blocked: false, limit: 3 });
+      const p1 = await service.list(SYSTEM_PRINCIPAL, {
+        blocked: false,
+        limit: 3,
+      });
       expect(ids(p1)).toEqual(["lf-1", "lf-2", "lf-3"]);
       expect(p1.total).toBe(4);
-      const p2 = await service.list({
+      const p2 = await service.list(SYSTEM_PRINCIPAL, {
         blocked: false,
         limit: 3,
         cursor: p1.nextCursor as string,
@@ -210,7 +229,7 @@ describeOrSkip("PullRequestService.list new filters (integration)", () => {
   });
 
   it("combines blocked=true, session and verdict", async () => {
-    const r = await service.list({
+    const r = await service.list(SYSTEM_PRINCIPAL, {
       blocked: true,
       session: "sess-y",
       verdict: "missed",
@@ -221,7 +240,7 @@ describeOrSkip("PullRequestService.list new filters (integration)", () => {
   });
 
   it("without the new params behaves as before", async () => {
-    const r = await service.list({});
+    const r = await service.list(SYSTEM_PRINCIPAL, {});
     expect(r.total).toBe(6);
     expect(ids(r)).toEqual(["lf-1", "lf-2", "lf-3", "lf-4", "lf-5", "lf-6"]);
   });
