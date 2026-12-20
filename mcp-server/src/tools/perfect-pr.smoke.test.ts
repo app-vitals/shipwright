@@ -54,7 +54,14 @@ function pr(n: number, over: Row = {}): Row {
 
 async function setup(
   prs: Row[],
-  opts: { metricsStatus?: number; accounts?: number } = {},
+  opts: {
+    metricsStatus?: number;
+    accounts?: number;
+    /** Serve `/prs` in pages: page i+1 is reached with cursor `c{i+1}`. */
+    prsPages?: Row[][];
+    /** Hand back a next cursor on every page, so paging never ends. */
+    endlessPrs?: boolean;
+  } = {},
 ) {
   const requests: URL[] = [];
   const fetchImpl = (async (url: string) => {
@@ -84,9 +91,16 @@ async function setup(
     }
     if (u.pathname === "/prs") {
       const origin = u.searchParams.get("origin");
-      const rows = origin && origin !== "shipwright" ? [] : prs;
+      const accountId = u.searchParams.get("accountId");
+      const cursor = u.searchParams.get("cursor");
+      const pages = opts.prsPages ?? [prs];
+      const index = cursor ? Number(cursor.slice(1)) - 1 : 0;
+      let rows = origin && origin !== "shipwright" ? [] : (pages[index] ?? []);
+      if (accountId) rows = rows.filter((r) => r.accountId === accountId);
+      const nextCursor =
+        opts.endlessPrs || index + 1 < pages.length ? `c${index + 2}` : null;
       return new Response(
-        JSON.stringify({ prs: rows, total: rows.length, nextCursor: null }),
+        JSON.stringify({ prs: rows, total: rows.length, nextCursor }),
       );
     }
     return new Response("{}", { status: 404 });
@@ -211,5 +225,88 @@ describe("perfect_pr", () => {
     const r = await call({ period: "7d" });
     expect(r.isError).toBe(true);
     expect(r.text).toContain("quality metrics are switched off");
+  });
+
+  it("follows the /prs cursor to the last page without repeating PRs", async () => {
+    const { call, requests } = await setup([], {
+      prsPages: [
+        [pr(1, { verdictOutcome: "missed", verdictMissedParts: ["ci"] })],
+        [
+          pr(2, {
+            repo: "org/y",
+            verdictOutcome: "missed",
+            verdictMissedParts: ["review"],
+          }),
+        ],
+      ],
+    });
+    const { env } = await call({ period: "7d" });
+    const prsReqs = requests.filter((u) => u.pathname === "/prs");
+    expect(prsReqs).toHaveLength(2);
+    expect(prsReqs[0].searchParams.has("cursor")).toBe(false);
+    expect(prsReqs[1].searchParams.get("cursor")).toBe("c2");
+    expect(env.data.missedPrs.map((p: Row) => p.prNumber)).toEqual([1, 2]);
+    expect(env.data.missedTotal).toBe(2);
+    expect(env.data.byRepo.map((r: Row) => r.repo)).toEqual(["org/x", "org/y"]);
+    expect(env.notes.join(" ")).not.toContain("Too many PRs");
+  });
+
+  it("stops paging at the cap and says the PR list is partial", async () => {
+    const { call, requests } = await setup(PRS, { endlessPrs: true });
+    const { env } = await call({ period: "7d" });
+    expect(requests.filter((u) => u.pathname === "/prs")).toHaveLength(10);
+    expect(env.notes.join(" ")).toContain("Too many PRs");
+  });
+
+  it("reads only the chosen account's PRs", async () => {
+    const { call, requests } = await setup(
+      [
+        pr(1, {
+          accountId: "a1",
+          verdictOutcome: "missed",
+          verdictMissedParts: ["ci"],
+        }),
+        pr(2, {
+          accountId: "a2",
+          verdictOutcome: "missed",
+          verdictMissedParts: ["ci"],
+        }),
+      ],
+      { accounts: 2 },
+    );
+    const { env } = await call({ period: "7d", account: "acme" });
+    const prsReq = requests.find((u) => u.pathname === "/prs");
+    expect(prsReq?.searchParams.get("accountId")).toBe("a1");
+    expect(env.data.missedPrs.map((p: Row) => p.prNumber)).toEqual([1]);
+    expect(env.data.missedTotal).toBe(1);
+  });
+
+  it("places a closed, unmerged PR by its verdict time", async () => {
+    const { call } = await setup([
+      pr(7, {
+        mergedAt: null,
+        verdictOutcome: "missed",
+        verdictMissedParts: ["review"],
+        verdictEvaluatedAt: "2025-12-30T13:00:00.000Z",
+      }),
+      // closed and judged before the period: not part of it
+      pr(8, {
+        mergedAt: null,
+        verdictOutcome: "missed",
+        verdictMissedParts: ["ci"],
+        verdictEvaluatedAt: "2025-12-01T00:00:00.000Z",
+      }),
+    ]);
+    const { env } = await call({ period: "7d" });
+    expect(env.data.missedPrs).toEqual([
+      {
+        repo: "org/x",
+        prNumber: 7,
+        title: "PR 7",
+        missedParts: ["review"],
+        mergedAt: null,
+      },
+    ]);
+    expect(env.data.missedTotal).toBe(1);
   });
 });
