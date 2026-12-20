@@ -1594,6 +1594,23 @@ describe("TaskService.listReady() filters (unit)", () => {
     return prisma as unknown as PrismaClient;
   }
 
+  // ─── derived state ────────────────────────────────────────────────────────
+
+  it("listReady() attaches the derived state (ready) to every row", async () => {
+    const prisma = makeReadyPrismaDouble([
+      makeReadyTask({ id: "dep", status: "done" }),
+      makeReadyTask({ id: "t1" }),
+      makeReadyTask({ id: "t2", dependencies: ["dep"] }),
+      makeReadyTask({ id: "t3", dependencies: ["missing-dep"] }),
+    ]);
+    const service = new TaskService(prisma);
+
+    const result = await service.listReady();
+
+    expect(result.map((t) => t.id)).toEqual(["t1", "t2"]);
+    for (const t of result) expect(t.state).toBe("ready");
+  });
+
   // ─── session ──────────────────────────────────────────────────────────────
 
   it("listReady({ session }) returns only tasks matching the session", async () => {

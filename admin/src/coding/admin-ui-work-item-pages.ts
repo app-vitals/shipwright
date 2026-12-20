@@ -159,6 +159,8 @@ export interface TaskItem {
   createdAt?: string | null;
   updatedAt?: string | null;
   blockedBy?: BlockedByEntry[] | null;
+  /** Derived by the task-store (classifyTaskState); rendered, not computed. */
+  state?: TaskState | null;
   skipCount?: number | null;
   lastSkippedAt?: string | null;
   /** Tenant account (SSP-6.1); always present on task-store responses. */
@@ -853,8 +855,7 @@ export function renderTasksPage(
  * (Queued/In Progress/Blocked-HITL, per TASK_BOARD_COLUMNS; Claimed and Done
  * are dropped from the default board per TBC-2.1 — both stay reachable via
  * ?view=table's status/state filters)
- * bucketed via bucketTaskColumn using each task's status/hitl/blockedBy
- * plus its joined PR's blocked flag (AXR-1.2's prsByTaskId). The default
+ * laid out from the task-store's per-column `?column=` pages (boardColumns). The default
  * filter row shows only the Org and Repo multiselects (renderRepoOrgFilterFields,
  * restyled with AXR-1.1's scope-select class) — the remaining status/HITL/
  * session/source/agent filters are collapsed under a <details
@@ -929,7 +930,6 @@ function renderTasksBoard(args: {
   ownerEmails: Record<string, string>;
 }): string {
   const {
-    tasks,
     filters,
     userName,
     agentNames,
@@ -949,9 +949,9 @@ function renderTasksBoard(args: {
   const selectedAccountId = args.selectedAccountId ?? null;
 
   // The board's Status dropdown deliberately omits the closed statuses
-  // (SESSION_CLOSED_STATUSES: merged/done/deployed/released/cancelled).
+  // (BOARD_HIDDEN_STATUSES: merged/done/deployed/released/cancelled).
   // Selecting one here would set `?status=…`, which bypasses admin-ui.ts's
-  // `state=open` board default and returns tasks that bucketTaskColumn maps
+  // `state=open` board default and returns tasks the task-store's column bucketing maps
   // to the "done" column — a column TASK_BOARD_COLUMNS no longer renders
   // (TBC-2.1), so the board would silently show "No tasks" everywhere.
   // Those statuses stay filterable on ?view=table, whose own statusOptions
@@ -969,7 +969,7 @@ function renderTasksBoard(args: {
     "blocked",
     "cancelled",
   ]
-    .filter((s) => !SESSION_CLOSED_STATUSES.has(s))
+    .filter((s) => !BOARD_HIDDEN_STATUSES.has(s))
     .map(
       (s) =>
         `<option value="${escapeHtml(s)}" ${filters.status === s ? "selected" : ""}>${s === "" ? "Any status" : escapeHtml(s)}</option>`,
@@ -1141,11 +1141,10 @@ function renderTasksBoard(args: {
     ({ key }) => key !== "ideas" || filters.ideas === true,
   )
     .map(({ key, label }) => {
+      // No page for a column means the task-store read failed (degraded) —
+      // the column renders empty; this file never buckets tasks itself.
       const page: BoardColumnPage = boardColumns?.[key] ?? {
-        tasks: tasks.filter(
-          (t) =>
-            bucketTaskColumn(t, prsByTaskId[t.id]?.blocked ?? null) === key,
-        ),
+        tasks: [],
         total: 0,
         loadMoreHref: null,
       };
@@ -1609,10 +1608,11 @@ export function renderTaskDetailPage(
 
 // ─── Session detail page ─────────────────────────────────────────────────────
 
-// Inline mirror of task-store/src/statuses.ts's CLOSED_STATUSES — avoids
-// cross-package coupling to @shipwright/task-store (same convention as the
-// other inline type mirrors in this file). Keep in sync with that file.
-const SESSION_CLOSED_STATUSES = new Set([
+// Closed statuses, used only to keep them out of the board's Status filter
+// dropdown (a closed status maps to the "done" column, which the board no
+// longer renders). Display filtering, not state derivation: a task's state
+// and column come from the task-store.
+const BOARD_HIDDEN_STATUSES = new Set([
   "merged",
   "done",
   "deployed",
@@ -1620,35 +1620,9 @@ const SESSION_CLOSED_STATUSES = new Set([
   "cancelled",
 ]);
 
-/** Mirrors the ready/in_progress/blocked/closed taxonomy used by the Tasks
- * page's state tabs — see task-store's TaskService.listReady/listBlocked:
- * closed = terminal status; blocked = a non-empty `blockedBy` (unresolved
- * dependency or hitl wait) on any non-closed task, or explicit status
- * "blocked"; in_progress = {in_progress, pr_open, approved} with no
- * outstanding blockers; ready = "pending" with none. `blockedBy` is computed
- * server-side by the task-store's computeBlockedBy for every status (not
- * just "pending") and passed through as-is on each TaskItem — this only
- * classifies, it doesn't resolve dependencies itself. The blockedBy check
- * must run before the in_progress/pr_open/approved check so a task that's
- * technically in progress but still waiting on a dependency or a human
- * (hitl) buckets as blocked, not in_progress. Shared by the session task
- * table and the dependency graph card below so both use the same grouping.
- */
-type TaskState = "ready" | "in_progress" | "blocked" | "closed";
-
-export function classifyTaskState(t: TaskItem): TaskState {
-  if (SESSION_CLOSED_STATUSES.has(t.status)) return "closed";
-  if ((t.blockedBy?.length ?? 0) > 0) return "blocked";
-  if (
-    t.status === "in_progress" ||
-    t.status === "pr_open" ||
-    t.status === "approved"
-  ) {
-    return "in_progress";
-  }
-  if (t.status === "blocked") return "blocked";
-  return "ready";
-}
+/** A task's derived state as served by the task-store (`state` on task reads,
+ * task-store/src/task-state.ts) — rendered here, never computed. */
+export type TaskState = "ready" | "in_progress" | "blocked" | "closed";
 
 const TASK_STATE_GROUPS: { key: TaskState; label: string }[] = [
   { key: "ready", label: "Ready" },
@@ -1659,88 +1633,43 @@ const TASK_STATE_GROUPS: { key: TaskState; label: string }[] = [
 
 // ─── Needs-you panel + header state badge (SESH-5.1) ─────────────────────────
 //
-// Mirrors task-store/src/session-rollup.ts's classifyWaiting precedence
-// (blocked > pr_blocked > hitl), reimplemented here against the TaskItem/
-// PrListItem shapes already available on the admin side — this file avoids
-// importing task-store internals (same convention as the BlockedByEntry
-// mirror above). A task only counts as waiting when it's open (not in
-// SESSION_CLOSED_STATUSES).
+// The session's state, waitingSince and waiting tasks all come from the
+// task-store's session rollup (task-store/src/session-rollup.ts, served on
+// GET /sessions/:slug); this file only renders them. A waiting entry is
+// joined to its TaskItem for display fields (updatedAt, prUrl, blockedReason).
 
 type WaitingKind = "hitl" | "blocked" | "pr_blocked";
 
-interface SessionWaitingTask {
+export interface SessionWaitingTask {
   task: TaskItem;
   kind: WaitingKind;
 }
 
-function classifyWaitingTask(
-  task: TaskItem,
-  prsByTaskId: Record<string, PrListItem>,
-): WaitingKind | null {
-  if (task.status === "blocked") return "blocked";
-  if (task.pr != null && prsByTaskId[task.id]?.blocked === true) {
-    return "pr_blocked";
-  }
-  if (task.hitl === true) {
-    const hasUnmetDependency = (task.blockedBy ?? []).some(
-      (entry) => entry.type === "dependency",
-    );
-    if (!hasUnmetDependency) return "hitl";
-  }
-  return null;
-}
-
-/** Computes the session's waiting tasks — open tasks (not in
- * SESSION_CLOSED_STATUSES) that classify into a WaitingKind. `prsByTaskId`
- * defaults to `{}` so callers with no PR join simply never surface
- * "pr_blocked" rows. */
-function computeSessionWaitingTasks(
-  tasks: TaskItem[],
-  prsByTaskId: Record<string, PrListItem> = {},
-): SessionWaitingTask[] {
-  const waiting: SessionWaitingTask[] = [];
-  for (const t of tasks) {
-    if (SESSION_CLOSED_STATUSES.has(t.status)) continue;
-    const kind = classifyWaitingTask(t, prsByTaskId);
-    if (kind) waiting.push({ task: t, kind });
-  }
-  return waiting;
-}
-
 type SessionRollupState = "waiting" | "active" | "closed" | "empty";
 
-/** Session-level state: "empty" with zero tasks; "closed" when every task is
- * closed; "waiting" when at least one open task is waiting; else "active". */
-function computeSessionState(
-  tasks: TaskItem[],
-  waitingTasks: SessionWaitingTask[],
-): SessionRollupState {
-  if (tasks.length === 0) return "empty";
-  const openCount = tasks.filter(
-    (t) => !SESSION_CLOSED_STATUSES.has(t.status),
-  ).length;
-  if (openCount === 0) return "closed";
-  if (waitingTasks.length > 0) return "waiting";
-  return "active";
+/** The rollup slice of a task-store session read that this page renders. */
+export interface SessionRollupView {
+  state?: SessionRollupState;
+  waitingSince?: string | null;
+  waitingTasks?: Array<{ id: string; kind: WaitingKind; title?: string }>;
 }
 
-/** Earliest `updatedAt` among the session's waiting tasks (mirrors
- * session-rollup.ts's `waitingSince`) — null when no waiting task carries an
- * `updatedAt`. */
-function computeWaitingSince(
-  waitingTasks: SessionWaitingTask[],
-): string | null {
-  let earliest: string | null = null;
-  for (const { task } of waitingTasks) {
-    if (!task.updatedAt) continue;
-    if (
-      earliest === null ||
-      new Date(task.updatedAt).getTime() < new Date(earliest).getTime()
-    ) {
-      earliest = task.updatedAt;
-    }
-  }
-  return earliest;
+/** Joins the rollup's waiting entries to the session's fetched tasks. An
+ * entry whose task wasn't fetched (scoped out) still renders, from the
+ * rollup's id and title. */
+function joinWaitingTasks(
+  rollupWaiting: NonNullable<SessionRollupView["waitingTasks"]>,
+  tasks: TaskItem[],
+): SessionWaitingTask[] {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  return rollupWaiting.map((w) => ({
+    kind: w.kind,
+    task: byId.get(w.id) ?? {
+      id: w.id,
+      title: w.title ?? w.id,
+      status: "pending",
+    },
+  }));
 }
 
 const WAITING_KIND_LABEL: Record<WaitingKind, string> = {
@@ -1838,38 +1767,13 @@ const SESSION_STATE_BADGE_CLASS: Record<SessionRollupState, string> = {
   empty: "badge-gray",
 };
 
-// ─── Board column bucketing (AXR-1.2) ────────────────────────────────────────
+// ─── Board columns (AXR-1.2) ─────────────────────────────────────────────────
 //
-// Single source of truth for the task board's 5 possible bucket values —
-// AXR-1.3 builds the board UI on top of this pure function; do not duplicate
-// this logic there. Per TBC-2.1, the default board render (TASK_BOARD_COLUMNS)
-// only shows 3 of these 5 buckets (queued/in_progress/blocked_hitl); claimed
-// and done are still valid bucketTaskColumn outputs (used by other callers)
-// but are no longer rendered as default-board columns.
-// Every task resolves to exactly one column. Precedence is checked top to
-// bottom below, first match wins:
-//
-//   1. done         — status is one of merged/deployed/released/done/
-//                      cancelled (reuses SESSION_CLOSED_STATUSES). Wins over
-//                      every other signal, including hitl:true or a blocked
-//                      joined PR, so a completed task never shows as needing
-//                      a human.
-//   2. blocked_hitl — task.status === "blocked", OR task.blockedBy is
-//                      non-empty (unresolved dependency or hitl wait — same
-//                      signal classifyTaskState above treats as "blocked"),
-//                      OR task.hitl === true, OR the joined PR is blocked
-//                      (prBlocked === true). This is the "needs a human"
-//                      bucket — task-level and PR-level blocks both collapse
-//                      into this single bucket, even when several of these
-//                      fire at once for the same task.
-//   3. in_progress  — status is one of in_progress/pr_open/approved, and
-//                      none of the blocked_hitl conditions above matched.
-//   4. claimed      — status "pending" with a claimedBy set (about to start,
-//                      or claimed but not yet started).
-//   5. queued       — status "pending" with no claimedBy (default
-//                      fallback — also covers any future/unrecognized status
-//                      value, so every task still lands in exactly one
-//                      column rather than "none of the above").
+// The board's column membership is computed by the task-store
+// (`GET /tasks?column=`, task-store/src/task-state.ts's bucketTaskColumn is
+// its in-memory definition); this file only lays the columns out. Per
+// TBC-2.1 the default board shows 3 of the 7 buckets
+// (queued/in_progress/blocked_hitl).
 type TaskBoardColumn =
   | "planning"
   | "ideas"
@@ -2160,42 +2064,6 @@ function renderQuickAddForm(
     </div>`;
 }
 
-/**
- * Buckets a task into one of the 5 board columns above. `prBlocked` is the
- * `blocked` flag from the task's joined PR (undefined/null when the task has
- * no linked PR, or the join wasn't performed) — see the module comment above
- * for full precedence rules.
- */
-export function bucketTaskColumn(
-  task: Pick<TaskItem, "status" | "hitl" | "claimedBy" | "blockedBy"> & {
-    kind?: string | null;
-  },
-  prBlocked?: boolean | null,
-): TaskBoardColumn {
-  if (SESSION_CLOSED_STATUSES.has(task.status)) return "done";
-  if (task.kind === "initiative") return "planning";
-  if (task.kind === "idea") return "ideas";
-  if (
-    task.status === "blocked" ||
-    (task.blockedBy?.length ?? 0) > 0 ||
-    task.hitl === true ||
-    prBlocked === true
-  ) {
-    return "blocked_hitl";
-  }
-  if (
-    task.status === "in_progress" ||
-    task.status === "pr_open" ||
-    task.status === "approved"
-  ) {
-    return "in_progress";
-  }
-  if (task.status === "pending") {
-    return task.claimedBy ? "claimed" : "queued";
-  }
-  return "queued";
-}
-
 export interface DependencyNode {
   id: string;
   title: string;
@@ -2466,7 +2334,7 @@ export function renderSessionDetailPage(
    */
   actionsQuery = "",
   /** Owner/home repo/repos/documents from the session record (PLU-5.1). */
-  sessionInfo?: SessionOwnership & { repos?: string[] },
+  sessionInfo?: SessionOwnership & SessionRollupView & { repos?: string[] },
   /** ACM-8.4: show "Assign to me" (any viewer who doesn't already own it). */
   canAssignToMe = false,
 ): string {
@@ -2485,11 +2353,16 @@ export function renderSessionDetailPage(
     </form>`
     : "";
 
-  const waitingTasks = computeSessionWaitingTasks(tasks, prsByTaskId);
-  const sessionState = computeSessionState(tasks, waitingTasks);
-  const waitingSince = computeWaitingSince(waitingTasks);
+  // State, waitingSince and waiting tasks are the task-store's session rollup,
+  // rendered as served. Without it (degraded, or the session read failed) the
+  // badge and Needs-you panel are omitted rather than guessed.
+  const sessionState = sessionInfo?.state;
+  const waitingSince = sessionInfo?.waitingSince ?? null;
+  const waitingTasks = joinWaitingTasks(sessionInfo?.waitingTasks ?? [], tasks);
 
-  const stateBadgeHtml = `<span class="badge ${SESSION_STATE_BADGE_CLASS[sessionState]}">${escapeHtml(SESSION_STATE_LABEL[sessionState])}</span>${renderHelpTip("session-state", "Session state")}`;
+  const stateBadgeHtml = sessionState
+    ? `<span class="badge ${SESSION_STATE_BADGE_CLASS[sessionState]}">${escapeHtml(SESSION_STATE_LABEL[sessionState])}</span>${renderHelpTip("session-state", "Session state")}`
+    : "";
   const waitingSinceHtml =
     sessionState === "waiting" && waitingSince
       ? `<span style="font-size:12px;color:var(--vos-text-muted, #6b7280)">Waiting since ${escapeHtml(waitingSince)}</span>`
@@ -2508,7 +2381,9 @@ export function renderSessionDetailPage(
 
   const tasksByState = new Map<TaskState, TaskItem[]>();
   for (const t of tasks) {
-    const state = classifyTaskState(t);
+    // The task-store's `state`; a task without one (task-store older than
+    // this field) is shown as ready rather than reclassified here.
+    const state: TaskState = t.state ?? "ready";
     const bucket = tasksByState.get(state);
     if (bucket) bucket.push(t);
     else tasksByState.set(state, [t]);

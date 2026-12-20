@@ -88,6 +88,7 @@ import {
   renderTaskDetailPage,
   renderTasksPage,
   resolveAgentNameFilterAndPaginate,
+  type SessionRollupView,
   TASK_ACTION_MESSAGES,
   TASK_BOARD_COLUMNS,
   TASK_KIND_FILTERS,
@@ -251,7 +252,10 @@ export interface CodingTaskStoreFetchers extends SystemCronsFetchers {
     slug: string,
     accountId?: string,
   ) => Promise<
-    (SessionForVisibility & SessionOwnership & { repos: string[] }) | null
+    | (SessionForVisibility &
+        SessionOwnership &
+        SessionRollupView & { repos: string[] })
+    | null
   >;
   /**
    * Apply an owner patch to a session via the task-store's
@@ -391,6 +395,34 @@ const SESSION_BACK_HREF_PATTERN = /^\/admin\/tasks(\/[^/?\s]+)?(\?[^\s]*)?$/;
 
 function resolveSessionDetailBackHref(fromParam: string | undefined): string {
   return resolveBackHref(fromParam, SESSION_BACK_HREF_PATTERN, "/admin/tasks");
+}
+
+/**
+ * ACM-7.8: narrows a session read to a member's scope. The task-store
+ * rollup (state, waitingSince, waitingTasks) covers the whole session, so
+ * waiting entries whose task the member could not fetch are dropped. When
+ * that empties a "waiting" rollup the state is omitted (the in-scope state
+ * can't be recomputed from the rollup), and waitingSince is omitted whenever
+ * an entry was dropped since it may date an out-of-scope task.
+ */
+function scopeSessionInfoToMember<
+  T extends SessionRollupView & { repos?: string[] },
+>(sessionInfo: T, memberRepos: string[], visibleTasks: TaskItem[]): T {
+  const visibleIds = new Set(visibleTasks.map((t) => t.id));
+  const allWaiting = sessionInfo.waitingTasks ?? [];
+  const waitingTasks = allWaiting.filter((w) => visibleIds.has(w.id));
+  const dropped = waitingTasks.length !== allWaiting.length;
+  const emptiedWaiting =
+    sessionInfo.state === "waiting" && waitingTasks.length === 0;
+  return {
+    ...sessionInfo,
+    ...(sessionInfo.repos
+      ? { repos: sessionInfo.repos.filter((r) => memberRepos.includes(r)) }
+      : {}),
+    waitingTasks,
+    state: emptiedWaiting ? undefined : sessionInfo.state,
+    waitingSince: dropped || emptiedWaiting ? null : sessionInfo.waitingSince,
+  };
 }
 
 /**
@@ -1620,16 +1652,19 @@ export function createCodingAdminUIApp(
 
     // PLU-5.1: owner, repos and documents come from the session record in the
     // task store (never GitHub). Best-effort — a failure just omits them.
-    let sessionInfo: (SessionOwnership & { repos?: string[] }) | undefined;
+    let sessionInfo:
+      | (SessionOwnership & SessionRollupView & { repos?: string[] })
+      | undefined;
     if (!degraded && fetchTaskStoreSession) {
       try {
         sessionInfo =
           (await fetchTaskStoreSession(sessionId, accountId)) ?? undefined;
-        if (sessionInfo?.repos && view.kind === "member") {
-          sessionInfo = {
-            ...sessionInfo,
-            repos: sessionInfo.repos.filter((r) => view.repos.includes(r)),
-          };
+        if (sessionInfo && view.kind === "member") {
+          sessionInfo = scopeSessionInfoToMember(
+            sessionInfo,
+            view.repos,
+            tasks,
+          );
         }
       } catch {
         sessionInfo = undefined;

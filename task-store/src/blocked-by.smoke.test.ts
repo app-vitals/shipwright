@@ -19,6 +19,7 @@ import type {
   TaskServiceLike,
   TaskWithBlockedBy,
 } from "./task-service.ts";
+import { classifyTaskState } from "./task-state.ts";
 import { scopeAll, scopeOne } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
@@ -102,7 +103,12 @@ function makeTask(overrides: Partial<Task> = {}): Task {
 
 /** Attach blockedBy to a Task using the real computeBlockedBy helper. */
 function withBlockedBy(task: Task, allTasks: Task[]): TaskWithBlockedBy {
-  return { ...task, blockedBy: computeBlockedBy(task, allTasks) };
+  const blockedBy = computeBlockedBy(task, allTasks);
+  return {
+    ...task,
+    blockedBy,
+    state: classifyTaskState({ ...task, blockedBy }),
+  };
 }
 
 /** Task service fake that returns configured tasks for get/list. */
@@ -264,5 +270,42 @@ describe("blockedBy field on API responses (smoke)", () => {
     const body = (await res.json()) as { tasks: TaskWithBlockedBy[] };
     expect(Array.isArray(body.tasks[0].blockedBy)).toBe(true);
     expect(body.tasks[0].blockedBy).toContainEqual({ type: "hitl" });
+  });
+
+  // ─── Derived `state` (service-layer-consolidation 14.2) ────────────────────
+
+  it("GET /tasks/:id includes the derived state next to blockedBy", async () => {
+    const task = makeTask({ id: "t1", status: "in_progress", hitl: true });
+    const app = makeApp(fakeTaskService({ getResult: task }));
+    const res = await app.request("/tasks/t1", { headers: auth() });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as TaskWithBlockedBy;
+    expect(body.state).toBe("blocked");
+  });
+
+  it("GET /tasks includes the derived state on each task", async () => {
+    const tasks = [
+      makeTask({ id: "r", status: "pending" }),
+      makeTask({ id: "p", status: "in_progress" }),
+      makeTask({ id: "c", status: "done" }),
+    ];
+    const app = makeApp(
+      fakeTaskService({ listResult: tasks, allTasks: tasks }),
+    );
+    const res = await app.request("/tasks", { headers: auth() });
+    const body = (await res.json()) as { tasks: TaskWithBlockedBy[] };
+    expect(Object.fromEntries(body.tasks.map((t) => [t.id, t.state]))).toEqual({
+      r: "ready",
+      p: "in_progress",
+      c: "closed",
+    });
+  });
+
+  it("GET /tasks?fields=state is an accepted projection", async () => {
+    const app = makeApp(
+      fakeTaskService({ listResult: [makeTask({ id: "t1" })] }),
+    );
+    const res = await app.request("/tasks?fields=state", { headers: auth() });
+    expect(res.status).toBe(200);
   });
 });
