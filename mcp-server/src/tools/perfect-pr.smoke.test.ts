@@ -97,6 +97,9 @@ async function setup(
       const index = cursor ? Number(cursor.slice(1)) - 1 : 0;
       let rows = origin && origin !== "shipwright" ? [] : (pages[index] ?? []);
       if (accountId) rows = rows.filter((r) => r.accountId === accountId);
+      const repos = u.searchParams.getAll("repo");
+      if (repos.length)
+        rows = rows.filter((r) => repos.includes(r.repo as string));
       const nextCursor =
         opts.endlessPrs || index + 1 < pages.length ? `c${index + 2}` : null;
       return new Response(
@@ -307,6 +310,42 @@ describe("perfect_pr", () => {
         mergedAt: null,
       },
     ]);
+    expect(env.data.missedTotal).toBe(1);
+  });
+  it("leaves out PRs placed on or after the period end", async () => {
+    const { call } = await setup([
+      pr(1, {
+        verdictOutcome: "missed",
+        verdictMissedParts: ["ci"],
+        mergedAt: "2025-12-27T20:00:00Z",
+      }),
+      // after midnight 2025-12-28 in the reporting time zone: past the end
+      pr(2, {
+        verdictOutcome: "missed",
+        verdictMissedParts: ["ci"],
+        mergedAt: "2025-12-28T09:00:00Z",
+      }),
+    ]);
+    const { env } = await call({ from: "2025-12-20", to: "2025-12-27" });
+    expect(env.data.missedPrs.map((p: Row) => p.prNumber)).toEqual([1]);
+    expect(env.data.missedTotal).toBe(1);
+  });
+
+  it("reads only the chosen repo's PRs and figures", async () => {
+    const { call, requests } = await setup(PRS);
+    const { env } = await call({ period: "7d", repo: ["org/y"] });
+    const prsReq = requests.find((u) => u.pathname === "/prs");
+    expect(prsReq?.searchParams.getAll("repo")).toEqual(["org/y"]);
+    const main = requests.find(
+      (u) =>
+        u.pathname === "/metrics/quality/perfect-pr" &&
+        u.searchParams.get("groupBy") === "week" &&
+        !u.searchParams.has("accountId"),
+    );
+    expect(main?.searchParams.getAll("repo")).toEqual(["org/y"]);
+    expect(env.data.headline.rate).toBe(1);
+    expect(env.data.byRepo.map((r: Row) => r.repo)).toEqual(["org/y"]);
+    expect(env.data.missedPrs.map((p: Row) => p.prNumber)).toEqual([3]);
     expect(env.data.missedTotal).toBe(1);
   });
 });
