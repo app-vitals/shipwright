@@ -9,7 +9,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const RESEARCH_DOCS_MD_PATH = join(import.meta.dir, "research-docs.md");
+const RESEARCH_DOCS_MD_PATH = join(import.meta.dir, "SKILL.md");
 
 function readResearchDocs(): string {
   return readFileSync(RESEARCH_DOCS_MD_PATH, "utf-8");

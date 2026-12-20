@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const PRD_MD_PATH = join(import.meta.dir, "prd.md");
+const PRD_MD_PATH = join(import.meta.dir, "SKILL.md");
 
 let content: string;
 
@@ -535,7 +535,7 @@ describe("prd.md — first-token session slug and flag parsing (explicit-docs-wo
       "⚠ Session slug '{session}' must match ^[a-z][a-z0-9-]{0,63}$ (lowercase, starts with a letter, at most 64 characters). Choose a different name and re-run.";
     expect(content).toContain(rule);
     expect(content).toContain(msg);
-    const plan = readFileSync(join(import.meta.dir, "plan-session.md"), "utf-8");
+    const plan = readFileSync(join(import.meta.dir, "..", "plan-session", "SKILL.md"), "utf-8");
     expect(plan).toContain(rule);
     expect(plan).toContain(msg);
   });

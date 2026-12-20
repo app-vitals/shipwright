@@ -31,8 +31,8 @@ describe("plan-session.md — framed as an implementation-agnostic interface con
     );
   });
 
-  it("references commands/plan-session.md as the reference implementation", () => {
-    expect(content).toContain("commands/plan-session.md");
+  it("references skills/plan-session/SKILL.md as the reference implementation", () => {
+    expect(content).toContain("skills/plan-session/SKILL.md");
   });
 
   it("names the plan-session AgentPhaseMethodology phase value", () => {

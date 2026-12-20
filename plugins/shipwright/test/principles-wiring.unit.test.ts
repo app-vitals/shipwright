@@ -13,14 +13,14 @@ import { describe, expect, it } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-// plugins/shipwright/commands/ → plugins/shipwright/
+// plugins/shipwright/test/ → plugins/shipwright/
 const pluginRoot = resolve(import.meta.dir, "..");
 
 function pluginPath(...parts: string[]): string {
   return join(pluginRoot, ...parts);
 }
 
-const planSessionPath = pluginPath("commands", "plan-session.md");
+const planSessionPath = pluginPath("skills", "plan-session", "SKILL.md");
 const devTaskPath = pluginPath("skills", "dev-task", "SKILL.md");
 
 function readPlanSession(): string {
@@ -32,7 +32,7 @@ function readDevTask(): string {
 }
 
 describe("principles.md wiring — files exist", () => {
-  it("commands/plan-session.md exists", () => {
+  it("skills/plan-session/SKILL.md exists", () => {
     expect(existsSync(planSessionPath)).toBe(true);
   });
 

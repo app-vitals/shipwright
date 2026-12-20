@@ -838,7 +838,7 @@ describe("commands carry no onboarding preflight section", () => {
   for (const cmd of ["dev-task", "plan-session", "review"]) {
     it(`${cmd}.md has no preflight section`, () => {
       const md = readFileSync(
-        cmd === "plan-session" ? join(import.meta.dir, "..", "..", "commands", "plan-session.md") : join(import.meta.dir, "..", "..", "skills", cmd, "SKILL.md"),
+        join(import.meta.dir, "..", "..", "skills", cmd, "SKILL.md"),
         "utf-8",
       );
       expect(md).not.toContain("## Preflight");
@@ -943,7 +943,7 @@ describe("dev-task — commitsAtOpen is no longer written by the agent", () => {
   it("push-and-ci.md, dev-task.md and hitl.md do not mention commitsAtOpen or the census write", () => {
     const ref = readFileSync(join(REFERENCES_DIR, "push-and-ci.md"), "utf-8");
     const cmd = readFileSync(DEV_TASK_MD_PATH, "utf-8");
-    const hitl = readFileSync(join(import.meta.dir, "..", "..", "commands", "hitl.md"), "utf-8");
+    const hitl = readFileSync(join(import.meta.dir, "..", "..", "skills", "hitl", "SKILL.md"), "utf-8");
     for (const doc of [ref, cmd, hitl]) {
       expect(doc).not.toContain("commitsAtOpen");
       expect(doc).not.toContain("POST /prs/census");

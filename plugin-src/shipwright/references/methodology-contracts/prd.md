@@ -9,7 +9,7 @@ A drop-in replacement for the built-in PRD handler must accept exactly the input
 produce exactly this output shape — the caller has no other integration point and does no
 phase-specific adaptation.
 
-`plugins/shipwright/commands/prd.md` is the **reference implementation** this contract was
+`plugins/shipwright/skills/prd/SKILL.md` is the **reference implementation** this contract was
 extracted from. Consult it for the full PRD workflow (discovery phases, research enrichment,
 complexity review, and the interactive drafting process); this doc only specifies the wire
 shape and the durable output artifact, not the interactive session mechanics or question

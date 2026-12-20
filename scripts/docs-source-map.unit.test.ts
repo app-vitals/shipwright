@@ -2,9 +2,8 @@
  * scripts/docs-source-map.unit.test.ts
  *
  * Structural validity checks for site/docs-source-map.json — the audit artifact
- * mapping every site/src/content/docs mdx page to the docs/ markdown,
- * plugins/shipwright/commands markdown, and plugins/shipwright/skills
- * SKILL.md source(s) it is substantively derived from (SDR-1).
+ * mapping every site/src/content/docs mdx page to the docs/ markdown and
+ * plugins/shipwright/skills SKILL.md source(s) it is substantively derived from (SDR-1).
  *
  * This lives at the repo root (not under site/) because site/** is excluded
  * from the root `bun test` scan (see bunfig.toml's pathIgnorePatterns) — the

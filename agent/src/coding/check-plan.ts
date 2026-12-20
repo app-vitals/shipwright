@@ -18,7 +18,7 @@
  * Unlike dev-task's bare `/shipwright:dev-task {id}` dispatch, the plan
  * phase's command contract is
  * `/shipwright:plan-session {repo} {session} --autonomous {task-id}` (see
- * plugins/shipwright/commands/plan-session.md), so each candidate carries the
+ * plugins/shipwright/skills/plan-session/SKILL.md), so each candidate carries the
  * task record's own `repo`/`session` through to the orchestrator. A task
  * missing either one cannot produce a well-formed dispatch, so it does not
  * qualify and is dropped here — candidate providers are authoritative on what

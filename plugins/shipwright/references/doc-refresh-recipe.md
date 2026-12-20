@@ -2,7 +2,7 @@
 
 Shared reference for keeping a single `docs/*.md` file in sync with the current codebase. Consumed by:
 
-- `commands/research-docs.md` — full repo audit (Steps 2 and 6)
+- `skills/research-docs/SKILL.md` — full repo audit (Steps 2 and 6)
 - `agents/docs-refresher.md` — targeted refresh of docs affected by a branch diff (called from `dev-task` Step 8.5)
 
 Both paths use the same staleness rules and the same section-rewrite procedure so the manual and auto flows can't drift apart.
@@ -117,7 +117,7 @@ If the only staleness signal was the test-system.md mtime check, treat this as a
 
 1. Read `docs/test-readiness/test-system.md` in full
 2. Read `docs/test-readiness/test-readiness-plan.md` if present
-3. Regenerate `docs/testing.md` via the Path A flow in `commands/research-docs.md` Step 5 (digest, ~150 lines)
+3. Regenerate `docs/testing.md` via the Path A flow in `skills/research-docs/SKILL.md` Step 5 (digest, ~150 lines)
 4. Keep the existing `## References` block
 
 ### Special case: `docs/testing.md` undocumented scripts
@@ -180,7 +180,7 @@ This avoids re-auditing the whole `docs/` tree on every dev-task — most docs a
 
 ## What this recipe does NOT cover
 
-- **Generating brand-new docs** — see `commands/research-docs.md` Steps 4–5 (Style Detection, Generate Missing Docs). The recipe is for keeping existing docs current.
+- **Generating brand-new docs** — see `skills/research-docs/SKILL.md` Steps 4–5 (Style Detection, Generate Missing Docs). The recipe is for keeping existing docs current.
 - **The full audit summary UI** — the `DOCS AUDIT` block with user confirmation is research-docs-specific (manual flow only).
 - **Updating CLAUDE.md references** — research-docs Step 7 owns that; the auto-refresher does not touch CLAUDE.md.
 - **`docs/test-readiness/` files** — read-only; never edited by either caller.

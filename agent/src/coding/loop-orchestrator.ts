@@ -604,17 +604,13 @@ type CommandVariant = "default" | "alternate";
 
 /**
  * Default existence check for a configured alternate command: it must be a
- * `/shipwright:<name>` slash command backed by a `<name>.md` file in the
- * plugin's commands directory or a `<name>/SKILL.md` skill.
+ * `/shipwright:<name>` slash command backed by a `<name>/SKILL.md` skill.
  */
 function pluginCommandExists(command: string): boolean {
   const match = /^\/shipwright:([a-z0-9-]+)$/.exec(command);
   if (!match) return false;
   const pluginDir = join(import.meta.dir, "../../../plugins/shipwright");
-  return (
-    existsSync(join(pluginDir, "commands", `${match[1]}.md`)) ||
-    existsSync(join(pluginDir, "skills", match[1] as string, "SKILL.md"))
-  );
+  return existsSync(join(pluginDir, "skills", match[1] as string, "SKILL.md"));
 }
 
 /**
@@ -686,7 +682,7 @@ function readBooleanEnv(name: string): boolean {
 /**
  * Builds the plan phase's command arguments:
  * `{repo} {session} --autonomous {task-id}`, matching
- * plugins/shipwright/commands/plan-session.md's argument contract (repo
+ * plugins/shipwright/skills/plan-session/SKILL.md's argument contract (repo
  * first, session second, then the `--autonomous {task-id}` flag). Returns
  * null when the candidate lacks either field, which check-plan.ts already
  * filters out — kept here as a typed guard so an injected/foreign candidate

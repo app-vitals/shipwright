@@ -15,7 +15,6 @@ function walkMarkdown(dir: string): string[] {
 }
 
 const files = [
-  ...walkMarkdown(join(PLUGIN_DIR, "commands")),
   ...walkMarkdown(join(PLUGIN_DIR, "skills")),
 ].map((full) => ({ rel: relative(PLUGIN_DIR, full), content: readFileSync(full, "utf-8") }));
 
@@ -23,19 +22,19 @@ const files = [
 // the agent PR reconciler. prd and plan-session label via scripts/open-docs-pr.ts, so they never
 // carry the literal instruction.
 const SHIPWRIGHT_LABEL_ALLOWLIST = new Set([
-  "commands/prd.md",
-  "commands/plan-session.md",
-  "commands/hitl.md",
+  "skills/prd/SKILL.md",
+  "skills/plan-session/SKILL.md",
+  "skills/hitl/SKILL.md",
   "skills/entropy-scan/SKILL.md",
   "skills/duplication-scan/SKILL.md",
-  "commands/research-docs.md",
+  "skills/research-docs/SKILL.md",
   "skills/test-readiness/SKILL.md",
 ]);
 
 const CRON_SKILLS: Record<string, string> = {
   "skills/entropy-scan/SKILL.md": "cron:entropy-patrol",
   "skills/duplication-scan/SKILL.md": "cron:duplication-patrol",
-  "commands/research-docs.md": "cron:docs-freshness",
+  "skills/research-docs/SKILL.md": "cron:docs-freshness",
   "skills/test-readiness/SKILL.md": "cron:test-readiness",
 };
 

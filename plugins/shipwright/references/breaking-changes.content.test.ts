@@ -7,7 +7,7 @@ const REFERENCE_PATH = join(import.meta.dir, "breaking-changes.md");
 const read = (p: string) => readFileSync(join(PLUGIN_ROOT, p), "utf-8");
 
 const LINKING_FILES = [
-  "commands/plan-session.md",
+  "skills/plan-session/SKILL.md",
   "agents/code-reviewer.md",
   "references/review/review-file-template.md",
   "references/planning-doc-template.md",
@@ -97,7 +97,7 @@ describe("plugin docs name no repo-specific package scope", () => {
     expect(findRepoScopes("curl -d @/tmp/body.json; @types/node; mail a@b.com/x")).toEqual([]);
   });
 
-  const files = ["commands", "skills", "agents", "references"].flatMap((d) =>
+  const files = ["skills", "agents", "references"].flatMap((d) =>
     walk(join(PLUGIN_ROOT, d)),
   );
   it("scans a non-trivial set of files", () => {
