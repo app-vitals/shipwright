@@ -192,11 +192,9 @@ describe("blocked_overview", () => {
           : { tasks: [task("t1", "main_red", "2026-12-03T00:00:00Z")] };
       }
       if (url.pathname === "/prs") {
+        // The task store applies ?session= itself.
         return {
-          prs: [
-            pr(1, "main_red", "2026-12-01T00:00:00Z"),
-            pr(9, "main_red", "2026-12-02T00:00:00Z"),
-          ],
+          prs: [pr(1, "main_red", "2026-12-01T00:00:00Z")],
           nextCursor: null,
         };
       }
@@ -214,7 +212,7 @@ describe("blocked_overview", () => {
       "`owner` was applied to tasks only; PRs are not filtered by owner.";
     expect(r.env.notes).toContain(ownerNote);
     const prsCall = urls.find((u) => u.pathname === "/prs");
-    expect(prsCall?.searchParams.has("session")).toBe(false);
+    expect(prsCall?.searchParams.get("session")).toBe("s1");
     expect(prsCall?.searchParams.has("owner")).toBe(false);
 
     const noOwner = await call({ session: "s1" });

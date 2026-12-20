@@ -287,6 +287,7 @@ export const blockedOverview = defineTool({
       blocked: true,
       accountId: account?.id,
       repo: args.repo,
+      session: args.session,
       sort: "asc",
       limit: PR_PAGE,
     });
@@ -311,12 +312,9 @@ export const blockedOverview = defineTool({
           `Stopped reading the session's tasks after ${MAX_PAGES} pages, so some of its PRs may be missing.`,
         );
       }
-      const own = new TaskIndex();
       for (const t of s.tasks) {
-        own.add(t);
         index.add(t);
       }
-      prs = prs.filter((p) => own.linkOf(p) !== null);
     } else {
       // Look up the linked task of each PR not matched yet, for its session
       // (and, for task-blocked PRs, its reason code and block time).
