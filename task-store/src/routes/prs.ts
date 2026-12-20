@@ -14,7 +14,7 @@
  * Admin tokens (agentId null) have no restrictions.
  *
  * Routes:
- *   GET    /prs               list (?repo, ?org, ?prNumber, ?state, ?reviewState, ?staged, ?ready, ?ciChecked, ?blocked, ?fields, ?sort)
+ *   GET    /prs               list (?repo, ?org, ?prNumber, ?state, ?reviewState, ?staged, ?ready, ?ciChecked, ?blocked, ?verdict, ?session, ?fields, ?sort)
  *                              — ?repo and ?org accept repeated query params (e.g. ?repo=a&repo=b)
  *   POST   /prs/claim         atomic claim (201 new, 200 update, 409 conflict)
  *   POST   /prs/claim-next    atomic find-and-claim oldest eligible PR (200+{pr,phase} or 204)
@@ -191,7 +191,7 @@ const listRoute = createRoute({
   tags: ["PRs"],
   summary: "List pull requests",
   description:
-    "Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?fields=a,b` projects each record to exactly `id` plus the named fields (unknown field: 400; `limit` up to 1000 only with `fields`) — see the `fields` parameter; it composes with `?ready` and `?blocked` and leaves cursors unchanged. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is). `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all. Each unprojected record also carries the derived `mainGreen`, `held` and `strictPerfect`. Under `?fields=` only `strictPerfect` is available, and only when named (derived with the service clock; it is `true`, `false` or `null` for unknown); `mainGreen` and `held` are not returned; `coverageLinesDelta` is always `null` on a list - read `GET /prs/:id` for it.",
+    "Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?fields=a,b` projects each record to exactly `id` plus the named fields (unknown field: 400; `limit` up to 1000 only with `fields`) — see the `fields` parameter; it composes with `?ready` and `?blocked` and leaves cursors unchanged. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is); `?blocked=false` returns exactly the complement. `?verdict=perfect|missed` keeps PRs with that `verdictOutcome` (any other value is a 400); `?session=<slug>` keeps PRs whose linked task belongs to that session (the stored `taskId`, falling back to a session task pointing at the PR by repo and PR number). `total` counts the filtered set for all three. `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all. Each unprojected record also carries the derived `mainGreen`, `held` and `strictPerfect`. Under `?fields=` only `strictPerfect` is available, and only when named (derived with the service clock; it is `true`, `false` or `null` for unknown); `mainGreen` and `held` are not returned; `coverageLinesDelta` is always `null` on a list - read `GET /prs/:id` for it.",
   request: {
     query: PrListQuerySchema,
   },
@@ -865,7 +865,9 @@ export function createPrsRoutes(
     const staged =
       stagedRaw === "true" ? true : stagedRaw === "false" ? false : undefined;
     const ready = c.req.query("ready") === "true" ? true : undefined;
-    const blocked = c.req.query("blocked") === "true" ? true : undefined;
+    const blockedRaw = c.req.query("blocked");
+    const blocked =
+      blockedRaw === "true" ? true : blockedRaw === "false" ? false : undefined;
     const sort = c.req.query("sort") === "desc" ? "desc" : undefined;
     const ciCheckedRaw = c.req.query("ciChecked");
     const ciChecked =
@@ -897,6 +899,9 @@ export function createPrsRoutes(
       ready,
       ciChecked,
       blocked,
+      // Enum-validated by PrListQuerySchema (400 otherwise).
+      verdict: c.req.query("verdict") as "perfect" | "missed" | undefined,
+      session: c.req.query("session") || undefined,
       sort,
       origin,
       cursor,
