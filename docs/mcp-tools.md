@@ -16,6 +16,69 @@ List the accounts you may see, with id and name. Use the id or exact name as the
 - **Row fields:** `id`, `name`
 - **Example question:** Which accounts can I look at?
 
+## `adherence_explain`
+
+Compare skill adherence for one command (default dev-task) over a period with the equal-length period just before it: each period's rate and runs, the change, and (when both periods have enough runs) the steps skipped more often, the reasons given for skips, and splits by repo, agent, command variant and plugin version. Report facts, not verdicts: say what moved and by how much, and do not conclude a cause. If the result says `enoughData: false`, say there are not enough runs to say anything about the steps or splits, and give only the counts. Always state the share of skipped steps with no recorded reason (the `noReasonShare` on the worsened steps' reasons), since a missing reason limits what can be explained. Filter by repo (one), agent or command; `minRuns` sets the run floor per period (default 20).
+
+- **Inputs:** 
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+  - `repo` (array, optional): One or more repositories as org/repo.
+  - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
+  - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
+  - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
+  - `command` (string, optional, one of `dev-task`, `review`, `patch`): One command only: dev-task, review or patch.
+  - `agent` (string, optional): Only runs of this agent id.
+  - `minRuns` (integer, optional): Runs each period needs before steps and splits are returned (default 20).
+- **Row fields:** `compare`, `comparison`, `enoughData`, `current`, `baseline`, `change`, `steps`, `splits`
+- **Example question:** Why did dev-task adherence change versus last week?
+
+## `adherence_run`
+
+Every dev-task, review and patch run on one task or PR (`itemId`, required), oldest first, each with its required steps as ran, skipped or unmeasured and the stored reason for a skip. Without a period it reads the item's whole history. Optionally narrow to one command.
+
+- **Inputs:** 
+  - `itemId` (string, required): Task id or PR record id, e.g. `T-1.2`.
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+  - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
+  - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
+  - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
+  - `command` (string, optional, one of `dev-task`, `review`, `patch`): One command only: dev-task, review or patch.
+- **Row fields:** `runId`, `command`, `startedAt`, `pr`, `state`, `steps`
+- **Example question:** Did the runs on task T-1.2 follow every required step?
+
+## `adherence_skipped`
+
+The skipped required steps behind the adherence numbers: one row per skipped step (plus unmeasured steps that carry a stated reason) with command, run id, start time, repo, PR number, step, status, the stated reason (null when none was recorded) and where the reason came from. Paged with limit and offset; `total` and `nextOffset` say what remains. Filter by repo (one), command or agent.
+
+- **Inputs:** 
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+  - `repo` (array, optional): One or more repositories as org/repo.
+  - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
+  - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
+  - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
+  - `command` (string, optional, one of `dev-task`, `review`, `patch`): One command only: dev-task, review or patch.
+  - `agent` (string, optional): Only runs of this agent id.
+  - `limit` (integer, optional): Page size (default 100, at most 1000).
+  - `offset` (integer, optional): Rows to skip (default 0); use the previous `nextOffset`.
+- **Row fields:** `command`, `runId`, `startedAt`, `repo`, `prNumber`, `stepNumber`, `title`, `status`, `reason`, `reasonSource`
+- **Example question:** Which required steps were skipped this month, and why?
+
+## `adherence_trend`
+
+Skill adherence over time: per command (dev-task, review, patch) and day or week bucket, the judged runs, adherent runs, rate and, per required step, the followed, skipped and unmeasured counts. Use it to see when adherence moved. Optionally filter by repo (one), command or agent.
+
+- **Inputs:** 
+  - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
+  - `repo` (array, optional): One or more repositories as org/repo.
+  - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
+  - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
+  - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
+  - `command` (string, optional, one of `dev-task`, `review`, `patch`): One command only: dev-task, review or patch.
+  - `agent` (string, optional): Only runs of this agent id.
+  - `groupBy` (string, optional, one of `day`, `week`): Bucket width: `week` (default, Monday-anchored UTC) or `day`.
+- **Row fields:** `commands`, `bucket`, `from`, `to`
+- **Example question:** When did dev-task adherence drop over the last 30 days?
+
 ## `blocked_overview`
 
 What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, plus the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Follows the task store's pages itself up to a cap and says so in a note when capped. `owner` applies to tasks only. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.

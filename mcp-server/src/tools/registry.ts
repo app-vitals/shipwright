@@ -8,6 +8,12 @@
  */
 
 import { z } from "zod";
+import {
+  adherenceExplainTool,
+  adherenceRunTool,
+  adherenceSkippedTool,
+  adherenceTrendTool,
+} from "./adherence-tools.ts";
 import { blockedOverview } from "./blocked-overview.ts";
 import { accountsListTool, whoamiTool } from "./identity-tools.ts";
 import { metricGetTool } from "./metric-get.ts";
@@ -39,6 +45,10 @@ export const registry: readonly ToolModule[] = [
   blockedOverview as ToolModule,
   metricsCatalogTool,
   metricGetTool,
+  adherenceTrendTool,
+  adherenceExplainTool,
+  adherenceSkippedTool,
+  adherenceRunTool,
   perfectPrTool,
 ];
 

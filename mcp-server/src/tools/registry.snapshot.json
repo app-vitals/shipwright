@@ -1,5 +1,9 @@
 [
   "accounts_list",
+  "adherence_explain",
+  "adherence_run",
+  "adherence_skipped",
+  "adherence_trend",
   "blocked_overview",
   "metric_get",
   "metrics_catalog",
