@@ -1,0 +1,9 @@
+{
+  "mappings": [
+    {
+      "src": "plugin-src/shipwright/agents",
+      "out": "plugins/shipwright/agents",
+      "target": "claude"
+    }
+  ]
+}
