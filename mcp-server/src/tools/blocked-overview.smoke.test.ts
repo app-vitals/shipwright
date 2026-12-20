@@ -205,10 +205,15 @@ describe("blocked_overview", () => {
     expect(r.env.data.bySession).toEqual([
       expect.objectContaining({ key: "s1", tasks: 1, prs: 1 }),
     ]);
-    expect(r.env.notes.join(" ")).toContain("owner");
+    const ownerNote =
+      "`owner` was applied to tasks only; PRs are not filtered by owner.";
+    expect(r.env.notes).toContain(ownerNote);
     const prsCall = urls.find((u) => u.pathname === "/prs");
     expect(prsCall?.searchParams.has("session")).toBe(false);
     expect(prsCall?.searchParams.has("owner")).toBe(false);
+
+    const noOwner = await call({ session: "s1" });
+    expect(noOwner.env.notes).not.toContain(ownerNote);
   });
 
   it("dates a PR block from its open episode, not the stale PR blockedAt", async () => {
