@@ -3,15 +3,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const SKILL_MD_PATH = join(import.meta.dir, "SKILL.md");
-const COMMAND_MD_PATH = join(import.meta.dir, "../../commands/leak-scan.md");
 
 let content = "";
-let command = "";
 
 beforeAll(() => {
   if (existsSync(SKILL_MD_PATH)) content = readFileSync(SKILL_MD_PATH, "utf-8");
-  if (existsSync(COMMAND_MD_PATH))
-    command = readFileSync(COMMAND_MD_PATH, "utf-8");
 });
 
 describe("SKILL.md — file and frontmatter", () => {
@@ -53,7 +49,7 @@ describe("SKILL.md — task filing and dedup", () => {
   it("has no repo parameter", () => {
     expect(content).not.toContain("--repo");
     expect(content).not.toContain("app-vitals/shipwright");
-    expect(command).not.toContain("--repo");
+    expect(content).not.toContain("--repo");
   });
 
   it("points the Human steps at rotate-leaked-key", () => {
@@ -84,9 +80,10 @@ describe("SKILL.md — secrets never exposed", () => {
   });
 });
 
-describe("commands/leak-scan.md", () => {
-  it("exists and invokes the skill", () => {
-    expect(command).toContain("name: leak-scan");
-    expect(command).toContain("Invoke the leak-scan skill.");
+describe("merged command wrapper (commands/leak-scan.md folded into the skill)", () => {
+  it("documents the --cron and --dry-run flags the wrapper listed", () => {
+    expect(content).toContain("name: leak-scan");
+    expect(content).toContain("--cron ID");
+    expect(content).toContain("--dry-run");
   });
 });

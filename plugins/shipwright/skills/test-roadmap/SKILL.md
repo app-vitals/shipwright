@@ -1,7 +1,7 @@
 ---
 name: test-roadmap
-description: >
-  Phase 4 of the test-readiness pipeline. Synthesizes the three prior artifacts (inventory, system design, migration) into a single executable roadmap `test-readiness-plan.md` with five sequenced milestones and an agent-executable task list. Includes mandatory sections on where we are now, where we want to be, the gap, the speed delta, and open risks. Output is suitable for handoff to an engineer or to `shipwright /dev-task`. Invoke when the `/test-roadmap` command runs.
+description: Phase 4 — synthesize the three prior artifacts into a single executable roadmap (`test-readiness-plan.md`) with sequenced milestones and an agent-executable task list.
+argument-hint: "[path]"
 ---
 
 # test-roadmap skill
@@ -401,6 +401,14 @@ That covers the task-list size and tasks added or removed against the prior road
   PR (only a material change does; see `/shipwright:test-readiness`).
 
 ---
+
+## Handoff
+
+The output is intended to be handed to an engineer for manual execution, or to `/shipwright:dev-task` for autonomous execution (consume the task list as a queue).
+
+## Notes
+
+- Read-only. The synthesis step never modifies source or test files.
 
 ## Failure modes to avoid
 

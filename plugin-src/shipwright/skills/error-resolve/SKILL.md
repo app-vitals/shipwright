@@ -1,6 +1,6 @@
 ---
 name: error-resolve
-description: Read error PatrolFindings (required --repo) and each linked task's current status from the task store, and resolve the corresponding Sentry issue once its gating task has reached deployed/done. Never resolves on merged, released or pr_open.
+description: "Read error PatrolFindings and each linked task's current status from the task store (required --repo), and resolve the corresponding Sentry issue once its gating task has reached deployed/done. Never resolves on merged, released or pr_open. Flags: --repo org/repo (required), --cron ID, --dry-run (print what would resolve without calling Sentry or writing the store)."
 ---
 
 # Error Resolve

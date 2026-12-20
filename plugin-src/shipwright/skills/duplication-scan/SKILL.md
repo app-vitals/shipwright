@@ -1,6 +1,7 @@
 ---
 name: duplication-scan
-description: "Discover emerging duplicate/similar code patterns in one repo via judgment-driven comparison, track them across runs in the task store's PatrolFinding ledger, and list only stabilized open patterns in docs/patrols/duplication.md. Requires --repo org/repo. Report only — no code changes."
+description: "Discover emerging duplicate/similar code patterns in one repo via judgment-driven comparison and track them across runs in the task store. Writes docs/patrols/duplication.md (docs PR only on material change). Requires --repo org/repo. Report only — no code changes. Flags: --summary (skip the docs file), --dry-run (full scan, write nothing)."
+argument-hint: "--repo org/repo [--summary] [--dry-run]"
 ---
 
 # Duplication Scan

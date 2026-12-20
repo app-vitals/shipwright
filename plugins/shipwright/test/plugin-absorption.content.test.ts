@@ -56,8 +56,6 @@ describe("absorbed skills — directories and SKILL.md", () => {
 
 describe("absorbed commands", () => {
   const requiredCommands = [
-    "entropy-fix.md",
-    "entropy-scan.md",
     "learn-dream.md",
     "learn.md",
   ];

@@ -1,6 +1,6 @@
 ---
 name: error-fix
-description: Read open error PatrolFindings from the task store (required --repo), fetch each issue's Sentry detail and stack trace, and route each auto / review / plan as task-store tasks (plus companion observability tasks where instrumentation gaps hinder root-causing). Requires error-scan to have run first.
+description: "Read open error PatrolFindings from the task store (required --repo), fetch each issue's Sentry detail and stack trace, and route each auto / review / plan as task-store tasks (plus companion observability-fix tasks). Requires /error-scan --repo first. Flags: --repo org/repo (required), --cron ID, --dry-run (preview routing without writing anything)."
 ---
 
 # Error Fix

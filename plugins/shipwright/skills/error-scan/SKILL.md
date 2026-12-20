@@ -1,6 +1,6 @@
 ---
 name: error-scan
-description: Scan Sentry (required --repo) for new/regressed unresolved issues whose project maps to that repo. Records PatrolFindings in the task store; no repo files, no code changes.
+description: "Scan Sentry (required --repo) for new/regressed unresolved issues whose project maps to that repo. Records PatrolFindings in the task store; no repo files, no code changes. Flags: --repo org/repo (required), --cron ID, --summary (print counts only), --dry-run (full scan, record nothing)."
 ---
 
 # Error Scan
