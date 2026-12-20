@@ -148,3 +148,48 @@ export function assertRepoInScope(principal: Principal, repo: unknown): void {
 export function assertAdmin(principal: Principal, message: string): void {
   if (!isAdmin(principal)) throw new BadRequestError(message);
 }
+
+/**
+ * The visibility scope the session/task read paths filter on: undefined for
+ * an unrestricted (admin/system) principal, else `{ agentId, repos }`. An
+ * agent principal is ALWAYS scoped — an empty `repos` degrades to
+ * assignee-only matching, never to unrestricted visibility.
+ */
+export function agentScopeFromPrincipal(
+  principal: Principal,
+): { agentId: string; repos: string[] } | undefined {
+  if (principal.agentId === null) return undefined;
+  return { agentId: principal.agentId, repos: principal.repos ?? [] };
+}
+
+/**
+ * The repos in `repos` that the principal may NOT write to, in request
+ * order with duplicates collapsed. Empty for an unrestricted principal; an
+ * agent principal with an empty or degraded scope covers nothing.
+ */
+export function reposOutsideScope(
+  principal: Principal,
+  repos: readonly string[],
+): string[] {
+  if (isAdmin(principal) || principal.repos === null) return [];
+  const allowed = principal.repos;
+  return [...new Set(repos)].filter((r) => !allowed.includes(r));
+}
+
+/** Split `repos` (request order, duplicates collapsed) into covered/uncovered. */
+export function partitionReposByScope(
+  principal: Principal,
+  repos: readonly string[],
+): { covered: string[]; uncovered: string[] } {
+  const unique = [...new Set(repos)];
+  const uncovered = reposOutsideScope(principal, unique);
+  return {
+    covered: unique.filter((r) => !uncovered.includes(r)),
+    uncovered,
+  };
+}
+
+/** Identity recorded as the actor / default lock holder: the agent id, else "admin". */
+export function principalActor(principal: Principal): string {
+  return principal.agentId ?? "admin";
+}
