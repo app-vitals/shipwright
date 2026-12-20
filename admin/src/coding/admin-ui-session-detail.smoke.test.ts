@@ -862,6 +862,7 @@ describe("admin UI — session detail page", () => {
       expect(html).not.toContain("task-out");
       expect(html).not.toContain("Needs you");
       expect(html).not.toContain("Waiting since");
+      expect(html).not.toContain(">Waiting<");
       expect(html).not.toContain("other-org/other-repo");
 
       // Mixed: the in-scope waiting entry still renders, the other doesn't.
