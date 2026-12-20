@@ -401,6 +401,38 @@ describe("blocked_overview", () => {
     ).toEqual(["org/a", "org/b"]);
   });
 
+  it.each([
+    [
+      "period 7d",
+      { period: "7d" },
+      "2025-12-25T00:00:00.000Z",
+      "2025-12-31T23:59:59.999Z",
+    ],
+    [
+      "explicit from/to",
+      { from: "2025-12-01", to: "2025-12-10" },
+      "2025-12-01T00:00:00.000Z",
+      "2025-12-10T23:59:59.999Z",
+    ],
+  ])(
+    "passes a caller-supplied window (%s) to the episode summary",
+    async (_label, window, from, to) => {
+      const { call, urls } = await setup((url) => {
+        if (url.pathname === "/tasks") return { tasks: [] };
+        if (url.pathname === "/prs") return { prs: [], nextCursor: null };
+        return summary;
+      });
+      const r = await call({ repo: ["org/r"], ...window });
+      expect(r.isError).toBe(false);
+      const calls = urls.filter(
+        (u) => u.pathname === "/block-episodes/summary",
+      );
+      expect(calls).toHaveLength(1);
+      expect(calls[0].searchParams.get("from")).toBe(from);
+      expect(calls[0].searchParams.get("to")).toBe(to);
+    },
+  );
+
   it("counts HITL and dependency-blocked tasks that state=blocked returns", async () => {
     const { call } = await setup((url) => {
       if (url.pathname === "/tasks") {
