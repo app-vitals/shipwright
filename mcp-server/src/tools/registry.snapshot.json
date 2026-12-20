@@ -3,6 +3,7 @@
   "blocked_overview",
   "metric_get",
   "metrics_catalog",
+  "pr_get",
   "prs_list",
   "session_get",
   "sessions_list",
