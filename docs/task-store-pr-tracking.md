@@ -55,6 +55,8 @@ census sweep uses to avoid re-scanning the same PRs every run.
 
 `GET /prs` accepts `?origin=shipwright,ci` (comma-separated) to filter by any of the given values.
 
+`GET /prs` also accepts `?verdict=perfect|missed` (PRs whose `verdictOutcome` is that value; any other value is a `400`), `?session=<slug>` (PRs whose linked task belongs to the session: the stored `taskId` is a task of the session, or a task of the session points at the PR by repo and PR number) and `?blocked=false` (exactly the PRs `?blocked=true` leaves out: neither the PR nor a linked task is blocked). All three are applied by the store, so `total` counts the filtered set and `nextCursor` pages it; `blocked` filtering wraps an offset in the cursor as before. Omitting them changes nothing.
+
 **Known gap:** a PR that never goes through the `pr_open` transition, `POST /prs/claim`, or the
 census sweep has no PullRequest row at all, and therefore no `origin`. As of POF-3.1, this gap
 was closed for the (since removed) deploy command's canary-revert PR: immediately after `gh pr create` succeeded,

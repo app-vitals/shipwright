@@ -362,6 +362,18 @@ export interface PullRequestListFilters {
    */
   blocked?: boolean;
   /**
+   * Only PRs whose quality verdict outcome is this (`verdictOutcome`).
+   * Applied in the database query, so `total` counts the filtered set.
+   */
+  verdict?: "perfect" | "missed";
+  /**
+   * Only PRs whose linked task belongs to this session: the PR's stored
+   * `taskId` is a task of the session, or a task of the session points at the
+   * PR by (repo, pr). Tasks are looked up within the caller's account scope.
+   * Applied in the database query, so `total` counts the filtered set.
+   */
+  session?: string;
+  /**
    * Parsed `?fields=` projection (lib/fields-projection.ts). When set, the
    * page query selects only the needed columns (and skips the findings/events
    * joins unless requested). Rows still carry the keyset sort fields; the
@@ -1183,6 +1195,48 @@ export class PullRequestService implements PullRequestServiceLike {
     }));
   }
 
+  /**
+   * `where` clause for the `session` filter: PRs whose stored `taskId` is a
+   * task of the session, or that a task of the session points at by
+   * (account, repo, pr). Matches nothing for a session with no tasks.
+   */
+  private async sessionWhere(
+    filters: PullRequestListFilters,
+  ): Promise<Prisma.PullRequestWhereInput> {
+    const tasks = await this.prisma.task.findMany({
+      where: {
+        session: filters.session,
+        ...(isAccountScoped(filters.accountScope)
+          ? { accountId: filters.accountScope }
+          : {}),
+      },
+      select: { id: true, accountId: true, repo: true, pr: true },
+    });
+    if (tasks.length === 0) return { id: { in: [] } };
+    const byRepo = new Map<
+      string,
+      { accountId: string; repo: string; prs: number[] }
+    >();
+    for (const t of tasks) {
+      if (t.repo === null || t.pr === null) continue;
+      const key = `${t.accountId}|${t.repo}`;
+      const entry = byRepo.get(key);
+      if (entry) entry.prs.push(t.pr);
+      else
+        byRepo.set(key, { accountId: t.accountId, repo: t.repo, prs: [t.pr] });
+    }
+    return {
+      OR: [
+        { taskId: { in: tasks.map((t) => t.id) } },
+        ...[...byRepo.values()].map((e) => ({
+          accountId: e.accountId,
+          repo: e.repo,
+          prNumber: { in: e.prs },
+        })),
+      ],
+    };
+  }
+
   private async listRows(
     filters: PullRequestListFilters,
   ): Promise<PullRequestListResult> {
@@ -1216,6 +1270,7 @@ export class PullRequestService implements PullRequestServiceLike {
     if (filters.updatedSince) {
       callerWhere.updatedAt = { gte: parseUpdatedSince(filters.updatedSince) };
     }
+    if (filters.verdict) callerWhere.verdictOutcome = filters.verdict;
 
     // AND the token scope on top of the caller's own repo/org filters (never
     // merged into callerWhere — buildRepoOrgWhere may already own `AND`/`OR`).
@@ -1224,6 +1279,9 @@ export class PullRequestService implements PullRequestServiceLike {
       scopeClauses.push({ repo: { in: filters.repoScope } });
     if (isAccountScoped(filters.accountScope))
       scopeClauses.push({ accountId: filters.accountScope });
+    if (filters.session !== undefined) {
+      scopeClauses.push(await this.sessionWhere(filters));
+    }
     const where: Prisma.PullRequestWhereInput =
       scopeClauses.length > 0
         ? { AND: [callerWhere, ...scopeClauses] }
@@ -1233,7 +1291,7 @@ export class PullRequestService implements PullRequestServiceLike {
     const sortDir = filters.sort ?? ("asc" as const);
     const orderBy = [{ createdAt: sortDir }, { id: sortDir }];
 
-    if (filters.blocked) {
+    if (filters.blocked !== undefined) {
       // The blocked predicate depends on linked Task rows, which are joined
       // by (Task.repo, Task.pr) — there is no relation and no stored
       // PullRequest→Task column (PTL-3.1 dropped taskId) — so it can't be
@@ -1292,15 +1350,18 @@ export class PullRequestService implements PullRequestServiceLike {
         else tasksByPr.set(key, [task]);
       }
 
-      const blockedPrs = candidates.filter((pr) =>
-        isPrBlocked(
-          pr,
-          rollupTasks(
-            pr.repo,
-            tasksByPr.get(prKey(pr.accountId, pr.repo, pr.prNumber)) ?? [],
-            this.isUnbundled,
-          ),
-        ),
+      // blocked=false is the exact complement of blocked=true.
+      const wantBlocked = filters.blocked;
+      const blockedPrs = candidates.filter(
+        (pr) =>
+          isPrBlocked(
+            pr,
+            rollupTasks(
+              pr.repo,
+              tasksByPr.get(prKey(pr.accountId, pr.repo, pr.prNumber)) ?? [],
+              this.isUnbundled,
+            ),
+          ) === wantBlocked,
       );
 
       // The blocked set is derived in memory, so the cursor wraps an offset.
