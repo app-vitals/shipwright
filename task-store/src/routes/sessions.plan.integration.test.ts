@@ -572,6 +572,36 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     await expectNothingWritten("fresh", []);
   });
 
+  it("the service rejects an out-of-scope task repo at service level and writes nothing", async () => {
+    const planner = new SessionPlanService(
+      prisma,
+      new TaskService(prisma, clock),
+      new DocumentService(prisma),
+      clock,
+    );
+    const input: SessionPlanInput = {
+      session: "fresh",
+      accountId: "default",
+      holder: "agent-1",
+      plan: { repo: "org/a", path: "p" },
+      tasks: [
+        { ...task("S-1.1", "org/other"), accountId: "default" },
+      ] as SessionPlanInput["tasks"],
+      specs: [],
+    };
+    await expect(
+      planner.plan(
+        input,
+        principalFromAuth({
+          agentId: "agent-1",
+          repos: ["org/a"],
+          accountId: "default",
+        }),
+      ),
+    ).rejects.toThrow("outside this token's scope");
+    await expectNothingWritten("fresh", ["S-1.1"]);
+  });
+
   // ─── Slug rules and case-insensitive lookup (STI-1.2) ────────────────────
 
   const getSession = (app: ReturnType<typeof appFor>, slug: string) =>
