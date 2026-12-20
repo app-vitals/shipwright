@@ -773,27 +773,38 @@ export interface TaskServiceLike {
     reasonCode?: string,
   ): Promise<Task>;
   release(principal: Principal, id: string): Promise<Task>;
-  recordSkip(id: string, reason?: string): Promise<Task>;
-  resetSkip(id: string): Promise<Task>;
-  unblock(id: string, opts?: { to?: UnblockTarget }): Promise<Task>;
+  recordSkip(principal: Principal, id: string, reason?: string): Promise<Task>;
+  resetSkip(principal: Principal, id: string): Promise<Task>;
+  unblock(
+    principal: Principal,
+    id: string,
+    opts?: { to?: UnblockTarget },
+  ): Promise<Task>;
   /**
    * Record one required-dispatch gate outcome (review-dispatch-gate-3.3):
    * appends a TaskEvent with field "gate" and returns the task. Report mode
    * changes no other state; enforce mode also applies the gate transition
    * (see gate.ts). 404 (NotFoundError) when the task is missing.
    */
-  recordGate(id: string, input: GateOutcomeInput, actor: string): Promise<Task>;
+  recordGate(
+    principal: Principal,
+    id: string,
+    input: GateOutcomeInput,
+    actor: string,
+  ): Promise<Task>;
   /**
    * Record a run's closing message (adherence-reasons-5.3): appends one
    * TaskEvent (field "closingMessage") and changes nothing else. 404
    * (NotFoundError) when the task is missing.
    */
   recordClosingMessage(
+    principal: Principal,
     id: string,
     input: ClosingMessageInput,
     actor: string,
   ): Promise<Task>;
   getEvents(
+    principal: Principal,
     id: string,
     opts?: { limit?: number; cursor?: string },
   ): Promise<GetTaskEventsResult>;
@@ -1557,16 +1568,30 @@ export class TaskService implements TaskServiceLike {
     return withSessionOwner(this.prisma, await this.releaseRow(task.id));
   }
 
-  async recordSkip(id: string, reason?: string): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.recordSkipRow(id, reason));
+  async recordSkip(
+    principal: Principal,
+    id: string,
+    reason?: string,
+  ): Promise<Task> {
+    const task = await this.loadAccessible(principal, id);
+    return withSessionOwner(
+      this.prisma,
+      await this.recordSkipRow(task.id, reason),
+    );
   }
 
-  async resetSkip(id: string): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.resetSkipRow(id));
+  async resetSkip(principal: Principal, id: string): Promise<Task> {
+    const task = await this.loadAccessible(principal, id);
+    return withSessionOwner(this.prisma, await this.resetSkipRow(task.id));
   }
 
-  async unblock(id: string, opts: { to?: UnblockTarget } = {}): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.unblockRow(id, opts));
+  async unblock(
+    principal: Principal,
+    id: string,
+    opts: { to?: UnblockTarget } = {},
+  ): Promise<Task> {
+    const task = await this.loadAccessible(principal, id);
+    return withSessionOwner(this.prisma, await this.unblockRow(task.id, opts));
   }
 
   /**
@@ -1589,10 +1614,12 @@ export class TaskService implements TaskServiceLike {
    * Mirrors PullRequestService.recordGate().
    */
   async recordClosingMessage(
-    id: string,
+    principal: Principal,
+    requestedId: string,
     input: ClosingMessageInput,
     actor: string,
   ): Promise<Task> {
+    const { id } = await this.loadAccessible(principal, requestedId);
     return await this.transact(async (tx) => {
       const found = await tx.task.findUnique({ where: { id } });
       if (!found) throw new NotFoundError("task not found");
@@ -1612,10 +1639,12 @@ export class TaskService implements TaskServiceLike {
   }
 
   async recordGate(
-    id: string,
+    principal: Principal,
+    requestedId: string,
     input: GateOutcomeInput,
     actor: string,
   ): Promise<Task> {
+    const { id } = await this.loadAccessible(principal, requestedId);
     const task = await this.transact(async (tx) => {
       const enforce = input.mode === "enforce";
       if (enforce) {
@@ -2761,16 +2790,11 @@ export class TaskService implements TaskServiceLike {
    * indistinguishable from "task exists but has zero events".
    */
   async getEvents(
-    id: string,
+    principal: Principal,
+    requestedId: string,
     opts: { limit?: number; cursor?: string } = {},
   ): Promise<GetTaskEventsResult> {
-    const existing = await this.prisma.task.findUnique({
-      where: { id },
-      select: { id: true },
-    });
-    if (!existing) {
-      throw new NotFoundError("task not found");
-    }
+    const { id } = await this.loadAccessible(principal, requestedId);
 
     const limit = opts.limit ?? 50;
     const pageWhere: Prisma.TaskEventWhereInput =

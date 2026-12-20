@@ -108,22 +108,23 @@ function makeApp() {
       return prs.find((p) => p.id === id) as PullRequest;
     },
   });
+  const taskGet = ownedGet(async (id: string, principal) => {
+    const task = tasks.find((t) => t.id === id);
+    if (!task) return null;
+    if (principal.accountId !== null && task.accountId !== principal.accountId)
+      return null;
+    return { ...task, blockedBy: [] };
+  });
   const taskService = notImplemented<TaskServiceLike>({
-    get: ownedGet(async (id: string, principal) => {
-      const task = tasks.find((t) => t.id === id);
-      if (!task) return null;
-      if (
-        principal.accountId !== null &&
-        task.accountId !== principal.accountId
-      )
-        return null;
-      return { ...task, blockedBy: [] };
-    }),
+    get: taskGet,
     async recordClosingMessage(
+      principal: Principal,
       id: string,
       input: ClosingMessageInput,
       actor: string,
     ) {
+      // The real service resolves the task through loadAccessible (404/403).
+      await taskGet(principal, id);
       taskCalls.push({ id, input, actor });
       return tasks.find((t) => t.id === id) as Task;
     },

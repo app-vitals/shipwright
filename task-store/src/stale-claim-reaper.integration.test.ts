@@ -9,6 +9,7 @@
  */
 
 import { beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
@@ -265,7 +266,11 @@ describeOrSkip("StaleClaimReaper Task reaping (integration)", () => {
     // 1: reap
     expect(await reaper.reap()).toBe(1);
     // 2: a no-progress dispatch (what the loop records) continues the streak
-    await service.recordSkip(task.id, NO_PROGRESS_SKIP_REASON);
+    await service.recordSkip(
+      SYSTEM_PRINCIPAL,
+      task.id,
+      NO_PROGRESS_SKIP_REASON,
+    );
     let row = await prisma.task.findUnique({ where: { id: task.id } });
     expect(row?.skipCount).toBe(2);
     expect(row?.status).toBe("pending");

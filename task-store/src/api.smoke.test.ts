@@ -192,6 +192,11 @@ function fakeTaskService(
     listBlockedResult?: Task[];
   } = {},
 ): TaskServiceLike {
+  const get = ownedGet(async (id: string) => {
+    if ("getResult" in opts)
+      return opts.getResult ? withBlockedBy(opts.getResult) : null;
+    return withBlockedBy(makeTask({ id }));
+  });
   return {
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
@@ -210,11 +215,7 @@ function fakeTaskService(
     async listBlocked() {
       return (opts.listBlockedResult ?? []).map(withBlockedBy);
     },
-    get: ownedGet(async (id: string) => {
-      if ("getResult" in opts)
-        return opts.getResult ? withBlockedBy(opts.getResult) : null;
-      return withBlockedBy(makeTask({ id }));
-    }),
+    get,
     async create(principal: Principal, data) {
       data = scopeOne(principal, data);
       return makeTask({ ...(data as Partial<Task>), id: "created-1" });
@@ -246,13 +247,20 @@ function fakeTaskService(
     async release(_principal: Principal, id: string) {
       return makeTask({ id, status: "pending" });
     },
-    async recordSkip(id: string) {
+    async recordSkip(principal: Principal, id: string) {
+      // The real service resolves the task through loadAccessible (404/403).
+      await get(principal, id);
       return makeTask({ id, skipCount: 1 });
     },
-    async resetSkip(id: string) {
+    async resetSkip(principal: Principal, id: string) {
+      await get(principal, id);
       return makeTask({ id, skipCount: 0 });
     },
-    async unblock(id: string, unblockOpts?: { to?: string }) {
+    async unblock(
+      _principal: Principal,
+      id: string,
+      unblockOpts?: { to?: string },
+    ) {
       opts.onUnblock?.(id, unblockOpts);
       if (opts.unblockThrows) throw opts.unblockThrows;
       return makeTask({
@@ -278,7 +286,7 @@ function fakeTaskService(
     async recordClosingMessage() {
       throw new Error("not implemented");
     },
-    async getEvents(_id, _opts) {
+    async getEvents(_principal, _id, _opts) {
       return { events: [], total: 0 };
     },
   };

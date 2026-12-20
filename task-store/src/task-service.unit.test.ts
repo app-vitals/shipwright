@@ -2744,17 +2744,17 @@ describe("TaskService task.write transaction timeout (TSW-1.2)", () => {
     {
       name: "recordSkip",
       seed: makeTask(),
-      run: (s) => s.recordSkip("task-1"),
+      run: (s) => s.recordSkip(SYSTEM_PRINCIPAL, "task-1"),
     },
     {
       name: "resetSkip",
       seed: makeTask({ skipCount: 2 } as Partial<Task>),
-      run: (s) => s.resetSkip("task-1"),
+      run: (s) => s.resetSkip(SYSTEM_PRINCIPAL, "task-1"),
     },
     {
       name: "unblock",
       seed: makeTask({ status: "blocked" } as Partial<Task>),
-      run: (s) => s.unblock("task-1"),
+      run: (s) => s.unblock(SYSTEM_PRINCIPAL, "task-1"),
     },
   ];
 
@@ -3073,6 +3073,9 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
     ): Promise<number>;
     task: {
       findUnique(args: { where: { id: string } }): Promise<Task | null>;
+      findFirst(args: {
+        where: { id: { equals: string } };
+      }): Promise<Task | null>;
     };
     taskEvent: {
       create(args: { data: Record<string, unknown> }): Promise<void>;
@@ -3142,6 +3145,17 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
           if (row && where.id === row.id) return Promise.resolve({ ...row });
           return Promise.resolve(null);
         },
+        // loadAccessible(principal, id) resolves the task through findFirst.
+        findFirst({
+          where,
+        }: {
+          where: { id: { equals: string } };
+        }): Promise<Task | null> {
+          if (row && where.id.equals === row.id) {
+            return Promise.resolve({ ...row });
+          }
+          return Promise.resolve(null);
+        },
       },
       taskEvent: {
         create(args: { data: Record<string, unknown> }): Promise<void> {
@@ -3189,7 +3203,7 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       FixedClock(new Date("2026-08-10T12:00:00.000Z")),
     );
 
-    const result = await service.unblock("task-1");
+    const result = await service.unblock(SYSTEM_PRINCIPAL, "task-1");
 
     expect(result.status).toBe("pending");
   });
@@ -3204,7 +3218,9 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
         FixedClock(new Date("2026-08-10T12:00:00.000Z")),
       );
 
-      await expect(service.unblock("task-1")).rejects.toThrow(ConflictError);
+      await expect(service.unblock(SYSTEM_PRINCIPAL, "task-1")).rejects.toThrow(
+        ConflictError,
+      );
     });
   }
 
@@ -3215,9 +3231,9 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       FixedClock(new Date("2026-08-10T12:00:00.000Z")),
     );
 
-    await expect(service.unblock("missing-task")).rejects.toThrow(
-      NotFoundError,
-    );
+    await expect(
+      service.unblock(SYSTEM_PRINCIPAL, "missing-task"),
+    ).rejects.toThrow(NotFoundError);
   });
 
   it("unblock() clears blockedReason/blockedAt/claimedBy/claimedAt/heartbeatAt and resets skipCount/lastSkippedAt/lastSkipReason on success", async () => {
@@ -3239,7 +3255,7 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       FixedClock(new Date("2026-08-10T12:00:00.000Z")),
     );
 
-    const result = await service.unblock("task-1");
+    const result = await service.unblock(SYSTEM_PRINCIPAL, "task-1");
 
     expect(result.status).toBe("pending");
     expect(result.blockedReason).toBeNull();
@@ -3307,11 +3323,13 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       );
       const service = new TaskService(prisma, clock());
       if (row.expected === "409") {
-        await expect(service.unblock("task-1")).rejects.toThrow(ConflictError);
+        await expect(
+          service.unblock(SYSTEM_PRINCIPAL, "task-1"),
+        ).rejects.toThrow(ConflictError);
         expect(prisma.executed).toHaveLength(0);
         return;
       }
-      const result = await service.unblock("task-1");
+      const result = await service.unblock(SYSTEM_PRINCIPAL, "task-1");
       expect(result.status).toBe(row.expected);
       expect(result.claimedBy).toBeNull();
       expect(result.skipCount).toBe(0);
@@ -3326,7 +3344,7 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       );
       const service = new TaskService(prisma, clock());
       const result = await service
-        .unblock("task-1")
+        .unblock(SYSTEM_PRINCIPAL, "task-1")
         .catch(() => ({ status: "409" }));
       expect(["deployed", "released"]).not.toContain(result.status);
     }
@@ -3338,7 +3356,9 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       "closed",
     );
     const service = new TaskService(prisma, clock());
-    const result = await service.unblock("task-1", { to: "pr_open" });
+    const result = await service.unblock(SYSTEM_PRINCIPAL, "task-1", {
+      to: "pr_open",
+    });
     expect(result.status).toBe("pr_open");
   });
 
@@ -3348,9 +3368,9 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
         makeFullTask({ status: "blocked", pr: null }),
       );
       const service = new TaskService(prisma, clock());
-      await expect(service.unblock("task-1", { to })).rejects.toThrow(
-        BadRequestError,
-      );
+      await expect(
+        service.unblock(SYSTEM_PRINCIPAL, "task-1", { to }),
+      ).rejects.toThrow(BadRequestError);
       expect(prisma.executed).toHaveLength(0);
     });
   }
@@ -3361,7 +3381,9 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       "open",
     );
     const service = new TaskService(prisma, clock());
-    const result = await service.unblock("task-1", { to: "pending" });
+    const result = await service.unblock(SYSTEM_PRINCIPAL, "task-1", {
+      to: "pending",
+    });
     expect(result.status).toBe("pending");
   });
 
@@ -3371,7 +3393,7 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
     );
     const service = new TaskService(prisma, clock());
     await expect(
-      service.unblock("task-1", { to: "approved" as never }),
+      service.unblock(SYSTEM_PRINCIPAL, "task-1", { to: "approved" as never }),
     ).rejects.toThrow(BadRequestError);
   });
 
@@ -3380,9 +3402,9 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       makeFullTask({ status: "pending", pr: null }),
     );
     const service = new TaskService(prisma, clock());
-    await expect(service.unblock("task-1", { to: "merged" })).rejects.toThrow(
-      ConflictError,
-    );
+    await expect(
+      service.unblock(SYSTEM_PRINCIPAL, "task-1", { to: "merged" }),
+    ).rejects.toThrow(ConflictError);
   });
 
   it("unblock() stamps mergedAt/deployedAt/releasedAt cumulatively for terminal targets, only when empty", async () => {
@@ -3396,9 +3418,13 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       const prisma = makeUnblockPrismaDouble(
         makeFullTask({ status: "blocked", ...withPr }),
       );
-      const result = await new TaskService(prisma, clock()).unblock("task-1", {
-        to: c.to,
-      });
+      const result = await new TaskService(prisma, clock()).unblock(
+        SYSTEM_PRINCIPAL,
+        "task-1",
+        {
+          to: c.to,
+        },
+      );
       expect(result.mergedAt).toBe(c.merged);
       expect(result.deployedAt ?? null).toBe(c.deployed);
       expect(result.releasedAt ?? null).toBe(c.released);
@@ -3410,9 +3436,13 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
         mergedAt: "2026-01-01T00:00:00.000Z",
       }),
     );
-    const kept = await new TaskService(prisma, clock()).unblock("task-1", {
-      to: "merged",
-    });
+    const kept = await new TaskService(prisma, clock()).unblock(
+      SYSTEM_PRINCIPAL,
+      "task-1",
+      {
+        to: "merged",
+      },
+    );
     expect(kept.mergedAt).toBe("2026-01-01T00:00:00.000Z");
   });
 
@@ -3421,7 +3451,7 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       makeFullTask({ status: "blocked", ...withPr }),
       "merged",
     );
-    await new TaskService(prisma, clock()).unblock("task-1");
+    await new TaskService(prisma, clock()).unblock(SYSTEM_PRINCIPAL, "task-1");
     const statusEvent = prisma.events.find((e) => e.field === "status");
     expect(statusEvent?.oldValue).toBe("blocked");
     expect(statusEvent?.newValue).toBe("merged");
@@ -3432,7 +3462,7 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
     const prisma = makeUnblockPrismaDouble(
       makeFullTask({ status: "blocked", hitl: true }),
     );
-    await new TaskService(prisma, clock()).unblock("task-1");
+    await new TaskService(prisma, clock()).unblock(SYSTEM_PRINCIPAL, "task-1");
     expect(prisma.executed[0]?.strings).not.toMatch(/hitl/i);
   });
   // ─── Symmetric unblock: linked-task resolution and linked-PR clear ──────
@@ -3533,7 +3563,7 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       prService as never,
     );
 
-    await service.unblock("task-1");
+    await service.unblock(SYSTEM_PRINCIPAL, "task-1");
 
     expect(calls).toEqual([
       [true, { repo: "org/repo", prNumber: 7, accountId: DEFAULT_ACCOUNT_ID }],
@@ -3559,7 +3589,7 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       undefined,
       prService as never,
     );
-    await service.unblock("task-1");
+    await service.unblock(SYSTEM_PRINCIPAL, "task-1");
     expect(called).toBe(false);
   });
 });
@@ -3570,6 +3600,9 @@ describe("TaskService.resetSkip() (SRB-1.1)", () => {
   interface ResetSkipPrismaDouble {
     session: { findMany(): Promise<never[]> };
     task: {
+      findFirst(args: {
+        where: { id: { equals: string } };
+      }): Promise<Task | null>;
       findUnique(args: { where: { id: string } }): Promise<Task | null>;
       update(args: {
         where: { id: string };
@@ -3587,6 +3620,11 @@ describe("TaskService.resetSkip() (SRB-1.1)", () => {
       task: {
         findUnique({ where }) {
           return Promise.resolve(where.id === row.id ? { ...row } : null);
+        },
+        findFirst({ where }) {
+          return Promise.resolve(
+            where.id.equals === row.id ? { ...row } : null,
+          );
         },
         update({ where, data }) {
           if (where.id !== row.id) throw new Error("not found");
@@ -3629,7 +3667,7 @@ describe("TaskService.resetSkip() (SRB-1.1)", () => {
       FixedClock(new Date("2026-08-10T12:00:00.000Z")),
     );
 
-    const result = await service.resetSkip("task-1");
+    const result = await service.resetSkip(SYSTEM_PRINCIPAL, "task-1");
 
     expect(result.skipCount).toBe(0);
     expect(result.lastSkippedAt).toBeNull();
@@ -3718,6 +3756,15 @@ describe("TaskService.recordSkip() atomic skipCount write (SRB-1.1)", () => {
         findUnique({ where }: { where: { id: string } }): Promise<Task | null> {
           return Promise.resolve(where.id === row.id ? { ...row } : null);
         },
+        findFirst({
+          where,
+        }: {
+          where: { id: { equals: string } };
+        }): Promise<Task | null> {
+          return Promise.resolve(
+            where.id.equals === row.id ? { ...row } : null,
+          );
+        },
         update({ data }: { data: Record<string, unknown> }): Promise<Task> {
           updateData.push(data);
           const next: Record<string, unknown> = { ...row };
@@ -3777,7 +3824,11 @@ describe("TaskService.recordSkip() atomic skipCount write (SRB-1.1)", () => {
     );
     const service = new TaskService(prisma, clock);
 
-    const updated = await service.recordSkip("task-1", "reason-a");
+    const updated = await service.recordSkip(
+      SYSTEM_PRINCIPAL,
+      "task-1",
+      "reason-a",
+    );
 
     expect(updateData).toHaveLength(1);
     expect(updateData[0]?.skipCount).toEqual({ increment: 1 });
@@ -3796,7 +3847,11 @@ describe("TaskService.recordSkip() atomic skipCount write (SRB-1.1)", () => {
     );
     const service = new TaskService(prisma, clock);
 
-    const updated = await service.recordSkip("task-1", "reason-a");
+    const updated = await service.recordSkip(
+      SYSTEM_PRINCIPAL,
+      "task-1",
+      "reason-a",
+    );
 
     expect(updateData[0]?.skipCount).toEqual({ increment: 1 });
     expect(updateData[0]?.status).toBe("blocked");
@@ -3814,7 +3869,11 @@ describe("TaskService.recordSkip() atomic skipCount write (SRB-1.1)", () => {
     );
     const service = new TaskService(prisma, clock);
 
-    const updated = await service.recordSkip("task-1", "reason-b");
+    const updated = await service.recordSkip(
+      SYSTEM_PRINCIPAL,
+      "task-1",
+      "reason-b",
+    );
 
     expect(updateData[0]?.skipCount).toBe(1);
     expect(updateData[0]?.lastSkipReason).toBe("reason-b");
@@ -3828,7 +3887,11 @@ describe("TaskService.recordSkip() atomic skipCount write (SRB-1.1)", () => {
     );
     const service = new TaskService(prisma, clock);
 
-    const updated = await service.recordSkip("task-1", "reason-a");
+    const updated = await service.recordSkip(
+      SYSTEM_PRINCIPAL,
+      "task-1",
+      "reason-a",
+    );
 
     expect(updateData[0]?.skipCount).toBe(1);
     expect(updated.skipCount).toBe(1);

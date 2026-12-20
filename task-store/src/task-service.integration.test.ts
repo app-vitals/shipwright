@@ -241,7 +241,7 @@ describeOrSkip(
       await service.claim(SYSTEM_PRINCIPAL, task.id, "agent-x");
       await service.release(SYSTEM_PRINCIPAL, task.id);
 
-      const result = await service.getEvents(task.id);
+      const result = await service.getEvents(SYSTEM_PRINCIPAL, task.id);
 
       // claim() writes 4 rows (status/claimedBy/claimedAt/startedAt) and
       // release() writes 3 rows (status/claimedBy/claimedAt) — both

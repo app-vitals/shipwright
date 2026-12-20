@@ -111,7 +111,7 @@ describeOrSkip("block episodes through the services (integration)", () => {
         endTime: null,
       });
 
-      await tasks.unblock("T-1");
+      await tasks.unblock(SYSTEM_PRINCIPAL, "T-1");
       const closed = await taskEpisodes("T-1");
       expect(closed).toHaveLength(1);
       expect(closed[0]?.endedBy).toBe("human");
@@ -158,14 +158,14 @@ describeOrSkip("block episodes through the services (integration)", () => {
 
     it("the skip-threshold auto-block opens a skip_spin episode", async () => {
       await seedTask("T-5");
-      await tasks.recordSkip("T-5", "nothing to do");
-      await tasks.recordSkip("T-5", "nothing to do");
+      await tasks.recordSkip(SYSTEM_PRINCIPAL, "T-5", "nothing to do");
+      await tasks.recordSkip(SYSTEM_PRINCIPAL, "T-5", "nothing to do");
       expect(await taskEpisodes("T-5")).toHaveLength(0);
-      await tasks.recordSkip("T-5", "nothing to do");
+      await tasks.recordSkip(SYSTEM_PRINCIPAL, "T-5", "nothing to do");
       const all = await taskEpisodes("T-5");
       expect(all).toHaveLength(1);
       expect(all[0]?.reasonCode).toBe("skip_spin");
-      await tasks.unblock("T-5");
+      await tasks.unblock(SYSTEM_PRINCIPAL, "T-5");
       expect((await taskEpisodes("T-5"))[0]?.endedBy).toBe("human");
     });
 
@@ -181,7 +181,7 @@ describeOrSkip("block episodes through the services (integration)", () => {
       expect(
         (await tasks.get(SYSTEM_PRINCIPAL, "T-6"))?.blockedReasonCode,
       ).toBe("needs_decision");
-      await tasks.unblock("T-6");
+      await tasks.unblock(SYSTEM_PRINCIPAL, "T-6");
       expect(
         (await tasks.get(SYSTEM_PRINCIPAL, "T-6"))?.blockedReasonCode,
       ).toBeNull();
@@ -278,7 +278,7 @@ describeOrSkip("block episodes through the services (integration)", () => {
         status: "blocked",
         blockedReason: "x",
       });
-      await plain.unblock("T-11");
+      await plain.unblock(SYSTEM_PRINCIPAL, "T-11");
       expect(await taskEpisodes("T-11")).toHaveLength(0);
     });
 
@@ -313,7 +313,7 @@ describeOrSkip("block episodes through the services (integration)", () => {
       const open = await taskEpisodes("T-12");
       expect(open).toHaveLength(1);
       expect(open[0]).toMatchObject({ hitl: false, endTime: null });
-      await tasks.unblock("T-12");
+      await tasks.unblock(SYSTEM_PRINCIPAL, "T-12");
       expect((await taskEpisodes("T-12"))[0]?.endedBy).toBe("human");
     });
   });

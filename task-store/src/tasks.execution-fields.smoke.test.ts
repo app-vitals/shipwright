@@ -214,7 +214,7 @@ function fakeTaskService(
       storedTasks.set(id, updated);
       return updated;
     },
-    async recordSkip(id: string) {
+    async recordSkip(_principal: Principal, id: string) {
       const existing = storedTasks.get(id);
       if (!existing) throw new Error("Task not found");
       const updated = {
@@ -224,14 +224,14 @@ function fakeTaskService(
       storedTasks.set(id, updated);
       return updated;
     },
-    async resetSkip(id: string) {
+    async resetSkip(_principal: Principal, id: string) {
       const existing = storedTasks.get(id);
       if (!existing) throw new Error("Task not found");
       const updated = { ...existing, skipCount: 0 };
       storedTasks.set(id, updated);
       return updated;
     },
-    async unblock(id: string) {
+    async unblock(_principal: Principal, id: string) {
       const existing = storedTasks.get(id);
       if (!existing) throw new Error("Task not found");
       const updated = {

@@ -170,13 +170,13 @@ function fakeTaskService(
     async release(_principal: Principal, id: string) {
       return makeTask({ id, status: "pending" });
     },
-    async recordSkip(id: string) {
+    async recordSkip(_principal: Principal, id: string) {
       return makeTask({ id, skipCount: 1 });
     },
-    async resetSkip(id: string) {
+    async resetSkip(_principal: Principal, id: string) {
       return makeTask({ id, skipCount: 0 });
     },
-    async unblock(id: string) {
+    async unblock(_principal: Principal, id: string) {
       return makeTask({ id, status: "pending" });
     },
     async bulk(principal: Principal, _tasks) {
@@ -192,7 +192,7 @@ function fakeTaskService(
     async recordClosingMessage() {
       throw new Error("not implemented");
     },
-    async getEvents(_id, _opts) {
+    async getEvents(_principal, _id, _opts) {
       return { events: [], total: 0 };
     },
   };

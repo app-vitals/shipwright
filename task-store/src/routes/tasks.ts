@@ -1658,28 +1658,36 @@ export function createTasksRoutes(
   // ─── Skip ──────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(skipRoute, async (c): Promise<any> => {
-    const owned = await taskService.get(principalFor(c), c.req.param("id"));
     const body = await readJson(c);
     // SRB-1.1: default server-side so recordSkip() always compares against a
     // concrete string, never undefined.
     const reason =
       typeof body.reason === "string" ? body.reason : "unspecified";
-    const task = await taskService.recordSkip(owned.id, reason);
+    const task = await taskService.recordSkip(
+      principalFor(c),
+      c.req.param("id"),
+      reason,
+    );
     return c.json(task, 200);
   });
 
   // ─── Skip reset ────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(skipResetRoute, async (c): Promise<any> => {
-    const owned = await taskService.get(principalFor(c), c.req.param("id"));
-    const task = await taskService.resetSkip(owned.id);
+    const task = await taskService.resetSkip(
+      principalFor(c),
+      c.req.param("id"),
+    );
     return c.json(task, 200);
   });
 
   // ─── Unblock (atomic) ──────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(unblockRoute, async (c): Promise<any> => {
-    const owned = await taskService.get(principalFor(c), c.req.param("id"));
+    const principal = principalFor(c);
+    const id = c.req.param("id");
+    // Ownership (404/403) is decided before the body is parsed.
+    await taskService.get(principal, id);
     // Body is optional: an absent/empty body is the legacy no-arg call.
     // `required: false` skips zod validation when no JSON content-type is
     // sent, so read defensively and let the service reject unknown targets.
@@ -1700,20 +1708,24 @@ export function createTasksRoutes(
       }
       to = result.data.to;
     }
-    const task = await taskService.unblock(owned.id, { to });
+    const task = await taskService.unblock(principal, id, { to });
     return c.json(task, 200);
   });
 
   // ─── Gate ──────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(gateRoute, async (c): Promise<any> => {
-    const owned = await taskService.get(principalFor(c), c.req.param("id"));
+    const principal = principalFor(c);
+    const id = c.req.param("id");
+    // Ownership (404/403) is decided before the body is checked.
+    await taskService.get(principal, id);
     const agentId = c.get("agentId");
     const input = c.req.valid("json");
     const error = gateInputError(input);
     if (error) throw new BadRequestError(error);
     const task = await taskService.recordGate(
-      owned.id,
+      principal,
+      id,
       input,
       agentId ?? "system",
     );
@@ -1723,10 +1735,10 @@ export function createTasksRoutes(
   // ─── Closing message ───────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(closingMessageRoute, async (c): Promise<any> => {
-    const owned = await taskService.get(principalFor(c), c.req.param("id"));
     const agentId = c.get("agentId");
     const task = await taskService.recordClosingMessage(
-      owned.id,
+      principalFor(c),
+      c.req.param("id"),
       c.req.valid("json"),
       agentId ?? "system",
     );
@@ -1736,8 +1748,6 @@ export function createTasksRoutes(
   // ─── Events ────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(eventsRoute, async (c): Promise<any> => {
-    const owned = await taskService.get(principalFor(c), c.req.param("id"));
-
     const limitRaw = c.req.query("limit");
     const cursor = c.req.query("cursor");
     const limit =
@@ -1745,10 +1755,14 @@ export function createTasksRoutes(
         ? Number.parseInt(limitRaw, 10) || undefined
         : undefined;
 
-    const result = await taskService.getEvents(owned.id, {
-      limit,
-      cursor,
-    });
+    const result = await taskService.getEvents(
+      principalFor(c),
+      c.req.param("id"),
+      {
+        limit,
+        cursor,
+      },
+    );
 
     return c.json(
       {
