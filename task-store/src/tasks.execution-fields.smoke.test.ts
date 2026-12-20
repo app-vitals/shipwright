@@ -13,6 +13,7 @@ import { ownedGet } from "./fake-owned-get.ts";
 import type { Task } from "./index.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskServiceLike } from "./task-service.ts";
+import { scopeAll, scopeOne } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 /** No-op SessionService double — session routes aren't under test here. */
@@ -156,7 +157,8 @@ function fakeTaskService(
       const task = storedTasks.get(id);
       return task ? withBlockedBy(task) : null;
     }),
-    async create(data) {
+    async create(principal: Principal, data) {
+      data = scopeOne(principal, data);
       const id = `created-${Date.now()}`;
       const newTask = makeTask({ ...(data as Partial<Task>), id });
       storedTasks.set(id, newTask);
@@ -246,7 +248,8 @@ function fakeTaskService(
       storedTasks.set(id, updated);
       return updated;
     },
-    async bulk(_tasks) {
+    async bulk(principal: Principal, _tasks) {
+      _tasks = scopeAll(principal, _tasks);
       return { inserted: 0, updated: 0, skipped: [] };
     },
     async distinct(): Promise<{

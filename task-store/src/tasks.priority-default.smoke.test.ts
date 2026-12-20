@@ -13,6 +13,7 @@ import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import { TaskService } from "./task-service.ts";
+import { TEST_PRINCIPAL } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 const HEADERS = {
@@ -124,7 +125,7 @@ describe("task priority default", () => {
 
   it("TaskService.create() defaults a null priority to medium", async () => {
     const { service, rows } = makeApp();
-    await service.create({
+    await service.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       id: "p-2",
       title: "T",

@@ -14,6 +14,7 @@ import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TaskService } from "./task-service.ts";
+import { TEST_PRINCIPAL } from "./test-principal.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -57,7 +58,10 @@ describeOrSkip("task dev-task hand-off fields (integration)", () => {
   const row = (id: string) => prisma.task.findUniqueOrThrow({ where: { id } });
 
   it("stores all three fields on create and reads them back", async () => {
-    const t = await tasks.create({ ...base("h1"), ...HANDOFF } as never);
+    const t = await tasks.create(TEST_PRINCIPAL, {
+      ...base("h1"),
+      ...HANDOFF,
+    } as never);
     expect(t.docsSkipReason).toBe("no docs affected");
     expect(t.specComplianceResult).toEqual(SPEC);
     expect(t.ciGateResult).toBe("passed");
@@ -69,7 +73,7 @@ describeOrSkip("task dev-task hand-off fields (integration)", () => {
   });
 
   it("omitting the fields stores NULL", async () => {
-    await tasks.create(base("h0") as never);
+    await tasks.create(TEST_PRINCIPAL, base("h0") as never);
     const r = await row("h0");
     expect(r.docsSkipReason).toBeNull();
     expect(r.specComplianceResult).toBeNull();
@@ -77,7 +81,7 @@ describeOrSkip("task dev-task hand-off fields (integration)", () => {
   });
 
   it("create accepts an explicit null specComplianceResult", async () => {
-    await tasks.create({
+    await tasks.create(TEST_PRINCIPAL, {
       ...base("hn"),
       specComplianceResult: null,
     } as never);
@@ -85,7 +89,7 @@ describeOrSkip("task dev-task hand-off fields (integration)", () => {
   });
 
   it("update sets the fields, then null clears specComplianceResult only", async () => {
-    await tasks.create(base("h2") as never);
+    await tasks.create(TEST_PRINCIPAL, base("h2") as never);
     const set = await tasks.update(SYSTEM_PRINCIPAL, "h2", HANDOFF as never);
     expect(set.specComplianceResult).toEqual(SPEC);
     expect(set.docsSkipReason).toBe("no docs affected");
@@ -102,7 +106,7 @@ describeOrSkip("task dev-task hand-off fields (integration)", () => {
   });
 
   it("bulk create stores the fields and accepts a null specComplianceResult", async () => {
-    await tasks.bulk([
+    await tasks.bulk(TEST_PRINCIPAL, [
       { ...base("b1"), ...HANDOFF } as never,
       { ...base("b2"), specComplianceResult: null } as never,
     ]);

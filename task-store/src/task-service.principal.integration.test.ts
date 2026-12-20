@@ -132,6 +132,49 @@ describeOrSkip("TaskService Principal enforcement (integration)", () => {
     expect(row.accountId).toBe(DEFAULT_ACCOUNT_ID);
   });
 
+  it("update: agent principal cannot write claim-lifecycle fields or status 'pending'", async () => {
+    const t = await seed({
+      repo: "org/repo-a",
+      claimedBy: "agent-z",
+      status: "in_progress",
+    });
+    for (const data of [
+      { claimedBy: null },
+      { claimedAt: null },
+      { heartbeatAt: new Date().toISOString() },
+      { status: "pending" as const },
+    ]) {
+      const err = await service.update(agentA, t.id, data).catch((e) => e);
+      expect(err).toBeInstanceOf(BadRequestError);
+    }
+    const row = await prisma.task.findUniqueOrThrow({ where: { id: t.id } });
+    expect(row.claimedBy).toBe("agent-z");
+    expect(row.status).toBe("in_progress");
+  });
+
+  it("update: agent principal cannot move a task to an out-of-scope repo", async () => {
+    const t = await seed({ repo: "org/repo-a" });
+    const err = await service
+      .update(agentA, t.id, { repo: "org/other" })
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(BadRequestError);
+    expect((err as Error).message).toBe(
+      "repo 'org/other' is not in this agent's scope",
+    );
+    const row = await prisma.task.findUniqueOrThrow({ where: { id: t.id } });
+    expect(row.repo).toBe("org/repo-a");
+  });
+
+  it("update: system principal may write claim-lifecycle fields", async () => {
+    const t = await seed({ claimedBy: "agent-z", status: "in_progress" });
+    const updated = await service.update(SYSTEM_PRINCIPAL, t.id, {
+      claimedBy: null,
+      status: "pending",
+    });
+    expect(updated.claimedBy).toBeNull();
+    expect(updated.status).toBe("pending");
+  });
+
   it("update: system principal may set accountId", async () => {
     const t = await seed();
     const updated = await service.update(SYSTEM_PRINCIPAL, t.id, {

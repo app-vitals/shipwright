@@ -13,6 +13,7 @@ import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TaskService } from "./task-service.ts";
+import { TEST_PRINCIPAL } from "./test-principal.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -49,7 +50,7 @@ describeOrSkip("create-as-blocked (integration, PCR-1.3)", () => {
   }
 
   it("create() stamps blockedAt, hides from ready, and unblock restores it", async () => {
-    const task = await service.create(base("PCR-T1"));
+    const task = await service.create(TEST_PRINCIPAL, base("PCR-T1"));
     expect(task.status).toBe("blocked");
     expect(task.blockedReason).toBe("needs review");
     expect(task.blockedAt).toBe(NOW.toISOString());
@@ -63,7 +64,7 @@ describeOrSkip("create-as-blocked (integration, PCR-1.3)", () => {
   });
 
   it("create() keeps a caller-supplied blockedAt", async () => {
-    const task = await service.create({
+    const task = await service.create(TEST_PRINCIPAL, {
       ...base("PCR-T2"),
       blockedAt: "2026-01-01T00:00:00.000Z",
     });
@@ -71,7 +72,7 @@ describeOrSkip("create-as-blocked (integration, PCR-1.3)", () => {
   });
 
   it("create() does not stamp blockedAt for non-blocked tasks", async () => {
-    const task = await service.create({
+    const task = await service.create(TEST_PRINCIPAL, {
       id: "PCR-T3",
       accountId: DEFAULT_ACCOUNT_ID,
       title: "t3",
@@ -83,7 +84,7 @@ describeOrSkip("create-as-blocked (integration, PCR-1.3)", () => {
   });
 
   it("bulk() stamps blockedAt, hides from ready, and unblock restores it", async () => {
-    await service.bulk([
+    await service.bulk(TEST_PRINCIPAL, [
       base("PCR-B1"),
       { ...base("PCR-B2"), blockedAt: "2026-01-01T00:00:00.000Z" },
     ]);

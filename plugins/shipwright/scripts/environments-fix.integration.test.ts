@@ -15,6 +15,7 @@ import {
   type PrismaClient,
 } from "../../../task-store/src/prisma-client.ts";
 import { TaskService } from "../../../task-store/src/task-service.ts";
+import { TEST_PRINCIPAL } from "../../../task-store/src/test-principal.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -64,7 +65,7 @@ describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
     });
     const planned = planTasks(findings, REPO, active, { now: () => NOW });
     if (planned.length) {
-      await service.bulk(planned.map((t) => ({ ...t, accountId: ACCOUNT_ID })));
+      await service.bulk(TEST_PRINCIPAL, planned.map((t) => ({ ...t, accountId: ACCOUNT_ID })));
     }
     return planned;
   }

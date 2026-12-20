@@ -20,6 +20,7 @@ import {
   TaskService,
   WEBHOOK_TX_TIMEOUT_MS,
 } from "./task-service.ts";
+import { TEST_PRINCIPAL } from "./test-principal.ts";
 import type { WebhookDispatcher } from "./webhook-dispatcher.ts";
 
 // ─── Minimal in-memory stub matching only the logic under test ────────────────
@@ -516,7 +517,7 @@ describe("TaskService.bulk (unit)", () => {
     const service = new TaskService(fakePrisma);
 
     await expect(
-      service.bulk([
+      service.bulk(TEST_PRINCIPAL, [
         { id: "before-task", title: "Before", status: "pending" } as never,
         { id: "dup-task", title: "Duplicate", status: "pending" } as never,
         { id: "after-task", title: "After", status: "pending" } as never,
@@ -586,6 +587,7 @@ describe("TaskService.bulk (unit)", () => {
     const service = new TaskService(prisma, undefined, async () => {});
 
     await service.bulk(
+      TEST_PRINCIPAL,
       Array.from({ length: 20 }, (_, i) => ({
         id: `bulk-${i}`,
         title: "t",
@@ -606,6 +608,7 @@ describe("TaskService.bulk (unit)", () => {
 
     await expect(
       service.bulk(
+        TEST_PRINCIPAL,
         Array.from({ length: MAX_BULK_TASKS + 1 }, (_, i) => ({
           id: `over-${i}`,
           title: "t",
@@ -624,6 +627,7 @@ describe("TaskService.bulk (unit)", () => {
     const service = new TaskService(prisma, undefined, async () => {});
 
     const result = await service.bulk(
+      TEST_PRINCIPAL,
       Array.from({ length: MAX_BULK_TASKS }, (_, i) => ({
         id: `at-cap-${i}`,
         title: "t",
@@ -655,6 +659,7 @@ describe("TaskService.bulk (unit)", () => {
     });
 
     const result = await service.bulk(
+      TEST_PRINCIPAL,
       [
         { id: "tx-1", title: "t", status: "pending" },
         { id: "tx-2", title: "t", status: "pending" },
@@ -683,6 +688,7 @@ describe("TaskService.bulk (unit)", () => {
     const service = new TaskService(prisma, undefined, async () => {});
     await expect(
       service.bulk(
+        TEST_PRINCIPAL,
         [{ id: "dup", title: "t", status: "pending" }] as never,
         tx as never,
       ),
@@ -694,6 +700,7 @@ describe("TaskService.bulk (unit)", () => {
     const service = new TaskService(prisma, undefined, async () => {});
     await expect(
       service.bulk(
+        TEST_PRINCIPAL,
         Array.from({ length: MAX_BULK_TASKS + 1 }, (_, i) => ({
           id: `over-tx-${i}`,
           title: "t",
@@ -2703,7 +2710,7 @@ describe("TaskService task.write transaction timeout (TSW-1.2)", () => {
       name: "create",
       seed: makeTask(),
       run: (s) =>
-        s.create({
+        s.create(TEST_PRINCIPAL, {
           accountId: DEFAULT_ACCOUNT_ID,
           title: "t",
           status: "pending",

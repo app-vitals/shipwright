@@ -1,4 +1,5 @@
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import { TEST_PRINCIPAL } from "./test-principal.ts";
 /**
  * task-store/src/session-planning.integration.test.ts
  *
@@ -110,7 +111,7 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
       "default",
       ADMIN,
     );
-    await tasks.create({
+    await tasks.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       title: "t",
       status: "pending",
@@ -140,7 +141,7 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
   });
 
   it("repos derive from tasks only (document repos are reported on documents), and repo/org filters apply to them", async () => {
-    await tasks.create({
+    await tasks.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       title: "t",
       status: "pending",
@@ -164,7 +165,7 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
   it("owner (email) filter resolves to the principal and returns only that owner's sessions", async () => {
     await registerSpec("mine", "org/home", [], OWNER);
     await registerSpec("theirs", "org/home", [], "b@example.com");
-    await tasks.create({
+    await tasks.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       title: "t",
       status: "pending",
@@ -207,7 +208,7 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
   });
 
   it("update persists owner and homeRepo and can clear owner/homeRepo", async () => {
-    await tasks.create({
+    await tasks.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       title: "t",
       status: "pending",
@@ -236,7 +237,7 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
   });
 
   it("sessions with no documents keep their previous shape (empty documents)", async () => {
-    await tasks.create({
+    await tasks.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       title: "t",
       status: "pending",

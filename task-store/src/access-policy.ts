@@ -167,6 +167,79 @@ export function assertAccountAccess(principal: Principal): void {
   }
 }
 
+/**
+ * Create-path authorization shared by TaskService.create()/bulk(): every
+ * input's repo must be inside the principal's scope (400), an agent whose
+ * account lookup failed cannot create (403), and an account-scoped
+ * principal's own account is stamped over whatever the input carries. An
+ * unrestricted principal keeps the `accountId` the caller resolved.
+ */
+export function scopeTaskCreates<T extends { repo?: unknown }>(
+  principal: Principal,
+  inputs: T[],
+): (T & { accountId?: string })[] {
+  for (const input of inputs) assertRepoInScope(principal, input.repo);
+  if (principal.accountId === NO_ACCESS_SENTINEL) {
+    throw new ForbiddenError("account scope unavailable — cannot create tasks");
+  }
+  const accountId = principal.accountId;
+  if (accountId === null) return inputs;
+  return inputs.map((t) => ({ ...t, accountId }));
+}
+
+// Fields that gate task claim ownership. Agent tokens must go through the
+// dedicated /claim and /release routes to change these — never generic PATCH.
+// The access policy (assertCanAccessTask) grants PATCH access via repo scope
+// alone (not just assignee/claimant match), so without this guard a
+// repo-scoped agent token could overwrite an actively claimed task's status
+// back to "pending", making it immediately re-claimable by a different agent
+// while the original session still holds it (TaskService.claim()'s atomic
+// UPDATE also gates on claimedBy IS NULL, but an update bypassing /claim or
+// /release could still directly clear claimedBy/status, defeating that
+// protection outside the atomic claim path).
+const LIFECYCLE_GUARD_KEYS = ["claimedBy", "claimedAt", "heartbeatAt"] as const;
+
+/**
+ * Generic-update authorization for TaskService.update(): an agent principal
+ * may not write the claim-lifecycle fields or set status 'pending' (400),
+ * and any repo it sets must be inside its scope (400). An unrestricted
+ * principal (agentId null) is not restricted by the lifecycle guard.
+ */
+export function assertCanUpdateTaskFields(
+  principal: Principal,
+  data: Record<string, unknown>,
+): void {
+  if (principal.agentId !== null) {
+    for (const key of LIFECYCLE_GUARD_KEYS) {
+      if (key in data) {
+        throw new BadRequestError(
+          `agent tokens cannot set '${key}' via PATCH — use /claim or /release`,
+        );
+      }
+    }
+    if (data.status === "pending") {
+      throw new BadRequestError(
+        "agent tokens cannot set status: 'pending' via PATCH — use /release to unclaim (or /claim to reclaim)",
+      );
+    }
+  }
+  assertRepoInScope(principal, data.repo);
+}
+
+/**
+ * PATCH by PR authorization: the repo must be inside the principal's scope
+ * (403) and the account scope must be available (403).
+ */
+export function assertCanMarkMergedByPr(
+  principal: Principal,
+  repo: string,
+): void {
+  assertRepoInScopeForbidden(principal, repo);
+  if (principal.accountId === NO_ACCESS_SENTINEL) {
+    throw new ForbiddenError("account scope unavailable — cannot update tasks");
+  }
+}
+
 /** Throws 400 (matching the existing admin-only checks) for non-admin principals. */
 export function assertAdmin(principal: Principal, message: string): void {
   if (!isAdmin(principal)) throw new BadRequestError(message);

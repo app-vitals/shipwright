@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { assertCanMarkMergedByPr, type Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { ScopeResolver } from "./auth.ts";
 import type { SessionServiceLike } from "./session-service.ts";
@@ -21,7 +22,9 @@ import type { TokenServiceLike } from "./token-service.ts";
 const ADMIN_TOKEN = "admin-token";
 const AGENT_TOKEN = "agent-token";
 
-type Call = Parameters<TaskServiceLike["markMergedByPr"]>[0];
+type Call = Parameters<TaskServiceLike["markMergedByPr"]>[1] & {
+  accountId?: string | null;
+};
 
 function fakeTokenService(): TokenServiceLike {
   return {
@@ -75,8 +78,9 @@ function setup(
   const calls: Call[] = [];
   const updateCalls: string[] = [];
   const taskService = {
-    async markMergedByPr(params: Call) {
-      calls.push(params);
+    async markMergedByPr(principal: Principal, params: Call) {
+      assertCanMarkMergedByPr(principal, params.repo);
+      calls.push({ ...params, accountId: principal.accountId });
       return opts.result ?? { updated: [], unchanged: [], skipped: [] };
     },
     async get() {

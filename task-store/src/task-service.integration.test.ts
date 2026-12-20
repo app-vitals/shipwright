@@ -27,6 +27,7 @@ import {
 import type { Prisma, Task } from "./index.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TaskService } from "./task-service.ts";
+import { TEST_PRINCIPAL } from "./test-principal.ts";
 import type { WebhookDispatcher } from "./webhook-dispatcher.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
@@ -309,7 +310,7 @@ describeOrSkip("TaskService dispatcher wiring (TSW-1.2, integration)", () => {
     const service = new TaskService(prisma, undefined, throwingDispatcher());
 
     await expect(
-      service.create({
+      service.create(TEST_PRINCIPAL, {
         accountId: DEFAULT_ACCOUNT_ID,
         title: "should-not-persist",
         status: "pending",
@@ -452,7 +453,7 @@ describeOrSkip("TaskService colliding pr link warning (integration)", () => {
 
   it("create() with a colliding pr warns and still succeeds", async () => {
     await seedHolder();
-    const created = await service.create({
+    const created = await service.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       id: "NEW-2",
       title: "new",
@@ -467,7 +468,7 @@ describeOrSkip("TaskService colliding pr link warning (integration)", () => {
 
   it("bulk() with a colliding pr warns and still succeeds", async () => {
     await seedHolder();
-    const res = await service.bulk([
+    const res = await service.bulk(TEST_PRINCIPAL, [
       {
         accountId: DEFAULT_ACCOUNT_ID,
         id: "NEW-3",
@@ -484,7 +485,7 @@ describeOrSkip("TaskService colliding pr link warning (integration)", () => {
 
   it("does not warn for same-branch bundle-mates", async () => {
     await seedHolder();
-    await service.create({
+    await service.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       id: "NEW-4",
       title: "mate",
@@ -498,7 +499,7 @@ describeOrSkip("TaskService colliding pr link warning (integration)", () => {
 
   it("does not warn when the holder is terminal", async () => {
     await seedHolder({ status: "merged" });
-    await service.create({
+    await service.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       id: "NEW-5",
       title: "new",
@@ -512,7 +513,7 @@ describeOrSkip("TaskService colliding pr link warning (integration)", () => {
 
   it("does not warn for a different repo", async () => {
     await seedHolder();
-    await service.create({
+    await service.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       id: "NEW-6",
       title: "new",
@@ -561,7 +562,7 @@ describeOrSkip("TaskService cron session derivation (integration)", () => {
   });
 
   it("create() derives the session and creates the Session row", async () => {
-    const t = await service.create({
+    const t = await service.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       id: "CS-1",
       title: "t",
@@ -572,7 +573,7 @@ describeOrSkip("TaskService cron session derivation (integration)", () => {
   });
 
   it("create() keeps an explicit session", async () => {
-    const t = await service.create({
+    const t = await service.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       id: "CS-2",
       title: "t",
@@ -584,14 +585,14 @@ describeOrSkip("TaskService cron session derivation (integration)", () => {
   });
 
   it("create() derives nothing for non-cron origin or blank repo", async () => {
-    const a = await service.create({
+    const a = await service.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       id: "CS-3",
       title: "t",
       ...cron,
       originKind: "document",
     });
-    const b = await service.create({
+    const b = await service.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       id: "CS-4",
       title: "t",
@@ -603,7 +604,7 @@ describeOrSkip("TaskService cron session derivation (integration)", () => {
   });
 
   it("create() with an invalid-slug originRef succeeds with no session", async () => {
-    const t = await service.create({
+    const t = await service.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       id: "CS-5",
       title: "t",
@@ -614,7 +615,7 @@ describeOrSkip("TaskService cron session derivation (integration)", () => {
   });
 
   it("bulk() derives sessions and keeps explicit ones", async () => {
-    await service.bulk([
+    await service.bulk(TEST_PRINCIPAL, [
       { accountId: DEFAULT_ACCOUNT_ID, id: "CS-6", title: "t", ...cron },
       {
         accountId: DEFAULT_ACCOUNT_ID,
@@ -635,7 +636,7 @@ describeOrSkip("TaskService cron session derivation (integration)", () => {
   });
 
   it("update() with a non-blank session creates the Session row", async () => {
-    await service.create({
+    await service.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       id: "CS-8",
       title: "t",
@@ -667,7 +668,7 @@ describeOrSkip(
     });
 
     it("merges nested objects, null deletes a key, arrays replace", async () => {
-      await service.create({
+      await service.create(TEST_PRINCIPAL, {
         accountId: DEFAULT_ACCOUNT_ID,
         id: "MP-1",
         title: "t",
@@ -687,7 +688,7 @@ describeOrSkip(
     });
 
     it("creates the object when the stored metadata is null", async () => {
-      await service.create({
+      await service.create(TEST_PRINCIPAL, {
         accountId: DEFAULT_ACCOUNT_ID,
         id: "MP-2",
         title: "t",
@@ -700,7 +701,7 @@ describeOrSkip(
     });
 
     it("rejects a non-object metadata body with BadRequestError", async () => {
-      await service.create({
+      await service.create(TEST_PRINCIPAL, {
         accountId: DEFAULT_ACCOUNT_ID,
         id: "MP-3",
         title: "t",
@@ -717,7 +718,7 @@ describeOrSkip(
     });
 
     it("leaves metadata untouched when the PATCH omits it", async () => {
-      await service.create({
+      await service.create(TEST_PRINCIPAL, {
         accountId: DEFAULT_ACCOUNT_ID,
         id: "MP-4",
         title: "t",
@@ -731,7 +732,7 @@ describeOrSkip(
     });
 
     it("concurrent writers of different top-level keys both survive", async () => {
-      await service.create({
+      await service.create(TEST_PRINCIPAL, {
         accountId: DEFAULT_ACCOUNT_ID,
         id: "MP-5",
         title: "t",
@@ -751,7 +752,7 @@ describeOrSkip(
     });
 
     it("records a metadata change in the task-transition audit event", async () => {
-      await service.create({
+      await service.create(TEST_PRINCIPAL, {
         accountId: DEFAULT_ACCOUNT_ID,
         id: "MP-6",
         title: "t",
@@ -787,13 +788,13 @@ describeOrSkip(
     });
 
     it("get() resolves ID@released against the bare dependency id", async () => {
-      await service.create({
+      await service.create(TEST_PRINCIPAL, {
         accountId: DEFAULT_ACCOUNT_ID,
         id: "FD-B",
         title: "dep",
         status: "merged",
       });
-      await service.create({
+      await service.create(TEST_PRINCIPAL, {
         accountId: DEFAULT_ACCOUNT_ID,
         id: "FD-A",
         title: "a",
@@ -811,13 +812,13 @@ describeOrSkip(
     });
 
     it("list(state=blocked) resolves flagged dependency entries", async () => {
-      await service.create({
+      await service.create(TEST_PRINCIPAL, {
         accountId: DEFAULT_ACCOUNT_ID,
         id: "FD-D",
         title: "dep",
         status: "pr_open",
       });
-      await service.create({
+      await service.create(TEST_PRINCIPAL, {
         accountId: DEFAULT_ACCOUNT_ID,
         id: "FD-C",
         title: "c",

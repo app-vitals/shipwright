@@ -15,6 +15,7 @@ import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
 import { assertTaskFieldTypes } from "./routes/tasks.ts";
 import { TaskService } from "./task-service.ts";
+import { TEST_PRINCIPAL } from "./test-principal.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -43,7 +44,7 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
   });
 
   const mk = (id: string, extra: Record<string, unknown> = {}) =>
-    tasks.create({
+    tasks.create(TEST_PRINCIPAL, {
       id,
       accountId: DEFAULT_ACCOUNT_ID,
       title: id,
@@ -184,7 +185,7 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
   });
 
   it("bulk create stores causedByPr", async () => {
-    await tasks.bulk([
+    await tasks.bulk(TEST_PRINCIPAL, [
       {
         id: "b1",
         accountId: DEFAULT_ACCOUNT_ID,

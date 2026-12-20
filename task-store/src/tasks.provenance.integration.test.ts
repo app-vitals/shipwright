@@ -13,6 +13,7 @@ import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TaskService } from "./task-service.ts";
+import { TEST_PRINCIPAL } from "./test-principal.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -64,7 +65,7 @@ describeOrSkip("task provenance (integration)", () => {
         },
       ],
     });
-    await service.create({
+    await service.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       id: "p-a",
       title: "A",
@@ -76,7 +77,7 @@ describeOrSkip("task provenance (integration)", () => {
       planDocumentId: "doc-plan",
       specDocumentId: "doc-spec",
     });
-    await service.create({
+    await service.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       id: "p-b",
       title: "B",
@@ -86,7 +87,7 @@ describeOrSkip("task provenance (integration)", () => {
       originKind: "cron",
       originRef: "Docs freshness",
     });
-    await service.create({
+    await service.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       id: "p-c",
       title: "C",
@@ -126,7 +127,7 @@ describeOrSkip("task provenance (integration)", () => {
   });
 
   it("list filters on originRef (exact) and combines with originKind", async () => {
-    await service.create({
+    await service.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       id: "r-a",
       title: "A",
@@ -135,7 +136,7 @@ describeOrSkip("task provenance (integration)", () => {
       originKind: "cron",
       originRef: "test-readiness",
     });
-    await service.create({
+    await service.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       id: "r-b",
       title: "B",
@@ -144,7 +145,7 @@ describeOrSkip("task provenance (integration)", () => {
       originKind: "cron",
       originRef: "docs-freshness",
     });
-    await service.create({
+    await service.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
       id: "r-c",
       title: "C",
@@ -168,14 +169,14 @@ describeOrSkip("task provenance (integration)", () => {
       ["c-mid", "2026-01-10T00:00:00.000Z"],
       ["c-new", "2026-01-20T00:00:00.000Z"],
     ] as const) {
-      await service.create({
+      await service.create(TEST_PRINCIPAL, {
         id,
         accountId: DEFAULT_ACCOUNT_ID,
         title: id,
         status: "pending",
         repo: null,
         createdAt: new Date(createdAt),
-      } as Parameters<TaskService["create"]>[0]);
+      } as Parameters<TaskService["create"]>[1]);
     }
     const ids = async (f: Parameters<TaskService["list"]>[0]) =>
       (await service.list(f)).tasks.map((t) => t.id).sort();

@@ -22,6 +22,7 @@ import { NotFoundError } from "./errors.ts";
 import { createTokensRoutes } from "./routes/tokens.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskServiceLike } from "./task-service.ts";
+import { scopeOne } from "./test-principal.ts";
 import type { TaskToken, TokenServiceLike } from "./token-service.ts";
 
 /** No-op SessionService double — session routes aren't under test here. */
@@ -183,7 +184,8 @@ function fakeTaskService(): TaskServiceLike {
     async get() {
       throw new NotFoundError("task not found");
     },
-    async create(data) {
+    async create(principal: Principal, data) {
+      data = scopeOne(principal, data);
       return data as never;
     },
     async bulk() {

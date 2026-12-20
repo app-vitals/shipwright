@@ -149,18 +149,6 @@ import {
 } from "../validate.ts";
 import { moveReasonCode } from "./reason-code-field.ts";
 
-// Fields that gate task claim ownership. Agent tokens must go through the
-// dedicated /claim and /release routes to change these — never generic PATCH.
-// The access policy (assertCanAccessTask) grants PATCH access via repo scope alone (not just
-// assignee/claimant match), so without this guard a repo-scoped agent token
-// could overwrite an actively claimed task's status back to "pending",
-// making it immediately re-claimable by a different agent while the
-// original session still holds it (TaskService.claim()'s atomic UPDATE now
-// also gates on claimedBy IS NULL, but a PATCH bypassing /claim or /release
-// could still directly clear claimedBy/status, defeating that protection
-// outside the atomic claim path).
-const LIFECYCLE_GUARD_KEYS = ["claimedBy", "claimedAt", "heartbeatAt"] as const;
-
 // The full set of valid `TaskStatus` enum values (task-store/prisma/schema.prisma),
 // derived from the two existing single-source-of-truth exports rather than a
 // hand-written literal list, to avoid drift when new statuses are added.
@@ -169,27 +157,6 @@ const LIFECYCLE_GUARD_KEYS = ["claimedBy", "claimedAt", "heartbeatAt"] as const;
 // Prisma's `where: { status: ... }` throws a PrismaClientValidationError,
 // which is not an ApiError and surfaces as a raw 500 (Sentry 7603167547).
 const VALID_STATUSES = new Set<string>([...OPEN_STATUSES, ...CLOSED_STATUSES]);
-
-// admin tokens (agentId === null) are unrestricted, mirroring the existing
-// admin-bypass convention already used by the access policy.
-function assertNoLifecycleFieldWrite(
-  body: Record<string, unknown>,
-  agentId: string | null,
-): void {
-  if (agentId === null) return;
-  for (const key of LIFECYCLE_GUARD_KEYS) {
-    if (key in body) {
-      throw new BadRequestError(
-        `agent tokens cannot set '${key}' via PATCH — use /claim or /release`,
-      );
-    }
-  }
-  if (body.status === "pending") {
-    throw new BadRequestError(
-      "agent tokens cannot set status: 'pending' via PATCH — use /release to unclaim (or /claim to reclaim)",
-    );
-  }
-}
 
 // Fields that were removed from the Task model and must never reach
 // prisma.task.update() — Prisma throws an "unknown argument" validation error
@@ -432,28 +399,21 @@ function normalizePrField(body: Record<string, unknown>): void {
   body.pr = result.value;
 }
 
-// repos === null means admin token — bypass scope check; still enforce format.
-function validateRepo(repo: unknown, repos: string[] | null): void {
+// Shape only: repo scope is the service's job (TaskService.create/bulk/update).
+function validateRepoFormat(repo: unknown): void {
   if (repo === undefined || repo === null) return;
   if (typeof repo !== "string" || !isOrgRepo(repo)) {
     throw new BadRequestError(`repo '${repo}' must be in org/repo format`);
-  }
-  if (repos !== null && !repos.includes(repo)) {
-    throw new BadRequestError(`repo '${repo}' is not in this agent's scope`);
   }
 }
 
 /**
  * Per-item validation shared by POST /tasks/bulk and POST
  * /sessions/{slug}/plan (PWE-3.1): status/repo presence and format, field
- * types and pr normalization. Mutates each task in place. `repos` is the
- * agent's scope (null = admin, unrestricted). The accountId is stamped
- * separately (stampAccountId) once the valid batch's account is resolved.
+ * types and pr normalization. Mutates each task in place. Shape only: repo
+ * scope and account stamping are TaskService.bulk()'s job.
  */
-export function validateBulkTasks(
-  tasks: Record<string, unknown>[],
-  repos: string[] | null,
-): void {
+export function validateBulkTasks(tasks: Record<string, unknown>[]): void {
   for (const task of tasks) {
     stripRemovedFields(task);
     if (typeof task.status !== "string" || !task.status) {
@@ -467,13 +427,16 @@ export function validateBulkTasks(
         "repo key is required (null is valid for unscoped tasks)",
       );
     }
-    validateRepo(task.repo, repos);
+    validateRepoFormat(task.repo);
     normalizePrField(task);
     assertTaskFieldTypes(task);
   }
 }
 
-/** Stamp the resolved account on every task of a validated batch. */
+/**
+ * Stamp the resolved account on every task of a validated plan batch
+ * (POST /sessions/{slug}/plan; POST /tasks* stamp in TaskService).
+ */
 export function stampAccountId(
   tasks: Record<string, unknown>[],
   accountId: string,
@@ -1490,8 +1453,7 @@ export function createTasksRoutes(
   // ─── Create ────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(createTaskRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
+    const principal = principalFor(c);
     const body = await readJson(c);
     stripRemovedFields(body);
     if (typeof body.title !== "string" || !body.title) {
@@ -1505,16 +1467,17 @@ export function createTasksRoutes(
         "repo key is required (null is valid for unscoped tasks)",
       );
     }
-    validateRepo(body.repo, agentId !== null ? repos : null);
+    validateRepoFormat(body.repo);
     normalizePrField(body);
     assertTaskFieldTypes(body);
-    body.accountId = await accountIdForCreate(
-      c,
-      [body.repo],
-      opts.accountLookup,
-    );
+    // A principal without an account (admin, no ?accountId=) is resolved via
+    // the account lookup; the service stamps every other principal's own.
+    body.accountId =
+      principal.accountId === null
+        ? await resolveCreateAccountId(c, [body.repo], opts.accountLookup)
+        : undefined;
     const created = await withGenericIdConflict(c, () =>
-      taskService.create(body as Prisma.TaskCreateInput),
+      taskService.create(principal, body as Prisma.TaskCreateInput),
     );
     return c.json(created, 201);
   });
@@ -1522,8 +1485,7 @@ export function createTasksRoutes(
   // ─── Bulk insert ───────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(bulkRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
+    const principal = principalFor(c);
     let body: unknown;
     try {
       body = await c.req.json();
@@ -1534,17 +1496,17 @@ export function createTasksRoutes(
       throw new BadRequestError("body must be a JSON array of tasks");
     }
     const tasks = body as Record<string, unknown>[];
-    validateBulkTasks(tasks, agentId !== null ? repos : null);
-    stampAccountId(
-      tasks,
-      await accountIdForCreate(
+    validateBulkTasks(tasks);
+    if (principal.accountId === null) {
+      const accountId = await resolveCreateAccountId(
         c,
         tasks.map((t) => t.repo),
         opts.accountLookup,
-      ),
-    );
+      );
+      for (const task of tasks) task.accountId = accountId;
+    }
     const result = await withGenericIdConflict(c, () =>
-      taskService.bulk(body as Prisma.TaskCreateInput[]),
+      taskService.bulk(principal, tasks as unknown as Prisma.TaskCreateInput[]),
     );
     return c.json(result, 200);
   });
@@ -1553,30 +1515,17 @@ export function createTasksRoutes(
   // Must be registered before /:id routes to avoid param capture.
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(patchByPrRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
     const body = c.req.valid("json");
     if (!isOrgRepo(body.repo)) {
       throw new BadRequestError(
         `repo '${body.repo}' must be in org/repo format`,
       );
     }
-    if (agentId !== null && !(repos ?? []).includes(body.repo)) {
-      throw new ForbiddenError(
-        `repo '${body.repo}' is not in this agent's scope`,
-      );
-    }
-    if (c.get("accountId") === NO_ACCESS_ACCOUNT_ID) {
-      throw new ForbiddenError(
-        "account scope unavailable — cannot update tasks",
-      );
-    }
-    const result = await taskService.markMergedByPr({
+    const result = await taskService.markMergedByPr(principalFor(c), {
       repo: body.repo,
       prNumbers: body.prNumbers,
       status: body.status,
       at: body.at,
-      accountId: resolveAccountScope(c),
     });
     return c.json(result, 200);
   });
@@ -1607,16 +1556,13 @@ export function createTasksRoutes(
   // ─── Update ────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(updateRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
     const principal = principalFor(c);
     // Ownership (404/403) is decided before any body-parse error.
     const task = await taskService.get(principal, c.req.param("id"));
     const body = await readJson(c);
     stripRemovedFields(body);
     assertKnownTaskFields(body);
-    assertNoLifecycleFieldWrite(body, agentId);
-    validateRepo(body.repo, agentId !== null ? repos : null);
+    validateRepoFormat(body.repo);
     normalizePrField(body);
     // A malformed reporting field never fails the hand-off: it is dropped
     // (stored value kept) and named in the response; everything else applies.

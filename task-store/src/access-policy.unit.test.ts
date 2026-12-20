@@ -4,6 +4,7 @@ import {
   agentScopeFromPrincipal,
   assertAdmin,
   assertCanAccessTask,
+  assertCanUpdateTaskFields,
   assertRepoInScope,
   canAccessTask,
   partitionReposByScope,
@@ -108,6 +109,44 @@ describe("assertRepoInScope", () => {
   });
   it("throws 400 out of scope", () => {
     expect(() => assertRepoInScope(agent, "org/x")).toThrow(BadRequestError);
+  });
+});
+
+describe("assertCanUpdateTaskFields", () => {
+  it("refuses an agent principal each claim-lifecycle field", () => {
+    for (const key of ["claimedBy", "claimedAt", "heartbeatAt"]) {
+      expect(() => assertCanUpdateTaskFields(agent, { [key]: null })).toThrow(
+        `agent tokens cannot set '${key}' via PATCH — use /claim or /release`,
+      );
+    }
+  });
+  it("refuses an agent principal status 'pending'", () => {
+    expect(() =>
+      assertCanUpdateTaskFields(agent, { status: "pending" }),
+    ).toThrow(BadRequestError);
+  });
+  it("refuses an agent principal an out-of-scope repo", () => {
+    expect(() => assertCanUpdateTaskFields(agent, { repo: "org/x" })).toThrow(
+      "repo 'org/x' is not in this agent's scope",
+    );
+  });
+  it("allows ordinary agent writes and any write by the system principal", () => {
+    expect(() =>
+      assertCanUpdateTaskFields(agent, {
+        title: "x",
+        status: "in_progress",
+        repo: "org/in",
+      }),
+    ).not.toThrow();
+    expect(() =>
+      assertCanUpdateTaskFields(SYSTEM_PRINCIPAL, {
+        claimedBy: "a2",
+        claimedAt: new Date(),
+        heartbeatAt: new Date(),
+        status: "pending",
+        repo: "org/x",
+      }),
+    ).not.toThrow();
   });
 });
 

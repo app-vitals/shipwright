@@ -12,7 +12,13 @@
  * application contract; only createdAt/updatedAt are DateTime columns.
  */
 
-import { assertCanAccessTask, type Principal } from "./access-policy.ts";
+import {
+  assertCanAccessTask,
+  assertCanMarkMergedByPr,
+  assertCanUpdateTaskFields,
+  type Principal,
+  scopeTaskCreates,
+} from "./access-policy.ts";
 import { isAccountScoped } from "./account-scope.ts";
 import { type BlockedByEntry, computeBlockedBy } from "./blocked-by.ts";
 import { type Clock, SystemClock } from "./clock.ts";
@@ -673,20 +679,22 @@ export interface TaskServiceLike {
    * out-of-account) / ForbiddenError (not owned) per assertCanAccessTask.
    */
   get(principal: Principal, id: string): Promise<TaskWithBlockedBy>;
-  create(data: Prisma.TaskCreateInput): Promise<Task>;
+  create(principal: Principal, data: Prisma.TaskCreateInput): Promise<Task>;
   bulk(
+    principal: Principal,
     tasks: Prisma.TaskCreateInput[],
     tx?: BulkTxClient,
   ): Promise<{ inserted: number; updated: number; skipped: string[] }>;
-  markMergedByPr(params: {
-    repo: string;
-    prNumbers: number[];
-    status: ByPrTargetStatus;
-    /** ISO timestamp for deployedAt/releasedAt; defaults to now. */
-    at?: string;
-    /** Account scope: string restricts to that account, null/undefined is unrestricted. */
-    accountId?: string | null;
-  }): Promise<MarkMergedByPrResult>;
+  markMergedByPr(
+    principal: Principal,
+    params: {
+      repo: string;
+      prNumbers: number[];
+      status: ByPrTargetStatus;
+      /** ISO timestamp for deployedAt/releasedAt; defaults to now. */
+      at?: string;
+    },
+  ): Promise<MarkMergedByPrResult>;
   update(
     principal: Principal,
     id: string,
@@ -1384,8 +1392,22 @@ export class TaskService implements TaskServiceLike {
   }
 
   // ACM-8.6: single-task responses carry the owner of the task's session.
-  async create(input: Prisma.TaskCreateInput): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.createRow(input));
+  /**
+   * The repo must be inside the principal's scope (400), a no-access agent
+   * cannot create (403), and an account-scoped principal's account is
+   * stamped over whatever the body carries. An unrestricted principal
+   * supplies `accountId` on the input (resolved by the caller, never taken
+   * from a client body).
+   */
+  async create(
+    principal: Principal,
+    input: Prisma.TaskCreateInput,
+  ): Promise<Task> {
+    const [scoped] = scopeTaskCreates(principal, [input]);
+    return withSessionOwner(
+      this.prisma,
+      await this.createRow(scoped as Prisma.TaskCreateInput),
+    );
   }
 
   async update(
@@ -1394,6 +1416,7 @@ export class TaskService implements TaskServiceLike {
     data: Prisma.TaskUpdateInput,
   ): Promise<Task> {
     const task = await this.loadAccessible(principal, id);
+    assertCanUpdateTaskFields(principal, data as Record<string, unknown>);
     if (principal.agentId !== null) {
       // Only admin/system callers may move a task between accounts.
       if ("accountId" in data) {
@@ -1784,9 +1807,11 @@ export class TaskService implements TaskServiceLike {
    * mode, because the rows are not committed when bulk() returns.
    */
   async bulk(
-    tasks: Prisma.TaskCreateInput[],
+    principal: Principal,
+    inputs: Prisma.TaskCreateInput[],
     tx?: BulkTxClient,
   ): Promise<{ inserted: number; updated: number; skipped: string[] }> {
+    const tasks = scopeTaskCreates(principal, inputs);
     // Rejected before the transaction opens: an over-cap batch is a caller
     // error, and answering 400 up front is strictly better than opening a
     // transaction whose budget we've deliberately declined to extend that
@@ -1882,14 +1907,18 @@ export class TaskService implements TaskServiceLike {
    * A concurrent status change between the lookup and an update (the update
    * is guarded on status='merged') aborts the whole call with 409.
    */
-  async markMergedByPr(params: {
-    repo: string;
-    prNumbers: number[];
-    status: ByPrTargetStatus;
-    at?: string;
-    accountId?: string | null;
-  }): Promise<MarkMergedByPrResult> {
-    const { repo, prNumbers, status, accountId } = params;
+  async markMergedByPr(
+    principal: Principal,
+    params: {
+      repo: string;
+      prNumbers: number[];
+      status: ByPrTargetStatus;
+      at?: string;
+    },
+  ): Promise<MarkMergedByPrResult> {
+    const { repo, prNumbers, status } = params;
+    assertCanMarkMergedByPr(principal, repo);
+    const accountId = principal.accountId;
     if (prNumbers.length === 0) {
       throw new BadRequestError("prNumbers must not be empty");
     }

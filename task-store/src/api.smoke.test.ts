@@ -35,6 +35,7 @@ import type {
   TaskServiceLike,
   TaskWithBlockedBy,
 } from "./task-service.ts";
+import { scopeAll, scopeOne } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 /** No-op SessionService double — session routes aren't under test here. */
@@ -214,7 +215,8 @@ function fakeTaskService(
         return opts.getResult ? withBlockedBy(opts.getResult) : null;
       return withBlockedBy(makeTask({ id }));
     }),
-    async create(data) {
+    async create(principal: Principal, data) {
+      data = scopeOne(principal, data);
       return makeTask({ ...(data as Partial<Task>), id: "created-1" });
     },
     async update(_principal: Principal, id, data) {
@@ -263,7 +265,8 @@ function fakeTaskService(
         heartbeatAt: null,
       });
     },
-    async bulk(_tasks) {
+    async bulk(principal: Principal, _tasks) {
+      _tasks = scopeAll(principal, _tasks);
       return { inserted: 0, updated: 0, skipped: [] };
     },
     async distinct(_agentId?) {
@@ -1496,15 +1499,18 @@ describe("task-store API (smoke) — account scope (SSP-6.5)", () => {
         calls.get.push(principal.accountId);
         return base.get(principal, id);
       },
-      async create(data) {
+      async create(principal, data) {
         if (opts.createThrows) throw opts.createThrows;
-        calls.created.push(data as Record<string, unknown>);
-        return base.create(data);
+        calls.created.push(
+          scopeOne(principal, data) as Record<string, unknown>,
+        );
+        return base.create(principal, data);
       },
-      async bulk(tasks) {
+      async bulk(principal, tasks) {
         if (opts.bulkThrows) throw opts.bulkThrows;
-        for (const t of tasks) calls.created.push(t as Record<string, unknown>);
-        return base.bulk(tasks);
+        for (const t of scopeAll(principal, tasks))
+          calls.created.push(t as Record<string, unknown>);
+        return base.bulk(principal, tasks);
       },
     };
     return { service, calls };
