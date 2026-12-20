@@ -7,6 +7,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { buildTaskStoreSpec } from "./generate-spec.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
@@ -59,7 +60,7 @@ function makeApp(updates: Row[] = [], row: Row = {}) {
     async get() {
       return base;
     },
-    async update(_id: string, data: Row) {
+    async update(_p: Principal, _id: string, data: Row) {
       updates.push(data);
       return { ...base, ...data };
     },

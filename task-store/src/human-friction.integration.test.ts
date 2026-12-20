@@ -94,7 +94,7 @@ describeOrSkip("PR human-friction fields (integration)", () => {
     const pr = await seed(1);
     const body = await read(pr.id);
     for (const key of FIELDS) expect(body[key]).toBeNull();
-    const row = await service.get(pr.id);
+    const row = await service.get(SYSTEM_PRINCIPAL, pr.id);
     for (const key of FIELDS) expect(row?.[key]).toBeNull();
   });
 
@@ -103,7 +103,7 @@ describeOrSkip("PR human-friction fields (integration)", () => {
     const res = await patch(pr.id, FULL);
     expect(res.status).toBe(200);
     expect(await read(pr.id)).toMatchObject(FULL);
-    const row = await service.get(pr.id);
+    const row = await service.get(SYSTEM_PRINCIPAL, pr.id);
     expect(row?.approvalsDismissed).toBe(0);
     expect(row?.humanFrictionRecordedAt).toBe(FULL.humanFrictionRecordedAt);
   });
@@ -135,7 +135,7 @@ describeOrSkip("PR human-friction fields (integration)", () => {
     const res = await patch(pr.id, { state: "closed", ...nulls });
     expect(res.status).toBe(200);
     expect(await read(pr.id)).toMatchObject({ ...FULL, state: "closed" });
-    const row = await service.get(pr.id);
+    const row = await service.get(SYSTEM_PRINCIPAL, pr.id);
     expect(row?.humanReviewComments).toBe(FULL.humanReviewComments);
     expect(row?.humanFrictionRecordedAt).toBe(FULL.humanFrictionRecordedAt);
   });

@@ -16,8 +16,10 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { type Principal, SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { ConflictError, NotFoundError } from "./errors.ts";
+import { claimNextPr, claimPr } from "./pr-claim-test-helpers.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
 
@@ -77,7 +79,8 @@ describeOrSkip(
       // may actually take the claim; the other must surface ConflictError once
       // the row it tries to update no longer matches the conflict-free WHERE.
       const results = await Promise.allSettled([
-        service.claim(
+        claimPr(
+          service,
           repo,
           prNumber,
           commitSha,
@@ -92,7 +95,8 @@ describeOrSkip(
           undefined,
           DEFAULT_ACCOUNT_ID,
         ),
-        service.claim(
+        claimPr(
+          service,
           repo,
           prNumber,
           commitSha,
@@ -159,7 +163,8 @@ describeOrSkip(
       const commitSha = "sha-sequential-guard";
 
       // First claim creates + claims the record for review.
-      const first = await service.claim(
+      const first = await claimPr(
+        service,
         repo,
         prNumber,
         commitSha,
@@ -181,7 +186,8 @@ describeOrSkip(
       // exactly, not just for the concurrent case.
       let caught: unknown;
       try {
-        await service.claim(
+        await claimPr(
+          service,
           repo,
           prNumber,
           commitSha,
@@ -240,7 +246,8 @@ describeOrSkip(
 
       let caught: unknown;
       try {
-        await service.claim(
+        await claimPr(
+          service,
           repo,
           prNumber,
           commitSha,
@@ -302,7 +309,7 @@ describeOrSkip("PullRequestService.appendFinding() (integration)", () => {
       },
     });
 
-    const finding = await service.appendFinding(pr.id, {
+    const finding = await service.appendFinding(SYSTEM_PRINCIPAL, pr.id, {
       ref: "src/foo.ts:42",
       disposition: "resolved",
       source: "review",
@@ -315,7 +322,7 @@ describeOrSkip("PullRequestService.appendFinding() (integration)", () => {
     expect(finding.disposition).toBe("resolved");
     expect(finding.source).toBe("review");
 
-    const fetched = await service.get(pr.id);
+    const fetched = await service.get(SYSTEM_PRINCIPAL, pr.id);
     expect(fetched).not.toBeNull();
     if (!fetched) return;
     const withFindings = fetched as typeof fetched & {
@@ -339,7 +346,7 @@ describeOrSkip("PullRequestService.appendFinding() (integration)", () => {
       },
     });
 
-    const finding = await fixedService.appendFinding(pr.id, {
+    const finding = await fixedService.appendFinding(SYSTEM_PRINCIPAL, pr.id, {
       ref: "src/bar.ts:1",
       disposition: "rejected",
       source: "patch",
@@ -352,7 +359,7 @@ describeOrSkip("PullRequestService.appendFinding() (integration)", () => {
   it("throws NotFoundError when the PR does not exist", async () => {
     let caught: unknown;
     try {
-      await service.appendFinding("does-not-exist", {
+      await service.appendFinding(SYSTEM_PRINCIPAL, "does-not-exist", {
         ref: "src/foo.ts:1",
         disposition: "resolved",
         source: "review",
@@ -375,7 +382,7 @@ describeOrSkip("PullRequestService.appendFinding() (integration)", () => {
 
     const results = await Promise.all(
       Array.from({ length: 5 }, (_, i) =>
-        service.appendFinding(pr.id, {
+        service.appendFinding(SYSTEM_PRINCIPAL, pr.id, {
           ref: `src/concurrent.ts:${i}`,
           disposition: "resolved",
           source: i % 2 === 0 ? "review" : "patch",
@@ -387,7 +394,7 @@ describeOrSkip("PullRequestService.appendFinding() (integration)", () => {
 
     expect(results).toHaveLength(5);
 
-    const fetched = await service.get(pr.id);
+    const fetched = await service.get(SYSTEM_PRINCIPAL, pr.id);
     const withFindings = fetched as typeof fetched & {
       findings: unknown[];
     };
@@ -441,7 +448,8 @@ describeOrSkip(
         },
       });
 
-      const { record } = await service.claim(
+      const { record } = await claimPr(
+        service,
         repo,
         prNumber,
         commitSha,
@@ -474,7 +482,8 @@ describeOrSkip(
     });
 
     it("claim() creating a brand-new record logs zero events (creation is not audited)", async () => {
-      const { record } = await service.claim(
+      const { record } = await claimPr(
+        service,
         "app-vitals/shipwright",
         7001,
         "sha-new",
@@ -503,7 +512,7 @@ describeOrSkip(
         },
       });
 
-      const result = await service.claimNext("agent-z", 5);
+      const result = await claimNextPr(service, "agent-z", 5);
       expect(result).not.toBeNull();
 
       const rows = await events(pr.id);
@@ -527,7 +536,7 @@ describeOrSkip(
         },
       });
 
-      await service.heartbeat(pr.id);
+      await service.heartbeat(SYSTEM_PRINCIPAL, pr.id);
 
       expect(await events(pr.id)).toHaveLength(0);
     });
@@ -551,7 +560,8 @@ describeOrSkip(
         },
       });
 
-      const { record } = await service.claim(
+      const { record } = await claimPr(
+        service,
         repo,
         prNumber,
         commitSha,
@@ -567,7 +577,7 @@ describeOrSkip(
         DEFAULT_ACCOUNT_ID,
       );
 
-      const fetched = await service.get(record.id);
+      const fetched = await service.get(SYSTEM_PRINCIPAL, record.id);
       expect(fetched).not.toBeNull();
       if (!fetched) return;
       const withEvents = fetched as typeof fetched & {
@@ -598,7 +608,8 @@ describeOrSkip(
         },
       });
 
-      const { record } = await service.claim(
+      const { record } = await claimPr(
+        service,
         repo,
         prNumber,
         commitSha,
@@ -614,7 +625,7 @@ describeOrSkip(
         DEFAULT_ACCOUNT_ID,
       );
 
-      const { prs } = await service.list({ repo, prNumber });
+      const { prs } = await service.list(SYSTEM_PRINCIPAL, { repo, prNumber });
       expect(prs).toHaveLength(1);
       const withEvents = prs[0] as (typeof prs)[0] & {
         events: Array<{ field: string }>;
@@ -642,7 +653,7 @@ describeOrSkip(
         },
       });
 
-      await service.complete(pr.id);
+      await service.complete(SYSTEM_PRINCIPAL, pr.id);
 
       const rows = await events(pr.id);
       const fields = rows.map((r) => r.field);
@@ -676,7 +687,7 @@ describeOrSkip(
         },
       });
 
-      await service.patch(pr.id, "new-sha");
+      await service.patch(SYSTEM_PRINCIPAL, pr.id, "new-sha");
 
       const byField = Object.fromEntries(
         (await events(pr.id)).map((r) => [r.field, r]),
@@ -705,7 +716,7 @@ describeOrSkip(
         },
       });
 
-      await service.release(pr.id);
+      await service.release(SYSTEM_PRINCIPAL, pr.id);
 
       const byField = Object.fromEntries(
         (await events(pr.id)).map((r) => [r.field, r]),
@@ -732,7 +743,7 @@ describeOrSkip(
         },
       });
 
-      await service.recordSkip(pr.id);
+      await service.recordSkip(SYSTEM_PRINCIPAL, pr.id);
 
       const byField = Object.fromEntries(
         (await events(pr.id)).map((r) => [r.field, r]),
@@ -763,7 +774,7 @@ describeOrSkip(
         },
       });
 
-      await service.resetSkip(pr.id);
+      await service.resetSkip(SYSTEM_PRINCIPAL, pr.id);
 
       const byField = Object.fromEntries(
         (await events(pr.id)).map((r) => [r.field, r]),
@@ -809,34 +820,49 @@ describeOrSkip("PullRequestService.list() repoScope (integration)", () => {
     r.prs.map((p) => p.repo).sort();
 
   it("restricts results to the scoped repos", async () => {
-    const r = await service.list({ repoScope: [A, B] });
+    const r = await service.list({ ...SYSTEM_PRINCIPAL, repos: [A, B] });
     expect(repos(r)).toEqual([A, B].sort());
     expect(r.total).toBe(2);
   });
 
   it("intersects with caller repo/org filters; out-of-scope filter yields empty", async () => {
-    expect(repos(await service.list({ repoScope: [A, B], repo: A }))).toEqual([
-      A,
-    ]);
     expect(
-      repos(await service.list({ repoScope: [A, B], org: "app-vitals" })),
+      repos(
+        await service.list({ ...SYSTEM_PRINCIPAL, repos: [A, B] }, { repo: A }),
+      ),
+    ).toEqual([A]);
+    expect(
+      repos(
+        await service.list(
+          { ...SYSTEM_PRINCIPAL, repos: [A, B] },
+          { org: "app-vitals" },
+        ),
+      ),
     ).toEqual([A, B].sort());
-    const out = await service.list({ repoScope: [A], repo: C });
+    const out = await service.list(
+      { ...SYSTEM_PRINCIPAL, repos: [A] },
+      { repo: C },
+    );
     expect(out.prs).toEqual([]);
     expect(out.total).toBe(0);
-    const outOrg = await service.list({ repoScope: [A], org: "other-org" });
+    const outOrg = await service.list(
+      { ...SYSTEM_PRINCIPAL, repos: [A] },
+      { org: "other-org" },
+    );
     expect(outOrg.total).toBe(0);
   });
 
   it("empty scope returns nothing", async () => {
-    const r = await service.list({ repoScope: [] });
+    const r = await service.list({ ...SYSTEM_PRINCIPAL, repos: [] });
     expect(r.prs).toEqual([]);
     expect(r.total).toBe(0);
   });
 
   it("no scope (null/undefined) is unrestricted", async () => {
-    expect((await service.list({ repoScope: null })).total).toBe(3);
-    expect((await service.list()).total).toBe(3);
+    expect(
+      (await service.list({ ...SYSTEM_PRINCIPAL, repos: null })).total,
+    ).toBe(3);
+    expect((await service.list(SYSTEM_PRINCIPAL)).total).toBe(3);
   });
 });
 
@@ -874,7 +900,7 @@ describeOrSkip(
 
     it("closed clears the persisted block regardless of reason", async () => {
       const pr = await seedBlocked(6001, "Post-merge CI failed — run ID: 1");
-      await service.update(pr.id, { state: "closed" });
+      await service.update(SYSTEM_PRINCIPAL, pr.id, { state: "closed" });
       const row = await prisma.pullRequest.findUniqueOrThrow({
         where: { id: pr.id },
       });
@@ -888,7 +914,7 @@ describeOrSkip(
         6002,
         "Auto-blocked after 3 consecutive skips (dispatched but found nothing to do)",
       );
-      await service.update(pr.id, { state: "merged" });
+      await service.update(SYSTEM_PRINCIPAL, pr.id, { state: "merged" });
       const row = await prisma.pullRequest.findUniqueOrThrow({
         where: { id: pr.id },
       });
@@ -898,7 +924,7 @@ describeOrSkip(
 
     it("merged keeps a merge-phase block", async () => {
       const pr = await seedBlocked(6003, "Post-merge CI failed — run ID: 9");
-      await service.update(pr.id, { state: "merged" });
+      await service.update(SYSTEM_PRINCIPAL, pr.id, { state: "merged" });
       const row = await prisma.pullRequest.findUniqueOrThrow({
         where: { id: pr.id },
       });
@@ -951,7 +977,10 @@ describeOrSkip(
       await mk("pj-3a", 3, "low");
       await mk("pj-3b", 3, "high");
 
-      const { prs } = await service.list({ repo, ready: true });
+      const { prs } = await service.list(SYSTEM_PRINCIPAL, {
+        repo,
+        ready: true,
+      });
       const byNumber = Object.fromEntries(
         prs.map((p) => [
           p.prNumber,
@@ -959,6 +988,170 @@ describeOrSkip(
         ]),
       );
       expect(byNumber).toEqual({ 1: "high", 2: "medium", 3: "high" });
+    });
+  },
+);
+
+describeOrSkip(
+  "PullRequestService lifecycle methods enforce Principal scope (integration)",
+  () => {
+    const IN_REPO = "app-vitals/scope-in";
+    const OUT_REPO = "app-vitals/scope-out";
+    const OTHER_ACCOUNT = "other-account";
+    const repoAgent: Principal = {
+      agentId: "agent-scoped",
+      repos: [IN_REPO],
+      accountId: DEFAULT_ACCOUNT_ID,
+    };
+    async function rejection(
+      p: Promise<unknown>,
+    ): Promise<Error & { statusCode?: number }> {
+      try {
+        await p;
+      } catch (e) {
+        return e as Error & { statusCode?: number };
+      }
+      throw new Error("expected the call to reject");
+    }
+
+    let prisma: PrismaClient;
+    let service: PullRequestService;
+
+    beforeEach(async () => {
+      prisma = makePrisma();
+      service = new PullRequestService(prisma);
+      await prisma.pullRequestEvent.deleteMany();
+      await prisma.prFinding.deleteMany();
+      await prisma.pullRequest.deleteMany();
+    });
+
+    afterEach(async () => {
+      await prisma.$disconnect();
+    });
+
+    function seed(
+      repo: string,
+      prNumber: number,
+      accountId = DEFAULT_ACCOUNT_ID,
+      extra: Record<string, unknown> = {},
+    ) {
+      return prisma.pullRequest.create({
+        data: { accountId, repo, prNumber, state: "open", ...extra },
+      });
+    }
+
+    /** Every id-based lifecycle call, keyed by method name. */
+    const calls: Record<
+      string,
+      (svc: PullRequestService, p: Principal, id: string) => Promise<unknown>
+    > = {
+      heartbeat: (svc, p, id) => svc.heartbeat(p, id),
+      complete: (svc, p, id) => svc.complete(p, id),
+      release: (svc, p, id) => svc.release(p, id),
+      recordSkip: (svc, p, id) => svc.recordSkip(p, id, "nothing to do"),
+      resetSkip: (svc, p, id) => svc.resetSkip(p, id),
+      unblock: (svc, p, id) => svc.unblock(p, id),
+      recordGate: (svc, p, id) =>
+        svc.recordGate(
+          p,
+          id,
+          { phase: "review", outcome: "ok", mode: "report" } as never,
+          "tester",
+        ),
+      recordClosingMessage: (svc, p, id) =>
+        svc.recordClosingMessage(
+          p,
+          id,
+          { phase: "review", message: "done" } as never,
+          "tester",
+        ),
+      appendFinding: (svc, p, id) =>
+        svc.appendFinding(p, id, {
+          ref: "r1",
+          disposition: "resolved",
+          source: "review",
+          evidence: "e",
+        }),
+      getEvents: (svc, p, id) => svc.getEvents(p, id),
+    };
+
+    for (const [name, call] of Object.entries(calls)) {
+      it(`${name}: out-of-scope repo is a masking 404 and writes nothing`, async () => {
+        const pr = await seed(OUT_REPO, 1, DEFAULT_ACCOUNT_ID, {
+          blocked: true,
+          blockedReason: "x",
+          skipCount: 2,
+        });
+        const before = await prisma.pullRequest.findUniqueOrThrow({
+          where: { id: pr.id },
+        });
+        const err = await rejection(call(service, repoAgent, pr.id));
+        expect(err).toBeInstanceOf(NotFoundError);
+        expect(err.message).toBe("pr not found");
+        const after = await prisma.pullRequest.findUniqueOrThrow({
+          where: { id: pr.id },
+        });
+        expect(after).toEqual(before);
+        expect(await prisma.pullRequestEvent.count()).toBe(0);
+        expect(await prisma.prFinding.count()).toBe(0);
+      });
+
+      it(`${name}: another account's PR is a masking 404`, async () => {
+        const pr = await seed(IN_REPO, 2, OTHER_ACCOUNT);
+        const err = await rejection(call(service, repoAgent, pr.id));
+        expect(err).toBeInstanceOf(NotFoundError);
+        expect(err.message).toBe("pr not found");
+      });
+
+      it(`${name}: missing PR is the same 404`, async () => {
+        const err = await rejection(call(service, repoAgent, "missing-id"));
+        expect(err).toBeInstanceOf(NotFoundError);
+        expect(err.message).toBe("pr not found");
+      });
+    }
+
+    it("in-scope principal and the system principal both reach the PR", async () => {
+      const pr = await seed(IN_REPO, 3);
+      expect((await service.heartbeat(repoAgent, pr.id)).id).toBe(pr.id);
+      expect(
+        (await service.recordSkip(SYSTEM_PRINCIPAL, pr.id)).skipCount,
+      ).toBe(1);
+      expect((await service.getEvents(repoAgent, pr.id)).total).toBeGreaterThan(
+        -1,
+      );
+    });
+
+    it("heartbeat: out-of-scope does not touch heartbeatAt", async () => {
+      const pr = await seed(OUT_REPO, 4);
+      await service.heartbeat(repoAgent, pr.id).catch(() => {});
+      const row = await prisma.pullRequest.findUniqueOrThrow({
+        where: { id: pr.id },
+      });
+      expect(row.heartbeatAt).toBeNull();
+    });
+
+    it("claim: out-of-scope repo is 400 and writes no row", async () => {
+      const err = await rejection(
+        service.claim(
+          repoAgent,
+          { repo: OUT_REPO, prNumber: 5, commitSha: "sha" },
+          () => DEFAULT_ACCOUNT_ID,
+        ),
+      );
+      expect(err.statusCode).toBe(400);
+      expect(await prisma.pullRequest.count()).toBe(0);
+    });
+
+    it("claimNext: an agent principal never claims an out-of-scope PR", async () => {
+      await seed(OUT_REPO, 6, DEFAULT_ACCOUNT_ID, {
+        readyForReviewAt: new Date(0).toISOString(),
+      });
+      const result = await service.claimNext(
+        repoAgent,
+        { maxConcurrent: 5 },
+        DEFAULT_ACCOUNT_ID,
+      );
+      expect(result).toBeNull();
     });
   },
 );

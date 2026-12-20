@@ -15,8 +15,10 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { assertCanAccessPullRequest, type Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { ClosingMessageInput } from "./closing-message.ts";
+import { NotFoundError } from "./errors.ts";
 import { ownedGet } from "./fake-owned-get.ts";
 import type { PullRequest, Task } from "./index.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
@@ -87,14 +89,21 @@ function makeApp() {
   const taskCalls: Call[] = [];
 
   const pullRequestService = notImplemented<PullRequestServiceLike>({
-    async get(id: string) {
-      return prs.find((p) => p.id === id) ?? null;
+    async get(principal: Principal, id: string) {
+      const row = prs.find((p) => p.id === id) ?? null;
+      if (row) assertCanAccessPullRequest(principal, row);
+      return row;
     },
     async recordClosingMessage(
+      principal: Principal,
+
       id: string,
       input: ClosingMessageInput,
       actor: string,
     ) {
+      const row = prs.find((p) => p.id === id);
+      if (!row) throw new NotFoundError("pr not found");
+      assertCanAccessPullRequest(principal, row);
       prCalls.push({ id, input, actor });
       return prs.find((p) => p.id === id) as PullRequest;
     },

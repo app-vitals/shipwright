@@ -78,7 +78,7 @@ describeOrSkip("PR quality verdict (integration)", () => {
 
   it("a new record has no verdict", async () => {
     const pr = await seedPr(1);
-    const read = await service.get(pr.id);
+    const read = await service.get(SYSTEM_PRINCIPAL, pr.id);
     expect(read?.verdictOutcome).toBeNull();
     expect(read?.verdictMissedParts).toEqual([]);
     expect(read?.verdictEvaluatedAt).toBeNull();
@@ -87,7 +87,7 @@ describeOrSkip("PR quality verdict (integration)", () => {
   it("stamps perfect on merge when every part passes", async () => {
     const pr = await seedPr(2);
     await seedTask(2, 0);
-    const updated = await service.update(pr.id, {
+    const updated = await service.update(SYSTEM_PRINCIPAL, pr.id, {
       state: "merged",
       commitsAtMerge: 2,
     });
@@ -103,7 +103,7 @@ describeOrSkip("PR quality verdict (integration)", () => {
     const pr = await seedPr(3);
     await seedTask(3, 0);
     await seedTask(3, 1);
-    const updated = await service.update(pr.id, {
+    const updated = await service.update(SYSTEM_PRINCIPAL, pr.id, {
       state: "merged",
       commitsAtMerge: 2,
     });
@@ -118,7 +118,7 @@ describeOrSkip("PR quality verdict (integration)", () => {
     await seedTask(99, 3);
     await seedTask(4, 3, { repo: "org/other" });
     await seedTask(4, 3, { accountId: "other-account" });
-    const updated = await service.update(pr.id, {
+    const updated = await service.update(SYSTEM_PRINCIPAL, pr.id, {
       state: "merged",
       commitsAtMerge: 2,
     });
@@ -131,7 +131,7 @@ describeOrSkip("PR quality verdict (integration)", () => {
   it("a patch cycle -> missed with review listed", async () => {
     const pr = await seedPr(5, { patchCycles: 1 });
     await seedTask(5, 0);
-    const updated = await service.update(pr.id, {
+    const updated = await service.update(SYSTEM_PRINCIPAL, pr.id, {
       state: "merged",
       commitsAtMerge: 2,
     });
@@ -141,14 +141,18 @@ describeOrSkip("PR quality verdict (integration)", () => {
 
   it("closed unmerged -> closed_without_merge", async () => {
     const pr = await seedPr(6);
-    const updated = await service.update(pr.id, { state: "closed" });
+    const updated = await service.update(SYSTEM_PRINCIPAL, pr.id, {
+      state: "closed",
+    });
     expect(updated.verdictOutcome).toBe("closed_without_merge");
   });
 
   it("a person merging with no count recorded still gets a (blank) verdict", async () => {
     const pr = await seedPr(7, { commitsAtOpen: null });
     await seedTask(7, 0);
-    const updated = await service.update(pr.id, { state: "merged" });
+    const updated = await service.update(SYSTEM_PRINCIPAL, pr.id, {
+      state: "merged",
+    });
     expect(updated.verdictOutcome).toBe("blank");
     expect(updated.verdictCommits).toBe("unknown");
     expect(updated.verdictEvaluatedAt).not.toBeNull();
@@ -160,7 +164,7 @@ describeOrSkip("PR quality verdict (integration)", () => {
       [9, null],
     ] as const) {
       const pr = await seedPr(n, { origin });
-      const updated = await service.update(pr.id, {
+      const updated = await service.update(SYSTEM_PRINCIPAL, pr.id, {
         state: "merged",
         commitsAtMerge: 2,
       });
@@ -170,16 +174,22 @@ describeOrSkip("PR quality verdict (integration)", () => {
 
   it("an update that is not a transition does not evaluate", async () => {
     const pr = await seedPr(10);
-    const updated = await service.update(pr.id, { commitsAtMerge: 2 });
+    const updated = await service.update(SYSTEM_PRINCIPAL, pr.id, {
+      commitsAtMerge: 2,
+    });
     expect(updated.verdictOutcome).toBeNull();
   });
 
   it("blank becomes perfect when a late count of 0 arrives", async () => {
     const pr = await seedPr(11);
     await seedTask(11, 0);
-    const blank = await service.update(pr.id, { state: "merged" });
+    const blank = await service.update(SYSTEM_PRINCIPAL, pr.id, {
+      state: "merged",
+    });
     expect(blank.verdictOutcome).toBe("blank");
-    const late = await service.update(pr.id, { commitsAtMerge: 2 });
+    const late = await service.update(SYSTEM_PRINCIPAL, pr.id, {
+      commitsAtMerge: 2,
+    });
     expect(late.verdictOutcome).toBe("perfect");
     expect(late.verdictCommits).toBe("pass");
   });
@@ -187,8 +197,10 @@ describeOrSkip("PR quality verdict (integration)", () => {
   it("blank becomes missed with commits listed when a late count above 0 arrives", async () => {
     const pr = await seedPr(12);
     await seedTask(12, 0);
-    await service.update(pr.id, { state: "merged" });
-    const late = await service.update(pr.id, { commitsAtMerge: 5 });
+    await service.update(SYSTEM_PRINCIPAL, pr.id, { state: "merged" });
+    const late = await service.update(SYSTEM_PRINCIPAL, pr.id, {
+      commitsAtMerge: 5,
+    });
     expect(late.verdictOutcome).toBe("missed");
     expect(late.verdictMissedParts).toEqual(["commits"]);
   });
@@ -196,26 +208,30 @@ describeOrSkip("PR quality verdict (integration)", () => {
   it("blank becomes perfect when a late count at open arrives", async () => {
     const pr = await seedPr(14, { commitsAtOpen: null });
     await seedTask(14, 0);
-    const blank = await service.update(pr.id, {
+    const blank = await service.update(SYSTEM_PRINCIPAL, pr.id, {
       state: "merged",
       commitsAtMerge: 2,
     });
     expect(blank.verdictOutcome).toBe("blank");
-    const late = await service.update(pr.id, { commitsAtOpen: 2 });
+    const late = await service.update(SYSTEM_PRINCIPAL, pr.id, {
+      commitsAtOpen: 2,
+    });
     expect(late.verdictOutcome).toBe("perfect");
     expect(late.verdictCommits).toBe("pass");
   });
 
   it("a late count does not stamp a never-evaluated merged PR", async () => {
     const pr = await seedPr(13, { state: "merged" });
-    const late = await service.update(pr.id, { commitsAtMerge: 5 });
+    const late = await service.update(SYSTEM_PRINCIPAL, pr.id, {
+      commitsAtMerge: 5,
+    });
     expect(late.verdictOutcome).toBeNull();
   });
 
   it("a final verdict ignores later counters, counts and task changes", async () => {
     const pr = await seedPr(14, { patchCycles: 1 });
     const task = await seedTask(14, 0);
-    const first = await service.update(pr.id, {
+    const first = await service.update(SYSTEM_PRINCIPAL, pr.id, {
       state: "merged",
       commitsAtMerge: 2,
     });
@@ -230,7 +246,7 @@ describeOrSkip("PR quality verdict (integration)", () => {
       where: { id: pr.id },
       data: { patchCycles: 0 },
     });
-    const again = await service.update(pr.id, {
+    const again = await service.update(SYSTEM_PRINCIPAL, pr.id, {
       state: "merged",
       commitsAtMerge: 9,
     });
@@ -244,7 +260,7 @@ describeOrSkip("PR quality verdict (integration)", () => {
   it("a perfect verdict stays perfect after later activity", async () => {
     const pr = await seedPr(15);
     await seedTask(15, 0);
-    const first = await service.update(pr.id, {
+    const first = await service.update(SYSTEM_PRINCIPAL, pr.id, {
       state: "merged",
       commitsAtMerge: 2,
     });
@@ -253,15 +269,17 @@ describeOrSkip("PR quality verdict (integration)", () => {
       where: { id: pr.id },
       data: { patchCycles: 2 },
     });
-    const again = await service.update(pr.id, { commitsAtMerge: 8 });
+    const again = await service.update(SYSTEM_PRINCIPAL, pr.id, {
+      commitsAtMerge: 8,
+    });
     expect(again.verdictOutcome).toBe("perfect");
     expect(again.verdictMissedParts).toEqual([]);
   });
 
   it("a closed_without_merge verdict is final", async () => {
     const pr = await seedPr(16);
-    await service.update(pr.id, { state: "closed" });
-    const again = await service.update(pr.id, {
+    await service.update(SYSTEM_PRINCIPAL, pr.id, { state: "closed" });
+    const again = await service.update(SYSTEM_PRINCIPAL, pr.id, {
       state: "merged",
       commitsAtMerge: 2,
     });

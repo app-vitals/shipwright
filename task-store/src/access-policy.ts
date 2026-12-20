@@ -240,6 +240,30 @@ export function assertCanMarkMergedByPr(
   }
 }
 
+/** PR fields the access rule reads. */
+export interface AccessiblePullRequest {
+  repo: string;
+  accountId: string;
+}
+
+/**
+ * PR access: the PR's repo must be inside the principal's repo scope (null =
+ * unrestricted; [] denies all) and, for an account-scoped principal, it must
+ * belong to that account. Out-of-scope is a masking 404 ("pr not found"), so
+ * an id outside the caller's scope cannot be probed.
+ */
+export function assertCanAccessPullRequest(
+  principal: Principal,
+  pr: AccessiblePullRequest,
+): void {
+  if (
+    (principal.repos !== null && !principal.repos.includes(pr.repo)) ||
+    (principal.accountId !== null && pr.accountId !== principal.accountId)
+  ) {
+    throw new NotFoundError("pr not found");
+  }
+}
+
 /** Throws 400 (matching the existing admin-only checks) for non-admin principals. */
 export function assertAdmin(principal: Principal, message: string): void {
   if (!isAdmin(principal)) throw new BadRequestError(message);

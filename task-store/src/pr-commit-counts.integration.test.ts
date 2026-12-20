@@ -49,32 +49,35 @@ describeOrSkip("PR commit counts persistence (integration)", () => {
 
   it("new records have both counts null", async () => {
     const pr = await seed(1);
-    const read = await service.get(pr.id);
+    const read = await service.get(SYSTEM_PRINCIPAL, pr.id);
     expect(read?.commitsAtOpen).toBeNull();
     expect(read?.commitsAtMerge).toBeNull();
   });
 
   it("update() persists a supplied count and leaves the other untouched", async () => {
     const pr = await seed(2);
-    await service.update(pr.id, { commitsAtOpen: 3 });
-    let read = await service.get(pr.id);
+    await service.update(SYSTEM_PRINCIPAL, pr.id, { commitsAtOpen: 3 });
+    let read = await service.get(SYSTEM_PRINCIPAL, pr.id);
     expect(read?.commitsAtOpen).toBe(3);
     expect(read?.commitsAtMerge).toBeNull();
 
-    await service.update(pr.id, { commitsAtMerge: 5, state: "merged" });
-    read = await service.get(pr.id);
+    await service.update(SYSTEM_PRINCIPAL, pr.id, {
+      commitsAtMerge: 5,
+      state: "merged",
+    });
+    read = await service.get(SYSTEM_PRINCIPAL, pr.id);
     expect(read?.commitsAtOpen).toBe(3);
     expect(read?.commitsAtMerge).toBe(5);
   });
 
   it("update() never overwrites a stored count with null or undefined", async () => {
     const pr = await seed(3, { commitsAtOpen: 4, commitsAtMerge: 6 });
-    await service.update(pr.id, {
+    await service.update(SYSTEM_PRINCIPAL, pr.id, {
       commitsAtOpen: null,
       commitsAtMerge: undefined,
       state: "closed",
     });
-    const read = await service.get(pr.id);
+    const read = await service.get(SYSTEM_PRINCIPAL, pr.id);
     expect(read?.commitsAtOpen).toBe(4);
     expect(read?.commitsAtMerge).toBe(6);
     expect(read?.state).toBe("closed");
@@ -82,8 +85,8 @@ describeOrSkip("PR commit counts persistence (integration)", () => {
 
   it("a count of 0 supplied explicitly is stored as 0", async () => {
     const pr = await seed(4);
-    await service.update(pr.id, { commitsAtOpen: 0 });
-    expect((await service.get(pr.id))?.commitsAtOpen).toBe(0);
+    await service.update(SYSTEM_PRINCIPAL, pr.id, { commitsAtOpen: 0 });
+    expect((await service.get(SYSTEM_PRINCIPAL, pr.id))?.commitsAtOpen).toBe(0);
   });
 
   it("PATCH then GET over HTTP returns raw counts and commitsAfterOpen", async () => {

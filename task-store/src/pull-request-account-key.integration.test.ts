@@ -22,6 +22,7 @@ import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { ConflictError } from "./errors.ts";
+import { claimPr } from "./pr-claim-test-helpers.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
 import { SessionService } from "./session-service.ts";
@@ -67,7 +68,8 @@ describeOrSkip(
     });
 
     it("claim() stamps the supplied accountId on record creation", async () => {
-      const { status, record } = await service.claim(
+      const { status, record } = await claimPr(
+        service,
         REPO,
         12,
         "sha-1",
@@ -98,7 +100,8 @@ describeOrSkip(
     });
 
     it("claim() with DEFAULT_ACCOUNT_ID stamps it and re-claims the same row (regression)", async () => {
-      const first = await service.claim(
+      const first = await claimPr(
+        service,
         REPO,
         13,
         "sha-1",
@@ -116,8 +119,9 @@ describeOrSkip(
       expect(first.status).toBe(201);
       expect(first.record.accountId).toBe(DEFAULT_ACCOUNT_ID);
 
-      await service.release(first.record.id);
-      const second = await service.claim(
+      await service.release(SYSTEM_PRINCIPAL, first.record.id);
+      const second = await claimPr(
+        service,
         REPO,
         13,
         "sha-2",
@@ -138,8 +142,9 @@ describeOrSkip(
     });
 
     it("concurrent CREATE-path claims in the same account: exactly one wins, the other gets ConflictError", async () => {
-      const claimAs = (agent: string) =>
-        service.claim(
+      const claimFor = (agent: string) =>
+        claimPr(
+          service,
           REPO,
           14,
           "sha-race",
@@ -156,8 +161,8 @@ describeOrSkip(
         );
 
       const results = await Promise.allSettled([
-        claimAs("agent-a"),
-        claimAs("agent-b"),
+        claimFor("agent-a"),
+        claimFor("agent-b"),
       ]);
       const fulfilled = results.filter((r) => r.status === "fulfilled");
       const rejected = results.filter((r) => r.status === "rejected");
@@ -176,7 +181,8 @@ describeOrSkip(
     });
 
     it("a claim from another account never mutates this account's row", async () => {
-      const owned = await service.claim(
+      const owned = await claimPr(
+        service,
         REPO,
         15,
         "sha-a",
@@ -195,25 +201,24 @@ describeOrSkip(
       // Before SSP-6.4 drops the old [repo, prNumber] unique this surfaces as a
       // ConflictError (the old constraint rejects the second INSERT); after it,
       // account B gets its own row. Either way account A's row is untouched.
-      await service
-        .claim(
-          REPO,
-          15,
-          "sha-b",
-          "agent-b",
-          "review",
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          ACCOUNT_B,
-        )
-        .catch((err: unknown) => {
-          expect(err).toBeInstanceOf(ConflictError);
-        });
+      await claimPr(
+        service,
+        REPO,
+        15,
+        "sha-b",
+        "agent-b",
+        "review",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        ACCOUNT_B,
+      ).catch((err: unknown) => {
+        expect(err).toBeInstanceOf(ConflictError);
+      });
 
       const rowA = await prisma.pullRequest.findUnique({
         where: { id: owned.record.id },
@@ -235,7 +240,8 @@ describeOrSkip(
         },
       });
 
-      const { record } = await service.claim(
+      const { record } = await claimPr(
+        service,
         REPO,
         16,
         "sha-1",
@@ -289,6 +295,7 @@ describeOrSkip(
 
     it("census() stamps the supplied accountId on every created row", async () => {
       const rows = await service.census(
+        SYSTEM_PRINCIPAL,
         [
           { repo: REPO, prNumber: 19, origin: "human" },
           { repo: REPO, prNumber: 20, origin: "ci" },
@@ -327,11 +334,15 @@ describeOrSkip(
         },
       });
 
-      expect(await service.getCensusCursor(REPO, ACCOUNT_A)).toBe(
-        "2026-09-10T00:00:00.000Z",
-      );
       expect(
-        await service.getCensusCursor(REPO, DEFAULT_ACCOUNT_ID),
+        await service.getCensusCursor(SYSTEM_PRINCIPAL, REPO, ACCOUNT_A),
+      ).toBe("2026-09-10T00:00:00.000Z");
+      expect(
+        await service.getCensusCursor(
+          SYSTEM_PRINCIPAL,
+          REPO,
+          DEFAULT_ACCOUNT_ID,
+        ),
       ).toBeNull();
     });
 
@@ -365,7 +376,7 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({ blocked: true });
+      const result = await service.list(SYSTEM_PRINCIPAL, { blocked: true });
       expect(result.prs).toHaveLength(0);
     });
   },

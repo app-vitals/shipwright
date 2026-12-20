@@ -1,4 +1,3 @@
-import type { Principal } from "./access-policy.ts";
 /**
  * task-store/src/list-cursor.smoke.test.ts
  *
@@ -11,6 +10,7 @@ import type { Principal } from "./access-policy.ts";
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
 import { ownedGet } from "./fake-owned-get.ts";
@@ -104,7 +104,7 @@ const SETUPS: Record<string, Setup> = {
     build: (calls, nextCursor) =>
       app({
         pullRequestService: stub<PullRequestServiceLike>({
-          async list(filters: unknown) {
+          async list(_principal: Principal, filters: unknown) {
             calls.push(filters);
             return { prs: [], total: 0, limit: 50, nextCursor };
           },
@@ -121,7 +121,7 @@ const SETUPS: Record<string, Setup> = {
           get: ownedGet(async (id: string) => {
             return { id, repo: "org/repo", accountId: "default" };
           }),
-          async getEvents(_id: string, opts: unknown) {
+          async getEvents(_principal: unknown, _id: string, opts: unknown) {
             calls.push(opts);
             return { events: [], total: 0, nextCursor };
           },

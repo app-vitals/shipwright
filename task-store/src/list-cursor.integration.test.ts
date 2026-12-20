@@ -149,7 +149,10 @@ describeOrSkip("cursor walks on list services (integration)", () => {
     }
     const service = new PullRequestService(prisma);
     const rows = await walk(async (cursor) => {
-      const r = await service.getEvents(pr.id, { limit: LIMIT, cursor });
+      const r = await service.getEvents(SYSTEM_PRINCIPAL, pr.id, {
+        limit: LIMIT,
+        cursor,
+      });
       return { items: r.events, nextCursor: r.nextCursor };
     });
     const expected = (
@@ -183,7 +186,7 @@ describeOrSkip("cursor walks on list services (integration)", () => {
     const service = new PullRequestService(prisma);
     for (const sort of ["asc", "desc"] as const) {
       const rows = await walk(async (cursor) => {
-        const r = await service.list({
+        const r = await service.list(SYSTEM_PRINCIPAL, {
           limit: LIMIT,
           sort,
           cursor,
@@ -217,7 +220,11 @@ describeOrSkip("cursor walks on list services (integration)", () => {
     }
     const service = new PullRequestService(prisma);
     const rows = await walk(async (cursor) => {
-      const r = await service.list({ limit: LIMIT, blocked: true, cursor });
+      const r = await service.list(SYSTEM_PRINCIPAL, {
+        limit: LIMIT,
+        blocked: true,
+        cursor,
+      });
       expect(r.total).toBe(N);
       return { items: r.prs, nextCursor: r.nextCursor };
     });
@@ -515,10 +522,12 @@ describeOrSkip("cursor walks on list services (integration)", () => {
       new TaskService(prisma).getEvents("m-task", { cursor: "!!" }),
     ).rejects.toThrow(BadRequestError);
     await expect(
-      new PullRequestService(prisma).getEvents(pr.id, { cursor: "!!" }),
+      new PullRequestService(prisma).getEvents(SYSTEM_PRINCIPAL, pr.id, {
+        cursor: "!!",
+      }),
     ).rejects.toThrow(BadRequestError);
     await expect(
-      new PullRequestService(prisma).list({ cursor: "!!" }),
+      new PullRequestService(prisma).list(SYSTEM_PRINCIPAL, { cursor: "!!" }),
     ).rejects.toThrow(BadRequestError);
     await expect(
       new SessionService(prisma).list({ cursor: "!!" }),

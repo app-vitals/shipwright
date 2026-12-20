@@ -67,10 +67,7 @@ import {
 } from "./errors.ts";
 import type { GateEventReadServiceLike } from "./gate-event-read-service.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
-import {
-  type PullRequestServiceLike,
-  withPrincipalAwareMethods,
-} from "./pull-request-service.ts";
+import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
 import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts";
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
@@ -108,7 +105,7 @@ import type { TokenServiceLike } from "./token-service.ts";
 import type { VerificationCheckServiceLike } from "./verification-check-service.ts";
 
 /** No-op PullRequestService used when the feature is not wired up in a test context. */
-const noopPrService: PullRequestServiceLike = withPrincipalAwareMethods({
+const noopPrService: PullRequestServiceLike = {
   async list() {
     return { prs: [], total: 0, limit: 50 };
   },
@@ -118,37 +115,37 @@ const noopPrService: PullRequestServiceLike = withPrincipalAwareMethods({
   async listCiResults() {
     return [];
   },
-  async update(_id, _data) {
+  async update() {
     return {} as never;
   },
-  async claim(_repo, _prNumber, _commitSha, _claimedBy) {
+  async claim() {
     return { status: 201 as const, record: {} as never };
   },
-  async heartbeat(_id) {
+  async heartbeat() {
     return {} as never;
   },
-  async complete(_id) {
+  async complete() {
     return {} as never;
   },
-  async patch(_id) {
+  async patch() {
     return {} as never;
   },
-  async release(_id) {
+  async release() {
     return {} as never;
   },
-  async recordSkip(_id) {
+  async recordSkip() {
     return {} as never;
   },
-  async resetSkip(_id) {
+  async resetSkip() {
     return {} as never;
   },
-  async unblock(_id) {
+  async unblock() {
     return {} as never;
   },
-  async claimNext(_agentId, _maxConcurrent, _repos?) {
+  async claimNext() {
     return null;
   },
-  async appendFinding(_prId, _data) {
+  async appendFinding() {
     return {} as never;
   },
   async recordGate() {
@@ -157,7 +154,7 @@ const noopPrService: PullRequestServiceLike = withPrincipalAwareMethods({
   async recordClosingMessage() {
     return {} as never;
   },
-  async getEvents(_prId, _opts?) {
+  async getEvents() {
     return { events: [], total: 0 };
   },
   async lookupBlockedPrNumbers(_pairs) {
@@ -166,13 +163,13 @@ const noopPrService: PullRequestServiceLike = withPrincipalAwareMethods({
   async stampOrigin(_repo, _prNumber, _data, _client?, _accountId?) {
     return {} as never;
   },
-  async census(_entries) {
+  async census() {
     return [];
   },
-  async getCensusCursor(_repo) {
+  async getCensusCursor() {
     return null;
   },
-});
+};
 
 /** No-op VerificationCheckService used when the feature is not wired up in a test context. */
 const noopVerificationCheckService: VerificationCheckServiceLike = {

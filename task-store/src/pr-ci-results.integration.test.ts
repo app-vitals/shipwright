@@ -69,18 +69,18 @@ describeOrSkip("PR CI results (integration)", () => {
   it("sending the same results twice stores one row per repo, commit and workflow", async () => {
     const pr = await seed(1);
     const batch = [result(), result({ workflowName: "Lint" })];
-    await service.update(pr.id, { ciResults: batch });
-    await service.update(pr.id, { ciResults: batch });
+    await service.update(SYSTEM_PRINCIPAL, pr.id, { ciResults: batch });
+    await service.update(SYSTEM_PRINCIPAL, pr.id, { ciResults: batch });
     expect(await rows(pr.id)).toHaveLength(2);
     expect(await prisma.ciCheckResult.count()).toBe(2);
   });
 
   it("a later send updates the stored row in place", async () => {
     const pr = await seed(2);
-    await service.update(pr.id, {
+    await service.update(SYSTEM_PRINCIPAL, pr.id, {
       ciResults: [result({ firstConclusion: null, finalConclusion: null })],
     });
-    await service.update(pr.id, { ciResults: [result()] });
+    await service.update(SYSTEM_PRINCIPAL, pr.id, { ciResults: [result()] });
     const [row] = await rows(pr.id);
     expect(row.finalConclusion).toBe("success");
     expect(await prisma.ciCheckResult.count()).toBe(1);
@@ -89,15 +89,15 @@ describeOrSkip("PR CI results (integration)", () => {
   it("the same commit and workflow in another account is a separate row", async () => {
     const a = await seed(3);
     const b = await seed(4, "other-account");
-    await service.update(a.id, { ciResults: [result()] });
-    await service.update(b.id, { ciResults: [result()] });
+    await service.update(SYSTEM_PRINCIPAL, a.id, { ciResults: [result()] });
+    await service.update(SYSTEM_PRINCIPAL, b.id, { ciResults: [result()] });
     expect(await prisma.ciCheckResult.count()).toBe(2);
     expect((await rows(b.id))[0].accountId).toBe("other-account");
   });
 
   it("stores fail-then-pass with both outcomes and verdict flake", async () => {
     const pr = await seed(5);
-    await service.update(pr.id, {
+    await service.update(SYSTEM_PRINCIPAL, pr.id, {
       ciResults: [
         result({
           firstConclusion: "failure",
@@ -115,7 +115,7 @@ describeOrSkip("PR CI results (integration)", () => {
 
   it("a multi-job workflow with one failed job is one result carrying the job name", async () => {
     const pr = await seed(6);
-    await service.update(pr.id, {
+    await service.update(SYSTEM_PRINCIPAL, pr.id, {
       ciResults: [
         result({
           firstConclusion: "failure",
@@ -132,7 +132,7 @@ describeOrSkip("PR CI results (integration)", () => {
 
   it("stores an optional classification", async () => {
     const pr = await seed(7);
-    await service.update(pr.id, {
+    await service.update(SYSTEM_PRINCIPAL, pr.id, {
       ciResults: [
         result({
           firstConclusion: "failure",
@@ -146,7 +146,7 @@ describeOrSkip("PR CI results (integration)", () => {
 
   it("marks the PR red after merge for a real or unknown post-merge failure", async () => {
     const real = await seed(8);
-    await service.update(real.id, {
+    await service.update(SYSTEM_PRINCIPAL, real.id, {
       ciResults: [
         result({
           firstConclusion: "failure",
@@ -156,13 +156,13 @@ describeOrSkip("PR CI results (integration)", () => {
       ],
     });
     const unknown = await seed(9);
-    await service.update(unknown.id, {
+    await service.update(SYSTEM_PRINCIPAL, unknown.id, {
       ciResults: [
         result({ firstConclusion: "failure", finalConclusion: "failure" }),
       ],
     });
     for (const id of [real.id, unknown.id]) {
-      const pr = await service.get(id);
+      const pr = await service.get(SYSTEM_PRINCIPAL, id);
       expect(pr?.ciBaseRed).toBe(true);
       expect(pr?.ciCheckedAt).not.toBeNull();
     }
@@ -170,7 +170,7 @@ describeOrSkip("PR CI results (integration)", () => {
 
   it("does not mark the PR red when the only failure is a flake or a pre-merge failure", async () => {
     const flake = await seed(10);
-    await service.update(flake.id, {
+    await service.update(SYSTEM_PRINCIPAL, flake.id, {
       ciResults: [
         result({
           firstConclusion: "failure",
@@ -180,7 +180,7 @@ describeOrSkip("PR CI results (integration)", () => {
       ],
     });
     const pre = await seed(11);
-    await service.update(pre.id, {
+    await service.update(SYSTEM_PRINCIPAL, pre.id, {
       ciResults: [
         result({
           phase: "pre_merge",
@@ -190,7 +190,7 @@ describeOrSkip("PR CI results (integration)", () => {
       ],
     });
     for (const id of [flake.id, pre.id]) {
-      const pr = await service.get(id);
+      const pr = await service.get(SYSTEM_PRINCIPAL, id);
       expect(pr?.ciBaseRed).toBe(false);
       expect(pr?.ciCheckedAt).not.toBeNull();
     }
@@ -198,8 +198,8 @@ describeOrSkip("PR CI results (integration)", () => {
 
   it("a PR with no runs records no CI and is not red", async () => {
     const pr = await seed(12);
-    await service.update(pr.id, { ciResults: [] });
-    const read = await service.get(pr.id);
+    await service.update(SYSTEM_PRINCIPAL, pr.id, { ciResults: [] });
+    const read = await service.get(SYSTEM_PRINCIPAL, pr.id);
     expect(read?.ciBaseRed).toBe(false);
     expect(read?.ciCheckedAt).not.toBeNull();
     expect(await rows(pr.id)).toHaveLength(0);
@@ -207,7 +207,7 @@ describeOrSkip("PR CI results (integration)", () => {
 
   it("a pending run is stored pending and leaves the PR result provisional", async () => {
     const pr = await seed(13);
-    await service.update(pr.id, {
+    await service.update(SYSTEM_PRINCIPAL, pr.id, {
       ciResults: [
         result({ firstConclusion: null, finalConclusion: null }),
         result({ workflowName: "Lint" }),
@@ -215,33 +215,33 @@ describeOrSkip("PR CI results (integration)", () => {
     });
     const [ci] = await rows(pr.id);
     expect(ci.finalConclusion).toBeNull();
-    const read = await service.get(pr.id);
+    const read = await service.get(SYSTEM_PRINCIPAL, pr.id);
     expect(read?.ciBaseRed).toBeNull();
     expect(read?.ciCheckedAt).toBeNull();
   });
 
   it("completes the PR once every run is terminal", async () => {
     const pr = await seed(14);
-    await service.update(pr.id, {
+    await service.update(SYSTEM_PRINCIPAL, pr.id, {
       ciResults: [result({ firstConclusion: null, finalConclusion: null })],
     });
-    await service.update(pr.id, {
+    await service.update(SYSTEM_PRINCIPAL, pr.id, {
       ciResults: [
         result({ firstConclusion: "failure", finalConclusion: "failure" }),
       ],
     });
-    const read = await service.get(pr.id);
+    const read = await service.get(SYSTEM_PRINCIPAL, pr.id);
     expect(read?.ciBaseRed).toBe(true);
     expect(read?.ciCheckedAt).not.toBeNull();
   });
 
   it("ciFinalize completes the PR with a run still pending, which is not a block", async () => {
     const pr = await seed(15);
-    await service.update(pr.id, {
+    await service.update(SYSTEM_PRINCIPAL, pr.id, {
       ciResults: [result({ firstConclusion: null, finalConclusion: null })],
       ciFinalize: true,
     });
-    const read = await service.get(pr.id);
+    const read = await service.get(SYSTEM_PRINCIPAL, pr.id);
     expect(read?.ciBaseRed).toBe(false);
     expect(read?.ciCheckedAt).not.toBeNull();
     expect((await rows(pr.id))[0].finalConclusion).toBeNull();
@@ -249,8 +249,8 @@ describeOrSkip("PR CI results (integration)", () => {
 
   it("an update with none of the new fields leaves the CI columns alone", async () => {
     const pr = await seed(16);
-    await service.update(pr.id, { commitsAtOpen: 2 });
-    const read = await service.get(pr.id);
+    await service.update(SYSTEM_PRINCIPAL, pr.id, { commitsAtOpen: 2 });
+    const read = await service.get(SYSTEM_PRINCIPAL, pr.id);
     expect(read?.ciBaseRed).toBeNull();
     expect(read?.ciCheckedAt).toBeNull();
   });
@@ -258,10 +258,16 @@ describeOrSkip("PR CI results (integration)", () => {
   it("list ?ciChecked=false returns only merged PRs not yet complete", async () => {
     const open = await seed(17);
     const done = await seed(18);
-    await service.update(done.id, { ciResults: [] });
-    const unchecked = await service.list({ state: "merged", ciChecked: false });
+    await service.update(SYSTEM_PRINCIPAL, done.id, { ciResults: [] });
+    const unchecked = await service.list(SYSTEM_PRINCIPAL, {
+      state: "merged",
+      ciChecked: false,
+    });
     expect(unchecked.prs.map((p) => p.id)).toEqual([open.id]);
-    const checked = await service.list({ state: "merged", ciChecked: true });
+    const checked = await service.list(SYSTEM_PRINCIPAL, {
+      state: "merged",
+      ciChecked: true,
+    });
     expect(checked.prs.map((p) => p.id)).toEqual([done.id]);
   });
 
