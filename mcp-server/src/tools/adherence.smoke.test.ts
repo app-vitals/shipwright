@@ -260,6 +260,29 @@ describe("adherence_skipped", () => {
     expect(env.nextCursor).toBeNull();
     expect(env.returned).toBe(0);
   });
+
+  it("resumes after the last returned row when the size cap trims the page", async () => {
+    const rows = Array.from({ length: 200 }, (_, i) => ({
+      runId: `run-${i}`,
+      reason: "x".repeat(1000),
+    }));
+    const { call } = await setup({
+      "/adherence/skipped": {
+        data: { rows, total: 900, nextOffset: null },
+        meta: {},
+      },
+    });
+    const env = JSON.parse(
+      (await call("adherence_skipped", { limit: 200, offset: 50 })).text,
+    );
+    expect(env.truncated).toBe(true);
+    expect(env.returned).toBeGreaterThan(0);
+    expect(env.returned).toBeLessThan(rows.length);
+    const resume = 50 + env.returned;
+    expect(env.nextCursor).toBe(String(resume));
+    const more = env.notes.filter((n: string) => n.startsWith("More rows:"));
+    expect(more).toEqual([`More rows: call again with offset=${resume}.`]);
+  });
 });
 
 describe("adherence_run", () => {

@@ -282,8 +282,12 @@ export const adherenceSkippedTool = defineTool({
       total?: number;
       nextOffset?: number | null;
     } | null;
-    return buildEnvelope({
-      data: page?.rows ?? [],
+    const rows = page?.rows ?? [];
+    const nextOffset = page?.nextOffset ?? null;
+    const moreRows = (offset: number) =>
+      `More rows: call again with offset=${offset}.`;
+    const env = buildEnvelope({
+      data: rows,
       asOf: ctx.now().toISOString(),
       filters: {
         ...buildFilters({ account, period, repo: args.repo }),
@@ -293,15 +297,19 @@ export const adherenceSkippedTool = defineTool({
         }),
       },
       total: page?.total ?? null,
-      nextCursor:
-        page?.nextOffset === null || page?.nextOffset === undefined
-          ? null
-          : String(page.nextOffset),
-      notes:
-        page?.nextOffset !== null && page?.nextOffset !== undefined
-          ? [`More rows: call again with offset=${page.nextOffset}.`]
-          : [],
+      nextCursor: nextOffset === null ? null : String(nextOffset),
+      notes: nextOffset === null ? [] : [moreRows(nextOffset)],
     });
+    // The size cap dropped rows: resume right after the last one returned.
+    if (env.returned < rows.length) {
+      const resume = (args.offset ?? 0) + env.returned;
+      env.nextCursor = String(resume);
+      env.notes = [
+        ...env.notes.filter((n) => !n.startsWith("More rows:")),
+        moreRows(resume),
+      ];
+    }
+    return env;
   },
 });
 
