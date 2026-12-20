@@ -15,6 +15,7 @@
  * carries no cookie and is refused (that is the CSRF defence). The email is
  * shown on the consent page only; nothing here logs it.
  */
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import {
@@ -158,6 +159,28 @@ export function createAuthorizeHandlers(options: AuthorizeOptions) {
     return url.toString();
   };
 
+  // Binds the consent form to the exact request shown: a parallel /authorize
+  // that overwrites the cookie yields a different binding, so Allow is refused.
+  const bindingOf = (req: ParkedRequest) =>
+    createHmac("sha256", options.signingKey)
+      .update(
+        JSON.stringify([
+          "consent-binding",
+          req.client_id,
+          req.redirect_uri,
+          req.state,
+          req.code_challenge,
+        ]),
+      )
+      .digest("hex");
+
+  const bindingMatches = (req: ParkedRequest, given: unknown) => {
+    if (typeof given !== "string") return false;
+    const a = Buffer.from(bindingOf(req));
+    const b = Buffer.from(given);
+    return a.length === b.length && timingSafeEqual(a, b);
+  };
+
   const clientLabel = (req: ParkedRequest) => new URL(req.redirect_uri).host;
 
   const refusal = (c: Context) => {
@@ -183,7 +206,7 @@ export function createAuthorizeHandlers(options: AuthorizeOptions) {
       c,
       200,
       "Allow access?",
-      `<p><strong>${esc(clientLabel(req))}</strong> wants to connect as <strong>${esc(email)}</strong>.</p><p>Access is read-only: it can read Shipwright metrics and task data, and cannot change anything.</p><form method="post" action="${CONSENT_PATH}"><button name="decision" value="allow" type="submit">Allow</button> <button name="decision" value="deny" type="submit">Deny</button></form>`,
+      `<p><strong>${esc(clientLabel(req))}</strong> wants to connect as <strong>${esc(email)}</strong>.</p><p>Access is read-only: it can read Shipwright metrics and task data, and cannot change anything.</p><form method="post" action="${CONSENT_PATH}"><input type="hidden" name="binding" value="${bindingOf(req)}"><button name="decision" value="allow" type="submit">Allow</button> <button name="decision" value="deny" type="submit">Deny</button></form>`,
     );
 
   async function present(c: Context, req: ParkedRequest) {
@@ -281,8 +304,11 @@ export function createAuthorizeHandlers(options: AuthorizeOptions) {
       );
     }
     let decision: unknown;
+    let binding: unknown;
     try {
-      decision = (await c.req.parseBody()).decision;
+      const body = await c.req.parseBody();
+      decision = body.decision;
+      binding = body.binding;
     } catch {
       decision = undefined;
     }
@@ -297,6 +323,15 @@ export function createAuthorizeHandlers(options: AuthorizeOptions) {
       );
     }
     if (!who.admin) return refusal(c);
+    if (!bindingMatches(req, binding)) {
+      deleteCookie(c, RESUME_COOKIE_NAME, { path: OAUTH_BASE_PATH });
+      return page(
+        c,
+        400,
+        "Request changed",
+        "<p>The request changed after this page was shown. No access was granted. Start again from the client.</p>",
+      );
+    }
     deleteCookie(c, RESUME_COOKIE_NAME, { path: OAUTH_BASE_PATH });
     if (decision !== "allow")
       return c.redirect(redirectTo(req, { error: "access_denied" }), 302);

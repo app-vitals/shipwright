@@ -64,6 +64,11 @@ const member = {
   },
 };
 
+const bindingOf = (html: string) =>
+  /name="binding" value="([0-9a-f]+)"/.exec(html)?.[1] ?? "";
+
+const FORM = "application/x-www-form-urlencoded";
+
 const cookieOf = (res: Response) =>
   (res.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
 
@@ -145,7 +150,8 @@ describe("resume and consent round trip", () => {
     const headers = { cookie: `sid=x; ${parked}` };
     const resumed = await signedIn.request("/mcp/oauth/resume", { headers });
     expect(resumed.status).toBe(200);
-    expect(await resumed.text()).toContain("a@x.test");
+    const resumedHtml = await resumed.text();
+    expect(resumedHtml).toContain("a@x.test");
 
     const allow = await signedIn.request("/mcp/oauth/consent", {
       method: "POST",
@@ -153,7 +159,7 @@ describe("resume and consent round trip", () => {
         ...headers,
         "content-type": "application/x-www-form-urlencoded",
       },
-      body: "decision=allow",
+      body: `decision=allow&binding=${bindingOf(resumedHtml)}`,
     });
     expect(allow.status).toBe(302);
     const loc = new URL(allow.headers.get("location") as string);
@@ -180,13 +186,14 @@ describe("resume and consent round trip", () => {
     const first = await app.request(`/mcp/oauth/authorize?${query()}`, {
       headers: { cookie: "sid=x" },
     });
+    const shown = first.clone();
     const res = await app.request("/mcp/oauth/consent", {
       method: "POST",
       headers: {
         cookie: `sid=x; ${cookieOf(first)}`,
         "content-type": "application/x-www-form-urlencoded",
       },
-      body: "decision=deny",
+      body: `decision=deny&binding=${bindingOf(await shown.text())}`,
     });
     const loc = new URL(res.headers.get("location") as string);
     expect(loc.searchParams.get("error")).toBe("access_denied");
@@ -239,5 +246,63 @@ describe("resume and consent round trip", () => {
       body: "decision=allow",
     });
     expect(res.status).toBe(400);
+  });
+});
+
+describe("consent binding and code-issuing checks", () => {
+  const park = async () => {
+    const { app } = build({ status: 401 });
+    const first = await app.request(`/mcp/oauth/authorize?${query()}`, {
+      headers: { cookie: "sid=x" },
+    });
+    return cookieOf(first);
+  };
+  const post = (me: Me, cookie: string, body: string) =>
+    build(me).app.request("/mcp/oauth/consent", {
+      method: "POST",
+      headers: { cookie, "content-type": FORM },
+      body,
+    });
+
+  test("non-admin cannot mint a code at consent", async () => {
+    const parked = await park();
+    const res = await post(member, `sid=x; ${parked}`, "decision=allow");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("location")).toBeNull();
+    expect(await res.text()).not.toContain("code=");
+  });
+
+  test("no session cannot mint a code at consent", async () => {
+    const parked = await park();
+    const res = await post({ status: 401 }, `sid=x; ${parked}`, "decision=allow");
+    expect(res.status).toBe(401);
+    expect(res.headers.get("location")).toBeNull();
+  });
+
+  test("Allow without the binding field is refused", async () => {
+    const parked = await park();
+    const res = await post(admin, `sid=x; ${parked}`, "decision=allow");
+    expect(res.status).toBe(400);
+    expect(res.headers.get("location")).toBeNull();
+  });
+
+  test("a swapped parked request cannot reuse the shown consent page", async () => {
+    const { app } = build(admin);
+    const shown = await app.request(`/mcp/oauth/authorize?${query()}`, {
+      headers: { cookie: "sid=x" },
+    });
+    const binding = bindingOf(await shown.text());
+    // Attacker-initiated parallel /authorize overwrites the cookie.
+    const swapped = await app.request(
+      `/mcp/oauth/authorize?${query({ state: "attacker" })}`,
+      { headers: { cookie: "sid=x" } },
+    );
+    const res = await app.request("/mcp/oauth/consent", {
+      method: "POST",
+      headers: { cookie: `sid=x; ${cookieOf(swapped)}`, "content-type": FORM },
+      body: `decision=allow&binding=${binding}`,
+    });
+    expect(res.status).toBe(400);
+    expect(res.headers.get("location")).toBeNull();
   });
 });
