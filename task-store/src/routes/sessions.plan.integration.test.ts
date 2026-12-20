@@ -13,7 +13,11 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
-import { principalFromAuth } from "../access-policy.ts";
+import {
+  type Principal,
+  principalFromAuth,
+  SYSTEM_PRINCIPAL,
+} from "../access-policy.ts";
 import { createStandaloneAccountLookup } from "../account-lookup.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import type { Clock } from "../clock.ts";
@@ -570,6 +574,43 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
       ),
     ).rejects.toThrow("outside this token's scope");
     await expectNothingWritten("fresh", []);
+  });
+
+  it("the service hands the caller's principal (not SYSTEM_PRINCIPAL) to TaskService.bulk", async () => {
+    const real = new TaskService(prisma, clock);
+    const bulkPrincipals: Principal[] = [];
+    const recording: Pick<TaskService, "bulk"> = {
+      bulk: (principal, tasks, tx) => {
+        bulkPrincipals.push(principal);
+        return real.bulk(principal, tasks, tx);
+      },
+    };
+    const planner = new SessionPlanService(
+      prisma,
+      recording,
+      new DocumentService(prisma),
+      clock,
+    );
+    const caller = principalFromAuth({
+      agentId: "agent-1",
+      repos: ["org/a"],
+      accountId: "default",
+    });
+    const input: SessionPlanInput = {
+      session: "fresh",
+      accountId: "default",
+      holder: "agent-1",
+      plan: { repo: "org/a", path: "p" },
+      tasks: [
+        { ...task("S-1.1", "org/a"), accountId: "default" },
+      ] as SessionPlanInput["tasks"],
+      specs: [],
+    };
+    await planner.plan(input, caller);
+    expect(bulkPrincipals).toHaveLength(1);
+    expect(bulkPrincipals[0]).toBe(caller);
+    expect(bulkPrincipals[0]).not.toBe(SYSTEM_PRINCIPAL);
+    expect(await prisma.task.count({ where: { id: "S-1.1" } })).toBe(1);
   });
 
   // ─── Slug rules and case-insensitive lookup (STI-1.2) ────────────────────

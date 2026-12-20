@@ -39,11 +39,7 @@
  * shared with POST /tasks/bulk.
  */
 
-import {
-  type Principal,
-  reposOutsideScope,
-  SYSTEM_PRINCIPAL,
-} from "./access-policy.ts";
+import { type Principal, reposOutsideScope } from "./access-policy.ts";
 import type { Clock } from "./clock.ts";
 import { SystemClock } from "./clock.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
@@ -110,8 +106,9 @@ export interface SessionPlanResult {
 export interface SessionPlanServiceLike {
   /**
    * `principal` is required: the service enforces its repo scope (403) and
-   * masks task-id collisions for account-scoped callers. Internal callers
-   * pass SYSTEM_PRINCIPAL explicitly.
+   * masks task-id collisions for account-scoped callers, and hands the same
+   * principal to TaskService.bulk so scope is enforced there too. Internal
+   * callers pass SYSTEM_PRINCIPAL explicitly.
    */
   plan(
     input: SessionPlanInput,
@@ -345,7 +342,7 @@ export class SessionPlanService implements SessionPlanServiceLike {
             originRef: doc.id,
           })) as Prisma.TaskCreateInput[];
           ({ inserted } = await this.taskService.bulk(
-            SYSTEM_PRINCIPAL,
+            principal,
             stamped,
             tx as BulkTxClient,
           ));
