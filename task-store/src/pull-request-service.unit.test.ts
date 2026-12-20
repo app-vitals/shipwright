@@ -13,6 +13,7 @@ import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import type { PullRequest } from "./index.ts";
+import { claimPr } from "./pr-claim-test-helpers.ts";
 import { deriveOrigin } from "./pr-origin-derivation.ts";
 import {
   isPatchPhaseBlockReason,
@@ -901,7 +902,7 @@ describe("PullRequestService.recordSkip()", () => {
     const prisma = makeRecordSkipPrismaDouble(1);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.recordSkip("pr-1");
+    const result = await svc.recordSkip(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -925,7 +926,7 @@ describe("PullRequestService.recordSkip()", () => {
     const prisma = makeRecordSkipPrismaDouble(2);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.recordSkip("pr-1");
+    const result = await svc.recordSkip(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(prisma._updateCalls).toHaveLength(2);
     const blockUpdate = prisma._updateCalls[1].data;
@@ -945,7 +946,7 @@ describe("PullRequestService.recordSkip()", () => {
     const prisma = makeRecordSkipPrismaDouble(2);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.recordSkip("pr-1");
+    const result = await svc.recordSkip(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(result.skipCount).toBe(3);
     expect(result.blocked).toBe(true);
@@ -955,7 +956,11 @@ describe("PullRequestService.recordSkip()", () => {
     const prisma = makeRecordSkipPrismaDouble(1);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.recordSkip("pr-1", "no-progress");
+    const result = await svc.recordSkip(
+      SYSTEM_PRINCIPAL,
+      "pr-1",
+      "no-progress",
+    );
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -968,7 +973,7 @@ describe("PullRequestService.recordSkip()", () => {
     const prisma = makeRecordSkipPrismaDouble(0);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.recordSkip("pr-1");
+    await svc.recordSkip(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(prisma._updateCalls[0].data.lastSkipReason).toBeNull();
   });
@@ -977,7 +982,11 @@ describe("PullRequestService.recordSkip()", () => {
     const prisma = makeRecordSkipPrismaDouble(2);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.recordSkip("pr-1", "other-reason");
+    const result = await svc.recordSkip(
+      SYSTEM_PRINCIPAL,
+      "pr-1",
+      "other-reason",
+    );
 
     expect(result.skipCount).toBe(3);
     expect(result.blocked).toBe(true);
@@ -987,7 +996,11 @@ describe("PullRequestService.recordSkip()", () => {
     const prisma = makeRecordSkipPrismaDouble(2);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.recordSkip("pr-1", "skip_spin:no-progress");
+    const result = await svc.recordSkip(
+      SYSTEM_PRINCIPAL,
+      "pr-1",
+      "skip_spin:no-progress",
+    );
 
     expect(result.blockedReason).toBe(
       "Auto-blocked after 3 consecutive skips: skip_spin:no-progress",
@@ -1001,7 +1014,7 @@ describe("PullRequestService.recordSkip()", () => {
     const prisma = makeRecordSkipPrismaDouble(2);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.recordSkip("pr-1");
+    const result = await svc.recordSkip(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(result.blockedReason).toBe(
       "Auto-blocked after 3 consecutive skips (dispatched but found nothing to do)",
@@ -1023,7 +1036,7 @@ describe("PullRequestService.resetSkip()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.resetSkip("pr-1");
+    const result = await svc.resetSkip(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -1046,7 +1059,7 @@ describe("PullRequestService.resetSkip()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.resetSkip("pr-1");
+    const result = await svc.resetSkip(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -1070,7 +1083,7 @@ describe("PullRequestService.resetSkip()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.resetSkip("pr-1");
+    const result = await svc.resetSkip(SYSTEM_PRINCIPAL, "pr-1");
 
     const { data } = prisma._updateCalls[0];
     expect(data.blocked).toBe(false);
@@ -1088,7 +1101,7 @@ describe("PullRequestService.resetSkip()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.resetSkip("pr-1");
+    const result = await svc.resetSkip(SYSTEM_PRINCIPAL, "pr-1");
 
     const { data } = prisma._updateCalls[0];
     expect("blocked" in data).toBe(false);
@@ -1105,7 +1118,7 @@ describe("PullRequestService.resetSkip()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.resetSkip("pr-1");
+    await svc.resetSkip(SYSTEM_PRINCIPAL, "pr-1");
 
     const { data } = prisma._updateCalls[0];
     expect("blocked" in data).toBe(false);
@@ -1120,7 +1133,7 @@ describe("PullRequestService.resetSkip()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.resetSkip("pr-1");
+    await svc.resetSkip(SYSTEM_PRINCIPAL, "pr-1");
 
     const { data } = prisma._updateCalls[0];
     expect("blocked" in data).toBe(false);
@@ -1136,7 +1149,7 @@ describe("PullRequestService.resetSkip()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.resetSkip("pr-1");
+    const result = await svc.resetSkip(SYSTEM_PRINCIPAL, "pr-1");
 
     const { data } = prisma._updateCalls[0];
     expect("blocked" in data).toBe(false);
@@ -1148,7 +1161,9 @@ describe("PullRequestService.resetSkip()", () => {
     const prisma = makePrismaDouble(null);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await expect(svc.resetSkip("missing")).rejects.toThrow(NotFoundError);
+    await expect(svc.resetSkip(SYSTEM_PRINCIPAL, "missing")).rejects.toThrow(
+      NotFoundError,
+    );
   });
 });
 
@@ -1334,7 +1349,7 @@ describe("PullRequestService.release()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.release("pr-1");
+    await svc.release(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -1352,7 +1367,7 @@ describe("PullRequestService.release()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.release("pr-1");
+    await svc.release(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -1370,7 +1385,7 @@ describe("PullRequestService.release()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.release("pr-1");
+    await svc.release(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -1388,7 +1403,7 @@ describe("PullRequestService.release()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.release("pr-1");
+    await svc.release(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -1405,7 +1420,7 @@ describe("PullRequestService.release()", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.release("pr-1");
+    await svc.release(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -1421,7 +1436,7 @@ describe("PullRequestService.release()", () => {
 
     let caught: unknown;
     try {
-      await svc.release("missing-id");
+      await svc.release(SYSTEM_PRINCIPAL, "missing-id");
     } catch (err) {
       caught = err;
     }
@@ -1479,7 +1494,7 @@ describe("PullRequestService.complete() claim release", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.complete("pr-1");
+    await svc.complete(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -1493,7 +1508,7 @@ describe("PullRequestService.complete() claim release", () => {
     const prisma = makePrismaDouble({ id: "pr-1" } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.complete("pr-1");
+    await svc.complete(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(prisma._updateCalls).toHaveLength(1);
     const { data } = prisma._updateCalls[0];
@@ -1524,7 +1539,7 @@ describe("PullRequestService recordTransition() audit events", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.heartbeat("pr-1");
+    await svc.heartbeat(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(prisma._eventCalls).toHaveLength(0);
   });
@@ -1543,7 +1558,7 @@ describe("PullRequestService recordTransition() audit events", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.complete("pr-1");
+    await svc.complete(SYSTEM_PRINCIPAL, "pr-1");
 
     const fields = prisma._eventCalls.map((c) => c.data.field);
     // heartbeatAt changed too (11:00 → null) but must NOT be logged.
@@ -1609,7 +1624,7 @@ describe("PullRequestService recordTransition() audit events", () => {
     } as Partial<PullRequest>);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.recordSkip("pr-1");
+    await svc.recordSkip(SYSTEM_PRINCIPAL, "pr-1");
 
     const skipEvent = prisma._eventCalls.find(
       (c) => c.data.field === "skipCount",
@@ -1706,7 +1721,7 @@ describe("PullRequestService recordTransition() audit events", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.release("pr-1");
+    await svc.release(SYSTEM_PRINCIPAL, "pr-1");
 
     const claimedByEvent = prisma._eventCalls.find(
       (c) => c.data.field === "claimedBy",
@@ -1724,7 +1739,7 @@ describe("PullRequestService recordTransition() audit events", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.resetSkip("pr-1");
+    await svc.resetSkip(SYSTEM_PRINCIPAL, "pr-1");
 
     const skipEvent = prisma._eventCalls.find(
       (c) => c.data.field === "skipCount",
@@ -1784,7 +1799,7 @@ describe("PullRequestService.appendFinding()", () => {
     const prisma = makeFindingPrismaDouble(true);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const finding = await svc.appendFinding("pr-1", {
+    const finding = await svc.appendFinding(SYSTEM_PRINCIPAL, "pr-1", {
       ref: "src/foo.ts:42",
       disposition: "resolved",
       source: "review",
@@ -1805,7 +1820,7 @@ describe("PullRequestService.appendFinding()", () => {
     const prisma = makeFindingPrismaDouble(true);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.appendFinding("pr-1", {
+    await svc.appendFinding(SYSTEM_PRINCIPAL, "pr-1", {
       ref: "src/foo.ts:42",
       disposition: "rejected",
       source: "patch",
@@ -1821,7 +1836,7 @@ describe("PullRequestService.appendFinding()", () => {
     const svc = new PullRequestService(prisma as never, clock);
     const explicitAt = "2026-06-01T00:00:00.000Z";
 
-    await svc.appendFinding("pr-1", {
+    await svc.appendFinding(SYSTEM_PRINCIPAL, "pr-1", {
       ref: "src/foo.ts:42",
       disposition: "resolved",
       source: "review",
@@ -1838,7 +1853,7 @@ describe("PullRequestService.appendFinding()", () => {
     const svc = new PullRequestService(prisma as never, clock);
 
     await expect(
-      svc.appendFinding("missing-pr", {
+      svc.appendFinding(SYSTEM_PRINCIPAL, "missing-pr", {
         ref: "src/foo.ts:42",
         disposition: "resolved",
         source: "review",
@@ -1853,7 +1868,7 @@ describe("PullRequestService.appendFinding()", () => {
     const prisma = makeFindingPrismaDouble(true);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.appendFinding("pr-1", {
+    await svc.appendFinding(SYSTEM_PRINCIPAL, "pr-1", {
       ref: "src/foo.ts:42",
       disposition: "resolved",
       source: "review",
@@ -1869,7 +1884,7 @@ describe("PullRequestService.appendFinding()", () => {
     const prisma = makeFindingPrismaDouble(true);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.appendFinding("pr-1", {
+    await svc.appendFinding(SYSTEM_PRINCIPAL, "pr-1", {
       ref: "src/foo.ts:42",
       disposition: "resolved",
       source: "review",
@@ -1958,7 +1973,9 @@ describe("PullRequestService.getEvents()", () => {
     const prisma = makeEventsPrismaDouble(false);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await expect(svc.getEvents("missing-pr")).rejects.toThrow(NotFoundError);
+    await expect(svc.getEvents(SYSTEM_PRINCIPAL, "missing-pr")).rejects.toThrow(
+      NotFoundError,
+    );
     expect(prisma._findManyCalls).toHaveLength(0);
   });
 
@@ -1966,7 +1983,7 @@ describe("PullRequestService.getEvents()", () => {
     const prisma = makeEventsPrismaDouble(true);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.getEvents("pr-1");
+    await svc.getEvents(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(prisma._findManyCalls).toHaveLength(1);
     const call = prisma._findManyCalls[0];
@@ -1978,7 +1995,7 @@ describe("PullRequestService.getEvents()", () => {
     const prisma = makeEventsPrismaDouble(true);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.getEvents("pr-1");
+    await svc.getEvents(SYSTEM_PRINCIPAL, "pr-1");
 
     const call = prisma._findManyCalls[0];
     expect(call.take).toBe(51);
@@ -1989,7 +2006,7 @@ describe("PullRequestService.getEvents()", () => {
     const prisma = makeEventsPrismaDouble(true);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.getEvents("pr-1", { limit: 10 });
+    await svc.getEvents(SYSTEM_PRINCIPAL, "pr-1", { limit: 10 });
 
     const call = prisma._findManyCalls[0];
     expect(call.take).toBe(11);
@@ -2004,7 +2021,7 @@ describe("PullRequestService.getEvents()", () => {
     const prisma = makeEventsPrismaDouble(true, events);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.getEvents("pr-1");
+    const result = await svc.getEvents(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(result.events).toEqual(events as never);
     expect(result.total).toBe(2);
@@ -2014,7 +2031,7 @@ describe("PullRequestService.getEvents()", () => {
     const prisma = makeEventsPrismaDouble(true, []);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.getEvents("pr-1");
+    const result = await svc.getEvents(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(result.events).toEqual([]);
     expect(result.total).toBe(0);
@@ -2296,6 +2313,7 @@ describe("PullRequestService.census() (POM-1.1)", () => {
     const svc = new PullRequestService(prisma as never, clock);
 
     const [record] = await svc.census(
+      SYSTEM_PRINCIPAL,
       [
         {
           repo: "org/repo",
@@ -2341,6 +2359,7 @@ describe("PullRequestService.census() (POM-1.1)", () => {
     const svc = new PullRequestService(prisma as never, clock);
 
     const [record] = await svc.census(
+      SYSTEM_PRINCIPAL,
       [
         {
           repo: "org/repo",
@@ -2385,9 +2404,9 @@ describe("PullRequestService.census() (POM-1.1)", () => {
       prNumber: i + 1,
     }));
 
-    await expect(svc.census(entries, DEFAULT_ACCOUNT_ID)).rejects.toThrow(
-      BadRequestError,
-    );
+    await expect(
+      svc.census(SYSTEM_PRINCIPAL, entries, DEFAULT_ACCOUNT_ID),
+    ).rejects.toThrow(BadRequestError);
     expect(prisma._createCalls).toHaveLength(0);
   });
 
@@ -2396,6 +2415,7 @@ describe("PullRequestService.census() (POM-1.1)", () => {
     const svc = new PullRequestService(prisma as never, clock);
 
     const records = await svc.census(
+      SYSTEM_PRINCIPAL,
       [
         { repo: "org/repo", prNumber: 1, origin: "human" },
         { repo: "org/repo", prNumber: 2, origin: "ci" },
@@ -2420,6 +2440,7 @@ describe("PullRequestService.census() commit-count fields (CPP-1.1)", () => {
     const svc = new PullRequestService(prisma as never, clock);
 
     const [record] = await svc.census(
+      SYSTEM_PRINCIPAL,
       [
         {
           repo: "org/repo",
@@ -2463,6 +2484,7 @@ describe("PullRequestService.census() commit-count fields (CPP-1.1)", () => {
     const svc = new PullRequestService(prisma as never, clock);
 
     const [record] = await svc.census(
+      SYSTEM_PRINCIPAL,
       [
         {
           repo: "org/repo",
@@ -2503,6 +2525,7 @@ describe("PullRequestService.census() commit-count fields (CPP-1.1)", () => {
     const svc = new PullRequestService(prisma as never, clock);
 
     const [record] = await svc.census(
+      SYSTEM_PRINCIPAL,
       [
         {
           repo: "org/repo",
@@ -2550,7 +2573,11 @@ describe("PullRequestService.getCensusCursor() (POM-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const cursor = await svc.getCensusCursor("org/repo", DEFAULT_ACCOUNT_ID);
+    const cursor = await svc.getCensusCursor(
+      SYSTEM_PRINCIPAL,
+      "org/repo",
+      DEFAULT_ACCOUNT_ID,
+    );
 
     expect(cursor).toBe("2026-03-01T00:00:00.000Z");
   });
@@ -2567,7 +2594,11 @@ describe("PullRequestService.getCensusCursor() (POM-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const cursor = await svc.getCensusCursor("org/repo", DEFAULT_ACCOUNT_ID);
+    const cursor = await svc.getCensusCursor(
+      SYSTEM_PRINCIPAL,
+      "org/repo",
+      DEFAULT_ACCOUNT_ID,
+    );
 
     expect(cursor).toBeNull();
   });
@@ -2866,7 +2897,8 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
     const prisma = makeClaimPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    const { status, record } = await svc.claim(
+    const { status, record } = await claimPr(
+      svc,
       "org/repo",
       42,
       "sha1",
@@ -2893,7 +2925,8 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
     const prisma = makeClaimPrismaDouble([], [{ repo: "org/repo", pr: 42 }]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const { record } = await svc.claim(
+    const { record } = await claimPr(
+      svc,
       "org/repo",
       42,
       "sha1",
@@ -2916,7 +2949,8 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
     const prisma = makeClaimPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    const { status, record } = await svc.claim(
+    const { status, record } = await claimPr(
+      svc,
       "org/repo",
       7,
       "sha1",
@@ -2956,7 +2990,8 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const { status, record } = await svc.claim(
+    const { status, record } = await claimPr(
+      svc,
       "org/repo",
       42,
       "new-sha",
@@ -2990,7 +3025,8 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
     const prisma = makeClaimPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    const { record } = await svc.claim(
+    const { record } = await claimPr(
+      svc,
       "org/repo",
       42,
       "sha1",
@@ -3013,7 +3049,8 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
     const prisma = makeClaimPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    const { record } = await svc.claim(
+    const { record } = await claimPr(
+      svc,
       "org/repo",
       42,
       "sha1",
@@ -3036,7 +3073,8 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
     const prisma = makeClaimPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    const { record } = await svc.claim(
+    const { record } = await claimPr(
+      svc,
       "org/repo",
       42,
       "sha1",
@@ -3103,7 +3141,7 @@ describe("PullRequestService.unblock() (UBL-1.2)", () => {
     const prisma = makeUnblockDouble(blockedPr);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const result = await svc.unblock("pr-1");
+    const result = await svc.unblock(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(prisma._updateManyCalls).toHaveLength(1);
     const { where, data } = prisma._updateManyCalls[0];
@@ -3126,7 +3164,7 @@ describe("PullRequestService.unblock() (UBL-1.2)", () => {
     const prisma = makeUnblockDouble(blockedPr);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.unblock("pr-1");
+    await svc.unblock(SYSTEM_PRINCIPAL, "pr-1");
 
     expect(prisma._eventCalls.length).toBeGreaterThan(0);
     for (const e of prisma._eventCalls) {
@@ -3141,7 +3179,9 @@ describe("PullRequestService.unblock() (UBL-1.2)", () => {
     const prisma = makeUnblockDouble({ id: "pr-1", blocked: false }, 0);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await expect(svc.unblock("pr-1")).rejects.toBeInstanceOf(ConflictError);
+    await expect(svc.unblock(SYSTEM_PRINCIPAL, "pr-1")).rejects.toBeInstanceOf(
+      ConflictError,
+    );
     expect(prisma._eventCalls).toHaveLength(0);
   });
 
@@ -3178,7 +3218,7 @@ describe("PullRequestService.unblock() (UBL-1.2)", () => {
       const { unblocker, calls, afterCommitCount } = makeUnblocker([{}]);
       svc.setLinkedTaskUnblocker(unblocker as never);
 
-      const result = await svc.unblock("pr-1");
+      const result = await svc.unblock(SYSTEM_PRINCIPAL, "pr-1");
 
       expect(result.blocked).toBe(false);
       expect(calls).toEqual([
@@ -3199,7 +3239,7 @@ describe("PullRequestService.unblock() (UBL-1.2)", () => {
       const { unblocker, afterCommitCount } = makeUnblocker([{}, {}]);
       svc.setLinkedTaskUnblocker(unblocker as never);
 
-      const result = await svc.unblock("pr-1");
+      const result = await svc.unblock(SYSTEM_PRINCIPAL, "pr-1");
 
       expect(result.id).toBe("pr-1");
       expect(prisma._updateManyCalls).toHaveLength(0);
@@ -3218,7 +3258,9 @@ describe("PullRequestService.unblock() (UBL-1.2)", () => {
       const { unblocker, afterCommitCount } = makeUnblocker([]);
       svc.setLinkedTaskUnblocker(unblocker as never);
 
-      await expect(svc.unblock("pr-1")).rejects.toBeInstanceOf(ConflictError);
+      await expect(
+        svc.unblock(SYSTEM_PRINCIPAL, "pr-1"),
+      ).rejects.toBeInstanceOf(ConflictError);
       expect(afterCommitCount()).toBe(0);
     });
   });
@@ -3227,7 +3269,9 @@ describe("PullRequestService.unblock() (UBL-1.2)", () => {
     const prisma = makeUnblockDouble(null, 0);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await expect(svc.unblock("nope")).rejects.toBeInstanceOf(NotFoundError);
+    await expect(svc.unblock(SYSTEM_PRINCIPAL, "nope")).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
   });
 });
 

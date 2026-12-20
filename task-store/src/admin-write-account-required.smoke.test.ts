@@ -11,10 +11,15 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
-import { withPrincipalAwareMethods } from "./pull-request-service.ts";
+import {
+  type ClaimInput,
+  type PullRequestServiceLike,
+  resolveClaimInput,
+} from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
 import type { SessionServiceLike } from "./session-service.ts";
@@ -49,16 +54,20 @@ function makeApp(opts: { accountsForSlug?: string[] } = {}) {
     accounts.push(String(accountId));
   };
 
-  const pullRequestService = withPrincipalAwareMethods({
-    async claim(...args: unknown[]) {
-      record(args[args.length - 1]);
+  const pullRequestService = {
+    async claim(
+      principal: Principal,
+      input: ClaimInput,
+      resolveAccountId: () => string,
+    ) {
+      record(resolveClaimInput(principal, input, resolveAccountId).accountId);
       return { status: 201, record: { id: "pr-1" } };
     },
-    async census(_entries: unknown, accountId: string) {
+    async census(_principal: Principal, _entries: unknown, accountId: string) {
       record(accountId);
       return [];
     },
-  } as unknown as Parameters<typeof withPrincipalAwareMethods>[0]);
+  } as unknown as PullRequestServiceLike;
 
   const systemCronService = {
     async create(data: { id: string }, accountId: string) {

@@ -52,6 +52,7 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
+import { assertAccountAccess } from "../access-policy.ts";
 import {
   principalFromContext,
   resolveAccountScope,
@@ -980,7 +981,7 @@ export function createPrsRoutes(
 
     // Scope validation and claimedBy pinning live in the service; the
     // account resolves lazily so its 403/422 still follows them.
-    const { status, record } = await prService.claimAs(
+    const { status, record } = await prService.claim(
       c.get("principal"),
       {
         repo,
@@ -1009,7 +1010,9 @@ export function createPrsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(claimNextRoute, async (c): Promise<any> => {
     const principal = c.get("principal");
-    prService.assertAccountAccess(principal);
+    // Early guard so a no-access principal gets 403 before body parsing;
+    // claimNext() applies the same rule when called directly.
+    assertAccountAccess(principal);
     const body = await readJson(c);
 
     const { maxConcurrent } = body;
@@ -1019,7 +1022,7 @@ export function createPrsRoutes(
         ? maxConcurrent
         : 1;
 
-    const result = await prService.claimNextAs(
+    const result = await prService.claimNext(
       principal,
       { agentId: body.agentId, maxConcurrent: resolvedMaxConcurrent },
       resolveAccountScope(c),
@@ -1036,7 +1039,7 @@ export function createPrsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(censusRoute, async (c): Promise<any> => {
     const principal = c.get("principal");
-    prService.assertAccountAccess(principal);
+    assertAccountAccess(principal);
     // readJson() deliberately collapses an array body to {} (it's built for
     // object-shaped PATCH bodies) — read the raw JSON directly here, mirroring
     // routes/tasks.ts's bulkRoute handler for the same array-body shape.
@@ -1094,7 +1097,7 @@ export function createPrsRoutes(
       },
     );
 
-    const prs = await prService.censusAs(
+    const prs = await prService.census(
       principal,
       entries,
       resolveWriteAccountId(c),
@@ -1106,12 +1109,12 @@ export function createPrsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(censusCursorRoute, async (c): Promise<any> => {
     const principal = c.get("principal");
-    prService.assertAccountAccess(principal);
+    assertAccountAccess(principal);
     const repo = c.req.query("repo");
     if (typeof repo !== "string" || !repo) {
       throw new BadRequestError("repo is required");
     }
-    const cursor = await prService.getCensusCursorAs(
+    const cursor = await prService.getCensusCursor(
       principal,
       repo,
       resolveWriteAccountId(c),
@@ -1135,7 +1138,6 @@ export function createPrsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(updateRoute, async (c): Promise<any> => {
     const body = await readJson(c);
-    await loadScopedPr(c);
     const updated = await prService.update(
       principalFromContext(c),
       c.req.param("id"),
@@ -1147,23 +1149,26 @@ export function createPrsRoutes(
   // ─── Heartbeat ─────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(heartbeatRoute, async (c): Promise<any> => {
-    await loadScopedPr(c);
-    const pr = await prService.heartbeat(c.req.param("id"));
+    const pr = await prService.heartbeat(
+      principalFromContext(c),
+      c.req.param("id"),
+    );
     return c.json(pr, 200);
   });
 
   // ─── Complete ──────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(completeRoute, async (c): Promise<any> => {
-    await loadScopedPr(c);
-    const pr = await prService.complete(c.req.param("id"));
+    const pr = await prService.complete(
+      principalFromContext(c),
+      c.req.param("id"),
+    );
     return c.json(pr, 200);
   });
 
   // ─── Patch ─────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(patchRoute, async (c): Promise<any> => {
-    await loadScopedPr(c);
     const body = await readJson(c);
     const commitSha =
       typeof body.commitSha === "string" && body.commitSha
@@ -1189,37 +1194,46 @@ export function createPrsRoutes(
   // ─── Release ───────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(releaseRoute, async (c): Promise<any> => {
-    await loadScopedPr(c);
-    const pr = await prService.release(c.req.param("id"));
+    const pr = await prService.release(
+      principalFromContext(c),
+      c.req.param("id"),
+    );
     return c.json(pr, 200);
   });
 
   // ─── Skip ──────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(skipRoute, async (c): Promise<any> => {
-    await loadScopedPr(c);
     const body = await readJson(c);
     const reason =
       typeof body.reason === "string" && body.reason !== ""
         ? body.reason
         : undefined;
-    const pr = await prService.recordSkip(c.req.param("id"), reason);
+    const pr = await prService.recordSkip(
+      principalFromContext(c),
+      c.req.param("id"),
+      reason,
+    );
     return c.json(pr, 200);
   });
 
   // ─── Skip reset ────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(skipResetRoute, async (c): Promise<any> => {
-    await loadScopedPr(c);
-    const pr = await prService.resetSkip(c.req.param("id"));
+    const pr = await prService.resetSkip(
+      principalFromContext(c),
+      c.req.param("id"),
+    );
     return c.json(pr, 200);
   });
 
   // ─── Unblock ───────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(unblockRoute, async (c): Promise<any> => {
-    await loadScopedPr(c);
-    const pr = await prService.unblock(c.req.param("id"));
+    const pr = await prService.unblock(
+      principalFromContext(c),
+      c.req.param("id"),
+    );
     return c.json(pr, 200);
   });
 
@@ -1235,7 +1249,6 @@ export function createPrsRoutes(
   // "rejected" entries — so patch still cannot unilaterally close a finding.
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(findingsRoute, async (c): Promise<any> => {
-    await loadScopedPr(c);
     const body = await readJson(c);
     const { ref, evidence, at, agentId } = body;
 
@@ -1270,25 +1283,29 @@ export function createPrsRoutes(
     const resolvedAgentId =
       typeof agentId === "string" && agentId ? agentId : undefined;
 
-    const finding = await prService.appendFinding(c.req.param("id"), {
-      ref,
-      disposition,
-      source,
-      evidence,
-      at: resolvedAt,
-      agentId: resolvedAgentId,
-    });
+    const finding = await prService.appendFinding(
+      principalFromContext(c),
+      c.req.param("id"),
+      {
+        ref,
+        disposition,
+        source,
+        evidence,
+        at: resolvedAt,
+        agentId: resolvedAgentId,
+      },
+    );
     return c.json(finding, 201);
   });
 
   // ─── Gate ──────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(gateRoute, async (c): Promise<any> => {
-    await loadScopedPr(c);
     const input = c.req.valid("json");
     const error = gateInputError(input);
     if (error) throw new BadRequestError(error);
     const pr = await prService.recordGate(
+      principalFromContext(c),
       c.req.param("id"),
       input,
       c.get("agentId") ?? "system",
@@ -1299,8 +1316,8 @@ export function createPrsRoutes(
   // ─── Closing message ───────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(closingMessageRoute, async (c): Promise<any> => {
-    await loadScopedPr(c);
     const pr = await prService.recordClosingMessage(
+      principalFromContext(c),
       c.req.param("id"),
       c.req.valid("json"),
       c.get("agentId") ?? "system",
@@ -1311,7 +1328,6 @@ export function createPrsRoutes(
   // ─── Events ────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(eventsRoute, async (c): Promise<any> => {
-    await loadScopedPr(c);
     const limitRaw = c.req.query("limit");
     const cursor = c.req.query("cursor");
     const limit =
@@ -1319,10 +1335,14 @@ export function createPrsRoutes(
         ? Number.parseInt(limitRaw, 10) || undefined
         : undefined;
 
-    const result = await prService.getEvents(c.req.param("id"), {
-      limit,
-      cursor,
-    });
+    const result = await prService.getEvents(
+      principalFromContext(c),
+      c.req.param("id"),
+      {
+        limit,
+        cursor,
+      },
+    );
 
     return c.json(
       {

@@ -334,7 +334,7 @@ describeOrSkip("block episodes through the services (integration)", () => {
         hitl: false,
         endTime: null,
       });
-      await prs.unblock(pr.id);
+      await prs.unblock(SYSTEM_PRINCIPAL, pr.id);
       const closed = await prEpisodes(pr.id);
       expect(closed).toHaveLength(1);
       expect(closed[0]?.endedBy).toBe("human");
@@ -387,14 +387,14 @@ describeOrSkip("block episodes through the services (integration)", () => {
 
     it("the skip-threshold auto-block opens a skip_spin episode", async () => {
       const pr = await seedPr(5);
-      await prs.recordSkip(pr.id);
-      await prs.recordSkip(pr.id);
+      await prs.recordSkip(SYSTEM_PRINCIPAL, pr.id);
+      await prs.recordSkip(SYSTEM_PRINCIPAL, pr.id);
       expect(await prEpisodes(pr.id)).toHaveLength(0);
-      await prs.recordSkip(pr.id);
+      await prs.recordSkip(SYSTEM_PRINCIPAL, pr.id);
       const all = await prEpisodes(pr.id);
       expect(all).toHaveLength(1);
       expect(all[0]?.reasonCode).toBe("skip_spin");
-      await prs.unblock(pr.id);
+      await prs.unblock(SYSTEM_PRINCIPAL, pr.id);
       expect((await prEpisodes(pr.id))[0]?.endedBy).toBe("human");
     });
 
@@ -441,7 +441,7 @@ describeOrSkip("block episodes through the services (integration)", () => {
         });
         expect(updated.blocked).toBe(true);
         expect((await prs.get(SYSTEM_PRINCIPAL, pr.id))?.blocked).toBe(true);
-        await throwing.unblock(pr.id);
+        await throwing.unblock(SYSTEM_PRINCIPAL, pr.id);
         expect((await prs.get(SYSTEM_PRINCIPAL, pr.id))?.blocked).toBe(false);
         expect(warn).toHaveBeenCalledTimes(2);
         expect(await prEpisodes(pr.id)).toHaveLength(0);
@@ -457,7 +457,7 @@ describeOrSkip("block episodes through the services (integration)", () => {
         blocked: true,
         blockedReason: "x",
       });
-      await plain.unblock(pr.id);
+      await plain.unblock(SYSTEM_PRINCIPAL, pr.id);
       expect(await prEpisodes(pr.id)).toHaveLength(0);
     });
   });

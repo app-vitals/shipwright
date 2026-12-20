@@ -121,7 +121,7 @@ const SETUPS: Record<string, Setup> = {
           get: ownedGet(async (id: string) => {
             return { id, repo: "org/repo", accountId: "default" };
           }),
-          async getEvents(_id: string, opts: unknown) {
+          async getEvents(_principal: unknown, _id: string, opts: unknown) {
             calls.push(opts);
             return { events: [], total: 0, nextCursor };
           },

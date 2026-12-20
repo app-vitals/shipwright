@@ -1,4 +1,6 @@
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import { claimNextPr, claimPr } from "./pr-claim-test-helpers.ts";
 /**
  * task-store/src/released-merge-phase.integration.test.ts
  *
@@ -301,7 +303,8 @@ describeOrSkip("PR merge phase (MPD-1.1, integration)", () => {
       },
     });
 
-    const result = await service.claim(
+    const result = await claimPr(
+      service,
       REPO,
       1101,
       "sha-merge",
@@ -337,7 +340,8 @@ describeOrSkip("PR merge phase (MPD-1.1, integration)", () => {
       },
     });
 
-    const result = await service.claim(
+    const result = await claimPr(
+      service,
       REPO,
       1102,
       "sha-merge-2",
@@ -357,7 +361,8 @@ describeOrSkip("PR merge phase (MPD-1.1, integration)", () => {
 
   it("claim(phase=merge) on a new record stamps readyForMergeAt", async () => {
     const service = new PullRequestService(prisma, FixedClock(now));
-    const result = await service.claim(
+    const result = await claimPr(
+      service,
       REPO,
       1103,
       "sha-merge-3",
@@ -416,11 +421,11 @@ describeOrSkip("PR merge phase (MPD-1.1, integration)", () => {
 
     const order: number[] = [];
     for (let i = 0; i < 4; i++) {
-      const result = await service.claimNext("agent-fifo", 10);
+      const result = await claimNextPr(service, "agent-fifo", 10);
       expect(result).not.toBeNull();
       order.push(result?.pr.prNumber as number);
     }
     expect(order).toEqual([1203, 1202, 1204, 1201]);
-    expect(await service.claimNext("agent-fifo", 10)).toBeNull();
+    expect(await claimNextPr(service, "agent-fifo", 10)).toBeNull();
   });
 });

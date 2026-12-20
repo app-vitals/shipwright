@@ -4,11 +4,11 @@
  * service-layer-consolidation-3.1: the PR repo-scope, claim-pinning, claim-next
  * scoping and no-access-account rules live in PullRequestService and take a
  * required Principal. Covers, against a real Postgres DB:
- *   - claimAs(): out-of-scope repo → 400 and no row written; claimedBy is
+ *   - claim(): out-of-scope repo → 400 and no row written; claimedBy is
  *     pinned to the agent principal; the system principal must supply it
- *   - censusAs()/getCensusCursorAs(): out-of-scope repo → 403 (nothing written),
+ *   - census()/getCensusCursor(): out-of-scope repo → 403 (nothing written),
  *     bad format → 400
- *   - claimNextAs(): agent principal only claims in-scope PRs and its own id
+ *   - claimNext(): agent principal only claims in-scope PRs and its own id
  *   - no-access-account principal is refused (403)
  *
  * Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST to be set; skips otherwise.
@@ -63,10 +63,10 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
     await prisma.$disconnect();
   });
 
-  describe("claimAs", () => {
+  describe("claim", () => {
     it("rejects an out-of-scope repo with 400 and writes nothing", async () => {
       const err = await service
-        .claimAs(agent, claimInput(OUT_OF_SCOPE), () => ACCOUNT)
+        .claim(agent, claimInput(OUT_OF_SCOPE), () => ACCOUNT)
         .catch((e) => e);
       expect(err).toBeInstanceOf(BadRequestError);
       expect(err.message).toBe(
@@ -77,14 +77,14 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
 
     it("rejects a malformed repo with 400", async () => {
       const err = await service
-        .claimAs(SYSTEM_PRINCIPAL, claimInput("not-a-repo"), () => ACCOUNT)
+        .claim(SYSTEM_PRINCIPAL, claimInput("not-a-repo"), () => ACCOUNT)
         .catch((e) => e);
       expect(err).toBeInstanceOf(BadRequestError);
       expect(err.message).toBe("repo 'not-a-repo' must be in org/repo format");
     });
 
     it("pins claimedBy to the agent principal, ignoring the supplied value", async () => {
-      const { status, record } = await service.claimAs(
+      const { status, record } = await service.claim(
         agent,
         claimInput(IN_SCOPE, { claimedBy: "someone-else" }),
         () => ACCOUNT,
@@ -95,12 +95,12 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
 
     it("requires claimedBy from the system principal and uses it", async () => {
       const err = await service
-        .claimAs(SYSTEM_PRINCIPAL, claimInput(IN_SCOPE), () => ACCOUNT)
+        .claim(SYSTEM_PRINCIPAL, claimInput(IN_SCOPE), () => ACCOUNT)
         .catch((e) => e);
       expect(err).toBeInstanceOf(BadRequestError);
       expect(err.message).toBe("claimedBy is required");
 
-      const { record } = await service.claimAs(
+      const { record } = await service.claim(
         SYSTEM_PRINCIPAL,
         claimInput(IN_SCOPE, { claimedBy: "admin-chosen" }),
         () => ACCOUNT,
@@ -109,7 +109,7 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
     });
 
     it("system principal may claim any repo", async () => {
-      const { status } = await service.claimAs(
+      const { status } = await service.claim(
         SYSTEM_PRINCIPAL,
         claimInput(OUT_OF_SCOPE, { claimedBy: "admin" }),
         () => ACCOUNT,
@@ -124,10 +124,10 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
         return ACCOUNT;
       };
       await service
-        .claimAs(agent, claimInput(OUT_OF_SCOPE), resolve)
+        .claim(agent, claimInput(OUT_OF_SCOPE), resolve)
         .catch(() => {});
       await service
-        .claimAs(SYSTEM_PRINCIPAL, claimInput(IN_SCOPE), resolve)
+        .claim(SYSTEM_PRINCIPAL, claimInput(IN_SCOPE), resolve)
         .catch(() => {});
       expect(resolved).toBe(false);
     });
@@ -136,9 +136,9 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
   describe("census scope", () => {
     const entry = (repo: string) => ({ repo, prNumber: 7 });
 
-    it("censusAs: out-of-scope entry is 403 and the whole batch writes nothing", async () => {
+    it("census: out-of-scope entry is 403 and the whole batch writes nothing", async () => {
       const err = await service
-        .censusAs(agent, [entry(IN_SCOPE), entry(OUT_OF_SCOPE)], ACCOUNT)
+        .census(agent, [entry(IN_SCOPE), entry(OUT_OF_SCOPE)], ACCOUNT)
         .catch((e) => e);
       expect(err).toBeInstanceOf(ForbiddenError);
       expect(err.message).toBe(
@@ -147,15 +147,15 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
       expect(await prisma.pullRequest.count()).toBe(0);
     });
 
-    it("censusAs: malformed repo is 400, in-scope repo and system principal succeed", async () => {
+    it("census: malformed repo is 400, in-scope repo and system principal succeed", async () => {
       const bad = await service
-        .censusAs(agent, [entry("nope")], ACCOUNT)
+        .census(agent, [entry("nope")], ACCOUNT)
         .catch((e) => e);
       expect(bad).toBeInstanceOf(BadRequestError);
 
-      const ok = await service.censusAs(agent, [entry(IN_SCOPE)], ACCOUNT);
+      const ok = await service.census(agent, [entry(IN_SCOPE)], ACCOUNT);
       expect(ok).toHaveLength(1);
-      const sys = await service.censusAs(
+      const sys = await service.census(
         SYSTEM_PRINCIPAL,
         [entry(OUT_OF_SCOPE)],
         ACCOUNT,
@@ -163,18 +163,18 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
       expect(sys).toHaveLength(1);
     });
 
-    it("getCensusCursorAs: out-of-scope repo is 403, in-scope returns the cursor", async () => {
+    it("getCensusCursor: out-of-scope repo is 403, in-scope returns the cursor", async () => {
       const err = await service
-        .getCensusCursorAs(agent, OUT_OF_SCOPE, ACCOUNT)
+        .getCensusCursor(agent, OUT_OF_SCOPE, ACCOUNT)
         .catch((e) => e);
       expect(err).toBeInstanceOf(ForbiddenError);
-      expect(await service.getCensusCursorAs(agent, IN_SCOPE, ACCOUNT)).toBe(
+      expect(await service.getCensusCursor(agent, IN_SCOPE, ACCOUNT)).toBe(
         null,
       );
     });
   });
 
-  describe("claimNextAs", () => {
+  describe("claimNext", () => {
     it("agent principal claims only in-scope PRs as itself", async () => {
       await prisma.pullRequest.create({
         data: {
@@ -195,7 +195,7 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
           reviewState: "pending",
         },
       });
-      const result = await service.claimNextAs(
+      const result = await service.claimNext(
         agent,
         { agentId: "ignored", maxConcurrent: 1 },
         ACCOUNT,
@@ -206,7 +206,7 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
 
     it("system principal must name the agent and is unscoped", async () => {
       const err = await service
-        .claimNextAs(SYSTEM_PRINCIPAL, { maxConcurrent: 1 }, null)
+        .claimNext(SYSTEM_PRINCIPAL, { maxConcurrent: 1 }, null)
         .catch((e) => e);
       expect(err).toBeInstanceOf(BadRequestError);
       expect(err.message).toBe("agentId is required");
@@ -220,7 +220,7 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
           reviewState: "pending",
         },
       });
-      const result = await service.claimNextAs(
+      const result = await service.claimNext(
         SYSTEM_PRINCIPAL,
         { agentId: "admin-agent", maxConcurrent: 1 },
         null,
@@ -230,14 +230,11 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
   });
 
   describe("no-access account", () => {
-    it("is refused with 403 by every principal-aware entry point", async () => {
-      expect(() => service.assertAccountAccess(noAccessAgent)).toThrow(
-        ForbiddenError,
-      );
+    it("is refused with 403 by claim-next, census and the census cursor", async () => {
       const calls = [
-        service.claimNextAs(noAccessAgent, { maxConcurrent: 1 }, ""),
-        service.censusAs(noAccessAgent, [], ACCOUNT),
-        service.getCensusCursorAs(noAccessAgent, IN_SCOPE, ACCOUNT),
+        service.claimNext(noAccessAgent, { maxConcurrent: 1 }, ""),
+        service.census(noAccessAgent, [], ACCOUNT),
+        service.getCensusCursor(noAccessAgent, IN_SCOPE, ACCOUNT),
       ];
       for (const call of calls) {
         const err = await call.catch((e) => e);

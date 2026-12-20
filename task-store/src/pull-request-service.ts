@@ -718,23 +718,21 @@ export interface PullRequestServiceLike {
   ): Promise<PullRequest>;
   /** NotFoundError("pr not found") when missing or out of the principal's scope. */
   listCiResults(principal: Principal, id: string): Promise<CiCheckResult[]>;
+  /**
+   * Claim (upsert) a PR for review/patch/merge. Owns the repo-format and
+   * repo-scope checks (400) and the claim-pinning rule: an agent principal's
+   * `claimedBy` is its own id, an unrestricted principal supplies it. The
+   * account resolves lazily so its 403/422 still follows those checks.
+   */
   claim(
-    repo: string,
-    prNumber: number,
-    commitSha: string,
-    claimedBy: string,
-    phase: PrPhase | undefined,
-    prCreatedAt: string | undefined,
-    authorLogin: string | null | undefined,
-    headRef: string | null | undefined,
-    title: string | null | undefined,
-    authorIsBot: boolean | undefined,
-    hasAutomatedLabel: boolean | undefined,
-    hasShipwrightLabel: boolean | undefined,
-    accountId: string,
+    principal: Principal,
+    input: ClaimInput,
+    resolveAccountId: () => string,
   ): Promise<{ status: 200 | 201; record: PullRequest }>;
-  heartbeat(id: string): Promise<PullRequest>;
-  complete(id: string): Promise<PullRequest>;
+  /** NotFoundError("pr not found") when missing or out of the principal's scope. */
+  heartbeat(principal: Principal, id: string): Promise<PullRequest>;
+  /** NotFoundError("pr not found") when missing or out of the principal's scope. */
+  complete(principal: Principal, id: string): Promise<PullRequest>;
   /** NotFoundError("pr not found") when missing or out of the principal's scope. */
   patch(
     principal: Principal,
@@ -743,10 +741,15 @@ export interface PullRequestServiceLike {
     ciFailureSignature?: string,
     stamp?: { pluginVersion?: string; stampModel?: string },
   ): Promise<PullRequest>;
-  release(id: string): Promise<PullRequest>;
-  recordSkip(id: string, reason?: string): Promise<PullRequest>;
-  resetSkip(id: string): Promise<PullRequest>;
-  unblock(id: string): Promise<PullRequest>;
+  /** release/recordSkip/resetSkip/unblock: 404 when missing or out of scope. */
+  release(principal: Principal, id: string): Promise<PullRequest>;
+  recordSkip(
+    principal: Principal,
+    id: string,
+    reason?: string,
+  ): Promise<PullRequest>;
+  resetSkip(principal: Principal, id: string): Promise<PullRequest>;
+  unblock(principal: Principal, id: string): Promise<PullRequest>;
   /**
    * Record one required-dispatch gate outcome (review-dispatch-gate-3.3):
    * appends a PullRequestEvent with field "gate" and returns the PR. Report
@@ -754,6 +757,7 @@ export interface PullRequestServiceLike {
    * transition (see gate.ts). 404 (NotFoundError) when the PR is missing.
    */
   recordGate(
+    principal: Principal,
     id: string,
     input: GateOutcomeInput,
     actor: string,
@@ -764,18 +768,30 @@ export interface PullRequestServiceLike {
    * (NotFoundError) when the PR is missing.
    */
   recordClosingMessage(
+    principal: Principal,
     id: string,
     input: ClosingMessageInput,
     actor: string,
   ): Promise<PullRequest>;
+  /**
+   * Atomically find and claim the oldest eligible PR. Refuses a
+   * no-access-account principal (403); an agent principal claims only as its
+   * own id and only in-scope PRs, an unrestricted principal supplies `agentId`.
+   */
   claimNext(
-    agentId: string,
-    maxConcurrent: number,
-    repos?: string[],
-    accountId?: string | null,
+    principal: Principal,
+    input: ClaimNextInput,
+    accountScope: string | null,
   ): Promise<{ pr: PullRequest; phase: PrPhase } | null>;
-  appendFinding(prId: string, data: AppendFindingInput): Promise<PrFinding>;
+  /** NotFoundError("pr not found") when missing or out of the principal's scope. */
+  appendFinding(
+    principal: Principal,
+    prId: string,
+    data: AppendFindingInput,
+  ): Promise<PrFinding>;
+  /** NotFoundError("pr not found") when missing or out of the principal's scope. */
   getEvents(
+    principal: Principal,
     prId: string,
     opts?: { limit?: number; cursor?: string },
   ): Promise<GetEventsResult>;
@@ -805,6 +821,7 @@ export interface PullRequestServiceLike {
    * keyed/stamped with `accountId`.
    */
   census(
+    principal: Principal,
     entries: CensusEntryInput[],
     accountId: string,
   ): Promise<PullRequest[]>;
@@ -812,41 +829,18 @@ export interface PullRequestServiceLike {
    * Max `mergedAt` (ISO string) among rows scoped to `repo` whose `origin`
    * is not null, or null when no such row exists — the incremental search
    * window POM-4.1's census sweep reads via GET /prs/census/cursor. Only rows
-   * in `accountId` are considered.
+   * in `accountId` are considered. Bad repo format is 400, an out-of-scope
+   * repo 403, a no-access-account principal 403.
    */
-  getCensusCursor(repo: string, accountId: string): Promise<string | null>;
-  /**
-   * Principal-aware entry points used by the routes. They own the repo-scope
-   * and claim-pinning rules the handlers used to carry, then delegate to the
-   * unscoped claim()/claimNext()/census()/getCensusCursor() above. Internal
-   * callers (crons, sweepers) pass SYSTEM_PRINCIPAL.
-   */
-  claimAs(
-    principal: Principal,
-    input: ClaimAsInput,
-    resolveAccountId: () => string,
-  ): Promise<{ status: 200 | 201; record: PullRequest }>;
-  claimNextAs(
-    principal: Principal,
-    input: ClaimNextAsInput,
-    accountScope: string | null,
-  ): Promise<{ pr: PullRequest; phase: PrPhase } | null>;
-  censusAs(
-    principal: Principal,
-    entries: CensusEntryInput[],
-    accountId: string,
-  ): Promise<PullRequest[]>;
-  getCensusCursorAs(
+  getCensusCursor(
     principal: Principal,
     repo: string,
     accountId: string,
   ): Promise<string | null>;
-  /** Refuses a no-access-account principal (403). */
-  assertAccountAccess(principal: Principal): void;
 }
 
 /** Parsed POST /prs/claim body; `claimedBy` is the raw admin-supplied value. */
-export interface ClaimAsInput {
+export interface ClaimInput {
   repo: string;
   prNumber: number;
   commitSha: string;
@@ -862,23 +856,76 @@ export interface ClaimAsInput {
 }
 
 /** Parsed POST /prs/claim-next body; `agentId` is the raw admin-supplied value. */
-export interface ClaimNextAsInput {
+export interface ClaimNextInput {
   agentId?: unknown;
   maxConcurrent: number;
 }
 
-type PrincipalAwareInner = Pick<
-  PullRequestServiceLike,
-  "claim" | "claimNext" | "census" | "getCensusCursor"
->;
-type PrincipalAwareMethods = Pick<
-  PullRequestServiceLike,
-  | "claimAs"
-  | "claimNextAs"
-  | "censusAs"
-  | "getCensusCursorAs"
-  | "assertAccountAccess"
->;
+/**
+ * The claim() access rules: repo format then scope (400 for both), agent
+ * principals' `claimedBy` pinned to their own id (unrestricted principals
+ * supply it), and the account resolved last so its 403/422 follows them.
+ * Exported so in-memory fakes of PullRequestServiceLike enforce the same
+ * rules as the real service.
+ */
+export function resolveClaimInput(
+  principal: Principal,
+  input: ClaimInput,
+  resolveAccountId: () => string,
+): Omit<ClaimInput, "claimedBy"> & { claimedBy: string; accountId: string } {
+  if (!isOrgRepo(input.repo)) {
+    throw new BadRequestError(
+      `repo '${input.repo}' must be in org/repo format`,
+    );
+  }
+  assertRepoInScope(principal, input.repo);
+
+  let claimedBy: string;
+  if (principal.agentId !== null) {
+    claimedBy = principal.agentId;
+  } else {
+    if (typeof input.claimedBy !== "string" || !input.claimedBy) {
+      throw new BadRequestError("claimedBy is required");
+    }
+    claimedBy = input.claimedBy;
+  }
+  return { ...input, claimedBy, accountId: resolveAccountId() };
+}
+
+/**
+ * The claimNext() access rules: no-access-account principals are refused
+ * (403), agent principals claim as their own id and only in-scope repos.
+ * Exported for the same reason as resolveClaimInput().
+ */
+export function resolveClaimNextInput(
+  principal: Principal,
+  input: ClaimNextInput,
+  accountScope: string | null,
+): {
+  agentId: string;
+  maxConcurrent: number;
+  repos: string[] | undefined;
+  accountScope: string | null;
+} {
+  assertAccountAccess(principal);
+
+  let agentId: string;
+  if (principal.agentId !== null) {
+    agentId = principal.agentId;
+  } else {
+    if (typeof input.agentId !== "string" || !input.agentId) {
+      throw new BadRequestError("agentId is required");
+    }
+    agentId = input.agentId;
+  }
+  return {
+    agentId,
+    maxConcurrent: input.maxConcurrent,
+    repos:
+      principal.agentId !== null ? (principal.repos ?? undefined) : undefined,
+    accountScope,
+  };
+}
 
 /** Census scope (POM-1.1): bad format is 400, out-of-scope repo is 403. */
 function assertCensusRepo(principal: Principal, repo: string): void {
@@ -888,136 +935,22 @@ function assertCensusRepo(principal: Principal, repo: string): void {
   assertRepoInScopeForbidden(principal, repo);
 }
 
-/**
- * The repo-scope, claim-pinning and no-access-account rules for the PR
- * routes, layered over the unscoped claim()/claimNext()/census()/
- * getCensusCursor() of `inner`. PullRequestService delegates to this with
- * itself; in-memory fakes of PullRequestServiceLike reuse it so they enforce
- * the same rules as the real service.
- */
-export function principalAwareMethods(
-  inner: PrincipalAwareInner,
-): PrincipalAwareMethods {
-  return {
-    assertAccountAccess,
-
-    async claimAs(principal, input, resolveAccountId) {
-      // Repo format, then scope (400 for both). An unrestricted principal
-      // has repos === null and skips the scope check.
-      if (!isOrgRepo(input.repo)) {
-        throw new BadRequestError(
-          `repo '${input.repo}' must be in org/repo format`,
-        );
-      }
-      assertRepoInScope(principal, input.repo);
-
-      // Agent principals: claimedBy is pinned to their own id. Unrestricted
-      // principals supply it in the request.
-      let claimedBy: string;
-      if (principal.agentId !== null) {
-        claimedBy = principal.agentId;
-      } else {
-        if (typeof input.claimedBy !== "string" || !input.claimedBy) {
-          throw new BadRequestError("claimedBy is required");
-        }
-        claimedBy = input.claimedBy;
-      }
-
-      return inner.claim(
-        input.repo,
-        input.prNumber,
-        input.commitSha,
-        claimedBy,
-        input.phase,
-        input.prCreatedAt,
-        input.authorLogin,
-        input.headRef,
-        input.title,
-        input.authorIsBot,
-        input.hasAutomatedLabel,
-        input.hasShipwrightLabel,
-        resolveAccountId(),
-      );
-    },
-
-    async claimNextAs(principal, input, accountScope) {
-      assertAccountAccess(principal);
-
-      let agentId: string;
-      if (principal.agentId !== null) {
-        agentId = principal.agentId;
-      } else {
-        if (typeof input.agentId !== "string" || !input.agentId) {
-          throw new BadRequestError("agentId is required");
-        }
-        agentId = input.agentId;
-      }
-
-      // Agent principals only ever claim in-scope PRs.
-      return inner.claimNext(
-        agentId,
-        input.maxConcurrent,
-        principal.agentId !== null ? (principal.repos ?? undefined) : undefined,
-        accountScope,
-      );
-    },
-
-    async censusAs(principal, entries, accountId) {
-      assertAccountAccess(principal);
-      for (const entry of entries) assertCensusRepo(principal, entry.repo);
-      return inner.census(entries, accountId);
-    },
-
-    async getCensusCursorAs(principal, repo, accountId) {
-      assertAccountAccess(principal);
-      assertCensusRepo(principal, repo);
-      return inner.getCensusCursor(repo, accountId);
-    },
-  };
+/** census() access rules: account access (403), then every entry's repo. */
+export function assertCanCensus(
+  principal: Principal,
+  entries: CensusEntryInput[],
+): void {
+  assertAccountAccess(principal);
+  for (const entry of entries) assertCensusRepo(principal, entry.repo);
 }
 
-/**
- * Completes an in-memory PullRequestServiceLike fake (or stub) with the
- * principal-aware methods, enforcing the same rules as the real service.
- */
-export function withPrincipalAwareMethods(
-  base: Omit<PullRequestServiceLike, keyof PrincipalAwareMethods>,
-): PullRequestServiceLike {
-  // Resolved against `this` at call time: tests spread this fake and
-  // override claim()/claimNext()/census(), and the principal-aware methods
-  // must call whatever the final object exposes rather than `base`.
-  return {
-    ...base,
-    claimAs(principal, input, resolveAccountId) {
-      return principalAwareMethods(this).claimAs(
-        principal,
-        input,
-        resolveAccountId,
-      );
-    },
-    claimNextAs(principal, input, accountScope) {
-      return principalAwareMethods(this).claimNextAs(
-        principal,
-        input,
-        accountScope,
-      );
-    },
-    censusAs(principal, entries, accountId) {
-      return principalAwareMethods(this).censusAs(
-        principal,
-        entries,
-        accountId,
-      );
-    },
-    getCensusCursorAs(principal, repo, accountId) {
-      return principalAwareMethods(this).getCensusCursorAs(
-        principal,
-        repo,
-        accountId,
-      );
-    },
-    assertAccountAccess,
-  };
+/** getCensusCursor() access rules: account access (403), then the repo. */
+export function assertCanReadCensusCursor(
+  principal: Principal,
+  repo: string,
+): void {
+  assertAccountAccess(principal);
+  assertCensusRepo(principal, repo);
 }
 
 /** A transition waiting for its transaction to commit: before, after, method, actor. */
@@ -1502,6 +1435,19 @@ export class PullRequestService implements PullRequestServiceLike {
     });
   }
 
+  /** The principal's repo/account scope as a Prisma filter (mirrors assertCanAccessPullRequest). */
+  private scopeWhere(principal: Principal): {
+    repo?: { in: string[] };
+    accountId?: string;
+  } {
+    return {
+      ...(principal.repos !== null ? { repo: { in: principal.repos } } : {}),
+      ...(principal.accountId !== null
+        ? { accountId: principal.accountId }
+        : {}),
+    };
+  }
+
   /** Masking 404 when the PR is missing or outside the principal's scope. */
   private async assertPrAccess(
     principal: Principal,
@@ -1836,20 +1782,25 @@ export class PullRequestService implements PullRequestServiceLike {
    * freshly-stamped fields.
    */
   async claim(
-    repo: string,
-    prNumber: number,
-    commitSha: string,
-    claimedBy: string,
-    phase: PrPhase = "review",
-    prCreatedAt: string | undefined,
-    authorLogin: string | null | undefined,
-    headRef: string | null | undefined,
-    title: string | null | undefined,
-    authorIsBot: boolean | undefined,
-    hasAutomatedLabel: boolean | undefined,
-    hasShipwrightLabel: boolean | undefined,
-    accountId: string,
+    principal: Principal,
+    input: ClaimInput,
+    resolveAccountId: () => string,
   ): Promise<{ status: 200 | 201; record: PullRequest }> {
+    const {
+      repo,
+      prNumber,
+      commitSha,
+      claimedBy,
+      phase = "review",
+      prCreatedAt,
+      authorLogin,
+      headRef,
+      title,
+      authorIsBot,
+      hasAutomatedLabel,
+      hasShipwrightLabel,
+      accountId,
+    } = resolveClaimInput(principal, input, resolveAccountId);
     const now = this.clock.now().toISOString();
 
     const result = await this.transact(async (tx) => {
@@ -2031,11 +1982,13 @@ export class PullRequestService implements PullRequestServiceLike {
    * single cheap UPDATE. (This is the concrete realization of acceptance
    * criterion 3: a bare heartbeat() writes zero event rows.)
    */
-  async heartbeat(id: string): Promise<PullRequest> {
+  async heartbeat(principal: Principal, id: string): Promise<PullRequest> {
     const now = this.clock.now().toISOString();
     try {
+      // Scope rides in the UPDATE's WHERE (one query on this hot path): an
+      // out-of-scope row matches nothing, so P2025 masks as the same 404.
       return await this.prisma.pullRequest.update({
-        where: { id },
+        where: { id, ...this.scopeWhere(principal) },
         data: { heartbeatAt: now },
       });
     } catch (err: unknown) {
@@ -2044,13 +1997,14 @@ export class PullRequestService implements PullRequestServiceLike {
   }
 
   /** Mark a PR review as posted. Increments reviewCycles, sets reviewState=posted, reviewedAt, and readyForPatchAt, and releases the claim. */
-  async complete(id: string): Promise<PullRequest> {
+  async complete(principal: Principal, id: string): Promise<PullRequest> {
     const now = this.clock.now().toISOString();
     try {
       return await this.transact(async (tx) => {
         // Capture the before-state up front — the actor is the current
         // claimant, which the same update clears to null.
         const before = await tx.pullRequest.findUnique({ where: { id } });
+        if (before) assertCanAccessPullRequest(principal, before);
         const record = await tx.pullRequest.update({
           where: { id },
           data: {
@@ -2217,11 +2171,16 @@ export class PullRequestService implements PullRequestServiceLike {
    *   6. Return {pr, phase}
    */
   async claimNext(
-    agentId: string,
-    maxConcurrent: number,
-    repos?: string[],
-    accountId?: string | null,
+    principal: Principal,
+    input: ClaimNextInput,
+    accountScope: string | null,
   ): Promise<{ pr: PullRequest; phase: PrPhase } | null> {
+    const {
+      agentId,
+      maxConcurrent,
+      repos,
+      accountScope: accountId,
+    } = resolveClaimNextInput(principal, input, accountScope);
     const now = this.clock.now();
     const nowIso = now.toISOString();
     // Cutoff for "fresh" heartbeat — mirrors the reaper's own default
@@ -2346,7 +2305,7 @@ export class PullRequestService implements PullRequestServiceLike {
    * patch()'s no-op-cycle guard (~line 411), and StaleClaimReaper.reap()'s
    * equivalent SQL CASE expression.
    */
-  async release(id: string): Promise<PullRequest> {
+  async release(principal: Principal, id: string): Promise<PullRequest> {
     // Existence check stays outside the transaction (preserves the existing
     // synchronous-NotFoundError-before-any-write behavior), but is used only
     // for that check now — the audit `before` snapshot is re-read inside the
@@ -2358,6 +2317,7 @@ export class PullRequestService implements PullRequestServiceLike {
     if (!existsCheck) {
       throw new NotFoundError("pr not found");
     }
+    assertCanAccessPullRequest(principal, existsCheck);
 
     try {
       return await this.transact(async (tx) => {
@@ -2411,13 +2371,18 @@ export class PullRequestService implements PullRequestServiceLike {
    * differing reason does not reset it. Without a reason, lastSkipReason is
    * cleared and the generic text is used.
    */
-  async recordSkip(id: string, reason?: string): Promise<PullRequest> {
+  async recordSkip(
+    principal: Principal,
+    id: string,
+    reason?: string,
+  ): Promise<PullRequest> {
     const now = this.clock.now().toISOString();
     try {
       return await this.transact(async (tx) => {
         // Snapshot before the first update so the audit diff spans the whole
         // recordSkip (both the increment and any threshold auto-block).
         const before = await tx.pullRequest.findUnique({ where: { id } });
+        if (before) assertCanAccessPullRequest(principal, before);
         let updated = await tx.pullRequest.update({
           where: { id },
           data: {
@@ -2476,7 +2441,7 @@ export class PullRequestService implements PullRequestServiceLike {
    * (PSL-3.1) is never cleared. A block set by a different mechanism (e.g. the CI-failure-
    * streak auto-block in patch()) is left untouched.
    */
-  async resetSkip(id: string): Promise<PullRequest> {
+  async resetSkip(principal: Principal, id: string): Promise<PullRequest> {
     // Existence check stays outside the transaction (preserves the existing
     // synchronous-NotFoundError-before-any-write behavior), but is used only
     // for that check now — the audit `before` snapshot is re-read inside the
@@ -2488,6 +2453,7 @@ export class PullRequestService implements PullRequestServiceLike {
     if (!existsCheck) {
       throw new NotFoundError("pr not found");
     }
+    assertCanAccessPullRequest(principal, existsCheck);
 
     try {
       return await this.transact(async (tx) => {
@@ -2540,13 +2506,14 @@ export class PullRequestService implements PullRequestServiceLike {
    * no-op). The preserved lastAutoBlock* history is left untouched. Records
    * PullRequestEvent rows (method "unblock") in the same transaction.
    */
-  async unblock(id: string): Promise<PullRequest> {
+  async unblock(principal: Principal, id: string): Promise<PullRequest> {
     let afterCommit: () => Promise<void> = async () => {};
     const result = await this.transact(async (tx) => {
       const before = await tx.pullRequest.findUnique({ where: { id } });
       if (!before) {
         throw new NotFoundError("pr not found");
       }
+      assertCanAccessPullRequest(principal, before);
       const cleared = before.blocked
         ? await this.clearBlockInTx(tx, before)
         : null;
@@ -2656,6 +2623,7 @@ export class PullRequestService implements PullRequestServiceLike {
    * clean 404 rather than a P2003 FK violation.
    */
   async recordClosingMessage(
+    principal: Principal,
     id: string,
     input: ClosingMessageInput,
     actor: string,
@@ -2663,6 +2631,7 @@ export class PullRequestService implements PullRequestServiceLike {
     return await this.transact(async (tx) => {
       const pr = await tx.pullRequest.findUnique({ where: { id } });
       if (!pr) throw new NotFoundError("pr not found");
+      assertCanAccessPullRequest(principal, pr);
       await tx.pullRequestEvent.create({
         data: {
           prRecordId: id,
@@ -2679,6 +2648,7 @@ export class PullRequestService implements PullRequestServiceLike {
   }
 
   async recordGate(
+    principal: Principal,
     id: string,
     input: GateOutcomeInput,
     actor: string,
@@ -2697,6 +2667,7 @@ export class PullRequestService implements PullRequestServiceLike {
       if (!pr) {
         throw new NotFoundError("pr not found");
       }
+      assertCanAccessPullRequest(principal, pr);
       const at = this.clock.now().toISOString();
       // Derived before this call's own event is written.
       const priorMisses = enforce
@@ -2782,16 +2753,11 @@ export class PullRequestService implements PullRequestServiceLike {
    * route handler thin (mirrors this.clock usage elsewhere in this class).
    */
   async appendFinding(
+    principal: Principal,
     prId: string,
     data: AppendFindingInput,
   ): Promise<PrFinding> {
-    const existing = await this.prisma.pullRequest.findUnique({
-      where: { id: prId },
-      select: { id: true },
-    });
-    if (!existing) {
-      throw new NotFoundError("pr not found");
-    }
+    await this.assertPrAccess(principal, prId);
 
     return this.prisma.prFinding.create({
       data: {
@@ -2814,16 +2780,11 @@ export class PullRequestService implements PullRequestServiceLike {
    * indistinguishable from "PR exists but has zero events".
    */
   async getEvents(
+    principal: Principal,
     prId: string,
     opts: { limit?: number; cursor?: string } = {},
   ): Promise<GetEventsResult> {
-    const existing = await this.prisma.pullRequest.findUnique({
-      where: { id: prId },
-      select: { id: true },
-    });
-    if (!existing) {
-      throw new NotFoundError("pr not found");
-    }
+    await this.assertPrAccess(principal, prId);
 
     const limit = opts.limit ?? 50;
     const pageWhere: Prisma.PullRequestEventWhereInput =
@@ -2968,58 +2929,12 @@ export class PullRequestService implements PullRequestServiceLike {
     );
   }
 
-  claimAs(
-    principal: Principal,
-    input: ClaimAsInput,
-    resolveAccountId: () => string,
-  ): Promise<{ status: 200 | 201; record: PullRequest }> {
-    return principalAwareMethods(this).claimAs(
-      principal,
-      input,
-      resolveAccountId,
-    );
-  }
-
-  claimNextAs(
-    principal: Principal,
-    input: ClaimNextAsInput,
-    accountScope: string | null,
-  ): Promise<{ pr: PullRequest; phase: PrPhase } | null> {
-    return principalAwareMethods(this).claimNextAs(
-      principal,
-      input,
-      accountScope,
-    );
-  }
-
-  censusAs(
-    principal: Principal,
-    entries: CensusEntryInput[],
-    accountId: string,
-  ): Promise<PullRequest[]> {
-    return principalAwareMethods(this).censusAs(principal, entries, accountId);
-  }
-
-  getCensusCursorAs(
-    principal: Principal,
-    repo: string,
-    accountId: string,
-  ): Promise<string | null> {
-    return principalAwareMethods(this).getCensusCursorAs(
-      principal,
-      repo,
-      accountId,
-    );
-  }
-
-  assertAccountAccess(principal: Principal): void {
-    assertAccountAccess(principal);
-  }
-
   async census(
+    principal: Principal,
     entries: CensusEntryInput[],
     accountId: string,
   ): Promise<PullRequest[]> {
+    assertCanCensus(principal, entries);
     if (entries.length > MAX_CENSUS_ENTRIES) {
       throw new BadRequestError(
         `census accepts at most ${MAX_CENSUS_ENTRIES} entries per call (received ${entries.length}) — split the batch`,
@@ -3035,9 +2950,11 @@ export class PullRequestService implements PullRequestServiceLike {
   }
 
   async getCensusCursor(
+    principal: Principal,
     repo: string,
     accountId: string,
   ): Promise<string | null> {
+    assertCanReadCensusCursor(principal, repo);
     const row = await this.prisma.pullRequest.findFirst({
       where: {
         accountId,
