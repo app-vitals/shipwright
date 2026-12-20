@@ -538,6 +538,9 @@ export type TaskWithBlockedBy = Task & {
   state?: TaskState;
 };
 
+/** A Task carrying the derived `state` (classifyTaskState). */
+export type TaskWithState = Task & { state?: TaskState };
+
 /** Attach `blockedBy` and the `state` derived from it. */
 function withBlockedByAndState<T extends Task>(
   task: T,
@@ -743,7 +746,7 @@ export interface TaskServiceLike {
     repos?: string[],
     filters?: TaskListPostFilters,
     accountId?: string | null,
-  ): Promise<Task[]>;
+  ): Promise<TaskWithState[]>;
   listBlocked(
     agentId?: string,
     repos?: string[],
@@ -1271,7 +1274,7 @@ export class TaskService implements TaskServiceLike {
     repos?: string[],
     rawFilters?: TaskListPostFilters,
     accountId?: string | null,
-  ): Promise<Task[]> {
+  ): Promise<TaskWithState[]> {
     const filters = rawFilters
       ? await resolveOwnerFilter(rawFilters, this.lookupPrincipal)
       : undefined;
@@ -1286,17 +1289,30 @@ export class TaskService implements TaskServiceLike {
       where: isAccountScoped(accountId) ? { accountId } : {},
       orderBy: { createdAt: "asc" },
     });
-    const readyIds = new Set<string>();
+    const readyState = new Map<string, TaskState>();
     for (const accountTasks of groupByAccount(tasks).values()) {
       const accountReady = await resolveReadyTasks(
         accountTasks,
         async () => false,
         () => this.clock.now(),
       );
-      for (const t of accountReady) readyIds.add(t.id);
+      for (const t of accountReady) {
+        // Same classifier as every other task read, so `state` here can
+        // never disagree with GET /tasks or GET /tasks/:id.
+        readyState.set(
+          t.id,
+          classifyTaskState({
+            ...t,
+            blockedBy: computeBlockedBy(t, accountTasks),
+          }),
+        );
+      }
     }
     // Re-derive from `tasks` to keep the global ascending createdAt order.
-    const ready = tasks.filter((t) => readyIds.has(t.id));
+    const ready: TaskWithState[] = tasks.flatMap((t) => {
+      const state = readyState.get(t.id);
+      return state ? [{ ...t, state }] : [];
+    });
     const scoped = agentId
       ? ready.filter(
           (t) =>

@@ -398,6 +398,34 @@ function resolveSessionDetailBackHref(fromParam: string | undefined): string {
 }
 
 /**
+ * ACM-7.8: narrows a session read to a member's scope. The task-store
+ * rollup (state, waitingSince, waitingTasks) covers the whole session, so
+ * waiting entries whose task the member could not fetch are dropped. When
+ * that empties a "waiting" rollup the state is omitted (the in-scope state
+ * can't be recomputed from the rollup), and waitingSince is omitted whenever
+ * an entry was dropped since it may date an out-of-scope task.
+ */
+function scopeSessionInfoToMember<
+  T extends SessionRollupView & { repos?: string[] },
+>(sessionInfo: T, memberRepos: string[], visibleTasks: TaskItem[]): T {
+  const visibleIds = new Set(visibleTasks.map((t) => t.id));
+  const allWaiting = sessionInfo.waitingTasks ?? [];
+  const waitingTasks = allWaiting.filter((w) => visibleIds.has(w.id));
+  const dropped = waitingTasks.length !== allWaiting.length;
+  const emptiedWaiting =
+    sessionInfo.state === "waiting" && waitingTasks.length === 0;
+  return {
+    ...sessionInfo,
+    ...(sessionInfo.repos
+      ? { repos: sessionInfo.repos.filter((r) => memberRepos.includes(r)) }
+      : {}),
+    waitingTasks,
+    state: emptiedWaiting ? undefined : sessionInfo.state,
+    waitingSince: dropped || emptiedWaiting ? null : sessionInfo.waitingSince,
+  };
+}
+
+/**
  * Resolves each task's linked PR via a live GET /prs?repo=&prNumber= lookup,
  * one request per distinct (repo, pr) pair among the given tasks, run in
  * parallel to avoid an N+1 sequential-await chain. Shared by GET /admin/tasks
@@ -1631,11 +1659,12 @@ export function createCodingAdminUIApp(
       try {
         sessionInfo =
           (await fetchTaskStoreSession(sessionId, accountId)) ?? undefined;
-        if (sessionInfo?.repos && view.kind === "member") {
-          sessionInfo = {
-            ...sessionInfo,
-            repos: sessionInfo.repos.filter((r) => view.repos.includes(r)),
-          };
+        if (sessionInfo && view.kind === "member") {
+          sessionInfo = scopeSessionInfoToMember(
+            sessionInfo,
+            view.repos,
+            tasks,
+          );
         }
       } catch {
         sessionInfo = undefined;
