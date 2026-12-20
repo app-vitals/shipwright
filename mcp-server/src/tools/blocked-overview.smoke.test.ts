@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "../mcp-server.ts";
 import { fakeContext } from "../testing.ts";
-import { MAX_PAGES } from "./blocked-overview.ts";
+import { MAX_PAGES, MAX_TASK_LOOKUPS } from "./blocked-overview.ts";
 import { registry } from "./registry.ts";
 
 type Handler = (url: URL) => unknown;
@@ -36,7 +36,12 @@ async function setup(handler: Handler) {
   return { call, urls };
 }
 
-const task = (id: string, code: string | null, at: string, extra = {}) => ({
+const task = (
+  id: string,
+  code: string | null,
+  at: string | null,
+  extra: Record<string, unknown> = {},
+) => ({
   id,
   title: id,
   status: "blocked",
@@ -331,5 +336,212 @@ describe("blocked_overview", () => {
     expect(
       r.env.data.episodeSummary.map((e: { repo: string }) => e.repo),
     ).toEqual(["org/a", "org/b"]);
+  });
+
+  it("counts HITL and dependency-blocked tasks that state=blocked returns", async () => {
+    const { call } = await setup((url) => {
+      if (url.pathname === "/tasks") {
+        return {
+          tasks: [
+            task("t1", "main_red", "2026-12-03T00:00:00Z"),
+            task("t2", null, null, {
+              status: "pending",
+              hitl: true,
+              blockedBy: [{ type: "hitl" }],
+            }),
+            task("t3", null, null, {
+              status: "in_progress",
+              blockedBy: [{ type: "dependency", id: "t0", status: "pending" }],
+            }),
+          ],
+        };
+      }
+      if (url.pathname === "/prs") return { prs: [], nextCursor: null };
+      return summary;
+    });
+    const r = await call({});
+    const d = r.env.data;
+    expect(d.totals).toEqual({ tasks: 3, prs: 0 });
+    expect(d.tasks.map((t: { id: string }) => t.id)).toEqual([
+      "t1",
+      "t2",
+      "t3",
+    ]);
+    expect(d.tasks[2]).toMatchObject({
+      status: "in_progress",
+      blockedBy: [{ type: "dependency", id: "t0", status: "pending" }],
+    });
+    expect(d.bySession).toEqual([
+      expect.objectContaining({ key: "s1", tasks: 3 }),
+    ]);
+    expect(
+      d.byReasonCode.find((g: { key: string }) => g.key === "(none)"),
+    ).toMatchObject({ tasks: 2 });
+  });
+
+  it("passes the resolved accountId on every upstream call", async () => {
+    const { call, urls } = await setup((url) => {
+      if (url.pathname === "/metrics/accounts") {
+        return { accounts: [{ id: "a1", name: "Acme" }] };
+      }
+      if (url.pathname === "/tasks") {
+        if (url.searchParams.get("pr")) return { tasks: [] };
+        if (url.searchParams.get("fields")) {
+          return {
+            tasks: [{ id: "t1", repo: "org/r", pr: 1 }],
+            nextCursor: null,
+          };
+        }
+        return { tasks: [task("t1", "main_red", "2026-12-03T00:00:00Z")] };
+      }
+      if (url.pathname === "/prs") {
+        return {
+          prs: [pr(1, "main_red", "2026-12-01T00:00:00Z")],
+          nextCursor: null,
+        };
+      }
+      if (url.pathname === "/block-episodes") {
+        return {
+          episodes: [episode("pr1", "2026-12-01T00:00:00Z")],
+          nextCursor: null,
+        };
+      }
+      return summary;
+    });
+    // Without session: the blocked list, PR pages, per-PR lookups, episodes.
+    const r = await call({ account: "acme", repo: ["org/r"] });
+    expect(r.isError).toBe(false);
+    expect(r.env.filters.account).toEqual({ id: "a1", name: "Acme" });
+    // With session: the session task reader too.
+    const s = await call({ account: "acme", repo: ["org/r"], session: "s1" });
+    expect(s.isError).toBe(false);
+    const upstream = urls.filter((u) => u.pathname !== "/metrics/accounts");
+    for (const path of [
+      "/tasks",
+      "/prs",
+      "/block-episodes",
+      "/block-episodes/summary",
+    ]) {
+      const calls = upstream.filter((u) => u.pathname === path);
+      expect(calls.length).toBeGreaterThan(0);
+      for (const u of calls) expect(u.searchParams.get("accountId")).toBe("a1");
+    }
+    const sessionCall = upstream.find(
+      (u) =>
+        u.pathname === "/tasks" &&
+        u.searchParams.get("session") === "s1" &&
+        u.searchParams.has("fields"),
+    );
+    expect(sessionCall?.searchParams.get("accountId")).toBe("a1");
+    const lookupCall = upstream.find(
+      (u) => u.pathname === "/tasks" && u.searchParams.has("pr"),
+    );
+    // t1 carries no pr, so PR 1 is looked up by repo#pr (without session).
+    expect(lookupCall?.searchParams.get("accountId")).toBe("a1");
+  });
+
+  it("passes owner on the blocked-task call and notes an unavailable owner lookup", async () => {
+    const { call, urls } = await setup((url) => {
+      if (url.pathname === "/tasks") {
+        return { tasks: [], ownerLookup: "unavailable" };
+      }
+      if (url.pathname === "/prs") return { prs: [], nextCursor: null };
+      return summary;
+    });
+    const r = await call({ owner: "a@b.co" });
+    expect(r.isError).toBe(false);
+    const blockedCall = urls.find(
+      (u) =>
+        u.pathname === "/tasks" && u.searchParams.get("state") === "blocked",
+    );
+    expect(blockedCall?.searchParams.get("owner")).toBe("a@b.co");
+    expect(r.env.notes.join(" ")).toContain('could not resolve owner "a@b.co"');
+
+    const ok = await setup((url) => {
+      if (url.pathname === "/tasks") return { tasks: [], ownerLookup: "ok" };
+      if (url.pathname === "/prs") return { prs: [], nextCursor: null };
+      return summary;
+    });
+    const r2 = await ok.call({ owner: "a@b.co" });
+    expect(r2.env.notes.join(" ")).not.toContain("could not resolve owner");
+  });
+
+  it("caps per-PR linked-task lookups and notes the rest", async () => {
+    const extra = 3;
+    const { call, urls } = await setup((url) => {
+      if (url.pathname === "/tasks") return { tasks: [] };
+      if (url.pathname === "/prs") {
+        return {
+          prs: Array.from({ length: MAX_TASK_LOOKUPS + extra }, (_, i) =>
+            pr(i + 1, "main_red", "2026-12-01T00:00:00Z"),
+          ),
+          nextCursor: null,
+        };
+      }
+      if (url.pathname === "/block-episodes") {
+        return { episodes: [], nextCursor: null };
+      }
+      return summary;
+    });
+    const r = await call({ repo: ["org/r"] });
+    const lookups = urls.filter(
+      (u) => u.pathname === "/tasks" && u.searchParams.has("pr"),
+    );
+    expect(lookups).toHaveLength(MAX_TASK_LOOKUPS);
+    expect(r.env.truncated).toBe(true);
+    expect(r.env.notes.join(" ")).toContain(`${extra} more`);
+    expect(r.env.data.totals.prs).toBe(MAX_TASK_LOOKUPS + extra);
+  });
+
+  it("stops the session task reader at the page cap", async () => {
+    let sessionPages = 0;
+    const { call } = await setup((url) => {
+      if (url.pathname === "/tasks") {
+        if (url.searchParams.get("fields")) {
+          sessionPages++;
+          return {
+            tasks: [{ id: `x${sessionPages}`, repo: "org/r", pr: 1 }],
+            nextCursor: `c${sessionPages + 1}`,
+          };
+        }
+        return { tasks: [] };
+      }
+      if (url.pathname === "/prs") return { prs: [], nextCursor: null };
+      return summary;
+    });
+    const r = await call({ session: "s1" });
+    expect(sessionPages).toBe(MAX_PAGES);
+    expect(r.env.truncated).toBe(true);
+    expect(r.env.notes.join(" ")).toContain(
+      `Stopped reading the session's tasks after ${MAX_PAGES} pages`,
+    );
+  });
+
+  it("stops the open-episode reader at the page cap", async () => {
+    let episodePages = 0;
+    const { call } = await setup((url) => {
+      if (url.pathname === "/tasks") {
+        return url.searchParams.get("pr")
+          ? { tasks: [{ id: "tp1", repo: "org/r", pr: 1, session: "s1" }] }
+          : { tasks: [] };
+      }
+      if (url.pathname === "/prs") {
+        return {
+          prs: [pr(1, "main_red", "2026-12-01T00:00:00Z")],
+          nextCursor: null,
+        };
+      }
+      if (url.pathname === "/block-episodes") {
+        episodePages++;
+        return { episodes: [], nextCursor: `e${episodePages + 1}` };
+      }
+      return summary;
+    });
+    const r = await call({ repo: ["org/r"] });
+    expect(episodePages).toBe(MAX_PAGES);
+    expect(r.env.truncated).toBe(true);
+    expect(r.env.notes.join(" ")).toContain(
+      `Stopped reading open block episodes after ${MAX_PAGES} pages`,
+    );
   });
 });

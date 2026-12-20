@@ -51,9 +51,11 @@ const TASK_FIELDS = [
   "title",
   "session",
   "repo",
+  "status",
   "blockedReason",
   "blockedReasonCode",
   "blockedAt",
+  "blockedBy",
   "hitl",
   "pr",
 ] as const;
@@ -262,7 +264,9 @@ export const blockedOverview = defineTool({
     const notes: string[] = [];
     let truncated = false;
 
-    // Blocked tasks: one unpaged response.
+    // Blocked tasks: one unpaged response. Kept as returned, so it matches
+    // tasks_list state=blocked: status `blocked`, plus open tasks with a
+    // non-empty `blockedBy` (HITL or dependency-blocked).
     const taskBody = await ctx.taskStore.get("/tasks", {
       state: "blocked",
       accountId: account?.id,
@@ -271,9 +275,7 @@ export const blockedOverview = defineTool({
       owner,
     });
     const tb = isRow(taskBody) ? taskBody : {};
-    const tasks = asRows(tb.tasks).filter(
-      (t) => t.status === "blocked" || t.status === undefined,
-    );
+    const tasks = asRows(tb.tasks);
     if (tb.ownerLookup === "unavailable" && owner) {
       notes.push(
         `The task store could not resolve owner "${owner}", so no tasks matched the owner filter. This does not mean that owner has no tasks.`,
