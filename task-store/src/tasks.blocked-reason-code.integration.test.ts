@@ -1,0 +1,217 @@
+/**
+ * task-store/src/tasks.blocked-reason-code.integration.test.ts
+ *
+ * `blockedReasonCode` filter, scope enforcement and keyset paging of
+ * TaskService.list / listBlocked / listReady against a real Postgres DB.
+ * Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST; skips otherwise.
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import { BadRequestError } from "./errors.ts";
+import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
+import { paginateKeyset, TaskService } from "./task-service.ts";
+import { testPrincipal } from "./test-principal.ts";
+
+const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
+const describeOrSkip = TEST_DB ? describe : describe.skip;
+
+const at = (n: number) => new Date(Date.UTC(2026, 0, n));
+
+describeOrSkip("blockedReasonCode filter (integration)", () => {
+  let prisma: PrismaClient;
+  let service: TaskService;
+
+  async function seed(
+    id: string,
+    day: number,
+    extra: Record<string, unknown> = {},
+  ) {
+    await prisma.task.create({
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        id,
+        title: id,
+        status: "pending",
+        createdAt: at(day),
+        ...extra,
+      } as never,
+    });
+  }
+
+  beforeEach(async () => {
+    prisma = createPrismaClient(TEST_DB as string);
+    await prisma.taskEvent.deleteMany();
+    await prisma.task.deleteMany();
+    // Four main_red (one ties createdAt), one gate, one blocked w/o a code,
+    // one pending with no block at all.
+    await seed("b-1", 1, {
+      status: "blocked",
+      blockedReason: "x",
+      blockedReasonCode: "main_red",
+      repo: "org/a",
+      assignee: "agent-a",
+    });
+    await seed("b-2", 2, {
+      status: "blocked",
+      blockedReason: "x",
+      blockedReasonCode: "main_red",
+      repo: "org/b",
+    });
+    await seed("b-3", 2, {
+      status: "blocked",
+      blockedReason: "x",
+      blockedReasonCode: "main_red",
+      repo: "org/a",
+    });
+    await seed("b-4", 3, {
+      status: "blocked",
+      blockedReason: "x",
+      blockedReasonCode: "main_red",
+      repo: "org/c",
+    });
+    await seed("g-1", 4, {
+      status: "blocked",
+      blockedReason: "y",
+      blockedReasonCode: "gate",
+      repo: "org/a",
+    });
+    await seed("n-1", 5, { status: "blocked", blockedReason: "z" });
+    await seed("p-1", 6);
+    service = new TaskService(prisma);
+  });
+
+  afterEach(async () => {
+    await prisma.taskEvent.deleteMany();
+    await prisma.task.deleteMany();
+    await prisma.$disconnect();
+  });
+
+  const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
+
+  it("list: filters on blockedReasonCode, total reflects the filter", async () => {
+    const page = await service.list({ blockedReasonCode: "main_red" });
+    expect(ids(page.tasks)).toEqual(["b-1", "b-2", "b-3", "b-4"]);
+    expect(page.total).toBe(4);
+  });
+
+  it("list: combines with state/status and pages consistently", async () => {
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let guard = 0; guard < 10; guard++) {
+      const page = await service.list({
+        blockedReasonCode: "main_red",
+        status: "blocked",
+        limit: 3,
+        cursor,
+      });
+      expect(page.total).toBe(4);
+      seen.push(...ids(page.tasks));
+      if (!page.nextCursor) break;
+      cursor = page.nextCursor;
+    }
+    expect(seen).toEqual(["b-1", "b-2", "b-3", "b-4"]);
+  });
+
+  it("list: an unknown code matches nothing", async () => {
+    const page = await service.list({ blockedReasonCode: "nope" });
+    expect(page.tasks).toEqual([]);
+    expect(page.total).toBe(0);
+  });
+
+  it("list: composes with scope (assignee OR repo)", async () => {
+    const page = await service.list({
+      blockedReasonCode: "main_red",
+      scope: { agentIds: ["agent-a"], repos: ["org/c"] },
+    });
+    expect(ids(page.tasks)).toEqual(["b-1", "b-4"]);
+  });
+
+  it("list: scope params are rejected for a non-admin principal", async () => {
+    await expect(
+      service.list({
+        scope: { agentIds: ["agent-a"], repos: [] },
+        principal: testPrincipal({ agentId: "agent-a", repos: ["org/a"] }),
+      }),
+    ).rejects.toBeInstanceOf(BadRequestError);
+  });
+
+  it("list: scope params are allowed for an admin principal", async () => {
+    const page = await service.list({
+      scope: { agentIds: ["agent-a"], repos: [] },
+      principal: testPrincipal(),
+    });
+    expect(ids(page.tasks)).toEqual(["b-1"]);
+  });
+
+  it("listBlocked: filters on blockedReasonCode", async () => {
+    const rows = await service.listBlocked(undefined, undefined, undefined, {
+      blockedReasonCode: "gate",
+    });
+    expect(ids(rows)).toEqual(["g-1"]);
+    const main = await service.listBlocked(undefined, undefined, undefined, {
+      blockedReasonCode: "main_red",
+    });
+    expect(ids(main)).toEqual(["b-1", "b-2", "b-3", "b-4"]);
+  });
+
+  it("listBlocked: composes with repoIn (admin ?repos= narrowing) and scoped agents", async () => {
+    const narrowed = await service.listBlocked(
+      undefined,
+      undefined,
+      undefined,
+      { blockedReasonCode: "main_red", repoIn: ["org/a"] },
+    );
+    expect(ids(narrowed)).toEqual(["b-1", "b-3"]);
+    const none = await service.listBlocked(undefined, undefined, undefined, {
+      repoIn: [],
+    });
+    expect(none).toEqual([]);
+    const agent = await service.listBlocked("agent-a", ["org/c"], undefined, {
+      blockedReasonCode: "main_red",
+    });
+    expect(ids(agent)).toEqual(["b-1", "b-4"]);
+  });
+
+  it("listReady: blockedReasonCode narrows the ready set", async () => {
+    const rows = await service.listReady(undefined, undefined, {
+      blockedReasonCode: "main_red",
+    });
+    expect(rows).toEqual([]);
+    const all = await service.listReady(undefined, undefined, {});
+    expect(ids(all)).toEqual(["p-1"]);
+  });
+
+  it("paginateKeyset: pages blocked rows by (createdAt, id) with no skips, asc and desc", async () => {
+    for (const sort of ["asc", "desc"] as const) {
+      const rows = await service.listBlocked(undefined, undefined, sort, {
+        blockedReasonCode: "main_red",
+      });
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      for (let guard = 0; guard < 10; guard++) {
+        const page = paginateKeyset(rows, { limit: 3, cursor, sort });
+        expect(page.total).toBe(4);
+        seen.push(...ids(page.rows));
+        if (!page.nextCursor) break;
+        cursor = page.nextCursor;
+      }
+      const asc = ["b-1", "b-2", "b-3", "b-4"];
+      expect(seen).toEqual(sort === "asc" ? asc : [...asc].reverse());
+    }
+  });
+
+  it("paginateKeyset: no limit and no cursor returns the rows untouched", async () => {
+    const rows = await service.listBlocked(undefined, undefined, undefined, {});
+    const page = paginateKeyset(rows, {});
+    expect(page.rows).toBe(rows);
+    expect(page.nextCursor).toBeNull();
+    expect(page.total).toBe(rows.length);
+  });
+
+  it("paginateKeyset: a malformed cursor is a 400", () => {
+    expect(() => paginateKeyset([], { limit: 1, cursor: "%%%" })).toThrow(
+      BadRequestError,
+    );
+  });
+});

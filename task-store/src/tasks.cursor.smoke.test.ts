@@ -393,3 +393,70 @@ describe("GET /tasks multi-agent scope (smoke, MPV-1.1)", () => {
     expect(captured).toHaveLength(0);
   });
 });
+
+describe("GET /tasks blockedReasonCode + paged ready/blocked (smoke)", () => {
+  it("forwards ?blockedReasonCode to list()", async () => {
+    const captured: TaskListFilters[] = [];
+    const app = makeApp(fakeTaskService({ capturedListFilters: captured }));
+    const res = await app.request("/tasks?blockedReasonCode=main_red", {
+      headers: auth(),
+    });
+    expect(res.status).toBe(200);
+    expect(captured[0]?.blockedReasonCode).toBe("main_red");
+  });
+
+  it("forwards ?blockedReasonCode to listBlocked() with state=blocked", async () => {
+    const filters: Array<Record<string, unknown> | undefined> = [];
+    const app = makeApp(
+      fakeTaskService({ capturedListBlockedFilters: filters }),
+    );
+    const res = await app.request(
+      "/tasks?state=blocked&blockedReasonCode=gate",
+      { headers: auth() },
+    );
+    expect(res.status).toBe(200);
+    expect(filters[0]?.blockedReasonCode).toBe("gate");
+  });
+
+  it("state=blocked stays unpaged without limit/cursor", async () => {
+    const app = makeApp(
+      fakeTaskService({
+        listBlockedResult: [
+          makeTask({ id: "b1" }),
+          makeTask({ id: "b2" }),
+          makeTask({ id: "b3" }),
+        ],
+      }),
+    );
+    const res = await app.request("/tasks?state=blocked", { headers: auth() });
+    const body = (await res.json()) as TaskListResult;
+    expect(body.tasks).toHaveLength(3);
+    expect(body.nextCursor).toBeNull();
+    expect(body.total).toBe(3);
+  });
+
+  it("state=blocked honors an explicit limit and returns a nextCursor", async () => {
+    const base = Date.UTC(2026, 0, 1);
+    const app = makeApp(
+      fakeTaskService({
+        listBlockedResult: [1, 2, 3].map((n) =>
+          makeTask({ id: `b${n}`, createdAt: new Date(base + n * 1000) }),
+        ),
+      }),
+    );
+    const res = await app.request("/tasks?state=blocked&limit=2", {
+      headers: auth(),
+    });
+    const body = (await res.json()) as TaskListResult;
+    expect(body.tasks.map((t) => t.id)).toEqual(["b1", "b2"]);
+    expect(body.total).toBe(3);
+    expect(typeof body.nextCursor).toBe("string");
+    const res2 = await app.request(
+      `/tasks?state=blocked&limit=2&cursor=${body.nextCursor}`,
+      { headers: auth() },
+    );
+    const body2 = (await res2.json()) as TaskListResult;
+    expect(body2.tasks.map((t) => t.id)).toEqual(["b3"]);
+    expect(body2.nextCursor).toBeNull();
+  });
+});

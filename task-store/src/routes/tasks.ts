@@ -135,6 +135,7 @@ import { CLOSED_STATUSES, OPEN_STATUSES } from "../statuses.ts";
 import {
   MAX_BULK_TASKS,
   MAX_PATCH_BY_PR_NUMBERS,
+  paginateKeyset,
   type TaskColumn,
   type TaskServiceLike,
   UNBLOCK_TARGETS,
@@ -442,15 +443,6 @@ export function stampAccountId(
   accountId: string,
 ): void {
   for (const task of tasks) task.accountId = accountId;
-}
-
-/** ACM-7.6: post-filter an unpaginated task list to an admin `?repos=` set. */
-function narrowToRepos<T extends { repo: string | null }>(
-  tasks: T[],
-  repos: string[] | undefined,
-): T[] {
-  if (repos === undefined) return tasks;
-  return tasks.filter((t) => t.repo !== null && repos.includes(t.repo));
 }
 
 /**
@@ -1237,12 +1229,23 @@ export function createTasksRoutes(
     const ownerIdRaw = c.req.query("ownerId");
     const originKind = c.req.query("originKind") as OriginKind | undefined;
     const originRef = c.req.query("originRef");
+    const blockedReasonCode = c.req.query("blockedReasonCode") || undefined;
+    // state=ready|blocked stay unpaged unless the caller sends ?limit/?cursor.
+    const limitQuery = c.req.query("limit");
+    const pageOpts = {
+      limit:
+        limitQuery !== undefined
+          ? Number.parseInt(limitQuery, 10) || undefined
+          : undefined,
+      cursor: c.req.query("cursor"),
+    };
 
-    // Note: ?updatedSince and ?limit are intentionally NOT
-    // threaded into listReady()/listBlocked() below (?sort applies only to
-    // the ?state=blocked branch). Both are convenience endpoints computed
-    // over the *entire* task graph (dependency resolution needs every task,
-    // not a recency-windowed or paginated subset). session/source/repo/org/
+    // Note: ?updatedSince is intentionally NOT threaded into listReady()/
+    // listBlocked() below (?sort applies only to the ?state=blocked branch).
+    // Both are convenience endpoints computed over the *entire* task graph
+    // (dependency resolution needs every task, not a recency-windowed
+    // subset). ?limit/?cursor only page the already-resolved result
+    // (paginateKeyset) and are unpaged by default. session/source/repo/org/
     // claimedBy/pr/branch/assignee/hitl DO apply to
     // both listReady() (TRF-1.1) and listBlocked() (ATB-1.2, HTF-1.1) — same
     // parsing as the fallback branch below, just also forwarded here.
@@ -1288,11 +1291,14 @@ export function createTasksRoutes(
           originRef,
           hitl,
           kind,
+          blockedReasonCode,
+          repoIn: narrowedRepos,
         },
         accountId,
       );
+      const readyPage = paginateKeyset(readyAll, pageOpts);
       const tasks = projectTasks(
-        narrowToRepos(readyAll, narrowedRepos).map((t) => ({
+        readyPage.rows.map((t) => ({
           ...t,
           priority: normalizePriority(t.priority),
         })),
@@ -1301,8 +1307,8 @@ export function createTasksRoutes(
       return c.json(
         {
           tasks,
-          total: tasks.length,
-          nextCursor: null,
+          total: readyPage.total,
+          nextCursor: readyPage.nextCursor,
           scopeDegraded,
           ...ownerStatus,
         },
@@ -1331,18 +1337,21 @@ export function createTasksRoutes(
           originRef,
           hitl,
           kind,
+          blockedReasonCode,
+          repoIn: narrowedRepos,
         },
         accountId,
       );
-      const tasks = projectTasks(
-        narrowToRepos(blockedAll, narrowedRepos),
-        fields,
-      );
+      const blockedPage = paginateKeyset(blockedAll, {
+        ...pageOpts,
+        sort: c.req.query("sort") === "desc" ? "desc" : "asc",
+      });
+      const tasks = projectTasks(blockedPage.rows, fields);
       return c.json(
         {
           tasks,
-          total: tasks.length,
-          nextCursor: null,
+          total: blockedPage.total,
+          nextCursor: blockedPage.nextCursor,
           scopeDegraded,
           ...ownerStatus,
         },
@@ -1387,6 +1396,8 @@ export function createTasksRoutes(
         .filter(Boolean);
 
     const result = await taskService.list({
+      principal: principalFor(c),
+      blockedReasonCode,
       repoIn: narrowedRepos,
       ...(scopeRequested
         ? {
