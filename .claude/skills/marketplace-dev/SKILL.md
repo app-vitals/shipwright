@@ -22,6 +22,7 @@ maintain consistency.
 
 - Bumping the plugin version (new feature, bug fix, breaking change)
 - Adding or modifying commands, skills, agents, or hooks
+- Editing plugin markdown (commands, skills, agents, references) in `plugin-src/shipwright/`
 - Editing `plugins/shipwright/.claude-plugin/plugin.json`
 - Editing `.claude-plugin/marketplace.json` (once it exists — see MKT-1.2)
 - Updating plugin descriptions or README content
@@ -97,6 +98,14 @@ plugins/shipwright/
 └── TESTING.md               # Manual test plan
 ```
 
+**Generated vs. source:** the markdown under `plugins/shipwright/` (`commands/`, `skills/`,
+`agents/`, `references/`) is **generated**. Edit the provider-neutral source in
+`plugin-src/shipwright/` (mapping in `plugin-src/plugin-gen.json`), then run
+`bun run generate:plugin` and commit both the source and regenerated output. Never edit the
+generated markdown directly — CI's drift gate reruns the generator and fails on stale output.
+Non-generated files (`plugin.json`, `hooks/`, `scripts/`, `README.md`, `TESTING.md`) are still
+edited in place. See `plugins/shipwright/CLAUDE.md` for the authoring workflow.
+
 The marketplace manifest lives at `.claude-plugin/marketplace.json` (root of repo). It
 does not exist yet — it is created in MKT-1.2.
 
@@ -108,14 +117,15 @@ When modifying the `shipwright` plugin:
 
 ### Adding a New Component (command, skill, agent, hook)
 
-1. Create the component file following conventions (see `references/frontmatter-schemas.md`)
+1. Create the component file in `plugin-src/shipwright/` following conventions (see
+   `references/frontmatter-schemas.md`), then run `bun run generate:plugin`
 2. If the plugin has a TESTING.md, add test scenarios for the new component
 3. Update `plugins/shipwright/README.md` if it lists available commands
 4. Write a `feat:` commit — semantic-release will derive the minor version bump on merge
 
 ### Modifying Existing Behavior
 
-1. Make the change
+1. Make the change in `plugin-src/shipwright/` and run `bun run generate:plugin`
 2. Update TESTING.md if test scenarios are affected
 3. Write a `fix:` or `feat:` commit as appropriate — do not manually bump the version
 
