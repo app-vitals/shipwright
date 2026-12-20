@@ -11,6 +11,7 @@ import { z } from "zod";
 import { accountsListTool, whoamiTool } from "./identity-tools.ts";
 import { metricGetTool } from "./metric-get.ts";
 import { metricsCatalogTool } from "./metrics-catalog.ts";
+import { perfectPrTool } from "./perfect-pr.ts";
 import { prGetTool } from "./pr-get.ts";
 import { prsListTool } from "./prs-list.ts";
 import { sessionGet, sessionsList } from "./sessions.ts";
@@ -36,6 +37,7 @@ export const registry: readonly ToolModule[] = [
   taskGet as ToolModule,
   metricsCatalogTool,
   metricGetTool,
+  perfectPrTool,
 ];
 
 /** JSON Schema for a tool's input, as the client sees it. */

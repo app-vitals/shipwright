@@ -58,7 +58,7 @@ function levenshtein(a: string, b: string): number {
 }
 
 /** The day after a YYYY-MM-DD date. */
-function nextDay(date: string): string {
+export function nextDay(date: string): string {
   const d = new Date(`${date}T00:00:00.000Z`);
   d.setUTCDate(d.getUTCDate() + 1);
   return d.toISOString().slice(0, 10);
