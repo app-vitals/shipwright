@@ -637,13 +637,25 @@
           "type": "object",
           "properties": {
             "taskStoreUrl": { "type": "string" },
+            "metricsUrl": { "type": "string" },
+            "publicUrl": { "type": "string" },
+            "oauth": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": { "type": "boolean" }
+              }
+            },
             "auth": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
                 "existingSecret": { "type": "string" },
                 "mcpServerTokenKey": { "type": "string" },
-                "taskStoreTokenKey": { "type": "string" }
+                "taskStoreTokenKey": { "type": "string" },
+                "metricsApiKeyKey": { "type": "string" },
+                "signingKeySecret": { "type": "string" },
+                "signingKeyKey": { "type": "string" }
               }
             },
             "extraEnv": {
