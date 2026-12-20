@@ -236,7 +236,7 @@ apply, so a later run never files a row twice.
 Each phase reports its `metrics` object (see its "Run metrics" section); keep them, they
 become the run record's metrics in Step 5 — nothing from them is written into the artifacts.
 
-Run each skill using the Skill tool. If any phase fails for this repo, report
+Run each skill using the {% include skill-tool %}. If any phase fails for this repo, report
 the failure for that repo and stop running further phases **for that repo
 only** — do not run subsequent phases for it, as each depends on the previous
 artifact. Record the failed phase number, name and its error output, then

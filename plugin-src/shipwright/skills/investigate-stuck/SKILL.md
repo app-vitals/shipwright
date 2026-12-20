@@ -306,7 +306,7 @@ If no run is found for the item:
 No dispatch history found for item "<item>".
 
 Possible reasons:
-1. The preCheck script returned non-zero — the cron was suppressed before Claude ran.
+1. The preCheck script returned non-zero — the cron was suppressed before {% include claude-name %} ran.
    preCheck failures are logged to stdout via console.error with an "[agent:cron]" prefix
    (agent/src/cron-handler.ts).
 2. The item was never dispatched through the admin-tracked loop cron — check the task

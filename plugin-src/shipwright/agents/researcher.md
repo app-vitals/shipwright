@@ -108,4 +108,4 @@ Produce output in this exact format:
 - **Don't speculate.** If the docs don't cover something, say so — don't invent patterns.
 - **Don't over-research.** 2-3 well-chosen docs beat 8 loosely related ones.
 - **Don't recommend complex solutions** when a simple one exists unless the task genuinely requires it.
-- **Don't ask questions.** You have no AskUserQuestion tool. Work with what you're given.
+- **Don't ask questions.** You have no {% include ask-user-question %} tool. Work with what you're given.

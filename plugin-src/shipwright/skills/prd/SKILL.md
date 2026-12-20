@@ -62,7 +62,7 @@ exactly as they do today** — same toolchain detection, same discovery question
 research, same drafting. An empty value never means "dispatch something else"; it means "run
 the built-in interactive session."
 
-**There is no built-in `subagent_type` fallback name here.** Unlike `review.md`, whose
+**There is no built-in `{% include subagent-type %}` fallback name here.** Unlike `review.md`, whose
 built-in default (`shipwright:code-reviewer`) is itself a dispatchable subagent, prd's
 built-in process (toolchain detection, discovery questions, research, drafting) is
 not itself a dispatchable subagent — it's the main thread's own inline conversation with the
@@ -374,8 +374,8 @@ inputs are:
 
 ### Dispatch
 
-Dispatch via the Agent tool with `subagent_type: PRD_SUBAGENT_TYPE` and
-`run_in_background: false` — this command is always invoked directly by a human in an
+Dispatch via the {% include agent-tool %} with `{% include subagent-type %}: PRD_SUBAGENT_TYPE` and
+`{% include foreground-flag %}` — this command is always invoked directly by a human in an
 interactive session (never by `loop-orchestrator.ts`; prd has no `check-prd.ts` candidate
 provider, see `plugins/shipwright/CLAUDE.md`'s Design Constitution), so the foreground
 dispatch lets the subagent run its own live, turn-by-turn Q&A directly with that same human
@@ -419,8 +419,8 @@ per the contract's Scope section):
 
 ### Malformed or Failed Response (PRM-1.2)
 
-If the Agent tool dispatch itself fails (errors, or `PRD_SUBAGENT_TYPE` names an
-invalid/nonexistent `subagent_type` from a misconfigured override), or Structural Validation
+If the {% include agent-tool %} dispatch itself fails (errors, or `PRD_SUBAGENT_TYPE` names an
+invalid/nonexistent `{% include subagent-type %}` from a misconfigured override), or Structural Validation
 above fails, retry once with the same `PRD_SUBAGENT_TYPE` and the same prompt.
 
 If the retry also fails Structural Validation (or fails to dispatch at all), **fall back to

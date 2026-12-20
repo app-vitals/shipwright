@@ -3,7 +3,7 @@
 Mechanics for `skills/dev-task/SKILL.md`.
 
 ## No scheduled wakeups
-Run long commands synchronously (chain Bash calls, or poll via Monitor in-session). A session that ends stops heartbeating;
+Run long commands synchronously (chain Bash calls, or poll via {% include monitor %} in-session). A session that ends stops heartbeating;
 past the ~65-minute TTL (`DEFAULT_CLAIM_TTL_MS`) the `StaleClaimReaper` resets the task and the next cron re-bootstraps with
 no memory (AGH-1.1 incident: a wakeup failed silently after local tests and left a green PR unrecorded).
 

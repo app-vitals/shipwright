@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const root = join(import.meta.dir, "..");
@@ -13,6 +13,24 @@ const REPLACED = [
   { literal: /CLAUDE\.md/, tag: "{% context_file %}" },
   { literal: /Claude Code/, tag: "{% product %}" },
   { literal: /\$ARGUMENTS\b/, tag: "{% args %}" },
+];
+
+// Target-specific constructs that must live in fragments/claude/<name>.md and
+// be pulled in with `{% include <name> %}`, never written in the neutral source.
+const FORBIDDEN = [
+  "Claude",
+  "CLAUDE.md",
+  ".claude/",
+  "CLAUDE_PLUGIN_ROOT",
+  "subagent_type",
+  "AskUserQuestion",
+  "Agent tool",
+  "run_in_background",
+  "ScheduleWakeup",
+  "claude -p",
+  "SendMessage",
+  "Monitor",
+  "Skill tool",
 ];
 
 function* markdownFiles(dir: string): Generator<string> {
@@ -47,5 +65,39 @@ describe("plugin-src neutral wording", () => {
         });
     }
     expect(offenders).toEqual([]);
+  });
+
+  test("target-specific constructs appear only on allowlisted lines", () => {
+    const offenders: string[] = [];
+    for (const file of markdownFiles(srcDir)) {
+      const rel = relative(srcDir, file);
+      const allowed = allowlist.entries
+        .filter((e) => e.file === rel)
+        .map((e) => new RegExp(e.line));
+      readFileSync(file, "utf8")
+        .split("\n")
+        .forEach((text, i) => {
+          for (const word of FORBIDDEN) {
+            if (text.includes(word) && !allowed.some((re) => re.test(text))) {
+              offenders.push(`${rel}:${i + 1} move "${word}" into an include`);
+            }
+          }
+        });
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  test("every include names an existing claude fragment", () => {
+    const fragDir = join(root, "plugin-src/fragments/claude");
+    const missing: string[] = [];
+    for (const file of markdownFiles(srcDir)) {
+      for (const m of readFileSync(file, "utf8").matchAll(
+        /\{%\s*include\s+([\w-]+)\s*%\}/g,
+      )) {
+        if (!existsSync(join(fragDir, `${m[1]}.md`)))
+          missing.push(`${relative(srcDir, file)}: ${m[1]}`);
+      }
+    }
+    expect(missing).toEqual([]);
   });
 });

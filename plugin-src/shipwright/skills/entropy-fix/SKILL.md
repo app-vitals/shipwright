@@ -240,7 +240,7 @@ The `tooling_pre_commit` fix task prescribes one pre-commit standard, and stays 
 Dedup (6.2) applies unchanged, so re-running on an unchanged repo queues no duplicates. The
 shared `scripts/entropy-baseline.ts` (`planBaselineTasks`) builds these task objects.
 
-Use judgment for `per-finding` groups (you are the Claude agent running this skill), grounded
+Use judgment for `per-finding` groups (you are the {% include claude-name %} agent running this skill), grounded
 in the principle's prose; no default lean — judge each group on its own facts, at runtime.
 Pre-filing verification Item 3 (a finding that can't be confirmed by a literal check) routes
 to **review**. `hitl: true` is used only on the **plan** route's `kind: "prd"` task — never
