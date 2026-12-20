@@ -1,6 +1,6 @@
 ---
 name: agent-readiness
-description: "Score one repo against the agent-readiness catalogue (docs/readiness.md) with the deterministic scorer, post one ReadinessSnapshot and record one run. Requires --repo org/repo. No model judgment, no task creation, no repo files."
+description: "Score one repo against the agent-readiness catalogue with the deterministic scorer, post a ReadinessSnapshot and record the run. Requires --repo org/repo. No model judgment, no tasks, no repo files."
 argument-hint: "--repo org/repo"
 ---
 

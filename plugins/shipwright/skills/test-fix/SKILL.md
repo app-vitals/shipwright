@@ -1,6 +1,7 @@
 ---
 name: test-fix
-description: Read docs/test-readiness/test-readiness-plan.md and queue its flat T-NNN task list as task-store tasks, one task per row, with dependency edges (predecessor/fan-out), routing each row auto / review / plan. Records every run through the shared cron-run recorder's metrics. Requires test-roadmap to have run first. Replaces the former GitHub-issue publish skill's dashboard with a task-store queue.
+description: "Phase 5 — read docs/test-readiness/test-readiness-plan.md and queue its flat T-NNN task list as task-store tasks (dependency edges included), one per row. Requires /test-roadmap to have been run first. Flags: --dry-run (preview without querying/writing)."
+argument-hint: "[--dry-run]"
 ---
 
 # Test Fix

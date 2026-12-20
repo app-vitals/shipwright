@@ -1,8 +1,8 @@
 /**
  * duplication-fix content tests — CVG-1.3
  *
- * Verifies plugins/shipwright/skills/duplication-fix/SKILL.md and its thin
- * command wrapper (commands/duplication-fix.md) exist and document the
+ * Verifies plugins/shipwright/skills/duplication-fix/SKILL.md (which absorbed
+ * the former thin commands/duplication-fix.md wrapper) exists and documents the
  * required behavior:
  *   - Reads PatrolFinding rows from the store, acts only on ready_to_propose entries
  *     (never `tracking`)
@@ -23,15 +23,14 @@ import { describe, expect, it } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-// plugins/shipwright/test/ → plugins/shipwright/
-const pluginRoot = resolve(import.meta.dir, "..");
+// plugins/shipwright/skills/duplication-fix/ → plugins/shipwright/
+const pluginRoot = resolve(import.meta.dir, "..", "..");
 
 function pluginPath(...parts: string[]): string {
   return join(pluginRoot, ...parts);
 }
 
 const skillPath = pluginPath("skills", "duplication-fix", "SKILL.md");
-const commandPath = pluginPath("commands", "duplication-fix.md");
 
 function readSkill(): string {
   return readFileSync(skillPath, "utf8");
@@ -44,8 +43,10 @@ describe("duplication-fix — files exist", () => {
     expect(existsSync(skillPath)).toBe(true);
   });
 
-  it("commands/duplication-fix.md exists", () => {
-    expect(existsSync(commandPath)).toBe(true);
+  it("skill frontmatter carries the former command wrapper's argument-hint", () => {
+    expect(readSkill()).toContain(
+      'argument-hint: "--repo org/repo [--dry-run] [--pattern fingerprint]"',
+    );
   });
 });
 
@@ -244,20 +245,16 @@ describe("duplication-fix — cites the shared decisions-registry reference doc"
   });
 });
 
-// ── Command wrapper ──────────────────────────────────────────────────────────
+// ── Former command wrapper (merged into the skill) ───────────────────────────
 
-describe("duplication-fix — command wrapper", () => {
-  function readCommand(): string {
-    return readFileSync(commandPath, "utf8");
-  }
-
+describe("duplication-fix — merged command wrapper", () => {
   it("frontmatter names the duplication-fix skill", () => {
-    expect(readCommand()).toContain("duplication-fix");
+    expect(readSkill()).toContain("name: duplication-fix");
   });
 
-  it("body invokes the duplication-fix skill", () => {
-    const lower = readCommand().toLowerCase();
-    expect(lower).toContain("invoke");
-    expect(lower).toContain("duplication-fix");
+  it("requires --repo and prints a usage error without it", () => {
+    const lower = readSkill().toLowerCase();
+    expect(lower).toContain("usage");
+    expect(lower).toContain("--repo");
   });
 });

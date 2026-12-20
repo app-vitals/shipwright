@@ -1,7 +1,7 @@
 ---
 name: test-migration
-description: >
-  Phase 3 of the test-readiness pipeline. Reconciles existing tests against the Phase 1 inventory and Phase 2 blueprint, bucketing each existing test and each inventory item into reuse / promote / rebuild / trim (redundant assertions) / net-new. Same bucketing applies to test infrastructure. Enforces the canonical-layer rule — a test whose assertions are already owned by a lower-layer test gets redundant assertions trimmed, not the test deleted. Writes `docs/test-readiness/test-migration.md`. Invoke when the `/test-migration` command runs.
+description: Phase 3 — reconcile existing tests against the Phase 1 inventory and Phase 2 blueprint, bucketing each into reuse / promote / rebuild / net-new.
+argument-hint: "[path]"
 ---
 
 # test-migration skill
@@ -217,6 +217,14 @@ That covers the per-bucket counts and the number of tests scanned. The artifact 
   PR (only a material change does; see `{% cmd shipwright:test-readiness %}`).
 
 ---
+
+## Next step
+
+Run `{% cmd shipwright:test-roadmap %}` to synthesize all three artifacts into the executable roadmap.
+
+## Notes
+
+- Read-only on source. Never edits test files.
 
 ## Failure modes to avoid
 

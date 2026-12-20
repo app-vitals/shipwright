@@ -1,6 +1,6 @@
 ---
 name: environments-fix
-description: "Route a repo's environment readiness findings as task-store tasks (auto / review / plan), one task per check, and record the patrol run. Requires --repo org/repo and /environments-scan first. Flags: --dry-run (preview without queueing or recording)."
+description: "Route a repo's environment readiness findings as task-store tasks (auto / review / plan), one task per check, and record the patrol run. Requires --repo org/repo and /environments-scan first. Flags: --dry-run."
 argument-hint: "--repo org/repo [--dry-run]"
 ---
 
@@ -52,8 +52,11 @@ in a throwaway cluster with no real credentials, then running smoke/canary and e
 (`docs/preview-environment.md`, `scripts/preview-env.ts`, `.github/actions/preview-env`,
 `preview/canary/`).
 
-Checks waived in `docs/patrols/environments-waivers.json` never reach the handoff, so no task is
-queued for them (see the environments-scan skill, "Waiving a check"). Cancelling a task is not a waiver.
+**Waivers:** a check can be waived per repo in `docs/patrols/environments-waivers.json`
+(`{"waivers":[{"check":"<check-id>","reason":"<why>"}]}`). Waived checks never reach the handoff, so no
+finding or task is created for them; they are listed with their reason under "Waived checks" in
+`docs/patrols/environments.md`. See the environments-scan skill, "Waiving a check". An invalid waiver
+file fails the scan. Cancelling a task is not a waiver.
 
 ## Step 3: Dedup and queue
 

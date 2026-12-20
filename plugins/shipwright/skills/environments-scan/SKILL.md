@@ -1,6 +1,6 @@
 ---
 name: environments-scan
-description: "Scan one repo for environment readiness gaps (lockfile, pinned tool versions, preview environment, structured logging, error tracking, tracing/metrics, staged or canary deploy) and write docs/patrols/environments.md (docs PR on material change). Requires --repo org/repo. Report only — no code changes."
+description: "Scan one repo for environment readiness gaps (lockfile, pinned tools, preview environment, logging, error tracking, tracing/metrics, canary deploy) and write docs/patrols/environments.md (docs PR on material change). Requires --repo org/repo. Report only. Flags: --summary, --dry-run."
 argument-hint: "--repo org/repo [--summary] [--dry-run]"
 ---
 

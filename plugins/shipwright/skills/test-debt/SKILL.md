@@ -1,7 +1,7 @@
 ---
 name: test-debt
-description: >
-  Post-execution skill for the test-readiness pipeline. Computes a corrective-commit ratio per milestone from git log to surface over-specified or under-specified tasks. A high corrective-commit ratio flags milestones where the plan underestimated scope, tasks were too large, or acceptance criteria were ambiguous. Invoke after any milestone completes to catch planning debt before the next run.
+description: Post-execution analysis — compute the corrective-commit ratio per milestone from git log and flag under-specified milestones as planning debt for the next run.
+argument-hint: "[path]"
 ---
 
 # test-debt skill
@@ -103,6 +103,15 @@ Free-text recommendations for the next roadmap run based on the root-cause class
 4. For ratios > 0.25, extract and classify the corrective commits.
 5. Write `docs/test-readiness/test-debt.md`.
 6. Print a summary table to stdout.
+
+## When to run
+
+After any milestone closes — not just at the end of the full roadmap. Catching a red-flag ratio after M1 lets you course-correct task sizing before M2–M5.
+
+## Notes
+
+- Read-only against source and test files. Only writes to `docs/test-readiness/`.
+- Requires git history in the working directory. Does not work on shallow clones.
 
 ## Failure modes to avoid
 

@@ -1,6 +1,6 @@
 ---
 name: leak-scan
-description: Scan this agent's Claude Code transcripts for the exact values of its own secret env vars and file one HITL rotation task per leaked variable. Per-agent patrol; no repo files, no code changes, never prints a secret value.
+description: "Scan this agent's Claude Code transcripts for the exact values of its own secret env vars and file one HITL rotation task per leaked variable. Agent-scoped (repo-less tasks assigned to the agent); never prints a secret value. Flags: --cron ID, --dry-run (scan and report, file nothing)."
 ---
 
 # Leak Scan

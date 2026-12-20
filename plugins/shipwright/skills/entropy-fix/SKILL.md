@@ -1,6 +1,6 @@
 ---
 name: entropy-fix
-description: "Read the entropy-scan handoff for one repo and route PR-worthy violations as task-store tasks (auto / review / plan), one task per rule. Requires --repo org/repo and /entropy-scan to have run first."
+description: "Route a repo's PR-worthy entropy violations as task-store tasks (auto / review / plan), one task per golden principle, and record the patrol run. Requires --repo org/repo and /entropy-scan first. Flags: --dry-run (preview without queueing or recording), --rule {id} (queue one specific rule only)."
 argument-hint: "--repo org/repo [--dry-run] [--rule id]"
 ---
 

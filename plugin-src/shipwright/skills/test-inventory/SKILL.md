@@ -1,7 +1,7 @@
 ---
 name: test-inventory
-description: >
-  Phase 1 of the test-readiness pipeline. Crawls a target repo, classifies every meaningful unit of code (business logic, service boundary, HTTP route, error path, external integration, user journey), prescribes the appropriate test layer (unit / integration / smoke / E2E) using the rubrics, ranks each by criticality (critical / high / medium), groups units into features with importance tags (revenue-path / security-path / core / auxiliary), and tags canary eligibility. Outputs a deduplicated inventory — each functional unit appears exactly once at its canonical layer per the no-duplicate-coverage rule. Writes `docs/test-readiness/test-inventory.md`. Invoke when the `/test-inventory` command runs.
+description: Phase 1 — inventory the codebase and prescribe the test layer (unit/integration/smoke/E2E) for every meaningful unit of code, ranked by criticality.
+argument-hint: "[path]"
 ---
 
 # test-inventory skill
@@ -239,6 +239,15 @@ That covers the inventory rows added, removed and re-verified against the prior 
 - Cap reads at ~150 files. For repos larger than that, sample by directory and report the sampling strategy in the artifact.
 - Prefer breadth over depth — better to classify 100 modules approximately than 10 modules precisely.
 - Surface uncertainty explicitly: classifications you weren't sure about belong in an "Ambiguous" section so a human can correct them.
+
+## Next step
+
+Once the inventory is reviewed, run `{% cmd shipwright:test-design %}` to produce the greenfield blueprint that will satisfy this inventory.
+
+## Notes
+
+- Read-only. This skill never modifies source code or existing tests.
+- If `docs/test-readiness/test-inventory.md` already exists, it is refreshed and the existing artifact is overwritten — review and commit before re-running if you want to preserve it.
 
 ## Failure modes to avoid
 

@@ -1,6 +1,6 @@
 ---
 name: entropy-scan
-description: "Scan one repo for principle deviations and write docs/patrols/entropy.md. Requires --repo org/repo. Report only — no code changes."
+description: "Scan one repo for golden principle violations and write docs/patrols/entropy.md (docs PR on material change). Requires --repo org/repo. Report only — no code changes. Flags: --init (create starter config), --summary (print summary only, write nothing), --trend (print trend from recorded runs, skip scan), --dry-run (no PR, no run record)."
 argument-hint: "--repo org/repo [--init] [--summary] [--trend] [--dry-run]"
 ---
 

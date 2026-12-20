@@ -237,16 +237,6 @@ const scanSkill = (): string =>
   readFileSync(join(skillsDir, "duplication-scan", "SKILL.md"), "utf8");
 const fixSkill = (): string =>
   readFileSync(join(skillsDir, "duplication-fix", "SKILL.md"), "utf8");
-const scanCommand = (): string =>
-  readFileSync(
-    join(repoRoot, "plugins", "shipwright", "commands", "duplication-scan.md"),
-    "utf8",
-  );
-const fixCommand = (): string =>
-  readFileSync(
-    join(repoRoot, "plugins", "shipwright", "commands", "duplication-fix.md"),
-    "utf8",
-  );
 const LEGACY = "state/consolidation-ledger.json";
 
 describe("duplication-scan — per-repo, store-backed (PCR-3.2)", () => {
@@ -255,7 +245,7 @@ describe("duplication-scan — per-repo, store-backed (PCR-3.2)", () => {
     expect(s).toContain("--repo org/repo");
     expect(s).toMatch(/Usage: \/shipwright:duplication-scan --repo org\/repo/);
     expect(s.toLowerCase()).toContain("--repo is required");
-    expect(scanCommand()).toContain("--repo");
+    expect(scanSkill()).toContain("--repo");
   });
 
   it("reads prior findings from the store and upserts after the scan", () => {
@@ -324,7 +314,7 @@ describe("duplication-fix — per-repo, three-way routing (PCR-3.2)", () => {
     expect(s).toContain("--repo org/repo");
     expect(s).toMatch(/Usage: \/shipwright:duplication-fix --repo org\/repo/);
     expect(s.toLowerCase()).toContain("--repo is required");
-    expect(fixCommand()).toContain("--repo");
+    expect(fixSkill()).toContain("--repo");
   });
 
   it("reads ready_to_propose patterns from PatrolFinding, not the legacy ledger or a report file", () => {
