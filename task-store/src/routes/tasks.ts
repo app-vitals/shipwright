@@ -151,7 +151,7 @@ import { moveReasonCode } from "./reason-code-field.ts";
 
 // Fields that gate task claim ownership. Agent tokens must go through the
 // dedicated /claim and /release routes to change these — never generic PATCH.
-// requireOwnership() grants PATCH access via repo scope alone (not just
+// The access policy (assertCanAccessTask) grants PATCH access via repo scope alone (not just
 // assignee/claimant match), so without this guard a repo-scoped agent token
 // could overwrite an actively claimed task's status back to "pending",
 // making it immediately re-claimable by a different agent while the
@@ -171,7 +171,7 @@ const LIFECYCLE_GUARD_KEYS = ["claimedBy", "claimedAt", "heartbeatAt"] as const;
 const VALID_STATUSES = new Set<string>([...OPEN_STATUSES, ...CLOSED_STATUSES]);
 
 // admin tokens (agentId === null) are unrestricted, mirroring the existing
-// admin-bypass convention already used by requireOwnership.
+// admin-bypass convention already used by the access policy.
 function assertNoLifecycleFieldWrite(
   body: Record<string, unknown>,
   agentId: string | null,
