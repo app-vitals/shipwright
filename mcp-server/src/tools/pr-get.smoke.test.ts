@@ -144,6 +144,8 @@ interface Opts {
   failEvents?: boolean;
   /** `/review-findings` always has another page and never holds a wanted id. */
   findingsNeverEnd?: boolean;
+  /** Rows `GET /tasks` (the repo + PR number fallback) returns. */
+  refTasks?: Obj[];
 }
 
 async function setup(opts: Opts = {}) {
@@ -205,6 +207,10 @@ async function setup(opts: Opts = {}) {
         limit: 500,
         nextCursor: null,
       });
+    }
+    if (p === "/tasks") {
+      const tasks = opts.refTasks ?? [];
+      return json({ tasks, total: tasks.length, nextCursor: null });
     }
     if (p === "/tasks/T-1") {
       return json({
@@ -378,6 +384,42 @@ describe("pr_get", () => {
     expect(env.data.pr.id).toBe("pr-1");
     const lookup = requests.find((u) => u.pathname === "/prs");
     expect(lookup?.searchParams.get("accountId")).toBe("a1");
+  });
+
+  it("falls back to repo + PR number when the PR has no task id", async () => {
+    const { call, requests } = await setup({
+      pr: { ...MERGED_PR, taskId: null },
+      refTasks: [
+        {
+          id: "T-9",
+          title: "Found by ref",
+          status: "merged",
+          session: "ref-session",
+          repo: "org/x",
+          pr: 7,
+        },
+      ],
+    });
+    const { env, isError } = await call({ pr: "org/x#7" });
+    expect(isError).toBe(false);
+    expect(env.data.task).toMatchObject({ id: "T-9", status: "merged" });
+    expect(env.data.session).toEqual({ slug: "ref-session" });
+    expect(env.notes).toContain(
+      "The task was matched by repo and PR number, falling back from the task link (the PR has no linked task id).",
+    );
+    const lookup = requests.find((u) => u.pathname === "/tasks");
+    expect(lookup?.searchParams.get("repo")).toBe("org/x");
+    expect(lookup?.searchParams.get("pr")).toBe("7");
+    expect(lookup?.searchParams.get("accountId")).toBe("a1");
+  });
+
+  it("leaves task and session null when no task matches the PR", async () => {
+    const { call } = await setup({ pr: { ...MERGED_PR, taskId: null } });
+    const { env, isError } = await call({ pr: "org/x#7" });
+    expect(isError).toBe(false);
+    expect(env.data.task).toBeNull();
+    expect(env.data.session).toBeNull();
+    expect(env.notes.join(" ")).not.toContain("matched by repo");
   });
 
   it("rejects a malformed pr reference", async () => {

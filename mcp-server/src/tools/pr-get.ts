@@ -6,7 +6,8 @@
  * `org/repo#number` resolves to a PR id through `GET /prs`, then these are read:
  * `/prs/{id}` (the record, verdict parts, commits, ledger findings),
  * `/prs/{id}/ci-results`, `/prs/{id}/review-passes`, `/prs/{id}/events`, the
- * linked task (`/tasks/{taskId}`) and, for the finding outcome only,
+ * linked task (`/tasks/{taskId}`, or `/tasks?repo=&pr=` when the PR has no task
+ * id) and, for the finding outcome only,
  * `/review-findings`. The PR record is required; every other read degrades to a
  * note so one failing sub-route never hides the verdict.
  *
@@ -83,6 +84,34 @@ async function resolvePrId(
     );
   }
   return String(found[0].id);
+}
+
+/**
+ * The task for a PR with no linked task id, matched by repo + PR number (as
+ * prs_list does). Notes the fallback when it finds one.
+ */
+async function taskByRef(
+  ctx: ToolContext,
+  repo: string,
+  prNumber: number,
+  accountId: string | undefined,
+  notes: string[],
+): Promise<Row | null> {
+  const body = (await ctx.taskStore.get("/tasks", {
+    repo,
+    pr: prNumber,
+    accountId,
+    fields: "title,status,session,repo,pr",
+    limit: 2,
+  })) as Row | null;
+  const found = asRows(body?.tasks);
+  if (found.length === 0) return null;
+  notes.push(
+    found.length > 1
+      ? "The task was matched by repo and PR number, falling back from the task link (the PR has no linked task id). Several tasks share this PR; the first is shown."
+      : "The task was matched by repo and PR number, falling back from the task link (the PR has no linked task id).",
+  );
+  return found[0];
 }
 
 async function eventsOf(
@@ -211,7 +240,9 @@ async function handler(args: Args, ctx: ToolContext) {
               `/tasks/${encodeURIComponent(taskId)}`,
             ) as Promise<Row | null>,
         )
-      : Promise.resolve(null),
+      : optional(notes, "linked task", () =>
+          taskByRef(ctx, repo, Number(num), accountId, notes),
+        ),
     optional(
       notes,
       "CI results",
