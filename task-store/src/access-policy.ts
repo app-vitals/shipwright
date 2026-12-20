@@ -1,0 +1,150 @@
+/**
+ * task-store/src/access-policy.ts
+ * Pure access-policy rules for the task-store, lifted verbatim from the
+ * route-level `requireOwnership`, `validateRepo` and admin-only checks in
+ * routes/tasks.ts. No I/O, no Hono — callable from routes and services alike.
+ *
+ * `Principal` is the caller identity the policy decides on. (Named to avoid
+ * the logging-only `Caller` in @app-vitals/agent-lib/request-context.)
+ */
+
+import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
+
+export interface Principal {
+  /** null = admin token or internal caller (unrestricted). */
+  agentId: string | null;
+  /**
+   * Repo scope. null = unrestricted; [] = scoped-but-unknown (fail-safe
+   * restrictive); [...] = known scope.
+   */
+  repos: string[] | null;
+  /**
+   * Account scope. null = unrestricted; a string restricts to that account
+   * (the NO_ACCESS_ACCOUNT_ID sentinel "" matches no rows).
+   */
+  accountId: string | null;
+}
+
+/**
+ * The single unrestricted principal: admin tokens and internal callers
+ * (crons, reapers, services). Nothing else constructs an unrestricted one.
+ */
+export const SYSTEM_PRINCIPAL: Principal = Object.freeze({
+  agentId: null,
+  repos: null,
+  accountId: null,
+});
+
+/**
+ * Build the Principal for an authenticated token. An admin token
+ * (agentId null) is the unrestricted SYSTEM_PRINCIPAL; an agent token is
+ * scoped to its repos and account (missing scope fails closed).
+ */
+export function principalFromAuth(auth: {
+  agentId: string | null;
+  repos: string[] | null;
+  accountId: string | null;
+}): Principal {
+  if (auth.agentId === null) return SYSTEM_PRINCIPAL;
+  return {
+    agentId: auth.agentId,
+    repos: auth.repos ?? [],
+    accountId: auth.accountId ?? "",
+  };
+}
+
+export function isAdmin(principal: Principal): boolean {
+  return principal.agentId === null;
+}
+
+/** Task fields the ownership rules read. */
+export interface AccessibleTask {
+  /** Required (Task.accountId is non-null) so the account check cannot be skipped. */
+  accountId: string;
+  assignee: string | null;
+  claimedBy: string | null;
+  repo: string | null;
+}
+
+/**
+ * Account scope: an unrestricted principal sees every account; an
+ * account-scoped one sees only its own (the NO_ACCESS sentinel matches
+ * nothing). Fails closed when the task's accountId is missing at runtime.
+ * Mirrors the `taskService.get(id, accountId)` filter in requireOwnership.
+ */
+function isInPrincipalAccount(
+  principal: Principal,
+  task: AccessibleTask,
+): boolean {
+  if (principal.accountId === null) return true;
+  return (
+    typeof task.accountId === "string" &&
+    task.accountId !== NO_ACCESS_SENTINEL &&
+    task.accountId === principal.accountId
+  );
+}
+
+/** NO_ACCESS_ACCOUNT_ID in auth.ts; inlined to keep this module import-free of auth. */
+const NO_ACCESS_SENTINEL = "";
+
+/**
+ * Ownership rules (after the account check), granted when any of:
+ *   1. the principal is admin/system (unrestricted)
+ *   2. task.assignee === agentId
+ *   3. task.claimedBy === agentId
+ *   4. task.repo is in the principal's repo scope
+ */
+function isOwnedBy(principal: Principal, task: AccessibleTask): boolean {
+  if (principal.agentId === null) return true;
+  const ownedByAssignee = task.assignee === principal.agentId;
+  const ownedByClaim = task.claimedBy === principal.agentId;
+  const inRepoScope =
+    task.repo !== null && (principal.repos ?? []).includes(task.repo);
+  return ownedByAssignee || ownedByClaim || inRepoScope;
+}
+
+/**
+ * True when the principal may access the task: it must be in the
+ * principal's account scope AND pass the ownership rules. An
+ * account-scoped principal never reaches a task in another account
+ * (including any task when the account is the NO_ACCESS sentinel).
+ */
+export function canAccessTask(
+  principal: Principal,
+  task: AccessibleTask,
+): boolean {
+  return isInPrincipalAccount(principal, task) && isOwnedBy(principal, task);
+}
+
+/**
+ * Throws like requireOwnership: 404 when the task is outside the
+ * principal's account scope (so its existence is not revealed — SSP-6.5),
+ * 403 when it is in scope but not owned by the principal.
+ */
+export function assertCanAccessTask(
+  principal: Principal,
+  task: AccessibleTask,
+): void {
+  if (!isInPrincipalAccount(principal, task)) {
+    throw new NotFoundError("task not found");
+  }
+  if (!isOwnedBy(principal, task)) {
+    throw new ForbiddenError("task belongs to a different agent");
+  }
+}
+
+/**
+ * Repo must be org/repo format-valid (checked by the caller) and, for a
+ * scoped principal, inside its repo scope. undefined/null repo is allowed.
+ */
+export function assertRepoInScope(principal: Principal, repo: unknown): void {
+  if (repo === undefined || repo === null) return;
+  if (principal.repos !== null && !principal.repos.includes(String(repo))) {
+    throw new BadRequestError(`repo '${repo}' is not in this agent's scope`);
+  }
+}
+
+/** Throws 400 (matching the existing admin-only checks) for non-admin principals. */
+export function assertAdmin(principal: Principal, message: string): void {
+  if (!isAdmin(principal)) throw new BadRequestError(message);
+}
