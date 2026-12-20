@@ -27,16 +27,8 @@ import type { ToolContext, ToolModule } from "./tool-module.ts";
 type Row = Record<string, unknown>;
 
 const COUNTED_STATES = ["waiting", "active", "closed"] as const;
-/** Task statuses that mean the work is finished. */
-const FINISHED = new Set([
-  "merged",
-  "done",
-  "deployed",
-  "released",
-  "cancelled",
-]);
 const MAX_TASK_PAGES = 5;
-const MAX_PR_LOOKUPS = 25;
+const MAX_PR_PAGES = 5;
 
 const asRows = (v: unknown): Row[] => (Array.isArray(v) ? (v as Row[]) : []);
 const asNum = (v: unknown): number => (typeof v === "number" ? v : 0);
@@ -217,19 +209,25 @@ function taskView(t: Row): Row {
   };
 }
 
-async function sessionTasks(
+/**
+ * Pages one `/tasks` query for a session, up to MAX_TASK_PAGES. `state` is the
+ * server-side open/closed filter, so finished tasks never cross the wire in
+ * full.
+ */
+async function fetchTasks(
   ctx: ToolContext,
-  slug: string,
-  accountId: string | undefined,
+  query: { slug: string; accountId: string | undefined; state: string },
+  fields: string,
   notes: string[],
 ): Promise<Row[]> {
   const tasks: Row[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_TASK_PAGES; page++) {
     const body = (await ctx.taskStore.get("/tasks", {
-      session: slug,
-      accountId,
-      fields: TASK_FIELDS,
+      session: query.slug,
+      accountId: query.accountId,
+      state: query.state,
+      fields,
       limit: 1000,
       cursor,
     })) as Row | null;
@@ -238,48 +236,44 @@ async function sessionTasks(
     if (!cursor) return tasks;
   }
   notes.push(
-    `Task list capped at ${tasks.length} tasks; counts and unfinished tasks may be incomplete.`,
+    `The ${query.state} task list was capped at ${tasks.length} tasks; counts and unfinished tasks may be incomplete.`,
   );
   return tasks;
 }
 
-async function sessionPrs(ctx: ToolContext, tasks: Row[], notes: string[]) {
-  const seen = new Map<string, { repo: string; number: number }>();
-  for (const t of tasks) {
-    if (typeof t.repo === "string" && typeof t.pr === "number") {
-      seen.set(`${t.repo}#${t.pr}`, { repo: t.repo, number: t.pr });
+async function sessionPrs(ctx: ToolContext, slug: string, notes: string[]) {
+  const prs: Row[] = [];
+  let cursor: string | undefined;
+  let capped = true;
+  for (let page = 0; page < MAX_PR_PAGES; page++) {
+    const body = (await ctx.taskStore.get("/prs", {
+      session: slug,
+      sort: "asc",
+      cursor,
+    })) as Row | null;
+    prs.push(...asRows(body?.prs));
+    cursor = typeof body?.nextCursor === "string" ? body.nextCursor : undefined;
+    if (!cursor) {
+      capped = false;
+      break;
     }
   }
-  const wanted = [...seen.values()].sort((a, b) => a.number - b.number);
-  if (wanted.length > MAX_PR_LOOKUPS) {
-    notes.push(`Showing ${MAX_PR_LOOKUPS} of ${wanted.length} linked PRs.`);
+  if (capped) {
+    notes.push(`PR list capped at ${prs.length} PRs; more exist.`);
   }
-  const found = await Promise.all(
-    wanted.slice(0, MAX_PR_LOOKUPS).map(async ({ repo, number }) => {
-      const body = (await ctx.taskStore.get("/prs", {
-        repo,
-        prNumber: number,
-        limit: 1,
-      })) as Row | null;
-      const pr = asRows(body?.prs)[0];
-      return pr ? { repo, number, pr } : null;
-    }),
-  );
-  return found
-    .filter((f) => f !== null)
-    .map(({ repo, number, pr }) => ({
-      number,
-      repo,
-      state: pr.state,
-      reviewState: pr.reviewState,
-      blocked: pr.blocked ?? false,
-      blockedReason: pr.blockedReason ?? null,
-      blockedReasonCode: pr.blockedReasonCode ?? null,
-      // The Perfect PR verdict only exists once the PR has merged.
-      perfectPr: pr.state === "merged" ? (pr.verdictOutcome ?? null) : null,
-      strictPerfect: pr.state === "merged" ? (pr.strictPerfect ?? null) : null,
-      missedParts: pr.state === "merged" ? (pr.verdictMissedParts ?? []) : [],
-    }));
+  return prs.map((pr) => ({
+    number: pr.prNumber,
+    repo: pr.repo,
+    state: pr.state,
+    reviewState: pr.reviewState,
+    blocked: pr.blocked ?? false,
+    blockedReason: pr.blockedReason ?? null,
+    blockedReasonCode: pr.blockedReasonCode ?? null,
+    // The Perfect PR verdict only exists once the PR has merged.
+    perfectPr: pr.state === "merged" ? (pr.verdictOutcome ?? null) : null,
+    strictPerfect: pr.state === "merged" ? (pr.strictPerfect ?? null) : null,
+    missedParts: pr.state === "merged" ? (pr.verdictMissedParts ?? []) : [],
+  }));
 }
 
 /** The accounts holding this slug, for the ambiguous-slug error. */
@@ -336,18 +330,32 @@ export const sessionGet: ToolModule<typeof getSchema> = {
 
     const accountId =
       typeof session.accountId === "string" ? session.accountId : account?.id;
-    const tasks = await sessionTasks(ctx, args.slug, accountId, notes);
-    const [prs, names] = await Promise.all([
-      sessionPrs(ctx, tasks, notes),
+    // `session.counts` only splits open from closed, so the per-status
+    // `taskCounts` still come from the tasks: open ones in full, closed ones
+    // as a status-only projection.
+    const [openTasks, closedTasks, prs, names] = await Promise.all([
+      fetchTasks(
+        ctx,
+        { slug: args.slug, accountId, state: "open" },
+        TASK_FIELDS,
+        notes,
+      ),
+      fetchTasks(
+        ctx,
+        { slug: args.slug, accountId, state: "closed" },
+        "status",
+        notes,
+      ),
+      sessionPrs(ctx, args.slug, notes),
       accountNames(ctx, notes),
     ]);
 
     const taskCounts: Record<string, number> = {};
-    for (const t of tasks) {
+    for (const t of [...openTasks, ...closedTasks]) {
       const status = String(t.status);
       taskCounts[status] = (taskCounts[status] ?? 0) + 1;
     }
-    const byId = new Map(tasks.map((t) => [t.id, t]));
+    const byId = new Map(openTasks.map((t) => [t.id, t]));
     const waitingTasks = asRows(session.waitingTasks).map((w) => {
       const t = byId.get(w.id);
       return {
@@ -367,9 +375,7 @@ export const sessionGet: ToolModule<typeof getSchema> = {
       repos: session.repos ?? [],
       taskCounts,
       waitingTasks,
-      unfinishedTasks: tasks
-        .filter((t) => !FINISHED.has(String(t.status)))
-        .map(taskView),
+      unfinishedTasks: openTasks.map(taskView),
       prs,
       documents: asRows(session.documents).map((d) => ({
         kind: d.kind,

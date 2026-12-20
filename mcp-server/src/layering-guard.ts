@@ -38,12 +38,6 @@ export const POST_FILTER_ALLOWLIST: readonly PostFilterAllowance[] = [
       "Slug disambiguation: GET /sessions?q= is a fuzzy search, so the exact-slug match to list the accounts a slug exists in has no upstream equivalent. It builds an error message, not a result page.",
   },
   {
-    file: "sessions.ts",
-    snippet: "FINISHED.has(String(t.status))",
-    reason:
-      "Presentation of an already-fetched, bounded session task list (unfinishedTasks next to taskCounts), not a paged result; total and nextCursor are not reported for it.",
-  },
-  {
     file: "review-findings-tool.ts",
     snippet: "g.key.severity !== NOT_RECORDED",
     reason:
