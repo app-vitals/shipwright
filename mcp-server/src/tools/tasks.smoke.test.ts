@@ -14,7 +14,9 @@ async function setup(handler: Handler) {
     const url = new URL(input);
     urls.push(url);
     const body = handler(url);
-    if (body === 404) return new Response("{}", { status: 404 });
+    if (body === 404 || body === 400) {
+      return new Response("{}", { status: body });
+    }
     return new Response(JSON.stringify(body));
   }) as unknown as typeof fetch;
   const server = createMcpServer({
@@ -77,23 +79,74 @@ describe("tasks_list", () => {
     expect(r.env.filters).toMatchObject({ session: "s1", state: "blocked" });
   });
 
-  it("never forwards blockedReasonCode and returns only matches", async () => {
+  it("forwards blockedReasonCode upstream and passes the total through", async () => {
     const { call, taskCalls } = await setup(() => ({
-      tasks: [
-        task("a", { blockedReasonCode: "main_red" }),
-        task("b", { blockedReasonCode: "needs_decision" }),
-        task("c", { blockedReasonCode: null }),
-      ],
-      total: 3,
+      tasks: [task("a", { blockedReasonCode: "main_red" })],
+      total: 1,
       nextCursor: null,
     }));
     const r = await call("tasks_list", { blockedReasonCode: "main_red" });
     expect(r.env.data.map((t) => t.id)).toEqual(["a"]);
-    expect(r.env.total).toBeNull();
+    expect(r.env.total).toBe(1);
     for (const c of taskCalls()) {
-      expect(c.searchParams.has("blockedReasonCode")).toBe(false);
+      expect(c.searchParams.get("blockedReasonCode")).toBe("main_red");
     }
     expect(r.env.filters).toMatchObject({ blockedReasonCode: "main_red" });
+  });
+
+  it("falls back to filtering blockedReasonCode here when an older task store 400s on it", async () => {
+    const { call, taskCalls } = await setup((url) => {
+      if (url.searchParams.has("blockedReasonCode")) return 400;
+      const cursor = url.searchParams.get("cursor");
+      if (!cursor) {
+        return {
+          tasks: [
+            task("a", { blockedReasonCode: "main_red" }),
+            task("b", { blockedReasonCode: "needs_decision" }),
+          ],
+          total: 3,
+          nextCursor: "c2",
+        };
+      }
+      return {
+        tasks: [task("c", { blockedReasonCode: "main_red" })],
+        total: 3,
+        nextCursor: null,
+      };
+    });
+    const r = await call("tasks_list", { blockedReasonCode: "main_red" });
+    expect(r.isError).toBe(false);
+    expect(r.env.data.map((t) => t.id)).toEqual(["a", "c"]);
+    expect(r.env.total).toBeNull();
+    const calls = taskCalls();
+    expect(calls).toHaveLength(3);
+    expect(calls[0].searchParams.get("blockedReasonCode")).toBe("main_red");
+    expect(calls[1].searchParams.has("blockedReasonCode")).toBe(false);
+    expect(calls[2].searchParams.has("blockedReasonCode")).toBe(false);
+  });
+
+  it("surfaces a 400 that is not about blockedReasonCode", async () => {
+    const { call, taskCalls } = await setup(() => 400);
+    const r = await call("tasks_list", { session: "s1" });
+    expect(r.isError).toBe(true);
+    expect(taskCalls()).toHaveLength(1);
+  });
+
+  it("forwards blockedReasonCode with state=blocked", async () => {
+    const { call, taskCalls } = await setup(() => ({
+      tasks: [task("a", { blockedReasonCode: "gate" })],
+      total: 1,
+      nextCursor: null,
+    }));
+    const r = await call("tasks_list", {
+      state: "blocked",
+      blockedReasonCode: "gate",
+    });
+    expect(r.isError).toBe(false);
+    const q = taskCalls()[0].searchParams;
+    expect(q.get("state")).toBe("blocked");
+    expect(q.get("blockedReasonCode")).toBe("gate");
+    expect(r.env.total).toBe(1);
   });
 
   it("caps matches at limit with a truncated note", async () => {
@@ -115,13 +168,13 @@ describe("tasks_list", () => {
 
   it("stops at the page cap and hands back a resumable cursor", async () => {
     const { call, taskCalls } = await setup((url) => ({
-      tasks: [task("x", { blockedReasonCode: "other" })],
+      tasks: [task("x", { status: "blocked" })],
       nextCursor: `p${taskCallsLen(url)}`,
     }));
     function taskCallsLen(url: URL) {
       return url.searchParams.get("cursor") ?? "start";
     }
-    const r = await call("tasks_list", { blockedReasonCode: "main_red" });
+    const r = await call("tasks_list", { state: "ready", status: "pending" });
     expect(taskCalls()).toHaveLength(10);
     expect(r.env.data).toEqual([]);
     expect(r.env.truncated).toBe(true);
@@ -234,10 +287,29 @@ describe("tasks_list", () => {
     expect(q.get("hitl")).toBe("true");
   });
 
-  it("rejects a cursor with an unpaged state", async () => {
-    const { call } = await setup(() => ({ tasks: [], nextCursor: null }));
-    const r = await call("tasks_list", { state: "ready", cursor: "c" });
-    expect(r.isError).toBe(true);
+  it("sends limit and a caller cursor with state=ready and returns nextCursor", async () => {
+    const { call, taskCalls } = await setup(() => ({
+      tasks: [
+        task("a", { status: "pending" }),
+        task("b", { status: "pending" }),
+      ],
+      total: 5,
+      nextCursor: "c3",
+    }));
+    const r = await call("tasks_list", {
+      state: "ready",
+      cursor: "c",
+      limit: 2,
+    });
+    expect(r.isError).toBe(false);
+    const q = taskCalls()[0].searchParams;
+    expect(q.get("state")).toBe("ready");
+    expect(q.get("cursor")).toBe("c");
+    expect(q.get("limit")).toBe("2");
+    expect(taskCalls()).toHaveLength(1);
+    expect(r.env.data.map((t) => t.id)).toEqual(["a", "b"]);
+    expect(r.env.nextCursor).toBe("c3");
+    expect(r.env.total).toBe(5);
   });
 
   it("resolves account names to accountId", async () => {

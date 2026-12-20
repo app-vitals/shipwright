@@ -1377,10 +1377,19 @@ export const TaskListQuerySchema = z.object({
     description:
       "Only tasks with this origin ref (exact match). For cron tasks this is the SystemCronDefinition id.",
   }),
+  blockedReasonCode: z.string().optional().openapi({
+    example: "main_red",
+    description:
+      "Only tasks whose `blockedReasonCode` equals this value (exact match, open string). Works on the paginated list, on `?state=blocked` and on `?state=ready`, and composes with their other filters, including `repos`. The admin-only `scopeAgentIds`/`scopeRepos` apply to the paginated list only, not to `?state=ready|blocked`.",
+  }),
   claimedBy: z.string().optional().openapi({ example: "agent-id-123" }),
   branch: z.string().optional().openapi({ example: "feat/feature-x" }),
   pr: z.string().optional().openapi({ example: "42" }),
-  limit: z.string().optional().openapi({ example: "50" }),
+  limit: z.string().optional().openapi({
+    example: "50",
+    description:
+      "Page size. `?state=ready` and `?state=blocked` are unpaged unless this (or `cursor`) is sent; when sent they are paged by (createdAt, id) — ascending, or `sort=desc` for blocked — and `total` stays the full match count.",
+  }),
   column: z.enum(TASK_COLUMNS).optional().openapi({
     example: "blocked",
     description:
@@ -1388,7 +1397,7 @@ export const TaskListQuerySchema = z.object({
   }),
   cursor: z.string().optional().openapi({
     description:
-      "Opaque keyset cursor from a previous response's `nextCursor`. Returns rows after that (createdAt, id) position. A malformed cursor is a 400. Paginated list only.",
+      "Opaque keyset cursor from a previous response's `nextCursor`. Returns rows after that (createdAt, id) position. A malformed cursor is a 400. Also honored by `?state=ready|blocked`, which stay unpaged unless `limit` or `cursor` is sent.",
   }),
   fields: z.string().optional().openapi({
     example: "status,repo",

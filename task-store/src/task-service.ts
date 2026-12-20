@@ -16,6 +16,7 @@ import {
   assertCanAccessTask,
   assertCanMarkMergedByPr,
   assertCanUpdateTaskFields,
+  isAdmin,
   type Principal,
   scopeTaskCreates,
 } from "./access-policy.ts";
@@ -437,8 +438,53 @@ function matchesTaskFilters(task: Task, filters: TaskListPostFilters): boolean {
     return false;
   if (filters.hitl !== undefined && task.hitl !== filters.hitl) return false;
   if (filters.kind !== undefined && task.kind !== filters.kind) return false;
+  if (
+    filters.blockedReasonCode !== undefined &&
+    task.blockedReasonCode !== filters.blockedReasonCode
+  )
+    return false;
+  if (
+    filters.repoIn !== undefined &&
+    (task.repo === null || !filters.repoIn.includes(task.repo))
+  )
+    return false;
   if (!matchesRepoOrg(task, filters.repo, filters.org)) return false;
   return true;
+}
+
+/**
+ * Keyset-pages an already-resolved ready/blocked array by (createdAt, id) in
+ * `sort` order, reusing the opaque cursor of TaskService.list. With neither
+ * `limit` nor `cursor` the rows are returned as-is (same order, same array),
+ * so unpaged callers see no change. `total` is the full match count.
+ */
+export function paginateKeyset<T extends { createdAt: Date; id: string }>(
+  rows: T[],
+  opts: { limit?: number; cursor?: string; sort?: "asc" | "desc" },
+): { rows: T[]; total: number; nextCursor: string | null } {
+  const total = rows.length;
+  if (opts.limit === undefined && opts.cursor === undefined) {
+    return { rows, total, nextCursor: null };
+  }
+  const dir = opts.sort === "desc" ? -1 : 1;
+  const cmp = (a: T, b: T): number =>
+    dir *
+    (a.createdAt.getTime() - b.createdAt.getTime() ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  let ordered = [...rows].sort(cmp);
+  if (opts.cursor !== undefined) {
+    const pos = decodeCursor(opts.cursor);
+    const after = { createdAt: pos.createdAt, id: pos.id } as T;
+    ordered = ordered.filter((r) => cmp(r, after) > 0);
+  }
+  const limit = opts.limit ?? ordered.length;
+  const page = ordered.slice(0, limit);
+  const last = page[page.length - 1];
+  const nextCursor =
+    ordered.length > limit && last
+      ? encodeCursor({ createdAt: last.createdAt, id: last.id })
+      : null;
+  return { rows: page, total, nextCursor };
 }
 
 /** UBL-1.1: statuses `POST /tasks/:id/unblock` may land a task in. */
@@ -533,6 +579,14 @@ interface TaskListPostFilters {
   /** TaskKind narrowing (TKD-1.1). Note `kind: "prd"` always yields an empty
    * ready set — ready.ts excludes that slice structurally. */
   kind?: TaskKind;
+  /** Exact match on Task.blockedReasonCode (an open string). */
+  blockedReasonCode?: string;
+  /**
+   * ACM-7.6 admin narrowing: only tasks whose repo is in this set (empty =
+   * none). Same meaning as TaskListFilters.repoIn; ANDed with every other
+   * filter.
+   */
+  repoIn?: string[];
 }
 
 /** Filters accepted by TaskService.list. */
@@ -566,6 +620,14 @@ export interface TaskListFilters {
   hitl?: boolean;
   /** TaskKind narrowing (TKD-1.1) — `?kind=dev` / `?kind=prd`. */
   kind?: TaskKind;
+  /** Exact match on Task.blockedReasonCode (an open string, e.g. `main_red`). */
+  blockedReasonCode?: string;
+  /**
+   * The caller. When set, the admin-only `scope` is rejected (400) for any
+   * non-admin principal, so a token can never widen its own visibility. Left
+   * unset by trusted internal callers (unrestricted).
+   */
+  principal?: Principal;
   /**
    * TPG-1.3: board-column membership, computed server-side so it matches the
    * admin board's bucketTaskColumn exactly (see applyColumnFilter).
@@ -799,6 +861,17 @@ export class TaskService implements TaskServiceLike {
   }
 
   async list(rawFilters: TaskListFilters = {}): Promise<TaskListResult> {
+    // Multi-agent scope is admin-only: enforced here, not in the route, so
+    // every caller of the service gets the same rule.
+    if (
+      rawFilters.scope !== undefined &&
+      rawFilters.principal !== undefined &&
+      !isAdmin(rawFilters.principal)
+    ) {
+      throw new BadRequestError(
+        "scopeAgentIds/scopeRepos are admin-token only",
+      );
+    }
     const { filters, ownerLookup } = await resolveOwnerFilterWithStatus(
       rawFilters,
       this.lookupPrincipal,
@@ -823,6 +896,8 @@ export class TaskService implements TaskServiceLike {
     if (filters.branch !== undefined) where.branch = filters.branch;
     if (filters.hitl !== undefined) where.hitl = filters.hitl;
     if (filters.kind !== undefined) where.kind = filters.kind;
+    if (filters.blockedReasonCode !== undefined)
+      where.blockedReasonCode = filters.blockedReasonCode;
     if (hasOwnerFilter(filters)) {
       // ACM-8.6: the owner is the session's, matched within the task's account.
       const ownerWhere = await sessionOwnerWhere(

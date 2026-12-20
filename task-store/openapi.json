@@ -167,6 +167,17 @@
           {
             "schema": {
               "type": "string",
+              "example": "main_red",
+              "description": "Only tasks whose `blockedReasonCode` equals this value (exact match, open string). Works on the paginated list, on `?state=blocked` and on `?state=ready`, and composes with their other filters, including `repos`. The admin-only `scopeAgentIds`/`scopeRepos` apply to the paginated list only, not to `?state=ready|blocked`."
+            },
+            "required": false,
+            "description": "Only tasks whose `blockedReasonCode` equals this value (exact match, open string). Works on the paginated list, on `?state=blocked` and on `?state=ready`, and composes with their other filters, including `repos`. The admin-only `scopeAgentIds`/`scopeRepos` apply to the paginated list only, not to `?state=ready|blocked`.",
+            "name": "blockedReasonCode",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
               "example": "agent-id-123"
             },
             "required": false,
@@ -194,9 +205,11 @@
           {
             "schema": {
               "type": "string",
-              "example": "50"
+              "example": "50",
+              "description": "Page size. `?state=ready` and `?state=blocked` are unpaged unless this (or `cursor`) is sent; when sent they are paged by (createdAt, id) — ascending, or `sort=desc` for blocked — and `total` stays the full match count."
             },
             "required": false,
+            "description": "Page size. `?state=ready` and `?state=blocked` are unpaged unless this (or `cursor`) is sent; when sent they are paged by (createdAt, id) — ascending, or `sort=desc` for blocked — and `total` stays the full match count.",
             "name": "limit",
             "in": "query"
           },
@@ -221,10 +234,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "Opaque keyset cursor from a previous response's `nextCursor`. Returns rows after that (createdAt, id) position. A malformed cursor is a 400. Paginated list only."
+              "description": "Opaque keyset cursor from a previous response's `nextCursor`. Returns rows after that (createdAt, id) position. A malformed cursor is a 400. Also honored by `?state=ready|blocked`, which stay unpaged unless `limit` or `cursor` is sent."
             },
             "required": false,
-            "description": "Opaque keyset cursor from a previous response's `nextCursor`. Returns rows after that (createdAt, id) position. A malformed cursor is a 400. Paginated list only.",
+            "description": "Opaque keyset cursor from a previous response's `nextCursor`. Returns rows after that (createdAt, id) position. A malformed cursor is a 400. Also honored by `?state=ready|blocked`, which stay unpaged unless `limit` or `cursor` is sent.",
             "name": "cursor",
             "in": "query"
           },
