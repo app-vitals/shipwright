@@ -29,6 +29,11 @@
  * on and get one atomic write across both tables.
  */
 
+import {
+  agentScopeFromPrincipal,
+  isAdmin,
+  type Principal,
+} from "./access-policy.ts";
 import type { Clock } from "./clock.ts";
 import { SystemClock } from "./clock.ts";
 import { dependencyIds } from "./dependency.ts";
@@ -406,6 +411,78 @@ export function isBlankSession(session: string | null | undefined): boolean {
   );
 }
 
+/** An account id, or a lazy resolver run only once the scope gate needs it. */
+export type SessionAccountRef = string | (() => Promise<string>);
+
+const resolveAccountRef = (ref: SessionAccountRef): Promise<string> =>
+  typeof ref === "function" ? ref() : Promise.resolve(ref);
+
+/**
+ * Agent principals must be able to see the session (same rule as
+ * GET /sessions/:slug): not visible (or another account's) => 404. The
+ * unrestricted principal passes without a lookup.
+ */
+export async function assertSessionVisible(
+  sessions: Pick<SessionServiceLike, "get">,
+  principal: Principal,
+  slug: string,
+  account: SessionAccountRef,
+): Promise<void> {
+  if (isAdmin(principal)) return;
+  const visible = await sessions.get(
+    slug,
+    agentScopeFromPrincipal(principal),
+    await resolveAccountRef(account),
+  );
+  if (!visible) throw new NotFoundError("session not found");
+}
+
+/**
+ * PWE-1.1: gate a session write on the principal's scope. The unrestricted
+ * principal passes. For an agent: not visible (GET rule, own account only)
+ * => 404 so existence never leaks; visible => every repo in the session
+ * (task repos, document home + target repos) must be in its scope, and a
+ * session with no repos is admin-only => 403.
+ */
+export async function assertSessionWritable(
+  sessions: Pick<SessionServiceLike, "get">,
+  principal: Principal,
+  slug: string,
+  account: SessionAccountRef,
+): Promise<void> {
+  if (isAdmin(principal)) return;
+  const accountId = await resolveAccountRef(account);
+  const scope = principal.repos ?? [];
+
+  const visible = await sessions.get(
+    slug,
+    agentScopeFromPrincipal(principal),
+    accountId,
+  );
+  if (!visible) throw new NotFoundError("session not found");
+
+  // Unscoped read: the visible view above filters documents to the agent's
+  // scope, which would hide exactly the out-of-scope repos we must check.
+  const full = await sessions.get(slug, undefined, accountId);
+  if (!full) throw new NotFoundError("session not found");
+  const repos = new Set(full.repos);
+  for (const d of full.documents) {
+    repos.add(d.repo);
+    for (const r of d.repos) repos.add(r);
+  }
+  if (repos.size === 0) {
+    throw new ForbiddenError(
+      "session has no repos; only admin tokens may update it",
+    );
+  }
+  const outside = [...repos].filter((r) => !scope.includes(r));
+  if (outside.length > 0) {
+    throw new ForbiddenError(
+      `session spans repos outside this token's scope: ${outside.join(", ")}`,
+    );
+  }
+}
+
 export class SessionService implements SessionServiceLike {
   constructor(
     private prisma: PrismaClient,
@@ -415,6 +492,26 @@ export class SessionService implements SessionServiceLike {
     /** ACM-8.1: resolves an owner email to a principal; absent means no lookup. */
     private lookupPrincipal?: PrincipalLookup,
   ) {}
+
+  // ─── Scope gates (principal-required) ────────────────────────────────────────
+
+  /** 404 unless the principal can see the session (see assertSessionVisible). */
+  assertVisible(
+    principal: Principal,
+    slug: string,
+    account: SessionAccountRef,
+  ): Promise<void> {
+    return assertSessionVisible(this, principal, slug, account);
+  }
+
+  /** PWE-1.1 write gate (see assertSessionWritable). */
+  assertWritable(
+    principal: Principal,
+    slug: string,
+    account: SessionAccountRef,
+  ): Promise<void> {
+    return assertSessionWritable(this, principal, slug, account);
+  }
 
   // ─── Reads (SESH-2.2) ────────────────────────────────────────────────────────
 
