@@ -21,6 +21,13 @@ function executionLoopSection(): string {
   return next === -1 ? content.slice(start) : content.slice(start, next);
 }
 
+describe("CLAUDE.md plugin-src workflow", () => {
+  it("names plugin-src as where plugin markdown is edited", () => {
+    const content = readFileSync(join(repoRoot, "CLAUDE.md"), "utf8");
+    expect(content).toContain("plugin-src");
+  });
+});
+
 describe("CLAUDE.md Execution loop section", () => {
   it("lists plan before dev-task in the phase listing", () => {
     const section = executionLoopSection();
