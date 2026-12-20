@@ -80,7 +80,7 @@ The layering rule is not task-store only; the same shape holds in two other serv
 - **Admin coding extension: `CodingPrincipal`.** Handlers in `admin/src/coding` decide on a `CodingPrincipal` (`admin/src/coding/coding-principal.ts`): `isAdmin`, the bearer `scope`, `callerEmail` (session) and `accountId` (owned account). It is built in one place by `codingPrincipalFromContext` from the platform auth middleware's context variables, mirroring task-store's `Principal`, and fails closed (`isAdmin` is true only for an admin bearer or session). Migration is incremental: handlers not yet moved still read the raw context variables.
 - **One shared adherence policy.** The adherence reads decide access in one place, `admin/src/coding/adherence-access-policy.ts`, on a `CodingPrincipal`: admin, platform-read and platform-ops callers may name any account (or none, meaning every account); anyone else is held to their own account, resolved from the session email, and a request naming another account is refused with `ForbiddenError`. The dev-task report stays admin-only, with one carve-out: the all-runs read (`itemRuns=all` without `itemId`, made by the metrics CSV export) also accepts a platform key. Routes call the policy; they do not restate it.
 
-All three follow the same three points of the rule: the caller type is required (no default), the unrestricted caller is explicit and greppable, and routes are thin adapters over the policy.
+All three share the intent of the rule: a required caller type with no default, and routes that adapt a request to it rather than carrying their own scope logic.
 
 ## MCP Server
 
