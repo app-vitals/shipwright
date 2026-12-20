@@ -55,14 +55,11 @@ describe("absorbed skills — directories and SKILL.md", () => {
 // ── Commands ──────────────────────────────────────────────────────────────────
 
 describe("absorbed commands", () => {
-  const requiredCommands = [
-    "learn-dream.md",
-    "learn.md",
-  ];
+  const requiredCommands = ["learn-dream", "learn"];
 
   for (const cmd of requiredCommands) {
-    it(`commands/${cmd} exists`, () => {
-      expect(existsSync(pluginPath("commands", cmd))).toBe(true);
+    it(`skills/${cmd}/SKILL.md exists`, () => {
+      expect(existsSync(pluginPath("skills", cmd, "SKILL.md"))).toBe(true);
     });
   }
 });

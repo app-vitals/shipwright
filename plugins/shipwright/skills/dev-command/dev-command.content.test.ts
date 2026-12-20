@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const DEV_COMMAND_MD_PATH = join(import.meta.dir, "dev-command.md");
+const DEV_COMMAND_MD_PATH = join(import.meta.dir, "SKILL.md");
 
 let content: string;
 

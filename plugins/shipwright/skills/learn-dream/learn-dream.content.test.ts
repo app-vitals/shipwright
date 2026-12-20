@@ -18,7 +18,7 @@ function extractSection(
 }
 
 beforeAll(() => {
-  content = readFileSync(join(import.meta.dir, "learn-dream.md"), "utf-8");
+  content = readFileSync(join(import.meta.dir, "SKILL.md"), "utf-8");
   normalized = content.replace(/\s+/g, " ");
   flushSection = extractSection(
     content,
