@@ -242,7 +242,7 @@ const PATCH_NO_PROGRESS_REASON_PREFIX = "patch dispatch made no progress";
 
 /**
  * Substrings (case-insensitive) identifying a patch-phase blockedReason — see
- * the origin-phase table in plugins/shipwright/commands/unblock.md. Once a PR
+ * the origin-phase table in plugins/shipwright/skills/unblock/SKILL.md. Once a PR
  * is merged these blocks are stale (nothing is left to patch), so update()
  * clears them. Merge-phase reasons ("Post-merge CI failed", "Deploy stage ...")
  * are deliberately absent: they are real post-merge signals and stay blocked.

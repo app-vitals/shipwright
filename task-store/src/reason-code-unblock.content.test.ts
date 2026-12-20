@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { SEEDED_REASON_CODES } from "./reason-code";
 
 const unblock = readFileSync(
-  join(import.meta.dir, "../../plugins/shipwright/commands/unblock.md"),
+  join(import.meta.dir, "../../plugins/shipwright/skills/unblock/SKILL.md"),
   "utf8",
 );
 

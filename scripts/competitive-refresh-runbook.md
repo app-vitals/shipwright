@@ -8,7 +8,7 @@ This is a plain, repo-local doc — **not** a `/shipwright:*` slash command. The
 content it governs (competitor names, brand-policy claims, App-Vitals'
 competitive positioning) is specific to this repo and has no business
 shipping to every other install of the `shipwright` plugin. It lives under
-`scripts/`, not `plugins/shipwright/commands/`, and carries no command
+`scripts/`, not `plugins/shipwright/skills/`, and carries no command
 frontmatter, no `$ARGUMENTS` parsing, and no auto/interactive mode split —
 it only ever runs one way: dispatched verbatim by a custom cron's
 plain-string `prompt` (see `docs/extending.md`'s "Custom cron jobs for

@@ -79,8 +79,8 @@ New here? Start with the first row. It takes one paste and nothing to configure.
 
 **Coming from _How to Build Your Own Software Factory_?** This is the factory the lessons are built on:
 
-- [Lesson 1: Plan, Execute, Loop](https://www.youtube.com/watch?v=c4qi_zu3vZI) → [`/shipwright:plan-session`](./plugins/shipwright/commands/plan-session.md) + [`/shipwright:dev-task`](./plugins/shipwright/skills/dev-task/SKILL.md), the loop the agent runs on a schedule.
-- [Lesson 2: A Plan That Looks First](https://www.youtube.com/watch?v=dr-JNCWH0Yc) → [`/shipwright:plan-session`](./plugins/shipwright/commands/plan-session.md), which reads the codebase before it writes tasks.
+- [Lesson 1: Plan, Execute, Loop](https://www.youtube.com/watch?v=c4qi_zu3vZI) → [`/shipwright:plan-session`](./plugins/shipwright/skills/plan-session/SKILL.md) + [`/shipwright:dev-task`](./plugins/shipwright/skills/dev-task/SKILL.md), the loop the agent runs on a schedule.
+- [Lesson 2: A Plan That Looks First](https://www.youtube.com/watch?v=dr-JNCWH0Yc) → [`/shipwright:plan-session`](./plugins/shipwright/skills/plan-session/SKILL.md), which reads the codebase before it writes tasks.
 
 All lessons: [the playlist](https://www.youtube.com/playlist?list=PLEtnpY4_ARns) · lesson code: [app-vitals/how-to-factory](https://github.com/app-vitals/how-to-factory)
 

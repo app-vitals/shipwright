@@ -20,9 +20,9 @@ arguments:
 
 # Plan Session: $ARGUMENTS
 
-> **Task store setup:** This command appends planned tasks to the Shipwright task store. If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke `/shipwright:task-store` for setup instructions.
+> **Task store setup:** This command appends planned tasks to the Shipwright task store. If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke `{% cmd shipwright:task-store %}` for setup instructions.
 
-**Form:** `/shipwright:plan-session {session} [--repos a,b] [--owner email] [--initiative id] [--account id]`. The two-argument form `{repo} {session}` (used by the autonomous dispatcher) keeps working: for a new session that repo is home and sole target; for an existing session the stored home repo wins and the named repo is added as a target.
+**Form:** `{% cmd shipwright:plan-session %} {session} [--repos a,b] [--owner email] [--initiative id] [--account id]`. The two-argument form `{repo} {session}` (used by the autonomous dispatcher) keeps working: for a new session that repo is home and sole target; for an existing session the stored home repo wins and the named repo is added as a target.
 
 Parse `$ARGUMENTS` to extract:
 - **repo** (two-argument form only): the first positional argument when two are given
@@ -40,7 +40,7 @@ Parse `$ARGUMENTS` to extract:
 do not print the auto-detect warning, do not wait for confirmation. A `session` slug is required
 and cannot be inferred, so there is nothing to plan. This matches the no-target behavior of the
 other loop-driven pipeline commands (`dev-task`, `review`, `patch`, `merge`) and is what makes a
-standalone `shipwright-plan` cron (whose stored prompt is a bare `/shipwright:plan-session` with
+standalone `shipwright-plan` cron (whose stored prompt is a bare `{% cmd shipwright:plan-session %}` with
 no target, dispatched only when `shipwright-loop` is disabled) silently inert rather than kicking
 off an untargeted planning session against whatever repo the working directory happens to be.
 The single-argument auto-detect-and-confirm flow below applies only when a `session` slug **is**
@@ -88,7 +88,7 @@ Runs before any file is written. Use `$SHIPWRIGHT_TASK_STORE_URL` and `Authoriza
 
 **0.1a Account.** Agent tokens never need it: the store always writes to the agent's own account. With an admin token the store picks the account: `?accountId=` when sent, else the deployment's only account, else the one account every repo of the write resolves to; otherwise it answers `422` (or `503` when its account lookup failed) with `error`, `reason` and `accountIds` and writes nothing. Take the account named by `--account` or the user, else the 0.1 response's `accountId` for an existing session, else none, and set `{account-query}` to `?accountId={account}` (empty when none) on the lock, any spec `POST /documents` and the plan POST. A `422` on the 0.1 read itself means several accounts hold the slug. On any `422` or `503` show the `error`, ask which of `accountIds` to use (or for an account id when the list is empty), set `{account-query}` and retry; under `--autonomous` block the originating task with `plan_session_account_unclear` instead of asking, and write nothing.
 
-**0.2 Home repo, specs and target repos.** For an existing session its stored `homeRepo` wins; in the two-argument form the named repo is added as a target. For a new session the named (or auto-detected and confirmed) repo is home and, in the two-argument form, sole target. `{home}` below is the resolved home repo. The specs to plan are the `documents` with `kind: "spec"` and `planned: false`; read each one's content from git at its `path` in the home repo. With no unplanned specs and a human is present, ask what to add (point to `/shipwright:prd` for a full spec, or collect a short description as in Step 1); under `--autonomous` the spec arrives through Step 1's materialization. Target repos are the union of the unplanned specs' `repos` and `--repos`, plus `{home}`; each task's `repo` must be one of them. A repo outside the token's scope is rejected by the plan POST itself (`403`) — there is no separate scope check.
+**0.2 Home repo, specs and target repos.** For an existing session its stored `homeRepo` wins; in the two-argument form the named repo is added as a target. For a new session the named (or auto-detected and confirmed) repo is home and, in the two-argument form, sole target. `{home}` below is the resolved home repo. The specs to plan are the `documents` with `kind: "spec"` and `planned: false`; read each one's content from git at its `path` in the home repo. With no unplanned specs and a human is present, ask what to add (point to `{% cmd shipwright:prd %}` for a full spec, or collect a short description as in Step 1); under `--autonomous` the spec arrives through Step 1's materialization. Target repos are the union of the unplanned specs' `repos` and `--repos`, plus `{home}`; each task's `repo` must be one of them. A repo outside the token's scope is rejected by the plan POST itself (`403`) — there is no separate scope check.
 
 **0.2a Session slug.** For a **new** session (the read in 0.1 returned 404), validate `session` against `^[a-z][a-z0-9-]{0,63}$` before anything else runs — in particular before the Step 0.5 lock is acquired. An invalid slug is never truncated or rewritten: stop, write nothing, and ask for a different name (`⚠ Session slug '{session}' must match ^[a-z][a-z0-9-]{0,63}$ (lowercase, starts with a letter, at most 64 characters). Choose a different name and re-run.`). Under `--autonomous` block the originating task with `plan_session_invalid_session_slug` instead of asking. Existing sessions are grandfathered and skip this check.
 
@@ -96,7 +96,7 @@ Runs before any file is written. Use `$SHIPWRIGHT_TASK_STORE_URL` and `Authoriza
 
 **0.4 Owner.** Only a **new** session needs one: resolve it in this order, first hit wins: `--owner`; then an email the user asked the agent to remember (keyed to the Slack sender when there is one); then the sender email in the `[Name <email>]:` prefix of the requesting message; then, only in a local interactive run, ask and offer to remember the answer; otherwise blank. Never use `git config user.email`. A missing owner never blocks the run. Send it once as `plan.owner` in the Step 6b plan POST (omit it when blank). Under `--autonomous` skip the order: use the session's existing owner, else leave it blank — no human is there to ask, and the originating task's owner is not consulted. An existing session already has its owner — send nothing; to change it use `PATCH /sessions/{slug}`. Owners live on the session only: never send a task `owner`. The owner is held for task-store calls only and is never written to a committed file (plan, spec, branch, PR title or body). Show `Home repo`, `Repos` and `Specs` in the orientation below so the human can correct them.
 
-**0.4a Docs worktree.** Before the lock or any plan/spec read, create or resume the session's docs worktree. Every planning file is read from and written to it — never the current checkout — and it is the `--worktree` the Step 6c script receives. Same conventions as `review` / `dev-task` ([worktree-recovery.md](../references/dev-task/worktree-recovery.md)); `{home-repo}` is the home repo's checkout from 0.3 (`${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo-slug}`):
+**0.4a Docs worktree.** Before the lock or any plan/spec read, create or resume the session's docs worktree. Every planning file is read from and written to it — never the current checkout — and it is the `--worktree` the Step 6c script receives. Same conventions as `review` / `dev-task` ([worktree-recovery.md](../../references/dev-task/worktree-recovery.md)); `{home-repo}` is the home repo's checkout from 0.3 (`${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo-slug}`):
 
 ```bash
 DOCS_WT="${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo-slug}-docs-plan-{session}"
@@ -181,7 +181,7 @@ When `--autonomous {task-id}` was passed, the spec arrives through the originati
    curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
      "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" | jq -r '.description // ""'
    ```
-   Submitters (e.g. an external `submit-prd` gateway) prefix the spec with the instruction line `Commit as PRODUCT-SPEC.md and run /shipwright:plan-session.` — strip that line and any blank lines that follow it. Write what remains as **the session's next spec file** in the docs worktree (Step 6c stages only what is already in `$DOCS_WT`): `$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` when the session has no spec yet (spec 1), otherwise `$DOCS_WT/planning/{session}/SPEC-{NNNN}.md` where `NNNN` is the highest existing spec number plus one, zero-padded (create the directory if needed; never overwrite an existing spec). Register it with `POST $SHIPWRIGHT_TASK_STORE_URL/documents{account-query}` and `{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}` (no `originTaskId` here) plus the run stamp from `bun run "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.ts" --autonomous` (merge its `pluginVersion`, `model` and `ranBy` into the body; if the script fails, register without it), where `{spec path}` is the repo-relative `planning/{session}/…` path (no `$DOCS_WT` prefix, like the plan document's `path`); it is spec number `{N}` of this pass's `specs`. `originTaskId` is deliberately not sent here: the store would close the open `prd` task (`done`) at registration, before any plan exists, and a later failure (crash, timeout, failed validation, failed plan POST) would leave it `done` with a spec and no plan, which the loop never retries. The task stays `pending` until Step 6b's `closes` closes it in the same transaction as the plan; Step 6b then re-registers this spec with `originTaskId` to link `specDocumentId` (see the end of Step 6b), so keep `{N}`, `{spec path}` and this body for that call. When Step 6b writes the tasks file, every task must name this spec in `specNumber` (the `number` registered here) so the store links each task to the right spec. From here on it is the primary input for Steps 2–5, exactly as if `/prd` had written it.
+   Submitters (e.g. an external `submit-prd` gateway) prefix the spec with the instruction line `Commit as PRODUCT-SPEC.md and run {% cmd shipwright:plan-session %}.` — strip that line and any blank lines that follow it. Write what remains as **the session's next spec file** in the docs worktree (Step 6c stages only what is already in `$DOCS_WT`): `$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` when the session has no spec yet (spec 1), otherwise `$DOCS_WT/planning/{session}/SPEC-{NNNN}.md` where `NNNN` is the highest existing spec number plus one, zero-padded (create the directory if needed; never overwrite an existing spec). Register it with `POST $SHIPWRIGHT_TASK_STORE_URL/documents{account-query}` and `{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}` (no `originTaskId` here) plus the run stamp from `bun run "{% plugin_root %}/scripts/stamp.ts" --autonomous` (merge its `pluginVersion`, `model` and `ranBy` into the body; if the script fails, register without it), where `{spec path}` is the repo-relative `planning/{session}/…` path (no `$DOCS_WT` prefix, like the plan document's `path`); it is spec number `{N}` of this pass's `specs`. `originTaskId` is deliberately not sent here: the store would close the open `prd` task (`done`) at registration, before any plan exists, and a later failure (crash, timeout, failed validation, failed plan POST) would leave it `done` with a spec and no plan, which the loop never retries. The task stays `pending` until Step 6b's `closes` closes it in the same transaction as the plan; Step 6b then re-registers this spec with `originTaskId` to link `specDocumentId` (see the end of Step 6b), so keep `{N}`, `{spec path}` and this body for that call. When Step 6b writes the tasks file, every task must name this spec in `specNumber` (the `number` registered here) so the store links each task to the right spec. From here on it is the primary input for Steps 2–5, exactly as if `/prd` had written it.
 
    **Owner.** Per Step 0.4 under `--autonomous`: the session's existing owner, else blank. Do not inherit from the originating task; a missing owner never blocks the run.
 3. If the description is missing, or blank after stripping, there is nothing to plan and no human to ask. Block the task and stop:
@@ -279,11 +279,11 @@ Example flags:
 
 This is likely **HITL** — see the conditional judgment step in Step 5.5.
 
-**Breaking Change Scan** — apply the definition, consumer enumeration and safe patterns in [breaking-changes.md](../references/breaking-changes.md). For any rename, removal, behavior substitution, published contract or build/release change in the spec, list every consumer with `file:line` before proposing tasks. For a constraint addition on a populated table, verify backfill completeness against live data instead of grepping. A task that drops the old interface while leaving consumers on the old code creates a broken intermediate state that cannot be deployed safely.
+**Breaking Change Scan** — apply the definition, consumer enumeration and safe patterns in [breaking-changes.md](../../references/breaking-changes.md). For any rename, removal, behavior substitution, published contract or build/release change in the spec, list every consumer with `file:line` before proposing tasks. For a constraint addition on a populated table, verify backfill completeness against live data instead of grepping. A task that drops the old interface while leaving consumers on the old code creates a broken intermediate state that cannot be deployed safely.
 
 **Sufficiency and safe-removal claims need an enumerated, verified call set.** When a spec or task claims that a narrower credential, scope or permission is sufficient, or that a caller or route can be removed, enumerate the consumer's full call set before accepting the claim: grep its client code for every path it requests (cite `file:line` for each), then check each call against the real handler gate and any middleware allowlist — never against route descriptions or docs, which can lag the code. Write the enumeration table (path, `file:line`, handler gate, allowlist result) into the plan.
 
-Flag only what [breaking-changes.md](../references/breaking-changes.md) defines as breaking; additions are safe.
+Flag only what [breaking-changes.md](../../references/breaking-changes.md) defines as breaking; additions are safe.
 
 ---
 
@@ -349,8 +349,8 @@ Break the approved design into tasks. Each task should be independently shippabl
 
 Before writing tasks, load the principles file:
 
-1. Check for a project-level override: `.claude/shipwright/principles.md` in the project root.
-2. If it exists, load it and print: "Using project config: `.claude/shipwright/principles.md`"
+1. Check for a project-level override: `{% config_dir %}/principles.md` in the project root.
+2. If it exists, load it and print: "Using project config: `{% config_dir %}/principles.md`"
 3. If it does not exist, load the default: `plugins/shipwright/references/principles.md` and print: "No project config found. Using default principles."
 
 Let its `architecture`, `testing`, and `security` domain entries inform each task's scope and acceptance criteria (e.g. respecting `architecture_layering` when splitting a task across layers, citing a relevant `security_*` principle entry when writing security-specific acceptance criteria, or citing the relevant `t*` testing entry when writing the test decision bullet below).
@@ -434,11 +434,11 @@ Task         | Depends on  | Blocks | HITL
 
 ### Breaking Change Safety
 
-Before finalizing the task list, check each task for the breaking changes flagged in Step 2. Each one must follow a safe pattern from [breaking-changes.md](../references/breaking-changes.md): an atomic update, or add → migrate → remove as sequential tasks. For a constraint on a populated table, the constraint task depends on the backfill task, whose acceptance criteria require the live-data check, and only after that backfill has actually run and verified zero gaps, not just merged.
+Before finalizing the task list, check each task for the breaking changes flagged in Step 2. Each one must follow a safe pattern from [breaking-changes.md](../../references/breaking-changes.md): an atomic update, or add → migrate → remove as sequential tasks. For a constraint on a populated table, the constraint task depends on the backfill task, whose acceptance criteria require the live-data check, and only after that backfill has actually run and verified zero gaps, not just merged.
 
 If a task has no breaking change, mark it: `Safe to deploy standalone: yes`.
 
-**Dependency status gates (`@released` / `@deployed`).** By default a dependency edge is satisfied once the upstream task is merged (or `pr_open` for a same-branch bundle-mate). When a task needs the upstream work to be live — released or deployed — before it can start (for example a consumer in another repo that needs a published version of a producer's change), suffix that edge in `dependencies`: `{ID}@released` or `{ID}@deployed`. A flagged edge is gated on the dependency's `releasedAt` / `deployedAt` timestamp (status closed); `merged` with no timestamp does not satisfy it, and a `deployed` task that kept its `releasedAt` satisfies both gates. See [task-store.md](../../../docs/task-store.md#per-edge-status-gates) for the exact semantics.
+**Dependency status gates (`@released` / `@deployed`).** By default a dependency edge is satisfied once the upstream task is merged (or `pr_open` for a same-branch bundle-mate). When a task needs the upstream work to be live — released or deployed — before it can start (for example a consumer in another repo that needs a published version of a producer's change), suffix that edge in `dependencies`: `{ID}@released` or `{ID}@deployed`. A flagged edge is gated on the dependency's `releasedAt` / `deployedAt` timestamp (status closed); `merged` with no timestamp does not satisfy it, and a `deployed` task that kept its `releasedAt` satisfies both gates. See [task-store.md](../../../../docs/task-store.md#per-edge-status-gates) for the exact semantics.
 
 **Required verification before emitting a flagged edge.** A gate on a status that tasks in the dependency's repo never reach would block the task forever. Before writing `{ID}@released` or `{ID}@deployed`, query the task store (`GET /tasks?repo={dependency repo}`) and confirm that tasks in the dependency's repo actually reach that status, e.g. a recent task there with a non-null `releasedAt` (for `@released`) or `deployedAt` (for `@deployed`). If you cannot confirm it, emit a plain edge (`{ID}`) instead and say so in the plan — in the Dependency Map or, under `--autonomous`, the `## Decision Log` — naming the edge and why the flag was dropped. Repo-specific release or migration guidance belongs in that repo's CLAUDE.md, not here.
 
@@ -595,7 +595,7 @@ specifies — no more, no less:
   pass its layer definitions; omit the field when the file is absent (a compliant subagent then
   falls back to the four built-in defaults itself).
 - **`principles`** — normally loaded at the top of the (now-skipped) Step 5, so load it here the
-  same way: check `.claude/shipwright/principles.md` in the project root first and pass its
+  same way: check `{% config_dir %}/principles.md` in the project root first and pass its
   verbatim contents if present, otherwise pass `plugins/shipwright/references/principles.md`.
 - **`autonomous`** — `{taskId: "{task-id}"}` when this command was invoked with
   `--autonomous {task-id}`; omit the field entirely otherwise.
@@ -730,7 +730,7 @@ failure — a top-level failure is not attributable to any task id.
     it never cross-checks against the description, and `task-store/src/ready.ts` excludes a task
     from the autonomous-ready set only on `task.hitl === true` — so a Type-A task returned with
     `hitl` omitted or wrongly `false` is silently queued as autonomous work for `dev-task`, and
-    one returned `true` with no `## Human steps` section reaches `/shipwright:hitl` with no
+    one returned `true` with no `## Human steps` section reaches `{% cmd shipwright:hitl %}` with no
     instructions to execute. Step 6b writes this flag through exactly as received on this path
     and does not re-run Step 5.5's detection over a dispatched breakdown, so this check is the
     only place it is caught.
@@ -902,13 +902,13 @@ Set `"hitl": true` (and include the `## Human steps` section in `description`) f
 `POST /sessions/{session}/plan` is a single transaction and the only write: it ensures the session row, registers the plan document, creates the tasks, marks the listed specs planned, closes the `closes` task and — when `holder` is sent — releases the planning lock. The session's repos derive from its tasks and documents. Build the body with `jq`:
 
 - `plan`: `{"repo": "{home}", "path": "planning/{session}/PLAN.md", "repos": [{target repos}]}`, plus `"owner"` only for a **new** session (Step 0.4).
-- stamp: `STAMP_JSON` below, from `bun run "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.ts"` (add `--autonomous` under `--autonomous`), merged into `plan` as `pluginVersion`, `model` and `ranBy`. If the script fails, send the plan without it.
+- stamp: `STAMP_JSON` below, from `bun run "{% plugin_root %}/scripts/stamp.ts"` (add `--autonomous` under `--autonomous`), merged into `plan` as `pluginVersion`, `model` and `ranBy`. If the script fails, send the plan without it.
 - `tasks`: the file above. `specs`: the array of spec numbers this pass plans.
 - `holder`: `PLAN_LOCK_HOLDER` from Step 0.5 (omit when no lock was acquired).
 - `closes`: `{"taskId": "{task-id}"}` — the `--autonomous` task id, else the `--initiative` id (omit when neither was passed). The store closes an open `initiative`/`idea`/`prd` task (`done`, `source` = the plan path, `planDocumentId` linked), only links an already-closed one, and leaves anything else alone. There is no separate close-out call.
 
 ```bash
-STAMP_JSON=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.ts" 2>/dev/null || echo '{}')   # add --autonomous under --autonomous
+STAMP_JSON=$(bun run "{% plugin_root %}/scripts/stamp.ts" 2>/dev/null || echo '{}')   # add --autonomous under --autonomous
 jq -n --argjson stamp "$STAMP_JSON" --slurpfile tasks /tmp/new-tasks-{session}.json \
   --arg home "{home}" --arg path "planning/{session}/PLAN.md" --arg owner "{owner}" \
   --arg holder "{PLAN_LOCK_HOLDER}" --arg closes "{task-id}" \
@@ -933,7 +933,7 @@ The response is `{"planDocumentId": "...", "inserted": N}`; keep `planDocumentId
 Every task's `source` points at `planning/{session}/PLAN.md`, but that file only exists on the docs branch — and a later pass may run on another machine. Open (or update) the docs PR with the shared script and let it record the PR URL on the documents. Run it once Step 6b succeeded; it never fails the command:
 
 ```bash
-bun "${CLAUDE_PLUGIN_ROOT}/scripts/open-docs-pr.ts" --session "{session}" \
+bun "{% plugin_root %}/scripts/open-docs-pr.ts" --session "{session}" \
   --worktree "$DOCS_WT" \
   --title "docs(planning): add {session} plan" \
   --body "Plan for session \`{session}\` — the \`source\` of every task in this session." \
@@ -952,7 +952,7 @@ Confirm with a condensed block — 3-4 lines plus links (Chat Message Rules). Do
 QUEUED — {session}: {count} tasks ({N} ready, {M} blocked)
 Ready first: {ids of tasks with no deps}
 {if SHIPWRIGHT_AGENT_ID is set:} The execution cron will pick up ready tasks automatically.
-{if SHIPWRIGHT_AGENT_ID is unset:} Run /shipwright:dev-task {first ready task id} to start.
+{if SHIPWRIGHT_AGENT_ID is unset:} Run {% cmd shipwright:dev-task %} {first ready task id} to start.
 Plan: planning/{session}/PLAN.md
 Plan viz: {url}   ← omit this line if the render step was skipped
 Plan PR: {url}    ← omit this line if Step 6c opened no PR

@@ -2,7 +2,7 @@
 
 The interface any subagent plugged into the "plan-session" pipeline phase's decomposition
 step must satisfy — whether that's the built-in behavior (Steps 2 through 5.5 of
-`plugins/shipwright/commands/plan-session.md`) or a custom, operator-supplied subagent
+`plugins/shipwright/skills/plan-session/SKILL.md`) or a custom, operator-supplied subagent
 swapped in via a per-agent, per-phase `AgentPhaseMethodology` override (`phase ->
 subagentType or null`, phase value `"plan-session"`). The `{% cmd shipwright:plan-session %}` command
 is the caller: it owns Step 1 (loading CLAUDE.md, scanning for existing/duplicate tasks in
@@ -16,7 +16,7 @@ drop-in replacement for the built-in decomposition step must accept exactly thes
 return exactly this output shape — the caller has no other integration point and does no
 phase-specific adaptation.
 
-`plugins/shipwright/commands/plan-session.md`'s Steps 2 through 5.5 are the **reference
+`plugins/shipwright/skills/plan-session/SKILL.md`'s Steps 2 through 5.5 are the **reference
 implementation** this contract was extracted from — codebase exploration across four layers
 (business logic / views / APIs / DB), complexity-risk and breaking-change flagging (defined in
 [breaking-changes.md](../breaking-changes.md)), optional
@@ -192,7 +192,7 @@ This contract covers only the wire shape between the caller and the plan-session
 decomposition subagent — what goes in, what comes back. It says nothing about how the
 subagent internally explores the codebase, scores complexity, decides bundle groupings, or
 applies HITL judgment; those are the concrete implementation's concern (see
-`commands/plan-session.md` Steps 2 through 5.5 for the reference implementation's full
+`skills/plan-session/SKILL.md` Steps 2 through 5.5 for the reference implementation's full
 heuristics). It also says nothing about what the caller does with the output afterwards: the
 `{% cmd shipwright:plan-session %}` wrapper continues to own writing `planning/{session}/PLAN.md` to
 disk, writing `tasks[]` through `POST /sessions/{session}/plan`, transitioning the originating PRD task to `done` on

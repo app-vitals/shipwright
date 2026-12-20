@@ -39,7 +39,7 @@ A code is an open string. The seeded table maps raw `blockedReason` text to a co
 
 Generic codes have no text pattern and are written only through an explicit `reasonCode`: `superseded` (automation), `contract_change_gate` (human), `patch_no_progress` (either), `needs_decision` (human), `precondition_missing` (either), `access_required` (human), `invalid_task` (either), `quality_gate_failed` (human), `policy_guard` (human), `waiting_on_dependency` (either), `human_in_progress` (human), `orphaned` (automation).
 
-The table lives in `task-store/src/reason-code.ts` and is the source of truth; `plugins/shipwright/commands/unblock.md` stays hand-edited and a content test fails when it stops listing a seeded pattern it lists today.
+The table lives in `task-store/src/reason-code.ts` and is the source of truth; `plugins/shipwright/skills/unblock/SKILL.md` stays hand-edited and a content test fails when it stops listing a seeded pattern it lists today.
 
 ## The optional `reasonCode` field
 

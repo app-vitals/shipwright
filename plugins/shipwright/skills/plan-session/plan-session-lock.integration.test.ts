@@ -9,7 +9,7 @@ import { join } from "node:path";
  * verbatim and run with a `curl` shim.
  */
 
-const MD = readFileSync(join(import.meta.dir, "plan-session.md"), "utf-8");
+const MD = readFileSync(join(import.meta.dir, "SKILL.md"), "utf-8");
 
 function extractBlock(marker: string): string {
   const start = MD.indexOf(`\`\`\`bash\n# ${marker}`);

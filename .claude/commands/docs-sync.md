@@ -152,4 +152,4 @@ Before applying any edit, apply these scrub rules. If found, flag the page for h
 
 - **Never a full regenerate:** every edit this command proposes or applies is section-scoped, using `Edit` with focused old/new strings — never a whole-page `Write`. See `plugins/shipwright/references/doc-refresh-recipe.md` Part 2 for the shared procedure this adapts.
 - **Human-first in both modes:** interactive mode never edits without an explicit Apply; auto mode never edits at all — it only proposes, via a `hitl: true` task-store task.
-- **Mirrors plugin conventions:** This command follows the same instruction-file style as `.claude/skills/*/SKILL.md` and `plugins/shipwright/commands/research-docs.md`, but without YAML frontmatter (commands are flat markdown) and scoped to this repo's own marketing-site sync rather than the distributable plugin.
+- **Mirrors plugin conventions:** This command follows the same instruction-file style as `.claude/skills/*/SKILL.md` and `plugins/shipwright/skills/research-docs/SKILL.md`, but without YAML frontmatter (commands are flat markdown) and scoped to this repo's own marketing-site sync rather than the distributable plugin.

@@ -4,16 +4,16 @@ This file is the design constitution for the Shipwright plugin. Before modifying
 file, evaluate the change against the principles below. Any change that violates a principle
 needs an explicit justification and a corresponding update to the principle itself.
 
-**Terminology note:** `dev-task`, `review`, `patch`, and `merge` are implemented as skills
-(`skills/<name>/SKILL.md`); `plan-session` is implemented as a command (`commands/`). This
+**Terminology note:** every workflow unit (`dev-task`, `review`, `patch`, `merge`,
+`plan-session`, ...) is implemented as a skill (`skills/<name>/SKILL.md`). This
 document uses "skill" as a conceptual label for any invocable workflow unit.
 
 ---
 
 ## Authoring plugin markdown (`plugin-src/`)
 
-Plugin markdown is **edited in `plugin-src/shipwright/`** (`agents/`, `references/`, `skills/`,
-`commands/`), never in `plugins/shipwright/`. The mapping from each source tree to its output
+Plugin markdown is **edited in `plugin-src/shipwright/`** (`agents/`, `references/`, `skills/`),
+never in `plugins/shipwright/`. The mapping from each source tree to its output
 directory lives in `plugin-src/plugin-gen.json`.
 
 Workflow: edit the source, run `bun run generate:plugin` to regenerate `plugins/shipwright/`, then
@@ -206,7 +206,7 @@ only thing that no longer exists is a mode where the command scans for its own c
 ## Phase-First, Promote-When-Proven
 
 **New business logic defaults to phase-owned code.** Logic that decides what a phase does
-belongs to that phase: its skill in `skills/` (or, for plan, its command in `commands/`), its candidate provider in `agent/src`
+belongs to that phase: its skill in `skills/`, its candidate provider in `agent/src`
 (`check-*.ts`), or a dedicated phase-owned module. It does not go into `loop-orchestrator.ts`
 by default. The orchestrator is the shared dispatch spine; phase decisions written into it
 couple every phase to one phase's rules.

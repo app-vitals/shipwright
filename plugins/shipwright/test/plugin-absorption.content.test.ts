@@ -181,8 +181,8 @@ describe("no old plugin-prefix invocation references", () => {
     "learning-loop:learning-capture",
   ];
 
-  // Scan all .md and .yaml files under skills/, commands/, agents/
-  const dirsToScan = ["skills", "commands", "agents"].map((d) => pluginPath(d));
+  // Scan all .md and .yaml files under skills/, agents/
+  const dirsToScan = ["skills", "agents"].map((d) => pluginPath(d));
 
   let allFiles: string[] = [];
   for (const dir of dirsToScan) {

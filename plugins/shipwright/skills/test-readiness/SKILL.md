@@ -338,7 +338,7 @@ Then proceed to Step 4.
 
 Create the idempotent `shipwright` label with `--force`, which upserts rather than
 erroring if the label already exists (matching the pattern applied across Shipwright
-skills — see `plugins/shipwright/commands/research-docs.md` Step A7.5 for the
+skills — see `plugins/shipwright/skills/research-docs/SKILL.md` Step A7.5 for the
 consistency rationale):
 
 ```bash

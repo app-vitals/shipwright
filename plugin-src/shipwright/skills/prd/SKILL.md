@@ -19,7 +19,7 @@ arguments:
 
 Run an interactive requirements session for `planning/{session}/`. Ask qualifying questions one at a time to fully understand what you're building, then produce a structured numbered spec (`SPEC-{NNNN}.md`, or the legacy `PRODUCT-SPEC.md` as spec 1) that `/plan-session` can consume directly.
 
-**Form:** `/shipwright:prd {session} [--repos a,b] [--owner email] [--initiative id]`
+**Form:** `{% cmd shipwright:prd %} {session} [--repos a,b] [--owner email] [--initiative id]`
 
 **Argument parsing:** `$ARGUMENTS` is the session token, optionally followed by `--repos a,b`, `--owner email` and `--initiative {task-id}`. **`{session}` is defined once, as the first whitespace-separated token of `$ARGUMENTS`** — it is the only part of `$ARGUMENTS` used as a slug (folder, branch, URL, titles, script and API calls); the remaining tokens are flags and never part of a path. **`--repos a,b`** (optional) lists the `org/repo` values the spec covers; the home repo is always included. **`--owner email`** (optional) overrides the owner (see step 2c). **`--initiative {task-id}`** (optional) is the id of an `initiative` or `idea` task in the task store that this PRD fulfils; it is sent as `originTaskId` in step 4a, which closes it and links the spec.
 
@@ -92,7 +92,7 @@ rest of step 2, step 3, step 4, and Phases 1 through 4 entirely, and jump straig
 
    Include `Detected repo: {repo}` (full `owner/repo` value) in the Phase 0 summary so the user can catch a misdetection before investing time in the session.
 
-2b2. **Docs worktree.** Before step 2c reads anything, create or resume the session's docs worktree. Every planning read (spec files, `PLAN.md`) and the Phase 4 spec write go through it — never the current checkout — and it is the `--worktree` the step 4b script receives. Same conventions as `review` / `dev-task` ([worktree-recovery.md](../references/dev-task/worktree-recovery.md)); `{home-repo}` is this checkout's root (`git rev-parse --show-toplevel`) and `{repo-slug}` the last segment of `{repo}`, lowercased:
+2b2. **Docs worktree.** Before step 2c reads anything, create or resume the session's docs worktree. Every planning read (spec files, `PLAN.md`) and the Phase 4 spec write go through it — never the current checkout — and it is the `--worktree` the step 4b script receives. Same conventions as `review` / `dev-task` ([worktree-recovery.md](../../references/dev-task/worktree-recovery.md)); `{home-repo}` is this checkout's root (`git rev-parse --show-toplevel`) and `{repo-slug}` the last segment of `{repo}`, lowercased:
 
 ```bash
 DOCS_WT="${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo-slug}-docs-plan-{session}"
@@ -120,7 +120,7 @@ fi
 
    **Existing content.** The document rows decide which specs exist; file *content* is read from the docs worktree from step 2b2 (spec files, `PLAN.md`, any prior spec you reference) at `$DOCS_WT/planning/{session}/…` — it is on the open docs branch and already holds the latest passes, wherever the previous pass ran.
 
-   **Home repo.** The home repo is the repo this command runs in (`{repo}` from step 2b). If the session exists and its `homeRepo` (or a document's `repo`) differs from `{repo}`, **stop** and print `Session {session} already lives in {home repo} — its documents are at planning/{session}/ in that repo. Run /shipwright:prd {session} there.` Write nothing.
+   **Home repo.** The home repo is the repo this command runs in (`{repo}` from step 2b). If the session exists and its `homeRepo` (or a document's `repo`) differs from `{repo}`, **stop** and print `Session {session} already lives in {home repo} — its documents are at planning/{session}/ in that repo. Run {% cmd shipwright:prd %} {session} there.` Write nothing.
 
    **Next spec number.** Take the highest spec number across the session's document rows and the spec files found in `$DOCS_WT/planning/{session}/` (`PRODUCT-SPEC.md` counts as spec 1 — the legacy file is spec 1 and keeps its name; `SPEC-{NNNN}.md` counts as `NNNN`). The new spec is that number plus one, zero-padded to four digits: `SPEC-{NNNN}.md`. A session with no specs gets spec 1; a session whose only spec is a legacy `PRODUCT-SPEC.md` gets `SPEC-0002.md` — never rename or overwrite the legacy file. `{SPEC_FILE}` is the new file name.
 
@@ -316,11 +316,11 @@ Wait for the answer before the next section. `2 adjust` means ask what to change
    ```
 3. Iterate on feedback until the user approves
 4. Write the approved spec to `$DOCS_WT/{SPEC_PATH}` (the step 2b2 docs worktree; new files start with the header line from Phase 3; the file never contains the owner).
-4a. **Register the document and close the initiative (one call).** `POST $SHIPWRIGHT_TASK_STORE_URL/documents` with `{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{repo}", "path": "{SPEC_PATH}", "repos": [{repos}]}` plus the run stamp: run `bun run "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.ts"` and merge its JSON (`pluginVersion`, `model`, `ranBy`) into the body, e.g. `jq -n ... --argjson stamp "$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.ts")" '{...} + $stamp'`. The store keeps the first stamp; if the script fails, send the registration without it. Add `"originTaskId": "{task-id}"` when `--initiative {task-id}` was passed: the store then closes that open `initiative`/`idea`/`prd` task (`done`, `source` = the spec path, `specDocumentId` linked), only links an already-closed one, and leaves anything else alone — there is no separate close-out call. Add `"owner": "{owner}"` only for a new session (it sets the session owner; first one wins). Do not send `state`, `title` or a document `owner` on an existing session. The write is idempotent on `(session, kind, number)`. Keep the returned `id` as `SPEC_DOC_ID`. A failure prints a warning and continues.
+4a. **Register the document and close the initiative (one call).** `POST $SHIPWRIGHT_TASK_STORE_URL/documents` with `{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{repo}", "path": "{SPEC_PATH}", "repos": [{repos}]}` plus the run stamp: run `bun run "{% plugin_root %}/scripts/stamp.ts"` and merge its JSON (`pluginVersion`, `model`, `ranBy`) into the body, e.g. `jq -n ... --argjson stamp "$(bun run "{% plugin_root %}/scripts/stamp.ts")" '{...} + $stamp'`. The store keeps the first stamp; if the script fails, send the registration without it. Add `"originTaskId": "{task-id}"` when `--initiative {task-id}` was passed: the store then closes that open `initiative`/`idea`/`prd` task (`done`, `source` = the spec path, `specDocumentId` linked), only links an already-closed one, and leaves anything else alone — there is no separate close-out call. Add `"owner": "{owner}"` only for a new session (it sets the session owner; first one wins). Do not send `state`, `title` or a document `owner` on an existing session. The write is idempotent on `(session, kind, number)`. Keep the returned `id` as `SPEC_DOC_ID`. A failure prints a warning and continues.
 4b. **Open the docs PR and record it.** One script call does the whole step — staging of the spec file in the docs worktree passed as `--worktree`, the mechanical secret-pattern scrub, reuse of the open `docs/plan-{session}` PR or a new `docs/plan-{session}` / `docs/plan-{session}-{n}` PR, the `shipwright` label — and then PATCHes `prUrl` on the document. It prints the PR URL (empty when none) and never fails the command:
 
 ```bash
-bun "${CLAUDE_PLUGIN_ROOT}/scripts/open-docs-pr.ts" --session "{session}" \
+bun "{% plugin_root %}/scripts/open-docs-pr.ts" --session "{session}" \
   --worktree "$DOCS_WT" \
   --file "{SPEC_FILE}" \
   --title "docs(planning): add {session} {SPEC_FILE%.md}" \

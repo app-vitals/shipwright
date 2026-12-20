@@ -2,7 +2,7 @@
  * Block reason codes and expected resolvers (pipeline-friction Feature 1).
  *
  * Pure module, no database access. `SEEDED_REASON_CODES` is the source of truth for the
- * pattern table; `plugins/shipwright/commands/unblock.md` stays hand-edited and a content
+ * pattern table; `plugins/shipwright/skills/unblock/SKILL.md` stays hand-edited and a content
  * test fails when it stops listing a pattern marked `inUnblock`.
  */
 
