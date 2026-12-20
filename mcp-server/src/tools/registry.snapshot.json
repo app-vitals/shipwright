@@ -1,5 +1,10 @@
 [
   "accounts_list",
+  "blocked_overview",
+  "metric_get",
+  "metrics_catalog",
+  "perfect_pr",
+  "pr_get",
   "prs_list",
   "review_findings",
   "session_get",

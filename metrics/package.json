@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@app-vitals/agent-lib": "12.5.0",
+    "@app-vitals/agent-lib": "13.0.1",
     "@hono/zod-openapi": "^1.0.0",
     "@sentry/bun": "^10.63.0",
     "@sentry/hono": "^10.63.0",

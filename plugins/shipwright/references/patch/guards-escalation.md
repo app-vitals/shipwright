@@ -3,7 +3,7 @@
 Mechanics for `commands/patch.md` Steps 5a.6b, 5a.6c and 5a.7. Both run after the 5a.6 claim and before
 the 5b dispatch, in that order. The trigger checks and stop rules are in the spine; this file holds
 the matching fine print, exact strings and the thread-resolution mutation. Both escalate through
-[escalation-pattern.md](../../commands/references/escalation-pattern.md)'s shared PATCH/comment/release
+[escalation-pattern.md](../escalation-pattern.md)'s shared PATCH/comment/release
 sequence (which blocks the PR record, not the task), using `PR_TASK_ID` from Step 2.1 for model resolution and `PR_RECORD_ID` from the 5a.6 claim, with the
 "resolve all unresolved threads" step inserted at that sequence's site-specific hook (step 3, between
 the comment and the claim release).
