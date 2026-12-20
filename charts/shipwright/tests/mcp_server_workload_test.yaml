@@ -588,6 +588,8 @@ tests:
       mcpServer.auth.signingKeySecret: mcp-signing
       auth.mode: google
       auth.google.allowedEmails: a@example.com
+      auth.google.clientId: cid
+      auth.google.clientSecret: csec
     asserts:
       - failedTemplate:
           errorMessage: "mcpServer.oauth.enabled=true requires an admin allow-list source: set auth.mode=google with auth.google.existingSecret (or auth.mode=okta with auth.okta.existingSecret) so the MCP server can read SHIPWRIGHT_ADMIN_ALLOWED_EMAILS from the same Secret as the admin. Inline auth.*.allowedEmails is not supported here."
