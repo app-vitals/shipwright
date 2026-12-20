@@ -144,6 +144,6 @@ All three are safe to deploy standalone: yes.
 
 ### Decision Log
 
-- Gate flag: `@released` on both edges, as the gate requires. Dan confirmed it is satisfied by task status; the null `releasedAt` on released tasks is a likely store bug, not a gate problem.
+- Gate flag: `@released` on all three edges, as the gate requires. Dan confirmed it is satisfied by task status; the null `releasedAt` on released tasks is a likely store bug, not a gate problem.
 - The loader re-check, which Pass 1 listed under "Not carried", is now task 4.2 because the gate asks for it.
 - Added `codex-port-4.3` after the first gate rerun reported 1 downstream task missing: the gate requires a task in every consumer repo, not only those that read the old layout. `codex-port-4.1` moved to the lookup's bump branch `chore/agent-base-tag`.
