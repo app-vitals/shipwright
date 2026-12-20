@@ -79,11 +79,11 @@ export interface ListPatrolFindingsResult {
 export interface PatrolFindingServiceLike {
   upsertBatch(
     data: UpsertPatrolFindingsInput,
-    scope?: PatrolFindingScope,
+    scope: PatrolFindingScope,
   ): Promise<PatrolFinding[]>;
   list(
-    opts?: ListPatrolFindingsOptions,
-    scope?: PatrolFindingScope,
+    opts: ListPatrolFindingsOptions | undefined,
+    scope: PatrolFindingScope,
   ): Promise<ListPatrolFindingsResult>;
 }
 

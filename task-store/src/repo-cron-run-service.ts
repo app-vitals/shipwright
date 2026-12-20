@@ -70,21 +70,21 @@ export const MAX_LATEST_BY_REPO = 500;
 export interface RepoCronRunServiceLike {
   record(
     data: RecordRepoCronRunInput,
-    scope?: RepoCronRunScope,
+    scope: RepoCronRunScope,
   ): Promise<RepoCronRun>;
   list(
-    opts?: ListRepoCronRunsOptions,
-    scope?: RepoCronRunScope,
+    opts: ListRepoCronRunsOptions | undefined,
+    scope: RepoCronRunScope,
   ): Promise<ListRepoCronRunsResult>;
   latest(
     cronId: string,
     repo: string,
-    scope?: RepoCronRunScope,
+    scope: RepoCronRunScope,
   ): Promise<RepoCronRun | null>;
   latestByRepo(
     cronId: string,
-    repos?: string[],
-    scope?: RepoCronRunScope,
+    repos: string[] | undefined,
+    scope: RepoCronRunScope,
   ): Promise<RepoCronRunSummary[]>;
 }
 

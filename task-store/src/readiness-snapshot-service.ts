@@ -64,15 +64,15 @@ export interface RecordReadinessSnapshotResult {
 export interface ReadinessSnapshotServiceLike {
   record(
     data: RecordReadinessSnapshotInput,
-    scope?: ReadinessSnapshotScope,
+    scope: ReadinessSnapshotScope,
   ): Promise<RecordReadinessSnapshotResult>;
   list(
-    opts?: ListReadinessSnapshotsOptions,
-    scope?: ReadinessSnapshotScope,
+    opts: ListReadinessSnapshotsOptions | undefined,
+    scope: ReadinessSnapshotScope,
   ): Promise<ListReadinessSnapshotsResult>;
   /** Newest snapshot per repo, or just `repo`'s newest when given. */
   latest(
-    scope?: ReadinessSnapshotScope,
+    scope: ReadinessSnapshotScope,
     repo?: string,
   ): Promise<ReadinessSnapshot[]>;
 }

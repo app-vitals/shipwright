@@ -67,13 +67,13 @@ export interface RecordCoverageSnapshotResult {
 export interface CoverageSnapshotServiceLike {
   record(
     data: RecordCoverageSnapshotInput,
-    scope?: CoverageSnapshotScope,
+    scope: CoverageSnapshotScope,
   ): Promise<RecordCoverageSnapshotResult>;
   list(
-    opts?: ListCoverageSnapshotsOptions,
-    scope?: CoverageSnapshotScope,
+    opts: ListCoverageSnapshotsOptions | undefined,
+    scope: CoverageSnapshotScope,
   ): Promise<ListCoverageSnapshotsResult>;
-  latest(scope?: CoverageSnapshotScope): Promise<CoverageSnapshot[]>;
+  latest(scope: CoverageSnapshotScope): Promise<CoverageSnapshot[]>;
 }
 
 function isCount(n: unknown): n is number {
