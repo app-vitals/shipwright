@@ -21,6 +21,7 @@ import { metricsCatalogTool } from "./metrics-catalog.ts";
 import { perfectPrTool } from "./perfect-pr.ts";
 import { prGetTool } from "./pr-get.ts";
 import { prsListTool } from "./prs-list.ts";
+import { reviewFindingsTool } from "./review-findings-tool.ts";
 import { sessionGet, sessionsList } from "./sessions.ts";
 import { taskGet, tasksList } from "./tasks.ts";
 import type { ToolModule } from "./tool-module.ts";
@@ -38,6 +39,7 @@ export const registry: readonly ToolModule[] = [
   accountsListTool,
   prsListTool,
   prGetTool,
+  reviewFindingsTool,
   sessionsList as ToolModule,
   sessionGet as ToolModule,
   tasksList as ToolModule,

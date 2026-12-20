@@ -10,6 +10,7 @@
   "perfect_pr",
   "pr_get",
   "prs_list",
+  "review_findings",
   "session_get",
   "sessions_list",
   "task_get",
