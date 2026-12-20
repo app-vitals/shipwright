@@ -605,17 +605,15 @@ type CommandVariant = "default" | "alternate";
 /**
  * Default existence check for a configured alternate command: it must be a
  * `/shipwright:<name>` slash command backed by a `<name>.md` file in the
- * plugin's commands directory.
+ * plugin's commands directory or a `<name>/SKILL.md` skill.
  */
 function pluginCommandExists(command: string): boolean {
   const match = /^\/shipwright:([a-z0-9-]+)$/.exec(command);
   if (!match) return false;
-  return existsSync(
-    join(
-      import.meta.dir,
-      "../../../plugins/shipwright/commands",
-      `${match[1]}.md`,
-    ),
+  const pluginDir = join(import.meta.dir, "../../../plugins/shipwright");
+  return (
+    existsSync(join(pluginDir, "commands", `${match[1]}.md`)) ||
+    existsSync(join(pluginDir, "skills", match[1] as string, "SKILL.md"))
   );
 }
 
