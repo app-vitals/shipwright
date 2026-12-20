@@ -48,6 +48,8 @@ export function isFlaggedEdgeSatisfied(
 ): boolean {
   if (dep.status === "cancelled" || dep.status === "done") return true;
   if (dep.status === gate) return true;
+  // A deployed task has shipped, so it satisfies @released even unstamped.
+  if (dep.status === "deployed") return true;
   if (!GATE_CLOSED_STATUSES.includes(dep.status)) return false;
   return Boolean(gate === "released" ? dep.releasedAt : dep.deployedAt);
 }

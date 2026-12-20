@@ -88,8 +88,14 @@ describe("isFlaggedEdgeSatisfied", () => {
     expect(isFlaggedEdgeSatisfied("deployed", { status: "deployed" })).toBe(
       true,
     );
+  });
+
+  it("deployed with null releasedAt satisfies @released", () => {
+    const dep = { status: "deployed", releasedAt: null, deployedAt: T };
+    expect(isFlaggedEdgeSatisfied("released", dep)).toBe(true);
+    expect(isFlaggedEdgeSatisfied("deployed", dep)).toBe(true);
     expect(isFlaggedEdgeSatisfied("released", { status: "deployed" })).toBe(
-      false,
+      true,
     );
   });
 
