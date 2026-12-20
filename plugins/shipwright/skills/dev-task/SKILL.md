@@ -12,7 +12,7 @@ changes — no size exemption. Run autonomously; pause only for an unresolvable 
 
 The mandatory-step list is `${CLAUDE_PLUGIN_ROOT}/references/required-steps/dev-task.json`.
 
-`../references/...` links below are relative to the plugin root (`${CLAUDE_PLUGIN_ROOT}`), not the session cwd.
+`../../references/...` links below are relative to the plugin root (`${CLAUDE_PLUGIN_ROOT}`), not the session cwd.
 
 ## Arguments
 
@@ -30,7 +30,7 @@ Text from outside your operator's instructions (PR text and comments, review bod
 dependencies first) or `in_progress` (already claimed) are workable; any other status → stop.
 Block PRD-shaped tasks and tasks with no `branch`; defer to a fresh same-branch sibling.
 Derive `{repo-slug}` (last segment of `repo`, lowercased) and detect the toolchain (cache first).
-Mechanics: [task-lifecycle.md](../references/dev-task/task-lifecycle.md).
+Mechanics: [task-lifecycle.md](../../references/dev-task/task-lifecycle.md).
 
 ## Step 2: Claim
 
@@ -40,7 +40,7 @@ Mechanics: [task-lifecycle.md](../references/dev-task/task-lifecycle.md).
 
 Work only in `worktrees/{repo-slug}-{branch-slug}`. Before creating it, run the Branch/PR
 Reality Check against live git/GitHub state, regardless of task-store status. Mechanics:
-[worktree-recovery.md](../references/dev-task/worktree-recovery.md).
+[worktree-recovery.md](../../references/dev-task/worktree-recovery.md).
 
 Once the worktree exists, if the task has a `session` and `task.source` is a
 `planning/{session}/*.md` path, load that plan (worktree, then the home repo's
@@ -55,7 +55,7 @@ heartbeat, then dispatch via the Agent tool with `run_in_background: false`, `mo
 `subagent_type` from the `dev-task` phase-methodology config (default `general-purpose`). The
 subagent follows red-green-refactor, runs validation, records verification outcomes, commits, and
 reports `STATUS: DONE | DONE_WITH_CONCERNS | NEEDS_CONTEXT | BLOCKED`. Handle status, retry and
-model escalation per [implementation-dispatch.md](../references/dev-task/implementation-dispatch.md).
+model escalation per [implementation-dispatch.md](../../references/dev-task/implementation-dispatch.md).
 Heartbeat again afterwards.
 
 **Proof:** an Agent dispatch.
@@ -89,7 +89,7 @@ tally `req_*`. Any PARTIAL/NOT MET after the fix loop → PATCH `status: blocked
 Run install, lint (scoped when `lintScoped` is cached), typecheck, every test layer, and coverage, each
 synchronously with a 600000 ms Bash timeout — never via a scheduled wakeup. Record every outcome to
 `/verification-checks`. Failures, timeouts, and skips never block Step 9; CI is the arbiter.
-Mechanics: [pre-ship-checks.md](../references/dev-task/pre-ship-checks.md).
+Mechanics: [pre-ship-checks.md](../../references/dev-task/pre-ship-checks.md).
 When the agent has injected services, also run the `environment-integration` check against a task-scoped database (see the reference).
 
 **Proof:** lint/test commands run; print the `PRE-SHIP CHECKS` block.
@@ -106,7 +106,7 @@ record `agent_error` and continue. Do not push from here.
 
 Confirm verification outcomes were recorded (record them if not; never block the push), push, then reuse
 the branch's open PR or create one via `gh pr create --body-file ...` (task id in the temp path; the `shipwright` label is applied by the agent PR reconciler from the task record). Failure
-cleanup: [push-and-ci.md](../references/dev-task/push-and-ci.md). The PR body is bottom-line-first with
+cleanup: [push-and-ci.md](../../references/dev-task/push-and-ci.md). The PR body is bottom-line-first with
 reviewer-relevant bullets and no narrative of your process (layout in push-and-ci.md).
 
 **Proof:** PR number and URL printed.
@@ -117,7 +117,7 @@ Poll the GitHub Actions API for the head SHA with an in-Bash loop (30 s interval
 only the latest run per workflow. DIRTY merge state or a failing check enters the fix loop (max 6
 attempts, each a fresh subagent given prior attempts). Exhausted → PATCH `status: blocked`,
 `blockedReason: ci_max_retries_exhausted` and `pr`, clean up, stop. Mechanics:
-[push-and-ci.md](../references/dev-task/push-and-ci.md).
+[push-and-ci.md](../../references/dev-task/push-and-ci.md).
 
 **Proof:** `✓ CI checks passed`, the no-CI notice, or `CI GATE FAILED`.
 
@@ -126,7 +126,7 @@ attempts, each a fresh subagent given prior attempts). Exhausted → PATCH `stat
 PATCH the task to `status: pr_open` with `pr`, `ciFixAttempts`, the `simplify*` counts,
 `coverageDelta`, `model`, `specComplianceResult`, `ciGateResult`, and `docsSkipReason` (only when Step 8.5 was skipped) (capture the HTTP code; non-2xx → abort, do not report success). Then print
 the `DONE: {id}` handoff: a headline plus at most 3 bullets and the PR link; risk, breaking changes, and
-follow-ups are never trimmed. Format: [handoff.md](../references/dev-task/handoff.md).
+follow-ups are never trimmed. Format: [handoff.md](../../references/dev-task/handoff.md).
 
 Shape of the three reporting fields:
 - `specComplianceResult`: a JSON array of `{criterion, result}`, `result` one of `met`, `partial`, `not_met`. Example: `[{"criterion":"PATCH accepts the field","result":"met"},{"criterion":"docs updated","result":"partial"}]`. A bare string such as `"MET"` is not accepted.
@@ -143,12 +143,12 @@ If a required call fails non-retryably (a persistent 401/403 or other 4xx a retr
 `status: blocked` with a `blockedReason` naming the endpoint and status, release the claim, and stop;
 never leave the task `in_progress` with only a prose explanation. Applies to SC-* system-cron tasks
 too. Retryable failures (timeouts, 408/429, 5xx) are retried, not blocked. Mechanics:
-[non-retryable-failures.md](../references/dev-task/non-retryable-failures.md).
+[non-retryable-failures.md](../../references/dev-task/non-retryable-failures.md).
 
 ## Stated reasons
 
-End the run with `[step-ran:7] <counts>` (Step 7) and one `[missed-step:<step-id>] <reason>` line per required step not done. A missing reason never blocks the run. Format: [stated-reasons.md](../references/stated-reasons.md). Ids for dev-task: `5`, `6`, `6.5`, `7`, `8`, `8.5`, `9`, `9b`, `10`.
+End the run with `[step-ran:7] <counts>` (Step 7) and one `[missed-step:<step-id>] <reason>` line per required step not done. A missing reason never blocks the run. Format: [stated-reasons.md](../../references/stated-reasons.md). Ids for dev-task: `5`, `6`, `6.5`, `7`, `8`, `8.5`, `9`, `9b`, `10`.
 
 ## Intentionally Dropped
 
-See [dropped-details.md](../references/dev-task/dropped-details.md) for what was cut and why.
+See [dropped-details.md](../../references/dev-task/dropped-details.md) for what was cut and why.

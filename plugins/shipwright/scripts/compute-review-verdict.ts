@@ -2,7 +2,7 @@
 // Mechanical review-verdict computation gate (DRO-1.1).
 //
 // Extracts the Case 1/Case 2 verdict truth table documented in
-// plugins/shipwright/commands/review.md Step 10 (see the "Worked example"
+// plugins/shipwright/skills/review/SKILL.md Step 10 (see the "Worked example"
 // there for the recurring production incident this gate exists to prevent)
 // into a pure function, plus a validation entrypoint that checks a
 // constructed review body's `Verdict: ...` label against the computed

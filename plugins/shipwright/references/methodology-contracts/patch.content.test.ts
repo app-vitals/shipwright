@@ -29,8 +29,8 @@ describe("patch.md — framed as an implementation-agnostic interface contract",
     expect(content.toLowerCase()).toMatch(/any (?:patch-phase )?subagent|custom subagent/);
   });
 
-  it("references commands/patch.md as the reference implementation", () => {
-    expect(content).toContain("commands/patch.md");
+  it("references skills/patch/SKILL.md as the reference implementation", () => {
+    expect(content).toContain("skills/patch/SKILL.md");
   });
 
   it("references the AgentPhaseMethodology override", () => {

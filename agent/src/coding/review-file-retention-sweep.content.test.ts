@@ -6,7 +6,7 @@ import { reviewFilePrNumber } from "./review-file-retention-sweep.ts";
 const PLUGIN = join(import.meta.dir, "../../../plugins/shipwright");
 const reviewDir = join(PLUGIN, "references/review");
 const sources = [
-  join(PLUGIN, "commands/review.md"),
+  join(PLUGIN, "skills/review/SKILL.md"),
   ...readdirSync(reviewDir)
     .filter((f) => f.endsWith(".md"))
     .map((f) => join(reviewDir, f)),

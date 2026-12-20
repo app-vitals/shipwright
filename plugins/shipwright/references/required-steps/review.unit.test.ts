@@ -7,8 +7,9 @@ const REVIEW_MD_PATH = join(
   import.meta.dir,
   "..",
   "..",
-  "commands",
-  "review.md",
+  "skills",
+  "review",
+  "SKILL.md",
 );
 
 interface RequiredStep {

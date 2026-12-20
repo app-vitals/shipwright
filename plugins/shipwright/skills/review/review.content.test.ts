@@ -2,10 +2,11 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-const REVIEW_MD_PATH = join(import.meta.dir, "review.md");
-const REFERENCES_DIR = join(import.meta.dir, "..", "references", "review");
+const REVIEW_MD_PATH = join(import.meta.dir, "SKILL.md");
+const REFERENCES_DIR = join(import.meta.dir, "..", "..", "references", "review");
 const REQUIRED_STEPS_PATH = join(
   import.meta.dir,
+  "..",
   "..",
   "references",
   "required-steps",
@@ -458,7 +459,7 @@ describe("review.md — kept guards (DTA-10.4 'keep in spine')", () => {
     expect(block).toContain(
       "**directory-prefix match** when the entry ends with `/`",
     );
-    expect(block).toContain("(../references/dependency-risk-analysis.md)");
+    expect(block).toContain("(../../references/dependency-risk-analysis.md)");
     expect(block).toContain(
       "No match → no dependency section anywhere downstream.",
     );
@@ -495,7 +496,7 @@ describe("review.md — kept guards (DTA-10.4 'keep in spine')", () => {
   it("Step 7 multi-reviewer: comma trigger plus the four must-run rules", () => {
     const block = norm(stepBlock("7"));
     expect(block).toContain(
-      "if `REVIEW_SUBAGENT_TYPE` contains a comma, Read [multi-reviewer.md](../references/review/multi-reviewer.md)",
+      "if `REVIEW_SUBAGENT_TYPE` contains a comma, Read [multi-reviewer.md](../../references/review/multi-reviewer.md)",
     );
     expect(block).toContain(
       "Dispatch all reviewers in one parallel Agent call",
@@ -755,9 +756,9 @@ describe("review references — files exist and links resolve", () => {
 
   it("reuses the shared references unchanged by link", () => {
     for (const shared of [
-      "(../references/post-review-guide.md)",
-      "(../references/dependency-risk-analysis.md)",
-      "(../references/methodology-contracts/review.md)",
+      "(../../references/post-review-guide.md)",
+      "(../../references/dependency-risk-analysis.md)",
+      "(../../references/methodology-contracts/review.md)",
     ]) {
       expect(spine).toContain(shared);
     }
@@ -962,6 +963,7 @@ describe("review — per-reviewer model resolution", () => {
         join(
           import.meta.dir,
           "..",
+          "..",
           "references",
           "methodology-contracts",
           "review.md",
@@ -979,6 +981,7 @@ describe("review — per-reviewer model resolution", () => {
       readFileSync(
         join(
           import.meta.dir,
+          "..",
           "..",
           "..",
           "..",
@@ -1281,7 +1284,7 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     ).toContain("private-detail-check.md");
     expect(
       readFileSync(
-        join(import.meta.dir, "..", "references", "stated-reasons.md"),
+        join(import.meta.dir, "..", "..", "references", "stated-reasons.md"),
         "utf-8",
       ),
     ).toMatch(/- review: .*`10\.4`/);

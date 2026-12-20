@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const MERGE_MD_PATH = join(import.meta.dir, "merge.md");
+const MERGE_MD_PATH = join(import.meta.dir, "SKILL.md");
 
 let content: string;
 
@@ -556,7 +556,7 @@ describe("merge.md — Step 4 infra-flake rerun-once (BKH-1.2)", () => {
   });
 
   it("exhausted reason still matches unblock.md's 'Post-merge CI failed' pattern", () => {
-    const unblock = readFileSync(join(import.meta.dir, "unblock.md"), "utf-8");
+    const unblock = readFileSync(join(import.meta.dir, "..", "..", "commands", "unblock.md"), "utf-8");
     expect(unblock).toContain("Post-merge CI failed");
     expect(
       "Post-merge CI failed (infra, rerun exhausted) — run ID: 1",

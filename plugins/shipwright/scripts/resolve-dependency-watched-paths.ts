@@ -4,7 +4,7 @@
 // Given the raw text contents of a target repo's renovate.json and/or
 // .github/dependabot.yml (or their absence), resolves the set of file paths
 // that repo's PR review should treat as "dependency-manifest changes" — see
-// plugins/shipwright/commands/review.md's Step 5.8, which invokes this
+// plugins/shipwright/skills/review/SKILL.md's Step 5.8, which invokes this
 // script's CLI to build the watched-path set before comparing it against a
 // PR's changed files (regardless of PR author).
 //

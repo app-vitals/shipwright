@@ -38,7 +38,7 @@ is dispatched as `/shipwright:plan-session {repo} {session} --autonomous {task-i
 double-gated behind the `SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED` env var on top of its
 cron toggle. The `merge` phase is dispatched as `/shipwright:merge {org/repo}#{prNumber}`. A human can invoke any of these commands directly with an explicit target.
 
-The `review` command performs dependency-risk-aware analysis on pull requests that modify dependency manifests (e.g., `package.json`, `Gemfile`), analyzing the nature and scope of version changes and producing a risk assessment that informs the review verdict — see `commands/review.md` for details.
+The `review` command performs dependency-risk-aware analysis on pull requests that modify dependency manifests (e.g., `package.json`, `Gemfile`), analyzing the nature and scope of version changes and producing a risk assessment that informs the review verdict — see `skills/review/SKILL.md` for details.
 
 Plugin markdown is authored in `plugin-src/shipwright/` (the provider-neutral source tree) and generated into `plugins/shipwright/` by `bun run generate:plugin`; the mapping is in `plugin-src/plugin-gen.json`. Never edit the generated markdown directly. CI's drift gate reruns the generator and fails if the committed output is stale. See `plugins/shipwright/CLAUDE.md` for the authoring workflow.
 

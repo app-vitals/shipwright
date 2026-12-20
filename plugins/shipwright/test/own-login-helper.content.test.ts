@@ -4,9 +4,9 @@ import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const FILES = [
-  "commands/review.md",
-  "commands/patch.md",
-  "commands/merge.md",
+  "skills/review/SKILL.md",
+  "skills/patch/SKILL.md",
+  "skills/merge/SKILL.md",
   "skills/review-staged/SKILL.md",
   "references/patch/classification.md",
 ];

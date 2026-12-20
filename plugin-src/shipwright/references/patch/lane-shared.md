@@ -1,6 +1,6 @@
 # patch: shared lane mechanics
 
-Steps 4 (List C, conflicts), 5 (List A, findings) and 6 (List D, CI) of `commands/patch.md` run
+Steps 4 (List C, conflicts), 5 (List A, findings) and 6 (List D, CI) of `skills/patch/SKILL.md` run
 the same skeleton. Each section below is parameterized by `{lane}`:
 
 | `{lane}` | List | Setup | Toolchain | Claim | Dispatch | Status | Upsert | BLOCKED slug | Lane file |

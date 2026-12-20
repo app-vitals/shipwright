@@ -1,6 +1,6 @@
 # Non-retryable failure guard (Steps 1–10)
 
-Mechanics for `commands/dev-task.md`, "Non-retryable failures". Same intent as
+Mechanics for `skills/dev-task/SKILL.md`, "Non-retryable failures". Same intent as
 `references/escalation-pattern.md`: a task left `in_progress` after an explanation in
 prose is re-dispatched by the loop forever, so flag it `blocked` first, then stop.
 

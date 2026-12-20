@@ -7,7 +7,7 @@
 // this is one layer upstream of that gate: `hasUnaddressedFindings` computes
 // the `unaddressedFindings` boolean that `compute-review-verdict.ts`'s
 // `computeVerdict`/`validateReviewVerdict` then consume as one of their three
-// inputs (see plugins/shipwright/commands/review.md's Step 9.5 and Step 10).
+// inputs (see plugins/shipwright/skills/review/SKILL.md's Step 9.5 and Step 10).
 //
 // Before this extraction, review.md's Step 9.5 only ever instructed the LLM
 // to freehand-replicate this exact definition in prose at review-post time —

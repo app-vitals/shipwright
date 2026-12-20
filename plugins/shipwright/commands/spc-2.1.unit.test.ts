@@ -2,8 +2,8 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const DEV_TASK_PATH = join(import.meta.dir, "dev-task.md");
-const PATCH_PATH = join(import.meta.dir, "patch.md");
+const DEV_TASK_PATH = join(import.meta.dir, "..", "skills", "dev-task", "SKILL.md");
+const PATCH_PATH = join(import.meta.dir, "..", "skills", "patch", "SKILL.md");
 const PATCH_REFERENCES_DIR = join(import.meta.dir, "..", "references", "patch");
 const CLAUDE_MD_PATH = join(import.meta.dir, "..", "CLAUDE.md");
 

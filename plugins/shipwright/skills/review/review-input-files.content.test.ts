@@ -5,11 +5,11 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const root = join(import.meta.dir, "..");
+const root = join(import.meta.dir, "..", "..");
 const read = (rel: string) => readFileSync(join(root, rel), "utf8");
 
 describe("review dispatch passes input file paths", () => {
-  const spine = read("commands/review.md");
+  const spine = read("skills/review/SKILL.md");
   const multi = read("references/review/multi-reviewer.md");
   const contract = read("references/methodology-contracts/review.md");
 

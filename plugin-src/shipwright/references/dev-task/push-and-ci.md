@@ -1,6 +1,6 @@
 # Push, PR, and CI gate (Steps 9–9b)
 
-Mechanics for `commands/dev-task.md`.
+Mechanics for `skills/dev-task/SKILL.md`.
 
 ## Push and PR
 Pre-push: `GET /verification-checks?taskId={id}&limit=1`; empty → record outcomes now (never blocks).

@@ -21,7 +21,7 @@ function pluginPath(...parts: string[]): string {
 }
 
 const planSessionPath = pluginPath("commands", "plan-session.md");
-const devTaskPath = pluginPath("commands", "dev-task.md");
+const devTaskPath = pluginPath("skills", "dev-task", "SKILL.md");
 
 function readPlanSession(): string {
   return readFileSync(planSessionPath, "utf8");
@@ -36,7 +36,7 @@ describe("principles.md wiring — files exist", () => {
     expect(existsSync(planSessionPath)).toBe(true);
   });
 
-  it("commands/dev-task.md exists", () => {
+  it("skills/dev-task/SKILL.md exists", () => {
     expect(existsSync(devTaskPath)).toBe(true);
   });
 });

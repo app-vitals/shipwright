@@ -1,18 +1,19 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { FIXED_TEXT } from "../scripts/check-review-disclosure";
+import { FIXED_TEXT } from "../../scripts/check-review-disclosure";
 
-const PATCH_MD_PATH = join(import.meta.dir, "patch.md");
-const REFERENCES_DIR = join(import.meta.dir, "..", "references", "patch");
+const PATCH_MD_PATH = join(import.meta.dir, "SKILL.md");
+const REFERENCES_DIR = join(import.meta.dir, "..", "..", "references", "patch");
 const REQUIRED_STEPS_PATH = join(
   import.meta.dir,
+  "..",
   "..",
   "references",
   "required-steps",
   "patch.json",
 );
-const REPO_ROOT = resolve(import.meta.dir, "..", "..", "..");
+const REPO_ROOT = resolve(import.meta.dir, "..", "..", "..", "..");
 
 interface RequiredStep {
   stepNumber: string;
@@ -281,7 +282,7 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     expect(spine).toContain("Dependency-risk trigger (DBP-1.2)");
     expect(spine).toMatch(/Renovate\/Dependabot bot/);
     expect(spine).toMatch(/package manifest or\s+lockfile/);
-    expect(spine).toContain("../references/patch/dependency-risk.md");
+    expect(spine).toContain("../../references/patch/dependency-risk.md");
     expect(spine).toContain("dependency-risk@{headRefOid}");
   });
 
@@ -375,7 +376,7 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
 
   it("escalation-pattern.md PATCHes only the PR record, never a task to status blocked", () => {
     const pattern = readFileSync(
-      join(import.meta.dir, "..", "references", "escalation-pattern.md"),
+      join(import.meta.dir, "..", "..", "references", "escalation-pattern.md"),
       "utf-8",
     );
     expect(pattern).toContain("/prs/$PR_RECORD_ID");
@@ -387,7 +388,7 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
 
   it("escalation-pattern.md points the human unblock path at POST /prs/:id/unblock, not the task endpoint", () => {
     const pattern = readFileSync(
-      join(import.meta.dir, "..", "references", "escalation-pattern.md"),
+      join(import.meta.dir, "..", "..", "references", "escalation-pattern.md"),
       "utf-8",
     );
     expect(pattern).toContain("Clear the\nblock with `POST /prs/:id/unblock`");
@@ -651,8 +652,8 @@ describe("patch references — files exist and links resolve", () => {
   });
 
   it("reuses the shared escalation-pattern.md and toolchain-patterns.md unchanged", () => {
-    expect(spine).toContain("(../references/escalation-pattern.md)");
-    expect(spine).toContain("(../references/toolchain-patterns.md)");
+    expect(spine).toContain("(../../references/escalation-pattern.md)");
+    expect(spine).toContain("(../../references/toolchain-patterns.md)");
   });
 });
 
@@ -805,6 +806,7 @@ describe("patch — environment-integration check (AEP-4.3)", () => {
       join(
         import.meta.dir,
         "..",
+        "..",
         "references",
         "dev-task",
         "pre-ship-checks.md",
@@ -830,6 +832,7 @@ describe("patch — environment-integration check (AEP-4.3)", () => {
       join(
         import.meta.dir,
         "..",
+        "..",
         "references",
         "dev-task",
         "pre-ship-checks.md",
@@ -847,7 +850,7 @@ describe("patch — environment-integration check (AEP-4.3)", () => {
   });
 
   it("does not fork the script and the shared helper exists", () => {
-    const scripts = join(import.meta.dir, "..", "scripts");
+    const scripts = join(import.meta.dir, "..", "..", "scripts");
     expect(existsSync(join(scripts, "environment-check.ts"))).toBe(true);
     expect(existsSync(join(scripts, "patch-environment-check.ts"))).toBe(false);
   });

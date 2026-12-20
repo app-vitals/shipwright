@@ -32,6 +32,11 @@ const MERGED = [
   "plan-sesh",
   "refresh-plan",
   "research",
+  // Pipeline commands converted to skills (codex-port-7.3).
+  "dev-task",
+  "patch",
+  "review",
+  "merge",
 ];
 
 describe("merged command wrappers resolve to skills", () => {
