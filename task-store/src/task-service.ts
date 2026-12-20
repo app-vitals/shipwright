@@ -93,6 +93,7 @@ import {
 } from "./session-owner.ts";
 import { SessionService } from "./session-service.ts";
 import { CLOSED_STATUSES, OPEN_STATUSES, type TaskColumn } from "./statuses.ts";
+import { classifyTaskState, type TaskState } from "./task-state.ts";
 
 export type { TaskColumn };
 
@@ -527,8 +528,27 @@ function isUniqueViolation(err: unknown): boolean {
   );
 }
 
-/** A Task augmented with a computed blockedBy array. */
-export type TaskWithBlockedBy = Task & { blockedBy: BlockedByEntry[] };
+/**
+ * A Task augmented with its computed blockedBy array and the derived `state`
+ * (classifyTaskState) — the single source the admin UI renders from.
+ */
+export type TaskWithBlockedBy = Task & {
+  blockedBy: BlockedByEntry[];
+  /** Always set by TaskService; optional so hand-built test doubles still type. */
+  state?: TaskState;
+};
+
+/** Attach `blockedBy` and the `state` derived from it. */
+function withBlockedByAndState<T extends Task>(
+  task: T,
+  blockedBy: BlockedByEntry[],
+): T & { blockedBy: BlockedByEntry[]; state: TaskState } {
+  return {
+    ...task,
+    blockedBy,
+    state: classifyTaskState({ ...task, blockedBy }),
+  };
+}
 
 /**
  * Filters shared by TaskService.listReady() and TaskService.listBlocked(),
@@ -630,7 +650,7 @@ export interface TaskListFilters {
   principal?: Principal;
   /**
    * TPG-1.3: board-column membership, computed server-side so it matches the
-   * admin board's bucketTaskColumn exactly (see applyColumnFilter).
+   * bucketTaskColumn (task-state.ts) exactly (see columnWhere).
    */
   column?: TaskColumn;
   limit?: number;
@@ -1071,7 +1091,7 @@ export class TaskService implements TaskServiceLike {
       ) {
         rows = await withSessionOwners(this.prisma, rows);
       }
-      if (fields.derived.has("blockedBy")) {
+      if (fields.derived.has("blockedBy") || fields.derived.has("state")) {
         const projDepIds = [
           ...new Set(rows.flatMap((t) => dependencyIds(t.dependencies))),
         ];
@@ -1080,10 +1100,12 @@ export class TaskService implements TaskServiceLike {
               where: { id: { in: projDepIds } },
             })
           : [];
-        rows = rows.map((t) => ({
-          ...t,
-          blockedBy: computeBlockedBy(t, sameAccount(projDeps, t.accountId)),
-        })) as typeof rows;
+        rows = rows.map((t) =>
+          withBlockedByAndState(
+            t,
+            computeBlockedBy(t, sameAccount(projDeps, t.accountId)),
+          ),
+        ) as typeof rows;
       }
       return {
         tasks: rows as unknown as TaskWithBlockedBy[],
@@ -1106,17 +1128,19 @@ export class TaskService implements TaskServiceLike {
     // describe) the dependency (SSP-6.5).
     // ACM-8.6: owners come from the sessions, resolved in one batched query.
     const pageWithOwners = await withSessionOwners(this.prisma, pageTasks);
-    const tasks: TaskWithBlockedBy[] = pageWithOwners.map((t) => ({
-      ...t,
-      blockedBy: computeBlockedBy(t, sameAccount(allTasks, t.accountId)),
-    }));
+    const tasks: TaskWithBlockedBy[] = pageWithOwners.map((t) =>
+      withBlockedByAndState(
+        t,
+        computeBlockedBy(t, sameAccount(allTasks, t.accountId)),
+      ),
+    );
 
     return { tasks, total, limit, nextCursor, ...ownerStatus };
   }
 
   /**
-   * Prisma where-fragment selecting exactly the tasks the admin board's
-   * bucketTaskColumn (admin/src/coding/admin-ui-work-item-pages.ts) places in
+   * Prisma where-fragment selecting exactly the tasks task-state.ts's
+   * bucketTaskColumn places in
    * `column`. Precedence mirrors it: closed → kind initiative/idea → blocked
    * (status blocked | hitl | unmet dependency | joined PR blocked) →
    * in-flight → unclaimed pending.
@@ -1337,10 +1361,12 @@ export class TaskService implements TaskServiceLike {
     const closedStatuses = new Set<string>(CLOSED_STATUSES);
     const effective = effectiveFilters(agentId, repos, filters);
     const blocked = allTasks
-      .map((t: Task) => ({
-        ...t,
-        blockedBy: computeBlockedBy(t, byAccount.get(t.accountId) ?? []),
-      }))
+      .map((t: Task) =>
+        withBlockedByAndState(
+          t,
+          computeBlockedBy(t, byAccount.get(t.accountId) ?? []),
+        ),
+      )
       .filter((t: TaskWithBlockedBy) => {
         if (agentId) {
           const ownedByAssignee = t.assignee === agentId;
@@ -1463,7 +1489,7 @@ export class TaskService implements TaskServiceLike {
         })
       : [];
     const withOwner = await withSessionOwner(this.prisma, task);
-    return { ...withOwner, blockedBy: computeBlockedBy(task, allTasks) };
+    return withBlockedByAndState(withOwner, computeBlockedBy(task, allTasks));
   }
 
   // ACM-8.6: single-task responses carry the owner of the task's session.

@@ -67,6 +67,7 @@ describe("admin UI — session detail page", () => {
         id: "task-1",
         title: "Build auth module",
         status: "pending",
+        state: "ready" as const,
         session: "session-abc",
         repo: "example-org/example-repo",
         layer: "Backend",
@@ -78,6 +79,7 @@ describe("admin UI — session detail page", () => {
         id: "task-2",
         title: "Ship the feature",
         status: "done",
+        state: "closed" as const,
         session: "session-abc",
         repo: "example-org/example-repo",
         layer: "Frontend",
@@ -243,6 +245,16 @@ describe("admin UI — session detail page", () => {
     ];
     const app = createCodingTestApp(
       makeCodingMockDeps({
+        fetchTaskStoreSession: async () =>
+          ({
+            agentIds: [],
+            repos: [],
+            state: "waiting",
+            waitingSince: "2026-09-01T00:00:00.000Z",
+            waitingTasks: [
+              { id: "task-blocked", kind: "blocked", title: "Stuck task" },
+            ],
+          }) as never,
         fetchTaskStoreTasks: async () => ({
           tasks: mockTasks,
           total: mockTasks.length,
@@ -283,6 +295,16 @@ describe("admin UI — session detail page", () => {
     ];
     const app = createCodingTestApp(
       makeCodingMockDeps({
+        fetchTaskStoreSession: async () =>
+          ({
+            agentIds: [],
+            repos: [],
+            state: "waiting",
+            waitingSince: "2026-09-02T00:00:00.000Z",
+            waitingTasks: [
+              { id: "task-hitl", kind: "hitl", title: "Needs a human" },
+            ],
+          }) as never,
         fetchTaskStoreTasks: async () => ({
           tasks: mockTasks,
           total: mockTasks.length,
@@ -330,6 +352,20 @@ describe("admin UI — session detail page", () => {
     ];
     const app = createCodingTestApp(
       makeCodingMockDeps({
+        fetchTaskStoreSession: async () =>
+          ({
+            agentIds: [],
+            repos: [],
+            state: "waiting",
+            waitingSince: "2026-09-03T00:00:00.000Z",
+            waitingTasks: [
+              {
+                id: "task-pr-blocked",
+                kind: "pr_blocked",
+                title: "PR is blocked",
+              },
+            ],
+          }) as never,
         fetchTaskStoreTasks: async () => ({
           tasks: mockTasks,
           total: mockTasks.length,
@@ -395,6 +431,56 @@ describe("admin UI — session detail page", () => {
     const html = await res.text();
     expect(html).not.toContain("Needs you");
     expect(html).not.toContain("Waiting since");
+  });
+
+  it("renders the task-store's state and rollup as served, deriving nothing locally", async () => {
+    // Deliberately contradicts what the raw fields imply (status "blocked" and
+    // a pending task with no blockers): the page must show what the task-store
+    // said, not recompute it.
+    const mockTasks = [
+      {
+        id: "task-a",
+        title: "Looks blocked",
+        status: "blocked",
+        state: "ready" as const,
+        session: "session-served",
+        updatedAt: "2026-09-01T00:00:00.000Z",
+      },
+      {
+        id: "task-b",
+        title: "Looks ready",
+        status: "pending",
+        state: "blocked" as const,
+        session: "session-served",
+        updatedAt: "2026-09-01T00:00:00.000Z",
+      },
+    ];
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        fetchTaskStoreTasks: async () => ({
+          tasks: mockTasks,
+          total: mockTasks.length,
+          limit: 500,
+        }),
+        fetchTaskStoreSession: async () =>
+          ({
+            agentIds: [],
+            repos: [],
+            state: "active",
+            waitingSince: null,
+            waitingTasks: [],
+          }) as never,
+      }),
+    );
+    const res = await app.request("/admin/sessions/session-served", {
+      headers: { Cookie: `admin_session=${cookie}` },
+    });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("Ready (1)");
+    expect(html).toContain("Blocked (1)");
+    expect(html).toContain(">Active<");
+    expect(html).not.toContain("Needs you");
   });
 
   it("GET /admin/sessions/:id unauthenticated redirects to /admin/login", async () => {

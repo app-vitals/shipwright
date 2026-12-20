@@ -2,17 +2,20 @@
  * task-store/src/tasks.column.integration.test.ts
  *
  * TPG-1.3: GET /tasks?column= membership (TaskService.list({ column })) must
- * equal the admin board's bucketTaskColumn over the same tasks, including
+ * equal task-state.ts's bucketTaskColumn over the same tasks, including
  * dependency-blocked, hitl and PR-blocked tasks. Requires
  * DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST; skips otherwise.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { bucketTaskColumn } from "@shipwright/admin/coding/admin-ui-work-item-pages";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { computeBlockedBy } from "./blocked-by.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import { parseFields } from "./lib/fields-projection.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
+import { TASK_FIELDS_SPEC } from "./routes/tasks.ts";
 import { TaskService } from "./task-service.ts";
+import { bucketTaskColumn, classifyTaskState } from "./task-state.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -188,5 +191,32 @@ describeOrSkip("GET /tasks?column= vs bucketTaskColumn (integration)", () => {
     const page = await service.list({ column: "blocked", hitl: true });
     expect(page.tasks.map((t) => t.id)).toEqual(["h1"]);
     expect(page.total).toBe(1);
+  });
+
+  it("serves each task's derived `state` on list and get, matching classifyTaskState", async () => {
+    const all = await prisma.task.findMany();
+    const page = await service.list({ limit: 100 });
+    expect(page.tasks.length).toBe(all.length);
+    for (const t of page.tasks) {
+      expect(t.state).toBe(classifyTaskState(t));
+    }
+    const byId = Object.fromEntries(page.tasks.map((t) => [t.id, t.state]));
+    // hitl / explicit-blocked / unmet-dependency tasks are blocked, in-flight
+    // tasks without blockers are in_progress, plain pending tasks are ready.
+    expect(byId.h1).toBe("blocked");
+    expect(byId.b1).toBe("blocked");
+    expect(byId.ip1).toBe("in_progress");
+    expect(byId.q1).toBe("ready");
+    const one = await service.get(SYSTEM_PRINCIPAL, "h1");
+    expect(one.state).toBe("blocked");
+  });
+
+  it("serves `state` through ?fields= projection", async () => {
+    const page = await service.list({
+      limit: 100,
+      fields: parseFields("state", TASK_FIELDS_SPEC),
+    });
+    expect(page.tasks.length).toBeGreaterThan(0);
+    for (const t of page.tasks) expect(typeof t.state).toBe("string");
   });
 });

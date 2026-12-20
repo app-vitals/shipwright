@@ -88,6 +88,7 @@ import {
   renderTaskDetailPage,
   renderTasksPage,
   resolveAgentNameFilterAndPaginate,
+  type SessionRollupView,
   TASK_ACTION_MESSAGES,
   TASK_BOARD_COLUMNS,
   TASK_KIND_FILTERS,
@@ -251,7 +252,10 @@ export interface CodingTaskStoreFetchers extends SystemCronsFetchers {
     slug: string,
     accountId?: string,
   ) => Promise<
-    (SessionForVisibility & SessionOwnership & { repos: string[] }) | null
+    | (SessionForVisibility &
+        SessionOwnership &
+        SessionRollupView & { repos: string[] })
+    | null
   >;
   /**
    * Apply an owner patch to a session via the task-store's
@@ -1620,7 +1624,9 @@ export function createCodingAdminUIApp(
 
     // PLU-5.1: owner, repos and documents come from the session record in the
     // task store (never GitHub). Best-effort — a failure just omits them.
-    let sessionInfo: (SessionOwnership & { repos?: string[] }) | undefined;
+    let sessionInfo:
+      | (SessionOwnership & SessionRollupView & { repos?: string[] })
+      | undefined;
     if (!degraded && fetchTaskStoreSession) {
       try {
         sessionInfo =
