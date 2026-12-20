@@ -455,7 +455,7 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
      bun -e 'const [root, plugin] = process.argv.slice(1);
        const {dirReader} = await import(`${plugin}/scripts/agent-readiness-scorer.ts`);
        const {detectCveScanCi} = await import(`${plugin}/scripts/readiness-detectors.ts`);
-       console.log(detectCveScanCi(dirReader(root)))' "$SCAN_ROOT" "$CLAUDE_PLUGIN_ROOT"
+       console.log(detectCveScanCi(dirReader(root)))' "$SCAN_ROOT" "${CLAUDE_PLUGIN_ROOT}"
      ```
      Record the finding only on `fail`. A repo that scans dependencies another way (the detector
      passes) gets no finding.
@@ -499,7 +499,7 @@ not a replacement for, the tool-native handling that already ran: `.gitleaksigno
 2. **Filter.** Write the candidates to a temp JSON array and run the shared script from the
    repo being scanned:
    ```bash
-   bun "$CLAUDE_PLUGIN_ROOT/scripts/suppressions.ts" --filter .shipwright/suppressions.yml candidates.json
+   bun "${CLAUDE_PLUGIN_ROOT}/scripts/suppressions.ts" --filter .shipwright/suppressions.yml candidates.json
    ```
    It prints `{kept, suppressed, expired}`. A missing suppressions file is valid (nothing
    suppressed). A non-zero exit means the file is invalid — print the error, treat it as

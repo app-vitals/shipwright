@@ -9,6 +9,11 @@
       "src": "plugin-src/shipwright/references",
       "out": "plugins/shipwright/references",
       "target": "claude"
+    },
+    {
+      "src": "plugin-src/shipwright/skills",
+      "out": "plugins/shipwright/skills",
+      "target": "claude"
     }
   ]
 }
