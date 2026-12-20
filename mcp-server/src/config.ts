@@ -111,3 +111,26 @@ export function loadExtraRedirectUris(
   }
   return uris;
 }
+
+export const ADMIN_ALLOWED_EMAILS_VAR = "SHIPWRIGHT_ADMIN_ALLOWED_EMAILS";
+
+/**
+ * Admin allow list (comma-separated emails, shared with the admin service).
+ * Trimmed, lowercased, empty entries dropped. Required when OAuth is on: an
+ * empty list would let no refresh token through, so it is refused at startup.
+ * Errors name the variable only; the list is never logged or echoed.
+ */
+export function loadAdminAllowedEmails(
+  env: Record<string, string | undefined>,
+): string[] {
+  const emails = (env[ADMIN_ALLOWED_EMAILS_VAR] ?? "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  if (emails.length === 0) {
+    throw new ConfigError(
+      `${ADMIN_ALLOWED_EMAILS_VAR} must be set to a non-empty comma-separated list when OAuth is enabled.`,
+    );
+  }
+  return emails;
+}
