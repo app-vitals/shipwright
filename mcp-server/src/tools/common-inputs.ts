@@ -226,6 +226,25 @@ function reportingDate(d: Date): string {
   }).format(d);
 }
 
+/**
+ * The UTC instant (ISO string) of midnight at the start of a YYYY-MM-DD day in
+ * the reporting time zone. Routes that read a bare date as UTC midnight need
+ * this instead, or the window shifts by the zone offset.
+ */
+export function reportingMidnightUtc(date: string): string {
+  for (const offset of ["-08:00", "-07:00"]) {
+    const candidate = new Date(`${date}T00:00:00${offset}`);
+    if (reportingDate(candidate) !== date) continue;
+    const hour = new Intl.DateTimeFormat("en-US", {
+      timeZone: REPORTING_TZ,
+      hour: "2-digit",
+      hourCycle: "h23",
+    }).format(candidate);
+    if (hour === "00") return candidate.toISOString();
+  }
+  return new Date(`${date}T08:00:00.000Z`).toISOString();
+}
+
 function minusDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00.000Z`);
   d.setUTCDate(d.getUTCDate() - days);
