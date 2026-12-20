@@ -1191,6 +1191,16 @@ mcpServer:
   # http://<release>-task-store:3000) or at a task-store outside this chart;
   # the chart does not auto-derive it from taskStore.* so either is supported.
   taskStoreUrl: ""
+  # -- Optional metrics service base URL (sets SHIPWRIGHT_METRICS_URL). When set,
+  # the API key is read from auth.existingSecret / auth.metricsApiKeyKey.
+  metricsUrl: ""
+  # -- Public https origin of this server (sets SHIPWRIGHT_MCP_SERVER_PUBLIC_URL).
+  # Required when oauth.enabled=true.
+  publicUrl: ""
+  oauth:
+    # -- Turn on OAuth for /mcp. Requires publicUrl and auth.signingKeySecret;
+    # the static service token then becomes optional. Off by default.
+    enabled: false
   # -- Auth wiring: both the inbound bearer token mcp-server itself requires
   # (SHIPWRIGHT_MCP_SERVER_TOKEN — main.ts refuses to start without it) and the
   # outbound task-store bearer token (SHIPWRIGHT_TASK_STORE_TOKEN) are ALWAYS
@@ -1205,6 +1215,13 @@ mcpServer:
     mcpServerTokenKey: SHIPWRIGHT_MCP_SERVER_TOKEN
     # -- Key in existingSecret that holds SHIPWRIGHT_TASK_STORE_TOKEN.
     taskStoreTokenKey: SHIPWRIGHT_TASK_STORE_TOKEN
+    # -- Key in existingSecret that holds SHIPWRIGHT_METRICS_API_KEY (used when metricsUrl is set).
+    metricsApiKeyKey: SHIPWRIGHT_METRICS_API_KEY
+    # -- Name of the pre-existing Secret holding the OAuth signing key. Required
+    # when oauth.enabled=true; deliberately has no fallback to existingSecret.
+    signingKeySecret: ""
+    # -- Key in signingKeySecret that holds SHIPWRIGHT_MCP_SERVER_SIGNING_KEY.
+    signingKeyKey: SHIPWRIGHT_MCP_SERVER_SIGNING_KEY
   # -- Extra env vars to inject into the mcp-server container. Appended LAST so
   # caller overrides win.
   extraEnv: []
