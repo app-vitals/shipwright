@@ -8,6 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import { QUALITY_PR_FIELDS } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
+import { OWN_SCOPE } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
   CallCountingTaskStoreClient,
@@ -129,7 +130,7 @@ function setup(account?: string) {
 
 describe("TaskStoreProvider.perfectPr", () => {
   test("one account: counts, parts, blank, closed and strict over recorded data", async () => {
-    const r = await setup("a1").provider.perfectPr("30d");
+    const r = await setup("a1").provider.perfectPr(OWN_SCOPE, "30d");
     expect(r.headline).toEqual({
       perfect: 2,
       missed: 1,
@@ -147,7 +148,7 @@ describe("TaskStoreProvider.perfectPr", () => {
   });
 
   test("weekly buckets: merge week for merged PRs, evaluation week for closed, one per week", async () => {
-    const { trend } = await setup("a1").provider.perfectPr("30d");
+    const { trend } = await setup("a1").provider.perfectPr(OWN_SCOPE, "30d");
     const by = Object.fromEntries(trend.weeks.map((w) => [w.week, w]));
     expect(trend.weeks.map((w) => w.week)).toEqual([
       "2026-05-11",
@@ -168,12 +169,12 @@ describe("TaskStoreProvider.perfectPr", () => {
   });
 
   test("another account is not mixed in", async () => {
-    const r = await setup("a2").provider.perfectPr("30d");
+    const r = await setup("a2").provider.perfectPr(OWN_SCOPE, "30d");
     expect(r.headline).toMatchObject({ perfect: 0, missed: 1, final: 1 });
   });
 
   test("a range with no PRs yields null rates, never 0", async () => {
-    const r = await setup("a1").provider.perfectPr({
+    const r = await setup("a1").provider.perfectPr(OWN_SCOPE, {
       from: "2025-01-01",
       to: "2025-01-02",
     });
@@ -184,7 +185,7 @@ describe("TaskStoreProvider.perfectPr", () => {
 
   test("one list read with the route's own field list; no per-PR request", async () => {
     const { store, provider } = setup("a1");
-    await provider.perfectPr("30d");
+    await provider.perfectPr(OWN_SCOPE, "30d");
     expect(store.calls.map((c) => c.method)).toEqual(["listQualityPrs"]);
   });
 

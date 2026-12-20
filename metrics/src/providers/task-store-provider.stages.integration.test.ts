@@ -8,6 +8,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { TaskStoreClientError } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
+import { OWN_SCOPE } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
   CallCountingTaskStoreClient,
@@ -209,7 +210,7 @@ function setup(
 describe("TaskStoreProvider.stages", () => {
   test("one account: the table's numbers over recorded data", async () => {
     const { provider } = setup("a1");
-    const { stages } = await provider.stages("7d");
+    const { stages } = await provider.stages(OWN_SCOPE, "7d");
     expect(stages.prd.specsRegistered.value).toBe(1);
     expect(stages.prd.plannedTasksLinkedToSpec).toMatchObject({
       numerator: 1,
@@ -237,12 +238,12 @@ describe("TaskStoreProvider.stages", () => {
   });
 
   test("numbers needing new summaries are null, never 0", async () => {
-    const { stages } = await setup("a1").provider.stages("7d");
+    const { stages } = await setup("a1").provider.stages(OWN_SCOPE, "7d");
     expect(stages.planSession.editedAfterPlanning.value).toBeNull();
   });
 
   test("findings per review: returned over passes from the review-pass summary", async () => {
-    const { stages } = await setup("a1").provider.stages("7d");
+    const { stages } = await setup("a1").provider.stages(OWN_SCOPE, "7d");
     expect(stages.review.findingsPerReview).toMatchObject({
       value: 2,
       unit: "average",
@@ -254,7 +255,12 @@ describe("TaskStoreProvider.stages", () => {
   test("findings per review is not available when the summary read fails", async () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const { stages } = await setup("a1", checks, undefined, true).provider.stages("7d");
+      const { stages } = await setup(
+        "a1",
+        checks,
+        undefined,
+        true,
+      ).provider.stages(OWN_SCOPE, "7d");
       expect(stages.review.findingsPerReview.value).toBeNull();
       expect(stages.review.findingsPerReview.numerator).toBeNull();
       // The rest of the section still loads.
@@ -287,7 +293,7 @@ describe("TaskStoreProvider.stages", () => {
   });
 
   test("verification checks: passed out of run, skipped and timed-out excluded", async () => {
-    const { stages } = await setup("a1").provider.stages("7d");
+    const { stages } = await setup("a1").provider.stages(OWN_SCOPE, "7d");
     expect(stages.devTask.verificationChecks).toMatchObject({
       unit: "share",
       numerator: 11,
@@ -296,7 +302,7 @@ describe("TaskStoreProvider.stages", () => {
   });
 
   test("verification checks: not available when the summary has no runs", async () => {
-    const { stages } = await setup("a1", []).provider.stages("7d");
+    const { stages } = await setup("a1", []).provider.stages(OWN_SCOPE, "7d");
     expect(stages.devTask.verificationChecks.value).toBeNull();
     expect(stages.devTask.verificationChecks.numerator).toBeNull();
   });
@@ -325,7 +331,7 @@ describe("TaskStoreProvider.stages", () => {
     );
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const { stages } = await failing.stages("7d");
+      const { stages } = await failing.stages(OWN_SCOPE, "7d");
       expect(stages.devTask.verificationChecks.value).toBeNull();
       expect(stages.planSession.tasksPlanned.value).toBe(3);
       // The failure is logged, not swallowed silently.
@@ -343,7 +349,7 @@ describe("TaskStoreProvider.stages", () => {
 
   test("verification checks: a repo-scoped provider does not read the account-wide summary", async () => {
     const { store, provider } = setup("a1", checks, "org/alpha");
-    const { stages } = await provider.stages("7d");
+    const { stages } = await provider.stages(OWN_SCOPE, "7d");
     expect(stages.devTask.verificationChecks.value).toBeNull();
     expect(stages.devTask.verificationChecks.numerator).toBeNull();
     expect(store.count("getVerificationCheckSummary")).toBe(0);
@@ -353,9 +359,9 @@ describe("TaskStoreProvider.stages", () => {
 
   test("another account is not mixed in; a range with no data yields null ratios", async () => {
     const { provider } = setup("a2");
-    const { stages } = await provider.stages("7d");
+    const { stages } = await provider.stages(OWN_SCOPE, "7d");
     expect(stages.planSession.tasksPlanned.value).toBe(1);
-    const empty = await provider.stages({
+    const empty = await provider.stages(OWN_SCOPE, {
       from: "2025-01-01",
       to: "2025-01-02",
     });
@@ -365,7 +371,7 @@ describe("TaskStoreProvider.stages", () => {
 
   test("loading the stage section issues only list reads, none per task or per PR", async () => {
     const { store, provider } = setup("a1");
-    await provider.stages("7d");
+    await provider.stages(OWN_SCOPE, "7d");
     expect(store.count("listStageTasks")).toBe(1);
     expect(store.count("listStagePrs")).toBe(1);
     expect(store.count("listSpecs")).toBe(1);
@@ -432,7 +438,7 @@ describe("TaskStoreProvider.stages: edited after planning", () => {
 
   test("success: the summary count is shown on the plan-session card", async () => {
     const { provider } = editedSetup({ editedAfterPlanning: 4 });
-    const { stages } = await provider.stages("7d");
+    const { stages } = await provider.stages(OWN_SCOPE, "7d");
     expect(stages.planSession.editedAfterPlanning).toMatchObject({
       value: 4,
       unit: "count",
@@ -441,13 +447,13 @@ describe("TaskStoreProvider.stages: edited after planning", () => {
 
   test("a zero summary is shown as 0", async () => {
     const { provider } = editedSetup({ editedAfterPlanning: 0 });
-    const { stages } = await provider.stages("7d");
+    const { stages } = await provider.stages(OWN_SCOPE, "7d");
     expect(stages.planSession.editedAfterPlanning.value).toBe(0);
   });
 
   test("failure: a failed summary call is unavailable and the route still answers", async () => {
     const { provider } = editedSetup(new Error("task store 500"));
-    const { stages } = await provider.stages("7d");
+    const { stages } = await provider.stages(OWN_SCOPE, "7d");
     expect(stages.planSession.editedAfterPlanning.value).toBeNull();
     // The rest of the stage numbers are unaffected.
     expect(stages.planSession.tasksPlanned.value).toBe(3);
@@ -457,13 +463,13 @@ describe("TaskStoreProvider.stages: edited after planning", () => {
     const { provider } = editedSetup(
       new TaskStoreClientError(404, "not found"),
     );
-    const { stages } = await provider.stages("7d");
+    const { stages } = await provider.stages(OWN_SCOPE, "7d");
     expect(stages.planSession.editedAfterPlanning.value).toBeNull();
   });
 
   test("one summary request per stages computation, scoped to the range and account", async () => {
     const { store, provider } = editedSetup({ editedAfterPlanning: 4 });
-    const res = await provider.stages("7d");
+    const res = await provider.stages(OWN_SCOPE, "7d");
     expect(store.count("getEditedAfterPlanning")).toBe(1);
     expect(
       store.calls.find((c) => c.method === "getEditedAfterPlanning"),

@@ -12,6 +12,7 @@ import {
   HttpTaskStoreClient,
 } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
+import { OWN_SCOPE, scopeOf } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import { RecordedAdminMetricsClient } from "./task-store-recorded.ts";
 
@@ -192,17 +193,20 @@ function setup(repo?: string) {
 describe("repo filter through the task-store client", () => {
   test("perfect-PR with one repo counts only that repo and sends it to the store", async () => {
     const { urls, provider } = setup();
-    const r = await provider.perfectPr("30d", undefined, ["org/alpha"]);
+    const r = await provider.perfectPr(
+      scopeOf(undefined, ["org/alpha"]),
+      "30d",
+    );
     expect(r.headline).toMatchObject({ perfect: 2, missed: 1, final: 3 });
     expect(urls.some((u) => u.includes("repo=org%2Falpha"))).toBe(true);
   });
 
   test("per-repo figures sum to the unfiltered total", async () => {
     const { provider } = setup();
-    const total = await provider.perfectPr("30d");
+    const total = await provider.perfectPr(OWN_SCOPE, "30d");
     const parts = await Promise.all(
       ["org/alpha", "org/beta", "org/gamma"].map((repo) =>
-        provider.perfectPr("30d", undefined, [repo]),
+        provider.perfectPr(scopeOf(undefined, [repo]), "30d"),
       ),
     );
     expect(parts.reduce((a, p) => a + p.headline.perfect, 0)).toBe(
@@ -216,10 +220,10 @@ describe("repo filter through the task-store client", () => {
 
   test("several repos are filtered client-side and the store gets no repo param", async () => {
     const { urls, provider } = setup();
-    const r = await provider.perfectPr("30d", undefined, [
-      "org/alpha",
-      "org/beta",
-    ]);
+    const r = await provider.perfectPr(
+      scopeOf(undefined, ["org/alpha", "org/beta"]),
+      "30d",
+    );
     expect(r.headline).toMatchObject({ perfect: 3, missed: 2, final: 5 });
     expect(urls.every((u) => !u.includes("repo="))).toBe(true);
   });
@@ -227,6 +231,7 @@ describe("repo filter through the task-store client", () => {
   test("merged-PRs query is narrowed to the filtered repos", async () => {
     const { provider } = setup();
     const t = await provider.query({
+      ...OWN_SCOPE,
       kind: "mergedPrsByRepo",
       range: "30d",
       groupBy: "week",
@@ -239,10 +244,10 @@ describe("repo filter through the task-store client", () => {
 
   test("review-pass summary for several repos is one request per repo, summed", async () => {
     const { urls, provider } = setup();
-    const r = await provider.reviewPassSummary("30d", undefined, [
-      "org/alpha",
-      "org/beta",
-    ]);
+    const r = await provider.reviewPassSummary(
+      scopeOf(undefined, ["org/alpha", "org/beta"]),
+      "30d",
+    );
     expect(r.reviewers).toHaveLength(1);
     expect(r.reviewers[0]).toMatchObject({
       reviewerType: "security",
@@ -257,11 +262,16 @@ describe("repo filter through the task-store client", () => {
     const { provider } = setup();
     const cell = (t: { columns: string[]; results: unknown[] }, col: string) =>
       (t.results[0] as unknown[])[t.columns.indexOf(col)];
-    const all = await provider.query({ kind: "summary", range: "30d" });
+    const all = await provider.query({
+      ...OWN_SCOPE,
+      kind: "summary",
+      range: "30d",
+    });
     // Unfiltered, the store double answers both reads (empty), so the cells are 0.
     expect(cell(all, "cron_tasks_created")).toBe(0);
     expect(cell(all, "waiting_on_person")).toBe(0);
     const filtered = await provider.query({
+      ...OWN_SCOPE,
       kind: "summary",
       range: "30d",
       repos: ["org/alpha"],
@@ -273,10 +283,10 @@ describe("repo filter through the task-store client", () => {
 
   test("stages sums edited-after-planning over several repos, one request each", async () => {
     const { urls, provider } = setup();
-    const r = await provider.stages("30d", undefined, [
-      "org/alpha",
-      "org/beta",
-    ]);
+    const r = await provider.stages(
+      scopeOf(undefined, ["org/alpha", "org/beta"]),
+      "30d",
+    );
     expect(r.stages.planSession.editedAfterPlanning.value).toBe(7);
     const asked = urls
       .filter((u) => u.includes("/task-summaries/edited-after-planning"))
@@ -287,10 +297,10 @@ describe("repo filter through the task-store client", () => {
 
   test("stages edited-after-planning is null when any named repo's summary is missing", async () => {
     const { provider } = setup();
-    const r = await provider.stages("30d", undefined, [
-      "org/alpha",
-      "org/missing",
-    ]);
+    const r = await provider.stages(
+      scopeOf(undefined, ["org/alpha", "org/missing"]),
+      "30d",
+    );
     expect(r.stages.planSession.editedAfterPlanning.value).toBeNull();
   });
 
@@ -299,16 +309,22 @@ describe("repo filter through the task-store client", () => {
     const views = (provider as unknown as { views: Map<string, unknown> })
       .views;
     for (let i = 0; i < 50; i++) {
-      await provider.perfectPr("30d", undefined, [`org/r${i}`]);
+      await provider.perfectPr(scopeOf(undefined, [`org/r${i}`]), "30d");
     }
     expect(views.size).toBe(0);
   });
 
   test("on a repo-scoped provider the filter only narrows", async () => {
     const { provider } = setup("org/alpha");
-    const same = await provider.perfectPr("30d", undefined, ["org/alpha"]);
+    const same = await provider.perfectPr(
+      scopeOf(undefined, ["org/alpha"]),
+      "30d",
+    );
     expect(same.headline.final).toBe(3);
-    const other = await provider.perfectPr("30d", undefined, ["org/beta"]);
+    const other = await provider.perfectPr(
+      scopeOf(undefined, ["org/beta"]),
+      "30d",
+    );
     expect(other.headline.final).toBe(0);
   });
 });

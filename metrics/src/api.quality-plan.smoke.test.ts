@@ -87,7 +87,7 @@ describe("GET /metrics/quality/plan", () => {
     const seen: QueryDateRange[] = [];
     const app = makeApp({
       query: EMPTY,
-      backToThePlan: async (range) => {
+      backToThePlan: async (_s, range) => {
         seen.push(range);
         return RESULT;
       },
@@ -111,7 +111,7 @@ describe("GET /metrics/quality/plan", () => {
     const seen: QueryDateRange[] = [];
     const app = makeApp({
       query: EMPTY,
-      backToThePlan: async (range) => {
+      backToThePlan: async (_s, range) => {
         seen.push(range);
         return RESULT;
       },

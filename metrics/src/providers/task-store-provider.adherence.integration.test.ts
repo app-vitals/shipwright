@@ -11,6 +11,7 @@ import type {
 } from "../lib/admin-metrics-client.ts";
 import { AdminMetricsClientError } from "../lib/admin-metrics-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
+import { accountOnly, OWN_SCOPE } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
   FaultingCronAdminMetricsClient,
@@ -65,7 +66,7 @@ function make(admin: ConstructorParameters<typeof TaskStoreProvider>[1]) {
 describe("TaskStoreProvider.adherenceSummary", () => {
   test("returns the admin summary for the range", async () => {
     const p = make(new RecordedAdminMetricsClient(CRON, SUMMARY));
-    expect(await p.adherenceSummary("7d")).toEqual(SUMMARY);
+    expect(await p.adherenceSummary(OWN_SCOPE, "7d")).toEqual(SUMMARY);
   });
 
   test("each account gets its own cached summary from one provider", async () => {
@@ -78,8 +79,8 @@ describe("TaskStoreProvider.adherenceSummary", () => {
       },
     };
     const p = make(admin);
-    const all = await p.adherenceSummary("7d", null);
-    const acct9 = await p.adherenceSummary("7d", "acct-9");
+    const all = await p.adherenceSummary(accountOnly(null), "7d");
+    const acct9 = await p.adherenceSummary(accountOnly("acct-9"), "7d");
     expect(all.accountId).toBeNull();
     expect(acct9.accountId).toBe("acct-9");
     expect(calls).toEqual([undefined, "acct-9"]);
@@ -87,7 +88,7 @@ describe("TaskStoreProvider.adherenceSummary", () => {
 
   test("an admin failure propagates so the route can answer not available", async () => {
     const p = make(new FaultingCronAdminMetricsClient());
-    await expect(p.adherenceSummary("7d")).rejects.toBeInstanceOf(
+    await expect(p.adherenceSummary(OWN_SCOPE, "7d")).rejects.toBeInstanceOf(
       AdminMetricsClientError,
     );
   });

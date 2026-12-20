@@ -19,6 +19,7 @@ import type {
 } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
 import type { MetricQuery, QueryDateRange } from "../metrics-provider.ts";
+import { OWN_SCOPE } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
   CallCountingTaskStoreClient,
@@ -154,12 +155,12 @@ const CRON_STATS: CronRunTokenStats = {
 };
 /** Every MetricQuery kind the dashboard requests on one page load. */
 const DASHBOARD_KINDS: MetricQuery[] = [
-  { kind: "summary", range: RANGE },
-  { kind: "trends", range: RANGE, groupBy: "day" },
-  { kind: "featuresTasks", range: RANGE },
-  { kind: "featuresCi", range: RANGE },
-  { kind: "mergedPrsByRepo", range: RANGE, groupBy: "day" },
-  { kind: "coverage", range: RANGE },
+  { ...OWN_SCOPE, kind: "summary", range: RANGE },
+  { ...OWN_SCOPE, kind: "trends", range: RANGE, groupBy: "day" },
+  { ...OWN_SCOPE, kind: "featuresTasks", range: RANGE },
+  { ...OWN_SCOPE, kind: "featuresCi", range: RANGE },
+  { ...OWN_SCOPE, kind: "mergedPrsByRepo", range: RANGE, groupBy: "day" },
+  { ...OWN_SCOPE, kind: "coverage", range: RANGE },
 ];
 
 function setup(repo?: string, tasks = TASKS, prs = PRS) {
@@ -194,7 +195,7 @@ describe("TaskStoreProvider page load — one read per query shape", () => {
     expect(store.count("listLatestCoverage")).toBe(1);
 
     const wide = setup();
-    await wide.provider.query({ kind: "summary", range: "30d" });
+    await wide.provider.query({ ...OWN_SCOPE, kind: "summary", range: "30d" });
     expect(wide.store.count("listTasks")).toBe(1);
     // The window read plus the independent last-7-days read.
     expect(wide.store.count("listPrs")).toBe(2);
@@ -203,7 +204,7 @@ describe("TaskStoreProvider page load — one read per query shape", () => {
 
   test("the task read requests the deploy-time column", async () => {
     const { store, provider } = setup();
-    await provider.query({ kind: "summary", range: RANGE });
+    await provider.query({ ...OWN_SCOPE, kind: "summary", range: RANGE });
     // The recorded double projects to TASK_RECORD_FIELDS; deployedAt must survive.
     const rows = await new RecordedTaskStoreClient(
       [{ ...TASKS[0], deployedAt: "2026-06-05T20:00:00.000Z" }],
@@ -223,29 +224,29 @@ describe("TaskStoreProvider page load — one read per query shape", () => {
   test("a second page load inside the TTL issues no task-store read at all", async () => {
     const { store, provider } = setup();
     await pageLoad(provider);
-    await provider.readiness();
-    await provider.systemCrons(RANGE);
+    await provider.readiness(OWN_SCOPE);
+    await provider.systemCrons(OWN_SCOPE, RANGE);
     const before = store.calls.length;
 
     await pageLoad(provider);
-    await provider.readiness();
-    await provider.systemCrons(RANGE);
+    await provider.readiness(OWN_SCOPE);
+    await provider.systemCrons(OWN_SCOPE, RANGE);
     expect(store.calls.length).toBe(before);
   });
 
   test("a different window gets its own read", async () => {
     const { store, provider } = setup();
-    await provider.query({ kind: "summary", range: "7d" });
-    await provider.query({ kind: "summary", range: "30d" });
+    await provider.query({ ...OWN_SCOPE, kind: "summary", range: "7d" });
+    await provider.query({ ...OWN_SCOPE, kind: "summary", range: "30d" });
     expect(store.count("listTasks")).toBe(2);
     expect(store.count("listPrs")).toBe(2);
   });
 
   test("reads are refetched once the TTL has passed", async () => {
     const { clock, store, provider } = setup();
-    await provider.query({ kind: "summary", range: RANGE });
+    await provider.query({ ...OWN_SCOPE, kind: "summary", range: RANGE });
     clock.advance(60_001);
-    await provider.query({ kind: "summary", range: RANGE });
+    await provider.query({ ...OWN_SCOPE, kind: "summary", range: RANGE });
     expect(store.count("listTasks")).toBe(2);
   });
 });
@@ -254,6 +255,7 @@ describe("TaskStoreProvider merged PRs — derived from the window read", () => 
   test("mergedPrsByRepo issues no state-filtered read and matches a direct merged-state read", async () => {
     const { store, provider } = setup();
     const derived = await provider.query({
+      ...OWN_SCOPE,
       kind: "mergedPrsByRepo",
       range: RANGE,
       groupBy: "day",
@@ -281,11 +283,13 @@ describe("TaskStoreProvider merged PRs — derived from the window read", () => 
   test("day and week groupings share the same cached window read", async () => {
     const { store, provider } = setup();
     await provider.query({
+      ...OWN_SCOPE,
       kind: "mergedPrsByRepo",
       range: RANGE,
       groupBy: "day",
     });
     await provider.query({
+      ...OWN_SCOPE,
       kind: "mergedPrsByRepo",
       range: RANGE,
       groupBy: "week",
@@ -304,8 +308,12 @@ describe("TaskStoreProvider scope isolation", () => {
     const authed = new TaskStoreProvider(store, admin, clock);
     const pub = new TaskStoreProvider(store, admin, clock, "org/alpha");
 
-    const a = await authed.query({ kind: "summary", range: RANGE });
-    const p = await pub.query({ kind: "summary", range: RANGE });
+    const a = await authed.query({
+      ...OWN_SCOPE,
+      kind: "summary",
+      range: RANGE,
+    });
+    const p = await pub.query({ ...OWN_SCOPE, kind: "summary", range: RANGE });
 
     const taskReads = store.calls
       .filter((c) => c.method === "listTasks")
@@ -335,9 +343,9 @@ describe("TaskStoreProvider — reads that used to bypass the cache", () => {
     const { store, provider } = setup(undefined, TASKS, [
       { ...PRS[1], createdAt: "2026-01-01T00:00:00.000Z" },
     ]);
-    await provider.query({ kind: "summary", range: RANGE });
-    const first = await provider.systemCrons(RANGE);
-    const second = await provider.systemCrons(RANGE);
+    await provider.query({ ...OWN_SCOPE, kind: "summary", range: RANGE });
+    const first = await provider.systemCrons(OWN_SCOPE, RANGE);
+    const second = await provider.systemCrons(OWN_SCOPE, RANGE);
 
     expect(warn).toHaveBeenCalledTimes(1);
     expect(store.count("listPrsUpdatedSince")).toBe(1);
@@ -348,9 +356,9 @@ describe("TaskStoreProvider — reads that used to bypass the cache", () => {
 
   test("system-cron metadata keeps reporting generation time on a cached read", async () => {
     const { clock, provider } = setup();
-    const first = await provider.systemCrons(RANGE);
+    const first = await provider.systemCrons(OWN_SCOPE, RANGE);
     clock.advance(5_000);
-    const second = await provider.systemCrons(RANGE);
+    const second = await provider.systemCrons(OWN_SCOPE, RANGE);
     expect(first.meta.generatedAt).toBe(NOW);
     expect(second.meta.generatedAt).toBe(
       new Date(Date.parse(NOW) + 5_000).toISOString(),
@@ -359,19 +367,19 @@ describe("TaskStoreProvider — reads that used to bypass the cache", () => {
 
   test("PR outcomes read is cached under its own window key", async () => {
     const { store, provider } = setup();
-    await provider.query({ kind: "summary", range: RANGE });
-    await provider.query({ kind: "prOutcomes", range: RANGE });
-    await provider.query({ kind: "prOutcomes", range: RANGE });
+    await provider.query({ ...OWN_SCOPE, kind: "summary", range: RANGE });
+    await provider.query({ ...OWN_SCOPE, kind: "prOutcomes", range: RANGE });
+    await provider.query({ ...OWN_SCOPE, kind: "prOutcomes", range: RANGE });
     // One window read for summary, one for the baselines window.
     expect(store.count("listPrs")).toBe(2);
   });
 
   test("coverage and readiness reads are cached", async () => {
     const { store, provider } = setup();
-    await provider.query({ kind: "coverage", range: RANGE });
-    await provider.query({ kind: "coverage", range: RANGE });
-    await provider.readiness();
-    await provider.readiness();
+    await provider.query({ ...OWN_SCOPE, kind: "coverage", range: RANGE });
+    await provider.query({ ...OWN_SCOPE, kind: "coverage", range: RANGE });
+    await provider.readiness(OWN_SCOPE);
+    await provider.readiness(OWN_SCOPE);
     expect(store.count("listLatestCoverage")).toBe(1);
     expect(store.count("listCoverageHistory")).toBe(2); // window + per-repo
     expect(store.count("getReadinessSummary")).toBe(1);
@@ -424,7 +432,7 @@ describe("TaskStoreProvider — projected vs full records", () => {
     const projected = build(true);
     const allKinds: MetricQuery[] = [
       ...DASHBOARD_KINDS,
-      { kind: "prOutcomes", range: RANGE },
+      { ...OWN_SCOPE, kind: "prOutcomes", range: RANGE },
     ];
     // Every MetricQuery kind is covered (a new kind must be added above).
     const covered = new Set(allKinds.map((q) => q.kind));
@@ -440,8 +448,8 @@ describe("TaskStoreProvider — projected vs full records", () => {
       const b = await projected.query(q);
       expect({ kind: q.kind, ...b }).toEqual({ kind: q.kind, ...a });
     }
-    expect(await projected.systemCrons(RANGE)).toEqual(
-      await full.systemCrons(RANGE),
+    expect(await projected.systemCrons(OWN_SCOPE, RANGE)).toEqual(
+      await full.systemCrons(OWN_SCOPE, RANGE),
     );
   });
 });
