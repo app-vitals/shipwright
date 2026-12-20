@@ -147,3 +147,126 @@ All three are safe to deploy standalone: yes.
 - Gate flag: `@released` on all three edges, as the gate requires. Dan confirmed it is satisfied by task status; the null `releasedAt` on released tasks is a likely store bug, not a gate problem.
 - The loader re-check, which Pass 1 listed under "Not carried", is now task 4.2 because the gate asks for it.
 - Added `codex-port-4.3` after the first gate rerun reported 1 downstream task missing: the gate requires a task in every consumer repo, not only those that read the old layout. `codex-port-4.1` moved to the lookup's bump branch `chore/agent-base-tag`.
+
+## Pass 3 — 2026-12-20 — specs 2 (roadmap phase P1: portable plugin source and generator)
+
+Spec: [`SPEC-0002.md`](./SPEC-0002.md). Home repo `app-vitals/shipwright`; target repos
+`app-vitals/shipwright`, `app-vitals/agent` and `app-vitals/specialists`.
+
+### Design
+
+**Generator (`agent`, `lib/plugin-gen`).** A provider-neutral engine shipped as the subpath
+`@app-vitals/agent-lib/plugin-gen`. It renders markdown with four closed tags, `{% plugin_root %}`,
+`{% cmd <plugin>:<name> %}`, `{% config_dir %}` and `{% include <name> %}`. Any other `{%` is an error
+with file and line. A **target** is a registered definition: its name, token values, a path mapper and
+its include-fragment directory (`fragments/<target>/`). Claude Code is `targets/claude.ts`, defined
+with the same shape any later target uses; its path mapper happens to be identity. The engine and the
+neutral source contain no provider names. There is no frontmatter-transform hook yet: the first target
+that needs one adds it.
+
+**Manifest and ownership.** `plugin-src/plugin-gen.json` lists mappings of `{src, out, target}`, one
+per migrated tree. The source tree mirrors the Claude output paths. Everything under a mapped `src` is
+generated; scripts, tests, plugin manifests and the plugin-root `CLAUDE.md` stay hand-written beside
+the output. `check` fails on a differing generated file, a missing output, or an orphan `.md` in a
+mapped output directory, and names the source to edit and the command to run.
+
+**Delimiter choice.** `{% tag %}` has zero hits across the 155 plugin and template files scanned.
+`{{ }}` collides (45 hits in 7 files, plus 20 as `${{ secrets.* }}`), `<<` collides with heredocs
+(19 hits).
+
+**Dogfood first (`agent`).** The `agent-platform` plugin (3 skills) and the `RUNTIME.md` workspace
+template move to `plugin-src/` first. `RUNTIME.md` becomes a neutral core plus
+`fragments/claude/waiting-and-polling.md`, the largest Claude-specific section. The other
+Claude-specific lines in it (`AskUserQuestion` guidance, the Slack MCP tool name) stay as plain text
+and are handled with the second target. The `CLAUDE.md` workspace template (`@file` imports) is left
+alone for the same reason.
+
+**Migration (`shipwright`).** After the agent-repo release is adopted (a pin bump), the shipwright
+plugin markdown migrates one tree at a time (agents, references, skills, commands), each PR running
+a codemod that tokenizes the mechanical constructs and proves the generated output unchanged. A CI
+step next to the MCP-docs drift check runs `generate:plugin` and `git diff --exit-code -- plugins/shipwright`.
+
+**Byte-level normalization.** `${CLAUDE_PLUGIN_ROOT}` appears braced (108 hits), unbraced
+`$CLAUDE_PLUGIN_ROOT` (5 hits) and quoted. The codemod rewrites the unbraced form to the braced form
+first. It is shell-identical but not byte-identical, so the few content tests that assert the unbraced
+text are updated in the same task, and each PR lists the exact bytes that changed.
+
+#### Test reasoning
+
+- Generator: unit tests for each tag, unknown-tag and missing-fragment errors, `check` failure modes,
+  and a throwaway second target with different tokens and layout, which proves the engine is not
+  shaped around the first target.
+- Dogfood and migration: content tests and the CI drift gate are the equivalence proof. Existing
+  `*.content.test.ts` files (about 3,975 assertions in 118 files) run unchanged against the generated
+  output.
+- Consumer tasks: no new tests; existing pin and smoke tests cover them.
+
+### Breaking Change Scan
+
+All changes are additive or output-preserving. The generator is a new module, and generated output is
+byte-identical to today's apart from the recorded normalization. Output paths do not change, so these
+consumers are unaffected: the Dockerfiles that copy `plugins/`, `.claude-plugin/marketplace.json`,
+`site/docs-source-map.json`, and the content tests that read plugin files by path. The contract paths
+`lib` and `runtime` in `app-vitals/agent` are touched, so one consumer task per downstream repo from
+the consumers lookup is queued (`specialists` on `chore/agent-base-tag`, `shipwright` on
+`chore/platform-release`).
+
+### Tasks
+
+| Task | Repo | Title | Depends on | Layer | Hours | Complexity | Model |
+|------|------|-------|-----------|-------|-------|-----------|-------|
+| codex-port-5.1 | app-vitals/agent | feat: add plugin-gen module to agent-lib | none | Shared | 7 | 5 | opus |
+| codex-port-5.2 | app-vitals/agent | feat: generate agent-platform plugin from plugin-src with CI drift gate | 5.1 | Shared | 4 | 3 | sonnet |
+| codex-port-5.3 | app-vitals/agent | refactor: generate RUNTIME.md template from neutral core plus fragment | 5.2 | Shared | 3 | 3 | sonnet |
+| codex-port-5.4 | app-vitals/specialists | chore: adopt agent base image release | 5.1, 5.2, 5.3 (`@released`) | Shared | 1 | 1 | haiku |
+| codex-port-5.5 | app-vitals/shipwright | chore: adopt agent platform release | 5.1, 5.2, 5.3 (`@released`) | Shared | 2 | 2 | haiku |
+| codex-port-6.1 | app-vitals/shipwright | feat: add plugin-src with generator script, CI drift gate and agents tree | 5.5 | Shared | 6 | 4 | sonnet |
+| codex-port-6.2 | app-vitals/shipwright | refactor: migrate references tree to plugin-src | 6.1 | Shared | 4 | 3 | sonnet |
+| codex-port-6.3 | app-vitals/shipwright | refactor: migrate skills tree to plugin-src | 6.2 | Shared | 4 | 3 | sonnet |
+| codex-port-6.4 | app-vitals/shipwright | refactor: migrate commands tree to plugin-src | 6.3 | Shared | 4 | 3 | sonnet |
+| codex-port-6.5 | app-vitals/shipwright | docs: document plugin-src workflow for contributors | 6.4 | Shared | 2 | 2 | haiku |
+| codex-port-6.6 | app-vitals/shipwright | chore: update marketplace-dev skill for plugin-src (HITL) | 6.4 | Shared | 1 | 1 | haiku |
+
+Priority is medium on every task. No tasks share a branch.
+
+### Dependency Map
+
+```
+[START]
+  └─ codex-port-5.1: plugin-gen module (no deps)
+        └─ codex-port-5.2: generate agent-platform plugin (needs 5.1)
+              └─ codex-port-5.3: RUNTIME.md template split (needs 5.2)
+                    ├─ codex-port-5.4: specialists base-image adoption (needs 5.1, 5.2, 5.3 @released)
+                    └─ codex-port-5.5: shipwright pin bump (needs 5.1, 5.2, 5.3 @released)
+                          └─ codex-port-6.1: plugin-src + generator script + CI gate + agents tree
+                                └─ codex-port-6.2: references tree
+                                      └─ codex-port-6.3: skills tree
+                                            └─ codex-port-6.4: commands tree
+                                                  ├─ codex-port-6.5: contributor docs
+                                                  └─ codex-port-6.6: marketplace-dev skill (HITL)
+```
+
+All eleven tasks are safe to deploy standalone: yes.
+
+### Not carried
+
+- A committed inventory of semantic Claude constructs: it would change file and line numbers on every
+  edit. The second target's planning pass greps them fresh.
+- The `CLAUDE.md` workspace template and the semantic lines in `RUNTIME.md`: left for the second target.
+
+### Decision Log
+
+- Neutral source at `plugin-src/`, generated Claude output committed in place: chosen with the owner;
+  keeps every consumer and test path unchanged.
+- Generator in `agent-lib` as a subpath, not a new package: the agent packages release in lockstep, so
+  a new package would add a publish pipeline without versioning independence.
+- Placeholder syntax `{% tag %}`, closed four-tag set: the scan above; owner chose it.
+- Mechanical tokens now, semantic constructs per target later: owner delegated; avoids inventing block
+  boundaries before the second target exists.
+- Provider-neutral engine, Claude defined as data like any later target: owner direction, so further
+  providers are incremental passes.
+- Agent repo content first, then shipwright: dogfood the generator on small content before the 139-file
+  migration.
+- `@released` edges on 5.4 and 5.5: tasks in `app-vitals/agent` carry a null `releasedAt` in the store
+  but reach `deployed`, and earlier passes' `@released` edges on agent tasks resolved by status, so the
+  flag is kept as in Pass 2.
