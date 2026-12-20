@@ -24,6 +24,14 @@ const MERGED = [
   "test-inventory",
   "test-migration",
   "test-roadmap",
+  // Remaining small commands converted to skills (codex-port-7.2).
+  "brainstorm",
+  "dev-command",
+  "learn",
+  "learn-dream",
+  "plan-sesh",
+  "refresh-plan",
+  "research",
 ];
 
 describe("merged command wrappers resolve to skills", () => {
