@@ -1,11 +1,26 @@
 {{- if .Values.mcpServer.enabled }}
 {{- $oauth := .Values.mcpServer.oauth.enabled }}
+{{- $allowSecret := "" }}
+{{- $allowKey := "SHIPWRIGHT_ADMIN_ALLOWED_EMAILS" }}
 {{- if $oauth }}
 {{- if not .Values.mcpServer.publicUrl }}
 {{- fail "mcpServer.oauth.enabled=true requires mcpServer.publicUrl (the public https origin of this server, used for OAuth metadata and redirects)." }}
 {{- end }}
 {{- if not .Values.mcpServer.auth.signingKeySecret }}
 {{- fail "mcpServer.oauth.enabled=true requires mcpServer.auth.signingKeySecret (name of a Secret holding the OAuth signing key; the chart never generates it)." }}
+{{- end }}
+{{- /* The admin allow-list is read from the same Secret + key the admin uses.
+       The chart-managed admin Secret does not carry it (inline allowedEmails is
+       a plain admin env value), so a caller-managed existingSecret is required. */}}
+{{- if eq .Values.auth.mode "google" }}
+{{- $allowSecret = .Values.auth.google.existingSecret | default "" }}
+{{- $allowKey = .Values.auth.google.allowedEmailsRef | default $allowKey }}
+{{- else if eq .Values.auth.mode "okta" }}
+{{- $allowSecret = .Values.auth.okta.existingSecret | default "" }}
+{{- $allowKey = .Values.auth.okta.allowedEmailsRef | default $allowKey }}
+{{- end }}
+{{- if not $allowSecret }}
+{{- fail "mcpServer.oauth.enabled=true requires an admin allow-list source: set auth.mode=google with auth.google.existingSecret (or auth.mode=okta with auth.okta.existingSecret) so the MCP server can read SHIPWRIGHT_ADMIN_ALLOWED_EMAILS from the same Secret as the admin. Inline auth.*.allowedEmails is not supported here." }}
 {{- end }}
 {{- end }}
 apiVersion: apps/v1
@@ -107,6 +122,12 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.mcpServer.auth.signingKeySecret }}
                   key: {{ .Values.mcpServer.auth.signingKeyKey | default "SHIPWRIGHT_MCP_SERVER_SIGNING_KEY" }}
+            # Admin allow-list: sourced from the admin's own Secret, never inline.
+            - name: SHIPWRIGHT_ADMIN_ALLOWED_EMAILS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $allowSecret }}
+                  key: {{ $allowKey }}
             {{- end }}
             {{- with .Values.mcpServer.extraRedirectUris }}
             # Extra exact-match OAuth redirect URIs (comma-separated https URLs).
