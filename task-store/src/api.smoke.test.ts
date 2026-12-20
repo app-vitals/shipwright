@@ -1647,6 +1647,60 @@ describe("task-store API (smoke) — account scope (SSP-6.5)", () => {
     }
   });
 
+  /**
+   * TaskService.update enforces the agent-only rules (no accountId writes,
+   * assignee pinning) from the principal it is handed, so the route must
+   * forward the caller's principal — not SYSTEM_PRINCIPAL. This fake records
+   * each principal and mirrors the service's accountId rule, so a route that
+   * forwarded the wrong principal fails both assertions below.
+   */
+  function principalRecordingUpdate(): {
+    service: TaskServiceLike;
+    principals: Principal[];
+  } {
+    const principals: Principal[] = [];
+    const base = fakeTaskService({
+      getResult: makeTask({ id: "task-1", assignee: "agent-1" }),
+    });
+    const service: TaskServiceLike = {
+      ...base,
+      async update(principal, id, data) {
+        principals.push(principal);
+        if (principal.agentId !== null && "accountId" in data) {
+          throw new BadRequestError("agent tokens cannot set 'accountId'");
+        }
+        return base.update(principal, id, data);
+      },
+    };
+    return { service, principals };
+  }
+
+  it("PATCH /tasks/:id forwards the agent token's principal to update()", async () => {
+    const { service, principals } = principalRecordingUpdate();
+    const { app, token } = scopedApp(service);
+    const res = await app.request("/tasks/task-1", {
+      method: "PATCH",
+      headers: { ...auth(token), "content-type": "application/json" },
+      body: JSON.stringify({ status: "in_progress" }),
+    });
+    expect(res.status).toBe(200);
+    expect(principals).toHaveLength(1);
+    expect(principals[0]?.agentId).toBe("agent-1");
+    expect(principals[0]?.accountId).toBe("acct-a");
+  });
+
+  it("PATCH /tasks/:id rejects accountId from an agent token via the forwarded principal", async () => {
+    const { service, principals } = principalRecordingUpdate();
+    const { app, token } = scopedApp(service);
+    const res = await app.request("/tasks/task-1", {
+      method: "PATCH",
+      headers: { ...auth(token), "content-type": "application/json" },
+      body: JSON.stringify({ accountId: "acct-b" }),
+    });
+    expect(res.status).toBe(400);
+    expect(principals.map((p) => p.agentId)).toEqual(["agent-1"]);
+  });
+
   it("rejects creates from an agent whose account scope could not be resolved", async () => {
     const { service, calls } = recordingTaskService();
     const app = makeApp({
