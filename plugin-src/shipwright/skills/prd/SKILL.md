@@ -92,7 +92,7 @@ rest of step 2, step 3, step 4, and Phases 1 through 4 entirely, and jump straig
 
    Include `Detected repo: {repo}` (full `owner/repo` value) in the Phase 0 summary so the user can catch a misdetection before investing time in the session.
 
-2b2. **Docs worktree.** Before step 2c reads anything, create or resume the session's docs worktree. Every planning read (spec files, `PLAN.md`) and the Phase 4 spec write go through it — never the current checkout — and it is the `--worktree` the step 4b script receives. Same conventions as `review` / `dev-task` ([worktree-recovery.md](../references/dev-task/worktree-recovery.md)); `{home-repo}` is this checkout's root (`git rev-parse --show-toplevel`) and `{repo-slug}` the last segment of `{repo}`, lowercased:
+2b2. **Docs worktree.** Before step 2c reads anything, create or resume the session's docs worktree. Every planning read (spec files, `PLAN.md`) and the Phase 4 spec write go through it — never the current checkout — and it is the `--worktree` the step 4b script receives. Same conventions as `review` / `dev-task` ([worktree-recovery.md](../../references/dev-task/worktree-recovery.md)); `{home-repo}` is this checkout's root (`git rev-parse --show-toplevel`) and `{repo-slug}` the last segment of `{repo}`, lowercased:
 
 ```bash
 DOCS_WT="${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo-slug}-docs-plan-{session}"

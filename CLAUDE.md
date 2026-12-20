@@ -17,7 +17,7 @@ Shipwright Harness is **the open-source (MIT) autonomous software factory for Cl
 | **C** | **Shipwright agent** | `agent/` | Hono service + Prisma store; a thin autonomous runner: pick next ready task → build → ship PR → forward metrics. |
 | **D** | **Task store service** | `task-store/` | Postgres-backed task queue, PR tracking, and scoped tokens. Prisma schema defines `Task`, `PullRequest`, and `TaskToken` models; re-exported as `@shipwright/task-store`. Replaces the JSON file fallback. |
 
-Plugin markdown (`agents/`, `references/`, `skills/`, `commands/`) is authored in `plugin-src/shipwright/` and generated into `plugins/shipwright/` by `bun run generate:plugin`. Edit `plugin-src/`, regenerate, and commit both; CI's drift gate fails when the committed plugin output is stale. See `plugins/shipwright/CLAUDE.md` for the tag set and fragment rules.
+Plugin markdown (`agents/`, `references/`, `skills/`) is authored in `plugin-src/shipwright/` and generated into `plugins/shipwright/` by `bun run generate:plugin`. Edit `plugin-src/`, regenerate, and commit both; CI's drift gate fails when the committed plugin output is stale. See `plugins/shipwright/CLAUDE.md` for the tag set and fragment rules.
 
 Supporting surfaces (not phased):
 - `site/` — Astro + Tailwind marketing site (**shipwrightharness.com**). Self-contained; **not** a Bun workspace; Playwright smoke tests.
