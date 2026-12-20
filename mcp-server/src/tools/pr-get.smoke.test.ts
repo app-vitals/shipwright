@@ -138,6 +138,8 @@ const EVENTS = [
 interface Opts {
   pr?: Obj | null;
   prsFound?: Obj[];
+  /** `/prs` rows filtered by the `accountId` query param (all when absent). */
+  prsByAccount?: Obj[];
   /** Omit a sub-route to make it 500. */
   failEvents?: boolean;
   /** `/review-findings` always has another page and never holds a wanted id. */
@@ -157,7 +159,12 @@ async function setup(opts: Opts = {}) {
       return json({ accounts: [{ id: "a1", name: "Acme" }] });
     }
     if (p === "/prs") {
+      const accountId = u.searchParams.get("accountId");
+      const byAccount = opts.prsByAccount?.filter(
+        (r) => !accountId || r.accountId === accountId,
+      );
       const found =
+        byAccount ??
         opts.prsFound ??
         (pr &&
         u.searchParams.get("repo") === pr.repo &&
@@ -357,6 +364,20 @@ describe("pr_get", () => {
     const { isError, text } = await call({ pr: "org/x#7" });
     expect(isError).toBe(true);
     expect(text).toContain("account");
+  });
+
+  it("scopes the lookup to the chosen account", async () => {
+    const { call, requests } = await setup({
+      prsByAccount: [
+        { id: "pr-1", accountId: "a1" },
+        { id: "pr-2", accountId: "a2" },
+      ],
+    });
+    const { env, isError } = await call({ pr: "org/x#7", account: "a1" });
+    expect(isError).toBe(false);
+    expect(env.data.pr.id).toBe("pr-1");
+    const lookup = requests.find((u) => u.pathname === "/prs");
+    expect(lookup?.searchParams.get("accountId")).toBe("a1");
   });
 
   it("rejects a malformed pr reference", async () => {
