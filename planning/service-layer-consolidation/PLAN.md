@@ -83,3 +83,51 @@ Task ids carry the `service-layer-consolidation-` prefix.
 - `blockedReasonCode` and the extra filters are additive; existing callers unchanged. `state=ready|blocked` stays unpaged by default: only an explicit `limit`/`cursor` opts in (no behavior change for current callers).
 - Session slug `service-layer-consolidation`: derived from the request.
 - Not carried: no spec file; the originating discussion is the spec.
+
+## Pass 2 — 2026-12-20 — no spec (verbal description)
+
+### Context
+
+Pass 1 covered `task-store/` and the MCP slimming. A follow-up audit of the `metrics/` service and the `admin/` coding extension (`admin/src/coding/`) found the same shape of problem. Findings below were checked against the current tree for the anchors cited; everything else is stated in the task acceptance criteria as something the task must verify.
+
+- **metrics:** `metrics/src/api.ts` rebinds about 14 optional provider methods through a `scoped()` wrapper to inject account and repo scope. A new provider method that is not added there silently skips scoping (fail-open). `/metrics/*` routes share a `metricsPolicy` whose `check` is a no-op; enforcement lives in the combined auth middleware plus the wrapper. The MCP `perfect_pr` tool fans out per repo and account and pages task-store `/prs` because the metrics perfect-PR route has no `groupBy` or missed-PR list.
+- **admin:** `admin/src/coding/agents-api-coding.ts` holds the adherence access rule in a closure (`resolveAdherenceAccount`) used by six handlers, with a seventh handler re-implementing it inline (and differently). Routes are authenticated one `app.use("/agents/...")` at a time, so a new route without one is not protected at this layer (whether the parent platform app default-denies is unverified).
+
+### Design
+
+**Business logic.**
+- metrics: replace the `scoped()` wrapper with an explicit, required `Scope {account, repos}` argument on every provider method, so a missing scope is a compile error. Give `/metrics/*` a real authorization policy instead of the no-op, and route bare `app.get` registrations through `registerWithAuthz`.
+- admin: define a `CodingPrincipal` (isAdmin, scope, callerEmail, accountId) and a route-coverage test that fails when an `/agents/...` route lacks authentication. Extract one shared `AdherenceAccessPolicy` module used by all adherence handlers, reconciling the inline copy, with the existing carve-out pinned by tests.
+- perfect-PR: add `groupBy=repo|account` and a missed-PR list to the metrics route (additive), then delete the MCP fan-out and paging.
+
+**Views/UX.** None. **DB.** None.
+
+**APIs.** One additive route capability (perfect-PR grouping and missed-PR list). All other changes are behavior-preserving; no behavior is tightened, so who can read what does not change.
+
+**Tests.** Unit for the policy modules; smoke (in-process `app.request()`) for route coverage and the authorization sweep; existing smoke tests must pass unchanged.
+
+### Sequencing
+
+Metrics and admin streams are independent. 8.4 follows 8.3. 10.1 follows the layering doc (7.1) and the Pass 2 refactors.
+
+### Breaking Change Safety
+
+All additive or behavior-preserving. Safe to deploy standalone: yes for every task.
+
+### Tasks
+
+| ID | Title | Layer | Hours | Cx | Model | Deps |
+|---|---|---|---|---|---|---|
+| 8.1 | refactor: required Scope argument on every metrics provider method | API | 6 | 4 | sonnet | — |
+| 8.2 | refactor: real authorization policy and account-scope sweep for `/metrics/*` | API | 5 | 3 | sonnet | 8.1 |
+| 8.3 | feat: add groupBy and missed-PR list to the perfect-PR route | API | 6 | 4 | sonnet | — |
+| 8.4 | refactor: drop the MCP perfect_pr fan-out and paging | Shared | 4 | 3 | sonnet | 8.3 |
+| 9.1 | feat: add CodingPrincipal and admin route-coverage test | API | 5 | 3 | sonnet | — |
+| 9.2 | refactor: extract shared AdherenceAccessPolicy | API | 4 | 3 | sonnet | 9.1 |
+| 10.1 | docs: extend the layering rule to metrics and admin | CLI | 2 | 1 | haiku | 7.1, 8.2, 9.2 |
+
+### Decision Log
+
+- Scope of Pass 2: Dan chose the five highest-value items (explicit Scope, metrics authz policy, CodingPrincipal plus coverage test, shared adherence policy, perfect-PR grouping) and deferred the merged-PRs aggregation move, shared range parsing, the declarative filter table, the `dev-task-adherence.ts` split and admin UI scope unification.
+- 8.2 and 9.2 preserve who has access today; tightening is not part of this pass.
+- Task ids continue at milestone 8 (Pass 1 ended at 7).
