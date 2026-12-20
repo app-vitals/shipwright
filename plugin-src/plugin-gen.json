@@ -4,6 +4,11 @@
       "src": "plugin-src/shipwright/agents",
       "out": "plugins/shipwright/agents",
       "target": "claude"
+    },
+    {
+      "src": "plugin-src/shipwright/references",
+      "out": "plugins/shipwright/references",
+      "target": "claude"
     }
   ]
 }
