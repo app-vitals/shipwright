@@ -46,7 +46,7 @@ Learned skip (above) applies unchanged.
    that shell exits. Register the drop first so it runs on every path, including when tests fail or time out.
    **Contract:** `DATABASE_URL` points at an empty scratch database on a server where databases can be created (the
    task-scoped database above). `<integration command>` is the command the target repo documents for this contract (its
-   CLAUDE.md or docs); if the repo documents none, its normal integration command (the `tests` integration layer):
+   {% context_file %} or docs); if the repo documents none, its normal integration command (the `tests` integration layer):
 ```bash
 H="{% plugin_root %}/scripts/environment-check.ts"
 DB=$(bun run "$H" db-name "{id}"); TASK_URL=$(bun run "$H" task-url "$DB")

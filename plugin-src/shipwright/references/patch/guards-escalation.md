@@ -27,7 +27,7 @@ mutation {
 
 ## Step 5a.6b: `.claude/**` path escalation (CDH-1.2)
 
-The Claude Code CLI blocks writes under `.claude/**` unconditionally in headless (`-p`) runs, so a fix
+The {% product %} CLI blocks writes under `.claude/**` unconditionally in headless (`-p`) runs, so a fix
 subagent can never make such an edit; without this check the PR loops through 5b every cycle
 (rooted in app-vitals/shipwright#3366). It fires on the **first** round — a `.claude/**` write is
 structurally unfixable, so there is no reason to wait for 5a.7's second round.
@@ -50,8 +50,8 @@ qualifying COMMENTED/CHANGES_REQUESTED review bodies):
 
 **Match** → do not dispatch this cycle; skip 5a.7 and 5b. Escalate:
 
-- **`{blockedReason}`**: `"structurally unfixable — finding requires a write under .claude/**, which the Claude Code CLI blocks unconditionally — blocked"`
-- **`{comment_body}`**: "This finding requires editing a file under `.claude/**`, which the Claude Code
+- **`{blockedReason}`**: `"structurally unfixable — finding requires a write under .claude/**, which the {% product %} CLI blocks unconditionally — blocked"`
+- **`{comment_body}`**: "This finding requires editing a file under `.claude/**`, which the {% product %}
   CLI blocks unconditionally in automated runs — no automated fix is possible here. Flagging for a
   human to make the change directly instead of looping on a fix attempt that can never succeed."
 - **`{temp_file_slug}`**: `claude-dir` (temp file: `/tmp/shipwright-patch-claude-dir-{pr}.txt`)

@@ -50,7 +50,7 @@ Once the worktree exists, if the task has a `session` and `task.source` is a
 
 ## Step 5: Dispatch Implementation Subagent
 
-Build the brief (title, description, acceptance criteria, layer, TDD-required, toolchain, CLAUDE.md),
+Build the brief (title, description, acceptance criteria, layer, TDD-required, toolchain, {% context_file %}),
 heartbeat, then dispatch via the Agent tool with `run_in_background: false`, `model: task.model ?? 'sonnet'`,
 `subagent_type` from the `dev-task` phase-methodology config (default `general-purpose`). The
 subagent follows red-green-refactor, runs validation, records verification outcomes, commits, and

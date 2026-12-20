@@ -88,7 +88,7 @@ Naming the repo explicitly is the opt-in, so a repo without a
 still decides whether anything runs, so a fresh repo skips phases 1-4 (phase 5 still checks for waiting rows).
 
 **For the repo, set up (or reuse) a worktree + branch and run Steps 2-4 there** — never edit `repos/{dirname}` directly (see this
-repo's own root `CLAUDE.md` for the worktree convention).
+repo's own root `{% context_file %}` for the worktree convention).
 
 **Open-PR supersession check (run first, before any branch is created).**
 A prior day's docs-refresh PR touching the same `docs/test-readiness/*.md`
@@ -183,7 +183,7 @@ continues to Step 2.
 
 1. **Fresh checkout** — clone (or `git worktree add` a detached copy of) the repo's `HEAD`
    into a temp directory. Run the repo's documented install + test command (from its
-   README / CLAUDE.md) there, timing it. `suite_wall_seconds` is the elapsed wall time;
+   README / {% context_file %}) there, timing it. `suite_wall_seconds` is the elapsed wall time;
    `clean_checkout_pass` is true when the command exits 0. Remove the temp checkout after.
 2. **Budget** — `suite_budget_seconds` defaults to 900 (the 15 min Full-PR-pipeline
    budget in `skills/speed-budgets/SKILL.md`).

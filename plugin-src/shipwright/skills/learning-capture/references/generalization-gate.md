@@ -3,7 +3,7 @@
 The gate decides whether a correction is a *learning* (durable, worth context) or just
 *the task* (already handled by doing the work). Most corrections are the task. Capturing
 the task as a learning is the single biggest failure mode of a learning system: it fills
-`CLAUDE.md` with one-off trivia until the file is too long to carry signal.
+`{% context_file %}` with one-off trivia until the file is too long to carry signal.
 
 A correction passes the gate **only if both tests pass**.
 
@@ -41,7 +41,7 @@ When the signal is ambiguous, default to **does not generalize**.
 Ask: *after the change we just made, would a fresh agent reading the repo already do the
 right thing?*
 
-If yes, the code is the memory. Writing it into `CLAUDE.md` too is duplication — and
+If yes, the code is the memory. Writing it into `{% context_file %}` too is duplication — and
 worse, a duplicate that drifts: the code evolves, the prose does not, and now they
 disagree.
 
@@ -50,10 +50,10 @@ The change you just made already captures the rule if:
 - **The code now does it the right way** and that pattern is visible where future work
   will look. (The next handler will be copied from the one you just fixed.)
 - **A test enforces it.** A failing test is a louder, more durable instruction than a
-  `CLAUDE.md` line.
+  `{% context_file %}` line.
 - **The type system makes the wrong version impossible.**
 - **A lint rule, formatter, or CI gate will catch the violation** automatically.
-- **It is already written down** — in `CLAUDE.md`, a skill, a `docs/` file, `REVIEW.md`.
+- **It is already written down** — in `{% context_file %}`, a skill, a `docs/` file, `REVIEW.md`.
 
 A correction passes Test 2 only when the knowledge would otherwise be **lost** — when
 nothing in the repo would stop a future agent from making the same mistake.
@@ -85,7 +85,7 @@ In rough order of value:
 - The task itself, restated as a rule.
 - One-off corrections scoped to a single symbol/file/ticket.
 - Anything a test, type, linter, or CI gate now enforces.
-- Anything already written in `CLAUDE.md`, a skill, or `docs/`.
+- Anything already written in `{% context_file %}`, a skill, or `docs/`.
 - Vague preferences with no action ("be more careful", "do it better").
 - Questions, hypotheticals, and quotes from docs under discussion.
 

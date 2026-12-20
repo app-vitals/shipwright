@@ -7,21 +7,21 @@ argument-hint: "[module-or-topic | --auto --repo org/repo]"
 
 Analyze the codebase, audit existing documentation, identify gaps and stale content, then generate or update docs. Like `/init` but for the `docs/` directory.
 
-If `$ARGUMENTS` contains `--auto`, run in **auto mode** — unattended, cron-safe, no user confirmation prompts. Otherwise, run the interactive mode below. In auto mode, `--repo org/repo` is required and names the one repo to process (see Step A0).
+If `{% args %}` contains `--auto`, run in **auto mode** — unattended, cron-safe, no user confirmation prompts. Otherwise, run the interactive mode below. In auto mode, `--repo org/repo` is required and names the one repo to process (see Step A0).
 
-If `$ARGUMENTS` is provided without `--auto`, focus on just that module or topic. Otherwise, audit the entire project.
+If `{% args %}` is provided without `--auto`, focus on just that module or topic. Otherwise, audit the entire project.
 
 ---
 
 ## Auto Mode (`--auto`)
 
-When `$ARGUMENTS` includes `--auto`, skip all interactive steps. Run the following steps in sequence, then stop. Do NOT enter the Interactive Mode steps.
+When `{% args %}` includes `--auto`, skip all interactive steps. Run the following steps in sequence, then stop. Do NOT enter the Interactive Mode steps.
 
 Auto mode runs for exactly one repo, named by `--repo org/repo` (queued per repo by the admin system-cron scheduler). Steps A1-A8 run scoped to that repo's own run history (task-store `RepoCronRun` records for `docs-freshness`) and git history, and Step A9 prints the summary. This follows the system-cron contract in `docs/task-store.md`: one task per repo with `--repo {repo}` required, scan then queue in that one task (A1-A6 scan and update docs, A5.5/A7 queue follow-on tasks), and exactly one run record per run (A8). No agent-local `state/` files are read or written.
 
 ### Step A0: Confirm Auto Mode and Resolve the Repo
 
-Check that `--auto` is present in `$ARGUMENTS`. Print:
+Check that `--auto` is present in `{% args %}`. Print:
 
 ```
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -30,7 +30,7 @@ RESEARCH-DOCS AUTO RUN
 Mode: auto (unattended)
 ```
 
-`--repo org/repo` is required in auto mode. If `$ARGUMENTS` does not contain it, print the following and stop without scanning `repos/` or doing any work:
+`--repo org/repo` is required in auto mode. If `{% args %}` does not contain it, print the following and stop without scanning `repos/` or doing any work:
 
 ```
 Usage: {% cmd shipwright:research-docs %} --auto --repo org/repo
@@ -152,9 +152,9 @@ Every task filed by Steps A5.5 and A7 is routed one of three ways, per the findi
 
 A `prd` task for the plan route is the only task that carries `hitl: true`, because a human runs it through `{% cmd shipwright:prd %}` or `{% cmd shipwright:plan-session %}`. In short, no `hitl: true` dev task is emitted by this command. Review tasks are created directly as `blocked` (never briefly ready) and a human releases them with `POST /tasks/{id}/unblock`. Keep a running count per route for the run record (Step A8): `autoTasks`, `reviewTasks`, `planTasks`.
 
-### Step A6: Update CLAUDE.md References
+### Step A6: Update {% context_file %} References
 
-Check if `CLAUDE.md` has a reference or docs section (patterns: `@docs/`, `docs/`, or a "Reference" heading).
+Check if `{% context_file %}` has a reference or docs section (patterns: `@docs/`, `docs/`, or a "Reference" heading).
 
 If it does:
 - Add entries for any newly-covered docs (files created or scope expanded)
@@ -189,7 +189,7 @@ After all doc updates are complete for this repo (Steps A5 and A6), commit and o
 First, check whether there are any changes to commit:
 
 ```bash
-git status --porcelain -- docs/ CLAUDE.md
+git status --porcelain -- docs/ {% context_file %}
 ```
 
 If this prints nothing, there is nothing to commit — print `⏭ No doc changes to commit — skipping PR-open step` and continue to Step A8.
@@ -200,9 +200,9 @@ Otherwise, apply the checker per changed doc: for each changed file (modified, n
 bun {% plugin_root %}/scripts/check-patrol-docs.ts {doc} /tmp/{slug}.current.md
 ```
 
-Read `materiallyChanged` from the JSON (ignore its `violations` and exit code). `CLAUDE.md` reference additions or removals count as material. If no doc is materially changed, discard the cosmetic edits (`git checkout -- docs/ CLAUDE.md`), print `⏭ No doc is materially changed — skipping PR-open step`, and continue to Step A8. Otherwise create a dedicated branch, commit, push, and open a PR with the shipwright label:
+Read `materiallyChanged` from the JSON (ignore its `violations` and exit code). `{% context_file %}` reference additions or removals count as material. If no doc is materially changed, discard the cosmetic edits (`git checkout -- docs/ {% context_file %}`), print `⏭ No doc is materially changed — skipping PR-open step`, and continue to Step A8. Otherwise create a dedicated branch, commit, push, and open a PR with the shipwright label:
 
-**Readiness badge (only here, after the material-change decision).** The badge never counts toward materiality and never opens a PR by itself: the checks above ran without it, so a badge-only difference is discarded with everything else in the no-material-change branch. In that branch the discard also covers the badge paths: `git checkout -- docs/ CLAUDE.md` (plus `git checkout -- README.md` if it was rewritten; `docs/` covers tracked images) and remove untracked copies of the six images with `git clean -fdq -- docs/readiness-badges/`, leaving the working tree clean. Only docs-freshness updates the badge; a day's lag is accepted.
+**Readiness badge (only here, after the material-change decision).** The badge never counts toward materiality and never opens a PR by itself: the checks above ran without it, so a badge-only difference is discarded with everything else in the no-material-change branch. In that branch the discard also covers the badge paths: `git checkout -- docs/ {% context_file %}` (plus `git checkout -- README.md` if it was rewritten; `docs/` covers tracked images) and remove untracked copies of the six images with `git clean -fdq -- docs/readiness-badges/`, leaving the working tree clean. Only docs-freshness updates the badge; a day's lag is accepted.
 
 In the branch that opens the PR, before staging:
 
@@ -213,7 +213,7 @@ In the branch that opens the PR, before staging:
 ```bash
 YYYYMMDD=$(date -u +%Y%m%d)
 git checkout -b docs/auto-refresh-$YYYYMMDD
-git add docs/ CLAUDE.md   # docs/ covers docs/readiness-badges/
+git add docs/ {% context_file %}   # docs/ covers docs/readiness-badges/
 git diff --quiet -- README.md || git add README.md   # only if step 2 rewrote it
 git commit -m "docs: auto-refresh from docs-freshness cron"
 git push -u origin docs/auto-refresh-$YYYYMMDD
@@ -262,7 +262,7 @@ Repos processed: {N}
   Candidates checked: {N docs}
   Updated: {list of updated docs, or "none"}
   Skipped (current): {list, or "none"}
-  CLAUDE.md: {updated | unchanged}
+  {% context_file %}: {updated | unchanged}
   Tasks created: {N missing-doc tasks, or "none"}
   Quality flags tasked: {N}
   Split proposals tasked: {N}
@@ -279,7 +279,7 @@ Stop here. Do not enter the Interactive Mode steps below.
 
 ## Interactive Mode
 
-The steps below run when `$ARGUMENTS` does **not** contain `--auto`. The interactive flow is unchanged — it prompts for confirmation before writing any files.
+The steps below run when `{% args %}` does **not** contain `--auto`. The interactive flow is unchanged — it prompts for confirmation before writing any files.
 
 ---
 
@@ -287,7 +287,7 @@ The steps below run when `$ARGUMENTS` does **not** contain `--auto`. The interac
 
 Scan the project to build a structural map:
 
-1. Read `CLAUDE.md` for project overview, module list, and conventions
+1. Read `{% context_file %}` for project overview, module list, and conventions
 2. Read the project manifest (`package.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`) for metadata
 3. Glob for top-level source directories that represent modules or services. Common patterns:
    - Monorepo services: `accounts/`, `billing/`, `api/`, etc.
@@ -355,7 +355,7 @@ Categorize each module/topic:
 - If `docs/testing.md` exists and `docs/test-readiness/test-system.md` exists with a newer mtime → mark as **stale**
 - The doc will be generated by Step 5's testing.md flow even when the project has no tests yet (in that case it is a placeholder stub)
 
-If `$ARGUMENTS` was provided, filter to only the specified module/topic.
+If `{% args %}` was provided, filter to only the specified module/topic.
 
 ### Step 3a: Cross-Cutting Concerns Checklist
 
@@ -721,9 +721,9 @@ Proceed? (Create split / Skip)
 
 ---
 
-## Step 7: Update CLAUDE.md Reference
+## Step 7: Update {% context_file %} Reference
 
-After generating or updating docs, check if `CLAUDE.md` has a reference or docs section (look for patterns like `@docs/`, `docs/`, or a "Reference" heading).
+After generating or updating docs, check if `{% context_file %}` has a reference or docs section (look for patterns like `@docs/`, `docs/`, or a "Reference" heading).
 
 If it does:
 - Add entries for any newly created docs, following the existing format
@@ -750,7 +750,7 @@ Created:
 Updated:
   ~ docs/api-cal.md (removed stale CalendarSync references, added new BookingType endpoints)
 
-CLAUDE.md:
+{% context_file %}:
   + Added docs/api-accounts.md reference
   + Added docs/api-gateway.md reference
 

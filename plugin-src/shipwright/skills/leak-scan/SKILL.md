@@ -1,11 +1,11 @@
 ---
 name: leak-scan
-description: "Scan this agent's Claude Code transcripts for the exact values of its own secret env vars and file one HITL rotation task per leaked variable. Agent-scoped (repo-less tasks assigned to the agent); never prints a secret value. Flags: --cron ID, --dry-run (scan and report, file nothing)."
+description: "Scan this agent's {% product %} transcripts for the exact values of its own secret env vars and file one HITL rotation task per leaked variable. Agent-scoped (repo-less tasks assigned to the agent); never prints a secret value. Flags: --cron ID, --dry-run (scan and report, file nothing)."
 ---
 
 # Leak Scan
 
-Agents run Claude Code with every configured env var in scope, so a secret can end up in a
+Agents run {% product %} with every configured env var in scope, so a secret can end up in a
 session transcript. This patrol runs **on the agent itself** (the real values and
 `~/.claude/projects` live there), finds transcript lines containing the exact value of one of the
 agent's secret env vars (raw, base64 or URL-encoded), and files **one HITL task per leaked env

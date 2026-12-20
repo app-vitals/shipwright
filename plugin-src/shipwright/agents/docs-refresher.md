@@ -194,7 +194,7 @@ your reasoning.
 - **Don't generate new docs.** If a module is documented but its doc is missing, that's the `/research-docs` command's job, not yours.
 - **Don't edit `docs/test-readiness/*`.** Read-only.
 - **Don't push.** The dev-task pipeline handles pushing after your commit lands locally.
-- **Don't touch CLAUDE.md.** That's research-docs Step 7's responsibility.
+- **Don't touch {% context_file %}.** That's research-docs Step 7's responsibility.
 - **Don't rewrite manually-authored prose.** Stick to the recipe — change facts, not style.
 - **Don't fail loudly on uncertainty.** If a reference is ambiguous (e.g., a function name that's both removed and added with a different signature), favor leaving the doc as-is and recording it in your final reasoning. Spurious doc churn is worse than a slightly stale fact.
 - **Don't emit anything after the `AUTO_DOCS_METRICS` block.** The caller treats that block as the end of your output.

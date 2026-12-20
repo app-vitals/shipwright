@@ -182,5 +182,5 @@ This avoids re-auditing the whole `docs/` tree on every dev-task — most docs a
 
 - **Generating brand-new docs** — see `skills/research-docs/SKILL.md` Steps 4–5 (Style Detection, Generate Missing Docs). The recipe is for keeping existing docs current.
 - **The full audit summary UI** — the `DOCS AUDIT` block with user confirmation is research-docs-specific (manual flow only).
-- **Updating CLAUDE.md references** — research-docs Step 7 owns that; the auto-refresher does not touch CLAUDE.md.
+- **Updating {% context_file %} references** — research-docs Step 7 owns that; the auto-refresher does not touch {% context_file %}.
 - **`docs/test-readiness/` files** — read-only; never edited by either caller.

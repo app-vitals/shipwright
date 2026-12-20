@@ -24,15 +24,15 @@ wire shape, not review policy or grading logic.
   written by `scripts/build-review-inputs.ts`. The caller passes the path, never the pasted diff; the subagent reads the
   file first and stops with an error result if it is missing.
 - **`filesPath`** — path to a file listing the files touched by the diff, one per line.
-- **`claudeMdPath`** — path to a file with the CLAUDE.md content: the contents of the root CLAUDE.md plus any directory-scoped
-  CLAUDE.md files that live in directories containing changed files. Each should be
+- **`claudeMdPath`** — path to a file with the {% context_file %} content: the contents of the root {% context_file %} plus any directory-scoped
+  {% context_file %} files that live in directories containing changed files. Each should be
   identifiable (e.g. labeled by its directory) so the subagent knows which directory each
   block governs.
 - **`acceptanceCriteria`** (optional) — the acceptance criteria from a mapped shipwright
   task, when the PR maps to one. Omitted entirely (not passed as an empty value) when there
   is no mapped task.
 - **`testReadinessContext`** (optional) — the contents of `docs/test-readiness/test-system.md`
-  plus the Testing section of the repo's CLAUDE.md. Omitted entirely when no test-readiness
+  plus the Testing section of the repo's {% context_file %}. Omitted entirely when no test-readiness
   content was gathered; a compliant subagent falls back to a universal testing baseline when
   this field is absent.
 - **Prior Findings — Requires Resolution Check** (PVD-1.2, optional) — a list of prior review

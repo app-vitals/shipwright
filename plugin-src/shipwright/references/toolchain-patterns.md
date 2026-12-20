@@ -6,20 +6,20 @@ Lookup table for auto-detecting project toolchains from config files. Used by al
 
 Before scanning config files, check whether the project's own docs already say how to build/test/lint it. Many projects wrap the raw tool commands — a custom script, a task runner (`Taskfile.yml`, `Makefile` targets that shell out further), a mise-managed runtime, a monorepo command that fans out per-package — and the config-file detection below can miss or misrepresent those wrappers entirely (e.g. detecting bare `jest` when the project actually requires `./scripts/test.sh` for DB setup first).
 
-1. Read `CLAUDE.md` (repo root, plus any nested `CLAUDE.md` the root one `@`-references) for an explicit commands section.
+1. Read `{% context_file %}` (repo root, plus any nested `{% context_file %}` the root one `@`-references) for an explicit commands section.
 2. Read `docs/*.md` and `ai-docs/*.md` — whichever directory exists — for a quickstart/setup/contributing doc naming build/test/lint/typecheck commands.
 3. Treat any explicit command, wrapper script, or "use X, not Y" rule found this way as authoritative — it overrides the config-file tables below for that command.
 4. Fall back to the config-file detection tables below only to fill gaps the docs didn't cover (e.g., docs document `test` but not `lint`).
 
-A project with no `CLAUDE.md`/`docs/`/`ai-docs/` just falls straight through to config-file detection — this step costs nothing extra in that case beyond checking those paths exist.
+A project with no `{% context_file %}`/`docs/`/`ai-docs/` just falls straight through to config-file detection — this step costs nothing extra in that case beyond checking those paths exist.
 
-**Record the source, not just the values.** When step 1 or 2 finds the authoritative commands section, record a `docsSource: { path, heading }` pointer to exactly where it was found (e.g. `{"path": "CLAUDE.md", "heading": "## Commands"}`) alongside the derived commands in the cache entry below — not just the commands themselves. This pointer is what lets the fingerprint (see "Caching Across Runs") scope itself to the one heading that actually matters instead of the whole file. When detection falls through to config-file scanning with nothing found in docs, omit `docsSource` entirely (never set it to `null`).
+**Record the source, not just the values.** When step 1 or 2 finds the authoritative commands section, record a `docsSource: { path, heading }` pointer to exactly where it was found (e.g. `{"path": "{% context_file %}", "heading": "## Commands"}`) alongside the derived commands in the cache entry below — not just the commands themselves. This pointer is what lets the fingerprint (see "Caching Across Runs") scope itself to the one heading that actually matters instead of the whole file. When detection falls through to config-file scanning with nothing found in docs, omit `docsSource` entirely (never set it to `null`).
 
 ### Multi-Layer Test Detection
 
 Many projects have more than one test command — unit, integration, smoke, e2e, schema-conformance, contract, acceptance, etc. During detection, populate `tests` when distinct test layers are discovered:
 
-**Docs-first signals:** CLAUDE.md or docs mentioning multiple test commands, test suffixes, or separate test scripts (e.g., "run `pytest tests/unit` for unit tests, `pytest tests/integration` for integration tests").
+**Docs-first signals:** {% context_file %} or docs mentioning multiple test commands, test suffixes, or separate test scripts (e.g., "run `pytest tests/unit` for unit tests, `pytest tests/integration` for integration tests").
 
 **Config-file signals:**
 - **Node.js:** `package.json` scripts prefixed with `test:` (e.g., `test:unit`, `test:integration`, `test:e2e`, `test:schema`). Each becomes a `tests` entry keyed by the suffix.
@@ -42,7 +42,7 @@ state/toolchain-cache/{repo}.json
 {
   "fingerprint": "<content hash or git commit sha — see Fingerprint below>",
   "detectedAt": "<ISO timestamp>",
-  "docsSource": { "path": "CLAUDE.md", "heading": "## Commands" },
+  "docsSource": { "path": "{% context_file %}", "heading": "## Commands" },
   "commands": {
     "validate": "...",
     "test": "...",
@@ -60,7 +60,7 @@ state/toolchain-cache/{repo}.json
 - **`test`** — the fast default test command for TDD cycles (unit tests, or the project's main test runner). Always populated.
 - **`tests`** — optional object mapping layer names to commands, populated when the project has distinct test commands per layer. Keys are free-form (e.g., `unit`, `integration`, `smoke`, `e2e`, `schema-conformance`, `contract` — whatever the project calls them). When present, `test` should match one of these entries (typically the fastest layer). When absent or empty, `test` alone covers everything.
 - **Scoped fields (`lintScoped`, `typecheckScoped`, `testScoped`)** — all follow the same pattern: an optional command template for scoping that check to only the changed files/packages/modules in the current diff instead of the whole repo, so a large monorepo doesn't pay a full-repo run on every change. Each is populated independently when a monorepo/affected-graph tool or a changed-files fallback yields a usable command for *that* check, and omitted (never set to `null`) when no scoped command is available for it — the plain (unscoped) command is then the only option, and that's fine. A project can have some scoped fields populated and others omitted (e.g. `lintScoped` set via eslint-on-changed-files but no equivalent `testScoped` fallback). Per-ecosystem detection rules for each scoped field live in the ecosystem sections below (see the Node.js "Scoped Check Detection" subsection, and the "Scoped Test Detection" subsections under Java, Rust, and Go).
-- **`docsSource`** — optional `{ path, heading }` pointer to exactly where Docs-First Discovery found the authoritative commands (e.g. `{"path": "CLAUDE.md", "heading": "## Commands"}`, or a `docs/*.md`/`ai-docs/*.md` file). Populated only when detection found commands in an existing doc; omitted (never set to `null`) when detection fell through to config-file scanning with no docs pointer to record. This is what the fingerprint below scopes itself to.
+- **`docsSource`** — optional `{ path, heading }` pointer to exactly where Docs-First Discovery found the authoritative commands (e.g. `{"path": "{% context_file %}", "heading": "## Commands"}`, or a `docs/*.md`/`ai-docs/*.md` file). Populated only when detection found commands in an existing doc; omitted (never set to `null`) when detection fell through to config-file scanning with no docs pointer to record. This is what the fingerprint below scopes itself to.
 
 One file per repo (not one shared file keyed by repo) — a shared file read-modify-written from multiple concurrent processes is not atomic: two agents updating *different* repos' entries at the same time can each read the whole file and clobber the other's addition on write, even though they touched different keys. Splitting by repo removes that cross-repo collision entirely. A same-repo collision (two runs racing on the same repo) can still happen, but it's benign — both would compute the same commands from the same repo state, so a lost update just costs a redundant re-detection next time, not data loss.
 
@@ -81,10 +81,10 @@ One file per repo (not one shared file keyed by repo) — a shared file read-mod
 
   **The section ends at the next heading of the same or shallower level — not at the next heading of *any* level.** `{docsSource.heading}` is stored as the literal heading line including its `#` markers (e.g. `## Commands`), so the recipe derives the target's level from it and only exits on a subsequent heading whose level is `<=` that. Nested subheadings *are* part of the section's own content: a monorepo whose commands doc is structured as `## Commands` → `### Build` / `### Test` must hash all of it. Exiting at the first heading of any level would capture only the intro prose before the first subsection, so an edit to a command nested under `### Test` would never change the hash — a silent false cache *hit* serving a stale command, which is strictly worse than the cache *miss* that is this design's intended worst case. (`#+` rather than `#{1,6}` also keeps the pattern working under awk implementations that don't enable ERE interval expressions; a run of 7+ `#` isn't a valid ATX heading anyway, and the level comparison already excludes it from ending a level-1–6 section.)
 
-- **No `docsSource`** (pure config-file detection): scope to the manifest/config files that directly define commands, still excluding lockfiles — this is the canonical "routine dependency bump" case the fingerprint targets. `CLAUDE.md`/`docs`/`ai-docs` stay in this pathspec even though docs-first found nothing this time, so a *later* addition of a commands section still invalidates the cache and gets picked up on the next run:
+- **No `docsSource`** (pure config-file detection): scope to the manifest/config files that directly define commands, still excluding lockfiles — this is the canonical "routine dependency bump" case the fingerprint targets. `{% context_file %}`/`docs`/`ai-docs` stay in this pathspec even though docs-first found nothing this time, so a *later* addition of a commands section still invalidates the cache and gets picked up on the next run:
 
   ```bash
-  git -C {repo-dir} log -1 --format=%H -- CLAUDE.md docs ai-docs package.json Cargo.toml go.mod pyproject.toml setup.py Gemfile Makefile Taskfile.yml justfile Justfile mise.toml .mise.toml pom.xml build.gradle build.gradle.kts ':(exclude)docs/toolchain.md'
+  git -C {repo-dir} log -1 --format=%H -- {% context_file %} docs ai-docs package.json Cargo.toml go.mod pyproject.toml setup.py Gemfile Makefile Taskfile.yml justfile Justfile mise.toml .mise.toml pom.xml build.gradle build.gradle.kts ':(exclude)docs/toolchain.md'
   ```
 
   The `':(exclude)docs/toolchain.md'` pathspec is the no-pointer half of the same self-invalidation guard already applied to lockfiles: `docs/toolchain.md` was the file a since-removed learned-facts write mechanism used to create for this exact case, and it lives inside the `docs` pathspec entry, so without the exclusion a learned-facts commit would have moved this recipe's `%H` and forced a cache miss on the next run. Nothing writes to that path anymore, so the exclusion is now a harmless no-op — left in place rather than removed, since removing it is out of scope here.
@@ -110,7 +110,7 @@ Either condition means the pointer is broken.
 
 **On a broken pointer, attempt relocation before falling back.** Before treating `docsSource` as absent and running the full config-file fallback / doc recreation:
 
-1. Re-run Docs-First Discovery's search (`CLAUDE.md`, `docs/*.md`, `ai-docs/*.md` — see above) scoped to finding the same kind of commands section that was originally pointed to — same heading text, or a heading covering the same command keys (`validate`/`test`/`lint`/etc.) — elsewhere in the docs.
+1. Re-run Docs-First Discovery's search (`{% context_file %}`, `docs/*.md`, `ai-docs/*.md` — see above) scoped to finding the same kind of commands section that was originally pointed to — same heading text, or a heading covering the same command keys (`validate`/`test`/`lint`/etc.) — elsewhere in the docs.
 2. **Relocation succeeds** — a new path/heading is found containing the same authoritative commands: update the stored `docsSource.path`/`docsSource.heading` to the new location and treat this as a cache refresh, not a full fallback — recompute the fingerprint from the new location and overwrite the cache entry. Do not run the config-file fallback or recreate the default doc; the pointer was found, just moved.
 3. **Relocation also fails** — no matching section is found anywhere in the docs: only now treat `docsSource` as absent. Run the full config-file fallback tables below, and (re)create/derive the default doc-less commands per the "No `docsSource`" fingerprint recipe above.
 

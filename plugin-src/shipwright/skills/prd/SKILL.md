@@ -21,7 +21,7 @@ Run an interactive requirements session for `planning/{session}/`. Ask qualifyin
 
 **Form:** `{% cmd shipwright:prd %} {session} [--repos a,b] [--owner email] [--initiative id]`
 
-**Argument parsing:** `$ARGUMENTS` is the session token, optionally followed by `--repos a,b`, `--owner email` and `--initiative {task-id}`. **`{session}` is defined once, as the first whitespace-separated token of `$ARGUMENTS`** — it is the only part of `$ARGUMENTS` used as a slug (folder, branch, URL, titles, script and API calls); the remaining tokens are flags and never part of a path. **`--repos a,b`** (optional) lists the `org/repo` values the spec covers; the home repo is always included. **`--owner email`** (optional) overrides the owner (see step 2c). **`--initiative {task-id}`** (optional) is the id of an `initiative` or `idea` task in the task store that this PRD fulfils; it is sent as `originTaskId` in step 4a, which closes it and links the spec.
+**Argument parsing:** `{% args %}` is the session token, optionally followed by `--repos a,b`, `--owner email` and `--initiative {task-id}`. **`{session}` is defined once, as the first whitespace-separated token of `{% args %}`** — it is the only part of `{% args %}` used as a slug (folder, branch, URL, titles, script and API calls); the remaining tokens are flags and never part of a path. **`--repos a,b`** (optional) lists the `org/repo` values the spec covers; the home repo is always included. **`--owner email`** (optional) overrides the owner (see step 2c). **`--initiative {task-id}`** (optional) is the id of an `initiative` or `idea` task in the task store that this PRD fulfils; it is sent as `originTaskId` in step 4a, which closes it and links the spec.
 
 **Session slug.** For a **new** session (the session read in step 2c returns 404), validate `{session}` against `^[a-z][a-z0-9-]{0,63}$` before anything is written. An invalid slug is never truncated or rewritten: stop, write nothing, and ask for a different name (`⚠ Session slug '{session}' must match ^[a-z][a-z0-9-]{0,63}$ (lowercase, starts with a letter, at most 64 characters). Choose a different name and re-run.`). Existing sessions are grandfathered and skip this check.
 
@@ -133,7 +133,7 @@ fi
    **Phase 0 summary (chat).** Condense to a headline plus at most 3 bullets plus the spec path as the link, ask last, per the Chat Message Rules: bullet 1 `Detected repo: {repo}` and `Spec: {SPEC_PATH}`, bullet 2 `Repos: {repos}`, bullet 3 (optional) one line on what the docs/research already made clear. Then end with the ask, e.g. `Look right? 1 yes / 2 correct something`, so the user can fix any of them before investing time in the session. Do not paste doc excerpts or research output.
 
 3. **Read project documentation** (lightweight scan — highlights only, no deep code dive):
-   - `CLAUDE.md` — conventions, architecture decisions, and constraints
+   - `{% context_file %}` — conventions, architecture decisions, and constraints
    - `README.md` — project overview and current capabilities
    - `docs/` directory (if it exists) — scan for markdown files and read the ones most likely to describe existing features, modules, or architecture (e.g., `docs/architecture.md`, `docs/api.md`, `docs/features/`). Skip changelogs, license files, and contributor guides.
 
@@ -328,7 +328,7 @@ bun "{% plugin_root %}/scripts/open-docs-pr.ts" --session "{session}" \
   --doc "spec:{N}:$SPEC_DOC_ID"
 ```
 
-   Omit `--doc` when step 4a returned no id. If the script prints a warning or an empty URL, print `⚠ Spec PR not opened — {reason}` and continue: the spec is already on disk. If the repo has its own stricter hygiene (banned-string scan, CLAUDE.md rules), apply that too before running it. Surface `Spec PR: {url}` in the Phase 5 summary.
+   Omit `--doc` when step 4a returned no id. If the script prints a warning or an empty URL, print `⚠ Spec PR not opened — {reason}` and continue: the spec is already on disk. If the repo has its own stricter hygiene (banned-string scan, {% context_file %} rules), apply that too before running it. Surface `Spec PR: {url}` in the Phase 5 summary.
 5. **Link to the plan visualization (additive — never blocks the spec).** The
    spec write above is complete and unchanged; this step only
    surfaces a shareable link to the session view for what was just written.

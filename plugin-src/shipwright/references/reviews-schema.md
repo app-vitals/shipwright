@@ -115,7 +115,7 @@ curl -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   invocation posts a staged review (owner confirmation).
 
 - **Workflow phases**: `review.md` is explicit-target-only — it always operates on the one
-  PR named in `$ARGUMENTS`, not a self-scanned/ranked queue. `reviewState` still governs
+  PR named in `{% args %}`, not a self-scanned/ranked queue. `reviewState` still governs
   the dedup decision for that single target PR (review.md Step 14):
   - `in_progress` = another agent is working; the claim attempt 409s and the command stops
   - `posted` / `approved` + unchanged `headRefOid` = already reviewed at this commit; skip

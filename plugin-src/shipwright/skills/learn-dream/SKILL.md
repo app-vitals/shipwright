@@ -27,13 +27,13 @@ sessions touched. Run it manually, or wire it to a cron (see **Scheduling**).
 
 ## Process
 
-1. **Collect transcripts.** Claude Code stores session transcripts as JSONL under
+1. **Collect transcripts.** {% product %} stores session transcripts as JSONL under
    `~/.claude/projects/<sanitized-project-path>/*.jsonl`. Managed Agents expose their own
    run logs. Gather every transcript in the `--since` window.
 
 2. **Dispatch the `learning-dreamer` agent** (`agents/learning-dreamer.md`) with those
    transcripts. It mines cross-session patterns (recurring corrections, converged
-   workflows, repeated failures, overridden `CLAUDE.md` lines), applies the gate in
+   workflows, repeated failures, overridden `{% context_file %}` lines), applies the gate in
    `skills/learning-capture/references/generalization-gate.md` plus the recurrence and
    per-destination evidence bars, also prunes stale/duplicate/contradictory entries, and
    makes no edits itself. Its final answer is a JSON array of routed candidates. Candidates
@@ -41,7 +41,7 @@ sessions touched. Run it manually, or wire it to a cron (see **Scheduling**).
    in the summary.
 
 3. **Split off truly-local candidates.** Candidates whose destination is the agent's own
-   workspace `CLAUDE.md`, a local skill, or `CLAUDE.local.md` (non-null
+   workspace `{% context_file %}`, a local skill, or `CLAUDE.local.md` (non-null
    `local_justification`) are edited directly in the agent workspace. Local edits are
    confined to the agent workspace; nothing is ever applied to a repo checkout without a PR. Each local edit is listed in the summary.
 

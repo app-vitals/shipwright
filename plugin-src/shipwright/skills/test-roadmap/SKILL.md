@@ -199,7 +199,7 @@ Anything the audit couldn't determine without a human call. Common entries:
 
 1. Read all three prior artifacts. Abort if any missing. Also determine `deploy_model`
    using the same read-with-fallback mechanism `skills/test-inventory/SKILL.md` Step 1
-   uses ("CLAUDE.md deploy-model declaration"): check the target repo's root `CLAUDE.md`
+   uses ("{% context_file %} deploy-model declaration"): check the target repo's root `{% context_file %}`
    for a `## Deploy model` section with value `staged`, `direct`, or `none`; if the
    section is absent, treat it as **undeclared** and default to NOT staged. Store this
    value — Step 5 gates Milestone 3 canary-task generation on it.
@@ -415,7 +415,7 @@ The output is intended to be handed to an engineer for manual execution, or to `
 - **Don't sequence Milestone 5 (cleanup) before Milestone 2 (critical-path).** Deleting a "redundant" test before its canonical owner exists creates a coverage hole. Always build before deleting.
 - **Don't skip the speed delta.** It's the most actionable single number for "are we converging."
 - **Don't write a roadmap that's a copy of the migration table.** The roadmap is sequenced and milestone-gated; the migration is unsorted bucketing. The synthesis is the value.
-- **The plugin feedback collector task must not create a per-repo log inside the plugin.** `plugins/shipwright/` is repo-agnostic and ships publicly (see root `CLAUDE.md`) — a file that names the target repo and accumulates dated, repo-specific entries (e.g. `references/pipeline-learnings.md`) bakes private/internal repo names into the OSS package as soon as a second repo runs the pipeline. Route real feedback through `learning-capture`'s existing mechanism instead: a generalized, repo-agnostic instruction edited directly into the relevant skill/doc, or — for autonomous agents, which don't use `learning-capture` interactively — a `# Harness TODO` entry for the dream job to fold in per its normal routing. Never a new narrative file under the plugin's own `references/`.
+- **The plugin feedback collector task must not create a per-repo log inside the plugin.** `plugins/shipwright/` is repo-agnostic and ships publicly (see root `{% context_file %}`) — a file that names the target repo and accumulates dated, repo-specific entries (e.g. `references/pipeline-learnings.md`) bakes private/internal repo names into the OSS package as soon as a second repo runs the pipeline. Route real feedback through `learning-capture`'s existing mechanism instead: a generalized, repo-agnostic instruction edited directly into the relevant skill/doc, or — for autonomous agents, which don't use `learning-capture` interactively — a `# Harness TODO` entry for the dream job to fold in per its normal routing. Never a new narrative file under the plugin's own `references/`.
 - **Don't restart T-NNN numbering at T-001 on a repo with a prior cycle.** Always run the
   step 4 task-store query first. Skipping it silently collides with `test-fix`'s
   `test-t-{nnn}-{repo-slug}` IDs from an earlier cycle and produces a roadmap that
