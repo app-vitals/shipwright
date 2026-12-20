@@ -11,8 +11,8 @@
 import { describe, expect, test } from "bun:test";
 import { WEBHOOK_TX_TIMEOUT_MS } from "./task-service.ts";
 import {
-  WEBHOOK_TIMEOUT_BUFFER_MS,
   checkWebhookTimeoutBuffer,
+  WEBHOOK_TIMEOUT_BUFFER_MS,
 } from "./webhook-timeout-buffer-check.ts";
 
 describe("checkWebhookTimeoutBuffer", () => {

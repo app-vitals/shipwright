@@ -1,3 +1,4 @@
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 /**
  * task-store/src/released-merge-phase.integration.test.ts
@@ -46,7 +47,7 @@ describeOrSkip("released task status (MPD-1.1, integration)", () => {
     await prisma.task.deleteMany();
 
     const tokenService = new TaskTokenService(prisma);
-    const created = await tokenService.create("mpd-1-1");
+    const created = await tokenService.create(SYSTEM_PRINCIPAL, "mpd-1-1");
     rawToken = created.rawToken;
     app = createTaskStoreApp({
       taskService: new TaskService(prisma),

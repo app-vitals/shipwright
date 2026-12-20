@@ -15,6 +15,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
@@ -67,8 +68,11 @@ describeOrSkip("PullRequest account scoping (integration)", () => {
     service = new PullRequestService(prisma);
 
     const tokenService = new TaskTokenService(prisma);
-    adminToken = (await tokenService.create("admin")).rawToken;
-    agentToken = (await tokenService.create("agent", "agent-1")).rawToken;
+    adminToken = (await tokenService.create(SYSTEM_PRINCIPAL, "admin"))
+      .rawToken;
+    agentToken = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "agent", "agent-1")
+    ).rawToken;
     app = createTaskStoreApp({
       taskService: new TaskService(prisma),
       tokenService,

@@ -18,6 +18,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { ConflictError } from "./errors.ts";
@@ -382,8 +383,11 @@ describeOrSkip("PR routes stamp the caller's account (integration)", () => {
     await resetTables(prisma);
 
     const tokenService = new TaskTokenService(prisma);
-    adminToken = (await tokenService.create("admin")).rawToken;
-    agentToken = (await tokenService.create("agent", "agent-1")).rawToken;
+    adminToken = (await tokenService.create(SYSTEM_PRINCIPAL, "admin"))
+      .rawToken;
+    agentToken = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "agent", "agent-1")
+    ).rawToken;
 
     app = createTaskStoreApp({
       taskService: new TaskService(prisma),

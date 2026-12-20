@@ -1,3 +1,4 @@
+import { assertAdminForbidden, type Principal } from "../access-policy.ts";
 /**
  * task-store/src/routes/system-crons.smoke.test.ts
  *
@@ -69,6 +70,12 @@ function tokenService(): TokenServiceLike {
   };
 }
 
+/** Mirrors SystemCronService: writes are admin-only, reads narrow by repo scope. */
+const adminOnly = (principal: Principal) =>
+  assertAdminForbidden(principal, "system-cron routes are admin-only");
+const scopeOf = (principal: Principal): string[] | null =>
+  principal.agentId === null ? null : (principal.repos ?? []);
+
 type Call = { method: string; args: unknown[] };
 
 function fakeService(
@@ -81,34 +88,40 @@ function fakeService(
   const calls: Call[] = [];
   return {
     calls,
-    async list(filters) {
-      calls.push({ method: "list", args: [filters] });
+    async list(principal, filters) {
+      const agentRepos = scopeOf(principal);
+      calls.push({ method: "list", args: [{ ...filters, agentRepos }] });
       return (opts.defs ?? [DEF]).flatMap((d) => {
-        const n = narrowToRepoScope(d, filters.agentRepos);
+        const n = narrowToRepoScope(d, agentRepos);
         return n ? [n] : [];
       });
     },
-    async create(data, accountId) {
+    async create(principal, data, accountId) {
+      adminOnly(principal);
       calls.push({ method: "create", args: [data, accountId] });
       return { ...DEF, ...data, accountId } as ResolvedSystemCron;
     },
-    async update(id, patch, accountId) {
+    async update(principal, id, patch, accountId) {
+      adminOnly(principal);
       calls.push({ method: "update", args: [id, patch, accountId] });
       if (id !== DEF.id && id !== "docs-freshness")
         throw new NotFoundError("system cron not found");
       return { ...DEF, ...patch } as ResolvedSystemCron;
     },
-    async setEnabled(id, enabled, accountId) {
+    async setEnabled(principal, id, enabled, accountId) {
+      adminOnly(principal);
       calls.push({ method: "setEnabled", args: [id, enabled, accountId] });
       return { ...DEF, enabled };
     },
-    async delete(id, accountId) {
+    async delete(principal, id, accountId) {
+      adminOnly(principal);
       calls.push({ method: "delete", args: [id, accountId] });
       if (builtInSystemCron(id))
         throw new ConflictError("built-in cannot be deleted");
       if (id !== DEF.id) throw new NotFoundError("system cron not found");
     },
-    async fire(id, input, accountId) {
+    async fire(principal, id, input, accountId) {
+      adminOnly(principal);
       calls.push({ method: "fire", args: [id, input, accountId] });
       if (opts.fireError) throw opts.fireError;
       return (
@@ -121,14 +134,16 @@ function fakeService(
         }
       );
     },
-    async lastTrigger(id, accountId, agentRepos) {
+    async lastTrigger(principal, id, accountId) {
+      const agentRepos = scopeOf(principal);
       calls.push({ method: "lastTrigger", args: [id, accountId] });
       const def = (opts.defs ?? [DEF]).find((d) => d.id === id);
       if (!def || !narrowToRepoScope(def, agentRepos))
         throw new NotFoundError("system cron not found");
       return { scheduledFor: "2026-11-14T09:00:00.000Z" };
     },
-    async recentTriggers(id, limit, accountId, cursor, agentRepos) {
+    async recentTriggers(principal, id, limit, accountId, cursor) {
+      const agentRepos = scopeOf(principal);
       calls.push({
         method: "recentTriggers",
         args: [id, limit, accountId, cursor],
@@ -830,7 +845,7 @@ function perAccountService(): SystemCronServiceLike & {
   return {
     calls,
     rows,
-    async list(filters) {
+    async list(_principal, filters) {
       calls.push({ method: "list", args: [filters] });
       const all = [...rows.values()];
       const accounts =
@@ -845,7 +860,7 @@ function perAccountService(): SystemCronServiceLike & {
     },
     create: unexpected,
     update: unexpected,
-    async setEnabled(id, enabled, accountId) {
+    async setEnabled(_principal, id, enabled, accountId) {
       calls.push({ method: "setEnabled", args: [id, enabled, accountId] });
       const cron = find(id, accountId);
       const now = new Date("2026-11-14T08:00:00.000Z");

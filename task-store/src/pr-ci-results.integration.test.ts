@@ -10,6 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { CiResultInput } from "./ci-results.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
@@ -267,8 +268,9 @@ describeOrSkip("PR CI results (integration)", () => {
   it("PATCH and GET over HTTP write and read the results", async () => {
     const pr = await seed(19);
     const tokenService = new TaskTokenService(prisma);
-    const rawToken = (await tokenService.create("ci-results-integration"))
-      .rawToken;
+    const rawToken = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "ci-results-integration")
+    ).rawToken;
     const app = createTaskStoreApp({
       taskService: new TaskService(prisma),
       tokenService,

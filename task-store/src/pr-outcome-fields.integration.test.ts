@@ -13,8 +13,8 @@ import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { parseFields } from "./lib/fields-projection.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
-import { PR_FIELDS_SPEC } from "./routes/prs.ts";
 import { PullRequestService } from "./pull-request-service.ts";
+import { PR_FIELDS_SPEC } from "./routes/prs.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;

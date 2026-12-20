@@ -452,6 +452,7 @@ describeOrSkip("cursor walks on list services (integration)", () => {
     const service = new SystemCronService(prisma);
     const rows = await walk(async (cursor) => {
       const r = await service.recentTriggers(
+        SYSTEM_PRINCIPAL,
         "cur-cron",
         LIMIT,
         DEFAULT_ACCOUNT_ID,
@@ -536,6 +537,7 @@ describeOrSkip("cursor walks on list services (integration)", () => {
     ).rejects.toThrow(BadRequestError);
     await expect(
       new SystemCronService(prisma).recentTriggers(
+        SYSTEM_PRINCIPAL,
         "m-cron",
         5,
         DEFAULT_ACCOUNT_ID,

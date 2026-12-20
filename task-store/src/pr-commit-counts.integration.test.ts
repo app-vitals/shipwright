@@ -9,6 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
@@ -88,7 +89,9 @@ describeOrSkip("PR commit counts persistence (integration)", () => {
   it("PATCH then GET over HTTP returns raw counts and commitsAfterOpen", async () => {
     const pr = await seed(5);
     const tokenService = new TaskTokenService(prisma);
-    const rawToken = (await tokenService.create("pcc-integration")).rawToken;
+    const rawToken = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "pcc-integration")
+    ).rawToken;
     const app = createTaskStoreApp({
       taskService: new TaskService(prisma),
       tokenService,

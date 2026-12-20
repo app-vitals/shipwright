@@ -15,6 +15,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import type {
   AccountLookup,
   AccountRepoLookupResult,
@@ -106,8 +107,12 @@ describeOrSkip("admin-created work account choice (integration)", () => {
     await prisma.systemCronTrigger.deleteMany();
     await prisma.systemCronDefinition.deleteMany();
     const tokenService = new TaskTokenService(prisma);
-    tokens.admin = (await tokenService.create("admin")).rawToken;
-    tokens.agentB = (await tokenService.create("b", "agent-b")).rawToken;
+    tokens.admin = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "admin")
+    ).rawToken;
+    tokens.agentB = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "b", "agent-b")
+    ).rawToken;
   });
 
   afterEach(async () => {

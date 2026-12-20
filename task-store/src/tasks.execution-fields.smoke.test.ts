@@ -41,7 +41,7 @@ const ADMIN_TOKEN = "admin-token";
 
 function fakeAdminTokenService(): TokenServiceLike {
   return {
-    async create(label?: string, agentId?: string) {
+    async create(_principal: Principal, label?: string, agentId?: string) {
       return {
         token: {
           id: "tok-admin",

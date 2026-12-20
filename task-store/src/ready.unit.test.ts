@@ -579,9 +579,7 @@ describe("resolveReadyTasks flagged dependency edges", () => {
 
   it("B@released is satisfied by a deployed task without releasedAt", async () => {
     expect(await ready("B@released", "deployed")).toBe(true);
-    expect(await ready("B@released", "deployed", { deployedAt: T })).toBe(
-      true,
-    );
+    expect(await ready("B@released", "deployed", { deployedAt: T })).toBe(true);
   });
 
   it("B@deployed is gated on deployedAt", async () => {

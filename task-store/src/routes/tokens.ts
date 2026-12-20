@@ -12,9 +12,11 @@
  *   DELETE /tokens/:id   revoke
  */
 
-import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import type { Context } from "hono";
+import { principalFromAuth } from "../access-policy.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
-import { BadRequestError, ForbiddenError, NotFoundError } from "../errors.ts";
+import { BadRequestError, NotFoundError } from "../errors.ts";
 import { ErrorSchema, TaskTokenSchema } from "../openapi-schemas.ts";
 import type { TokenServiceLike } from "../token-service.ts";
 
@@ -157,17 +159,17 @@ export function createTokensRoutes(
 ): OpenAPIHono<TaskStoreAuthEnv> {
   const app = new OpenAPIHono<TaskStoreAuthEnv>();
 
-  // All token management requires an admin token.
-  app.use("*", async (c, next) => {
-    if (c.get("agentId") !== null) {
-      throw new ForbiddenError("token management requires an admin token");
-    }
-    return next();
-  });
+  // Token management is admin-only; TokenService enforces it per operation.
+  const principalOf = (c: Context<TaskStoreAuthEnv>) =>
+    principalFromAuth({
+      agentId: c.get("agentId"),
+      repos: c.get("repos"),
+      accountId: c.get("accountId"),
+    });
 
   // ─── List ──────────────────────────────────────────────────────────────────
   app.openapi(listTokensRoute, async (c) => {
-    const tokens = await tokenService.list();
+    const tokens = await tokenService.list(principalOf(c));
     return c.json(tokens, 200);
   });
 
@@ -192,6 +194,7 @@ export function createTokensRoutes(
       // No body / invalid JSON → create an unlabeled admin token.
     }
     const { token, rawToken } = await tokenService.create(
+      principalOf(c),
       label,
       agentId,
       readOnly,
@@ -217,7 +220,10 @@ export function createTokensRoutes(
 
     const tokenId = c.req.param("id");
     try {
-      const updated = await tokenService.update(tokenId, { label, agentId });
+      const updated = await tokenService.update(principalOf(c), tokenId, {
+        label,
+        agentId,
+      });
       if (!updated) throw new NotFoundError("token not found");
       return c.json(updated, 200);
     } catch (err: unknown) {
@@ -236,7 +242,10 @@ export function createTokensRoutes(
 
   // ─── Revoke ────────────────────────────────────────────────────────────────
   app.openapi(revokeTokenRoute, async (c) => {
-    const revoked = await tokenService.revoke(c.req.param("id"));
+    const revoked = await tokenService.revoke(
+      principalOf(c),
+      c.req.param("id"),
+    );
     if (!revoked) throw new NotFoundError("token not found");
     return c.json(revoked, 200);
   });

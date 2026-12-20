@@ -10,6 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { FixedClock } from "./clock.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
@@ -46,8 +47,11 @@ describeOrSkip("closing-message routes (integration)", () => {
     await resetTables(prisma);
     const clock = FixedClock(new Date(NOW));
     const tokenService = new TaskTokenService(prisma);
-    adminToken = (await tokenService.create("admin")).rawToken;
-    agentToken = (await tokenService.create("agent", "agent-cm")).rawToken;
+    adminToken = (await tokenService.create(SYSTEM_PRINCIPAL, "admin"))
+      .rawToken;
+    agentToken = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "agent", "agent-cm")
+    ).rawToken;
     app = createTaskStoreApp({
       taskService: new TaskService(prisma, clock),
       tokenService,

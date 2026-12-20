@@ -1,3 +1,4 @@
+import type { Principal } from "./access-policy.ts";
 /**
  * task-store/src/list-cursor.smoke.test.ts
  *
@@ -228,6 +229,7 @@ const SETUPS: Record<string, Setup> = {
       app({
         systemCronService: stub<SystemCronServiceLike>({
           async recentTriggers(
+            _principal: Principal,
             _id: string,
             _limit: number,
             _acct: string,

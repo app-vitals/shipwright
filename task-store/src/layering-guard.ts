@@ -36,10 +36,6 @@ export interface RouteViolation {
 export const FORBIDDEN_ERROR_ALLOWLIST: Readonly<Record<string, string>> = {
   "tasks.ts":
     "Account-scope check on task create (account scope unavailable). Not yet migrated into TaskService; docs/architecture.md lists route-side scope checks as the exception to move into services.",
-  "tokens.ts":
-    "Route-level admin-only gate for token management: it authorizes the route itself, not a record, so there is no service rule to delegate to.",
-  "system-crons.ts":
-    "Route-level admin-only gate for the system-cron routes, pending migration of system-cron authorization into the service per docs/architecture.md.",
 };
 
 const CLIENT_MODULE = /(^|\/)prisma-client(\.ts|\.js)?$|^@prisma\/client(\/|$)/;

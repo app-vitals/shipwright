@@ -8,6 +8,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
@@ -2333,7 +2334,8 @@ describeOrSkip(
       await prisma.pullRequest.deleteMany();
 
       const tokenService = new TaskTokenService(prisma);
-      rawToken = (await tokenService.create("integration")).rawToken;
+      rawToken = (await tokenService.create(SYSTEM_PRINCIPAL, "integration"))
+        .rawToken;
 
       app = createTaskStoreApp({
         taskService: new TaskService(prisma),

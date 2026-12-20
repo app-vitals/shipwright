@@ -61,7 +61,7 @@ function makeApp(opts: { accountsForSlug?: string[] } = {}) {
   } as unknown as Parameters<typeof withPrincipalAwareMethods>[0]);
 
   const systemCronService = {
-    async create(data: { id: string }, accountId: string) {
+    async create(_principal: unknown, data: { id: string }, accountId: string) {
       record(accountId);
       return { id: data.id, accountId };
     },

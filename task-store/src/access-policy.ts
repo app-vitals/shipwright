@@ -245,6 +245,14 @@ export function assertAdmin(principal: Principal, message: string): void {
   if (!isAdmin(principal)) throw new BadRequestError(message);
 }
 
+/** 403 flavour of assertAdmin, for routes that answer Forbidden to non-admins. */
+export function assertAdminForbidden(
+  principal: Principal,
+  message: string,
+): void {
+  if (!isAdmin(principal)) throw new ForbiddenError(message);
+}
+
 /**
  * The visibility scope the session/task read paths filter on: undefined for
  * an unrestricted (admin/system) principal, else `{ agentId, repos }`. An

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import {
-  GENERIC_REASON_CODES,
-  SEEDED_REASON_CODES,
   deriveReasonCode,
+  GENERIC_REASON_CODES,
   parseMainRedGroupKey,
   resolverFor,
+  SEEDED_REASON_CODES,
 } from "./reason-code";
 
 describe("deriveReasonCode", () => {
@@ -20,12 +20,18 @@ describe("deriveReasonCode", () => {
   }
 
   it("takes the first row when two match", () => {
-    expect(deriveReasonCode("main_red: x @ y is failing z — Post-merge CI failed")).toBe("main_red");
-    expect(deriveReasonCode("Squash merge failed — merge-conflict")).toBe("squash_merge_failed");
+    expect(
+      deriveReasonCode("main_red: x @ y is failing z — Post-merge CI failed"),
+    ).toBe("main_red");
+    expect(deriveReasonCode("Squash merge failed — merge-conflict")).toBe(
+      "squash_merge_failed",
+    );
   });
 
   it("is case-sensitive", () => {
-    expect(deriveReasonCode("MAIN_RED: x @ y is failing z")).toBe("unclassified");
+    expect(deriveReasonCode("MAIN_RED: x @ y is failing z")).toBe(
+      "unclassified",
+    );
     expect(deriveReasonCode("post-merge ci failed")).toBe("unclassified");
   });
 
@@ -37,8 +43,12 @@ describe("deriveReasonCode", () => {
 
   it("requires the prefix, not just the substring, for prefixed rows", () => {
     expect(deriveReasonCode("note: main_red: x")).toBe("unclassified");
-    expect(deriveReasonCode("Auto-blocked after 3 retries")).toBe("unclassified");
-    expect(deriveReasonCode("x Auto-blocked after 3 consecutive skips")).toBe("unclassified");
+    expect(deriveReasonCode("Auto-blocked after 3 retries")).toBe(
+      "unclassified",
+    );
+    expect(deriveReasonCode("x Auto-blocked after 3 consecutive skips")).toBe(
+      "unclassified",
+    );
   });
 
   it("maps unmatched text to unclassified and blank to none", () => {
@@ -50,9 +60,13 @@ describe("deriveReasonCode", () => {
   });
 
   it("lets an explicit code win over parsing", () => {
-    expect(deriveReasonCode("main_red: x @ y is failing z", "needs_decision")).toBe("needs_decision");
+    expect(
+      deriveReasonCode("main_red: x @ y is failing z", "needs_decision"),
+    ).toBe("needs_decision");
     expect(deriveReasonCode("", "orphaned")).toBe("orphaned");
-    expect(deriveReasonCode("main_red: x @ y is failing z", "")).toBe("main_red");
+    expect(deriveReasonCode("main_red: x @ y is failing z", "")).toBe(
+      "main_red",
+    );
   });
 });
 
@@ -62,8 +76,10 @@ describe("resolverFor", () => {
     expect(resolverFor("ci_flaky")).toBe("automation");
     expect(resolverFor("external_ci")).toBe("human");
     expect(resolverFor("orphaned")).toBe("automation");
-    for (const row of SEEDED_REASON_CODES) expect(resolverFor(row.code)).toBe(row.resolver);
-    for (const [code, r] of Object.entries(GENERIC_REASON_CODES)) expect(resolverFor(code)).toBe(r);
+    for (const row of SEEDED_REASON_CODES)
+      expect(resolverFor(row.code)).toBe(row.resolver);
+    for (const [code, r] of Object.entries(GENERIC_REASON_CODES))
+      expect(resolverFor(code)).toBe(r);
   });
 
   it("returns unknown for unseeded and unclassified codes", () => {
@@ -75,7 +91,9 @@ describe("resolverFor", () => {
 
 describe("parseMainRedGroupKey", () => {
   it("returns the base commit and failing check", () => {
-    expect(parseMainRedGroupKey("main_red: main @ abc1234 is failing build, test")).toEqual({
+    expect(
+      parseMainRedGroupKey("main_red: main @ abc1234 is failing build, test"),
+    ).toEqual({
       baseCommit: "abc1234",
       check: "build, test",
     });
@@ -83,7 +101,9 @@ describe("parseMainRedGroupKey", () => {
 
   it("returns null for text without both parts", () => {
     expect(parseMainRedGroupKey("main_red: main is red")).toBeNull();
-    expect(parseMainRedGroupKey("main_red: main @ abc1234 is failing ")).toBeNull();
+    expect(
+      parseMainRedGroupKey("main_red: main @ abc1234 is failing "),
+    ).toBeNull();
     expect(parseMainRedGroupKey("external_ci: a @ b is failing c")).toBeNull();
     expect(parseMainRedGroupKey("")).toBeNull();
     expect(parseMainRedGroupKey(null)).toBeNull();

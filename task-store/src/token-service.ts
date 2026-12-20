@@ -7,6 +7,7 @@
  */
 
 import { createHash, randomBytes } from "node:crypto";
+import { assertAdminForbidden, type Principal } from "./access-policy.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import type { PrismaClient, TaskToken } from "./index.ts";
 
@@ -33,14 +34,19 @@ export type TaskTokenRecord = Omit<TaskToken, "readOnly"> & {
 /** The subset of TaskTokenService the auth middleware and routes depend on. */
 export interface TokenServiceLike {
   create(
+    principal: Principal,
     label?: string,
     agentId?: string,
     readOnly?: boolean,
   ): Promise<{ token: TaskTokenRecord; rawToken: string }>;
   validate(raw: string): Promise<TaskTokenValidated | null>;
-  revoke(tokenId: string): Promise<TaskTokenRecord | null>;
-  list(): Promise<TaskTokenRecord[]>;
+  revoke(
+    principal: Principal,
+    tokenId: string,
+  ): Promise<TaskTokenRecord | null>;
+  list(principal: Principal): Promise<TaskTokenRecord[]>;
   update(
+    principal: Principal,
     tokenId: string,
     data: { label?: string; agentId?: string },
   ): Promise<TaskTokenRecord | null>;
@@ -50,6 +56,11 @@ export interface TokenServiceLike {
 const SEED_LABEL = "seed";
 /** Label of the bootstrap read-only seed token. */
 const SEED_READONLY_LABEL = "seed-readonly";
+
+/** Token management is admin-only: agent principals get 403. */
+function assertTokenAdmin(principal: Principal): void {
+  assertAdminForbidden(principal, "token management requires an admin token");
+}
 
 function hashToken(raw: string): string {
   return createHash("sha256").update(raw).digest("hex");
@@ -70,10 +81,12 @@ export class TaskTokenService implements TokenServiceLike {
    * the only opportunity to read the raw value.
    */
   async create(
+    principal: Principal,
     label?: string,
     agentId?: string,
     readOnly?: boolean,
   ): Promise<{ token: TaskToken; rawToken: string }> {
+    assertTokenAdmin(principal);
     const rawToken = generateRawToken();
     const hashed = hashToken(rawToken);
     const token = await this.prisma.taskToken.create({
@@ -109,7 +122,11 @@ export class TaskTokenService implements TokenServiceLike {
    * Revoke a token by id. Returns the updated record, or null if not found.
    * Re-throws all errors other than Prisma's "record not found" (P2025).
    */
-  async revoke(tokenId: string): Promise<TaskToken | null> {
+  async revoke(
+    principal: Principal,
+    tokenId: string,
+  ): Promise<TaskToken | null> {
+    assertTokenAdmin(principal);
     try {
       return await this.prisma.taskToken.update({
         where: { id: tokenId },
@@ -134,9 +151,11 @@ export class TaskTokenService implements TokenServiceLike {
    * Re-throws all errors other than Prisma's "record not found" (P2025).
    */
   async update(
+    principal: Principal,
     tokenId: string,
     data: { label?: string; agentId?: string },
   ): Promise<TaskToken | null> {
+    assertTokenAdmin(principal);
     try {
       // Fetch the token first to check if it's revoked.
       const existing = await this.prisma.taskToken.findUnique({
@@ -180,7 +199,8 @@ export class TaskTokenService implements TokenServiceLike {
   }
 
   /** List all tokens (hash + metadata, never the raw value). */
-  async list(): Promise<TaskToken[]> {
+  async list(principal: Principal): Promise<TaskToken[]> {
+    assertTokenAdmin(principal);
     return this.prisma.taskToken.findMany({ orderBy: { createdAt: "asc" } });
   }
 

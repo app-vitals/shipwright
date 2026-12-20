@@ -1,3 +1,4 @@
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 /**
  * task-store/src/run-stamp.integration.test.ts
  *
@@ -66,7 +67,9 @@ describeOrSkip("run stamp (integration)", () => {
     await prisma.prFinding.deleteMany();
     await prisma.pullRequest.deleteMany();
     await prisma.taskToken.deleteMany();
-    ADMIN = (await new TaskTokenService(prisma).create("stamp-admin")).rawToken;
+    ADMIN = (
+      await new TaskTokenService(prisma).create(SYSTEM_PRINCIPAL, "stamp-admin")
+    ).rawToken;
     prId = (
       await prisma.pullRequest.create({
         data: { accountId: DEFAULT_ACCOUNT_ID, repo: "org/r", prNumber: 7 },
