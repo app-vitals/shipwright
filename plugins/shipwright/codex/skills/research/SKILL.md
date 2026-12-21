@@ -26,7 +26,7 @@ Running web-only research for: the arguments the user gave
 
 ## Step 2: Launch Research Agent
 
-Spawn the `researcher` agent via the Agent tool with `run_in_background: false`. Pass a prompt that includes:
+Spawn the `researcher` agent via the native subagent spawn with `wait for the result`. Pass a prompt that includes:
 
 1. **The task:** `the arguments the user gave`
 2. **The docs directory path** (if found)

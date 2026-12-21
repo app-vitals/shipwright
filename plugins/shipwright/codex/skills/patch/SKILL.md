@@ -67,8 +67,8 @@ releases the claim (`POST /prs/{id}/release`) before moving on.
 3. **Claim** — Pre-Claim Fast Path: re-fetch live `headRefOid`; equal to `PRECLAIM_COMMIT_SHA` → `PR_RECORD_ID = PRECLAIM_RECORD_ID`, no
    claim call; else `POST /prs/claim` with `phase: "patch"` (+ `authorLogin`/`headRef`/`title`). `409` → print
    `⏸ PR #{pr} is already claimed by another patch run — skipping.` and skip the lane.
-4. **Dispatch** — renew `POST /prs/{id}/heartbeat`, then dispatch `PATCH_SUBAGENT_TYPE` via the Agent tool with `model: PATCH_MODEL` and
-   `run_in_background: false`, using the lane's prompt. Never apply the fix inline instead. The prompt's [C] also runs the fail-soft `environment-integration` check.
+4. **Dispatch** — renew `POST /prs/{id}/heartbeat`, then dispatch `PATCH_SUBAGENT_TYPE` via the native subagent spawn with `model: PATCH_MODEL` and
+   `wait for the result`, using the lane's prompt. Never apply the fix inline instead. The prompt's [C] also runs the fail-soft `environment-integration` check.
 5. **Status** — no parseable `STATUS:` → retry once, then built-in fallback or BLOCKED (model-resolution.md). DONE → upsert.
    DONE_WITH_CONCERNS → upsert if pushed (lane 5 always upserts). BLOCKED → escalate via
    [escalation-pattern.md](../../references/escalation-pattern.md) with the lane's `{blockedReason}`/`{comment_body}`/slug; skip upsert.

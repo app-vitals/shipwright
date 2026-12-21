@@ -1,1 +1,1 @@
-subagent_type
+skill
