@@ -317,6 +317,26 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     );
   });
 
+  it("5a.6c: checks for an identical comment from this agent before posting", () => {
+    const guards = norm(refs["guards-escalation.md"]);
+    const section = guards.slice(
+      guards.indexOf("## Step 5a.6c"),
+      guards.indexOf("## Step 5a.7"),
+    );
+    expect(section).toContain("Post once per PR");
+    expect(section).toContain("issues/{pr}/comments");
+    expect(section).toMatch(/whose author is this agent/);
+    expect(section).toMatch(/equals `\{comment_body\}`/);
+    expect(section).toMatch(/skip the `gh pr comment` post/);
+    // the check precedes the post, and the block/hand-off are unchanged
+    expect(section.indexOf("Post once per PR")).toBeLessThan(
+      section.indexOf("Hook step"),
+    );
+    expect(section).toMatch(
+      /the block, the claim release and the hand-off print below are unchanged/,
+    );
+  });
+
   it("5a.6c: neutral strings carry no original text and the phrase matches the exported constant", () => {
     const guards = norm(refs["guards-escalation.md"]);
     const section = guards.slice(

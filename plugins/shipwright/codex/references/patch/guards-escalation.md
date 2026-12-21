@@ -90,6 +90,10 @@ runs exactly as before.
 - **`{comment_body}`**: "A review finding on this pull request was withheld for privacy, so no automated
   fix is possible. A person needs to look at it."
 - **`{temp_file_slug}`**: `withheld` (temp file: `/tmp/shipwright-patch-withheld-{pr}.txt`)
+- **Post once per PR**: before posting `{comment_body}`, list the PR's issue comments
+  (`gh api repos/{org}/{repo}/issues/{pr}/comments --paginate`) and look for one whose author is this agent
+  and whose whitespace-normalized body equals `{comment_body}`. If one exists, skip the `gh pr comment`
+  post and the temp file; the block, the claim release and the hand-off print below are unchanged.
 - **Hook step**: none. Leave the threads unresolved so the finding stays visible to the person. The
   person resolves each withheld thread once it is handled; until then a retry matches it again and
   blocks again, so `shipwright:unblock` tells them to resolve the threads before retrying. For a
