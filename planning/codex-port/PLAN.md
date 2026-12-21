@@ -404,3 +404,141 @@ All fifteen tasks are safe to deploy standalone: yes.
   satisfies those edges by status (#6615).
 - Codex has `plugin add/list/remove` and `marketplace add/list/upgrade/remove` (0.179.0); the roadmap's P4
   scope is updated accordingly.
+
+## Pass 5 — 2026-12-21 — specs 4 (roadmap phase P3: Codex runtime in the agent)
+
+Spec: [`SPEC-0004.md`](./SPEC-0004.md). Home repo `app-vitals/shipwright`; target repos
+`app-vitals/shipwright` and `app-vitals/agent` (all code tasks are in `app-vitals/agent`).
+
+### Design
+
+**Runtime contract and shared supervisor (milestone 10).** `runtime/claude.ts` (1,077 lines) splits into a
+shared supervisor and per-runtime adapters under `runtime/agent-run/`. Shared: the per-session queue, spawn,
+cgroup and `killTree`, idle and ceiling timers, abort, retry gating driven by an adapter `isTransient`
+predicate, session persistence, env build and Sentry reporting. Per runtime (a `RuntimeAdapter`): binary and
+argv builder, the NDJSON event interpreter (session id, usage, terminal result, progress phases, telemetry),
+resume semantics, error classification and cost normalization. Neutral names (`RunError`, `RunTimeoutError`,
+`RunAbortedError`, a neutral result type) are introduced and the Claude names stay as aliases. The published
+subpath `@app-vitals/agent-runtime/claude` and `createRunClaude` keep working. Slack, chat-poller,
+cron-handler, cron-failure-reporter and the extension seam move to the neutral types additively.
+
+**Selection (milestone 11).** `SHIPWRIGHT_AGENT_RUNTIME` (`claude` or `codex`, default `claude`) is an
+`AgentEnv` row like `ANTHROPIC_MODEL`. `boot.ts` builds one dispatching runner at the two construction sites
+and picks the adapter from the live config on each call, so a change applies on the next config sync with no
+restart. Admin gets the runtime field, `CODEX_MODEL` and `CODEX_API_KEY` rows, and a warning when an agent with
+custom `AgentTool` rows selects Codex (the rows are not enforced there).
+
+**Codex adapter (milestone 12).** `codex exec --json --skip-git-repo-check`, prompt on stdin, the container as
+the boundary (`--sandbox danger-full-access`, no approvals), `-m` for the model, `exec resume <thread_id>` to
+resume, stdin closed. Events: `thread.started` gives the session id; `item.completed` carries the final
+`agent_message` and error items (a `warning` severity is not fatal); `turn.completed` carries usage, which is
+cumulative on a resumed thread, so each run's usage is the delta from the previous total. Cost comes from a
+pricing table (GPT rates added, unknown models cost 0). Progress phases and run telemetry map Codex item
+types (`command_execution`, `file_change`, `mcp_tool_call`, `web_search`, `reasoning`) instead of Claude tool
+names. A contract suite runs the shared behaviors (resume retry, idle and ceiling timeouts, abort, session
+persistence, error mapping) against both adapters. A smoke script records real fixtures when a key is present.
+
+**Codex environment (milestone 13).** `CODEX_API_KEY` joins the child-env allowlist with a federation-guard
+analogue. `CODEX_HOME` lives under the persisted agent home like `~/.claude`. The generated `config.toml`
+registers the loopback MCP proxy (`[mcp_servers.proxy]`) and sets `project_doc_max_bytes = 65536`. At the start
+of each Codex run `AGENTS.md` is assembled in the workspace root from `RUNTIME`, `SOUL`, `IDENTITY`,
+`BOOTSTRAP`, `SPECIALTY` and `VOICE` in the same order as `CLAUDE.md`, with a header saying it is generated and
+a log warning at about 80% of the cap. A global `$CODEX_HOME/AGENTS.md` is seeded empty once and is
+agent-owned. `context-stamp.ts` hashes the runtime's own file list. The workspace template renders through the
+existing `codex` target with a native Codex `waiting-and-polling` fragment (no `run_in_background` pitfall:
+Codex waits for requested subagents). The image installs a pinned `@openai/codex` with a version assertion and a
+Renovate regex, and the Claude version probe becomes a runtime version probe for `/health` and the context
+stamp.
+
+**Close-out (milestone 14).** Docs for the Codex runtime, and a HITL task where a person provisions a Codex
+API key and runs the smoke script to commit real JSONL fixtures.
+
+#### Test reasoning
+
+- Contract and extraction: `runtime/claude.unit.test.ts` (3,106 lines) and every consumer test pass unchanged
+  against the extracted supervisor, which is the equivalence proof. The repo forbids `mock.module`; the existing
+  injected `spawner` fakes are reused for the shared supervisor and the Codex adapter.
+- Codex adapter: unit tests against hand-built fixtures under `runtime/fixtures/codex-json/` (clean turn, resume,
+  warning item, error item, truncated stream, cumulative usage), then re-asserted against the real fixtures from
+  the smoke task.
+- Environment: unit tests for config and `AGENTS.md` assembly (order, header, size warning, local global-file
+  seeding), integration tests for child-env filtering, and the base-image contract smoke test extended with
+  `codex --version`.
+
+### Breaking Change Scan
+
+The runner types are exported and consumed outside the repo, so every rename is an alias and nothing is removed:
+
+| Consumer | Location | Effect |
+|----------|----------|--------|
+| `createRunClaude` and the `./claude` subpath export | `agent/runtime/package.json`, `claude.ts` | kept, now a thin wrapper over the supervisor |
+| `ClaudeRunResult`, `ClaudeRunError`, `ClaudeTimeoutError`, `ClaudeAbortedError`, `reportClaudeError`, `FLOOR_TOOLS`, `liveClaudeConfig`, `setLiveClaudeConfig`, `EarlySessionIdCallback`, `ProgressCallback` | `claude.ts` | kept as aliases of the neutral names; the two callback types are the likeliest to move since progress phases change to Codex item types; 10.1 defines the neutral callback types and 10.2 owns the `claude.ts` alias exports (`EarlySessionIdCallback`, `ProgressCallback`), because shipwright `extension.ts` and `loop-orchestrator.ts` fail to compile if either alias is missed |
+| `AgentExtensionContext.runner` | `agent-extension.ts:55` | type widened additively |
+| shipwright loop orchestrator and `hitl` script | `shipwright/agent/src/coding/loop-orchestrator.ts` lines 76-81, 274, 300, 1357, 1371, 1382, `shipwright/agent/src/coding/extension.ts` lines 17-20 (imports `EarlySessionIdCallback` and `ProgressCallback`) and `shipwright/scripts/hitl.ts` line 43 (`FLOOR_TOOLS`) | unchanged, still importing the Claude names |
+| `slack.ts`, `chat-poller.ts`, `cron-handler.ts`, `cron-failure-reporter.ts`, `chat-token-reporter.ts` | `agent/runtime` | moved to neutral types in 10.3, behavior unchanged |
+
+`specialists` and `vitals-os` do not use these names. Safe to deploy standalone: yes, each task. No consumer
+migration is needed, so no consumer task is queued. The root `CLAUDE.md` makes platform bumps conductor-owned and
+forbids pure-bump consumer tasks, so the paired `specialists` and `shipwright` bump tasks that earlier passes
+queued are not created here.
+
+### Tasks
+
+| Task | Repo | Title | Depends on | Hours | Complexity | Model |
+|------|------|-------|-----------|-------|-----------|-------|
+| codex-port-10.1 | app-vitals/agent | refactor: define the runtime adapter contract and neutral run types | none | 5 | 4 | opus |
+| codex-port-10.2 | app-vitals/agent | refactor: extract the shared run supervisor and port Claude to an adapter | 10.1 | 8 | 5 | opus |
+| codex-port-10.3 | app-vitals/agent | refactor: use neutral run types in Slack, chat, cron and extension seams | 10.2 | 6 | 4 | sonnet |
+| codex-port-11.1 | app-vitals/agent | feat: add the runtime selector and per-call dispatching runner | 10.3 | 6 | 4 | sonnet |
+| codex-port-11.2 | app-vitals/agent | feat: add runtime, Codex model and credential fields to admin with a tool-rule warning | 11.1 | 5 | 3 | sonnet |
+| codex-port-12.1 | app-vitals/agent | feat: add the Codex adapter: argv, resume and session handling | 11.1 | 6 | 4 | sonnet |
+| codex-port-12.2 | app-vitals/agent | feat: parse Codex JSON events into usage, progress and errors | 12.1 | 7 | 4 | sonnet |
+| codex-port-12.3 | app-vitals/agent | test: add an adapter contract suite run against both runtimes | 12.2 | 5 | 3 | sonnet |
+| codex-port-12.4 | app-vitals/agent | test: add an authenticated Codex smoke script that records fixtures | 12.2 | 4 | 3 | sonnet |
+| codex-port-13.1 | app-vitals/agent | feat: add Codex credentials, child env and a persisted CODEX_HOME | 11.1 | 5 | 3 | sonnet |
+| codex-port-13.2 | app-vitals/agent | feat: write the Codex config.toml with the MCP proxy | 13.1 | 5 | 3 | sonnet |
+| codex-port-13.3 | app-vitals/agent | feat: assemble Codex AGENTS.md per run with a native waiting section | 8.2, 11.1 | 6 | 4 | sonnet |
+| codex-port-13.4 | app-vitals/agent | build: install and pin the Codex CLI in the image with a version probe | 11.1 | 4 | 3 | sonnet |
+| codex-port-14.1 | app-vitals/agent | docs: add the Codex runtime docs | 12.3, 13.3, 13.4 | 3 | 2 | haiku |
+| codex-port-14.2 | app-vitals/agent | chore: run the authenticated Codex smoke and commit real fixtures (HITL) | 12.4, 13.2, 13.4 | 2 | 2 | haiku |
+
+Priority is medium on every task. No tasks share a branch.
+
+### Dependency Map
+
+```
+[START]
+  └─ codex-port-10.1 → 10.2 → 10.3 → 11.1
+                                      ├─ 11.2                       (admin fields and warning)
+                                      ├─ 12.1 → 12.2 → 12.3, 12.4  (Codex adapter, contract suite, smoke script)
+                                      ├─ 13.1 → 13.2                (credentials, config.toml)
+                                      ├─ 13.3  (needs 8.2 too)      (AGENTS.md assembly)
+                                      └─ 13.4                       (image install and version probe)
+  12.3 + 13.3 + 13.4 → 14.1                                         (docs)
+  12.4 + 13.2 + 13.4 → 14.2                                         (HITL: real-key smoke, real fixtures)
+```
+
+All fifteen tasks are safe to deploy standalone: yes.
+
+### Not carried
+
+- Plugin install lifecycle on Codex (P4) and cron prompt and `subagent_type` dispatch (P5).
+- Enforcing `AgentTool` rows on Codex, per-cron runtime overrides, and TOML custom agents.
+- Paired `specialists` and `shipwright` consumer bump tasks: conductor-owned per the root `CLAUDE.md`.
+
+### Decision Log
+
+- Shared supervisor plus per-runtime adapters, Claude first with its tests unchanged (owner chose it over a
+  copy-and-adapt `codex.ts`).
+- Container is the security boundary: `--sandbox danger-full-access`, no approvals. Codex's Linux sandbox failed
+  here (`bwrap: No permissions to create a new namespace`) and OpenAI's guidance recommends this setup for an
+  isolated container. Tool rows are not enforced on Codex; admin warns.
+- Runtime selection is a per-agent `SHIPWRIGHT_AGENT_RUNTIME` env row with per-call dispatch, no migration.
+- `AGENTS.md` generated each run from the same parts as `CLAUDE.md` with a 65536-byte cap and an 80% warning;
+  the agent-owned persistent file is the native global `$CODEX_HOME/AGENTS.md` (an `AGENTS.local.md` was tested
+  and is not read by Codex).
+- A HITL smoke task provisions a Codex API key and records real fixtures; nothing else waits on it.
+- No cost from Codex: pricing table plus usage deltas from cumulative totals, unknown models cost 0.
+- No consumer bump tasks: the root `CLAUDE.md` makes platform bumps conductor-owned and forbids pure-bump
+  consumer tasks, and the Claude names stay as aliases so no consumer needs a code change. If the
+  breaking-change gate still asks for a consumer task, add it on that repo's bump branch then.
