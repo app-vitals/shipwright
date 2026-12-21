@@ -94,16 +94,16 @@ Inputs, prompt, REJECT bookkeeping and ledger write: [lane-findings.md](../../re
   review body with a backticked `.claude/` span → apply guards-escalation.md's body fallback (ambiguous → no match). Match → do not
   dispatch, skip 5a.7 and 5b, escalate via escalation-pattern.md (slug `claude-dir`), resolve **all** unresolved inline threads,
   release the claim, print the `⏸ ... .claude/** write` line. **Proof:** that `⏸` line, or print `5a.6b .claude/** check: no match`. Closing message: `[step-ran:5a.6b] escalated` or `[step-ran:5a.6b] no match`.
-- **5a.6c** Withheld-finding check: an unresolved List A thread or qualifying review body containing `FIXED_TEXT` (from `check-review-disclosure.ts`) → no dispatch, no rebuttal, never read review passes; escalate (slug `withheld`), release, print `⏸ ... withheld`. **Proof:** that line, or `5a.6c withheld-finding check: no match`.
+- **5a.6c** Withheld-finding check: an unresolved List A thread or qualifying review body containing `FIXED_TEXT` (from `check-review-disclosure.ts`) is withheld: never read review passes, no rebuttal, no resolve, no ledger entry for it. Other findings remain → work them through 5a.7–5c.5 without the withheld items, then escalate (slug `withheld`) for the withheld items only. Only withheld items → no dispatch, skip 5a.7 and 5b, escalate, release, print `⏸ ... withheld`. **Proof:** that line, or `5a.6c withheld-finding check: no match`.
 - **5a.7** Second-round check (RPF-1.3). Candidates: PR-level comments by `PR_AUTHOR` with `createdAt` before a qualifying review's
   `submittedAt`. For each, print the candidate/finding block with `Judgment: SAME_FINDING | DIFFERENT_FINDING` and `Justification:`.
   A timestamp alone never escalates. Any `SAME_FINDING` → no dispatch, no rebuttal, no `reviewState` reset; escalate (slug
-  `escalation`), resolve all unresolved inline threads, release, print the `⏸ ... second-round disagreement` line.
+  `escalation`), resolve all unresolved inline threads except `WITHHELD_ITEMS` (whose withheld comment this one escalation also posts), release, print the `⏸ ... second-round disagreement` line.
   **Proof:** the printed `Judgment:` block(s), or print `5a.7 second-round check: no candidate replies`. Closing message: `[step-ran:5a.7] {n} candidate replies judged` or `[step-ran:5a.7] no candidate replies`.
 - **5b** Heartbeat, then dispatch the fix subagent (skeleton 4) with Instructions [A]–[F]; add the DEPENDENCY-RISK REMEDIATION
   PROTOCOL block only when `DEPENDENCY_RISK_FINDING` is set with `review`/`hold`. **Proof:** an Agent dispatch.
 - **5c** Status (skeleton 5); BLOCKED slug `blocked-5c`. Confirm the rebuttal comment and resolved REJECT threads; set
-  `REJECTED_FINDINGS_THIS_CYCLE` to cover every List A item not fixed (PHS-2.1) and `FIXED_THREADS_THIS_CYCLE` (ref + fixing commit sha).
+  `REJECTED_FINDINGS_THIS_CYCLE` to cover every List A item not fixed (PHS-2.1), excluding `WITHHELD_ITEMS`, and `FIXED_THREADS_THIS_CYCLE` (ref + fixing commit sha).
 - **5c.5** Upsert (skeleton 6), then one `POST /prs/{id}/findings` (`source: "patch"`, `disposition: "rejected"`) per entry, plus one `disposition: "resolved"` per `FIXED_THREADS_THIS_CYCLE` thread (evidence = commit sha; failure warns, never blocks). Fixed nothing → settle-with-rejected, never `[silent]`. **Proof:** `POST /prs/{id}/patch` with `commitSha` and heartbeat renewal;
   `POST /prs/{id}/findings` for rejected findings ledger settlement.
 

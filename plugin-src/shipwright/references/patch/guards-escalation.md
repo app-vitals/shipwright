@@ -16,6 +16,9 @@ the review that raised it, and leaving any thread unresolved would re-qualify th
 cycle and re-fire the same escalation forever. The escalation comment already tells the human
 everything was escalated, so there is no silent-dismissal risk. None unresolved → nothing to do.
 
+**Exception:** skip every thread in `WITHHELD_ITEMS` (set by 5a.6c). A withheld thread stays unresolved so
+the person sees it; 5a.6c's escalation already covers it, so it cannot loop silently.
+
 ```bash
 gh api graphql -f query='
 mutation {
@@ -83,7 +86,25 @@ or read any review pass: the original is for a human, through `{% cmd shipwright
 **No match** → print `5a.6c withheld-finding check: no match` and continue to 5a.7; the findings lane
 runs exactly as before.
 
-**Match** → do not dispatch; skip 5a.7 and 5b, post no rebuttal and record no ledger entry. Escalate:
+**Match** → record the matched threads (thread id and path) and review-body refs as `WITHHELD_ITEMS`, and
+take them out of the lane's inputs: they are not findings, so they never reach 5a.7, the 5b prompt, a
+rebuttal, a resolve mutation or the ledger. Then branch on what is left:
+
+- **Other findings remain** (any unresolved List A thread or qualifying review body that is not in
+  `WITHHELD_ITEMS`) → the lane keeps going: continue to 5a.7 and 5b over those findings only. Once 5c and
+  5c.5 have settled them, escalate for `WITHHELD_ITEMS` alone with the strings below. The withheld threads
+  stay unresolved, and the hand-off print names only them.
+  If 5a.7 escalates (`SAME_FINDING`) or 5b reports BLOCKED (`blocked-5c`) instead, that escalation is the
+  only one for this cycle: one block and one claim release, never a second set for `WITHHELD_ITEMS`. Append
+  `; finding withheld for privacy` to that block's `blockedReason` so `{% cmd shipwright:unblock %}` runs its
+  withheld flow (it selects on that substring). Its
+  hook step leaves the `WITHHELD_ITEMS` threads unresolved, and before its claim release post the
+  withheld `{comment_body}` below (with the post-once check) and add the `WITHHELD_ITEMS` thread ids and
+  paths to its hand-off print.
+- **Nothing else remains** → do not dispatch; skip 5a.7 and 5b, post no rebuttal and record no ledger
+  entry. Escalate with the strings below, then end the findings lane.
+
+Escalate:
 
 - **`{blockedReason}`**: `"finding withheld for privacy — a person needs to look — blocked"`
 - **`{comment_body}`**: "A review finding on this pull request was withheld for privacy, so no automated
@@ -98,7 +119,9 @@ runs exactly as before.
   blocks again, so `{% cmd shipwright:unblock %}` tells them to resolve the threads before retrying. For a
   matched review body, `{% cmd shipwright:unblock %}` writes the `resolved` ledger entry on retry instead.
 
-Neither string may quote, summarize or hint at the original. After releasing the claim, print:
+Neither string may quote, summarize or hint at the original; neither names a finding that was worked.
+After releasing the claim, print the line below. When other findings were worked, replace the second line
+with `Fixes for the other findings were handled; withheld: {thread ids and paths of WITHHELD_ITEMS only}.`
 
 ```
 ⏸ PR #{pr} — a review finding was withheld for privacy — escalating to HITL
@@ -151,7 +174,9 @@ No candidates → print `5a.7 second-round check: no candidate replies`.
   instead of rebutting again."
 - **`{temp_file_slug}`**: `escalation` (temp file: `/tmp/shipwright-patch-escalation-{pr}.txt` — not
   `blocked-5a7`, since it fires before dispatch rather than after a BLOCKED report)
-- **Hook step**: resolve all unresolved inline threads (above), before releasing the 5a.6 claim.
+- **Hook step**: resolve all unresolved inline threads (above) except those in `WITHHELD_ITEMS`, before
+  releasing the 5a.6 claim. When `WITHHELD_ITEMS` is non-empty, this escalation also covers them: post
+  5a.6c's withheld comment too (no second block or release — see 5a.6c).
 
 After releasing the claim, print:
 
