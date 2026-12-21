@@ -31,6 +31,18 @@ which Codex requires. The package manifest is `.codex-plugin/plugin.json` and th
 `.agents/plugins/marketplace.json`; both are versionless like the Claude ones. CI's `codex-package` job installs
 the package with the real Codex CLI, run via `bunx` at the `CODEX_VERSION` pinned in that job (Renovate-managed).
 
+### Contributing to the Codex target
+
+Install for manual testing: `codex plugin marketplace add app-vitals/shipwright`, then
+`codex plugin add shipwright@shipwright`. Skills are invoked by name (`$shipwright:dev-task <id>`) or via `/skills`,
+not `/shipwright:dev-task`; the `{% cmd %}` tag renders the right form per target.
+
+1. Edit only `plugin-src/shipwright/` (and fragments, below); never `plugins/shipwright/`.
+2. Where wording or a tool construct differs per target, add a fragment with the same name in both
+   `plugin-src/fragments/claude/` and `plugin-src/fragments/codex/` and reference it with `{% include <name> %}`.
+3. Run `bun run generate:plugin`; commit source and regenerated output (including `codex/`) together.
+4. The forbidden-string check must report nothing: fix the source, never `codex-forbidden-baseline.json`.
+
 Source files use a closed set of four `{% %}` tags; any other `{%` is a generator error:
 
 - `{% plugin_root %}` renders the target's plugin root (Claude: `${CLAUDE_PLUGIN_ROOT}`).
