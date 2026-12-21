@@ -140,7 +140,10 @@ function fakeTaskService(
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
-    async list(_filters?: TaskListFilters): Promise<TaskListResult> {
+    async list(
+      _principal: Principal,
+      _filters?: TaskListFilters,
+    ): Promise<TaskListResult> {
       return { tasks: [], total: 0, limit: 50 };
     },
     async listReady() {
@@ -194,7 +197,7 @@ function fakeTaskService(
       return { inserted: 0, updated: 0, skipped: [] };
     },
     async distinct(
-      _agentId?: string,
+      _principal: Principal,
     ): Promise<{ sessions: string[]; repos: string[]; orgs: string[] }> {
       return Promise.resolve({ sessions: [], repos: [], orgs: [] });
     },

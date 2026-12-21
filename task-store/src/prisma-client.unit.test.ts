@@ -15,7 +15,7 @@
  * pool directly, the same way node-postgres surfaces an idle-client failure.
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   CONNECT_TIMEOUT_MS,
   createTaskStorePool,
@@ -104,6 +104,39 @@ describe("toPoolConfig", () => {
  * Rust engine handled connection loss internally, so the listener is what
  * preserves the pre-upgrade behaviour.
  */
+describe("toPoolConfig SHIPWRIGHT_TASK_STORE_POOL_MAX", () => {
+  const env = (v: string) => ({ SHIPWRIGHT_TASK_STORE_POOL_MAX: v });
+
+  test("env var takes precedence over connection_limit", () => {
+    expect(toPoolConfig(`${BASE_URL}?connection_limit=2`, env("10")).max).toBe(
+      10,
+    );
+  });
+
+  test("connection_limit alone still sets max; neither leaves pg's default", () => {
+    expect(toPoolConfig(`${BASE_URL}?connection_limit=2`, {}).max).toBe(2);
+    expect(toPoolConfig(BASE_URL, {}).max).toBeUndefined();
+  });
+
+  test("empty env var is treated as unset without a warning", () => {
+    expect(toPoolConfig(BASE_URL, env("")).max).toBeUndefined();
+  });
+
+  test.each(["abc", "0", "-3", "2.5", "Infinity"])(
+    "invalid value %p is ignored with a warning and falls back",
+    (bad) => {
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const config = toPoolConfig(`${BASE_URL}?connection_limit=2`, env(bad));
+        expect(config.max).toBe(2);
+        expect(warn).toHaveBeenCalledTimes(1);
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
+});
+
 describe("createTaskStorePool", () => {
   // Port 1 is never a Postgres: the pool is never connected, so this is inert.
   const UNUSED_URL =
@@ -129,6 +162,30 @@ describe("createTaskStorePool", () => {
     expect(logged).toEqual([idleError]);
 
     await pool.end();
+  });
+
+  test("logs the effective max once, without the URL or credentials", async () => {
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const pool = createTaskStorePool(`${BASE_URL}?connection_limit=7`);
+      await pool.end();
+      const lines = log.mock.calls.map((c) => String(c[0]));
+      expect(lines).toEqual(["[task-store] pg pool max: 7"]);
+      expect(lines.join(" ")).not.toContain("pass");
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  test("logs pg's default of 10 when nothing configures the pool", async () => {
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const pool = createTaskStorePool(BASE_URL);
+      await pool.end();
+      expect(log).toHaveBeenCalledWith("[task-store] pg pool max: 10");
+    } finally {
+      log.mockRestore();
+    }
   });
 
   test("still applies the toPoolConfig translation to its connection options", async () => {

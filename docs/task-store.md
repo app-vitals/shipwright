@@ -294,7 +294,7 @@ Every other list route that takes `?limit` also accepts `?cursor=` and returns `
 
 ### Agent repo scoping on `GET /tasks`
 
-An agent token never sees the whole account's task list. When the token carries an agent id and a repo scope, `TaskService.list` replaces the plain `assignee` filter with an OR clause (`agentScope` in `task-store/src/task-service.ts`, applied at the `if (filters.agentScope)` branch of `list`): tasks assigned to that agent, **or** any task whose `repo` is in the agent's repos. `?repo=` and the other filters still AND-narrow on top, and the account scope applies to every result. An agent token with no repo scope falls back to its own tasks only (`effectiveFilters` drops a caller-supplied `assignee`).
+An agent token never sees the whole account's task list. When the token carries an agent id and a repo scope, `TaskService.list(principal, filters)` replaces the plain `assignee` filter with an OR clause (the agent scope is derived from the Principal by `agentScopeFromPrincipal` in `task-store/src/task-service.ts` and applied in `list` when the principal has repos): tasks assigned to that agent, **or** any task whose `repo` is in the agent's repos. `?repo=` and the other filters still AND-narrow on top, and the account scope applies to every result. An agent token with no repo scope falls back to its own tasks only (`effectiveFilters` drops a caller-supplied `assignee`).
 
 So the same `GET /tasks?source=system-cron` legitimately returns different counts per agent (8, 16 and 22 tasks for three agents in SCM-8's investigation): each agent's repo list differs. These counts are correct for that agent and must not be quoted as totals. Client-facing numbers come from the metrics service, which reads with its own account-wide `METRICS_TASK_STORE_TOKEN` (admin token, no agent scope) and states its repo scope; see [`/metrics/system-crons`](./metrics.md#metricssystem-crons-scope-and-bucket-rules).
 
@@ -358,7 +358,7 @@ Every system cron (docs-freshness, test-readiness, entropy, environments, securi
 
 ### Snapshots, runs, findings and block episodes
 
-Coverage snapshots, readiness snapshots, repo cron runs, patrol findings and block episodes (including the `GET /block-episodes` reads) are documented in [`task-store-telemetry.md`](./task-store-telemetry.md). `GET /blocked-summary` groups the blocked tasks and PRs by reason code, session and repo with counts and a cursor-paged item list ([`task-store-block-episodes.md`](./task-store-block-episodes.md#blocked-summary)).
+Coverage snapshots, readiness snapshots, repo cron runs, patrol findings and block episodes (including the `GET /block-episodes` reads) are documented in [`task-store-telemetry.md`](./task-store-telemetry.md). `GET /blocked-summary` (filters: repeatable `repo`, `owner`, `session`) groups the blocked tasks and PRs by reason code, session and repo with counts and a cursor-paged item list ([`task-store-block-episodes.md`](./task-store-block-episodes.md#blocked-summary)).
 
 Each block that opens writes one `BlockEpisode` row, recorded by an optional after-commit `onTransition` callback on `TaskService` and `PullRequestService`. Writes that set a block accept an optional `reasonCode` (stored as `blockedReasonCode`); the seeded reason codes, their resolvers, the field and the callback contract are in [`task-store-block-episodes.md`](./task-store-block-episodes.md).
 

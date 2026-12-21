@@ -111,18 +111,24 @@ describeOrSkip("task provenance (integration)", () => {
 
   it("list filters on the session owner", async () => {
     await seed();
-    const res = await service.list({ owner: "a@example.com" });
+    const res = await service.list(TEST_PRINCIPAL, { owner: "a@example.com" });
     expect(res.tasks.map((t) => t.id)).toEqual(["p-a"]);
   });
 
   it("list filters on originKind and combines with owner as AND", async () => {
     await seed();
     expect(
-      (await service.list({ originKind: "cron" })).tasks.map((t) => t.id),
+      (await service.list(TEST_PRINCIPAL, { originKind: "cron" })).tasks.map(
+        (t) => t.id,
+      ),
     ).toEqual(["p-b"]);
     expect(
-      (await service.list({ originKind: "cron", owner: "a@example.com" }))
-        .total,
+      (
+        await service.list(TEST_PRINCIPAL, {
+          originKind: "cron",
+          owner: "a@example.com",
+        })
+      ).total,
     ).toBe(0);
   });
 
@@ -154,8 +160,8 @@ describeOrSkip("task provenance (integration)", () => {
       originKind: "skill",
       originRef: "test-readiness",
     });
-    const ids = async (f: Parameters<TaskService["list"]>[0]) =>
-      (await service.list(f)).tasks.map((t) => t.id).sort();
+    const ids = async (f: Parameters<TaskService["list"]>[1]) =>
+      (await service.list(TEST_PRINCIPAL, f)).tasks.map((t) => t.id).sort();
     expect(
       await ids({ originKind: "cron", originRef: "test-readiness" }),
     ).toEqual(["r-a"]);
@@ -178,8 +184,8 @@ describeOrSkip("task provenance (integration)", () => {
         createdAt: new Date(createdAt),
       } as Parameters<TaskService["create"]>[1]);
     }
-    const ids = async (f: Parameters<TaskService["list"]>[0]) =>
-      (await service.list(f)).tasks.map((t) => t.id).sort();
+    const ids = async (f: Parameters<TaskService["list"]>[1]) =>
+      (await service.list(TEST_PRINCIPAL, f)).tasks.map((t) => t.id).sort();
     expect(
       await ids({
         createdFrom: "2026-01-05T00:00:00.000Z",
@@ -232,8 +238,8 @@ describeOrSkip("task provenance (integration)", () => {
     await mk("a-shadowed", "2026-01-15T00:00:00.000Z", {
       completedAt: "2026-02-15T00:00:00.000Z",
     });
-    const ids = async (f: Parameters<TaskService["list"]>[0]) =>
-      (await service.list(f)).tasks.map((t) => t.id).sort();
+    const ids = async (f: Parameters<TaskService["list"]>[1]) =>
+      (await service.list(TEST_PRINCIPAL, f)).tasks.map((t) => t.id).sort();
     expect(
       await ids({
         anchorFrom: "2026-01-10T00:00:00.000Z",
@@ -267,11 +273,11 @@ describeOrSkip("task provenance (integration)", () => {
 
   it("listReady and listBlocked honor the filters", async () => {
     await seed();
-    const ready = await service.listReady(undefined, undefined, {
+    const ready = await service.listReady(TEST_PRINCIPAL, {
       owner: "b@example.com",
     });
     expect(ready.map((t) => t.id)).toEqual(["p-b"]);
-    const readyKind = await service.listReady(undefined, undefined, {
+    const readyKind = await service.listReady(TEST_PRINCIPAL, {
       originKind: "skill",
     });
     expect(readyKind.map((t) => t.id)).toEqual(["p-a"]);

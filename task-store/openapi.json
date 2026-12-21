@@ -6391,17 +6391,38 @@
           "Blocked Summary"
         ],
         "summary": "Summarise blocked tasks and PRs by reason code, session and repo",
-        "description": "Returns `{ totals, byReasonCode, bySession, byRepo, items, limit, nextCursor }`. The totals and the three groupings (each `{ key, count, tasks, prs, oldestBlockedAt }`, oldest block first) cover every blocked item in scope: nothing is capped. `items` lists the blocked tasks and PRs, oldest block first (items with no block time last), paged by an explicit cursor: follow `nextCursor` (pass it back as `?cursor=`) until it is `null` (default `limit=100`, at most 1000). A blocked task is `status` blocked or open with a non-empty `blockedBy`. A blocked PR is blocked on its own (`blockedVia: pr`, block time from its open block episode) or only through a linked blocked task (`blockedVia: task`, the task's reason code and block time); a PR whose blocking task is already listed is counted once, under the task. A PR's session is its linked task's session; items with none group under `(no session)`, and a missing reason code under `(none)`. Filters: `repo`, `session`. Agent tokens only see their own account's rows in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. A bad `limit` or cursor is a 400. Read-only.",
+        "description": "Returns `{ totals, byReasonCode, bySession, byRepo, items, limit, nextCursor }`. The totals and the three groupings (each `{ key, count, tasks, prs, oldestBlockedAt }`, oldest block first) cover every blocked item in scope: nothing is capped. `items` lists the blocked tasks and PRs, oldest block first (items with no block time last), paged by an explicit cursor: follow `nextCursor` (pass it back as `?cursor=`) until it is `null` (default `limit=100`, at most 1000). A blocked task is `status` blocked or open with a non-empty `blockedBy`. A blocked PR is blocked on its own (`blockedVia: pr`, block time from its open block episode) or only through a linked blocked task (`blockedVia: task`, the task's reason code and block time); a PR whose blocking task is already listed is counted once, under the task. A PR's session is its linked task's session; items with none group under `(no session)`, and a missing reason code under `(none)`. Filters: `repo` (repeatable: any of the repos, merged and sorted by the service), `owner` (an email address; the session owner, so a PR matches by its linked task's session and a PR with no linked task never does), `session`. An `owner` that matches no principal returns nothing. Agent tokens only see their own account's rows in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. A bad `limit` or cursor is a 400. Read-only.",
         "parameters": [
           {
             "schema": {
-              "type": "string",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ],
               "example": "org/repo",
-              "description": "Only blocked tasks and PRs of this repo."
+              "description": "Only blocked tasks and PRs of this repo. Repeatable (`?repo=a/b&repo=c/d`): any of the repos, merged and sorted."
             },
             "required": false,
-            "description": "Only blocked tasks and PRs of this repo.",
+            "description": "Only blocked tasks and PRs of this repo. Repeatable (`?repo=a/b&repo=c/d`): any of the repos, merged and sorted.",
             "name": "repo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "dev@example.com",
+              "description": "Only blocked work whose session is owned by this principal (email). A PR matches by its linked task's session; a PR with no linked task never matches. No such principal: nothing."
+            },
+            "required": false,
+            "description": "Only blocked work whose session is owned by this principal (email). A PR matches by its linked task's session; a PR with no linked task never matches. No such principal: nothing.",
+            "name": "owner",
             "in": "query"
           },
           {
@@ -15540,6 +15561,15 @@
             ],
             "example": null,
             "description": "Opaque cursor for the next page (pass as `?cursor=`); null on the last page."
+          },
+          "ownerLookup": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "example": "ok",
+            "description": "Present only when the `owner` (email) filter was sent. `ok` when the email resolved to a principal (or an explicit `ownerId` was also sent); `unavailable` when it could not be resolved (no matching principal, lookup outage or timeout, or no lookup configured) and the result is therefore empty."
           }
         },
         "required": [

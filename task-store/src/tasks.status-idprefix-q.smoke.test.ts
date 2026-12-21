@@ -101,7 +101,7 @@ function fakeTaskService(
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
-    async list(filters?: TaskListFilters) {
+    async list(_principal: Principal, filters?: TaskListFilters) {
       if (opts.capturedListFilters && filters) {
         opts.capturedListFilters.push({ ...filters });
       }
@@ -277,11 +277,11 @@ describe("GET /tasks multi-status, idPrefix and q (smoke)", () => {
   it("forwards idPrefix and q to listReady and listBlocked", async () => {
     const seen: unknown[] = [];
     const svc = fakeTaskService();
-    svc.listReady = async (_a, _r, filters) => {
+    svc.listReady = async (_p, filters) => {
       seen.push(filters);
       return [];
     };
-    svc.listBlocked = async (_a, _r, _s, filters) => {
+    svc.listBlocked = async (_p, _s, filters) => {
       seen.push(filters);
       return [];
     };
@@ -301,11 +301,11 @@ describe("GET /tasks multi-status, idPrefix and q (smoke)", () => {
   it("forwards ?agentId= (repeatable, comma-separated) to listReady and listBlocked", async () => {
     const seen: unknown[] = [];
     const svc = fakeTaskService();
-    svc.listReady = async (_a, _r, filters) => {
+    svc.listReady = async (_p, filters) => {
       seen.push(filters);
       return [];
     };
-    svc.listBlocked = async (_a, _r, _s, filters) => {
+    svc.listBlocked = async (_p, _s, filters) => {
       seen.push(filters);
       return [];
     };
@@ -326,11 +326,11 @@ describe("GET /tasks multi-status, idPrefix and q (smoke)", () => {
     const seen: unknown[] = [];
     const listed: TaskListFilters[] = [];
     const svc = fakeTaskService({ capturedListFilters: listed });
-    svc.listReady = async (_a, _r, filters) => {
+    svc.listReady = async (_p, filters) => {
       seen.push(filters);
       return [];
     };
-    svc.listBlocked = async (_a, _r, _s, filters) => {
+    svc.listBlocked = async (_p, _s, filters) => {
       seen.push(filters);
       return [];
     };

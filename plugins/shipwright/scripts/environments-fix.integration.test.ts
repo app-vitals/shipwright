@@ -53,9 +53,9 @@ describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
   });
 
   async function queue() {
-    const active = (await service.list({ repo: REPO, limit: 1000 })).tasks.map(
-      (t) => ({ id: t.id, status: t.status }),
-    );
+    const active = (
+      await service.list(TEST_PRINCIPAL, { repo: REPO, limit: 1000 })
+    ).tasks.map((t) => ({ id: t.id, status: t.status }));
     const { findings } = runEnvironmentsScan({
       repo: REPO,
       io: dirIO(root),
@@ -65,14 +65,19 @@ describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
     });
     const planned = planTasks(findings, REPO, active, { now: () => NOW });
     if (planned.length) {
-      await service.bulk(TEST_PRINCIPAL, planned.map((t) => ({ ...t, accountId: ACCOUNT_ID })));
+      await service.bulk(
+        TEST_PRINCIPAL,
+        planned.map((t) => ({ ...t, accountId: ACCOUNT_ID })),
+      );
     }
     return planned;
   }
 
   it("routes plan / review / auto and does not duplicate on re-run", async () => {
     const first = await queue();
-    const stored = (await service.list({ repo: REPO, limit: 1000 })).tasks;
+    const stored = (
+      await service.list(TEST_PRINCIPAL, { repo: REPO, limit: 1000 })
+    ).tasks;
     const get = (check: string) =>
       stored.find((t) => t.id.startsWith(`environments-${check}-widgets-`));
 
@@ -91,8 +96,9 @@ describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
 
     expect(stored.length).toBe(first.length);
     expect(await queue()).toEqual([]);
-    expect((await service.list({ repo: REPO, limit: 1000 })).tasks.length).toBe(
-      first.length,
-    );
+    expect(
+      (await service.list(TEST_PRINCIPAL, { repo: REPO, limit: 1000 })).tasks
+        .length,
+    ).toBe(first.length);
   });
 });

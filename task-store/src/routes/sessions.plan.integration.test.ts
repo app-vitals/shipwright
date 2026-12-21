@@ -751,9 +751,12 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
         },
       });
       await seedSpec("filtered", 1);
-      const tasks = await new TaskService(prisma, clock).list({
-        session: "FILTERED",
-      });
+      const tasks = await new TaskService(prisma, clock).list(
+        SYSTEM_PRINCIPAL,
+        {
+          session: "FILTERED",
+        },
+      );
       expect(tasks.tasks.map((t) => t.id)).toEqual(["F-1.1"]);
       const docs = await new DocumentService(prisma).list(
         { session: "Filtered" },
