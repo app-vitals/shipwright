@@ -21,6 +21,7 @@ import {
   type OutcomeLedgerEntry,
   type ReviewFindingOutcome,
 } from "./review-finding-outcome.ts";
+import { NOT_RECORDED } from "./review-finding-summary-service.ts";
 
 export const DEFAULT_REVIEW_FINDING_LIMIT = 100;
 export const MAX_REVIEW_FINDING_LIMIT = 500;
@@ -34,8 +35,40 @@ export interface ReviewFindingListFilter {
   from?: string;
   /** ISO timestamp; only findings created before it. */
   to?: string;
+  /** Group value as in the summary: `not recorded` matches a null severity. */
+  severity?: string;
+  /** Group value as in the summary: `not recorded` matches a null category. */
+  category?: string;
+  /** A reviewer name (a finding counts under each reviewer it names); `not recorded` matches none. */
+  reviewer?: string;
+  /** One of the summary's `verification` groups. */
+  verification?: string;
   limit?: number;
   cursor?: string;
+}
+
+export const VERIFICATION_GROUPS = [
+  "posted",
+  "dropped",
+  "verified, not posted",
+  "unverified",
+] as const;
+
+function verificationWhere(group: string): Record<string, unknown> {
+  switch (group) {
+    case "posted":
+      return { posted: true };
+    case "dropped":
+      return { posted: false, verification: "dropped" };
+    case "verified, not posted":
+      return { posted: false, verification: "verified" };
+    case "unverified":
+      return { posted: false, verification: "unverified" };
+    default:
+      throw new BadRequestError(
+        `verification must be one of: ${VERIFICATION_GROUPS.join(", ")}`,
+      );
+  }
 }
 
 /**
@@ -100,6 +133,25 @@ export class ReviewFindingReadService implements ReviewFindingReadServiceLike {
       ...(scope.repos !== null ? { repo: { in: scope.repos } } : {}),
       ...(filter.repo ? { repo: filter.repo } : {}),
       ...(Object.keys(created).length > 0 ? { createdAt: created } : {}),
+      ...(filter.severity
+        ? {
+            severity: filter.severity === NOT_RECORDED ? null : filter.severity,
+          }
+        : {}),
+      ...(filter.category
+        ? {
+            category: filter.category === NOT_RECORDED ? null : filter.category,
+          }
+        : {}),
+      ...(filter.reviewer
+        ? {
+            reviewers:
+              filter.reviewer === NOT_RECORDED
+                ? { isEmpty: true }
+                : { has: filter.reviewer },
+          }
+        : {}),
+      ...(filter.verification ? verificationWhere(filter.verification) : {}),
     };
     const limit = clampReviewFindingLimit(filter.limit);
     const pageWhere = cursor

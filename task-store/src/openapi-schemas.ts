@@ -4585,6 +4585,26 @@ export const ReviewFindingListQuerySchema = z
       example: "acct_123",
       description: "Admin tokens only: narrow to one account.",
     }),
+    severity: z.string().optional().openapi({
+      example: "important",
+      description:
+        "Only findings with this severity; `not recorded` matches a null one.",
+    }),
+    category: z.string().optional().openapi({
+      example: "security",
+      description:
+        "Only findings with this category; `not recorded` matches a null one.",
+    }),
+    reviewer: z.string().optional().openapi({
+      example: "code",
+      description:
+        "Only findings that name this reviewer; `not recorded` matches an empty reviewer list.",
+    }),
+    verification: z.string().optional().openapi({
+      example: "posted",
+      description:
+        "Only findings in this verification group: `posted`, `dropped`, `verified, not posted` or `unverified`.",
+    }),
     limit: z.string().optional().openapi({
       example: "100",
       description: "Max findings per page (default 100, at most 500).",

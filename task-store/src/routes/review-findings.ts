@@ -5,7 +5,7 @@
  * scoped to the caller's account (and repos for agent tokens). Kept off the
  * MCP surface.
  *
- *   GET /          ?repo=&from=&to=&limit=&cursor=
+ *   GET /          ?repo=&from=&to=&severity=&category=&reviewer=&verification=&limit=&cursor=
  *   GET /summary   ?groupBy=&bucket=&repo=&from=&to=  (grouped counts)
  */
 
@@ -36,7 +36,7 @@ const listRoute = createRoute({
   tags: ["Review Findings"],
   summary: "List review findings, oldest first, for export",
   description:
-    "Returns `{ findings, total, limit, nextCursor }` ordered by `createdAt` then `id` ascending (default `limit=100`, at most 500). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`: a full walk returns every matching finding exactly once, and findings written during the walk appear at the end. Filters: `repo` and a `createdAt` window (`from` inclusive, `to` exclusive, ISO timestamps). `total` counts matches across all pages. A bad timestamp, `limit` or cursor is a 400. Agent tokens only see their own account's findings, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.",
+    "Returns `{ findings, total, limit, nextCursor }` ordered by `createdAt` then `id` ascending (default `limit=100`, at most 500). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`: a full walk returns every matching finding exactly once, and findings written during the walk appear at the end. Filters: `repo` and a `createdAt` window (`from` inclusive, `to` exclusive, ISO timestamps). Optional group filters, with the same values as the summary's groups and ANDed together: `severity`, `category` (`not recorded` matches a null one), `reviewer` (a finding naming several reviewers matches each; `not recorded` matches an empty list) and `verification` (`posted`, `dropped`, `verified, not posted` or `unverified`). `total` counts matches across all pages. A bad timestamp, `limit` or cursor is a 400. Agent tokens only see their own account's findings, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.",
   request: { query: ReviewFindingListQuerySchema },
   responses: {
     200: {
@@ -94,6 +94,10 @@ export function createReviewFindingsRoutes(
       repo: q.repo || undefined,
       from: q.from || undefined,
       to: q.to || undefined,
+      severity: q.severity || undefined,
+      category: q.category || undefined,
+      reviewer: q.reviewer || undefined,
+      verification: q.verification || undefined,
       limit,
       cursor: q.cursor,
     });

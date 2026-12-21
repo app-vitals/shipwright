@@ -49,6 +49,10 @@ type Row = {
   prRecordId?: string;
   posted?: boolean;
   threadId?: string | null;
+  severity?: string | null;
+  category?: string | null;
+  reviewers?: string[];
+  verification?: string;
 };
 
 function row(id: string, minutes: number, over: Partial<Row> = {}): Row {
@@ -82,6 +86,11 @@ function matches(r: Row, where: Where): boolean {
       if (gt !== undefined && !(r.id > gt)) return false;
     } else if (k === "repo" && typeof v === "object") {
       if (!(v as { in: string[] }).in.includes(r.repo)) return false;
+    } else if (k === "reviewers") {
+      const list = r.reviewers ?? [];
+      const w = v as { has?: string; isEmpty?: boolean };
+      if (w.has !== undefined && !list.includes(w.has)) return false;
+      if (w.isEmpty && list.length > 0) return false;
     } else if ((r as Record<string, unknown>)[k] !== v) return false;
   }
   return true;
@@ -155,6 +164,56 @@ describe("GET /review-findings", () => {
     row("f5", 4),
     row("x1", 1, { accountId: "acct-2" }),
   ];
+
+  it("narrows the list and total by each group filter", async () => {
+    const rows = [
+      row("g1", 0, {
+        severity: "critical",
+        category: "security",
+        reviewers: ["code", "security"],
+        posted: true,
+        verification: "verified",
+      }),
+      row("g2", 1, {
+        severity: null,
+        category: null,
+        reviewers: [],
+        posted: false,
+        verification: "dropped",
+      }),
+    ];
+    const get = async (qs: string) => {
+      const res = await makeApp(rows).request(
+        `/review-findings?accountId=acct-1&${qs}`,
+        { headers: admin },
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Body;
+      return { ids: body.findings.map((f) => f.id), total: body.total };
+    };
+    expect(await get("severity=critical")).toEqual({ ids: ["g1"], total: 1 });
+    expect(await get("severity=not%20recorded")).toEqual({
+      ids: ["g2"],
+      total: 1,
+    });
+    expect(await get("category=security")).toEqual({ ids: ["g1"], total: 1 });
+    expect(await get("reviewer=security")).toEqual({ ids: ["g1"], total: 1 });
+    expect(await get("reviewer=not%20recorded")).toEqual({
+      ids: ["g2"],
+      total: 1,
+    });
+    expect(await get("verification=dropped")).toEqual({
+      ids: ["g2"],
+      total: 1,
+    });
+    expect(await get("verification=posted")).toEqual({ ids: ["g1"], total: 1 });
+    expect((await get("")).total).toBe(2);
+    const bad = await makeApp(rows).request(
+      "/review-findings?accountId=acct-1&verification=nope",
+      { headers: admin },
+    );
+    expect(bad.status).toBe(400);
+  });
 
   it("returns the list shape for one account", async () => {
     const res = await makeApp(seeded()).request(

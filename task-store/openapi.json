@@ -5688,7 +5688,7 @@
           "Review Findings"
         ],
         "summary": "List review findings, oldest first, for export",
-        "description": "Returns `{ findings, total, limit, nextCursor }` ordered by `createdAt` then `id` ascending (default `limit=100`, at most 500). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`: a full walk returns every matching finding exactly once, and findings written during the walk appear at the end. Filters: `repo` and a `createdAt` window (`from` inclusive, `to` exclusive, ISO timestamps). `total` counts matches across all pages. A bad timestamp, `limit` or cursor is a 400. Agent tokens only see their own account's findings, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.",
+        "description": "Returns `{ findings, total, limit, nextCursor }` ordered by `createdAt` then `id` ascending (default `limit=100`, at most 500). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`: a full walk returns every matching finding exactly once, and findings written during the walk appear at the end. Filters: `repo` and a `createdAt` window (`from` inclusive, `to` exclusive, ISO timestamps). Optional group filters, with the same values as the summary's groups and ANDed together: `severity`, `category` (`not recorded` matches a null one), `reviewer` (a finding naming several reviewers matches each; `not recorded` matches an empty list) and `verification` (`posted`, `dropped`, `verified, not posted` or `unverified`). `total` counts matches across all pages. A bad timestamp, `limit` or cursor is a 400. Agent tokens only see their own account's findings, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.",
         "parameters": [
           {
             "schema": {
@@ -5732,6 +5732,50 @@
             "required": false,
             "description": "Admin tokens only: narrow to one account.",
             "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "important",
+              "description": "Only findings with this severity; `not recorded` matches a null one."
+            },
+            "required": false,
+            "description": "Only findings with this severity; `not recorded` matches a null one.",
+            "name": "severity",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "security",
+              "description": "Only findings with this category; `not recorded` matches a null one."
+            },
+            "required": false,
+            "description": "Only findings with this category; `not recorded` matches a null one.",
+            "name": "category",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "code",
+              "description": "Only findings that name this reviewer; `not recorded` matches an empty reviewer list."
+            },
+            "required": false,
+            "description": "Only findings that name this reviewer; `not recorded` matches an empty reviewer list.",
+            "name": "reviewer",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "posted",
+              "description": "Only findings in this verification group: `posted`, `dropped`, `verified, not posted` or `unverified`."
+            },
+            "required": false,
+            "description": "Only findings in this verification group: `posted`, `dropped`, `verified, not posted` or `unverified`.",
+            "name": "verification",
             "in": "query"
           },
           {
