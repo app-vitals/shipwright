@@ -150,6 +150,37 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
     expect(repos[REPO_OUT]).toBe(2);
   });
 
+  it("links a PR to its blocked task over a newer open task", async () => {
+    // PR 11 already links to the blocked bs-t1; add a newer open task on the
+    // same PR. Tasks are read newest first, so the open one is seen first and
+    // the blocked one must still win the link.
+    await prisma.task.create({
+      data: {
+        id: "bs-t4",
+        accountId: ACCT_A,
+        title: "bs-t4",
+        status: "pr_open",
+        repo: REPO_IN,
+        session: "sess-4",
+        pr: 11,
+        createdAt: new Date(Date.now() + 60_000),
+      } as never,
+    });
+    const r = await service.summary(
+      { ...SYSTEM_PRINCIPAL, accountId: ACCT_A },
+      {},
+    );
+    expect(r.totals).toEqual({ tasks: 3, prs: 3 });
+    expect(r.items.some((i) => i.kind === "pr" && i.prNumber === 11)).toBe(
+      false,
+    );
+    expect(r.items.find((i) => i.id === "bs-t1")).toMatchObject({
+      kind: "task",
+      prNumber: 11,
+    });
+    expect(r.bySession.some((g) => g.key === "sess-4")).toBe(false);
+  });
+
   it("dates a PR blocked on its own from its open block episode", async () => {
     const r = await service.summary(
       { ...SYSTEM_PRINCIPAL, accountId: ACCT_A },
