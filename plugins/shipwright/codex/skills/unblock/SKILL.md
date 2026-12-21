@@ -10,8 +10,8 @@ which pipeline phase escalated each one from its `blockedReason` text, and walk 
 them one at a time so a human can decide: **retry**, **redirect**, or **abandon**.
 
 Unlike `dev-task`/`review`/`patch`/`merge`, this command is **not** dispatched by the
-`shipwright-loop` cron and is exempt from the Candidate Selection Contract (see the
-Shipwright plugin's Design Constitution) — it self-discovers its own targets because it is a
+`shipwright-loop` cron and is exempt from the Candidate Selection Contract (see
+the Shipwright plugin's Design Constitution) — it self-discovers its own targets because it is a
 human-facing triage tool, not an autonomous pipeline phase. It never runs unattended.
 
 **This command runs interactively. Present each blocked item and wait for the human's

@@ -550,7 +550,7 @@ Pre-requisite: Ensure kube-context is pointed at the production cluster before r
 ## Human steps
 Requires: direct repo write access outside the agent's own tooling.
 Reason: the Claude Code CLI blocks agent writes under .claude/** unconditionally — this is not a Shipwright permission setting.
-Action: a human applies the change to `.claude/commands/docs-sync.md` directly and pushes it to the branch.
+Action: a human applies the change to .claude/commands/docs-sync.md directly and pushes it to the branch.
 ```
 
 After scanning, list any flagged tasks:

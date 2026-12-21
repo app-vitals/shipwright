@@ -1,1 +1,1 @@
-`.claude/commands/docs-sync.md`
+.claude/commands/docs-sync.md

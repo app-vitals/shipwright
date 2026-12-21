@@ -1,0 +1,1 @@
+`~/.codex/AGENTS.md` (your personal file; {% product %} has no per-repo personal file, and an `AGENTS.override.md` would replace the committed `AGENTS.md` rather than add to it, so name the repo in the line)

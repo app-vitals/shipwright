@@ -135,7 +135,7 @@ are batched onto the dream job, which runs when you are *not* in flow.
 
 ### Record a Harness TODO
 
-Append to a `# Harness TODO` section in `./CLAUDE.local.md` (gitignored). Do the
+Append to a `# Harness TODO` section in the current project's `CLAUDE.local.md`. Do the
 useful detection now — you just record it instead of acting on it:
 
 - Identify the tool and its repo. Check the session's **working directories** and

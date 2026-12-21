@@ -378,7 +378,7 @@ inputs are:
 Dispatch via the {% include agent-tool %} with `{% include subagent-type %}: PRD_SUBAGENT_TYPE` and
 `{% include foreground-flag %}` — this command is always invoked directly by a human in an
 interactive session (never by `loop-orchestrator.ts`; prd has no `check-prd.ts` candidate
-provider, see the Shipwright plugin's Design Constitution), so the foreground
+provider, see {% include cite-constitution %}), so the foreground
 dispatch lets the subagent run its own live, turn-by-turn Q&A directly with that same human
 instead of returning a single batch response for this command to relay.
 

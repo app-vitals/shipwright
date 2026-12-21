@@ -45,7 +45,7 @@ cron matches `CRON_ID` the script logs a warning and also scans every transcript
 agent cron run log is the record of each run; nothing else is recorded. `--since ISO` overrides.
 
 ```bash
-bun "{% plugin_root %}/scripts/leak-scan/patrol.ts" --cron "$CRON_ID" --projects "$HOME/{% include transcripts-dir %}" ${DRY_RUN:+--dry-run}
+bun "{% plugin_root %}/scripts/leak-scan/patrol.ts" --cron "$CRON_ID"{% include leak-scan-projects-flag %} ${DRY_RUN:+--dry-run}
 ```
 
 The script:

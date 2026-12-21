@@ -51,8 +51,7 @@ qualifying COMMENTED/CHANGES_REQUESTED review bodies):
 **Match** → do not dispatch this cycle; skip 5a.7 and 5b. Escalate:
 
 - **`{blockedReason}`**: `"structurally unfixable — finding requires a write under {% include config-root %}/**, which {% include config-root-blocker %} — blocked"`
-- **`{comment_body}`**: "This finding requires editing a file under `{% include config-root %}/**`, which
-  {% include config-root-blocker %} in automated runs — no automated fix is possible here. Flagging for a
+- **`{comment_body}`**: "This finding requires editing a file under `{% include config-root %}/**`, which {% include config-root-blocker-wrapped %} in automated runs — no automated fix is possible here. Flagging for a
   human to make the change directly instead of looping on a fix attempt that can never succeed."
 - **`{temp_file_slug}`**: `claude-dir` (temp file: `/tmp/shipwright-patch-claude-dir-{pr}.txt`)
 - **Hook step**: resolve all unresolved inline threads (above), before releasing the 5a.6 claim.

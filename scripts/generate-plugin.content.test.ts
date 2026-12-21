@@ -135,9 +135,48 @@ describe("codex renderings name real Codex paths and behavior", () => {
     expect(read("codex/skills/leak-scan/SKILL.md")).toContain(
       '--projects "$HOME/.codex/sessions"',
     );
-    expect(read("skills/leak-scan/SKILL.md")).toContain(
-      '--projects "$HOME/.claude/projects"',
-    );
+    // Claude keeps patrol.ts's own default, so its command is unchanged.
+    expect(read("skills/leak-scan/SKILL.md")).not.toContain("--projects");
+  });
+
+  test("claude renderings keep their pre-port wording", () => {
+    const cases: Array<[string, string]> = [
+      [
+        "skills/leak-scan/SKILL.md",
+        '--cron "$CRON_ID" ${DRY_RUN:+--dry-run}',
+      ],
+      [
+        "agents/learning-dreamer.md",
+        "~/.claude/projects/<sanitized-path>/*.jsonl",
+      ],
+      [
+        "skills/learning-capture/SKILL.md",
+        "section in the current project's `CLAUDE.local.md`. Do the",
+      ],
+      [
+        "skills/plan-session/SKILL.md",
+        "change to .claude/commands/docs-sync.md directly",
+      ],
+      [
+        "skills/prd/SKILL.md",
+        "see `plugins/shipwright/CLAUDE.md`'s Design Constitution), so",
+      ],
+      [
+        "skills/unblock/SKILL.md",
+        "which the CLI blocks unconditionally — blocked on",
+      ],
+      [
+        "references/methodology-contracts/prd.md",
+        '(`plugins/shipwright/CLAUDE.md`, "Candidate Selection Contract" section)',
+      ],
+      [
+        "references/patch/guards-escalation.md",
+        "which the Claude Code\n  CLI blocks unconditionally in automated runs",
+      ],
+    ];
+    for (const [rel, snippet] of cases) {
+      expect(read(rel)).toContain(snippet);
+    }
   });
 
   test("dream skills read Codex rollouts from the sessions tree", () => {

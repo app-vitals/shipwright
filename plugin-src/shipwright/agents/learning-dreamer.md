@@ -23,7 +23,7 @@ interactive `learning-capture` skill gets for free.
 
 ## Inputs
 
-- **Transcripts.** {% product %}: JSONL under `{% include transcripts-glob %}`.
+- **Transcripts.** {% product %}: JSONL under `{% include transcripts-glob-short %}`.
   Managed Agents: their run logs. Read every transcript in the requested window.
 - **Current context.** The repo's `{% context_file %}` files and skills — you propose edits to
   these, so you must know what they already say.

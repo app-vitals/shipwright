@@ -1,0 +1,1 @@
+ --projects "$HOME/{% include transcripts-dir %}"
