@@ -2377,8 +2377,14 @@ export function renderSessionDetailPage(
 
   const totalTasks = tasks.length;
   // Hours and layer totals are the task-store's session rollup, as served.
-  const totalHours = sessionInfo?.totalHours ?? 0;
-  const distinctLayers = sessionInfo?.distinctLayers ?? 0;
+  // Without it (degraded, fetch failed, no fetcher) fall back to the local
+  // sum over `tasks`, so the cards stay consistent with Total Tasks.
+  const totalHours =
+    sessionInfo?.totalHours ??
+    tasks.reduce((sum, t) => sum + (t.hours ?? 0), 0);
+  const distinctLayers =
+    sessionInfo?.distinctLayers ??
+    new Set(tasks.map((t) => t.layer).filter((l): l is string => !!l)).size;
 
   const tasksByState = new Map<TaskState, TaskItem[]>();
   for (const t of tasks) {

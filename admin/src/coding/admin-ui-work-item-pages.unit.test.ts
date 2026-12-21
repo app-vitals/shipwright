@@ -5114,9 +5114,19 @@ describe("renderSessionDetailPage", () => {
       {},
       undefined,
       "",
-      { totalHours: 7, distinctLayers: 3 },
+      { totalHours: 42, distinctLayers: 9 },
     );
-    // total tasks = 4
+    // total tasks = 4 (local count)
+    expect(html).toContain(">4<");
+    // hours and layers are the server's rollup, not the local sums (7 / 3)
+    expect(html).toContain(">42<");
+    expect(html).toContain(">9<");
+    expect(html).not.toContain(">7<");
+    expect(html).not.toContain(">3<");
+  });
+
+  test("stat cards fall back to local sums when there is no sessionInfo", () => {
+    const html = renderSessionDetailPage(SESSION_ID, MIXED_TASKS, USER_NAME);
     expect(html).toContain(">4<");
     // est hours sum = 2 + 3.5 + 1 + 0.5 = 7
     expect(html).toContain(">7<");
