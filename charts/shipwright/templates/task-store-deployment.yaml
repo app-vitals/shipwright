@@ -99,6 +99,10 @@ spec:
             {{- else }}
             {{- fail "taskStore.database.existingSecret is required when postgresql.enabled=false" }}
             {{- end }}
+            {{- with .Values.taskStore.pool.max }}
+            - name: SHIPWRIGHT_TASK_STORE_POOL_MAX
+              value: {{ . | toString | quote }}
+            {{- end }}
             {{- if .Values.taskStore.sentry.dsn.existingSecret }}
             - name: SENTRY_DSN
               valueFrom:

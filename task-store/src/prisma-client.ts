@@ -45,13 +45,37 @@ export const CONNECT_TIMEOUT_MS = 5000;
  */
 const PRISMA_ONLY_PARAMS = ["connection_limit", "pool_timeout", "schema"];
 
+/** Env var that sets the pg pool max; takes precedence over `connection_limit`. */
+/** pg.Pool's default `max` when none is configured. */
+const PG_DEFAULT_POOL_MAX = 10;
+
+export const POOL_MAX_ENV = "SHIPWRIGHT_TASK_STORE_POOL_MAX";
+
+/**
+ * Positive integer pool max, or undefined when unset/blank. A set but invalid
+ * value is ignored with a warning (never throws, never echoes more than the
+ * variable's own value).
+ */
+function parsePoolMax(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw.trim() === "") return undefined;
+  const n = Number(raw);
+  if (Number.isInteger(n) && n > 0) return n;
+  console.warn(
+    `[task-store] ignoring invalid ${POOL_MAX_ENV}=${JSON.stringify(raw)}: expected a positive integer`,
+  );
+  return undefined;
+}
+
 /**
  * Splits a Prisma-style Postgres URL into a `pg`-safe connection string plus
  * the `pg.PoolConfig` overrides implied by the Prisma-only query parameters.
  *
  * Exported for unit testing — callers should use `createPrismaClient`.
  */
-export function toPoolConfig(databaseUrl: string): pg.PoolConfig {
+export function toPoolConfig(
+  databaseUrl: string,
+  env: Record<string, string | undefined> = process.env,
+): pg.PoolConfig {
   const url = new URL(databaseUrl);
   const overrides: pg.PoolConfig = {};
 
@@ -59,6 +83,11 @@ export function toPoolConfig(databaseUrl: string): pg.PoolConfig {
   if (connectionLimit !== null && Number.isFinite(Number(connectionLimit))) {
     overrides.max = Number(connectionLimit);
   }
+
+  // `SHIPWRIGHT_TASK_STORE_POOL_MAX` wins over the URL's `connection_limit`, so
+  // the pool can be sized without editing the secret that holds the URL.
+  const envMax = parsePoolMax(env[POOL_MAX_ENV]);
+  if (envMax !== undefined) overrides.max = envMax;
 
   const schema = url.searchParams.get("schema");
   if (schema) overrides.options = `-c search_path=${schema}`;
@@ -121,9 +150,13 @@ export function createTaskStorePool(
   databaseUrl: string,
   logError: (err: unknown) => void = logIdlePoolError,
 ): pg.Pool {
-  const pool = new pg.Pool(toPoolConfig(databaseUrl));
+  const config = toPoolConfig(databaseUrl);
+  const pool = new pg.Pool(config);
 
   pool.on("error", logError);
+  // pg's own default (10) applies when neither the env var nor connection_limit
+  // is set. Only the size is logged — never the URL or credentials.
+  console.log(`[task-store] pg pool max: ${config.max ?? PG_DEFAULT_POOL_MAX}`);
 
   return pool;
 }

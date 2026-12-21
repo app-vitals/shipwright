@@ -1059,6 +1059,12 @@ taskStore:
     # shadowed.
     pathPrefix: /task-store
   replicas: 1
+  # -- pg connection pool size for the task-store. Rendered as
+  # SHIPWRIGHT_TASK_STORE_POOL_MAX only when set (positive integer); it takes
+  # precedence over `connection_limit` in the database URL. Unset keeps the
+  # existing behaviour (the URL's connection_limit, else pg's default of 10).
+  pool:
+    max: ""
   # -- Compute resources for the task-store container. Small-cluster defaults.
   resources:
     requests:
