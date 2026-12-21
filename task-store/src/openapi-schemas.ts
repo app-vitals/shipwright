@@ -5126,9 +5126,18 @@ export const AdherenceFactsResponseSchema = z
 /** Query params for GET /blocked-summary */
 export const BlockedSummaryQuerySchema = z
   .object({
-    repo: z.string().optional().openapi({
-      example: "org/repo",
-      description: "Only blocked tasks and PRs of this repo.",
+    repo: z
+      .union([z.string(), z.array(z.string())])
+      .optional()
+      .openapi({
+        example: "org/repo",
+        description:
+          "Only blocked tasks and PRs of this repo. Repeatable (`?repo=a/b&repo=c/d`): any of the repos, merged and sorted.",
+      }),
+    owner: z.string().optional().openapi({
+      example: "dev@example.com",
+      description:
+        "Only blocked work whose session is owned by this principal (email). A PR matches by its linked task's session; a PR with no linked task never matches. No such principal: nothing.",
     }),
     session: z.string().optional().openapi({
       example: "my-session",

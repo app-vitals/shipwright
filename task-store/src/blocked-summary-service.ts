@@ -27,6 +27,7 @@ import { BadRequestError } from "./errors.ts";
 import type { PrismaClient } from "./index.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import { deriveReasonCode, NONE } from "./reason-code.ts";
+import { loadSessionOwners, ownerForRow } from "./session-owner.ts";
 import type { TaskServiceLike } from "./task-service.ts";
 
 export const DEFAULT_BLOCKED_SUMMARY_LIMIT = 100;
@@ -36,10 +37,20 @@ const IN_CHUNK = 1000;
 const NO_CODE = "(none)";
 const NO_SESSION = "(no session)";
 const NO_REPO = "(no repo)";
+/** An owner id no principal has: an unresolvable owner matches nothing. */
+const NO_OWNER_MATCH = "\u0000no-owner-match";
 
 export interface BlockedSummaryFilter {
-  repo?: string;
+  /** One repo or several (any match); merged and sorted by the service. */
+  repo?: string | string[];
   session?: string;
+  /**
+   * Owner email (resolved to a principal id) or the owner's principal id via
+   * `ownerId`. Owner is the session's: a task matches by its own session, a
+   * PR by its linked task's session (a PR with no linked task never matches).
+   */
+  owner?: string;
+  ownerId?: string;
   limit?: number;
   cursor?: string;
 }
@@ -93,7 +104,7 @@ export function clampBlockedSummaryLimit(limit: number | undefined): number {
   );
 }
 
-type Db = Pick<PrismaClient, "task" | "blockEpisode">;
+type Db = Pick<PrismaClient, "task" | "blockEpisode" | "session">;
 type Row = Record<string, unknown>;
 const str = (v: unknown): string | null =>
   typeof v === "string" && v !== "" ? v : null;
@@ -194,7 +205,10 @@ function chunks<T>(list: T[], size: number): T[][] {
 export class BlockedSummaryService implements BlockedSummaryServiceLike {
   constructor(
     private readonly prisma: Db,
-    private readonly taskService: Pick<TaskServiceLike, "listBlocked">,
+    private readonly taskService: Pick<
+      TaskServiceLike,
+      "listBlocked" | "resolveOwner"
+    >,
     private readonly prService: Pick<PullRequestServiceLike, "list">,
   ) {}
 
@@ -205,17 +219,20 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
     const limit = clampBlockedSummaryLimit(filter.limit);
     const after = filter.cursor !== undefined ? decode(filter.cursor) : null;
 
+    const repo = filter.repo === undefined ? undefined : [filter.repo].flat();
+    const ownerId = await this.resolveOwnerId(filter);
     const tasks = await this.taskService.listBlocked(
       principal.agentId ?? undefined,
       principal.repos ?? undefined,
       "asc",
-      { session: filter.session, repo: filter.repo },
+      { session: filter.session, repo, ownerId },
       principal.accountId,
     );
-    const prs = await this.blockedPrs(principal, filter);
+    let prs = await this.blockedPrs(principal, { ...filter, repo });
     const listedTaskIds = new Set<string>(tasks.map((t) => t.id));
 
     const links = await this.linkedTasks(prs);
+    if (ownerId !== undefined) prs = await this.ownedPrs(prs, links, ownerId);
     const episodes = await this.openEpisodes(prs);
 
     const items: BlockedSummaryItem[] = tasks.map((t) => ({
@@ -285,6 +302,44 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
       limit,
       nextCursor: more && last ? encode(last) : null,
     };
+  }
+
+  /** The principal id an `owner` email / `ownerId` filter asks for, if any. */
+  private async resolveOwnerId(
+    filter: BlockedSummaryFilter,
+  ): Promise<string | undefined> {
+    if (filter.ownerId !== undefined) return filter.ownerId;
+    if (filter.owner === undefined) return undefined;
+    const resolved = await this.taskService.resolveOwner?.({
+      owner: filter.owner,
+    });
+    // No resolver wired: nothing can match, rather than every owner.
+    return resolved?.filters.ownerId ?? NO_OWNER_MATCH;
+  }
+
+  /** PRs whose linked task's session is owned by `ownerId` (one session read). */
+  private async ownedPrs<
+    P extends { accountId: string; repo: string; prNumber: number },
+  >(prs: P[], links: Map<string, Row>, ownerId: string): Promise<P[]> {
+    const linkOf = (p: P) =>
+      links.get(`${p.accountId}|${p.repo}#${p.prNumber}`);
+    const refs = prs.flatMap((p) => {
+      const link = linkOf(p);
+      return link
+        ? [{ accountId: p.accountId, session: str(link.session) }]
+        : [];
+    });
+    const owners = await loadSessionOwners(this.prisma, refs);
+    return prs.filter((p) => {
+      const link = linkOf(p);
+      if (!link) return false;
+      return (
+        ownerForRow(owners, {
+          accountId: p.accountId,
+          session: str(link.session),
+        }).ownerId === ownerId
+      );
+    });
   }
 
   /** Every blocked PR in scope, following the service's own cursor to the end. */
