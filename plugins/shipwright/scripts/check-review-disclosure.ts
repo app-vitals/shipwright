@@ -59,13 +59,7 @@ export type Rewritten = {
 /** Why the check ended as it did: nothing found, a hit, the deadline, or a failure. */
 export type DisclosureReason = "none" | "hit" | "timeout" | "error" | "mode";
 export type DisclosureResult = {
-  status:
-    | "unchanged"
-    | "rewritten"
-    | "fallback"
-    | "held"
-    | "error"
-    | "skipped";
+  status: "unchanged" | "rewritten" | "fallback" | "held" | "error" | "skipped";
   review: ReviewJson;
   rewritten: Rewritten[];
   /** `report-private` only: inline findings taken out of the review and held as advisory. */
@@ -541,7 +535,11 @@ export function addHeldCount(body: string, n: number): string {
     return lines.join("\n");
   }
   const at = lines.findIndex((l) => VERDICT_LINE_RE.test(l));
-  lines.splice(at === -1 ? lines.length : at + 1, 0, `${countOf(n)} held for review.`);
+  lines.splice(
+    at === -1 ? lines.length : at + 1,
+    0,
+    `${countOf(n)} held for review.`,
+  );
   return lines.join("\n");
 }
 
@@ -614,7 +612,10 @@ function heldOutcome(
 }
 
 /** Map how a check ended to its reason. A thrown DeadlineError is a timeout, any other throw an error. */
-export function reasonOf(status: DisclosureResult["status"], err?: unknown): DisclosureReason {
+export function reasonOf(
+  status: DisclosureResult["status"],
+  err?: unknown,
+): DisclosureReason {
   if (err instanceof DeadlineError) return "timeout";
   if (err !== undefined) return "error";
   if (status === "rewritten" || status === "fallback" || status === "held")
@@ -705,7 +706,11 @@ export async function checkReviewDisclosure(
   for (let i = 0; i < 2; i++) {
     try {
       const out = await attempt(input, { ...deps, lookup });
-      return { ...out, reason: reasonOf(out.status), durationMs: Date.now() - start };
+      return {
+        ...out,
+        reason: reasonOf(out.status),
+        durationMs: Date.now() - start,
+      };
     } catch (e) {
       lastErr = e; // retry once, then fall through to the fallback
     }
@@ -716,7 +721,10 @@ export async function checkReviewDisclosure(
       : fallbackReview(input.review);
   return {
     ...failure,
-    reason: reasonOf("fallback", lastErr) === "hit" ? "error" : reasonOf("fallback", lastErr),
+    reason:
+      reasonOf("fallback", lastErr) === "hit"
+        ? "error"
+        : reasonOf("fallback", lastErr),
     durationMs: Date.now() - start,
   };
 }

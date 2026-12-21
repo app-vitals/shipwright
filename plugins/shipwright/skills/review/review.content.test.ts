@@ -1228,8 +1228,12 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     expect(block).toContain(
       "it skips itself (status `skipped`, reason `mode`, nothing rewritten) unless the sibling mode is `report-private` or `enforce`",
     );
-    expect(block).toContain("omit it and the script reads `SHIPWRIGHT_REVIEW_SIBLINGS`");
-    expect(block).toContain("the script prints its own line on stderr, so the caller does not format it");
+    expect(block).toContain(
+      "omit it and the script reads `SHIPWRIGHT_REVIEW_SIBLINGS`",
+    );
+    expect(block).toContain(
+      "the script prints its own line on stderr, so the caller does not format it",
+    );
     expect(block).toContain("skipped (PR repo not public)");
     const r = ref();
     expect(r).not.toContain("SIBLINGS_JSON");

@@ -8,8 +8,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { validatePrePost } from "./check-review-prepost.ts";
 import { FIXED_TEXT } from "./check-review-disclosure.ts";
+import { validatePrePost } from "./check-review-prepost.ts";
 
 /**
  * Runs the check-review-disclosure.ts CLI against fixture clones under
@@ -188,7 +188,8 @@ describe("check-review-disclosure CLI", () => {
       writeFileSync(join(dir, "node_modules", "pkg", `big${i}.js`), filler);
     const longText = Array.from(
       { length: 200 },
-      (_, i) => `Finding ${i}: this paragraph discusses wording at length number ${i}.`,
+      (_, i) =>
+        `Finding ${i}: this paragraph discusses wording at length number ${i}.`,
     ).join("\n");
     const body = `Verdict: COMMENT — s\n${secret}\n${longText}\n${ROSTER}`;
     const t = Date.now();
