@@ -1,7 +1,7 @@
 # Review Methodology Contract
 
 The interface any subagent plugged into the "review" pipeline phase must satisfy — whether
-that's the bundled `shipwright:code-reviewer` agent or a custom, operator-supplied subagent
+that's the bundled `code-reviewer` agent or a custom, operator-supplied subagent
 swapped in via a per-agent, per-phase `AgentPhaseMethodology` override (`phase ->
 subagentType or null`). The `shipwright:review` command is the caller: it gathers the inputs
 below, dispatches whichever subagent is configured for the review phase, and parses the
@@ -153,7 +153,7 @@ reviewers:
   `model` when it names one (an explicit `haiku` is honored), otherwise `TASK_MODEL` raised to `sonnet` when it is
   `haiku`, otherwise `sonnet`. The contract itself does not depend on the model.
 - **Verifier** — when more than one reviewer's response was merged, the caller runs the fixed
-  built-in `shipwright:finding-verifier`, which can only drop findings it cannot substantiate
+  built-in `finding-verifier`, which can only drop findings it cannot substantiate
   against the diff. It is not configurable (no phase key) and its failure is non-fatal.
 
 - **Attribution** — the caller tracks which reviewers reported each finding and adds a roster

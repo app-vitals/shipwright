@@ -2,7 +2,7 @@
 
 Read this when `REVIEW_SUBAGENT_TYPE` contains a comma (`skills/review/SKILL.md` Step 7). The spine keeps the four
 must-run rules: dispatch all reviewers in one parallel call, merge before any Step 8 threshold, verify with
-`shipwright:finding-verifier` when more than one response survives, and verifier failure is non-fatal.
+`{% include agent-finding-verifier %}` when more than one response survives, and verifier failure is non-fatal.
 
 ## List parsing
 
@@ -69,7 +69,7 @@ reviewer's response.
 ## Verify (MPS-2.3)
 
 Runs only when `REVIEWERS` had more than one entry AND more than one surviving response was merged; after the Merge and
-BEFORE any policy threshold. The verifier is a fixed built-in: dispatch `shipwright:finding-verifier` — never read from
+BEFORE any policy threshold. The verifier is a fixed built-in: dispatch `{% include agent-finding-verifier %}` — never read from
 config, no `phaseMethodology` key — with `model: TASK_MODEL ?? 'sonnet'` (unchanged: the verifier does not use per-reviewer models) and `{% include foreground-flag %}`, passing the `diffPath`, `filesPath` and `claudeMdPath` (paths only, never the pasted diff) and the same `siblingReposPath` (when set) and `repoVisibility` as the reviewers, the linked task's description and acceptance criteria as `taskText` (the same text the reviewers got as `acceptanceCriteria`; omit it when the PR maps to no task, and the verifier then returns `no_task`), and the merged `findings[]` each tagged with its `index`. It returns
 `{"verdicts": [{"index", "substantiated", "evidence", "criteriaCoverage"}]}`. `criteriaCoverage` (`named`, `not_named` or `no_task`) is a judgment of whether the task text named the finding's concern; it never changes `substantiated` or what is dropped.
 

@@ -1,1 +1,1 @@
-Agent tool
+native subagent spawn

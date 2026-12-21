@@ -25,7 +25,7 @@ status skeleton (5c), and upsert (5c.5) follow [lane-shared.md](lane-shared.md) 
 
 ## Step 5b: fix prompt
 
-After the heartbeat, dispatch `PATCH_SUBAGENT_TYPE` (`model: PATCH_MODEL`, `run_in_background: false`).
+After the heartbeat, dispatch `PATCH_SUBAGENT_TYPE` (`model: PATCH_MODEL`, `wait for the result`).
 Include the DEPENDENCY-RISK REMEDIATION PROTOCOL block only when
 [dependency-risk.md](dependency-risk.md) left `DEPENDENCY_RISK_FINDING` set with recommendation
 `review` or `hold`; a cleared finding reads the same as one never derived — omit the block, even when

@@ -1,1 +1,1 @@
-run_in_background
+run_detached

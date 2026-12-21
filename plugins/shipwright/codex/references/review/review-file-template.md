@@ -76,7 +76,7 @@ included, otherwise. Do not reuse the Critical, Important or Suggestions heading
 
 | Reviewer | Model | Returned | Posted | Withheld | Dropped by verifier |
 |----------|-------|----------|--------|----------|---------------------|
-| {subagent_type} | {model} | {n} | {n} | {n} | {n} |
+| {skill} | {model} | {n} | {n} | {n} | {n} |
 
 ## Critical Issues ({count})
 

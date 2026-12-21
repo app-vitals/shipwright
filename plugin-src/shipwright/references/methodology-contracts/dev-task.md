@@ -26,7 +26,7 @@ and does no phase-specific adaptation.
 
 `plugins/shipwright/skills/dev-task/SKILL.md`'s Step 5 (detailed in `references/dev-task/implementation-dispatch.md`) is the **reference
 implementation** this contract was extracted from — TDD red-green-refactor enforcement,
-spawning the `shipwright:researcher` agent for discovery, the model-escalation ladder on a
+spawning the `{% include agent-researcher %}` agent for discovery, the model-escalation ladder on a
 BLOCKED report (haiku → sonnet → opus), and the claim-heartbeat renewal that brackets the
 dispatch. Consult it for the full built-in implementation and escalation logic; this doc only
 specifies the wire shape, not implementation policy.
@@ -115,7 +115,7 @@ skips or replaces them:
 - **Step 6.5 (Spec Compliance Check)** — an independent `haiku`-tier subagent verifies the
   diff against the task's acceptance criteria and triggers an auto-fix loop back through Step
   5 on any NOT MET/PARTIAL criterion.
-- **Step 8.5 (Auto-Refresh Docs)** — the `shipwright:docs-refresher` agent runs against the
+- **Step 8.5 (Auto-Refresh Docs)** — the `{% include agent-docs-refresher %}` agent runs against the
   branch's diff and commits a docs-only commit when anything is stale.
 - **Step 9b (CI Gate; `references/dev-task/push-and-ci.md`)** — the post-PR merge-conflict check and CI-fix loop (up to 6 retry
   attempts) runs against whatever GitHub Actions reports for the pushed branch, independent of

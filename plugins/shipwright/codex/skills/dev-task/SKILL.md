@@ -51,8 +51,8 @@ Once the worktree exists, if the task has a `session` and `task.source` is a
 ## Step 5: Dispatch Implementation Subagent
 
 Build the brief (title, description, acceptance criteria, layer, TDD-required, toolchain, AGENTS.md),
-heartbeat, then dispatch via the Agent tool with `run_in_background: false`, `model: task.model ?? 'sonnet'`,
-`subagent_type` from the `dev-task` phase-methodology config (default `general-purpose`). The
+heartbeat, then dispatch via the native subagent spawn with `wait for the result`, `model: task.model ?? 'sonnet'`,
+`skill` from the `dev-task` phase-methodology config (default `general-purpose`). The
 subagent follows red-green-refactor, runs validation, records verification outcomes, commits, and
 reports `STATUS: DONE | DONE_WITH_CONCERNS | NEEDS_CONTEXT | BLOCKED`. Handle status, retry and
 model escalation per [implementation-dispatch.md](../../references/dev-task/implementation-dispatch.md).
@@ -70,7 +70,7 @@ review `git diff main...HEAD`, fix DRY/dead code/naming/complexity/consistency, 
 
 ## Step 6.5: Spec Compliance Check
 
-Dispatch the `shipwright:spec-compliance-reviewer` subagent (`model: 'haiku'`, `run_in_background: false`) given only the
+Dispatch the `spec-compliance-reviewer` subagent (`model: 'haiku'`, `wait for the result`) given only the
 acceptance criteria and `git diff main...HEAD`; it returns MET/PARTIAL/NOT MET per criterion. Fix any
 non-MET and re-dispatch until all MET.
 
@@ -96,7 +96,7 @@ When the agent has injected services, also run the `environment-integration` che
 
 ## Step 8.5: Auto-Refresh Docs
 
-Dispatch `shipwright:docs-refresher` (`run_in_background: false`) for the branch against `main`; it
+Dispatch `docs-refresher` (`wait for the result`) for the branch against `main`; it
 commits `docs: refresh` if anything is stale and emits `AUTO_DOCS_METRICS`. No parseable block →
 record `agent_error` and continue. Do not push from here.
 

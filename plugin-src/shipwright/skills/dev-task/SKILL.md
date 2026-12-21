@@ -71,7 +71,7 @@ review `git diff main...HEAD`, fix DRY/dead code/naming/complexity/consistency, 
 
 ## Step 6.5: Spec Compliance Check
 
-Dispatch the `shipwright:spec-compliance-reviewer` subagent (`model: 'haiku'`, `{% include foreground-flag %}`) given only the
+Dispatch the `{% include agent-spec-compliance-reviewer %}` subagent (`model: 'haiku'`, `{% include foreground-flag %}`) given only the
 acceptance criteria and `git diff main...HEAD`; it returns MET/PARTIAL/NOT MET per criterion. Fix any
 non-MET and re-dispatch until all MET.
 
@@ -97,7 +97,7 @@ When the agent has injected services, also run the `environment-integration` che
 
 ## Step 8.5: Auto-Refresh Docs
 
-Dispatch `shipwright:docs-refresher` (`{% include foreground-flag %}`) for the branch against `main`; it
+Dispatch `{% include agent-docs-refresher %}` (`{% include foreground-flag %}`) for the branch against `main`; it
 commits `docs: refresh` if anything is stale and emits `AUTO_DOCS_METRICS`. No parseable block →
 record `agent_error` and continue. Do not push from here.
 
