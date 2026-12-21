@@ -298,4 +298,57 @@ describe("GET /tasks multi-status, idPrefix and q (smoke)", () => {
       expect(f.q).toBe("foo");
     }
   });
+  it("forwards ?agentId= (repeatable, comma-separated) to listReady and listBlocked", async () => {
+    const seen: unknown[] = [];
+    const svc = fakeTaskService();
+    svc.listReady = async (_a, _r, filters) => {
+      seen.push(filters);
+      return [];
+    };
+    svc.listBlocked = async (_a, _r, _s, filters) => {
+      seen.push(filters);
+      return [];
+    };
+    const app = makeApp(svc);
+    await app.request("/tasks?state=ready&agentId=a1&agentId=a2,a3", {
+      headers: auth(),
+    });
+    await app.request("/tasks?state=blocked&agentId=a1", { headers: auth() });
+    expect(seen).toHaveLength(2);
+    expect((seen[0] as { agentIds?: string[] }).agentIds).toEqual([
+      "a1",
+      "a2",
+      "a3",
+    ]);
+    expect((seen[1] as { agentIds?: string[] }).agentIds).toEqual(["a1"]);
+  });
+  it("forwards ?excludeKind= to list, listReady and listBlocked and rejects unknown kinds", async () => {
+    const seen: unknown[] = [];
+    const listed: TaskListFilters[] = [];
+    const svc = fakeTaskService({ capturedListFilters: listed });
+    svc.listReady = async (_a, _r, filters) => {
+      seen.push(filters);
+      return [];
+    };
+    svc.listBlocked = async (_a, _r, _s, filters) => {
+      seen.push(filters);
+      return [];
+    };
+    const app = makeApp(svc);
+    await app.request("/tasks?excludeKind=idea", { headers: auth() });
+    await app.request("/tasks?state=ready&excludeKind=idea", {
+      headers: auth(),
+    });
+    await app.request("/tasks?state=blocked&excludeKind=idea", {
+      headers: auth(),
+    });
+    expect(listed[0]?.excludeKind).toBe("idea");
+    for (const f of seen as { excludeKind?: string }[]) {
+      expect(f.excludeKind).toBe("idea");
+    }
+    const bad = await app.request("/tasks?excludeKind=nope", {
+      headers: auth(),
+    });
+    expect(bad.status).toBe(400);
+  });
 });

@@ -232,131 +232,6 @@ export function renderRepoOrgFilterFields(
         </div>`;
 }
 
-/**
- * Shared "filter by agent display name, not id" resolver/paginator.
- *
- * The task-store's list endpoints (GET /tasks, GET /sessions) only support
- * narrowing by real agent *id* (assignee/claimedBy or rollup.agentIds) — they
- * have no "match by display name" filter, and there's no OR-of-ids filter
- * either. So when a caller's filter form offers a name-based datalist (every
- * admin list page that filters by agent), the name has to be resolved to the
- * set of matching agent ids first, and membership in that set has to be
- * checked client-side against a widened, unpaginated fetch — otherwise a
- * fuzzy/partial name match that hits N agents can't be expressed as a single
- * upstream query, and normal cursor pagination would undercount pages
- * once the client-side filter narrows the result set.
- *
- * Originally lived inline in the Tasks page route (admin-ui.ts); extracted
- * here so the Sessions page route (admin-ui-sessions-list.ts) can share the
- * exact same resolve → widen-fetch → filter → recompute-total → re-slice
- * flow instead of carrying its own divergent copy. The two callers' list
- * items have different shapes (TaskItem's assignee/claimedBy vs. Session's
- * agentIds array), so the membership check is injected via `matches` rather
- * than hardcoded here.
- *
- * When `agentName` is absent/empty, this is a passthrough: `fetchPage` runs
- * once with the caller's own requested limit/cursor and no filtering happens
- * (`filterActive: false`). When `agentName` is present, `searchByName` runs
- * once to resolve it to zero or more agent ids (a name with zero matches
- * still produces a valid, empty result rather than an error), `fetchPage`
- * runs once at limit 500 (first page) to gather a page large enough to filter
- * against client-side, and the result is filtered, its total recomputed from
- * the filtered set, and re-sliced to the caller's originally-requested
- * limit/cursor (`filterActive: true`).
- */
-export async function resolveAgentNameFilterAndPaginate<T>(options: {
-  agentName: string | undefined;
-  searchByName: (name: string) => Promise<Array<{ id: string }>>;
-  limit: number;
-  /**
-   * Page cursor. Passthrough mode forwards it to `fetchPage` (the task-store's
-   * opaque keyset cursor). Filtered mode never sends it upstream: the widened
-   * fetch is re-sliced locally, so there the cursor is a plain start index
-   * into the filtered set, minted by this function's own `nextCursor`.
-   */
-  cursor?: string;
-  matches: (item: T, matchedAgentIds: Set<string>) => boolean;
-  fetchPage: (
-    limit: number,
-    cursor?: string,
-  ) => Promise<{ items: T[]; total: number; nextCursor?: string | null }>;
-  /**
-   * Opt-in server-side mode, for upstreams that can filter by agent id
-   * (GET /tasks `?agentId=`). When supplied, the resolved ids are pushed to
-   * the upstream together with the caller's own limit/cursor, so paging and
-   * `total` come from the upstream and nothing is widened to 500 rows. A name
-   * that resolves to no agents short-circuits to an empty result. Callers
-   * whose upstream cannot filter by agent id (GET /sessions) omit it and keep
-   * the client-side flow.
-   */
-  fetchPageForAgentIds?: (
-    agentIds: string[],
-    limit: number,
-    cursor?: string,
-  ) => Promise<{ items: T[]; total: number; nextCursor?: string | null }>;
-}): Promise<{
-  items: T[];
-  total: number;
-  nextCursor: string | null;
-  filterActive: boolean;
-}> {
-  const {
-    agentName,
-    searchByName,
-    limit,
-    cursor,
-    matches,
-    fetchPage,
-    fetchPageForAgentIds,
-  } = options;
-
-  if (!agentName) {
-    const { items, total, nextCursor } = await fetchPage(limit, cursor);
-    return {
-      items,
-      total,
-      nextCursor: nextCursor ?? null,
-      filterActive: false,
-    };
-  }
-
-  const matchedAgents = await searchByName(agentName);
-  const matchedAgentIds = new Set(matchedAgents.map((a) => a.id));
-
-  if (fetchPageForAgentIds) {
-    if (matchedAgentIds.size === 0) {
-      return { items: [], total: 0, nextCursor: null, filterActive: true };
-    }
-    const page = await fetchPageForAgentIds(
-      [...matchedAgentIds],
-      limit,
-      cursor,
-    );
-    return {
-      items: page.items,
-      total: page.total,
-      nextCursor: page.nextCursor ?? null,
-      filterActive: true,
-    };
-  }
-
-  // Widen to a single large page (matching every other client-side filter
-  // in this codebase) rather than paginating the upstream fetch, since the
-  // filtered total isn't known until every candidate row has been fetched.
-  const { items: fetched } = await fetchPage(500);
-  const filtered = fetched.filter((item) => matches(item, matchedAgentIds));
-  const start =
-    cursor && /^\d+$/.test(cursor) ? Number.parseInt(cursor, 10) : 0;
-  const end = start + limit;
-
-  return {
-    items: filtered.slice(start, end),
-    total: filtered.length,
-    nextCursor: end < filtered.length ? String(end) : null,
-    filterActive: true,
-  };
-}
-
 // ─── Tasks page ──────────────────────────────────────────────────────────────
 
 // Shared by both the board (default) and table (?view=table) layouts.
@@ -450,7 +325,6 @@ export function renderTasksPage(
   opts?: {
     error?: string;
     success?: string;
-    agentFilterActive?: boolean;
     /** ACM-3.3: the signed-in user's principal id (enables Mine). */
     userId?: string | null;
     /** ACM-3.3: ownerId -> email from the page's one batch lookup. */
@@ -502,11 +376,9 @@ export function renderTasksPage(
   // Absent → the board buckets `fetchedTasks` itself as one complete page.
   boardColumns?: Partial<Record<string, BoardColumnPage>>,
 ): string {
-  // INI-1.2: idea tasks are hidden everywhere (table rows and board column)
-  // unless the ?ideas=1 toggle is on.
-  const tasks = filters.ideas
-    ? fetchedTasks
-    : fetchedTasks.filter((t) => t.kind !== "idea");
+  // INI-1.2: idea tasks are excluded by the task-store (`excludeKind=idea`,
+  // or the board's per-column queries) unless ?ideas=1; render what it sent.
+  const tasks = fetchedTasks;
   const errorHtml = `${
     opts?.error
       ? `<div class="alert alert-error">${escapeHtml(TASK_ACTION_MESSAGES[opts.error] ?? opts.error)}</div>`
@@ -519,10 +391,6 @@ export function renderTasksPage(
 
   const degradedHtml = degraded
     ? `<div class="alert alert-warning">Task store unavailable — data shown may be stale or empty.</div>`
-    : "";
-
-  const agentFilterHtml = opts?.agentFilterActive
-    ? `<div class="alert alert-warning">Showing up to 500 results — agent name filter is applied client-side and may not reflect all matching tasks.</div>`
     : "";
 
   const renderBlockerBadges = (
@@ -563,7 +431,6 @@ export function renderTasksPage(
       prsByTaskId,
       errorHtml,
       degradedHtml,
-      agentFilterHtml,
       renderBlockerBadges,
       renderKindBadge,
       now,
@@ -799,7 +666,6 @@ export function renderTasksPage(
     </div>
     ${errorHtml}
     ${degradedHtml}
-    ${agentFilterHtml}
     ${readOnly ? "" : renderTasksOwnerSwitch(filters, opts?.userId ?? null, opts?.ownerEmails ?? {}, (owner) => makeOwnerUrl(owner))}
     ${readOnly ? "" : renderQuickAddForm(currentListUrl, suggestions?.repos, userName, suggestions?.accounts)}
     ${
@@ -954,7 +820,6 @@ function renderTasksBoard(args: {
   errorHtml: string;
   degradedHtml: string;
   selectedAccountId?: string | null;
-  agentFilterHtml: string;
   renderBlockerBadges: (
     blockedBy: BlockedByEntry[] | null | undefined,
   ) => string;
@@ -976,7 +841,6 @@ function renderTasksBoard(args: {
     prsByTaskId,
     errorHtml,
     degradedHtml,
-    agentFilterHtml,
     renderBlockerBadges,
     renderKindBadge,
     now,
@@ -1258,7 +1122,6 @@ function renderTasksBoard(args: {
     </div>
     ${errorHtml}
     ${degradedHtml}
-    ${agentFilterHtml}
     ${
       readOnly
         ? ""
@@ -1828,7 +1691,7 @@ export const TASK_BOARD_COLUMNS: { key: TaskBoardColumn; label: string }[] = [
   { key: "queued", label: "Queued" },
   { key: "in_progress", label: "In Progress" },
   { key: "blocked_hitl", label: "Blocked-HITL" },
-  // Hidden unless ?ideas=1 (INI-1.2) — filtered out at render time.
+  // Hidden unless ?ideas=1 (INI-1.2) — column is only shown when the toggle is on.
   { key: "ideas", label: "Ideas" },
 ];
 

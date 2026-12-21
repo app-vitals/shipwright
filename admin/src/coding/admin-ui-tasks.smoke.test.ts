@@ -755,47 +755,103 @@ describe("admin UI — tasks page", () => {
     );
   });
 
-  it("GET /admin/tasks?agent= filters by agent name (case-insensitive)", async () => {
+  it("GET /admin/tasks?agent= resolves the name case-insensitively and renders exactly what the task-store returns (no local filtering, no banner)", async () => {
     // makeMockDeps prisma.agent.findMany returns the agent with id AGENT_ID, name "Test Agent"
-    const mockTasks = [
-      {
-        id: "task-1",
-        title: "Task for Test Agent",
-        status: "pending",
-        session: null,
-        repo: null,
-        assignee: AGENT_ID,
-        claimedBy: null,
-      },
-      {
-        id: "task-2",
-        title: "Unassigned task",
-        status: "pending",
-        session: null,
-        repo: null,
-        assignee: null,
-        claimedBy: null,
-      },
-    ];
+    const seen: URLSearchParams[] = [];
     const app = createCodingTestApp(
       makeCodingMockDeps({
-        fetchTaskStoreTasks: async () => ({
-          tasks: mockTasks,
-          total: mockTasks.length,
-          limit: 50,
-        }),
+        // Deliberately returns a row that does not belong to the agent: the
+        // page must trust the server's ?agentId= filtering.
+        fetchTaskStoreTasks: async (params: URLSearchParams) => {
+          seen.push(params);
+          return {
+            tasks: [
+              {
+                id: "task-1",
+                title: "Task for Test Agent",
+                status: "pending",
+                session: null,
+                repo: null,
+                assignee: AGENT_ID,
+                claimedBy: null,
+              },
+              {
+                id: "task-2",
+                title: "Row from the server",
+                status: "pending",
+                session: null,
+                repo: null,
+                assignee: null,
+                claimedBy: null,
+              },
+            ],
+            total: 2,
+            limit: 50,
+          };
+        },
       }),
     );
-    const res = await app.request("/admin/tasks?agent=test", {
+    const res = await app.request("/admin/tasks?view=table&agent=test", {
       headers: { Cookie: `admin_session=${cookie}` },
     });
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain("Task for Test Agent");
-    expect(html).not.toContain("Unassigned task");
+    expect(html).toContain("Row from the server");
+    expect(html).not.toContain("Showing up to 500 results");
+    const filtered = seen.filter((p) => p.has("agentId"));
+    expect(filtered.length).toBeGreaterThan(0);
+    expect(filtered[0].getAll("agentId")).toEqual([AGENT_ID]);
+    expect(filtered[0].get("limit")).toBe("50");
   });
 
-  it("GET /admin/tasks?agent= pushes the resolved agent ids to the task-store as ?agentId= with the page's own limit, not a widened 500-row fetch", async () => {
+  for (const state of ["ready", "blocked"] as const) {
+    it(`GET /admin/tasks?state=${state}&agent= pushes ?agentId= to the task-store with the page's own limit`, async () => {
+      const seen: URLSearchParams[] = [];
+      const app = createCodingTestApp(
+        makeCodingMockDeps({
+          fetchTaskStoreTasks: async (params: URLSearchParams) => {
+            seen.push(params);
+            return { tasks: [], total: 0, limit: 50 };
+          },
+        }),
+      );
+      const res = await app.request(
+        `/admin/tasks?view=table&state=${state}&agent=test`,
+        { headers: { Cookie: `admin_session=${cookie}` } },
+      );
+      expect(res.status).toBe(200);
+      const listCalls = seen.filter((p) => p.get("state") === state);
+      expect(listCalls.length).toBeGreaterThan(0);
+      for (const p of listCalls) {
+        expect(p.getAll("agentId")).toEqual([AGENT_ID]);
+        expect(p.get("limit")).toBe("50");
+      }
+    });
+  }
+
+  it("GET /admin/tasks?agent=<no match> renders an empty page without querying the task-store for tasks", async () => {
+    const seen: URLSearchParams[] = [];
+    const deps = makeCodingMockDeps({
+      fetchTaskStoreTasks: async (params: URLSearchParams) => {
+        seen.push(params);
+        return { tasks: [], total: 0, limit: 50 };
+      },
+    });
+    const app = createCodingTestApp({
+      ...deps,
+      agentService: { ...deps.agentService, searchByName: async () => [] },
+    });
+    const res = await app.request("/admin/tasks?view=table&agent=zzz-nobody", {
+      headers: { Cookie: `admin_session=${cookie}` },
+    });
+    expect(res.status).toBe(200);
+    expect(
+      seen.filter((p) => p.has("limit") && p.get("limit") !== "1"),
+    ).toEqual([]);
+  });
+
+  it("GET /admin/tasks?view=table asks the task-store to exclude ideas unless ?ideas=1 or ?kind= is set", async () => {
     const seen: URLSearchParams[] = [];
     const app = createCodingTestApp(
       makeCodingMockDeps({
@@ -805,68 +861,18 @@ describe("admin UI — tasks page", () => {
         },
       }),
     );
-    const res = await app.request("/admin/tasks?view=table&agent=test", {
-      headers: { Cookie: `admin_session=${cookie}` },
-    });
-    expect(res.status).toBe(200);
-    const filtered = seen.filter((p) => p.has("agentId"));
-    expect(filtered.length).toBeGreaterThan(0);
-    expect(filtered[0].getAll("agentId")).toEqual([AGENT_ID]);
-    expect(filtered[0].get("limit")).toBe("50");
-  });
-
-  for (const state of ["ready", "blocked"] as const) {
-    it(`GET /admin/tasks?state=${state}&agent= does not push ?agentId= (task-store's ${state} path ignores it) and filters a widened fetch client-side`, async () => {
-      const seen: URLSearchParams[] = [];
-      const app = createCodingTestApp(
-        makeCodingMockDeps({
-          // Mirrors listReady/listBlocked: ?agentId= is ignored, so the page
-          // and total are unfiltered.
-          fetchTaskStoreTasks: async (params: URLSearchParams) => {
-            seen.push(params);
-            return {
-              tasks: [
-                {
-                  id: "task-1",
-                  title: "Task for Test Agent",
-                  status: "pending",
-                  session: null,
-                  repo: null,
-                  assignee: AGENT_ID,
-                  claimedBy: null,
-                },
-                {
-                  id: "task-2",
-                  title: "Unassigned task",
-                  status: "pending",
-                  session: null,
-                  repo: null,
-                  assignee: null,
-                  claimedBy: null,
-                },
-              ],
-              total: 2,
-              limit: 500,
-            };
-          },
-        }),
-      );
-      const res = await app.request(
-        `/admin/tasks?view=table&state=${state}&agent=test`,
-        { headers: { Cookie: `admin_session=${cookie}` } },
-      );
+    const get = async (qs: string) => {
+      seen.length = 0;
+      const res = await app.request(`/admin/tasks?view=table&owner=all${qs}`, {
+        headers: { Cookie: `admin_session=${cookie}` },
+      });
       expect(res.status).toBe(200);
-      const html = await res.text();
-      const listCalls = seen.filter((p) => p.get("state") === state);
-      expect(listCalls.length).toBeGreaterThan(0);
-      for (const p of listCalls) {
-        expect(p.has("agentId")).toBe(false);
-        expect(p.get("limit")).toBe("500");
-      }
-      expect(html).toContain("Task for Test Agent");
-      expect(html).not.toContain("Unassigned task");
-    });
-  }
+      return seen.filter((p) => p.get("limit") === "50");
+    };
+    expect((await get(""))[0]?.get("excludeKind")).toBe("idea");
+    expect((await get("&ideas=1"))[0]?.has("excludeKind")).toBe(false);
+    expect((await get("&kind=prd"))[0]?.has("excludeKind")).toBe(false);
+  });
 
   it("GET /admin/tasks with fetchDistinctTaskValues configured includes agent names in the autocomplete datalist via AgentService", async () => {
     const app = createCodingTestApp(

@@ -1230,6 +1230,7 @@ export function createTasksRoutes(
     // TKD-1.1. The zod query schema already rejects anything outside the enum
     // with a 400, so a present value is always a TaskKind here.
     const kind = c.req.query("kind") as TaskKind | undefined;
+    const excludeKind = c.req.query("excludeKind") as TaskKind | undefined;
     // TPG-1.3: the zod enum already 400s unknown columns.
     const column = c.req.query("column") as TaskColumn | undefined;
     // PLU-2.5: same registered-list guarantee for originKind.
@@ -1279,6 +1280,15 @@ export function createTasksRoutes(
         ownerStatus = { ownerLookup: resolved.ownerLookup };
       }
     }
+    const splitCsv = (v: string | undefined): string[] =>
+      (v ?? "")
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+    // ?agentId= is repeatable and each value may be comma-separated; blank
+    // values are dropped, so an absent/blank param is no filter at all.
+    const agentIds = (c.req.queries("agentId") ?? []).flatMap(splitCsv);
+
     if (isReady) {
       // Pass repos to listReady for repo-scoped agent tokens.
       const readyAll = await taskService.listReady(
@@ -1293,6 +1303,7 @@ export function createTasksRoutes(
           pr: prRaw !== undefined ? Number.parseInt(prRaw, 10) : undefined,
           branch: c.req.query("branch"),
           assignee: c.req.query("assignee"),
+          ...(agentIds.length > 0 ? { agentIds } : {}),
           idPrefix: c.req.query("idPrefix") || undefined,
           q: c.req.query("q") || undefined,
           owner,
@@ -1301,6 +1312,7 @@ export function createTasksRoutes(
           originRef,
           hitl,
           kind,
+          excludeKind,
           blockedReasonCode,
           repoIn: narrowedRepos,
         },
@@ -1341,6 +1353,7 @@ export function createTasksRoutes(
           pr: prRaw !== undefined ? Number.parseInt(prRaw, 10) : undefined,
           branch: c.req.query("branch"),
           assignee: c.req.query("assignee"),
+          ...(agentIds.length > 0 ? { agentIds } : {}),
           idPrefix: c.req.query("idPrefix") || undefined,
           q: c.req.query("q") || undefined,
           owner,
@@ -1349,6 +1362,7 @@ export function createTasksRoutes(
           originRef,
           hitl,
           kind,
+          excludeKind,
           blockedReasonCode,
           repoIn: narrowedRepos,
         },
@@ -1413,16 +1427,6 @@ export function createTasksRoutes(
     const scopeReposRaw = c.req.query("scopeRepos");
     const scopeRequested =
       scopeAgentIdsRaw !== undefined || scopeReposRaw !== undefined;
-    const splitCsv = (v: string | undefined): string[] =>
-      (v ?? "")
-        .split(",")
-        .map((x) => x.trim())
-        .filter(Boolean);
-
-    // ?agentId= is repeatable and each value may be comma-separated; blank
-    // values are dropped, so an absent/blank param is no filter at all.
-    const agentIds = (c.req.queries("agentId") ?? []).flatMap(splitCsv);
-
     const result = await taskService.list({
       principal: principalFor(c),
       blockedReasonCode,
@@ -1454,6 +1458,7 @@ export function createTasksRoutes(
       originRef,
       hitl,
       kind,
+      excludeKind,
       column,
       fields,
       limit:

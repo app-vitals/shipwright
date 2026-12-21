@@ -25,7 +25,6 @@ import {
   renderSessionDetailPage,
   renderTaskDetailPage,
   renderTasksPage as renderTasksPageReal,
-  resolveAgentNameFilterAndPaginate,
   type SessionRollupView,
   TASK_BOARD_COLUMNS,
   type TaskItem,
@@ -6162,167 +6161,6 @@ describe("computeDependencyLayout", () => {
   });
 });
 
-// ─── resolveAgentNameFilterAndPaginate (SLF-1.1) ────────────────────────────
-//
-// Extracted from the Tasks page route's inline agentFilterIds block so the
-// Sessions page route can share the exact same resolve → widen-fetch →
-// filter → recompute-total → re-slice flow. These unit tests cover the
-// helper directly (pure logic, injected fetchPage/searchByName/matches — no
-// I/O), confirming behavior is unchanged after the extraction from
-// admin-ui.ts's Tasks page agent filter (still covered end-to-end by
-// admin-ui.smoke.test.ts's "GET /admin/tasks?agent= filters by agent name").
-
-interface FakeItem {
-  id: string;
-  ownerAgentId: string | null;
-}
-
-describe("resolveAgentNameFilterAndPaginate", () => {
-  test("passthrough: no agentName runs fetchPage once with the caller's own limit/cursor, filterActive false, nextCursor passed through", async () => {
-    const fetchPageCalls: Array<{ limit: number; cursor?: string }> = [];
-    const result = await resolveAgentNameFilterAndPaginate<FakeItem>({
-      agentName: undefined,
-      searchByName: async () => {
-        throw new Error("searchByName must not be called with no agentName");
-      },
-      limit: 10,
-      cursor: "abc",
-      matches: () => true,
-      fetchPage: async (limit, cursor) => {
-        fetchPageCalls.push({ limit, cursor });
-        return {
-          items: [{ id: "t1", ownerAgentId: "agent-a" }],
-          total: 42,
-          nextCursor: "def",
-        };
-      },
-    });
-
-    expect(fetchPageCalls).toEqual([{ limit: 10, cursor: "abc" }]);
-    expect(result).toEqual({
-      items: [{ id: "t1", ownerAgentId: "agent-a" }],
-      total: 42,
-      nextCursor: "def",
-      filterActive: false,
-    });
-  });
-
-  test("server-side mode: resolved ids go to fetchPageForAgentIds with the caller's real limit/cursor (no 500-row widening, upstream total and cursor kept)", async () => {
-    const calls: Array<{ ids: string[]; limit: number; cursor?: string }> = [];
-    const result = await resolveAgentNameFilterAndPaginate<FakeItem>({
-      agentName: "ag",
-      searchByName: async () => [{ id: "agent-a" }, { id: "agent-b" }],
-      limit: 10,
-      cursor: "abc",
-      matches: () => true,
-      fetchPage: async () => {
-        throw new Error("fetchPage must not be used in server-side mode");
-      },
-      fetchPageForAgentIds: async (ids, limit, cursor) => {
-        calls.push({ ids, limit, cursor });
-        return {
-          items: [{ id: "t1", ownerAgentId: "agent-a" }],
-          total: 7,
-          nextCursor: "def",
-        };
-      },
-    });
-    expect(calls).toEqual([
-      { ids: ["agent-a", "agent-b"], limit: 10, cursor: "abc" },
-    ]);
-    expect(result).toEqual({
-      items: [{ id: "t1", ownerAgentId: "agent-a" }],
-      total: 7,
-      nextCursor: "def",
-      filterActive: true,
-    });
-  });
-
-  test("server-side mode: a name matching no agents short-circuits to an empty result without any fetch", async () => {
-    const result = await resolveAgentNameFilterAndPaginate<FakeItem>({
-      agentName: "nobody",
-      searchByName: async () => [],
-      limit: 10,
-      matches: () => true,
-      fetchPage: async () => {
-        throw new Error("unused");
-      },
-      fetchPageForAgentIds: async () => {
-        throw new Error("unused");
-      },
-    });
-    expect(result).toEqual({
-      items: [],
-      total: 0,
-      nextCursor: null,
-      filterActive: true,
-    });
-  });
-
-  test("resolves the name to matching ids (OR semantics across multiple matches), widens the fetch, and re-paginates the filtered set via a local index cursor", async () => {
-    const allItems: FakeItem[] = [
-      { id: "t1", ownerAgentId: "agent-a" },
-      { id: "t2", ownerAgentId: "agent-b" },
-      { id: "t3", ownerAgentId: "agent-b" },
-      { id: "t4", ownerAgentId: null },
-    ];
-    const fetchPageCalls: Array<{ limit: number; cursor?: string }> = [];
-    const run = (cursor?: string) =>
-      resolveAgentNameFilterAndPaginate<FakeItem>({
-        agentName: "ag",
-        searchByName: async () => [{ id: "agent-a" }, { id: "agent-b" }],
-        limit: 1,
-        cursor,
-        matches: (item, ids) =>
-          item.ownerAgentId !== null && ids.has(item.ownerAgentId),
-        fetchPage: async (limit, c) => {
-          fetchPageCalls.push({ limit, cursor: c });
-          return { items: allItems, total: allItems.length, nextCursor: "up" };
-        },
-      });
-
-    const first = await run();
-    // Widened to the shared 500 page; the local cursor is never sent upstream.
-    expect(fetchPageCalls).toEqual([{ limit: 500, cursor: undefined }]);
-    // Three of four match; total recomputed from the filtered set.
-    expect(first.total).toBe(3);
-    expect(first.filterActive).toBe(true);
-    expect(first.items).toEqual([{ id: "t1", ownerAgentId: "agent-a" }]);
-    expect(first.nextCursor).toBe("1");
-
-    const second = await run("1");
-    expect(second.items).toEqual([{ id: "t2", ownerAgentId: "agent-b" }]);
-    expect(second.nextCursor).toBe("2");
-
-    const last = await run("2");
-    expect(last.items).toEqual([{ id: "t3", ownerAgentId: "agent-b" }]);
-    expect(last.nextCursor).toBeNull();
-    for (const call of fetchPageCalls) expect(call.cursor).toBeUndefined();
-  });
-
-  test("a name with zero matches returns an empty, non-erroring result rather than an unfiltered list", async () => {
-    const allItems: FakeItem[] = [
-      { id: "t1", ownerAgentId: "agent-a" },
-      { id: "t2", ownerAgentId: "agent-b" },
-    ];
-
-    const result = await resolveAgentNameFilterAndPaginate<FakeItem>({
-      agentName: "no-such-agent",
-      searchByName: async () => [],
-      limit: 50,
-      matches: (item, ids) =>
-        item.ownerAgentId !== null && ids.has(item.ownerAgentId),
-      fetchPage: async () => ({ items: allItems, total: allItems.length }),
-    });
-
-    expect(result).toEqual({
-      items: [],
-      total: 0,
-      nextCursor: null,
-      filterActive: true,
-    });
-  });
-});
 // ─── Drawer/scrim z-index vs sticky toolbar (DNZ-1.1) ─────────────────────────
 //
 // Drawers and their scrims must render above the sticky toolbar (z-index: 100)
@@ -6681,8 +6519,9 @@ describe("renderTasksPage — planning/ideas columns, kind filter, badges (INI-1
     expect(on).toMatch(/name="ideas"[^>]*checked/);
   });
 
-  test("table: idea rows hidden without ideas=1, shown with it", () => {
-    expect(page([idea, dev], {}, "table")).not.toContain("Idea title");
+  test("table: renders the rows the server returned (idea hiding is server-side excludeKind)", () => {
+    expect(page([dev], {}, "table")).not.toContain("Idea title");
+    expect(page([idea, dev], {}, "table")).toContain("Idea title");
     expect(page([idea, dev], { ideas: true }, "table")).toContain("Idea title");
   });
 

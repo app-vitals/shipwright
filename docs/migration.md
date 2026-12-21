@@ -4,6 +4,22 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Upgrade: deploy the task-store before the admin for `excludeKind` and ready/blocked `agentId` _(service-layer-consolidation-21.6)_
+
+**Version**: next
+
+**Who this affects**: installs that upgrade the admin and the task-store separately. The admin no
+longer hides ideas or filters by agent after fetching; it relies on the task-store for both.
+
+- **Upgrade the task-store first.** An older task-store returns `400` for `?excludeKind=` (unknown
+  query parameter, see PLU-1.1 below), so the admin Tasks table and the public board fail to load
+  until the task-store is upgraded.
+- **The agent filter on Ready and Blocked needs the new task-store.** An older task-store ignores
+  `?agentId=` on `?state=ready|blocked`, so the admin's agent filter silently stops narrowing those
+  views until both services match.
+
+---
+
 ## Breaking: platform 13.0.0 drops the env bundle fallback for runtime-only secrets
 
 **Version**: `@app-vitals/agent-*` 13.0.0 (this repo pins 13.0.1)

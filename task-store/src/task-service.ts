@@ -473,10 +473,24 @@ function matchesTaskFilters(task: Task, filters: TaskListPostFilters): boolean {
   if (filters.originRef !== undefined && task.originRef !== filters.originRef)
     return false;
   if (filters.hitl !== undefined && task.hitl !== filters.hitl) return false;
+  if (
+    filters.agentIds !== undefined &&
+    !(
+      (task.assignee !== null && filters.agentIds.includes(task.assignee)) ||
+      (task.claimedBy !== null && filters.agentIds.includes(task.claimedBy))
+    )
+  )
+    return false;
   if (filters.idPrefix && !task.id.startsWith(filters.idPrefix)) return false;
   if (filters.q && !task.title.toLowerCase().includes(filters.q.toLowerCase()))
     return false;
   if (filters.kind !== undefined && task.kind !== filters.kind) return false;
+  if (
+    filters.excludeKind !== undefined &&
+    filters.kind === undefined &&
+    task.kind === filters.excludeKind
+  )
+    return false;
   if (
     filters.blockedReasonCode !== undefined &&
     task.blockedReasonCode !== filters.blockedReasonCode
@@ -637,6 +651,8 @@ interface TaskListPostFilters {
   /** SCM-2.2: exact match on Task.originRef (cron id for cron tasks). */
   originRef?: string;
   hitl?: boolean;
+  /** Agent-id any-of post-filter (assignee OR claimedBy), same meaning as TaskListFilters.agentIds. */
+  agentIds?: string[];
   /** Id prefix (startsWith) post-filter, same meaning as TaskListFilters.idPrefix. */
   idPrefix?: string;
   /** Case-insensitive title substring post-filter, same meaning as TaskListFilters.q. */
@@ -644,6 +660,8 @@ interface TaskListPostFilters {
   /** TaskKind narrowing (TKD-1.1). Note `kind: "prd"` always yields an empty
    * ready set — ready.ts excludes that slice structurally. */
   kind?: TaskKind;
+  /** Drop tasks of this kind; ignored when `kind` is set. */
+  excludeKind?: TaskKind;
   /** Exact match on Task.blockedReasonCode (an open string). */
   blockedReasonCode?: string;
   /**
@@ -699,6 +717,8 @@ export interface TaskListFilters {
   hitl?: boolean;
   /** TaskKind narrowing (TKD-1.1) — `?kind=dev` / `?kind=prd`. */
   kind?: TaskKind;
+  /** Drop tasks of this kind; ignored when `kind` is set. */
+  excludeKind?: TaskKind;
   /** Exact match on Task.blockedReasonCode (an open string, e.g. `main_red`). */
   blockedReasonCode?: string;
   /**
@@ -1014,6 +1034,8 @@ export class TaskService implements TaskServiceLike {
     if (filters.branch !== undefined) where.branch = filters.branch;
     if (filters.hitl !== undefined) where.hitl = filters.hitl;
     if (filters.kind !== undefined) where.kind = filters.kind;
+    else if (filters.excludeKind !== undefined)
+      where.kind = { not: filters.excludeKind };
     if (filters.blockedReasonCode !== undefined)
       where.blockedReasonCode = filters.blockedReasonCode;
     if (hasOwnerFilter(filters)) {

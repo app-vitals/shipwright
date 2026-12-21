@@ -1120,6 +1120,19 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     );
   });
 
+  it("list({ excludeKind }) filters kind not-equal; an explicit kind wins", async () => {
+    const prisma = makeListPrismaDouble();
+    await new TaskService(prisma).list({ excludeKind: "idea" });
+    expect((prisma._findManyCalls[0].where as { kind?: unknown }).kind).toEqual(
+      { not: "idea" },
+    );
+    const prisma2 = makeListPrismaDouble();
+    await new TaskService(prisma2).list({ kind: "dev", excludeKind: "idea" });
+    expect((prisma2._findManyCalls[0].where as { kind?: unknown }).kind).toBe(
+      "dev",
+    );
+  });
+
   it("list({ scope, repo }) ANDs the repo filter on top of the scope", async () => {
     const prisma = makeListPrismaDouble();
     await new TaskService(prisma).list({
@@ -1923,6 +1936,47 @@ describe("TaskService.listReady() filters (unit)", () => {
     const result = await service.listReady(undefined, undefined, {});
 
     expect(result.map((t) => t.id).sort()).toEqual(["t2", "t3"]);
+  });
+
+  // ─── excludeKind ──────────────────────────────────────────────────────────
+  // Only dev tasks reach the ready set, so excludeKind is exercised with
+  // "dev" here; the idea case is covered on listBlocked below.
+
+  it("listReady({ excludeKind }) drops tasks of that kind; an explicit kind wins", async () => {
+    const prisma = makeReadyPrismaDouble([
+      makeReadyTask({ id: "t1", kind: "dev" }),
+      makeReadyTask({ id: "t2", kind: "dev" }),
+    ]);
+    const service = new TaskService(prisma);
+
+    const excluded = await service.listReady(undefined, undefined, {
+      excludeKind: "dev",
+    });
+    expect(excluded).toEqual([]);
+
+    const kindWins = await service.listReady(undefined, undefined, {
+      kind: "dev",
+      excludeKind: "dev",
+    });
+    expect(kindWins.map((t) => t.id).sort()).toEqual(["t1", "t2"]);
+  });
+
+  // ─── agentIds ─────────────────────────────────────────────────────────────
+
+  it("listReady({ agentIds }) keeps tasks assigned to or claimed by any given agent", async () => {
+    const prisma = makeReadyPrismaDouble([
+      makeReadyTask({ id: "t-assigned", assignee: "agent-a" }),
+      makeReadyTask({ id: "t-claimed", claimedBy: "agent-a" }),
+      makeReadyTask({ id: "t-other", assignee: "agent-b" }),
+      makeReadyTask({ id: "t-none" }),
+    ]);
+    const service = new TaskService(prisma);
+
+    const result = await service.listReady(undefined, undefined, {
+      agentIds: ["agent-a"],
+    });
+
+    expect(result.map((t) => t.id).sort()).toEqual(["t-assigned", "t-claimed"]);
   });
 
   // ─── assignee ─────────────────────────────────────────────────────────────
@@ -2741,6 +2795,50 @@ describe("TaskService.listBlocked() filters (unit)", () => {
       id: "dep-task",
       status: "pending",
     });
+  });
+
+  // ─── excludeKind ──────────────────────────────────────────────────────────
+
+  it("listBlocked({ excludeKind: 'idea' }) drops ideas; an explicit kind: 'idea' wins", async () => {
+    const prisma = makeBlockedFilterPrismaDouble([
+      makeBlockedFilterTask({ id: "t-dev", kind: "dev" }),
+      makeBlockedFilterTask({ id: "t-idea", kind: "idea" }),
+    ]);
+    const service = new TaskService(prisma);
+
+    const excluded = await service.listBlocked(
+      undefined,
+      undefined,
+      undefined,
+      { excludeKind: "idea" },
+    );
+    expect(excluded.map((t) => t.id)).toEqual(["t-dev"]);
+
+    const kindWins = await service.listBlocked(
+      undefined,
+      undefined,
+      undefined,
+      { kind: "idea", excludeKind: "idea" },
+    );
+    expect(kindWins.map((t) => t.id)).toEqual(["t-idea"]);
+  });
+
+  // ─── agentIds ─────────────────────────────────────────────────────────────
+
+  it("listBlocked({ agentIds }) keeps tasks assigned to or claimed by any given agent", async () => {
+    const prisma = makeBlockedFilterPrismaDouble([
+      makeBlockedFilterTask({ id: "t-assigned", assignee: "agent-a" }),
+      makeBlockedFilterTask({ id: "t-claimed", claimedBy: "agent-a" }),
+      makeBlockedFilterTask({ id: "t-other", assignee: "agent-b" }),
+      makeBlockedFilterTask({ id: "t-none" }),
+    ]);
+    const service = new TaskService(prisma);
+
+    const result = await service.listBlocked(undefined, undefined, undefined, {
+      agentIds: ["agent-a"],
+    });
+
+    expect(result.map((t) => t.id).sort()).toEqual(["t-assigned", "t-claimed"]);
   });
 });
 
