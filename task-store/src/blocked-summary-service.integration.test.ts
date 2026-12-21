@@ -405,6 +405,81 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
     });
   });
 
+  describe("dependency-blocked tasks over the narrowed columns", () => {
+    // Every task here is open (never status `blocked`), so it is listed only
+    // when the dependency graph computed from the narrowed select says so.
+    // Dropping status, dependencies, branch, releasedAt, deployedAt or
+    // assignee from BLOCKED_SUMMARY_TASK_COLUMNS flips one of these cases.
+    const REPO_DEPS = "org/bs-deps";
+    const principal = { ...SYSTEM_PRINCIPAL, accountId: ACCT_A };
+    const open = (id: string, over: Record<string, unknown>) => ({
+      id,
+      accountId: ACCT_A,
+      title: id,
+      status: "pending",
+      repo: REPO_DEPS,
+      session: "sess-deps",
+      ...over,
+    });
+
+    beforeEach(async () => {
+      await prisma.task.createMany({
+        data: [
+          open("dep-cross", { status: "in_progress", branch: "feat-b" }),
+          open("dep-bundled", { status: "pr_open", branch: "feat-a" }),
+          open("dep-rel", {
+            status: "merged",
+            releasedAt: "2026-12-01T00:00:00.000Z",
+          }),
+          open("dep-dep", {
+            status: "merged",
+            deployedAt: "2026-12-01T00:00:00.000Z",
+          }),
+          // Waits on a cross-branch in_progress task: blocked.
+          open("deps-waiting", {
+            branch: "feat-a",
+            dependencies: ["dep-cross"],
+          }),
+          // Same-branch pr_open dependency is bundled: not blocked.
+          open("deps-bundled", {
+            branch: "feat-a",
+            dependencies: ["dep-bundled"],
+          }),
+          // Flagged edges satisfied by the dependency's timestamps.
+          open("deps-released", { dependencies: ["dep-rel@released"] }),
+          open("deps-deployed", { dependencies: ["dep-dep@deployed"] }),
+          // Outside agentA's repos, but assigned to it: in its scope.
+          open("deps-assigned", {
+            assignee: agentA.agentId,
+            dependencies: ["dep-cross"],
+          }),
+        ] as never,
+      });
+    });
+
+    it("lists a task blocked only by an unmet dependency, not a bundled or gate-satisfied one", async () => {
+      const r = await service.summary(principal, { repo: REPO_DEPS });
+      expect(r.items.map((i) => i.id).sort()).toEqual([
+        "deps-assigned",
+        "deps-waiting",
+      ]);
+      expect(r.totals).toEqual({ tasks: 2, prs: 0 });
+      expect(r.items.find((i) => i.id === "deps-waiting")).toMatchObject({
+        kind: "task",
+        repo: REPO_DEPS,
+        session: "sess-deps",
+        blockedReasonCode: null,
+      });
+    });
+
+    it("keeps a dependency-blocked task assigned to the agent in its scope", async () => {
+      const r = await service.summary(agentA, {});
+      const ids = r.items.map((i) => i.id);
+      expect(ids).toContain("deps-assigned");
+      expect(ids).not.toContain("deps-waiting");
+    });
+  });
+
   describe("more than one PR page", () => {
     const REPO_PAGED = "org/bs-paged";
     const principal: Principal = {
