@@ -52,37 +52,25 @@ describe("HttpTaskStoreClient stage reads", () => {
     expect(q.get("limit")).toBe("1000");
   });
 
-  test("listStagePrs drops PRs merged (or created) outside the window", async () => {
-    const pr = (id: string, createdAt: string, mergedAt: string | null) => ({
-      id,
-      repo: "o/r",
-      prNumber: Number(id.slice(1)),
-      state: mergedAt ? "merged" : "open",
-      createdAt,
-      mergedAt,
-    });
+  // Retired: "listStagePrs drops PRs merged (or created) outside the window"
+  // tested the local prAnchor re-filter; the store applies the anchor range.
+  test("listStagePrs sends the window as anchorFrom/anchorTo and repeated repos", async () => {
     const { fetch, urls } = capture({
-      prs: [
-        // merged before `from`: dropped even though updatedSince let it through
-        pr("p1", "2026-11-01T00:00:00.000Z", "2026-11-05T00:00:00.000Z"),
-        // merged in the window
-        pr("p2", "2026-11-01T00:00:00.000Z", "2026-11-12T00:00:00.000Z"),
-        // open, created in the window
-        pr("p3", "2026-11-13T00:00:00.000Z", null),
-        // merged after `to`
-        pr("p4", "2026-11-13T00:00:00.000Z", "2026-11-20T00:00:00.000Z"),
-      ],
+      prs: [{ id: "p2", repo: "o/r" }],
       nextCursor: null,
     });
     const prs = await new HttpTaskStoreClient(
       "http://s",
       "t",
       fetch,
-    ).listStagePrs({ from: FROM, to: TO });
-    expect(prs.map((p) => p.id)).toEqual(["p2", "p3"]);
+    ).listStagePrs({ from: FROM, to: TO, repo: ["o/r", "o/s"] });
+    expect(prs.map((p) => p.id)).toEqual(["p2"]);
+    const q = urls[0].searchParams;
     expect(urls[0].pathname).toBe("/prs");
-    expect(urls[0].searchParams.get("updatedSince")).toBe(FROM);
-    expect(urls[0].searchParams.get("fields")).toBe(STAGE_PR_FIELDS.join(","));
+    expect(q.get("anchorFrom")).toBe(FROM);
+    expect(q.get("anchorTo")).toBe(TO);
+    expect(q.getAll("repo")).toEqual(["o/r", "o/s"]);
+    expect(q.get("fields")).toBe(STAGE_PR_FIELDS.join(","));
   });
 
   test("listSpecs reads /documents?kind=spec, scoped to the account", async () => {
