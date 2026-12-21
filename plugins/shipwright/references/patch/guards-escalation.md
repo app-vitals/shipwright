@@ -84,7 +84,18 @@ or read any review pass: the original is for a human, through `/shipwright:unblo
 **No match** → print `5a.6c withheld-finding check: no match` and continue to 5a.7; the findings lane
 runs exactly as before.
 
-**Match** → do not dispatch; skip 5a.7 and 5b, post no rebuttal and record no ledger entry. Escalate:
+**Match** → record the matched threads (thread id and path) and review-body refs as `WITHHELD_ITEMS`, and
+take them out of the lane's inputs: they are not findings, so they never reach 5a.7, the 5b prompt, a
+rebuttal, a resolve mutation or the ledger. Then branch on what is left:
+
+- **Other findings remain** (any unresolved List A thread or qualifying review body that is not in
+  `WITHHELD_ITEMS`) → the lane keeps going: continue to 5a.7 and 5b over those findings only. Once 5c and
+  5c.5 have settled them, escalate for `WITHHELD_ITEMS` alone with the strings below. The withheld threads
+  stay unresolved, and the hand-off print names only them.
+- **Nothing else remains** → do not dispatch; skip 5a.7 and 5b, post no rebuttal and record no ledger
+  entry. Escalate with the strings below, then end the findings lane.
+
+Escalate:
 
 - **`{blockedReason}`**: `"finding withheld for privacy — a person needs to look — blocked"`
 - **`{comment_body}`**: "A review finding on this pull request was withheld for privacy, so no automated
@@ -99,7 +110,9 @@ runs exactly as before.
   blocks again, so `/shipwright:unblock` tells them to resolve the threads before retrying. For a
   matched review body, `/shipwright:unblock` writes the `resolved` ledger entry on retry instead.
 
-Neither string may quote, summarize or hint at the original. After releasing the claim, print:
+Neither string may quote, summarize or hint at the original; neither names a finding that was worked.
+After releasing the claim, print the line below. When other findings were worked, replace the second line
+with `Fixes for the other findings were handled; withheld: {thread ids and paths of WITHHELD_ITEMS only}.`
 
 ```
 ⏸ PR #{pr} — a review finding was withheld for privacy — escalating to HITL

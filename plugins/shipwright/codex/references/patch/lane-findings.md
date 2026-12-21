@@ -3,7 +3,7 @@
 Lane-specific parts of `skills/patch/SKILL.md` Step 5. Setup (5a), toolchain (5a.5), claim (5a.6),
 status skeleton (5c), and upsert (5c.5) follow [lane-shared.md](lane-shared.md) with
 `{lane}` = findings. After the claim and **before** dispatch, run 5a.6b, 5a.6c then 5a.7
-([guards-escalation.md](guards-escalation.md)); either can end the lane without dispatching.
+([guards-escalation.md](guards-escalation.md)); either can end the lane without dispatching, except 5a.6c, which with other findings present only removes the withheld items from the inputs below.
 
 ## Step 5a.5: inputs (from inside the worktree)
 

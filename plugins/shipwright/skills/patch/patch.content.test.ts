@@ -317,6 +317,41 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     );
   });
 
+  it("5a.6c: with other findings present, works them and escalates only the withheld ones", () => {
+    const guards = norm(refs["guards-escalation.md"]);
+    const section = guards.slice(
+      guards.indexOf("## Step 5a.6c"),
+      guards.indexOf("## Step 5a.7"),
+    );
+    expect(section).toContain("**Other findings remain**");
+    expect(section).toMatch(
+      /continue to 5a\.7 and 5b over those findings only/,
+    );
+    expect(section).toMatch(/escalate for `WITHHELD_ITEMS` alone/);
+    expect(section).toMatch(/withheld threads stay unresolved/);
+    expect(section).toMatch(/names only them/);
+    expect(section).toMatch(/names? only|WITHHELD_ITEMS only/);
+    const spineBlock = stepBlock("5a.6c");
+    expect(spineBlock).toMatch(/Other findings remain/);
+    expect(spineBlock).toMatch(/withheld items only/);
+  });
+
+  it("5a.6c: with only withheld threads, nothing is dispatched and the lane escalates and blocks", () => {
+    const guards = norm(refs["guards-escalation.md"]);
+    const section = guards.slice(
+      guards.indexOf("## Step 5a.6c"),
+      guards.indexOf("## Step 5a.7"),
+    );
+    expect(section).toContain("**Nothing else remains**");
+    expect(section).toMatch(
+      /Nothing else remains\*\* → do not dispatch; skip 5a\.7 and 5b/,
+    );
+    expect(section).toContain("finding withheld for privacy");
+    expect(stepBlock("5a.6c")).toMatch(
+      /Only withheld items → no dispatch, skip 5a\.7 and 5b/,
+    );
+  });
+
   it("5a.6c: checks for an identical comment from this agent before posting", () => {
     const guards = norm(refs["guards-escalation.md"]);
     const section = guards.slice(
