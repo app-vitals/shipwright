@@ -909,6 +909,9 @@ export function createPrsRoutes(
           ? Number.parseInt(limitRaw, 10) || undefined
           : undefined,
       updatedSince: c.req.query("updatedSince"),
+      updatedBefore: c.req.query("updatedBefore"),
+      anchorFrom: c.req.query("anchorFrom"),
+      anchorTo: c.req.query("anchorTo"),
       withLinkedDefects: true,
       withOutcomeFields: true,
     });

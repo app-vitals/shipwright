@@ -28,7 +28,7 @@
  *     identical whether the id is taken in its own account or another.
  *
  * Routes:
- *   GET    /tasks               list (?status, ?state=open|closed, ?session, ?assignee, ?owner, ?ownerId, ?originKind=document|skill|cron|human, ?originRef, ?createdFrom, ?createdTo, ?pr, ?branch, ?hitl=true|false, ?kind=dev|prd|initiative|idea, ?column=planning|ideas|queued|in_progress|blocked, ?fields, ?limit, ?cursor, ?sort, ?ready=true)
+ *   GET    /tasks               list (?status, ?state=open|closed, ?session, ?assignee, ?owner, ?ownerId, ?originKind=document|skill|cron|human, ?originRef, ?createdFrom, ?createdTo, ?anchorFrom, ?anchorTo, ?pr, ?branch, ?hitl=true|false, ?kind=dev|prd|initiative|idea, ?column=planning|ideas|queued|in_progress|blocked, ?fields, ?limit, ?cursor, ?sort, ?ready=true)
  *                              returns { tasks, total, limit, nextCursor, scopeDegraded } — scopeDegraded
  *                              nextCursor is an opaque keyset cursor (createdAt,id) for the next
  *                              page, null on the last page (and always null for ?ready/?state=blocked);
@@ -1436,6 +1436,8 @@ export function createTasksRoutes(
       updatedSince: c.req.query("updatedSince"),
       createdFrom: c.req.query("createdFrom"),
       createdTo: c.req.query("createdTo"),
+      anchorFrom: c.req.query("anchorFrom"),
+      anchorTo: c.req.query("anchorTo"),
       accountId,
       // Use agentScope for repo-scoped agent tokens; otherwise use assignee filter.
       // Under agentScope, an explicit caller-supplied ?assignee= further narrows

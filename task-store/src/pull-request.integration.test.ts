@@ -1615,6 +1615,112 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
     expect(result.prs.map((p) => p.id)).not.toContain(oldPr.id);
   });
 
+  it("list({ updatedBefore }) is exclusive and composes with updatedSince", async () => {
+    const mk = (prNumber: number, updatedAt: string) =>
+      prisma.pullRequest.create({
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo: "app-vitals/shipwright",
+          prNumber,
+          updatedAt: new Date(updatedAt),
+        },
+      });
+    const a = await mk(1090, "2026-01-01T00:00:00.000Z");
+    const b = await mk(1091, "2026-03-01T00:00:00.000Z");
+    const c = await mk(1092, "2026-06-01T00:00:00.000Z");
+    const ids = async (f: Parameters<typeof service.list>[1]) =>
+      (await service.list(SYSTEM_PRINCIPAL, f)).prs.map((p) => p.id).sort();
+
+    // exclusive: a PR updated exactly at the bound is out
+    expect(await ids({ updatedBefore: "2026-03-01T00:00:00.000Z" })).toEqual([
+      a.id,
+    ]);
+    expect(await ids({ updatedBefore: "2026-03-01T00:00:00.001Z" })).toEqual(
+      [a.id, b.id].sort(),
+    );
+    // half-open [updatedSince, updatedBefore)
+    expect(
+      await ids({
+        updatedSince: "2026-03-01T00:00:00.000Z",
+        updatedBefore: "2026-06-01T00:00:00.000Z",
+      }),
+    ).toEqual([b.id]);
+    expect(await ids({})).toEqual([a.id, b.id, c.id].sort());
+  });
+
+  it("list({ anchorFrom, anchorTo }) filters on mergedAt ?? createdAt, inclusive both ends", async () => {
+    const mk = (prNumber: number, createdAt: string, mergedAt?: string) =>
+      prisma.pullRequest.create({
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo: "app-vitals/shipwright",
+          prNumber,
+          createdAt: new Date(createdAt),
+          ...(mergedAt ? { mergedAt } : {}),
+        },
+      });
+    // merged in window; createdAt outside (mergedAt wins)
+    const merged = await mk(
+      1100,
+      "2026-01-01T00:00:00.000Z",
+      "2026-01-12T00:00:00.000Z",
+    );
+    // open, createdAt in window (fallback)
+    const open = await mk(1101, "2026-01-16T00:00:00.000Z");
+    // createdAt in window but mergedAt after: excluded
+    const shadowed = await mk(
+      1102,
+      "2026-01-15T00:00:00.000Z",
+      "2026-02-15T00:00:00.000Z",
+    );
+    const before = await mk(1103, "2026-01-01T00:00:00.000Z");
+    const after = await mk(1104, "2026-01-25T00:00:00.000Z");
+    const ids = async (f: Parameters<typeof service.list>[1]) =>
+      (await service.list(SYSTEM_PRINCIPAL, f)).prs.map((p) => p.id).sort();
+
+    expect(
+      await ids({
+        anchorFrom: "2026-01-10T00:00:00.000Z",
+        anchorTo: "2026-01-20T00:00:00.000Z",
+      }),
+    ).toEqual([merged.id, open.id].sort());
+    // inclusive on both ends
+    expect(
+      await ids({
+        anchorFrom: "2026-01-12T00:00:00.000Z",
+        anchorTo: "2026-01-12T00:00:00.000Z",
+      }),
+    ).toEqual([merged.id]);
+    // second-precision mergedAt (GitHub form) in the bound's second is included
+    const secPrecision = await mk(
+      1105,
+      "2025-12-01T00:00:00.000Z",
+      "2026-01-13T00:00:00Z",
+    );
+    expect(
+      await ids({
+        anchorFrom: "2026-01-13T00:00:00.000Z",
+        anchorTo: "2026-01-13T00:00:00.000Z",
+      }),
+    ).toEqual([secPrecision.id]);
+    expect(await ids({ anchorFrom: "2026-02-01T00:00:00.000Z" })).toEqual([
+      shadowed.id,
+    ]);
+    expect(await ids({ anchorTo: "2026-01-01T00:00:00.000Z" })).toEqual([
+      before.id,
+    ]);
+    // composes with another filter rather than replacing it
+    expect(
+      await ids({
+        anchorFrom: "2026-01-10T00:00:00.000Z",
+        anchorTo: "2026-01-30T00:00:00.000Z",
+        repo: "app-vitals/other-repo",
+      }),
+    ).toEqual([]);
+    expect((await ids({})).length).toBe(6);
+    expect(after.id).toBeDefined();
+  });
+
   it("list() without updatedSince returns PRs regardless of updatedAt (preserves current unfiltered behavior)", async () => {
     await prisma.pullRequest.create({
       data: {

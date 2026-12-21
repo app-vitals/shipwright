@@ -822,6 +822,115 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     expect(second?.createdAt).toBeUndefined();
   });
 
+  it("list({ anchorFrom, anchorTo }) ANDs an inclusive coalesced-anchor OR clause", async () => {
+    const prisma = makeListPrismaDouble();
+    const service = new TaskService(prisma);
+    const from = "2026-07-01T00:00:00.000Z";
+    const to = "2026-07-08T00:00:00.000Z";
+
+    await service.list({ anchorFrom: from, anchorTo: to });
+
+    const where = prisma._findManyCalls[0].where as {
+      AND?: Array<{ OR?: unknown[] }>;
+      OR?: unknown;
+    };
+    expect(where.OR).toBeUndefined();
+    const date = { gte: new Date(from), lte: new Date(to) };
+    const variants = (field: string) => ({
+      OR: [
+        { [field]: { gte: from, lte: to } },
+        { [field]: { gte: from, equals: "2026-07-08T00:00:00Z" } },
+      ],
+    });
+    expect(where.AND).toEqual([
+      {
+        OR: [
+          variants("completedAt"),
+          { AND: [{ completedAt: null }, variants("mergedAt")] },
+          {
+            AND: [{ completedAt: null, mergedAt: null }, variants("startedAt")],
+          },
+          {
+            completedAt: null,
+            mergedAt: null,
+            startedAt: null,
+            createdAt: date,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("list({ anchorFrom }) alone is lower-bound only; absent leaves where untouched; agentScope OR is preserved", async () => {
+    const prisma = makeListPrismaDouble();
+    const service = new TaskService(prisma);
+    const from = "2026-07-01T00:00:00.000Z";
+
+    await service.list({
+      anchorFrom: from,
+      agentScope: { agentId: "a1", repos: ["org/r"] },
+    });
+    await service.list({});
+
+    const [first, second] = prisma._findManyCalls.map(
+      (c) => c.where as { AND?: unknown; OR?: unknown },
+    );
+    expect(first?.OR).toEqual([
+      { assignee: "a1" },
+      { repo: { in: ["org/r"] } },
+    ]);
+    expect(JSON.stringify(first?.AND)).toContain(
+      JSON.stringify({ completedAt: { gte: from } }),
+    );
+    expect(JSON.stringify(first?.AND)).not.toContain("lte");
+    expect(second?.AND).toBeUndefined();
+  });
+
+  it("list({ agentScope, org, anchorFrom }) keeps the anchor clause alongside the combined OR/org AND", async () => {
+    const prisma = makeListPrismaDouble();
+    const service = new TaskService(prisma);
+
+    await service.list({
+      anchorFrom: "2026-07-01T00:00:00.000Z",
+      org: "app-vitals",
+      agentScope: { agentId: "a1", repos: ["org/r"] },
+    });
+
+    const where = prisma._findManyCalls[0].where as {
+      AND?: unknown[];
+      OR?: unknown;
+    };
+    expect(where.OR).toBeUndefined();
+    expect(JSON.stringify(where.AND)).toContain("completedAt");
+    expect(JSON.stringify(where.AND)).toContain("app-vitals");
+    expect(JSON.stringify(where.AND)).toContain("org/r");
+  });
+
+  it("list({ repo: [..], org, anchorFrom }) keeps the anchor clause when buildRepoOrgWhere returns AND", async () => {
+    const prisma = makeListPrismaDouble();
+    const service = new TaskService(prisma);
+
+    await service.list({
+      anchorFrom: "2026-07-01T00:00:00.000Z",
+      repo: ["app-vitals/a", "app-vitals/b"],
+      org: "app-vitals",
+    });
+
+    const where = prisma._findManyCalls[0].where as { AND?: unknown[] };
+    expect(JSON.stringify(where.AND)).toContain("completedAt");
+    expect(JSON.stringify(where.AND)).toContain("app-vitals/a");
+  });
+
+  it("list({ anchorFrom: 'nope' }) / anchorTo throw BadRequestError", async () => {
+    const service = new TaskService(makeListPrismaDouble());
+    await expect(service.list({ anchorFrom: "nope" })).rejects.toThrow(
+      BadRequestError,
+    );
+    await expect(service.list({ anchorTo: "nope" })).rejects.toThrow(
+      BadRequestError,
+    );
+  });
+
   it("list({ createdFrom: 'nope' }) / createdTo throw BadRequestError", async () => {
     const service = new TaskService(makeListPrismaDouble());
     await expect(service.list({ createdFrom: "nope" })).rejects.toThrow(

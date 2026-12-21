@@ -58,6 +58,7 @@ import {
   type TaskEvent,
   type TaskKind,
 } from "./index.ts";
+import { isoStringRangeVariants } from "./iso-range.ts";
 import {
   cursorWhere,
   decodeCursor,
@@ -336,6 +337,39 @@ function parseUpdatedSince(value: string): Date {
     );
   }
   return date;
+}
+
+/**
+ * Builds the where clause for the task window anchor
+ * `completedAt ?? mergedAt ?? startedAt ?? createdAt` falling in the inclusive
+ * [anchorFrom, anchorTo] range. The first three are ISO-string columns
+ * (compared lexically against the normalized `toISOString()` form) and
+ * createdAt is a DateTime, so the coalesce is an OR of "earlier anchors null,
+ * this one in range" clauses.
+ */
+function taskAnchorWhere(
+  anchorFrom: string | undefined,
+  anchorTo: string | undefined,
+): Prisma.TaskWhereInput {
+  const from = anchorFrom ? parseCreatedBound("anchorFrom", anchorFrom) : null;
+  const to = anchorTo ? parseCreatedBound("anchorTo", anchorTo) : null;
+  const date = {
+    ...(from ? { gte: from } : {}),
+    ...(to ? { lte: to } : {}),
+  };
+  const inRange = (
+    field: "completedAt" | "mergedAt" | "startedAt",
+  ): Prisma.TaskWhereInput => ({
+    OR: isoStringRangeVariants(from, to).map((v) => ({ [field]: v })),
+  });
+  return {
+    OR: [
+      inRange("completedAt"),
+      { AND: [{ completedAt: null }, inRange("mergedAt")] },
+      { AND: [{ completedAt: null, mergedAt: null }, inRange("startedAt")] },
+      { completedAt: null, mergedAt: null, startedAt: null, createdAt: date },
+    ],
+  };
 }
 
 /** Parses a `createdFrom`/`createdTo` bound; an unparseable value is a 400. */
@@ -685,6 +719,14 @@ export interface TaskListFilters {
   /** SCM-8.3: only tasks with createdAt <= this ISO timestamp (inclusive). */
   createdTo?: string;
   /**
+   * Window anchor lower bound (inclusive): only tasks whose anchor
+   * (`completedAt ?? mergedAt ?? startedAt ?? createdAt`) is >= this ISO
+   * timestamp. Mirrors the metrics client's taskAnchor/inWindow.
+   */
+  anchorFrom?: string;
+  /** Window anchor upper bound (inclusive): anchor <= this ISO timestamp. */
+  anchorTo?: string;
+  /**
    * Repo-scoped visibility for agent tokens.
    * When set, replaces the simple `assignee` filter with an OR clause:
    *   - tasks explicitly assigned to this agent, OR
@@ -1026,6 +1068,18 @@ export class TaskService implements TaskServiceLike {
         : [];
       where.AND = [...existingAnd, { repo: { in: filters.repoIn } }];
     }
+    if (filters.anchorFrom || filters.anchorTo) {
+      // Appended after the repo/org block, which can reassign where.AND.
+      where.AND = [
+        ...(Array.isArray(where.AND)
+          ? where.AND
+          : where.AND
+            ? [where.AND]
+            : []),
+        taskAnchorWhere(filters.anchorFrom, filters.anchorTo),
+      ];
+    }
+
     if (filters.scope) {
       const branches: Prisma.TaskWhereInput[] = [];
       if (filters.scope.agentIds.length > 0) {

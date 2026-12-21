@@ -446,6 +446,32 @@ describe("createTasksRoutes — OpenAPIHono migration (TSM-1.2)", () => {
     );
   });
 
+  it("GET /?anchorFrom&anchorTo pass through to taskService.list(); absent they are undefined", async () => {
+    let receivedFilters: unknown;
+    const app = createTasksRoutes(
+      fakeTaskService({
+        tasks: [makeTask({ id: "t-1" })],
+        onList: (filters) => {
+          receivedFilters = filters;
+        },
+      }),
+    );
+    const parent = makeAdminParent(app);
+
+    const res = await parent.request(
+      "/?anchorFrom=2026-07-01T00:00:00.000Z&anchorTo=2026-07-07T00:00:00.000Z",
+    );
+    expect(res.status).toBe(200);
+    const f = receivedFilters as { anchorFrom?: string; anchorTo?: string };
+    expect(f.anchorFrom).toBe("2026-07-01T00:00:00.000Z");
+    expect(f.anchorTo).toBe("2026-07-07T00:00:00.000Z");
+
+    await parent.request("/");
+    const g = receivedFilters as { anchorFrom?: string; anchorTo?: string };
+    expect(g.anchorFrom).toBeUndefined();
+    expect(g.anchorTo).toBeUndefined();
+  });
+
   it("GET / with no updatedSince param passes updatedSince: undefined through to taskService.list() (existing behavior)", async () => {
     const task = makeTask({ id: "t-1" });
     let receivedFilters: unknown;
