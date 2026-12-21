@@ -1995,6 +1995,11 @@ export const PrIdParamSchema = z
 
 export const PrListQuerySchema = z
   .object({
+    accountId: z.string().optional().openapi({
+      example: "acme-a",
+      description:
+        "Admin tokens only: narrow the list (and its total) to one account's PRs. Ignored for agent tokens, which are pinned to their own account.",
+    }),
     repo: z
       .union([z.string(), z.array(z.string())])
       .optional()
