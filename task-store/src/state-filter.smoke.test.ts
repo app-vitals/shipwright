@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { ownedGet } from "./fake-owned-get.ts";
+import { withServiceList } from "./fake-service-list.ts";
 import type { Task } from "./index.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type {
@@ -113,7 +114,7 @@ function fakeTaskService(opts: {
   capturedListBlockedSortArgs?: Array<"asc" | "desc" | undefined>;
   capturedListBlockedFilters?: Array<Record<string, unknown> | undefined>;
 }): TaskServiceLike {
-  return {
+  return withServiceList({
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
@@ -201,7 +202,7 @@ function fakeTaskService(opts: {
     async getEvents() {
       return { events: [], total: 0 };
     },
-  };
+  });
 }
 
 /** No-op SessionService double — session routes aren't under test here. */

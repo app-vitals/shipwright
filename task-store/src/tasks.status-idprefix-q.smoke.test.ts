@@ -11,6 +11,7 @@ import type { Principal } from "./access-policy.ts";
 import { createStandaloneAccountLookup } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { ownedGet } from "./fake-owned-get.ts";
+import { withServiceList } from "./fake-service-list.ts";
 import type { Task } from "./index.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskListFilters, TaskServiceLike } from "./task-service.ts";
@@ -97,7 +98,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
 function fakeTaskService(
   opts: { listResult?: Task[]; capturedListFilters?: TaskListFilters[] } = {},
 ): TaskServiceLike {
-  return {
+  return withServiceList({
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
@@ -174,7 +175,7 @@ function fakeTaskService(
     async getEvents() {
       return { events: [], total: 0 };
     },
-  };
+  });
 }
 
 /** No-op SessionService double — session routes aren't under test here. */

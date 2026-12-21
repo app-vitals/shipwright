@@ -33,10 +33,7 @@ export interface RouteViolation {
  * reason. Entries should shrink as the checks migrate into services; a stale
  * entry (file no longer throws) fails the guard so the list cannot rot.
  */
-export const FORBIDDEN_ERROR_ALLOWLIST: Readonly<Record<string, string>> = {
-  "tasks.ts":
-    "Account-scope check on task create (account scope unavailable). Not yet migrated into TaskService; docs/architecture.md lists route-side scope checks as the exception to move into services.",
-};
+export const FORBIDDEN_ERROR_ALLOWLIST: Readonly<Record<string, string>> = {};
 
 const CLIENT_MODULE = /(^|\/)prisma-client(\.ts|\.js)?$|^@prisma\/client(\/|$)/;
 

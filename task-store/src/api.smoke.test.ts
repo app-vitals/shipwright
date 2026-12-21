@@ -27,6 +27,7 @@ import {
   WebhookDeliveryError,
 } from "./errors.ts";
 import { ownedGet } from "./fake-owned-get.ts";
+import { withServiceList } from "./fake-service-list.ts";
 import type { Task } from "./index.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type {
@@ -207,7 +208,7 @@ function fakeTaskService(
       return opts.getResult ? withBlockedBy(opts.getResult) : null;
     return withBlockedBy(makeTask({ id }));
   });
-  return {
+  return withServiceList({
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
@@ -299,7 +300,7 @@ function fakeTaskService(
     async getEvents(_principal, _id, _opts) {
       return { events: [], total: 0 };
     },
-  };
+  });
 }
 
 /** Token service that validates AGENT_TOKEN as agent-1 with repos scope. */
@@ -1507,8 +1508,14 @@ describe("task-store API (smoke) — account scope (SSP-6.5)", () => {
     const service: TaskServiceLike = {
       ...base,
       async list(principal, filters) {
-        calls.list.push(principal.accountId);
-        return base.list(principal, filters);
+        // ready/blocked are dispatched inside TaskService.list; the paged
+        // read is the only one counted here.
+        if (filters?.state !== "ready" && filters?.state !== "blocked") {
+          calls.list.push(principal.accountId);
+        }
+        // `this` stays the recording service so the dispatched
+        // listReady/listBlocked calls are recorded too.
+        return base.list.call(service, principal, filters);
       },
       async listReady(principal, filters) {
         calls.listReady.push(principal.accountId);
