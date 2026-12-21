@@ -346,6 +346,27 @@ describe("GET /adherence-facts", () => {
     expect(res.status).toBe(400);
   });
 
+  it("defaults limit to 200 and caps it at 1000", async () => {
+    const app = makeApp(seeded());
+    const dflt = await get(app, "?accountId=acct-1");
+    expect(dflt.status).toBe(200);
+    expect(dflt.body.limit).toBe(200);
+    const capped = await get(app, "?accountId=acct-1&limit=5000");
+    expect(capped.status).toBe(200);
+    expect(capped.body.limit).toBe(1000);
+  });
+
+  it("400s on more than 500 valid prRefs", async () => {
+    const refs = Array.from({ length: 501 }, (_, i) => `org/a%23${i + 1}`).join(
+      ",",
+    );
+    const res = await makeApp(seeded()).request(
+      `/adherence-facts?accountId=acct-1&prRefs=${refs}`,
+      { headers: admin },
+    );
+    expect(res.status).toBe(400);
+  });
+
   it("pins agent tokens to their own account and repos", async () => {
     const data = seeded();
     data.tasks.push(task("t-other-repo", 1, { repo: "org/secret" }));
