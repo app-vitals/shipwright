@@ -625,3 +625,26 @@ HITL scan: no tasks require human steps. Safe to deploy standalone: yes.
 - Refresh re-check uses the admin allowlist, not `/metrics/me?userId=` (requester decision, 2026-12-20).
 - 8.5 ordered after 12.1 (requester choice).
 - 12.1 uses milestone 12 (highest existing is 11).
+
+## Pass 4 — 2026-12-21 — specs 1
+
+### Why
+
+The Claude connector sign-in stalls after Allow. `page()` in `mcp-server/src/oauth/authorize.ts` sends `content-security-policy: ... form-action 'self'` on every page, including the consent page. Chrome applies `form-action` to the redirect that follows a form post, so the 302 from `decide` to the client's callback (`redirectTo(req, { code })`) is blocked. `decide` has already deleted the resume cookie, so a second Allow shows "Request expired". Cancel (`access_denied`) is redirected the same way and is blocked too.
+
+### Design
+
+Only the consent page's CSP changes: `form-action 'self' <origin of the request's redirect_uri>`, with the origin taken from `new URL(redirect_uri).origin` of the already-validated, registered URI (so it cannot carry a directive separator). Other pages (refusal, errors) keep `form-action 'self'`. The origin is preferred over dropping `form-action`: it keeps the directive as defence against a form posting elsewhere. Loopback callbacks for Claude Code work because the origin includes the port.
+
+### Task
+
+| Task | Title | Depends on | Cx | Model | Hrs |
+|---|---|---|---|---|---|
+| 13.1 | fix: allow the redirect URI origin in the consent page form-action | — | 2 | haiku | 2 |
+
+HITL scan: no tasks require human steps. Safe to deploy standalone: yes. Release is by the existing mcp-server image and chart-release workflows on merge.
+
+### Decision Log
+
+- Origin allow-listed in `form-action` rather than dropping the directive (requester allowed either).
+- Task id uses milestone 13 (highest existing is 12).
