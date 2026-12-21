@@ -219,6 +219,22 @@ describe("check-review-disclosure CLI", () => {
     );
   });
 
+  it("with mode omitted, reads SHIPWRIGHT_REVIEW_SIBLINGS from the real environment", () => {
+    const body = `Verdict: COMMENT — one issue\nThis drifts from internal/ledger.ts.\n${ROSTER}`;
+    const { mode: _omitted, ...noMode } = input(body);
+    expect("mode" in noMode).toBe(false);
+
+    const enforce = run(noMode, { SHIPWRIGHT_REVIEW_SIBLINGS: "enforce" });
+    expect(enforce.exitCode).toBe(0);
+    expect(enforce.out.status).toBe("rewritten");
+    expect(enforce.out.reason).toBe("hit");
+
+    const report = run(noMode, { SHIPWRIGHT_REVIEW_SIBLINGS: "report" });
+    expect(report.exitCode).toBe(0);
+    expect(report.out.status).toBe("skipped");
+    expect(report.out.reason).toBe("mode");
+  });
+
   it("reports reason hit on a rewrite", () => {
     const body = `Verdict: COMMENT — one issue\nThis drifts from internal/ledger.ts.\n${ROSTER}`;
     expect(run(input(body)).out.reason).toBe("hit");
