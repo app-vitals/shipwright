@@ -1215,6 +1215,37 @@ describe("GET /verification-checks?latest=true (smoke)", () => {
     expect(body.nextCursor).toBeNull();
   });
 
+  it("?since= mode honours latest=true — one row per checkName", async () => {
+    const app = await seeded();
+    const res = await app.request(
+      "/verification-checks?since=2026-08-31T00:00:00Z&latest=true",
+      { headers: adminAuth() },
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Body;
+    expect(body.checks.map((c) => [c.checkName, c.status])).toEqual([
+      ["lint", "ran_passed"],
+      ["unit", "ran_passed"],
+    ]);
+    expect(body.total).toBe(2);
+    expect(body.nextCursor).toBeNull();
+  });
+
+  it("?repo=&checkName= mode honours latest=true — only the latest row", async () => {
+    const app = await seeded();
+    const res = await app.request(
+      "/verification-checks?repo=org/repo&checkName=unit&latest=true",
+      { headers: adminAuth() },
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Body;
+    expect(body.checks.map((c) => [c.checkName, c.status, c.at])).toEqual([
+      ["unit", "ran_passed", "2026-09-03T00:00:00.000Z"],
+    ]);
+    expect(body.total).toBe(1);
+    expect(body.nextCursor).toBeNull();
+  });
+
   it("without latest (or latest=false) the list is unchanged", async () => {
     const app = await seeded();
     for (const q of ["", "&latest=false"]) {
