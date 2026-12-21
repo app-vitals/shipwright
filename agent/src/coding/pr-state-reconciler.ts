@@ -153,7 +153,7 @@ import {
   splitOrgRepo,
 } from "./check-helpers.ts";
 import type { PrReviewData } from "./check-patch.ts";
-import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
+import { DEFAULT_CLAIM_TTL_MS, resolveClaimTtlMs } from "./claim-ttl.ts";
 import {
   buildCiResult,
   CI_MAX_PAGES,
@@ -172,6 +172,7 @@ import {
   type FrictionReview,
   type RecordedIds,
 } from "./pr-human-friction.ts";
+import { resolveTaskStoreConfig } from "./task-store-client.ts";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -2161,13 +2162,7 @@ export function buildProductionDeps(opts: {
   const { ghJson } = opts;
   const resolveCurrentUser = opts.getCurrentUser ?? getCurrentUser;
 
-  const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
-  const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
-  const baseUrl = taskStoreUrl.replace(/\/$/, "");
-  const headers = {
-    Authorization: `Bearer ${taskStoreToken}`,
-    "Content-Type": "application/json",
-  };
+  const { baseUrl, headers } = resolveTaskStoreConfig();
   const doFetch = opts.fetchFn ?? fetch;
   const listTasksByStatus = makeListTasksByStatus({
     baseUrl,
@@ -2605,13 +2600,7 @@ export function buildReviewStateProductionDeps(opts: {
   const workspacePath = opts.workspacePath ?? resolveWorkspacePath();
   const { ghGraphql } = opts;
 
-  const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
-  const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
-  const baseUrl = taskStoreUrl.replace(/\/$/, "");
-  const headers = {
-    Authorization: `Bearer ${taskStoreToken}`,
-    "Content-Type": "application/json",
-  };
+  const { baseUrl, headers } = resolveTaskStoreConfig();
   const doFetch = opts.fetchFn ?? fetch;
 
   /**
@@ -2659,9 +2648,7 @@ export function buildReviewStateProductionDeps(opts: {
     getRepos: () => resolveAllRepos(workspacePath),
     getScopedRepos: opts.getScopedRepos,
     clock: opts.clock ?? SystemClock(),
-    claimTtlMs: Number(
-      process.env.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS ?? DEFAULT_CLAIM_TTL_MS,
-    ),
+    claimTtlMs: resolveClaimTtlMs(),
     listPendingReviewRecords: listReviewRecordsByState("pending"),
     listPostedReviewRecords: listReviewRecordsByState("posted"),
     patchPrRecord: makePatchPrRecord({ baseUrl, headers, doFetch }),

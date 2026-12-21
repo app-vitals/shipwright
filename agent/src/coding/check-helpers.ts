@@ -34,6 +34,7 @@ import {
   type ReviewOnRequestRef,
   reviewOnRequestRef,
 } from "./review-on-request-ref.ts";
+import { resolveTaskStoreConfig } from "./task-store-client.ts";
 import { highestPriority } from "./work-selector.ts";
 
 // ─── Task types ───────────────────────────────────────────────────────────────
@@ -608,9 +609,8 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
     body: object,
   ): Promise<unknown>;
 } {
-  const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
-  const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
-  if (!taskStoreUrl) {
+  const { baseUrl, token: taskStoreToken, headers } = resolveTaskStoreConfig();
+  if (!baseUrl) {
     process.stderr.write("error: SHIPWRIGHT_TASK_STORE_URL is required\n");
     process.exit(1);
   }
@@ -618,11 +618,6 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
     process.stderr.write("error: SHIPWRIGHT_TASK_STORE_TOKEN is required\n");
     process.exit(1);
   }
-  const baseUrl = taskStoreUrl.replace(/\/$/, "");
-  const headers = {
-    Authorization: `Bearer ${taskStoreToken}`,
-    "Content-Type": "application/json",
-  };
   const doFetch: FetchFn = opts?.fetchFn ?? fetch;
 
   // Fire-and-forget POST, unlike claim/claimPr/update: a task-store error
@@ -917,21 +912,16 @@ export function createPrRecordQuery<T>(opts?: {
   fetchFn?: FetchFn;
   ready?: boolean;
 }): (repo: string, prNumber: number) => Promise<T | null> {
-  const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
-  const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
+  const { baseUrl, headers, configured } = resolveTaskStoreConfig();
   const doFetch: FetchFn = opts?.fetchFn ?? fetch;
 
   return async (repo: string, prNumber: number): Promise<T | null> => {
-    if (!taskStoreUrl || !taskStoreToken) return null;
+    if (!configured) return null;
     try {
-      const baseUrl = taskStoreUrl.replace(/\/$/, "");
       const params = new URLSearchParams({ repo, prNumber: String(prNumber) });
       if (opts?.ready) params.set("ready", "true");
       const res = await doFetch(`${baseUrl}/prs?${params}`, {
-        headers: {
-          Authorization: `Bearer ${taskStoreToken}`,
-          "Content-Type": "application/json",
-        },
+        headers,
       });
       if (!res.ok) return null;
       const data = (await res.json()) as unknown;
@@ -1069,27 +1059,20 @@ interface SkipBlockRecord {
 export function createPrSkipResetter(opts?: {
   fetchFn?: FetchFn;
 }): (prRecordId: string) => Promise<void> {
-  const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
-  const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
+  const { baseUrl, headers, configured } = resolveTaskStoreConfig();
   const doFetch: FetchFn = opts?.fetchFn ?? fetch;
 
   return async (prRecordId: string): Promise<void> => {
-    if (!taskStoreUrl || !taskStoreToken) {
+    if (!configured) {
       throw new Error(
         "SHIPWRIGHT_TASK_STORE_URL/SHIPWRIGHT_TASK_STORE_TOKEN not configured",
       );
     }
-    const res = await doFetch(
-      `${taskStoreUrl.replace(/\/$/, "")}/prs/${prRecordId}/skip/reset`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${taskStoreToken}`,
-          "Content-Type": "application/json",
-        },
-        body: "{}",
-      },
-    );
+    const res = await doFetch(`${baseUrl}/prs/${prRecordId}/skip/reset`, {
+      method: "POST",
+      headers,
+      body: "{}",
+    });
     if (!res.ok) {
       throw new Error(
         `task-store POST /prs/${prRecordId}/skip/reset → ${res.status}`,
@@ -1218,26 +1201,21 @@ function mergeLinkedTasks(tasks: Task[]): LinkedTaskInfo | null {
 export function createTaskStatusQuery(opts?: {
   fetchFn?: FetchFn;
 }): (repo: string, prNumber: number) => Promise<LinkedTaskInfo | null> {
-  const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
-  const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
+  const { baseUrl, headers, configured } = resolveTaskStoreConfig();
   const doFetch: FetchFn = opts?.fetchFn ?? fetch;
 
   return async (
     repo: string,
     prNumber: number,
   ): Promise<LinkedTaskInfo | null> => {
-    if (!taskStoreUrl || !taskStoreToken) {
+    if (!configured) {
       throw new Error(
         "SHIPWRIGHT_TASK_STORE_URL/SHIPWRIGHT_TASK_STORE_TOKEN not configured",
       );
     }
-    const baseUrl = taskStoreUrl.replace(/\/$/, "");
     const params = new URLSearchParams({ repo, pr: String(prNumber) });
     const res = await doFetch(`${baseUrl}/tasks?${params}`, {
-      headers: {
-        Authorization: `Bearer ${taskStoreToken}`,
-        "Content-Type": "application/json",
-      },
+      headers,
     });
     if (!res.ok) {
       throw new Error(`task-store GET /tasks?${params} → ${res.status}`);
@@ -1292,8 +1270,7 @@ export function createBundleCompleteQuery(opts?: {
   /** Workspace root for the default lookup (tests); defaults to resolveWorkspacePath(). */
   workspacePath?: string;
 }): (branch: string, repo: string, prNumber?: number) => Promise<boolean> {
-  const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
-  const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
+  const { baseUrl, headers, configured } = resolveTaskStoreConfig();
   const doFetch: FetchFn = opts?.fetchFn ?? fetch;
 
   const isUnbundled =
@@ -1304,18 +1281,14 @@ export function createBundleCompleteQuery(opts?: {
     repo: string,
     prNumber?: number,
   ): Promise<boolean> => {
-    if (!taskStoreUrl || !taskStoreToken) {
+    if (!configured) {
       throw new Error(
         "SHIPWRIGHT_TASK_STORE_URL/SHIPWRIGHT_TASK_STORE_TOKEN not configured",
       );
     }
-    const baseUrl = taskStoreUrl.replace(/\/$/, "");
     const params = new URLSearchParams({ branch, repo });
     const res = await doFetch(`${baseUrl}/tasks?${params}`, {
-      headers: {
-        Authorization: `Bearer ${taskStoreToken}`,
-        "Content-Type": "application/json",
-      },
+      headers,
     });
     if (!res.ok) {
       throw new Error(`task-store GET /tasks?${params} → ${res.status}`);

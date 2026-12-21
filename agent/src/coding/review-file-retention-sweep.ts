@@ -14,6 +14,7 @@ import type { Clock } from "@app-vitals/agent-runtime/clock";
 import { SystemClock } from "@app-vitals/agent-runtime/clock";
 import { resolveWorkspacePath } from "./check-helpers.ts";
 import { reviewRetentionDaysRef } from "./review-retention-days-ref.ts";
+import { resolveTaskStoreConfig } from "./task-store-client.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PAGE_LIMIT = 1000;
@@ -122,12 +123,7 @@ export function buildReviewFileRetentionDeps(
     "state",
     "reviews",
   );
-  const baseUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "")
-    .trim()
-    .replace(/\/$/, "");
-  const headers = {
-    Authorization: `Bearer ${(process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim()}`,
-  };
+  const { baseUrl, authHeaders: headers } = resolveTaskStoreConfig();
   const doFetch = opts.fetchFn ?? fetch;
 
   return {

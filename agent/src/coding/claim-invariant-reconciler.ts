@@ -23,6 +23,8 @@
  * comment in index.ts for the full rationale.
  */
 
+import { resolveTaskStoreConfig } from "./task-store-client.ts";
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 /**
@@ -183,13 +185,7 @@ export function buildProductionDeps(opts: {
   getScopedRepos: () => string[];
   fetchFn?: (url: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 }): ClaimInvariantReconcilerDeps {
-  const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
-  const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
-  const baseUrl = taskStoreUrl.replace(/\/$/, "");
-  const headers = {
-    Authorization: `Bearer ${taskStoreToken}`,
-    "Content-Type": "application/json",
-  };
+  const { baseUrl, headers } = resolveTaskStoreConfig();
   const doFetch = opts.fetchFn ?? fetch;
 
   return {

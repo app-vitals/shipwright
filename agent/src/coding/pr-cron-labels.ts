@@ -20,6 +20,7 @@
  */
 
 import { ownerOfRepo } from "@app-vitals/agent-runtime/gh-helpers";
+import { resolveTaskStoreConfig } from "./task-store-client.ts";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -345,14 +346,7 @@ export function buildProductionDeps(opts: {
   getScopedRepos: () => string[];
   fetchFn?: (url: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 }): PrCronLabelsDeps {
-  const baseUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "")
-    .trim()
-    .replace(/\/$/, "");
-  const token = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
-  const headers = {
-    Authorization: `Bearer ${token}`,
-    "Content-Type": "application/json",
-  };
+  const { baseUrl, headers } = resolveTaskStoreConfig();
   const doFetch = opts.fetchFn ?? fetch;
 
   return {
