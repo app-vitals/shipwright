@@ -472,6 +472,25 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
       });
     });
 
+    it("lists an open hitl task with no dependencies, carrying hitl: true", async () => {
+      // Only the hitl gate in computeBlockedBy lists this task. Dropping
+      // "hitl" from BLOCKED_SUMMARY_TASK_COLUMNS leaves it undefined, so the
+      // task vanishes from the summary.
+      const REPO_HITL = "org/bs-hitl";
+      await prisma.task.create({
+        data: open("hitl-only", { repo: REPO_HITL, hitl: true }) as never,
+      });
+      const r = await service.summary(principal, { repo: REPO_HITL });
+      expect(r.totals).toEqual({ tasks: 1, prs: 0 });
+      expect(r.items).toHaveLength(1);
+      expect(r.items[0]).toMatchObject({
+        kind: "task",
+        id: "hitl-only",
+        repo: REPO_HITL,
+        hitl: true,
+      });
+    });
+
     it("keeps a dependency-blocked task assigned to the agent in its scope", async () => {
       const r = await service.summary(agentA, {});
       const ids = r.items.map((i) => i.id);
