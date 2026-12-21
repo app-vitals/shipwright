@@ -1,1 +1,1 @@
-`~/.codex/AGENTS.md` / `AGENTS.override.md`
+`~/.codex/AGENTS.md`

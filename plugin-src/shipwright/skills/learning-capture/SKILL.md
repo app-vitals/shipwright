@@ -75,9 +75,9 @@ unrelated work.
 |-------|------|-------------|
 | **Package** | `./packages/<x>/{% context_file %}` (nearest) | one part of one repo |
 | **Project · team** | `./{% context_file %}` (committed) | this repo, everyone on it |
-| **Project · personal** | `./{% include local-context-file %}` (gitignored) | this repo, just you |
+| **Project · personal** | {% include local-context-home %} | this repo, just you |
 | **User** | `~/{% include config-root %}/{% context_file %}` | every repo you work in, just you |
-| **Person / agent** | the harness's own memory system (`~/{% include config-root %}/projects/.../memory/*.md`, type: user) when present, else `workspace/LEARNINGS.md` as fallback | durable facts about a specific person or agent that the user interacts with (role, review authority, tone preference) |
+| **Person / agent** | {% include harness-memory %} | durable facts about a specific person or agent that the user interacts with (role, review authority, tone preference) |
 | **Plugin / org** | a skill or file in a plugin — *in the plugin's own repo* | reusable across people and repos |
 | **Agent workspace** | `workspace/LEARNINGS.md` | persistent-agent workspaces where a LEARNINGS file is the session memory store |
 
@@ -135,7 +135,7 @@ are batched onto the dream job, which runs when you are *not* in flow.
 
 ### Record a Harness TODO
 
-Append to a `# Harness TODO` section in the current project's `{% include local-context-file %}`. Do the
+Append to a `# Harness TODO` section in {% include local-context-home %}. Do the
 useful detection now — you just record it instead of acting on it:
 
 - Identify the tool and its repo. Check the session's **working directories** and

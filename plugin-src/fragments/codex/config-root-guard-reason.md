@@ -1,0 +1,1 @@
+the {% product %} sandbox keeps {% include config-root %}/** read-only in read-only and workspace-write mode

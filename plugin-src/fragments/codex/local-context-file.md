@@ -1,1 +1,1 @@
-AGENTS.override.md
+~/.codex/AGENTS.md

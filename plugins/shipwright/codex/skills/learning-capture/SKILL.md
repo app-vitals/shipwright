@@ -75,9 +75,9 @@ unrelated work.
 |-------|------|-------------|
 | **Package** | `./packages/<x>/AGENTS.md` (nearest) | one part of one repo |
 | **Project · team** | `./AGENTS.md` (committed) | this repo, everyone on it |
-| **Project · personal** | `./AGENTS.override.md` (gitignored) | this repo, just you |
+| **Project · personal** | `~/.codex/AGENTS.md` (your personal file; Codex has no per-repo personal file, and an `AGENTS.override.md` would replace the committed `AGENTS.md` rather than add to it, so name the repo in the line) | this repo, just you |
 | **User** | `~/.codex/AGENTS.md` | every repo you work in, just you |
-| **Person / agent** | the harness's own memory system (`~/.codex/projects/.../memory/*.md`, type: user) when present, else `workspace/LEARNINGS.md` as fallback | durable facts about a specific person or agent that the user interacts with (role, review authority, tone preference) |
+| **Person / agent** | `workspace/LEARNINGS.md` (Codex has no per-project memory store) | durable facts about a specific person or agent that the user interacts with (role, review authority, tone preference) |
 | **Plugin / org** | a skill or file in a plugin — *in the plugin's own repo* | reusable across people and repos |
 | **Agent workspace** | `workspace/LEARNINGS.md` | persistent-agent workspaces where a LEARNINGS file is the session memory store |
 
@@ -89,7 +89,7 @@ allows you to remember facts about teammates, collaborators, or agents you inter
 separate from your own working preferences.
 
 The team-vs-personal split at the project level is the one to get right: if a teammate
-would benefit, it is `AGENTS.md`; if it is your taste alone, it is `AGENTS.override.md`.
+would benefit, it is `AGENTS.md`; if it is your taste alone, it is `~/.codex/AGENTS.md`.
 Ask the user if it is genuinely unclear.
 
 The **Plugin / org** row is the tricky one: a plugin's home is its *own repo*, usually a
@@ -130,12 +130,12 @@ Two things are true at once:
    different coat.
 
 **So the interactive track does not cross repos.** It does the minimal, in-flow thing:
-records a precise `# Harness TODO` in `AGENTS.override.md`. The cross-repo edit and the PR
+records a precise `# Harness TODO` in `~/.codex/AGENTS.md`. The cross-repo edit and the PR
 are batched onto the dream job, which runs when you are *not* in flow.
 
 ### Record a Harness TODO
 
-Append to a `# Harness TODO` section in the current project's `AGENTS.override.md`. Do the
+Append to a `# Harness TODO` section in `~/.codex/AGENTS.md` (your personal file; Codex has no per-repo personal file, and an `AGENTS.override.md` would replace the committed `AGENTS.md` rather than add to it, so name the repo in the line). Do the
 useful detection now — you just record it instead of acting on it:
 
 - Identify the tool and its repo. Check the session's **working directories** and

@@ -1,0 +1,1 @@
+The {% product %} CLI blocks writes under `{% include config-root %}/**` unconditionally in headless (`-p`) runs

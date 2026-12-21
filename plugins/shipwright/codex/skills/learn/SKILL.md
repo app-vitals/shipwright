@@ -39,7 +39,7 @@ no separate promote step. Git is the audit trail.
    ```
 
 3. **Route it** using the table in the `learning-capture` skill. Project `AGENTS.md`,
-   package `AGENTS.md`, `~/.codex/AGENTS.md` / `AGENTS.override.md` for personal, a skill,
+   package `AGENTS.md`, `~/.codex/AGENTS.md` for personal, a skill,
    or — for installed plugins — the plugin source (local marketplace) or a local override
    plus a PR note (remote marketplace).
 

@@ -28,7 +28,7 @@ sessions touched. Run it manually, or wire it to a cron (see **Scheduling**).
 ## Process
 
 1. **Collect transcripts.** {% product %} stores session transcripts as JSONL under
-   `~/{% include config-root %}/projects/<sanitized-project-path>/*.jsonl`. Managed Agents expose their own
+   `{% include transcripts-glob %}`. Managed Agents expose their own
    run logs. Gather every transcript in the `--since` window.
 
 2. **Dispatch the `learning-dreamer` agent** (`agents/learning-dreamer.md`) with those

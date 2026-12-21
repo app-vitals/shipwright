@@ -48,7 +48,9 @@ describe("plugin-src manifest", () => {
         if (!existsSync(join(root, rel))) continue;
         for (const path of readFileSync(join(root, rel), "utf8").match(cite) ??
           []) {
-          if (!path.startsWith("plugins/shipwright/references/required-steps/")) {
+          if (
+            !path.startsWith("plugins/shipwright/references/required-steps/")
+          ) {
             missing.push(`${rel}: non-repo-root path ${path}`);
           } else if (!existsSync(join(root, path))) {
             missing.push(`${rel}: ${path} does not exist`);
@@ -99,5 +101,67 @@ describe("fragments", () => {
       );
       expect(text).not.toMatch(/Claude|CLAUDE|\.claude|claude -p/);
     }
+  });
+});
+
+describe("codex renderings name real Codex paths and behavior", () => {
+  const read = (rel: string): string =>
+    readFileSync(join(root, "plugins/shipwright", rel), "utf8");
+  const codexMarkdown = (): Array<[string, string]> => {
+    const out: Array<[string, string]> = [];
+    const walk = (rel: string): void => {
+      for (const e of readdirSync(join(root, rel), { withFileTypes: true })) {
+        const child = join(rel, e.name);
+        if (e.isDirectory()) walk(child);
+        else if (e.name.endsWith(".md")) {
+          out.push([child, readFileSync(join(root, child), "utf8")]);
+        }
+      }
+    };
+    walk("plugins/shipwright/codex");
+    return out;
+  };
+
+  test("no codex file cites a Claude-layout path that does not exist on Codex", () => {
+    const bad =
+      /\.codex\/projects|plugins\/shipwright\/AGENTS\.md|\.\/AGENTS\.override\.md|headless \(`-p`\)/;
+    const hits = codexMarkdown()
+      .filter(([, text]) => bad.test(text))
+      .map(([path]) => path);
+    expect(hits).toEqual([]);
+  });
+
+  test("leak-scan passes each target's transcript directory to patrol.ts", () => {
+    expect(read("codex/skills/leak-scan/SKILL.md")).toContain(
+      '--projects "$HOME/.codex/sessions"',
+    );
+    expect(read("skills/leak-scan/SKILL.md")).toContain(
+      '--projects "$HOME/.claude/projects"',
+    );
+  });
+
+  test("dream skills read Codex rollouts from the sessions tree", () => {
+    for (const rel of [
+      "codex/skills/learn-dream/SKILL.md",
+      "codex/skills/learning-dreamer/SKILL.md",
+    ]) {
+      expect(read(rel)).toContain(
+        "~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl",
+      );
+    }
+  });
+
+  test("the personal context file does not shadow the committed AGENTS.md", () => {
+    const text = read("codex/skills/learning-capture/SKILL.md");
+    expect(text).toContain("| **Project · personal** | `~/.codex/AGENTS.md`");
+    expect(read("codex/skills/learn/SKILL.md")).toContain(
+      "`~/.codex/AGENTS.md` for personal",
+    );
+  });
+
+  test("the .codex/** guard cites the Codex sandbox, not a headless flag", () => {
+    expect(read("codex/references/patch/guards-escalation.md")).toContain(
+      "The Codex sandbox keeps the workspace's `.codex/**` read-only",
+    );
   });
 });

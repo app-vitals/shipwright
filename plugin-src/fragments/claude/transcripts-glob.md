@@ -1,0 +1,1 @@
+~/{% include config-root %}/projects/<sanitized-project-path>/*.jsonl

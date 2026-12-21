@@ -1,0 +1,1 @@
+`workspace/LEARNINGS.md` ({% product %} has no per-project memory store)

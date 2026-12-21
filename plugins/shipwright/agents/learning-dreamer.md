@@ -23,7 +23,7 @@ interactive `learning-capture` skill gets for free.
 
 ## Inputs
 
-- **Transcripts.** Claude Code: JSONL under `~/.claude/projects/<sanitized-path>/*.jsonl`.
+- **Transcripts.** Claude Code: JSONL under `~/.claude/projects/<sanitized-project-path>/*.jsonl`.
   Managed Agents: their run logs. Read every transcript in the requested window.
 - **Current context.** The repo's `CLAUDE.md` files and skills — you propose edits to
   these, so you must know what they already say.
