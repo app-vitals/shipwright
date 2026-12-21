@@ -243,6 +243,31 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
     expect(repos[0]?.failingChecks[0]?.ownerRunning).toBe(false);
   });
 
+  it("an agent token sees only its own account's crons in the summary", async () => {
+    await mkCron("entropy-patrol", { accountId: "acct-b" });
+    await mkCron("entropy-patrol", { enabled: false });
+    const checks = [
+      { id: "c1", level: 1, result: "fail", owner: "entropy-patrol" },
+    ];
+    await record("org/a", 0, DAY, { checks });
+    await record("org/a", 0, DAY, { checks, accountId: "acct-b" });
+    const own = await service.summary({
+      agentId: "test-agent",
+      repos: ["org/a"],
+      accountId: "default",
+    });
+    // acct-b's enabled cron must not leak into the default account's view.
+    expect(own.repos).toHaveLength(1);
+    expect(own.repos[0]?.failingChecks[0]?.ownerRunning).toBe(false);
+    expect(own.repos[0]?.anyOwnerRunning).toBe(false);
+    const other = await service.summary({
+      agentId: "test-agent",
+      repos: ["org/a"],
+      accountId: "acct-b",
+    });
+    expect(other.repos[0]?.failingChecks[0]?.ownerRunning).toBe(true);
+  });
+
   describe("level change", () => {
     it("compares with the newest run finished at or before each window start", async () => {
       await record("org/a", 4, DAY);
