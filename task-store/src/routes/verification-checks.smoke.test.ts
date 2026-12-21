@@ -1150,3 +1150,119 @@ describe("/verification-checks ?since= window mode (smoke)", () => {
     }
   });
 });
+
+describe("GET /verification-checks?latest=true (smoke)", () => {
+  async function seeded(
+    parent: { taskId: string } | { prId: string } = { taskId: "task-1" },
+  ) {
+    const app = makeApp();
+    for (const [checkName, status, at] of [
+      ["unit", "ran_failed", "2026-09-01T00:00:00.000Z"],
+      ["lint", "ran_passed", "2026-09-02T00:00:00.000Z"],
+      ["unit", "ran_passed", "2026-09-03T00:00:00.000Z"],
+    ] as const) {
+      const res = await app.request("/verification-checks", {
+        method: "POST",
+        headers: { ...adminAuth(), "content-type": "application/json" },
+        body: JSON.stringify({
+          ...parent,
+          repo: "org/repo",
+          checkName,
+          status,
+          at,
+        }),
+      });
+      expect(res.status).toBe(201);
+    }
+    return app;
+  }
+
+  type Body = {
+    checks: Array<{ checkName: string; status: string; at: string }>;
+    total: number;
+    nextCursor: string | null;
+  };
+
+  it("returns one row per checkName, the most recent, sorted by name", async () => {
+    const app = await seeded();
+    const res = await app.request(
+      "/verification-checks?taskId=task-1&latest=true",
+      { headers: adminAuth() },
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Body;
+    expect(body.checks.map((c) => [c.checkName, c.status])).toEqual([
+      ["lint", "ran_passed"],
+      ["unit", "ran_passed"],
+    ]);
+    expect(body.total).toBe(2);
+    expect(body.nextCursor).toBeNull();
+  });
+
+  it("?prId= mode honours latest=true — one row per checkName", async () => {
+    const app = await seeded({ prId: "pr-1" });
+    const res = await app.request(
+      "/verification-checks?prId=pr-1&latest=true",
+      { headers: adminAuth() },
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Body;
+    expect(body.checks.map((c) => [c.checkName, c.status])).toEqual([
+      ["lint", "ran_passed"],
+      ["unit", "ran_passed"],
+    ]);
+    expect(body.total).toBe(2);
+    expect(body.nextCursor).toBeNull();
+  });
+
+  it("?since= mode honours latest=true — one row per checkName", async () => {
+    const app = await seeded();
+    const res = await app.request(
+      "/verification-checks?since=2026-08-31T00:00:00Z&latest=true",
+      { headers: adminAuth() },
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Body;
+    expect(body.checks.map((c) => [c.checkName, c.status])).toEqual([
+      ["lint", "ran_passed"],
+      ["unit", "ran_passed"],
+    ]);
+    expect(body.total).toBe(2);
+    expect(body.nextCursor).toBeNull();
+  });
+
+  it("?repo=&checkName= mode honours latest=true — only the latest row", async () => {
+    const app = await seeded();
+    const res = await app.request(
+      "/verification-checks?repo=org/repo&checkName=unit&latest=true",
+      { headers: adminAuth() },
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Body;
+    expect(body.checks.map((c) => [c.checkName, c.status, c.at])).toEqual([
+      ["unit", "ran_passed", "2026-09-03T00:00:00.000Z"],
+    ]);
+    expect(body.total).toBe(1);
+    expect(body.nextCursor).toBeNull();
+  });
+
+  it("without latest (or latest=false) the list is unchanged", async () => {
+    const app = await seeded();
+    for (const q of ["", "&latest=false"]) {
+      const res = await app.request(`/verification-checks?taskId=task-1${q}`, {
+        headers: adminAuth(),
+      });
+      const body = (await res.json()) as Body;
+      expect(body.checks).toHaveLength(3);
+    }
+  });
+
+  it("a non-boolean latest value — 400", async () => {
+    const app = await seeded();
+    const res = await app.request(
+      "/verification-checks?taskId=task-1&latest=yes",
+      { headers: adminAuth() },
+    );
+    expect(res.status).toBe(400);
+  });
+});

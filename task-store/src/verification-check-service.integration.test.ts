@@ -337,3 +337,111 @@ describeOrSkip("VerificationCheckService scoping (integration)", () => {
     });
   });
 });
+
+describeOrSkip("VerificationCheckService latest=true (integration)", () => {
+  let prisma: PrismaClient;
+  let service: VerificationCheckService;
+  let taskA: string;
+  let taskB: string;
+
+  beforeEach(async () => {
+    prisma = createPrismaClient(TEST_DB as string);
+    service = new VerificationCheckService(prisma);
+    await prisma.verificationCheck.deleteMany();
+    await prisma.taskEvent.deleteMany();
+    await prisma.task.deleteMany();
+    taskA = (
+      await prisma.task.create({
+        data: {
+          title: "a",
+          status: "pending",
+          repo: REPO_A,
+          accountId: "acct-a",
+        },
+      })
+    ).id;
+    taskB = (
+      await prisma.task.create({
+        data: {
+          title: "b",
+          status: "pending",
+          repo: REPO_A,
+          accountId: "acct-a",
+        },
+      })
+    ).id;
+  });
+
+  afterEach(async () => {
+    await prisma.verificationCheck.deleteMany();
+    await prisma.task.deleteMany();
+    await prisma.$disconnect();
+  });
+
+  const rec = (
+    taskId: string,
+    checkName: string,
+    day: string,
+    status: "ran_passed" | "ran_failed" = "ran_passed",
+  ) =>
+    service.record(
+      {
+        taskId,
+        repo: REPO_A,
+        checkName,
+        status,
+        at: `2026-09-0${day}T00:00:00.000Z`,
+      },
+      SYSTEM_PRINCIPAL,
+    );
+
+  it("listForTask({ latest }) returns one row per checkName, the most recent, sorted by name", async () => {
+    await rec(taskA, "unit", "1", "ran_failed");
+    await rec(taskA, "lint", "2");
+    const newest = await rec(taskA, "unit", "3");
+    await rec(taskB, "unit", "5");
+
+    const all = await service.listForTask(taskA, {}, scopeA);
+    expect(all.checks).toHaveLength(3);
+
+    const latest = await service.listForTask(taskA, { latest: true }, scopeA);
+    expect(latest.checks.map((c) => c.checkName)).toEqual(["lint", "unit"]);
+    expect(latest.checks[1]?.id).toBe(newest.id);
+    expect(latest.total).toBe(2);
+    expect(latest.nextCursor ?? null).toBeNull();
+  });
+
+  it("latest ignores limit so every name is returned", async () => {
+    for (const n of ["a", "b", "c"]) await rec(taskA, n, "1");
+    const r = await service.listForTask(
+      taskA,
+      { latest: true, limit: 1 },
+      scopeA,
+    );
+    expect(r.checks.map((c) => c.checkName)).toEqual(["a", "b", "c"]);
+  });
+
+  it("listByRepoAndCheck({ latest }) returns the single newest row", async () => {
+    await rec(taskA, "unit", "1");
+    const newest = await rec(taskB, "unit", "4");
+    const r = await service.listByRepoAndCheck(
+      REPO_A,
+      "unit",
+      { latest: true },
+      scopeA,
+    );
+    expect(r.checks.map((c) => c.id)).toEqual([newest.id]);
+  });
+
+  it("listSince({ latest }) reduces the window across tasks", async () => {
+    await rec(taskA, "unit", "1");
+    const a = await rec(taskA, "lint", "4");
+    const b = await rec(taskB, "unit", "5");
+    const r = await service.listSince(
+      "2026-09-02T00:00:00Z",
+      { latest: true },
+      scopeA,
+    );
+    expect(r.checks.map((c) => c.id)).toEqual([a.id, b.id]);
+  });
+});
