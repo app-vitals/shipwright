@@ -106,6 +106,73 @@ describe("error mapping", () => {
     expect(e.message).not.toContain("ECONNREFUSED");
   });
 
+  describe("network failure cause", () => {
+    function failing(err: unknown) {
+      const logs: unknown[] = [];
+      const reader = new TaskStoreReader({
+        baseUrl: BASE,
+        token: TOKEN,
+        fetchImpl: (async () => {
+          throw err;
+        }) as unknown as typeof fetch,
+        logFailure: (entry) => logs.push(entry),
+      });
+      return { logs, reader };
+    }
+
+    test("coded error: message ends with code and one log line", async () => {
+      const err = Object.assign(new Error("x"), { code: "ECONNREFUSED" });
+      const { logs, reader } = failing(err);
+      const e = (await reader
+        .get("/tasks", { q: "secret-query" })
+        .catch((x) => x)) as UpstreamError;
+      expect(e.message).toBe(
+        "task-store upstream request failed (network error: ECONNREFUSED)",
+      );
+      expect(logs).toEqual([
+        {
+          event: "upstream_network_error",
+          upstream: "task-store",
+          path: "/api/tasks",
+          cause: "ECONNREFUSED",
+        },
+      ]);
+    });
+
+    test("uses nested cause code", async () => {
+      const err = new TypeError("fetch failed", {
+        cause: { code: "ENOTFOUND" },
+      });
+      const { reader } = failing(err);
+      const e = (await reader.get("/t").catch((x) => x)) as UpstreamError;
+      expect(e.message).toEndWith("(network error: ENOTFOUND)");
+    });
+
+    test("no code: reports the error name", async () => {
+      const { logs, reader } = failing(new TypeError("bad header"));
+      const e = (await reader.get("/t").catch((x) => x)) as UpstreamError;
+      expect(e.message).toEndWith("(network error: TypeError)");
+      expect((logs[0] as { cause: string }).cause).toBe("TypeError");
+    });
+
+    test("never leaks token, header, query, host or raw message", async () => {
+      const err = Object.assign(
+        new Error(
+          `connect failed https://internal.example.corp:8443/api/t?k=v Bearer ${TOKEN}`,
+        ),
+        { code: `bad code ${TOKEN}` },
+      );
+      const { logs, reader } = failing(err);
+      const e = (await reader
+        .get("/t", { k: "v" })
+        .catch((x) => x)) as UpstreamError;
+      const all = e.message + JSON.stringify(logs);
+      for (const bad of [TOKEN, "Bearer", "internal.example", "k=v", "connect failed", "8443"])
+        expect(all).not.toContain(bad);
+      expect(e.message).toEndWith("(network error: Error)");
+    });
+  });
+
   test("invalid JSON", async () => {
     const r = recorder(
       () => new Response(`not json ${TOKEN}`, { status: 200 }),
