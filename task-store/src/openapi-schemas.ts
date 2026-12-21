@@ -4042,6 +4042,15 @@ export const PatrolFindingListQuerySchema = z
     cronId: z.string().optional().openapi({ example: "duplication-patrol" }),
     repo: z.string().optional().openapi({ example: "org/repo" }),
     status: z.string().optional().openapi({ example: "tracking" }),
+    severity: z.string().optional().openapi({
+      example: "high",
+      description: "Exact match on `detail.severity`.",
+    }),
+    olderThan: z.string().optional().openapi({
+      example: "2026-11-27T00:00:00.000Z",
+      description:
+        "ISO timestamp; only findings first seen before it. A non-ISO value is a 400.",
+    }),
     limit: z
       .string()
       .optional()

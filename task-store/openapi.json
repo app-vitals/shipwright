@@ -6718,7 +6718,7 @@
           "Patrol Findings"
         ],
         "summary": "List patrol findings, most recently seen first",
-        "description": "Returns `{ findings, total, limit, nextCursor }` ordered by `lastSeen` descending (default `limit=50`). Optional `?cronId=`, `?repo=` and `?status=` filters. Agent tokens see their own account's findings regardless of which agent wrote them, only for in-scope repos; a `?repo=` outside the token's scope is `403`. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=`; it is `null` on the last page. A malformed cursor is a 400.",
+        "description": "Returns `{ findings, total, limit, nextCursor }` ordered by `lastSeen` descending (default `limit=50`). Optional `?cronId=`, `?repo=`, `?status=`, `?severity=` (exact match on `detail.severity`) and `?olderThan=` (ISO timestamp; only findings first seen before it) filters, which compose. A non-ISO `olderThan` is a 400. Agent tokens see their own account's findings regardless of which agent wrote them, only for in-scope repos; a `?repo=` outside the token's scope is `403`. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=`; it is `null` on the last page. A malformed cursor is a 400.",
         "parameters": [
           {
             "schema": {
@@ -6745,6 +6745,28 @@
             },
             "required": false,
             "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "high",
+              "description": "Exact match on `detail.severity`."
+            },
+            "required": false,
+            "description": "Exact match on `detail.severity`.",
+            "name": "severity",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-11-27T00:00:00.000Z",
+              "description": "ISO timestamp; only findings first seen before it. A non-ISO value is a 400."
+            },
+            "required": false,
+            "description": "ISO timestamp; only findings first seen before it. A non-ISO value is a 400.",
+            "name": "olderThan",
             "in": "query"
           },
           {
@@ -6792,7 +6814,7 @@
             }
           },
           "400": {
-            "description": "Bad request — malformed cursor",
+            "description": "Bad request — malformed cursor or `olderThan`",
             "content": {
               "application/json": {
                 "schema": {

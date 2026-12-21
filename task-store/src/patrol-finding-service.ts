@@ -63,6 +63,10 @@ export interface ListPatrolFindingsOptions {
   cronId?: string;
   repo?: string;
   status?: string;
+  /** Match `detail.severity` exactly (severity lives in the JSON `detail`). */
+  severity?: string;
+  /** ISO timestamp; only findings first seen strictly before it. */
+  olderThan?: string;
   limit?: number;
   /** Opaque keyset cursor on (lastSeen, id), newest first. */
   cursor?: string;
@@ -245,12 +249,23 @@ export class PatrolFindingService implements PatrolFindingServiceLike {
       }
       if (scope.repos.length === 0) return { findings: [], total: 0 };
     }
+    let firstSeenBefore: Date | undefined;
+    if (opts.olderThan) {
+      firstSeenBefore = new Date(opts.olderThan);
+      if (Number.isNaN(firstSeenBefore.getTime())) {
+        throw new BadRequestError("olderThan must be a valid ISO timestamp");
+      }
+    }
     const where = {
       ...(scope.accountId !== null ? { accountId: scope.accountId } : {}),
       ...(scope.repos !== null ? { repo: { in: scope.repos } } : {}),
       ...(opts.repo ? { repo: opts.repo } : {}),
       ...(opts.cronId ? { cronId: opts.cronId } : {}),
       ...(opts.status ? { status: opts.status } : {}),
+      ...(opts.severity
+        ? { detail: { path: ["severity"], equals: opts.severity } }
+        : {}),
+      ...(firstSeenBefore ? { firstSeen: { lt: firstSeenBefore } } : {}),
     };
     const pageWhere =
       opts.cursor !== undefined
