@@ -1111,7 +1111,7 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     const prisma = makeListPrismaDouble();
     await new TaskService(prisma).list({ agentIds: [] });
     expect((prisma._findManyCalls[0].where as { AND?: unknown[] }).AND).toEqual(
-      [{ OR: [] }],
+      [{ OR: [{ assignee: { in: [] } }, { claimedBy: { in: [] } }] }],
     );
     const prisma2 = makeListPrismaDouble();
     await new TaskService(prisma2).list({});
