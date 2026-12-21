@@ -58,6 +58,7 @@ import {
   type TaskEvent,
   type TaskKind,
 } from "./index.ts";
+import { isoStringRangeVariants } from "./iso-range.ts";
 import {
   cursorWhere,
   decodeCursor,
@@ -338,6 +339,39 @@ function parseUpdatedSince(value: string): Date {
   return date;
 }
 
+/**
+ * Builds the where clause for the task window anchor
+ * `completedAt ?? mergedAt ?? startedAt ?? createdAt` falling in the inclusive
+ * [anchorFrom, anchorTo] range. The first three are ISO-string columns
+ * (compared lexically against the normalized `toISOString()` form) and
+ * createdAt is a DateTime, so the coalesce is an OR of "earlier anchors null,
+ * this one in range" clauses.
+ */
+function taskAnchorWhere(
+  anchorFrom: string | undefined,
+  anchorTo: string | undefined,
+): Prisma.TaskWhereInput {
+  const from = anchorFrom ? parseCreatedBound("anchorFrom", anchorFrom) : null;
+  const to = anchorTo ? parseCreatedBound("anchorTo", anchorTo) : null;
+  const date = {
+    ...(from ? { gte: from } : {}),
+    ...(to ? { lte: to } : {}),
+  };
+  const inRange = (
+    field: "completedAt" | "mergedAt" | "startedAt",
+  ): Prisma.TaskWhereInput => ({
+    OR: isoStringRangeVariants(from, to).map((v) => ({ [field]: v })),
+  });
+  return {
+    OR: [
+      inRange("completedAt"),
+      { AND: [{ completedAt: null }, inRange("mergedAt")] },
+      { AND: [{ completedAt: null, mergedAt: null }, inRange("startedAt")] },
+      { completedAt: null, mergedAt: null, startedAt: null, createdAt: date },
+    ],
+  };
+}
+
 /** Parses a `createdFrom`/`createdTo` bound; an unparseable value is a 400. */
 function parseCreatedBound(name: string, value: string): Date {
   const date = new Date(value);
@@ -439,7 +473,24 @@ function matchesTaskFilters(task: Task, filters: TaskListPostFilters): boolean {
   if (filters.originRef !== undefined && task.originRef !== filters.originRef)
     return false;
   if (filters.hitl !== undefined && task.hitl !== filters.hitl) return false;
+  if (
+    filters.agentIds !== undefined &&
+    !(
+      (task.assignee !== null && filters.agentIds.includes(task.assignee)) ||
+      (task.claimedBy !== null && filters.agentIds.includes(task.claimedBy))
+    )
+  )
+    return false;
+  if (filters.idPrefix && !task.id.startsWith(filters.idPrefix)) return false;
+  if (filters.q && !task.title.toLowerCase().includes(filters.q.toLowerCase()))
+    return false;
   if (filters.kind !== undefined && task.kind !== filters.kind) return false;
+  if (
+    filters.excludeKind !== undefined &&
+    filters.kind === undefined &&
+    task.kind === filters.excludeKind
+  )
+    return false;
   if (
     filters.blockedReasonCode !== undefined &&
     task.blockedReasonCode !== filters.blockedReasonCode
@@ -600,9 +651,17 @@ interface TaskListPostFilters {
   /** SCM-2.2: exact match on Task.originRef (cron id for cron tasks). */
   originRef?: string;
   hitl?: boolean;
+  /** Agent-id any-of post-filter (assignee OR claimedBy), same meaning as TaskListFilters.agentIds. */
+  agentIds?: string[];
+  /** Id prefix (startsWith) post-filter, same meaning as TaskListFilters.idPrefix. */
+  idPrefix?: string;
+  /** Case-insensitive title substring post-filter, same meaning as TaskListFilters.q. */
+  q?: string;
   /** TaskKind narrowing (TKD-1.1). Note `kind: "prd"` always yields an empty
    * ready set — ready.ts excludes that slice structurally. */
   kind?: TaskKind;
+  /** Drop tasks of this kind; ignored when `kind` is set. */
+  excludeKind?: TaskKind;
   /** Exact match on Task.blockedReasonCode (an open string). */
   blockedReasonCode?: string;
   /**
@@ -615,7 +674,15 @@ interface TaskListPostFilters {
 
 /** Filters accepted by TaskService.list. */
 export interface TaskListFilters {
-  status?: string;
+  /**
+   * One status, or a list matching any of them (`where.status = { in }`).
+   * Takes precedence over `state`. Values must already be validated.
+   */
+  status?: string | string[];
+  /** Task id startsWith match (case-sensitive). */
+  idPrefix?: string;
+  /** Case-insensitive title substring match. */
+  q?: string;
   /** High-level lifecycle filter: "open" | "closed" | "in_progress". */
   state?: "open" | "closed" | "in_progress";
   source?: string;
@@ -635,6 +702,12 @@ export interface TaskListFilters {
   org?: string | string[];
   assignee?: string;
   claimedBy?: string;
+  /**
+   * Agent-id any-of filter: a task matches iff its `assignee` OR `claimedBy`
+   * is in the list. An empty list matches nothing; undefined is no filter.
+   * Narrows only (ANDed with everything else), so it is safe for any token.
+   */
+  agentIds?: string[];
   pr?: number;
   branch?: string;
   owner?: string;
@@ -644,6 +717,8 @@ export interface TaskListFilters {
   hitl?: boolean;
   /** TaskKind narrowing (TKD-1.1) — `?kind=dev` / `?kind=prd`. */
   kind?: TaskKind;
+  /** Drop tasks of this kind; ignored when `kind` is set. */
+  excludeKind?: TaskKind;
   /** Exact match on Task.blockedReasonCode (an open string, e.g. `main_red`). */
   blockedReasonCode?: string;
   /**
@@ -684,6 +759,14 @@ export interface TaskListFilters {
   createdFrom?: string;
   /** SCM-8.3: only tasks with createdAt <= this ISO timestamp (inclusive). */
   createdTo?: string;
+  /**
+   * Window anchor lower bound (inclusive): only tasks whose anchor
+   * (`completedAt ?? mergedAt ?? startedAt ?? createdAt`) is >= this ISO
+   * timestamp. Mirrors the metrics client's taskAnchor/inWindow.
+   */
+  anchorFrom?: string;
+  /** Window anchor upper bound (inclusive): anchor <= this ISO timestamp. */
+  anchorTo?: string;
   /**
    * Repo-scoped visibility for agent tokens.
    * When set, replaces the simple `assignee` filter with an OR clause:
@@ -926,8 +1009,13 @@ export class TaskService implements TaskServiceLike {
     );
     const ownerStatus = ownerLookup !== undefined ? { ownerLookup } : {};
     const where: Prisma.TaskWhereInput = {};
-    if (filters.status) {
+    if (Array.isArray(filters.status) && filters.status.length > 0) {
       // status takes precedence over state when both are provided
+      where.status =
+        filters.status.length === 1
+          ? (filters.status[0] as Task["status"])
+          : { in: filters.status as Task["status"][] };
+    } else if (typeof filters.status === "string" && filters.status) {
       where.status = filters.status as Task["status"];
     } else if (filters.state === "open") {
       where.status = { in: [...OPEN_STATUSES] };
@@ -937,6 +1025,8 @@ export class TaskService implements TaskServiceLike {
       where.status = { in: ["in_progress", "pr_open", "approved"] };
     }
     if (filters.source) where.source = filters.source;
+    if (filters.idPrefix) where.id = { startsWith: filters.idPrefix };
+    if (filters.q) where.title = { contains: filters.q, mode: "insensitive" };
     if (filters.session)
       where.session = { equals: filters.session, mode: "insensitive" };
     if (filters.claimedBy) where.claimedBy = filters.claimedBy;
@@ -944,6 +1034,8 @@ export class TaskService implements TaskServiceLike {
     if (filters.branch !== undefined) where.branch = filters.branch;
     if (filters.hitl !== undefined) where.hitl = filters.hitl;
     if (filters.kind !== undefined) where.kind = filters.kind;
+    else if (filters.excludeKind !== undefined)
+      where.kind = { not: filters.excludeKind };
     if (filters.blockedReasonCode !== undefined)
       where.blockedReasonCode = filters.blockedReasonCode;
     if (hasOwnerFilter(filters)) {
@@ -1026,6 +1118,18 @@ export class TaskService implements TaskServiceLike {
         : [];
       where.AND = [...existingAnd, { repo: { in: filters.repoIn } }];
     }
+    if (filters.anchorFrom || filters.anchorTo) {
+      // Appended after the repo/org block, which can reassign where.AND.
+      where.AND = [
+        ...(Array.isArray(where.AND)
+          ? where.AND
+          : where.AND
+            ? [where.AND]
+            : []),
+        taskAnchorWhere(filters.anchorFrom, filters.anchorTo),
+      ];
+    }
+
     if (filters.scope) {
       const branches: Prisma.TaskWhereInput[] = [];
       if (filters.scope.agentIds.length > 0) {
@@ -1041,6 +1145,24 @@ export class TaskService implements TaskServiceLike {
           : [where.AND]
         : [];
       where.AND = [...existingAnd, { OR: branches }];
+    }
+    if (filters.agentIds) {
+      const existingAnd = where.AND
+        ? Array.isArray(where.AND)
+          ? where.AND
+          : [where.AND]
+        : [];
+      where.AND = [
+        ...existingAnd,
+        {
+          // An empty list stays empty: `in: []` matches no row, whereas a bare
+          // `OR: []` nested under AND is not treated as "match nothing".
+          OR: [
+            { assignee: { in: filters.agentIds } },
+            { claimedBy: { in: filters.agentIds } },
+          ],
+        },
+      ];
     }
     if (filters.column) {
       // ANDed in (never spread onto where.OR/where.AND wholesale) so it can't

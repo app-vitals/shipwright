@@ -34,7 +34,8 @@
  *   - crons (per fresh repo) = one entry per owning cron: level, levelChange,
  *     cronOff (disabled | out_of_scope), failingAtNextLevel, and open / waiting
  *     task counts (cron-origin tasks for the repo; waiting = blocked or hitl)
- *     plus the derived session slug. A cron with no definition is `disabled`.
+ *     plus the derived session slug. A cron with no definition is `disabled`
+ *     for an unscoped caller and `out_of_scope` for a repo-scoped one.
  *   - anyOwnerRunning = some owning cron is enabled and covers the repo.
  */
 
@@ -47,7 +48,6 @@ import {
   READINESS_OWNERS,
 } from "../../plugins/shipwright/scripts/readiness-catalogue.ts";
 import { effectiveResult } from "../../plugins/shipwright/scripts/readiness-unknown.ts";
-import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { deriveCronSession } from "./cron-session.ts";
 import type { PrismaClient } from "./index.ts";
@@ -187,7 +187,7 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
       ? [[], [], []]
       : await Promise.all([
           this.snapshots.latest(scope),
-          this.systemCrons.list(SYSTEM_PRINCIPAL, {
+          this.systemCrons.list(scope, {
             accountId: scope.accountId,
           }),
           this.prisma.readinessSnapshot.findMany({
@@ -326,11 +326,18 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
               cron: cronId,
               level,
               levelChange: change(level, earlier, cronLevelMetric(cronId)),
-              cronOff: !def?.enabled
-                ? ("disabled" as const)
-                : def.repoScope === "all" || def.repos.includes(s.repo)
-                  ? null
-                  : ("out_of_scope" as const),
+              // A missing definition is out_of_scope only when the caller's
+              // repo scope narrowed it away; an unscoped caller (admin) may
+              // simply have an account with no stored row, i.e. disabled.
+              cronOff: !def
+                ? scope.repos !== null
+                  ? ("out_of_scope" as const)
+                  : ("disabled" as const)
+                : !def.enabled
+                  ? ("disabled" as const)
+                  : def.repoScope === "all" || def.repos.includes(s.repo)
+                    ? null
+                    : ("out_of_scope" as const),
               failingAtNextLevel: failing.some(
                 (c) => c.owner === cronId && c.level === level + 1,
               ),

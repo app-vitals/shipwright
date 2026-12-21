@@ -158,3 +158,14 @@ describe("create and delete system-cron fetchers", () => {
     expect((err as { status?: number }).status).toBe(409);
   });
 });
+
+describe("system-cron rejections", () => {
+  it("expose the store's own message as detail", async () => {
+    const { fetchers } = make(422, { error: "Name is required." });
+    const err = await fetchers
+      .createSystemCron({ id: "c1" }, accountScope("a"))
+      .catch((e: unknown) => e);
+    expect((err as { status?: number }).status).toBe(422);
+    expect((err as { detail?: string }).detail).toBe("Name is required.");
+  });
+});

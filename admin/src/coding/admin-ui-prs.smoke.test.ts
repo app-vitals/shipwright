@@ -595,11 +595,10 @@ describe("admin UI — PRs page", () => {
     expect((capturedParams as unknown as URLSearchParams).get("prId")).toBe(
       "pr-smoke-1",
     );
-    // See the task-detail equivalent: the default oldest-first 50-row page is
-    // the wrong end of the history for a "most recent run" card.
-    expect(
-      Number((capturedParams as unknown as URLSearchParams).get("limit")),
-    ).toBeGreaterThan(50);
+    // See the task-detail equivalent: the task-store reduces to the latest.
+    expect((capturedParams as unknown as URLSearchParams).get("latest")).toBe(
+      "true",
+    );
   });
 
   it("GET /admin/prs/:id renders without Verification Checks section when fetchVerificationChecks is absent", async () => {

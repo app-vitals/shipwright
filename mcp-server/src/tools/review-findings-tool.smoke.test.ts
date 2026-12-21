@@ -131,15 +131,14 @@ describe("review_findings", () => {
     expect(body.notes).toEqual([]);
   });
 
-  it("lists the findings behind one group, paged", async () => {
-    const { call } = await setup({
+  it("lists the findings behind one group from a single server-filtered page", async () => {
+    const { call, urls } = await setup({
       summary: {
         groups: [{ key: { severity: "important" }, count: 1 }],
         total: 1,
       },
       allTime: { groups: [] },
       pages: [
-        { findings: [finding({ severity: null })], nextCursor: "c1" },
         {
           findings: [
             finding({
@@ -165,6 +164,12 @@ describe("review_findings", () => {
       outcome: "fixed",
     });
     expect(body.nextCursor).toBe("c2");
+    expect(body.notes).toEqual([]);
+    const lists = urls
+      .map((x) => new URL(x))
+      .filter((u) => u.pathname === "/review-findings");
+    expect(lists).toHaveLength(1);
+    expect(lists[0].searchParams.get("severity")).toBe("important");
   });
 
   it("lists absent-field findings under `not recorded`", async () => {
@@ -202,12 +207,11 @@ describe("review_findings", () => {
     }
   });
 
-  it("forwards the caller's cursor, then the page's nextCursor", async () => {
+  it("forwards the caller's cursor and returns the page's nextCursor", async () => {
     const { call, urls } = await setup({
       summary: { groups: [], total: 0 },
       allTime: { groups: [] },
       pages: [
-        { findings: [finding({ severity: null })], nextCursor: "c1" },
         { findings: [finding({ severity: "important" })], nextCursor: null },
       ],
     });
@@ -218,9 +222,8 @@ describe("review_findings", () => {
     const lists = urls
       .map((x) => new URL(x))
       .filter((u) => u.pathname === "/review-findings");
-    expect(lists).toHaveLength(2);
+    expect(lists).toHaveLength(1);
     expect(lists[0].searchParams.get("cursor")).toBe("c0");
-    expect(lists[1].searchParams.get("cursor")).toBe("c1");
     expect(body.nextCursor).toBeNull();
   });
 
@@ -274,104 +277,35 @@ describe("review_findings", () => {
     expect(list?.searchParams.get("limit")).toBe("10");
   });
 
-  it("lists by verification group", async () => {
-    const rows = [
-      finding({ title: "posted", posted: true, verification: "verified" }),
-      finding({ title: "dropped", posted: false, verification: "dropped" }),
-      finding({ title: "kept", posted: false, verification: "verified" }),
+  it("forwards each groupBy dimension's listGroup as its server filter", async () => {
+    const cases: [string, string, string][] = [
+      ["severity", "important", "severity"],
+      ["category", NR, "category"],
+      ["reviewer", "shipwright:code-reviewer", "reviewer"],
+      ["verification", "verified, not posted", "verification"],
+      ["repo", "o/b", "repo"],
     ];
-    for (const [group, title] of [
-      ["posted", "posted"],
-      ["dropped", "dropped"],
-      ["verified, not posted", "kept"],
-    ]) {
-      const { call } = await setup({
+    for (const [groupBy, listGroup, param] of cases) {
+      const { call, urls } = await setup({
         summary: { groups: [], total: 0 },
         allTime: { groups: [] },
-        pages: [{ findings: rows, nextCursor: null }],
+        pages: [{ findings: [finding({})], nextCursor: null }],
       });
-      const body = JSON.parse(
-        (
-          await call({
-            period: "7d",
-            groupBy: "verification",
-            listGroup: group,
-          })
-        ).text,
-      );
-      expect(body.data.findings.map((f: { title: string }) => f.title)).toEqual(
-        [title],
-      );
+      const r = await call({ period: "7d", groupBy, listGroup });
+      expect(r.isError).toBe(false);
+      const list = urls
+        .map((x) => new URL(x))
+        .find((u) => u.pathname === "/review-findings");
+      expect(list?.searchParams.get(param)).toBe(listGroup);
+      for (const other of [
+        "severity",
+        "category",
+        "reviewer",
+        "verification",
+      ]) {
+        if (other !== param) expect(list?.searchParams.has(other)).toBe(false);
+      }
     }
-  });
-
-  it("lists findings with no reviewers under reviewer `not recorded`", async () => {
-    const { call } = await setup({
-      summary: { groups: [], total: 0 },
-      allTime: { groups: [] },
-      pages: [
-        {
-          findings: [
-            finding({ title: "named" }),
-            finding({ title: "anon", reviewers: [] }),
-          ],
-          nextCursor: null,
-        },
-      ],
-    });
-    const body = JSON.parse(
-      (await call({ period: "7d", groupBy: "reviewer", listGroup: NR })).text,
-    );
-    expect(body.data.findings.map((f: { title: string }) => f.title)).toEqual([
-      "anon",
-    ]);
-  });
-
-  it("lists by category group", async () => {
-    const rows = [
-      finding({ title: "sec", severity: "important", category: "security" }),
-      finding({ title: "bug", severity: "important", category: "bug" }),
-      finding({ title: "none", severity: "important", category: null }),
-    ];
-    for (const [group, title] of [
-      ["security", "sec"],
-      [NR, "none"],
-    ]) {
-      const { call } = await setup({
-        summary: { groups: [], total: 0 },
-        allTime: { groups: [] },
-        pages: [{ findings: rows, nextCursor: null }],
-      });
-      const body = JSON.parse(
-        (await call({ period: "7d", groupBy: "category", listGroup: group }))
-          .text,
-      );
-      expect(body.data.findings.map((f: { title: string }) => f.title)).toEqual(
-        [title],
-      );
-    }
-  });
-
-  it("lists by repo group", async () => {
-    const { call } = await setup({
-      summary: { groups: [], total: 0 },
-      allTime: { groups: [] },
-      pages: [
-        {
-          findings: [
-            finding({ title: "in a", repo: "o/a", severity: "important" }),
-            finding({ title: "in b", repo: "o/b", severity: "important" }),
-          ],
-          nextCursor: null,
-        },
-      ],
-    });
-    const body = JSON.parse(
-      (await call({ period: "7d", groupBy: "repo", listGroup: "o/b" })).text,
-    );
-    expect(body.data.findings.map((f: { title: string }) => f.title)).toEqual([
-      "in b",
-    ]);
   });
 
   it("passes a non-default groupBy to the summary request", async () => {
@@ -389,28 +323,6 @@ describe("review_findings", () => {
           u.searchParams.has("from"),
       );
     expect(summary?.searchParams.get("groupBy")).toBe("category");
-  });
-
-  it("stops after five pages without a match and returns the cursor", async () => {
-    const pages = ["c1", "c2", "c3", "c4", "c5", "c6"].map((c) => ({
-      findings: [finding({ severity: "minor" })],
-      nextCursor: c,
-    }));
-    const { call, urls } = await setup({
-      summary: { groups: [], total: 0 },
-      allTime: { groups: [] },
-      pages,
-    });
-    const body = JSON.parse(
-      (await call({ period: "7d", listGroup: "critical" })).text,
-    );
-    const lists = urls
-      .map((x) => new URL(x))
-      .filter((u) => u.pathname === "/review-findings");
-    expect(lists).toHaveLength(5);
-    expect(body.data.findings).toEqual([]);
-    expect(body.nextCursor).toBe("c5");
-    expect(body.notes.join(" ")).toContain("pass nextCursor to continue");
   });
 
   it("rejects multiple repos and a cursor without listGroup", async () => {

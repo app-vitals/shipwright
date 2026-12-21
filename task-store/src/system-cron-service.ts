@@ -71,6 +71,7 @@ import type {
 } from "./index.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
 import type { OriginKind } from "./origin-kinds.ts";
+import { assertValidCronSchedule } from "./system-cron-schedule.ts";
 import {
   formatSlot,
   isValidCronId,
@@ -387,24 +388,58 @@ function isUniqueViolation(err: unknown): boolean {
   );
 }
 
-/** Five whitespace-separated cron fields. Semantics are the scheduler's. */
-const CRON_SCHEDULE_RE = /^\S+(\s+\S+){4}$/;
+const FIELD_LABELS: Record<string, string> = {
+  name: "Name",
+  titleTemplate: "Title template",
+  descriptionTemplate: "Description template",
+};
 
+/** A required text field; 422 "<Label> is required." when absent or blank. */
 function requireNonEmpty(field: string, value: unknown): string {
   if (typeof value !== "string" || value.trim() === "") {
-    throw new BadRequestError(`${field} must be a non-empty string`);
+    throw new UnprocessableEntityError(
+      `${FIELD_LABELS[field] ?? field} is required.`,
+    );
   }
   return value;
 }
 
+/** A 5-field cron expression the scheduler can evaluate; 422 otherwise. */
 function validateSchedule(value: unknown): string {
-  const schedule = requireNonEmpty("schedule", value).trim();
-  if (!CRON_SCHEDULE_RE.test(schedule)) {
-    throw new BadRequestError(
-      "schedule must be a 5-field cron expression (e.g. '0 9 * * 1')",
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new UnprocessableEntityError(
+      "Schedule is required: a 5-field cron expression.",
+    );
+  }
+  const schedule = value.trim();
+  try {
+    assertValidCronSchedule(schedule);
+  } catch (err) {
+    throw new UnprocessableEntityError(
+      `Invalid schedule: ${err instanceof Error ? err.message : "not a cron expression"}.`,
     );
   }
   return schedule;
+}
+
+/**
+ * Runs every check and reports all failures in one 422 (messages joined by a
+ * space, as the admin form always has), so a caller fixes them in one pass.
+ * A non-422 error from a check propagates unchanged.
+ */
+function allValid(checks: Array<() => unknown>): void {
+  const messages: string[] = [];
+  for (const check of checks) {
+    try {
+      check();
+    } catch (err) {
+      if (!(err instanceof UnprocessableEntityError)) throw err;
+      messages.push(err.message);
+    }
+  }
+  if (messages.length > 0) {
+    throw new UnprocessableEntityError(messages.join(" "));
+  }
 }
 
 const SYSTEM_OWNED_FIELDS = [
@@ -449,7 +484,7 @@ export function validateTimezone(value: unknown): "UTC" {
   return "UTC";
 }
 
-/** Validates and de-duplicates the repos list, preserving first-seen order. */
+/** Validates and de-duplicates the repos list for /fire (400), first-seen order. */
 function validateRepos(value: unknown, allowEmpty = false): string[] {
   if (!Array.isArray(value) || (value.length === 0 && !allowEmpty)) {
     throw new BadRequestError("repos must be a non-empty array of org/repo");
@@ -460,32 +495,42 @@ function validateRepos(value: unknown, allowEmpty = false): string[] {
       `repos accepts at most ${MAX_FIRE_REPOS} entries (received ${repos.length})`,
     );
   }
-  const seen = new Map<string, string>();
   for (const repo of repos) {
     if (typeof repo !== "string" || !isValidSystemCronRepo(repo)) {
       throw new BadRequestError(
         `repo '${String(repo)}' must be in org/repo format`,
       );
     }
-    // Task ids join owner and repo with '-' (and repos compare case-folded),
-    // so distinct repos can collide on one id; reject rather than let the
-    // second row be silently dropped while the slot stays claimed.
+  }
+  const collision = taskIdCollision(repos as string[]);
+  if (collision) throw new BadRequestError(collision);
+  return repos as string[];
+}
+
+/**
+ * Task ids join owner and repo with '-' (and repos compare case-folded), so
+ * distinct repos can collide on one id; reject rather than let the second row
+ * be silently dropped while the slot stays claimed. Returns the message, or
+ * undefined when every repo maps to its own id.
+ */
+function taskIdCollision(repos: string[]): string | undefined {
+  const seen = new Map<string, string>();
+  for (const repo of repos) {
     const key = systemCronTaskId("", "", repo).toLowerCase();
     const prior = seen.get(key);
     if (prior !== undefined) {
-      throw new BadRequestError(
-        `repos '${prior}' and '${repo}' map to the same task id`,
-      );
+      return `repos '${prior}' and '${repo}' map to the same task id`;
     }
     seen.set(key, repo);
   }
-  return repos as string[];
+  return undefined;
 }
 
 /**
  * Resolves the stored (repoScope, repos) pair from a create/update input,
  * falling back to `current` for omitted fields. 'all' always clears repos;
- * 'selected' requires a valid, non-empty, de-duplicated list.
+ * 'selected' requires a valid, non-empty, de-duplicated list. Every failure
+ * is a 422 with a message the admin form shows as-is.
  */
 export function resolveRepoScope(
   input: { repoScope?: unknown; repos?: unknown },
@@ -497,16 +542,34 @@ export function resolveRepoScope(
   const scope =
     input.repoScope === undefined ? current.repoScope : input.repoScope;
   if (scope !== "all" && scope !== "selected") {
-    throw new BadRequestError("repoScope must be 'all' or 'selected'");
-  }
-  if (scope === "all") return { repoScope: "all", repos: [] };
-  const repos = input.repos === undefined ? current.repos : input.repos;
-  if (!Array.isArray(repos) || repos.length === 0) {
-    throw new BadRequestError(
-      "repos must be a non-empty array of org/repo when repoScope is 'selected'",
+    throw new UnprocessableEntityError(
+      "Repository scope must be all or selected.",
     );
   }
-  return { repoScope: "selected", repos: validateRepos(repos) };
+  if (scope === "all") return { repoScope: "all", repos: [] };
+  const submitted = input.repos === undefined ? current.repos : input.repos;
+  if (!Array.isArray(submitted) || submitted.length === 0) {
+    throw new UnprocessableEntityError(
+      "Select at least one repository, or choose All repositories.",
+    );
+  }
+  const repos = [...new Set(submitted)];
+  const malformed = repos.filter(
+    (r) => typeof r !== "string" || !isValidSystemCronRepo(r),
+  );
+  if (malformed.length > 0) {
+    throw new UnprocessableEntityError(
+      `Not an org/repo name: ${malformed.map(String).join(", ")}.`,
+    );
+  }
+  if (repos.length > MAX_FIRE_REPOS) {
+    throw new UnprocessableEntityError(
+      `Select at most ${MAX_FIRE_REPOS} repositories.`,
+    );
+  }
+  const collision = taskIdCollision(repos as string[]);
+  if (collision) throw new UnprocessableEntityError(collision);
+  return { repoScope: "selected", repos: repos as string[] };
 }
 
 /** System-cron writes are admin-only: agent principals get 403. */
@@ -585,36 +648,48 @@ export class SystemCronService implements SystemCronServiceLike {
     accountId: string,
   ): Promise<ResolvedSystemCron> {
     assertCronAdmin(principal);
-    if (typeof data.id !== "string" || !isValidCronId(data.id)) {
-      throw new BadRequestError(
-        "id must be a lowercase slug ([a-z0-9][a-z0-9-]*, max 63 chars)",
-      );
-    }
-    if (builtInSystemCron(data.id)) {
+    const id = typeof data.id === "string" ? data.id : "";
+    const idValid = isValidCronId(id);
+    if (idValid && builtInSystemCron(id)) {
       throw new ConflictError(
-        `system cron '${data.id}' is built in; enable or scope it instead of creating it`,
+        `Id '${id}' belongs to a built-in cron; choose another.`,
       );
     }
     const enabled = data.enabled ?? true;
-    const scope = resolveRepoScope(data);
+    // Every rule runs, so one 422 names every problem at once.
+    let scope: { repoScope: RepoScope; repos: string[] } | undefined;
+    allValid([
+      () => {
+        if (!idValid) {
+          throw new UnprocessableEntityError(
+            "Id must be a lowercase slug: letters a-z, digits and hyphens, starting with a letter or digit, at most 63 characters.",
+          );
+        }
+      },
+      () => requireNonEmpty("name", data.name),
+      () => validateSchedule(data.schedule),
+      () => requireNonEmpty("titleTemplate", data.titleTemplate),
+      () => requireNonEmpty("descriptionTemplate", data.descriptionTemplate),
+      () => {
+        if (data.timezone !== undefined) validateTimezone(data.timezone);
+      },
+      () => {
+        scope = resolveRepoScope(data);
+      },
+    ]);
+    if (!scope) throw new Error("unreachable: scope resolved by allValid");
     try {
       const row = await this.prisma.systemCronDefinition.create({
         data: {
-          id: data.id,
+          id,
           accountId,
-          name: requireNonEmpty("name", data.name),
+          name: data.name as string,
           schedule: validateSchedule(data.schedule),
-          timezone:
-            data.timezone === undefined
-              ? "UTC"
-              : validateTimezone(data.timezone),
+          timezone: "UTC",
           enabled,
           enabledAt: enabled ? this.clock.now() : null,
-          titleTemplate: requireNonEmpty("titleTemplate", data.titleTemplate),
-          descriptionTemplate: requireNonEmpty(
-            "descriptionTemplate",
-            data.descriptionTemplate,
-          ),
+          titleTemplate: data.titleTemplate as string,
+          descriptionTemplate: data.descriptionTemplate as string,
           repoScope: scope.repoScope,
           repos: scope.repos,
         },
@@ -622,7 +697,7 @@ export class SystemCronService implements SystemCronServiceLike {
       return { ...row, builtIn: false };
     } catch (err: unknown) {
       if (isUniqueViolation(err)) {
-        throw new ConflictError(`system cron '${data.id}' already exists`);
+        throw new ConflictError(`Id '${id}' is already used in this account.`);
       }
       throw err;
     }
@@ -638,27 +713,41 @@ export class SystemCronService implements SystemCronServiceLike {
     assertPatchAllowed(id, patch);
     const existing = await this.findScoped(id, accountId);
     const data: Prisma.SystemCronDefinitionUpdateInput = {};
-    if (patch.repoScope !== undefined || patch.repos !== undefined) {
-      const scope = resolveRepoScope(patch, existing);
-      data.repoScope = scope.repoScope;
-      data.repos = scope.repos;
-    }
-    if (patch.name !== undefined)
-      data.name = requireNonEmpty("name", patch.name);
-    if (patch.schedule !== undefined)
-      data.schedule = validateSchedule(patch.schedule);
-    if (patch.timezone !== undefined)
-      data.timezone = validateTimezone(patch.timezone);
-    if (patch.titleTemplate !== undefined)
-      data.titleTemplate = requireNonEmpty(
-        "titleTemplate",
-        patch.titleTemplate,
-      );
-    if (patch.descriptionTemplate !== undefined)
-      data.descriptionTemplate = requireNonEmpty(
-        "descriptionTemplate",
-        patch.descriptionTemplate,
-      );
+    allValid([
+      () => {
+        if (patch.repoScope !== undefined || patch.repos !== undefined) {
+          const scope = resolveRepoScope(patch, existing);
+          data.repoScope = scope.repoScope;
+          data.repos = scope.repos;
+        }
+      },
+      () => {
+        if (patch.name !== undefined)
+          data.name = requireNonEmpty("name", patch.name);
+      },
+      () => {
+        if (patch.schedule !== undefined)
+          data.schedule = validateSchedule(patch.schedule);
+      },
+      () => {
+        if (patch.timezone !== undefined)
+          data.timezone = validateTimezone(patch.timezone);
+      },
+      () => {
+        if (patch.titleTemplate !== undefined)
+          data.titleTemplate = requireNonEmpty(
+            "titleTemplate",
+            patch.titleTemplate,
+          );
+      },
+      () => {
+        if (patch.descriptionTemplate !== undefined)
+          data.descriptionTemplate = requireNonEmpty(
+            "descriptionTemplate",
+            patch.descriptionTemplate,
+          );
+      },
+    ]);
     if (Object.keys(data).length === 0) return existing;
     if (existing.builtIn) await this.ensureBuiltInRow(accountId, id);
     const row = await this.prisma.systemCronDefinition.update({

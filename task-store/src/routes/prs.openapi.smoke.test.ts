@@ -397,6 +397,31 @@ describe("createPrsRoutes — OpenAPIHono migration (TSM-1.3)", () => {
     expect(receivedFilters?.updatedSince).toBe(updatedSince);
   });
 
+  it("GET /?updatedBefore&anchorFrom&anchorTo pass through to prService.list(); absent they are undefined", async () => {
+    let receivedFilters: PullRequestListFilters | undefined;
+    const app = createPrsRoutes(
+      fakePrService({
+        store: new Map(),
+        onList: (filters) => {
+          receivedFilters = filters;
+        },
+      }),
+    );
+
+    const res = await app.request(
+      "/?updatedBefore=2026-07-08T00:00:00.000Z&anchorFrom=2026-07-01T00:00:00.000Z&anchorTo=2026-07-07T00:00:00.000Z",
+    );
+    expect(res.status).toBe(200);
+    expect(receivedFilters?.updatedBefore).toBe("2026-07-08T00:00:00.000Z");
+    expect(receivedFilters?.anchorFrom).toBe("2026-07-01T00:00:00.000Z");
+    expect(receivedFilters?.anchorTo).toBe("2026-07-07T00:00:00.000Z");
+
+    await app.request("/");
+    expect(receivedFilters?.updatedBefore).toBeUndefined();
+    expect(receivedFilters?.anchorFrom).toBeUndefined();
+    expect(receivedFilters?.anchorTo).toBeUndefined();
+  });
+
   it("GET / with no updatedSince param passes updatedSince: undefined through to prService.list() (existing behavior)", async () => {
     const store = new Map<string, PullRequest>();
     store.set("pr-1", makePr({ id: "pr-1" }));

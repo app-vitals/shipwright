@@ -195,6 +195,62 @@ describeOrSkip("PatrolFindingService (integration)", () => {
     expect(seen).toEqual(["fp-4", "fp-3", "fp-2", "fp-1", "fp-0"]);
   });
 
+  it("list filters by severity and olderThan and composes them", async () => {
+    await service.upsertBatch(
+      input({
+        observedAt: "2026-11-01T00:00:00.000Z",
+        findings: [
+          {
+            fingerprint: "old-high",
+            status: "open",
+            detail: { severity: "high" },
+          },
+          {
+            fingerprint: "old-low",
+            status: "open",
+            detail: { severity: "low" },
+          },
+          { fingerprint: "no-detail", status: "open" },
+        ],
+      }),
+      SYSTEM_PRINCIPAL,
+    );
+    await service.upsertBatch(
+      input({
+        observedAt: "2026-11-20T00:00:00.000Z",
+        findings: [
+          {
+            fingerprint: "new-high",
+            status: "open",
+            detail: { severity: "high" },
+          },
+        ],
+      }),
+      SYSTEM_PRINCIPAL,
+    );
+    const fps = async (o: Parameters<typeof service.list>[0]) =>
+      (await service.list(o, SYSTEM_PRINCIPAL)).findings
+        .map((f) => f.fingerprint)
+        .sort();
+    expect(await fps({ severity: "high" })).toEqual(["new-high", "old-high"]);
+    expect(await fps({ olderThan: "2026-11-10T00:00:00.000Z" })).toEqual([
+      "no-detail",
+      "old-high",
+      "old-low",
+    ]);
+    expect(
+      await fps({
+        severity: "high",
+        status: "open",
+        olderThan: "2026-11-10T00:00:00.000Z",
+      }),
+    ).toEqual(["old-high"]);
+    expect(await fps({})).toHaveLength(4);
+    await expect(
+      service.list({ olderThan: "nope" }, SYSTEM_PRINCIPAL),
+    ).rejects.toThrow("olderThan");
+  });
+
   it("scopes reads by account and repo; a different agent in scope reads the rows", async () => {
     await service.upsertBatch(input(), {
       agentId: "test-agent",

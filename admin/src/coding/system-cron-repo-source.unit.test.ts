@@ -3,6 +3,7 @@ import {
   CoverageResolutionError,
   type LookupListingResult,
   resolveAccountRepos,
+  resolveCronScope,
 } from "./system-cron-repo-source.ts";
 
 const listing = (
@@ -76,5 +77,60 @@ describe("resolveAccountRepos", () => {
     }).catch((e) => e);
     expect(err).toBe(boom);
     expect(err).not.toBeInstanceOf(CoverageResolutionError);
+  });
+});
+
+describe("resolveCronScope", () => {
+  const repos = [
+    { fullName: "acme/web", archived: false },
+    { fullName: "acme/api", archived: false },
+    { fullName: "acme/old", archived: true },
+  ];
+
+  it("'all' lists non-archived repos in listing order", () => {
+    expect(
+      resolveCronScope({ repoScope: "all" }, { state: "ready", repos }),
+    ).toEqual(["acme/web", "acme/api"]);
+  });
+
+  it("treats a missing repoScope as 'all'", () => {
+    expect(resolveCronScope({}, { state: "ready", repos })).toEqual([
+      "acme/web",
+      "acme/api",
+    ]);
+  });
+
+  it("'all' is empty without a repo-bearing listing", () => {
+    expect(resolveCronScope({ repoScope: "all" }, undefined)).toEqual([]);
+    expect(resolveCronScope({ repoScope: "all" }, { state: "failed" })).toEqual(
+      [],
+    );
+  });
+
+  it("'selected' returns saved repos in saved order, not narrowed by a lookup listing", () => {
+    expect(
+      resolveCronScope(
+        { repoScope: "selected", repos: ["acme/web", "other/x", "acme/api"] },
+        { state: "ready", repos },
+      ),
+    ).toEqual(["acme/web", "other/x", "acme/api"]);
+  });
+
+  it("'selected' is narrowed to covered repos for an agent-sourced listing", () => {
+    expect(
+      resolveCronScope(
+        { repoScope: "selected", repos: ["acme/web", "other/x", "acme/api"] },
+        { state: "agents", repos },
+      ),
+    ).toEqual(["acme/web", "acme/api"]);
+  });
+
+  it("'selected' with no saved repos is empty", () => {
+    expect(
+      resolveCronScope(
+        { repoScope: "selected", repos: null },
+        { state: "agents", repos },
+      ),
+    ).toEqual([]);
   });
 });

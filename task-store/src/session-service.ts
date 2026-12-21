@@ -166,6 +166,8 @@ export interface SessionListItem {
   repos: string[];
   waitingTasks: WaitingTaskEntry[];
   archived: boolean;
+  totalHours: number;
+  distinctLayers: number;
 }
 
 /** Paginated list result from SessionService.list. */

@@ -64,6 +64,15 @@
       "lane": "any"
     },
     {
+      "stepNumber": "11a",
+      "title": "Write the Review Pass",
+      "mandatory": true,
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:11a] Review pass recorded ...` line, the output line of write-review-pass.ts. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
+      "lane": "any"
+    },
+    {
       "stepNumber": "11b",
       "title": "Mark PullRequest Record Posted",
       "mandatory": true,

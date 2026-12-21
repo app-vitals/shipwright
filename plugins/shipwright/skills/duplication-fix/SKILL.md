@@ -202,12 +202,11 @@ Step 8. `repo-slug` was derived in Setup.
 
 Run (URL-encode the repo, e.g. `app-vitals%2Fshipwright`). `GET /tasks`
 defaults to `limit=50` and truncates silently unless the caller raises it — pass an
-explicit high `limit=1000` on both queries:
+explicit high `limit=1000`. One query lists both active statuses and narrows to this
+skill's task ids with `idPrefix`:
 ```bash
 curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=pending&repo={url-encoded-repo}&limit=1000" | jq .
-curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=in_progress&repo={url-encoded-repo}&limit=1000" | jq .
+  "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=pending,in_progress&idPrefix=duplication-&repo={url-encoded-repo}&limit=1000" | jq .
 ```
 
 The `&repo=` filter scopes dedup to tasks for the repo currently being scanned —
@@ -215,21 +214,17 @@ without it, a pattern active for one repo would incorrectly block or interfere w
 dedup for a different repo.
 
 **Pagination guard — do not silently proceed with a partial result set.** `limit=1000`
-covers the common case, but a repo can still have more than 1000 active tasks. After each call, check the response's `nextCursor`: if it is `null`, the page is complete. If it is a string,
+covers the common case, but a repo can still have more than 1000 active tasks. After the call, check the response's `nextCursor`: if it is `null`, the page is complete. If it is a string,
 the first `limit=1000` page did not cover every active task — re-run the same query with
 `&cursor=<nextCursor>` (the opaque string from the previous response; never parse or build one)
 and merge the `.tasks` arrays, repeating until `nextCursor` is `null`. Only treat the dedup
 query as complete once every page has been fetched this way; never build the "already active"
 set (below) from a page that fails this check.
 
-Parse both `.tasks` arrays. From the combined results, collect tasks where:
-- `source == "shipwright"`, OR
-- `title` starts with `"Duplication:"` (this skill's title-prefix, mirroring
-  entropy-fix's `"Entropy fix:"` prefix)
-
-Extract the fingerprint (or pattern slug) from existing tasks by parsing the `id`
-field (format: `duplication-{fingerprint-or-slug}-{repo-slug}-{YYYY-Www}`) or from
-the `branch` field (format: `fix/duplication-{fingerprint-or-slug}-{repo-slug}-{yyyy-www}`). Build a
+Parse the `.tasks` array. Every task it returns already has this skill's id format, so no
+local `source` or title filtering is needed. Extract the fingerprint (or pattern slug) from
+each task's `id` field (format: `duplication-{fingerprint-or-slug}-{repo-slug}-{YYYY-Www}`)
+or from the `branch` field (format: `fix/duplication-{fingerprint-or-slug}-{repo-slug}-{yyyy-www}`). Build a
 set of "already active" fingerprints/slugs.
 
 For each `ready_to_propose` candidate: if its fingerprint (or slug) is in the

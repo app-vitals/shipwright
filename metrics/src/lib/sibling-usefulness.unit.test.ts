@@ -143,6 +143,29 @@ describe("aggregateSiblingUsefulness", () => {
     expect(scan.durationMs).toEqual({ p50: 100, p95: 190 });
   });
 
+  test("skipped passes are counted by status but left out of the duration percentiles", () => {
+    const rows: SiblingUsageInput[] = [
+      usage({
+        passKey: "commit:a",
+        privateScanStatus: "unchanged",
+        privateScanMs: 500,
+      }),
+      usage({
+        passKey: "commit:b",
+        privateScanStatus: "skipped",
+        privateScanMs: 0,
+      }),
+      usage({
+        passKey: "commit:c",
+        privateScanStatus: "skipped",
+        privateScanMs: 1,
+      }),
+    ];
+    const { scan } = aggregateSiblingUsefulness(rows, []).total;
+    expect(scan.statusCounts).toEqual({ unchanged: 1, skipped: 2 });
+    expect(scan.durationMs).toEqual({ p50: 500, p95: 500 });
+  });
+
   test("groups per repo, sorted by repo, and the total sums them", () => {
     const rows = [
       usage({ repo: "o/b", siblingsOffered: ["o/s"] }),

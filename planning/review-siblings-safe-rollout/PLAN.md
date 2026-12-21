@@ -107,3 +107,60 @@ Generated from the Tasks table above; the task store holds the same edges. Each 
 - `enforce` may block (a decision made when choosing to enforce); `report` and `report-private` never block.
 - The scan runs regardless of what a reviewer reports having read.
 - Out of scope: any repo-specific breaking-change gate; the admin UI page; reviewers shipped in other plugins beyond tolerating the new optional fields.
+
+## Pass 2 — 2026-12-21 — follow-up to pass 1 (no new spec)
+
+### Problem
+
+Pass 1 shipped the sibling rollout ladder. Two things then went wrong in practice, both traced to steps that live only in the review skill's prose. A reviewer on the current plugin in the default `report` mode hand-ran the disclosure script with `mode: report`; the script only treats `report-private` specially, so it behaved as `enforce` and replaced a sentence with the privacy placeholder. The same run skipped the review-pass write (Step 11a), so no original was stored and the finding could not be read later. Separately, patch posts its withheld-finding comment once per cycle and a single withheld thread stops it from working any other finding on the PR.
+
+### Design
+
+- **Mechanical gate.** The disclosure script decides for itself: it returns `skipped` unless the mode is `report-private` or `enforce`, reading `SHIPWRIGHT_REVIEW_SIBLINGS` when the caller omits the mode, and prints its own proof line (6.1).
+- **One call for the pass write.** A script builds, stamps and posts the review pass and prints one result line or the exact failure; the review skill's Step 11a runs only that script (6.3). The stamp script supplies the plugin version and model, so the model does no extra work. Review passes store the plugin version and model only (`pluginVersion`, `stampModel`); run kind (`ranBy`) is not recorded on passes. Each pass already records which build produced it (see the correction note, 6.2).
+- **Measured misses.** Step 11a joins the required-steps list; a skipped write becomes a recorded miss, never a block in the default `report` gate mode. The disclosure check stays off the list (6.4).
+- **Patch.** The withheld-finding comment is posted once per PR (6.5). A withheld thread no longer ends the findings lane: patch works every other finding and escalates only the withheld ones (6.6).
+
+### Breaking Change Safety
+
+All additive: one nullable column (6.2, safe to deploy standalone), script behavior changes that only tighten when a check runs, and skill wording. No consumer is renamed or removed. Safe to deploy standalone: yes for every task given the dependency order below (6.3 waits for 6.2 so the store accepts the new field).
+
+### Tasks
+
+| Task | Title | Depends on | Priority |
+|---|---|---|---|
+| 6.1 | fix: make the disclosure script skip itself unless the sibling mode needs it | — | medium |
+| 6.2 | feat: record the plugin version on review passes | — | medium |
+| 6.3 | feat: write the review pass with one script call | 6.2 | medium |
+| 6.4 | feat: record a skipped pass write as a missed step | 6.3 | medium |
+| 6.5 | fix: post patch's withheld-finding comment once per PR | — | medium |
+| 6.6 | feat: let a withheld thread not stop patch from working the other findings | 6.5 | medium |
+
+### Dependency Map
+
+Generated from the Tasks table above; the task store holds the same edges.
+
+```
+6.1  needs: nothing  unblocks: nothing
+6.2  needs: nothing  unblocks: 6.3
+6.3  needs: 6.2      unblocks: 6.4
+6.4  needs: 6.3      unblocks: nothing
+6.5  needs: nothing  unblocks: 6.6
+6.6  needs: 6.5      unblocks: nothing
+```
+
+Not carried: none. Every requirement raised in this pass maps to a task: the mechanical gate (6.1), the single-call pass write and plugin version (6.2, 6.3), a measured skip (6.4), the once-per-PR comment (6.5) and the withheld thread not blocking other findings (6.6). The sentinel secret sweep raised in the same conversation is tracked under the config-ux session (config-ux-12.3), not here.
+
+### Decision Log
+
+- Withheld-thread handling: include 6.6 now, although the placeholder only appears in `enforce` or a hand-run; the owner chose to include it.
+- Required steps: add 11a, not 10.4 (confirmed with the owner); a miss is recorded and never blocks in the default gate mode.
+- Plugin version: read by the stamp script, recorded on the pass; the agent does nothing extra.
+- Not queued: the duplicate-review skip message, and runs left `RUNNING` after a restart (admin queue page); both need their own design.
+- Priority: medium on all six.
+
+HITL scan: no tasks require human steps.
+
+### Correction (2026-12-21): task 6.2 superseded
+
+Task 6.2 (a nullable plugin version column on review passes) was planned without checking whether the field already existed. It does: another task (`one-shot-evidence-6.1`, deployed) added the plugin version and model (`pluginVersion`, `stampModel`) to review passes in migration `20261219020000_add_run_stamp`, accepted by the review-pass POST and returned by the GET. Run kind (`ranBy`) is stored only on plan documents and is not recorded on passes. That design is first-stamp-wins, so a re-sent pass keeps the stamp of the run that first wrote it; the acceptance criterion here that a re-send replaces the version was an assumption and is not adopted. Task 6.2 is cancelled as already done, and task 6.3 no longer depends on it: the single-call pass script posts the version from the stamp script into the existing field. The Dependency Map above shows the edge as originally planned; it is superseded by this note (passes stay append-only).

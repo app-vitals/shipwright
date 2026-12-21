@@ -132,6 +132,10 @@ export interface TaskStoreClient {
     cronId: string;
     repo: string;
     status?: PatrolFindingStatus;
+    /** Server-side exact match on `detail.severity`. */
+    severity?: string;
+    /** Server-side ISO cutoff: only findings first seen strictly before it. */
+    olderThan?: string;
   }): Promise<PatrolFinding[]>;
   /** Tasks the cron originated (originKind=cron, originRef=cronId) for the repo. */
   listCronTasks(cronId: string, repo: string): Promise<CronTask[]>;
@@ -170,6 +174,11 @@ export const DETECTOR_NOT_AVAILABLE_REASON = "detector not yet available";
 const DAY_MS = 86_400_000;
 
 // ─── Pure helpers ────────────────────────────────────────────────────────────
+
+/** ISO cutoff `days` before `now`, for the server's `olderThan` filter. */
+export function daysAgo(now: Date, days: number): string {
+  return new Date(now.getTime() - days * DAY_MS).toISOString();
+}
 
 /** Whole-and-fractional days from `from` to `to` (negative if `from` is later). */
 export function daysBetween(from: string | Date, to: Date): number {
@@ -308,7 +317,10 @@ export function detectNoCriticalSecurityFindings(
       cronId: "security-patrol",
       repo,
       status: "open",
+      severity: "critical",
     });
+    // Client-side predicate kept as a safety net for task stores that
+    // predate the server-side `severity` filter and ignore unknown params.
     const critical = open.filter(
       (f) => f.status === "open" && f.detail?.severity === "critical",
     );
@@ -454,7 +466,9 @@ function detectUntriagedError(
       cronId: "error-patrol",
       repo,
       status: "open",
+      olderThan: daysAgo(deps.clock.now(), days),
     });
+    // Client-side age check is a safety net for stores ignoring `olderThan`.
     const now = deps.clock.now();
     const stale = open.filter((f) => {
       if (f.status !== "open" || f.taskId) return false;
@@ -491,12 +505,15 @@ export function detectNoHighSecurityFindingStale(
   return guarded(id, async () => {
     const run = await deps.taskStore.latestRun("security-patrol", repo);
     if (!run) return fail(id, "no security-patrol run recorded for this repo");
+    const now = deps.clock.now();
     const open = await deps.taskStore.listFindings({
       cronId: "security-patrol",
       repo,
       status: "open",
+      severity: "high",
+      olderThan: daysAgo(now, SECURITY_HIGH_FINDING_DAYS),
     });
-    const now = deps.clock.now();
+    // Client-side predicate is a safety net for stores ignoring the filters.
     const stale = open.filter((f) => {
       if (f.status !== "open" || f.detail?.severity !== "high") return false;
       const age = daysBetween(f.firstSeen, now);
@@ -546,7 +563,12 @@ export function detectSelfMaintaining(
       return !Number.isFinite(age) || age > CRON_STALE_FINDING_DAYS;
     };
     const [open, ready, tasks] = await Promise.all([
-      deps.taskStore.listFindings({ cronId, repo, status: "open" }),
+      deps.taskStore.listFindings({
+        cronId,
+        repo,
+        status: "open",
+        olderThan: daysAgo(now, CRON_STALE_FINDING_DAYS),
+      }),
       deps.taskStore.listFindings({
         cronId,
         repo,

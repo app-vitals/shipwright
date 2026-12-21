@@ -28,7 +28,7 @@
  *     identical whether the id is taken in its own account or another.
  *
  * Routes:
- *   GET    /tasks               list (?status, ?state=open|closed, ?session, ?assignee, ?owner, ?ownerId, ?originKind=document|skill|cron|human, ?originRef, ?createdFrom, ?createdTo, ?pr, ?branch, ?hitl=true|false, ?kind=dev|prd|initiative|idea, ?column=planning|ideas|queued|in_progress|blocked, ?fields, ?limit, ?cursor, ?sort, ?ready=true)
+ *   GET    /tasks               list (?status=a[,b...] (comma-separated, any-of), ?idPrefix (id startsWith), ?q (case-insensitive title substring), ?state=open|closed, ?session, ?assignee, ?agentId (repeatable; assignee or claimedBy any-of), ?owner, ?ownerId, ?originKind=document|skill|cron|human, ?originRef, ?createdFrom, ?createdTo, ?anchorFrom, ?anchorTo, ?pr, ?branch, ?hitl=true|false, ?kind=dev|prd|initiative|idea, ?column=planning|ideas|queued|in_progress|blocked, ?fields, ?limit, ?cursor, ?sort, ?ready=true)
  *                              returns { tasks, total, limit, nextCursor, scopeDegraded } — scopeDegraded
  *                              nextCursor is an opaque keyset cursor (createdAt,id) for the next
  *                              page, null on the last page (and always null for ?ready/?state=blocked);
@@ -1230,6 +1230,7 @@ export function createTasksRoutes(
     // TKD-1.1. The zod query schema already rejects anything outside the enum
     // with a 400, so a present value is always a TaskKind here.
     const kind = c.req.query("kind") as TaskKind | undefined;
+    const excludeKind = c.req.query("excludeKind") as TaskKind | undefined;
     // TPG-1.3: the zod enum already 400s unknown columns.
     const column = c.req.query("column") as TaskColumn | undefined;
     // PLU-2.5: same registered-list guarantee for originKind.
@@ -1279,6 +1280,15 @@ export function createTasksRoutes(
         ownerStatus = { ownerLookup: resolved.ownerLookup };
       }
     }
+    const splitCsv = (v: string | undefined): string[] =>
+      (v ?? "")
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+    // ?agentId= is repeatable and each value may be comma-separated; blank
+    // values are dropped, so an absent/blank param is no filter at all.
+    const agentIds = (c.req.queries("agentId") ?? []).flatMap(splitCsv);
+
     if (isReady) {
       // Pass repos to listReady for repo-scoped agent tokens.
       const readyAll = await taskService.listReady(
@@ -1293,12 +1303,16 @@ export function createTasksRoutes(
           pr: prRaw !== undefined ? Number.parseInt(prRaw, 10) : undefined,
           branch: c.req.query("branch"),
           assignee: c.req.query("assignee"),
+          ...(agentIds.length > 0 ? { agentIds } : {}),
+          idPrefix: c.req.query("idPrefix") || undefined,
+          q: c.req.query("q") || undefined,
           owner,
           ownerId,
           originKind,
           originRef,
           hitl,
           kind,
+          excludeKind,
           blockedReasonCode,
           repoIn: narrowedRepos,
         },
@@ -1339,12 +1353,16 @@ export function createTasksRoutes(
           pr: prRaw !== undefined ? Number.parseInt(prRaw, 10) : undefined,
           branch: c.req.query("branch"),
           assignee: c.req.query("assignee"),
+          ...(agentIds.length > 0 ? { agentIds } : {}),
+          idPrefix: c.req.query("idPrefix") || undefined,
+          q: c.req.query("q") || undefined,
           owner,
           ownerId,
           originKind,
           originRef,
           hitl,
           kind,
+          excludeKind,
           blockedReasonCode,
           repoIn: narrowedRepos,
         },
@@ -1379,10 +1397,27 @@ export function createTasksRoutes(
     const useAgentScope =
       agentId !== null && repos !== null && repos.length > 0;
 
+    // ?status accepts a comma-separated list (any-of). A single value stays
+    // a plain string so the service query is unchanged for existing callers.
     const statusRaw = c.req.query("status");
-    if (statusRaw !== undefined && !VALID_STATUSES.has(statusRaw)) {
-      throw new BadRequestError(`invalid status: '${statusRaw}'`);
+    let statusFilter: string | string[] | undefined;
+    if (statusRaw !== undefined) {
+      const statusList = statusRaw
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+      if (statusList.length === 0) {
+        throw new BadRequestError(`invalid status: '${statusRaw}'`);
+      }
+      for (const s of statusList) {
+        if (!VALID_STATUSES.has(s)) {
+          throw new BadRequestError(`invalid status: '${s}'`);
+        }
+      }
+      statusFilter = statusList.length === 1 ? statusList[0] : statusList;
     }
+    const idPrefix = c.req.query("idPrefix") || undefined;
+    const q = c.req.query("q") || undefined;
 
     const cursor = c.req.query("cursor");
 
@@ -1392,12 +1427,6 @@ export function createTasksRoutes(
     const scopeReposRaw = c.req.query("scopeRepos");
     const scopeRequested =
       scopeAgentIdsRaw !== undefined || scopeReposRaw !== undefined;
-    const splitCsv = (v: string | undefined): string[] =>
-      (v ?? "")
-        .split(",")
-        .map((x) => x.trim())
-        .filter(Boolean);
-
     const result = await taskService.list({
       principal: principalFor(c),
       blockedReasonCode,
@@ -1410,7 +1439,9 @@ export function createTasksRoutes(
             },
           }
         : {}),
-      status: statusRaw,
+      status: statusFilter,
+      idPrefix,
+      q,
       cursor,
       state,
       source: c.req.query("source"),
@@ -1418,6 +1449,7 @@ export function createTasksRoutes(
       repo: c.req.queries("repo"),
       org: c.req.queries("org"),
       claimedBy: c.req.query("claimedBy"),
+      ...(agentIds.length > 0 ? { agentIds } : {}),
       pr: prRaw !== undefined ? Number.parseInt(prRaw, 10) : undefined,
       branch: c.req.query("branch"),
       owner,
@@ -1426,6 +1458,7 @@ export function createTasksRoutes(
       originRef,
       hitl,
       kind,
+      excludeKind,
       column,
       fields,
       limit:
@@ -1436,6 +1469,8 @@ export function createTasksRoutes(
       updatedSince: c.req.query("updatedSince"),
       createdFrom: c.req.query("createdFrom"),
       createdTo: c.req.query("createdTo"),
+      anchorFrom: c.req.query("anchorFrom"),
+      anchorTo: c.req.query("anchorTo"),
       accountId,
       // Use agentScope for repo-scoped agent tokens; otherwise use assignee filter.
       // Under agentScope, an explicit caller-supplied ?assignee= further narrows

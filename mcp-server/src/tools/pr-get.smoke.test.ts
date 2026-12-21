@@ -100,6 +100,7 @@ const PASSES = [
         severity: "important",
         category: "correctness",
         confidence: 90,
+        outcome: "fixed",
         originalText: "private code",
       },
     ],
@@ -140,12 +141,10 @@ interface Opts {
   prsFound?: Obj[];
   /** `/prs` rows filtered by the `accountId` query param (all when absent). */
   prsByAccount?: Obj[];
-  /** Omit a sub-route to make it 500. */
-  failEvents?: boolean;
-  /** `/review-findings` always has another page and never holds a wanted id. */
-  findingsNeverEnd?: boolean;
-  /** Rows `GET /tasks` (the repo + PR number fallback) returns. */
-  refTasks?: Obj[];
+  /** The linked task the expansion returns (null = none). */
+  task?: Obj | null;
+  /** Set `eventsTruncated` on the expansion. */
+  eventsTruncated?: boolean;
 }
 
 async function setup(opts: Opts = {}) {
@@ -175,51 +174,27 @@ async function setup(opts: Opts = {}) {
           : []);
       return json({ prs: found, total: found.length, nextCursor: null });
     }
-    if (pr && p === `/prs/${pr.id}`) return json(pr);
-    if (pr && p === `/prs/${pr.id}/ci-results`) {
-      return json({ results: CI_RESULTS });
-    }
-    if (pr && p === `/prs/${pr.id}/review-passes`) {
-      return json({ passes: PASSES });
-    }
-    if (pr && p === `/prs/${pr.id}/events`) {
-      if (opts.failEvents) return json({ error: "boom" }, 500);
+    if (pr && p === `/prs/${pr.id}`) {
+      const task =
+        opts.task === undefined
+          ? {
+              id: "T-1",
+              title: "Do the thing",
+              status: "merged",
+              session: "my-session",
+              repo: "org/x",
+              pr: 7,
+            }
+          : opts.task;
       return json({
-        events: EVENTS,
-        total: 1,
-        limit: 100,
-        nextCursor: null,
-      });
-    }
-    if (p === "/review-findings") {
-      if (opts.findingsNeverEnd) {
-        const page = Number(u.searchParams.get("cursor") ?? "0");
-        return json({
-          findings: [{ id: `other-${page}`, outcome: "fixed" }],
-          total: 10_000,
-          limit: 500,
-          nextCursor: String(page + 1),
-        });
-      }
-      return json({
-        findings: [{ id: "rf-1", outcome: "fixed" }],
-        total: 1,
-        limit: 500,
-        nextCursor: null,
-      });
-    }
-    if (p === "/tasks") {
-      const tasks = opts.refTasks ?? [];
-      return json({ tasks, total: tasks.length, nextCursor: null });
-    }
-    if (p === "/tasks/T-1") {
-      return json({
-        id: "T-1",
-        title: "Do the thing",
-        status: "merged",
-        session: "my-session",
-        repo: "org/x",
-        pr: 7,
+        ...pr,
+        expanded: {
+          task,
+          ci: CI_RESULTS,
+          passes: PASSES,
+          events: EVENTS,
+          eventsTruncated: opts.eventsTruncated ?? false,
+        },
       });
     }
     return json({ error: "not found" }, 404);
@@ -281,8 +256,12 @@ describe("pr_get", () => {
     });
     const flake = d.ciResults.find((r: Obj) => r.workflowName === "Lint");
     expect(flake.verdict).toBe("flake");
-    // Only GET sub-routes, never a write.
-    expect(requests.every((u) => u.pathname.length > 0)).toBe(true);
+    // One lookup plus one expanded read, no per-part calls.
+    expect(
+      requests.filter((u) => u.pathname !== "/metrics/accounts"),
+    ).toHaveLength(2);
+    const read = requests.find((u) => u.pathname === "/prs/pr-1");
+    expect(read?.searchParams.get("expand")).toBe("task,ci,passes,events");
   });
 
   it("groups review passes per reviewer and lists findings with outcome", async () => {
@@ -326,32 +305,6 @@ describe("pr_get", () => {
     ]);
   });
 
-  it("degrades to a note when a sub-route fails", async () => {
-    const { call } = await setup({ failEvents: true });
-    const { env, isError } = await call({ pr: "org/x#7" });
-    expect(isError).toBe(false);
-    expect(env.data.events).toEqual([]);
-    expect(env.notes.join(" ")).toContain("events");
-    expect(env.data.verdict.outcome).toBe("missed");
-  });
-
-  it("caps the finding-outcome read at 5 pages and notes it", async () => {
-    const { call, requests } = await setup({ findingsNeverEnd: true });
-    const { env, isError } = await call({ pr: "org/x#7" });
-    expect(isError).toBe(false);
-    const findingReads = requests.filter(
-      (u) => u.pathname === "/review-findings",
-    );
-    expect(findingReads).toHaveLength(5);
-    expect(findingReads[0].searchParams.get("cursor")).toBeNull();
-    expect(findingReads[4].searchParams.get("cursor")).toBe("4");
-    expect(env.data.findings).toHaveLength(1);
-    expect(env.data.findings[0].outcome).toBeNull();
-    expect(env.notes).toContain(
-      "Finding outcomes were looked up in a capped read of the repo's findings, so some may be missing.",
-    );
-  });
-
   it("reports an unknown PR as an input error", async () => {
     const { call } = await setup({ pr: null });
     const { env, text, isError } = await call({ pr: "org/x#99" });
@@ -386,40 +339,21 @@ describe("pr_get", () => {
     expect(lookup?.searchParams.get("accountId")).toBe("a1");
   });
 
-  it("falls back to repo + PR number when the PR has no task id", async () => {
-    const { call, requests } = await setup({
+  it("leaves task and session null when no task is linked", async () => {
+    const { call } = await setup({
       pr: { ...MERGED_PR, taskId: null },
-      refTasks: [
-        {
-          id: "T-9",
-          title: "Found by ref",
-          status: "merged",
-          session: "ref-session",
-          repo: "org/x",
-          pr: 7,
-        },
-      ],
+      task: null,
     });
-    const { env, isError } = await call({ pr: "org/x#7" });
-    expect(isError).toBe(false);
-    expect(env.data.task).toMatchObject({ id: "T-9", status: "merged" });
-    expect(env.data.session).toEqual({ slug: "ref-session" });
-    expect(env.notes).toContain(
-      "The task was matched by repo and PR number, falling back from the task link (the PR has no linked task id).",
-    );
-    const lookup = requests.find((u) => u.pathname === "/tasks");
-    expect(lookup?.searchParams.get("repo")).toBe("org/x");
-    expect(lookup?.searchParams.get("pr")).toBe("7");
-    expect(lookup?.searchParams.get("accountId")).toBe("a1");
-  });
-
-  it("leaves task and session null when no task matches the PR", async () => {
-    const { call } = await setup({ pr: { ...MERGED_PR, taskId: null } });
     const { env, isError } = await call({ pr: "org/x#7" });
     expect(isError).toBe(false);
     expect(env.data.task).toBeNull();
     expect(env.data.session).toBeNull();
-    expect(env.notes.join(" ")).not.toContain("matched by repo");
+  });
+
+  it("notes when the expanded events were truncated", async () => {
+    const { call } = await setup({ eventsTruncated: true });
+    const { env } = await call({ pr: "org/x#7" });
+    expect(env.notes.join(" ")).toContain("Events capped");
   });
 
   it("rejects a malformed pr reference", async () => {

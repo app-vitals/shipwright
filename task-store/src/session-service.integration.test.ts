@@ -987,6 +987,38 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
     expect(result?.archived).toBe(false);
     expect(Array.isArray(result?.waitingTasks)).toBe(true);
   });
+
+  it("get()/list() carry totalHours and distinctLayers matching the admin page semantics", async () => {
+    const mk = (
+      id: string,
+      extra: { hours?: number; layer?: string; status?: "pending" | "done" },
+    ) =>
+      taskService.create(TEST_PRINCIPAL, {
+        accountId: DEFAULT_ACCOUNT_ID,
+        id,
+        title: id,
+        status: extra.status ?? "pending",
+        session: "totals-session",
+        hours: extra.hours,
+        layer: extra.layer,
+      });
+    await mk("tot-1", { hours: 1.5, layer: "api" });
+    await mk("tot-2", { layer: "api" });
+    await mk("tot-3", { hours: 2, layer: "ui", status: "done" });
+    await mk("tot-4", {});
+
+    const got = await sessionService.get(
+      "totals-session",
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
+    expect(got?.totalHours).toBe(3.5);
+    expect(got?.distinctLayers).toBe(2);
+    const listed = await sessionService.list({ state: "all" });
+    const item = listed.sessions.find((s) => s.slug === "totals-session");
+    expect(item?.totalHours).toBe(3.5);
+    expect(item?.distinctLayers).toBe(2);
+  });
 });
 
 // ─── update() (SESH-3.1) ────────────────────────────────────────────────────

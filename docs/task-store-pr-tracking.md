@@ -55,6 +55,8 @@ census sweep uses to avoid re-scanning the same PRs every run.
 
 `GET /prs` accepts `?origin=shipwright,ci` (comma-separated) to filter by any of the given values.
 
+`GET /prs` also accepts `?updatedSince=` (`updatedAt >= value`, inclusive) and `?updatedBefore=` (`updatedAt < value`, exclusive), a half-open pre-filter on the row's last update, and `?anchorFrom=` / `?anchorTo=`, which bound the PR's window anchor `mergedAt ?? createdAt` (matching the metrics client's `prAnchor`/`inWindow`) inclusively on both ends, `[anchorFrom, anchorTo]`. All take ISO timestamps; an unparseable value is a `400`. They are ANDed with every other filter, and absent they change nothing. `mergedAt` is stored as an ISO string, so its comparison is lexical against the normalized `toISOString()` form of the bound.
+
 `GET /prs` also accepts `?verdict=perfect|missed` (PRs whose `verdictOutcome` is that value; any other value is a `400`), `?session=<slug>` (PRs whose linked task belongs to the session: the stored `taskId` is a task of the session, or a task of the session points at the PR by repo and PR number) and `?blocked=false` (exactly the PRs `?blocked=true` leaves out: neither the PR nor a linked task is blocked). All three are applied by the store, so `total` counts the filtered set and `nextCursor` pages it; `blocked` filtering wraps an offset in the cursor as before. Omitting them changes nothing.
 
 **Known gap:** a PR that never goes through the `pr_open` transition, `POST /prs/claim`, or the
@@ -77,6 +79,8 @@ The quality-recording fields (commits after open, human friction, linked defects
 `status` is `ran_passed | ran_failed | skipped | timed_out`. `reasonCategory` is a closed set of ENVIRONMENTAL causes (`check_timeout | install_timeout | resource_limit | missing_tool | missing_secret | missing_dependency | not_configured | learned_skip`) and is only valid alongside `status: skipped | timed_out` — a `ran_failed` row (the check ran and produced a genuine failure) must never carry one; that combination is rejected server-side, not just by convention. `learnedFromCategory` is only valid alongside `reasonCategory: learned_skip`, and must not itself be `learned_skip` — both rules are enforced in the same `record()` call.
 
 `POST /verification-checks` records one outcome. `GET /verification-checks` supports four mutually-exclusive query modes: `?taskId=` and `?prId=` (ordered by `at` ascending, default `limit=50`, `404` if the referenced task/PR doesn't exist), `?repo=`+`?checkName=` together (LVB-4.4's skip-locally learning trigger — spans every task/PR that ever recorded that repo+check pair, so an unmatched pair returns `200` with an empty list rather than `404`, and is ordered by `at` **descending** so a caller can walk backward from the most recent outcome to detect a consecutive skipped/timed_out streak), and `?since=` (every check whose `at` is at or after that ISO timestamp across all tasks and PRs in the caller's account and repos, ordered by `at` ascending — the admin adherence report's bulk enrichment reads a window's checks this way instead of once per task; a malformed value is `400`).
+
+Any mode also takes `?latest=true`, which reduces the result to the most recent check per `checkName` (max `at`; on a tie the earlier row in `at, id` order wins; sorted by `checkName` with `localeCompare`) — the same reduction as the admin verification card's `mostRecentVerificationChecksByCheckName`. All names come back in one response, so `limit` and `cursor` are ignored and `nextCursor` is `null`; `total` is the number of rows returned. `latest=false` or omitting it leaves the list unchanged, and any other value is `400`.
 
 `GET /verification-checks/summary?from=&to=` counts checks by `checkName` and `status` in one grouped query, for the half-open window `[from, to)` on `at`. Both bounds are required ISO timestamps; a malformed value or `from` not earlier than `to` is `400`. The response is `{ from, to, checks: [{ checkName, status, count }] }`, sorted by check name then status, with empty pairs omitted. Agent tokens count only rows in their own account and token repos; admin tokens see everything and may narrow with `?accountId=`. The route is off the MCP surface (`verification-checks_summary` is in the exclusion list).
 
@@ -102,6 +106,19 @@ Full request/response shapes live in the OpenAPI spec, per this doc's existing p
 ## Review passes
 
 A review pass records what each reviewer returned on one review of a PR (`ReviewerOutcome` per reviewer, `ReviewFinding` per merged finding), written by `POST /prs/:id/review-passes` and read back with `GET /prs/:id/review-passes`, and summarised by reviewer type with `GET /review-passes/summary`. `GET /review-findings` is a paged, account-scoped list of the finding rows over a `createdAt` window, for exports. None of these routes is on the MCP surface. The full description is in [`task-store-quality-recording.md`](./task-store-quality-recording.md#review-passes).
+
+### Expanding `GET /prs/:id`
+
+`GET /prs/:id?expand=task,ci,passes,events` returns the PR together with the joined data under an `expanded` object, so a detail view needs one read instead of five. Values are comma-separated and any subset may be asked for; only the requested keys appear. An unknown value is a `400`.
+
+| Value | `expanded` key | Content |
+|---|---|---|
+| `task` | `task` | The task that opened the PR (by its task id, else by repo and PR number within the PR's account); `null` when none |
+| `ci` | `ci` | The PR's CI results, as `GET /prs/:id/ci-results` |
+| `passes` | `passes` | The review passes, oldest first, as `GET /prs/:id/review-passes`; each finding also carries its derived `outcome` (`fixed`, `rejected`, `open at merge`, `not posted`, `unknown`), the value `GET /review-findings` reports |
+| `events` | `events`, `eventsTruncated` | The first 100 events, oldest first; `eventsTruncated` is `true` when the trail is longer (page the rest with `GET /prs/:id/events`) |
+
+Without `expand` (or with an empty one) the response is unchanged and has no `expanded` key. The PR is loaded through the same scoped read as before, so an out-of-scope or other-account PR is the same masked `404` whether or not `expand` is set; the joins are keyed by that PR and its own account.
 
 ## CI workflow results
 

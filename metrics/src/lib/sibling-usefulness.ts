@@ -98,7 +98,9 @@ function figures(
   for (const p of passes) {
     if (p.scanStatus)
       statusCounts[p.scanStatus] = (statusCounts[p.scanStatus] ?? 0) + 1;
-    if (p.scanMs !== null) durations.push(p.scanMs);
+    // A `skipped` pass (mode needs no scan) records ~0 ms; it is not a scan time.
+    if (p.scanMs !== null && p.scanStatus !== "skipped")
+      durations.push(p.scanMs);
   }
   const verified = findings.filter(
     (f) => f.finding.verification === "verified",

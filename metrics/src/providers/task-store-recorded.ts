@@ -755,7 +755,15 @@ export function createRecordedPrsFetch(
     let body: unknown;
     if (url.pathname.endsWith("/prs")) {
       const page = pagesByCursor[url.searchParams.get("cursor") ?? ""];
-      body = page ?? { prs: [], nextCursor: null };
+      // Apply the anchor window as the store does (the client no longer does).
+      const from = url.searchParams.get("anchorFrom") ?? undefined;
+      const to = url.searchParams.get("anchorTo") ?? undefined;
+      body = page
+        ? {
+            ...page,
+            prs: page.prs.filter((p) => inWindow(prAnchor(p), { from, to })),
+          }
+        : { prs: [], nextCursor: null };
     } else if (url.pathname.endsWith("/tasks")) {
       body = { tasks: emptyTasks, nextCursor: null };
     } else {

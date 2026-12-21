@@ -25,7 +25,6 @@ import {
   renderSessionDetailPage,
   renderTaskDetailPage,
   renderTasksPage as renderTasksPageReal,
-  resolveAgentNameFilterAndPaginate,
   type SessionRollupView,
   TASK_BOARD_COLUMNS,
   type TaskItem,
@@ -3157,22 +3156,21 @@ describe("renderTaskDetailPage — Verification Checks section", () => {
     expect(html).not.toContain("Verification Checks");
   });
 
-  test("only the most recent run per checkName is shown, not older runs", () => {
+  test("renders one row per check as served, without re-reducing", () => {
     const html = render([
-      mkVerificationCheck({
-        checkName: "unit",
-        status: "ran_failed",
-        at: "2026-06-01T09:00:00.000Z",
-      }),
       mkVerificationCheck({
         checkName: "unit",
         status: "ran_passed",
         at: "2026-06-01T11:00:00.000Z",
       }),
+      mkVerificationCheck({
+        checkName: "lint",
+        status: "ran_passed",
+        at: "2026-06-01T11:00:00.000Z",
+      }),
     ]);
-    expect(html).toContain("passed");
-    // The badge, not the word: the card title's help tooltip names the statuses.
-    expect(html).not.toContain(">failed</span>");
+    expect(html).toContain(">unit</td>");
+    expect(html).toContain(">lint</td>");
   });
 
   test("a skipped check with a reasonCategory renders the reason", () => {
@@ -4651,25 +4649,13 @@ describe("renderPrDetailPage — Verification Checks section", () => {
     expect(html).not.toContain("Verification Checks");
   });
 
-  test("only the most recent run per checkName is shown, not older runs", () => {
+  test("renders one row per check as served, without re-reducing", () => {
     const html = render([
-      mkVerificationCheck({
-        checkName: "install",
-        status: "timed_out",
-        reasonCategory: "install_timeout",
-        at: "2026-06-01T09:00:00.000Z",
-      }),
-      mkVerificationCheck({
-        checkName: "install",
-        status: "ran_passed",
-        reasonCategory: null,
-        at: "2026-06-01T11:00:00.000Z",
-      }),
+      mkVerificationCheck({ checkName: "install", status: "ran_passed" }),
+      mkVerificationCheck({ checkName: "e2e", status: "ran_passed" }),
     ]);
-    expect(html).toContain("passed");
-    // The badge, not the words: the card title's help tooltip names the statuses.
-    expect(html).not.toContain(">timed out</span>");
-    expect(html).not.toContain("install_timeout");
+    expect(html).toContain(">install</td>");
+    expect(html).toContain(">e2e</td>");
   });
 
   test("a skipped check with a reasonCategory renders the reason", () => {
@@ -5117,9 +5103,29 @@ describe("renderSessionDetailPage", () => {
     CLOSED_TASK_2,
   ];
 
-  test("stat cards: total tasks, est. hours sum, distinct layers", () => {
+  test("stat cards: total tasks, server est. hours and layers", () => {
+    const html = renderSessionDetailPage(
+      SESSION_ID,
+      MIXED_TASKS,
+      USER_NAME,
+      false,
+      "/admin/tasks",
+      {},
+      undefined,
+      "",
+      { totalHours: 42, distinctLayers: 9 },
+    );
+    // total tasks = 4 (local count)
+    expect(html).toContain(">4<");
+    // hours and layers are the server's rollup, not the local sums (7 / 3)
+    expect(html).toContain(">42<");
+    expect(html).toContain(">9<");
+    expect(html).not.toContain(">7<");
+    expect(html).not.toContain(">3<");
+  });
+
+  test("stat cards fall back to local sums when there is no sessionInfo", () => {
     const html = renderSessionDetailPage(SESSION_ID, MIXED_TASKS, USER_NAME);
-    // total tasks = 4
     expect(html).toContain(">4<");
     // est hours sum = 2 + 3.5 + 1 + 0.5 = 7
     expect(html).toContain(">7<");
@@ -6155,115 +6161,6 @@ describe("computeDependencyLayout", () => {
   });
 });
 
-// ─── resolveAgentNameFilterAndPaginate (SLF-1.1) ────────────────────────────
-//
-// Extracted from the Tasks page route's inline agentFilterIds block so the
-// Sessions page route can share the exact same resolve → widen-fetch →
-// filter → recompute-total → re-slice flow. These unit tests cover the
-// helper directly (pure logic, injected fetchPage/searchByName/matches — no
-// I/O), confirming behavior is unchanged after the extraction from
-// admin-ui.ts's Tasks page agent filter (still covered end-to-end by
-// admin-ui.smoke.test.ts's "GET /admin/tasks?agent= filters by agent name").
-
-interface FakeItem {
-  id: string;
-  ownerAgentId: string | null;
-}
-
-describe("resolveAgentNameFilterAndPaginate", () => {
-  test("passthrough: no agentName runs fetchPage once with the caller's own limit/cursor, filterActive false, nextCursor passed through", async () => {
-    const fetchPageCalls: Array<{ limit: number; cursor?: string }> = [];
-    const result = await resolveAgentNameFilterAndPaginate<FakeItem>({
-      agentName: undefined,
-      searchByName: async () => {
-        throw new Error("searchByName must not be called with no agentName");
-      },
-      limit: 10,
-      cursor: "abc",
-      matches: () => true,
-      fetchPage: async (limit, cursor) => {
-        fetchPageCalls.push({ limit, cursor });
-        return {
-          items: [{ id: "t1", ownerAgentId: "agent-a" }],
-          total: 42,
-          nextCursor: "def",
-        };
-      },
-    });
-
-    expect(fetchPageCalls).toEqual([{ limit: 10, cursor: "abc" }]);
-    expect(result).toEqual({
-      items: [{ id: "t1", ownerAgentId: "agent-a" }],
-      total: 42,
-      nextCursor: "def",
-      filterActive: false,
-    });
-  });
-
-  test("resolves the name to matching ids (OR semantics across multiple matches), widens the fetch, and re-paginates the filtered set via a local index cursor", async () => {
-    const allItems: FakeItem[] = [
-      { id: "t1", ownerAgentId: "agent-a" },
-      { id: "t2", ownerAgentId: "agent-b" },
-      { id: "t3", ownerAgentId: "agent-b" },
-      { id: "t4", ownerAgentId: null },
-    ];
-    const fetchPageCalls: Array<{ limit: number; cursor?: string }> = [];
-    const run = (cursor?: string) =>
-      resolveAgentNameFilterAndPaginate<FakeItem>({
-        agentName: "ag",
-        searchByName: async () => [{ id: "agent-a" }, { id: "agent-b" }],
-        limit: 1,
-        cursor,
-        matches: (item, ids) =>
-          item.ownerAgentId !== null && ids.has(item.ownerAgentId),
-        fetchPage: async (limit, c) => {
-          fetchPageCalls.push({ limit, cursor: c });
-          return { items: allItems, total: allItems.length, nextCursor: "up" };
-        },
-      });
-
-    const first = await run();
-    // Widened to the shared 500 page; the local cursor is never sent upstream.
-    expect(fetchPageCalls).toEqual([{ limit: 500, cursor: undefined }]);
-    // Three of four match; total recomputed from the filtered set.
-    expect(first.total).toBe(3);
-    expect(first.filterActive).toBe(true);
-    expect(first.items).toEqual([{ id: "t1", ownerAgentId: "agent-a" }]);
-    expect(first.nextCursor).toBe("1");
-
-    const second = await run("1");
-    expect(second.items).toEqual([{ id: "t2", ownerAgentId: "agent-b" }]);
-    expect(second.nextCursor).toBe("2");
-
-    const last = await run("2");
-    expect(last.items).toEqual([{ id: "t3", ownerAgentId: "agent-b" }]);
-    expect(last.nextCursor).toBeNull();
-    for (const call of fetchPageCalls) expect(call.cursor).toBeUndefined();
-  });
-
-  test("a name with zero matches returns an empty, non-erroring result rather than an unfiltered list", async () => {
-    const allItems: FakeItem[] = [
-      { id: "t1", ownerAgentId: "agent-a" },
-      { id: "t2", ownerAgentId: "agent-b" },
-    ];
-
-    const result = await resolveAgentNameFilterAndPaginate<FakeItem>({
-      agentName: "no-such-agent",
-      searchByName: async () => [],
-      limit: 50,
-      matches: (item, ids) =>
-        item.ownerAgentId !== null && ids.has(item.ownerAgentId),
-      fetchPage: async () => ({ items: allItems, total: allItems.length }),
-    });
-
-    expect(result).toEqual({
-      items: [],
-      total: 0,
-      nextCursor: null,
-      filterActive: true,
-    });
-  });
-});
 // ─── Drawer/scrim z-index vs sticky toolbar (DNZ-1.1) ─────────────────────────
 //
 // Drawers and their scrims must render above the sticky toolbar (z-index: 100)
@@ -6622,8 +6519,9 @@ describe("renderTasksPage — planning/ideas columns, kind filter, badges (INI-1
     expect(on).toMatch(/name="ideas"[^>]*checked/);
   });
 
-  test("table: idea rows hidden without ideas=1, shown with it", () => {
-    expect(page([idea, dev], {}, "table")).not.toContain("Idea title");
+  test("table: renders the rows the server returned (idea hiding is server-side excludeKind)", () => {
+    expect(page([dev], {}, "table")).not.toContain("Idea title");
+    expect(page([idea, dev], {}, "table")).toContain("Idea title");
     expect(page([idea, dev], { ideas: true }, "table")).toContain("Idea title");
   });
 

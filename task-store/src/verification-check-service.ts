@@ -102,6 +102,41 @@ interface RecordVerificationCheckInput {
   at?: string;
 }
 
+/** Paging and reduction options shared by every list mode. */
+interface ListOpts {
+  limit?: number;
+  cursor?: string;
+  /**
+   * Reduce to the most recent row per checkName (sorted by checkName). Returns
+   * every name in one response: `limit` and `cursor` are ignored and
+   * `nextCursor` is null.
+   */
+  latest?: boolean;
+}
+
+/**
+ * Most recent check per checkName: max by `at` (compared as instants; on a tie
+ * the first row in input order wins), sorted by checkName with localeCompare.
+ * Served by `?latest=true` and rendered as-is by the admin detail cards.
+ */
+export function latestPerCheckName<
+  T extends { checkName: string; at: string | Date },
+>(checks: T[]): T[] {
+  const latestByName = new Map<string, T>();
+  for (const check of checks) {
+    const existing = latestByName.get(check.checkName);
+    if (
+      !existing ||
+      new Date(check.at).getTime() > new Date(existing.at).getTime()
+    ) {
+      latestByName.set(check.checkName, check);
+    }
+  }
+  return [...latestByName.values()].sort((a, b) =>
+    a.checkName.localeCompare(b.checkName),
+  );
+}
+
 /** Result from VerificationCheckService.listForTask/listForPr. */
 interface ListVerificationChecksResult {
   checks: VerificationCheck[];
@@ -130,12 +165,12 @@ export interface VerificationCheckServiceLike {
   ): Promise<VerificationCheck>;
   listForTask(
     taskId: string,
-    opts: { limit?: number; cursor?: string } | undefined,
+    opts: ListOpts | undefined,
     scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult>;
   listForPr(
     prId: string,
-    opts: { limit?: number; cursor?: string } | undefined,
+    opts: ListOpts | undefined,
     scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult>;
   /**
@@ -149,7 +184,7 @@ export interface VerificationCheckServiceLike {
   listByRepoAndCheck(
     repo: string,
     checkName: string,
-    opts: { limit?: number; cursor?: string } | undefined,
+    opts: ListOpts | undefined,
     scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult>;
   /**
@@ -160,7 +195,7 @@ export interface VerificationCheckServiceLike {
    */
   listSince(
     since: string,
-    opts: { limit?: number; cursor?: string } | undefined,
+    opts: ListOpts | undefined,
     scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult>;
   /**
@@ -323,7 +358,7 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
 
   async listForTask(
     taskId: string,
-    opts: { limit?: number; cursor?: string } = {},
+    opts: ListOpts = {},
     scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult> {
     await this.findScopedTask(taskId, scope);
@@ -332,7 +367,7 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
 
   async listForPr(
     prId: string,
-    opts: { limit?: number; cursor?: string } = {},
+    opts: ListOpts = {},
     scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult> {
     await this.findScopedPr(prId, scope);
@@ -342,7 +377,7 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
   async listByRepoAndCheck(
     repo: string,
     checkName: string,
-    opts: { limit?: number; cursor?: string } = {},
+    opts: ListOpts = {},
     scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult> {
     if (!repo) {
@@ -371,7 +406,7 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
 
   async listSince(
     since: string,
-    opts: { limit?: number; cursor?: string } = {},
+    opts: ListOpts = {},
     scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult> {
     const sinceDate = new Date(since);
@@ -441,9 +476,18 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
           repo?: { in: string[] };
           accountId?: string;
         },
-    opts: { limit?: number; cursor?: string },
+    opts: ListOpts,
     order: "asc" | "desc",
   ): Promise<ListVerificationChecksResult> {
+    if (opts.latest) {
+      // Read ascending (the order admin reduces in) so ties resolve the same.
+      const rows = await this.prisma.verificationCheck.findMany({
+        where,
+        orderBy: [{ at: "asc" }, { id: "asc" }],
+      });
+      const checks = latestPerCheckName(rows);
+      return { checks, total: checks.length, nextCursor: null };
+    }
     const limit = opts.limit ?? 50;
     const pageWhere =
       opts.cursor !== undefined

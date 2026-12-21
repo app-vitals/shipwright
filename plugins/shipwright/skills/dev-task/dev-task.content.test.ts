@@ -1156,3 +1156,48 @@ describe("dev-task plan loading (credential-source-cleanup-4.1)", () => {
     expect(content).toMatch(/Never (fetch the plan via|read the plan through)[^\n]*\/documents\/\{id\}/);
   });
 });
+
+describe("already-satisfied check (Step 1)", () => {
+  it("SKILL.md Step 2 runs the check only after the claim", () => {
+    const skill = readFileSync(DEV_TASK_MD_PATH, "utf-8");
+    const step1 = skill.slice(skill.indexOf("## Step 1"), skill.indexOf("## Step 2"));
+    const step2 = skill.slice(skill.indexOf("## Step 2"), skill.indexOf("## Step 4"));
+    expect(step1).not.toMatch(/already met/);
+    expect(step2).toMatch(/\/tasks\/\{id\}\/claim/);
+    expect(step2).toMatch(/Once claimed/);
+    expect(step2.indexOf("/claim")).toBeLessThan(step2.indexOf("already met on `origin/main`"));
+    expect(step2).toMatch(/without opening a PR/);
+  });
+
+  it("task-lifecycle.md places the check after the Claim section", () => {
+    expect(content.indexOf("## Claim")).toBeGreaterThan(-1);
+    expect(content.indexOf("## Claim")).toBeLessThan(
+      content.indexOf("## Already-satisfied check"),
+    );
+  });
+
+  it("judges criteria only against origin/main, never a branch or PR", () => {
+    expect(content).toContain("never against a branch or PR");
+  });
+
+  it("records the evidence with a PATCH note and emits a tagged skip-reason", () => {
+    expect(content).toMatch(/`PATCH \/tasks\/\{id\}` with a `note`/);
+    expect(content).toContain("[skip-reason:dev-task:already-satisfied]");
+  });
+
+  it("task-lifecycle.md closes the task as done with a note and no PR", () => {
+    expect(content).toMatch(/## Already-satisfied check/);
+    expect(content).toContain("POST /tasks/{id}/complete");
+    expect(content).toMatch(/open no PR,\s+create no worktree/);
+  });
+
+  it("falls back to building when any criterion is unmet or unclear", () => {
+    expect(content).toMatch(/Any criterion unmet, partial or unclear/);
+  });
+
+  it("stays generic: names no repo, package or branch", () => {
+    const start = content.indexOf("## Already-satisfied check");
+    const section = content.slice(start, content.indexOf("\n\n#", start + 1));
+    expect(section).not.toMatch(/shipwright|app-vitals/i);
+  });
+});

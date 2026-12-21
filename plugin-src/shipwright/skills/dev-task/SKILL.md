@@ -37,6 +37,10 @@ Mechanics: [task-lifecycle.md](../../references/dev-task/task-lifecycle.md).
 
 `POST /tasks/{id}/claim` with body `{claimedBy}` = `${SHIPWRIGHT_AGENT_ID:-local}` (skip if already `in_progress`). 200 → continue; 409/404 → `[silent]`, stop.
 
+Once claimed, before building, check whether every acceptance criterion is already met on `origin/main`; if so,
+close the task as done with a note and stop without opening a PR (already-satisfied check; see
+[task-lifecycle.md](../../references/dev-task/task-lifecycle.md)).
+
 ## Step 4: Worktree
 
 Work only in `worktrees/{repo-slug}-{branch-slug}`. Before creating it, run the Branch/PR

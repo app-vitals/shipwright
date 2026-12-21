@@ -154,6 +154,7 @@ describe("review.md — a Proof line for every required-steps/review.json step",
     "10.5": ["10.5 verdict validation: valid"],
     "10.4": ["10.4 private-detail check:"],
     "10.6": ["10.6 pre-post reviewer check: valid"],
+    "11a": ["write-review-pass.ts", "Review pass recorded", "step-ran:11a"],
     "11b": ["POST /prs/{id}/complete", "agentId", "reviewedCommitSha"],
   };
 
@@ -588,24 +589,35 @@ describe("review.md — kept guards (DTA-10.4 'keep in spine')", () => {
     expect(post).toBeLessThan(pass);
     expect(pfl).toBeLessThan(pass);
     expect(pass).toBeLessThan(complete);
-    expect(block).toContain("scripts/build-review-pass-payload.ts");
-    expect(block).toContain("POST /prs/${PR_RECORD_ID}/review-passes");
-    expect(block).toContain("(5xx included)");
+    expect(block).toContain("scripts/write-review-pass.ts");
+    expect(block).toContain("/prs/${PR_RECORD_ID}/review-passes");
     expect(block).toContain("never blocks 11b");
   });
 
-  it("Step 11a: the warning prints only on a real failure and a failed build skips the POST", () => {
+  it("Step 11a is a single script call that builds, stamps and posts", () => {
     const block = norm(stepBlock("11"));
     const ledger = norm(refs["ledger-and-findings.md"] ?? "");
-    expect(block).toContain("prints only on a real failure");
-    expect(block).toContain("never on success");
-    expect(block).toContain("a failed build skips the POST");
-    expect(ledger).toContain("only on a real failure");
-    expect(ledger).toContain("A successful write prints nothing");
-    expect(ledger).toContain("the POST is skipped");
-    expect(block).toContain("no `PR_RECORD_ID`");
-    expect(ledger).toContain("`PR_RECORD_ID` is missing");
-    expect(block).not.toContain("any failure (5xx included) prints");
+    const item = block.slice(
+      indexOfOrFail(block, "**Review pass (11a)**"),
+      indexOfOrFail(block, "7. Step 11b."),
+    );
+    expect(item.match(/bun run /g)?.length).toBe(1);
+    expect(item).toContain("scripts/write-review-pass.ts");
+    expect(item).not.toContain("build-review-pass-payload.ts");
+    expect(item).not.toContain("curl");
+    expect(item).toContain(
+      "Warning: review pass write failed \u2014 continuing (non-fatal): {reason}",
+    );
+    expect(item).toContain("exits 0");
+    // The id is written into the command: each Bash call is a fresh shell.
+    expect(item).toContain('--pr-record-id "{PR_RECORD_ID}"');
+    expect(item).not.toContain("comes from `$PR_RECORD_ID`");
+    expect(ledger).toContain('--pr-record-id "{PR_RECORD_ID}"');
+    expect(ledger).not.toContain("else env `PR_RECORD_ID`");
+    expect(ledger).toContain("write-review-pass.ts");
+    expect(ledger).toContain("ONE command");
+    expect(ledger).not.toContain("jq -c --argjson stamp");
+    expect(ledger).not.toContain("CODE=$(curl");
   });
 
   it("Step 11: staged path is one PATCH that clears the claim, no 11b", () => {
@@ -1215,7 +1227,9 @@ describe("review.md — private-detail check (Step 10.4)", () => {
 
   it("has its own Proof line, which accepts the skipped status", () => {
     const block = norm(stepBlock("10.4"));
-    expect(block).toContain("**Proof:** print `10.4 private-detail check:");
+    expect(block).toContain(
+      "**Proof:** the script prints its own line on stderr, so the caller does not format it: `10.4 private-detail check:",
+    );
     expect(block).toContain("`skipped`");
     expect(block).toContain("10.4 private-detail check: skipped (");
   });
@@ -1224,12 +1238,21 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     const block = norm(stepBlock("10.4"));
     expect(block).toContain("PR repo is public");
     expect(block).toContain(
-      "every sibling mode including the default `report`",
+      "it skips itself (status `skipped`, reason `mode`, nothing rewritten) unless the sibling mode is `report-private` or `enforce`",
+    );
+    expect(block).toContain(
+      "omit it and the script reads `SHIPWRIGHT_REVIEW_SIBLINGS`",
+    );
+    expect(block).toContain(
+      "the script prints its own line on stderr, so the caller does not format it",
     );
     expect(block).toContain("skipped (PR repo not public)");
     const r = ref();
     expect(r).not.toContain("SIBLINGS_JSON");
     expect(r).toContain("never emit `[missed-step:10.4]`");
+    // No hard-coded default: a missing mode line must fall back to the env var.
+    expect(r).not.toContain("SIB_MODE:-report");
+    expect(r).toContain('(if $mode == "" then {} else {mode: $mode} end)');
   });
 
   it("defines the RUN_CHECK gate in a fenced bash block (executed in private-detail-check.integration.test.ts)", () => {
@@ -1239,6 +1262,17 @@ describe("review.md — private-detail check (Step 10.4)", () => {
       .find((b) => b.includes("RUN_CHECK="));
     expect(gate).toBeDefined();
     expect(gate).toContain('rm -f "$D"');
+  });
+
+  it("tees the script's stderr so the 10.4 proof line reaches the transcript", () => {
+    const raw = readFileSync(PRIVATE_REF, "utf-8");
+    const block = [...raw.matchAll(/```bash\n([\s\S]*?)```/g)]
+      .map((m) => m[1])
+      .find((b) => b.includes("check-review-disclosure.ts"));
+    expect(block).toBeDefined();
+    expect(block).toContain(
+      '2> >(tee "$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.err" >&2)',
+    );
   });
 
   it("keeps the original in the local record and the review pass, never in the posted JSON", () => {

@@ -92,6 +92,7 @@ import {
   type PullRequest,
   type PullRequestEvent,
 } from "./index.ts";
+import { isoStringRangeVariants } from "./iso-range.ts";
 import {
   cursorWhere,
   decodeCursor,
@@ -105,6 +106,11 @@ import {
 import type { FieldsProjection } from "./lib/fields-projection.ts";
 import { buildRepoOrgWhere } from "./lib/repo-org-filter.ts";
 import { deriveOutcomeFields, type OutcomeFields } from "./outcome-fields.ts";
+import {
+  expandPullRequest,
+  type PrExpand,
+  type PrExpansion,
+} from "./pr-expansion.ts";
 import { deriveOrigin } from "./pr-origin-derivation.ts";
 import { computePrTransitionDiff } from "./pr-transition-diff.ts";
 import { computePrVerdict } from "./pr-verdict.ts";
@@ -132,6 +138,45 @@ type PrismaTxClient = Pick<
   "pullRequest" | "pullRequestEvent"
 >;
 type PullRequestTxClient = PrismaTxClient;
+
+/** Parses a named ISO timestamp bound; an unparseable value is a 400. */
+function parseTimestamp(name: string, value: string): Date {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    throw new BadRequestError(
+      `${name} '${value}' is not a valid ISO timestamp`,
+    );
+  }
+  return date;
+}
+
+/**
+ * Where clause for the PR window anchor `mergedAt ?? createdAt` falling in the
+ * inclusive [anchorFrom, anchorTo] range. mergedAt is an ISO-string column
+ * (compared lexically against the normalized `toISOString()` form); createdAt
+ * is a DateTime, so the coalesce is an OR of two clauses.
+ */
+function prAnchorWhere(
+  anchorFrom: string | undefined,
+  anchorTo: string | undefined,
+): Prisma.PullRequestWhereInput {
+  const from = anchorFrom ? parseTimestamp("anchorFrom", anchorFrom) : null;
+  const to = anchorTo ? parseTimestamp("anchorTo", anchorTo) : null;
+  return {
+    OR: [
+      {
+        OR: isoStringRangeVariants(from, to).map((v) => ({ mergedAt: v })),
+      },
+      {
+        mergedAt: null,
+        createdAt: {
+          ...(from ? { gte: from } : {}),
+          ...(to ? { lte: to } : {}),
+        },
+      },
+    ],
+  };
+}
 
 /** PR columns an enforce-mode gate call can change; each gets an event row. */
 const GATE_PR_FIELDS = ["reviewState", ...GATE_PR_BLOCK_FIELDS] as const;
@@ -399,6 +444,20 @@ export interface PullRequestListFilters {
    */
   updatedSince?: string;
   /**
+   * ISO timestamp. Only return PRs with updatedAt < this value (exclusive).
+   * Pairs with `updatedSince` (inclusive) as a half-open [updatedSince,
+   * updatedBefore) pre-filter. Omitting it preserves unfiltered behavior.
+   */
+  updatedBefore?: string;
+  /**
+   * Window anchor lower bound (inclusive): only PRs whose anchor
+   * (`mergedAt ?? createdAt`) is >= this ISO timestamp. Mirrors the metrics
+   * client's prAnchor/inWindow.
+   */
+  anchorFrom?: string;
+  /** Window anchor upper bound (inclusive): anchor <= this ISO timestamp. */
+  anchorTo?: string;
+  /**
    * PrOrigin values to match (OR'd together, i.e. `{ origin: { in: [...] } }`)
    * — POM-1.1's `GET /prs?origin=shipwright,ci` filter. Omitting it preserves
    * current (unfiltered) behavior.
@@ -420,6 +479,8 @@ export interface PullRequestListFilters {
  */
 export type PullRequestWithLinkedDefects = PullRequest & {
   linkedDefects?: number;
+  /** Present only when `expand` was requested. */
+  expanded?: PrExpansion;
 } & Partial<OutcomeFields>;
 
 /** Options for PullRequestService.get. */
@@ -429,6 +490,8 @@ export interface GetPullRequestOptions {
   withOutcomeFields?: boolean;
   /** With withOutcomeFields: look up coverageLinesDelta from snapshots. */
   withCoverage?: boolean;
+  /** Join these onto the result as `expanded` (task, ci, passes, events). */
+  expand?: readonly PrExpand[];
 }
 
 export interface PullRequestListResult {
@@ -1226,8 +1289,15 @@ export class PullRequestService implements PullRequestServiceLike {
     if (filters.origin && filters.origin.length > 0) {
       callerWhere.origin = { in: filters.origin };
     }
-    if (filters.updatedSince) {
-      callerWhere.updatedAt = { gte: parseUpdatedSince(filters.updatedSince) };
+    if (filters.updatedSince || filters.updatedBefore) {
+      callerWhere.updatedAt = {
+        ...(filters.updatedSince
+          ? { gte: parseUpdatedSince(filters.updatedSince) }
+          : {}),
+        ...(filters.updatedBefore
+          ? { lt: parseTimestamp("updatedBefore", filters.updatedBefore) }
+          : {}),
+      };
     }
     if (filters.verdict) callerWhere.verdictOutcome = filters.verdict;
 
@@ -1239,6 +1309,9 @@ export class PullRequestService implements PullRequestServiceLike {
       scopeClauses.push({ repo: { in: filters.reposNarrowing } });
     if (isAccountScoped(principal.accountId))
       scopeClauses.push({ accountId: principal.accountId });
+    if (filters.anchorFrom || filters.anchorTo) {
+      scopeClauses.push(prAnchorWhere(filters.anchorFrom, filters.anchorTo));
+    }
     if (filters.session !== undefined) {
       scopeClauses.push(await this.sessionWhere(principal, filters));
     }
@@ -1418,7 +1491,21 @@ export class PullRequestService implements PullRequestServiceLike {
       include: { findings: true, events: true },
     });
     if (row) assertCanAccessPullRequest(principal, row);
-    if (!row || !(opts.withLinkedDefects || opts.withOutcomeFields)) return row;
+    if (!row) return row;
+    const base = await this.getWithDerived(row, opts);
+    if (!opts.expand?.length) return base;
+    // Scope was asserted above: the joins are keyed by this PR and its account.
+    return {
+      ...base,
+      expanded: await expandPullRequest(this.prisma, row, opts.expand),
+    };
+  }
+
+  private async getWithDerived(
+    row: PullRequest,
+    opts: GetPullRequestOptions,
+  ): Promise<PullRequestWithLinkedDefects> {
+    if (!(opts.withLinkedDefects || opts.withOutcomeFields)) return row;
     const withDefects = (await this.withLinkedDefects([row]))[0] ?? row;
     if (!opts.withOutcomeFields) return withDefects;
     return (

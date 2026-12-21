@@ -87,7 +87,6 @@ import {
   renderSessionDetailPage,
   renderTaskDetailPage,
   renderTasksPage,
-  resolveAgentNameFilterAndPaginate,
   type SessionRollupView,
   TASK_ACTION_MESSAGES,
   TASK_BOARD_COLUMNS,
@@ -124,7 +123,7 @@ import {
   AccountChoiceRequiredError,
   withTaskScope,
 } from "./task-store-fetchers.ts";
-import { fetchRecentVerificationChecks } from "./verification-checks.ts";
+import { fetchLatestVerificationChecks } from "./verification-checks.ts";
 import {
   type RoleViewScope,
   resolveRoleViewScope,
@@ -420,6 +419,12 @@ function scopeSessionInfoToMember<
       ? { repos: sessionInfo.repos.filter((r) => memberRepos.includes(r)) }
       : {}),
     waitingTasks,
+    // The server's totals cover the whole session; a member sees only their
+    // visible tasks, so these two are scoped to match.
+    totalHours: visibleTasks.reduce((sum, t) => sum + (t.hours ?? 0), 0),
+    distinctLayers: new Set(
+      visibleTasks.map((t) => t.layer).filter((l): l is string => !!l),
+    ).size,
     state: emptiedWaiting ? undefined : sessionInfo.state,
     waitingSince: dropped || emptiedWaiting ? null : sessionInfo.waitingSince,
   };
@@ -1004,7 +1009,6 @@ export function createCodingAdminUIApp(
     let total = 0;
     let nextCursor: string | null = null;
     let degraded = false;
-    let agentFilterActive = false;
     let distinctValues: {
       sessions: string[];
       repos: string[];
@@ -1036,8 +1040,16 @@ export function createCodingAdminUIApp(
         // `column` set → one board column's `?column=` query (TPG-2.1).
         const pageFetcher =
           (column?: string) =>
-          async (fetchLimit: number, fetchCursor?: string) => {
+          async (
+            fetchLimit: number,
+            fetchCursor?: string,
+            agentIds?: string[],
+          ) => {
             const params = new URLSearchParams();
+            for (const id of agentIds ?? []) params.append("agentId", id);
+            // Ideas are hidden server-side unless ?ideas=1 (an explicit
+            // ?kind= wins). Board columns already bucket ideas separately.
+            if (!ideas && !kind && !column) params.set("excludeKind", "idea");
             if (status) {
               params.set("status", status);
             } else if (state) {
@@ -1062,20 +1074,26 @@ export function createCodingAdminUIApp(
               nextCursor: fetched.nextCursor,
             };
           };
-        const paginate = (
+        // The task-store filters assignee/claimedBy by agent id (also for
+        // ?state=ready|blocked) and pages the filtered set itself. The
+        // `agent` param is a display name, so resolve it to ids first; a name
+        // that matches no agent is an empty page.
+        const matchedAgentIds = agent
+          ? (await agentService.searchByName(agent)).map((a) => a.id)
+          : undefined;
+        const paginate = async (
           fetchPage: ReturnType<typeof pageFetcher>,
           cursor: string | undefined,
-        ) =>
-          resolveAgentNameFilterAndPaginate<TaskItem>({
-            agentName: agent,
-            searchByName: (name) => agentService.searchByName(name),
-            limit,
-            cursor,
-            matches: (t, ids) =>
-              (!!t.assignee && ids.has(t.assignee)) ||
-              (!!t.claimedBy && ids.has(t.claimedBy)),
-            fetchPage,
-          });
+        ) => {
+          if (matchedAgentIds && matchedAgentIds.length === 0) {
+            return {
+              items: [] as TaskItem[],
+              total: 0,
+              nextCursor: null as string | null,
+            };
+          }
+          return fetchPage(limit, cursor, matchedAgentIds);
+        };
         const distinctPromise = fetchDistinct
           ? fetchDistinct().catch(() => null)
           : Promise.resolve(null);
@@ -1095,7 +1113,6 @@ export function createCodingAdminUIApp(
                 ),
               );
               const last = pages[pages.length - 1];
-              agentFilterActive ||= last.filterActive;
               let loadMoreHref: string | null = null;
               if (last.nextCursor && pages.length < BOARD_MAX_LOADED_PAGES) {
                 const u = new URL(c.req.url);
@@ -1120,8 +1137,7 @@ export function createCodingAdminUIApp(
           const result = await paginate(pageFetcher(), cursorState.cursor);
           tasks = result.items;
           total = result.total;
-          nextCursor = result.nextCursor;
-          agentFilterActive = result.filterActive;
+          nextCursor = result.nextCursor ?? null;
           distinctValues = await distinctPromise;
         }
       } catch {
@@ -1206,7 +1222,6 @@ export function createCodingAdminUIApp(
         {
           ...(error ? { error } : {}),
           ...(success ? { success } : {}),
-          agentFilterActive,
           userId,
           ownerEmails,
           selectedAccountId,
@@ -1281,7 +1296,7 @@ export function createCodingAdminUIApp(
     let verificationChecks: VerificationCheckItem[] = [];
     if (ts.fetchChecks) {
       try {
-        verificationChecks = await fetchRecentVerificationChecks(
+        verificationChecks = await fetchLatestVerificationChecks(
           ts.fetchChecks,
           { taskId },
         );
@@ -2028,7 +2043,7 @@ export function createCodingAdminUIApp(
     let verificationChecks: VerificationCheckItem[] = [];
     if (ts.fetchChecks) {
       try {
-        verificationChecks = await fetchRecentVerificationChecks(
+        verificationChecks = await fetchLatestVerificationChecks(
           ts.fetchChecks,
           { prId },
         );
@@ -2073,6 +2088,7 @@ export function createCodingAdminUIApp(
       const params = new URLSearchParams();
       params.set("repo", publicRepo);
       if (source) params.set("source", source);
+      params.set("excludeKind", "idea");
       params.set("limit", "50");
       params.set("sort", "desc");
       try {

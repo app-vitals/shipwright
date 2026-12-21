@@ -299,3 +299,92 @@ describeOrSkip("GET /tasks scope params over HTTP (integration)", () => {
     expect(body.tasks.map((t) => t.id)).toEqual(["s-1"]);
   });
 });
+
+describeOrSkip("GET /tasks agentId filter (integration)", () => {
+  let prisma: PrismaClient;
+  let service: TaskService;
+
+  const seed = (id: string, day: number, extra: Record<string, unknown>) =>
+    prisma.task.create({
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        id,
+        title: id,
+        // A claimed task cannot be pending (task_pending_claimed_by_invariant).
+        status: extra.claimedBy ? "in_progress" : "pending",
+        createdAt: at(day),
+        ...extra,
+      } as never,
+    });
+  const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
+
+  beforeEach(async () => {
+    prisma = createPrismaClient(TEST_DB as string);
+    await prisma.taskEvent.deleteMany();
+    await prisma.task.deleteMany();
+    await seed("t-1", 1, { assignee: "agent-a" });
+    await seed("t-2", 2, { assignee: "agent-b" });
+    await seed("t-3", 3, { assignee: null, claimedBy: "agent-a" });
+    await seed("t-4", 4, { assignee: "agent-c" });
+    await seed("t-5", 5, { assignee: "agent-a", claimedBy: "agent-b" });
+    service = new TaskService(prisma);
+  });
+
+  afterEach(async () => {
+    await prisma.taskEvent.deleteMany();
+    await prisma.task.deleteMany();
+    await prisma.$disconnect();
+  });
+
+  it("matches assignee OR claimedBy against any listed id", async () => {
+    const page = await service.list({ agentIds: ["agent-a", "agent-c"] });
+    expect(ids(page.tasks)).toEqual(["t-1", "t-3", "t-4", "t-5"]);
+    expect(page.total).toBe(4);
+  });
+
+  it("pages correctly: total is the filtered count and no row is skipped or repeated", async () => {
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let guard = 0; guard < 10; guard++) {
+      const page = await service.list({
+        agentIds: ["agent-a", "agent-b"],
+        limit: 2,
+        cursor,
+      });
+      expect(page.total).toBe(4);
+      seen.push(...ids(page.tasks));
+      if (!page.nextCursor) break;
+      cursor = page.nextCursor;
+    }
+    expect(seen).toEqual(["t-1", "t-2", "t-3", "t-5"]);
+  });
+
+  it("an empty list matches nothing; unset leaves results unchanged", async () => {
+    expect((await service.list({ agentIds: [] })).total).toBe(0);
+    expect((await service.list({})).total).toBe(5);
+  });
+
+  it("over HTTP, repeated ?agentId= narrows an admin token's list", async () => {
+    const app = createTaskStoreApp({
+      taskService: service,
+      tokenService: {
+        async validate() {
+          return { id: "tok-1", agentId: null };
+        },
+      } as unknown as TokenServiceLike,
+      sessionService: {} as SessionServiceLike,
+      accountLookup: createStandaloneAccountLookup(DEFAULT_ACCOUNT_ID),
+      standaloneAccountId: DEFAULT_ACCOUNT_ID,
+    });
+    const res = await app.request("/tasks?agentId=agent-c&agentId=agent-b", {
+      headers: { Authorization: "Bearer x" },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      tasks: { id: string }[];
+      total: number;
+    };
+    expect(ids(body.tasks)).toEqual(["t-2", "t-4", "t-5"]);
+    expect(body.total).toBe(3);
+  });
+});

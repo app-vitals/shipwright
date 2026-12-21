@@ -28,7 +28,8 @@
  *   POST  /system-crons              create a definition → 201
  *   PATCH /system-crons/:id          update a definition. Default (platform-owned)
  *                                    ids accept only repoScope/repos; name,
- *                                    schedule, timezone and templates are 422.
+ *                                    schedule, timezone and templates are 422. Invalid
+ *                                    field values are 422 too (messages for the UI).
  *                                    Custom ids also edit name/schedule/templates.
  *                                    timezone is never editable (UTC only).
  *   DELETE /system-crons/:id         delete a custom cron and its trigger history
@@ -141,7 +142,7 @@ const createDefRoute = createRoute({
   tags: TAGS,
   summary: "Create a system-cron definition — admin-only",
   description:
-    "Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `schedule` must be a 5-field cron expression. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. An id already in that account, or a built-in id (every account already has each built-in; enable or scope it instead), is `409`; the same custom id may exist in other accounts.",
+    "Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `name`, `schedule` (a 5-field cron expression the scheduler can evaluate), `titleTemplate` and `descriptionTemplate` are required. Every field-validation failure (bad id, missing field, invalid schedule, bad scope) is a single `422` whose `error` lists every problem in plain sentences the UI shows as-is. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. An id already in that account, or a built-in id (every account already has each built-in), is `409`; the same custom id may exist in other accounts.",
   request: {
     query: SystemCronAccountQuerySchema,
     body: {
@@ -156,7 +157,8 @@ const createDefRoute = createRoute({
     422: unprocessable,
     409: {
       content: { "application/json": { schema: ErrorSchema } },
-      description: "Conflict — a definition with this id already exists",
+      description:
+        "Conflict — a definition with this id already exists, or the id belongs to a built-in cron",
     },
   },
 });
@@ -167,7 +169,7 @@ const patchRoute = createRoute({
   tags: TAGS,
   summary: "Update a system-cron definition — admin-only",
   description:
-    "Updates `repoScope` and `repos` on any definition (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`). Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`); scoping a built-in the account has never touched creates its stored row. Built-in ids are owned by the platform: `name`, `schedule`, `timezone`, `titleTemplate` and `descriptionTemplate` are rejected with `422` naming the field. Definitions created via POST may also update `name`, `schedule`, `titleTemplate` and `descriptionTemplate`; `timezone` is accepted only as `UTC` (else `422`). Omitted fields are untouched. Use /enable and /disable to toggle `enabled`.",
+    "Updates `repoScope` and `repos` on any definition (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`). Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`); scoping a built-in the account has never touched creates its stored row. Built-in ids are owned by the platform: `name`, `schedule`, `timezone`, `titleTemplate` and `descriptionTemplate` are rejected with `422` naming the field. Definitions created via POST may also update `name`, `schedule`, `titleTemplate` and `descriptionTemplate`; `timezone` is accepted only as `UTC` (else `422`). Omitted fields are untouched. Field-validation failures (blank name or template, invalid schedule, bad scope) are one `422` listing every problem. Use /enable and /disable to toggle `enabled`.",
   request: {
     params: SystemCronIdParamSchema,
     query: SystemCronAccountQuerySchema,
@@ -336,7 +338,7 @@ const triggersRoute = createRoute({
 
 /**
  * Copies the listed keys that are present in `body`. Types are not checked
- * here — the service validates every field (non-string → 400).
+ * here — the service validates every field (failures → 422).
  */
 function pickKeys<K extends string>(
   body: Record<string, unknown>,
@@ -349,7 +351,7 @@ function pickKeys<K extends string>(
   return out;
 }
 
-/** repoScope/repos pass through untyped; the service validates them (400). */
+/** repoScope/repos pass through untyped; the service validates them (422). */
 function pickScope(body: Record<string, unknown>): {
   repoScope?: string;
   repos?: unknown;

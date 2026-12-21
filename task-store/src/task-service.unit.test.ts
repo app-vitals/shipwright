@@ -822,6 +822,115 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     expect(second?.createdAt).toBeUndefined();
   });
 
+  it("list({ anchorFrom, anchorTo }) ANDs an inclusive coalesced-anchor OR clause", async () => {
+    const prisma = makeListPrismaDouble();
+    const service = new TaskService(prisma);
+    const from = "2026-07-01T00:00:00.000Z";
+    const to = "2026-07-08T00:00:00.000Z";
+
+    await service.list({ anchorFrom: from, anchorTo: to });
+
+    const where = prisma._findManyCalls[0].where as {
+      AND?: Array<{ OR?: unknown[] }>;
+      OR?: unknown;
+    };
+    expect(where.OR).toBeUndefined();
+    const date = { gte: new Date(from), lte: new Date(to) };
+    const variants = (field: string) => ({
+      OR: [
+        { [field]: { gte: from, lte: to } },
+        { [field]: { gte: from, equals: "2026-07-08T00:00:00Z" } },
+      ],
+    });
+    expect(where.AND).toEqual([
+      {
+        OR: [
+          variants("completedAt"),
+          { AND: [{ completedAt: null }, variants("mergedAt")] },
+          {
+            AND: [{ completedAt: null, mergedAt: null }, variants("startedAt")],
+          },
+          {
+            completedAt: null,
+            mergedAt: null,
+            startedAt: null,
+            createdAt: date,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("list({ anchorFrom }) alone is lower-bound only; absent leaves where untouched; agentScope OR is preserved", async () => {
+    const prisma = makeListPrismaDouble();
+    const service = new TaskService(prisma);
+    const from = "2026-07-01T00:00:00.000Z";
+
+    await service.list({
+      anchorFrom: from,
+      agentScope: { agentId: "a1", repos: ["org/r"] },
+    });
+    await service.list({});
+
+    const [first, second] = prisma._findManyCalls.map(
+      (c) => c.where as { AND?: unknown; OR?: unknown },
+    );
+    expect(first?.OR).toEqual([
+      { assignee: "a1" },
+      { repo: { in: ["org/r"] } },
+    ]);
+    expect(JSON.stringify(first?.AND)).toContain(
+      JSON.stringify({ completedAt: { gte: from } }),
+    );
+    expect(JSON.stringify(first?.AND)).not.toContain("lte");
+    expect(second?.AND).toBeUndefined();
+  });
+
+  it("list({ agentScope, org, anchorFrom }) keeps the anchor clause alongside the combined OR/org AND", async () => {
+    const prisma = makeListPrismaDouble();
+    const service = new TaskService(prisma);
+
+    await service.list({
+      anchorFrom: "2026-07-01T00:00:00.000Z",
+      org: "app-vitals",
+      agentScope: { agentId: "a1", repos: ["org/r"] },
+    });
+
+    const where = prisma._findManyCalls[0].where as {
+      AND?: unknown[];
+      OR?: unknown;
+    };
+    expect(where.OR).toBeUndefined();
+    expect(JSON.stringify(where.AND)).toContain("completedAt");
+    expect(JSON.stringify(where.AND)).toContain("app-vitals");
+    expect(JSON.stringify(where.AND)).toContain("org/r");
+  });
+
+  it("list({ repo: [..], org, anchorFrom }) keeps the anchor clause when buildRepoOrgWhere returns AND", async () => {
+    const prisma = makeListPrismaDouble();
+    const service = new TaskService(prisma);
+
+    await service.list({
+      anchorFrom: "2026-07-01T00:00:00.000Z",
+      repo: ["app-vitals/a", "app-vitals/b"],
+      org: "app-vitals",
+    });
+
+    const where = prisma._findManyCalls[0].where as { AND?: unknown[] };
+    expect(JSON.stringify(where.AND)).toContain("completedAt");
+    expect(JSON.stringify(where.AND)).toContain("app-vitals/a");
+  });
+
+  it("list({ anchorFrom: 'nope' }) / anchorTo throw BadRequestError", async () => {
+    const service = new TaskService(makeListPrismaDouble());
+    await expect(service.list({ anchorFrom: "nope" })).rejects.toThrow(
+      BadRequestError,
+    );
+    await expect(service.list({ anchorTo: "nope" })).rejects.toThrow(
+      BadRequestError,
+    );
+  });
+
   it("list({ createdFrom: 'nope' }) / createdTo throw BadRequestError", async () => {
     const service = new TaskService(makeListPrismaDouble());
     await expect(service.list({ createdFrom: "nope" })).rejects.toThrow(
@@ -982,6 +1091,46 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     await new TaskService(prisma).list({ scope: { agentIds: [], repos: [] } });
     const where = prisma._findManyCalls[0].where as { AND?: unknown[] };
     expect(where.AND).toEqual([{ OR: [] }]);
+  });
+
+  it("list({ agentIds }) ORs assignee-in and claimedBy-in under AND (any-of agent ids)", async () => {
+    const prisma = makeListPrismaDouble();
+    await new TaskService(prisma).list({ agentIds: ["a", "b"] });
+    const where = prisma._findManyCalls[0].where as { AND?: unknown[] };
+    expect(where.AND).toEqual([
+      {
+        OR: [
+          { assignee: { in: ["a", "b"] } },
+          { claimedBy: { in: ["a", "b"] } },
+        ],
+      },
+    ]);
+  });
+
+  it("list({ agentIds: [] }) matches nothing; undefined adds no clause", async () => {
+    const prisma = makeListPrismaDouble();
+    await new TaskService(prisma).list({ agentIds: [] });
+    expect((prisma._findManyCalls[0].where as { AND?: unknown[] }).AND).toEqual(
+      [{ OR: [{ assignee: { in: [] } }, { claimedBy: { in: [] } }] }],
+    );
+    const prisma2 = makeListPrismaDouble();
+    await new TaskService(prisma2).list({});
+    expect(JSON.stringify(prisma2._findManyCalls[0].where)).not.toContain(
+      "claimedBy",
+    );
+  });
+
+  it("list({ excludeKind }) filters kind not-equal; an explicit kind wins", async () => {
+    const prisma = makeListPrismaDouble();
+    await new TaskService(prisma).list({ excludeKind: "idea" });
+    expect((prisma._findManyCalls[0].where as { kind?: unknown }).kind).toEqual(
+      { not: "idea" },
+    );
+    const prisma2 = makeListPrismaDouble();
+    await new TaskService(prisma2).list({ kind: "dev", excludeKind: "idea" });
+    expect((prisma2._findManyCalls[0].where as { kind?: unknown }).kind).toBe(
+      "dev",
+    );
   });
 
   it("list({ scope, repo }) ANDs the repo filter on top of the scope", async () => {
@@ -1787,6 +1936,47 @@ describe("TaskService.listReady() filters (unit)", () => {
     const result = await service.listReady(undefined, undefined, {});
 
     expect(result.map((t) => t.id).sort()).toEqual(["t2", "t3"]);
+  });
+
+  // ─── excludeKind ──────────────────────────────────────────────────────────
+  // Only dev tasks reach the ready set, so excludeKind is exercised with
+  // "dev" here; the idea case is covered on listBlocked below.
+
+  it("listReady({ excludeKind }) drops tasks of that kind; an explicit kind wins", async () => {
+    const prisma = makeReadyPrismaDouble([
+      makeReadyTask({ id: "t1", kind: "dev" }),
+      makeReadyTask({ id: "t2", kind: "dev" }),
+    ]);
+    const service = new TaskService(prisma);
+
+    const excluded = await service.listReady(undefined, undefined, {
+      excludeKind: "dev",
+    });
+    expect(excluded).toEqual([]);
+
+    const kindWins = await service.listReady(undefined, undefined, {
+      kind: "dev",
+      excludeKind: "dev",
+    });
+    expect(kindWins.map((t) => t.id).sort()).toEqual(["t1", "t2"]);
+  });
+
+  // ─── agentIds ─────────────────────────────────────────────────────────────
+
+  it("listReady({ agentIds }) keeps tasks assigned to or claimed by any given agent", async () => {
+    const prisma = makeReadyPrismaDouble([
+      makeReadyTask({ id: "t-assigned", assignee: "agent-a" }),
+      makeReadyTask({ id: "t-claimed", claimedBy: "agent-a" }),
+      makeReadyTask({ id: "t-other", assignee: "agent-b" }),
+      makeReadyTask({ id: "t-none" }),
+    ]);
+    const service = new TaskService(prisma);
+
+    const result = await service.listReady(undefined, undefined, {
+      agentIds: ["agent-a"],
+    });
+
+    expect(result.map((t) => t.id).sort()).toEqual(["t-assigned", "t-claimed"]);
   });
 
   // ─── assignee ─────────────────────────────────────────────────────────────
@@ -2605,6 +2795,50 @@ describe("TaskService.listBlocked() filters (unit)", () => {
       id: "dep-task",
       status: "pending",
     });
+  });
+
+  // ─── excludeKind ──────────────────────────────────────────────────────────
+
+  it("listBlocked({ excludeKind: 'idea' }) drops ideas; an explicit kind: 'idea' wins", async () => {
+    const prisma = makeBlockedFilterPrismaDouble([
+      makeBlockedFilterTask({ id: "t-dev", kind: "dev" }),
+      makeBlockedFilterTask({ id: "t-idea", kind: "idea" }),
+    ]);
+    const service = new TaskService(prisma);
+
+    const excluded = await service.listBlocked(
+      undefined,
+      undefined,
+      undefined,
+      { excludeKind: "idea" },
+    );
+    expect(excluded.map((t) => t.id)).toEqual(["t-dev"]);
+
+    const kindWins = await service.listBlocked(
+      undefined,
+      undefined,
+      undefined,
+      { kind: "idea", excludeKind: "idea" },
+    );
+    expect(kindWins.map((t) => t.id)).toEqual(["t-idea"]);
+  });
+
+  // ─── agentIds ─────────────────────────────────────────────────────────────
+
+  it("listBlocked({ agentIds }) keeps tasks assigned to or claimed by any given agent", async () => {
+    const prisma = makeBlockedFilterPrismaDouble([
+      makeBlockedFilterTask({ id: "t-assigned", assignee: "agent-a" }),
+      makeBlockedFilterTask({ id: "t-claimed", claimedBy: "agent-a" }),
+      makeBlockedFilterTask({ id: "t-other", assignee: "agent-b" }),
+      makeBlockedFilterTask({ id: "t-none" }),
+    ]);
+    const service = new TaskService(prisma);
+
+    const result = await service.listBlocked(undefined, undefined, undefined, {
+      agentIds: ["agent-a"],
+    });
+
+    expect(result.map((t) => t.id).sort()).toEqual(["t-assigned", "t-claimed"]);
   });
 });
 

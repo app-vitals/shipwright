@@ -123,12 +123,16 @@ function recorded() {
     }
     if (u.pathname === "/patrol-findings") {
       const status = u.searchParams.get("status");
+      const severity = u.searchParams.get("severity");
+      const olderThan = u.searchParams.get("olderThan");
       return json({
         findings: findings.filter(
           (f) =>
             f.cronId === cronId &&
             f.repo === repo &&
-            (!status || f.status === status),
+            (!status || f.status === status) &&
+            (!severity || f.detail?.severity === severity) &&
+            (!olderThan || Date.parse(f.firstSeen) < Date.parse(olderThan)),
         ),
         nextCursor: null,
       });
@@ -272,6 +276,28 @@ describe("taskStoreClients.systemCrons", () => {
     });
     await systemCrons.list();
     expect(urls).toEqual(["http://store/system-crons?accountId=acct-1"]);
+  });
+});
+
+describe("taskStoreClients.listFindings", () => {
+  test("puts severity and olderThan on the request URL", async () => {
+    const { calls, fetchFn } = recorded();
+    const { taskStore } = taskStoreClients({
+      fetchFn,
+      baseUrl: "http://store",
+      token: "t",
+    });
+    await taskStore.listFindings({
+      cronId: "security-patrol",
+      repo: REPO,
+      status: "open",
+      severity: "critical",
+      olderThan: "2026-11-01T00:00:00.000Z",
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].path).toContain(
+      "severity=critical&olderThan=2026-11-01T00%3A00%3A00.000Z",
+    );
   });
 });
 
