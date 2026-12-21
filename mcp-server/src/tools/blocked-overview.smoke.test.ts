@@ -143,13 +143,15 @@ describe("blocked_overview", () => {
             group(
               "main_red",
               1,
-              0,
+              repo === "org/b" ? 1 : 0,
               repo === "org/a"
                 ? "2026-12-05T00:00:00Z"
                 : "2026-12-02T00:00:00Z",
             ),
           ],
-          bySession: [group("s1", 1, 0, "2026-12-02T00:00:00Z")],
+          bySession: [
+            group("s1", 1, repo === "org/b" ? 1 : 0, "2026-12-02T00:00:00Z"),
+          ],
           byRepo: [group(repo, 1, 0, "2026-12-02T00:00:00Z")],
           items: [item("task", `t-${repo}`, "2026-12-02T00:00:00Z", { repo })],
         });
@@ -167,15 +169,52 @@ describe("blocked_overview", () => {
     expect(d.byReasonCode).toEqual([
       expect.objectContaining({
         key: "main_red",
-        count: 2,
+        count: 3,
+        tasks: 2,
+        prs: 1,
         oldestBlockedAt: "2026-12-02T00:00:00Z",
       }),
+    ]);
+    expect(d.bySession).toEqual([
+      expect.objectContaining({ key: "s1", count: 3, tasks: 2, prs: 1 }),
     ]);
     expect(d.byRepo.map((g: { key: string }) => g.key)).toEqual([
       "org/a",
       "org/b",
     ]);
     expect(d.tasks).toHaveLength(2);
+  });
+
+  it("orders merged groups and items oldest block first across repos", async () => {
+    const { call } = await setup((url) => {
+      if (url.pathname === "/blocked-summary") {
+        const repo = url.searchParams.get("repo") ?? "";
+        const a = repo === "org/a";
+        const at = a ? "2026-12-05T00:00:00Z" : "2026-12-01T00:00:00Z";
+        const code = a ? "needs_decision" : "main_red";
+        return blockedSummary({
+          totals: { tasks: 1, prs: 0 },
+          byReasonCode: [group(code, 1, 0, at)],
+          bySession: [group(a ? "s-a" : "s-b", 1, 0, at)],
+          byRepo: [group(repo, 1, 0, at)],
+          items: [
+            item("task", `t-${repo}`, at, { repo, blockedReasonCode: code }),
+          ],
+        });
+      }
+      return episodeSummary;
+    });
+    const r = await call({ repo: ["org/a", "org/b"] });
+    expect(r.isError).toBe(false);
+    const d = r.env.data;
+    const keys = (gs: { key: string }[]) => gs.map((g) => g.key);
+    expect(keys(d.byReasonCode)).toEqual(["main_red", "needs_decision"]);
+    expect(keys(d.bySession)).toEqual(["s-b", "s-a"]);
+    expect(keys(d.byRepo)).toEqual(["org/b", "org/a"]);
+    expect(d.tasks.map((t: { id: string }) => t.id)).toEqual([
+      "t-org/b",
+      "t-org/a",
+    ]);
   });
 
   it("calls the episode summary once per repo with the default 30d window", async () => {
