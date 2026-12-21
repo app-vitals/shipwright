@@ -38,3 +38,11 @@ A target may opt into two optional features; both default to no-ops, so the `cla
 
 - **Frontmatter transform** (`frontmatter`): called per top-level frontmatter key of the rendered file. Keep the entry, return `null` to drop the key, return `{...entry, value}` to rewrite it as `key: value`, or throw `FrontmatterError` to reject it; the error names `<source>:<line>`. Continuation lines (lists, block scalars) travel with their key.
 - **Forbidden strings** (`forbidden: {strings, baseline}`): `generate` and `check` scan the target's rendered output and print `<output>:<line>` for each hit. The baseline file (`{"violations": [{"path", "string", "count"}]}`, path relative to the repo root) lists known violations as a ratchet: more occurrences than `count` fails, and so does an entry listing more than remain, so the baseline can only shrink. `generate` refuses to write while the check fails.
+
+## Codex package in this repo
+
+The `codex` target is mapped from `plugin-src/shipwright` into `plugins/shipwright/codex/`. Its forbidden-string
+list is ratcheted by `plugin-src/codex-forbidden-baseline.json`, which `scripts/generate-plugin.ts` attaches to the
+target (`bun scripts/generate-plugin.ts baseline` rewrites it from the current output; it must only shrink). The
+script also writes and checks each skill's `agents/openai.yaml` (`scripts/codex-metadata.ts`) and leaves the
+hand-maintained markdown in `plugins/shipwright/` alone, which the library would otherwise report as orphans.

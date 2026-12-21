@@ -1,0 +1,6 @@
+interface:
+  display_name: "Investigate Stuck"
+  short_description: "Diagnose why a specific PR or task is stuck or didn't proceed"
+
+policy:
+  allow_implicit_invocation: false

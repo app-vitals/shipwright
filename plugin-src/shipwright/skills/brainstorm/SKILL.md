@@ -1,4 +1,5 @@
 ---
+name: brainstorm
 description: "[DEPRECATED] Renamed to /prd. This stub forwards invocations for backward compatibility."
 arguments:
   - name: folder-name

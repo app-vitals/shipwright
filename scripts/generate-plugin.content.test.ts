@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  check,
   DEFAULT_MANIFEST_PATH,
   parseManifest,
 } from "@app-vitals/agent-lib/plugin-gen";
+import { checkAll } from "./generate-plugin.ts";
 
 const root = join(import.meta.dir, "..");
 const manifest = parseManifest(
@@ -22,6 +22,14 @@ describe("plugin-src manifest", () => {
     });
   });
 
+  test("maps the plugin sources for the codex target", () => {
+    expect(manifest.mappings).toContainEqual({
+      src: "plugin-src/shipwright",
+      out: "plugins/shipwright",
+      target: "codex",
+    });
+  });
+
   test("every mapped src exists", () => {
     for (const m of manifest.mappings) {
       expect(existsSync(join(root, m.src))).toBe(true);
@@ -29,8 +37,6 @@ describe("plugin-src manifest", () => {
   });
 
   test("generated output is current with no orphan markdown", () => {
-    const result = check({ root, command: "bun run generate:plugin" });
-    expect(result.problems.map((p) => p.message)).toEqual([]);
-    expect(result.ok).toBe(true);
+    expect(checkAll()).toEqual([]);
   });
 });

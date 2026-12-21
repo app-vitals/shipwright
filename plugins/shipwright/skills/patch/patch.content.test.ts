@@ -66,7 +66,11 @@ function indexOfOrFail(haystack: string, needle: string): number {
 }
 
 beforeAll(() => {
-  spine = readFileSync(PATCH_MD_PATH, "utf-8");
+  // The `name:` frontmatter line is required by the Codex target and is not part of the spine budget.
+  spine = readFileSync(PATCH_MD_PATH, "utf-8").replace(
+    /^---\nname: patch\n/,
+    "---\n",
+  );
   refs = Object.fromEntries(
     readdirSync(REFERENCES_DIR)
       .filter((f) => f.endsWith(".md"))
@@ -359,7 +363,9 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     expect(block).toContain("CFE-1.1");
     expect(block).toContain("GET /prs/{id}");
     expect(block).toContain("GET /tasks?repo={org}/{repo}&pr={pr}");
-    expect(block).toContain('`TASK_BLOCKED` = ANY task with `status == "blocked"`');
+    expect(block).toContain(
+      '`TASK_BLOCKED` = ANY task with `status == "blocked"`',
+    );
     expect(block).not.toContain("`hitl == true`");
     expect(block).toContain(
       "⏸ PR #{pr} already has an unresolved HITL escalation — skipping CI-fix dispatch.",

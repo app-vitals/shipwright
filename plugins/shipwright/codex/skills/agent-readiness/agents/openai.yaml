@@ -1,0 +1,6 @@
+interface:
+  display_name: "Agent Readiness"
+  short_description: "Score one repo against the agent-readiness catalogue with the deterministic scorer, post a Readin..."
+
+policy:
+  allow_implicit_invocation: false

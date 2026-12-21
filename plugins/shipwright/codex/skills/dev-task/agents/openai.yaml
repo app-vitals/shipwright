@@ -1,0 +1,6 @@
+interface:
+  display_name: "Dev Task"
+  short_description: "Execute a specific task from the task store by id"
+
+policy:
+  allow_implicit_invocation: false

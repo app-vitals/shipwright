@@ -1,0 +1,6 @@
+interface:
+  display_name: "Spec Compliance Reviewer"
+  short_description: "Read-only spec compliance checker for dev-task Step 6.5. Given a task's acceptance criteria and t..."
+
+policy:
+  allow_implicit_invocation: false

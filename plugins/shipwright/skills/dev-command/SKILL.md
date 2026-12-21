@@ -1,4 +1,5 @@
 ---
+name: dev-command
 description: Execute a command-kind task from the task store by id — run the command(s) in its description as written, then mark it done
 argument-hint: "<task-id>"
 ---

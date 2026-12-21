@@ -1,4 +1,5 @@
 ---
+name: research
 description: Load relevant project docs and web research for a given task
 argument-hint: <task description>
 ---

@@ -3,7 +3,13 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 const REVIEW_MD_PATH = join(import.meta.dir, "SKILL.md");
-const REFERENCES_DIR = join(import.meta.dir, "..", "..", "references", "review");
+const REFERENCES_DIR = join(
+  import.meta.dir,
+  "..",
+  "..",
+  "references",
+  "review",
+);
 const REQUIRED_STEPS_PATH = join(
   import.meta.dir,
   "..",
@@ -78,7 +84,12 @@ function scriptBlocks(markdown: string, script: string): string[] {
 }
 
 beforeAll(() => {
-  spine = readFileSync(REVIEW_MD_PATH, "utf-8");
+  // The `name:` frontmatter line is required by the Codex target (it must equal the
+  // directory) and is not part of the spine budget these tests guard.
+  spine = readFileSync(REVIEW_MD_PATH, "utf-8").replace(
+    /^---\nname: review\n/,
+    "---\n",
+  );
   refs = Object.fromEntries(
     readdirSync(REFERENCES_DIR)
       .filter((f) => f.endsWith(".md"))

@@ -1,4 +1,5 @@
 ---
+name: hitl
 description: Execute a human-in-the-loop task — loads task context, assists with infra execution, marks done on exit
 argument-hint: "{task-id}"
 ---

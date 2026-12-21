@@ -1,4 +1,5 @@
 ---
+name: dev-task
 description: Execute a specific task from the task store by id — build feature, simplify, verify, ship PR
 argument-hint: "<task-id>"
 ---

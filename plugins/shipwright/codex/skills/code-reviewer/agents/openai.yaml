@@ -1,0 +1,6 @@
+interface:
+  display_name: "Code Reviewer"
+  short_description: "Reviews code for bugs, logic errors, security vulnerabilities, code quality issues, and adherence..."
+
+policy:
+  allow_implicit_invocation: false

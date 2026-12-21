@@ -1,0 +1,6 @@
+interface:
+  display_name: "Environments Fix"
+  short_description: "Route a repo's environment readiness findings as task-store tasks (auto / review / plan), one tas..."
+
+policy:
+  allow_implicit_invocation: false

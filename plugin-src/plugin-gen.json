@@ -14,6 +14,11 @@
       "src": "plugin-src/shipwright/skills",
       "out": "plugins/shipwright/skills",
       "target": "claude"
+    },
+    {
+      "src": "plugin-src/shipwright",
+      "out": "plugins/shipwright",
+      "target": "codex"
     }
   ]
 }

@@ -1,0 +1,37 @@
+{
+  "name": "shipwright",
+  "description": "The autonomous software factory — conversational planning, queue-driven execution, policy-controlled code review, a five-phase test-readiness pipeline, and autonomous deploy (merge → canary → promote) for any software project.",
+  "author": {
+    "name": "App Vitals",
+    "url": "https://github.com/app-vitals"
+  },
+  "homepage": "https://shipwrightharness.com",
+  "repository": "https://github.com/app-vitals/shipwright",
+  "license": "MIT",
+  "keywords": [
+    "development",
+    "pipeline",
+    "planning",
+    "autonomous",
+    "code-review",
+    "task-management",
+    "research",
+    "documentation",
+    "testing",
+    "test-readiness",
+    "canary",
+    "coverage",
+    "deploy",
+    "merge"
+  ],
+  "skills": "./codex/skills",
+  "interface": {
+    "displayName": "Shipwright",
+    "shortDescription": "Autonomous software factory: spec, plan, execute, review, deploy",
+    "longDescription": "Conversational planning, queue-driven execution, policy-controlled code review, a five-phase test-readiness pipeline, and autonomous deploy for any software project.",
+    "developerName": "App Vitals",
+    "category": "Coding",
+    "capabilities": ["Read", "Write"],
+    "websiteURL": "https://shipwrightharness.com"
+  }
+}

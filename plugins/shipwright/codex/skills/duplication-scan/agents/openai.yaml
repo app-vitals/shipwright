@@ -1,0 +1,6 @@
+interface:
+  display_name: "Duplication Scan"
+  short_description: "Discover emerging duplicate/similar code patterns in one repo via judgment-driven comparison and..."
+
+policy:
+  allow_implicit_invocation: false

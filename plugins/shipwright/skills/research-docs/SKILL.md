@@ -1,4 +1,5 @@
 ---
+name: research-docs
 description: Analyze codebase and generate or update project documentation
 argument-hint: "[module-or-topic | --auto --repo org/repo]"
 ---

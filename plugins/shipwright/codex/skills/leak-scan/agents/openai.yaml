@@ -1,0 +1,6 @@
+interface:
+  display_name: "Leak Scan"
+  short_description: "Scan this agent's Codex transcripts for the exact values of its own secret env vars and file one..."
+
+policy:
+  allow_implicit_invocation: false

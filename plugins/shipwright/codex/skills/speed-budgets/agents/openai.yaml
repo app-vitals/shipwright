@@ -1,0 +1,3 @@
+interface:
+  display_name: "Speed Budgets"
+  short_description: "Cross-cutting contract for the test-readiness pipeline. Specifies per-layer test speed budgets (u..."

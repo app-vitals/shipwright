@@ -1,4 +1,5 @@
 ---
+name: refresh-plan
 description: Refresh stale planning doc tasks against the current codebase — verify file paths, update dependencies, and regenerate context
 arguments:
   - name: folder-name

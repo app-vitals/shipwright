@@ -1,0 +1,3 @@
+interface:
+  display_name: "Research Docs"
+  short_description: "Analyze codebase and generate or update project documentation"

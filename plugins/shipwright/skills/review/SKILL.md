@@ -1,4 +1,5 @@
 ---
+name: review
 description: Review a specific open PR, deep single-pass review with inline comments, policy-controlled posting (spine plus references)
 argument-hint: "org/repo#number [--reviewers type[@model],...] (or https://github.com/org/repo/pull/number)"
 ---

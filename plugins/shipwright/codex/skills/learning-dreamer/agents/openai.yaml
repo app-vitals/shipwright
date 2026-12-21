@@ -1,0 +1,6 @@
+interface:
+  display_name: "Learning Dreamer"
+  short_description: "Batch agent that mines past session transcripts for cross-session learnings. Use when: (1) the /l..."
+
+policy:
+  allow_implicit_invocation: false

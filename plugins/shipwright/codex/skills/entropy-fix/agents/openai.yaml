@@ -1,0 +1,6 @@
+interface:
+  display_name: "Entropy Fix"
+  short_description: "Route a repo's PR-worthy entropy violations as task-store tasks (auto / review / plan), one task..."
+
+policy:
+  allow_implicit_invocation: false
