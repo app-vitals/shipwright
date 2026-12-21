@@ -84,4 +84,14 @@ describe("agents as Codex skills", () => {
       "`shipwright:spec-compliance-reviewer`",
     );
   });
+
+  it("review names the code-reviewer one way per rendering", () => {
+    const codex = read(join(PLUGIN, "codex/skills/review/SKILL.md"));
+    expect(codex).toContain('// "code-reviewer"');
+    expect(codex).toContain(":-code-reviewer}");
+    expect(codex).not.toContain("shipwright:code-reviewer");
+    const claude = read(join(PLUGIN, "skills/review/SKILL.md"));
+    expect(claude).toContain('// "shipwright:code-reviewer"');
+    expect(claude).toContain(":-shipwright:code-reviewer}");
+  });
 });
