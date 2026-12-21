@@ -1133,13 +1133,12 @@ export class TaskService implements TaskServiceLike {
       where.AND = [
         ...existingAnd,
         {
-          // `OR: []` matches nothing in Prisma, so an empty list is empty, never everything.
-          OR: filters.agentIds.length
-            ? [
-                { assignee: { in: filters.agentIds } },
-                { claimedBy: { in: filters.agentIds } },
-              ]
-            : [],
+          // An empty list stays empty: `in: []` matches no row, whereas a bare
+          // `OR: []` nested under AND is not treated as "match nothing".
+          OR: [
+            { assignee: { in: filters.agentIds } },
+            { claimedBy: { in: filters.agentIds } },
+          ],
         },
       ];
     }
