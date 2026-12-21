@@ -1520,10 +1520,10 @@ describeOrSkip(
           { id: "crs-bad", ...base, ...extra } as never,
           DEFAULT_ACCOUNT_ID,
         );
-      await expect(bad({ repoScope: "some" })).rejects.toThrow(/repoScope/);
-      await expect(bad({ repoScope: "selected" })).rejects.toThrow(/non-empty/);
+      await expect(bad({ repoScope: "some" })).rejects.toThrow(/Repository scope/);
+      await expect(bad({ repoScope: "selected" })).rejects.toThrow(/at least one repository/);
       await expect(bad({ repoScope: "selected", repos: [] })).rejects.toThrow(
-        /non-empty/,
+        /at least one repository/,
       );
       await expect(
         bad({ repoScope: "selected", repos: ["nope"] }),
@@ -1552,7 +1552,7 @@ describeOrSkip(
           { repoScope: "selected" },
           DEFAULT_ACCOUNT_ID,
         ),
-      ).rejects.toThrow(/non-empty/);
+      ).rejects.toThrow(/at least one repository/);
 
       const sel = await service.update(
         SYSTEM_PRINCIPAL,
@@ -1588,7 +1588,7 @@ describeOrSkip(
           { repos: [] },
           DEFAULT_ACCOUNT_ID,
         ),
-      ).rejects.toThrow(/non-empty/);
+      ).rejects.toThrow(/at least one repository/);
       await expect(
         service.update(
           SYSTEM_PRINCIPAL,
