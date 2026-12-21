@@ -287,16 +287,18 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
     await record("org/a", 0, DAY, {
       checks: [{ id: "c1", level: 1, result: "fail", owner: "environments" }],
     });
+    const pick = (r: Awaited<ReturnType<typeof service.summary>>) =>
+      r.repos[0]?.crons.find((c) => c.cron === "environments")?.cronOff;
+    // No stored row: an unscoped caller has no definition for the cron.
+    expect(pick(await service.summary(ALL))).toBe("disabled");
+    // Selected scope on other repos: narrowed away for a repo-scoped caller.
+    await mkCron("environments", { repos: ["org/other"] });
     const scoped = await service.summary({
       agentId: "test-agent",
       repos: ["org/a"],
       accountId: "default",
     });
-    const unscoped = await service.summary(ALL);
-    const pick = (r: typeof scoped) =>
-      r.repos[0]?.crons.find((c) => c.cron === "environments")?.cronOff;
     expect(pick(scoped)).toBe("out_of_scope");
-    expect(pick(unscoped)).toBe("disabled");
   });
 
   describe("level change", () => {
