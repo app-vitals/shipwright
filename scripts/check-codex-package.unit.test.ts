@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
+  checkInstalled,
   checkPromptInput,
   listCodexSkills,
   listedSkills,
@@ -33,8 +37,35 @@ describe("checkPromptInput", () => {
     expect(problems).toContain("skill list contains a source-command-* entry");
   });
 
+  it("reports a listed skill that does not exist", () => {
+    expect(
+      checkPromptInput("shipwright:research shipwright:bogus x", skills),
+    ).toEqual(["unknown listed skill shipwright:bogus"]);
+  });
+
   it("does not match a name that is a prefix of another", () => {
     expect(listedSkills("shipwright:review-staged")).toEqual(["review-staged"]);
+  });
+});
+
+describe("checkInstalled", () => {
+  it("reports every skill missing from an empty plugin root", () => {
+    const dir = mkdtempSync(join(tmpdir(), "codex-installed-"));
+    try {
+      expect(checkInstalled(dir, skills)).toEqual([
+        "installed plugin is missing skill review",
+        "installed plugin is missing skill review-staged",
+        "installed plugin is missing skill research",
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("accepts the generated codex tree", () => {
+    expect(
+      checkInstalled(join(import.meta.dir, "../plugins/shipwright"), skills),
+    ).toEqual([]);
   });
 });
 

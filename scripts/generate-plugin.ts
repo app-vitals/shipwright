@@ -66,7 +66,7 @@ function configureCodexBaseline(enabled: boolean): void {
  * hand-maintained markdown there (README.md, CLAUDE.md, ...) as orphans. Those
  * are not generated output; only the mapped trees are.
  */
-function isHandMaintained(path: string): boolean {
+export function isHandMaintained(path: string): boolean {
   return !GENERATED_PREFIXES.some((p) => path.startsWith(p));
 }
 

@@ -5,7 +5,7 @@ import {
   DEFAULT_MANIFEST_PATH,
   parseManifest,
 } from "@app-vitals/agent-lib/plugin-gen";
-import { checkAll } from "./generate-plugin.ts";
+import { checkAll, isHandMaintained } from "./generate-plugin.ts";
 
 const root = join(import.meta.dir, "..");
 const manifest = parseManifest(
@@ -38,5 +38,24 @@ describe("plugin-src manifest", () => {
 
   test("generated output is current with no orphan markdown", () => {
     expect(checkAll()).toEqual([]);
+  });
+});
+
+describe("isHandMaintained", () => {
+  test("treats markdown in mapped output trees as generated", () => {
+    for (const path of [
+      "plugins/shipwright/codex/references/x.md",
+      "plugins/shipwright/codex/skills/x/SKILL.md",
+      "plugins/shipwright/skills/x/SKILL.md",
+      "plugins/shipwright/agents/x.md",
+      "plugins/shipwright/references/x.md",
+    ]) {
+      expect(isHandMaintained(path)).toBe(false);
+    }
+  });
+
+  test("treats markdown outside the mapped trees as hand-maintained", () => {
+    expect(isHandMaintained("plugins/shipwright/README.md")).toBe(true);
+    expect(isHandMaintained("plugins/shipwright/CLAUDE.md")).toBe(true);
   });
 });
