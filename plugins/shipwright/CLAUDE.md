@@ -29,7 +29,7 @@ skills listed in `scripts/codex-metadata.ts`). Known Codex forbidden-string viol
 rewrites it after a reduction). Every skill source needs a `name:` frontmatter line equal to its directory,
 which Codex requires. The package manifest is `.codex-plugin/plugin.json` and the marketplace is the repo-root
 `.agents/plugins/marketplace.json`; both are versionless like the Claude ones. CI's `codex-package` job installs
-the package with the pinned `@openai/codex`.
+the package with the real Codex CLI, run via `bunx` at the `CODEX_VERSION` pinned in that job (Renovate-managed).
 
 Source files use a closed set of four `{% %}` tags; any other `{%` is a generator error:
 

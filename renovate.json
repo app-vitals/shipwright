@@ -26,6 +26,14 @@
         "images.{\"depName\": source, \"currentValue\": tag, \"currentDigest\": digest}"
       ],
       "datasourceTemplate": "docker"
+    },
+    {
+      "description": "Bump the pinned Codex CLI version (CODEX_VERSION) in the codex-package CI job, marked with a trailing '# renovate:' comment",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
+      "matchStrings": [
+        "CODEX_VERSION: \"(?<currentValue>[^\"]+)\" # renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)"
+      ]
     }
   ],
   "packageRules": [
