@@ -241,13 +241,19 @@ async function fetchTasks(
   return tasks;
 }
 
-async function sessionPrs(ctx: ToolContext, slug: string, notes: string[]) {
+async function sessionPrs(
+  ctx: ToolContext,
+  slug: string,
+  accountId: string | undefined,
+  notes: string[],
+) {
   const prs: Row[] = [];
   let cursor: string | undefined;
   let capped = true;
   for (let page = 0; page < MAX_PR_PAGES; page++) {
     const body = (await ctx.taskStore.get("/prs", {
       session: slug,
+      accountId,
       sort: "asc",
       cursor,
     })) as Row | null;
@@ -346,7 +352,7 @@ export const sessionGet: ToolModule<typeof getSchema> = {
         "status",
         notes,
       ),
-      sessionPrs(ctx, args.slug, notes),
+      sessionPrs(ctx, args.slug, accountId, notes),
       accountNames(ctx, notes),
     ]);
 

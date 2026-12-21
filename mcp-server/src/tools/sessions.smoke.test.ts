@@ -27,6 +27,12 @@ const SESSIONS = [
   session({ slug: "shared", accountId: "a2" }),
 ];
 
+// Detail-only sessions for the PR paging cases; kept out of the list fixture.
+const PAGING_SESSIONS = [
+  session({ slug: "paged", accountId: "a1" }),
+  session({ slug: "endless", accountId: "a1" }),
+];
+
 interface Opts {
   ownerLookup?: "ok" | "unavailable";
   identity?: ToolContext["identity"];
@@ -76,7 +82,9 @@ async function setup(opts: Opts = {}) {
     if (p.startsWith("/sessions/")) {
       const slug = p.split("/")[2];
       const acct = url.searchParams.get("accountId");
-      const matches = SESSIONS.filter((s) => s.slug === slug);
+      const matches = [...SESSIONS, ...PAGING_SESSIONS].filter(
+        (s) => s.slug === slug,
+      );
       if (matches.length === 0) return json({ error: "nf" }, 404);
       if (!acct && matches.length > 1) {
         return json({ error: "several", accountIds: ["a1", "a2"] }, 422);
@@ -204,6 +212,31 @@ async function setup(opts: Opts = {}) {
       });
     }
     if (p === "/prs") {
+      const slug = url.searchParams.get("session");
+      const cursor = url.searchParams.get("cursor");
+      const onePr = (prNumber: number) => ({
+        repo: "org/r",
+        prNumber,
+        state: "open",
+        reviewState: "pending",
+        blocked: false,
+      });
+      if (slug === "paged") {
+        return json(
+          cursor === "c1"
+            ? { prs: [onePr(2)], total: 2, limit: 1, nextCursor: null }
+            : { prs: [onePr(1)], total: 2, limit: 1, nextCursor: "c1" },
+        );
+      }
+      if (slug === "endless") {
+        const n = cursor ? Number(cursor.slice(1)) : 0;
+        return json({
+          prs: [onePr(n + 1)],
+          total: 99,
+          limit: 1,
+          nextCursor: `c${n + 1}`,
+        });
+      }
       const prs = [
         {
           repo: "org/r",
@@ -404,6 +437,34 @@ describe("session_get", () => {
     expect(prReqs).toHaveLength(1);
     expect(prReqs[0]?.searchParams.get("session")).toBe("alpha");
     expect(prReqs[0]?.searchParams.has("prNumber")).toBe(false);
+  });
+
+  it("scopes the /prs read to the resolved account", async () => {
+    const { call, requests } = await setup();
+    await call("session_get", { slug: "shared", account: "Beta Co" });
+    const prReq = requests.find((u) => u.pathname === "/prs");
+    expect(prReq?.searchParams.get("accountId")).toBe("a2");
+  });
+
+  it("follows the PR nextCursor without duplicates", async () => {
+    const { call, requests } = await setup();
+    const r = await call("session_get", { slug: "paged" });
+    const prReqs = requests.filter((u) => u.pathname === "/prs");
+    expect(prReqs).toHaveLength(2);
+    expect(prReqs[0]?.searchParams.has("cursor")).toBe(false);
+    expect(prReqs[1]?.searchParams.get("cursor")).toBe("c1");
+    expect(r.json.data.prs.map((p: { number: number }) => p.number)).toEqual([
+      1, 2,
+    ]);
+    expect(JSON.stringify(r.json)).not.toContain("PR list capped");
+  });
+
+  it("stops after 5 PR pages and notes the cap", async () => {
+    const { call, requests } = await setup();
+    const r = await call("session_get", { slug: "endless" });
+    expect(requests.filter((u) => u.pathname === "/prs")).toHaveLength(5);
+    expect(r.json.data.prs).toHaveLength(5);
+    expect(r.json.notes).toContain("PR list capped at 5 PRs; more exist.");
   });
 
   it("returns PRs with review state and the Perfect PR verdict when merged", async () => {
