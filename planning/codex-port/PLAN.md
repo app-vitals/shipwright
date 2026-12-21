@@ -497,7 +497,7 @@ queued are not created here.
 | codex-port-12.4 | app-vitals/agent | test: add an authenticated Codex smoke script that records fixtures | 12.2 | 4 | 3 | sonnet |
 | codex-port-13.1 | app-vitals/agent | feat: add Codex credentials, child env and a persisted CODEX_HOME | 11.1 | 5 | 3 | sonnet |
 | codex-port-13.2 | app-vitals/agent | feat: write the Codex config.toml with the MCP proxy | 13.1 | 5 | 3 | sonnet |
-| codex-port-13.3 | app-vitals/agent | feat: assemble Codex AGENTS.md per run with a native waiting section | 11.1 | 6 | 4 | sonnet |
+| codex-port-13.3 | app-vitals/agent | feat: assemble Codex AGENTS.md per run with a native waiting section | 8.2, 11.1 | 6 | 4 | sonnet |
 | codex-port-13.4 | app-vitals/agent | build: install and pin the Codex CLI in the image with a version probe | 11.1 | 4 | 3 | sonnet |
 | codex-port-14.1 | app-vitals/agent | docs: add the Codex runtime docs | 12.3, 13.3, 13.4 | 3 | 2 | haiku |
 | codex-port-14.2 | app-vitals/agent | chore: run the authenticated Codex smoke and commit real fixtures (HITL) | 12.4, 13.2, 13.4 | 2 | 2 | haiku |
@@ -512,7 +512,7 @@ Priority is medium on every task. No tasks share a branch.
                                       ├─ 11.2                       (admin fields and warning)
                                       ├─ 12.1 → 12.2 → 12.3, 12.4  (Codex adapter, contract suite, smoke script)
                                       ├─ 13.1 → 13.2                (credentials, config.toml)
-                                      ├─ 13.3                       (AGENTS.md assembly)
+                                      ├─ 13.3  (needs 8.2 too)      (AGENTS.md assembly)
                                       └─ 13.4                       (image install and version probe)
   12.3 + 13.3 + 13.4 → 14.1                                         (docs)
   12.4 + 13.2 + 13.4 → 14.2                                         (HITL: real-key smoke, real fixtures)
