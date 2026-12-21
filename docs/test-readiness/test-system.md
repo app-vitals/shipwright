@@ -36,6 +36,10 @@
   by `bun test`). This blueprint adopts the five declared suffixes and the unofficial shell
   layer as-is — see "Framework matrix" and "Naming convention" below for why no override is
   warranted here.
+- **Generated plugin output:** `plugin-src/` (provider-neutral sources) renders into the checked-in
+  `plugins/shipwright/` tree for Claude and Codex via `scripts/generate-plugin.ts`; the drift gate
+  (`check:plugin`) and the `codex-package` job are the tests of that output. The only external
+  tool is the Codex CLI, installed per CI run into an isolated `CODEX_HOME`, never a live service.
 - **Deploy model (declared in CLAUDE.md):** `direct` — ships via Helm chart + GHCR-pinned image
   tags, **no staging/production GitHub Environments, no deploy→canary→promote pipeline**. This
   has a direct, load-bearing effect on the Canary execution contract section below.
@@ -164,7 +168,8 @@ PR opened / synchronized
   │       3. shell layer — bash .github/workflows/test-{chart-release,library-pin,check-chart-drift}.sh
   │       4. typecheck (incl. compile-time `*.check.ts` parity files)
   │       5. check-config-docs
-  │       6. generated-artifact drift (admin spec + types: `git diff --exit-code`)
+  │       6. generated-artifact drift (admin spec + types: `git diff --exit-code`;
+  │          plugin output: `bun run check:plugin` renders `plugin-src/` and fails on stale or orphaned files)
   │       7. create test DBs + `prisma migrate deploy` (admin, task-store)
   │       8. unit + content   — bun test '**/*.unit.test.ts' '**/*.content.test.ts'
   │       9. integration      — bun test '**/*.integration.test.ts'  (real Postgres)
@@ -178,6 +183,8 @@ PR opened / synchronized
   ├─▶ agent-docker-build — build agent/Dockerfile, layered-deps check, browser-launch and
   │                        gh-wrapper checks under sandbox restrictions, base-image contract
   │                        + platform real-boot smoke tests, cgroup-mode report (never gates)
+  ├─▶ codex-package — installs the generated Codex plugin with the real Codex CLI into an isolated
+  │                   CODEX_HOME and asserts the skill list (scripts/check-codex-package.ts); joins the `gate` job
   ├─▶ admin-docker-build / metrics-docker-build — build validation
   ├─▶ helm (path-filtered on charts/**) — helm lint + helm-unittest
   │

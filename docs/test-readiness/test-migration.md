@@ -11,19 +11,19 @@
 
 | Bucket | Test count | Infra count | Effort |
 |---|---|---|---|
-| Reuse as-is | 823 (of 823 test files) | 8 | — |
+| Reuse as-is | 892 (of 892 test files) | 8 | — |
 | Promote / deepen | 0 | 0 | — |
 | Rebuild | 0 | 0 | — |
 | Delete (redundant) | 0 | 0 | — |
 | Net-new | 0 | 3 (all deferred / optional) | small each |
 
 **Test files discovered (ground truth from `git ls-files`, cross-checked against the live CI run's
-own scan report):** 333 unit + 181 integration + 142 smoke + 115 content + 1
-`*.behavior.test.ts` + 1 unsuffixed (`error-patrol/cluster.test.ts`) = **773 `bun test`-scanned
-files**, plus 6 `*.canary.test.ts` (preview suite, excluded from the default walk), 32
-`site/tests/*.spec.ts` and 12 Playwright `*.e2e.ts` (5 fake-data specs in `admin/e2e/` and
-`metrics/e2e/`, 4 real-stack specs in `admin/e2e/real/`, 3 preview specs in `preview/e2e/`; and
-one hidden-directory content test run via `find-hidden-dir-tests.ts`) = **823 test files** (the hidden-directory content test is counted in the content total),
+own scan report, which scanned 842 files across its two `bun test` invocations):** 357 unit + 196
+integration + 166 smoke + 121 content + 1 `*.behavior.test.ts` + 1 unsuffixed
+(`error-patrol/cluster.test.ts`) = **842 `bun test`-scanned files**, plus 6 `*.canary.test.ts`
+(preview suite, excluded from the default walk) and 44 Playwright files (`site/tests/*.spec.ts` and
+`*.e2e.ts` in `admin/e2e/`, `metrics/e2e/` and `preview/e2e/`) = **892 test files** (the
+hidden-directory content test, run via `find-hidden-dir-tests.ts`, is counted in the content total),
 plus 4 bash assertion suites (`.github/workflows/test-*.sh`) and 1 Python suite
 (`whisper/test_ci_run.py`) outside the Bun runner.
 
@@ -37,6 +37,15 @@ splits into pure cache-key derivation (`task-store-reads.unit`), a call-counting
 (`server-cache-ttl.smoke`) and the Playwright budget spec (`page-load-budget.e2e`);
 `admin/src/coding/account-selector.unit.test.ts` owns account resolution while the
 `admin-ui-*account*.smoke.test.ts` files own the page wiring.
+
+New since the last audit: the Codex plugin-generation surface (`scripts/generate-plugin.ts`
+content test, `codex-metadata.ts`, `check-codex-package.unit.test.ts` plus the `codex-package` CI
+job), the account-scope / principal / adherence-access units in `admin/src/coding/`, the
+task-store derived-state, blocked-summary, adherence-fact and PR-expansion services with their
+smoke and integration tests, and the MCP OAuth token endpoint (unit plus smoke). Each new unit has a
+test at its inventory layer. The one open question is `task-store/src/iso-range.ts`, which has no
+test of its own and is covered only through service integration tests (see the inventory's
+Ambiguous items); it is reuse-grade indirect coverage, not a net-new row.
 
 ## Isolation contract audit
 
@@ -198,11 +207,11 @@ platform packages' own behavior is no longer exercised in this repo's CI.
 
 ### Tier 1 - aggregate (CI)
 
-- **Run:** [47285004972](https://github.com/app-vitals/shipwright/actions/runs/47285004972) (CI on `main`, commit `7137670fa`). All 8 jobs `success` (`gh run view --json jobs` + `--log`).
-- **Job wall-clock:** about 2m54s (`lint / typecheck / test`); full workflow about 4m47s including both e2e jobs; `bun test` run 39.78s.
-- **Tests:** 10,579 tests across 534 files (10,572 pass, 7 skip, 0 fail).
-- **Coverage:** `line_coverage_pct` 93.18% (58715/63010), `function_coverage_pct` 89.94% (4452/4950), from the latest recorded snapshot (main CI run [50428254217](https://github.com/app-vitals/shipwright/actions/runs/50428254217) @ `e71ade3d8`); `branch_coverage_pct` `null` (lcov carries no branch data). `feature_coverage_pct` 100% (28/28), as reported in `docs/test-readiness/test-inventory.md`.
-- **vs. budget:** about 2m54s of the <15 min Full-PR-pipeline budget, roughly 19%. Tier 2 trigger (aggregate above 7.5 min sustained across 2 measurements) not approached; no per-layer numbers fabricated.
+- **Run:** [50766833817](https://github.com/app-vitals/shipwright/actions/runs/50766833817) (CI on `main`, commit `fad12799e`). All jobs `success` or path-skipped (`gh run view --json jobs` + `--log`).
+- **Job wall-clock:** about 3m00s (`lint / typecheck / test`); full workflow about 6m (09:09:21 to 09:15:17) including both e2e jobs. The job's `bun test` invocations report 2,285 tests / 197 files in 55.2s and 13,222 tests / 645 files in 25.3s.
+- **Tests:** 15,507 tests across 842 files in those two invocations (15,499 pass, 8 skip, 0 fail), plus a few small single-file invocations.
+- **Coverage:** `line_coverage_pct` 93.53% (64227/68671), `function_coverage_pct` 90.70% (4934/5440), from the latest recorded snapshot (main CI run [50766833817](https://github.com/app-vitals/shipwright/actions/runs/50766833817) @ `fad12799e`, lcov, after the reader's path exclusions); `branch_coverage_pct` `null` (lcov carries no branch data). The `coverage-summary.ts` reader returned `no_new_artifact` for this commit because the Step 1.5 record had already consumed it, so the counts come from the recorded snapshot (`GET /coverage-snapshots`). `feature_coverage_pct` 100% (29/29), carried forward from `docs/test-readiness/test-inventory.md`.
+- **vs. budget:** about 3m of the <15 min Full-PR-pipeline budget, roughly 20%. Tier 2 trigger (aggregate above 7.5 min sustained across 2 measurements) not approached; no per-layer numbers fabricated.
 
 ### Tier 2 - per-layer breakdown (conditional)
 
