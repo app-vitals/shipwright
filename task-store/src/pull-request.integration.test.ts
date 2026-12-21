@@ -1717,7 +1717,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
         repo: "app-vitals/other-repo",
       }),
     ).toEqual([]);
-    expect((await ids({})).length).toBe(5);
+    expect((await ids({})).length).toBe(6);
     expect(after.id).toBeDefined();
   });
 
