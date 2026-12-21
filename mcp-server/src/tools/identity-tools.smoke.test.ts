@@ -4,8 +4,8 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import pkg from "../../package.json" with { type: "json" };
 import { createMcpServer } from "../mcp-server.ts";
 import { fakeContext } from "../testing.ts";
-import type { ToolContext } from "./tool-module.ts";
 import { accountsListTool, whoamiTool } from "./identity-tools.ts";
+import type { ToolContext } from "./tool-module.ts";
 
 const ACCOUNTS = [
   { id: "a1", name: "Acme", extra: "x" },
@@ -32,7 +32,8 @@ async function setup(opts: {
     const json = (b: unknown, status = 200) =>
       new Response(JSON.stringify(b), { status });
     if (url.includes("/metrics/me")) return json(ME_FOR_API_KEY);
-    if (url.includes("/metrics/accounts")) return json({ accounts: ACCOUNTS }, opts.accountsStatus ?? 200);
+    if (url.includes("/metrics/accounts"))
+      return json({ accounts: ACCOUNTS }, opts.accountsStatus ?? 200);
     if (url.includes("/metrics/quality/"))
       return json({}, opts.qualityStatus ?? 200);
     if (url.includes("/prs"))
@@ -87,7 +88,7 @@ describe("whoami", () => {
     const r = await call("whoami");
     expect(r.body.data.email).toBe("dev@example.com");
     expect(r.body.data.isAdmin).toBe(true);
-    expect(r.body.notes.join(" ")).not.toContain("unknown");
+    expect(r.body.notes.join(" ")).not.toContain("email");
     expect(r.body.notes.join(" ")).not.toContain("not a signed-in user");
   });
 
