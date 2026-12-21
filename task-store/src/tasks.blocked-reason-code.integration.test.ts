@@ -310,7 +310,8 @@ describeOrSkip("GET /tasks agentId filter (integration)", () => {
         accountId: DEFAULT_ACCOUNT_ID,
         id,
         title: id,
-        status: "pending",
+        // A claimed task cannot be pending (task_pending_claimed_by_invariant).
+        status: extra.claimedBy ? "in_progress" : "pending",
         createdAt: at(day),
         ...extra,
       } as never,
