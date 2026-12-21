@@ -272,7 +272,7 @@ Same rule as earlier passes. Task-store services take a required `Principal`; ha
 
 ### Sequencing
 
-Edits to `task-service.ts` and `routes/tasks.ts` are chained to avoid conflicts: 22.1, 23.1, 24.1, 26.1. 22.2 before 22.3 (both touch `routes/prs.ts`). 22.4 after 22.1; 23.2 after 22.4; 25.1 after 23.2 (sessions). 23.3 (guards) waits for the moves it would otherwise flag.
+Edits to `task-service.ts` and `routes/tasks.ts` are chained to avoid conflicts: 22.1, 22.4, 23.1, 24.1, 26.1. 22.2 before 22.3 (both touch `routes/prs.ts`). 22.4 (which removes `principalFor` from `routes/tasks.ts`) is chained in ahead of 23.1; 23.2 after 22.4; 25.1 after 23.2 (sessions). 23.3 (guards) waits for the moves it would otherwise flag.
 
 ### Breaking Change Safety
 
@@ -286,7 +286,7 @@ Behavior-preserving or additive. Safe to deploy standalone: yes for every task.
 | 22.2 | refactor: ReviewPassService takes Principal | API | 4 | 3 | sonnet | — |
 | 22.3 | refactor: remaining raw-scope services take Principal | API | 6 | 4 | sonnet | 22.2 |
 | 22.4 | refactor: one principal builder | API | 4 | 3 | sonnet | 22.1 |
-| 23.1 | refactor: move the tasks list orchestration into TaskService | API | 6 | 4 | sonnet | 22.1 |
+| 23.1 | refactor: move the tasks list orchestration into TaskService | API | 6 | 4 | sonnet | 22.1, 22.4 |
 | 23.2 | refactor: move plan and verification-checks rules into services | API | 5 | 3 | sonnet | 22.4 |
 | 23.3 | test: tighten and extend the layering guards | Shared | 5 | 3 | sonnet | 23.1, 23.2, 22.3 |
 | 24.1 | feat: add hasPr to GET /tasks | API | 3 | 2 | haiku | 23.1 |
