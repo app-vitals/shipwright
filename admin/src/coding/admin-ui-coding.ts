@@ -1067,6 +1067,7 @@ export function createCodingAdminUIApp(
               nextCursor: fetched.nextCursor,
             };
           };
+        const agentIdPushdown = state !== "ready" && state !== "blocked";
         const paginate = (
           fetchPage: ReturnType<typeof pageFetcher>,
           cursor: string | undefined,
@@ -1084,18 +1085,23 @@ export function createCodingAdminUIApp(
             // the filtered set itself, so no widened fetch is needed.
             // Rows are still re-checked locally as a guard against an upstream
             // that ignores the param; total/nextCursor stay the upstream's.
-            fetchPageForAgentIds: async (ids, l, cur) => {
-              const page = await fetchPage(l, cur, ids);
-              const idSet = new Set(ids);
-              return {
-                ...page,
-                items: page.items.filter(
-                  (t) =>
-                    (!!t.assignee && idSet.has(t.assignee)) ||
-                    (!!t.claimedBy && idSet.has(t.claimedBy)),
-                ),
-              };
-            },
+            // Not for ?state=ready|blocked: the task-store serves those via
+            // listReady/listBlocked, which ignore ?agentId=, so total and
+            // nextCursor would be unfiltered — use the widened flow instead.
+            fetchPageForAgentIds: agentIdPushdown
+              ? async (ids, l, cur) => {
+                  const page = await fetchPage(l, cur, ids);
+                  const idSet = new Set(ids);
+                  return {
+                    ...page,
+                    items: page.items.filter(
+                      (t) =>
+                        (!!t.assignee && idSet.has(t.assignee)) ||
+                        (!!t.claimedBy && idSet.has(t.claimedBy)),
+                    ),
+                  };
+                }
+              : undefined,
           });
         const distinctPromise = fetchDistinct
           ? fetchDistinct().catch(() => null)
