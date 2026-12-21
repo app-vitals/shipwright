@@ -27,6 +27,12 @@ const SESSIONS = [
   session({ slug: "shared", accountId: "a2" }),
 ];
 
+// Detail-only sessions for the PR paging cases; kept out of the list fixture.
+const PAGING_SESSIONS = [
+  session({ slug: "paged", accountId: "a1" }),
+  session({ slug: "endless", accountId: "a1" }),
+];
+
 interface Opts {
   ownerLookup?: "ok" | "unavailable";
   identity?: ToolContext["identity"];
@@ -74,9 +80,12 @@ async function setup(opts: Opts = {}) {
       return json(body);
     }
     if (p.startsWith("/sessions/")) {
-      const slug = p.split("/")[2];
+      // Like the real store, the slug lookup ignores case.
+      const slug = decodeURIComponent(p.split("/")[2] ?? "").toLowerCase();
       const acct = url.searchParams.get("accountId");
-      const matches = SESSIONS.filter((s) => s.slug === slug);
+      const matches = [...SESSIONS, ...PAGING_SESSIONS].filter(
+        (s) => s.slug.toLowerCase() === slug,
+      );
       if (matches.length === 0) return json({ error: "nf" }, 404);
       if (!acct && matches.length > 1) {
         return json({ error: "several", accountIds: ["a1", "a2"] }, 422);
@@ -183,10 +192,19 @@ async function setup(opts: Opts = {}) {
           blockedBy: [],
         },
       ];
+      const state = url.searchParams.get("state");
+      const closed = new Set([
+        "merged",
+        "done",
+        "deployed",
+        "released",
+        "cancelled",
+      ]);
       const tasks = all.filter(
         (t) =>
           (!session || t.session === session) &&
-          (!acct || t.accountId === acct),
+          (!acct || t.accountId === acct) &&
+          (!state || (state === "closed") === closed.has(String(t.status))),
       );
       return json({
         tasks: tasks.map(project),
@@ -195,34 +213,58 @@ async function setup(opts: Opts = {}) {
       });
     }
     if (p === "/prs") {
-      const n = Number(url.searchParams.get("prNumber"));
+      const slug = url.searchParams.get("session");
+      const cursor = url.searchParams.get("cursor");
+      const onePr = (prNumber: number) => ({
+        repo: "org/r",
+        prNumber,
+        state: "open",
+        reviewState: "pending",
+        blocked: false,
+      });
+      if (slug === "paged") {
+        return json(
+          cursor === "c1"
+            ? { prs: [onePr(2)], total: 2, limit: 1, nextCursor: null }
+            : { prs: [onePr(1)], total: 2, limit: 1, nextCursor: "c1" },
+        );
+      }
+      if (slug === "endless") {
+        const n = cursor ? Number(cursor.slice(1)) : 0;
+        return json({
+          prs: [onePr(n + 1)],
+          total: 99,
+          limit: 1,
+          nextCursor: `c${n + 1}`,
+        });
+      }
+      const prs = [
+        {
+          repo: "org/r",
+          prNumber: 6,
+          state: "merged",
+          reviewState: "approved",
+          blocked: false,
+          verdictOutcome: "perfect",
+          strictPerfect: true,
+          verdictMissedParts: [],
+        },
+        {
+          repo: "org/r",
+          prNumber: 7,
+          state: "open",
+          reviewState: "posted",
+          blocked: true,
+          blockedReason: "ci red",
+          blockedReasonCode: "ci",
+          verdictOutcome: "imperfect",
+          strictPerfect: false,
+          verdictMissedParts: ["x"],
+        },
+      ];
       return json({
-        prs: [
-          n === 6
-            ? {
-                repo: "org/r",
-                prNumber: 6,
-                state: "merged",
-                reviewState: "approved",
-                blocked: false,
-                verdictOutcome: "perfect",
-                strictPerfect: true,
-                verdictMissedParts: [],
-              }
-            : {
-                repo: "org/r",
-                prNumber: 7,
-                state: "open",
-                reviewState: "posted",
-                blocked: true,
-                blockedReason: "ci red",
-                blockedReasonCode: "ci",
-                verdictOutcome: "imperfect",
-                strictPerfect: false,
-                verdictMissedParts: ["x"],
-              },
-        ],
-        total: 1,
+        prs: url.searchParams.get("session") === "alpha" ? prs : [],
+        total: 2,
         limit: 50,
         nextCursor: null,
       });
@@ -345,7 +387,10 @@ describe("session_get", () => {
     const r = await call("session_get", { slug: "alpha" });
     expect(r.isError).toBe(false);
     const taskReqs = requests.filter((u) => u.pathname === "/tasks");
-    expect(taskReqs.length).toBeGreaterThan(0);
+    expect(taskReqs.map((u) => u.searchParams.get("state")).sort()).toEqual([
+      "closed",
+      "open",
+    ]);
     for (const u of taskReqs) {
       expect(u.searchParams.get("session")).toBe("alpha");
       expect(u.searchParams.get("accountId")).toBe("a1");
@@ -384,6 +429,56 @@ describe("session_get", () => {
       blockedBy: ["t-dep"],
     });
     expect(d.documents[0]).toMatchObject({ kind: "spec", number: 1 });
+  });
+
+  it("reads PRs with one /prs?session= call and no per-PR lookups", async () => {
+    const { call, requests } = await setup();
+    await call("session_get", { slug: "alpha" });
+    const prReqs = requests.filter((u) => u.pathname === "/prs");
+    expect(prReqs).toHaveLength(1);
+    expect(prReqs[0]?.searchParams.get("session")).toBe("alpha");
+    expect(prReqs[0]?.searchParams.has("prNumber")).toBe(false);
+  });
+
+  it("reads PRs by the stored slug when the slug is typed in another case", async () => {
+    const { call, requests } = await setup();
+    // The fake /prs, like the real one, matches `session` case-sensitively.
+    const r = await call("session_get", { slug: "ALPHA" });
+    expect(r.isError).toBe(false);
+    const prReq = requests.find((u) => u.pathname === "/prs");
+    expect(prReq?.searchParams.get("session")).toBe("alpha");
+    expect(r.json.data.slug).toBe("alpha");
+    expect(r.json.data.prs.map((pr: { number: number }) => pr.number)).toEqual([
+      6, 7,
+    ]);
+  });
+
+  it("scopes the /prs read to the resolved account", async () => {
+    const { call, requests } = await setup();
+    await call("session_get", { slug: "shared", account: "Beta Co" });
+    const prReq = requests.find((u) => u.pathname === "/prs");
+    expect(prReq?.searchParams.get("accountId")).toBe("a2");
+  });
+
+  it("follows the PR nextCursor without duplicates", async () => {
+    const { call, requests } = await setup();
+    const r = await call("session_get", { slug: "paged" });
+    const prReqs = requests.filter((u) => u.pathname === "/prs");
+    expect(prReqs).toHaveLength(2);
+    expect(prReqs[0]?.searchParams.has("cursor")).toBe(false);
+    expect(prReqs[1]?.searchParams.get("cursor")).toBe("c1");
+    expect(r.json.data.prs.map((p: { number: number }) => p.number)).toEqual([
+      1, 2,
+    ]);
+    expect(JSON.stringify(r.json)).not.toContain("PR list capped");
+  });
+
+  it("stops after 5 PR pages and notes the cap", async () => {
+    const { call, requests } = await setup();
+    const r = await call("session_get", { slug: "endless" });
+    expect(requests.filter((u) => u.pathname === "/prs")).toHaveLength(5);
+    expect(r.json.data.prs).toHaveLength(5);
+    expect(r.json.notes).toContain("PR list capped at 5 PRs; more exist.");
   });
 
   it("returns PRs with review state and the Perfect PR verdict when merged", async () => {

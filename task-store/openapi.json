@@ -1978,6 +1978,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "string",
+              "example": "acme-a",
+              "description": "Admin tokens only: narrow the list (and its total) to one account's PRs. Ignored for agent tokens, which are pinned to their own account."
+            },
+            "required": false,
+            "description": "Admin tokens only: narrow the list (and its total) to one account's PRs. Ignored for agent tokens, which are pinned to their own account.",
+            "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
               "anyOf": [
                 {
                   "type": "string"
