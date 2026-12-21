@@ -27,7 +27,7 @@ Body: `{ name: string, version?: string, enabled?: boolean }`. See [agent-api-re
 
 ### Codex
 
-The `shipwright` plugin also ships a Codex package (`plugins/shipwright/.codex-plugin/plugin.json`, marketplace at `.agents/plugins/marketplace.json`). Install it with `codex plugin marketplace add app-vitals/shipwright` then `codex plugin add shipwright@shipwright`. Codex has no `/shipwright:` namespace: invoke skills by name (`$dev-task <task-id>`) or from `/skills`. To change the shipped plugin for both targets, edit `plugin-src/` and regenerate; see [plugins/shipwright/CLAUDE.md](../plugins/shipwright/CLAUDE.md) for fragments and the forbidden-string check.
+The `shipwright` plugin also ships a Codex package (`plugins/shipwright/.codex-plugin/plugin.json`, marketplace at `.agents/plugins/marketplace.json`). Install it with `codex plugin marketplace add app-vitals/shipwright` then `codex plugin add shipwright@shipwright`. Codex has no `/shipwright:` namespace: invoke skills by name (`$shipwright:dev-task <task-id>`) or from `/skills`. To change the shipped plugin for both targets, edit `plugin-src/` and regenerate; see [plugins/shipwright/CLAUDE.md](../plugins/shipwright/CLAUDE.md) for fragments and the forbidden-string check.
 
 ## Namespacing convention
 

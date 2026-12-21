@@ -140,7 +140,7 @@ codex plugin add shipwright@shipwright
 What differs from the Claude Code rendering:
 
 - Skills, and the agents (rendered as skills), are generated into `plugins/shipwright/codex/` with Codex-native wording; the Claude Code files are untouched.
-- Invoke a skill by mentioning it by name (for example `$dev-task <task-id>`) or pick it from `/skills`, instead of `/shipwright:dev-task`. Skills that must only run on an explicit request set `allow_implicit_invocation: false`.
+- Invoke a skill by mentioning it by name (for example `$shipwright:dev-task <task-id>`) or pick it from `/skills`, instead of `/shipwright:dev-task`. Skills that must only run on an explicit request set `allow_implicit_invocation: false`.
 - Claude-only constructs (slash-command forms, the Agent tool, `${CLAUDE_PLUGIN_ROOT}`) are replaced per target, and a hard check fails CI if any leak into the Codex output.
 
 Contributors: see [plugins/shipwright/CLAUDE.md](plugins/shipwright/CLAUDE.md) for the edit-source-then-generate workflow.

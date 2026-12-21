@@ -34,7 +34,7 @@ the package with the real Codex CLI, run via `bunx` at the `CODEX_VERSION` pinne
 ### Contributing to the Codex target
 
 Install for manual testing: `codex plugin marketplace add app-vitals/shipwright`, then
-`codex plugin add shipwright@shipwright`. Skills are invoked by name (`$dev-task <id>`) or via `/skills`,
+`codex plugin add shipwright@shipwright`. Skills are invoked by name (`$shipwright:dev-task <id>`) or via `/skills`,
 not `/shipwright:dev-task`; the `{% cmd %}` tag renders the right form per target.
 
 1. Edit only `plugin-src/shipwright/` (and fragments, below); never `plugins/shipwright/`.
