@@ -243,6 +243,64 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
     expect(repos[0]?.failingChecks[0]?.ownerRunning).toBe(false);
   });
 
+  it("ownerRunning is isolated per account in the summary", async () => {
+    await mkCron("entropy-patrol", { accountId: "acct-b" });
+    await mkCron("entropy-patrol", { enabled: false });
+    const checks = [
+      { id: "c1", level: 1, result: "fail", owner: "entropy-patrol" },
+    ];
+    await record("org/a", 0, DAY, { checks });
+    await record("org/a", 0, DAY, { checks, accountId: "acct-b" });
+    const own = await service.summary({
+      agentId: "test-agent",
+      repos: ["org/a"],
+      accountId: "default",
+    });
+    // acct-b's enabled cron must not leak into the default account's view.
+    expect(own.repos).toHaveLength(1);
+    expect(own.repos[0]?.failingChecks[0]?.ownerRunning).toBe(false);
+    expect(own.repos[0]?.anyOwnerRunning).toBe(false);
+    const other = await service.summary({
+      agentId: "test-agent",
+      repos: ["org/a"],
+      accountId: "acct-b",
+    });
+    expect(other.repos[0]?.failingChecks[0]?.ownerRunning).toBe(true);
+  });
+
+  it("an agent whose repos miss a selected cron's repos sees out_of_scope, not disabled", async () => {
+    await mkCron("environments", { repos: ["org/other"] });
+    await record("org/a", 0, DAY, {
+      checks: [{ id: "c1", level: 1, result: "fail", owner: "environments" }],
+    });
+    const { repos } = await service.summary({
+      agentId: "test-agent",
+      repos: ["org/a"],
+      accountId: "default",
+    });
+    const env = repos[0]?.crons.find((c) => c.cron === "environments");
+    expect(env?.cronOff).toBe("out_of_scope");
+    expect(repos[0]?.failingChecks[0]?.ownerRunning).toBe(false);
+  });
+
+  it("a missing cron definition reads disabled unscoped and out_of_scope repo-scoped", async () => {
+    await record("org/a", 0, DAY, {
+      checks: [{ id: "c1", level: 1, result: "fail", owner: "environments" }],
+    });
+    const pick = (r: Awaited<ReturnType<typeof service.summary>>) =>
+      r.repos[0]?.crons.find((c) => c.cron === "environments")?.cronOff;
+    // No stored row: an unscoped caller has no definition for the cron.
+    expect(pick(await service.summary(ALL))).toBe("disabled");
+    // Selected scope on other repos: narrowed away for a repo-scoped caller.
+    await mkCron("environments", { repos: ["org/other"] });
+    const scoped = await service.summary({
+      agentId: "test-agent",
+      repos: ["org/a"],
+      accountId: "default",
+    });
+    expect(pick(scoped)).toBe("out_of_scope");
+  });
+
   describe("level change", () => {
     it("compares with the newest run finished at or before each window start", async () => {
       await record("org/a", 4, DAY);

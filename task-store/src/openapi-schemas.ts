@@ -3614,7 +3614,7 @@ export const ReadinessSummaryCronSchema = z
     }),
     cronOff: z.enum(["disabled", "out_of_scope"]).nullable().openapi({
       description:
-        "`disabled` when the cron is disabled or missing; `out_of_scope` when it is enabled but does not cover this repo; null when it runs for the repo.",
+        "`disabled` when the cron is disabled, or missing for an unscoped caller; `out_of_scope` when it is enabled but does not cover this repo, or is hidden from a repo-scoped caller; null when it runs for the repo.",
     }),
     failingAtNextLevel: z.boolean().openapi({
       description:
