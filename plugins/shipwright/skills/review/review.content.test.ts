@@ -1238,6 +1238,9 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     const r = ref();
     expect(r).not.toContain("SIBLINGS_JSON");
     expect(r).toContain("never emit `[missed-step:10.4]`");
+    // No hard-coded default: a missing mode line must fall back to the env var.
+    expect(r).not.toContain("SIB_MODE:-report");
+    expect(r).toContain('(if $mode == "" then {} else {mode: $mode} end)');
   });
 
   it("defines the RUN_CHECK gate in a fenced bash block (executed in private-detail-check.integration.test.ts)", () => {

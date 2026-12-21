@@ -72,3 +72,56 @@ describe("private-detail-check.md — RUN_CHECK gate snippet, executed under bas
     });
   }
 });
+
+/**
+ * The SIB_MODE line and the jq input filter from the fenced block that runs
+ * check-review-disclosure.ts, run under bash: a missing siblings file or mode
+ * line must leave `mode` out of the input so the script falls back to
+ * SHIPWRIGHT_REVIEW_SIBLINGS (never a hard-coded `report`).
+ */
+function scriptInput(
+  siblingsFirstLine: string | null,
+): Record<string, unknown> {
+  const raw = readFileSync(PRIVATE_REF, "utf-8");
+  const block = [...raw.matchAll(/```bash\n([\s\S]*?)```/g)]
+    .map((m) => m[1] ?? "")
+    .find((b) => b.includes("check-review-disclosure.ts"));
+  if (!block) throw new Error("no check block in private-detail-check.md");
+  const modeLine = block.split("\n").find((l) => l.startsWith("SIB_MODE="));
+  const filter = block.match(/'(\{review: [^']*)'/)?.[1];
+  if (!modeLine || !filter) throw new Error("no SIB_MODE line or jq filter");
+  const root = mkdtempSync(join(tmpdir(), "pdc-mode-"));
+  try {
+    const reviews = join(root, "state", "reviews");
+    mkdirSync(reviews, { recursive: true });
+    writeFileSync(join(reviews, "review.json"), '{"body":"Verdict: APPROVE"}');
+    if (siblingsFirstLine !== null)
+      writeFileSync(
+        join(reviews, "pr_{pr}_siblings.txt"),
+        `${siblingsFirstLine}\nother/repo\n`,
+      );
+    const script = `${modeLine}\nprintf 'diff' | jq -c -Rs --slurpfile review "$WORKSPACE_ROOT/state/reviews/review.json" --arg repo o/r --arg root "$WORKSPACE_ROOT" --arg mode "$SIB_MODE" --argjson eligible null '${filter}'`;
+    const r = Bun.spawnSync(["bash", "-c", script], {
+      env: { ...process.env, WORKSPACE_ROOT: root },
+    });
+    return JSON.parse(r.stdout.toString());
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+describe("private-detail-check.md — mode passed to the script, executed under bash", () => {
+  it("passes the siblings file's mode when it has one", () => {
+    expect(scriptInput("# mode: enforce").mode).toBe("enforce");
+  });
+
+  it("omits mode when the siblings file is missing", () => {
+    const input = scriptInput(null);
+    expect("mode" in input).toBe(false);
+    expect(input.diff).toBe("diff");
+  });
+
+  it("omits mode when the siblings file has no mode line", () => {
+    expect("mode" in scriptInput("other/repo")).toBe(false);
+  });
+});

@@ -24,16 +24,16 @@ alike. The diff goes in on stdin (it can exceed the argument limit):
 
 ```bash
 F="$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.json"
-SIB_MODE=$(sed -n '1s/^# mode: //p' "$WORKSPACE_ROOT/state/reviews/pr_{pr}_siblings.txt" 2>/dev/null); SIB_MODE=${SIB_MODE:-report}
+SIB_MODE=$(sed -n '1s/^# mode: //p' "$WORKSPACE_ROOT/state/reviews/pr_{pr}_siblings.txt" 2>/dev/null)  # empty: no mode line, so the script falls back to SHIPWRIGHT_REVIEW_SIBLINGS
 ELIGIBLE=null  # report-private: JSON [{path, line}] of the inline findings from reviewers whose siblingsOpened lists a private sibling
-CHECK=$(git diff "origin/$base"...HEAD | jq -Rs --slurpfile review "$F" --arg repo "{org}/{repo}" --arg root "$WORKSPACE_ROOT" --arg mode "$SIB_MODE" --argjson eligible "$ELIGIBLE" '{review: $review[0], repo: $repo, workspaceRoot: $root, diff: ., mode: $mode, eligible: $eligible}' \
+CHECK=$(git diff "origin/$base"...HEAD | jq -Rs --slurpfile review "$F" --arg repo "{org}/{repo}" --arg root "$WORKSPACE_ROOT" --arg mode "$SIB_MODE" --argjson eligible "$ELIGIBLE" '{review: $review[0], repo: $repo, workspaceRoot: $root, diff: ., eligible: $eligible} + (if $mode == "" then {} else {mode: $mode} end)' \
   | timeout 120 bun run "${CLAUDE_PLUGIN_ROOT}/scripts/check-review-disclosure.ts" 2> >(tee "$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.err" >&2)) || CHECK=""
 STATUS=$(jq -r '.status // "error"' <<< "$CHECK" 2>/dev/null || echo error)
 REASON=$(jq -r '.reason // "error"' <<< "$CHECK" 2>/dev/null || echo error)
 DURATION_MS=$(jq -r '.durationMs // 0' <<< "$CHECK" 2>/dev/null || echo 0)
 ```
 
-`mode` is the sibling mode from the siblings file's first line (`# mode: <mode>`, siblings.md). `eligible` matters only in `report-private`: set `ELIGIBLE` to the `[{path, line}]` of the inline findings from reviewers whose `siblingsOpened` lists a private sibling (`[]` when reviewers reported their reads and none opened one); leave it `null` when no reviewer reported its reads, so every finding is eligible on a failure.
+`mode` is the sibling mode from the siblings file's first line (`# mode: <mode>`, siblings.md). When the file or its mode line is missing, `mode` is left out of the input (never defaulted here), so the script reads `SHIPWRIGHT_REVIEW_SIBLINGS` and an `enforce` agent still scans. `eligible` matters only in `report-private`: set `ELIGIBLE` to the `[{path, line}]` of the inline findings from reviewers whose `siblingsOpened` lists a private sibling (`[]` when reviewers reported their reads and none opened one); leave it `null` when no reviewer reported its reads, so every finding is eligible on a failure.
 
 Result: `{status, reason, durationMs, review, rewritten: [{kind, path?, line?, original}], held?: [{path, line}]}`, always exit 0. `reason` is `none`, `hit`, `timeout`, `error` or `mode` (skipped: the mode needs no scan); the search reads tracked files only (`git grep`). Stderr (including the proof line) is teed to `pr_review_{pr}.disclosure.err` (local) so a failure can be diagnosed.
 
@@ -59,7 +59,7 @@ The local disclosure file keeps every original. The review pass gets them as `or
 same `file` and `line`, and a body original with a finding folded into the body. `originalText` appears only on rewritten
 finding rows.
 
-- Scan record: pass `{status, reason, durationMs}` from the check as `scan` to `build-review-pass-payload.ts`; it is stored as `privateScanStatus`, `privateScanReason` and `privateScanDurationMs` on the pass (omitted when the scan was skipped).
+- Scan record: pass `{status, reason, durationMs}` from the check as `scan` to `build-review-pass-payload.ts`; it is stored as `privateScanStatus`, `privateScanReason` and `privateScanDurationMs` on the pass (omitted when the scan was skipped). A `skipped` pass's duration is not a scan time, so the usefulness view leaves it out of the p50/p95.
 - Posted review: Step 11a as usual.
 - Staged review: no pass is written today, so when the current head's disclosure file lists rewrites, write the pass at staging time
   (`POST /prs/${PR_RECORD_ID}/review-passes`, `commitSha` = `headRefOid`, `staged: true`, no `postedComments`) before the
