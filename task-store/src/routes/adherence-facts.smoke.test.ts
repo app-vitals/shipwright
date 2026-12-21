@@ -280,6 +280,25 @@ describe("GET /adherence-facts", () => {
     expect(pages[0]?.limit).toBe(2);
   });
 
+  it("breaks equal-updatedAt ties by id across page boundaries", async () => {
+    const data: Data = {
+      tasks: [task("t1", 0), task("t2", 0), task("t3", 0)],
+      prs: [pr("p1", 1, 0), pr("p2", 2, 0), pr("p3", 3, 0)],
+    };
+    const pages = await walk(makeApp(data), "?accountId=acct-1&limit=1");
+    expect(pages.flatMap((p) => p.tasks).map((t) => t.id)).toEqual([
+      "t1",
+      "t2",
+      "t3",
+    ]);
+    expect(pages.flatMap((p) => p.prs).map((p) => p.id)).toEqual([
+      "p1",
+      "p2",
+      "p3",
+    ]);
+    expect(pages.at(-1)?.nextCursor).toBeNull();
+  });
+
   it("moves from the last task page to the PR phase when tasks fill exactly one page", async () => {
     const pages = await walk(makeApp(seeded()), "?accountId=acct-1&limit=3");
     expect(pages.map((p) => p.phase)).toEqual(["tasks", "prs"]);
