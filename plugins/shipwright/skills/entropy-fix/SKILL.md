@@ -254,19 +254,17 @@ also the task JSON's `repo` field in 6.4. `repo-slug` is its last path segment, 
 
 Run (URL-encode the repo, e.g. `app-vitals%2Fshipwright`). `GET /tasks` defaults to
 `limit=50` and truncates silently unless the caller raises it — pass an explicit high
-`limit=1000` on every query. Review tasks are created `blocked`, so query all three active
-statuses (`status=pending`, `status=in_progress` and `status=blocked`):
+`limit=1000`. Review tasks are created `blocked`, so one multi-value `status` list covers all
+three active statuses (`pending`, `in_progress` and `blocked`):
 ```bash
-for status in pending in_progress blocked; do
-  curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-    "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=$status&repo={url-encoded-repo}&limit=1000" | jq .
-done
+curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+  "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=pending,in_progress,blocked&repo={url-encoded-repo}&limit=1000" | jq .
 ```
 
 The `&repo=` filter scopes dedup to tasks for the repo being fixed.
 
 **Pagination guard — do not silently proceed with a partial result set.** `limit=1000`
-covers the common case, but a repo can still have more than 1000 active tasks. After each call, check the response's `nextCursor`: if it is `null`, the page is complete. If it is a string,
+covers the common case, but a repo can still have more than 1000 active tasks. After the call, check the response's `nextCursor`: if it is `null`, the page is complete. If it is a string,
 the first `limit=1000` page did not cover every active task — re-run the same query with
 `&cursor=<nextCursor>` (the opaque string from the previous response; never parse or build one)
 and merge the `.tasks` arrays, repeating until `nextCursor` is `null`. Only treat the dedup

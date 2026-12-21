@@ -172,8 +172,10 @@ describe("PCR-3.1 — three-way routing (auto / review / plan)", () => {
     expect(text.toLowerCase()).toContain("never `hitl: true` on a dev task");
   });
 
-  it("dedups against blocked review tasks too", () => {
-    expect(readSkill()).toContain("status=blocked");
+  it("dedups against blocked review tasks too, in one multi-value status query", () => {
+    const text = readSkill();
+    expect(text).toContain("status=pending,in_progress,blocked");
+    expect(text).not.toContain("for status in");
   });
 
   it("records separate auto, review and plan metrics", () => {
