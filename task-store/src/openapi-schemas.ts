@@ -2926,6 +2926,61 @@ export const CiCheckResultListResponseSchema = z
   })
   .openapi("CiCheckResultListResponse");
 
+/** Query params for GET /prs/:id */
+export const PrGetQuerySchema = z
+  .object({
+    expand: z.string().optional().openapi({
+      example: "task,ci,passes,events",
+      description:
+        "Comma-separated joins to return beside the PR under `expanded`: `task` (the linked task, or null), `ci` (the CI results), `passes` (the review passes, each finding carrying its derived `outcome`) and `events` (the event trail, oldest first, at most 100 rows; `expanded.eventsTruncated` is true when more exist). Any other value is a 400. Omitted or empty: the response has no `expanded` key and is unchanged.",
+    }),
+  })
+  .openapi("PrGetQuery");
+
+export const ExpandedReviewPassFindingSchema = ReviewPassFindingSchema.extend({
+  outcome: z
+    .enum(["fixed", "rejected", "open at merge", "not posted", "unknown"])
+    .openapi({
+      example: "fixed",
+      description:
+        "Derived on read from the posted flag, thread id, PR state and patch ledger entries; the same value `GET /review-findings` returns.",
+    }),
+}).openapi("ExpandedReviewPassFinding");
+
+export const ExpandedReviewPassSchema = ReviewPassSchema.extend({
+  findings: z.array(ExpandedReviewPassFindingSchema),
+}).openapi("ExpandedReviewPass");
+
+/** The `expanded` object on GET /prs/:id; only the requested keys are present. */
+export const PrExpandedSchema = z
+  .object({
+    task: TaskSchema.nullable().optional().openapi({
+      description:
+        "`expand=task`: the task that opened the PR (by its task id, else by repo and PR number within the PR's account); null when none.",
+    }),
+    ci: z.array(CiCheckResultSchema).optional().openapi({
+      description: "`expand=ci`: the PR's CI results, by commit then workflow.",
+    }),
+    passes: z.array(ExpandedReviewPassSchema).optional().openapi({
+      description:
+        "`expand=passes`: the review passes, oldest first, each finding with its `outcome`.",
+    }),
+    events: z.array(PullRequestEventSchema).optional().openapi({
+      description:
+        "`expand=events`: the PR's events, oldest first, at most 100.",
+    }),
+    eventsTruncated: z.boolean().optional().openapi({
+      description:
+        "With `expand=events`: true when the trail holds more than the 100 events returned.",
+    }),
+  })
+  .openapi("PrExpanded");
+
+/** Response for GET /prs/:id: the PR, plus `expanded` when `?expand=` is given. */
+export const PullRequestDetailSchema = PullRequestSchema.extend({
+  expanded: PrExpandedSchema.optional(),
+}).openapi("PullRequestDetail");
+
 // ─── CI result reads (pipeline-friction 3.2) ───────────────────────────────────
 
 export const CiResultSummaryQuerySchema = z

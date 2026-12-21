@@ -106,6 +106,11 @@ import {
 import type { FieldsProjection } from "./lib/fields-projection.ts";
 import { buildRepoOrgWhere } from "./lib/repo-org-filter.ts";
 import { deriveOutcomeFields, type OutcomeFields } from "./outcome-fields.ts";
+import {
+  expandPullRequest,
+  type PrExpand,
+  type PrExpansion,
+} from "./pr-expansion.ts";
 import { deriveOrigin } from "./pr-origin-derivation.ts";
 import { computePrTransitionDiff } from "./pr-transition-diff.ts";
 import { computePrVerdict } from "./pr-verdict.ts";
@@ -474,6 +479,8 @@ export interface PullRequestListFilters {
  */
 export type PullRequestWithLinkedDefects = PullRequest & {
   linkedDefects?: number;
+  /** Present only when `expand` was requested. */
+  expanded?: PrExpansion;
 } & Partial<OutcomeFields>;
 
 /** Options for PullRequestService.get. */
@@ -483,6 +490,8 @@ export interface GetPullRequestOptions {
   withOutcomeFields?: boolean;
   /** With withOutcomeFields: look up coverageLinesDelta from snapshots. */
   withCoverage?: boolean;
+  /** Join these onto the result as `expanded` (task, ci, passes, events). */
+  expand?: readonly PrExpand[];
 }
 
 export interface PullRequestListResult {
@@ -1482,7 +1491,21 @@ export class PullRequestService implements PullRequestServiceLike {
       include: { findings: true, events: true },
     });
     if (row) assertCanAccessPullRequest(principal, row);
-    if (!row || !(opts.withLinkedDefects || opts.withOutcomeFields)) return row;
+    if (!row) return row;
+    const base = await this.getWithDerived(row, opts);
+    if (!opts.expand?.length) return base;
+    // Scope was asserted above: the joins are keyed by this PR and its account.
+    return {
+      ...base,
+      expanded: await expandPullRequest(this.prisma, row, opts.expand),
+    };
+  }
+
+  private async getWithDerived(
+    row: PullRequest,
+    opts: GetPullRequestOptions,
+  ): Promise<PullRequestWithLinkedDefects> {
+    if (!(opts.withLinkedDefects || opts.withOutcomeFields)) return row;
     const withDefects = (await this.withLinkedDefects([row]))[0] ?? row;
     if (!opts.withOutcomeFields) return withDefects;
     return (

@@ -2551,7 +2551,7 @@
           "PRs"
         ],
         "summary": "Fetch a single pull request",
-        "description": "Fetches a single PR record by its ID. Returns `404` if not found or out of the token's repo scope. Agent tokens with `repos: []` have zero access. Also returns the derived outcome fields `mainGreen`, `held`, `strictPerfect` and `coverageLinesDelta` (the only read that computes the coverage delta, from the merge commit's snapshot and the latest earlier snapshot on the same branch).",
+        "description": "Fetches a single PR record by its ID. Returns `404` if not found or out of the token's repo scope. Agent tokens with `repos: []` have zero access. Also returns the derived outcome fields `mainGreen`, `held`, `strictPerfect` and `coverageLinesDelta` (the only read that computes the coverage delta, from the merge commit's snapshot and the latest earlier snapshot on the same branch). `?expand=` (comma-separated `task`, `ci`, `passes`, `events`) joins those onto the response under `expanded`, scoped exactly like the base read; without it the response is unchanged.",
         "parameters": [
           {
             "schema": {
@@ -2561,6 +2561,17 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "task,ci,passes,events",
+              "description": "Comma-separated joins to return beside the PR under `expanded`: `task` (the linked task, or null), `ci` (the CI results), `passes` (the review passes, each finding carrying its derived `outcome`) and `events` (the event trail, oldest first, at most 100 rows; `expanded.eventsTruncated` is true when more exist). Any other value is a 400. Omitted or empty: the response has no `expanded` key and is unchanged."
+            },
+            "required": false,
+            "description": "Comma-separated joins to return beside the PR under `expanded`: `task` (the linked task, or null), `ci` (the CI results), `passes` (the review passes, each finding carrying its derived `outcome`) and `events` (the event trail, oldest first, at most 100 rows; `expanded.eventsTruncated` is true when more exist). Any other value is a 400. Omitted or empty: the response has no `expanded` key and is unchanged.",
+            "name": "expand",
+            "in": "query"
           }
         ],
         "responses": {
@@ -2569,7 +2580,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PullRequest"
+                  "$ref": "#/components/schemas/PullRequestDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request — `expand` holds an unknown value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -10325,140 +10346,642 @@
           "cursor"
         ]
       },
-      "UpdatePrBody": {
-        "type": "object",
-        "properties": {
-          "reasonCode": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "main_red",
-            "description": "Optional block reason code (open string). When given with a write that sets `blocked: true` it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working."
+      "PullRequestDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PullRequest"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "expanded": {
+                "$ref": "#/components/schemas/PrExpanded"
+              }
+            }
           }
-        },
-        "additionalProperties": {}
-      },
-      "PatchPrBody": {
-        "type": "object",
-        "properties": {
-          "commitSha": {
-            "type": "string",
-            "example": "abc123def456",
-            "description": "Current head commit SHA. When provided and it differs from the record's stored commitSha, reviewState resets to pending and commitSha is updated. When it matches, reviewState is left untouched (no-op patch cycle). When omitted, reviewState unconditionally resets to pending (legacy behavior)."
-          },
-          "pluginVersion": {
-            "example": "1.42.0",
-            "description": "Version of the Shipwright plugin running the patch (from `scripts/stamp.ts`). Optional; stored as `patchPluginVersion`. First stamp wins across patch cycles: once the PR holds one, later values are ignored. A non-string value is ignored and never fails the patch."
-          },
-          "stampModel": {
-            "example": "claude-opus-5-5",
-            "description": "Model running the patch (see `pluginVersion`); stored as `patchStampModel`."
-          },
-          "ciFailureSignature": {
-            "type": "string",
-            "example": "npm-test-failed-foo.unit.test.ts",
-            "description": "Signature identifying the current CI failure (e.g. which check + which test). When it matches the record's stored lastCiFailureSignature, consecutiveCiFailureCount increments; when it differs (or none is stored), the count resets to 1 and the new signature is stored. Crossing CI_FAILURE_BLOCK_THRESHOLD (3) auto-sets blocked:true plus a descriptive blockedReason. When omitted (e.g. merge-conflict/review-fix patch calls unrelated to CI), both fields are left untouched."
-          }
-        }
-      },
-      "CreateFindingBody": {
-        "type": "object",
-        "properties": {
-          "ref": {
-            "type": "string",
-            "example": "src/foo.ts:42",
-            "description": "Identifier for the finding (e.g. file:line or a slug)."
-          },
-          "disposition": {
-            "type": "string",
-            "enum": [
-              "resolved",
-              "superseded",
-              "rejected"
-            ],
-            "example": "resolved",
-            "description": "Triage outcome. source:'patch' may only submit 'rejected' or 'resolved' (fixed-thread evidence; never settles a finding) — server-enforced (400 on 'superseded'); source:'review' may submit any value."
-          },
-          "source": {
-            "type": "string",
-            "enum": [
-              "review",
-              "patch"
-            ],
-            "example": "review",
-            "description": "Which pipeline phase is recording this finding."
-          },
-          "evidence": {
-            "type": "string",
-            "example": "Fixed the null check in the follow-up commit."
-          },
-          "at": {
-            "type": "string",
-            "example": "2026-08-17T12:00:00.000Z",
-            "description": "ISO timestamp of when the finding was triaged. Defaults to the current time when omitted."
-          },
-          "agentId": {
-            "type": "string",
-            "example": "agent-abc123",
-            "description": "Agent instance that triaged this finding."
-          }
-        },
-        "required": [
-          "ref",
-          "disposition",
-          "source",
-          "evidence"
         ]
       },
-      "PrEventsResponse": {
+      "PrExpanded": {
         "type": "object",
         "properties": {
+          "task": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "example": "clx1234567890"
+              },
+              "title": {
+                "type": "string",
+                "example": "Implement feature X"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "in_progress",
+                  "pr_open",
+                  "approved",
+                  "merged",
+                  "done",
+                  "deployed",
+                  "released",
+                  "blocked",
+                  "cancelled"
+                ],
+                "example": "pending"
+              },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "manual"
+              },
+              "session": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "session-123"
+              },
+              "repo": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "org/repo"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "Task description"
+              },
+              "acceptanceCriteria": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "example": [
+                  "Criterion 1",
+                  "Criterion 2"
+                ]
+              },
+              "layer": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "feature"
+              },
+              "branch": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "feat/feature-x"
+              },
+              "dependencies": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Dependency task ids. An entry is `ID` (satisfied by any closed status) or `ID@released` / `ID@deployed` (satisfied when the dependency has the matching releasedAt / deployedAt timestamp at a closed status, or is done/cancelled). Any other `@` suffix (e.g. `ID@merged`, `ID@`) is rejected with 400 on create, PATCH, bulk and session plan POST, and task ids may not contain `@`.",
+                "example": [
+                  "task-1",
+                  "task-2@released"
+                ]
+              },
+              "pr": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "example": 42
+              },
+              "hours": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "example": 5.5
+              },
+              "startedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "2026-01-02T00:00:00.000Z"
+              },
+              "prCreatedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "2026-01-03T00:00:00.000Z"
+              },
+              "mergedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "2026-01-04T00:00:00.000Z"
+              },
+              "blockedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": null
+              },
+              "blockedReason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "Waiting on dependency"
+              },
+              "blockedReasonCode": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "needs_decision",
+                "description": "The explicit reason code written with the block, if any."
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "Some notes"
+              },
+              "type": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "feature"
+              },
+              "priority": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "high",
+                "description": "Stored as a string; writes are limited to `low | medium | high` (400 otherwise). Legacy values are normalized on `GET /tasks?ready=true`."
+              },
+              "cancelledAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": null
+              },
+              "completedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "2026-01-05T00:00:00.000Z"
+              },
+              "deployedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "2026-01-06T00:00:00.000Z"
+              },
+              "releasedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": null
+              },
+              "ciFixAttempts": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "example": 2
+              },
+              "mergeCommit": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "abc123def456"
+              },
+              "prUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "https://github.com/org/repo/pull/42"
+              },
+              "assignee": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "user@example.com"
+              },
+              "issue": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "GH-123"
+              },
+              "model": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "sonnet"
+              },
+              "complexity": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "example": 7
+              },
+              "hitl": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "example": true
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "ready",
+                  "in_progress",
+                  "blocked",
+                  "closed"
+                ],
+                "example": "blocked",
+                "description": "Derived, read-only; the single source for a task's state tab. closed = terminal status; blocked = status `blocked` or any `blockedBy` entry (unmet dependency or hitl wait); in_progress = in_progress/pr_open/approved with no blockers; ready = otherwise. Present on task reads; ignored on writes."
+              },
+              "owner": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "dev@example.com",
+                "description": "Deprecated (ACM-5.2): the owner email is no longer stored, so this is always null. A task's owner is its session's; read `ownerId`/`ownerType`. Distinct from `assignee`/`claimedBy`, which identify agents."
+              },
+              "ownerId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "cm0member0001",
+                "description": "ACM-3.1: the owner principal — AccountMember.id (ownerType user) or Agent.id (ownerType agent), filled from the task's session. Null until the session's owner is set."
+              },
+              "ownerType": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "user",
+                  "agent",
+                  null
+                ],
+                "example": "user",
+                "description": "ACM-3.1: kind of principal `ownerId` names."
+              },
+              "planDocumentId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "doc-plan-1",
+                "description": "Id of the plan document this task came from."
+              },
+              "specDocumentId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "doc-spec-1",
+                "description": "Id of the spec document this task implements."
+              },
+              "originKind": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "document",
+                  "skill",
+                  "cron",
+                  "human",
+                  null
+                ],
+                "example": "skill",
+                "description": "Typed origin of the task: one of document, skill, cron, human. Writes and the `?originKind=` filter share this one list; any other value is 400."
+              },
+              "originRef": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "plan-session",
+                "description": "Names the origin: a document id, skill name, cron name, etc."
+              },
+              "docsSkipReason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "no docs affected",
+                "description": "Why the dev-task docs-refresher was skipped, set at hand-off. Optional; null/omitted when it ran or was not recorded."
+              },
+              "specComplianceResult": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "criterion": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "string",
+                      "enum": [
+                        "met",
+                        "partial",
+                        "not_met"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "criterion",
+                    "result"
+                  ]
+                },
+                "example": [
+                  {
+                    "criterion": "accepts the fields",
+                    "result": "met"
+                  }
+                ],
+                "description": "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400."
+              },
+              "pluginVersion": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "1.42.0",
+                "description": "Version of the Shipwright plugin that ran the dev-task hand-off. Optional; first write wins (once set, later writes are ignored). Null for tasks handed off by older plugins."
+              },
+              "stampModel": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "claude-opus-5-5",
+                "description": "Model that ran the dev-task hand-off (see `pluginVersion` for the first-write-wins rule). Distinct from `model`, the tier the task was planned for."
+              },
+              "ciGateResult": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "passed",
+                "description": "CI gate outcome recorded at hand-off (e.g. `passed`, `failed`, `none`). Optional free string."
+              },
+              "causedByPr": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "org/repo#12",
+                "description": "The PR this task was filed to fix a defect from, as `org/repo#number`. Distinct from `pr`, which is the PR this task itself produces. Set by the filer, never inferred; first write wins (once set, later writes are ignored). A malformed value is a 400. Counted as `linkedDefects` on the named PR."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "dev",
+                  "prd",
+                  "initiative",
+                  "idea",
+                  "command"
+                ],
+                "default": "dev",
+                "example": "dev",
+                "description": "What the task is: `dev` (ordinary work item, the default) `prd` (a product spec awaiting an autonomous plan session), `initiative` (rough work item the team intends to do soon), `idea` (unprioritized, hidden by default in the UI) or `command` (dispatched and closed via `/complete` or `/fail`, never `pr_open`). Only `dev` tasks are ever part of the `?ready=true` set."
+              },
+              "skipCount": {
+                "type": "integer",
+                "default": 0,
+                "example": 0,
+                "description": "Consecutive skip count for the current lastSkipReason streak. A skip whose reason differs from lastSkipReason resets this to 1 instead of incrementing. Auto-blocks (hitl+blockedReason) once it crosses the threshold (3)."
+              },
+              "lastSkippedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "2026-01-02T00:00:00.000Z"
+              },
+              "lastSkipReason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "dev-task:deferred:unmet-hidden-requirement",
+                "description": "The skip reason associated with the current skipCount streak. POST /tasks/:id/skip's optional `reason` field (default `\"unspecified\"`) is compared against this value: a match increments skipCount, a difference (including from null) resets skipCount to 1 and stores the new reason here."
+              },
+              "claimedBy": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "agent-id-123"
+              },
+              "agentHint": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "prefer-sonnet"
+              },
+              "claimedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "2026-01-02T00:00:00.000Z"
+              },
+              "heartbeatAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "2026-01-06T12:00:00.000Z"
+              },
+              "simplifyTotal": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "example": 10
+              },
+              "simplifyDry": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "example": 2
+              },
+              "simplifyDeadCode": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "example": 3
+              },
+              "simplifyNaming": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "example": 1
+              },
+              "simplifyComplexity": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "example": 2
+              },
+              "simplifyConsistency": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "example": 2
+              },
+              "coverageDelta": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "example": 5.5
+              },
+              "effortLevel": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "medium"
+              },
+              "inputTokens": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "example": 1000
+              },
+              "outputTokens": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "example": 500
+              },
+              "cacheReadTokens": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "example": 100
+              },
+              "cacheCreationTokens": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "example": 50
+              },
+              "costUsd": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "example": 0.02
+              },
+              "metadata": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": {},
+                "description": "Free-form JSON object. On PATCH /tasks/:id it is an RFC 7396 JSON Merge Patch: objects merge recursively, null deletes a key, arrays and scalars replace; a non-object body is a 400. Convention: each writer owns one top-level key.",
+                "example": {
+                  "customKey": "customValue"
+                }
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time",
+                "example": "2026-01-01T00:00:00.000Z"
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "date-time",
+                "example": "2026-01-06T12:00:00.000Z"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "status",
+              "createdAt",
+              "updatedAt"
+            ],
+            "description": "`expand=task`: the task that opened the PR (by its task id, else by repo and PR number within the PR's account); null when none."
+          },
+          "ci": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CiCheckResult"
+            },
+            "description": "`expand=ci`: the PR's CI results, by commit then workflow."
+          },
+          "passes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExpandedReviewPass"
+            },
+            "description": "`expand=passes`: the review passes, oldest first, each finding with its `outcome`."
+          },
           "events": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PullRequestEvent"
             },
-            "description": "This PR's PullRequestEvent audit trail, ordered by `at` ascending (oldest first)."
+            "description": "`expand=events`: the PR's events, oldest first, at most 100."
           },
-          "total": {
-            "type": "integer",
-            "example": 1
-          },
-          "limit": {
-            "type": "integer",
-            "example": 50
-          },
-          "nextCursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": null,
-            "description": "Opaque cursor for the next page (pass as `?cursor=`); null on the last page."
+          "eventsTruncated": {
+            "type": "boolean",
+            "description": "With `expand=events`: true when the trail holds more than the 100 events returned."
           }
-        },
-        "required": [
-          "events",
-          "total",
-          "limit",
-          "nextCursor"
-        ]
-      },
-      "CiCheckResultListResponse": {
-        "type": "object",
-        "properties": {
-          "results": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CiCheckResult"
-            },
-            "description": "The PR's CI workflow results, by commit then workflow name."
-          }
-        },
-        "required": [
-          "results"
-        ]
+        }
       },
       "CiCheckResult": {
         "type": "object",
@@ -10583,138 +11106,22 @@
           "updatedAt"
         ]
       },
-      "ReviewPass": {
-        "type": "object",
-        "properties": {
-          "prRecordId": {
-            "type": "string",
-            "example": "clx0987654321"
+      "ExpandedReviewPass": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReviewPass"
           },
-          "passKey": {
-            "type": "string",
-            "example": "commit:9fceb02d",
-            "description": "`commit:<sha>` or `cycle:<n>`."
-          },
-          "commitSha": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "9fceb02d"
-          },
-          "reviewCycle": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "example": null
-          },
-          "verdict": {
-            "type": "string",
-            "example": "COMMENT"
-          },
-          "totalFindings": {
-            "type": "integer",
-            "example": 3
-          },
-          "githubReviewId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "2500012345",
-            "description": "GitHub id of the posted review; null until set by `PUT /prs/:id/review-passes/:passKey/github-review-id`."
-          },
-          "siblingMode": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "available"
-          },
-          "siblingsOffered": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "example": [
-              "org/sibling"
-            ]
-          },
-          "privateScanStatus": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "clean"
-          },
-          "privateScanReason": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": null
-          },
-          "privateScanMs": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "example": 1200,
-            "description": "Private-detail scan duration in milliseconds."
-          },
-          "pluginVersion": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "1.42.0",
-            "description": "Version of the Shipwright plugin that wrote the review pass (pass level, repeated on each row). First stamp wins: a re-sent pass keeps the stamp its first copy held. Null when the plugin sent none."
-          },
-          "stampModel": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "claude-opus-5-5",
-            "description": "Model of the run that wrote the review pass (see `pluginVersion` for the first-write-wins rule). Distinct from the per-reviewer `model` on each outcome."
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "example": "2026-12-12T12:00:00.000Z"
-          },
-          "outcomes": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ReviewerOutcome"
-            }
-          },
-          "findings": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ReviewPassFinding"
+          {
+            "type": "object",
+            "properties": {
+              "findings": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ExpandedReviewPassFinding"
+                }
+              }
             }
           }
-        },
-        "required": [
-          "prRecordId",
-          "passKey",
-          "commitSha",
-          "reviewCycle",
-          "verdict",
-          "totalFindings",
-          "githubReviewId",
-          "siblingMode",
-          "siblingsOffered",
-          "privateScanStatus",
-          "privateScanReason",
-          "privateScanMs",
-          "pluginVersion",
-          "stampModel",
-          "createdAt",
-          "outcomes",
-          "findings"
         ]
       },
       "ReviewerOutcome": {
@@ -10885,6 +11292,33 @@
           "pluginVersion",
           "stampModel",
           "createdAt"
+        ]
+      },
+      "ExpandedReviewPassFinding": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReviewPassFinding"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "rejected",
+                  "open at merge",
+                  "not posted",
+                  "unknown"
+                ],
+                "example": "fixed",
+                "description": "Derived on read from the posted flag, thread id, PR state and patch ledger entries; the same value `GET /review-findings` returns."
+              }
+            },
+            "required": [
+              "outcome"
+            ]
+          }
         ]
       },
       "ReviewPassFinding": {
@@ -11078,6 +11512,275 @@
           "confidence",
           "criteriaCoverage",
           "createdAt"
+        ]
+      },
+      "ReviewPass": {
+        "type": "object",
+        "properties": {
+          "prRecordId": {
+            "type": "string",
+            "example": "clx0987654321"
+          },
+          "passKey": {
+            "type": "string",
+            "example": "commit:9fceb02d",
+            "description": "`commit:<sha>` or `cycle:<n>`."
+          },
+          "commitSha": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "9fceb02d"
+          },
+          "reviewCycle": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": null
+          },
+          "verdict": {
+            "type": "string",
+            "example": "COMMENT"
+          },
+          "totalFindings": {
+            "type": "integer",
+            "example": 3
+          },
+          "githubReviewId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2500012345",
+            "description": "GitHub id of the posted review; null until set by `PUT /prs/:id/review-passes/:passKey/github-review-id`."
+          },
+          "siblingMode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "available"
+          },
+          "siblingsOffered": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "org/sibling"
+            ]
+          },
+          "privateScanStatus": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "clean"
+          },
+          "privateScanReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null
+          },
+          "privateScanMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": 1200,
+            "description": "Private-detail scan duration in milliseconds."
+          },
+          "pluginVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin that wrote the review pass (pass level, repeated on each row). First stamp wins: a re-sent pass keeps the stamp its first copy held. Null when the plugin sent none."
+          },
+          "stampModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "claude-opus-5-5",
+            "description": "Model of the run that wrote the review pass (see `pluginVersion` for the first-write-wins rule). Distinct from the per-reviewer `model` on each outcome."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-12T12:00:00.000Z"
+          },
+          "outcomes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewerOutcome"
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewPassFinding"
+            }
+          }
+        },
+        "required": [
+          "prRecordId",
+          "passKey",
+          "commitSha",
+          "reviewCycle",
+          "verdict",
+          "totalFindings",
+          "githubReviewId",
+          "siblingMode",
+          "siblingsOffered",
+          "privateScanStatus",
+          "privateScanReason",
+          "privateScanMs",
+          "pluginVersion",
+          "stampModel",
+          "createdAt",
+          "outcomes",
+          "findings"
+        ]
+      },
+      "UpdatePrBody": {
+        "type": "object",
+        "properties": {
+          "reasonCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "main_red",
+            "description": "Optional block reason code (open string). When given with a write that sets `blocked: true` it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working."
+          }
+        },
+        "additionalProperties": {}
+      },
+      "PatchPrBody": {
+        "type": "object",
+        "properties": {
+          "commitSha": {
+            "type": "string",
+            "example": "abc123def456",
+            "description": "Current head commit SHA. When provided and it differs from the record's stored commitSha, reviewState resets to pending and commitSha is updated. When it matches, reviewState is left untouched (no-op patch cycle). When omitted, reviewState unconditionally resets to pending (legacy behavior)."
+          },
+          "pluginVersion": {
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin running the patch (from `scripts/stamp.ts`). Optional; stored as `patchPluginVersion`. First stamp wins across patch cycles: once the PR holds one, later values are ignored. A non-string value is ignored and never fails the patch."
+          },
+          "stampModel": {
+            "example": "claude-opus-5-5",
+            "description": "Model running the patch (see `pluginVersion`); stored as `patchStampModel`."
+          },
+          "ciFailureSignature": {
+            "type": "string",
+            "example": "npm-test-failed-foo.unit.test.ts",
+            "description": "Signature identifying the current CI failure (e.g. which check + which test). When it matches the record's stored lastCiFailureSignature, consecutiveCiFailureCount increments; when it differs (or none is stored), the count resets to 1 and the new signature is stored. Crossing CI_FAILURE_BLOCK_THRESHOLD (3) auto-sets blocked:true plus a descriptive blockedReason. When omitted (e.g. merge-conflict/review-fix patch calls unrelated to CI), both fields are left untouched."
+          }
+        }
+      },
+      "CreateFindingBody": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "example": "src/foo.ts:42",
+            "description": "Identifier for the finding (e.g. file:line or a slug)."
+          },
+          "disposition": {
+            "type": "string",
+            "enum": [
+              "resolved",
+              "superseded",
+              "rejected"
+            ],
+            "example": "resolved",
+            "description": "Triage outcome. source:'patch' may only submit 'rejected' or 'resolved' (fixed-thread evidence; never settles a finding) — server-enforced (400 on 'superseded'); source:'review' may submit any value."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "review",
+              "patch"
+            ],
+            "example": "review",
+            "description": "Which pipeline phase is recording this finding."
+          },
+          "evidence": {
+            "type": "string",
+            "example": "Fixed the null check in the follow-up commit."
+          },
+          "at": {
+            "type": "string",
+            "example": "2026-08-17T12:00:00.000Z",
+            "description": "ISO timestamp of when the finding was triaged. Defaults to the current time when omitted."
+          },
+          "agentId": {
+            "type": "string",
+            "example": "agent-abc123",
+            "description": "Agent instance that triaged this finding."
+          }
+        },
+        "required": [
+          "ref",
+          "disposition",
+          "source",
+          "evidence"
+        ]
+      },
+      "PrEventsResponse": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PullRequestEvent"
+            },
+            "description": "This PR's PullRequestEvent audit trail, ordered by `at` ascending (oldest first)."
+          },
+          "total": {
+            "type": "integer",
+            "example": 1
+          },
+          "limit": {
+            "type": "integer",
+            "example": 50
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null,
+            "description": "Opaque cursor for the next page (pass as `?cursor=`); null on the last page."
+          }
+        },
+        "required": [
+          "events",
+          "total",
+          "limit",
+          "nextCursor"
+        ]
+      },
+      "CiCheckResultListResponse": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CiCheckResult"
+            },
+            "description": "The PR's CI workflow results, by commit then workflow name."
+          }
+        },
+        "required": [
+          "results"
         ]
       },
       "RecordReviewPassBody": {

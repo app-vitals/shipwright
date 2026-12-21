@@ -175,7 +175,7 @@ export class ReviewFindingReadService implements ReviewFindingReadServiceLike {
       };
       return rest;
     });
-    const outcomes = await this.outcomesFor(page);
+    const outcomes = await findingOutcomeResolver(this.prisma, page);
     const findings: ReviewFindingExport[] = page.map((row) => ({
       ...row,
       outcome: outcomes(row),
@@ -190,58 +190,57 @@ export class ReviewFindingReadService implements ReviewFindingReadServiceLike {
           : null,
     };
   }
+}
 
-  /**
-   * Two queries for the whole page (PR states, patch ledger rows), then a pure
-   * per-finding derivation.
-   */
-  private async outcomesFor(
-    page: Omit<ReviewFinding, "originalText">[],
-  ): Promise<
-    (row: Omit<ReviewFinding, "originalText">) => ReviewFindingOutcome
-  > {
-    const prIds = [...new Set(page.map((f) => f.prRecordId))];
-    const [prs, ledger] =
-      prIds.length === 0
-        ? [[], []]
-        : await Promise.all([
-            this.prisma.pullRequest.findMany({
-              where: { id: { in: prIds } },
-              select: { id: true, state: true },
-            }),
-            this.prisma.prFinding.findMany({
-              where: {
-                prRecordId: { in: prIds },
-                source: "patch",
-                disposition: { in: ["resolved", "rejected"] },
-                ref: { startsWith: "thread:" },
-              },
-              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-              select: {
-                prRecordId: true,
-                ref: true,
-                disposition: true,
-                at: true,
-              },
-            }),
-          ]);
-    const states = new Map(prs.map((p) => [p.id, p.state]));
-    return (row) => {
-      const prefix = row.threadId ? `thread:${row.threadId}@` : null;
-      const entries: OutcomeLedgerEntry[] = prefix
-        ? ledger
-            .filter(
-              (l) =>
-                l.prRecordId === row.prRecordId && l.ref.startsWith(prefix),
-            )
-            .map((l) => ({ disposition: l.disposition, at: l.at }))
-        : [];
-      return deriveFindingOutcome({
-        posted: row.posted,
-        threadId: row.threadId,
-        prState: states.get(row.prRecordId),
-        entries,
-      });
-    };
-  }
+/**
+ * Two queries for a set of findings (PR states, patch ledger rows), then a pure
+ * per-finding derivation. Shared by the export list and the PR detail
+ * expansion so both report the same outcome.
+ */
+export async function findingOutcomeResolver(
+  prisma: PrismaClient,
+  page: Omit<ReviewFinding, "originalText">[],
+): Promise<(row: Omit<ReviewFinding, "originalText">) => ReviewFindingOutcome> {
+  const prIds = [...new Set(page.map((f) => f.prRecordId))];
+  const [prs, ledger] =
+    prIds.length === 0
+      ? [[], []]
+      : await Promise.all([
+          prisma.pullRequest.findMany({
+            where: { id: { in: prIds } },
+            select: { id: true, state: true },
+          }),
+          prisma.prFinding.findMany({
+            where: {
+              prRecordId: { in: prIds },
+              source: "patch",
+              disposition: { in: ["resolved", "rejected"] },
+              ref: { startsWith: "thread:" },
+            },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            select: {
+              prRecordId: true,
+              ref: true,
+              disposition: true,
+              at: true,
+            },
+          }),
+        ]);
+  const states = new Map(prs.map((p) => [p.id, p.state]));
+  return (row) => {
+    const prefix = row.threadId ? `thread:${row.threadId}@` : null;
+    const entries: OutcomeLedgerEntry[] = prefix
+      ? ledger
+          .filter(
+            (l) => l.prRecordId === row.prRecordId && l.ref.startsWith(prefix),
+          )
+          .map((l) => ({ disposition: l.disposition, at: l.at }))
+      : [];
+    return deriveFindingOutcome({
+      posted: row.posted,
+      threadId: row.threadId,
+      prState: states.get(row.prRecordId),
+      entries,
+    });
+  };
 }
