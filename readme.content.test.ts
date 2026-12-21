@@ -220,3 +220,11 @@ describe("README.md Quickstart section (CRQ-3.2)", () => {
     expect(quickstart).toContain("task stack");
   });
 });
+
+describe("README.md Codex install", () => {
+  it("names the Codex install commands", () => {
+    const content = readFileSync(join(repoRoot, "README.md"), "utf8");
+    expect(content).toContain("codex plugin marketplace add app-vitals/shipwright");
+    expect(content).toContain("codex plugin add shipwright@shipwright");
+  });
+});
