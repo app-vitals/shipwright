@@ -2196,6 +2196,17 @@ describe("review adherence: stored proof (one-shot-evidence 5.1)", () => {
     expect(status(review(), "9.5")).toBe("unmeasured");
   });
 
+  it("11a reads ran for a [step-ran:11a] line; a run without it is unmeasured, never a block", () => {
+    const ran = review({
+      stepsRan: [{ step: "11a", result: "Review pass recorded for PR record p1 (HTTP 201)" }],
+    });
+    expect(status(ran, "11a")).toBe("ran");
+    const none = review({ stepsRan: [{ step: "10.5", result: "ok" }] });
+    expect(status(none, "11a")).toBe("unmeasured");
+    expect(none.missingSteps).not.toContain("11a");
+    expect(none.adherent).toBe(ran.adherent);
+  });
+
   it("a step-ran line for a step that is not selfReported changes nothing", () => {
     const r = review({ stepsRan: [{ step: "11b", result: "done" }] });
     expect(status(r, "11b")).toBe("unmeasured");

@@ -154,6 +154,7 @@ describe("review.md — a Proof line for every required-steps/review.json step",
     "10.5": ["10.5 verdict validation: valid"],
     "10.4": ["10.4 private-detail check:"],
     "10.6": ["10.6 pre-post reviewer check: valid"],
+    "11a": ["write-review-pass.ts", "Review pass recorded", "step-ran:11a"],
     "11b": ["POST /prs/{id}/complete", "agentId", "reviewedCommitSha"],
   };
 

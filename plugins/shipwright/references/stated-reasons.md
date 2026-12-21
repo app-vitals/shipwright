@@ -16,7 +16,7 @@ message with one tagged line per required step you did not do, in this exact for
 ## Step ids
 
 - dev-task: `5`, `6`, `6.5`, `7`, `8`, `8.5`, `9`, `9b`, `10`
-- review: `5`, `6.1`, `7`, `9.5`, `10.4`, `10.5`, `10.6`, `11b`
+- review: `5`, `6.1`, `7`, `9.5`, `10.4`, `10.5`, `10.6`, `11a`, `11b`
 - patch: `3d`, `4a.6`, `4b`, `4c.5`, `5a.6`, `5a.6b`, `5a.7`, `5b`, `5c.5`, `6b.5`, `6b.6`, `6c`, `6d.5`, `6.5`
 
 Example, for a dev-task run that skipped the spec compliance check:
@@ -27,14 +27,14 @@ Example, for a dev-task run that skipped the spec compliance check:
 
 ## Steps that ran: `[step-ran:<id>] <result>`
 
-Nine steps leave no other trace, so the run reports them itself. For each one you ran, end the
+Ten steps leave no other trace, so the run reports them itself. For each one you ran, end the
 message with one line, in addition to any `[missed-step:...]` lines:
 
 ```
 [step-ran:<step-id>] <short result>
 ```
 
-- review: `5`, `6.1`, `9.5` (the gate outcome, `unaddressed=true|false`), `10.5`, `10.6`
+- review: `5`, `6.1`, `9.5` (the gate outcome, `unaddressed=true|false`), `10.5`, `10.6`, `11a` (the pass script's output line)
 - dev-task: `7` (`met=N partial=N not_met=N`)
 - patch: `5a.6b`, `5a.7`, `6b.6`
 
