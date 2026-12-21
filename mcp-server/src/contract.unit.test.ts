@@ -89,8 +89,7 @@ async function recordCalls(tool: ToolModule): Promise<Call[]> {
  * No body carries `nextCursor`, so every paged read stops after one page.
  */
 const CANNED: Record<string, unknown> = {
-  // pr_get resolves its id here; the blocked PR (o/r#2) matches no listed task,
-  // so blocked_overview looks up its linked task and its open block episode.
+  // pr_get resolves its id here.
   "/prs": {
     prs: [{ id: "p1", repo: "o/r", prNumber: 2, blocked: true }],
   },
@@ -234,12 +233,7 @@ const FOLLOW_UPS: Record<string, readonly string[]> = {
   pr_get: ["/prs", "/prs/p1"],
   task_get: ["/tasks/t1", "/tasks/t1/events", "/block-episodes", "/prs"],
   session_get: ["/sessions/my-session", "/tasks", "/prs", "/sessions"],
-  blocked_overview: [
-    "/tasks",
-    "/prs",
-    "/block-episodes",
-    "/block-episodes/summary",
-  ],
+  blocked_overview: ["/blocked-summary", "/block-episodes/summary"],
 };
 
 interface Specs {
@@ -324,12 +318,6 @@ describe("tool-to-upstream contract", () => {
         missing: [],
       });
     }
-    // blocked_overview looks up the linked task of a PR no listed task matches.
-    expect(
-      (calls.get("blocked_overview") ?? []).some(
-        (c) => c.path === "/tasks" && c.params.includes("pr"),
-      ),
-    ).toBe(true);
   });
 
   it("fails and names the tool when a follow-up route is removed", async () => {
