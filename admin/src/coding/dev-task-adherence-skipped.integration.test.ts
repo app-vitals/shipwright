@@ -22,6 +22,7 @@ import {
   accountScope,
   scopeFromAccountId,
 } from "./account-scope.ts";
+import { adherenceFactsResponse } from "./adherence-facts-double.ts";
 import {
   skippedStepCsvCells,
   skippedStepRows,
@@ -54,6 +55,9 @@ function taskStoreDouble(tasks: Row[]) {
     const url = new URL(input);
     const acct = url.searchParams.get("accountId");
     const inAcct = (r: Row) => !acct || r.accountId === acct;
+    if (url.pathname === "/adherence-facts") {
+      return adherenceFactsResponse(url, { tasks });
+    }
     const byId = url.pathname.match(/^\/tasks\/([^/]+)$/);
     if (byId) {
       const t = tasks.find((r) => r.id === byId[1] && inAcct(r));

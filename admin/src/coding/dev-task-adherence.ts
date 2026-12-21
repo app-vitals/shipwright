@@ -296,11 +296,6 @@ export interface AdherenceFactsInput {
    * Absent or empty when the task store has none or lacks the route.
    */
   gateEvents?: (GateEventRow & { repo: string; prNumber: number })[];
-  /**
-   * True when a read stopped at its page cap with rows left; runs whose facts
-   * fell past the cap are scored unenriched (see DevTaskAdherenceReport).
-   */
-  truncated?: boolean;
 }
 
 /**
@@ -2148,7 +2143,6 @@ export interface AdherenceReportOptions {
 /** The result of one bulk task-store read for a window. */
 export interface BulkFacts {
   facts: AdherenceFactsInput;
-  truncated: boolean;
 }
 
 /**
@@ -2522,7 +2516,7 @@ export class DevTaskAdherenceService {
    * Bulk enrichment: one getAdherenceFacts read for the window, mapped per
    * itemId. No task-bearing runs = no read; a missing fetcher or a failed
    * read leaves every run unenriched (its task-store steps unmeasured), like
-   * a failed per-run read. `truncated` carries the read's page-cap flag.
+   * a failed per-run read.
    */
   private async bulkEnrichments(
     rows: CronRunRow[],
@@ -2533,12 +2527,10 @@ export class DevTaskAdherenceService {
   ): Promise<{
     enrichments: Map<string, RunEnrichment | undefined>;
     gateEvents: Map<string, GateEventRow[]>;
-    truncated: boolean;
   }> {
     const none = {
       enrichments: new Map<string, RunEnrichment | undefined>(),
       gateEvents: new Map<string, GateEventRow[]>(),
-      truncated: false,
     };
     const itemIds = new Set(rows.flatMap((r) => (r.itemId ? [r.itemId] : [])));
     if (itemIds.size === 0) return none;
@@ -2548,7 +2540,6 @@ export class DevTaskAdherenceService {
     return {
       enrichments: enrichmentsFromFacts(itemIds, read.facts, command),
       gateEvents: gateEventsByPr(read.facts),
-      truncated: read.truncated,
     };
   }
 
@@ -2565,7 +2556,7 @@ export class DevTaskAdherenceService {
     if (!get) return null;
     try {
       const facts = await get(from ? { since: from } : {}, scope);
-      return { facts, truncated: facts.truncated === true };
+      return { facts };
     } catch {
       return null;
     }
@@ -3182,7 +3173,7 @@ export class DevTaskAdherenceService {
     }
     if (!bulk) return report;
     const { gate: _gate, postedComments: _posted, ...stepsOnly } = report;
-    return bulkRead?.truncated ? { ...stepsOnly, truncated: true } : stepsOnly;
+    return stepsOnly;
   }
 }
 
