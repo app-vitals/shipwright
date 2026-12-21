@@ -1093,6 +1093,33 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     expect(where.AND).toEqual([{ OR: [] }]);
   });
 
+  it("list({ agentIds }) ORs assignee-in and claimedBy-in under AND (any-of agent ids)", async () => {
+    const prisma = makeListPrismaDouble();
+    await new TaskService(prisma).list({ agentIds: ["a", "b"] });
+    const where = prisma._findManyCalls[0].where as { AND?: unknown[] };
+    expect(where.AND).toEqual([
+      {
+        OR: [
+          { assignee: { in: ["a", "b"] } },
+          { claimedBy: { in: ["a", "b"] } },
+        ],
+      },
+    ]);
+  });
+
+  it("list({ agentIds: [] }) matches nothing; undefined adds no clause", async () => {
+    const prisma = makeListPrismaDouble();
+    await new TaskService(prisma).list({ agentIds: [] });
+    expect((prisma._findManyCalls[0].where as { AND?: unknown[] }).AND).toEqual(
+      [{ OR: [{ assignee: { in: [] } }, { claimedBy: { in: [] } }] }],
+    );
+    const prisma2 = makeListPrismaDouble();
+    await new TaskService(prisma2).list({});
+    expect(JSON.stringify(prisma2._findManyCalls[0].where)).not.toContain(
+      "claimedBy",
+    );
+  });
+
   it("list({ scope, repo }) ANDs the repo filter on top of the scope", async () => {
     const prisma = makeListPrismaDouble();
     await new TaskService(prisma).list({

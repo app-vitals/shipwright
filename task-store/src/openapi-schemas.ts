@@ -1415,6 +1415,14 @@ export const TaskListQuerySchema = z.object({
       "Only tasks whose `blockedReasonCode` equals this value (exact match, open string). Works on the paginated list, on `?state=blocked` and on `?state=ready`, and composes with their other filters, including `repos`. The admin-only `scopeAgentIds`/`scopeRepos` apply to the paginated list only, not to `?state=ready|blocked`.",
   }),
   claimedBy: z.string().optional().openapi({ example: "agent-id-123" }),
+  agentId: z
+    .union([z.string(), z.array(z.string())])
+    .optional()
+    .openapi({
+      example: "agent-id-123",
+      description:
+        "Filter to tasks whose `assignee` OR `claimedBy` is any of the given agent ids. Repeatable (`?agentId=a&agentId=b`) and comma-separated values are accepted; blank values are ignored, so an absent or blank param is no filter. Narrows only (ANDs with every other filter, including `limit`/`cursor` paging, and `total` counts the filtered set). Paginated list only, not `?state=ready|blocked`.",
+    }),
   branch: z.string().optional().openapi({ example: "feat/feature-x" }),
   pr: z.string().optional().openapi({ example: "42" }),
   limit: z.string().optional().openapi({

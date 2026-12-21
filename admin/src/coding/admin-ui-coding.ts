@@ -1036,8 +1036,13 @@ export function createCodingAdminUIApp(
         // `column` set → one board column's `?column=` query (TPG-2.1).
         const pageFetcher =
           (column?: string) =>
-          async (fetchLimit: number, fetchCursor?: string) => {
+          async (
+            fetchLimit: number,
+            fetchCursor?: string,
+            agentIds?: string[],
+          ) => {
             const params = new URLSearchParams();
+            for (const id of agentIds ?? []) params.append("agentId", id);
             if (status) {
               params.set("status", status);
             } else if (state) {
@@ -1062,6 +1067,7 @@ export function createCodingAdminUIApp(
               nextCursor: fetched.nextCursor,
             };
           };
+        const agentIdPushdown = state !== "ready" && state !== "blocked";
         const paginate = (
           fetchPage: ReturnType<typeof pageFetcher>,
           cursor: string | undefined,
@@ -1074,7 +1080,28 @@ export function createCodingAdminUIApp(
             matches: (t, ids) =>
               (!!t.assignee && ids.has(t.assignee)) ||
               (!!t.claimedBy && ids.has(t.claimedBy)),
-            fetchPage,
+            fetchPage: (l, cur) => fetchPage(l, cur),
+            // The task-store filters assignee/claimedBy by agent id and pages
+            // the filtered set itself, so no widened fetch is needed.
+            // Rows are still re-checked locally as a guard against an upstream
+            // that ignores the param; total/nextCursor stay the upstream's.
+            // Not for ?state=ready|blocked: the task-store serves those via
+            // listReady/listBlocked, which ignore ?agentId=, so total and
+            // nextCursor would be unfiltered — use the widened flow instead.
+            fetchPageForAgentIds: agentIdPushdown
+              ? async (ids, l, cur) => {
+                  const page = await fetchPage(l, cur, ids);
+                  const idSet = new Set(ids);
+                  return {
+                    ...page,
+                    items: page.items.filter(
+                      (t) =>
+                        (!!t.assignee && idSet.has(t.assignee)) ||
+                        (!!t.claimedBy && idSet.has(t.claimedBy)),
+                    ),
+                  };
+                }
+              : undefined,
           });
         const distinctPromise = fetchDistinct
           ? fetchDistinct().catch(() => null)

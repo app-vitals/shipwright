@@ -189,6 +189,33 @@ describe("admin API — work queue snapshot", () => {
     expect(json.snapshot.items).toEqual(body.items);
   });
 
+  it("POST /agents/:id/work-queue round-trips an item's optional repo (not stripped by the schema)", async () => {
+    const app = createCodingAdminApiApp(makeMockDeps());
+    const body = {
+      computedAt: "2026-01-01T00:00:00.000Z",
+      items: [
+        {
+          type: "task",
+          id: "ABC-1",
+          phase: "dev-task",
+          age: "2026-01-01T00:00:00.000Z",
+          repo: "org/repo",
+        },
+      ],
+    };
+    const res = await app.request(`/agents/${AGENT_ID}/work-queue`, {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: `admin_session=${cookie}`,
+      },
+    });
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.snapshot.items).toEqual(body.items);
+  });
+
   it("POST /agents/:id/work-queue with malformed body (bad phase enum) returns 400", async () => {
     const app = createCodingAdminApiApp(makeMockDeps());
     const res = await app.request(`/agents/${AGENT_ID}/work-queue`, {

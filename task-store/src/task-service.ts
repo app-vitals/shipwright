@@ -684,6 +684,12 @@ export interface TaskListFilters {
   org?: string | string[];
   assignee?: string;
   claimedBy?: string;
+  /**
+   * Agent-id any-of filter: a task matches iff its `assignee` OR `claimedBy`
+   * is in the list. An empty list matches nothing; undefined is no filter.
+   * Narrows only (ANDed with everything else), so it is safe for any token.
+   */
+  agentIds?: string[];
   pr?: number;
   branch?: string;
   owner?: string;
@@ -1117,6 +1123,24 @@ export class TaskService implements TaskServiceLike {
           : [where.AND]
         : [];
       where.AND = [...existingAnd, { OR: branches }];
+    }
+    if (filters.agentIds) {
+      const existingAnd = where.AND
+        ? Array.isArray(where.AND)
+          ? where.AND
+          : [where.AND]
+        : [];
+      where.AND = [
+        ...existingAnd,
+        {
+          // An empty list stays empty: `in: []` matches no row, whereas a bare
+          // `OR: []` nested under AND is not treated as "match nothing".
+          OR: [
+            { assignee: { in: filters.agentIds } },
+            { claimedBy: { in: filters.agentIds } },
+          ],
+        },
+      ];
     }
     if (filters.column) {
       // ANDed in (never spread onto where.OR/where.AND wholesale) so it can't

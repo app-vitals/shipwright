@@ -28,7 +28,7 @@
  *     identical whether the id is taken in its own account or another.
  *
  * Routes:
- *   GET    /tasks               list (?status=a[,b...] (comma-separated, any-of), ?idPrefix (id startsWith), ?q (case-insensitive title substring), ?state=open|closed, ?session, ?assignee, ?owner, ?ownerId, ?originKind=document|skill|cron|human, ?originRef, ?createdFrom, ?createdTo, ?anchorFrom, ?anchorTo, ?pr, ?branch, ?hitl=true|false, ?kind=dev|prd|initiative|idea, ?column=planning|ideas|queued|in_progress|blocked, ?fields, ?limit, ?cursor, ?sort, ?ready=true)
+ *   GET    /tasks               list (?status=a[,b...] (comma-separated, any-of), ?idPrefix (id startsWith), ?q (case-insensitive title substring), ?state=open|closed, ?session, ?assignee, ?agentId (repeatable; assignee or claimedBy any-of), ?owner, ?ownerId, ?originKind=document|skill|cron|human, ?originRef, ?createdFrom, ?createdTo, ?anchorFrom, ?anchorTo, ?pr, ?branch, ?hitl=true|false, ?kind=dev|prd|initiative|idea, ?column=planning|ideas|queued|in_progress|blocked, ?fields, ?limit, ?cursor, ?sort, ?ready=true)
  *                              returns { tasks, total, limit, nextCursor, scopeDegraded } — scopeDegraded
  *                              nextCursor is an opaque keyset cursor (createdAt,id) for the next
  *                              page, null on the last page (and always null for ?ready/?state=blocked);
@@ -1419,6 +1419,10 @@ export function createTasksRoutes(
         .map((x) => x.trim())
         .filter(Boolean);
 
+    // ?agentId= is repeatable and each value may be comma-separated; blank
+    // values are dropped, so an absent/blank param is no filter at all.
+    const agentIds = (c.req.queries("agentId") ?? []).flatMap(splitCsv);
+
     const result = await taskService.list({
       principal: principalFor(c),
       blockedReasonCode,
@@ -1441,6 +1445,7 @@ export function createTasksRoutes(
       repo: c.req.queries("repo"),
       org: c.req.queries("org"),
       claimedBy: c.req.query("claimedBy"),
+      ...(agentIds.length > 0 ? { agentIds } : {}),
       pr: prRaw !== undefined ? Number.parseInt(prRaw, 10) : undefined,
       branch: c.req.query("branch"),
       owner,

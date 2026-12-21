@@ -189,6 +189,15 @@ describe("selectNextWorkItem", () => {
 });
 
 describe("rankWorkItems", () => {
+  it("carries a task candidate's repo onto its ranked item, and omits the key when the task has none", () => {
+    const withRepo = makeTask({ id: "t1", repo: "org/a" });
+    const without = makeTask({ id: "t2" });
+    const ranked = rankWorkItems([withRepo, without], []);
+    const byId = Object.fromEntries(ranked.map((r) => [r.id, r]));
+    expect(byId.t1.repo).toBe("org/a");
+    expect("repo" in byId.t2).toBe(false);
+  });
+
   it("returns [] when both tasks and prs are empty", () => {
     expect(rankWorkItems([], [])).toEqual([]);
   });
@@ -283,6 +292,7 @@ describe("rankWorkItems", () => {
         phase: "plan",
         age: "2026-01-01T00:00:00.000Z",
         priority: "medium",
+        repo: "acme/example-repo",
       },
     ]);
   });
