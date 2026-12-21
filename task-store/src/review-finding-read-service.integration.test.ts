@@ -51,6 +51,7 @@ describeOrSkip("ReviewFindingReadService (integration)", () => {
     repo: string,
     createdAt: Date,
     title = "finding",
+    over: Record<string, unknown> = {},
   ) {
     position += 1;
     return prisma.reviewFinding.create({
@@ -65,6 +66,7 @@ describeOrSkip("ReviewFindingReadService (integration)", () => {
         posted: true,
         title,
         createdAt,
+        ...over,
       },
     });
   }
@@ -196,6 +198,77 @@ describeOrSkip("ReviewFindingReadService (integration)", () => {
         )
       ).total,
     ).toBe(0);
+  });
+
+  describe("group filters", () => {
+    async function ids(
+      filter: Parameters<ReviewFindingReadService["list"]>[1],
+    ) {
+      const res = await service.list(OF_A, filter);
+      return { ids: res.findings.map((f) => f.title), total: res.total };
+    }
+
+    beforeEach(async () => {
+      await finding(ACCT_A, REPO_1, at(0), "a", {
+        severity: "critical",
+        category: "security",
+        reviewers: ["code", "security"],
+      });
+      await finding(ACCT_A, REPO_1, at(1), "b", {
+        severity: "suggestion",
+        posted: false,
+        verification: "dropped",
+        reviewers: [],
+      });
+      await finding(ACCT_A, REPO_1, at(2), "c", {
+        severity: null,
+        posted: false,
+        verification: "verified",
+      });
+      await finding(ACCT_A, REPO_1, at(3), "d", {
+        posted: false,
+        verification: "unverified",
+      });
+    });
+
+    it("filters by severity, with not recorded matching null", async () => {
+      expect(await ids({ severity: "critical" })).toEqual({
+        ids: ["a"],
+        total: 1,
+      });
+      expect((await ids({ severity: "not recorded" })).ids).toEqual(["c", "d"]);
+    });
+
+    it("filters by category, with not recorded matching null", async () => {
+      expect(await ids({ category: "security" })).toEqual({
+        ids: ["a"],
+        total: 1,
+      });
+      expect((await ids({ category: "not recorded" })).total).toBe(3);
+    });
+
+    it("filters by reviewer, counting a multi-reviewer finding under each", async () => {
+      expect((await ids({ reviewer: "security" })).ids).toEqual(["a"]);
+      expect((await ids({ reviewer: "code" })).ids).toEqual(["a", "c", "d"]);
+      expect((await ids({ reviewer: "not recorded" })).ids).toEqual(["b"]);
+    });
+
+    it("filters by verification group and rejects an unknown one", async () => {
+      expect((await ids({ verification: "posted" })).ids).toEqual(["a"]);
+      expect((await ids({ verification: "dropped" })).ids).toEqual(["b"]);
+      expect((await ids({ verification: "verified, not posted" })).ids).toEqual(
+        ["c"],
+      );
+      expect((await ids({ verification: "unverified" })).ids).toEqual(["d"]);
+      await expect(
+        (async () => service.list(OF_A, { verification: "nope" }))(),
+      ).rejects.toThrow(BadRequestError);
+    });
+
+    it("ANDs filters and keeps total on the filtered set", async () => {
+      const res = await ids({ reviewer: "code", verification: "unverified" });
+      expect(res).toEqual({ ids: ["d"], total: 1 });
+    });
   });
 
   it("rejects a malformed cursor and bad timestamps", async () => {
