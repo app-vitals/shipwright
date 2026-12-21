@@ -10,7 +10,7 @@ Given a task id, fetch it from the task store, build it, verify it, ship a PR. M
 the observable signal that the step ran. Steps are never skipped for small or docs-only
 changes — no size exemption. Run autonomously; pause only for an unresolvable build/test failure.
 
-The mandatory-step list is `../../../codex/references/required-steps/dev-task.json`.
+The mandatory-step list is `plugins/shipwright/references/required-steps/dev-task.json`.
 
 `../../references/...` links below are relative to the plugin root (`../../..`), not the session cwd.
 

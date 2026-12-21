@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   DEFAULT_MANIFEST_PATH,
@@ -34,6 +34,29 @@ describe("plugin-src manifest", () => {
     for (const m of manifest.mappings) {
       expect(existsSync(join(root, m.src))).toBe(true);
     }
+  });
+
+  test("every required-steps JSON cited by a generated skill exists", () => {
+    const cite = /[\w./-]*references\/required-steps\/[\w-]+\.json/g;
+    const missing: string[] = [];
+    for (const skillsDir of [
+      "plugins/shipwright/skills",
+      "plugins/shipwright/codex/skills",
+    ]) {
+      for (const name of readdirSync(join(root, skillsDir))) {
+        const rel = join(skillsDir, name, "SKILL.md");
+        if (!existsSync(join(root, rel))) continue;
+        for (const path of readFileSync(join(root, rel), "utf8").match(cite) ??
+          []) {
+          if (!path.startsWith("plugins/shipwright/references/required-steps/")) {
+            missing.push(`${rel}: non-repo-root path ${path}`);
+          } else if (!existsSync(join(root, path))) {
+            missing.push(`${rel}: ${path} does not exist`);
+          }
+        }
+      }
+    }
+    expect(missing).toEqual([]);
   });
 
   test("generated output is current with no orphan markdown", () => {
