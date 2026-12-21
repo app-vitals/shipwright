@@ -188,33 +188,9 @@ function verificationStatusBadge(status: string, tip = ""): string {
 }
 
 /**
- * Reduces a task/PR's verification-check history down to the most recent run
- * per checkName (a task/PR can have many rows per checkName, one per run over
- * time — see task-store/src/routes/verification-checks.ts). Sorted by
- * checkName for stable, deterministic rendering.
- */
-export function mostRecentVerificationChecksByCheckName(
-  checks: VerificationCheckItem[],
-): VerificationCheckItem[] {
-  const latestByName = new Map<string, VerificationCheckItem>();
-  for (const check of checks) {
-    const existing = latestByName.get(check.checkName);
-    if (
-      !existing ||
-      new Date(check.at).getTime() > new Date(existing.at).getTime()
-    ) {
-      latestByName.set(check.checkName, check);
-    }
-  }
-  return [...latestByName.values()].sort((a, b) =>
-    a.checkName.localeCompare(b.checkName),
-  );
-}
-
-/**
  * Renders the "Verification Checks" card shared by the task detail and PR
- * detail pages (LVB-5.3 AC1) — one row per checkName, showing only the most
- * recent run's status + reason. Returns "" when there are no checks, so
+ * detail pages (LVB-5.3 AC1) — one row per checkName. `checks` is the
+ * task-store's latest-per-name read (`?latest=true`), rendered as served. Returns "" when there are no checks, so
  * tasks/PRs predating LVB-5.1 (or not yet reported by LVB-5.2) render exactly
  * as before, no empty card.
  */
@@ -222,10 +198,9 @@ export function renderVerificationChecksCard(
   checks: VerificationCheckItem[],
   timezone: string,
 ): string {
-  const mostRecent = mostRecentVerificationChecksByCheckName(checks);
-  if (mostRecent.length === 0) return "";
+  if (checks.length === 0) return "";
   const seen = new Set<string>();
-  const rows = mostRecent
+  const rows = checks
     .map((check) => {
       const d = new Date(check.at);
       const fmt = Number.isNaN(d.getTime())

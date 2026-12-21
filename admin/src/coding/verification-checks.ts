@@ -39,8 +39,7 @@ const MAX_VERIFICATION_CHECK_PAGES = 100;
 
 /**
  * Fetches the most RECENT window of a task's/PR's verification-check history,
- * so mostRecentVerificationChecksByCheckName()/buildVerificationActivityRollup()
- * reduce over rows that actually contain each checkName's latest run.
+ * so buildVerificationActivityRollup() reduces over rows that actually contain each checkName's latest run.
  *
  * GET /verification-checks exposes no `order=desc` option for the task/PR
  * modes — only an ascending scan paged by `?cursor=` / `nextCursor` — so "the
@@ -68,6 +67,20 @@ export async function fetchRecentVerificationChecks(
     cursor = page.nextCursor;
   }
   return last;
+}
+
+/**
+ * Fetches a task's/PR's latest check per checkName (sorted by checkName) from
+ * the task-store (`?latest=true`) — the server does the reduction, one request.
+ */
+export async function fetchLatestVerificationChecks(
+  fetchVerificationChecks: FetchVerificationChecks,
+  parent: { taskId: string } | { prId: string },
+): Promise<VerificationCheckItem[]> {
+  const page = await fetchVerificationChecks(
+    new URLSearchParams({ ...parent, latest: "true" }),
+  );
+  return page.checks;
 }
 
 /**

@@ -3157,22 +3157,21 @@ describe("renderTaskDetailPage — Verification Checks section", () => {
     expect(html).not.toContain("Verification Checks");
   });
 
-  test("only the most recent run per checkName is shown, not older runs", () => {
+  test("renders one row per check as served, without re-reducing", () => {
     const html = render([
-      mkVerificationCheck({
-        checkName: "unit",
-        status: "ran_failed",
-        at: "2026-06-01T09:00:00.000Z",
-      }),
       mkVerificationCheck({
         checkName: "unit",
         status: "ran_passed",
         at: "2026-06-01T11:00:00.000Z",
       }),
+      mkVerificationCheck({
+        checkName: "lint",
+        status: "ran_passed",
+        at: "2026-06-01T11:00:00.000Z",
+      }),
     ]);
-    expect(html).toContain("passed");
-    // The badge, not the word: the card title's help tooltip names the statuses.
-    expect(html).not.toContain(">failed</span>");
+    expect(html).toContain(">unit</td>");
+    expect(html).toContain(">lint</td>");
   });
 
   test("a skipped check with a reasonCategory renders the reason", () => {
@@ -4651,25 +4650,13 @@ describe("renderPrDetailPage — Verification Checks section", () => {
     expect(html).not.toContain("Verification Checks");
   });
 
-  test("only the most recent run per checkName is shown, not older runs", () => {
+  test("renders one row per check as served, without re-reducing", () => {
     const html = render([
-      mkVerificationCheck({
-        checkName: "install",
-        status: "timed_out",
-        reasonCategory: "install_timeout",
-        at: "2026-06-01T09:00:00.000Z",
-      }),
-      mkVerificationCheck({
-        checkName: "install",
-        status: "ran_passed",
-        reasonCategory: null,
-        at: "2026-06-01T11:00:00.000Z",
-      }),
+      mkVerificationCheck({ checkName: "install", status: "ran_passed" }),
+      mkVerificationCheck({ checkName: "e2e", status: "ran_passed" }),
     ]);
-    expect(html).toContain("passed");
-    // The badge, not the words: the card title's help tooltip names the statuses.
-    expect(html).not.toContain(">timed out</span>");
-    expect(html).not.toContain("install_timeout");
+    expect(html).toContain(">install</td>");
+    expect(html).toContain(">e2e</td>");
   });
 
   test("a skipped check with a reasonCategory renders the reason", () => {
@@ -5117,8 +5104,18 @@ describe("renderSessionDetailPage", () => {
     CLOSED_TASK_2,
   ];
 
-  test("stat cards: total tasks, est. hours sum, distinct layers", () => {
-    const html = renderSessionDetailPage(SESSION_ID, MIXED_TASKS, USER_NAME);
+  test("stat cards: total tasks, server est. hours and layers", () => {
+    const html = renderSessionDetailPage(
+      SESSION_ID,
+      MIXED_TASKS,
+      USER_NAME,
+      false,
+      "/admin/tasks",
+      {},
+      undefined,
+      "",
+      { totalHours: 7, distinctLayers: 3 },
+    );
     // total tasks = 4
     expect(html).toContain(">4<");
     // est hours sum = 2 + 3.5 + 1 + 0.5 = 7

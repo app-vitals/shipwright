@@ -1323,10 +1323,8 @@ describe("admin UI — tasks page", () => {
     expect(capturedParams).not.toBeNull();
     const captured = capturedParams as unknown as URLSearchParams;
     expect(captured.get("taskId")).toBe("task-42");
-    // The task-store returns rows `at`-ascending with a default limit of 50,
-    // so an unqualified request would hand the card the OLDEST page. The route
-    // must ask for a window big enough to contain each checkName's latest run.
-    expect(Number(captured.get("limit"))).toBeGreaterThan(50);
+    // The task-store does the latest-per-checkName reduction.
+    expect(captured.get("latest")).toBe("true");
   });
 
   it("GET /admin/tasks?view=table pages by cursor: sends cursor (never offset) and renders Prev/Next with a stack", async () => {
@@ -1373,7 +1371,7 @@ describe("admin UI — tasks page", () => {
     for (const p of seen) expect(p.has("offset")).toBe(false);
   });
 
-  it("GET /admin/tasks/:id pages to the newest verification checks when the history exceeds one page", async () => {
+  it("GET /admin/tasks/:id fetches latest checks in one request and renders them as served", async () => {
     const mockTask = {
       id: "task-99",
       title: "Long-running task",
@@ -1386,20 +1384,6 @@ describe("admin UI — tasks page", () => {
       repo: "org/repo",
       pr: null,
     };
-    const makeCheck = (id: string, status: string, at: string) => ({
-      id,
-      taskId: "task-99",
-      prRecordId: null,
-      repo: "org/repo",
-      checkName: "unit",
-      status,
-      reasonCategory: null,
-      learnedFromCategory: null,
-      durationMs: 1000,
-      at,
-      createdAt: at,
-    });
-    const TOTAL = 250;
     const requests: URLSearchParams[] = [];
     const app = createCodingTestApp(
       makeCodingMockDeps({
@@ -1407,19 +1391,26 @@ describe("admin UI — tasks page", () => {
           id === "task-99" ? mockTask : null,
         fetchVerificationChecks: async (params: URLSearchParams) => {
           requests.push(params);
-          const limit = Number(params.get("limit"));
-          // Oldest-first cursor pagination: the first page is the stale head
-          // of the history and hands back a nextCursor; following it reaches
-          // the last page (nextCursor null) with the most recent runs.
-          const cursor = params.get("cursor");
-          const checks = cursor
-            ? [makeCheck("vc-new", "ran_passed", "2026-06-20T10:00:00.000Z")]
-            : [makeCheck("vc-old", "ran_failed", "2026-06-01T10:00:00.000Z")];
+          const at = "2026-06-20T10:00:00.000Z";
           return {
-            checks,
-            total: TOTAL,
-            limit,
-            nextCursor: cursor ? null : "cur-2",
+            checks: [
+              {
+                id: "vc-new",
+                taskId: "task-99",
+                prRecordId: null,
+                repo: "org/repo",
+                checkName: "unit",
+                status: "ran_passed",
+                reasonCategory: null,
+                learnedFromCategory: null,
+                durationMs: 1000,
+                at,
+                createdAt: at,
+              },
+            ],
+            total: 1,
+            limit: 50,
+            nextCursor: null,
           };
         },
       }),
@@ -1429,16 +1420,11 @@ describe("admin UI — tasks page", () => {
     });
     expect(res.status).toBe(200);
     const html = await res.text();
-    // Two calls: the first returns a nextCursor, the second follows it to the
-    // tail page. Neither sends offset (cursor paging).
-    expect(requests.length).toBe(2);
+    expect(requests.length).toBe(1);
+    expect(requests[0].get("taskId")).toBe("task-99");
+    expect(requests[0].get("latest")).toBe("true");
     expect(requests[0].get("cursor")).toBeNull();
-    expect(requests[1].get("taskId")).toBe("task-99");
-    expect(requests[1].get("cursor")).toBe("cur-2");
-    for (const r of requests) expect(r.get("offset")).toBeNull();
-    // The rendered card reflects the newest run, not the stale first page.
     expect(html).toContain("2026-06-20T10:00:00.000Z");
-    expect(html).not.toContain("2026-06-01T10:00:00.000Z");
   });
 
   it("GET /admin/tasks/:id renders without Verification Checks section when fetchVerificationChecks is absent", async () => {
