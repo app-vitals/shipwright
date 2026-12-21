@@ -343,6 +343,15 @@ describe("GET /adherence-facts", () => {
     expect(pages.flatMap((p) => p.prs).map((p) => p.id)).toEqual(["p8", "p9"]);
   });
 
+  it("taskIds and prRefs together select the union of PR records", async () => {
+    const pages = await walk(
+      makeApp(seeded()),
+      "?accountId=acct-1&taskIds=t1&prRefs=org/a%238",
+    );
+    expect(pages.flatMap((p) => p.tasks).map((t) => t.id)).toEqual(["t1"]);
+    expect(pages.flatMap((p) => p.prs).map((p) => p.id)).toEqual(["p7", "p8"]);
+  });
+
   it("400s on bad input", async () => {
     const app = makeApp(seeded());
     for (const q of [
