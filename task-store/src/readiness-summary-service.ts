@@ -34,7 +34,8 @@
  *   - crons (per fresh repo) = one entry per owning cron: level, levelChange,
  *     cronOff (disabled | out_of_scope), failingAtNextLevel, and open / waiting
  *     task counts (cron-origin tasks for the repo; waiting = blocked or hitl)
- *     plus the derived session slug. A cron with no definition is `disabled`.
+ *     plus the derived session slug. A cron with no definition is `disabled`
+ *     for an unscoped caller and `out_of_scope` for a repo-scoped one.
  *   - anyOwnerRunning = some owning cron is enabled and covers the repo.
  */
 
@@ -325,10 +326,13 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
               cron: cronId,
               level,
               levelChange: change(level, earlier, cronLevelMetric(cronId)),
-              // A built-in always resolves for the account, so a missing
-              // definition means the caller's repo scope narrowed it away.
+              // A missing definition is out_of_scope only when the caller's
+              // repo scope narrowed it away; an unscoped caller (admin) may
+              // simply have an account with no stored row, i.e. disabled.
               cronOff: !def
-                ? ("out_of_scope" as const)
+                ? scope.repos !== null
+                  ? ("out_of_scope" as const)
+                  : ("disabled" as const)
                 : !def.enabled
                   ? ("disabled" as const)
                   : def.repoScope === "all" || def.repos.includes(s.repo)

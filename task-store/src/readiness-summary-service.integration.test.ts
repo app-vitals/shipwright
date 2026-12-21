@@ -283,6 +283,22 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
     expect(repos[0]?.failingChecks[0]?.ownerRunning).toBe(false);
   });
 
+  it("a missing cron definition reads disabled unscoped and out_of_scope repo-scoped", async () => {
+    await record("org/a", 0, DAY, {
+      checks: [{ id: "c1", level: 1, result: "fail", owner: "environments" }],
+    });
+    const scoped = await service.summary({
+      agentId: "test-agent",
+      repos: ["org/a"],
+      accountId: "default",
+    });
+    const unscoped = await service.summary(ALL);
+    const pick = (r: typeof scoped) =>
+      r.repos[0]?.crons.find((c) => c.cron === "environments")?.cronOff;
+    expect(pick(scoped)).toBe("out_of_scope");
+    expect(pick(unscoped)).toBe("disabled");
+  });
+
   describe("level change", () => {
     it("compares with the newest run finished at or before each window start", async () => {
       await record("org/a", 4, DAY);
