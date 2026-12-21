@@ -51,7 +51,7 @@ Telemetry-style resources of the task store service, split out of [`task-store.m
 
 ## Block episodes
 
-Each block that opens writes one `BlockEpisode` row (migration `20261212030000_add_block_episode`), recorded by an optional after-commit `onTransition` callback on `TaskService`, `PullRequestService` and `StaleClaimReaper`. Writes that set a block accept an optional `reasonCode` (stored as `blockedReasonCode`, wins over parsing the reason text, an unseeded code gets resolver `unknown`); older plugins that omit it keep working. The record, the seeded reason codes, their resolvers, the field and the callback contract are in [`task-store-block-episodes.md`](./task-store-block-episodes.md). Reads: see [Block episode reads](#block-episode-reads).
+Each block that opens writes one `BlockEpisode` row (migration `20261212030000_add_block_episode`), recorded by an optional after-commit `onTransition` callback on `TaskService` and `PullRequestService`. Writes that set a block accept an optional `reasonCode` (stored as `blockedReasonCode`, wins over parsing the reason text, an unseeded code gets resolver `unknown`); older plugins that omit it keep working. The record, the seeded reason codes, their resolvers, the field and the callback contract are in [`task-store-block-episodes.md`](./task-store-block-episodes.md). Reads: see [Block episode reads](#block-episode-reads).
 
 ## Block episode reads
 

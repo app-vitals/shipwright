@@ -8,7 +8,19 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import { FixedClock } from "./clock.ts";
+import { PullRequestService } from "./pull-request-service.ts";
 import { StaleClaimReaper } from "./stale-claim-reaper.ts";
+import { TaskService } from "./task-service.ts";
+
+/** Build the reaper over the Prisma double via the real services. */
+function makeReaper(prisma: unknown, clock: ReturnType<typeof FixedClock>) {
+  const db = prisma as never;
+  return new StaleClaimReaper(
+    new TaskService(db, clock),
+    new PullRequestService(db, clock),
+    clock,
+  );
+}
 
 // ─── Prisma double ────────────────────────────────────────────────────────────
 
@@ -241,7 +253,7 @@ describe("StaleClaimReaper", () => {
 
   test("reaps stale task with heartbeatAt < cutoff", async () => {
     const prisma = makePrismaDouble(0, [fakeStaleTask()]);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     const count = await reaper.reap();
 
@@ -260,7 +272,7 @@ describe("StaleClaimReaper", () => {
 
   test("skips fresh task with heartbeatAt >= cutoff (cutoff computation is correct)", async () => {
     const prisma = makePrismaDouble(0, []);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     await reaper.reap();
 
@@ -282,7 +294,7 @@ describe("StaleClaimReaper", () => {
 
   test("reaps task with heartbeatAt=null and stale claimedAt", async () => {
     const prisma = makePrismaDouble(0, [fakeStaleTask({ heartbeatAt: null })]);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     const count = await reaper.reap();
 
@@ -297,7 +309,7 @@ describe("StaleClaimReaper", () => {
     // No stale tasks pre-selected — fresh claimedAt tasks are excluded before
     // the RETURNING UPDATE ever runs.
     const prisma = makePrismaDouble(0, []);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     const count = await reaper.reap();
 
@@ -316,7 +328,7 @@ describe("StaleClaimReaper", () => {
 
     const prisma = makePrismaDouble(0, []);
     // StaleClaimReaper reads the env var at construction time (or reap time)
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     await reaper.reap();
 
@@ -331,7 +343,7 @@ describe("StaleClaimReaper", () => {
     process.env.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS = String(customTtlMs);
 
     const prisma = makePrismaDouble(0, [fakeStaleTask()]);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     await reaper.reap();
 
@@ -343,7 +355,7 @@ describe("StaleClaimReaper", () => {
 
   test("Task TTL and PullRequest TTL cutoffs are the same unified value", async () => {
     const prisma = makePrismaDouble(0, [fakeStaleTask()]);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     await reaper.reap();
 
@@ -359,7 +371,7 @@ describe("StaleClaimReaper", () => {
       fakeStaleTask({ id: "t2" }),
       fakeStaleTask({ id: "t3" }),
     ]);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     const count = await reaper.reap();
 
@@ -368,7 +380,7 @@ describe("StaleClaimReaper", () => {
 
   test("clears startedAt in reap SET clause so re-claims get a fresh timestamp", async () => {
     const prisma = makePrismaDouble(0, [fakeStaleTask()]);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     await reaper.reap();
 
@@ -378,7 +390,7 @@ describe("StaleClaimReaper", () => {
 
   test("reap UPDATE...RETURNING clause reports the audited columns (TCS-1.3)", async () => {
     const prisma = makePrismaDouble(0, [fakeStaleTask()]);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     await reaper.reap();
 
@@ -403,7 +415,7 @@ describe("StaleClaimReaper", () => {
         startedAt: "2026-06-24T10:00:00.000Z",
       }),
     ]);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     await reaper.reap();
 
@@ -461,7 +473,7 @@ describe("StaleClaimReaper", () => {
 
   test("writes no TaskEvent rows when no tasks are stale", async () => {
     const prisma = makePrismaDouble(0, []);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     await reaper.reap();
 
@@ -473,7 +485,7 @@ describe("StaleClaimReaper", () => {
       fakeStaleTask({ id: "task-a", claimedBy: "agent-a" }),
       fakeStaleTask({ id: "task-b", claimedBy: "agent-b" }),
     ]);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     const count = await reaper.reap();
 
@@ -492,7 +504,7 @@ describe("StaleClaimReaper", () => {
 
   test("reaps 0 stale PRs when none are in_progress", async () => {
     const prisma = makePrismaDouble(0, []);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     const count = await reaper.reap();
 
@@ -506,7 +518,7 @@ describe("StaleClaimReaper", () => {
 
   test("reaps N stale PRs with expired heartbeat", async () => {
     const prisma = makePrismaDouble(2, []);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     const count = await reaper.reap();
 
@@ -532,7 +544,7 @@ describe("StaleClaimReaper", () => {
       fakeStaleTask({ id: "t2" }),
       fakeStaleTask({ id: "t3" }),
     ]);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     const count = await reaper.reap();
 
@@ -541,7 +553,7 @@ describe("StaleClaimReaper", () => {
 
   test("PR reap WHERE clause covers in_progress with heartbeatAt IS NULL", async () => {
     const prisma = makePrismaDouble(1, []);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     await reaper.reap();
 
@@ -554,7 +566,7 @@ describe("StaleClaimReaper", () => {
 
   test("PR reap uses claimedBy IS NOT NULL (phase-agnostic) not reviewState='in_progress'", async () => {
     const prisma = makePrismaDouble(0, []);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     await reaper.reap();
 
@@ -570,7 +582,7 @@ describe("StaleClaimReaper", () => {
 
   test("PR reap resets phase=null and clears claim fields", async () => {
     const prisma = makePrismaDouble(1, []);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     await reaper.reap();
 
@@ -583,7 +595,7 @@ describe("StaleClaimReaper", () => {
 
   test("PR reap does not blindly reset reviewState to pending — uses CASE based on reviewState", async () => {
     const prisma = makePrismaDouble(1, []);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     await reaper.reap();
 
@@ -599,7 +611,7 @@ describe("StaleClaimReaper", () => {
 
   test("PR reap preserves posted/approved reviewState but still clears claim fields", async () => {
     const prisma = makePrismaDouble(1, []);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     await reaper.reap();
 
@@ -620,7 +632,7 @@ describe("StaleClaimReaper", () => {
 
   test("PR claim just under DEFAULT_TTL_MS old is NOT reaped", async () => {
     const prisma = makePrismaDouble(0, []);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     const count = await reaper.reap();
 
@@ -641,7 +653,7 @@ describe("StaleClaimReaper", () => {
 
   test("PR claim just over DEFAULT_TTL_MS old IS reaped, reviewState resets to pending", async () => {
     const prisma = makePrismaDouble(1, []);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     const count = await reaper.reap();
 
@@ -668,7 +680,7 @@ describe("StaleClaimReaper", () => {
 
   test("task claim just under DEFAULT_TTL_MS old is NOT reaped", async () => {
     const prisma = makePrismaDouble(0, []);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     const count = await reaper.reap();
 
@@ -690,7 +702,7 @@ describe("StaleClaimReaper", () => {
 
   test("task claim just over DEFAULT_TTL_MS old IS reaped", async () => {
     const prisma = makePrismaDouble(0, [fakeStaleTask()]);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     const count = await reaper.reap();
 
@@ -712,7 +724,7 @@ describe("StaleClaimReaper", () => {
 
   test("reap() of a never-skipped task starts a dispatch:no-progress streak at skipCount=1 via a literal write (reset branch)", async () => {
     const prisma = makePrismaDouble(0, [fakeStaleTask({ id: "task-1" })]);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     await reaper.reap();
 
@@ -732,7 +744,7 @@ describe("StaleClaimReaper", () => {
         lastSkipReason: "dispatch:no-progress",
       }),
     ]);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     await reaper.reap();
 
@@ -757,7 +769,7 @@ describe("StaleClaimReaper", () => {
         lastSkipReason: "dev-task:deferred:unmet-hidden-requirement",
       }),
     ]);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     await reaper.reap();
 
@@ -775,7 +787,7 @@ describe("StaleClaimReaper", () => {
         lastSkipReason: "dispatch:no-progress",
       }),
     ]);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     await reaper.reap();
 
@@ -791,7 +803,7 @@ describe("StaleClaimReaper", () => {
 
   test("reap() sets lastSkippedAt to the reap's own clock timestamp", async () => {
     const prisma = makePrismaDouble(0, [fakeStaleTask({ id: "task-1" })]);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     await reaper.reap();
 
@@ -809,7 +821,7 @@ describe("StaleClaimReaper", () => {
       }),
       fakeStaleTask({ id: "task-b", skipCount: 0, lastSkipReason: null }),
     ]);
-    const reaper = new StaleClaimReaper(prisma as never, clock);
+    const reaper = makeReaper(prisma, clock);
 
     await reaper.reap();
 

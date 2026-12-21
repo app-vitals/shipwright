@@ -29,6 +29,7 @@ import {
   assertCanAccessPullRequest,
   assertRepoInScope,
   assertRepoInScopeForbidden,
+  isAdmin,
   type Principal,
 } from "./access-policy.ts";
 import { isAccountScoped } from "./account-scope.ts";
@@ -55,7 +56,12 @@ import {
   type ClosingMessageInput,
   closingMessageEventValue,
 } from "./closing-message.ts";
-import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
+import {
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+} from "./errors.ts";
 import {
   computeGateTransition,
   consecutiveGateMisses,
@@ -2355,6 +2361,49 @@ export class PullRequestService implements PullRequestServiceLike {
     } catch (err: unknown) {
       throw this.translateNotFound(err, "pr not found");
     }
+  }
+
+  /**
+   * Release every stale PR review claim (StaleClaimReaper's PR half).
+   * System-only: requires the unrestricted principal. A claim is stale when
+   * its heartbeatAt is older than `cutoffIso`, or — never having beaten — its
+   * claimedAt is. The claim fields and phase are always cleared, but
+   * reviewState only regresses to 'pending' when it is still
+   * 'pending'/'in_progress' (an unfinished review); a record already at
+   * 'posted'/'approved' keeps it — regressing it there re-dispatches a
+   * duplicate review (app-vitals/shipwright#1016). One bulk UPDATE; no
+   * PullRequestEvent rows or transitions are recorded (unchanged behavior).
+   *
+   * Returns the number of PR records reaped.
+   */
+  async reapStaleClaims(
+    principal: Principal,
+    cutoffIso: string,
+  ): Promise<number> {
+    if (!isAdmin(principal)) {
+      throw new ForbiddenError(
+        "reapStaleClaims requires an unrestricted principal",
+      );
+    }
+    return this.prisma.$executeRaw`
+      UPDATE "PullRequest"
+      SET "reviewState" = CASE
+            WHEN "reviewState" IN ('pending', 'in_progress')
+              THEN 'pending'::"PrReviewState"
+            ELSE "reviewState"
+          END,
+          "claimedBy" = NULL,
+          "claimedAt" = NULL,
+          "heartbeatAt" = NULL,
+          "phase" = NULL,
+          "updatedAt" = now()
+      WHERE "claimedBy" IS NOT NULL
+        AND (
+          ("heartbeatAt" IS NOT NULL AND "heartbeatAt" < ${cutoffIso})
+          OR
+          ("heartbeatAt" IS NULL AND "claimedAt" IS NOT NULL AND "claimedAt" < ${cutoffIso})
+        )
+    `;
   }
 
   /**

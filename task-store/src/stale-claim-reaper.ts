@@ -15,31 +15,19 @@
  * ceiling timeout plus a 5-minute buffer) — overridable via
  * SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS.
  *
+ * Lifecycle writes go through the service layer under SYSTEM_PRINCIPAL:
+ * TaskService.reapStale() and PullRequestService.reapStaleClaims() own the
+ * SQL, the audit rows and the after-commit transitions; this class only
+ * computes the cutoff and orchestrates.
+ *
  * Usage: register via setInterval(() => reaper.reap(), 60_000) in main.ts.
  */
 
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import { type Clock, SystemClock } from "./clock.ts";
-import type { Prisma, PrismaClient, Task } from "./index.ts";
-import { computeSkipStreak, NO_PROGRESS_SKIP_REASON } from "./task-service.ts";
-import {
-  fireTransition,
-  type TransitionCallback,
-} from "./block-episode-recorder.ts";
-import { writeTaskEvents } from "./task-transition-diff.ts";
-
-/**
- * The columns the reap UPDATE's RETURNING clause reports — the only columns
- * that can possibly have changed, since the SET clause touches nothing else.
- */
-interface ReapedTaskRow {
-  id: string;
-  status: Task["status"];
-  claimedBy: Task["claimedBy"];
-  claimedAt: Task["claimedAt"];
-  heartbeatAt: Task["heartbeatAt"];
-  startedAt: Task["startedAt"];
-}
+import type { PullRequestService } from "./pull-request-service.ts";
+import type { TaskService } from "./task-service.ts";
 
 export class StaleClaimReaper {
   /** The resolved claim TTL (ms), read once at construction. Exposed so
@@ -47,15 +35,16 @@ export class StaleClaimReaper {
    * timeouts — see `checkClaimTtlBuffer` in ./claim-ttl-buffer-check.ts. */
   readonly ttlMs: number;
 
+  /**
+   * The after-commit transition hook (pipeline-friction 1.3) is configured on
+   * the injected TaskService (its `onTransition`), which fires it once per
+   * reaped task after the reap transaction commits.
+   */
   constructor(
-    private readonly prisma: PrismaClient,
+    private readonly taskService: TaskService,
+    private readonly pullRequestService: PullRequestService,
     private readonly clock: Clock = SystemClock(),
     ttlMs?: number,
-    /**
-     * Optional after-commit hook (pipeline-friction 1.3), called once per reaped
-     * task after the reap transaction commits. Errors are logged and swallowed.
-     */
-    private readonly onTransition?: TransitionCallback<Task>,
   ) {
     this.ttlMs =
       ttlMs ??
@@ -65,151 +54,28 @@ export class StaleClaimReaper {
   }
 
   /**
-   * Bulk-reset stale in_progress Task and PullRequest records back to pending.
-   * Returns the total number of records that were reaped (tasks + PRs).
+   * Reset stale in_progress Task and PullRequest claims back to pending.
+   * Returns the total number of records reaped (tasks + PRs).
    *
-   * The Task branch additionally writes a TaskEvent audit row per changed
-   * field per reaped task (TCS-1.3) — a reap is exactly the kind of
-   * transition the audit trail exists to make visible. `$executeRaw`'s bulk
-   * UPDATE alone doesn't report which rows it touched or their prior values,
-   * so this runs as: pre-select the candidate rows (captures "before"),
-   * `UPDATE ... RETURNING` the same rows (captures the claim-reset "after"),
-   * then — per reaped row — feed the same reason-aware skip-streak counter
-   * recordSkip() uses (SRB-1.1) via the shared `computeSkipStreak()` helper
-   * with the fixed reason `NO_PROGRESS_SKIP_REASON`, applying its result
-   * (skipCount/lastSkippedAt/lastSkipReason, and status/blockedReason
-   * when it crosses the threshold) with a small per-row `tx.task.update()`.
-   * A task reaped three times in a row (no intervening real progress or
-   * differently-reasoned skip) now auto-blocks instead of being silently
-   * handed back to pending forever. Finally each before/after pair is diffed
-   * via the shared `writeTaskEvents` helper — the same diff+write path
-   * TaskService's claim()/complete()/etc. use. All steps run inside one
-   * `$transaction` so no row can be claimed or change shape mid-reap.
+   * The reap rules (single-transaction task reap with TaskEvent audit rows and
+   * the no-progress skip streak; the PR reviewState CASE from
+   * app-vitals/shipwright#1016) live in TaskService.reapStale() and
+   * PullRequestService.reapStaleClaims().
    */
   async reap(): Promise<number> {
     const now = this.clock.now().getTime();
     const cutoff = new Date(now - this.ttlMs).toISOString();
     const at = this.clock.now().toISOString();
 
-    const reaped: Array<[Task | null, Task]> = [];
-    const tasksAffected = await this.prisma.$transaction(async (tx) => {
-      const staleTasks = await tx.task.findMany({
-        where: {
-          status: "in_progress",
-          OR: [
-            { heartbeatAt: { not: null, lt: cutoff } },
-            { heartbeatAt: null, claimedAt: { not: null, lt: cutoff } },
-          ],
-        },
-      });
-
-      if (staleTasks.length === 0) return 0;
-
-      const beforeById = new Map<string, Task>(
-        staleTasks.map((task) => [task.id, task]),
-      );
-
-      const reapedTasks = await tx.$queryRaw<ReapedTaskRow[]>`
-        UPDATE "Task"
-        SET status = 'pending',
-            "claimedBy" = NULL,
-            "claimedAt" = NULL,
-            "heartbeatAt" = NULL,
-            "startedAt" = NULL,
-            "updatedAt" = now()
-        WHERE status = 'in_progress'
-          AND (
-            ("heartbeatAt" IS NOT NULL AND "heartbeatAt" < ${cutoff})
-            OR
-            ("heartbeatAt" IS NULL AND "claimedAt" IS NOT NULL AND "claimedAt" < ${cutoff})
-          )
-        RETURNING id, status, "claimedBy", "claimedAt", "heartbeatAt", "startedAt"
-      `;
-
-      for (const returned of reapedTasks) {
-        const before = beforeById.get(returned.id) ?? null;
-        // RETURNING only reports the 5 SET columns, not the full Task shape —
-        // computeTaskTransitionDiff diffs every TASK_AUDITED_FIELDS entry, so
-        // feeding it a bare `returned` would read `undefined` for every other
-        // field and misreport them as changed. Overlay the returned columns
-        // onto the full `before` row instead: every untouched field then
-        // compares equal (before vs before), and only the columns the UPDATE
-        // actually SET can produce a diff.
-        let after: Task = before
-          ? { ...before, ...returned }
-          : ({ ...returned } as Task);
-
-        // SRB-1.1: feed the same reason-aware skip-streak counter
-        // recordSkip() uses, with the fixed reason NO_PROGRESS_SKIP_REASON.
-        // A small follow-up update (not folded into the bulk RETURNING
-        // UPDATE above) since each row's next skipCount/lastSkipReason/
-        // status depends on that row's own prior streak state — reap
-        // batches are small (stale in_progress claims are the exception,
-        // not the norm), so one extra update per reaped row costs nothing
-        // observable. The skipCount column is written via
-        // `streak.skipCountUpdate` — Prisma's atomic `{ increment: 1 }` when
-        // the streak continues, a literal `1` when it resets — so a
-        // concurrent recordSkip() on the same row can't lost-update this
-        // write (or vice versa) under Read Committed.
-        const streak = computeSkipStreak(
-          {
-            skipCount: before?.skipCount ?? 0,
-            lastSkipReason: before?.lastSkipReason ?? null,
-          },
-          NO_PROGRESS_SKIP_REASON,
-        );
-        const skipData: Prisma.TaskUpdateInput = {
-          skipCount: streak.skipCountUpdate,
-          lastSkippedAt: at,
-          lastSkipReason: streak.lastSkipReason,
-        };
-        if (streak.blocked) {
-          skipData.status = "blocked";
-          skipData.blockedReason = streak.blockedReason;
-        }
-        const skipUpdated = await tx.task.update({
-          where: { id: returned.id },
-          data: skipData,
-        });
-        after = { ...after, ...skipUpdated };
-
-        await writeTaskEvents(tx, before, after, "reap", null, at);
-        reaped.push([before, after]);
-      }
-
-      return reapedTasks.length;
-    });
-
-    for (const [before, after] of reaped) {
-      await fireTransition(this.onTransition, before, after, "reap", null);
-    }
-
-    // A stale PR claim always releases its claim fields, but reviewState only
-    // regresses to 'pending' when it is still 'pending'/'in_progress' (an
-    // unfinished review). A record already at 'posted'/'approved' keeps its
-    // reviewState — regressing it there re-dispatches a duplicate review
-    // (app-vitals/shipwright#1016).
-    const prsAffected = await this.prisma.$executeRaw`
-      UPDATE "PullRequest"
-      SET "reviewState" = CASE
-            WHEN "reviewState" IN ('pending', 'in_progress')
-              THEN 'pending'::"PrReviewState"
-            ELSE "reviewState"
-          END,
-          "claimedBy" = NULL,
-          "claimedAt" = NULL,
-          "heartbeatAt" = NULL,
-          "phase" = NULL,
-          "updatedAt" = now()
-      WHERE "claimedBy" IS NOT NULL
-        AND (
-          ("heartbeatAt" IS NOT NULL AND "heartbeatAt" < ${cutoff})
-          OR
-          ("heartbeatAt" IS NULL AND "claimedAt" IS NOT NULL AND "claimedAt" < ${cutoff})
-        )
-    `;
-
-    const total = tasksAffected + prsAffected;
+    const tasksAffected = await this.taskService.reapStale(
+      SYSTEM_PRINCIPAL,
+      cutoff,
+      at,
+    );
+    const prsAffected = await this.pullRequestService.reapStaleClaims(
+      SYSTEM_PRINCIPAL,
+      cutoff,
+    );
 
     if (tasksAffected > 0) {
       console.log(`[stale-claim-reaper] reaped ${tasksAffected} stale task(s)`);
@@ -220,6 +86,6 @@ export class StaleClaimReaper {
       );
     }
 
-    return total;
+    return tasksAffected + prsAffected;
   }
 }
