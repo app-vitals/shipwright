@@ -73,6 +73,47 @@ describe("HttpTaskStoreClient stage reads", () => {
     expect(q.get("fields")).toBe(STAGE_PR_FIELDS.join(","));
   });
 
+  test("listStageTasks sends repeated repo params", async () => {
+    const { fetch, urls } = capture();
+    await new HttpTaskStoreClient("http://s", "t", fetch).listStageTasks({
+      from: FROM,
+      to: TO,
+      repo: ["o/r", "o/s"],
+    });
+    expect(urls[0].searchParams.getAll("repo")).toEqual(["o/r", "o/s"]);
+  });
+
+  test("an empty repo list returns [] and makes no request", async () => {
+    const { fetch, urls } = capture();
+    const client = new HttpTaskStoreClient("http://s", "t", fetch);
+    expect(
+      await client.listStageTasks({ from: FROM, to: TO, repo: [] }),
+    ).toEqual([]);
+    expect(
+      await client.listStagePrs({ from: FROM, to: TO, repo: [] }),
+    ).toEqual([]);
+    expect(
+      await client.listQualityPrs({ from: FROM, to: TO, repo: [] }),
+    ).toEqual([]);
+    expect(
+      await client.listPlanTasks({ from: FROM, to: TO, repo: [] }),
+    ).toEqual([]);
+    expect(urls).toHaveLength(0);
+  });
+
+  test("listPlanTasks sends the window as anchorFrom/anchorTo, not updatedSince", async () => {
+    const { fetch, urls } = capture();
+    await new HttpTaskStoreClient("http://s", "t", fetch).listPlanTasks({
+      from: FROM,
+      to: TO,
+    });
+    const q = urls[0].searchParams;
+    expect(urls[0].pathname).toBe("/tasks");
+    expect(q.get("anchorFrom")).toBe(FROM);
+    expect(q.get("anchorTo")).toBe(TO);
+    expect(q.has("updatedSince")).toBe(false);
+  });
+
   test("listSpecs reads /documents?kind=spec, scoped to the account", async () => {
     const { fetch, urls } = capture({
       documents: [{ id: "d1", createdAt: FROM }],
