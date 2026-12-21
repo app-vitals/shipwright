@@ -1580,8 +1580,8 @@ describe("stranded-cron banner and move (system-crons-per-account 3.4)", () => {
 describe("create, edit and delete custom crons (system-crons-per-account 3.3)", () => {
   const BUILT_IN = "docs-sweep";
 
-  /** In-memory per-account store with the task-store's conflict rules. */
-  function build() {
+  /** In-memory per-account store with the task-store's conflict rules; `overrides` replace deps. */
+  function build(overrides: Record<string, unknown> = {}) {
     const crons: SystemCronItem[] = [
       makeCron({ id: BUILT_IN, name: "Docs", builtIn: true }),
       makeCron({
@@ -1654,7 +1654,11 @@ describe("create, edit and delete custom crons (system-crons-per-account 3.3)", 
         return true;
       },
     };
-    const app = createCodingTestApp({ ...makeCodingMockDeps(), ...store });
+    const app = createCodingTestApp({
+      ...makeCodingMockDeps(),
+      ...store,
+      ...overrides,
+    });
     const post = async (path: string, fields: Record<string, string> = {}) =>
       app.request(path, {
         ...form(fields),
@@ -1795,6 +1799,23 @@ describe("create, edit and delete custom crons (system-crons-per-account 3.3)", 
     expect(store.crons.find((c) => c.id === "weekly-audit")?.schedule).toBe(
       "0 9 * * 1",
     );
+  });
+
+  it("shows a store 400's message on the form instead of the generic failure", async () => {
+    const { store, post } = build({
+      createSystemCron: async () => {
+        throw Object.assign(new Error("rejected 400"), {
+          status: 400,
+          detail: "name must be a non-empty string",
+        });
+      },
+    });
+    const res = await post(`${PATH}/_new?account=acct-a`, valid);
+    expect(res.status).toBe(400);
+    const html = await res.text();
+    expect(html).toContain("name must be a non-empty string");
+    expect(html).toMatch(/data-create-cron open>/);
+    expect(store.crons.some((c) => c.id === "weekly-audit")).toBe(false);
   });
 
   it("never lets a built-in's name, schedule or templates be edited", async () => {

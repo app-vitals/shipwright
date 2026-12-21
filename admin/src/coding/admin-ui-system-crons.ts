@@ -1198,12 +1198,14 @@ export function registerSystemCronsRoutes(
   }
 
   /**
-   * The task store's own message for a 409/422 refusal of a create or edit
+   * The task store's own message for a 400/409/422 refusal of a create or edit
    * (the service is the single validator), else undefined for any other failure.
+   * 400 is included so a store still answering field errors with 400 (or a
+   * malformed body) shows its message on the form, not the generic banner.
    */
   function storeMessage(err: unknown): string | undefined {
     const { status, detail } = err as { status?: number; detail?: string };
-    if (status !== 409 && status !== 422) return undefined;
+    if (status !== 400 && status !== 409 && status !== 422) return undefined;
     return detail ?? "The task store rejected the cron.";
   }
 
