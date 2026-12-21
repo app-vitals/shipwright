@@ -91,21 +91,14 @@ describe("duplication-fix — cross-checks duplication-decisions.md", () => {
 // ── Dedup mechanism mirrors entropy-fix exactly ──────────────────────────────
 
 describe("duplication-fix — dedup mechanism mirrors entropy-fix", () => {
-  it("documents the GET /tasks?status=pending query", () => {
-    expect(readSkill()).toContain("/tasks?status=pending");
+  it("documents one GET /tasks query with a multi-value active status list", () => {
+    expect(readSkill()).toContain("/tasks?status=pending,in_progress&");
   });
 
-  it("documents the GET /tasks?status=in_progress query", () => {
-    expect(readSkill()).toContain("status=in_progress");
-  });
-
-  it('documents the source == "shipwright" filter', () => {
-    expect(readSkill()).toContain('source == "shipwright"');
-  });
-
-  it("documents a title-prefix match as the alternate filter branch", () => {
-    const lower = readSkill().toLowerCase();
-    expect(lower).toContain("title-prefix");
+  it("narrows to this skill's task ids with idPrefix instead of local filtering", () => {
+    const text = readSkill();
+    expect(text).toContain("idPrefix=duplication-");
+    expect(text).not.toContain('source == "shipwright"');
   });
 
   it("does not introduce a new task-store schema field", () => {
