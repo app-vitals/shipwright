@@ -342,6 +342,13 @@ const CLEARED_BLOCK_FIELDS = {
 /** Filters accepted by PullRequestService.list. */
 export interface PullRequestListFilters {
   /**
+   * Skip the per-page total count (a second query in the same transaction).
+   * `total` is then the number of rows on the page. For walkers that follow
+   * `nextCursor` and never read `total`. Has no effect on `blocked` reads,
+   * whose total is free (computed in memory).
+   */
+  skipTotal?: boolean;
+  /**
    * A single repo string preserves today's exact-match behavior
    * (`where.repo = repo`). An array (or an `org` filter alongside it) is
    * built via `buildRepoOrgWhere` into a `{ repo: { in: [...] } }` clause.
@@ -1419,19 +1426,22 @@ export class PullRequestService implements PullRequestServiceLike {
         : where;
 
     // Fetch limit+1 rows to learn whether another page exists.
-    const [fetched, total] = await this.prisma.$transaction([
-      this.prisma.pullRequest.findMany({
-        where: pageWhere,
-        orderBy,
-        take: limit + 1,
-        // Projection pushes down to the query; cursor sort fields are always
-        // part of `select` (see parseFields).
-        ...(filters.fields
-          ? { select: filters.fields.select as Prisma.PullRequestSelect }
-          : { include: { findings: true, events: true } }),
-      } as Prisma.PullRequestFindManyArgs),
-      this.prisma.pullRequest.count({ where }),
-    ]);
+    const pageQuery = {
+      where: pageWhere,
+      orderBy,
+      take: limit + 1,
+      // Projection pushes down to the query; cursor sort fields are always
+      // part of `select` (see parseFields).
+      ...(filters.fields
+        ? { select: filters.fields.select as Prisma.PullRequestSelect }
+        : { include: { findings: true, events: true } }),
+    } as Prisma.PullRequestFindManyArgs;
+    const [fetched, total] = filters.skipTotal
+      ? [await this.prisma.pullRequest.findMany(pageQuery), null]
+      : await this.prisma.$transaction([
+          this.prisma.pullRequest.findMany(pageQuery),
+          this.prisma.pullRequest.count({ where }),
+        ]);
     const hasMore = fetched.length > limit;
     const prs = (hasMore
       ? fetched.slice(0, limit)
@@ -1444,7 +1454,7 @@ export class PullRequestService implements PullRequestServiceLike {
 
     return {
       prs: filters.ready ? await this.withLinkedPriority(prs) : prs,
-      total,
+      total: total ?? prs.length,
       limit,
       nextCursor,
     };
