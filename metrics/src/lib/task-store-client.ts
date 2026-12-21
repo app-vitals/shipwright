@@ -1010,12 +1010,11 @@ export interface TaskStoreClient {
 
 // ─── Window filtering ─────────────────────────────────────────────────────────
 //
-// The live task store accepts `updatedSince` (mapped from `from`) as a coarse,
-// inclusive-only pre-filter — it has no window-end (`to`) equivalent and is not
-// a precise sync anchor. The client must still window-filter the rows it
-// fetches to apply the exact [from, to] boundary. These helpers are the single
-// source of truth for that filtering — the recorded test double imports them
-// so the cassette path and the live HTTP path apply byte-identical windowing.
+// The live HTTP client sends the window to the store (`anchorFrom`/`anchorTo`)
+// and the repo scope as repeated `repo` params, so it does not re-filter task
+// and PR rows. These helpers remain the single source of truth for the
+// recorded test double and the providers' in-memory windowing, and for the
+// quality-PR list, whose verdict-based anchor has no server equivalent.
 
 /** Pick the timestamp a task is "anchored" to for window filtering. */
 export function taskAnchor(t: TaskRecord): string | null {
@@ -1083,6 +1082,11 @@ export function keepRepoScope<T extends { repo?: string | null }>(
 export function serverRepo(repo: RepoScope | undefined): string | undefined {
   if (typeof repo === "string" || repo === undefined) return repo;
   return repo.length === 1 ? repo[0] : undefined;
+}
+
+/** An empty repo list matches no record, so no request is needed. */
+function isEmptyScope(repo: RepoScope | undefined): boolean {
+  return typeof repo !== "string" && repo !== undefined && repo.length === 0;
 }
 
 /**
@@ -1185,10 +1189,16 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     return res.json() as Promise<T>;
   }
 
-  private static query(params: Record<string, string | undefined>): string {
+  private static query(
+    params: Record<string, string | readonly string[] | undefined>,
+  ): string {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) {
-      if (v !== undefined && v !== "") qs.set(k, v);
+      if (typeof v === "string") {
+        if (v !== "") qs.set(k, v);
+      } else if (v !== undefined) {
+        for (const item of v) qs.append(k, item);
+      }
     }
     const s = qs.toString();
     return s ? `?${s}` : "";
@@ -1205,7 +1215,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
   private async fetchAllPages<T>(
     path: string,
     dataKey: "tasks" | "prs" | "snapshots" | "sessions",
-    baseParams: Record<string, string | undefined>,
+    baseParams: Record<string, string | readonly string[] | undefined>,
     fieldList?: readonly string[],
   ): Promise<T[]> {
     // Window reads (tasks/prs) are projected; coverage snapshots are not.
@@ -1222,7 +1232,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     // Hard cap on iterations as a belt-and-suspenders guard against a server
     // that never advances past the same page.
     for (let guard = 0; guard < 10_000; guard++) {
-      const params: Record<string, string | undefined> = {
+      const params: Record<string, string | readonly string[] | undefined> = {
         ...baseParams,
         limit: String(PAGE_LIMIT),
         fields,
@@ -1359,21 +1369,16 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     repo?: RepoScope;
     accountId?: string;
   }): Promise<TaskRecord[]> {
-    // `updatedSince`/`repo` narrow server-side to cut down what's fetched over
-    // the wire, but `updatedSince` is a conservative pre-filter (inclusive-only,
-    // no window-end) rather than a precise sync anchor — the client-side
-    // taskAnchor/inWindow/matchesRepo filtering below still runs as the precise
-    // final filter, since `to` has no server-side equivalent.
-    const tasks = await this.fetchAllPages<TaskRecord>("/tasks", "tasks", {
+    // Repo scope and the anchor window are applied by the store (repeated
+    // `repo`, inclusive `anchorFrom`/`anchorTo`), so no local re-filter.
+    if (isEmptyScope(params.repo)) return [];
+    return this.fetchAllPages<TaskRecord>("/tasks", "tasks", {
       status: params.status,
-      updatedSince: params.from,
-      repo: serverRepo(params.repo),
+      anchorFrom: params.from,
+      anchorTo: params.to,
+      repo: params.repo,
       accountId: this.account(params.accountId),
     });
-    return tasks.filter(
-      (t) =>
-        matchesRepo(t.repo, params.repo) && inWindow(taskAnchor(t), params),
-    );
   }
 
   async listPrs(params: {
@@ -1384,20 +1389,17 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     state?: string;
     accountId?: string;
   }): Promise<PrRecord[]> {
-    // Same server-side pre-filter / client-side precise-filter split as
-    // listTasks() above. `state` (open|merged|closed) is a live GET /prs
-    // query param — passed straight through server-side, same as
-    // reviewState, with no client-side re-filter needed.
-    const prs = await this.fetchAllPages<PrRecord>("/prs", "prs", {
+    // Filtered by the store like listTasks() above; `state` (open|merged|closed)
+    // and reviewState are passed straight through too.
+    if (isEmptyScope(params.repo)) return [];
+    return this.fetchAllPages<PrRecord>("/prs", "prs", {
       reviewState: params.reviewState,
       state: params.state,
-      updatedSince: params.from,
-      repo: serverRepo(params.repo),
+      anchorFrom: params.from,
+      anchorTo: params.to,
+      repo: params.repo,
       accountId: this.account(params.accountId),
     });
-    return prs.filter(
-      (p) => matchesRepo(p.repo, params.repo) && inWindow(prAnchor(p), params),
-    );
   }
 
   async listStageTasks(params: {
@@ -1406,19 +1408,19 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     repo?: RepoScope;
     accountId?: string;
   }): Promise<StageTaskRecord[]> {
-    const tasks = await this.fetchAllPages<StageTaskRecord>(
+    if (isEmptyScope(params.repo)) return [];
+    return this.fetchAllPages<StageTaskRecord>(
       "/tasks",
       "tasks",
       {
         kind: "dev",
         createdFrom: params.from,
         createdTo: params.to,
-        repo: serverRepo(params.repo),
+        repo: params.repo,
         accountId: this.account(params.accountId),
       },
       STAGE_TASK_FIELDS,
     );
-    return tasks.filter((t) => matchesRepo(t.repo, params.repo));
   }
 
   async listStagePrs(params: {
@@ -1427,20 +1429,17 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     repo?: RepoScope;
     accountId?: string;
   }): Promise<StagePrRecord[]> {
-    const prs = await this.fetchAllPages<StagePrRecord>(
+    if (isEmptyScope(params.repo)) return [];
+    return this.fetchAllPages<StagePrRecord>(
       "/prs",
       "prs",
       {
-        updatedSince: params.from,
-        repo: serverRepo(params.repo),
+        anchorFrom: params.from,
+        anchorTo: params.to,
+        repo: params.repo,
         accountId: this.account(params.accountId),
       },
       STAGE_PR_FIELDS,
-    );
-    return prs.filter(
-      (p) =>
-        matchesRepo(p.repo, params.repo) &&
-        inWindow(p.mergedAt ?? p.createdAt ?? null, params),
     );
   }
 
@@ -1451,23 +1450,22 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     accountId?: string;
     extraFields?: readonly string[];
   }): Promise<QualityPrRecord[]> {
+    if (isEmptyScope(params.repo)) return [];
     const prs = await this.fetchAllPages<QualityPrRecord>(
       "/prs",
       "prs",
       {
         updatedSince: params.from,
-        repo: serverRepo(params.repo),
+        repo: params.repo,
         accountId: this.account(params.accountId),
       },
       params.extraFields?.length
         ? [...QUALITY_PR_FIELDS, ...params.extraFields]
         : QUALITY_PR_FIELDS,
     );
-    return prs.filter(
-      (p) =>
-        matchesRepo(p.repo, params.repo) &&
-        inWindow(qualityPrAnchor(p), params),
-    );
+    // The quality anchor (verdict-based) has no server equivalent, so only
+    // the window is applied here; repo scope was applied by the store.
+    return prs.filter((p) => inWindow(qualityPrAnchor(p), params));
   }
 
   async listSpecs(params: AccountScope = {}): Promise<SpecDocumentRecord[]> {
@@ -1486,20 +1484,17 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     repo?: RepoScope;
     accountId?: string;
   }): Promise<PlanTaskRecord[]> {
-    const tasks = await this.fetchAllPages<PlanTaskRecord>(
+    if (isEmptyScope(params.repo)) return [];
+    return this.fetchAllPages<PlanTaskRecord>(
       "/tasks",
       "tasks",
       {
-        updatedSince: params.from,
-        repo: serverRepo(params.repo),
+        anchorFrom: params.from,
+        anchorTo: params.to,
+        repo: params.repo,
         accountId: this.account(params.accountId),
       },
       PLAN_TASK_FIELDS,
-    );
-    return tasks.filter(
-      (t) =>
-        matchesRepo(t.repo, params.repo) &&
-        inWindow(taskAnchor(t as TaskRecord), params),
     );
   }
 

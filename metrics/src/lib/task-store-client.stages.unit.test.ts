@@ -52,25 +52,101 @@ describe("HttpTaskStoreClient stage reads", () => {
     expect(q.get("limit")).toBe("1000");
   });
 
-  test("listStagePrs drops PRs merged (or created) outside the window", async () => {
-    const pr = (id: string, createdAt: string, mergedAt: string | null) => ({
-      id,
-      repo: "o/r",
-      prNumber: Number(id.slice(1)),
-      state: mergedAt ? "merged" : "open",
-      createdAt,
-      mergedAt,
-    });
+  // Retired: "listStagePrs drops PRs merged (or created) outside the window"
+  // tested the local prAnchor re-filter; the store applies the anchor range.
+  test("listStagePrs sends the window as anchorFrom/anchorTo and repeated repos", async () => {
     const { fetch, urls } = capture({
+      prs: [{ id: "p2", repo: "o/r" }],
+      nextCursor: null,
+    });
+    const prs = await new HttpTaskStoreClient(
+      "http://s",
+      "t",
+      fetch,
+    ).listStagePrs({ from: FROM, to: TO, repo: ["o/r", "o/s"] });
+    expect(prs.map((p) => p.id)).toEqual(["p2"]);
+    const q = urls[0].searchParams;
+    expect(urls[0].pathname).toBe("/prs");
+    expect(q.get("anchorFrom")).toBe(FROM);
+    expect(q.get("anchorTo")).toBe(TO);
+    expect(q.getAll("repo")).toEqual(["o/r", "o/s"]);
+    expect(q.get("fields")).toBe(STAGE_PR_FIELDS.join(","));
+  });
+
+  test("listStageTasks sends repeated repo params", async () => {
+    const { fetch, urls } = capture();
+    await new HttpTaskStoreClient("http://s", "t", fetch).listStageTasks({
+      from: FROM,
+      to: TO,
+      repo: ["o/r", "o/s"],
+    });
+    expect(urls[0].searchParams.getAll("repo")).toEqual(["o/r", "o/s"]);
+  });
+
+  test("an empty repo list returns [] and makes no request", async () => {
+    const { fetch, urls } = capture();
+    const client = new HttpTaskStoreClient("http://s", "t", fetch);
+    expect(
+      await client.listStageTasks({ from: FROM, to: TO, repo: [] }),
+    ).toEqual([]);
+    expect(
+      await client.listStagePrs({ from: FROM, to: TO, repo: [] }),
+    ).toEqual([]);
+    expect(
+      await client.listQualityPrs({ from: FROM, to: TO, repo: [] }),
+    ).toEqual([]);
+    expect(
+      await client.listPlanTasks({ from: FROM, to: TO, repo: [] }),
+    ).toEqual([]);
+    expect(urls).toHaveLength(0);
+  });
+
+  test("listPlanTasks sends the window as anchorFrom/anchorTo, not updatedSince", async () => {
+    const { fetch, urls } = capture();
+    await new HttpTaskStoreClient("http://s", "t", fetch).listPlanTasks({
+      from: FROM,
+      to: TO,
+    });
+    const q = urls[0].searchParams;
+    expect(urls[0].pathname).toBe("/tasks");
+    expect(q.get("anchorFrom")).toBe(FROM);
+    expect(q.get("anchorTo")).toBe(TO);
+    expect(q.has("updatedSince")).toBe(false);
+  });
+
+  test("listPlanTasks sends repeated repo params", async () => {
+    const { fetch, urls } = capture();
+    await new HttpTaskStoreClient("http://s", "t", fetch).listPlanTasks({
+      from: FROM,
+      to: TO,
+      repo: ["o/r", "o/s"],
+    });
+    expect(urls[0].searchParams.getAll("repo")).toEqual(["o/r", "o/s"]);
+  });
+
+  // The quality anchor (verdict-based) has no server equivalent, so the
+  // client keeps a local window filter on it.
+  test("listQualityPrs drops PRs whose quality anchor is outside the window", async () => {
+    const { fetch } = capture({
       prs: [
-        // merged before `from`: dropped even though updatedSince let it through
-        pr("p1", "2026-11-01T00:00:00.000Z", "2026-11-05T00:00:00.000Z"),
-        // merged in the window
-        pr("p2", "2026-11-01T00:00:00.000Z", "2026-11-12T00:00:00.000Z"),
-        // open, created in the window
-        pr("p3", "2026-11-13T00:00:00.000Z", null),
-        // merged after `to`
-        pr("p4", "2026-11-13T00:00:00.000Z", "2026-11-20T00:00:00.000Z"),
+        {
+          id: "in",
+          repo: "o/r",
+          verdictOutcome: "perfect",
+          mergedAt: "2026-11-14T00:00:00.000Z",
+        },
+        {
+          id: "after",
+          repo: "o/r",
+          verdictOutcome: "perfect",
+          mergedAt: "2026-11-20T00:00:00.000Z",
+        },
+        {
+          id: "before",
+          repo: "o/r",
+          verdictOutcome: "perfect",
+          mergedAt: "2026-11-01T00:00:00.000Z",
+        },
       ],
       nextCursor: null,
     });
@@ -78,11 +154,8 @@ describe("HttpTaskStoreClient stage reads", () => {
       "http://s",
       "t",
       fetch,
-    ).listStagePrs({ from: FROM, to: TO });
-    expect(prs.map((p) => p.id)).toEqual(["p2", "p3"]);
-    expect(urls[0].pathname).toBe("/prs");
-    expect(urls[0].searchParams.get("updatedSince")).toBe(FROM);
-    expect(urls[0].searchParams.get("fields")).toBe(STAGE_PR_FIELDS.join(","));
+    ).listQualityPrs({ from: FROM, to: TO });
+    expect(prs.map((p) => p.id)).toEqual(["in"]);
   });
 
   test("listSpecs reads /documents?kind=spec, scoped to the account", async () => {

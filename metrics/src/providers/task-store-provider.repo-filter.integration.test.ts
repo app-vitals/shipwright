@@ -1,8 +1,8 @@
 /**
  * metrics/src/providers/task-store-provider.repo-filter.integration.test.ts
  * Integration: the repeatable repo filter through the real HttpTaskStoreClient
- * (an injected FetchLike double that honours the store's single `repo` query
- * param). One repo is sent to the store; several are filtered client-side;
+ * (an injected FetchLike double that honours the store's repeatable `repo`
+ * query param on /prs). Task and PR scopes are sent as repeated params;
  * per-repo figures add up to the unfiltered total.
  */
 
@@ -140,7 +140,10 @@ function makeStore() {
           : Object.values(EDITED).reduce((a, n) => a + n, 0),
       };
     } else if (url.pathname === "/prs") {
-      body = { prs: PRS.filter((p) => !repo || p.repo === repo) };
+      const repos = url.searchParams.getAll("repo");
+      body = {
+        prs: PRS.filter((p) => repos.length === 0 || repos.includes(p.repo)),
+      };
     } else if (url.pathname === "/review-passes/summary") {
       const passes = repo === "org/alpha" ? 3 : repo === "org/beta" ? 2 : 6;
       body = {
@@ -218,14 +221,18 @@ describe("repo filter through the task-store client", () => {
     expect(total.headline).toMatchObject({ perfect: 4, missed: 2 });
   });
 
-  test("several repos are filtered client-side and the store gets no repo param", async () => {
+  test("several repos are sent to /prs as repeated repo params", async () => {
     const { urls, provider } = setup();
     const r = await provider.perfectPr(
       scopeOf(undefined, ["org/alpha", "org/beta"]),
       "30d",
     );
     expect(r.headline).toMatchObject({ perfect: 3, missed: 2, final: 5 });
-    expect(urls.every((u) => !u.includes("repo="))).toBe(true);
+    const prUrls = urls
+      .filter((u) => new URL(u).pathname === "/prs")
+      .map((u) => new URL(u).searchParams.getAll("repo"));
+    expect(prUrls.length).toBeGreaterThan(0);
+    for (const r of prUrls) expect(r).toEqual(["org/alpha", "org/beta"]);
   });
 
   test("merged-PRs query is narrowed to the filtered repos", async () => {
