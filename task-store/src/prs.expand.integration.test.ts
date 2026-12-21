@@ -120,6 +120,7 @@ describeOrSkip("GET /prs/:id?expand (integration)", () => {
       "prFinding",
       "pullRequestEvent",
       "pullRequest",
+      "taskEvent",
       "task",
     ] as const) {
       await (
