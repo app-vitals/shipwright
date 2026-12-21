@@ -588,24 +588,35 @@ describe("review.md — kept guards (DTA-10.4 'keep in spine')", () => {
     expect(post).toBeLessThan(pass);
     expect(pfl).toBeLessThan(pass);
     expect(pass).toBeLessThan(complete);
-    expect(block).toContain("scripts/build-review-pass-payload.ts");
-    expect(block).toContain("POST /prs/${PR_RECORD_ID}/review-passes");
-    expect(block).toContain("(5xx included)");
+    expect(block).toContain("scripts/write-review-pass.ts");
+    expect(block).toContain("/prs/${PR_RECORD_ID}/review-passes");
     expect(block).toContain("never blocks 11b");
   });
 
-  it("Step 11a: the warning prints only on a real failure and a failed build skips the POST", () => {
+  it("Step 11a is a single script call that builds, stamps and posts", () => {
     const block = norm(stepBlock("11"));
     const ledger = norm(refs["ledger-and-findings.md"] ?? "");
-    expect(block).toContain("prints only on a real failure");
-    expect(block).toContain("never on success");
-    expect(block).toContain("a failed build skips the POST");
-    expect(ledger).toContain("only on a real failure");
-    expect(ledger).toContain("A successful write prints nothing");
-    expect(ledger).toContain("the POST is skipped");
-    expect(block).toContain("no `PR_RECORD_ID`");
-    expect(ledger).toContain("`PR_RECORD_ID` is missing");
-    expect(block).not.toContain("any failure (5xx included) prints");
+    const item = block.slice(
+      indexOfOrFail(block, "**Review pass (11a)**"),
+      indexOfOrFail(block, "7. Step 11b."),
+    );
+    expect(item.match(/bun run /g)?.length).toBe(1);
+    expect(item).toContain("scripts/write-review-pass.ts");
+    expect(item).not.toContain("build-review-pass-payload.ts");
+    expect(item).not.toContain("curl");
+    expect(item).toContain(
+      "Warning: review pass write failed \u2014 continuing (non-fatal): {reason}",
+    );
+    expect(item).toContain("exits 0");
+    // The id is written into the command: each Bash call is a fresh shell.
+    expect(item).toContain('--pr-record-id "{PR_RECORD_ID}"');
+    expect(item).not.toContain("comes from `$PR_RECORD_ID`");
+    expect(ledger).toContain('--pr-record-id "{PR_RECORD_ID}"');
+    expect(ledger).not.toContain("else env `PR_RECORD_ID`");
+    expect(ledger).toContain("write-review-pass.ts");
+    expect(ledger).toContain("ONE command");
+    expect(ledger).not.toContain("jq -c --argjson stamp");
+    expect(ledger).not.toContain("CODE=$(curl");
   });
 
   it("Step 11: staged path is one PATCH that clears the claim, no 11b", () => {

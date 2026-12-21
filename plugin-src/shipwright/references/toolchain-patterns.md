@@ -414,7 +414,7 @@ Example: A project with `package.json` + `Cargo.toml` runs both `pnpm validate` 
 
 ## Permission Patterns
 
-Map detected tools to Bash permission patterns for `{% include config-root %}/settings.local.json`:
+Map detected tools to Bash permission patterns for {% include permission-patterns-target %}:
 
 | Tool | Pattern |
 |------|---------|

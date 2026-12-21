@@ -15,6 +15,7 @@ import {
   FixedClock,
 } from "@app-vitals/agent-admin/services";
 import { ALL_ACCOUNTS, accountScope } from "./account-scope.ts";
+import { adherenceFactsResponse } from "./adherence-facts-double.ts";
 import {
   type AdherenceCommand,
   adherenceSummary,
@@ -47,6 +48,9 @@ function taskStoreDouble(data: { tasks: Row[]; prs: Row[]; checks: Row[] }) {
   const fetch = async (input: string): Promise<Response> => {
     const url = new URL(input);
     requests.push(url);
+    if (url.pathname === "/adherence-facts") {
+      return adherenceFactsResponse(url, data);
+    }
     if (url.pathname === "/tasks") return page(url, "tasks", data.tasks);
     if (url.pathname === "/prs") return page(url, "prs", data.prs);
     if (url.pathname === "/verification-checks") {
@@ -233,9 +237,9 @@ describeOrSkip("adherence summary over long ranges (integration)", () => {
     const r = await measure(3000, 30);
     expect(r.summary.commands.map((c) => c.runs)).toEqual([3000, 3000, 3000]);
     expect(r.summary.commands[0]?.adherentRuns).toBe(3000);
-    // The three commands share one facts read: tasks, PRs, checks and gate events, at 1000
-    // rows a page, once - not once per command.
-    expect(r.store).toBe(10);
+    // The three commands share one facts walk: 3 task pages then 3 PR pages
+    // at 1000 rows a page, once - not once per command.
+    expect(r.store).toBe(6);
     expect(r.ms).toBeLessThan(10_000);
   }, 120_000);
 
@@ -259,9 +263,10 @@ describeOrSkip("adherence summary over long ranges (integration)", () => {
     // many runs: no per-run query.
     expect(large.db).toEqual(small.db);
     expect(large.db.length).toBe(3);
-    // Task-store paging grows with rows only by pages of 1000, capped.
-    expect(small.store).toBe(4);
-    expect(large.store).toBeLessThanOrEqual(75);
+    // One facts walk: a tasks page then a PRs page; larger data adds pages
+    // of 1000 rows, never per-run reads.
+    expect(small.store).toBe(2);
+    expect(large.store).toBeLessThanOrEqual(8);
   }, 240_000);
 
   it("the detailed report (no options) still carries cost and per-run rows", async () => {

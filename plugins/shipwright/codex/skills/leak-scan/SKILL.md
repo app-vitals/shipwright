@@ -7,7 +7,7 @@ description: "Scan this agent's Codex transcripts for the exact values of its ow
 
 Agents run Codex with every configured env var in scope, so a secret can end up in a
 session transcript. This patrol runs **on the agent itself** (the real values and
-`~/.claude/projects` live there), finds transcript lines containing the exact value of one of the
+`~/.codex/sessions` live there), finds transcript lines containing the exact value of one of the
 agent's secret env vars (raw, base64 or URL-encoded), and files **one HITL task per leaked env
 var** so a human rotates the key. It is a per-agent patrol, not a per-repo scan, and makes no code
 changes.
@@ -45,7 +45,7 @@ cron matches `CRON_ID` the script logs a warning and also scans every transcript
 agent cron run log is the record of each run; nothing else is recorded. `--since ISO` overrides.
 
 ```bash
-bun "../../../scripts/leak-scan/patrol.ts" --cron "$CRON_ID" ${DRY_RUN:+--dry-run}
+bun "../../../scripts/leak-scan/patrol.ts" --cron "$CRON_ID" --projects "$HOME/.codex/sessions" ${DRY_RUN:+--dry-run}
 ```
 
 The script:

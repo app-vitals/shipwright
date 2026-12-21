@@ -25,6 +25,7 @@ import {
 } from "@shipwright/admin/coding/account-scope";
 import { createTaskStoreFetchers } from "@shipwright/admin/coding/task-store-fetchers";
 import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
+import { AdherenceFactReadService } from "./adherence-fact-read-service.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { GateEventReadService } from "./gate-event-read-service.ts";
@@ -72,6 +73,7 @@ describeOrSkip(
         pullRequestService: new PullRequestService(prisma),
         verificationCheckService: new VerificationCheckService(prisma),
         gateEventReadService: new GateEventReadService(prisma),
+        adherenceFactReadService: new AdherenceFactReadService(prisma),
       });
       fetchers = createTaskStoreFetchers({
         url: "http://task-store.test",
@@ -235,7 +237,7 @@ describeOrSkip(
           },
         });
       }
-      // Recorded before the window: excluded by `since`.
+      // Recorded before the window: still joined to its in-window task.
       await prisma.verificationCheck.create({
         data: {
           taskId: "A-1",
@@ -287,13 +289,17 @@ describeOrSkip(
       expect(a.tasks.map((t) => t.id)).toEqual(["A-1"]);
       expect(a.prs.map((p) => p.accountId)).toEqual([ACCT_A]);
       expect(a.checks.map((c) => [c.taskId, c.checkName])).toEqual([
+        ["A-1", "lint"],
         ["A-1", "unit"],
       ]);
-      expect(a.truncated).toBe(false);
 
       const all = await fetchers.getAdherenceFacts({ since }, ALL_ACCOUNTS);
       expect(all.tasks.map((t) => t.id).sort()).toEqual(["A-1", "B-1", "D-1"]);
-      expect(all.checks.map((c) => c.taskId).sort()).toEqual(["A-1", "B-1"]);
+      expect(all.checks.map((c) => c.taskId).sort()).toEqual([
+        "A-1",
+        "A-1",
+        "B-1",
+      ]);
       expect(all.gateEvents).toHaveLength(2);
     });
   },

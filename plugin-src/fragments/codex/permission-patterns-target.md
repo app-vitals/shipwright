@@ -1,0 +1,1 @@
+the command prefixes you allow in Codex approval rules (Codex has no per-repo permission-pattern file; approvals live in `~/.codex/config.toml`)

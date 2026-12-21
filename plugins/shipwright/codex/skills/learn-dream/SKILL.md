@@ -27,7 +27,7 @@ sessions touched. Run it manually, or wire it to a cron (see **Scheduling**).
 ## Process
 
 1. **Collect transcripts.** Codex stores session transcripts as JSONL under
-   `~/.claude/projects/<sanitized-project-path>/*.jsonl`. Managed Agents expose their own
+   `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`. Managed Agents expose their own
    run logs. Gather every transcript in the `--since` window.
 
 2. **Dispatch the `learning-dreamer` agent** (`agents/learning-dreamer.md`) with those
@@ -40,7 +40,7 @@ sessions touched. Run it manually, or wire it to a cron (see **Scheduling**).
    in the summary.
 
 3. **Split off truly-local candidates.** Candidates whose destination is the agent's own
-   workspace `AGENTS.md`, a local skill, or `CLAUDE.local.md` (non-null
+   workspace `AGENTS.md`, a local skill, or `~/.codex/AGENTS.md` (non-null
    `local_justification`) are edited directly in the agent workspace. Local edits are
    confined to the agent workspace; nothing is ever applied to a repo checkout without a PR. Each local edit is listed in the summary.
 
@@ -83,7 +83,7 @@ sessions touched. Run it manually, or wire it to a cron (see **Scheduling**).
 ## Flushing the Harness TODO queue
 
 The interactive track never crosses repos — when it spots a learning about a plugin or
-skill, it logs a `# Harness TODO` in `CLAUDE.local.md`. This run drains that queue with
+skill, it logs a `# Harness TODO` in `~/.codex/AGENTS.md`. This run drains that queue with
 the same routing as above. This section overrides the older flush wording in
 `agents/learning-dreamer.md` (direct edits, issues, one PR per repo, branchless hitl
 tasks).
@@ -104,7 +104,7 @@ Wire it to run overnight so learnings are waiting in the morning:
 
 ```bash
 # crontab — nightly at 3am
-0 3 * * * cd /path/to/repo && claude -p "/learn-dream --since 14d"
+0 3 * * * cd /path/to/repo && codex exec "/learn-dream --since 14d"
 ```
 
 Nothing lands unattended in a repo: every proposed change is a task that goes through the
@@ -118,5 +118,5 @@ Interactive capture and dreaming are two tracks of one loop, not competitors:
 - **Dreaming** — no human, runs in batch, needs recurrence to trust a pattern.
 
 A team with both autonomous agents and humans at the keyboard runs both. A human
-correcting Claude at 2pm and a dream job consolidating the fleet's transcripts at 3am
+correcting Codex at 2pm and a dream job consolidating the fleet's transcripts at 3am
 both end up as reviewed changes to the same context.

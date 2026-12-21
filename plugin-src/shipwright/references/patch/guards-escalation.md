@@ -27,7 +27,7 @@ mutation {
 
 ## Step 5a.6b: `{% include config-root %}/**` path escalation (CDH-1.2)
 
-The {% product %} CLI blocks writes under `{% include config-root %}/**` unconditionally in headless (`-p`) runs, so a fix
+{% include config-root-guard-lead %}, so a fix
 subagent can never make such an edit; without this check the PR loops through 5b every cycle
 (rooted in app-vitals/shipwright#3366). It fires on the **first** round — a `{% include config-root %}/**` write is
 structurally unfixable, so there is no reason to wait for 5a.7's second round.
@@ -50,9 +50,8 @@ qualifying COMMENTED/CHANGES_REQUESTED review bodies):
 
 **Match** → do not dispatch this cycle; skip 5a.7 and 5b. Escalate:
 
-- **`{blockedReason}`**: `"structurally unfixable — finding requires a write under {% include config-root %}/**, which the {% product %} CLI blocks unconditionally — blocked"`
-- **`{comment_body}`**: "This finding requires editing a file under `{% include config-root %}/**`, which the {% product %}
-  CLI blocks unconditionally in automated runs — no automated fix is possible here. Flagging for a
+- **`{blockedReason}`**: `"structurally unfixable — finding requires a write under {% include config-root %}/**, which {% include config-root-blocker %} — blocked"`
+- **`{comment_body}`**: "This finding requires editing a file under `{% include config-root %}/**`, which {% include config-root-blocker-wrapped %} in automated runs — no automated fix is possible here. Flagging for a
   human to make the change directly instead of looping on a fix attempt that can never succeed."
 - **`{temp_file_slug}`**: `claude-dir` (temp file: `/tmp/shipwright-patch-claude-dir-{pr}.txt`)
 - **Hook step**: resolve all unresolved inline threads (above), before releasing the 5a.6 claim.
@@ -90,6 +89,10 @@ runs exactly as before.
 - **`{comment_body}`**: "A review finding on this pull request was withheld for privacy, so no automated
   fix is possible. A person needs to look at it."
 - **`{temp_file_slug}`**: `withheld` (temp file: `/tmp/shipwright-patch-withheld-{pr}.txt`)
+- **Post once per PR**: before posting `{comment_body}`, list the PR's issue comments
+  (`gh api repos/{org}/{repo}/issues/{pr}/comments --paginate`) and look for one whose author is this agent
+  and whose whitespace-normalized body equals `{comment_body}`. If one exists, skip the `gh pr comment`
+  post and the temp file; the block, the claim release and the hand-off print below are unchanged.
 - **Hook step**: none. Leave the threads unresolved so the finding stays visible to the person. The
   person resolves each withheld thread once it is handled; until then a retry matches it again and
   blocks again, so `{% cmd shipwright:unblock %}` tells them to resolve the threads before retrying. For a

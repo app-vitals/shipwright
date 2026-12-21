@@ -22,6 +22,7 @@ import {
   accountScope,
   scopeFromAccountId,
 } from "./account-scope.ts";
+import { adherenceFactsResponse } from "./adherence-facts-double.ts";
 import {
   type AdherenceCommand,
   adherenceCompare,
@@ -51,6 +52,9 @@ function taskStoreDouble(data: { tasks: Row[] }) {
     const inAcct = (r: Row) => !acct || r.accountId === acct;
     const page = (key: string, rows: Row[]) =>
       Response.json({ [key]: rows, nextCursor: null });
+    if (url.pathname === "/adherence-facts") {
+      return adherenceFactsResponse(url, data);
+    }
     if (url.pathname === "/tasks") {
       return page("tasks", data.tasks.filter(inAcct));
     }

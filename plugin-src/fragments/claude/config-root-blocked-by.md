@@ -1,0 +1,1 @@
+blocked unconditionally by the {% product %} CLI's own protection of its config/permissions/hooks directory

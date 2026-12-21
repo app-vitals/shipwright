@@ -3,8 +3,9 @@ name: marketplace-dev
 description: >
   This skill MUST activate when creating, modifying, or reviewing the shipwright
   plugin or its marketplace entry. Triggers on: editing files under
-  plugins/shipwright/, modifying plugin.json or .claude-plugin/marketplace.json,
-  adding skills/agents/hooks to the shipwright plugin, editing TESTING.md,
+  plugins/shipwright/ or plugin-src/, modifying plugin.json,
+  .claude-plugin/marketplace.json, .codex-plugin/plugin.json or
+  .agents/plugins/marketplace.json, adding skills/agents/hooks to the shipwright plugin, editing TESTING.md,
   reviewing or creating pull requests that touch plugins/shipwright/, or when user
   mentions "version bump", "release", "add command", "add skill", "add hook",
   "add agent", "marketplace update", "plugin checklist", "plugin.json", or
@@ -23,7 +24,9 @@ maintain consistency.
 - Bumping the plugin version (new feature, bug fix, breaking change)
 - Adding or modifying commands, skills, agents, or hooks
 - Editing plugin markdown (commands, skills, agents, references) in `plugin-src/shipwright/`
-- Editing `plugins/shipwright/.claude-plugin/plugin.json`
+- Editing `plugins/shipwright/.claude-plugin/plugin.json` or `plugins/shipwright/.codex-plugin/plugin.json`
+- Editing `.agents/plugins/marketplace.json` (the Codex marketplace)
+- Adding or changing per-target fragments under `plugin-src/fragments/`
 - Editing `.claude-plugin/marketplace.json` (once it exists — see MKT-1.2)
 - Updating plugin descriptions or README content
 - Creating or reviewing PRs that touch `plugins/shipwright/`
@@ -81,7 +84,10 @@ This repo is both the plugin source and the marketplace host. The single plugin 
 ```
 plugins/shipwright/
 ├── .claude-plugin/
-│   └── plugin.json          # Plugin manifest (name, version, description, hooks)
+│   └── plugin.json          # Claude plugin manifest (name, description, hooks)
+├── .codex-plugin/
+│   └── plugin.json          # Codex plugin manifest (skills points at ./codex/skills)
+├── codex/                   # Generated Codex rendering (skills, agents as skills, references)
 ├── skills/                  # Every invocable unit, slash commands included
 │   └── <skill-name>/
 │       ├── SKILL.md
@@ -104,6 +110,24 @@ plugins/shipwright/
 generated markdown directly — CI's drift gate reruns the generator and fails on stale output.
 Non-generated files (`plugin.json`, `hooks/`, `scripts/`, `README.md`, `TESTING.md`) are still
 edited in place. See `plugins/shipwright/CLAUDE.md` for the authoring workflow.
+
+**One plugin, two renderings.** The same `plugin-src/` generates a Claude rendering
+(`skills/`, `agents/`, `references/`) and a Codex rendering under `plugins/shipwright/codex/`
+(skills, agents as skills, references, plus each skill's `agents/openai.yaml`). Each has its own
+manifest: `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json` (its `skills` field points at
+`./codex/skills`), and its own marketplace file: `.claude-plugin/marketplace.json` and the repo-root
+`.agents/plugins/marketplace.json`. All four are versionless. `scripts/` and `assets/` are shared by
+both renderings.
+
+**Native Codex wording is enforced.** Per-target variation lives in tags and fragments, never in
+target-specific literals: put Claude and Codex text in `plugin-src/fragments/claude/` and
+`plugin-src/fragments/codex/` (every fragment must exist in both) and reference it with
+`{% include <name> %}`. The Codex forbidden-string check is hard: the baseline
+`plugin-src/codex-forbidden-baseline.json` is empty and must stay empty. If a Claude-only string
+shows up in the Codex rendering, fix the source with a tag or a fragment, never the baseline.
+Every skill source needs a `name:` frontmatter line equal to its directory (Codex requires it).
+CI's `codex-package` job installs the Codex rendering with the real Codex CLI (version pinned in
+that job and managed by Renovate).
 
 The marketplace manifest lives at `.claude-plugin/marketplace.json` (root of repo). It
 does not exist yet — it is created in MKT-1.2.
@@ -224,6 +248,7 @@ The plugin description appears in multiple places. When changing it, update all:
 | Location | Format |
 |----------|--------|
 | `plugins/shipwright/.claude-plugin/plugin.json` | `"description"` field (canonical source) |
+| `plugins/shipwright/.codex-plugin/plugin.json` | `"description"` and the `interface` short and long descriptions (Codex wording; no Claude-only terms) |
 | `.claude-plugin/marketplace.json` | `"description"` in plugin entry (once it exists) |
 | `plugins/shipwright/README.md` | Opening paragraph (may be longer form) |
 

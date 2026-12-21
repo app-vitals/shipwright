@@ -1,0 +1,1 @@
+blocked by the {% product %} sandbox, which keeps the workspace's `{% include config-root %}/**` read-only in `read-only` and `workspace-write` mode, even inside writable roots

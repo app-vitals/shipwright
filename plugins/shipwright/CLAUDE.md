@@ -24,12 +24,24 @@ and fails if `plugins/shipwright` differs from what is committed.
 
 The `codex` target also writes `plugins/shipwright/codex/` (skills, agents as skills, references), plus each
 skill's `agents/openai.yaml` (display metadata, and `allow_implicit_invocation: false` for the explicit-only
-skills listed in `scripts/codex-metadata.ts`). Known Codex forbidden-string violations are ratcheted in
-`plugin-src/codex-forbidden-baseline.json`; it can only shrink (`bun scripts/generate-plugin.ts baseline`
-rewrites it after a reduction). Every skill source needs a `name:` frontmatter line equal to its directory,
+skills listed in `scripts/codex-metadata.ts`). The Codex forbidden-string check is hard: the baseline
+`plugin-src/codex-forbidden-baseline.json` is empty and must stay so, so any Claude-only string in the Codex
+rendering fails CI. Fix the source (use a tag or a per-target fragment), never the baseline. Every skill source needs a `name:` frontmatter line equal to its directory,
 which Codex requires. The package manifest is `.codex-plugin/plugin.json` and the marketplace is the repo-root
 `.agents/plugins/marketplace.json`; both are versionless like the Claude ones. CI's `codex-package` job installs
 the package with the real Codex CLI, run via `bunx` at the `CODEX_VERSION` pinned in that job (Renovate-managed).
+
+### Contributing to the Codex target
+
+Install for manual testing: `codex plugin marketplace add app-vitals/shipwright`, then
+`codex plugin add shipwright@shipwright`. Skills are invoked by name (`$shipwright:dev-task <id>`) or via `/skills`,
+not `/shipwright:dev-task`; the `{% cmd %}` tag renders the right form per target.
+
+1. Edit only `plugin-src/shipwright/` (and fragments, below); never `plugins/shipwright/`.
+2. Where wording or a tool construct differs per target, add a fragment with the same name in both
+   `plugin-src/fragments/claude/` and `plugin-src/fragments/codex/` and reference it with `{% include <name> %}`.
+3. Run `bun run generate:plugin`; commit source and regenerated output (including `codex/`) together.
+4. The forbidden-string check must report nothing: fix the source, never `codex-forbidden-baseline.json`.
 
 Source files use a closed set of four `{% %}` tags; any other `{%` is a generator error:
 
@@ -40,7 +52,7 @@ Source files use a closed set of four `{% %}` tags; any other `{%` is a generato
 
 Per-target fragments live under `plugin-src/fragments/<target>/`: `claude` (`plugin-src/fragments/claude/`)
 holds one fragment per tool-specific construct, and `codex` (`plugin-src/fragments/codex/`) holds the Codex
-counterparts (interim copies of the Claude text until the native ones land). Do not write
+counterparts (native Codex wording; every fragment must exist in both directories). Do not write
 target-specific literals into source; use a tag so the output stays correct for every target.
 
 ---

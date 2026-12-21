@@ -540,51 +540,6 @@ describe("dev-task adherence", () => {
         report.runs[0]?.steps.find((s) => s.stepNumber === "9")?.status,
       ).toBe("unmeasured");
     });
-
-    it("surfaces the bulk facts read's truncation on the bulk report only", async () => {
-      const bulkFacts = (truncated: boolean) => ({
-        getAdherenceFacts: async () => ({
-          tasks: [{ ...task, id: "T-1" }],
-          prs: [],
-          checks: [],
-          truncated,
-        }),
-      });
-      const cut = await new DevTaskAdherenceService(
-        prisma,
-        REQUIRED_STEPS,
-        bulkFacts(true),
-      ).report(undefined, undefined, undefined, "dev-task", {
-        scope: ALL_ACCOUNTS,
-        bulk: true,
-      });
-      expect(cut.truncated).toBe(true);
-      const whole = await new DevTaskAdherenceService(
-        prisma,
-        REQUIRED_STEPS,
-        bulkFacts(false),
-      ).report(undefined, undefined, undefined, "dev-task", {
-        scope: ALL_ACCOUNTS,
-        bulk: true,
-      });
-      expect("truncated" in whole).toBe(false);
-      const perRun = await new DevTaskAdherenceService(prisma, REQUIRED_STEPS, {
-        ...bulkFacts(true),
-        getTask: async () => task,
-      }).report(undefined, undefined, undefined, undefined, {
-        scope: ALL_ACCOUNTS,
-      });
-      expect("truncated" in perRun).toBe(false);
-      const failed = await new DevTaskAdherenceService(prisma, REQUIRED_STEPS, {
-        getAdherenceFacts: async () => {
-          throw new Error("down");
-        },
-      }).report(undefined, undefined, undefined, "dev-task", {
-        scope: ALL_ACCOUNTS,
-        bulk: true,
-      });
-      expect("truncated" in failed).toBe(false);
-    });
   });
 });
 

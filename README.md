@@ -128,6 +128,23 @@ The plugin is how you use Shipwright inside your own Claude Code session. Run th
 
 Requires [Claude Code](https://www.anthropic.com/claude-code). Point it at your own repository — Shipwright is repo-agnostic.
 
+### Install in Codex
+
+The same plugin is also built for [Codex](https://developers.openai.com/codex). From a terminal:
+
+```bash
+codex plugin marketplace add app-vitals/shipwright
+codex plugin add shipwright@shipwright
+```
+
+What differs from the Claude Code rendering:
+
+- Skills, and the agents (rendered as skills), are generated into `plugins/shipwright/codex/` with Codex-native wording; the Claude Code files are untouched.
+- Invoke a skill by mentioning it by name (for example `$shipwright:dev-task <task-id>`) or pick it from `/skills`, instead of `/shipwright:dev-task`. Skills that must only run on an explicit request set `allow_implicit_invocation: false`.
+- Claude-only constructs (slash-command forms, the Agent tool, `${CLAUDE_PLUGIN_ROOT}`) are replaced per target, and a hard check fails CI if any leak into the Codex output.
+
+Contributors: see [plugins/shipwright/CLAUDE.md](plugins/shipwright/CLAUDE.md) for the edit-source-then-generate workflow.
+
 ⭐ **If the approach makes sense to you, star the repo** — it's how we gauge whether to keep
 investing in the open-source track.
 

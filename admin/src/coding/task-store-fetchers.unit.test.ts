@@ -11,7 +11,6 @@ import { describe, expect, it } from "bun:test";
 import { ALL_ACCOUNTS, accountScope } from "./account-scope.ts";
 import {
   AccountChoiceRequiredError,
-  ADHERENCE_FACTS_MAX_PAGES,
   ADHERENCE_FACTS_PAGE_LIMIT,
   createTaskStoreFetchers,
   withTaskScope,
@@ -311,168 +310,109 @@ describe("createTaskStoreFetchers — adherence lookups (DTA-6.1)", () => {
   });
 });
 
-describe("getAdherenceFacts (bulk adherence reads)", () => {
-  const listKey: Record<string, string> = {
-    "/tasks": "tasks",
-    "/prs": "prs",
-    "/verification-checks": "checks",
-    "/gate-events": "events",
-  };
+describe("getAdherenceFacts (GET /adherence-facts walk)", () => {
+  const taskRow = (id: string) => ({
+    id,
+    repo: "org/r",
+    pr: 3,
+    ciGateResult: "passed",
+    checks: [{ status: "ran_passed", checkName: "lint", at: "2026-01-01" }],
+  });
+  const prRow = (n: number) => ({
+    id: `pr-${n}`,
+    repo: "org/r",
+    prNumber: n,
+    state: "open",
+    gateEvents: [
+      {
+        id: "g1",
+        field: "gate",
+        method: "recordGate",
+        newValue: "{}",
+        at: "2026-01-02",
+      },
+    ],
+  });
 
-  it("reads tasks, PRs and checks for the window in one request each, narrowed to the account", async () => {
-    const { calls, fetchers } = make((url) => {
-      const key = listKey[url.pathname] as string;
-      const row =
-        key === "tasks"
-          ? { id: "T-1", repo: "org/r", pr: 3 }
-          : key === "prs"
-            ? { id: "pr-1", repo: "org/r", prNumber: 3 }
-            : key === "events"
-              ? { repo: "org/r", prNumber: 3, field: "gate", newValue: "{}" }
-              : { taskId: "T-1", status: "ran_passed" };
-      return Response.json({ [key]: [row], nextCursor: null });
-    });
+  it("flattens a tasks page and a prs page into the facts shape, narrowed to the account", async () => {
+    const { calls, fetchers } = make((url) =>
+      url.searchParams.get("cursor") === "c1"
+        ? Response.json({
+            phase: "prs",
+            tasks: [],
+            prs: [prRow(3)],
+            nextCursor: null,
+          })
+        : Response.json({
+            phase: "tasks",
+            tasks: [taskRow("T-1")],
+            prs: [],
+            nextCursor: "c1",
+          }),
+    );
     const facts = await fetchers.getAdherenceFacts(
       { since: "2026-01-01T00:00:00.000Z" },
       accountScope("acct-1"),
     );
-    expect(calls.map((c) => c.url.pathname).sort()).toEqual([
-      "/gate-events",
-      "/prs",
-      "/tasks",
-      "/verification-checks",
+    expect(calls.map((c) => c.url.pathname)).toEqual([
+      "/adherence-facts",
+      "/adherence-facts",
     ]);
     for (const c of calls) {
       expect(c.method).toBe("GET");
       expect(c.auth).toBe("Bearer admin-tok");
       expect(c.url.searchParams.get("accountId")).toBe("acct-1");
+      expect(c.url.searchParams.get("since")).toBe("2026-01-01T00:00:00.000Z");
       expect(c.url.searchParams.get("limit")).toBe(
         String(ADHERENCE_FACTS_PAGE_LIMIT),
       );
     }
-    const by = (p: string) => calls.find((c) => c.url.pathname === p)?.url;
-    expect(by("/tasks")?.searchParams.get("updatedSince")).toBe(
-      "2026-01-01T00:00:00.000Z",
-    );
-    expect(by("/prs")?.searchParams.get("updatedSince")).toBe(
-      "2026-01-01T00:00:00.000Z",
-    );
-    // The skip-reason scoring reads the blocked reason off the projected task.
-    const taskFields = (by("/tasks")?.searchParams.get("fields") ?? "").split(
-      ",",
-    );
-    expect(taskFields).toContain("blockedReason");
-    expect(taskFields).toContain("blockedReasonCode");
-    expect(by("/verification-checks")?.searchParams.get("since")).toBe(
-      "2026-01-01T00:00:00.000Z",
-    );
-    expect(by("/gate-events")?.searchParams.get("since")).toBe(
-      "2026-01-01T00:00:00.000Z",
-    );
+    expect(calls[0]?.url.searchParams.has("cursor")).toBe(false);
+    expect(calls[1]?.url.searchParams.get("cursor")).toBe("c1");
     expect(facts).toEqual({
-      tasks: [{ id: "T-1", repo: "org/r", pr: 3 }] as never,
-      prs: [{ id: "pr-1", repo: "org/r", prNumber: 3 }] as never,
-      checks: [{ taskId: "T-1", status: "ran_passed" }],
-      gateEvents: [
-        { repo: "org/r", prNumber: 3, field: "gate", newValue: "{}" },
+      tasks: [
+        { id: "T-1", repo: "org/r", pr: 3, ciGateResult: "passed" },
       ] as never,
-      truncated: false,
+      prs: [{ id: "pr-3", repo: "org/r", prNumber: 3, state: "open" }] as never,
+      checks: [{ taskId: "T-1", status: "ran_passed", checkName: "lint" }],
+      gateEvents: [
+        {
+          repo: "org/r",
+          prNumber: 3,
+          field: "gate",
+          method: "recordGate",
+          newValue: "{}",
+          at: "2026-01-02",
+        },
+      ],
     });
   });
 
-  it("with no window start reads everything: no updatedSince, checks since the epoch, no accountId", async () => {
-    const { calls, fetchers } = make((url) =>
-      Response.json({ [listKey[url.pathname] as string]: [] }),
+  it("with no window start sends no since and no accountId", async () => {
+    const { calls, fetchers } = make(() =>
+      Response.json({ tasks: [], prs: [], nextCursor: null }),
     );
     await fetchers.getAdherenceFacts({}, ALL_ACCOUNTS);
-    const by = (p: string) => calls.find((c) => c.url.pathname === p)?.url;
-    expect(by("/tasks")?.searchParams.has("updatedSince")).toBe(false);
-    expect(by("/prs")?.searchParams.has("updatedSince")).toBe(false);
-    expect(by("/verification-checks")?.searchParams.get("since")).toBe(
-      new Date(0).toISOString(),
-    );
-    for (const c of calls)
-      expect(c.url.searchParams.has("accountId")).toBe(false);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url.searchParams.has("since")).toBe(false);
+    expect(calls[0]?.url.searchParams.has("accountId")).toBe(false);
   });
 
-  it("follows nextCursor and stops at the page cap, flagging truncation", async () => {
+  it("follows nextCursor to the end with no page cap", async () => {
+    const pages = 40;
     const { calls, fetchers } = make((url) => {
-      const key = listKey[url.pathname] as string;
-      const page = Number(url.searchParams.get("cursor") ?? "0");
-      const more = url.pathname === "/tasks" || page < 1;
-      return Response.json({
-        [key]: [{ id: `${key}-${page}` }],
-        nextCursor: more ? String(page + 1) : null,
-      });
-    });
-    const facts = await fetchers.getAdherenceFacts(
-      { since: "2026-01-01" },
-      ALL_ACCOUNTS,
-    );
-    const count = (p: string) =>
-      calls.filter((c) => c.url.pathname === p).length;
-    expect(count("/tasks")).toBe(ADHERENCE_FACTS_MAX_PAGES);
-    expect(count("/prs")).toBe(2);
-    expect(count("/verification-checks")).toBe(2);
-    expect(facts.tasks).toHaveLength(ADHERENCE_FACTS_MAX_PAGES);
-    expect(facts.prs.map((p) => (p as { id: string }).id)).toEqual([
-      "prs-0",
-      "prs-1",
-    ]);
-    expect(facts.truncated).toBe(true);
-  });
-
-  it("makes the same number of requests whatever the data, one gate-events read per page", async () => {
-    const { calls, fetchers } = make((url) =>
-      Response.json({ [listKey[url.pathname] as string]: [] }),
-    );
-    await fetchers.getAdherenceFacts({ since: "2026-01-01" }, ALL_ACCOUNTS);
-    expect(calls).toHaveLength(4);
-  });
-
-  it("returns the facts without gate events when the route is missing (404)", async () => {
-    const { fetchers } = make((url) =>
-      url.pathname === "/gate-events"
-        ? new Response("{}", { status: 404 })
-        : Response.json({
-            [listKey[url.pathname] as string]: [{ id: "x" }],
-            nextCursor: null,
-          }),
-    );
-    const facts = await fetchers.getAdherenceFacts({}, ALL_ACCOUNTS);
-    expect(facts.gateEvents).toEqual([]);
-    expect(facts.tasks).toHaveLength(1);
-    expect(facts.truncated).toBe(false);
-  });
-
-  it("returns the facts without gate events when that read fails", async () => {
-    const { fetchers } = make((url) =>
-      url.pathname === "/gate-events"
-        ? new Response("{}", { status: 503 })
-        : Response.json({
-            [listKey[url.pathname] as string]: [],
-            nextCursor: null,
-          }),
-    );
-    expect(
-      (await fetchers.getAdherenceFacts({}, ALL_ACCOUNTS)).gateEvents,
-    ).toEqual([]);
-  });
-
-  it("flags truncation when the gate-events read hits the page cap", async () => {
-    const { calls, fetchers } = make((url) => {
-      const key = listKey[url.pathname] as string;
       const page = Number(url.searchParams.get("cursor") ?? "0");
       return Response.json({
-        [key]: [],
-        nextCursor: url.pathname === "/gate-events" ? String(page + 1) : null,
+        tasks: [taskRow(`T-${page}`)],
+        prs: [],
+        nextCursor: page + 1 < pages ? String(page + 1) : null,
       });
     });
     const facts = await fetchers.getAdherenceFacts({}, ALL_ACCOUNTS);
-    expect(calls.filter((c) => c.url.pathname === "/gate-events")).toHaveLength(
-      ADHERENCE_FACTS_MAX_PAGES,
-    );
-    expect(facts.truncated).toBe(true);
+    expect(calls).toHaveLength(pages);
+    expect(facts.tasks).toHaveLength(pages);
+    expect(facts.checks).toHaveLength(pages);
+    expect("truncated" in facts).toBe(false);
   });
 
   it("throws on a failed read", async () => {

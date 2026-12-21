@@ -1,0 +1,1 @@
+the {% product %} CLI blocks agent writes under {% include config-root %}/** unconditionally

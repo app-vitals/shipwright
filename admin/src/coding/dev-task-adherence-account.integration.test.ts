@@ -21,6 +21,7 @@ import {
   FixedClock,
 } from "@app-vitals/agent-admin/services";
 import { ALL_ACCOUNTS, scopeFromAccountId } from "./account-scope.ts";
+import { adherenceFactsResponse } from "./adherence-facts-double.ts";
 import {
   type AdherenceCommand,
   type AdherenceFetchers,
@@ -63,6 +64,7 @@ function taskStoreDouble(data: { tasks: Row[]; prs: Row[]; checks: Row[] }) {
     const q = url.searchParams;
     const scoped = inAccount(url);
     const path = decodeURIComponent(url.pathname);
+    if (path === "/adherence-facts") return adherenceFactsResponse(url, data);
     const events = path.match(/^\/(tasks|prs)\/(.+)\/events$/);
     if (events) return Response.json({ events: [], nextCursor: null });
     const byId = path.match(/^\/tasks\/(.+)$/);
@@ -361,7 +363,8 @@ describeOrSkip(
       for (const command of ["dev-task", "patch", "review"]) {
         const [one, twelve] = counts[command] as number[];
         expect([command, twelve]).toEqual([command, one]);
-        expect(one).toBe(4);
+        // One facts walk: a tasks page then a PRs page.
+        expect(one).toBe(2);
       }
     });
 
