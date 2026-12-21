@@ -39,8 +39,20 @@ function figures(perfect: number, missed: number) {
 }
 
 const MISSED = [
-  { repo: "org/x", prNumber: 1, title: "PR 1", missedParts: ["ci"], mergedAt: "2025-12-30T12:00:00.000Z" },
-  { repo: "org/y", prNumber: 3, title: null, missedParts: ["commits", "review"], mergedAt: null },
+  {
+    repo: "org/x",
+    prNumber: 1,
+    title: "PR 1",
+    missedParts: ["ci"],
+    mergedAt: "2025-12-30T12:00:00.000Z",
+  },
+  {
+    repo: "org/y",
+    prNumber: 3,
+    title: null,
+    missedParts: ["commits", "review"],
+    mergedAt: null,
+  },
 ];
 
 async function setup(
@@ -77,7 +89,10 @@ async function setup(
       }
       const body: Row = figures(4, 1);
       if (u.searchParams.get("includeMissed") === "true") {
-        body.missedPrs = MISSED.slice(0, Number(u.searchParams.get("limit") ?? 50));
+        body.missedPrs = MISSED.slice(
+          0,
+          Number(u.searchParams.get("limit") ?? 50),
+        );
         body.missedTotal = MISSED.length;
       }
       return new Response(JSON.stringify(body));

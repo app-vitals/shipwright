@@ -30,7 +30,8 @@ async function setup(opts: {
     const json = (b: unknown, status = 200) =>
       new Response(JSON.stringify(b), { status });
     if (url.includes("/metrics/me")) return json(ME_FOR_API_KEY);
-    if (url.includes("/metrics/accounts")) return json({ accounts: ACCOUNTS }, opts.accountsStatus ?? 200);
+    if (url.includes("/metrics/accounts"))
+      return json({ accounts: ACCOUNTS }, opts.accountsStatus ?? 200);
     if (url.includes("/metrics/quality/"))
       return json({}, opts.qualityStatus ?? 200);
     if (url.includes("/prs"))
