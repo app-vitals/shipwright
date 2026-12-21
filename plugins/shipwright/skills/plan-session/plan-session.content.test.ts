@@ -1859,4 +1859,14 @@ describe("plan-session.md — autonomous spec registration sends originTaskId (o
     expect(step6b).toContain("`specNumber` is the number of the spec the task implements");
     expect(step6b).toContain("closes: {taskId: $closes}");
   });
+
+  it("takes the branch of a cross-repo @released task from the consumers lookup only when it is configured and has an entry", () => {
+    expect(content).toContain(
+      "When the lookup is configured (`.shipwright/contract.json` exists and both `DOWNSTREAM_CONSUMERS_*` vars are set) and returns an entry for the task's repo, any task carrying a `{ID}@released` edge on another repo takes its `branch` from that entry, whether or not a contract path is touched.",
+    );
+    expect(content).toContain(
+      "Otherwise use plain branch naming, never an invented bump branch, and note it in the Dependency Map (or the `## Decision Log` under `--autonomous`).",
+    );
+    expect(content).not.toContain("takes its `branch` from the downstream-consumers lookup, never an invented one");
+  });
 });
