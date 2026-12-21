@@ -32,7 +32,7 @@ async function setup(handler: Handler) {
       env: JSON.parse(r.content[0].text) as any,
     };
   };
-  return { call, urls };
+  return { call, urls, client };
 }
 
 const group = (key: string, tasks: number, prs: number, at: string | null) => ({
@@ -286,5 +286,19 @@ describe("blocked_overview", () => {
 
     const none = await call({});
     expect(none.env.notes.join(" ")).not.toContain("`owner` is not applied");
+  });
+
+  it("describes the owner field as accepted but not applied", async () => {
+    const { client } = await setup(upstream(blockedSummary()));
+    const { tools } = await client.listTools();
+    const tool = tools.find((t) => t.name === "blocked_overview");
+    expect(tool).toBeDefined();
+    const props = tool?.inputSchema.properties as Record<
+      string,
+      { description?: string }
+    >;
+    const owner = props.owner;
+    expect(owner.description).toContain("not applied");
+    expect(owner.description).not.toContain("Applies to tasks");
   });
 });

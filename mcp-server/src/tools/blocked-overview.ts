@@ -77,7 +77,7 @@ const inputSchema = z.object({
     .min(1)
     .optional()
     .describe(
-      "A task owner's email address, or `me`. Applies to tasks only, not PRs.",
+      "Accepted but not applied: the blocked summary has no owner filter, so tasks and PRs of every owner are returned. An email address, or `me`.",
     ),
   session: z
     .string()

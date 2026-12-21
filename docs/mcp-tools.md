@@ -118,7 +118,7 @@ What is blocked right now and why: blocked tasks and PRs grouped by reason code,
 - **Inputs:** 
   - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
   - `repo` (array, optional): One or more repositories as org/repo.
-  - `owner` (string, optional): A task owner's email address, or `me`. Applies to tasks only, not PRs.
+  - `owner` (string, optional): Accepted but not applied: the blocked summary has no owner filter, so tasks and PRs of every owner are returned. An email address, or `me`.
   - `session` (string, optional): Only blocked tasks of this session, and PRs of its tasks.
   - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
   - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
