@@ -340,21 +340,4 @@ describe("bulk path and summary", () => {
     const summary = await adherenceSummary(svc, { scope: ALL_ACCOUNTS });
     expect(summary.commands).toHaveLength(3);
   });
-
-  it("marks the summary truncated when the facts read was capped", async () => {
-    const f = fetchersFor([], CODE);
-    const svc = makeService([row("r1", ITEM, 0, [agent(CODE)])], {
-      ...f,
-      getAdherenceFacts: async () => ({
-        tasks: [],
-        prs: [],
-        checks: [],
-        gateEvents: [],
-        truncated: true,
-      }),
-    });
-    expect(
-      (await adherenceSummary(svc, { scope: ALL_ACCOUNTS })).truncated,
-    ).toBe(true);
-  });
 });

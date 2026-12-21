@@ -101,56 +101,23 @@ export interface PrOutcome {
   agentId?: string | null;
 }
 
-/** Page size of the bulk adherence reads (getAdherenceFacts). */
+/** Page size of the adherence-facts walk (getAdherenceFacts). */
 export const ADHERENCE_FACTS_PAGE_LIMIT = 1000;
 
-/**
- * Columns of the bulk task / PR reads (`?fields=` projection, which lifts the
- * page limit to 1000): only what enrichmentsFromFacts and the outcome metrics
- * read, so a long window moves a fraction of the bytes in a fifth of the pages.
- */
-export const ADHERENCE_FACT_TASK_FIELDS = [
-  "repo",
-  "startedAt",
-  "pr",
-  "prCreatedAt",
-  "mergedAt",
-  "deployedAt",
-  "ciFixAttempts",
-  "simplifyTotal",
-  "docsSkipReason",
-  "blockedReason",
-  "blockedReasonCode",
-  "specComplianceResult",
-  "ciGateResult",
-].join(",");
-export const ADHERENCE_FACT_PR_FIELDS = [
-  "repo",
-  "prNumber",
-  "accountId",
-  "state",
-  "mergedAt",
-  "prCreatedAt",
-  "commitCount",
-  "commitsCiFix",
-  "patchCycles",
-  "reviewCycles",
-  "commitSha",
-  "consecutiveCiFailureCount",
-  "reviewState",
-  "reviewedCommitSha",
-  "agentId",
-].join(",");
-/**
- * Max pages per bulk adherence read. Bounds the request count of one report
- * (four reads, so at most 4 × this) whatever the number of runs; a window
- * with more rows than fit is flagged `truncated` and the rest go unenriched.
- */
-export const ADHERENCE_FACTS_MAX_PAGES = 25;
+/** One page of GET /adherence-facts, as far as the fetcher reads it. */
+interface AdherenceFactsPage {
+  tasks?: (AdherenceFactTask & {
+    checks?: { status: string; checkName?: string }[];
+  })[];
+  prs?: (AdherenceFactPr & {
+    gateEvents?: Omit<AdherenceFactGateEvent, "repo" | "prNumber">[];
+  })[];
+  nextCursor?: string | null;
+}
 
-/** A task row of the bulk adherence read (GET /tasks). */
+/** A task row of the bulk adherence read (GET /adherence-facts). */
 export type AdherenceFactTask = TaskLifecycle & { id: string };
-/** A PR record row of the bulk adherence read (GET /prs). */
+/** A PR record row of the bulk adherence read (GET /adherence-facts). */
 export type AdherenceFactPr = PrOutcome & {
   repo: string;
   prNumber: number;
@@ -164,7 +131,7 @@ export interface AdherenceFactCheck {
 }
 
 /**
- * A PR gate event of the bulk adherence read (GET /gate-events), keyed to its
+ * A PR gate event of the bulk adherence read (GET /adherence-facts), keyed to its
  * PR by repo and number.
  */
 export interface AdherenceFactGateEvent {
@@ -186,13 +153,9 @@ export interface AdherenceFacts {
   prs: AdherenceFactPr[];
   checks: AdherenceFactCheck[];
   /**
-   * Gate events of PR records. Empty when the task store has no such route
-   * (404, admin deployed first) or the read failed: the report then judges
-   * review dispatch without them.
+   * Gate events of PR records, flattened from the joined PR rows.
    */
   gateEvents: AdherenceFactGateEvent[];
-  /** True when a read hit ADHERENCE_FACTS_MAX_PAGES with more pages left. */
-  truncated: boolean;
 }
 
 /**
@@ -312,93 +275,60 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     return out;
   }
 
-  /**
-   * Pages a list route by nextCursor up to ADHERENCE_FACTS_MAX_PAGES;
-   * `truncated` when the cap stopped it with pages left.
-   */
-  async function getPagedRows<T>(
-    p: string,
-    key: string,
-    params: URLSearchParams,
-    scope: AccountScope,
-  ): Promise<{ rows: T[]; truncated: boolean }> {
-    const rows: T[] = [];
-    let cursor: string | null = null;
-    for (let page = 0; page < ADHERENCE_FACTS_MAX_PAGES; page++) {
-      const next = new URLSearchParams(params);
-      next.set("limit", String(ADHERENCE_FACTS_PAGE_LIMIT));
-      if (cursor) next.set("cursor", cursor);
-      const body = await getJson<Record<string, unknown>>(p, next, scope, p);
-      rows.push(...((body[key] as T[] | undefined) ?? []));
-      cursor = (body.nextCursor as string | null | undefined) ?? null;
-      if (!cursor) return { rows, truncated: false };
-    }
-    return { rows, truncated: true };
-  }
-
   return {
     /**
-     * Bulk adherence reads for a window (metrics-quality-tab 4.4): tasks and
-     * PR records updated since `since`, and verification checks recorded
-     * since it, and PR gate events recorded since it (optional), each paged and capped, so the request count does not grow
-     * with the number of runs. A run in the window updates its task or PR
-     * record (claim) at or after its start, so `updatedSince` covers it.
-     * No `since` reads every row (checks since the epoch). Throws on any
-     * failed read.
+     * Adherence facts for a window: one walk of GET /adherence-facts (tasks
+     * with their checks, then PR records with their gate events), following
+     * `nextCursor` until it is null so every matching row is returned. No
+     * `since` reads every row. Throws on any failed read.
      */
     getAdherenceFacts: async (
       window: { since?: string },
       scope: AccountScope,
     ): Promise<AdherenceFacts> => {
-      const updated = (fields: string) =>
-        new URLSearchParams({
-          ...(window.since ? { updatedSince: window.since } : {}),
-          fields,
-        });
-      const [tasks, prs, checks, gateEvents] = await Promise.all([
-        getPagedRows<AdherenceFactTask>(
-          "/tasks",
-          "tasks",
-          updated(ADHERENCE_FACT_TASK_FIELDS),
-          scope,
-        ),
-        getPagedRows<AdherenceFactPr>(
-          "/prs",
-          "prs",
-          updated(ADHERENCE_FACT_PR_FIELDS),
-          scope,
-        ),
-        getPagedRows<AdherenceFactCheck>(
-          "/verification-checks",
-          "checks",
-          new URLSearchParams({
-            since: window.since ?? new Date(0).toISOString(),
-          }),
-          scope,
-        ),
-        // Optional: a missing route (404) or a failed read leaves the report
-        // without gate events, never without the report.
-        getPagedRows<AdherenceFactGateEvent>(
-          "/gate-events",
-          "events",
-          new URLSearchParams(window.since ? { since: window.since } : {}),
-          scope,
-        ).catch(() => ({
-          rows: [] as AdherenceFactGateEvent[],
-          truncated: false,
-        })),
-      ]);
-      return {
-        tasks: tasks.rows,
-        prs: prs.rows,
-        checks: checks.rows,
-        gateEvents: gateEvents.rows,
-        truncated:
-          tasks.truncated ||
-          prs.truncated ||
-          checks.truncated ||
-          gateEvents.truncated,
+      const facts: AdherenceFacts = {
+        tasks: [],
+        prs: [],
+        checks: [],
+        gateEvents: [],
       };
+      let cursor: string | null = null;
+      do {
+        const params = new URLSearchParams({
+          limit: String(ADHERENCE_FACTS_PAGE_LIMIT),
+        });
+        if (window.since) params.set("since", window.since);
+        if (cursor) params.set("cursor", cursor);
+        const body: AdherenceFactsPage = await getJson(
+          "/adherence-facts",
+          params,
+          scope,
+          "/adherence-facts",
+        );
+        for (const { checks, ...task } of body.tasks ?? []) {
+          facts.tasks.push(task as AdherenceFactTask);
+          for (const c of checks ?? [])
+            facts.checks.push({
+              taskId: task.id,
+              status: c.status,
+              checkName: c.checkName,
+            });
+        }
+        for (const { gateEvents, ...pr } of body.prs ?? []) {
+          facts.prs.push(pr as AdherenceFactPr);
+          for (const e of gateEvents ?? [])
+            facts.gateEvents.push({
+              repo: pr.repo,
+              prNumber: pr.prNumber,
+              field: e.field,
+              method: e.method,
+              newValue: e.newValue,
+              at: e.at,
+            });
+        }
+        cursor = body.nextCursor ?? null;
+      } while (cursor);
+      return facts;
     },
 
     fetchTaskStoreTasks: <T>(params: URLSearchParams, scope: AccountScope) =>
