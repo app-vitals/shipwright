@@ -200,6 +200,8 @@ export class SystemCronRejectedError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The store's own `error` text (e.g. a 422's validation message), when it sent one. */
+    readonly detail?: string,
   ) {
     super(message);
     this.name = "SystemCronRejectedError";
@@ -217,6 +219,7 @@ async function systemCronRejection(
   return new SystemCronRejectedError(
     res.status,
     `task-store ${what} → ${res.status}${detail}`,
+    typeof body?.error === "string" ? body.error : undefined,
   );
 }
 

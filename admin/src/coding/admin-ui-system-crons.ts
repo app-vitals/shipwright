@@ -49,7 +49,7 @@ import {
   lookupHelp,
   renderHelpTip,
 } from "./help-catalogue.ts";
-import { validateCronForm, validateScopeForm } from "./system-cron-form.ts";
+import { collectCronForm, collectScopeForm } from "./system-cron-form.ts";
 import {
   resolveAccountRepos,
   resolveCronScope,
@@ -1197,6 +1197,18 @@ export function registerSystemCronsRoutes(
     });
   }
 
+  /**
+   * The task store's own message for a 400/409/422 refusal of a create or edit
+   * (the service is the single validator), else undefined for any other failure.
+   * 400 is included so a store still answering field errors with 400 (or a
+   * malformed body) shows its message on the form, not the generic banner.
+   */
+  function storeMessage(err: unknown): string | undefined {
+    const { status, detail } = err as { status?: number; detail?: string };
+    if (status !== 400 && status !== 409 && status !== 422) return undefined;
+    return detail ?? "The task store rejected the cron.";
+  }
+
   // Registered before /:id so "_new" (not a valid cron id) is never a cron id.
   app.post(
     `${SYSTEM_CRONS_SETTINGS_PATH}/${NEW_CRON_FORM}`,
@@ -1208,14 +1220,8 @@ export function registerSystemCronsRoutes(
         return fail(acct, "task_store_unavailable");
       const w = await resolveWriteAccount(c);
       if (w instanceof Response) return w;
-      let existing: SystemCronItem[];
-      try {
-        existing = (await deps.fetchSystemCrons(w.accountId)).systemCrons;
-      } catch {
-        return fail(w.accountId, "create_failed");
-      }
       const form = await readForm(c);
-      const result = validateCronForm(
+      const value = collectCronForm(
         {
           id: str(form, "id"),
           name: str(form, "name"),
@@ -1225,38 +1231,18 @@ export function registerSystemCronsRoutes(
           repoScope: str(form, "repoScope"),
           repos: form.getAll("repos").map((r) => r.toString()),
         },
-        {
-          mode: "create",
-          builtInIds: new Set(
-            existing.filter((x) => x.builtIn === true).map((x) => x.id),
-          ),
-          takenIds: new Set(existing.map((x) => x.id)),
-        },
+        { mode: "create" },
       );
-      if (!result.ok)
-        return rejectForm(c, NEW_CRON_FORM, form, result.errors.join(" "));
-      const { id, ...fields } = result.value;
+      const { id, ...fields } = value;
       try {
         await deps.createSystemCron(
           { id: id as string, ...fields, enabled: false },
           w.accountId,
         );
       } catch (err) {
-        const status = (err as { status?: number }).status;
-        if (status === 409)
-          return rejectForm(
-            c,
-            NEW_CRON_FORM,
-            form,
-            "That id is already used in this account or belongs to a built-in cron.",
-          );
-        if (status === 400 || status === 422)
-          return rejectForm(
-            c,
-            NEW_CRON_FORM,
-            form,
-            "The task store rejected the cron; check the id, schedule and templates.",
-          );
+        const message = storeMessage(err);
+        if (message !== undefined)
+          return rejectForm(c, NEW_CRON_FORM, form, message);
         return fail(w.accountId, "create_failed");
       }
       return ok(w.accountId, "created", id as string);
@@ -1272,13 +1258,17 @@ export function registerSystemCronsRoutes(
       if (!deps.deleteSystemCron) return fail(acct, "task_store_unavailable");
       const w = await resolveWrite(c, c.req.param("id"));
       if (w instanceof Response) return w;
-      if (w.cron.builtIn === true)
-        return fail(w.accountId, "built_in_undeletable");
+      // The service refuses a built-in (409); no duplicate rule here.
       try {
         const result = await deps.deleteSystemCron(w.cron.id, w.accountId);
         if (result === null) return fail(w.accountId, "not_found");
-      } catch {
-        return fail(w.accountId, "delete_failed");
+      } catch (err) {
+        return fail(
+          w.accountId,
+          (err as { status?: number }).status === 409
+            ? "built_in_undeletable"
+            : "delete_failed",
+        );
       }
       return back(w.accountId, "notice", "deleted");
     },
@@ -1337,34 +1327,22 @@ export function registerSystemCronsRoutes(
       ] as const;
       const fullEdit =
         w.cron.builtIn !== true && editFields.some((k) => form.has(k));
-      let patch: Parameters<NonNullable<typeof deps.patchSystemCron>>[1];
-      if (fullEdit) {
-        const r = validateCronForm(
-          {
-            ...Object.fromEntries(editFields.map((k) => [k, str(form, k)])),
-            ...rawScope,
-          },
-          { mode: "edit" },
-        );
-        if (!r.ok) return rejectForm(c, id, form, r.errors.join(" "));
-        patch = r.value;
-      } else {
-        const scope = validateScopeForm(rawScope);
-        if (!scope.ok) return rejectForm(c, id, form, scope.errors.join(" "));
-        patch = { ...scope.value };
-      }
+      const patch: Parameters<NonNullable<typeof deps.patchSystemCron>>[1] =
+        fullEdit
+          ? collectCronForm(
+              {
+                ...Object.fromEntries(editFields.map((k) => [k, str(form, k)])),
+                ...rawScope,
+              },
+              { mode: "edit" },
+            )
+          : { ...collectScopeForm(rawScope) };
       try {
         const updated = await deps.patchSystemCron(id, patch, w.accountId);
         if (updated === null) return fail(w.accountId, "not_found");
       } catch (err) {
-        const status = (err as { status?: number }).status;
-        if (status === 400 || status === 422)
-          return rejectForm(
-            c,
-            id,
-            form,
-            "The task store rejected the changes; check the schedule and templates.",
-          );
+        const message = storeMessage(err);
+        if (message !== undefined) return rejectForm(c, id, form, message);
         return fail(w.accountId, "update_failed");
       }
       return ok(w.accountId, fullEdit ? "updated" : "saved", id);

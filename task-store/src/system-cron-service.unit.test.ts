@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { BadRequestError } from "./errors.ts";
+import { UnprocessableEntityError } from "./errors.ts";
 import type { SystemCronDefinition } from "./index.ts";
 import {
   DEFAULT_SYSTEM_CRONS,
@@ -35,15 +35,17 @@ describe("resolveRepoScope", () => {
 
   it("rejects an unknown scope", () => {
     expect(() => resolveRepoScope({ repoScope: "some" })).toThrow(
-      BadRequestError,
+      UnprocessableEntityError,
     );
-    expect(() => resolveRepoScope({ repoScope: 1 })).toThrow(BadRequestError);
+    expect(() => resolveRepoScope({ repoScope: 1 })).toThrow(
+      UnprocessableEntityError,
+    );
   });
 
   it("rejects 'selected' with missing, empty or non-array repos", () => {
     for (const repos of [undefined, [], "a/b", null]) {
       expect(() => resolveRepoScope({ repoScope: "selected", repos })).toThrow(
-        BadRequestError,
+        UnprocessableEntityError,
       );
     }
   });
@@ -52,7 +54,7 @@ describe("resolveRepoScope", () => {
     for (const bad of ["nope", "a/b/c", "a b/c", 5]) {
       expect(() =>
         resolveRepoScope({ repoScope: "selected", repos: [bad] }),
-      ).toThrow(BadRequestError);
+      ).toThrow(UnprocessableEntityError);
     }
   });
 
@@ -63,7 +65,7 @@ describe("resolveRepoScope", () => {
     ).toHaveLength(MAX_FIRE_REPOS);
     expect(() =>
       resolveRepoScope({ repoScope: "selected", repos: [...ok, "a/extra"] }),
-    ).toThrow(BadRequestError);
+    ).toThrow(UnprocessableEntityError);
   });
 
   it("falls back to the current definition for omitted fields", () => {
@@ -84,7 +86,7 @@ describe("resolveRepoScope", () => {
         { repoScope: "selected" },
         { repoScope: "all", repos: [] },
       ),
-    ).toThrow(BadRequestError);
+    ).toThrow(UnprocessableEntityError);
   });
 });
 
