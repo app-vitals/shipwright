@@ -25,6 +25,10 @@ Body: `{ name: string, version?: string, enabled?: boolean }`. See [agent-api-re
 
 `name` follows the marketplace convention `plugin-name@marketplace-name` (e.g. `shipwright@shipwright`). Installing your own plugin (`mycompany-tools@mycompany-marketplace`) does not disturb the existing `shipwright@shipwright` install — both rows coexist on the agent, and the agent's Claude Code session loads commands and skills from every enabled plugin.
 
+### Codex
+
+The `shipwright` plugin also ships a Codex package (`plugins/shipwright/.codex-plugin/plugin.json`, marketplace at `.agents/plugins/marketplace.json`). Install it with `codex plugin marketplace add app-vitals/shipwright` then `codex plugin add shipwright@shipwright`. Codex has no `/shipwright:` namespace: invoke skills by name (`$dev-task <task-id>`) or from `/skills`. To change the shipped plugin for both targets, edit `plugin-src/` and regenerate; see [plugins/shipwright/CLAUDE.md](../plugins/shipwright/CLAUDE.md) for fragments and the forbidden-string check.
+
 ## Namespacing convention
 
 Claude Code commands are namespaced by plugin name — `shipwright`'s commands are invoked as `/shipwright:dev-task`, `/shipwright:review`, etc. Give your companion plugin its own name (e.g. `mycompany`) so its commands land under a distinct prefix:
