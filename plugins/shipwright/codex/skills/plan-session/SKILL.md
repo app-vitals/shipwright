@@ -436,6 +436,8 @@ For each task whose files or description touch a path listed in `.shipwright/con
 3. Set its `dependencies` to the originating task as `{ID}@released`, written after the verification described above for flagged edges. If that verification cannot confirm the `@released` gate, apply the plain-edge fallback described there.
 4. Take names from the lookup response only. Never hard-code or copy a repo or package name into the plan from this document, and keep consumer repo names out of any public artifact if the repo being planned is public.
 
+Any task carrying a `{ID}@released` edge on another repo takes its `branch` from the downstream-consumers lookup, never an invented one, whether or not a contract path is touched.
+
 Pairing does not replace Breaking Change Safety. A breaking contract change still needs add → migrate → remove: the paired consumer task is the migrate step, and the remove task depends on it and runs after it. Having a consumer task is not a reason to mark the contract task `Safe to deploy standalone: yes`.
 
 ### Spec-Level Carry-Through
