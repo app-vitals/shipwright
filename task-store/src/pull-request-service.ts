@@ -133,6 +133,48 @@ type PrismaTxClient = Pick<
 >;
 type PullRequestTxClient = PrismaTxClient;
 
+/** Parses a named ISO timestamp bound; an unparseable value is a 400. */
+function parseTimestamp(name: string, value: string): Date {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    throw new BadRequestError(
+      `${name} '${value}' is not a valid ISO timestamp`,
+    );
+  }
+  return date;
+}
+
+/**
+ * Where clause for the PR window anchor `mergedAt ?? createdAt` falling in the
+ * inclusive [anchorFrom, anchorTo] range. mergedAt is an ISO-string column
+ * (compared lexically against the normalized `toISOString()` form); createdAt
+ * is a DateTime, so the coalesce is an OR of two clauses.
+ */
+function prAnchorWhere(
+  anchorFrom: string | undefined,
+  anchorTo: string | undefined,
+): Prisma.PullRequestWhereInput {
+  const from = anchorFrom ? parseTimestamp("anchorFrom", anchorFrom) : null;
+  const to = anchorTo ? parseTimestamp("anchorTo", anchorTo) : null;
+  return {
+    OR: [
+      {
+        mergedAt: {
+          ...(from ? { gte: from.toISOString() } : {}),
+          ...(to ? { lte: to.toISOString() } : {}),
+        },
+      },
+      {
+        mergedAt: null,
+        createdAt: {
+          ...(from ? { gte: from } : {}),
+          ...(to ? { lte: to } : {}),
+        },
+      },
+    ],
+  };
+}
+
 /** PR columns an enforce-mode gate call can change; each gets an event row. */
 const GATE_PR_FIELDS = ["reviewState", ...GATE_PR_BLOCK_FIELDS] as const;
 
@@ -398,6 +440,20 @@ export interface PullRequestListFilters {
    * rationale. Omitting it preserves current (unfiltered) behavior.
    */
   updatedSince?: string;
+  /**
+   * ISO timestamp. Only return PRs with updatedAt < this value (exclusive).
+   * Pairs with `updatedSince` (inclusive) as a half-open [updatedSince,
+   * updatedBefore) pre-filter. Omitting it preserves unfiltered behavior.
+   */
+  updatedBefore?: string;
+  /**
+   * Window anchor lower bound (inclusive): only PRs whose anchor
+   * (`mergedAt ?? createdAt`) is >= this ISO timestamp. Mirrors the metrics
+   * client's prAnchor/inWindow.
+   */
+  anchorFrom?: string;
+  /** Window anchor upper bound (inclusive): anchor <= this ISO timestamp. */
+  anchorTo?: string;
   /**
    * PrOrigin values to match (OR'd together, i.e. `{ origin: { in: [...] } }`)
    * — POM-1.1's `GET /prs?origin=shipwright,ci` filter. Omitting it preserves
@@ -1226,8 +1282,15 @@ export class PullRequestService implements PullRequestServiceLike {
     if (filters.origin && filters.origin.length > 0) {
       callerWhere.origin = { in: filters.origin };
     }
-    if (filters.updatedSince) {
-      callerWhere.updatedAt = { gte: parseUpdatedSince(filters.updatedSince) };
+    if (filters.updatedSince || filters.updatedBefore) {
+      callerWhere.updatedAt = {
+        ...(filters.updatedSince
+          ? { gte: parseUpdatedSince(filters.updatedSince) }
+          : {}),
+        ...(filters.updatedBefore
+          ? { lt: parseTimestamp("updatedBefore", filters.updatedBefore) }
+          : {}),
+      };
     }
     if (filters.verdict) callerWhere.verdictOutcome = filters.verdict;
 
@@ -1239,6 +1302,9 @@ export class PullRequestService implements PullRequestServiceLike {
       scopeClauses.push({ repo: { in: filters.reposNarrowing } });
     if (isAccountScoped(principal.accountId))
       scopeClauses.push({ accountId: principal.accountId });
+    if (filters.anchorFrom || filters.anchorTo) {
+      scopeClauses.push(prAnchorWhere(filters.anchorFrom, filters.anchorTo));
+    }
     if (filters.session !== undefined) {
       scopeClauses.push(await this.sessionWhere(principal, filters));
     }

@@ -474,6 +474,63 @@ describe("PullRequestService.list() updatedSince/repo where clause", () => {
     ).toEqual({ gte: new Date(updatedSince) });
   });
 
+  test("list({ updatedSince, updatedBefore }) sets where.updatedAt = { gte, lt } (before is exclusive)", async () => {
+    const prisma = makeListPrismaDouble();
+    const svc = new PullRequestService(prisma as never, clock);
+
+    await svc.list(SYSTEM_PRINCIPAL, {
+      updatedSince: "2026-07-01T00:00:00.000Z",
+      updatedBefore: "2026-07-08T00:00:00.000Z",
+    });
+    await svc.list(SYSTEM_PRINCIPAL, {
+      updatedBefore: "2026-07-08T00:00:00.000Z",
+    });
+
+    const [both, onlyBefore] = prisma._findManyCalls.map(
+      (c) => (c.where as { updatedAt?: unknown }).updatedAt,
+    );
+    expect(both).toEqual({
+      gte: new Date("2026-07-01T00:00:00.000Z"),
+      lt: new Date("2026-07-08T00:00:00.000Z"),
+    });
+    expect(onlyBefore).toEqual({ lt: new Date("2026-07-08T00:00:00.000Z") });
+  });
+
+  test("list({ anchorFrom, anchorTo }) ANDs mergedAt ?? createdAt inclusive range", async () => {
+    const prisma = makeListPrismaDouble();
+    const svc = new PullRequestService(prisma as never, clock);
+    const from = "2026-07-01T00:00:00.000Z";
+    const to = "2026-07-08T00:00:00.000Z";
+
+    await svc.list(SYSTEM_PRINCIPAL, { anchorFrom: from, anchorTo: to });
+    await svc.list(SYSTEM_PRINCIPAL, {});
+
+    const str = { gte: from, lte: to };
+    const date = { gte: new Date(from), lte: new Date(to) };
+    expect(JSON.stringify(prisma._findManyCalls[0].where)).toContain(
+      JSON.stringify({
+        OR: [{ mergedAt: str }, { mergedAt: null, createdAt: date }],
+      }),
+    );
+    expect(JSON.stringify(prisma._findManyCalls[1].where)).not.toContain(
+      "mergedAt",
+    );
+  });
+
+  test("list({ updatedBefore / anchorFrom / anchorTo: 'not-a-date' }) throws BadRequestError", async () => {
+    const prisma = makeListPrismaDouble();
+    const svc = new PullRequestService(prisma as never, clock);
+    for (const f of [
+      { updatedBefore: "not-a-date" },
+      { anchorFrom: "not-a-date" },
+      { anchorTo: "not-a-date" },
+    ]) {
+      await expect(svc.list(SYSTEM_PRINCIPAL, f)).rejects.toThrow(
+        BadRequestError,
+      );
+    }
+  });
+
   test("list({}) omits where.updatedAt entirely (preserves current unfiltered behavior)", async () => {
     const prisma = makeListPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);

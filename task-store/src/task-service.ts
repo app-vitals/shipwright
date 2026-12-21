@@ -338,6 +338,38 @@ function parseUpdatedSince(value: string): Date {
   return date;
 }
 
+/**
+ * Builds the where clause for the task window anchor
+ * `completedAt ?? mergedAt ?? startedAt ?? createdAt` falling in the inclusive
+ * [anchorFrom, anchorTo] range. The first three are ISO-string columns
+ * (compared lexically against the normalized `toISOString()` form) and
+ * createdAt is a DateTime, so the coalesce is an OR of "earlier anchors null,
+ * this one in range" clauses.
+ */
+function taskAnchorWhere(
+  anchorFrom: string | undefined,
+  anchorTo: string | undefined,
+): Prisma.TaskWhereInput {
+  const from = anchorFrom ? parseCreatedBound("anchorFrom", anchorFrom) : null;
+  const to = anchorTo ? parseCreatedBound("anchorTo", anchorTo) : null;
+  const str = {
+    ...(from ? { gte: from.toISOString() } : {}),
+    ...(to ? { lte: to.toISOString() } : {}),
+  };
+  const date = {
+    ...(from ? { gte: from } : {}),
+    ...(to ? { lte: to } : {}),
+  };
+  return {
+    OR: [
+      { completedAt: str },
+      { completedAt: null, mergedAt: str },
+      { completedAt: null, mergedAt: null, startedAt: str },
+      { completedAt: null, mergedAt: null, startedAt: null, createdAt: date },
+    ],
+  };
+}
+
 /** Parses a `createdFrom`/`createdTo` bound; an unparseable value is a 400. */
 function parseCreatedBound(name: string, value: string): Date {
   const date = new Date(value);
@@ -685,6 +717,14 @@ export interface TaskListFilters {
   /** SCM-8.3: only tasks with createdAt <= this ISO timestamp (inclusive). */
   createdTo?: string;
   /**
+   * Window anchor lower bound (inclusive): only tasks whose anchor
+   * (`completedAt ?? mergedAt ?? startedAt ?? createdAt`) is >= this ISO
+   * timestamp. Mirrors the metrics client's taskAnchor/inWindow.
+   */
+  anchorFrom?: string;
+  /** Window anchor upper bound (inclusive): anchor <= this ISO timestamp. */
+  anchorTo?: string;
+  /**
    * Repo-scoped visibility for agent tokens.
    * When set, replaces the simple `assignee` filter with an OR clause:
    *   - tasks explicitly assigned to this agent, OR
@@ -976,6 +1016,18 @@ export class TaskService implements TaskServiceLike {
           ? { lte: parseCreatedBound("createdTo", filters.createdTo) }
           : {}),
       };
+    }
+
+    if (filters.anchorFrom || filters.anchorTo) {
+      // ANDed in so it can't clobber agentScope's where.OR or other clauses.
+      where.AND = [
+        ...(Array.isArray(where.AND)
+          ? where.AND
+          : where.AND
+            ? [where.AND]
+            : []),
+        taskAnchorWhere(filters.anchorFrom, filters.anchorTo),
+      ];
     }
 
     if (filters.agentScope) {

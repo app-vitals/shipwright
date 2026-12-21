@@ -196,6 +196,75 @@ describeOrSkip("task provenance (integration)", () => {
     ]);
   });
 
+  it("list filters on the coalesced anchor (anchorFrom/anchorTo, inclusive, completedAt ?? mergedAt ?? startedAt ?? createdAt)", async () => {
+    const mk = (
+      id: string,
+      createdAt: string,
+      extra: Record<string, string> = {},
+    ) =>
+      service.create(TEST_PRINCIPAL, {
+        id,
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: id,
+        status: "pending",
+        repo: null,
+        createdAt: new Date(createdAt),
+        ...extra,
+      } as Parameters<TaskService["create"]>[1]);
+    // Anchor of each is in Jan 10..Jan 20; the shadowed earlier/later columns
+    // sit outside the window to prove coalescing precedence.
+    await mk("a-completed", "2026-01-01T00:00:00.000Z", {
+      completedAt: "2026-01-10T00:00:00.000Z",
+      mergedAt: "2026-03-01T00:00:00.000Z",
+      startedAt: "2026-03-01T00:00:00.000Z",
+    });
+    await mk("a-merged", "2026-03-01T00:00:00.000Z", {
+      mergedAt: "2026-01-12T00:00:00.000Z",
+      startedAt: "2026-03-01T00:00:00.000Z",
+    });
+    await mk("a-started", "2026-03-01T00:00:00.000Z", {
+      startedAt: "2026-01-14T00:00:00.000Z",
+    });
+    await mk("a-created", "2026-01-16T00:00:00.000Z");
+    await mk("a-out-before", "2026-01-01T00:00:00.000Z");
+    await mk("a-out-after", "2026-01-25T00:00:00.000Z");
+    // createdAt in window but completedAt (the anchor) outside: excluded.
+    await mk("a-shadowed", "2026-01-15T00:00:00.000Z", {
+      completedAt: "2026-02-15T00:00:00.000Z",
+    });
+    const ids = async (f: Parameters<TaskService["list"]>[0]) =>
+      (await service.list(f)).tasks.map((t) => t.id).sort();
+    expect(
+      await ids({
+        anchorFrom: "2026-01-10T00:00:00.000Z",
+        anchorTo: "2026-01-20T00:00:00.000Z",
+      }),
+    ).toEqual(["a-completed", "a-created", "a-merged", "a-started"]);
+    // inclusive bounds on both ends
+    expect(
+      await ids({
+        anchorFrom: "2026-01-12T00:00:00.000Z",
+        anchorTo: "2026-01-12T00:00:00.000Z",
+      }),
+    ).toEqual(["a-merged"]);
+    expect(await ids({ anchorFrom: "2026-02-01T00:00:00.000Z" })).toEqual([
+      "a-shadowed",
+    ]);
+    expect(await ids({ anchorTo: "2026-01-01T00:00:00.000Z" })).toEqual([
+      "a-out-before",
+    ]);
+    // no params: everything, unchanged
+    expect((await ids({})).length).toBe(7);
+    // composes with another filter instead of replacing it
+    expect(
+      await ids({
+        anchorFrom: "2026-01-10T00:00:00.000Z",
+        anchorTo: "2026-01-20T00:00:00.000Z",
+        createdTo: "2026-01-02T00:00:00.000Z",
+      }),
+    ).toEqual(["a-completed"]);
+  });
+
   it("listReady and listBlocked honor the filters", async () => {
     await seed();
     const ready = await service.listReady(undefined, undefined, {

@@ -1458,6 +1458,16 @@ export const TaskListQuerySchema = z.object({
     description:
       "Only return tasks with createdAt <= this ISO timestamp (inclusive). Applies to the paginated list only, not `?state=ready|blocked`.",
   }),
+  anchorFrom: z.string().optional().openapi({
+    example: "2026-11-01T00:00:00.000Z",
+    description:
+      "Only return tasks whose window anchor (`completedAt ?? mergedAt ?? startedAt ?? createdAt`) is >= this ISO timestamp (inclusive). An unparseable value is a 400. Applies to the paginated list only, not `?state=ready|blocked`.",
+  }),
+  anchorTo: z.string().optional().openapi({
+    example: "2026-11-08T00:00:00.000Z",
+    description:
+      "Only return tasks whose window anchor (`completedAt ?? mergedAt ?? startedAt ?? createdAt`) is <= this ISO timestamp (inclusive). An unparseable value is a 400. Applies to the paginated list only, not `?state=ready|blocked`.",
+  }),
 });
 
 /** Response for GET /tasks */
@@ -2088,6 +2098,21 @@ export const PrListQuerySchema = z
       example: "2026-01-01T00:00:00.000Z",
       description:
         "Only return PRs with updatedAt >= this ISO timestamp. A conservative pre-filter, not a precise sync anchor.",
+    }),
+    updatedBefore: z.string().optional().openapi({
+      example: "2026-02-01T00:00:00.000Z",
+      description:
+        "Only return PRs with updatedAt < this ISO timestamp (exclusive). Pairs with `updatedSince` (inclusive) as a half-open window. An unparseable value is a 400.",
+    }),
+    anchorFrom: z.string().optional().openapi({
+      example: "2026-11-01T00:00:00.000Z",
+      description:
+        "Only return PRs whose window anchor (`mergedAt ?? createdAt`) is >= this ISO timestamp (inclusive). An unparseable value is a 400.",
+    }),
+    anchorTo: z.string().optional().openapi({
+      example: "2026-11-08T00:00:00.000Z",
+      description:
+        "Only return PRs whose window anchor (`mergedAt ?? createdAt`) is <= this ISO timestamp (inclusive). An unparseable value is a 400.",
     }),
     origin: z.string().optional().openapi({
       example: "shipwright,ci",
