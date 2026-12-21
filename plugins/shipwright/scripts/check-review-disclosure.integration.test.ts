@@ -72,6 +72,7 @@ function run(input: object, env: Record<string, string> = {}) {
 const input = (body: string, extra: object = {}) => ({
   repo: PR,
   workspaceRoot: root,
+  mode: "enforce",
   review: {
     commit_id: "abc",
     event: "COMMENT",
@@ -198,6 +199,24 @@ describe("check-review-disclosure CLI", () => {
     expect(out.reason).toBe("none");
     expect(typeof out.durationMs).toBe("number");
   }, 60_000);
+
+  it("prints the proof line on stderr and skips in mode report", () => {
+    const r = Bun.spawnSync(
+      [
+        "bun",
+        "run",
+        SCRIPT,
+        JSON.stringify(input("Verdict: COMMENT", { mode: "report" })),
+      ],
+      { stdout: "pipe", stderr: "pipe", env: { ...process.env } },
+    );
+    const out = JSON.parse(r.stdout.toString().trim());
+    expect(out.status).toBe("skipped");
+    expect(out.reason).toBe("mode");
+    expect(r.stderr.toString()).toContain(
+      "10.4 private-detail check: skipped (mode)",
+    );
+  });
 
   it("reports reason hit on a rewrite", () => {
     const body = `Verdict: COMMENT — one issue\nThis drifts from internal/ledger.ts.\n${ROSTER}`;

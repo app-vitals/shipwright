@@ -1215,7 +1215,9 @@ describe("review.md — private-detail check (Step 10.4)", () => {
 
   it("has its own Proof line, which accepts the skipped status", () => {
     const block = norm(stepBlock("10.4"));
-    expect(block).toContain("**Proof:** print `10.4 private-detail check:");
+    expect(block).toContain(
+      "**Proof:** the script prints its own line on stderr, so the caller does not format it: `10.4 private-detail check:",
+    );
     expect(block).toContain("`skipped`");
     expect(block).toContain("10.4 private-detail check: skipped (");
   });
@@ -1224,8 +1226,10 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     const block = norm(stepBlock("10.4"));
     expect(block).toContain("PR repo is public");
     expect(block).toContain(
-      "every sibling mode including the default `report`",
+      "it skips itself (status `skipped`, reason `mode`, nothing rewritten) unless the sibling mode is `report-private` or `enforce`",
     );
+    expect(block).toContain("omit it and the script reads `SHIPWRIGHT_REVIEW_SIBLINGS`");
+    expect(block).toContain("the script prints its own line on stderr, so the caller does not format it");
     expect(block).toContain("skipped (PR repo not public)");
     const r = ref();
     expect(r).not.toContain("SIBLINGS_JSON");

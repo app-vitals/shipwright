@@ -14,6 +14,7 @@ import {
   type ReviewJson,
   verdictPrefix,
 } from "./check-review-disclosure.ts";
+import { proofLine } from "./check-review-disclosure.ts";
 import { validateReviewVerdict } from "./compute-review-verdict.ts";
 import type { RepoLookup } from "./review-visibility.ts";
 
@@ -77,7 +78,10 @@ const deps = (vis: Record<string, string | undefined> = {}) => ({
 const review = (body: string, comments: ReviewJson["comments"] = []) =>
   ({ commit_id: "abc", event: "COMMENT", body, comments }) as ReviewJson;
 const run = (r: ReviewJson, d = deps(), diff = "") =>
-  checkReviewDisclosure({ review: r, repo: PR, workspaceRoot: root, diff }, d);
+  checkReviewDisclosure(
+    { review: r, repo: PR, workspaceRoot: root, diff, mode: "enforce" },
+    d,
+  );
 
 describe("protectedLines", () => {
   it("protects roster and reported-by lines only", () => {
@@ -283,6 +287,7 @@ describe("checkReviewDisclosure", () => {
         review: review("Verdict: COMMENT\nSee acme/secretrepo."),
         repo: PR,
         workspaceRoot: root,
+        mode: "enforce",
       },
       { ...deps(), lookup: slow, timeoutMs: 200 },
     );
@@ -304,6 +309,7 @@ describe("checkReviewDisclosure", () => {
         review: review("Verdict: COMMENT\nSee acme/secretrepo."),
         repo: PR,
         workspaceRoot: root,
+        mode: "enforce",
       },
       {
         lookup: counting,
@@ -332,6 +338,7 @@ describe("checkReviewDisclosure", () => {
         ]),
         repo: PR,
         workspaceRoot: root,
+        mode: "enforce",
       },
       {
         lookup: bad,
@@ -356,7 +363,6 @@ describe("checkReviewDisclosure", () => {
 
   it.each([
     "enforce",
-    "report",
     undefined,
   ] as const)("a scan failure in mode %p keeps only the Verdict label, never the unscanned summary", async (mode) => {
     const res = await checkReviewDisclosure(
@@ -366,7 +372,7 @@ describe("checkReviewDisclosure", () => {
         ),
         repo: PR,
         workspaceRoot: root,
-        ...(mode ? { mode } : {}),
+        mode: mode ?? "enforce",
       },
       { ...deps(), timeoutMs: -1 },
     );
@@ -384,6 +390,7 @@ describe("checkReviewDisclosure", () => {
         review: review(`Verdict: COMMENT\n${SECRET_LINE}`),
         repo: PR,
         workspaceRoot: root,
+        mode: "enforce",
       },
       { ...deps(), timeoutMs: -1 },
     );
@@ -609,5 +616,69 @@ describe("result shape", () => {
     expect(clean.durationMs).toBeGreaterThanOrEqual(0);
     const hit = await run(review(`Verdict: COMMENT\n${SECRET_LINE}`));
     expect(hit.reason).toBe("hit");
+  });
+});
+
+describe("checkReviewDisclosure mode matrix", () => {
+  const leaky = () =>
+    review("Verdict: COMMENT — see inline", [
+      {
+        path: "src/own.ts",
+        line: 7,
+        side: "RIGHT",
+        body: "Mismatch with acme/secretrepo here.",
+      },
+    ]);
+  const call = (mode: string | undefined, env: Record<string, string> = {}) =>
+    checkReviewDisclosure(
+      {
+        review: leaky(),
+        repo: PR,
+        workspaceRoot: root,
+        ...(mode === undefined ? {} : { mode }),
+      },
+      { ...deps(), env },
+    );
+
+  it.each([
+    ["off", undefined],
+    ["report", undefined],
+    ["unknown-value", undefined],
+    [undefined, undefined],
+    [undefined, "off"],
+    [undefined, "report"],
+    [undefined, "bogus"],
+  ] as const)("mode %p env %p skips and never rewrites a hit", async (mode, envMode) => {
+    const res = await call(
+      mode,
+      envMode ? { SHIPWRIGHT_REVIEW_SIBLINGS: envMode } : {},
+    );
+    expect(res.status).toBe("skipped");
+    expect(res.reason).toBe("mode");
+    expect(res.rewritten).toEqual([]);
+    expect(res.review).toEqual(leaky());
+    expect(proofLine(res)).toBe("10.4 private-detail check: skipped (mode)");
+  });
+
+  it("enforce rewrites a hit", async () => {
+    const res = await call("enforce");
+    expect(res.status).toBe("rewritten");
+    expect(res.review.comments?.[0]?.body).toBe(FIXED_TEXT);
+  });
+
+  it("report-private holds a hit", async () => {
+    const res = await call("report-private");
+    expect(res.status).toBe("held");
+  });
+
+  it("an omitted mode uses the environment default", async () => {
+    expect((await call(undefined, { SHIPWRIGHT_REVIEW_SIBLINGS: "enforce" })).status).toBe("rewritten");
+    expect((await call(undefined, { SHIPWRIGHT_REVIEW_SIBLINGS: "report-private" })).status).toBe("held");
+  });
+
+  it("formats the proof line for a run", () => {
+    expect(proofLine({ status: "unchanged", reason: "none", durationMs: 12 })).toBe(
+      "10.4 private-detail check: unchanged (none, 12 ms)",
+    );
   });
 });

@@ -29,6 +29,7 @@ import {
   classifyPrRepo,
   classifySibling,
   ghLookup,
+  parseSiblingMode,
   type RepoLookup,
 } from "./review-visibility";
 
@@ -56,9 +57,15 @@ export type Rewritten = {
   original: string;
 };
 /** Why the check ended as it did: nothing found, a hit, the deadline, or a failure. */
-export type DisclosureReason = "none" | "hit" | "timeout" | "error";
+export type DisclosureReason = "none" | "hit" | "timeout" | "error" | "mode";
 export type DisclosureResult = {
-  status: "unchanged" | "rewritten" | "fallback" | "held" | "error";
+  status:
+    | "unchanged"
+    | "rewritten"
+    | "fallback"
+    | "held"
+    | "error"
+    | "skipped";
   review: ReviewJson;
   rewritten: Rewritten[];
   /** `report-private` only: inline findings taken out of the review and held as advisory. */
@@ -81,7 +88,9 @@ export type DisclosureInput = {
   timeoutMs?: number;
   /**
    * Sibling rollout mode. `report-private` holds affected findings as advisory
-   * (no placeholder text); any other value keeps the rewrite and fallback.
+   * (no placeholder text); `enforce` keeps the rewrite and fallback; `off`,
+   * `report` and anything unknown skip the check (status `skipped`, reason
+   * `mode`). Omitted: read from SHIPWRIGHT_REVIEW_SIBLINGS.
    */
   mode?: string;
   /**
@@ -96,7 +105,36 @@ export type DisclosureDeps = {
   /** Defaults to `resolveRepoDirs` (not `resolveScopedRepos`, which fails open to []). */
   findDirs?: (workspaceRoot: string) => RepoDir[];
   timeoutMs?: number;
+  /** Environment read for the default mode; defaults to `process.env`. */
+  env?: Record<string, string | undefined>;
 };
+
+/** The proof line the review skill specifies for Step 10.4. */
+export function proofLine(
+  r: Pick<DisclosureResult, "status" | "reason" | "durationMs">,
+): string {
+  return r.status === "skipped"
+    ? `10.4 private-detail check: skipped (${r.reason})`
+    : `10.4 private-detail check: ${r.status} (${r.reason}, ${r.durationMs} ms)`;
+}
+
+/** Effective sibling mode: the passed one, else the environment's; unknown means `report`. */
+function effectiveMode(
+  mode: string | undefined,
+  env: Record<string, string | undefined> = process.env,
+) {
+  return parseSiblingMode(mode ?? env.SHIPWRIGHT_REVIEW_SIBLINGS);
+}
+
+function skippedResult(review: ReviewJson, start: number): DisclosureResult {
+  return {
+    status: "skipped",
+    review,
+    rewritten: [],
+    reason: "mode",
+    durationMs: Date.now() - start,
+  };
+}
 
 export class DeadlineError extends Error {}
 
@@ -658,6 +696,10 @@ export async function checkReviewDisclosure(
   deps: DisclosureDeps = {},
 ): Promise<DisclosureResult> {
   const start = Date.now();
+  const mode = effectiveMode(input.mode, deps.env);
+  if (mode !== "report-private" && mode !== "enforce")
+    return skippedResult(input.review, start);
+  input = { ...input, mode };
   const lookup = memoLookup(deps.lookup ?? ghLookup);
   let lastErr: unknown = new Error("unknown");
   for (let i = 0; i < 2; i++) {
@@ -697,8 +739,13 @@ if (import.meta.main) {
   } catch {
     // Unusable input: still exit 0; fall back when a review is present.
     const review = parsed?.review;
-    result =
-      review && typeof review.body === "string"
+    const skipped =
+      review &&
+      typeof review.body === "string" &&
+      !["report-private", "enforce"].includes(effectiveMode(parsed?.mode));
+    result = skipped
+      ? skippedResult(review, Date.now())
+      : review && typeof review.body === "string"
         ? {
             ...(parsed?.mode === "report-private"
               ? holdReview(review, parsed.eligible)
@@ -715,5 +762,6 @@ if (import.meta.main) {
           };
   }
   console.log(JSON.stringify(result));
+  console.error(proofLine(result));
   process.exit(0);
 }

@@ -28,7 +28,7 @@ F="$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.json"
 SIB_MODE=$(sed -n '1s/^# mode: //p' "$WORKSPACE_ROOT/state/reviews/pr_{pr}_siblings.txt" 2>/dev/null); SIB_MODE=${SIB_MODE:-report}
 ELIGIBLE=null  # report-private: JSON [{path, line}] of the inline findings from reviewers whose siblingsOpened lists a private sibling
 CHECK=$(git diff "origin/$base"...HEAD | jq -Rs --slurpfile review "$F" --arg repo "{org}/{repo}" --arg root "$WORKSPACE_ROOT" --arg mode "$SIB_MODE" --argjson eligible "$ELIGIBLE" '{review: $review[0], repo: $repo, workspaceRoot: $root, diff: ., mode: $mode, eligible: $eligible}' \
-  | timeout 120 bun run "../../../scripts/check-review-disclosure.ts" 2>"$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.err") || CHECK=""
+  | timeout 120 bun run "../../../scripts/check-review-disclosure.ts" 2> >(tee "$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.err" >&2)) || CHECK=""
 STATUS=$(jq -r '.status // "error"' <<< "$CHECK" 2>/dev/null || echo error)
 REASON=$(jq -r '.reason // "error"' <<< "$CHECK" 2>/dev/null || echo error)
 DURATION_MS=$(jq -r '.durationMs // 0' <<< "$CHECK" 2>/dev/null || echo 0)
@@ -51,7 +51,7 @@ so a later run never deletes the only copy of an earlier commit's originals.
 - `unchanged`, `error`, an empty or unparseable `CHECK`, or a timeout: leave the file and `BODY` as built. Set `STATUS` to
   `error` when nothing parseable came back. Never abort, never retry in a loop, never stop the review, and never
   emit a `[missed-step:10.4]` line.
-- Print `10.4 private-detail check: {STATUS} ({REASON}, {DURATION_MS} ms)` when it runs, or `10.4 private-detail check: skipped ({reason})` when the conditions above do not hold.
+- The script prints `10.4 private-detail check: {STATUS} ({REASON}, {DURATION_MS} ms)` itself (stderr) when it runs, so do not print it again; `skipped` (reason `mode`: the mode is not `report-private` or `enforce`) leaves the file and `BODY` as built. Print `10.4 private-detail check: skipped ({reason})` when the conditions above do not hold.
 
 ## Keeping the original
 
