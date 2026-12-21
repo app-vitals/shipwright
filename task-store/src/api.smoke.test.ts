@@ -1586,6 +1586,25 @@ describe("task-store API (smoke) — account scope (SSP-6.5)", () => {
     expect(calls.get).toEqual([null]);
   });
 
+  it("an agent whose resolver returns a null account fails closed to accountId '' on every read, ignoring ?accountId=", async () => {
+    const { service, calls } = recordingTaskService();
+    const app = makeApp({
+      taskService: service,
+      tokenService: fakeAgentTokenService(),
+      scopeResolver: async () => ({ repos: ["org/repo"], accountId: null }),
+    });
+    const h = auth(AGENT_TOKEN);
+    await app.request("/tasks?accountId=acct-b", { headers: h });
+    await app.request("/tasks?ready=true&accountId=acct-b", { headers: h });
+    await app.request("/tasks?state=blocked", { headers: h });
+    await app.request("/tasks/distinct", { headers: h });
+    // Never null (unrestricted): the empty-string sentinel matches no rows.
+    expect(calls.list).toEqual([""]);
+    expect(calls.listReady).toEqual([""]);
+    expect(calls.listBlocked).toEqual([""]);
+    expect(calls.distinct).toEqual([""]);
+  });
+
   it("POST /tasks and /tasks/bulk stamp accountId from the caller, overriding the body", async () => {
     const { service, calls } = recordingTaskService();
     const { app, token } = scopedApp(service);

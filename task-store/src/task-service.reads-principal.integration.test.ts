@@ -248,4 +248,27 @@ describeOrSkip("TaskService reads take a Principal (integration)", () => {
       expect(other.sessions).toEqual(["s-other"]);
     });
   });
+
+  describe("agent with no account (accountId '')", () => {
+    // An agent token whose account resolved to null gets the "" sentinel
+    // (NO_ACCESS_ACCOUNT_ID). It must match no rows, never fall back to
+    // unrestricted, even with a repo pool and assignee matches seeded.
+    const noAccount: Principal = {
+      agentId: "agent-a",
+      repos: ["org/pool"],
+      accountId: "",
+    };
+
+    it("list, listReady, listBlocked and distinct all return nothing", async () => {
+      const page = await service.list(noAccount);
+      expect(page.tasks).toEqual([]);
+      expect(page.total).toBe(0);
+      expect(await service.listReady(noAccount)).toEqual([]);
+      expect(await service.listBlocked(noAccount)).toEqual([]);
+      const d = await service.distinct(noAccount);
+      expect(d.sessions).toEqual([]);
+      expect(d.repos).toEqual([]);
+      expect(d.orgs).toEqual([]);
+    });
+  });
 });
