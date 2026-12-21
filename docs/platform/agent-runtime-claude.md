@@ -6,7 +6,11 @@
 
 Companion to [agent-runtime.md](./agent-runtime.md) (processes, boot order,
 extension seam, health). This page covers runtime configuration, how `claude -p`
-is spawned, and the entry points that trigger a Claude session.
+is spawned, and the entry points that trigger a Claude session. The Codex
+runtime, selected by `SHIPWRIGHT_AGENT_RUNTIME=codex`, is documented in
+[agent-runtime-codex.md](./agent-runtime-codex.md); the selection itself happens
+per run in `runtime/dispatching-runner.ts`, which hands `claude` runs to
+`createRunClaude` below.
 
 ## Configuration
 
