@@ -1,0 +1,3 @@
+interface:
+  display_name: "Learning Capture"
+  short_description: "Capture a durable learning by editing context directly. Triggers when the user corrects Claude in..."

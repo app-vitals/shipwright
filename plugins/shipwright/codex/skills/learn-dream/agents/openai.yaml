@@ -1,0 +1,6 @@
+interface:
+  display_name: "Learn Dream"
+  short_description: "Extract cross-session learnings from past session transcripts in batch"
+
+policy:
+  allow_implicit_invocation: false

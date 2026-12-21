@@ -1,4 +1,5 @@
 ---
+name: dev-task
 description: Execute a specific task from the task store by id — build feature, simplify, verify, ship PR
 argument-hint: "<task-id>"
 ---
@@ -10,7 +11,7 @@ Given a task id, fetch it from the task store, build it, verify it, ship a PR. M
 the observable signal that the step ran. Steps are never skipped for small or docs-only
 changes — no size exemption. Run autonomously; pause only for an unresolvable build/test failure.
 
-The mandatory-step list is `${CLAUDE_PLUGIN_ROOT}/references/required-steps/dev-task.json`.
+The mandatory-step list is `plugins/shipwright/references/required-steps/dev-task.json`.
 
 `../../references/...` links below are relative to the plugin root (`${CLAUDE_PLUGIN_ROOT}`), not the session cwd.
 

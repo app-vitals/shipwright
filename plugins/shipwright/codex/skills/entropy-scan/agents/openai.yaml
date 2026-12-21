@@ -1,0 +1,6 @@
+interface:
+  display_name: "Entropy Scan"
+  short_description: "Scan one repo for golden principle violations and write docs/patrols/entropy.md (docs PR on mater..."
+
+policy:
+  allow_implicit_invocation: false

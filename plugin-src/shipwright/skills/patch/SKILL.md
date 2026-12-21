@@ -1,4 +1,5 @@
 ---
+name: patch
 description: Address review findings, merge conflicts, and failing CI on a specific own open PR (spine plus references)
 argument-hint: "<org/repo#number>"
 ---

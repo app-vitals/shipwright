@@ -1,0 +1,6 @@
+interface:
+  display_name: "Review Staged"
+  short_description: "Walk through staged PR reviews from the task store conversationally"
+
+policy:
+  allow_implicit_invocation: false

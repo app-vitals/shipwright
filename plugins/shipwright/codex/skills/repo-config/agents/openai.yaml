@@ -1,0 +1,3 @@
+interface:
+  display_name: "Repo Config"
+  short_description: "Cross-cutting contract for the test-readiness pipeline. Specifies the GitHub repository configura..."

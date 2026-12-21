@@ -1,0 +1,3 @@
+interface:
+  display_name: "Pull Requests"
+  short_description: "Query PR records from the task store"

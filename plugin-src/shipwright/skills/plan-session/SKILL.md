@@ -1,4 +1,5 @@
 ---
+name: plan-session
 description: Engineer planning pass — reads the product spec, explores the codebase, flags complexity, and produces a task queue
 arguments:
   - name: repo

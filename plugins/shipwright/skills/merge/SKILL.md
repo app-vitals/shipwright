@@ -1,4 +1,5 @@
 ---
+name: merge
 description: Merge an approved, CI-green PR, mark its task-store records merged, and watch post-merge CI — the loop's merge phase, no canary/promote
 argument-hint: "[org/repo#number | number]"
 ---

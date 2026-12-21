@@ -1,0 +1,6 @@
+interface:
+  display_name: "Environments Scan"
+  short_description: "Scan one repo for environment readiness gaps (lockfile, pinned tools, preview environment, loggin..."
+
+policy:
+  allow_implicit_invocation: false

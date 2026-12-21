@@ -1,4 +1,5 @@
 ---
+name: prd
 description: Interactive PRD session — asks qualifying questions, researches context, and produces the session's next numbered spec (SPEC-NNNN.md; a legacy PRODUCT-SPEC.md is spec 1) ready for /plan-session
 arguments:
   - name: session

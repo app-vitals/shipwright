@@ -1,4 +1,5 @@
 ---
+name: unblock
 description: Human-facing triage tool for blocked tasks and PRs — discovers escalations, infers which phase raised them, and lets you retry, redirect, or abandon each one
 argument-hint: "[task-id | org/repo#N | repo ...]"
 ---

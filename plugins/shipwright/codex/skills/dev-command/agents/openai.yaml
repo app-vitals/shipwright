@@ -1,0 +1,6 @@
+interface:
+  display_name: "Dev Command"
+  short_description: "Execute a command-kind task from the task store by id"
+
+policy:
+  allow_implicit_invocation: false
