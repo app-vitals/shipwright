@@ -420,18 +420,6 @@ function matchesRepoOrg(
 }
 
 /**
- * When an agent token has no repo scope (repos undefined/empty), a
- * caller-supplied `assignee` filter must not AND-narrow on top of the
- * agentId match — doing so would silently produce an always-empty result
- * whenever the caller passes an assignee that differs from the token's own
- * agentId, instead of falling back to the token's own tasks (see
- * the original design ("assignee's combination with
- * agentId/repos scoping" section). Strips `assignee` from the filters object
- * in that case; leaves filters untouched when repos is present/non-empty
- * (repo-scoped AND-narrowing still applies) or when agentId is absent
- * (admin token — assignee applies as a standalone filter).
- */
-/**
  * The raw agentId/repos/accountId scope the ready/blocked/distinct reads
  * filter on, derived from the caller's Principal: an admin principal is
  * unrestricted (agentId/repos undefined), an agent principal is always scoped.
@@ -448,6 +436,18 @@ function taskReadScope(principal: Principal): {
   };
 }
 
+/**
+ * When an agent token has no repo scope (repos undefined/empty), a
+ * caller-supplied `assignee` filter must not AND-narrow on top of the
+ * agentId match — doing so would silently produce an always-empty result
+ * whenever the caller passes an assignee that differs from the token's own
+ * agentId, instead of falling back to the token's own tasks (see
+ * the original design ("assignee's combination with
+ * agentId/repos scoping" section). Strips `assignee` from the filters object
+ * in that case; leaves filters untouched when repos is present/non-empty
+ * (repo-scoped AND-narrowing still applies) or when agentId is absent
+ * (admin token — assignee applies as a standalone filter).
+ */
 function effectiveFilters(
   agentId: string | undefined,
   repos: string[] | undefined,
@@ -782,8 +782,8 @@ export interface TaskListFilters {
   /**
    * Admin multi-agent visibility scope. A task matches iff its `assignee` is in
    * `agentIds` OR its `repo` is in `repos` (assignee only — not claimedBy,
-   * mirroring the agent scope derived from the principal). An empty scope matches nothing. ANDed with every
-   * other filter; combines with agentScope/repo-org ORs under `where.AND`.
+   * mirroring the principal's agent scope). An empty scope matches nothing. ANDed with every
+   * other filter; combines with the agent-scope/repo-org ORs under `where.AND`.
    */
   scope?: { agentIds: string[]; repos: string[] };
   /** ACM-7.6 admin narrowing: only tasks whose repo is in this set (empty = none). ANDed with every other filter. */

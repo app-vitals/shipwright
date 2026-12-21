@@ -1288,7 +1288,6 @@ export function createTasksRoutes(
     const agentIds = (c.req.queries("agentId") ?? []).flatMap(splitCsv);
 
     if (isReady) {
-      // Pass repos to listReady for repo-scoped agent tokens.
       const readyAll = await taskService.listReady(principal, {
         session: c.req.query("session"),
         source: c.req.query("source"),
