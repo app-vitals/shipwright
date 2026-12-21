@@ -35,10 +35,7 @@ import {
   type SelectableAccount,
   withAccountParam,
 } from "./account-selector.ts";
-import {
-  renderRepoOrgFilterFields,
-  resolveAgentNameFilterAndPaginate,
-} from "./admin-ui-work-item-pages.ts";
+import { renderRepoOrgFilterFields } from "./admin-ui-work-item-pages.ts";
 import {
   applyCursorState,
   type CursorPagination,
@@ -73,6 +70,48 @@ const SESSIONS_LIST_PATH = "/admin/sessions";
  * row's own fields flattened together with its computed session-rollup
  * fields (agentIds/repos/counts/state/etc.), as returned by GET /sessions.
  */
+/**
+ * Sessions-only agent-name filter. GET /sessions filters by one agent id, not
+ * a set, so a display name that resolves to several agents is narrowed here:
+ * one widened fetch (500 rows), filtered on `agentIds`, re-sliced with a local
+ * start-index cursor. Without a name it is a plain passthrough.
+ */
+async function filterSessionsByAgentName(options: {
+  agentName: string | undefined;
+  searchByName: (name: string) => Promise<Array<{ id: string }>>;
+  limit: number;
+  cursor?: string;
+  fetchPage: (
+    limit: number,
+    cursor?: string,
+  ) => Promise<{
+    items: Session[];
+    total: number;
+    nextCursor?: string | null;
+  }>;
+}): Promise<{ items: Session[]; total: number; nextCursor: string | null }> {
+  const { agentName, searchByName, limit, cursor, fetchPage } = options;
+  if (!agentName) {
+    const page = await fetchPage(limit, cursor);
+    return {
+      items: page.items,
+      total: page.total,
+      nextCursor: page.nextCursor ?? null,
+    };
+  }
+  const ids = new Set((await searchByName(agentName)).map((a) => a.id));
+  const { items: fetched } = await fetchPage(500);
+  const filtered = fetched.filter((s) => s.agentIds.some((id) => ids.has(id)));
+  const start =
+    cursor && /^\d+$/.test(cursor) ? Number.parseInt(cursor, 10) : 0;
+  const end = start + limit;
+  return {
+    items: filtered.slice(start, end),
+    total: filtered.length,
+    nextCursor: end < filtered.length ? String(end) : null,
+  };
+}
+
 export interface Session {
   slug: string;
   title?: string | null;
@@ -740,45 +779,43 @@ export function registerSessionsListRoutes(
       degraded = true;
     } else {
       try {
-        // `agentId` (from the `agent` query param) is actually the agent's
-        // display *name* — it's what the filter form's datalist suggests
-        // (agentService.listOptions() returns names, not ids) — while the
-        // task-store's GET /sessions ?agentId filter matches against real
-        // agent ids (rollup.agentIds). resolveAgentNameFilterAndPaginate
-        // resolves the name to its matching id set via searchByName() and
-        // filters/re-paginates client-side, the same flow the Tasks page
-        // uses for its own name-based agent filter (admin-ui.ts).
+        // `agentId` (from the `agent` query param) is the agent's display
+        // *name* (the datalist suggests names), while GET /sessions ?agentId=
+        // takes a single real agent id. A name can match several agents and
+        // the route has no any-of filter, so sessions alone keep a
+        // client-side narrowing step (see filterSessionsByAgentName).
+        const fetchSessionsPage = async (
+          fetchLimit: number,
+          fetchCursor?: string,
+        ) => {
+          const params = new URLSearchParams();
+          // state=all/archived (never the default-omitted filter) —
+          // the three main sections are bucketed client-side from the
+          // full, unfiltered set so Waiting/Active/Closed can all
+          // render from one request.
+          params.set("state", archived ? "archived" : "all");
+          params.set("sort", sort);
+          for (const r of repo) params.append("repo", r);
+          for (const o of org) params.append("org", o);
+          if (q) params.set("q", q);
+          if (scope.repoOnly) params.set("repos", scope.repos.join(","));
+          if (ownerView.mode !== "all") params.set("ownerId", ownerView.owner);
+          params.set("limit", String(fetchLimit));
+          if (fetchCursor) params.set("cursor", fetchCursor);
+          const fetched = await fetchTaskStoreSessions(params, accountId);
+          return {
+            items: fetched.sessions,
+            total: fetched.total,
+            nextCursor: fetched.nextCursor,
+          };
+        };
         const [result, distinct] = await Promise.all([
-          resolveAgentNameFilterAndPaginate<Session>({
+          filterSessionsByAgentName({
             agentName: agentId,
             searchByName: (name) => deps.agentService.searchByName(name),
             limit,
             cursor: cursorState.cursor,
-            matches: (session, matchedAgentIds) =>
-              session.agentIds.some((id) => matchedAgentIds.has(id)),
-            fetchPage: async (fetchLimit, fetchCursor) => {
-              const params = new URLSearchParams();
-              // state=all/archived (never the default-omitted filter) —
-              // the three main sections are bucketed client-side from the
-              // full, unfiltered set so Waiting/Active/Closed can all
-              // render from one request.
-              params.set("state", archived ? "archived" : "all");
-              params.set("sort", sort);
-              for (const r of repo) params.append("repo", r);
-              for (const o of org) params.append("org", o);
-              if (q) params.set("q", q);
-              if (scope.repoOnly) params.set("repos", scope.repos.join(","));
-              if (ownerView.mode !== "all")
-                params.set("ownerId", ownerView.owner);
-              params.set("limit", String(fetchLimit));
-              if (fetchCursor) params.set("cursor", fetchCursor);
-              const fetched = await fetchTaskStoreSessions(params, accountId);
-              return {
-                items: fetched.sessions,
-                total: fetched.total,
-                nextCursor: fetched.nextCursor,
-              };
-            },
+            fetchPage: fetchSessionsPage,
           }),
           deps.fetchDistinctTaskValues
             ? deps.fetchDistinctTaskValues(accountId).catch(() => null)

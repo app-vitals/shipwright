@@ -1421,7 +1421,7 @@ export const TaskListQuerySchema = z.object({
     .openapi({
       example: "agent-id-123",
       description:
-        "Filter to tasks whose `assignee` OR `claimedBy` is any of the given agent ids. Repeatable (`?agentId=a&agentId=b`) and comma-separated values are accepted; blank values are ignored, so an absent or blank param is no filter. Narrows only (ANDs with every other filter, including `limit`/`cursor` paging, and `total` counts the filtered set). Paginated list only, not `?state=ready|blocked`.",
+        "Filter to tasks whose `assignee` OR `claimedBy` is any of the given agent ids. Repeatable (`?agentId=a&agentId=b`) and comma-separated values are accepted; blank values are ignored, so an absent or blank param is no filter. Narrows only (ANDs with every other filter, including `limit`/`cursor` paging, and `total` counts the filtered set). Also narrows `?state=ready|blocked`.",
     }),
   branch: z.string().optional().openapi({ example: "feat/feature-x" }),
   pr: z.string().optional().openapi({ example: "42" }),
@@ -1458,6 +1458,14 @@ export const TaskListQuerySchema = z.object({
       example: "prd",
       description:
         "Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea|command>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally.",
+    }),
+  excludeKind: z
+    .enum(["dev", "prd", "initiative", "idea", "command"])
+    .optional()
+    .openapi({
+      example: "idea",
+      description:
+        "Exclude tasks of this TaskKind (e.g. `idea` to hide ideas). Narrows only: ANDs with every other filter, including `limit`/`cursor` paging, and `total` counts the filtered set. Ignored when `kind` is also given. Also narrows `?state=ready|blocked`.",
     }),
   scopeAgentIds: z.string().optional().openapi({
     example: "agent-a,agent-b",

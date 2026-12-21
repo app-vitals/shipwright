@@ -696,8 +696,8 @@ describe("GET /admin/sessions — org filter forwarding", () => {
 // matches real agent *ids* (rollup.agentIds). Forwarding the typed name
 // straight through as `agentId` always returned zero sessions. The fix
 // resolves the name to matching ids via agentService.searchByName() first
-// (shared with the Tasks page via resolveAgentNameFilterAndPaginate in
-// admin-ui-pages.ts) and filters sessions client-side by agentIds membership.
+// (a sessions-only helper, filterSessionsByAgentName in
+// admin-ui-sessions-list.ts) and filters sessions client-side by agentIds membership.
 
 describe("GET /admin/sessions — agent name filter (SLF-1.1)", () => {
   it("?agent=<name> returns only sessions whose agentIds resolve via searchByName, and never forwards the raw name as agentId", async () => {

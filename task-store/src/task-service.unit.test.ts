@@ -1120,6 +1120,19 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     );
   });
 
+  it("list({ excludeKind }) filters kind not-equal; an explicit kind wins", async () => {
+    const prisma = makeListPrismaDouble();
+    await new TaskService(prisma).list({ excludeKind: "idea" });
+    expect((prisma._findManyCalls[0].where as { kind?: unknown }).kind).toEqual(
+      { not: "idea" },
+    );
+    const prisma2 = makeListPrismaDouble();
+    await new TaskService(prisma2).list({ kind: "dev", excludeKind: "idea" });
+    expect((prisma2._findManyCalls[0].where as { kind?: unknown }).kind).toBe(
+      "dev",
+    );
+  });
+
   it("list({ scope, repo }) ANDs the repo filter on top of the scope", async () => {
     const prisma = makeListPrismaDouble();
     await new TaskService(prisma).list({

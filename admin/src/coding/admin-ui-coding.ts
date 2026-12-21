@@ -87,7 +87,6 @@ import {
   renderSessionDetailPage,
   renderTaskDetailPage,
   renderTasksPage,
-  resolveAgentNameFilterAndPaginate,
   type SessionRollupView,
   TASK_ACTION_MESSAGES,
   TASK_BOARD_COLUMNS,
@@ -1010,7 +1009,6 @@ export function createCodingAdminUIApp(
     let total = 0;
     let nextCursor: string | null = null;
     let degraded = false;
-    let agentFilterActive = false;
     let distinctValues: {
       sessions: string[];
       repos: string[];
@@ -1049,6 +1047,9 @@ export function createCodingAdminUIApp(
           ) => {
             const params = new URLSearchParams();
             for (const id of agentIds ?? []) params.append("agentId", id);
+            // Ideas are hidden server-side unless ?ideas=1 (an explicit
+            // ?kind= wins). Board columns already bucket ideas separately.
+            if (!ideas && !kind && !column) params.set("excludeKind", "idea");
             if (status) {
               params.set("status", status);
             } else if (state) {
@@ -1073,42 +1074,26 @@ export function createCodingAdminUIApp(
               nextCursor: fetched.nextCursor,
             };
           };
-        const agentIdPushdown = state !== "ready" && state !== "blocked";
-        const paginate = (
+        // The task-store filters assignee/claimedBy by agent id (also for
+        // ?state=ready|blocked) and pages the filtered set itself. The
+        // `agent` param is a display name, so resolve it to ids first; a name
+        // that matches no agent is an empty page.
+        const matchedAgentIds = agent
+          ? (await agentService.searchByName(agent)).map((a) => a.id)
+          : undefined;
+        const paginate = async (
           fetchPage: ReturnType<typeof pageFetcher>,
           cursor: string | undefined,
-        ) =>
-          resolveAgentNameFilterAndPaginate<TaskItem>({
-            agentName: agent,
-            searchByName: (name) => agentService.searchByName(name),
-            limit,
-            cursor,
-            matches: (t, ids) =>
-              (!!t.assignee && ids.has(t.assignee)) ||
-              (!!t.claimedBy && ids.has(t.claimedBy)),
-            fetchPage: (l, cur) => fetchPage(l, cur),
-            // The task-store filters assignee/claimedBy by agent id and pages
-            // the filtered set itself, so no widened fetch is needed.
-            // Rows are still re-checked locally as a guard against an upstream
-            // that ignores the param; total/nextCursor stay the upstream's.
-            // Not for ?state=ready|blocked: the task-store serves those via
-            // listReady/listBlocked, which ignore ?agentId=, so total and
-            // nextCursor would be unfiltered — use the widened flow instead.
-            fetchPageForAgentIds: agentIdPushdown
-              ? async (ids, l, cur) => {
-                  const page = await fetchPage(l, cur, ids);
-                  const idSet = new Set(ids);
-                  return {
-                    ...page,
-                    items: page.items.filter(
-                      (t) =>
-                        (!!t.assignee && idSet.has(t.assignee)) ||
-                        (!!t.claimedBy && idSet.has(t.claimedBy)),
-                    ),
-                  };
-                }
-              : undefined,
-          });
+        ) => {
+          if (matchedAgentIds && matchedAgentIds.length === 0) {
+            return {
+              items: [] as TaskItem[],
+              total: 0,
+              nextCursor: null as string | null,
+            };
+          }
+          return fetchPage(limit, cursor, matchedAgentIds);
+        };
         const distinctPromise = fetchDistinct
           ? fetchDistinct().catch(() => null)
           : Promise.resolve(null);
@@ -1128,7 +1113,6 @@ export function createCodingAdminUIApp(
                 ),
               );
               const last = pages[pages.length - 1];
-              agentFilterActive ||= last.filterActive;
               let loadMoreHref: string | null = null;
               if (last.nextCursor && pages.length < BOARD_MAX_LOADED_PAGES) {
                 const u = new URL(c.req.url);
@@ -1153,8 +1137,7 @@ export function createCodingAdminUIApp(
           const result = await paginate(pageFetcher(), cursorState.cursor);
           tasks = result.items;
           total = result.total;
-          nextCursor = result.nextCursor;
-          agentFilterActive = result.filterActive;
+          nextCursor = result.nextCursor ?? null;
           distinctValues = await distinctPromise;
         }
       } catch {
@@ -1239,7 +1222,6 @@ export function createCodingAdminUIApp(
         {
           ...(error ? { error } : {}),
           ...(success ? { success } : {}),
-          agentFilterActive,
           userId,
           ownerEmails,
           selectedAccountId,
@@ -2106,6 +2088,7 @@ export function createCodingAdminUIApp(
       const params = new URLSearchParams();
       params.set("repo", publicRepo);
       if (source) params.set("source", source);
+      params.set("excludeKind", "idea");
       params.set("limit", "50");
       params.set("sort", "desc");
       try {
