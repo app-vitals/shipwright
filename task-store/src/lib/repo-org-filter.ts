@@ -46,9 +46,7 @@ type RepoOrgWhere =
  *
  * Empty arrays are treated the same as absent.
  */
-export function buildRepoOrgWhere(
-  filter: RepoOrgFilter = {},
-): RepoOrgWhere {
+export function buildRepoOrgWhere(filter: RepoOrgFilter = {}): RepoOrgWhere {
   const orgs = filter.orgs?.length ? filter.orgs : undefined;
   const repos = filter.repos?.length ? filter.repos : undefined;
 

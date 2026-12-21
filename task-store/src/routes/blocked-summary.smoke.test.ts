@@ -80,17 +80,11 @@ interface Data {
 function makeApp(data: Data, scopeResolver?: ScopeResolver) {
   const taskService = {
     async listBlocked(
-      agentId: string | undefined,
-      repos: string[] | undefined,
+      principal: Principal,
       _sort: unknown,
       filters: { session?: string; repo?: string } | undefined,
-      accountId: string | null | undefined,
     ) {
-      const p: Principal = {
-        agentId: agentId ?? null,
-        repos: repos ?? null,
-        accountId: accountId ?? null,
-      };
+      const p: Principal = principal;
       return data.tasks.filter(
         (t) =>
           t.status === "blocked" &&

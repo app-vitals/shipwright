@@ -825,7 +825,7 @@ describeOrSkip(
         status: "pending",
         dependencies: ["FD-D@deployed"],
       });
-      const blocked = await service.listBlocked();
+      const blocked = await service.listBlocked(TEST_PRINCIPAL);
       const c = blocked.find((t) => t.id === "FD-C");
       expect(c?.blockedBy).toEqual([
         { type: "dependency", id: "FD-D", status: "pr_open" },

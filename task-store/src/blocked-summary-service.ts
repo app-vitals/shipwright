@@ -205,13 +205,10 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
     const limit = clampBlockedSummaryLimit(filter.limit);
     const after = filter.cursor !== undefined ? decode(filter.cursor) : null;
 
-    const tasks = await this.taskService.listBlocked(
-      principal.agentId ?? undefined,
-      principal.repos ?? undefined,
-      "asc",
-      { session: filter.session, repo: filter.repo },
-      principal.accountId,
-    );
+    const tasks = await this.taskService.listBlocked(principal, "asc", {
+      session: filter.session,
+      repo: filter.repo,
+    });
     const prs = await this.blockedPrs(principal, filter);
     const listedTaskIds = new Set<string>(tasks.map((t) => t.id));
 
