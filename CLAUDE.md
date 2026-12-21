@@ -145,6 +145,13 @@ Driven by Shipwright's own commands: `/shipwright:plan-session` → `/shipwright
 
 **Verify stamping before emitting the flag.** `@released` blocks forever if tasks in `app-vitals/agent` never reach `released`. Query `GET /tasks?repo=app-vitals/agent` and confirm recent merged tasks there have a non-null `releasedAt`. If they do not, use a plain edge (`{ID}`) and note in the plan that the consumer must wait for the package bump manually (the pinned `@app-vitals/agent-*` version, see `docs/local-platform-development.md`).
 
+**Platform bumps are conductor-owned.** Plan around these rules (see [`docs/release-gate.md`](./docs/release-gate.md)):
+
+- The release conductor owns minor/patch `@app-vitals/agent-*` bumps, delivered on the `chore/platform-release` branch; for a major, an adoption task on that branch owns the pin, snapshot and code changes. A task never bumps those pins on its own branch.
+- Only `chore/platform-release` may change `docs/platform/`; `platform-docs-guard` fails any other branch that touches it.
+- A consumer task takes its branch from the lookup (the branch that already owns the work), never one invented for the bump. An adoption task that must change the pin or snapshot runs on `chore/platform-release`.
+- Do not create a pure-bump consumer task, i.e. one whose only change is the pin or `docs/platform/` snapshot: the conductor already does that.
+
 Other repos add their own section for their release flow.
 
 ## Deploy model
