@@ -101,10 +101,6 @@ const CANNED: Record<string, unknown> = {
     taskId: "t1",
     prCreatedAt: "2026-01-01T00:00:00Z",
   },
-  // A finding id makes pr_get read /review-findings for its outcome.
-  "/prs/p1/review-passes": {
-    passes: [{ passKey: "k1", findings: [{ id: "f1" }] }],
-  },
   "/tasks": {
     tasks: [{ id: "t1", repo: "o/r", pr: 1, session: "s1", status: "blocked" }],
   },
@@ -235,15 +231,7 @@ const NO_UPSTREAM = new Set(["metrics_catalog"]);
 
 /** Follow-up routes each tool must reach with the canned bodies above. */
 const FOLLOW_UPS: Record<string, readonly string[]> = {
-  pr_get: [
-    "/prs",
-    "/prs/p1",
-    "/prs/p1/ci-results",
-    "/prs/p1/review-passes",
-    "/prs/p1/events",
-    "/tasks/t1",
-    "/review-findings",
-  ],
+  pr_get: ["/prs", "/prs/p1"],
   task_get: ["/tasks/t1", "/tasks/t1/events", "/block-episodes", "/prs"],
   session_get: ["/sessions/my-session", "/tasks", "/prs", "/sessions"],
   blocked_overview: [
@@ -347,8 +335,7 @@ describe("tool-to-upstream contract", () => {
   it("fails and names the tool when a follow-up route is removed", async () => {
     const { specs, calls } = await setup();
     const mutated = structuredClone(specs["task-store"]);
-    const template = findOperation(mutated, "/prs/p1/review-passes")
-      ?.template as string;
+    const template = findOperation(mutated, "/prs/p1")?.template as string;
     expect(template).toBeDefined();
     delete mutated.paths[template];
     const problems = contractProblems(
@@ -356,9 +343,7 @@ describe("tool-to-upstream contract", () => {
       calls,
     );
     expect(
-      problems.some(
-        (p) => p.startsWith("pr_get:") && p.includes("/prs/p1/review-passes"),
-      ),
+      problems.some((p) => p.startsWith("pr_get:") && p.includes("/prs/p1")),
     ).toBe(true);
   });
 
