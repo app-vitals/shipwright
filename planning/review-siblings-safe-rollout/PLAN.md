@@ -160,3 +160,7 @@ Not carried: none. Every requirement raised in this pass maps to a task: the mec
 - Priority: medium on all six.
 
 HITL scan: no tasks require human steps.
+
+### Correction (2026-12-21): task 6.2 superseded
+
+Task 6.2 (a nullable plugin version column on review passes) was planned without checking whether the field already existed. It does: another task (`one-shot-evidence-6.1`, deployed) added the plugin version, model and run kind to review passes in migration `20261219020000_add_run_stamp`, accepted by the review-pass POST and returned by the GET. That design is first-stamp-wins, so a re-sent pass keeps the stamp of the run that first wrote it; the acceptance criterion here that a re-send replaces the version was an assumption and is not adopted. Task 6.2 is cancelled as already done, and task 6.3 no longer depends on it: the single-call pass script posts the version from the stamp script into the existing field. The Dependency Map above shows the edge as originally planned; it is superseded by this note (passes stay append-only).
