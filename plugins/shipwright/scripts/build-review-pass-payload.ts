@@ -96,6 +96,8 @@ export type PassPayloadInput = {
   linkedTask?: boolean;
   /** Sibling repos each reviewer opened, keyed by bare reviewer type; optional. */
   siblingsOpened?: Record<string, string[] | null | undefined>;
+  /** Sibling mode for the pass (`off`, `available`, `enforce`); omit when unknown. */
+  siblingMode?: string | null;
   /** Result of the private-detail scan (Step 10.4): `status`, `reason`, `durationMs`; omit when it did not run. */
   scan?: {
     status?: string | null;
@@ -142,6 +144,7 @@ export type PassPayload = {
   reviewCycle?: number;
   verdict: PassPayloadInput["verdict"];
   totalFindings: number;
+  siblingMode?: string;
   privateScanStatus?: string;
   privateScanReason?: string;
   privateScanDurationMs?: number;
@@ -302,6 +305,8 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
     outcomes,
     findings,
   };
+  if (typeof input.siblingMode === "string" && input.siblingMode.trim() !== "")
+    payload.siblingMode = input.siblingMode.trim();
   const scan = input.scan;
   if (typeof scan?.status === "string" && scan.status !== "")
     payload.privateScanStatus = scan.status;
