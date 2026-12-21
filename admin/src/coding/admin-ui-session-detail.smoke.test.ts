@@ -904,6 +904,79 @@ describe("admin UI — session detail page", () => {
       expect(html2).not.toContain("Waiting since");
     });
 
+    it("a member sees totals scoped to their visible tasks, not the whole session's", async () => {
+      const memberCookie = await makeSessionCookie(
+        SESSION_SECRET,
+        "google-sub-member",
+        MEMBER_EMAIL,
+        false,
+      );
+      const inScope = {
+        id: "task-in",
+        title: "In scope task",
+        status: "pending",
+        state: "ready" as const,
+        session: "session-mixed",
+        repo: "example-org/example-repo",
+        assignee: AGENT_ID,
+        claimedBy: null,
+        hours: 2,
+        layer: "Backend",
+      };
+      const app = createCodingTestApp(
+        makeCodingMockDeps({
+          agentMemberService: {
+            listByEmail: async (email: string) =>
+              email === MEMBER_EMAIL
+                ? [
+                    agentMemberRow({
+                      id: "m1",
+                      agentId: AGENT_ID,
+                      email: MEMBER_EMAIL,
+                      createdAt: new Date("2024-01-01"),
+                    }),
+                  ]
+                : [],
+            exists: async () => false,
+            add: async () =>
+              agentMemberRow({
+                id: "m1",
+                agentId: AGENT_ID,
+                email: MEMBER_EMAIL,
+                createdAt: new Date(),
+              }),
+            remove: async () => {},
+            listByAgentId: async () => [],
+          },
+          agentService: repoAgentService(),
+          fetchTaskStoreSession: async () =>
+            ({
+              agentIds: [],
+              repos: [],
+              totalHours: 987,
+              distinctLayers: 654,
+              waitingTasks: [],
+            }) as never,
+          fetchTaskStoreTasks: async () => ({
+            tasks: [inScope],
+            total: 1,
+            limit: 500,
+          }),
+        }),
+      );
+      const res = await app.request("/admin/sessions/session-mixed", {
+        headers: { Cookie: `admin_session=${memberCookie}` },
+      });
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      // whole-session rollup numbers must not leak to a member
+      expect(html).not.toContain(">987<");
+      expect(html).not.toContain(">654<");
+      // visible-task totals: 2 hours, 1 layer
+      expect(html).toContain(">2<");
+      expect(html).toContain(">1<");
+    });
+
     it("a member gets 404 (not 403) on a session none of whose tasks belong to their agent or repos", async () => {
       const memberCookie = await makeSessionCookie(
         SESSION_SECRET,

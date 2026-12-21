@@ -124,7 +124,7 @@ import {
   AccountChoiceRequiredError,
   withTaskScope,
 } from "./task-store-fetchers.ts";
-import { fetchRecentVerificationChecks } from "./verification-checks.ts";
+import { fetchLatestVerificationChecks } from "./verification-checks.ts";
 import {
   type RoleViewScope,
   resolveRoleViewScope,
@@ -420,6 +420,12 @@ function scopeSessionInfoToMember<
       ? { repos: sessionInfo.repos.filter((r) => memberRepos.includes(r)) }
       : {}),
     waitingTasks,
+    // The server's totals cover the whole session; a member sees only their
+    // visible tasks, so these two are scoped to match.
+    totalHours: visibleTasks.reduce((sum, t) => sum + (t.hours ?? 0), 0),
+    distinctLayers: new Set(
+      visibleTasks.map((t) => t.layer).filter((l): l is string => !!l),
+    ).size,
     state: emptiedWaiting ? undefined : sessionInfo.state,
     waitingSince: dropped || emptiedWaiting ? null : sessionInfo.waitingSince,
   };
@@ -1308,7 +1314,7 @@ export function createCodingAdminUIApp(
     let verificationChecks: VerificationCheckItem[] = [];
     if (ts.fetchChecks) {
       try {
-        verificationChecks = await fetchRecentVerificationChecks(
+        verificationChecks = await fetchLatestVerificationChecks(
           ts.fetchChecks,
           { taskId },
         );
@@ -2055,7 +2061,7 @@ export function createCodingAdminUIApp(
     let verificationChecks: VerificationCheckItem[] = [];
     if (ts.fetchChecks) {
       try {
-        verificationChecks = await fetchRecentVerificationChecks(
+        verificationChecks = await fetchLatestVerificationChecks(
           ts.fetchChecks,
           { prId },
         );

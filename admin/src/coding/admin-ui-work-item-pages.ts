@@ -1690,6 +1690,8 @@ export interface SessionRollupView {
   state?: SessionRollupState;
   waitingSince?: string | null;
   waitingTasks?: Array<{ id: string; kind: WaitingKind; title?: string }>;
+  totalHours?: number;
+  distinctLayers?: number;
 }
 
 /** Joins the rollup's waiting entries to the session's fetched tasks. An
@@ -2412,10 +2414,15 @@ export function renderSessionDetailPage(
       : "";
 
   const totalTasks = tasks.length;
-  const totalHours = tasks.reduce((sum, t) => sum + (t.hours ?? 0), 0);
-  const distinctLayers = new Set(
-    tasks.map((t) => t.layer).filter((l): l is string => !!l),
-  ).size;
+  // Hours and layer totals are the task-store's session rollup, as served.
+  // Without it (degraded, fetch failed, no fetcher) fall back to the local
+  // sum over `tasks`, so the cards stay consistent with Total Tasks.
+  const totalHours =
+    sessionInfo?.totalHours ??
+    tasks.reduce((sum, t) => sum + (t.hours ?? 0), 0);
+  const distinctLayers =
+    sessionInfo?.distinctLayers ??
+    new Set(tasks.map((t) => t.layer).filter((l): l is string => !!l)).size;
 
   const tasksByState = new Map<TaskState, TaskItem[]>();
   for (const t of tasks) {
