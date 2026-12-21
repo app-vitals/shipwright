@@ -25,33 +25,33 @@ mutation {
 }'
 ```
 
-## Step 5a.6b: `.claude/**` path escalation (CDH-1.2)
+## Step 5a.6b: `{% include config-root %}/**` path escalation (CDH-1.2)
 
-The {% product %} CLI blocks writes under `.claude/**` unconditionally in headless (`-p`) runs, so a fix
+The {% product %} CLI blocks writes under `{% include config-root %}/**` unconditionally in headless (`-p`) runs, so a fix
 subagent can never make such an edit; without this check the PR loops through 5b every cycle
-(rooted in app-vitals/shipwright#3366). It fires on the **first** round — a `.claude/**` write is
+(rooted in app-vitals/shipwright#3366). It fires on the **first** round — a `{% include config-root %}/**` write is
 structurally unfixable, so there is no reason to wait for 5a.7's second round.
 
 Scan every finding contributing to List A membership (unresolved `reviewThreads.nodes[]` and the
 qualifying COMMENTED/CHANGES_REQUESTED review bodies):
 
-- **Inline thread finding**: the thread's first comment `path` starts with `.claude/`. This is the
+- **Inline thread finding**: the thread's first comment `path` starts with `{% include config-root %}/`. This is the
   reliable signal.
-- **Review-body fallback** (no inline thread): the body mentions a `.claude/`-rooted path **inside an
-  inline code span** (backtick-delimited, contents starting with `.claude/`) **and** that span is in
+- **Review-body fallback** (no inline thread): the body mentions a `{% include config-root %}/`-rooted path **inside an
+  inline code span** (backtick-delimited, contents starting with `{% include config-root %}/`) **and** that span is in
   the **same sentence** as a remediation verb — `edit`, `update`, `change`, `modify`, `rewrite`,
   `add`, `remove`, `delete`, `fix`, in any inflection (`edits`/`editing`/`edited`, ...). A sentence is
   the text between sentence-ending punctuation *followed by whitespace* (`. `, `! `, `? `) or a line
-  break; the dot inside `.claude/` is never a boundary. A bare `.claude/` substring is **not** enough —
-  review agents cite `.claude/` files as *context* for ordinary fixes. Genuinely ambiguous → **do not
+  break; the dot inside `{% include config-root %}/` is never a boundary. A bare `{% include config-root %}/` substring is **not** enough —
+  review agents cite `{% include config-root %}/` files as *context* for ordinary fixes. Genuinely ambiguous → **do not
   match** (a false negative only runs the normal fix; a false positive strands a fixable PR in HITL).
 
-**No match** → print `5a.6b .claude/** check: no match` and continue to 5a.7.
+**No match** → print `5a.6b {% include config-root %}/** check: no match` and continue to 5a.7.
 
 **Match** → do not dispatch this cycle; skip 5a.7 and 5b. Escalate:
 
-- **`{blockedReason}`**: `"structurally unfixable — finding requires a write under .claude/**, which the {% product %} CLI blocks unconditionally — blocked"`
-- **`{comment_body}`**: "This finding requires editing a file under `.claude/**`, which the {% product %}
+- **`{blockedReason}`**: `"structurally unfixable — finding requires a write under {% include config-root %}/**, which the {% product %} CLI blocks unconditionally — blocked"`
+- **`{comment_body}`**: "This finding requires editing a file under `{% include config-root %}/**`, which the {% product %}
   CLI blocks unconditionally in automated runs — no automated fix is possible here. Flagging for a
   human to make the change directly instead of looping on a fix attempt that can never succeed."
 - **`{temp_file_slug}`**: `claude-dir` (temp file: `/tmp/shipwright-patch-claude-dir-{pr}.txt`)
@@ -60,7 +60,7 @@ qualifying COMMENTED/CHANGES_REQUESTED review bodies):
 After releasing the claim, print:
 
 ```
-⏸ PR #{pr} — finding requires a .claude/** write, which the CLI cannot make — escalating to
+⏸ PR #{pr} — finding requires a {% include config-root %}/** write, which the CLI cannot make — escalating to
 HITL (task {PR_TASK_ID or "none"}). Skipping fix dispatch for this cycle.
 ```
 

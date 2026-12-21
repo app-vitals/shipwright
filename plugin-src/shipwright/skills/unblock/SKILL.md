@@ -196,7 +196,7 @@ subagent's own detail) after a fixed prefix.
 | **dev-task** | `ci_max_retries_exhausted` | task: `blockedReason` |
 | **patch** | `merge-conflict` (resolution blocked) | task: `blockedReason` |
 | **patch** | `second-round disagreement` (reviewer vs. automated fix, blocked) | task: `blockedReason` |
-| **patch** | `structurally unfixable` (finding requires a write under `.claude/**`, which the CLI blocks unconditionally — blocked on the first round) | task: `blockedReason` |
+| **patch** | `structurally unfixable` (finding requires a write under `{% include config-root %}/**`, which the CLI blocks unconditionally — blocked on the first round) | task: `blockedReason` |
 | **patch** | `withheld for privacy` (a review finding was rewritten for privacy; patch never sees the original — see "Withheld-finding blocks" below) | task: `blockedReason`; PR: `blockedReason` |
 | **patch** | `review-finding fix blocked` | task: `blockedReason` |
 | **patch** | `main_red:` (the PR's CI failure is inherited from a red base branch — nothing for patch to fix on the PR; `blockedReason` is `main_red: {base} @ {main-sha} is failing {signature}`) | task: `blockedReason`; PR: `blockedReason` |

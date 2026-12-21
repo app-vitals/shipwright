@@ -106,8 +106,8 @@ curl -s -o /dev/null -X POST \
   "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/heartbeat"
 ```
 
-Dispatch a `PATCH_SUBAGENT_TYPE` subagent via the Agent tool (Step 2.2; built-in `general-purpose` by
-default), passing `model: PATCH_MODEL` (Step 2.1) and `run_in_background: false`, with the lane's
+Dispatch a `PATCH_SUBAGENT_TYPE` subagent via the {% include agent-tool %} (Step 2.2; built-in `general-purpose` by
+default), passing `model: PATCH_MODEL` (Step 2.1) and `{% include foreground-flag %}`, with the lane's
 prompt from its lane file. Every lane prompt embeds the two shared blocks below verbatim. Sed-style or
 inline fixing in place of the dispatch counts as skipping the step — there is no size exemption.
 

@@ -74,19 +74,19 @@ claude mcp add <name> <command> [args...]
 claude mcp add --transport http <name> <url>
 ```
 
-This writes the registration into `~/.claude.json`. On a Shipwright agent, `~/.claude.json`
+This writes the registration into `~/{% include config-root %}.json`. On a Shipwright agent, `~/{% include config-root %}.json`
 is **not** a real file — it's a symlink to `$AGENT_HOME/claude.json`, set up by
 `ensureDotClaudeSymlink()` in `agent/src/setup.ts` at every startup. The same function also
-symlinks `~/.claude` → `$AGENT_HOME/dot-claude`. Both live on the agent's persistent volume
+symlinks `~/{% include config-root %}` → `$AGENT_HOME/dot-claude`. Both live on the agent's persistent volume
 (PVC), which survives pod restarts; the container's own filesystem does not.
 
-This matters because `~/.claude.json` is where MCP server registrations actually live —
-**outside** `~/.claude/`, as a sibling file — so it needs its own symlink distinct from the
-`~/.claude` directory symlink. Without it, a server you register with `claude mcp add` would
-be written into the ephemeral image copy of `~/.claude.json` and silently vanish the next time
+This matters because `~/{% include config-root %}.json` is where MCP server registrations actually live —
+**outside** `~/{% include config-root %}/`, as a sibling file — so it needs its own symlink distinct from the
+`~/{% include config-root %}` directory symlink. Without it, a server you register with `claude mcp add` would
+be written into the ephemeral image copy of `~/{% include config-root %}.json` and silently vanish the next time
 the pod restarts, because {% product %} would read the fresh image copy instead of the PVC's
 persisted one. If an MCP server you registered "disappeared," this symlink is the first thing
-to check — confirm `~/.claude.json` is actually a symlink (`ls -la ~/.claude.json`) pointing at
+to check — confirm `~/{% include config-root %}.json` is actually a symlink (`ls -la ~/{% include config-root %}.json`) pointing at
 `$AGENT_HOME/claude.json`, and that the target file exists and contains your registration.
 
 Do not point an MCP server registration at a secret directly in the command line if you can
@@ -158,7 +158,7 @@ Work through these in order:
    agent list's **Cron Logs** button. Filter by cron and outcome
    (`posted`/`dm`/`silent`/`skipped`/`error`). A `silent` outcome is normal — the tick ran and
    found nothing worth posting. A `skipped` outcome means the cron's `preCheck` script found no
-   work and a Claude turn was never spent. Neither is a bug by itself.
+   work and a {% include claude-turn %} was never spent. Neither is a bug by itself.
 2. **If a pipeline cron never shows any runs**, check whether `shipwright-loop` itself is
    enabled — `shipwright-plan`/`dev-task`/`review`/`patch`/`merge` are children of
    `shipwright-loop`
@@ -256,7 +256,7 @@ waiting for a human to file it. They ship disabled by default (a new system cron
 `enabled: false` so it never fires unexpectedly on an agent that hasn't opted in) — turn them
 on per-agent from the Cron Jobs card once you're comfortable with what they'll do.
 
-Most maintenance crons poll a `preCheck` script first and only spend a Claude turn if that
+Most maintenance crons poll a `preCheck` script first and only spend a {% include claude-turn %} if that
 script produces output; most ticks across those crons cost nothing. The pipeline crons
 (plan/dev-task/review/patch/merge/loop) don't carry a `preCheck` — they're instead gated by
 `shipwright-loop`'s own candidate providers, which decide per tick whether there's a

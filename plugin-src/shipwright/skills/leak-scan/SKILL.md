@@ -7,7 +7,7 @@ description: "Scan this agent's {% product %} transcripts for the exact values o
 
 Agents run {% product %} with every configured env var in scope, so a secret can end up in a
 session transcript. This patrol runs **on the agent itself** (the real values and
-`~/.claude/projects` live there), finds transcript lines containing the exact value of one of the
+`~/{% include config-root %}/projects` live there), finds transcript lines containing the exact value of one of the
 agent's secret env vars (raw, base64 or URL-encoded), and files **one HITL task per leaked env
 var** so a human rotates the key. It is a per-agent patrol, not a per-repo scan, and makes no code
 changes.

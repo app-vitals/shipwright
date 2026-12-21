@@ -28,7 +28,7 @@ sessions touched. Run it manually, or wire it to a cron (see **Scheduling**).
 ## Process
 
 1. **Collect transcripts.** {% product %} stores session transcripts as JSONL under
-   `~/.claude/projects/<sanitized-project-path>/*.jsonl`. Managed Agents expose their own
+   `~/{% include config-root %}/projects/<sanitized-project-path>/*.jsonl`. Managed Agents expose their own
    run logs. Gather every transcript in the `--since` window.
 
 2. **Dispatch the `learning-dreamer` agent** (`agents/learning-dreamer.md`) with those
@@ -105,7 +105,7 @@ Wire it to run overnight so learnings are waiting in the morning:
 
 ```bash
 # crontab — nightly at 3am
-0 3 * * * cd /path/to/repo && claude -p "/learn-dream --since 14d"
+0 3 * * * cd /path/to/repo && {% include headless-cli %} "/learn-dream --since 14d"
 ```
 
 Nothing lands unattended in a repo: every proposed change is a task that goes through the
@@ -119,5 +119,5 @@ Interactive capture and dreaming are two tracks of one loop, not competitors:
 - **Dreaming** — no human, runs in batch, needs recurrence to trust a pattern.
 
 A team with both autonomous agents and humans at the keyboard runs both. A human
-correcting Claude at 2pm and a dream job consolidating the fleet's transcripts at 3am
+correcting {% include claude-name %} at 2pm and a dream job consolidating the fleet's transcripts at 3am
 both end up as reviewed changes to the same context.

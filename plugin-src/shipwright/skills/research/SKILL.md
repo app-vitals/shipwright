@@ -26,7 +26,7 @@ Running web-only research for: {% args %}
 
 ## Step 2: Launch Research Agent
 
-Spawn the `researcher` agent via the Agent tool with `run_in_background: false`. Pass a prompt that includes:
+Spawn the `researcher` agent via the {% include agent-tool %} with `{% include foreground-flag %}`. Pass a prompt that includes:
 
 1. **The task:** `{% args %}`
 2. **The docs directory path** (if found)

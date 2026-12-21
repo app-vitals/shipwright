@@ -227,7 +227,7 @@ unchanged, exactly as they do today** — same codebase exploration, same design
 task breakdown, same HITL scan. An empty value never means "dispatch something else"; it
 means "run the built-in decomposition."
 
-**There is no built-in `subagent_type` fallback name here.** Unlike `review.md`, whose
+**There is no built-in `{% include subagent-type %}` fallback name here.** Unlike `review.md`, whose
 built-in default (`shipwright:code-reviewer`) is itself a dispatchable subagent, this
 command's built-in decomposition is not itself a dispatchable subagent — Steps 2 through 5.5
 are a multi-step flow the main agent thread runs inline in this session (reading code,
@@ -499,7 +499,7 @@ terraform, helm, kubectl, GKE, GCP, deploy (image/cluster context),
 container registry, image push, certificate, Cloud SQL, kube-context,
 rollout, helm upgrade, kubectl apply, PAT, personal access token,
 provision secret, GitHub settings, branch protection, allow_auto_merge,
-.claude/
+{% include config-root %}/
 ```
 
 ### Judgment Step (Type A detection)
@@ -510,7 +510,7 @@ Even without a keyword match, flag the task Type A HITL if it fundamentally requ
 - Approving a privileged workflow that requires human authorization
 - Any action that cannot be expressed as a CLI command the agent can run
 - Reading live production data to verify something (a backfill/attribution mapping, a data shape assumption) in a repo where the dev-task agent's normal execution environment cannot reach production databases directly — check the repo's `{% context_file %}` for a rule to this effect. The keyword scan above won't catch this on its own since the trigger words (`kubectl`, `Cloud SQL`, etc.) typically show up only in acceptance criteria, not the task title/description — apply this judgment check explicitly for any backfill/migration task.
-- Creating or modifying a file under `.claude/**` in the target repo — this is a distinct case from the others above: it is not blocked by any tool-permission configuration Shipwright controls, it is blocked unconditionally by the {% product %} CLI's own protection of its config/permissions/hooks directory. No amount of granted tool access changes this — flag it Type A HITL whenever the description, acceptance criteria, or identified file scope names a `.claude/**` path (e.g. `.claude/commands/*.md`, `.claude/settings.json`, `.claude/agents/*.md`).
+- Creating or modifying a file under `{% include config-root %}/**` in the target repo — this is a distinct case from the others above: it is not blocked by any tool-permission configuration Shipwright controls, it is blocked unconditionally by the {% product %} CLI's own protection of its config/permissions/hooks directory. No amount of granted tool access changes this — flag it Type A HITL whenever the description, acceptance criteria, or identified file scope names a `{% include config-root %}/**` path (e.g. `{% include config-root %}/commands/*.md`, `{% include config-root %}/settings.json`, `{% include config-root %}/agents/*.md`).
 
 **CI workflow secret scan**: if a task adds or modifies a CI workflow file, extract every `${{ secrets.* }}` reference in the changed file and check whether each secret name already appears in other workflow files in the repo. Any secret that is net-new — not referenced anywhere else — requires a human to provision it. Flag the task Type A HITL and list the new secret names in the `## Human steps` section.
 
@@ -542,14 +542,14 @@ Action: Set the database password via Cloud SQL Studio or:
 Pre-requisite: Ensure kube-context is pointed at the production cluster before running migrations.
 ```
 
-**Example Type A HITL description injection (`.claude/**` case):**
+**Example Type A HITL description injection (`{% include config-root %}/**` case):**
 ```
 {original description}
 
 ## Human steps
 Requires: direct repo write access outside the agent's own tooling.
-Reason: the {% product %} CLI blocks agent writes under .claude/** unconditionally — this is not a Shipwright permission setting.
-Action: a human applies the change to .claude/commands/docs-sync.md directly and pushes it to the branch.
+Reason: the {% product %} CLI blocks agent writes under {% include config-root %}/** unconditionally — this is not a Shipwright permission setting.
+Action: a human applies the change to {% include config-root %}/commands/docs-sync.md directly and pushes it to the branch.
 ```
 
 After scanning, list any flagged tasks:
@@ -602,8 +602,8 @@ specifies — no more, no less:
 
 ### Dispatch
 
-Dispatch via the Agent tool with `subagent_type: PLAN_SESSION_SUBAGENT_TYPE` and
-`run_in_background: false`, passing a single prompt block that:
+Dispatch via the {% include agent-tool %} with `{% include subagent-type %}: PLAN_SESSION_SUBAGENT_TYPE` and
+`{% include foreground-flag %}`, passing a single prompt block that:
 
 1. Points the subagent at `plugins/shipwright/references/methodology-contracts/plan-session.md`
    as the contract it must satisfy.
@@ -616,8 +616,8 @@ Parse the response as that JSON object before doing anything with it.
 #### Malformed or Failed Response
 
 If the subagent returns malformed JSON, retry once with a reminder of the output schema. Treat
-an outright failure of the dispatch itself (the Agent tool errors, or
-`PLAN_SESSION_SUBAGENT_TYPE` names an invalid/nonexistent `subagent_type` from a misconfigured
+an outright failure of the dispatch itself (the {% include agent-tool %} errors, or
+`PLAN_SESSION_SUBAGENT_TYPE` names an invalid/nonexistent `{% include subagent-type %}` from a misconfigured
 override) identically to a malformed response for this retry — the retry re-dispatches the exact
 same `PLAN_SESSION_SUBAGENT_TYPE`.
 
@@ -631,10 +631,10 @@ inline as a substitute for the configured methodology, and do not re-dispatch a 
   curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" \
-    -d '{"status": "blocked", "blockedReason": "plan_session_methodology_dispatch_failed: {subagent_type} failed after retry"}' | jq .
+    -d '{"status": "blocked", "blockedReason": "plan_session_methodology_dispatch_failed: {{% include subagent-type %}} failed after retry"}' | jq .
   ```
-  Print `⚠ Task {task-id} blocked — configured plan-session methodology {subagent_type} failed after retry (plan_session_methodology_dispatch_failed).` and stop.
-- **Interactive** — print a clear abort message naming the failed `{subagent_type}` and stop.
+  Print `⚠ Task {task-id} blocked — configured plan-session methodology {{% include subagent-type %}} failed after retry (plan_session_methodology_dispatch_failed).` and stop.
+- **Interactive** — print a clear abort message naming the failed `{{% include subagent-type %}}` and stop.
   No tasks are written; nothing is POSTed.
 
 #### Hard Contradiction
@@ -654,7 +654,7 @@ resolve. `tasks[]`/`planMarkdown` are empty or omitted in that case — do not s
   `--autonomous`, so a non-null value here is the configured subagent violating its own
   contract. There is no human-iteration loop to hand it to (the built-in Step 4/5 interactive
   loop lives in the steps this dispatch replaced) and no `{task-id}` to PATCH. Print a clear
-  error naming `{subagent_type}` and the returned text, and stop before Step 6.
+  error naming `{{% include subagent-type %}}` and the returned text, and stop before Step 6.
 
 #### Schema Validation
 
@@ -760,7 +760,7 @@ vacuously so). Do not POST anything and do not write `PLAN.md`. Print one line p
 the task id and which check(s) it failed, or `planMarkdown` / `tasks` for the top-level checks:
 
 ```
-⚠ Configured methodology {subagent_type} returned schema-invalid output — nothing written.
+⚠ Configured methodology {{% include subagent-type %}} returned schema-invalid output — nothing written.
 planMarkdown — failed: {check}
 tasks — failed: {check}
 {TASK-ID} — failed: {check(s)}
@@ -792,7 +792,7 @@ itself satisfies that precondition, so the gate is re-established here rather th
   breakdown to the human first, staged per the Chat Message Rules — a 3-line design summary,
   then the numbered task list (id, title, deps; HITL-flagged tasks marked), not the task table
   or Dependency Map, which stay in `planMarkdown` — then ask for approval explicitly, ask last. A subagent
-  dispatched with `run_in_background: false` has no channel back to the user, so it cannot run
+  dispatched with `{% include foreground-flag %}` has no channel back to the user, so it cannot run
   the contract's interactive "keeps iterating with the human" loop itself; this command owns
   that loop on its behalf. On feedback, re-dispatch the same `PLAN_SESSION_SUBAGENT_TYPE` with
   the identical inputs plus the human's feedback appended to the prompt, re-run Schema

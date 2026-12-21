@@ -30,7 +30,7 @@ Source files use a closed set of four `{% %}` tags; any other `{%` is a generato
 - `{% include <name> %}` inlines `plugin-src/fragments/<target>/<name>.md`, rendered in place.
 
 Per-target fragments live under `plugin-src/fragments/<target>/`; the only target today is `claude`
-(`plugin-src/fragments/claude/`), and no fragments are checked in yet. Do not write
+(`plugin-src/fragments/claude/`), which holds one fragment per tool-specific construct. Do not write
 target-specific literals into source; use a tag so the output stays correct for every target.
 
 ---

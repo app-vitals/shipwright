@@ -352,7 +352,7 @@ bun run db:migrate           # via package.json scripts
 
 ```bash
 # WRONG — times out as a background task
-run_in_background("./node_modules/.bin/prisma migrate dev --name init")
+{% include run-in-background %}("./node_modules/.bin/prisma migrate dev --name init")
 
 # CORRECT — run synchronously, wait for completion
 bun run db:migrate    # via package.json scripts
@@ -414,7 +414,7 @@ Example: A project with `package.json` + `Cargo.toml` runs both `pnpm validate` 
 
 ## Permission Patterns
 
-Map detected tools to Bash permission patterns for `.claude/settings.local.json`:
+Map detected tools to Bash permission patterns for `{% include config-root %}/settings.local.json`:
 
 | Tool | Pattern |
 |------|---------|

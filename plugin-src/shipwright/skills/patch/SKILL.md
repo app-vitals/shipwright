@@ -67,8 +67,8 @@ releases the claim (`POST /prs/{id}/release`) before moving on.
 3. **Claim** — Pre-Claim Fast Path: re-fetch live `headRefOid`; equal to `PRECLAIM_COMMIT_SHA` → `PR_RECORD_ID = PRECLAIM_RECORD_ID`, no
    claim call; else `POST /prs/claim` with `phase: "patch"` (+ `authorLogin`/`headRef`/`title`). `409` → print
    `⏸ PR #{pr} is already claimed by another patch run — skipping.` and skip the lane.
-4. **Dispatch** — renew `POST /prs/{id}/heartbeat`, then dispatch `PATCH_SUBAGENT_TYPE` via the Agent tool with `model: PATCH_MODEL` and
-   `run_in_background: false`, using the lane's prompt. Never apply the fix inline instead. The prompt's [C] also runs the fail-soft `environment-integration` check.
+4. **Dispatch** — renew `POST /prs/{id}/heartbeat`, then dispatch `PATCH_SUBAGENT_TYPE` via the {% include agent-tool %} with `model: PATCH_MODEL` and
+   `{% include foreground-flag %}`, using the lane's prompt. Never apply the fix inline instead. The prompt's [C] also runs the fail-soft `environment-integration` check.
 5. **Status** — no parseable `STATUS:` → retry once, then built-in fallback or BLOCKED (model-resolution.md). DONE → upsert.
    DONE_WITH_CONCERNS → upsert if pushed (lane 5 always upserts). BLOCKED → escalate via
    [escalation-pattern.md](../../references/escalation-pattern.md) with the lane's `{blockedReason}`/`{comment_body}`/slug; skip upsert.
@@ -89,10 +89,10 @@ Inputs, prompt, REJECT bookkeeping and ledger write: [lane-findings.md](../../re
 
 - **5a** Setup, toolchain, inputs: diff vs base, unresolved threads (`id`/`path`/`line`), review bodies, `filter-bot-comments.ts` output.
 - **5a.6** Claim (skeleton 3). **Proof:** `POST /prs/claim` with `phase: "patch"` (or pre-claim marker validation).
-- **5a.6b** `.claude/**` check (CDH-1.2). An unresolved List A thread whose first comment's `path` starts with `.claude/` matches; a
-  review body with a backticked `.claude/` span → apply guards-escalation.md's body fallback (ambiguous → no match). Match → do not
+- **5a.6b** `{% include config-root %}/**` check (CDH-1.2). An unresolved List A thread whose first comment's `path` starts with `{% include config-root %}/` matches; a
+  review body with a backticked `{% include config-root %}/` span → apply guards-escalation.md's body fallback (ambiguous → no match). Match → do not
   dispatch, skip 5a.7 and 5b, escalate via escalation-pattern.md (slug `claude-dir`), resolve **all** unresolved inline threads,
-  release the claim, print the `⏸ ... .claude/** write` line. **Proof:** that `⏸` line, or print `5a.6b .claude/** check: no match`. Closing message: `[step-ran:5a.6b] escalated` or `[step-ran:5a.6b] no match`.
+  release the claim, print the `⏸ ... {% include config-root %}/** write` line. **Proof:** that `⏸` line, or print `5a.6b {% include config-root %}/** check: no match`. Closing message: `[step-ran:5a.6b] escalated` or `[step-ran:5a.6b] no match`.
 - **5a.6c** Withheld-finding check: an unresolved List A thread or qualifying review body containing `FIXED_TEXT` (from `check-review-disclosure.ts`) → no dispatch, no rebuttal, never read review passes; escalate (slug `withheld`), release, print `⏸ ... withheld`. **Proof:** that line, or `5a.6c withheld-finding check: no match`.
 - **5a.7** Second-round check (RPF-1.3). Candidates: PR-level comments by `PR_AUTHOR` with `createdAt` before a qualifying review's
   `submittedAt`. For each, print the candidate/finding block with `Judgment: SAME_FINDING | DIFFERENT_FINDING` and `Justification:`.
