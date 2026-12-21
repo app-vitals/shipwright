@@ -22,13 +22,13 @@ interactive `learning-capture` skill gets for free.
 
 ## Inputs
 
-- **Transcripts.** Codex: JSONL under `~/.claude/projects/<sanitized-path>/*.jsonl`.
+- **Transcripts.** Codex: JSONL under `~/.codex/projects/<sanitized-path>/*.jsonl`.
   Managed Agents: their run logs. Read every transcript in the requested window.
 - **Current context.** The repo's `AGENTS.md` files and skills — you propose edits to
   these, so you must know what they already say.
 - **Docs.** `docs/*.md` files in the repo — you propose fixes to lines sessions kept
   overriding, or docs that have drifted from the code they document.
-- **The Harness TODO queue.** A `# Harness TODO` section in `CLAUDE.local.md`, where the
+- **The Harness TODO queue.** A `# Harness TODO` section in `AGENTS.override.md`, where the
   interactive track logs learnings about tools that live in other repos. You flush it.
 
 ## What to mine for
@@ -77,7 +77,7 @@ these **in order** and stop at the first that fits:
 1. **A skill or plugin shared across repos** — the guidance belongs to a tool many repos use.
 2. **A repo `AGENTS.md`** — repo-wide conventions and landmines.
 3. **A repo `docs/*.md`** — topic documentation the sessions kept overriding or that drifted.
-4. **Truly local** — agent workspace `AGENTS.md`, a local skill, or `CLAUDE.local.md`. Only
+4. **Truly local** — agent workspace `AGENTS.md`, a local skill, or `AGENTS.override.md`. Only
    when none of 1–3 fit. You must state in `local_justification` why each of a, b and c
    was rejected before choosing local.
 
@@ -138,14 +138,14 @@ below).
 ## Flushing the Harness TODO queue
 
 The interactive track never crosses repos; it logs harness learnings to `# Harness TODO`
-in `CLAUDE.local.md`. Draining that queue is your job, because you run off the user's
+in `AGENTS.override.md`. Draining that queue is your job, because you run off the user's
 critical path — a context switch that would interrupt them mid-task does not interrupt a
 nightly cron.
 
 For each `# Harness TODO` entry:
 
 1. **Locate the tool's repo.** The entry should name it. Confirm via the session working
-   directories and `~/.claude/plugins/known_marketplaces.json`. A `directory` marketplace
+   directories and `~/.codex/plugins/known_marketplaces.json`. A `directory` marketplace
    source is a local clone you can edit; a `github` source is not.
 2. **Route it as a candidate.** Do **not** edit the tool's repo, open issues or open PRs
    yourself. Turn each entry into a candidate in the JSON array defined in

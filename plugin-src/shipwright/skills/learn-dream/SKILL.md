@@ -41,7 +41,7 @@ sessions touched. Run it manually, or wire it to a cron (see **Scheduling**).
    in the summary.
 
 3. **Split off truly-local candidates.** Candidates whose destination is the agent's own
-   workspace `{% context_file %}`, a local skill, or `CLAUDE.local.md` (non-null
+   workspace `{% context_file %}`, a local skill, or `{% include local-context-file %}` (non-null
    `local_justification`) are edited directly in the agent workspace. Local edits are
    confined to the agent workspace; nothing is ever applied to a repo checkout without a PR. Each local edit is listed in the summary.
 
@@ -84,7 +84,7 @@ sessions touched. Run it manually, or wire it to a cron (see **Scheduling**).
 ## Flushing the Harness TODO queue
 
 The interactive track never crosses repos — when it spots a learning about a plugin or
-skill, it logs a `# Harness TODO` in `CLAUDE.local.md`. This run drains that queue with
+skill, it logs a `# Harness TODO` in `{% include local-context-file %}`. This run drains that queue with
 the same routing as above. This section overrides the older flush wording in
 `agents/learning-dreamer.md` (direct edits, issues, one PR per repo, branchless hitl
 tasks).

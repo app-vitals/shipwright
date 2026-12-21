@@ -1,1 +1,1 @@
-claude -p
+codex exec

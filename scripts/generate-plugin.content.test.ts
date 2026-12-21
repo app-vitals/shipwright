@@ -82,3 +82,22 @@ describe("isHandMaintained", () => {
     expect(isHandMaintained("plugins/shipwright/CLAUDE.md")).toBe(true);
   });
 });
+
+describe("fragments", () => {
+  const names = (target: string): string[] =>
+    readdirSync(join(root, "plugin-src/fragments", target)).sort();
+
+  test("every fragment has both a claude and a codex version", () => {
+    expect(names("codex")).toEqual(names("claude"));
+  });
+
+  test("codex fragments carry no Claude-only wording", () => {
+    for (const name of names("codex")) {
+      const text = readFileSync(
+        join(root, "plugin-src/fragments/codex", name),
+        "utf8",
+      );
+      expect(text).not.toMatch(/Claude|CLAUDE|\.claude|claude -p/);
+    }
+  });
+});

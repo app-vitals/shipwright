@@ -85,7 +85,7 @@ and is read directly by judgment-only consumers (`review`, `plan-session`, `dev-
 
 ### `**Detection:**` (present only on entropy-scannable entries)
 
-Natural language instruction for the scanning Claude agent. This is the most important
+Natural language instruction for the scanning Codex agent. This is the most important
 field on a scannable entry — it determines scan quality. Write it like a task brief:
 
 - Be specific enough that the agent can execute it without guessing

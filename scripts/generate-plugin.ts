@@ -50,8 +50,7 @@ const root = join(import.meta.dir, "..");
 /**
  * The library's codex target ships with no baseline, and re-registering a
  * target throws, so attach the ratchet baseline to the registered target. The
- * baseline can only shrink; it reaches zero when the native Codex fragments
- * replace the interim copies of the Claude ones.
+ * baseline can only shrink and is now empty, so the check is hard.
  */
 function configureCodexBaseline(enabled: boolean): void {
   const target = getTarget("codex");

@@ -2,7 +2,7 @@
 name: learning-capture
 description: >
   Capture a durable learning by editing context directly. Triggers when the user
-  corrects Claude in a generalizable way ("use X instead of Y", "always X", "never Y",
+  corrects Codex in a generalizable way ("use X instead of Y", "always X", "never Y",
   "I prefer X", "from now on X"), states a reusable preference, or asks to "remember this"
   / "save this". Also triggers on the /learn command. Does NOT trigger on one-off,
   problem-specific corrections — see the generalization gate before acting.
@@ -75,9 +75,9 @@ unrelated work.
 |-------|------|-------------|
 | **Package** | `./packages/<x>/AGENTS.md` (nearest) | one part of one repo |
 | **Project · team** | `./AGENTS.md` (committed) | this repo, everyone on it |
-| **Project · personal** | `./CLAUDE.local.md` (gitignored) | this repo, just you |
-| **User** | `~/.claude/CLAUDE.md` | every repo you work in, just you |
-| **Person / agent** | the harness's own memory system (`~/.claude/projects/.../memory/*.md`, type: user) when present, else `workspace/LEARNINGS.md` as fallback | durable facts about a specific person or agent that the user interacts with (role, review authority, tone preference) |
+| **Project · personal** | `./AGENTS.override.md` (gitignored) | this repo, just you |
+| **User** | `~/.codex/AGENTS.md` | every repo you work in, just you |
+| **Person / agent** | the harness's own memory system (`~/.codex/projects/.../memory/*.md`, type: user) when present, else `workspace/LEARNINGS.md` as fallback | durable facts about a specific person or agent that the user interacts with (role, review authority, tone preference) |
 | **Plugin / org** | a skill or file in a plugin — *in the plugin's own repo* | reusable across people and repos |
 | **Agent workspace** | `workspace/LEARNINGS.md` | persistent-agent workspaces where a LEARNINGS file is the session memory store |
 
@@ -89,7 +89,7 @@ allows you to remember facts about teammates, collaborators, or agents you inter
 separate from your own working preferences.
 
 The team-vs-personal split at the project level is the one to get right: if a teammate
-would benefit, it is `AGENTS.md`; if it is your taste alone, it is `CLAUDE.local.md`.
+would benefit, it is `AGENTS.md`; if it is your taste alone, it is `AGENTS.override.md`.
 Ask the user if it is genuinely unclear.
 
 The **Plugin / org** row is the tricky one: a plugin's home is its *own repo*, usually a
@@ -98,7 +98,7 @@ repo** below before routing one of these.
 
 **Question 2 — instruction or skill?** A one-line rule is an *instruction* — it goes in a
 `AGENTS.md` at the scope above. A multi-step procedure or reusable workflow is a *skill*.
-A skill is itself scoped: `./.claude/skills/` (project), `~/.claude/skills/` (user), or a
+A skill is itself scoped: `./.codex/skills/` (project), `~/.codex/skills/` (user), or a
 plugin (org). Same ladder, different form.
 
 Keep `AGENTS.md` edits to **one concise line per concept** — it is part of every prompt.
@@ -117,7 +117,7 @@ That is the whole interaction. No preview, no "stage this?", no follow-up comman
 ## The home is often another repo — and you do not go there now
 
 A learning is frequently *not* about the project you are working in. It is about a piece
-of your **harness** — a plugin, a skill pack, your marketplace, your `~/.claude` setup —
+of your **harness** — a plugin, a skill pack, your marketplace, your `~/.codex` setup —
 and that harness lives in its own repo, a sibling of the project you are in.
 
 Two things are true at once:
@@ -130,16 +130,16 @@ Two things are true at once:
    different coat.
 
 **So the interactive track does not cross repos.** It does the minimal, in-flow thing:
-records a precise `# Harness TODO` in `CLAUDE.local.md`. The cross-repo edit and the PR
+records a precise `# Harness TODO` in `AGENTS.override.md`. The cross-repo edit and the PR
 are batched onto the dream job, which runs when you are *not* in flow.
 
 ### Record a Harness TODO
 
-Append to a `# Harness TODO` section in the current project's `CLAUDE.local.md`. Do the
+Append to a `# Harness TODO` section in the current project's `AGENTS.override.md`. Do the
 useful detection now — you just record it instead of acting on it:
 
 - Identify the tool and its repo. Check the session's **working directories** and
-  `~/.claude/plugins/known_marketplaces.json` (a `directory` source is a local clone; a
+  `~/.codex/plugins/known_marketplaces.json` (a `directory` source is a local clone; a
   `github` source is a cache that cannot be edited).
 - Write the entry so the dream job can flush it without re-investigating: name the repo
   path, the file, the change, and one line of why.
