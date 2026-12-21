@@ -296,4 +296,112 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
     expect(seen).toHaveLength(totals.tasks + totals.prs);
     expect(new Set(seen).size).toBe(seen.length);
   });
+
+  describe("repo[] and owner", () => {
+    const principal = { ...SYSTEM_PRINCIPAL, accountId: ACCT_A };
+    const OWNER = "principal-bs-owner";
+
+    it("merges several repos into one sorted result", async () => {
+      const r = await service.summary(principal, {
+        repo: [REPO_IN, REPO_OUT],
+      });
+      const solo = await service.summary(principal, {});
+      expect(r.totals).toEqual(solo.totals);
+      expect(r.byRepo.map((g) => g.key).sort()).toEqual([REPO_IN, REPO_OUT]);
+      const times = r.items.map((i) => i.blockedAt ?? "~");
+      expect(times).toEqual([...times].sort());
+      const one = await service.summary(principal, { repo: [REPO_OUT] });
+      expect(one.byRepo.map((g) => g.key)).toEqual([REPO_OUT]);
+    });
+
+    it("keeps a single-string repo working", async () => {
+      const a = await service.summary(principal, { repo: REPO_IN });
+      const b = await service.summary(principal, { repo: [REPO_IN] });
+      expect(a).toEqual(b);
+    });
+
+    it("filters by owner through the session, for tasks and linked PRs", async () => {
+      await prisma.session.deleteMany({ where: { accountId: ACCT_A } });
+      await prisma.session.createMany({
+        data: ["sess-2", "sess-3"].map((slug) => ({
+          accountId: ACCT_A,
+          slug,
+          ownerId: OWNER,
+          ownerType: "user",
+        })) as never,
+      });
+      const r = await service.summary(principal, { ownerId: OWNER });
+      // bs-t2 (sess-2) and PR 5 of REPO_IN (linked task bs-t3, sess-3).
+      expect(r.items.map((i) => i.id).sort()).toEqual(
+        ["bs-t2", String(r.items.find((i) => i.kind === "pr")?.id)].sort(),
+      );
+      expect(r.totals).toEqual({ tasks: 1, prs: 1 });
+      const none = await service.summary(principal, { ownerId: "nobody" });
+      expect(none.totals).toEqual({ tasks: 0, prs: 0 });
+    });
+
+    it("resolves an owner email, and an unknown owner matches nothing", async () => {
+      const lookup = new TaskService(
+        prisma,
+        undefined,
+        undefined,
+        undefined,
+        async (email: string) =>
+          email === "o@example.com" ? ({ id: OWNER } as never) : null,
+      );
+      const svc = new BlockedSummaryService(
+        prisma,
+        lookup,
+        new PullRequestService(prisma),
+      );
+      await prisma.session.deleteMany({ where: { accountId: ACCT_A } });
+      await prisma.session.create({
+        data: {
+          accountId: ACCT_A,
+          slug: "sess-2",
+          ownerId: OWNER,
+          ownerType: "user",
+        } as never,
+      });
+      const hit = await svc.summary(principal, { owner: "o@example.com" });
+      expect(hit.items.map((i) => i.id)).toEqual(["bs-t2"]);
+      const miss = await svc.summary(principal, { owner: "x@example.com" });
+      expect(miss.totals).toEqual({ tasks: 0, prs: 0 });
+      expect(hit.ownerLookup).toBe("ok");
+      expect(miss.ownerLookup).toBe("unavailable");
+    });
+
+    it("reports ownerLookup unavailable on a lookup outage, absent without owner", async () => {
+      const down = new TaskService(
+        prisma,
+        undefined,
+        undefined,
+        undefined,
+        async () => {
+          throw new Error("principal lookup down");
+        },
+      );
+      const svc = new BlockedSummaryService(
+        prisma,
+        down,
+        new PullRequestService(prisma),
+      );
+      const out = await svc.summary(principal, { owner: "o@example.com" });
+      expect(out.ownerLookup).toBe("unavailable");
+      expect(out.totals).toEqual({ tasks: 0, prs: 0 });
+      const explicit = await svc.summary(principal, {
+        owner: "o@example.com",
+        ownerId: OWNER,
+      });
+      expect(explicit.ownerLookup).toBe("ok");
+      const bare = await svc.summary(principal, {});
+      expect("ownerLookup" in bare).toBe(false);
+    });
+
+    it("never widens an agent Principal's scope", async () => {
+      const r = await service.summary(agentA, { repo: [REPO_IN, REPO_OUT] });
+      expect(r.byRepo.map((g) => g.key)).toEqual([REPO_IN]);
+      expect(r.items.map((i) => i.id)).not.toContain("bs-t-out-repo");
+    });
+  });
 });
