@@ -564,7 +564,7 @@ to `SECRET_ENV_VARS` ships with a `feat!` marker rather than moving out of the e
 ### Decision Log
 
 - `@released` edges: verified against the upstream repo, per root CLAUDE.md. Recent `app-vitals/agent` tasks
-  (`codex-port-8.1`, `8.2`, and the gating `13.1`, `13.4`) are `deployed` with non-null `releasedAt` in the
+  (`codex-port-8.1`, `8.2`) are `deployed` with non-null `releasedAt` in the
   store, and the store also resolves these edges by status (#6615), so the flagged edge is kept.
 - Both consumer tasks follow the 8.3/8.4 shape; they are gate-driven, not general pure-bump tasks.
 - 13.1 stays a contract change (`feat!`), per the owner.
