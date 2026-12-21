@@ -6187,6 +6187,104 @@
         }
       }
     },
+    "/adherence-facts": {
+      "get": {
+        "tags": [
+          "Adherence Facts"
+        ],
+        "summary": "List the joined facts the adherence report scores runs against",
+        "description": "Returns `{ phase, tasks, prs, limit, nextCursor }`. Each task carries its verification `checks` and each PR record its `gateEvents`, joined server-side, so one walk replaces separate task, PR, check and gate-event reads. A page holds rows of one `phase`: `tasks` pages first, then `prs` pages, each oldest first by `updatedAt` then `id` (default `limit=200`, at most 1000). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`: a full walk returns every matching row and nothing is dropped; a page may be empty while `nextCursor` is set (the step from tasks to prs). Selection: `since` (inclusive ISO timestamp on `updatedAt`); `taskIds` limits the tasks to those ids and adds the PR records they point at; `prRefs` (`org/repo#N`) adds PR records directly, for review and patch runs that have no task. With neither, every task and PR record updated since `since` is returned. A bad timestamp, `limit`, `prRefs` entry, cursor or more than 500 selectors is a 400. Agent tokens only see their own account's rows, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Read-only; used by the admin adherence report. Not part of the public MCP tool surface.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-01T00:00:00.000Z",
+              "description": "ISO timestamp; only tasks and PR records updated at or after it."
+            },
+            "required": false,
+            "description": "ISO timestamp; only tasks and PR records updated at or after it.",
+            "name": "since",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "task-1,task-2",
+              "description": "Comma-separated task ids (at most 500). Limits the tasks to these and adds the PR records they point at."
+            },
+            "required": false,
+            "description": "Comma-separated task ids (at most 500). Limits the tasks to these and adds the PR records they point at.",
+            "name": "taskIds",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "org/repo#12,org/repo#13",
+              "description": "Comma-separated `org/repo#N` PR references (at most 500). Adds those PR records, for review and patch runs that have no task."
+            },
+            "required": false,
+            "description": "Comma-separated `org/repo#N` PR references (at most 500). Adds those PR records, for review and patch runs that have no task.",
+            "name": "prRefs",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "acct_123",
+              "description": "Admin tokens only: narrow to one account."
+            },
+            "required": false,
+            "description": "Admin tokens only: narrow to one account.",
+            "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "200",
+              "description": "Max rows per page (default 200, at most 1000)."
+            },
+            "required": false,
+            "description": "Max rows per page (default 200, at most 1000).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Opaque cursor from a previous response's `nextCursor`. Returns the next page of adherence facts. A malformed cursor is a 400."
+            },
+            "required": false,
+            "description": "Opaque cursor from a previous response's `nextCursor`. Returns the next page of adherence facts. A malformed cursor is a 400.",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Adherence facts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdherenceFactsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/review-passes/summary": {
       "get": {
         "tags": [
@@ -14082,6 +14180,310 @@
           "newValue",
           "at",
           "createdAt"
+        ]
+      },
+      "AdherenceFactsResponse": {
+        "type": "object",
+        "properties": {
+          "phase": {
+            "type": "string",
+            "enum": [
+              "tasks",
+              "prs"
+            ],
+            "description": "Which collection this page carries: the other one is empty. Walks go tasks first, then prs."
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdherenceFactTask"
+            }
+          },
+          "prs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdherenceFactPr"
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "example": 200
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null,
+            "description": "Opaque cursor for the next page (pass as `?cursor=`); null on the last page."
+          }
+        },
+        "required": [
+          "phase",
+          "tasks",
+          "prs",
+          "limit",
+          "nextCursor"
+        ]
+      },
+      "AdherenceFactTask": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "repo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pr": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "prCreatedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mergedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deployedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ciFixAttempts": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "simplifyTotal": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "docsSkipReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blockedReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blockedReasonCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "specComplianceResult": {
+            "description": "Per-criterion JSON array, as stored on the task."
+          },
+          "ciGateResult": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdherenceFactCheck"
+            },
+            "description": "The task's verification checks, oldest first."
+          }
+        },
+        "required": [
+          "id",
+          "repo",
+          "startedAt",
+          "pr",
+          "prCreatedAt",
+          "mergedAt",
+          "deployedAt",
+          "ciFixAttempts",
+          "simplifyTotal",
+          "docsSkipReason",
+          "blockedReason",
+          "blockedReasonCode",
+          "ciGateResult",
+          "checks"
+        ]
+      },
+      "AdherenceFactCheck": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "example": "ran_passed"
+          },
+          "checkName": {
+            "type": "string",
+            "example": "lint"
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "checkName",
+          "at"
+        ]
+      },
+      "AdherenceFactPr": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "prNumber": {
+            "type": "integer"
+          },
+          "accountId": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "mergedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prCreatedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commitCount": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "commitsCiFix": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "patchCycles": {
+            "type": "integer"
+          },
+          "reviewCycles": {
+            "type": "integer"
+          },
+          "commitSha": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "consecutiveCiFailureCount": {
+            "type": "integer"
+          },
+          "reviewState": {
+            "type": "string"
+          },
+          "reviewedCommitSha": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "agentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gateEvents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdherenceFactGateEvent"
+            },
+            "description": "The PR's gate events, oldest first."
+          }
+        },
+        "required": [
+          "id",
+          "repo",
+          "prNumber",
+          "accountId",
+          "state",
+          "mergedAt",
+          "prCreatedAt",
+          "commitCount",
+          "commitsCiFix",
+          "patchCycles",
+          "reviewCycles",
+          "commitSha",
+          "consecutiveCiFailureCount",
+          "reviewState",
+          "reviewedCommitSha",
+          "agentId",
+          "gateEvents"
+        ]
+      },
+      "AdherenceFactGateEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string",
+            "example": "gate"
+          },
+          "method": {
+            "type": "string",
+            "example": "recordGate"
+          },
+          "newValue": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Gate payload as JSON: outcome, missing reviewer types and run id."
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "field",
+          "method",
+          "newValue",
+          "at"
         ]
       },
       "ReviewPassSummaryResponse": {

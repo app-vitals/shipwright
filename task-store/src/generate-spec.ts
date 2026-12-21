@@ -13,6 +13,7 @@
 
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import type { AdherenceFactReadServiceLike } from "./adherence-fact-read-service.ts";
 import type { BlockEpisodeReadServiceLike } from "./block-episode-service.ts";
 import type { CiResultReadServiceLike } from "./ci-result-read-service.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
@@ -28,6 +29,7 @@ import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
 import type { ReviewFindingReadServiceLike } from "./review-finding-read-service.ts";
 import type { ReviewFindingSummaryServiceLike } from "./review-finding-summary-service.ts";
 import type { ReviewPassSummaryServiceLike } from "./review-pass-summary-service.ts";
+import { createAdherenceFactsRoutes } from "./routes/adherence-facts.ts";
 import { createAdvisorySiblingFindingsRoutes } from "./routes/advisory-sibling-findings.ts";
 import { createBlockEpisodesRoutes } from "./routes/block-episodes.ts";
 import { createCiResultReadRoutes } from "./routes/ci-result-reads.ts";
@@ -318,6 +320,12 @@ const stubReviewFindingSummaryService: ReviewFindingSummaryServiceLike = {
   },
 };
 
+const stubAdherenceFactReadService: AdherenceFactReadServiceLike = {
+  async list() {
+    return { phase: "tasks", tasks: [], prs: [], nextCursor: null };
+  },
+};
+
 const stubGateEventReadService: GateEventReadServiceLike = {
   async list() {
     return { events: [], nextCursor: null };
@@ -446,6 +454,9 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
     },
   });
   const gateEventsApp = createGateEventsRoutes(stubGateEventReadService);
+  const adherenceFactsApp = createAdherenceFactsRoutes(
+    stubAdherenceFactReadService,
+  );
   const reviewPassSummaryApp = createReviewPassSummaryRoutes(
     stubReviewPassSummaryService,
   );
@@ -479,6 +490,8 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
     readinessSummaryApp.getOpenAPI31Document(innerDocInfo);
   const ciResultReadSpec = ciResultReadApp.getOpenAPI31Document(innerDocInfo);
   const gateEventsSpec = gateEventsApp.getOpenAPI31Document(innerDocInfo);
+  const adherenceFactsSpec =
+    adherenceFactsApp.getOpenAPI31Document(innerDocInfo);
   const reviewFindingsSpec =
     reviewFindingsApp.getOpenAPI31Document(innerDocInfo);
   const advisorySiblingFindingsSpec =
@@ -592,6 +605,13 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
       "/gate-events",
     ),
     ...prefixPaths(
+      (adherenceFactsSpec.paths ?? {}) as Record<
+        string,
+        Record<string, unknown>
+      >,
+      "/adherence-facts",
+    ),
+    ...prefixPaths(
       (reviewPassSummarySpec.paths ?? {}) as Record<
         string,
         Record<string, unknown>
@@ -644,6 +664,7 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
         ...(advisorySiblingFindingsSpec.components?.schemas ?? {}),
         ...(reviewPassSiblingUsageSpec.components?.schemas ?? {}),
         ...(gateEventsSpec.components?.schemas ?? {}),
+        ...(adherenceFactsSpec.components?.schemas ?? {}),
         ...(reviewPassSummarySpec.components?.schemas ?? {}),
         ...(cronRunsSpec.components?.schemas ?? {}),
         ...(patrolFindingsSpec.components?.schemas ?? {}),
