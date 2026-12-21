@@ -91,12 +91,16 @@ describeOrSkip("TaskService reads take a Principal (integration)", () => {
     await prisma.$disconnect();
   });
 
+  // Strictly increasing createdAt per seeded row: listBlocked orders by
+  // createdAt, so ties would make the asc/desc reversal assertion flaky.
+  let seedSeq = 0;
   const seed = (data: Record<string, unknown>) =>
     prisma.task.create({
       data: {
         accountId: DEFAULT_ACCOUNT_ID,
         title: "t",
         status: "pending",
+        createdAt: new Date(Date.UTC(2026, 0, 1) + seedSeq++ * 1000),
         ...data,
       } as never,
     });
