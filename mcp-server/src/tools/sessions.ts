@@ -336,6 +336,9 @@ export const sessionGet: ToolModule<typeof getSchema> = {
 
     const accountId =
       typeof session.accountId === "string" ? session.accountId : account?.id;
+    // `/prs?session=` matches the slug case-sensitively, unlike
+    // `/sessions/:slug` and `/tasks?session=`, so pass the stored slug.
+    const slug = typeof session.slug === "string" ? session.slug : args.slug;
     // `session.counts` only splits open from closed, so the per-status
     // `taskCounts` still come from the tasks: open ones in full, closed ones
     // as a status-only projection.
@@ -352,7 +355,7 @@ export const sessionGet: ToolModule<typeof getSchema> = {
         "status",
         notes,
       ),
-      sessionPrs(ctx, args.slug, accountId, notes),
+      sessionPrs(ctx, slug, accountId, notes),
       accountNames(ctx, notes),
     ]);
 
@@ -371,7 +374,7 @@ export const sessionGet: ToolModule<typeof getSchema> = {
     });
 
     const data = {
-      slug: session.slug ?? args.slug,
+      slug,
       title: session.title ?? null,
       account: labelAccount(names, accountId),
       state: session.state,

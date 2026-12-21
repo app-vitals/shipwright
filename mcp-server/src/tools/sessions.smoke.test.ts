@@ -80,10 +80,11 @@ async function setup(opts: Opts = {}) {
       return json(body);
     }
     if (p.startsWith("/sessions/")) {
-      const slug = p.split("/")[2];
+      // Like the real store, the slug lookup ignores case.
+      const slug = decodeURIComponent(p.split("/")[2] ?? "").toLowerCase();
       const acct = url.searchParams.get("accountId");
       const matches = [...SESSIONS, ...PAGING_SESSIONS].filter(
-        (s) => s.slug === slug,
+        (s) => s.slug.toLowerCase() === slug,
       );
       if (matches.length === 0) return json({ error: "nf" }, 404);
       if (!acct && matches.length > 1) {
@@ -437,6 +438,19 @@ describe("session_get", () => {
     expect(prReqs).toHaveLength(1);
     expect(prReqs[0]?.searchParams.get("session")).toBe("alpha");
     expect(prReqs[0]?.searchParams.has("prNumber")).toBe(false);
+  });
+
+  it("reads PRs by the stored slug when the slug is typed in another case", async () => {
+    const { call, requests } = await setup();
+    // The fake /prs, like the real one, matches `session` case-sensitively.
+    const r = await call("session_get", { slug: "ALPHA" });
+    expect(r.isError).toBe(false);
+    const prReq = requests.find((u) => u.pathname === "/prs");
+    expect(prReq?.searchParams.get("session")).toBe("alpha");
+    expect(r.json.data.slug).toBe("alpha");
+    expect(r.json.data.prs.map((pr: { number: number }) => pr.number)).toEqual([
+      6, 7,
+    ]);
   });
 
   it("scopes the /prs read to the resolved account", async () => {
