@@ -72,7 +72,7 @@ const nextCursorField = z.string().nullable().openapi({
   description:
     "Opaque cursor for the next page (pass as `?cursor=`); null on the last page.",
 });
-/** `ownerLookup` on GET /sessions and GET /tasks; present only with an `owner` filter. */
+/** `ownerLookup` on GET /sessions, GET /tasks and GET /blocked-summary; present only with an `owner` filter. */
 const ownerLookupField = z.enum(["ok", "unavailable"]).optional().openapi({
   example: "ok",
   description:
@@ -5193,6 +5193,7 @@ export const BlockedSummaryResponseSchema = z
     items: z.array(BlockedSummaryItemSchema),
     limit: z.number().int().openapi({ example: 100 }),
     nextCursor: nextCursorField,
+    ownerLookup: ownerLookupField,
   })
   .openapi("BlockedSummaryResponse");
 

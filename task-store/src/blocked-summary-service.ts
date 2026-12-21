@@ -25,6 +25,7 @@
 import type { Principal } from "./access-policy.ts";
 import { BadRequestError } from "./errors.ts";
 import type { PrismaClient } from "./index.ts";
+import type { OwnerLookupStatus } from "./owner-sync.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import { deriveReasonCode, NONE } from "./reason-code.ts";
 import { loadSessionOwners, ownerForRow } from "./session-owner.ts";
@@ -88,6 +89,8 @@ export interface BlockedSummaryResult {
   items: BlockedSummaryItem[];
   limit: number;
   nextCursor: string | null;
+  /** Present only when an `owner` filter was sent (mirrors GET /tasks). */
+  ownerLookup?: OwnerLookupStatus;
 }
 
 export interface BlockedSummaryServiceLike {
@@ -220,7 +223,7 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
     const after = filter.cursor !== undefined ? decode(filter.cursor) : null;
 
     const repo = filter.repo === undefined ? undefined : [filter.repo].flat();
-    const ownerId = await this.resolveOwnerId(filter);
+    const { ownerId, ownerLookup } = await this.resolveOwnerId(filter);
     const tasks = await this.taskService.listBlocked(
       principal.agentId ?? undefined,
       principal.repos ?? undefined,
@@ -301,20 +304,31 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
       items: page,
       limit,
       nextCursor: more && last ? encode(last) : null,
+      ...(ownerLookup !== undefined ? { ownerLookup } : {}),
     };
   }
 
-  /** The principal id an `owner` email / `ownerId` filter asks for, if any. */
-  private async resolveOwnerId(
-    filter: BlockedSummaryFilter,
-  ): Promise<string | undefined> {
-    if (filter.ownerId !== undefined) return filter.ownerId;
-    if (filter.owner === undefined) return undefined;
+  /** The principal id an `owner` email / `ownerId` filter asks for, if any, plus the lookup outcome. */
+  private async resolveOwnerId(filter: BlockedSummaryFilter): Promise<{
+    ownerId?: string;
+    ownerLookup?: OwnerLookupStatus;
+  }> {
+    const status: { ownerLookup?: OwnerLookupStatus } =
+      filter.owner !== undefined && filter.ownerId !== undefined
+        ? { ownerLookup: "ok" }
+        : {};
+    if (filter.ownerId !== undefined) {
+      return { ownerId: filter.ownerId, ...status };
+    }
+    if (filter.owner === undefined) return {};
     const resolved = await this.taskService.resolveOwner?.({
       owner: filter.owner,
     });
     // No resolver wired: nothing can match, rather than every owner.
-    return resolved?.filters.ownerId ?? NO_OWNER_MATCH;
+    return {
+      ownerId: resolved?.filters.ownerId ?? NO_OWNER_MATCH,
+      ownerLookup: resolved?.ownerLookup ?? "unavailable",
+    };
   }
 
   /** PRs whose linked task's session is owned by `ownerId` (one session read). */

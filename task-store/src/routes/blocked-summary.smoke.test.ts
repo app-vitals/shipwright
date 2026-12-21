@@ -81,8 +81,10 @@ interface Data {
 function makeApp(data: Data, scopeResolver?: ScopeResolver) {
   const taskService = {
     async resolveOwner(f: { owner?: string }) {
+      const ok = f.owner === "o@example.com";
       return {
-        filters: { ownerId: f.owner === "o@example.com" ? "own-1" : "none" },
+        filters: { ownerId: ok ? "own-1" : "none" },
+        ownerLookup: ok ? ("ok" as const) : ("unavailable" as const),
       };
     },
     async listBlocked(
@@ -198,6 +200,7 @@ interface Group {
   oldestBlockedAt: string | null;
 }
 interface Body {
+  ownerLookup?: "ok" | "unavailable";
   totals: { tasks: number; prs: number };
   byReasonCode: Group[];
   bySession: Group[];
@@ -444,6 +447,10 @@ describe("GET /blocked-summary", () => {
     expect(r.body.items.map((i) => i.id).sort()).toEqual(["p1", "t2"]);
     const none = await get(app, "?accountId=acct-1&owner=x@example.com");
     expect(none.body.totals).toEqual({ tasks: 0, prs: 0 });
+    expect(r.body.ownerLookup).toBe("ok");
+    expect(none.body.ownerLookup).toBe("unavailable");
+    const bare = await get(app, "?accountId=acct-1");
+    expect("ownerLookup" in bare.body).toBe(false);
   });
 
   it("narrows PRs by session too, not just tasks", async () => {

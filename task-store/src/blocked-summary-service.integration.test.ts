@@ -367,6 +367,35 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
       expect(hit.items.map((i) => i.id)).toEqual(["bs-t2"]);
       const miss = await svc.summary(principal, { owner: "x@example.com" });
       expect(miss.totals).toEqual({ tasks: 0, prs: 0 });
+      expect(hit.ownerLookup).toBe("ok");
+      expect(miss.ownerLookup).toBe("unavailable");
+    });
+
+    it("reports ownerLookup unavailable on a lookup outage, absent without owner", async () => {
+      const down = new TaskService(
+        prisma,
+        undefined,
+        undefined,
+        undefined,
+        async () => {
+          throw new Error("principal lookup down");
+        },
+      );
+      const svc = new BlockedSummaryService(
+        prisma,
+        down,
+        new PullRequestService(prisma),
+      );
+      const out = await svc.summary(principal, { owner: "o@example.com" });
+      expect(out.ownerLookup).toBe("unavailable");
+      expect(out.totals).toEqual({ tasks: 0, prs: 0 });
+      const explicit = await svc.summary(principal, {
+        owner: "o@example.com",
+        ownerId: OWNER,
+      });
+      expect(explicit.ownerLookup).toBe("ok");
+      const bare = await svc.summary(principal, {});
+      expect("ownerLookup" in bare).toBe(false);
     });
 
     it("never widens an agent Principal's scope", async () => {
