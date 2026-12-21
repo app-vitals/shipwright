@@ -626,25 +626,29 @@ HITL scan: no tasks require human steps. Safe to deploy standalone: yes.
 - 8.5 ordered after 12.1 (requester choice).
 - 12.1 uses milestone 12 (highest existing is 11).
 
-## Pass 4 — 2026-12-21 — specs 1
+## Pass 5 — 2026-12-21 — specs 1
 
 ### Why
 
-The Claude connector sign-in stalls after Allow. `page()` in `mcp-server/src/oauth/authorize.ts` sends `content-security-policy: ... form-action 'self'` on every page, including the consent page. Chrome applies `form-action` to the redirect that follows a form post, so the 302 from `decide` to the client's callback (`redirectTo(req, { code })`) is blocked. `decide` has already deleted the resume cookie, so a second Allow shows "Request expired". Cancel (`access_denied`) is redirected the same way and is blocked too.
+In prod most tools fail after sign-in works: `blocked_overview`, `sessions_list`, `tasks_list` and `review_findings` return "task-store upstream request failed (network error)"; `perfect_pr` returns "metrics upstream returned status 500"; `whoami` returns null email and `isAdmin`.
 
-### Design
+### Findings (from the repo; no cluster access)
 
-Only the consent page's CSP changes: `form-action 'self' <origin of the request's redirect_uri>`, with the origin taken from `new URL(redirect_uri).origin` of the already-validated, registered URI (so it cannot carry a directive separator). Other pages (refusal, errors) keep `form-action 'self'`. The origin is preferred over dropping `form-action`: it keeps the directive as defence against a form posting elsewhere. Loopback callbacks for Claude Code work because the origin includes the port.
+- Ruled out in config: the rendered prod chart gives the MCP server `SHIPWRIGHT_TASK_STORE_URL=http://shipwright-task-store:3000`, the same URL the working metrics pod uses; the Service is on port 3000. A wrong token would answer 401/403 (a status), not a network error, and `loadConfig` trims whitespace. The prod values render no service NetworkPolicy (`networkPolicy.services.enabled` is false), only the tenant policy.
+- Undiagnosable as built: `UpstreamReader.get` in `mcp-server/src/upstream/upstream-reader.ts` catches the fetch failure with a bare `catch {}`, so the cause (refused, DNS, reset, timeout) is dropped and nothing is logged. The root cause cannot be read from the tool output or from the pod logs.
+- `whoami`: the caller's identity reaches `ToolContext` (`http-transport.ts` layers it on), but `tools/identity-tools.ts` never reads it and reports "unknown" unconditionally.
+- `perfect_pr` 500 comes from the metrics service; its cause is not visible from the MCP server side (it may share the task-store reachability cause, since the metrics route reads the task store).
 
-### Task
+### Tasks
 
-| Task | Title | Depends on | Cx | Model | Hrs |
-|---|---|---|---|---|---|
-| 13.1 | fix: allow the redirect URI origin in the consent page form-action | — | 2 | haiku | 2 |
+| Task | Title | Depends on | Cx | Model | Hrs | Priority |
+|---|---|---|---|---|---|---|
+| 14.1 | fix: log and name the cause of upstream network failures | — | 2 | haiku | 2 | high |
+| 14.2 | fix: report the signed-in user in whoami | — | 2 | haiku | 2 | medium |
 
-HITL scan: no tasks require human steps. Safe to deploy standalone: yes. Release is by the existing mcp-server image and chart-release workflows on merge.
+HITL scan: no tasks require human steps (the prod log and connectivity checks are done by a person outside this repo). Safe to deploy standalone: yes.
 
 ### Decision Log
 
-- Origin allow-listed in `form-action` rather than dropping the directive (requester allowed either).
-- Task id uses milestone 13 (highest existing is 12).
+- 14.1 does not guess a network fix: nothing in the repo or prod values shows a misconfiguration, so it makes the failure observable first. A fix follows once the logged cause is known.
+- Priority: 14.1 high at the requester's request; 14.2 left at medium.
