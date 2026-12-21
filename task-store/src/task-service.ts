@@ -473,6 +473,9 @@ function matchesTaskFilters(task: Task, filters: TaskListPostFilters): boolean {
   if (filters.originRef !== undefined && task.originRef !== filters.originRef)
     return false;
   if (filters.hitl !== undefined && task.hitl !== filters.hitl) return false;
+  if (filters.idPrefix && !task.id.startsWith(filters.idPrefix)) return false;
+  if (filters.q && !task.title.toLowerCase().includes(filters.q.toLowerCase()))
+    return false;
   if (filters.kind !== undefined && task.kind !== filters.kind) return false;
   if (
     filters.blockedReasonCode !== undefined &&
@@ -634,6 +637,10 @@ interface TaskListPostFilters {
   /** SCM-2.2: exact match on Task.originRef (cron id for cron tasks). */
   originRef?: string;
   hitl?: boolean;
+  /** Id prefix (startsWith) post-filter, same meaning as TaskListFilters.idPrefix. */
+  idPrefix?: string;
+  /** Case-insensitive title substring post-filter, same meaning as TaskListFilters.q. */
+  q?: string;
   /** TaskKind narrowing (TKD-1.1). Note `kind: "prd"` always yields an empty
    * ready set — ready.ts excludes that slice structurally. */
   kind?: TaskKind;
@@ -649,7 +656,15 @@ interface TaskListPostFilters {
 
 /** Filters accepted by TaskService.list. */
 export interface TaskListFilters {
-  status?: string;
+  /**
+   * One status, or a list matching any of them (`where.status = { in }`).
+   * Takes precedence over `state`. Values must already be validated.
+   */
+  status?: string | string[];
+  /** Task id startsWith match (case-sensitive). */
+  idPrefix?: string;
+  /** Case-insensitive title substring match. */
+  q?: string;
   /** High-level lifecycle filter: "open" | "closed" | "in_progress". */
   state?: "open" | "closed" | "in_progress";
   source?: string;
@@ -968,8 +983,13 @@ export class TaskService implements TaskServiceLike {
     );
     const ownerStatus = ownerLookup !== undefined ? { ownerLookup } : {};
     const where: Prisma.TaskWhereInput = {};
-    if (filters.status) {
+    if (Array.isArray(filters.status) && filters.status.length > 0) {
       // status takes precedence over state when both are provided
+      where.status =
+        filters.status.length === 1
+          ? (filters.status[0] as Task["status"])
+          : { in: filters.status as Task["status"][] };
+    } else if (typeof filters.status === "string" && filters.status) {
       where.status = filters.status as Task["status"];
     } else if (filters.state === "open") {
       where.status = { in: [...OPEN_STATUSES] };
@@ -979,6 +999,8 @@ export class TaskService implements TaskServiceLike {
       where.status = { in: ["in_progress", "pr_open", "approved"] };
     }
     if (filters.source) where.source = filters.source;
+    if (filters.idPrefix) where.id = { startsWith: filters.idPrefix };
+    if (filters.q) where.title = { contains: filters.q, mode: "insensitive" };
     if (filters.session)
       where.session = { equals: filters.session, mode: "insensitive" };
     if (filters.claimedBy) where.claimedBy = filters.claimedBy;

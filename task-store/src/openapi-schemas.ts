@@ -1342,7 +1342,21 @@ export const TaskIdParamSchema = z.object({
 
 /** Query params for GET /tasks */
 export const TaskListQuerySchema = z.object({
-  status: z.string().optional().openapi({ example: "pending" }),
+  status: z.string().optional().openapi({
+    example: "pending,blocked",
+    description:
+      "Filter by status. Comma-separated for any-of (e.g. `?status=pending,blocked`); items are trimmed and an unknown or empty value is a 400 `invalid status`. Takes precedence over `state`. Ignored by `?ready=true` / `?state=ready|blocked`.",
+  }),
+  idPrefix: z.string().optional().openapi({
+    example: "ABC-1.",
+    description:
+      "Only tasks whose id starts with this prefix (case-sensitive). Composes with every other filter, including `?ready=true` / `?state=ready|blocked`.",
+  }),
+  q: z.string().optional().openapi({
+    example: "login",
+    description:
+      "Case-insensitive substring match on the task title. Composes with every other filter, including `?ready=true` / `?state=ready|blocked`.",
+  }),
   state: z
     .enum(["open", "closed", "in_progress", "ready", "blocked"])
     .optional()

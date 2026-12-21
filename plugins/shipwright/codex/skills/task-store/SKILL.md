@@ -264,10 +264,11 @@ Human-only dev tasks are the exception and keep `hitl: true` (run via `shipwrigh
 ## `?ready=true` semantics
 
 When `?ready=true` is set, `?status` and `?id` filters are ignored. Only
-`?session` applies as a post-filter.
+`?session` (plus `?idPrefix` and `?q`, below) applies as a post-filter.
 
 - Unlike the general repo-pool visibility described above, `?ready=true` is already scoped: it returns your own tasks plus *unassigned* pool tasks in your repo scope — never another agent's already-assigned pending task. No `?assignee=` needed here.
 - `?session` — filter by planning session slug. Omit to return ready tasks across all sessions.
+- `?idPrefix` / `?q` — also apply to ready and blocked results (id startsWith / case-insensitive title substring).
 
 A task is ready when **all** of the following are true:
 - `status === "pending"`, AND
@@ -420,7 +421,7 @@ Example phrases that trigger these recipes:
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/tasks` | List tasks (`?status`, `?session`, `?assignee`, `?ready=true`) |
+| `GET` | `/tasks` | List tasks (`?status` — comma-separated any-of, e.g. `?status=pending,blocked`; `?idPrefix` id startsWith; `?q` case-insensitive title substring; `?session`, `?assignee`, `?ready=true`) |
 | `POST` | `/tasks` | Create a task (409 if `id` exists) |
 | `POST` | `/tasks/bulk` | Create many tasks atomically (409 if any `id` exists); used by the fix skills |
 | `GET` | `/sessions` | List session rollups (`?state`, `?org`, `?repo`, `?owner`, `?ownerId`, `?q`, `?agentId`, `?sort`, `?limit`, `?cursor`); see [`GET /sessions`](#get-sessions--session-rollups-and-waiting-on-a-human) |
