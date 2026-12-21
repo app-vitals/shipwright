@@ -106,8 +106,21 @@ function makeApp(data: Data, scopeResolver?: ScopeResolver) {
       p: Principal,
       f: { repo?: string; session?: string; cursor?: string },
     ) {
+      // A PR is in a session when a task of that session points at it by
+      // (account, repo, pr), as PullRequestService's session filter does.
+      const inSession = (r: Row) =>
+        data.tasks.some(
+          (t) =>
+            t.session === f.session &&
+            t.accountId === r.accountId &&
+            t.repo === r.repo &&
+            t.pr === r.prNumber,
+        );
       const all = data.prs.filter(
-        (r) => inScope(p, r) && (!f.repo || r.repo === f.repo),
+        (r) =>
+          inScope(p, r) &&
+          (!f.repo || r.repo === f.repo) &&
+          (!f.session || inSession(r)),
       );
       const from = f.cursor ? Number(f.cursor) : 0;
       const prs = all.slice(from, from + pageSize);
@@ -325,6 +338,44 @@ describe("GET /blocked-summary", () => {
     ).toEqual(["t2"]);
     const r = await get(app, "?accountId=acct-1&repo=org/zzz");
     expect(r.body.totals).toEqual({ tasks: 0, prs: 0 });
+  });
+
+  it("narrows PRs by session too, not just tasks", async () => {
+    // s3 has only the open t3, linked to p1; p3/p4 must not be listed (and so
+    // not labelled s3).
+    const { body } = await get(
+      makeApp(withLinks(seeded())),
+      "?accountId=acct-1&session=s3",
+    );
+    expect(body.totals).toEqual({ tasks: 0, prs: 1 });
+    expect(body.items.map((i) => [i.id, i.session])).toEqual([["p1", "s3"]]);
+  });
+
+  it("walks a cursor over items with no block time, each exactly once", async () => {
+    const data: Data = { tasks: [], prs: [] };
+    for (let n = 1; n <= 4; n++) {
+      data.prs.push(prRow(`pn${n}`, n, { blockedAt: null }));
+    }
+    const app = makeApp(data);
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    let totals = { tasks: -1, prs: -1 };
+    do {
+      const r: { status: number; body: Body } = await get(
+        app,
+        `?accountId=acct-1&limit=1${cursor ? `&cursor=${cursor}` : ""}`,
+      );
+      expect(r.status).toBe(200);
+      expect(r.body.items.every((i) => i.blockedAt === null)).toBe(true);
+      totals = r.body.totals;
+      seen.push(...r.body.items.map((i) => i.id));
+      cursor = r.body.nextCursor;
+      pages++;
+    } while (cursor !== null && pages < 20);
+    expect(totals).toEqual({ tasks: 0, prs: 4 });
+    expect(seen).toHaveLength(totals.tasks + totals.prs);
+    expect(new Set(seen).size).toBe(seen.length);
   });
 
   it("rejects a bad limit or cursor with 400", async () => {

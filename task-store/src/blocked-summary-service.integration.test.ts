@@ -199,4 +199,56 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
       "bs-t2",
     ]);
   });
+
+  it("filters PRs by session too, through their linked task", async () => {
+    // Only PR 5 (REPO_IN) links to a sess-3 task; bs-t3 itself is open, so
+    // the session has no blocked task. PR 9 and the out-repo PR 5 must not be
+    // listed (and so not labelled sess-3).
+    const r = await service.summary(
+      { ...SYSTEM_PRINCIPAL, accountId: ACCT_A },
+      { session: "sess-3" },
+    );
+    expect(r.totals).toEqual({ tasks: 0, prs: 1 });
+    expect(r.items).toHaveLength(1);
+    expect(r.items[0]).toMatchObject({
+      kind: "pr",
+      prNumber: 5,
+      repo: REPO_IN,
+      session: "sess-3",
+    });
+  });
+
+  it("walks a cursor over PRs with no block time, each exactly once", async () => {
+    const REPO_NULL = "org/bs-null";
+    for (const n of [21, 22, 23, 24]) {
+      await prisma.pullRequest.create({
+        data: {
+          accountId: ACCT_A,
+          repo: REPO_NULL,
+          prNumber: n,
+          blocked: true,
+        } as never,
+      });
+    }
+    const principal = { ...SYSTEM_PRINCIPAL, accountId: ACCT_A };
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    let pages = 0;
+    let totals = { tasks: -1, prs: -1 };
+    do {
+      const page = await service.summary(principal, {
+        repo: REPO_NULL,
+        limit: 1,
+        cursor,
+      });
+      totals = page.totals;
+      expect(page.items.every((i) => i.blockedAt === null)).toBe(true);
+      seen.push(...page.items.map((i) => i.id));
+      cursor = page.nextCursor ?? undefined;
+      pages++;
+    } while (cursor !== undefined && pages < 20);
+    expect(totals).toEqual({ tasks: 0, prs: 4 });
+    expect(seen).toHaveLength(totals.tasks + totals.prs);
+    expect(new Set(seen).size).toBe(seen.length);
+  });
 });
