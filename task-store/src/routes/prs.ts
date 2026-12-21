@@ -1391,6 +1391,7 @@ export function createPrsRoutes(
     const error = reviewPassInputError(input);
     if (error) throw new BadRequestError(error);
     const { pass, created } = await reviewPassService.record(
+      principalFromContext(c),
       c.req.param("id"),
       input,
     );
@@ -1409,10 +1410,11 @@ export function createPrsRoutes(
         throw new BadRequestError("reviewCycle must be a non-negative integer");
       }
     }
-    const passes = await reviewPassService.list(c.req.param("id"), {
-      commitSha,
-      reviewCycle,
-    });
+    const passes = await reviewPassService.list(
+      principalFromContext(c),
+      c.req.param("id"),
+      { commitSha, reviewCycle },
+    );
     return c.json({ passes }, 200);
   });
 
@@ -1421,6 +1423,7 @@ export function createPrsRoutes(
     await loadScopedPr(c);
     const { githubReviewId } = c.req.valid("json");
     const pass = await reviewPassService.setGithubReviewId(
+      principalFromContext(c),
       c.req.param("id"),
       c.req.valid("param").passKey,
       githubReviewId,
