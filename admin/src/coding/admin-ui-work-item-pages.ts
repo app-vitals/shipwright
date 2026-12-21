@@ -1691,7 +1691,7 @@ export const TASK_BOARD_COLUMNS: { key: TaskBoardColumn; label: string }[] = [
   { key: "queued", label: "Queued" },
   { key: "in_progress", label: "In Progress" },
   { key: "blocked_hitl", label: "Blocked-HITL" },
-  // Hidden unless ?ideas=1 (INI-1.2) — filtered out at render time.
+  // Hidden unless ?ideas=1 (INI-1.2) — column is only shown when the toggle is on.
   { key: "ideas", label: "Ideas" },
 ];
 
