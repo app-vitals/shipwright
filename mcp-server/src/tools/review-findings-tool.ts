@@ -34,9 +34,6 @@ const DIMENSIONS = [
   "repo",
 ] as const;
 type Dimension = (typeof DIMENSIONS)[number];
-/** Upstream pages examined per call when looking for a group's findings. */
-const MAX_PAGES = 5;
-
 interface Group {
   key: Partial<Record<Dimension, string>>;
   bucket?: string;
@@ -91,24 +88,6 @@ function nextDay(date: string): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + 1);
   return d.toISOString().slice(0, 10);
-}
-
-function groupValues(f: Finding, dim: Dimension): string[] {
-  switch (dim) {
-    case "severity":
-      return [f.severity ?? NOT_RECORDED];
-    case "category":
-      return [f.category ?? NOT_RECORDED];
-    case "repo":
-      return [f.repo];
-    case "reviewer":
-      return f.reviewers.length ? f.reviewers : [NOT_RECORDED];
-    case "verification":
-      if (f.posted) return ["posted"];
-      if (f.verification === "dropped") return ["dropped"];
-      if (f.verification === "verified") return ["verified, not posted"];
-      return ["unverified"];
-  }
 }
 
 async function recordedSince(
@@ -237,32 +216,22 @@ export const reviewFindingsTool = defineTool({
     let findings: ReturnType<typeof toRow>[] | undefined;
     let nextCursor: string | null = null;
     if (args.listGroup !== undefined) {
-      let cursor = args.cursor;
-      findings = [];
-      for (let page = 0; page < MAX_PAGES; page++) {
-        const body = (await ctx.taskStore.get("/review-findings", {
-          repo,
-          accountId,
-          ...window,
-          limit: args.limit,
-          cursor,
-        })) as { findings?: Finding[]; nextCursor?: string | null } | null;
-        const hits = (body?.findings ?? []).filter((f) =>
-          groupValues(f, args.groupBy).includes(args.listGroup as string),
-        );
-        cursor = body?.nextCursor ?? undefined;
-        if (hits.length > 0) {
-          findings = hits.map(toRow);
-          break;
-        }
-        if (!cursor) break;
-      }
-      nextCursor = cursor ?? null;
-      if (findings.length === 0 && nextCursor) {
-        notes.push(
-          "No findings in that group in the pages examined; pass nextCursor to continue.",
-        );
-      }
+      // The server applies the group filter, so one page is complete and its
+      // cursor is the only continuation. `repo` is not a group filter: the
+      // listed group is itself the repo.
+      const groupFilter =
+        args.groupBy === "repo"
+          ? { repo: args.listGroup }
+          : { repo, [args.groupBy]: args.listGroup };
+      const body = (await ctx.taskStore.get("/review-findings", {
+        accountId,
+        ...window,
+        ...groupFilter,
+        limit: args.limit,
+        cursor: args.cursor,
+      })) as { findings?: Finding[]; nextCursor?: string | null } | null;
+      findings = (body?.findings ?? []).map(toRow);
+      nextCursor = body?.nextCursor ?? null;
     }
 
     return buildEnvelope({
