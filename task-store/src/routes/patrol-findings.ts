@@ -9,7 +9,7 @@
  *   POST /patrol-findings/batch  batch upsert for one (cronId, repo): creates
  *                                new findings, bumps occurrenceCount/lastSeen
  *                                and appends history for continued ones. 200
- *   GET  /patrol-findings        ?cronId=&repo=&status=&limit=&cursor=,
+ *   GET  /patrol-findings        ?cronId=&repo=&status=&severity=&olderThan=&limit=&cursor=,
  *                                newest `lastSeen` first
  *
  * Account/scope rules mirror /cron-runs: agent tokens read and write their own
@@ -84,7 +84,7 @@ const listRoute = createRoute({
   tags: ["Patrol Findings"],
   summary: "List patrol findings, most recently seen first",
   description:
-    "Returns `{ findings, total, limit, nextCursor }` ordered by `lastSeen` descending (default `limit=50`). Optional `?cronId=`, `?repo=` and `?status=` filters. Agent tokens see their own account's findings regardless of which agent wrote them, only for in-scope repos; a `?repo=` outside the token's scope is `403`. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=`; it is `null` on the last page. A malformed cursor is a 400.",
+    "Returns `{ findings, total, limit, nextCursor }` ordered by `lastSeen` descending (default `limit=50`). Optional `?cronId=`, `?repo=`, `?status=`, `?severity=` (exact match on `detail.severity`) and `?olderThan=` (ISO timestamp; only findings first seen before it) filters, which compose. A non-ISO `olderThan` is a 400. Agent tokens see their own account's findings regardless of which agent wrote them, only for in-scope repos; a `?repo=` outside the token's scope is `403`. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=`; it is `null` on the last page. A malformed cursor is a 400.",
   request: { query: PatrolFindingListQuerySchema },
   responses: {
     200: {
@@ -95,7 +95,7 @@ const listRoute = createRoute({
     },
     400: {
       content: { "application/json": { schema: ErrorSchema } },
-      description: "Bad request — malformed cursor",
+      description: "Bad request — malformed cursor or `olderThan`",
     },
     403: {
       content: { "application/json": { schema: ErrorSchema } },
@@ -147,6 +147,8 @@ export function createPatrolFindingsRoutes(
         cronId: c.req.query("cronId") || undefined,
         repo: c.req.query("repo") || undefined,
         status: c.req.query("status") || undefined,
+        severity: c.req.query("severity") || undefined,
+        olderThan: c.req.query("olderThan") || undefined,
         limit,
         cursor: c.req.query("cursor"),
       },
