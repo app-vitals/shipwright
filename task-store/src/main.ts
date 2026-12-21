@@ -28,6 +28,7 @@ import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { DocumentService } from "./document-service.ts";
 import { EditedAfterPlanningService } from "./edited-after-planning-service.ts";
 import { AdherenceFactReadService } from "./adherence-fact-read-service.ts";
+import { CachedBlockedSummaryService } from "./blocked-summary-cache.ts";
 import { BlockedSummaryService } from "./blocked-summary-service.ts";
 import { GateEventReadService } from "./gate-event-read-service.ts";
 import { createPrincipalLookup } from "./owner-sync.ts";
@@ -326,10 +327,8 @@ async function startServer(): Promise<void> {
     new ReviewPassSiblingUsageReadService(prisma);
   const gateEventReadService = new GateEventReadService(prisma);
   const adherenceFactReadService = new AdherenceFactReadService(prisma);
-  const blockedSummaryService = new BlockedSummaryService(
-    prisma,
-    taskService,
-    pullRequestService,
+  const blockedSummaryService = new CachedBlockedSummaryService(
+    new BlockedSummaryService(prisma, taskService, pullRequestService),
   );
   const reviewPassSummaryService = new ReviewPassSummaryService(prisma);
 

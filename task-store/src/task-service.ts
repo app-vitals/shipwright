@@ -837,6 +837,7 @@ export interface TaskServiceLike {
     sort?: "asc" | "desc",
     filters?: TaskListPostFilters,
     accountId?: string | null,
+    select?: Prisma.TaskSelect,
   ): Promise<TaskWithBlockedBy[]>;
   distinct(
     agentId?: string,
@@ -1508,16 +1509,24 @@ export class TaskService implements TaskServiceLike {
     sort?: "asc" | "desc",
     rawFilters?: TaskListPostFilters,
     accountId?: string | null,
+    select?: Prisma.TaskSelect,
   ): Promise<TaskWithBlockedBy[]> {
     const filters = rawFilters
       ? await resolveOwnerFilter(rawFilters, this.lookupPrincipal)
       : undefined;
     // accountId narrows the graph BEFORE computeBlockedBy (SSP-6.5); an
     // unrestricted load still resolves each task within its own account.
-    const allTasks = await this.prisma.task.findMany({
+    // `select` narrows the columns read (the whole graph is loaded, so a
+    // caller that needs a few columns should not pay for every text column).
+    // It must name everything the dependency graph, the post-filters and the
+    // caller read: id, accountId, status, session, repo, branch, pr, kind,
+    // hitl, dependencies, claimedBy, assignee, source, originKind/Ref, title,
+    // blockedReason, blockedReasonCode, releasedAt, deployedAt, createdAt.
+    const allTasks = (await this.prisma.task.findMany({
       where: isAccountScoped(accountId) ? { accountId } : {},
       orderBy: { createdAt: sort ?? "asc" },
-    });
+      ...(select ? { select } : {}),
+    })) as Task[];
     const byAccount = groupByAccount(allTasks);
     const useRepoScope =
       agentId !== undefined && repos !== undefined && repos.length > 0;
