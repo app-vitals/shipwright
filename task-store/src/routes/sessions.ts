@@ -52,10 +52,10 @@ import {
   type Principal,
   partitionReposByScope,
   principalActor,
-  principalFromAuth,
 } from "../access-policy.ts";
 import type { AccountLookup } from "../account-lookup.ts";
 import {
+  principalFromContext,
   resolveAccountScope,
   resolveSessionAccountId,
 } from "../account-scope.ts";
@@ -355,15 +355,6 @@ function slugAccountId(
 const slugOf = (c: Context<TaskStoreAuthEnv>): string =>
   c.req.param("slug") as string;
 
-/** The caller's Principal, built from the auth middleware's context. */
-function principalOf(c: Context<TaskStoreAuthEnv>): Principal {
-  return principalFromAuth({
-    agentId: c.get("agentId"),
-    repos: c.get("repos"),
-    accountId: c.get("accountId"),
-  });
-}
-
 /** Lock holder: explicit body `holder`, else the principal's actor id. */
 async function lockHolder(
   c: Context<TaskStoreAuthEnv>,
@@ -413,7 +404,7 @@ export function createSessionsRoutes(
   app.openapi(listRoute, async (c): Promise<any> => {
     // PLU-1.1: a filter we don't recognise must 400, never silently widen.
     rejectUnknownQuery(c, SessionListQuerySchema);
-    const agentScope = agentScopeFromPrincipal(principalOf(c));
+    const agentScope = agentScopeFromPrincipal(principalFromContext(c));
 
     const limitRaw = c.req.query("limit");
     const cursor = c.req.query("cursor");
@@ -446,7 +437,7 @@ export function createSessionsRoutes(
   app.openapi(getOneRoute, async (c): Promise<any> => {
     const session = await sessionService.get(
       c.req.param("slug"),
-      agentScopeFromPrincipal(principalOf(c)),
+      agentScopeFromPrincipal(principalFromContext(c)),
       await slugAccountId(sessionService, c),
     );
     if (!session) throw new NotFoundError("session not found");
@@ -458,7 +449,7 @@ export function createSessionsRoutes(
   app.openapi(patchRoute, async (c): Promise<any> => {
     // Scope is checked before the body so an out-of-scope caller learns
     // nothing from validation errors.
-    const principal = principalOf(c);
+    const principal = principalFromContext(c);
     await assertSessionWritable(sessionService, principal, slugOf(c), () =>
       slugAccountId(sessionService, c),
     );
@@ -500,13 +491,13 @@ export function createSessionsRoutes(
     if (asked.length === 0 || asked.some((r) => r.length === 0)) {
       throw new BadRequestError("repo is required (one or more non-empty)");
     }
-    return c.json(partitionReposByScope(principalOf(c), asked), 200);
+    return c.json(partitionReposByScope(principalFromContext(c), asked), 200);
   });
 
   // ─── Planning lock (PLU-2.4) ───────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: Date→string handled by JSON serialization
   app.openapi(acquireLockRoute, async (c): Promise<any> => {
-    const principal = principalOf(c);
+    const principal = principalFromContext(c);
     await assertSessionVisible(sessionService, principal, slugOf(c), () =>
       slugAccountId(sessionService, c),
     );
@@ -528,7 +519,7 @@ export function createSessionsRoutes(
 
   // biome-ignore lint/suspicious/noExplicitAny: matches sibling handlers
   app.openapi(releaseLockRoute, async (c): Promise<any> => {
-    const principal = principalOf(c);
+    const principal = principalFromContext(c);
     await assertSessionVisible(sessionService, principal, slugOf(c), () =>
       slugAccountId(sessionService, c),
     );
@@ -545,7 +536,7 @@ export function createSessionsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: matches sibling handlers
   app.openapi(planRoute, async (c): Promise<any> => {
     const slug = c.req.param("slug") as string;
-    const principal = principalOf(c);
+    const principal = principalFromContext(c);
     const body = await readJson(c);
     const plan = body.plan as SessionPlanDocumentInput;
     optOwnerType(plan as unknown as Record<string, unknown>); // 400 on a bad ownerType
