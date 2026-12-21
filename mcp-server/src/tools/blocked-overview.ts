@@ -4,13 +4,12 @@
  * repo (oldest block first), plus the block-episode summary for the period.
  *
  * The task store does the work: `/blocked-summary` returns the totals, the
- * three groupings and the blocked items in one call, and
- * `/block-episodes/summary` returns the episode summary. Both routes take a
- * single repo, so the tool makes one call of each per requested repo (one call
- * of each when no repo is given). The number of upstream calls therefore
- * depends on the repos asked for, never on how much is blocked. The items are
- * the first page only (at most MAX_ITEMS per repo, oldest block first); the
- * totals and groupings always cover everything.
+ * three groupings and the blocked items in one call (it takes several repos,
+ * repeated `repo`), and `/block-episodes/summary` returns the episode summary
+ * for a single repo, so the tool makes one blocked-summary call in total and
+ * one episode-summary call per requested repo, strictly one after the other.
+ * The items are the first page only (at most MAX_ITEMS, oldest block first);
+ * the totals and groupings always cover everything.
  */
 
 import { z } from "zod";
@@ -26,9 +25,8 @@ import {
 } from "./common-inputs.ts";
 import { defineTool } from "./tool-module.ts";
 
-/** Blocked items returned per repo (the route's maximum page size). */
-const MAX_ITEMS = 1000;
-const NO_CODE = "(none)";
+/** Blocked items returned in the one page. */
+const MAX_ITEMS = 100;
 
 type Row = Record<string, unknown>;
 const isRow = (v: unknown): v is Row =>
@@ -45,29 +43,6 @@ const time = (v: unknown): number => {
 /** Oldest block first; rows with no `blockedAt` last. */
 const oldestFirst = (a: Row, b: Row): number =>
   time(a.blockedAt) - time(b.blockedAt);
-
-/** Combine the same grouping from several per-repo summaries. */
-function mergeGroups(lists: Row[][]): Row[] {
-  const merged = new Map<string, Row>();
-  for (const g of lists.flat()) {
-    const key = str(g.key) ?? NO_CODE;
-    const prev = merged.get(key);
-    if (!prev) {
-      merged.set(key, { ...g, key });
-      continue;
-    }
-    prev.count = num(prev.count) + num(g.count);
-    prev.tasks = num(prev.tasks) + num(g.tasks);
-    prev.prs = num(prev.prs) + num(g.prs);
-    const at = str(g.oldestBlockedAt);
-    if (at && time(at) < time(prev.oldestBlockedAt)) prev.oldestBlockedAt = at;
-  }
-  return [...merged.values()].sort(
-    (a, b) =>
-      time(a.oldestBlockedAt) - time(b.oldestBlockedAt) ||
-      String(a.key).localeCompare(String(b.key)),
-  );
-}
 
 const inputSchema = z.object({
   ...accountInput,
@@ -90,7 +65,7 @@ const inputSchema = z.object({
 export const blockedOverview = defineTool({
   name: "blocked_overview",
   description:
-    'What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, plus the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Backed by the task store\'s blocked summary: totals and groupings cover everything, the item lists are the oldest 1000 per repo. `owner` is not applied. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.',
+    'What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, plus the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Backed by the task store\'s blocked summary: totals and groupings cover everything, the item lists are the oldest 100. `owner` is not applied. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.',
   inputSchema,
   readOnlyHint: true,
   exampleInput: { repo: ["org/r"] },
@@ -114,51 +89,38 @@ export const blockedOverview = defineTool({
       );
     }
 
-    const repos: (string | undefined)[] = args.repo?.length
-      ? args.repo
-      : [undefined];
-
-    // One blocked-summary call per repo: totals and groupings cover every
-    // blocked item; items are the first page.
-    const summaries = await Promise.all(
-      repos.map(async (repo) => {
-        const body = await ctx.taskStore.get("/blocked-summary", {
-          repo,
-          session: args.session,
-          accountId: account?.id,
-          limit: MAX_ITEMS,
-        });
-        return isRow(body) ? body : {};
-      }),
-    );
-    const items = summaries.flatMap((s) => asRows(s.items)).sort(oldestFirst);
-    if (summaries.some((s) => str(s.nextCursor) !== null)) {
+    // One blocked-summary call for all repos: totals and groupings cover
+    // every blocked item; items are the first page.
+    const body = await ctx.taskStore.get("/blocked-summary", {
+      repo: args.repo?.length ? args.repo : undefined,
+      session: args.session,
+      accountId: account?.id,
+      limit: MAX_ITEMS,
+    });
+    const summary: Row = isRow(body) ? body : {};
+    const items = asRows(summary.items).sort(oldestFirst);
+    if (str(summary.nextCursor) !== null) {
       truncated = true;
       notes.push(
-        `Listed the ${MAX_ITEMS} oldest blocked items per repo; more exist. The totals and groupings cover all of them. Narrow with repo or session for the rest.`,
+        `Listed the ${MAX_ITEMS} oldest blocked items; more exist. The totals and groupings cover all of them. Narrow with repo or session for the rest.`,
       );
     }
     // Split the one item list by kind for the tasks/prs output keys.
     const tasks: Row[] = [];
     const prs: Row[] = [];
     for (const i of items) (i.kind === "task" ? tasks : prs).push(i);
-    const totals = {
-      tasks: summaries.reduce(
-        (n, s) => n + num((isRow(s.totals) ? s.totals : {}).tasks),
-        0,
-      ),
-      prs: summaries.reduce(
-        (n, s) => n + num((isRow(s.totals) ? s.totals : {}).prs),
-        0,
-      ),
-    };
+    const t = isRow(summary.totals) ? summary.totals : {};
+    const totals = { tasks: num(t.tasks), prs: num(t.prs) };
 
-    // Episode summary: the route takes one repo, so one call per repo.
+    // Episode summary: the route takes one repo, so one call per repo, strictly in sequence.
     const window = {
       from: `${period.from}T00:00:00.000Z`,
       to: `${period.to}T23:59:59.999Z`,
     };
     const episodeSummary: Row[] = [];
+    const repos: (string | undefined)[] = args.repo?.length
+      ? args.repo
+      : [undefined];
     for (const repo of repos) {
       const body = await ctx.taskStore.get("/block-episodes/summary", {
         repo,
@@ -174,9 +136,9 @@ export const blockedOverview = defineTool({
     const env = buildEnvelope({
       data: {
         totals,
-        byReasonCode: mergeGroups(summaries.map((x) => asRows(x.byReasonCode))),
-        bySession: mergeGroups(summaries.map((x) => asRows(x.bySession))),
-        byRepo: mergeGroups(summaries.map((x) => asRows(x.byRepo))),
+        byReasonCode: asRows(summary.byReasonCode),
+        bySession: asRows(summary.bySession),
+        byRepo: asRows(summary.byRepo),
         tasks,
         prs,
         episodeSummary,
