@@ -41,6 +41,29 @@ function* markdownFiles(dir: string): Generator<string> {
   }
 }
 
+type Join = { at: number; text: string; cut: number };
+
+// Joins each non-blank line to the next non-blank line with one space, the
+// same text a whitespace collapse of the file produces at that line break.
+// `cut` is the index of the joining space; `at` is the first line's index.
+function* wrappedJoins(lines: string[]): Generator<Join> {
+  const kept = lines
+    .map((text, at) => ({ at, text: text.trim() }))
+    .filter((l) => l.text.length > 0);
+  for (let k = 0; k + 1 < kept.length; k++) {
+    const a = kept[k].text;
+    yield { at: kept[k].at, text: `${a} ${kept[k + 1].text}`, cut: a.length };
+  }
+}
+
+// True when an occurrence of `word` in the joined text spans the line break.
+function wrapsAcross({ text, cut }: Join, word: string): boolean {
+  for (let i = text.indexOf(word); i !== -1; i = text.indexOf(word, i + 1)) {
+    if (i <= cut && i + word.length > cut + 1) return true;
+  }
+  return false;
+}
+
 describe("plugin-src neutral wording", () => {
   test("allowlist entries state a reason", () => {
     for (const e of allowlist.entries)
@@ -74,17 +97,40 @@ describe("plugin-src neutral wording", () => {
       const allowed = allowlist.entries
         .filter((e) => e.file === rel)
         .map((e) => new RegExp(e.line));
-      readFileSync(file, "utf8")
-        .split("\n")
-        .forEach((text, i) => {
-          for (const word of FORBIDDEN) {
-            if (text.includes(word) && !allowed.some((re) => re.test(text))) {
-              offenders.push(`${rel}:${i + 1} move "${word}" into an include`);
-            }
+      const lines = readFileSync(file, "utf8").split("\n");
+      lines.forEach((text, i) => {
+        for (const word of FORBIDDEN) {
+          if (text.includes(word) && !allowed.some((re) => re.test(text))) {
+            offenders.push(`${rel}:${i + 1} move "${word}" into an include`);
           }
-        });
+        }
+      });
+      // Whitespace-collapsed scan: a construct wrapped across lines
+      // ("Agent" / "tool") is invisible to the per-line check above.
+      for (const join of wrappedJoins(lines)) {
+        for (const word of FORBIDDEN) {
+          if (
+            wrapsAcross(join, word) &&
+            !allowed.some((re) => re.test(join.text))
+          ) {
+            offenders.push(
+              `${rel}:${join.at + 1} move wrapped "${word}" into an include`,
+            );
+          }
+        }
+      }
     }
     expect(offenders).toEqual([]);
+  });
+
+  test("the collapsed scan catches a construct wrapped across lines", () => {
+    const lines = ["failure of the Agent", "  tool dispatch", "", "claude", "-p"];
+    const hits = [...wrappedJoins(lines)].flatMap((join) =>
+      FORBIDDEN.filter((w) => wrapsAcross(join, w)).map(
+        (w) => `${join.at}:${w}`,
+      ),
+    );
+    expect(hits).toEqual(["0:Agent tool", "3:claude -p"]);
   });
 
   test("every include names an existing claude fragment", () => {
