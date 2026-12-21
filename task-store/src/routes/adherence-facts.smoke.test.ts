@@ -269,6 +269,52 @@ describe("GET /adherence-facts", () => {
     expect(prs[2]?.gateEvents).toEqual([]);
   });
 
+  it("projects every task and PR column from its own source column", async () => {
+    // Distinct non-null values per column, so any same-typed swap fails.
+    const iso = (m: number) => at(m).toISOString();
+    const taskCols = {
+      repo: "org/a",
+      startedAt: iso(101),
+      pr: 42,
+      prCreatedAt: iso(102),
+      mergedAt: iso(103),
+      deployedAt: iso(104),
+      ciFixAttempts: 3,
+      simplifyTotal: 5,
+      docsSkipReason: "docs-skip",
+      blockedReason: "blocked-text",
+      blockedReasonCode: "blocked-code",
+      specComplianceResult: { verdict: "MET", criteria: 4 },
+      ciGateResult: "ci-gate",
+    };
+    const prCols = {
+      repo: "org/a",
+      prNumber: 42,
+      accountId: "acct-1",
+      state: "merged",
+      mergedAt: iso(201),
+      prCreatedAt: iso(202),
+      commitCount: 11,
+      commitsCiFix: 12,
+      patchCycles: 13,
+      reviewCycles: 14,
+      commitSha: "sha-head",
+      consecutiveCiFailureCount: 15,
+      reviewState: "approved",
+      reviewedCommitSha: "sha-reviewed",
+      agentId: "agent-9",
+    };
+    const app = makeApp({
+      tasks: [task("t-full", 0, taskCols)],
+      prs: [pr("p-full", 42, 1, prCols)],
+    });
+    const pages = await walk(app, "?accountId=acct-1");
+    const tasks = pages.flatMap((p) => p.tasks) as unknown[];
+    const prs = pages.flatMap((p) => p.prs) as unknown[];
+    expect(tasks).toEqual([{ id: "t-full", ...taskCols, checks: [] }]);
+    expect(prs).toEqual([{ id: "p-full", ...prCols, gateEvents: [] }]);
+  });
+
   it("pages with an explicit cursor and drops nothing", async () => {
     const pages = await walk(makeApp(seeded()), "?accountId=acct-1&limit=2");
     expect(pages.map((p) => p.phase)).toEqual(["tasks", "tasks", "prs", "prs"]);
