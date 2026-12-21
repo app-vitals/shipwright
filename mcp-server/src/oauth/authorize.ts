@@ -65,7 +65,11 @@ function page(
   status: 200 | 400 | 401 | 403 | 502 | 503,
   title: string,
   body: string,
+  formActionOrigin?: string,
 ) {
+  // Chrome applies form-action to the redirect after a form post, so the
+  // consent page must also allow the redirect target's origin.
+  const formAction = formActionOrigin ? `'self' ${formActionOrigin}` : "'self'";
   return c.html(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem"><h1>${esc(title)}</h1>${body}</body></html>`,
     status,
@@ -73,7 +77,7 @@ function page(
       "cache-control": "no-store",
       "x-frame-options": "DENY",
       "content-security-policy":
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+        `default-src 'none'; style-src 'unsafe-inline'; form-action ${formAction}; frame-ancestors 'none'`,
     },
   );
 }
@@ -207,6 +211,7 @@ export function createAuthorizeHandlers(options: AuthorizeOptions) {
       200,
       "Allow access?",
       `<p><strong>${esc(clientLabel(req))}</strong> wants to connect as <strong>${esc(email)}</strong>.</p><p>Access is read-only: it can read Shipwright metrics and task data, and cannot change anything.</p><form method="post" action="${CONSENT_PATH}"><input type="hidden" name="binding" value="${bindingOf(req)}"><button name="decision" value="allow" type="submit">Allow</button> <button name="decision" value="deny" type="submit">Deny</button></form>`,
+      new URL(req.redirect_uri).origin,
     );
 
   async function present(c: Context, req: ParkedRequest) {

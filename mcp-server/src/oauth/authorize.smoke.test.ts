@@ -306,3 +306,70 @@ describe("consent binding and code-issuing checks", () => {
     expect(res.headers.get("location")).toBeNull();
   });
 });
+
+describe("consent page form-action CSP", () => {
+  const HOSTED = "https://hosted.example.com/oauth/callback";
+  const formAction = (res: Response) => {
+    const csp = res.headers.get("content-security-policy") ?? "";
+    const dir = csp.split(";").map((d) => d.trim().split(/\s+/));
+    return dir.find((d) => d[0] === "form-action")?.slice(1) ?? [];
+  };
+  const permits = (sources: string[], target: string) =>
+    sources.includes(new URL(target).origin);
+
+  for (const uri of [HOSTED, REDIRECT]) {
+    test(`allows ${new URL(uri).origin} and Allow/Deny redirects stay within it`, async () => {
+      const cid = signClientId(key, [uri]);
+      const q = query({ client_id: cid, redirect_uri: uri });
+      const { app } = build(admin);
+      const first = await app.request(`/mcp/oauth/authorize?${q}`, {
+        headers: { cookie: "sid=x" },
+      });
+      expect(first.status).toBe(200);
+      const sources = formAction(first);
+      expect(sources).toContain("'self'");
+      expect(sources).toContain(new URL(uri).origin);
+      expect(first.headers.get("content-security-policy")).toContain(
+        "default-src 'none'; style-src 'unsafe-inline'; form-action",
+      );
+      const html = await first.clone().text();
+      for (const decision of ["allow", "deny"]) {
+        const res = await app.request("/mcp/oauth/consent", {
+          method: "POST",
+          headers: {
+            cookie: `sid=x; ${cookieOf(first)}`,
+            "content-type": FORM,
+          },
+          body: `decision=${decision}&binding=${bindingOf(html)}`,
+        });
+        expect(res.status).toBe(302);
+        expect(permits(sources, res.headers.get("location") as string)).toBe(
+          true,
+        );
+      }
+    });
+  }
+
+  test("refusal, error and expired pages keep form-action 'self' only", async () => {
+    const { app: memberApp } = build(member);
+    const refusal = await memberApp.request(`/mcp/oauth/authorize?${query()}`, {
+      headers: { cookie: "sid=x" },
+    });
+    expect(refusal.status).toBe(403);
+    const { app } = build(admin);
+    const bad = await app.request(
+      `/mcp/oauth/authorize?${query({ redirect_uri: "https://evil.example/cb" })}`,
+      { headers: { cookie: "sid=x" } },
+    );
+    expect(bad.status).toBe(400);
+    const expired = await app.request("/mcp/oauth/consent", {
+      method: "POST",
+      headers: { cookie: "sid=x", "content-type": FORM },
+      body: "decision=allow&binding=x",
+    });
+    expect(expired.status).toBe(400);
+    for (const res of [refusal, bad, expired]) {
+      expect(formAction(res)).toEqual(["'self'"]);
+    }
+  });
+});

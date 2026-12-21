@@ -75,14 +75,24 @@ interface Data {
   tasks: Row[];
   prs: Row[];
   episodes?: Row[];
+  sessions?: Row[];
 }
 
 function makeApp(data: Data, scopeResolver?: ScopeResolver) {
   const taskService = {
+    async resolveOwner(f: { owner?: string }) {
+      const ok = f.owner === "o@example.com";
+      return {
+        filters: { ownerId: ok ? "own-1" : "none" },
+        ownerLookup: ok ? ("ok" as const) : ("unavailable" as const),
+      };
+    },
     async listBlocked(
       principal: Principal,
       _sort: unknown,
-      filters: { session?: string; repo?: string } | undefined,
+      filters:
+        | { session?: string; repo?: string[]; ownerId?: string }
+        | undefined,
     ) {
       const p: Principal = principal;
       return data.tasks.filter(
@@ -90,7 +100,8 @@ function makeApp(data: Data, scopeResolver?: ScopeResolver) {
           t.status === "blocked" &&
           inScope(p, t) &&
           (!filters?.session || t.session === filters.session) &&
-          (!filters?.repo || t.repo === filters.repo),
+          (!filters?.repo || filters.repo.includes(String(t.repo))) &&
+          (!filters?.ownerId || t.ownerId === filters.ownerId),
       );
     },
   };
@@ -98,7 +109,7 @@ function makeApp(data: Data, scopeResolver?: ScopeResolver) {
   const prService = {
     async list(
       p: Principal,
-      f: { repo?: string; session?: string; cursor?: string },
+      f: { repo?: string[]; session?: string; cursor?: string },
     ) {
       // A PR is in a session when a task of that session points at it by
       // (account, repo, pr), as PullRequestService's session filter does.
@@ -113,7 +124,7 @@ function makeApp(data: Data, scopeResolver?: ScopeResolver) {
       const all = data.prs.filter(
         (r) =>
           inScope(p, r) &&
-          (!f.repo || r.repo === f.repo) &&
+          (!f.repo || f.repo.includes(String(r.repo))) &&
           (!f.session || inSession(r)),
       );
       const from = f.cursor ? Number(f.cursor) : 0;
@@ -138,6 +149,11 @@ function makeApp(data: Data, scopeResolver?: ScopeResolver) {
               (o.pr as { in: number[] }).in.includes(t.pr as number),
           ),
         );
+      },
+    },
+    session: {
+      async findMany() {
+        return data.sessions ?? [];
       },
     },
     blockEpisode: {
@@ -178,6 +194,7 @@ interface Group {
   oldestBlockedAt: string | null;
 }
 interface Body {
+  ownerLookup?: "ok" | "unavailable";
   totals: { tasks: number; prs: number };
   byReasonCode: Group[];
   bySession: Group[];
@@ -390,6 +407,44 @@ describe("GET /blocked-summary", () => {
     ).toEqual(["t2"]);
     const r = await get(app, "?accountId=acct-1&repo=org/zzz");
     expect(r.body.totals).toEqual({ tasks: 0, prs: 0 });
+  });
+
+  it("merges repeated repo params across repos", async () => {
+    const d = withLinks(seeded());
+    d.tasks.push(
+      blockedTask("t-b", {
+        repo: "org/b",
+        blockedAt: "2026-11-20T00:00:00.000Z",
+      }),
+    );
+    const app = makeApp(d);
+    const both = await get(app, "?accountId=acct-1&repo=org/a&repo=org/b");
+    expect(both.body.byRepo.map((g) => g.key).sort()).toEqual([
+      "org/a",
+      "org/b",
+    ]);
+    const times = both.body.items.map((i) => i.blockedAt ?? "~");
+    expect(times).toEqual([...times].sort());
+    const one = await get(app, "?accountId=acct-1&repo=org/b");
+    expect(one.body.items.map((i) => i.id)).toEqual(["t-b"]);
+  });
+
+  it("filters by owner for tasks and PRs through their session", async () => {
+    const d = withLinks(seeded());
+    for (const t of d.tasks) if (t.id === "t2") t.ownerId = "own-1";
+    d.sessions = [
+      { accountId: "acct-1", slug: "s3", ownerId: "own-1", ownerType: "user" },
+    ];
+    const app = makeApp(d);
+    const r = await get(app, "?accountId=acct-1&owner=o@example.com");
+    // t2 by its own session owner, p1 through linked t3 in session s3.
+    expect(r.body.items.map((i) => i.id).sort()).toEqual(["p1", "t2"]);
+    const none = await get(app, "?accountId=acct-1&owner=x@example.com");
+    expect(none.body.totals).toEqual({ tasks: 0, prs: 0 });
+    expect(r.body.ownerLookup).toBe("ok");
+    expect(none.body.ownerLookup).toBe("unavailable");
+    const bare = await get(app, "?accountId=acct-1");
+    expect("ownerLookup" in bare.body).toBe(false);
   });
 
   it("narrows PRs by session too, not just tasks", async () => {
