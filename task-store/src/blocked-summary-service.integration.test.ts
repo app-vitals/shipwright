@@ -119,6 +119,20 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
         startTime: new Date("2026-11-15T00:00:00.000Z"),
       },
     });
+    // Closed episode that started earlier: must not win over the open one.
+    await prisma.blockEpisode.create({
+      data: {
+        accountId: ACCT_A,
+        subjectKind: "pull_request",
+        subjectId: own.id,
+        repo: REPO_IN,
+        reasonCode: "ci_flaky",
+        resolver: "automation",
+        hitl: false,
+        startTime: new Date("2026-10-01T00:00:00.000Z"),
+        endTime: new Date("2026-10-02T00:00:00.000Z"),
+      },
+    });
     await mkPr(ACCT_A, REPO_IN, 11); // blocked only through bs-t1
     await mkPr(ACCT_A, REPO_IN, 9, { blocked: true, blockedReason: "x" });
     await mkPr(ACCT_A, REPO_OUT, 5, { blocked: true });

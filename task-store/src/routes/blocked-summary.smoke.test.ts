@@ -147,9 +147,15 @@ function makeApp(data: Data, scopeResolver?: ScopeResolver) {
       },
     },
     blockEpisode: {
-      async findMany({ where }: { where: { subjectId: { in: string[] } } }) {
-        return (data.episodes ?? []).filter((e) =>
-          where.subjectId.in.includes(String(e.subjectId)),
+      async findMany({
+        where,
+      }: {
+        where: { subjectId: { in: string[] }; endTime?: null };
+      }) {
+        return (data.episodes ?? []).filter(
+          (e) =>
+            where.subjectId.in.includes(String(e.subjectId)) &&
+            (where.endTime !== null || e.endTime == null),
         );
       },
     },
@@ -217,6 +223,14 @@ const seeded = (): Data => ({
     prRow("p-other", 5, { accountId: "acct-2", repo: "org/b" }),
   ],
   episodes: [
+    // Closed earlier episode: must be ignored in favour of the open one.
+    {
+      subjectId: "p1",
+      subjectKind: "pull_request",
+      reasonCode: "ci_flaky",
+      startTime: new Date("2026-10-01T00:00:00.000Z"),
+      endTime: new Date("2026-10-02T00:00:00.000Z"),
+    },
     {
       subjectId: "p1",
       subjectKind: "pull_request",
