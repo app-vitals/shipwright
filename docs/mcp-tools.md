@@ -113,12 +113,12 @@ Skill adherence over time: per command (dev-task, review, patch) and day or week
 
 ## `blocked_overview`
 
-What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, plus the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Follows the task store's pages itself up to a cap and says so in a note when capped. `owner` applies to tasks only. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.
+What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, plus the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Backed by the task store's blocked summary: totals and groupings cover everything, the item lists are the oldest 1000 per repo. `owner` is not applied. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.
 
 - **Inputs:** 
   - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
   - `repo` (array, optional): One or more repositories as org/repo.
-  - `owner` (string, optional): A task owner's email address, or `me`. Applies to tasks only, not PRs.
+  - `owner` (string, optional): Accepted but not applied: the blocked summary has no owner filter, so tasks and PRs of every owner are returned. An email address, or `me`.
   - `session` (string, optional): Only blocked tasks of this session, and PRs of its tasks.
   - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
   - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
