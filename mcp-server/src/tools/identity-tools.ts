@@ -16,13 +16,11 @@ import {
 import { defineTool, type ToolContext } from "./tool-module.ts";
 
 /**
- * The server reads metrics with one service API key and the caller's identity
- * does not reach ToolContext yet, so `/metrics/me` cannot say who the caller
- * is: for an API key without `?userId=` it answers email null, admin false and
- * every account. Until identity is forwarded, report it as unknown instead.
+ * The caller's identity layers onto ToolContext (http-transport.ts). OAuth
+ * users are platform admins only; a context with no identity is the service.
  */
-const IDENTITY_NOTE =
-  "email and isAdmin are unknown: this server reads with its own service credential and does not yet know which user is calling.";
+const SERVICE_IDENTITY_NOTE =
+  "email is null because the caller is the service credential, not a signed-in user.";
 const ACCOUNTS_NOTE =
   "accounts lists every account this server's service credential can read; it is not filtered to the calling user.";
 
@@ -69,7 +67,7 @@ async function evidenceAvailable(
 export const whoamiTool = defineTool({
   name: "whoami",
   description:
-    "Say who you are signed in as (email, admin flag), which accounts can be read, the server version, and which optional data is available. email and isAdmin are null until the server can identify the calling user (see notes); accounts are those the server's service credential can read, or null if they could not be fetched (see notes). optionalData.qualityMetrics is true when the Quality metrics are switched on; optionalData.oneShotEvidence is true when pull requests carry the one-shot-evidence `verdictOutcome` field. A null value means it could not be determined (see notes). Call this first to learn what other tools can answer.",
+    "Say who you are signed in as (email, admin flag), which accounts can be read, the server version, and which optional data is available. email and isAdmin describe the signed-in user; email is null with a note when the caller is the service credential; accounts are those the server's service credential can read, or null if they could not be fetched (see notes). optionalData.qualityMetrics is true when the Quality metrics are switched on; optionalData.oneShotEvidence is true when pull requests carry the one-shot-evidence `verdictOutcome` field. A null value means it could not be determined (see notes). Call this first to learn what other tools can answer.",
   inputSchema: z.object({}),
   readOnlyHint: true,
   exampleQuestion: "Who am I signed in as, and what can I ask about?",
@@ -84,7 +82,9 @@ export const whoamiTool = defineTool({
   ],
   handler: async (args, ctx) => {
     rejectUnsupported("whoami", args, []);
-    const notes: string[] = [IDENTITY_NOTE, ACCOUNTS_NOTE];
+    const identity = ctx.identity ?? { kind: "service" as const };
+    const notes: string[] = [ACCOUNTS_NOTE];
+    if (identity.kind === "service") notes.unshift(SERVICE_IDENTITY_NOTE);
     let accounts: Account[] | null;
     try {
       accounts = await listAccounts(ctx);
@@ -102,8 +102,8 @@ export const whoamiTool = defineTool({
     const oneShotEvidence = await evidenceAvailable(ctx, notes);
     return buildEnvelope({
       data: {
-        email: null,
-        isAdmin: null,
+        email: identity.kind === "user" ? identity.email : null,
+        isAdmin: identity.kind === "user" ? true : null,
         accounts,
         serverVersion: pkg.version,
         optionalData: { qualityMetrics, oneShotEvidence },

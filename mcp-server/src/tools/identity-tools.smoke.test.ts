@@ -4,6 +4,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import pkg from "../../package.json" with { type: "json" };
 import { createMcpServer } from "../mcp-server.ts";
 import { fakeContext } from "../testing.ts";
+import type { ToolContext } from "./tool-module.ts";
 import { accountsListTool, whoamiTool } from "./identity-tools.ts";
 
 const ACCOUNTS = [
@@ -21,6 +22,7 @@ const ME_FOR_API_KEY = {
 };
 
 async function setup(opts: {
+  identity?: ToolContext["identity"];
   qualityStatus?: number;
   prs?: unknown;
   prsStatus?: number;
@@ -39,7 +41,7 @@ async function setup(opts: {
   }) as unknown as typeof fetch;
   const server = createMcpServer({
     tools: [whoamiTool, accountsListTool],
-    context: fakeContext(fetchImpl),
+    context: { ...fakeContext(fetchImpl), identity: opts.identity },
   });
   const [a, b] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "t", version: "0" });
@@ -64,12 +66,6 @@ describe("whoami", () => {
     expect(r.isError).toBe(false);
     const d = r.body.data;
     expect(d.email).toBeNull();
-    expect(d.isAdmin).toBeNull();
-    expect(
-      r.body.notes.some((n: string) =>
-        n.includes("email and isAdmin are unknown"),
-      ),
-    ).toBe(true);
     expect(
       r.body.notes.some((n: string) =>
         n.includes("not filtered to the calling user"),
@@ -82,6 +78,35 @@ describe("whoami", () => {
     expect(d.serverVersion).toBe(pkg.version);
     expect(d.optionalData.qualityMetrics).toBe(true);
     expect(d.optionalData.oneShotEvidence).toBe(true);
+  });
+
+  it("reports the OAuth user's email and isAdmin true with no unknown note", async () => {
+    const call = await setup({
+      identity: { kind: "user", email: "dev@example.com" },
+    });
+    const r = await call("whoami");
+    expect(r.body.data.email).toBe("dev@example.com");
+    expect(r.body.data.isAdmin).toBe(true);
+    expect(r.body.notes.join(" ")).not.toContain("unknown");
+    expect(r.body.notes.join(" ")).not.toContain("not a signed-in user");
+  });
+
+  it("reports email null and a service-credential note for the service token", async () => {
+    const call = await setup({ identity: { kind: "service" } });
+    const r = await call("whoami");
+    expect(r.body.data.email).toBeNull();
+    expect(
+      r.body.notes.some((n: string) => n.includes("service credential")),
+    ).toBe(true);
+  });
+
+  it("treats a context with no identity as the service identity", async () => {
+    const call = await setup({});
+    const r = await call("whoami");
+    expect(r.body.data.email).toBeNull();
+    expect(
+      r.body.notes.some((n: string) => n.includes("not a signed-in user")),
+    ).toBe(true);
   });
 
   it("reports quality metrics off on 404 and evidence absent without verdictOutcome", async () => {
