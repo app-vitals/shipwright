@@ -1859,4 +1859,10 @@ describe("plan-session.md — autonomous spec registration sends originTaskId (o
     expect(step6b).toContain("`specNumber` is the number of the spec the task implements");
     expect(step6b).toContain("closes: {taskId: $closes}");
   });
+
+  it("takes the branch of any cross-repo @released task from the consumers lookup", () => {
+    expect(content).toContain(
+      "Any task carrying a `{ID}@released` edge on another repo takes its `branch` from the downstream-consumers lookup, never an invented one, whether or not a contract path is touched.",
+    );
+  });
 });
