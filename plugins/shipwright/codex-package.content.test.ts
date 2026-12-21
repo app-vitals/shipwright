@@ -142,6 +142,10 @@ describe("forbidden-string baseline", () => {
     }
   });
 
+  it("is empty: the Codex rendering has no Claude-only strings", () => {
+    expect(baseline.violations).toEqual([]);
+  });
+
   it("lists exactly the current violations", () => {
     expect(baseline.violations).toEqual(
       collectViolations(CODEX_FORBIDDEN_STRINGS),

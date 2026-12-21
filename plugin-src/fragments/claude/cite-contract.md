@@ -1,0 +1,1 @@
+`plugins/shipwright/CLAUDE.md`, "Candidate Selection Contract" section

@@ -119,7 +119,7 @@ structure and quality bar. It says nothing about:
    state, no PR tracking record, no completion marker in an external service.
 
 2. **Not loop-dispatched.** Per the Shipwright plugin's Design Constitution
-   (`plugins/shipwright/CLAUDE.md`, "Candidate Selection Contract" section), the
+   ({% include cite-contract %}), the
    `shipwright-loop` cron's `loop-orchestrator.ts` dispatches exactly five pipeline phases
    via candidate providers: `check-dev-task.ts`, `check-plan.ts` (for plan-session),
    `check-review.ts`, `check-patch.ts`, and `check-merge.ts`. There is no `check-prd.ts` —
