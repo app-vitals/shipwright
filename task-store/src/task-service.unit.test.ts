@@ -835,14 +835,21 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
       OR?: unknown;
     };
     expect(where.OR).toBeUndefined();
-    const str = { gte: from, lte: to };
     const date = { gte: new Date(from), lte: new Date(to) };
+    const variants = (field: string) => ({
+      OR: [
+        { [field]: { gte: from, lte: to } },
+        { [field]: { gte: from, equals: "2026-07-08T00:00:00Z" } },
+      ],
+    });
     expect(where.AND).toEqual([
       {
         OR: [
-          { completedAt: str },
-          { completedAt: null, mergedAt: str },
-          { completedAt: null, mergedAt: null, startedAt: str },
+          variants("completedAt"),
+          { AND: [{ completedAt: null }, variants("mergedAt")] },
+          {
+            AND: [{ completedAt: null, mergedAt: null }, variants("startedAt")],
+          },
           {
             completedAt: null,
             mergedAt: null,
@@ -877,6 +884,41 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     );
     expect(JSON.stringify(first?.AND)).not.toContain("lte");
     expect(second?.AND).toBeUndefined();
+  });
+
+  it("list({ agentScope, org, anchorFrom }) keeps the anchor clause alongside the combined OR/org AND", async () => {
+    const prisma = makeListPrismaDouble();
+    const service = new TaskService(prisma);
+
+    await service.list({
+      anchorFrom: "2026-07-01T00:00:00.000Z",
+      org: "app-vitals",
+      agentScope: { agentId: "a1", repos: ["org/r"] },
+    });
+
+    const where = prisma._findManyCalls[0].where as {
+      AND?: unknown[];
+      OR?: unknown;
+    };
+    expect(where.OR).toBeUndefined();
+    expect(JSON.stringify(where.AND)).toContain("completedAt");
+    expect(JSON.stringify(where.AND)).toContain("app-vitals");
+    expect(JSON.stringify(where.AND)).toContain("org/r");
+  });
+
+  it("list({ repo: [..], org, anchorFrom }) keeps the anchor clause when buildRepoOrgWhere returns AND", async () => {
+    const prisma = makeListPrismaDouble();
+    const service = new TaskService(prisma);
+
+    await service.list({
+      anchorFrom: "2026-07-01T00:00:00.000Z",
+      repo: ["app-vitals/a", "app-vitals/b"],
+      org: "app-vitals",
+    });
+
+    const where = prisma._findManyCalls[0].where as { AND?: unknown[] };
+    expect(JSON.stringify(where.AND)).toContain("completedAt");
+    expect(JSON.stringify(where.AND)).toContain("app-vitals/a");
   });
 
   it("list({ anchorFrom: 'nope' }) / anchorTo throw BadRequestError", async () => {

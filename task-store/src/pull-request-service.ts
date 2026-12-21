@@ -92,6 +92,7 @@ import {
   type PullRequest,
   type PullRequestEvent,
 } from "./index.ts";
+import { isoStringRangeVariants } from "./iso-range.ts";
 import {
   cursorWhere,
   decodeCursor,
@@ -159,10 +160,7 @@ function prAnchorWhere(
   return {
     OR: [
       {
-        mergedAt: {
-          ...(from ? { gte: from.toISOString() } : {}),
-          ...(to ? { lte: to.toISOString() } : {}),
-        },
+        OR: isoStringRangeVariants(from, to).map((v) => ({ mergedAt: v })),
       },
       {
         mergedAt: null,

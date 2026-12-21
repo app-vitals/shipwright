@@ -505,11 +505,19 @@ describe("PullRequestService.list() updatedSince/repo where clause", () => {
     await svc.list(SYSTEM_PRINCIPAL, { anchorFrom: from, anchorTo: to });
     await svc.list(SYSTEM_PRINCIPAL, {});
 
-    const str = { gte: from, lte: to };
     const date = { gte: new Date(from), lte: new Date(to) };
+    // Second-precision spelling of the upper bound's second is also accepted.
     expect(JSON.stringify(prisma._findManyCalls[0].where)).toContain(
       JSON.stringify({
-        OR: [{ mergedAt: str }, { mergedAt: null, createdAt: date }],
+        OR: [
+          {
+            OR: [
+              { mergedAt: { gte: from, lte: to } },
+              { mergedAt: { gte: from, equals: "2026-07-08T00:00:00Z" } },
+            ],
+          },
+          { mergedAt: null, createdAt: date },
+        ],
       }),
     );
     expect(JSON.stringify(prisma._findManyCalls[1].where)).not.toContain(

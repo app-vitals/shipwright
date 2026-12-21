@@ -58,6 +58,7 @@ import {
   type TaskEvent,
   type TaskKind,
 } from "./index.ts";
+import { isoStringRangeVariants } from "./iso-range.ts";
 import {
   cursorWhere,
   decodeCursor,
@@ -352,19 +353,20 @@ function taskAnchorWhere(
 ): Prisma.TaskWhereInput {
   const from = anchorFrom ? parseCreatedBound("anchorFrom", anchorFrom) : null;
   const to = anchorTo ? parseCreatedBound("anchorTo", anchorTo) : null;
-  const str = {
-    ...(from ? { gte: from.toISOString() } : {}),
-    ...(to ? { lte: to.toISOString() } : {}),
-  };
   const date = {
     ...(from ? { gte: from } : {}),
     ...(to ? { lte: to } : {}),
   };
+  const inRange = (
+    field: "completedAt" | "mergedAt" | "startedAt",
+  ): Prisma.TaskWhereInput => ({
+    OR: isoStringRangeVariants(from, to).map((v) => ({ [field]: v })),
+  });
   return {
     OR: [
-      { completedAt: str },
-      { completedAt: null, mergedAt: str },
-      { completedAt: null, mergedAt: null, startedAt: str },
+      inRange("completedAt"),
+      { AND: [{ completedAt: null }, inRange("mergedAt")] },
+      { AND: [{ completedAt: null, mergedAt: null }, inRange("startedAt")] },
       { completedAt: null, mergedAt: null, startedAt: null, createdAt: date },
     ],
   };
@@ -1018,18 +1020,6 @@ export class TaskService implements TaskServiceLike {
       };
     }
 
-    if (filters.anchorFrom || filters.anchorTo) {
-      // ANDed in so it can't clobber agentScope's where.OR or other clauses.
-      where.AND = [
-        ...(Array.isArray(where.AND)
-          ? where.AND
-          : where.AND
-            ? [where.AND]
-            : []),
-        taskAnchorWhere(filters.anchorFrom, filters.anchorTo),
-      ];
-    }
-
     if (filters.agentScope) {
       // Repo-scoped visibility: include tasks explicitly assigned to the agent,
       // OR any task whose repo is in the agent's scope (regardless of assignee).
@@ -1078,6 +1068,18 @@ export class TaskService implements TaskServiceLike {
         : [];
       where.AND = [...existingAnd, { repo: { in: filters.repoIn } }];
     }
+    if (filters.anchorFrom || filters.anchorTo) {
+      // Appended after the repo/org block, which can reassign where.AND.
+      where.AND = [
+        ...(Array.isArray(where.AND)
+          ? where.AND
+          : where.AND
+            ? [where.AND]
+            : []),
+        taskAnchorWhere(filters.anchorFrom, filters.anchorTo),
+      ];
+    }
+
     if (filters.scope) {
       const branches: Prisma.TaskWhereInput[] = [];
       if (filters.scope.agentIds.length > 0) {

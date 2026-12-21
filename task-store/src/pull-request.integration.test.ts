@@ -1691,6 +1691,18 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
         anchorTo: "2026-01-12T00:00:00.000Z",
       }),
     ).toEqual([merged.id]);
+    // second-precision mergedAt (GitHub form) in the bound's second is included
+    const secPrecision = await mk(
+      1105,
+      "2025-12-01T00:00:00.000Z",
+      "2026-01-13T00:00:00Z",
+    );
+    expect(
+      await ids({
+        anchorFrom: "2026-01-13T00:00:00.000Z",
+        anchorTo: "2026-01-13T00:00:00.000Z",
+      }),
+    ).toEqual([secPrecision.id]);
     expect(await ids({ anchorFrom: "2026-02-01T00:00:00.000Z" })).toEqual([
       shadowed.id,
     ]);
