@@ -26,6 +26,7 @@ import type { Principal } from "./access-policy.ts";
 import { BadRequestError } from "./errors.ts";
 import type { PrismaClient } from "./index.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
+import { deriveReasonCode, NONE } from "./reason-code.ts";
 import type { TaskServiceLike } from "./task-service.ts";
 
 export const DEFAULT_BLOCKED_SUMMARY_LIMIT = 100;
@@ -140,6 +141,16 @@ function decode(raw: string): BlockedSummaryItem {
     id,
     blockedAt: t === null ? null : new Date(t).toISOString(),
   } as BlockedSummaryItem;
+}
+
+/**
+ * Grouping key for an item's reason: derived the same way for tasks and PRs
+ * (explicit code wins, else from the reason text), with `none` shown as
+ * `(none)`.
+ */
+function reasonKey(i: BlockedSummaryItem): string {
+  const code = deriveReasonCode(i.blockedReason, i.blockedReasonCode);
+  return code === NONE ? NO_CODE : code;
 }
 
 function group(
@@ -267,7 +278,7 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
         tasks: items.filter((i) => i.kind === "task").length,
         prs: items.filter((i) => i.kind === "pr").length,
       },
-      byReasonCode: group(items, (i) => i.blockedReasonCode ?? NO_CODE),
+      byReasonCode: group(items, reasonKey),
       bySession: group(items, (i) => i.session),
       byRepo: group(items, (i) => i.repo ?? NO_REPO),
       items: page,

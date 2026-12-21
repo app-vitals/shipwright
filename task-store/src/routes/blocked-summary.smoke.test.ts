@@ -175,6 +175,7 @@ interface Group {
   count: number;
   tasks: number;
   prs: number;
+  oldestBlockedAt: string | null;
 }
 interface Body {
   totals: { tasks: number; prs: number };
@@ -277,12 +278,55 @@ describe("GET /blocked-summary", () => {
     expect(byCode.main_red).toBe(1);
     expect(byCode.dep).toBe(1); // p3, from t4
     expect(body.byRepo.map((g) => g.key)).toEqual(["org/a"]);
+    // a group's oldestBlockedAt is the earliest block time among its items
+    expect(body.byRepo[0]?.oldestBlockedAt).toBe("2026-11-01T00:00:00.000Z");
+    // groups come back oldest block first
+    expect(body.bySession.map((g) => [g.key, g.oldestBlockedAt])).toEqual([
+      ["(no session)", "2026-11-01T00:00:00.000Z"], // p4
+      ["s3", "2026-11-15T00:00:00.000Z"], // p1, episode time
+      ["s1", "2026-12-01T00:00:00.000Z"],
+      ["s2", "2026-12-02T00:00:00.000Z"],
+      ["s4", "2026-12-03T00:00:00.000Z"], // p3, from t4
+    ]);
+    const groupTimes = body.byReasonCode.map((g) => g.oldestBlockedAt);
+    expect(groupTimes).toEqual([...groupTimes].sort());
     // oldest block first
     const times = body.items
       .map((i) => i.blockedAt)
       .filter((t): t is string => t !== null);
     expect(times).toEqual([...times].sort());
     expect(body.nextCursor).toBeNull();
+  });
+
+  it("groups a task and a PR with the same reason text under one code", async () => {
+    const text = "main_red: main @ abc1234 is failing build";
+    const data: Data = {
+      tasks: [
+        blockedTask("tm", { blockedReason: text, blockedReasonCode: null }),
+        blockedTask("tb", { blockedReason: "", blockedReasonCode: null }),
+      ],
+      prs: [
+        prRow("pm", 1, { blockedReason: text }),
+        prRow("pb", 2, { blockedReason: "" }),
+        prRow("pe", 3, { blockedReason: "" }),
+      ],
+      episodes: [
+        {
+          subjectId: "pe",
+          subjectKind: "pull_request",
+          reasonCode: "none",
+          startTime: new Date("2026-11-20T00:00:00.000Z"),
+        },
+      ],
+    };
+    const { body } = await get(makeApp(data), "?accountId=acct-1");
+    const byCode = Object.fromEntries(
+      body.byReasonCode.map((g) => [g.key, { tasks: g.tasks, prs: g.prs }]),
+    );
+    expect(byCode).toEqual({
+      main_red: { tasks: 1, prs: 1 },
+      "(none)": { tasks: 1, prs: 2 },
+    });
   });
 
   it("follows PR pages itself, so counts are complete past one upstream page", async () => {
