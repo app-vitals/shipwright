@@ -50,7 +50,10 @@ import {
   renderHelpTip,
 } from "./help-catalogue.ts";
 import { validateCronForm, validateScopeForm } from "./system-cron-form.ts";
-import { resolveAccountRepos } from "./system-cron-repo-source.ts";
+import {
+  resolveAccountRepos,
+  resolveCronScope,
+} from "./system-cron-repo-source.ts";
 import {
   formatMetrics,
   formatScheduledFor,
@@ -483,30 +486,6 @@ function renderRecentRuns(runs: RecentRuns | undefined): string {
   return `<div data-recent-runs="list">${heading}<ul style="font-size:13px;margin:4px 0 0;padding-left:20px">${rows}</ul></div>`;
 }
 
-/**
- * Repos a definition covers: its selection, or every non-archived repo in the
- * listing. With an agent-sourced listing a selection is narrowed to the
- * covered repos, as the scheduler does.
- */
-export function inScopeRepos(
-  c: SystemCronItem,
-  listing: RepoListing | undefined,
-): string[] {
-  if ((c.repoScope ?? "all") === "selected") {
-    const saved = [...(c.repos ?? [])];
-    if (listing?.state === "agents") {
-      const covered = new Set(listing.repos.map((r) => r.fullName));
-      return saved.filter((r) => covered.has(r)).sort();
-    }
-    return saved.sort();
-  }
-  if (!listing || !("repos" in listing)) return [];
-  return listing.repos
-    .filter((r) => !r.archived)
-    .map((r) => r.fullName)
-    .sort();
-}
-
 /** Repos in `scope` that no loop-enabled agent covers (exact match, as the scheduler does). */
 export function uncoveredRepos(
   scope: readonly string[],
@@ -524,7 +503,7 @@ function renderCoverageWarning(c: SystemCronItem, opts: PageOpts): string {
     return `<div class="alert alert-warning" data-coverage-warning="no-agents" ${style}>This cron is enabled, but no agent in this account has the shipwright loop enabled, so nothing will do its work. Enable the shipwright loop on an agent that has repos configured, or disable this cron.</div>`;
   }
   const missing = uncoveredRepos(
-    inScopeRepos(c, opts.repoListing),
+    resolveCronScope(c, opts.repoListing).sort(),
     opts.coveredRepos,
   );
   if (missing.length === 0) return "";
@@ -771,7 +750,7 @@ function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
         : ""
     }
     ${renderRecentRuns(opts.recentRuns?.[c.id])}
-    ${opts.repoHistory?.[c.id] ? renderRepoHistory(inScopeRepos(c, opts.repoListing), opts.repoHistory[c.id] as RepoRunHistory) : ""}
+    ${opts.repoHistory?.[c.id] ? renderRepoHistory(resolveCronScope(c, opts.repoListing).sort(), opts.repoHistory[c.id] as RepoRunHistory) : ""}
   </details>`;
 }
 
@@ -973,7 +952,7 @@ export function registerSystemCronsRoutes(
         crons.map(async (cron) => {
           const history: RepoRunHistory = {};
           repoHistory[cron.id] = history;
-          const repos = inScopeRepos(cron, repoListing);
+          const repos = resolveCronScope(cron, repoListing).sort();
           // Disabled and never triggered: nothing can have run, so skip the call.
           const neverRan = !cron.enabled && recentRuns[cron.id]?.length === 0;
           if (neverRan) {
