@@ -23,10 +23,34 @@
           {
             "schema": {
               "type": "string",
-              "example": "pending"
+              "example": "pending,blocked",
+              "description": "Filter by status. Comma-separated for any-of (e.g. `?status=pending,blocked`); items are trimmed and an unknown or empty value is a 400 `invalid status`. Takes precedence over `state`. Ignored by `?ready=true` / `?state=ready|blocked`."
             },
             "required": false,
+            "description": "Filter by status. Comma-separated for any-of (e.g. `?status=pending,blocked`); items are trimmed and an unknown or empty value is a 400 `invalid status`. Takes precedence over `state`. Ignored by `?ready=true` / `?state=ready|blocked`.",
             "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "ABC-1.",
+              "description": "Only tasks whose id starts with this prefix (case-sensitive). Composes with every other filter, including `?ready=true` / `?state=ready|blocked`."
+            },
+            "required": false,
+            "description": "Only tasks whose id starts with this prefix (case-sensitive). Composes with every other filter, including `?ready=true` / `?state=ready|blocked`.",
+            "name": "idPrefix",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "login",
+              "description": "Case-insensitive substring match on the task title. Composes with every other filter, including `?ready=true` / `?state=ready|blocked`."
+            },
+            "required": false,
+            "description": "Case-insensitive substring match on the task title. Composes with every other filter, including `?ready=true` / `?state=ready|blocked`.",
+            "name": "q",
             "in": "query"
           },
           {

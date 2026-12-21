@@ -28,7 +28,7 @@
  *     identical whether the id is taken in its own account or another.
  *
  * Routes:
- *   GET    /tasks               list (?status, ?state=open|closed, ?session, ?assignee, ?owner, ?ownerId, ?originKind=document|skill|cron|human, ?originRef, ?createdFrom, ?createdTo, ?anchorFrom, ?anchorTo, ?pr, ?branch, ?hitl=true|false, ?kind=dev|prd|initiative|idea, ?column=planning|ideas|queued|in_progress|blocked, ?fields, ?limit, ?cursor, ?sort, ?ready=true)
+ *   GET    /tasks               list (?status=a[,b...] (comma-separated, any-of), ?idPrefix (id startsWith), ?q (case-insensitive title substring), ?state=open|closed, ?session, ?assignee, ?owner, ?ownerId, ?originKind=document|skill|cron|human, ?originRef, ?createdFrom, ?createdTo, ?anchorFrom, ?anchorTo, ?pr, ?branch, ?hitl=true|false, ?kind=dev|prd|initiative|idea, ?column=planning|ideas|queued|in_progress|blocked, ?fields, ?limit, ?cursor, ?sort, ?ready=true)
  *                              returns { tasks, total, limit, nextCursor, scopeDegraded } — scopeDegraded
  *                              nextCursor is an opaque keyset cursor (createdAt,id) for the next
  *                              page, null on the last page (and always null for ?ready/?state=blocked);
@@ -1293,6 +1293,8 @@ export function createTasksRoutes(
           pr: prRaw !== undefined ? Number.parseInt(prRaw, 10) : undefined,
           branch: c.req.query("branch"),
           assignee: c.req.query("assignee"),
+          idPrefix: c.req.query("idPrefix") || undefined,
+          q: c.req.query("q") || undefined,
           owner,
           ownerId,
           originKind,
@@ -1339,6 +1341,8 @@ export function createTasksRoutes(
           pr: prRaw !== undefined ? Number.parseInt(prRaw, 10) : undefined,
           branch: c.req.query("branch"),
           assignee: c.req.query("assignee"),
+          idPrefix: c.req.query("idPrefix") || undefined,
+          q: c.req.query("q") || undefined,
           owner,
           ownerId,
           originKind,
@@ -1379,10 +1383,27 @@ export function createTasksRoutes(
     const useAgentScope =
       agentId !== null && repos !== null && repos.length > 0;
 
+    // ?status accepts a comma-separated list (any-of). A single value stays
+    // a plain string so the service query is unchanged for existing callers.
     const statusRaw = c.req.query("status");
-    if (statusRaw !== undefined && !VALID_STATUSES.has(statusRaw)) {
-      throw new BadRequestError(`invalid status: '${statusRaw}'`);
+    let statusFilter: string | string[] | undefined;
+    if (statusRaw !== undefined) {
+      const statusList = statusRaw
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+      if (statusList.length === 0) {
+        throw new BadRequestError(`invalid status: '${statusRaw}'`);
+      }
+      for (const s of statusList) {
+        if (!VALID_STATUSES.has(s)) {
+          throw new BadRequestError(`invalid status: '${s}'`);
+        }
+      }
+      statusFilter = statusList.length === 1 ? statusList[0] : statusList;
     }
+    const idPrefix = c.req.query("idPrefix") || undefined;
+    const q = c.req.query("q") || undefined;
 
     const cursor = c.req.query("cursor");
 
@@ -1410,7 +1431,9 @@ export function createTasksRoutes(
             },
           }
         : {}),
-      status: statusRaw,
+      status: statusFilter,
+      idPrefix,
+      q,
       cursor,
       state,
       source: c.req.query("source"),
