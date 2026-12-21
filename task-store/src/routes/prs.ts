@@ -18,7 +18,7 @@
  *                              — ?repo and ?org accept repeated query params (e.g. ?repo=a&repo=b)
  *   POST   /prs/claim         atomic claim (201 new, 200 update, 409 conflict)
  *   POST   /prs/claim-next    atomic find-and-claim oldest eligible PR (200+{pr,phase} or 204)
- *   GET    /prs/:id           fetch one (404 when missing)
+ *   GET    /prs/:id           fetch one (404 when missing; ?expand=task,ci,passes,events joins them under `expanded`)
  *   PATCH  /prs/:id           update fields
  *   POST   /prs/:id/heartbeat touch heartbeatAt
  *   POST   /prs/:id/complete  reviewState=posted
@@ -92,9 +92,11 @@ import {
   PrEventsQuerySchema,
   PrEventsResponseSchema,
   PrFindingSchema,
+  PrGetQuerySchema,
   PrIdParamSchema,
   PrListQuerySchema,
   PrListResponseSchema,
+  PullRequestDetailSchema,
   PullRequestSchema,
   RecordReviewPassBodySchema,
   ReviewPassKeyParamSchema,
@@ -105,6 +107,7 @@ import {
   SkipBodySchema,
   UpdatePrBodySchema,
 } from "../openapi-schemas.ts";
+import { PR_EXPAND_VALUES, parseExpand } from "../pr-expansion.ts";
 import {
   type CensusEntryInput,
   type GetPullRequestOptions,
@@ -278,14 +281,19 @@ const getOneRoute = createRoute({
   tags: ["PRs"],
   summary: "Fetch a single pull request",
   description:
-    "Fetches a single PR record by its ID. Returns `404` if not found or out of the token's repo scope. Agent tokens with `repos: []` have zero access. Also returns the derived outcome fields `mainGreen`, `held`, `strictPerfect` and `coverageLinesDelta` (the only read that computes the coverage delta, from the merge commit's snapshot and the latest earlier snapshot on the same branch).",
+    "Fetches a single PR record by its ID. Returns `404` if not found or out of the token's repo scope. Agent tokens with `repos: []` have zero access. Also returns the derived outcome fields `mainGreen`, `held`, `strictPerfect` and `coverageLinesDelta` (the only read that computes the coverage delta, from the merge commit's snapshot and the latest earlier snapshot on the same branch). `?expand=` (comma-separated `task`, `ci`, `passes`, `events`) joins those onto the response under `expanded`, scoped exactly like the base read; without it the response is unchanged.",
   request: {
     params: PrIdParamSchema,
+    query: PrGetQuerySchema,
   },
   responses: {
     200: {
-      content: { "application/json": { schema: PullRequestSchema } },
+      content: { "application/json": { schema: PullRequestDetailSchema } },
       description: "Pull request record",
+    },
+    400: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description: "Bad request — `expand` holds an unknown value",
     },
     404: {
       content: { "application/json": { schema: ErrorSchema } },
@@ -1128,10 +1136,17 @@ export function createPrsRoutes(
   // ─── Get one ───────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(getOneRoute, async (c): Promise<any> => {
+    const { expand, invalid } = parseExpand(c.req.query("expand"));
+    if (invalid !== undefined) {
+      throw new BadRequestError(
+        `expand must be a comma-separated list of: ${PR_EXPAND_VALUES.join(", ")} (got '${invalid}')`,
+      );
+    }
     const pr = await loadScopedPr(c, {
       withLinkedDefects: true,
       withOutcomeFields: true,
       withCoverage: true,
+      ...(expand.length > 0 ? { expand } : {}),
     });
     return c.json(withCommitsAfterOpen(pr), 200);
   });

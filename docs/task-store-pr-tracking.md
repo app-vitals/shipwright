@@ -105,6 +105,19 @@ Full request/response shapes live in the OpenAPI spec, per this doc's existing p
 
 A review pass records what each reviewer returned on one review of a PR (`ReviewerOutcome` per reviewer, `ReviewFinding` per merged finding), written by `POST /prs/:id/review-passes` and read back with `GET /prs/:id/review-passes`, and summarised by reviewer type with `GET /review-passes/summary`. `GET /review-findings` is a paged, account-scoped list of the finding rows over a `createdAt` window, for exports. None of these routes is on the MCP surface. The full description is in [`task-store-quality-recording.md`](./task-store-quality-recording.md#review-passes).
 
+### Expanding `GET /prs/:id`
+
+`GET /prs/:id?expand=task,ci,passes,events` returns the PR together with the joined data under an `expanded` object, so a detail view needs one read instead of five. Values are comma-separated and any subset may be asked for; only the requested keys appear. An unknown value is a `400`.
+
+| Value | `expanded` key | Content |
+|---|---|---|
+| `task` | `task` | The task that opened the PR (by its task id, else by repo and PR number within the PR's account); `null` when none |
+| `ci` | `ci` | The PR's CI results, as `GET /prs/:id/ci-results` |
+| `passes` | `passes` | The review passes, oldest first, as `GET /prs/:id/review-passes`; each finding also carries its derived `outcome` (`fixed`, `rejected`, `open at merge`, `not posted`, `unknown`), the value `GET /review-findings` reports |
+| `events` | `events`, `eventsTruncated` | The first 100 events, oldest first; `eventsTruncated` is `true` when the trail is longer (page the rest with `GET /prs/:id/events`) |
+
+Without `expand` (or with an empty one) the response is unchanged and has no `expanded` key. The PR is loaded through the same scoped read as before, so an out-of-scope or other-account PR is the same masked `404` whether or not `expand` is set; the joins are keyed by that PR and its own account.
+
 ## CI workflow results
 
 CI workflow results (`CiCheckResult`) are written through `PATCH /prs/:id` `ciResults` and read back with `GET /prs/:id/ci-results`. The list (`GET /ci-results`) and summary (`GET /ci-results/summary`) reads, the verdict and the base-red result are documented in [`task-store-ci-results.md`](./task-store-ci-results.md).
