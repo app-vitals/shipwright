@@ -132,6 +132,10 @@ export interface TaskStoreClient {
     cronId: string;
     repo: string;
     status?: PatrolFindingStatus;
+    /** Server-side exact match on `detail.severity`. */
+    severity?: string;
+    /** Server-side ISO cutoff: only findings first seen strictly before it. */
+    olderThan?: string;
   }): Promise<PatrolFinding[]>;
   /** Tasks the cron originated (originKind=cron, originRef=cronId) for the repo. */
   listCronTasks(cronId: string, repo: string): Promise<CronTask[]>;
@@ -172,6 +176,11 @@ const DAY_MS = 86_400_000;
 // ─── Pure helpers ────────────────────────────────────────────────────────────
 
 /** Whole-and-fractional days from `from` to `to` (negative if `from` is later). */
+/** ISO cutoff `days` before `now`, for the server's `olderThan` filter. */
+export function daysAgo(now: Date, days: number): string {
+  return new Date(now.getTime() - days * 86_400_000).toISOString();
+}
+
 export function daysBetween(from: string | Date, to: Date): number {
   return (to.getTime() - new Date(from).getTime()) / DAY_MS;
 }
@@ -308,10 +317,9 @@ export function detectNoCriticalSecurityFindings(
       cronId: "security-patrol",
       repo,
       status: "open",
+      severity: "critical",
     });
-    const critical = open.filter(
-      (f) => f.status === "open" && f.detail?.severity === "critical",
-    );
+    const critical = open;
     return critical.length > 0
       ? fail(id, `${critical.length} open critical security finding(s)`)
       : pass(id, "no open critical security findings");
@@ -454,13 +462,9 @@ function detectUntriagedError(
       cronId: "error-patrol",
       repo,
       status: "open",
+      olderThan: daysAgo(deps.clock.now(), days),
     });
-    const now = deps.clock.now();
-    const stale = open.filter((f) => {
-      if (f.status !== "open" || f.taskId) return false;
-      const age = daysBetween(f.firstSeen, now);
-      return !Number.isFinite(age) || age > days;
-    });
+    const stale = open.filter((f) => f.status === "open" && !f.taskId);
     return stale.length > 0
       ? fail(id, `${stale.length} error(s) untriaged for over ${days} days`)
       : pass(id, `no error untriaged for over ${days} days`);
@@ -491,16 +495,12 @@ export function detectNoHighSecurityFindingStale(
   return guarded(id, async () => {
     const run = await deps.taskStore.latestRun("security-patrol", repo);
     if (!run) return fail(id, "no security-patrol run recorded for this repo");
-    const open = await deps.taskStore.listFindings({
+    const stale = await deps.taskStore.listFindings({
       cronId: "security-patrol",
       repo,
       status: "open",
-    });
-    const now = deps.clock.now();
-    const stale = open.filter((f) => {
-      if (f.status !== "open" || f.detail?.severity !== "high") return false;
-      const age = daysBetween(f.firstSeen, now);
-      return !Number.isFinite(age) || age > SECURITY_HIGH_FINDING_DAYS;
+      severity: "high",
+      olderThan: daysAgo(deps.clock.now(), SECURITY_HIGH_FINDING_DAYS),
     });
     return stale.length > 0
       ? fail(
@@ -546,7 +546,12 @@ export function detectSelfMaintaining(
       return !Number.isFinite(age) || age > CRON_STALE_FINDING_DAYS;
     };
     const [open, ready, tasks] = await Promise.all([
-      deps.taskStore.listFindings({ cronId, repo, status: "open" }),
+      deps.taskStore.listFindings({
+        cronId,
+        repo,
+        status: "open",
+        olderThan: daysAgo(now, CRON_STALE_FINDING_DAYS),
+      }),
       deps.taskStore.listFindings({
         cronId,
         repo,
@@ -555,7 +560,7 @@ export function detectSelfMaintaining(
       deps.taskStore.listCronTasks(cronId, repo),
     ]);
     const staleFindings =
-      open.filter((f) => f.status === "open" && stale(f.firstSeen)).length +
+      open.filter((f) => f.status === "open").length +
       ready.filter(
         (f) => f.status === "ready_to_propose" && stale(readySince(f)),
       ).length;

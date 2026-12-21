@@ -421,6 +421,8 @@ export function taskStoreClients(conn: StoreConn): {
         cronId: string;
         repo: string;
         status?: PatrolFindingStatus;
+        severity?: string;
+        olderThan?: string;
       }) {
         const out: PatrolFinding[] = [];
         let cursor: string | null = null;
@@ -432,6 +434,14 @@ export function taskStoreClients(conn: StoreConn): {
             await get(
               `/patrol-findings?${q(query.cronId, query.repo)}&limit=200${
                 query.status ? `&status=${query.status}` : ""
+              }${
+                query.severity
+                  ? `&severity=${encodeURIComponent(query.severity)}`
+                  : ""
+              }${
+                query.olderThan
+                  ? `&olderThan=${encodeURIComponent(query.olderThan)}`
+                  : ""
               }${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
             ),
             "GET /patrol-findings",

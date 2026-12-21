@@ -123,12 +123,16 @@ function recorded() {
     }
     if (u.pathname === "/patrol-findings") {
       const status = u.searchParams.get("status");
+      const severity = u.searchParams.get("severity");
+      const olderThan = u.searchParams.get("olderThan");
       return json({
         findings: findings.filter(
           (f) =>
             f.cronId === cronId &&
             f.repo === repo &&
-            (!status || f.status === status),
+            (!status || f.status === status) &&
+            (!severity || f.detail?.severity === severity) &&
+            (!olderThan || Date.parse(f.firstSeen) < Date.parse(olderThan)),
         ),
         nextCursor: null,
       });

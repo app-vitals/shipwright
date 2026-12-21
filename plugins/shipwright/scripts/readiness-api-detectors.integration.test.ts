@@ -96,7 +96,10 @@ function depsFor(
           (f) =>
             f.cronId === q.cronId &&
             f.repo === q.repo &&
-            (q.status === undefined || f.status === q.status),
+            (q.status === undefined || f.status === q.status) &&
+            (q.severity === undefined || f.detail?.severity === q.severity) &&
+            (q.olderThan === undefined ||
+              Date.parse(f.firstSeen) < Date.parse(q.olderThan)),
         ),
     },
     systemCrons: { list: broken ? boom : async () => d.crons },
@@ -500,5 +503,46 @@ describe("no-high-security-finding-stale 30-day boundary", () => {
       depsFor(data, at("2027-06-01T00:00:00.000Z")),
     );
     expect(r2.result).toBe("pass");
+  });
+});
+
+describe("server-side finding filters (request shape)", () => {
+  type Query = Parameters<
+    ReturnType<typeof depsFor>["taskStore"]["listFindings"]
+  >[0];
+  const spy = (now: string) => {
+    const deps = depsFor(baseData(), at(now));
+    const queries: Query[] = [];
+    const inner = deps.taskStore.listFindings;
+    deps.taskStore.listFindings = async (q) => {
+      queries.push(q);
+      return inner(q);
+    };
+    return { deps, queries };
+  };
+  test("critical check asks the server for severity=critical", async () => {
+    const { deps, queries } = spy(NOW);
+    await detectNoCriticalSecurityFindings(REPO, deps);
+    expect(queries).toEqual([
+      {
+        cronId: "security-patrol",
+        repo: REPO,
+        status: "open",
+        severity: "critical",
+      },
+    ]);
+  });
+  test("stale-high check sends severity=high and a 30-day olderThan cutoff", async () => {
+    const { deps, queries } = spy("2026-12-10T06:00:00.000Z");
+    await detectNoHighSecurityFindingStale(REPO, deps);
+    expect(queries[0]).toMatchObject({
+      severity: "high",
+      olderThan: "2026-11-10T06:00:00.000Z",
+    });
+  });
+  test("untriaged-error check sends an olderThan cutoff", async () => {
+    const { deps, queries } = spy("2026-12-10T00:00:00.000Z");
+    await detectNoUntriagedError7d(REPO, deps);
+    expect(queries[0]?.olderThan).toBe("2026-12-03T00:00:00.000Z");
   });
 });
