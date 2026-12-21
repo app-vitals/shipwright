@@ -142,6 +142,21 @@ describeOrSkip("GET /prs/:id?expand (integration)", () => {
   });
 
   afterEach(async () => {
+    // Leave no rows behind: sibling suites assume empty PR/task tables.
+    for (const m of [
+      "reviewFinding",
+      "reviewerOutcome",
+      "ciCheckResult",
+      "prFinding",
+      "pullRequestEvent",
+      "pullRequest",
+      "taskEvent",
+      "task",
+    ] as const) {
+      await (
+        prisma[m] as unknown as { deleteMany(): Promise<unknown> }
+      ).deleteMany();
+    }
     await prisma.$disconnect();
   });
 
