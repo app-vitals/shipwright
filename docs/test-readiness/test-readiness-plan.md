@@ -68,11 +68,11 @@ staging/production GitHub Environments, no deploy→canary→promote pipeline. S
 
 | Aggregate wall-clock | Budget | Ratio |
 |---|---|---|
-| about 3m00s (`lint / typecheck / test`) | <15 min (Full PR pipeline) | ~19% of budget |
+| about 3m00s (`lint / typecheck / test`) | <15 min (Full PR pipeline) | ~20% of budget |
 
 Fully green run. The job's two main `bun test` invocations ran 15,507 tests across 842 files (15,499 pass, 8 skip, 0 fail) in 55.2s and 25.3s.
 
-**Tier 2 triggered:** no — ~19% of budget, far below the >7.5 min sustained-twice escalation trigger. No per-layer p95 table is populated (no fabricated numbers).
+**Tier 2 triggered:** no — ~20% of budget, far below the >7.5 min sustained-twice escalation trigger. No per-layer p95 table is populated (no fabricated numbers).
 
 ## 2. Where we want to be
 
@@ -93,7 +93,7 @@ Fully green run. The job's two main `bun test` invocations ran 15,507 tests acro
 - **Canary suite definition** — not applicable under the current `direct` deploy model;
   deferred until a staged-deploy model exists.
 - **Speed budgets per layer** — Unit <50ms p95 / Integration <2s / Smoke <5s / E2E <30s /
-  full PR pipeline <15min. Tier 1 aggregate confirms comfortable headroom (~19% of budget); no per-layer breakdown needed since Tier 2 has never triggered.
+  full PR pipeline <15min. Tier 1 aggregate confirms comfortable headroom (~20% of budget); no per-layer breakdown needed since Tier 2 has never triggered.
 - **Zero `rebuild` / `delete (redundant)` buckets, and every Promote/deepen finding closed
   promptly** — Rebuild, Delete and Promote are empty; T-091 is deployed.
 - **Every critical- and high-tier inventory item covered at its prescribed layer** — no open
@@ -131,7 +131,7 @@ Fully green run. The job's two main `bun test` invocations ran 15,507 tests acro
 
 | Aggregate wall-clock | Budget | Ratio / time-to-close |
 |---|---|---|
-| about 3m00s | <15 min (Full PR pipeline) | ~19% of budget — no time-to-close concern |
+| about 3m00s | <15 min (Full PR pipeline) | ~20% of budget — no time-to-close concern |
 
 **Tier 2 — per-layer ratio (conditional on Tier 2 having triggered):**
 
