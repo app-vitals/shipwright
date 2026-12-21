@@ -34,6 +34,7 @@ import { dependencyIds } from "./dependency.ts";
 import {
   BadRequestError,
   ConflictError,
+  ForbiddenError,
   NotFoundError,
   WebhookDeliveryError,
 } from "./errors.ts";
@@ -826,6 +827,19 @@ function nullJsonToDbNull(data: object): void {
   if (d.specComplianceResult === null) d.specComplianceResult = Prisma.DbNull;
 }
 
+/**
+ * The columns reapStale()'s UPDATE ... RETURNING reports — the only columns
+ * that can possibly have changed, since the SET clause touches nothing else.
+ */
+interface ReapedTaskRow {
+  id: string;
+  status: Task["status"];
+  claimedBy: Task["claimedBy"];
+  claimedAt: Task["claimedAt"];
+  heartbeatAt: Task["heartbeatAt"];
+  startedAt: Task["startedAt"];
+}
+
 export class TaskService implements TaskServiceLike {
   private queues = new WeakMap<object, QueuedTransition[]>();
   private sessionService: SessionService;
@@ -1578,6 +1592,109 @@ export class TaskService implements TaskServiceLike {
       this.prisma,
       await this.recordSkipRow(task.id, reason),
     );
+  }
+
+  /**
+   * Bulk-reset stale in_progress claims back to pending (StaleClaimReaper's
+   * task half; TCS-1.3 / SRB-1.1). A claim is stale when its heartbeatAt is
+   * older than `cutoffIso`, or — never having beaten — its claimedAt is.
+   * System-only: requires the unrestricted principal.
+   *
+   * Everything runs in ONE transaction so no row can be claimed or change
+   * shape mid-reap: pre-select the candidates (the audit "before"),
+   * `UPDATE ... RETURNING` the same rows (the claim-reset "after"), then per
+   * reaped row feed the reason-aware skip-streak counter recordSkip() uses
+   * (`computeSkipStreak` with `NO_PROGRESS_SKIP_REASON`) and write the TaskEvent
+   * audit rows via `writeTaskEvents` (method "reap", no actor, stamped `at`).
+   * Transitions fire to `onTransition` only after the commit.
+   *
+   * Returns the number of tasks reaped.
+   */
+  async reapStale(
+    principal: Principal,
+    cutoffIso: string,
+    at: string,
+  ): Promise<number> {
+    if (!isAdmin(principal)) {
+      throw new ForbiddenError("reapStale requires an unrestricted principal");
+    }
+    return this.transact(async (tx) => {
+      const staleTasks = await tx.task.findMany({
+        where: {
+          status: "in_progress",
+          OR: [
+            { heartbeatAt: { not: null, lt: cutoffIso } },
+            { heartbeatAt: null, claimedAt: { not: null, lt: cutoffIso } },
+          ],
+        },
+      });
+
+      if (staleTasks.length === 0) return 0;
+
+      const beforeById = new Map<string, Task>(
+        staleTasks.map((task) => [task.id, task]),
+      );
+
+      const reapedTasks = await tx.$queryRaw<ReapedTaskRow[]>`
+        UPDATE "Task"
+        SET status = 'pending',
+            "claimedBy" = NULL,
+            "claimedAt" = NULL,
+            "heartbeatAt" = NULL,
+            "startedAt" = NULL,
+            "updatedAt" = now()
+        WHERE status = 'in_progress'
+          AND (
+            ("heartbeatAt" IS NOT NULL AND "heartbeatAt" < ${cutoffIso})
+            OR
+            ("heartbeatAt" IS NULL AND "claimedAt" IS NOT NULL AND "claimedAt" < ${cutoffIso})
+          )
+        RETURNING id, status, "claimedBy", "claimedAt", "heartbeatAt", "startedAt"
+      `;
+
+      for (const returned of reapedTasks) {
+        const before = beforeById.get(returned.id) ?? null;
+        // RETURNING only reports the 5 SET columns, not the full Task shape —
+        // computeTaskTransitionDiff diffs every TASK_AUDITED_FIELDS entry, so
+        // a bare `returned` would read `undefined` for every other field and
+        // misreport them as changed. Overlay the returned columns onto the
+        // full `before` row: untouched fields compare equal.
+        let after: Task = before
+          ? { ...before, ...returned }
+          : ({ ...returned } as Task);
+
+        // SRB-1.1: the same reason-aware skip streak recordSkip() uses, with
+        // the fixed reason NO_PROGRESS_SKIP_REASON. `skipCountUpdate` is an
+        // atomic `{ increment: 1 }` (or a literal 1 on reset) so a concurrent
+        // recordSkip() can't lost-update this write under Read Committed.
+        const streak = computeSkipStreak(
+          {
+            skipCount: before?.skipCount ?? 0,
+            lastSkipReason: before?.lastSkipReason ?? null,
+          },
+          NO_PROGRESS_SKIP_REASON,
+        );
+        const skipData: Prisma.TaskUpdateInput = {
+          skipCount: streak.skipCountUpdate,
+          lastSkippedAt: at,
+          lastSkipReason: streak.lastSkipReason,
+        };
+        if (streak.blocked) {
+          skipData.status = "blocked";
+          skipData.blockedReason = streak.blockedReason;
+        }
+        const skipUpdated = await tx.task.update({
+          where: { id: returned.id },
+          data: skipData,
+        });
+        after = { ...after, ...skipUpdated };
+
+        await writeTaskEvents(tx, before, after, "reap", null, at);
+        this.queueTransition(tx, before, after, "reap", null);
+      }
+
+      return reapedTasks.length;
+    });
   }
 
   async resetSkip(principal: Principal, id: string): Promise<Task> {

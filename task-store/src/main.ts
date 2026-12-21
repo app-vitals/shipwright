@@ -409,12 +409,9 @@ async function startServer(): Promise<void> {
       isShuttingDown() ? Promise.resolve(false) : checkDbReady(prisma),
   });
 
-  const reaper = new StaleClaimReaper(
-    prisma,
-    undefined,
-    undefined,
-    episodes.task,
-  );
+  // taskService carries the episodes.task after-commit hook, so reaped tasks
+  // still feed block-episode recording.
+  const reaper = new StaleClaimReaper(taskService, pullRequestService);
 
   // Opt-in sanity check: task-store and the agent are separate deployables
   // with independent env surfaces, so task-store can't read the agent's
@@ -446,10 +443,7 @@ async function startServer(): Promise<void> {
   // Reuses the single `sessionService` constructed above (which also backs the
   // app's blocked-PR lookup) rather than building a second instance — one
   // SessionService per process, shared by the HTTP surface and this sweep.
-  const sessionRetentionReaper = new SessionRetentionReaper(
-    prisma,
-    sessionService,
-  );
+  const sessionRetentionReaper = new SessionRetentionReaper(sessionService);
 
   if (sessionRetentionReaper.archiveAfterDays === 0) {
     console.log(

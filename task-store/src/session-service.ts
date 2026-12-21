@@ -290,6 +290,13 @@ export interface SessionServiceLike {
   accountsForSlug?(slug: string): Promise<string[]>;
 }
 
+/** Retention operations are internal-only: require the unrestricted principal. */
+function assertSystemPrincipal(principal: Principal, op: string): void {
+  if (!isAdmin(principal)) {
+    throw new ForbiddenError(`${op} requires an unrestricted principal`);
+  }
+}
+
 /** Map key joining a Session row to its tasks: same account AND same slug. */
 function sessionKey(accountId: string, slug: string): string {
   return `${accountId}\u0000${slug}`;
@@ -922,6 +929,45 @@ export class SessionService implements SessionServiceLike {
    * missing session (NotFoundError) from a live lock held by someone else
    * (ConflictError naming the holder and the time it was taken).
    */
+  // ─── Retention (system-only; SessionRetentionReaper) ─────────────────────────
+
+  /** Every non-archived Session row, across accounts. System-only. */
+  async listUnarchived(principal: Principal): Promise<Session[]> {
+    assertSystemPrincipal(principal, "listUnarchived");
+    return this.prisma.session.findMany({ where: { archivedAt: null } });
+  }
+
+  /**
+   * The tasks belonging to one session: same slug AND same account (SSP-6.7),
+   * so another account's tasks under the same slug never count. System-only.
+   */
+  async listTasksForSession(
+    principal: Principal,
+    accountId: string,
+    slug: string,
+  ): Promise<Task[]> {
+    assertSystemPrincipal(principal, "listTasksForSession");
+    return this.prisma.task.findMany({ where: { session: slug, accountId } });
+  }
+
+  /**
+   * Archive one session by its [accountId, slug] key: `archivedAt = at`,
+   * `archivedBy = "system"`. Reversible — upsert() un-archives on the next
+   * task write (SES-1.2). System-only; throws if the row is missing.
+   */
+  async archive(
+    principal: Principal,
+    accountId: string,
+    slug: string,
+    at: Date,
+  ): Promise<Session> {
+    assertSystemPrincipal(principal, "archive");
+    return this.prisma.session.update({
+      where: { accountId_slug: { accountId, slug } },
+      data: { archivedAt: at, archivedBy: "system" },
+    });
+  }
+
   async accountsForSlug(slug: string): Promise<string[]> {
     const rows = await this.prisma.session.findMany({
       where: { slug: { equals: slug, mode: "insensitive" } },

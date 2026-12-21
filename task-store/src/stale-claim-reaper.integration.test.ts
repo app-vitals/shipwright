@@ -14,6 +14,7 @@ import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
+import { PullRequestService } from "./pull-request-service.ts";
 import { StaleClaimReaper } from "./stale-claim-reaper.ts";
 import { NO_PROGRESS_SKIP_REASON, TaskService } from "./task-service.ts";
 
@@ -29,6 +30,15 @@ function makePrisma(): PrismaClient {
 // Import the real shared constant rather than a hardcoded literal so this
 // test tracks any future bump to DEFAULT_CLAUDE_TIMEOUT_MS automatically.
 const DEFAULT_TTL_MS = DEFAULT_CLAIM_TTL_MS;
+
+function makeReaper(prisma: PrismaClient, now: Date): StaleClaimReaper {
+  const clock = FixedClock(now);
+  return new StaleClaimReaper(
+    new TaskService(prisma, clock),
+    new PullRequestService(prisma, clock),
+    clock,
+  );
+}
 
 describeOrSkip("StaleClaimReaper Task reaping (integration)", () => {
   const NOW = new Date("2026-09-01T12:00:00.000Z");
@@ -78,7 +88,7 @@ describeOrSkip("StaleClaimReaper Task reaping (integration)", () => {
       },
     });
 
-    const reaper = new StaleClaimReaper(prisma, FixedClock(NOW));
+    const reaper = makeReaper(prisma, NOW);
     const reaped = await reaper.reap();
 
     expect(reaped).toBe(1);
@@ -179,7 +189,7 @@ describeOrSkip("StaleClaimReaper Task reaping (integration)", () => {
       },
     });
 
-    const reaper = new StaleClaimReaper(prisma, FixedClock(NOW));
+    const reaper = makeReaper(prisma, NOW);
     const reaped = await reaper.reap();
 
     expect(reaped).toBe(0);
@@ -200,7 +210,7 @@ describeOrSkip("StaleClaimReaper Task reaping (integration)", () => {
       },
     });
 
-    const reaper = new StaleClaimReaper(prisma, FixedClock(NOW));
+    const reaper = makeReaper(prisma, NOW);
 
     // First reap: starts the dispatch:no-progress streak at 1, back to pending.
     expect(await reaper.reap()).toBe(1);
@@ -260,7 +270,7 @@ describeOrSkip("StaleClaimReaper Task reaping (integration)", () => {
         startedAt: STALE,
       },
     });
-    const reaper = new StaleClaimReaper(prisma, FixedClock(NOW));
+    const reaper = makeReaper(prisma, NOW);
     const service = new TaskService(prisma);
 
     // 1: reap
@@ -374,7 +384,7 @@ describeOrSkip("StaleClaimReaper PR reaping (integration)", () => {
       ],
     });
 
-    const reaper = new StaleClaimReaper(prisma, FixedClock(NOW));
+    const reaper = makeReaper(prisma, NOW);
     const reaped = await reaper.reap();
 
     // Four stale PRs reaped; the fresh control is not.

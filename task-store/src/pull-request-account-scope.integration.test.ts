@@ -196,7 +196,10 @@ describeOrSkip("PullRequest account scoping (integration)", () => {
       ],
     });
 
-    await new StaleClaimReaper(prisma).reap();
+    await new StaleClaimReaper(
+      new TaskService(prisma),
+      new PullRequestService(prisma),
+    ).reap();
 
     const rows = await prisma.pullRequest.findMany({
       orderBy: { prNumber: "asc" },

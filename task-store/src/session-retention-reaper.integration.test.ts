@@ -89,8 +89,7 @@ describeOrSkip("SessionRetentionReaper.sweep() (integration)", () => {
     prismaClient: PrismaClient = prisma,
   ): SessionRetentionReaper {
     return new SessionRetentionReaper(
-      prismaClient,
-      sessionService,
+      new SessionService(prismaClient, FixedClock(NOW)),
       FixedClock(NOW),
       { archiveAfterDays: ARCHIVE_AFTER_DAYS },
     );
@@ -389,12 +388,9 @@ describeOrSkip("SessionRetentionReaper.sweep() (integration)", () => {
       },
     });
 
-    const reaper = new SessionRetentionReaper(
-      prisma,
-      sessionService,
-      FixedClock(NOW),
-      { archiveAfterDays: 0 },
-    );
+    const reaper = new SessionRetentionReaper(sessionService, FixedClock(NOW), {
+      archiveAfterDays: 0,
+    });
     const archived = await reaper.sweep();
 
     expect(archived).toBe(0);

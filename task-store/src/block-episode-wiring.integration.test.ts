@@ -296,10 +296,16 @@ describeOrSkip("block episodes through the services (integration)", () => {
         lastSkipReason: "reaped without progress",
       });
       const reaper = new StaleClaimReaper(
-        prisma,
+        new TaskService(
+          prisma,
+          FixedClock(NOW),
+          undefined,
+          undefined,
+          undefined,
+          createBlockEpisodeRecorder(prisma).task,
+        ),
+        new PullRequestService(prisma, FixedClock(NOW)),
         FixedClock(NOW),
-        undefined,
-        createBlockEpisodeRecorder(prisma).task,
       );
       // Align the streak reason with the reaper's fixed reason first.
       const { NO_PROGRESS_SKIP_REASON } = await import("./task-service.ts");

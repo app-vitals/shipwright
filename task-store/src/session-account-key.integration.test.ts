@@ -335,12 +335,9 @@ describeOrSkip("Session [accountId, slug] isolation (integration)", () => {
       },
     });
 
-    const reaper = new SessionRetentionReaper(
-      prisma,
-      sessionService,
-      FixedClock(NOW),
-      { archiveAfterDays: 30 },
-    );
+    const reaper = new SessionRetentionReaper(sessionService, FixedClock(NOW), {
+      archiveAfterDays: 30,
+    });
     expect(await reaper.sweep()).toBe(1);
 
     const a = await prisma.session.findUniqueOrThrow({
@@ -377,12 +374,9 @@ describeOrSkip("Session [accountId, slug] isolation (integration)", () => {
       },
     });
 
-    const reaper = new SessionRetentionReaper(
-      prisma,
-      sessionService,
-      FixedClock(NOW),
-      { archiveAfterDays: 30 },
-    );
+    const reaper = new SessionRetentionReaper(sessionService, FixedClock(NOW), {
+      archiveAfterDays: 30,
+    });
     expect(await reaper.sweep()).toBe(1);
   });
 });
