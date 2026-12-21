@@ -5,10 +5,9 @@ reveals a private repo's code (spec Feature 4). It is mechanical: `scripts/check
 
 ## Running the check (Step 10.4)
 
-Runs whenever the PR repo is public, in every sibling mode (including the default `report`). The script scans every private clone
-under `repos/`, not only the siblings offered to reviewers, and a reviewer can read an unlisted clone, so gating on the sibling
-list would drop the only mechanical backstop before posting to a public PR. The script exits early when the workspace has no
-private clone, so no separate clone check is needed here:
+Runs whenever the PR repo is public, but the script scans only when the sibling mode is `report-private` or `enforce`. In `off`, `report`
+(the default) and unknown modes it returns `skipped` (reason `mode`) without scanning or rewriting, so the review posts as built. The
+script exits early when the workspace has no private clone, so no separate clone check is needed here:
 
 ```bash
 D="$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.{headRefOid}.json"
@@ -36,7 +35,7 @@ DURATION_MS=$(jq -r '.durationMs // 0' <<< "$CHECK" 2>/dev/null || echo 0)
 
 `mode` is the sibling mode from the siblings file's first line (`# mode: <mode>`, siblings.md). `eligible` matters only in `report-private`: set `ELIGIBLE` to the `[{path, line}]` of the inline findings from reviewers whose `siblingsOpened` lists a private sibling (`[]` when reviewers reported their reads and none opened one); leave it `null` when no reviewer reported its reads, so every finding is eligible on a failure.
 
-Result: `{status, reason, durationMs, review, rewritten: [{kind, path?, line?, original}], held?: [{path, line}]}`, always exit 0. `reason` is `none`, `hit`, `timeout` or `error`; the search reads tracked files only (`git grep`). Stderr goes to `pr_review_{pr}.disclosure.err` (local) so a failure can be diagnosed.
+Result: `{status, reason, durationMs, review, rewritten: [{kind, path?, line?, original}], held?: [{path, line}]}`, always exit 0. `reason` is `none`, `hit`, `timeout`, `error` or `mode` (skipped: the mode needs no scan); the search reads tracked files only (`git grep`). Stderr (including the proof line) is teed to `pr_review_{pr}.disclosure.err` (local) so a failure can be diagnosed.
 
 The file name carries the head commit. The `rm` removes only the current head's file, and runs first every time, before the `RUN_CHECK` gate: a file left by an
 earlier run of this same commit must not be read by Step 11 when this run is `unchanged`, `error` or `skipped`. Files for older commits stay,
@@ -47,7 +46,7 @@ so a later run never deletes the only copy of an earlier commit's originals.
   The file is the posted JSON, so it must carry the rewritten text only; the originals live in the disclosure file and
   the review pass, never in the posted JSON.
 - `held` (`report-private` only): a scan hit removes the flagged findings, and a scan failure (timeout or error) removes the eligible ones. No placeholder sentence is ever written: the held count is added to the body's existing `N findings held for review.` sentence (Step 8's), or one is added after the `Verdict:` line, so the body never carries two. On a failure, unless `eligible` is `[]`, the body is also cut to the `Verdict:` label, the held sentence and the roster, and the cut body is one more `held[]` entry (`path` and `line` null). Save `CHECK` to `$D`, write `.review` over the file and `BODY`, and record every `held[]` finding with `advisory: true`, `posted: false` (siblings.md); patch never sees them, so its withheld-finding handler is unchanged, and a failed scan never blocks the PR.
-- `enforce` (and any mode but `report-private`): a hit rewrites with the fixed sentence, a failure gives `fallback`. The fallback body keeps only the `Verdict:` label (never the summary: `fallback` runs only when the scan timed out or errored, so the summary was never checked and could name private details), then `N findings replaced.`, the fixed sentence and the roster.
+- `enforce` (the only other mode that scans): a hit rewrites with the fixed sentence, a failure gives `fallback`. The fallback body keeps only the `Verdict:` label (never the summary: `fallback` runs only when the scan timed out or errored, so the summary was never checked and could name private details), then `N findings replaced.`, the fixed sentence and the roster.
 - `unchanged`, `error`, an empty or unparseable `CHECK`, or a timeout: leave the file and `BODY` as built. Set `STATUS` to
   `error` when nothing parseable came back. Never abort, never retry in a loop, never stop the review, and never
   emit a `[missed-step:10.4]` line.
