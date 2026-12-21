@@ -66,6 +66,7 @@ import {
   ConflictError,
 } from "./errors.ts";
 import type { AdherenceFactReadServiceLike } from "./adherence-fact-read-service.ts";
+import type { BlockedSummaryServiceLike } from "./blocked-summary-service.ts";
 import type { GateEventReadServiceLike } from "./gate-event-read-service.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
@@ -84,6 +85,7 @@ import { createCoverageSnapshotsRoutes } from "./routes/coverage-snapshots.ts";
 import { createCronRunsRoutes } from "./routes/cron-runs.ts";
 import { createDocumentsRoutes } from "./routes/documents.ts";
 import { createAdherenceFactsRoutes } from "./routes/adherence-facts.ts";
+import { createBlockedSummaryRoutes } from "./routes/blocked-summary.ts";
 import { createGateEventsRoutes } from "./routes/gate-events.ts";
 import { createPatrolFindingsRoutes } from "./routes/patrol-findings.ts";
 import { createPrsRoutes } from "./routes/prs.ts";
@@ -293,6 +295,21 @@ const noopAdherenceFactReadService: AdherenceFactReadServiceLike = {
   },
 };
 
+/** Empty BlockedSummaryService used when the feature is not wired up in a test context. */
+const noopBlockedSummaryService: BlockedSummaryServiceLike = {
+  async summary() {
+    return {
+      totals: { tasks: 0, prs: 0 },
+      byReasonCode: [],
+      bySession: [],
+      byRepo: [],
+      items: [],
+      limit: 100,
+      nextCursor: null,
+    };
+  },
+};
+
 /** No-op task summary reads used when the feature is not wired up in a test context. */
 const noopEditedAfterPlanningService: EditedAfterPlanningServiceLike = {
   async summary() {
@@ -432,6 +449,8 @@ export interface TaskStoreDeps {
   gateEventReadService?: GateEventReadServiceLike;
   /** service-layer-consolidation-15.1: GET /adherence-facts. */
   adherenceFactReadService?: AdherenceFactReadServiceLike;
+  /** service-layer-consolidation-19.5: GET /blocked-summary. */
+  blockedSummaryService?: BlockedSummaryServiceLike;
   repoCronRunService?: RepoCronRunServiceLike;
   patrolFindingService?: PatrolFindingServiceLike;
   systemCronService?: SystemCronServiceLike;
@@ -656,6 +675,12 @@ export function createTaskStoreApp(
     "/gate-events",
     createGateEventsRoutes(
       deps.gateEventReadService ?? noopGateEventReadService,
+    ),
+  );
+  app.route(
+    "/blocked-summary",
+    createBlockedSummaryRoutes(
+      deps.blockedSummaryService ?? noopBlockedSummaryService,
     ),
   );
   app.route(

@@ -14,6 +14,7 @@
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { AdherenceFactReadServiceLike } from "./adherence-fact-read-service.ts";
+import type { BlockedSummaryServiceLike } from "./blocked-summary-service.ts";
 import type { BlockEpisodeReadServiceLike } from "./block-episode-service.ts";
 import type { CiResultReadServiceLike } from "./ci-result-read-service.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
@@ -30,6 +31,7 @@ import type { ReviewFindingReadServiceLike } from "./review-finding-read-service
 import type { ReviewFindingSummaryServiceLike } from "./review-finding-summary-service.ts";
 import type { ReviewPassSummaryServiceLike } from "./review-pass-summary-service.ts";
 import { createAdherenceFactsRoutes } from "./routes/adherence-facts.ts";
+import { createBlockedSummaryRoutes } from "./routes/blocked-summary.ts";
 import { createAdvisorySiblingFindingsRoutes } from "./routes/advisory-sibling-findings.ts";
 import { createBlockEpisodesRoutes } from "./routes/block-episodes.ts";
 import { createCiResultReadRoutes } from "./routes/ci-result-reads.ts";
@@ -320,6 +322,20 @@ const stubReviewFindingSummaryService: ReviewFindingSummaryServiceLike = {
   },
 };
 
+const stubBlockedSummaryService: BlockedSummaryServiceLike = {
+  async summary() {
+    return {
+      totals: { tasks: 0, prs: 0 },
+      byReasonCode: [],
+      bySession: [],
+      byRepo: [],
+      items: [],
+      limit: 100,
+      nextCursor: null,
+    };
+  },
+};
+
 const stubAdherenceFactReadService: AdherenceFactReadServiceLike = {
   async list() {
     return { phase: "tasks", tasks: [], prs: [], nextCursor: null };
@@ -454,6 +470,9 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
     },
   });
   const gateEventsApp = createGateEventsRoutes(stubGateEventReadService);
+  const blockedSummaryApp = createBlockedSummaryRoutes(
+    stubBlockedSummaryService,
+  );
   const adherenceFactsApp = createAdherenceFactsRoutes(
     stubAdherenceFactReadService,
   );
@@ -490,6 +509,8 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
     readinessSummaryApp.getOpenAPI31Document(innerDocInfo);
   const ciResultReadSpec = ciResultReadApp.getOpenAPI31Document(innerDocInfo);
   const gateEventsSpec = gateEventsApp.getOpenAPI31Document(innerDocInfo);
+  const blockedSummarySpec =
+    blockedSummaryApp.getOpenAPI31Document(innerDocInfo);
   const adherenceFactsSpec =
     adherenceFactsApp.getOpenAPI31Document(innerDocInfo);
   const reviewFindingsSpec =
@@ -605,6 +626,13 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
       "/gate-events",
     ),
     ...prefixPaths(
+      (blockedSummarySpec.paths ?? {}) as Record<
+        string,
+        Record<string, unknown>
+      >,
+      "/blocked-summary",
+    ),
+    ...prefixPaths(
       (adherenceFactsSpec.paths ?? {}) as Record<
         string,
         Record<string, unknown>
@@ -665,6 +693,7 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
         ...(reviewPassSiblingUsageSpec.components?.schemas ?? {}),
         ...(gateEventsSpec.components?.schemas ?? {}),
         ...(adherenceFactsSpec.components?.schemas ?? {}),
+        ...(blockedSummarySpec.components?.schemas ?? {}),
         ...(reviewPassSummarySpec.components?.schemas ?? {}),
         ...(cronRunsSpec.components?.schemas ?? {}),
         ...(patrolFindingsSpec.components?.schemas ?? {}),

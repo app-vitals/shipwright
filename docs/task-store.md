@@ -358,7 +358,7 @@ Every system cron (docs-freshness, test-readiness, entropy, environments, securi
 
 ### Snapshots, runs, findings and block episodes
 
-Coverage snapshots, readiness snapshots, repo cron runs, patrol findings and block episodes (including the `GET /block-episodes` reads) are documented in [`task-store-telemetry.md`](./task-store-telemetry.md).
+Coverage snapshots, readiness snapshots, repo cron runs, patrol findings and block episodes (including the `GET /block-episodes` reads) are documented in [`task-store-telemetry.md`](./task-store-telemetry.md). `GET /blocked-summary` groups the blocked tasks and PRs by reason code, session and repo with counts and a cursor-paged item list ([`task-store-block-episodes.md`](./task-store-block-episodes.md#blocked-summary)).
 
 Each block that opens writes one `BlockEpisode` row, recorded by an optional after-commit `onTransition` callback on `TaskService` and `PullRequestService`. Writes that set a block accept an optional `reasonCode` (stored as `blockedReasonCode`); the seeded reason codes, their resolvers, the field and the callback contract are in [`task-store-block-episodes.md`](./task-store-block-episodes.md).
 
