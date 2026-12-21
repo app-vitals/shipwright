@@ -134,7 +134,7 @@ describe("BlockedSummaryService read shape", () => {
   test("the blocked-task read is narrowed to the summary's columns", async () => {
     const { service, blockedCalls } = setup({ prs: [], tasks: [task(1)] });
     await service.summary(SYSTEM_PRINCIPAL, {});
-    const select = blockedCalls[0]?.[5] as Record<string, true>;
+    const select = blockedCalls[0]?.[3] as Record<string, true>;
     expect(Object.keys(select).sort()).toEqual(
       [...BLOCKED_SUMMARY_TASK_COLUMNS].sort(),
     );

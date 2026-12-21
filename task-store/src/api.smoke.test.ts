@@ -211,7 +211,7 @@ function fakeTaskService(
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
-    async list(filters?) {
+    async list(_principal, filters?) {
       const tasks = (opts.listResult ?? []).map(withBlockedBy);
       return {
         tasks,
@@ -287,7 +287,7 @@ function fakeTaskService(
       _tasks = scopeAll(principal, _tasks);
       return { inserted: 0, updated: 0, skipped: [] };
     },
-    async distinct(_agentId?) {
+    async distinct(_principal: Principal) {
       return { sessions: [], repos: [], orgs: [] };
     },
     async recordGate() {
@@ -740,8 +740,8 @@ describe("task-store API (smoke)", () => {
 
     const spyTaskService: TaskServiceLike = {
       ...fakeTaskService(),
-      async listReady(agentId?: string) {
-        capturedArgs.push(agentId);
+      async listReady(principal: Principal) {
+        capturedArgs.push(principal.agentId ?? undefined);
         return [];
       },
     };
@@ -765,8 +765,10 @@ describe("task-store API (smoke)", () => {
 
     const spyTaskService: TaskServiceLike = {
       ...fakeTaskService(),
-      async list(opts?) {
-        capturedAssignees.push(opts?.assignee);
+      async list(principal: Principal, opts?) {
+        // The service derives the effective assignee from the principal (an
+        // agent without repos is pinned to its own id; see TaskService.list).
+        capturedAssignees.push(principal.agentId ?? opts?.assignee);
         return { tasks: [], total: 0, limit: 50 };
       },
     };
@@ -820,8 +822,8 @@ describe("task-store API (smoke)", () => {
 
     const spyTaskService: TaskServiceLike = {
       ...fakeTaskService(),
-      async distinct(agentId?: string) {
-        capturedAgentIds.push(agentId);
+      async distinct(principal: Principal) {
+        capturedAgentIds.push(principal.agentId ?? undefined);
         return { sessions: [], repos: [], orgs: [] };
       },
     };
@@ -894,8 +896,11 @@ describe("task-store API (smoke)", () => {
 
     const spyTaskService: TaskServiceLike = {
       ...fakeTaskService(),
-      async listReady(agentId?: string, repos?: string[]) {
-        capturedArgs.push({ agentId, repos });
+      async listReady(principal: Principal) {
+        capturedArgs.push({
+          agentId: principal.agentId ?? undefined,
+          repos: principal.repos ?? undefined,
+        });
         return [];
       },
     };
@@ -921,8 +926,7 @@ describe("task-store API (smoke)", () => {
     const spyTaskService: TaskServiceLike = {
       ...fakeTaskService(),
       async listReady(
-        _agentId?: string,
-        _repos?: string[],
+        _principal: Principal,
         filters?: Record<string, unknown>,
       ) {
         capturedFilters.push(filters);
@@ -959,8 +963,7 @@ describe("task-store API (smoke)", () => {
     const spyTaskService: TaskServiceLike = {
       ...fakeTaskService(),
       async listReady(
-        _agentId?: string,
-        _repos?: string[],
+        _principal: Principal,
         filters?: Record<string, unknown>,
       ) {
         capturedFilters.push(filters);
@@ -986,10 +989,12 @@ describe("task-store API (smoke)", () => {
 
   it("GET /tasks?repo=acme-inc/backend-api&pr=42 returns pool task for agent with matching repo", async () => {
     const capturedFilters: TaskListFilters[] = [];
+    const capturedPrincipals: Principal[] = [];
 
     const spyTaskService: TaskServiceLike = {
       ...fakeTaskService(),
-      async list(filters?) {
+      async list(principal, filters?) {
+        capturedPrincipals.push(principal);
         capturedFilters.push(filters ?? {});
         return { tasks: [], total: 0, limit: 50 };
       },
@@ -1006,12 +1011,12 @@ describe("task-store API (smoke)", () => {
     });
 
     expect(res.status).toBe(200);
-    // Should pass agentScope, not a plain assignee filter
-    expect(capturedFilters[0]?.agentScope).toEqual({
+    // The repo-scoped principal (the service derives the agentScope OR from it)
+    expect(capturedPrincipals[0]).toMatchObject({
       agentId: "agent-1",
       repos: ["acme-inc/backend-api"],
     });
-    // No ?assignee= was supplied, so it should NOT be set alongside agentScope
+    // No ?assignee= was supplied, so no assignee filter is forwarded
     expect(capturedFilters[0]?.assignee).toBeUndefined();
     // Hono's c.req.queries() always returns an array, even for a single
     // `?repo=` value — see ORF-1.4. Array-wrapped repo is functionally
@@ -1024,10 +1029,12 @@ describe("task-store API (smoke)", () => {
 
   it("GET /tasks?status=in_progress with repo-scoped agent token honors an explicit ?assignee= as an additional narrowing filter", async () => {
     const capturedFilters: TaskListFilters[] = [];
+    const capturedPrincipals: Principal[] = [];
 
     const spyTaskService: TaskServiceLike = {
       ...fakeTaskService(),
-      async list(filters?) {
+      async list(principal, filters?) {
+        capturedPrincipals.push(principal);
         capturedFilters.push(filters ?? {});
         return { tasks: [], total: 0, limit: 50 };
       },
@@ -1050,7 +1057,7 @@ describe("task-store API (smoke)", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(capturedFilters[0]?.agentScope).toEqual({
+    expect(capturedPrincipals[0]).toMatchObject({
       agentId: "agent-1",
       repos: ["acme-inc/backend-api"],
     });
@@ -1220,12 +1227,14 @@ describe("task-store API (smoke)", () => {
     expect(res.status).toBe(403);
   });
 
-  it("GET /tasks with repo-scoped agent token passes agentScope (not assignee) to list()", async () => {
+  it("GET /tasks with repo-scoped agent token passes the repo-scoped principal (not an assignee filter) to list()", async () => {
     const capturedFilters: TaskListFilters[] = [];
+    const capturedPrincipals: Principal[] = [];
 
     const spyTaskService: TaskServiceLike = {
       ...fakeTaskService(),
-      async list(filters?) {
+      async list(principal, filters?) {
+        capturedPrincipals.push(principal);
         capturedFilters.push(filters ?? {});
         return { tasks: [], total: 0, limit: 50 };
       },
@@ -1242,7 +1251,7 @@ describe("task-store API (smoke)", () => {
     });
 
     expect(res.status).toBe(200);
-    expect(capturedFilters[0]?.agentScope).toEqual({
+    expect(capturedPrincipals[0]).toMatchObject({
       agentId: "agent-1",
       repos: ["acme-inc/backend-api"],
     });
@@ -1497,21 +1506,21 @@ describe("task-store API (smoke) — account scope (SSP-6.5)", () => {
     };
     const service: TaskServiceLike = {
       ...base,
-      async list(filters) {
-        calls.list.push(filters?.accountId);
-        return base.list(filters);
+      async list(principal, filters) {
+        calls.list.push(principal.accountId);
+        return base.list(principal, filters);
       },
-      async listReady(agentId, repos, filters, accountId) {
-        calls.listReady.push(accountId);
-        return base.listReady(agentId, repos, filters, accountId);
+      async listReady(principal, filters) {
+        calls.listReady.push(principal.accountId);
+        return base.listReady(principal, filters);
       },
-      async listBlocked(agentId, repos, sort, filters, accountId) {
-        calls.listBlocked.push(accountId);
-        return base.listBlocked(agentId, repos, sort, filters, accountId);
+      async listBlocked(principal, sort, filters) {
+        calls.listBlocked.push(principal.accountId);
+        return base.listBlocked(principal, sort, filters);
       },
-      async distinct(agentId, repos, accountId) {
-        calls.distinct.push(accountId);
-        return base.distinct(agentId, repos, accountId);
+      async distinct(principal) {
+        calls.distinct.push(principal.accountId);
+        return base.distinct(principal);
       },
       async get(principal, id) {
         calls.get.push(principal.accountId);
@@ -1575,6 +1584,25 @@ describe("task-store API (smoke) — account scope (SSP-6.5)", () => {
     await app.request("/tasks/task-1", { headers: auth(token) });
     expect(calls.list).toEqual([null, "acct-b"]);
     expect(calls.get).toEqual([null]);
+  });
+
+  it("an agent whose resolver returns a null account fails closed to accountId '' on every read, ignoring ?accountId=", async () => {
+    const { service, calls } = recordingTaskService();
+    const app = makeApp({
+      taskService: service,
+      tokenService: fakeAgentTokenService(),
+      scopeResolver: async () => ({ repos: ["org/repo"], accountId: null }),
+    });
+    const h = auth(AGENT_TOKEN);
+    await app.request("/tasks?accountId=acct-b", { headers: h });
+    await app.request("/tasks?ready=true&accountId=acct-b", { headers: h });
+    await app.request("/tasks?state=blocked", { headers: h });
+    await app.request("/tasks/distinct", { headers: h });
+    // Never null (unrestricted): the empty-string sentinel matches no rows.
+    expect(calls.list).toEqual([""]);
+    expect(calls.listReady).toEqual([""]);
+    expect(calls.listBlocked).toEqual([""]);
+    expect(calls.distinct).toEqual([""]);
   });
 
   it("POST /tasks and /tasks/bulk stamp accountId from the caller, overriding the body", async () => {

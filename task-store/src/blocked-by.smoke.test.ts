@@ -126,7 +126,7 @@ function fakeTaskService(
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
-    async list(filters?: TaskListFilters) {
+    async list(_principal: Principal, filters?: TaskListFilters) {
       const tasks = opts.listResult ?? allTasks;
       const tasksWithBlockedBy = tasks.map((t) => withBlockedBy(t, allTasks));
       return {
@@ -189,7 +189,7 @@ function fakeTaskService(
       _tasks = scopeAll(principal, _tasks);
       return { inserted: 0, updated: 0, skipped: [] };
     },
-    async distinct(_agentId?) {
+    async distinct(_principal) {
       return { sessions: [], repos: [], orgs: [] };
     },
     async recordGate() {

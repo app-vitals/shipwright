@@ -286,11 +286,9 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
     const repo = filter.repo === undefined ? undefined : [filter.repo].flat();
     const { ownerId, ownerLookup } = await this.resolveOwnerId(filter);
     const tasks = await this.taskService.listBlocked(
-      principal.agentId ?? undefined,
-      principal.repos ?? undefined,
+      principal,
       "asc",
       { session: filter.session, repo, ownerId },
-      principal.accountId,
       selectOf(BLOCKED_SUMMARY_TASK_COLUMNS),
     );
     let prs = await this.blockedPrs(principal, { ...filter, repo });

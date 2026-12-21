@@ -1211,10 +1211,8 @@ export function createTasksRoutes(
   app.openapi(listRoute, async (c): Promise<any> => {
     // PLU-1.1: a filter we don't recognise must 400, never silently widen.
     rejectUnknownQuery(c, TaskListQuerySchema);
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
+    const principal = principalFor(c);
     const scopeDegraded = c.get("scopeDegraded");
-    const accountId = resolveAccountScope(c);
     // ACM-7.6: admin-only ?repos= narrowing (agent tokens: undefined).
     const narrowedRepos = adminReposNarrowing(c);
     const fields = parseFieldsParam(c.req.query("fields"), TASK_FIELDS_SPEC);
@@ -1290,34 +1288,28 @@ export function createTasksRoutes(
     const agentIds = (c.req.queries("agentId") ?? []).flatMap(splitCsv);
 
     if (isReady) {
-      // Pass repos to listReady for repo-scoped agent tokens.
-      const readyAll = await taskService.listReady(
-        agentId ?? undefined,
-        repos ?? undefined,
-        {
-          session: c.req.query("session"),
-          source: c.req.query("source"),
-          repo: c.req.queries("repo"),
-          org: c.req.queries("org"),
-          claimedBy: c.req.query("claimedBy"),
-          pr: prRaw !== undefined ? Number.parseInt(prRaw, 10) : undefined,
-          branch: c.req.query("branch"),
-          assignee: c.req.query("assignee"),
-          ...(agentIds.length > 0 ? { agentIds } : {}),
-          idPrefix: c.req.query("idPrefix") || undefined,
-          q: c.req.query("q") || undefined,
-          owner,
-          ownerId,
-          originKind,
-          originRef,
-          hitl,
-          kind,
-          excludeKind,
-          blockedReasonCode,
-          repoIn: narrowedRepos,
-        },
-        accountId,
-      );
+      const readyAll = await taskService.listReady(principal, {
+        session: c.req.query("session"),
+        source: c.req.query("source"),
+        repo: c.req.queries("repo"),
+        org: c.req.queries("org"),
+        claimedBy: c.req.query("claimedBy"),
+        pr: prRaw !== undefined ? Number.parseInt(prRaw, 10) : undefined,
+        branch: c.req.query("branch"),
+        assignee: c.req.query("assignee"),
+        ...(agentIds.length > 0 ? { agentIds } : {}),
+        idPrefix: c.req.query("idPrefix") || undefined,
+        q: c.req.query("q") || undefined,
+        owner,
+        ownerId,
+        originKind,
+        originRef,
+        hitl,
+        kind,
+        excludeKind,
+        blockedReasonCode,
+        repoIn: narrowedRepos,
+      });
       const readyPage = paginateKeyset(readyAll, pageOpts);
       const tasks = projectTasks(
         readyPage.rows.map((t) => ({
@@ -1341,8 +1333,7 @@ export function createTasksRoutes(
     // ?state=blocked delegates to listBlocked().
     if (stateRaw === "blocked") {
       const blockedAll = await taskService.listBlocked(
-        agentId ?? undefined,
-        repos !== null ? repos : undefined,
+        principal,
         c.req.query("sort") === "desc" ? "desc" : undefined,
         {
           session: c.req.query("session"),
@@ -1366,7 +1357,6 @@ export function createTasksRoutes(
           blockedReasonCode,
           repoIn: narrowedRepos,
         },
-        accountId,
       );
       const blockedPage = paginateKeyset(blockedAll, {
         ...pageOpts,
@@ -1390,12 +1380,6 @@ export function createTasksRoutes(
       stateRaw === "open" || stateRaw === "closed" || stateRaw === "in_progress"
         ? stateRaw
         : undefined;
-
-    // Agent tokens with a repos scope use agentScope (OR union of assigned + pool tasks).
-    // Agent tokens without repos (repos=[]) fall back to simple assignee filter.
-    // Admin tokens (repos=null) use caller-supplied ?assignee with no restriction.
-    const useAgentScope =
-      agentId !== null && repos !== null && repos.length > 0;
 
     // ?status accepts a comma-separated list (any-of). A single value stays
     // a plain string so the service query is unchanged for existing callers.
@@ -1427,8 +1411,9 @@ export function createTasksRoutes(
     const scopeReposRaw = c.req.query("scopeRepos");
     const scopeRequested =
       scopeAgentIdsRaw !== undefined || scopeReposRaw !== undefined;
-    const result = await taskService.list({
-      principal: principalFor(c),
+    // The agent/repo-pool scope and account scope are derived from the
+    // principal inside TaskService.list; ?assignee= is just the caller's filter.
+    const result = await taskService.list(principal, {
       blockedReasonCode,
       repoIn: narrowedRepos,
       ...(scopeRequested
@@ -1471,22 +1456,7 @@ export function createTasksRoutes(
       createdTo: c.req.query("createdTo"),
       anchorFrom: c.req.query("anchorFrom"),
       anchorTo: c.req.query("anchorTo"),
-      accountId,
-      // Use agentScope for repo-scoped agent tokens; otherwise use assignee filter.
-      // Under agentScope, an explicit caller-supplied ?assignee= further narrows
-      // the already-visible OR set (assigned-to-me OR in-my-repo-pool) — safe,
-      // since it can only ever return a subset of what agentScope already
-      // permits seeing. This differs from the non-scoped case below, where the
-      // agent has no broader visible set to narrow from, so the token's own
-      // agentId always wins over any caller-supplied ?assignee=.
-      ...(useAgentScope
-        ? {
-            agentScope: { agentId: agentId as string, repos },
-            ...(c.req.query("assignee")
-              ? { assignee: c.req.query("assignee") }
-              : {}),
-          }
-        : { assignee: agentId ?? c.req.query("assignee") }),
+      assignee: c.req.query("assignee"),
     });
     return c.json(
       {
@@ -1583,16 +1553,7 @@ export function createTasksRoutes(
   // Must be registered before /:id routes to avoid param capture.
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(distinctRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
-    return c.json(
-      await taskService.distinct(
-        agentId ?? undefined,
-        repos !== null ? repos : undefined,
-        resolveAccountScope(c),
-      ),
-      200,
-    );
+    return c.json(await taskService.distinct(principalFor(c)), 200);
   });
 
   // ─── Get one ───────────────────────────────────────────────────────────────
