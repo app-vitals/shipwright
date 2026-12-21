@@ -47,7 +47,7 @@ function makeApp(captured: {
   updated: unknown[];
 }) {
   const taskService = {
-    async list(filters?: TaskListFilters) {
+    async list(_principal: Principal, filters?: TaskListFilters) {
       if (filters) captured.filters.push({ ...filters });
       return { tasks: [], total: 0, limit: 50 };
     },

@@ -108,6 +108,7 @@ function fakeTaskService(opts: {
   listReadyResult?: Task[];
   listBlockedResult?: Task[];
   capturedListFilters?: TaskListFilters[];
+  capturedListPrincipals?: Principal[];
   capturedListReadyArgs?: Array<string | undefined>;
   capturedListReadyFilters?: Array<Record<string, unknown> | undefined>;
   capturedListBlockedCalls?: number[];
@@ -119,7 +120,8 @@ function fakeTaskService(opts: {
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
-    async list(filters?: TaskListFilters) {
+    async list(principal: Principal, filters?: TaskListFilters) {
+      opts.capturedListPrincipals?.push(principal);
       if (opts.capturedListFilters && filters) {
         opts.capturedListFilters.push({ ...filters });
       }
@@ -131,22 +133,19 @@ function fakeTaskService(opts: {
         nextCursor: opts.listNextCursor,
       };
     },
-    async listReady(
-      agentId?: string,
-      _repos?: string[],
-      filters?: Record<string, unknown>,
-    ) {
+    async listReady(principal: Principal, filters?: Record<string, unknown>) {
+      const agentId = principal.agentId ?? undefined;
       if (opts.capturedListReadyArgs) opts.capturedListReadyArgs.push(agentId);
       if (opts.capturedListReadyFilters)
         opts.capturedListReadyFilters.push(filters);
       return opts.listReadyResult ?? [];
     },
     async listBlocked(
-      agentId?: string,
-      _repos?: string[],
+      principal: Principal,
       sort?: "asc" | "desc",
       filters?: Record<string, unknown>,
     ) {
+      const agentId = principal.agentId ?? undefined;
       if (opts.capturedListBlockedCalls) opts.capturedListBlockedCalls.push(1);
       if (opts.capturedListBlockedArgs)
         opts.capturedListBlockedArgs.push(agentId);
@@ -394,7 +393,13 @@ describe("GET /tasks multi-agent scope (smoke, MPV-1.1)", () => {
     // The admin-only rule lives in TaskService.list; the HTTP 400 for an
     // agent token is covered in tasks.blocked-reason-code.integration.test.ts.
     const captured: TaskListFilters[] = [];
-    const app = makeApp(fakeTaskService({ capturedListFilters: captured }));
+    const principals: Principal[] = [];
+    const app = makeApp(
+      fakeTaskService({
+        capturedListFilters: captured,
+        capturedListPrincipals: principals,
+      }),
+    );
     await app.request("/tasks?scopeAgentIds=other-agent", {
       headers: agentAuth(),
     });
@@ -402,7 +407,7 @@ describe("GET /tasks multi-agent scope (smoke, MPV-1.1)", () => {
       agentIds: ["other-agent"],
       repos: [],
     });
-    expect(captured[0]?.principal?.agentId).toBe(AGENT_ID);
+    expect(principals[0]?.agentId).toBe(AGENT_ID);
   });
 });
 

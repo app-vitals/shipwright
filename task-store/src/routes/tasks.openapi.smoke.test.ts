@@ -123,7 +123,7 @@ function fakeTaskService(
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
-    async list(filters) {
+    async list(_principal, filters) {
       opts.onList?.(filters);
       return {
         tasks: tasks.map(withBlockedBy),
@@ -144,11 +144,11 @@ function fakeTaskService(
           },
         }
       : {}),
-    async listReady(_agentId, _repos, filters) {
+    async listReady(_principal, filters) {
       opts.onListReady?.(filters);
       return tasks;
     },
-    async listBlocked(_agentId, _repos, _sort, filters) {
+    async listBlocked(_principal, _sort, filters) {
       opts.onListBlocked?.(filters);
       return tasks.map(withBlockedBy);
     },
