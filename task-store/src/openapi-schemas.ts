@@ -4967,6 +4967,72 @@ export const AdherenceFactsResponseSchema = z
   })
   .openapi("AdherenceFactsResponse");
 
+// ─── Blocked summary (service-layer-consolidation 19.5) ──────────────────────
+
+/** Query params for GET /blocked-summary */
+export const BlockedSummaryQuerySchema = z
+  .object({
+    repo: z.string().optional().openapi({
+      example: "org/repo",
+      description: "Only blocked tasks and PRs of this repo.",
+    }),
+    session: z.string().optional().openapi({
+      example: "my-session",
+      description: "Only blocked tasks of this session, and PRs of its tasks.",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+    limit: z.string().optional().openapi({
+      example: "100",
+      description: "Max items per page (default 100, at most 1000).",
+    }),
+    cursor: cursorQueryParam("blocked items"),
+  })
+  .openapi("BlockedSummaryQuery");
+
+export const BlockedSummaryGroupSchema = z
+  .object({
+    key: z.string(),
+    count: z.number().int(),
+    tasks: z.number().int(),
+    prs: z.number().int(),
+    oldestBlockedAt: z.string().nullable(),
+  })
+  .openapi("BlockedSummaryGroup");
+
+export const BlockedSummaryItemSchema = z
+  .object({
+    kind: z.enum(["task", "pr"]),
+    id: z.string(),
+    repo: z.string().nullable(),
+    session: z.string(),
+    taskId: z.string().nullable(),
+    prNumber: z.number().int().nullable(),
+    title: z.string().nullable(),
+    blockedReason: z.string().nullable(),
+    blockedReasonCode: z.string().nullable(),
+    blockedAt: z.string().nullable(),
+    blockedVia: z.enum(["pr", "task"]).nullable().openapi({
+      description: "PRs only: blocked on its own, or through a linked task.",
+    }),
+    hitl: z.boolean().nullable(),
+  })
+  .openapi("BlockedSummaryItem");
+
+export const BlockedSummaryResponseSchema = z
+  .object({
+    totals: z.object({ tasks: z.number().int(), prs: z.number().int() }),
+    byReasonCode: z.array(BlockedSummaryGroupSchema),
+    bySession: z.array(BlockedSummaryGroupSchema),
+    byRepo: z.array(BlockedSummaryGroupSchema),
+    items: z.array(BlockedSummaryItemSchema),
+    limit: z.number().int().openapi({ example: 100 }),
+    nextCursor: nextCursorField,
+  })
+  .openapi("BlockedSummaryResponse");
+
 // ─── Task summaries (metrics-quality-tab 4.1) ────────────────────────────────
 
 /** Query params for GET /task-summaries/edited-after-planning */

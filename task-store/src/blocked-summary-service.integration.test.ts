@@ -1,0 +1,202 @@
+/**
+ * task-store/src/blocked-summary-service.integration.test.ts
+ *
+ * BlockedSummaryService over the REAL TaskService and PullRequestService and
+ * a real Postgres DB:
+ *   - tasks and PRs group by reason code, session and repo with counts
+ *   - a PR blocked only through a listed task is counted once, under the task
+ *   - a PR blocked on its own takes its block time from its open episode
+ *   - the Principal's account and repos scope every row
+ *   - a cursor walk returns every item exactly once
+ *
+ * Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST to be set; skips otherwise.
+ */
+
+import { afterAll, beforeEach, describe, expect, it } from "bun:test";
+import { type Principal, SYSTEM_PRINCIPAL } from "./access-policy.ts";
+import {
+  type BlockedSummaryResult,
+  BlockedSummaryService,
+} from "./blocked-summary-service.ts";
+import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
+import { PullRequestService } from "./pull-request-service.ts";
+import { TaskService } from "./task-service.ts";
+
+const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
+const describeOrSkip = TEST_DB ? describe : describe.skip;
+
+const REPO_IN = "org/bs-in";
+const REPO_OUT = "org/bs-out";
+const ACCT_A = "acct-bs-a";
+const ACCT_B = "acct-bs-b";
+
+const agentA: Principal = {
+  agentId: "agent-bs",
+  repos: [REPO_IN],
+  accountId: ACCT_A,
+};
+
+describeOrSkip("BlockedSummaryService (integration)", () => {
+  let prisma: PrismaClient;
+  let service: BlockedSummaryService;
+
+  const keyed = (r: BlockedSummaryResult) =>
+    Object.fromEntries(r.byReasonCode.map((g) => [g.key, g.count]));
+
+  beforeEach(async () => {
+    prisma = createPrismaClient(TEST_DB as string);
+    await prisma.blockEpisode.deleteMany();
+    await prisma.pullRequestEvent.deleteMany();
+    await prisma.prFinding.deleteMany();
+    await prisma.pullRequest.deleteMany();
+    await prisma.taskEvent.deleteMany();
+    await prisma.task.deleteMany();
+    const prs = new PullRequestService(prisma);
+    service = new BlockedSummaryService(prisma, new TaskService(prisma), prs);
+
+    const mkTask = (
+      id: string,
+      accountId: string,
+      repo: string,
+      over: Record<string, unknown> = {},
+    ) =>
+      prisma.task.create({
+        data: {
+          id,
+          accountId,
+          title: id,
+          status: "blocked",
+          repo,
+          session: "sess-1",
+          blockedReason: "r",
+          blockedReasonCode: "needs_human",
+          blockedAt: "2026-12-01T00:00:00.000Z",
+          ...over,
+        } as never,
+      });
+    const mkPr = (
+      accountId: string,
+      repo: string,
+      prNumber: number,
+      over: Record<string, unknown> = {},
+    ) =>
+      prisma.pullRequest.create({
+        data: { accountId, repo, prNumber, ...over } as never,
+      });
+
+    await mkTask("bs-t1", ACCT_A, REPO_IN, { pr: 11 });
+    await mkTask("bs-t2", ACCT_A, REPO_IN, {
+      session: "sess-2",
+      blockedReasonCode: "ci_failed",
+      blockedAt: "2026-12-02T00:00:00.000Z",
+    });
+    await mkTask("bs-t-out-repo", ACCT_A, REPO_OUT);
+    await mkTask("bs-t-other-acct", ACCT_B, REPO_IN);
+    // Linked to the own-blocked PR below; open, so not itself listed.
+    await mkTask("bs-t3", ACCT_A, REPO_IN, {
+      status: "pr_open",
+      session: "sess-3",
+      pr: 5,
+      blockedReason: null,
+      blockedReasonCode: null,
+      blockedAt: null,
+    });
+
+    const own = await mkPr(ACCT_A, REPO_IN, 5, {
+      blocked: true,
+      blockedReason: "ci red",
+      blockedAt: "2026-11-01T00:00:00.000Z",
+    });
+    await prisma.blockEpisode.create({
+      data: {
+        accountId: ACCT_A,
+        subjectKind: "pull_request",
+        subjectId: own.id,
+        repo: REPO_IN,
+        reasonCode: "main_red",
+        resolver: "automation",
+        hitl: false,
+        startTime: new Date("2026-11-15T00:00:00.000Z"),
+      },
+    });
+    await mkPr(ACCT_A, REPO_IN, 11); // blocked only through bs-t1
+    await mkPr(ACCT_A, REPO_IN, 9, { blocked: true, blockedReason: "x" });
+    await mkPr(ACCT_A, REPO_OUT, 5, { blocked: true });
+    await mkPr(ACCT_B, REPO_IN, 5, { blocked: true });
+  });
+
+  afterAll(async () => {
+    await prisma?.$disconnect();
+  });
+
+  it("groups blocked tasks and PRs with counts, nothing capped", async () => {
+    const r = await service.summary(
+      { ...SYSTEM_PRINCIPAL, accountId: ACCT_A },
+      {},
+    );
+    // t1, t2 and bs-t-out-repo; PRs 5 (own), 9 (own), out-repo 5; PR 11 is
+    // counted once, under bs-t1.
+    expect(r.totals).toEqual({ tasks: 3, prs: 3 });
+    expect(r.items.some((i) => i.kind === "pr" && i.prNumber === 11)).toBe(
+      false,
+    );
+    expect(keyed(r).main_red).toBe(1);
+    expect(keyed(r).ci_failed).toBe(1);
+    const sess = Object.fromEntries(r.bySession.map((g) => [g.key, g.count]));
+    expect(sess["sess-3"]).toBe(1); // PR 5 takes its linked task's session
+    expect(sess["(no session)"]).toBe(2);
+    const repos = Object.fromEntries(r.byRepo.map((g) => [g.key, g.count]));
+    expect(repos[REPO_IN]).toBe(4);
+    expect(repos[REPO_OUT]).toBe(2);
+  });
+
+  it("dates a PR blocked on its own from its open block episode", async () => {
+    const r = await service.summary(
+      { ...SYSTEM_PRINCIPAL, accountId: ACCT_A },
+      { repo: REPO_IN },
+    );
+    const pr = r.items.find((i) => i.kind === "pr" && i.prNumber === 5);
+    expect(pr?.blockedVia).toBe("pr");
+    expect(pr?.blockedAt).toBe("2026-11-15T00:00:00.000Z");
+    expect(pr?.blockedReasonCode).toBe("main_red");
+  });
+
+  it("scopes an agent Principal to its account and repos", async () => {
+    const r = await service.summary(agentA, {});
+    expect(r.byRepo.map((g) => g.key)).toEqual([REPO_IN]);
+    expect(r.items.map((i) => i.id)).not.toContain("bs-t-out-repo");
+    expect(r.items.map((i) => i.id)).not.toContain("bs-t-other-acct");
+    const none = await service.summary(
+      { agentId: "a", repos: [], accountId: "" },
+      {},
+    );
+    expect(none.totals).toEqual({ tasks: 0, prs: 0 });
+  });
+
+  it("pages items by cursor and returns each exactly once", async () => {
+    const principal = { ...SYSTEM_PRINCIPAL, accountId: ACCT_A };
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const page = await service.summary(principal, { limit: 2, cursor });
+      expect(page.totals).toEqual({ tasks: 3, prs: 3 });
+      seen.push(...page.items.map((i) => i.id));
+      cursor = page.nextCursor ?? undefined;
+      pages++;
+    } while (cursor !== undefined && pages < 20);
+    expect(pages).toBe(3);
+    expect(seen).toHaveLength(6);
+    expect(new Set(seen).size).toBe(6);
+  });
+
+  it("filters by session", async () => {
+    const r = await service.summary(
+      { ...SYSTEM_PRINCIPAL, accountId: ACCT_A },
+      { session: "sess-2" },
+    );
+    expect(r.items.filter((i) => i.kind === "task").map((i) => i.id)).toEqual([
+      "bs-t2",
+    ]);
+  });
+});

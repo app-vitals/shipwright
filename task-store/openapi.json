@@ -6187,6 +6187,93 @@
         }
       }
     },
+    "/blocked-summary": {
+      "get": {
+        "tags": [
+          "Blocked Summary"
+        ],
+        "summary": "Summarise blocked tasks and PRs by reason code, session and repo",
+        "description": "Returns `{ totals, byReasonCode, bySession, byRepo, items, limit, nextCursor }`. The totals and the three groupings (each `{ key, count, tasks, prs, oldestBlockedAt }`, oldest block first) cover every blocked item in scope: nothing is capped. `items` lists the blocked tasks and PRs, oldest block first (items with no block time last), paged by an explicit cursor: follow `nextCursor` (pass it back as `?cursor=`) until it is `null` (default `limit=100`, at most 1000). A blocked task is `status` blocked or open with a non-empty `blockedBy`. A blocked PR is blocked on its own (`blockedVia: pr`, block time from its open block episode) or only through a linked blocked task (`blockedVia: task`, the task's reason code and block time); a PR whose blocking task is already listed is counted once, under the task. A PR's session is its linked task's session; items with none group under `(no session)`, and a missing reason code under `(none)`. Filters: `repo`, `session`. Agent tokens only see their own account's rows in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. A bad `limit` or cursor is a 400. Read-only.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "org/repo",
+              "description": "Only blocked tasks and PRs of this repo."
+            },
+            "required": false,
+            "description": "Only blocked tasks and PRs of this repo.",
+            "name": "repo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "my-session",
+              "description": "Only blocked tasks of this session, and PRs of its tasks."
+            },
+            "required": false,
+            "description": "Only blocked tasks of this session, and PRs of its tasks.",
+            "name": "session",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "acct_123",
+              "description": "Admin tokens only: narrow to one account."
+            },
+            "required": false,
+            "description": "Admin tokens only: narrow to one account.",
+            "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "100",
+              "description": "Max items per page (default 100, at most 1000)."
+            },
+            "required": false,
+            "description": "Max items per page (default 100, at most 1000).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Opaque cursor from a previous response's `nextCursor`. Returns the next page of blocked items. A malformed cursor is a 400."
+            },
+            "required": false,
+            "description": "Opaque cursor from a previous response's `nextCursor`. Returns the next page of blocked items. A malformed cursor is a 400.",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Blocked summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockedSummaryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/adherence-facts": {
       "get": {
         "tags": [
@@ -14484,6 +14571,193 @@
           "method",
           "newValue",
           "at"
+        ]
+      },
+      "BlockedSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "totals": {
+            "type": "object",
+            "properties": {
+              "tasks": {
+                "type": "integer"
+              },
+              "prs": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "tasks",
+              "prs"
+            ]
+          },
+          "byReasonCode": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockedSummaryGroup"
+            }
+          },
+          "bySession": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockedSummaryGroup"
+            }
+          },
+          "byRepo": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockedSummaryGroup"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockedSummaryItem"
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "example": 100
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null,
+            "description": "Opaque cursor for the next page (pass as `?cursor=`); null on the last page."
+          }
+        },
+        "required": [
+          "totals",
+          "byReasonCode",
+          "bySession",
+          "byRepo",
+          "items",
+          "limit",
+          "nextCursor"
+        ]
+      },
+      "BlockedSummaryGroup": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "tasks": {
+            "type": "integer"
+          },
+          "prs": {
+            "type": "integer"
+          },
+          "oldestBlockedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "count",
+          "tasks",
+          "prs",
+          "oldestBlockedAt"
+        ]
+      },
+      "BlockedSummaryItem": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "task",
+              "pr"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "repo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prNumber": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blockedReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blockedReasonCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blockedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blockedVia": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pr",
+              "task",
+              null
+            ],
+            "description": "PRs only: blocked on its own, or through a linked task."
+          },
+          "hitl": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "repo",
+          "session",
+          "taskId",
+          "prNumber",
+          "title",
+          "blockedReason",
+          "blockedReasonCode",
+          "blockedAt",
+          "blockedVia",
+          "hitl"
         ]
       },
       "ReviewPassSummaryResponse": {
