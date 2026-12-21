@@ -185,3 +185,61 @@ All behavior-preserving or additive. Safe to deploy standalone: yes for every ta
 - Scope: Dan approved items 1-7 of the gap list; the metrics bulk-fetch and server-side aggregation, plugin and jq cleanups, the `pr_get` composition endpoint and `admin-ui-system-crons` validation are deferred to a possible Pass 4.
 - 14.2 is the only task that can change visible behavior; it must list differing cases rather than silently pick one.
 - Task ids continue at milestone 11 (Pass 2 ended at 10).
+
+## Pass 4 — 2026-12-21 — no spec (verbal description)
+
+### Context
+
+Passes 1-3 shipped (task-store services take a required `Principal`, metrics providers a required `Scope`, MCP tools slimmed, admin classifier and adherence scope landed). A re-audit of the areas deferred from Pass 3, run against current `main`, found these remaining gaps. The findings come from read-only audits; each task's acceptance criteria require the implementer to confirm its own anchor first.
+
+- One request-path `SYSTEM_PRINCIPAL` remains: `readiness-summary-service.ts` (called from `routes/readiness-summary.ts`).
+- `metrics/src/lib/task-store-client.ts` bulk-fetches 1000-row pages and re-filters locally because `/prs` has no window end, `/tasks` and `/prs` have no coalesced-anchor range, and the client cannot send repeated `repo` params the server already accepts.
+- MCP: `pr_get` makes about six upstream calls and joins finding outcomes locally; `blocked_overview` pages with hard caps and groups by session locally; `review_findings` filters groups client-side and can report "no findings in the pages examined".
+- Plugin scripts and skills page `/tasks` once per status and filter by title prefix or id because `/tasks` has no multi-value `status`, `idPrefix` or `q`; readiness detectors filter `/patrol-findings` by severity and age locally.
+- Admin: system-cron validation rules are duplicated between the form and the task-store service; `inScopeRepos` duplicates the scheduler's narrowing; renderers still reduce verification checks to the latest per name, aggregate session hours and layers, hide idea tasks after fetching, and filter agent names over a 500-row in-memory window; work-queue task rows get no repo and so no eligible agents.
+
+**Not in this pass:** server-side aggregates for the metrics service (cycle times, stage durations, counts). That is a large new endpoint family and needs a decision on who owns the anchor rules, so it gets its own pass.
+
+### Design
+
+Same rule as earlier passes: services own business logic and access rules; routes, clients and renderers parse, call and shape. Every server change is additive (new optional params, expansions or fields); every consumer task then deletes its local workaround. mcp-server stays an HTTP client of task-store.
+
+**Tests.** Integration on services for new filters and scoping; smoke for new params and routes; consumer tasks update fake-upstream or recorded-fixture tests and retire the tests of the workarounds they delete.
+
+### Sequencing
+
+Tasks that edit `task-store/src/routes/tasks.ts` and `routes/prs.ts` are chained to avoid conflicts: 18.1, then 20.1, then 21.5 (`/tasks`); 18.1, then 19.3 (`/prs`). The three MCP consumers regenerate `docs/mcp-tools.md` and are chained 19.2, 19.4, 19.6. 21.1 before 21.2 (same page), and 21.6 waits for 21.4 and 21.5.
+
+### Breaking Change Safety
+
+All additive or behavior-preserving. Safe to deploy standalone: yes for every task. Each consumer task depends on its server task so a consumer never calls a parameter that is not deployed.
+
+### Tasks
+
+| ID | Title | Layer | Hours | Cx | Model | Deps |
+|---|---|---|---|---|---|---|
+| 17.1 | refactor: readiness summary passes the caller's Principal | API | 3 | 2 | haiku | — |
+| 18.1 | feat: add window end and anchor range to tasks and PRs | API | 6 | 4 | sonnet | — |
+| 18.2 | refactor: metrics client uses server filters and repeated repo | API | 6 | 4 | sonnet | 18.1 |
+| 19.1 | feat: add group filters to review-findings | API | 4 | 3 | sonnet | — |
+| 19.2 | refactor: review_findings tool uses server group filters | Shared | 3 | 3 | sonnet | 19.1 |
+| 19.3 | feat: add an expansion to GET /prs/:id | API | 6 | 4 | sonnet | 18.1 |
+| 19.4 | refactor: pr_get uses the expansion | Shared | 4 | 3 | sonnet | 19.3, 19.2 |
+| 19.5 | feat: add a blocked-by-session summary endpoint | API | 6 | 4 | sonnet | — |
+| 19.6 | refactor: blocked_overview uses the summary | Shared | 4 | 3 | sonnet | 19.5, 19.4 |
+| 20.1 | feat: multi-value status, idPrefix and q on GET /tasks | API | 6 | 4 | sonnet | 18.1 |
+| 20.2 | refactor: learn-dream and the three fix skills use the new params | CLI | 5 | 3 | sonnet | 20.1 |
+| 20.3 | feat: add severity and olderThan to patrol-findings | API | 3 | 2 | haiku | — |
+| 20.4 | refactor: readiness detectors and scorer use the new filters | CLI | 4 | 3 | sonnet | 20.3 |
+| 21.1 | refactor: shared resolveCronScope for scheduler and page | API | 4 | 3 | sonnet | — |
+| 21.2 | feat: task-store cron input validation | API | 6 | 4 | sonnet | 21.1 |
+| 21.3 | feat: latest check per name and session hours and layers | API | 5 | 3 | sonnet | — |
+| 21.4 | refactor: admin renderers use latest checks and rollup totals | API | 4 | 3 | sonnet | 21.3 |
+| 21.5 | feat: work-queue repo and eligibility plus agent-name filter | API | 6 | 4 | sonnet | 20.1 |
+| 21.6 | refactor: admin drops the 500-row path and post-fetch idea hiding | API | 5 | 4 | sonnet | 21.4, 21.5 |
+
+### Decision Log
+
+- Scope: Dan approved the 11 groups (19 tasks) as drafted; server-side metrics aggregates are deferred to their own pass.
+- Cross-area chains exist only to avoid edit conflicts in shared route files and the generated MCP docs.
+- Task ids continue at milestone 17 (Pass 3 ended at 16).
