@@ -88,7 +88,7 @@ duplicates rows. The record is observation only: it never re-scores adherence or
    `commentId`). Any failure (non-zero exit, GraphQL `errors`, malformed output) prints `Warning: review thread id read failed — continuing (non-fatal)`,
    leaves `threadId` off every entry, and the pass is still written without thread ids; it never fails the run. Findings folded
    into the review body (no file/line) have no inline comment and get no thread id. The task store keeps it as a nullable `threadId` on the finding row.
-2. Build the payload from main-thread data. Pass `commitSha` (`headRefOid`), `verdict`
+2. Assemble the input from main-thread data. Pass `commitSha` (`headRefOid`), `verdict`
    (`verdictLabel`), `reviewers` (configured entries, `type[@model]`), `fallbackModel` (the model the command resolved for
    dispatch, per step7-dispatch.md), `verifierRan`, `findings[]` and `postedComments`. Each `findings[]` entry is
    `{title, file, line, sources, posted, substantiated}`: every merged finding including those the verifier dropped, `sources`
@@ -102,8 +102,5 @@ duplicates rows. The record is observation only: it never re-scores adherence or
    reviewer (zero counts as `0`), the merged `totalFindings` (verifier drops
    excluded), and one finding row each with `reviewers`, `verification` (`verified|dropped|unverified`), `posted` and
    `commentId` (matched by `path` and `line`; null for findings folded into the body).
-3a. **Run stamp.** Add the run stamp to the payload: `STAMP_JSON=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.ts" 2>/dev/null | jq -c '{pluginVersion, stampModel: .model} | with_entries(select(.value != null))' 2>/dev/null)`, `[ -n "$STAMP_JSON" ] || STAMP_JSON='{}'`, then `PAYLOAD=$(jq -c --argjson stamp "$STAMP_JSON" '. + $stamp' <<<"$PAYLOAD")`. `stampModel` is the run's model; the per-reviewer `model` on each outcome is unchanged. The store keeps the first stamp of a pass. A failed stamp or merge leaves the payload as built and sends it without a stamp: it never fails the pass write or the review.
-4. Check each step on its own result. Build: `PAYLOAD=$(bun run ".../build-review-pass-payload.ts" ...)`; a non-zero exit is a failure and
-   the POST is skipped (there is no pass to send). POST: `CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST ... "$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes" -d "$PAYLOAD")`.
-   Print `Warning: review pass write failed — continuing (non-fatal)` only on a real failure: the build exits non-zero, the POST
-   returns non-2xx (5xx included), or `PR_RECORD_ID` is missing. A successful write prints nothing. Any failure goes on to 11b.
+3a. **Run stamp.** `write-review-pass.ts` adds the run stamp itself (`pluginVersion` from the plugin manifest, `stampModel` from the run's model; a null is omitted). `stampModel` is the run's model; the per-reviewer `model` on each outcome is unchanged. The store keeps the first stamp of a pass. A failed stamp sends the payload without one: it never fails the pass write or the review.
+4. Write the pass with ONE command: `bun run "${CLAUDE_PLUGIN_ROOT}/scripts/write-review-pass.ts" '<input JSON>'` (or the JSON on stdin). The input is the step 2 input plus `prRecordId` (else env `PR_RECORD_ID`), `siblingMode` (the pass's sibling mode, omitted when unknown) and `scan` (`{status, reason, durationMs}`). The script builds the payload (`build-review-pass-payload.ts`), merges the stamp, and POSTs it to `$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes` with `$SHIPWRIGHT_TASK_STORE_TOKEN`. It prints one line: `Review pass recorded ...` on success, or on a real failure `Warning: review pass write failed — continuing (non-fatal): {exact reason}` (the build error, the non-2xx status code, or a missing `PR_RECORD_ID`). It always exits 0, and any failure goes on to 11b.

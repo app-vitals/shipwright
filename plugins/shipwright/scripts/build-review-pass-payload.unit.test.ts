@@ -663,3 +663,15 @@ describe("buildReviewPassPayload scan record (review-siblings-safe-rollout-2.6)"
     }
   });
 });
+
+describe("siblingMode", () => {
+  it("is passed through when set and omitted otherwise", () => {
+    expect(
+      buildReviewPassPayload(base({ siblingMode: "enforce" })).siblingMode,
+    ).toBe("enforce");
+    expect("siblingMode" in buildReviewPassPayload(base())).toBe(false);
+    expect(
+      "siblingMode" in buildReviewPassPayload(base({ siblingMode: " " })),
+    ).toBe(false);
+  });
+});

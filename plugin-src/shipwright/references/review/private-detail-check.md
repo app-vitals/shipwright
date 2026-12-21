@@ -56,11 +56,11 @@ so a later run never deletes the only copy of an earlier commit's originals.
 ## Keeping the original
 
 The local disclosure file keeps every original. The review pass gets them as `originalText`: pass the disclosure file's
-`rewritten[]` to `build-review-pass-payload.ts` as `rewritten`; it pairs each comment original with the finding at the
+`rewritten[]` to `write-review-pass.ts` as `rewritten`; it pairs each comment original with the finding at the
 same `file` and `line`, and a body original with a finding folded into the body. `originalText` appears only on rewritten
 finding rows.
 
-- Scan record: pass `{status, reason, durationMs}` from the check as `scan` to `build-review-pass-payload.ts`; it is stored as `privateScanStatus`, `privateScanReason` and `privateScanDurationMs` on the pass (omitted when the scan was skipped).
+- Scan record: pass `{status, reason, durationMs}` from the check as `scan` to `write-review-pass.ts`; it is stored as `privateScanStatus`, `privateScanReason` and `privateScanDurationMs` on the pass (omitted when the scan was skipped).
 - Posted review: Step 11a as usual.
 - Staged review: no pass is written today, so when the current head's disclosure file lists rewrites, write the pass at staging time
   (`POST /prs/${PR_RECORD_ID}/review-passes`, `commitSha` = `headRefOid`, `staged: true`, no `postedComments`) before the

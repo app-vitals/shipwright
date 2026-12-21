@@ -24,11 +24,12 @@ describe("document registration sends the run stamp (quality-recording 4.2)", ()
 
 describe("review, hand-off and patch send the run stamp (one-shot-evidence 6.1)", () => {
   const refs = (f: string) => read(join("..", "references", f));
-  it("review sends the stamp with the review pass", () => {
+  it("review sends the stamp with the review pass via write-review-pass.ts", () => {
     const md = read("../skills/review/SKILL.md");
-    expect(md).toContain("scripts/stamp.ts");
-    expect(md).toContain("stampModel");
-    expect(refs("review/ledger-and-findings.md")).toContain("scripts/stamp.ts");
+    expect(md).toContain("scripts/write-review-pass.ts");
+    const ledger = refs("review/ledger-and-findings.md");
+    expect(ledger).toContain("write-review-pass.ts");
+    expect(ledger).toContain("stampModel");
   });
   it("dev-task hand-off sends the stamp in the one PATCH", () => {
     const md = refs("dev-task/handoff.md");
