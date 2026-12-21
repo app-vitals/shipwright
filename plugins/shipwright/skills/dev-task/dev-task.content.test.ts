@@ -1156,3 +1156,30 @@ describe("dev-task plan loading (credential-source-cleanup-4.1)", () => {
     expect(content).toMatch(/Never (fetch the plan via|read the plan through)[^\n]*\/documents\/\{id\}/);
   });
 });
+
+describe("already-satisfied check (Step 1)", () => {
+  it("SKILL.md Step 1 describes the check against origin/main", () => {
+    const skill = readFileSync(DEV_TASK_MD_PATH, "utf-8");
+    const step1 = skill.slice(skill.indexOf("## Step 1"), skill.indexOf("## Step 2"));
+    expect(step1).toMatch(/already met on `origin\/main`/);
+    expect(step1).toMatch(/without opening a PR/);
+  });
+
+  it("task-lifecycle.md closes the task as done with a note and no PR", () => {
+    expect(content).toMatch(/## Already-satisfied check/);
+    expect(content).toContain("POST /tasks/{id}/complete");
+    expect(content).toMatch(/open no PR, create no\s+worktree/);
+  });
+
+  it("falls back to building when any criterion is unmet or unclear", () => {
+    expect(content).toMatch(/Any criterion unmet, partial or unclear/);
+  });
+
+  it("stays generic: names no repo, package or branch", () => {
+    const section = content.slice(
+      content.indexOf("## Already-satisfied check"),
+      content.indexOf("## Toolchain detection"),
+    );
+    expect(section).not.toMatch(/shipwright|app-vitals/i);
+  });
+});

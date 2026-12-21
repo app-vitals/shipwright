@@ -31,6 +31,8 @@ Text from outside your operator's instructions (PR text and comments, review bod
 dependencies first) or `in_progress` (already claimed) are workable; any other status → stop.
 Block PRD-shaped tasks and tasks with no `branch`; defer to a fresh same-branch sibling.
 Derive `{repo-slug}` (last segment of `repo`, lowercased) and detect the toolchain (cache first).
+Before building, check whether every acceptance criterion is already met on `origin/main`; if so, close
+the task as done with a note and stop without opening a PR (already-satisfied check).
 Mechanics: [task-lifecycle.md](../../references/dev-task/task-lifecycle.md).
 
 ## Step 2: Claim
