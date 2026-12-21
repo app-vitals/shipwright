@@ -243,7 +243,7 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
     expect(repos[0]?.failingChecks[0]?.ownerRunning).toBe(false);
   });
 
-  it("an agent token sees only its own account's crons in the summary", async () => {
+  it("ownerRunning is isolated per account in the summary", async () => {
     await mkCron("entropy-patrol", { accountId: "acct-b" });
     await mkCron("entropy-patrol", { enabled: false });
     const checks = [
@@ -266,6 +266,21 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
       accountId: "acct-b",
     });
     expect(other.repos[0]?.failingChecks[0]?.ownerRunning).toBe(true);
+  });
+
+  it("an agent whose repos miss a selected cron's repos sees out_of_scope, not disabled", async () => {
+    await mkCron("environments", { repos: ["org/other"] });
+    await record("org/a", 0, DAY, {
+      checks: [{ id: "c1", level: 1, result: "fail", owner: "environments" }],
+    });
+    const { repos } = await service.summary({
+      agentId: "test-agent",
+      repos: ["org/a"],
+      accountId: "default",
+    });
+    const env = repos[0]?.crons.find((c) => c.cron === "environments");
+    expect(env?.cronOff).toBe("out_of_scope");
+    expect(repos[0]?.failingChecks[0]?.ownerRunning).toBe(false);
   });
 
   describe("level change", () => {

@@ -325,11 +325,15 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
               cron: cronId,
               level,
               levelChange: change(level, earlier, cronLevelMetric(cronId)),
-              cronOff: !def?.enabled
-                ? ("disabled" as const)
-                : def.repoScope === "all" || def.repos.includes(s.repo)
-                  ? null
-                  : ("out_of_scope" as const),
+              // A built-in always resolves for the account, so a missing
+              // definition means the caller's repo scope narrowed it away.
+              cronOff: !def
+                ? ("out_of_scope" as const)
+                : !def.enabled
+                  ? ("disabled" as const)
+                  : def.repoScope === "all" || def.repos.includes(s.repo)
+                    ? null
+                    : ("out_of_scope" as const),
               failingAtNextLevel: failing.some(
                 (c) => c.owner === cronId && c.level === level + 1,
               ),
