@@ -67,6 +67,11 @@ function makeStore(seed: SystemCronItem[] = [makeCron({ builtIn: true })]) {
       accountId: string,
     ) => {
       calls.push(`patch ${id} ${JSON.stringify(patch)}`);
+      if (patch.repoScope === "selected" && !patch.repos?.length)
+        throw Object.assign(new Error("task-store PATCH → 422"), {
+          status: 422,
+          detail: "Select at least one repository, or choose All repositories.",
+        });
       const c = crons.find((x) => x.id === id && x.accountId === accountId);
       if (!c) return null;
       Object.assign(c, patch);
@@ -586,7 +591,7 @@ describe("Repo selection (CRS-1.3)", () => {
     expect(store.crons[0]?.repos).toEqual([]);
   });
 
-  it("rejects 'selected' with nothing checked (400) without calling the store, keeping the draft", async () => {
+  it("shows the service's 422 for 'selected' with nothing checked, keeping the draft", async () => {
     const store = makeStore();
     const app = createCodingTestApp({
       ...makeCodingMockDeps(),
@@ -603,7 +608,7 @@ describe("Repo selection (CRS-1.3)", () => {
     expect(html).toMatch(
       /<details class="card" name="system-cron" data-system-cron="dep-audit" open>/,
     );
-    expect(store.calls.filter((c) => !c.startsWith("list "))).toEqual([]);
+    expect(store.crons[0]?.repoScope).not.toBe("selected");
   });
 
   it("leaves scope untouched when the form carries no scope field", async () => {
@@ -1587,8 +1592,21 @@ describe("create, edit and delete custom crons (system-crons-per-account 3.3)", 
       }),
     ];
     const calls: string[] = [];
-    const rejected = (status: number) =>
-      Object.assign(new Error(`rejected ${status}`), { status });
+    const rejected = (status: number, detail?: string) =>
+      Object.assign(new Error(`rejected ${status}`), { status, detail });
+    /** Stand-in for the service's 422 messages (the real rules live in task-store). */
+    const unprocessable = (b: Record<string, unknown>) => {
+      const problems: string[] = [];
+      if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(String(b.id)))
+        problems.push("Id must be a lowercase slug.");
+      if (String(b.schedule).startsWith("99") || b.schedule === "nope")
+        problems.push("Invalid schedule: minute value 99 out of range 0-59.");
+      if (!String(b.titleTemplate ?? "").trim())
+        problems.push("Title template is required.");
+      if (!String(b.descriptionTemplate ?? "").trim())
+        problems.push("Description template is required.");
+      return problems.length ? rejected(422, problems.join(" ")) : null;
+    };
     const store = {
       calls,
       crons,
@@ -1600,8 +1618,13 @@ describe("create, edit and delete custom crons (system-crons-per-account 3.3)", 
         accountId: string,
       ) => {
         calls.push(`create ${JSON.stringify(body)} ${accountId}`);
+        const bad = unprocessable(body);
+        if (bad) throw bad;
         if (crons.some((c) => c.id === body.id && c.accountId === accountId))
-          throw rejected(409);
+          throw rejected(
+            409,
+            `Id '${String(body.id)}' is already used in this account.`,
+          );
         const cron = { ...body, timezone: "UTC", accountId } as SystemCronItem;
         crons.push(cron);
         return cron;
@@ -1612,6 +1635,9 @@ describe("create, edit and delete custom crons (system-crons-per-account 3.3)", 
         accountId: string,
       ) => {
         calls.push(`patch ${id} ${JSON.stringify(patch)} ${accountId}`);
+        const bad =
+          "schedule" in patch ? unprocessable({ id, ...patch }) : null;
+        if (bad) throw bad;
         const c = crons.find((x) => x.id === id && x.accountId === accountId);
         if (!c) return null;
         Object.assign(c, patch);
@@ -1619,6 +1645,7 @@ describe("create, edit and delete custom crons (system-crons-per-account 3.3)", 
       },
       deleteSystemCron: async (id: string, accountId: string) => {
         calls.push(`delete ${id} ${accountId}`);
+        if (id === BUILT_IN) throw rejected(409, "built-in");
         const i = crons.findIndex(
           (x) => x.id === id && x.accountId === accountId,
         );
@@ -1693,7 +1720,6 @@ describe("create, edit and delete custom crons (system-crons-per-account 3.3)", 
   });
 
   const rejects: [string, Record<string, string>, string][] = [
-    ["a built-in id", { ...valid, id: BUILT_IN }, "built-in"],
     ["an id already used", { ...valid, id: "dep-audit" }, "already used"],
     [
       "an invalid cron expression",
@@ -1724,7 +1750,6 @@ describe("create, edit and delete custom crons (system-crons-per-account 3.3)", 
       expect(html).toContain(message);
       expect(html).toMatch(/data-create-cron open>/);
       expect(store.crons).toHaveLength(before);
-      expect(store.calls.some((c) => c.startsWith("create"))).toBe(false);
     });
   }
 
@@ -1757,7 +1782,7 @@ describe("create, edit and delete custom crons (system-crons-per-account 3.3)", 
     );
   });
 
-  it("rejects an invalid edit with an error on the card and saves nothing", async () => {
+  it("shows the service's message for an invalid edit and saves nothing", async () => {
     const { store, post } = build();
     await post(`${PATH}/_new?account=acct-a`, valid);
     const res = await post(`${PATH}/weekly-audit?account=acct-a`, {
@@ -1770,7 +1795,6 @@ describe("create, edit and delete custom crons (system-crons-per-account 3.3)", 
     expect(store.crons.find((c) => c.id === "weekly-audit")?.schedule).toBe(
       "0 9 * * 1",
     );
-    expect(store.calls.some((c) => c.startsWith("patch"))).toBe(false);
   });
 
   it("never lets a built-in's name, schedule or templates be edited", async () => {
@@ -1802,14 +1826,14 @@ describe("create, edit and delete custom crons (system-crons-per-account 3.3)", 
     expect(await page()).not.toContain('data-system-cron="weekly-audit"');
   });
 
-  it("gives built-in cards no delete control and refuses a forced delete", async () => {
+  it("gives built-in cards no delete control and surfaces the service's refusal of a forced delete", async () => {
     const { store, post, page } = build();
     expect(await page()).not.toContain(`/${BUILT_IN}/delete`);
     const res = await post(`${PATH}/${BUILT_IN}/delete?account=acct-a`);
     expect(res.headers.get("location")).toBe(
       `${PATH}?account=acct-a&error=built_in_undeletable`,
     );
-    expect(store.calls.some((c) => c.startsWith("delete"))).toBe(false);
+    expect(store.calls).toContain(`delete ${BUILT_IN} acct-a`);
   });
 
   it("will not delete another account's cron", async () => {
