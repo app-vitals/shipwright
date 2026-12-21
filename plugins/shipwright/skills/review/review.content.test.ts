@@ -608,6 +608,11 @@ describe("review.md — kept guards (DTA-10.4 'keep in spine')", () => {
       "Warning: review pass write failed \u2014 continuing (non-fatal): {reason}",
     );
     expect(item).toContain("exits 0");
+    // The id is written into the command: each Bash call is a fresh shell.
+    expect(item).toContain('--pr-record-id "{PR_RECORD_ID}"');
+    expect(item).not.toContain("comes from `$PR_RECORD_ID`");
+    expect(ledger).toContain('--pr-record-id "{PR_RECORD_ID}"');
+    expect(ledger).not.toContain("else env `PR_RECORD_ID`");
     expect(ledger).toContain("write-review-pass.ts");
     expect(ledger).toContain("ONE command");
     expect(ledger).not.toContain("jq -c --argjson stamp");

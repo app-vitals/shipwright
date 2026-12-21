@@ -5,6 +5,7 @@
  * Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST; skips otherwise.
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { join } from "node:path";
 import { SYSTEM_PRINCIPAL } from "../../../task-store/src/access-policy.ts";
 import { createTaskStoreApp } from "../../../task-store/src/app.ts";
 import { DEFAULT_ACCOUNT_ID } from "../../../task-store/src/default-account.ts";
@@ -23,6 +24,78 @@ import { writeReviewPass } from "./write-review-pass";
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
 const CR = "shipwright:code-reviewer";
+const SCRIPT = join(import.meta.dir, "write-review-pass.ts");
+
+/** process.env without the store and record vars, so the CLI sees only what a test passes. */
+function cleanEnv(): Record<string, string> {
+  const e: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v === undefined) continue;
+    if (k === "PR_RECORD_ID" || k.startsWith("SHIPWRIGHT_TASK_STORE_"))
+      continue;
+    e[k] = v;
+  }
+  return e;
+}
+
+/** Runs the CLI with `stdin` piped in; returns exit code and stdout lines. */
+function runCli(
+  args: string[],
+  stdin: string,
+  env: Record<string, string> = {},
+) {
+  const r = Bun.spawnSync(["bun", "run", SCRIPT, ...args], {
+    stdin: new TextEncoder().encode(stdin),
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...cleanEnv(), ...env },
+  });
+  return {
+    exitCode: r.exitCode,
+    lines: r.stdout
+      .toString()
+      .split("\n")
+      .filter((l) => l.length > 0),
+  };
+}
+
+const WARN =
+  "Warning: review pass write failed \u2014 continuing (non-fatal): ";
+const MIN_INPUT = {
+  commitSha: "sha-1",
+  verdict: "COMMENT",
+  reviewers: [CR],
+  verifierRan: false,
+  findings: [],
+  postedComments: [],
+};
+
+describe("write-review-pass CLI (subprocess)", () => {
+  it("invalid JSON on stdin: exit 0, one warning line", () => {
+    const { exitCode, lines } = runCli([], "not json");
+    expect(exitCode).toBe(0);
+    expect(lines).toHaveLength(1);
+    expect(
+      lines[0]?.startsWith(`${WARN}payload build failed: Invalid input`),
+    ).toBe(true);
+  });
+
+  it("--pr-record-id with the store URL unset: exit 0, one warning line", () => {
+    const { exitCode, lines } = runCli(
+      ["--pr-record-id", "rec-1"],
+      JSON.stringify(MIN_INPUT),
+      { SHIPWRIGHT_TASK_STORE_TOKEN: "t" },
+    );
+    expect(exitCode).toBe(0);
+    expect(lines).toEqual([`${WARN}SHIPWRIGHT_TASK_STORE_URL is not set`]);
+  });
+
+  it("no record id from argv, input or env: exit 0, missing-id warning", () => {
+    const { exitCode, lines } = runCli([JSON.stringify(MIN_INPUT)], "");
+    expect(exitCode).toBe(0);
+    expect(lines).toEqual([`${WARN}PR_RECORD_ID is missing`]);
+  });
+});
 
 describeOrSkip("write-review-pass (integration)", () => {
   let prisma: PrismaClient;
@@ -102,6 +175,21 @@ describeOrSkip("write-review-pass (integration)", () => {
     expect(row?.privateScanStatus).toBe("clean");
     expect(row?.privateScanReason).toBe("none");
     expect(await prisma.reviewFinding.count()).toBe(1);
+  });
+
+  it("CLI: --pr-record-id with the payload on stdin stores the pass", async () => {
+    const proc = Bun.spawn(["bun", "run", SCRIPT, "--pr-record-id", prId], {
+      stdin: new TextEncoder().encode(JSON.stringify(input)),
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...cleanEnv(), ...env(), PR_RECORD_ID: "" },
+    });
+    const out = await new Response(proc.stdout).text();
+    expect(await proc.exited).toBe(0);
+    expect(out.trim()).toBe(
+      `Review pass recorded for PR record ${prId} (HTTP 201)`,
+    );
+    expect(await prisma.reviewerOutcome.count()).toBe(1);
   });
 
   it("a wrong token surfaces the status code as a warning", async () => {
