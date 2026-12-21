@@ -27,15 +27,6 @@ in `agent/src/coding/claim-ttl.ts`). Any fresh sibling → `POST /tasks/{id}/rel
 `[skip-reason:dev-task:deferred:same-branch-sibling-busy:{branch}]` then `[silent]`. Stale siblings are
 ignored; the Reality Check handles their abandoned branch.
 
-## Already-satisfied check
-After the task is claimed and before any worktree or build, `git fetch origin` and read the files the task
-touches on `origin/main` (`git show origin/main:{path}`, `git grep` on `origin/main`). Judge each acceptance
-criterion against that state only, never against a branch or PR.
-- **Every criterion already met:** `POST /tasks/{id}/complete`, then `PATCH /tasks/{id}` with a `note`
-  naming the evidence (file and what satisfies each criterion). Print the note, open no PR, create no
-  worktree, and stop.
-- **Any criterion unmet, partial or unclear:** continue with the normal flow. When in doubt, build.
-
 ## Toolchain detection
 Compute the fingerprint and read `state/toolchain-cache/{repo-slug}.json` (see `toolchain-patterns.md`,
 "Caching Across Runs"). Hit → reuse. Miss → docs-first discovery (CLAUDE.md, `docs/*.md`), then config-file
@@ -52,3 +43,13 @@ Always send the `claimedBy` body: an agent token pins `claimedBy` server-side an
 non-agent token (e.g. from `scripts/local-store.sh`, `SHIPWRIGHT_AGENT_ID` unset) gets `400 claimedBy is
 required` without it. Heartbeat/release/complete take no `claimedBy` — the server matches by task id.
 Claim sets `claimedAt`/`heartbeatAt`/`startedAt` atomically.
+
+## Already-satisfied check
+After the task is claimed and before any worktree or build, `git fetch origin` and read the files the task
+touches on `origin/main` (`git show origin/main:{path}`, `git grep` on `origin/main`). Judge each acceptance
+criterion against that state only, never against a branch or PR.
+- **Every criterion already met:** `POST /tasks/{id}/complete`, then `PATCH /tasks/{id}` with a `note`
+  naming the evidence (file and what satisfies each criterion). Print the note, emit
+  `[skip-reason:dev-task:already-satisfied]` (the dispatch gate treats a tagged exit as exempt), open no PR,
+  create no worktree, and stop.
+- **Any criterion unmet, partial or unclear:** continue with the normal flow. When in doubt, build.
