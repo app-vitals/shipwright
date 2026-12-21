@@ -117,8 +117,7 @@ interface ListOpts {
 /**
  * Most recent check per checkName: max by `at` (compared as instants; on a tie
  * the first row in input order wins), sorted by checkName with localeCompare.
- * Same rule as admin's mostRecentVerificationChecksByCheckName(); the
- * session-rollup-admin-parity test keeps them equal.
+ * Served by `?latest=true` and rendered as-is by the admin detail cards.
  */
 export function latestPerCheckName<
   T extends { checkName: string; at: string | Date },

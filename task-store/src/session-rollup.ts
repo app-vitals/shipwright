@@ -267,9 +267,8 @@ export function computeSessionRollup(
     repos,
     waitingTasks,
     archived,
-    // Same arithmetic as the admin session page's "Est. Hours" / "Layers"
-    // stat cards (renderSessionDetailPage); session-rollup-admin-parity
-    // test keeps the two equal.
+    // Rendered as served by the admin session page's "Est. Hours" / "Layers"
+    // stat cards.
     totalHours: tasks.reduce((sum, t) => sum + (t.hours ?? 0), 0),
     distinctLayers: new Set(
       tasks.map((t) => t.layer).filter((l): l is string => !!l),
