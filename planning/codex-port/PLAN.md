@@ -542,3 +542,28 @@ All fifteen tasks are safe to deploy standalone: yes.
 - No consumer bump tasks: the root `CLAUDE.md` makes platform bumps conductor-owned and forbids pure-bump
   consumer tasks, and the Claude names stay as aliases so no consumer needs a code change. If the
   breaking-change gate still asks for a consumer task, add it on that repo's bump branch then.
+
+## Pass 6 — 2026-12-21 — specs 4 (breaking-change gate pairing for 13.1 and 13.4)
+
+Two tasks in `app-vitals/agent` (13.1 PR #910, 13.4 PR #911) are blocked by the breaking-change gate: 13.1
+changes `lib/` (a contract path), 13.4 changes `runtime/Dockerfile` (contract path `runtime`). Pass 5 said to
+add consumer tasks on the bump branches if the gate asked; it did.
+
+### Design
+
+The consumer lookup (`/api/consumers?upstream=app-vitals/agent`) returns two repos, each with its bump branch.
+One consumer task per repo serves both blocked PRs, so each depends on both `codex-port-13.1@released` and
+`codex-port-13.4@released`. 13.1 is accepted as a contract change (owner decision): the `CODEX_API_KEY` addition
+to `SECRET_ENV_VARS` ships with a `feat!` marker rather than moving out of the exported tuple.
+
+| Task | Repo / branch | Depends on |
+|---|---|---|
+| codex-port-13.5 | `app-vitals/specialists` / `chore/agent-base-tag` | 13.1@released, 13.4@released |
+| codex-port-13.6 | `app-vitals/shipwright` / `chore/platform-release` | 13.1@released, 13.4@released |
+
+### Decision Log
+
+- `@released` edges: tasks in both consumer repos reach `released`/`deployed` with non-null `releasedAt` (see
+  `codex-port-8.3` and `8.4`), so the flagged edge is kept.
+- Both consumer tasks follow the 8.3/8.4 shape; they are gate-driven, not general pure-bump tasks.
+- 13.1 stays a contract change (`feat!`), per the owner.
