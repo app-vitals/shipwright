@@ -256,7 +256,9 @@ INSTRUCTIONS — follow in order:
   concerns → just log. **Always** proceed to 5c.5 (with or without a push).
 - `BLOCKED`: first-round BLOCKED from the subagent itself (distinct from 5a.7's pre-dispatch
   escalation). Escalate with slug `blocked-5c` and the findings-row strings in
-  [lane-shared.md](lane-shared.md); skip 5c.5.
+  [lane-shared.md](lane-shared.md); skip 5c.5. With `WITHHELD_ITEMS` non-empty, this one escalation
+  also covers them (one block, one claim release; see 5a.6c in
+  [guards-escalation.md](guards-escalation.md)).
 
 **`REJECTED_FINDINGS_THIS_CYCLE`.** Whenever at least one finding was REJECTed (independent of
 push/no-push), capture for each:
@@ -285,7 +287,9 @@ inline thread and every qualifying review body whose finding was not ACCEPTed/MO
 including a non-actionable review (a clean self-authored `Verdict: APPROVE` with no ledger entry, or a
 bot COMMENTED "no feedback to provide"): add its review-body ref with evidence "review contains no
 actionable finding". Anything the subagent's report leaves unaccounted for is settled here with
-evidence stating that no change was made and why.
+evidence stating that no change was made and why. Exclude every item in `WITHHELD_ITEMS` (5a.6c): a
+withheld thread or review body was never in the 5b prompt, so it is not settled here, gets no
+`REJECTED_FINDINGS_THIS_CYCLE` entry and no ledger entry; 5a.6c escalates it for a person after 5c.5.
 
 ## Step 5c.5: upsert plus findings ledger write
 

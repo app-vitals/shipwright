@@ -16,6 +16,9 @@ the review that raised it, and leaving any thread unresolved would re-qualify th
 cycle and re-fire the same escalation forever. The escalation comment already tells the human
 everything was escalated, so there is no silent-dismissal risk. None unresolved → nothing to do.
 
+**Exception:** skip every thread in `WITHHELD_ITEMS` (set by 5a.6c). A withheld thread stays unresolved so
+the person sees it; 5a.6c's escalation already covers it, so it cannot loop silently.
+
 ```bash
 gh api graphql -f query='
 mutation {
@@ -92,6 +95,11 @@ rebuttal, a resolve mutation or the ledger. Then branch on what is left:
   `WITHHELD_ITEMS`) → the lane keeps going: continue to 5a.7 and 5b over those findings only. Once 5c and
   5c.5 have settled them, escalate for `WITHHELD_ITEMS` alone with the strings below. The withheld threads
   stay unresolved, and the hand-off print names only them.
+  If 5a.7 escalates (`SAME_FINDING`) or 5b reports BLOCKED (`blocked-5c`) instead, that escalation is the
+  only one for this cycle: one block and one claim release, never a second set for `WITHHELD_ITEMS`. Its
+  hook step leaves the `WITHHELD_ITEMS` threads unresolved, and before its claim release post the
+  withheld `{comment_body}` below (with the post-once check) and add the `WITHHELD_ITEMS` thread ids and
+  paths to its hand-off print.
 - **Nothing else remains** → do not dispatch; skip 5a.7 and 5b, post no rebuttal and record no ledger
   entry. Escalate with the strings below, then end the findings lane.
 
@@ -165,7 +173,9 @@ No candidates → print `5a.7 second-round check: no candidate replies`.
   instead of rebutting again."
 - **`{temp_file_slug}`**: `escalation` (temp file: `/tmp/shipwright-patch-escalation-{pr}.txt` — not
   `blocked-5a7`, since it fires before dispatch rather than after a BLOCKED report)
-- **Hook step**: resolve all unresolved inline threads (above), before releasing the 5a.6 claim.
+- **Hook step**: resolve all unresolved inline threads (above) except those in `WITHHELD_ITEMS`, before
+  releasing the 5a.6 claim. When `WITHHELD_ITEMS` is non-empty, this escalation also covers them: post
+  5a.6c's withheld comment too (no second block or release — see 5a.6c).
 
 After releasing the claim, print:
 

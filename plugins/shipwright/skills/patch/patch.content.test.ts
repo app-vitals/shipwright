@@ -336,6 +336,38 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     expect(spineBlock).toMatch(/withheld items only/);
   });
 
+  it("5c: settling unfixed List A items excludes WITHHELD_ITEMS", () => {
+    const lane = norm(refs["lane-findings.md"]);
+    const settle = lane.slice(
+      lane.indexOf("Settle every List A item"),
+      lane.indexOf("## Step 5c.5"),
+    );
+    expect(settle).toMatch(/Exclude every item in `WITHHELD_ITEMS`/);
+    expect(settle).toMatch(/no ledger entry/);
+    expect(stepBlock("5c")).toMatch(/excluding `WITHHELD_ITEMS`/);
+  });
+
+  it("5a.7: resolve-all skips WITHHELD_ITEMS and one escalation covers both", () => {
+    const guards = norm(refs["guards-escalation.md"]);
+    const shared = guards.slice(
+      guards.indexOf("## Shared: resolve all"),
+      guards.indexOf("## Step 5a.6b"),
+    );
+    expect(shared).toMatch(/skip every thread in `WITHHELD_ITEMS`/);
+    const step57 = guards.slice(
+      guards.indexOf("## Step 5a.7"),
+      guards.indexOf("## Related"),
+    );
+    expect(step57).toMatch(/except those in `WITHHELD_ITEMS`/);
+    expect(step57).toMatch(/post 5a\.6c's withheld comment/);
+    const step56c = guards.slice(
+      guards.indexOf("## Step 5a.6c"),
+      guards.indexOf("## Step 5a.7"),
+    );
+    expect(step56c).toMatch(/one block and one claim release/);
+    expect(stepBlock("5a.7")).toMatch(/except `WITHHELD_ITEMS`/);
+  });
+
   it("5a.6c: with only withheld threads, nothing is dispatched and the lane escalates and blocks", () => {
     const guards = norm(refs["guards-escalation.md"]);
     const section = guards.slice(
