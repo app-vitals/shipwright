@@ -73,6 +73,25 @@ describe("review.json — self-reported steps (one-shot-evidence 5.2)", () => {
     }
   });
 
+  it("11a is self-reported with the pass script's proof line, and 10.4 stays a stored-proof step", () => {
+    const step = byNumber("11a") as RequiredStep & { proofKind: string };
+    expect(step.measurable).toBe(true);
+    expect(step.proofKind).toBe("selfReported");
+    expect(step.proofOfRunning).toContain("step-ran:11a");
+    expect(step.proofOfRunning).toContain("Review pass recorded");
+    expect(steps.map((s) => s.stepNumber)).toEqual([
+      "5",
+      "6.1",
+      "7",
+      "9.5",
+      "10.4",
+      "10.5",
+      "10.6",
+      "11a",
+      "11b",
+    ]);
+  });
+
   it("no step is left unmeasured", () => {
     for (const s of steps) {
       expect((s as RequiredStep & { proofKind: string }).proofKind).not.toBe(
