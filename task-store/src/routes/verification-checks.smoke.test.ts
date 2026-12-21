@@ -1152,7 +1152,9 @@ describe("/verification-checks ?since= window mode (smoke)", () => {
 });
 
 describe("GET /verification-checks?latest=true (smoke)", () => {
-  async function seeded() {
+  async function seeded(
+    parent: { taskId: string } | { prId: string } = { taskId: "task-1" },
+  ) {
     const app = makeApp();
     for (const [checkName, status, at] of [
       ["unit", "ran_failed", "2026-09-01T00:00:00.000Z"],
@@ -1163,7 +1165,7 @@ describe("GET /verification-checks?latest=true (smoke)", () => {
         method: "POST",
         headers: { ...adminAuth(), "content-type": "application/json" },
         body: JSON.stringify({
-          taskId: "task-1",
+          ...parent,
           repo: "org/repo",
           checkName,
           status,
@@ -1185,6 +1187,22 @@ describe("GET /verification-checks?latest=true (smoke)", () => {
     const app = await seeded();
     const res = await app.request(
       "/verification-checks?taskId=task-1&latest=true",
+      { headers: adminAuth() },
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Body;
+    expect(body.checks.map((c) => [c.checkName, c.status])).toEqual([
+      ["lint", "ran_passed"],
+      ["unit", "ran_passed"],
+    ]);
+    expect(body.total).toBe(2);
+    expect(body.nextCursor).toBeNull();
+  });
+
+  it("?prId= mode honours latest=true — one row per checkName", async () => {
+    const app = await seeded({ prId: "pr-1" });
+    const res = await app.request(
+      "/verification-checks?prId=pr-1&latest=true",
       { headers: adminAuth() },
     );
     expect(res.status).toBe(200);
