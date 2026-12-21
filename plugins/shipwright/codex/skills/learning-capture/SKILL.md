@@ -139,7 +139,7 @@ Append to a `# Harness TODO` section in `~/.codex/AGENTS.md` (your personal file
 useful detection now — you just record it instead of acting on it:
 
 - Identify the tool and its repo. Check the session's **working directories** and
-  `~/.codex/plugins/known_marketplaces.json` (a `directory` source is a local clone; a
+  the marketplace entries in `~/.codex/config.toml` (a `directory` source is a local clone; a
   `github` source is a cache that cannot be edited).
 - Write the entry so the dream job can flush it without re-investigating: name the repo
   path, the file, the change, and one line of why.

@@ -1,0 +1,1 @@
+`~/.claude/plugins/known_marketplaces.json`

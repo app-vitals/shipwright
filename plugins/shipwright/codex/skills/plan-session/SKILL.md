@@ -495,7 +495,7 @@ Even without a keyword match, flag the task Type A HITL if it fundamentally requ
 - Approving a privileged workflow that requires human authorization
 - Any action that cannot be expressed as a CLI command the agent can run
 - Reading live production data to verify something (a backfill/attribution mapping, a data shape assumption) in a repo where the dev-task agent's normal execution environment cannot reach production databases directly — check the repo's `AGENTS.md` for a rule to this effect. The keyword scan above won't catch this on its own since the trigger words (`kubectl`, `Cloud SQL`, etc.) typically show up only in acceptance criteria, not the task title/description — apply this judgment check explicitly for any backfill/migration task.
-- Creating or modifying a file under `.codex/**` in the target repo — this is a distinct case from the others above: it is not blocked by any tool-permission configuration Shipwright controls, it is blocked by the Codex sandbox, which keeps the workspace's `.codex/**` read-only in `read-only` and `workspace-write` mode, even inside writable roots. No amount of granted tool access changes this — flag it Type A HITL whenever the description, acceptance criteria, or identified file scope names a `.codex/**` path (e.g. `.codex/commands/*.md`, `.codex/settings.json`, `.codex/agents/*.md`).
+- Creating or modifying a file under `.codex/**` in the target repo — this is a distinct case from the others above: it is not blocked by any tool-permission configuration Shipwright controls, it is blocked by the Codex sandbox, which keeps the workspace's `.codex/**` read-only in `read-only` and `workspace-write` mode, even inside writable roots. No amount of granted tool access changes this — flag it Type A HITL whenever the description, acceptance criteria, or identified file scope names a `.codex/**` path (e.g. `.codex/config.toml`, `.codex/agents/*.toml`).
 
 **CI workflow secret scan**: if a task adds or modifies a CI workflow file, extract every `${{ secrets.* }}` reference in the changed file and check whether each secret name already appears in other workflow files in the repo. Any secret that is net-new — not referenced anywhere else — requires a human to provision it. Flag the task Type A HITL and list the new secret names in the `## Human steps` section.
 
@@ -534,7 +534,7 @@ Pre-requisite: Ensure kube-context is pointed at the production cluster before r
 ## Human steps
 Requires: direct repo write access outside the agent's own tooling.
 Reason: the Codex sandbox keeps .codex/** read-only in read-only and workspace-write mode — this is not a Shipwright permission setting.
-Action: a human applies the change to .codex/commands/docs-sync.md directly and pushes it to the branch.
+Action: a human applies the change to `.codex/config.toml` directly and pushes it to the branch.
 ```
 
 After scanning, list any flagged tasks:

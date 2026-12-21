@@ -124,7 +124,7 @@ describe("codex renderings name real Codex paths and behavior", () => {
 
   test("no codex file cites a Claude-layout path that does not exist on Codex", () => {
     const bad =
-      /\.codex\/projects|plugins\/shipwright\/AGENTS\.md|\.\/AGENTS\.override\.md|headless \(`-p`\)/;
+      /\.codex\/(settings(\.local)?\.json|commands\/|plugins\/known_marketplaces\.json)|\.codex\/projects|plugins\/shipwright\/AGENTS\.md|\.\/AGENTS\.override\.md|headless \(`-p`\)/;
     const hits = codexMarkdown()
       .filter(([, text]) => bad.test(text))
       .map(([path]) => path);

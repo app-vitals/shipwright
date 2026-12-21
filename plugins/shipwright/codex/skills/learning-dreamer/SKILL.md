@@ -145,7 +145,7 @@ nightly cron.
 For each `# Harness TODO` entry:
 
 1. **Locate the tool's repo.** The entry should name it. Confirm via the session working
-   directories and `~/.codex/plugins/known_marketplaces.json`. A `directory` marketplace
+   directories and the marketplace entries in `~/.codex/config.toml`. A `directory` marketplace
    source is a local clone you can edit; a `github` source is not.
 2. **Route it as a candidate.** Do **not** edit the tool's repo, open issues or open PRs
    yourself. Turn each entry into a candidate in the JSON array defined in
