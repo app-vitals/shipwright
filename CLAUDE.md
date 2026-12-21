@@ -147,7 +147,7 @@ Driven by Shipwright's own commands: `/shipwright:plan-session` → `/shipwright
 
 **Platform bumps are conductor-owned.** Plan around these rules (see [`docs/release-gate.md`](./docs/release-gate.md)):
 
-- The release conductor owns every `@app-vitals/agent-*` bump, delivered on the `chore/platform-release` branch. A task never bumps those pins on its own branch.
+- The release conductor owns minor/patch `@app-vitals/agent-*` bumps, delivered on the `chore/platform-release` branch; for a major, an adoption task on that branch owns the pin, snapshot and code changes. A task never bumps those pins on its own branch.
 - Only `chore/platform-release` may change `docs/platform/`; `platform-docs-guard` fails any other branch that touches it.
 - A consumer task takes its branch from the lookup (the branch that already owns the work), never one invented for the bump. An adoption task that must change the pin or snapshot runs on `chore/platform-release`.
 - Do not create a pure-bump consumer task, i.e. one whose only change is the pin or `docs/platform/` snapshot: the conductor already does that.
