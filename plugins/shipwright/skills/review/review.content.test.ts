@@ -1249,6 +1249,17 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     expect(gate).toContain('rm -f "$D"');
   });
 
+  it("tees the script's stderr so the 10.4 proof line reaches the transcript", () => {
+    const raw = readFileSync(PRIVATE_REF, "utf-8");
+    const block = [...raw.matchAll(/```bash\n([\s\S]*?)```/g)]
+      .map((m) => m[1])
+      .find((b) => b.includes("check-review-disclosure.ts"));
+    expect(block).toBeDefined();
+    expect(block).toContain(
+      '2> >(tee "$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.err" >&2)',
+    );
+  });
+
   it("keeps the original in the local record and the review pass, never in the posted JSON", () => {
     const r = ref();
     expect(r).toContain("originalText");
