@@ -279,6 +279,28 @@ describe("taskStoreClients.systemCrons", () => {
   });
 });
 
+describe("taskStoreClients.listFindings", () => {
+  test("puts severity and olderThan on the request URL", async () => {
+    const { calls, fetchFn } = recorded();
+    const { taskStore } = taskStoreClients({
+      fetchFn,
+      baseUrl: "http://store",
+      token: "t",
+    });
+    await taskStore.listFindings({
+      cronId: "security-patrol",
+      repo: REPO,
+      status: "open",
+      severity: "critical",
+      olderThan: "2026-11-01T00:00:00.000Z",
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].path).toContain(
+      "severity=critical&olderThan=2026-11-01T00%3A00%3A00.000Z",
+    );
+  });
+});
+
 describe("taskStoreClients.listCronTasks", () => {
   test("asks for open tasks only and follows nextCursor across pages", async () => {
     const pages: Record<

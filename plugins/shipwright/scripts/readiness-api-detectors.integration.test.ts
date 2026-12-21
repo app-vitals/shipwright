@@ -546,3 +546,68 @@ describe("server-side finding filters (request shape)", () => {
     expect(queries[0]?.olderThan).toBe("2026-12-03T00:00:00.000Z");
   });
 });
+
+describe("safety net: task store that ignores severity/olderThan", () => {
+  // A pre-#6708 store drops unknown query params, so every open finding comes
+  // back. The client-side predicates must still produce the same verdicts.
+  const ignoring = (d: Data, clock: Clock): DetectorDeps => {
+    const deps = depsFor(d, clock);
+    const inner = deps.taskStore.listFindings;
+    deps.taskStore.listFindings = (q) =>
+      inner({ cronId: q.cronId, repo: q.repo, status: q.status });
+    return deps;
+  };
+  const clocks = [NOW, "2026-12-10T06:00:00.000Z", "2027-02-01T00:00:00.000Z"];
+  test("detectors match a filter-honouring store", async () => {
+    for (const iso of clocks) {
+      const d = baseData();
+      const run = async (deps: DetectorDeps) =>
+        Promise.all([
+          detectNoCriticalSecurityFindings(REPO, deps),
+          detectNoHighSecurityFindingStale(REPO, deps),
+          detectNoUntriagedError2d(REPO, deps),
+          detectNoUntriagedError7d(REPO, deps),
+          detectSelfMaintaining("security-patrol", REPO, deps),
+          detectSelfMaintaining("error-patrol", REPO, deps),
+        ]);
+      expect(await run(ignoring(d, at(iso)))).toEqual(
+        await run(depsFor(d, at(iso))),
+      );
+    }
+  });
+  test("fresh open high finding does not fail stale-high on an ignoring store", async () => {
+    const d = baseData();
+    d.findings = [
+      {
+        ...d.findings[0],
+        cronId: "security-patrol",
+        repo: REPO,
+        status: "open",
+        detail: { severity: "high" },
+        firstSeen: NOW,
+      },
+    ];
+    const r = await detectNoHighSecurityFindingStale(
+      REPO,
+      ignoring(d, at(NOW)),
+    );
+    expect(r.result).toBe("pass");
+  });
+  test("non-critical open finding does not fail critical check on an ignoring store", async () => {
+    const d = baseData();
+    d.findings = [
+      {
+        ...d.findings[0],
+        cronId: "security-patrol",
+        repo: REPO,
+        status: "open",
+        detail: { severity: "low" },
+      },
+    ];
+    const r = await detectNoCriticalSecurityFindings(
+      REPO,
+      ignoring(d, at(NOW)),
+    );
+    expect(r.result).toBe("pass");
+  });
+});
