@@ -1226,7 +1226,9 @@ describe("review.md — private-detail check (Step 10.4)", () => {
 
   it("has its own Proof line, which accepts the skipped status", () => {
     const block = norm(stepBlock("10.4"));
-    expect(block).toContain("**Proof:** print `10.4 private-detail check:");
+    expect(block).toContain(
+      "**Proof:** the script prints its own line on stderr, so the caller does not format it: `10.4 private-detail check:",
+    );
     expect(block).toContain("`skipped`");
     expect(block).toContain("10.4 private-detail check: skipped (");
   });
@@ -1235,12 +1237,21 @@ describe("review.md — private-detail check (Step 10.4)", () => {
     const block = norm(stepBlock("10.4"));
     expect(block).toContain("PR repo is public");
     expect(block).toContain(
-      "every sibling mode including the default `report`",
+      "it skips itself (status `skipped`, reason `mode`, nothing rewritten) unless the sibling mode is `report-private` or `enforce`",
+    );
+    expect(block).toContain(
+      "omit it and the script reads `SHIPWRIGHT_REVIEW_SIBLINGS`",
+    );
+    expect(block).toContain(
+      "the script prints its own line on stderr, so the caller does not format it",
     );
     expect(block).toContain("skipped (PR repo not public)");
     const r = ref();
     expect(r).not.toContain("SIBLINGS_JSON");
     expect(r).toContain("never emit `[missed-step:10.4]`");
+    // No hard-coded default: a missing mode line must fall back to the env var.
+    expect(r).not.toContain("SIB_MODE:-report");
+    expect(r).toContain('(if $mode == "" then {} else {mode: $mode} end)');
   });
 
   it("defines the RUN_CHECK gate in a fenced bash block (executed in private-detail-check.integration.test.ts)", () => {
@@ -1250,6 +1261,17 @@ describe("review.md — private-detail check (Step 10.4)", () => {
       .find((b) => b.includes("RUN_CHECK="));
     expect(gate).toBeDefined();
     expect(gate).toContain('rm -f "$D"');
+  });
+
+  it("tees the script's stderr so the 10.4 proof line reaches the transcript", () => {
+    const raw = readFileSync(PRIVATE_REF, "utf-8");
+    const block = [...raw.matchAll(/```bash\n([\s\S]*?)```/g)]
+      .map((m) => m[1])
+      .find((b) => b.includes("check-review-disclosure.ts"));
+    expect(block).toBeDefined();
+    expect(block).toContain(
+      '2> >(tee "$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.err" >&2)',
+    );
   });
 
   it("keeps the original in the local record and the review pass, never in the posted JSON", () => {

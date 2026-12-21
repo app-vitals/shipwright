@@ -8,18 +8,18 @@ Unset or unknown means `report`. Move up one rung at a time; only `enforce` post
 
 | Mode | Siblings offered | Sibling-based findings | Private-detail scan | On a scan hit or failure |
 |---|---|---|---|---|
-| `off` | none | none | yes, on a public PR | finding rewritten to a fixed sentence (failure: fallback body); patch escalates the PR |
-| `report` (default) | private PR: any sibling. Public PR: public siblings only | advisory: stored, not posted | yes, on a public PR | finding rewritten to a fixed sentence (failure: fallback body); patch escalates the PR |
+| `off` | none | none | no (recorded `skipped`) | nothing rewritten; the review posts as built |
+| `report` (default) | private PR: any sibling. Public PR: public siblings only | advisory: stored, not posted | no (recorded `skipped`) | nothing rewritten; the review posts as built |
 | `report-private` | a public PR also gets private siblings | advisory: stored, not posted | yes, on a public PR | affected findings held as advisory; never blocks |
 | `enforce` | same as `report-private` | posted as normal findings | yes, on a public PR | finding rewritten to a fixed sentence (failure: fallback body); patch escalates the PR |
 
-A fork PR never gets a private sibling in any mode. The private-detail scan (Step 10.4) runs on every public PR in every mode, `off` included, because it checks every private clone under `repos/`, not only offered siblings; it is skipped on a private or internal PR. Only `report-private` holds scan hits instead of rewriting them, so it is the one mode where a scan hit or failure never blocks a PR.
+A fork PR never gets a private sibling in any mode. The private-detail scan (Step 10.4) runs on every public PR only in the modes that offer private siblings to it, `report-private` and `enforce`; there it checks every private clone under `repos/`, not only offered siblings. In `off` and `report` (and an unknown value) the script returns `skipped` (reason `mode`) without scanning, because a public PR is offered no private sibling in those modes. It is skipped on a private or internal PR in every mode. Only `report-private` holds scan hits instead of rewriting them, so it is the one scanning mode where a scan hit or failure never blocks a PR.
 
 ## What each mode records
 
 - **Every mode with siblings:** the review pass stores the mode, the siblings offered and the siblings each reviewer opened.
 - **`report`, `report-private`:** a finding that relies on a sibling is held. It is recorded with `advisory: true`, `posted: false` and `siblingsRelied`. The posted review carries only a generic count such as `2 findings held for review.` with no repo name, path or finding text. Patch never sees held findings.
-- **Every mode, public PR:** the scan records its status, a reason and a duration on the pass (`privateScanStatus`, `privateScanReason`, `privateScanMs`). They are empty when the scan was skipped.
+- **Every mode, public PR:** the check records its status, a reason and a duration on the pass (`privateScanStatus`, `privateScanReason`, `privateScanMs`). In `off` and `report` the status is `skipped` (reason `mode`); the usefulness view counts it but leaves its duration out of p50 and p95. They are empty on a private or internal PR.
 - **`enforce`:** the same findings are posted like any other finding. `siblingsRelied` is still recorded, without the advisory marker.
 
 ## Reading the data
@@ -40,7 +40,7 @@ These defaults are proposals. The owner decides, and may change any threshold.
 - At least 30 reviews with a sibling opened.
 - At least 60% of advisory sibling findings substantiated by the verifier.
 - At least 3 advisory findings no same-repo reviewer raised.
-- Scan p95 duration and status counts from `report` passes are healthy (no pattern of timeouts or errors).
+- No scan health check here: `report` passes record `skipped`, not a scan. Scan duration and status are first measured after the move, so watch them on the first `report-private` agent (Safe order, step 2) and demote on repeated timeouts or errors.
 
 **`report-private` to `enforce`** (sibling findings start to post and can escalate): the same three measures over a fresh window that began after the move to `report-private`, plus a spot check of held findings for false positives and no scan hit that was a real leak left unexplained.
 

@@ -8,8 +8,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { validatePrePost } from "./check-review-prepost.ts";
 import { FIXED_TEXT } from "./check-review-disclosure.ts";
+import { validatePrePost } from "./check-review-prepost.ts";
 
 /**
  * Runs the check-review-disclosure.ts CLI against fixture clones under
@@ -72,6 +72,7 @@ function run(input: object, env: Record<string, string> = {}) {
 const input = (body: string, extra: object = {}) => ({
   repo: PR,
   workspaceRoot: root,
+  mode: "enforce",
   review: {
     commit_id: "abc",
     event: "COMMENT",
@@ -187,7 +188,8 @@ describe("check-review-disclosure CLI", () => {
       writeFileSync(join(dir, "node_modules", "pkg", `big${i}.js`), filler);
     const longText = Array.from(
       { length: 200 },
-      (_, i) => `Finding ${i}: this paragraph discusses wording at length number ${i}.`,
+      (_, i) =>
+        `Finding ${i}: this paragraph discusses wording at length number ${i}.`,
     ).join("\n");
     const body = `Verdict: COMMENT — s\n${secret}\n${longText}\n${ROSTER}`;
     const t = Date.now();
@@ -198,6 +200,40 @@ describe("check-review-disclosure CLI", () => {
     expect(out.reason).toBe("none");
     expect(typeof out.durationMs).toBe("number");
   }, 60_000);
+
+  it("prints the proof line on stderr and skips in mode report", () => {
+    const r = Bun.spawnSync(
+      [
+        "bun",
+        "run",
+        SCRIPT,
+        JSON.stringify(input("Verdict: COMMENT", { mode: "report" })),
+      ],
+      { stdout: "pipe", stderr: "pipe", env: { ...process.env } },
+    );
+    const out = JSON.parse(r.stdout.toString().trim());
+    expect(out.status).toBe("skipped");
+    expect(out.reason).toBe("mode");
+    expect(r.stderr.toString()).toContain(
+      "10.4 private-detail check: skipped (mode)",
+    );
+  });
+
+  it("with mode omitted, reads SHIPWRIGHT_REVIEW_SIBLINGS from the real environment", () => {
+    const body = `Verdict: COMMENT — one issue\nThis drifts from internal/ledger.ts.\n${ROSTER}`;
+    const { mode: _omitted, ...noMode } = input(body);
+    expect("mode" in noMode).toBe(false);
+
+    const enforce = run(noMode, { SHIPWRIGHT_REVIEW_SIBLINGS: "enforce" });
+    expect(enforce.exitCode).toBe(0);
+    expect(enforce.out.status).toBe("rewritten");
+    expect(enforce.out.reason).toBe("hit");
+
+    const report = run(noMode, { SHIPWRIGHT_REVIEW_SIBLINGS: "report" });
+    expect(report.exitCode).toBe(0);
+    expect(report.out.status).toBe("skipped");
+    expect(report.out.reason).toBe("mode");
+  });
 
   it("reports reason hit on a rewrite", () => {
     const body = `Verdict: COMMENT — one issue\nThis drifts from internal/ledger.ts.\n${ROSTER}`;
