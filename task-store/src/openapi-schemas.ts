@@ -1024,6 +1024,16 @@ export const SessionSchema = z
         closed: z.number().int(),
       })
       .openapi({ example: { total: 3, open: 2, closed: 1 } }),
+    totalHours: z.number().openapi({
+      example: 3.5,
+      description:
+        "Sum of the session's tasks' `hours` (null counts as 0), across every task regardless of status. Matches the admin session page's Est. Hours.",
+    }),
+    distinctLayers: z.number().int().openapi({
+      example: 2,
+      description:
+        "Count of distinct non-empty task `layer` values in the session. Matches the admin session page's Layers.",
+    }),
     agentIds: z.array(z.string()).openapi({ example: ["agent-1"] }),
     repos: z.array(z.string()).openapi({
       example: ["org/repo"],
@@ -3181,6 +3191,11 @@ export const VerificationCheckListQuerySchema = z
       example: "2026-01-01T00:00:00.000Z",
       description:
         "Selects window mode: every check whose `at` is at or after this ISO timestamp, across all tasks and PRs in scope, ordered by `at` ascending (oldest first). Exclusive with the other modes; malformed is 400.",
+    }),
+    latest: z.enum(["true", "false"]).optional().openapi({
+      example: "true",
+      description:
+        "`true` keeps only the most recent check per `checkName` within the selected mode (max `at`, sorted by `checkName`). All names return in one response: `limit`/`cursor` are ignored and `nextCursor` is null. Omitted or `false` leaves the list unchanged.",
     }),
     limit: z
       .string()

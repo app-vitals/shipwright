@@ -360,4 +360,44 @@ describe("computeSessionRollup", () => {
       expect(result.lastActivityAt).toBe("2026-09-01T00:00:00.000Z");
     });
   });
+
+  describe("totalHours / distinctLayers", () => {
+    it("sums hours treating null/undefined as 0 and counts distinct non-empty layers", () => {
+      const result = computeSessionRollup(
+        [
+          makeTask({ id: "a", hours: 1.5, layer: "api" }),
+          makeTask({ id: "b", hours: null, layer: "api" }),
+          makeTask({ id: "c", layer: "" }),
+          makeTask({ id: "d", hours: 2, layer: null }),
+          makeTask({ id: "e", hours: 0.5, layer: "ui", status: "done" }),
+        ],
+        new Set(),
+        clock,
+      );
+      expect(result.totalHours).toBe(4);
+      expect(result.distinctLayers).toBe(2);
+    });
+
+    it("is 0 / 0 for an empty session and for tasks without hours or layers", () => {
+      const empty = computeSessionRollup([], new Set(), clock);
+      expect(empty.totalHours).toBe(0);
+      expect(empty.distinctLayers).toBe(0);
+      const bare = computeSessionRollup([makeTask()], new Set(), clock);
+      expect(bare.totalHours).toBe(0);
+      expect(bare.distinctLayers).toBe(0);
+    });
+
+    it("ignores external dependency tasks", () => {
+      const ext = makeTask({ id: "ext", hours: 9, layer: "infra" });
+      const result = computeSessionRollup(
+        [makeTask({ hours: 1, layer: "api" })],
+        new Set(),
+        clock,
+        undefined,
+        [ext],
+      );
+      expect(result.totalHours).toBe(1);
+      expect(result.distinctLayers).toBe(1);
+    });
+  });
 });

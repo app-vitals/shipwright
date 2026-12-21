@@ -4539,7 +4539,7 @@
           "Verification Checks"
         ],
         "summary": "List verification checks for a task, a PR, a repo+checkName pair, or a time window",
-        "description": "Returns `{ checks, total, limit, nextCursor }` for exactly one of four mutually-exclusive modes: `?taskId=`, `?prId=`, `?repo=`+`?checkName=` together, or `?since=` (supplying none, or more than one mode, or only half of the repo+checkName pair, is `400`). The `?taskId=`/`?prId=` modes are ordered by `at` ascending (oldest first, default `limit=50`) and `404` if the referenced task/pr doesn't exist. The `?repo=`+`?checkName=` mode (LVB-4.4) spans every task/PR that recorded that repo+check — there's no single parent to `404` on, so an unmatched pair returns `200` with an empty list — and is ordered by `at` DESCENDING (most recent first) so a caller can walk backward from the latest outcome to detect a consecutive skipped/timed_out streak. The `?since=` mode returns every check whose `at` is at or after that ISO timestamp, across all tasks and PRs, ordered by `at` ascending (oldest first); a malformed `since` is `400`. It lets a reader collect a window's checks in a few pages rather than one read per task. Agent tokens only see rows in their own account; an out-of-scope `?taskId=`/`?prId=` is `404`, and an out-of-scope `?repo=` returns an empty list; `?since=` returns only rows in the token's account and repos. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400.",
+        "description": "Returns `{ checks, total, limit, nextCursor }` for exactly one of four mutually-exclusive modes: `?taskId=`, `?prId=`, `?repo=`+`?checkName=` together, or `?since=` (supplying none, or more than one mode, or only half of the repo+checkName pair, is `400`). The `?taskId=`/`?prId=` modes are ordered by `at` ascending (oldest first, default `limit=50`) and `404` if the referenced task/pr doesn't exist. The `?repo=`+`?checkName=` mode (LVB-4.4) spans every task/PR that recorded that repo+check — there's no single parent to `404` on, so an unmatched pair returns `200` with an empty list — and is ordered by `at` DESCENDING (most recent first) so a caller can walk backward from the latest outcome to detect a consecutive skipped/timed_out streak. The `?since=` mode returns every check whose `at` is at or after that ISO timestamp, across all tasks and PRs, ordered by `at` ascending (oldest first); a malformed `since` is `400`. It lets a reader collect a window's checks in a few pages rather than one read per task. Agent tokens only see rows in their own account; an out-of-scope `?taskId=`/`?prId=` is `404`, and an out-of-scope `?repo=` returns an empty list; `?since=` returns only rows in the token's account and repos. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Add `?latest=true` to any mode to reduce the result to the most recent check per `checkName` (max `at`, sorted by `checkName`) — all names are returned in one response, `limit`/`cursor` are ignored and `nextCursor` is `null`; `latest` other than `true`/`false` is `400`.",
         "parameters": [
           {
             "schema": {
@@ -4592,6 +4592,21 @@
             "required": false,
             "description": "Selects window mode: every check whose `at` is at or after this ISO timestamp, across all tasks and PRs in scope, ordered by `at` ascending (oldest first). Exclusive with the other modes; malformed is 400.",
             "name": "since",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "example": "true",
+              "description": "`true` keeps only the most recent check per `checkName` within the selected mode (max `at`, sorted by `checkName`). All names return in one response: `limit`/`cursor` are ignored and `nextCursor` is null. Omitted or `false` leaves the list unchanged."
+            },
+            "required": false,
+            "description": "`true` keeps only the most recent check per `checkName` within the selected mode (max `at`, sorted by `checkName`). All names return in one response: `limit`/`cursor` are ignored and `nextCursor` is null. Omitted or `false` leaves the list unchanged.",
+            "name": "latest",
             "in": "query"
           },
           {
@@ -11581,6 +11596,16 @@
               "closed": 1
             }
           },
+          "totalHours": {
+            "type": "number",
+            "example": 3.5,
+            "description": "Sum of the session's tasks' `hours` (null counts as 0), across every task regardless of status. Matches the admin session page's Est. Hours."
+          },
+          "distinctLayers": {
+            "type": "integer",
+            "example": 2,
+            "description": "Count of distinct non-empty task `layer` values in the session. Matches the admin session page's Layers."
+          },
           "agentIds": {
             "type": "array",
             "items": {
@@ -11651,6 +11676,8 @@
           "waitingSince",
           "lastActivityAt",
           "counts",
+          "totalHours",
+          "distinctLayers",
           "agentIds",
           "repos",
           "waitingTasks",

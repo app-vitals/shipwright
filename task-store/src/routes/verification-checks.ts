@@ -27,7 +27,9 @@
  *   GET  /verification-checks  list outcomes for a task, a PR, or a
  *                              repo+checkName pair (LVB-4.4)
  *                              (?taskId= XOR ?prId= XOR (?repo=+?checkName=),
- *                               ?limit, ?cursor; returns nextCursor)
+ *                               ?limit, ?cursor; returns nextCursor;
+ *                               ?latest=true keeps only the most recent
+ *                               check per checkName)
  *
  * The third mode — ?repo=+?checkName= — answers "the last few outcomes for
  * check X on repo Y, across ALL tasks/PRs" rather than scoping to one parent.
@@ -110,7 +112,7 @@ const listRoute = createRoute({
   summary:
     "List verification checks for a task, a PR, a repo+checkName pair, or a time window",
   description:
-    "Returns `{ checks, total, limit, nextCursor }` for exactly one of four mutually-exclusive modes: `?taskId=`, `?prId=`, `?repo=`+`?checkName=` together, or `?since=` (supplying none, or more than one mode, or only half of the repo+checkName pair, is `400`). The `?taskId=`/`?prId=` modes are ordered by `at` ascending (oldest first, default `limit=50`) and `404` if the referenced task/pr doesn't exist. The `?repo=`+`?checkName=` mode (LVB-4.4) spans every task/PR that recorded that repo+check — there's no single parent to `404` on, so an unmatched pair returns `200` with an empty list — and is ordered by `at` DESCENDING (most recent first) so a caller can walk backward from the latest outcome to detect a consecutive skipped/timed_out streak. The `?since=` mode returns every check whose `at` is at or after that ISO timestamp, across all tasks and PRs, ordered by `at` ascending (oldest first); a malformed `since` is `400`. It lets a reader collect a window's checks in a few pages rather than one read per task. Agent tokens only see rows in their own account; an out-of-scope `?taskId=`/`?prId=` is `404`, and an out-of-scope `?repo=` returns an empty list; `?since=` returns only rows in the token's account and repos. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400.",
+    "Returns `{ checks, total, limit, nextCursor }` for exactly one of four mutually-exclusive modes: `?taskId=`, `?prId=`, `?repo=`+`?checkName=` together, or `?since=` (supplying none, or more than one mode, or only half of the repo+checkName pair, is `400`). The `?taskId=`/`?prId=` modes are ordered by `at` ascending (oldest first, default `limit=50`) and `404` if the referenced task/pr doesn't exist. The `?repo=`+`?checkName=` mode (LVB-4.4) spans every task/PR that recorded that repo+check — there's no single parent to `404` on, so an unmatched pair returns `200` with an empty list — and is ordered by `at` DESCENDING (most recent first) so a caller can walk backward from the latest outcome to detect a consecutive skipped/timed_out streak. The `?since=` mode returns every check whose `at` is at or after that ISO timestamp, across all tasks and PRs, ordered by `at` ascending (oldest first); a malformed `since` is `400`. It lets a reader collect a window's checks in a few pages rather than one read per task. Agent tokens only see rows in their own account; an out-of-scope `?taskId=`/`?prId=` is `404`, and an out-of-scope `?repo=` returns an empty list; `?since=` returns only rows in the token's account and repos. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Add `?latest=true` to any mode to reduce the result to the most recent check per `checkName` (max `at`, sorted by `checkName`) — all names are returned in one response, `limit`/`cursor` are ignored and `nextCursor` is `null`; `latest` other than `true`/`false` is `400`.",
   request: {
     query: VerificationCheckListQuerySchema,
   },
@@ -244,6 +246,16 @@ export function createVerificationChecksRoutes(
       );
     }
 
+    const latestRaw = c.req.query("latest");
+    if (
+      latestRaw !== undefined &&
+      latestRaw !== "true" &&
+      latestRaw !== "false"
+    ) {
+      throw new BadRequestError("latest must be 'true' or 'false'");
+    }
+    const latest = latestRaw === "true";
+
     const limitRaw = c.req.query("limit");
     const cursor = c.req.query("cursor");
     const limit =
@@ -253,15 +265,27 @@ export function createVerificationChecksRoutes(
 
     const scope = principalFromContext(c);
     const result = hasTask
-      ? await service.listForTask(taskId as string, { limit, cursor }, scope)
+      ? await service.listForTask(
+          taskId as string,
+          { limit, cursor, latest },
+          scope,
+        )
       : hasPr
-        ? await service.listForPr(prId as string, { limit, cursor }, scope)
+        ? await service.listForPr(
+            prId as string,
+            { limit, cursor, latest },
+            scope,
+          )
         : hasSince
-          ? await service.listSince(since as string, { limit, cursor }, scope)
+          ? await service.listSince(
+              since as string,
+              { limit, cursor, latest },
+              scope,
+            )
           : await service.listByRepoAndCheck(
               repo as string,
               checkName as string,
-              { limit, cursor },
+              { limit, cursor, latest },
               scope,
             );
 

@@ -63,6 +63,10 @@ export interface SessionRollupTaskLike extends ReadyTaskLike {
   claimedBy?: string | null;
   createdAt: string | Date;
   updatedAt: string | Date;
+  /** Estimated hours; null/absent counts as 0 in `totalHours`. */
+  hours?: number | null;
+  /** Free-form layer label; null/absent/empty is not counted. */
+  layer?: string | null;
 }
 
 /** The minimal Session shape needed to report `archived`. See the file-level
@@ -96,6 +100,10 @@ export interface SessionRollup {
   repos: string[];
   waitingTasks: WaitingTaskEntry[];
   archived: boolean;
+  /** Sum of every session task's `hours` (null counts as 0), any status. */
+  totalHours: number;
+  /** Count of distinct non-empty `layer` values across the session's tasks. */
+  distinctLayers: number;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -183,6 +191,8 @@ export function computeSessionRollup(
       repos: [],
       waitingTasks: [],
       archived,
+      totalHours: 0,
+      distinctLayers: 0,
     };
   }
 
@@ -257,5 +267,12 @@ export function computeSessionRollup(
     repos,
     waitingTasks,
     archived,
+    // Same arithmetic as the admin session page's "Est. Hours" / "Layers"
+    // stat cards (renderSessionDetailPage); session-rollup-admin-parity
+    // test keeps the two equal.
+    totalHours: tasks.reduce((sum, t) => sum + (t.hours ?? 0), 0),
+    distinctLayers: new Set(
+      tasks.map((t) => t.layer).filter((l): l is string => !!l),
+    ).size,
   };
 }
