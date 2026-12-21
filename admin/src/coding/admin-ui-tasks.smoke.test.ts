@@ -795,6 +795,26 @@ describe("admin UI — tasks page", () => {
     expect(html).not.toContain("Unassigned task");
   });
 
+  it("GET /admin/tasks?agent= pushes the resolved agent ids to the task-store as ?agentId= with the page's own limit, not a widened 500-row fetch", async () => {
+    const seen: URLSearchParams[] = [];
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        fetchTaskStoreTasks: async (params: URLSearchParams) => {
+          seen.push(params);
+          return { tasks: [], total: 0, limit: 50 };
+        },
+      }),
+    );
+    const res = await app.request("/admin/tasks?view=table&agent=test", {
+      headers: { Cookie: `admin_session=${cookie}` },
+    });
+    expect(res.status).toBe(200);
+    const filtered = seen.filter((p) => p.has("agentId"));
+    expect(filtered.length).toBeGreaterThan(0);
+    expect(filtered[0].getAll("agentId")).toEqual([AGENT_ID]);
+    expect(filtered[0].get("limit")).toBe("50");
+  });
+
   it("GET /admin/tasks with fetchDistinctTaskValues configured includes agent names in the autocomplete datalist via AgentService", async () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({

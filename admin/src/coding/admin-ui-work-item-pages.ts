@@ -280,14 +280,35 @@ export async function resolveAgentNameFilterAndPaginate<T>(options: {
     limit: number,
     cursor?: string,
   ) => Promise<{ items: T[]; total: number; nextCursor?: string | null }>;
+  /**
+   * Opt-in server-side mode, for upstreams that can filter by agent id
+   * (GET /tasks `?agentId=`). When supplied, the resolved ids are pushed to
+   * the upstream together with the caller's own limit/cursor, so paging and
+   * `total` come from the upstream and nothing is widened to 500 rows. A name
+   * that resolves to no agents short-circuits to an empty result. Callers
+   * whose upstream cannot filter by agent id (GET /sessions) omit it and keep
+   * the client-side flow.
+   */
+  fetchPageForAgentIds?: (
+    agentIds: string[],
+    limit: number,
+    cursor?: string,
+  ) => Promise<{ items: T[]; total: number; nextCursor?: string | null }>;
 }): Promise<{
   items: T[];
   total: number;
   nextCursor: string | null;
   filterActive: boolean;
 }> {
-  const { agentName, searchByName, limit, cursor, matches, fetchPage } =
-    options;
+  const {
+    agentName,
+    searchByName,
+    limit,
+    cursor,
+    matches,
+    fetchPage,
+    fetchPageForAgentIds,
+  } = options;
 
   if (!agentName) {
     const { items, total, nextCursor } = await fetchPage(limit, cursor);
@@ -301,6 +322,23 @@ export async function resolveAgentNameFilterAndPaginate<T>(options: {
 
   const matchedAgents = await searchByName(agentName);
   const matchedAgentIds = new Set(matchedAgents.map((a) => a.id));
+
+  if (fetchPageForAgentIds) {
+    if (matchedAgentIds.size === 0) {
+      return { items: [], total: 0, nextCursor: null, filterActive: true };
+    }
+    const page = await fetchPageForAgentIds(
+      [...matchedAgentIds],
+      limit,
+      cursor,
+    );
+    return {
+      items: page.items,
+      total: page.total,
+      nextCursor: page.nextCursor ?? null,
+      filterActive: true,
+    };
+  }
 
   // Widen to a single large page (matching every other client-side filter
   // in this codebase) rather than paginating the upstream fetch, since the

@@ -6200,6 +6200,58 @@ describe("resolveAgentNameFilterAndPaginate", () => {
     });
   });
 
+  test("server-side mode: resolved ids go to fetchPageForAgentIds with the caller's real limit/cursor (no 500-row widening, upstream total and cursor kept)", async () => {
+    const calls: Array<{ ids: string[]; limit: number; cursor?: string }> = [];
+    const result = await resolveAgentNameFilterAndPaginate<FakeItem>({
+      agentName: "ag",
+      searchByName: async () => [{ id: "agent-a" }, { id: "agent-b" }],
+      limit: 10,
+      cursor: "abc",
+      matches: () => true,
+      fetchPage: async () => {
+        throw new Error("fetchPage must not be used in server-side mode");
+      },
+      fetchPageForAgentIds: async (ids, limit, cursor) => {
+        calls.push({ ids, limit, cursor });
+        return {
+          items: [{ id: "t1", ownerAgentId: "agent-a" }],
+          total: 7,
+          nextCursor: "def",
+        };
+      },
+    });
+    expect(calls).toEqual([
+      { ids: ["agent-a", "agent-b"], limit: 10, cursor: "abc" },
+    ]);
+    expect(result).toEqual({
+      items: [{ id: "t1", ownerAgentId: "agent-a" }],
+      total: 7,
+      nextCursor: "def",
+      filterActive: true,
+    });
+  });
+
+  test("server-side mode: a name matching no agents short-circuits to an empty result without any fetch", async () => {
+    const result = await resolveAgentNameFilterAndPaginate<FakeItem>({
+      agentName: "nobody",
+      searchByName: async () => [],
+      limit: 10,
+      matches: () => true,
+      fetchPage: async () => {
+        throw new Error("unused");
+      },
+      fetchPageForAgentIds: async () => {
+        throw new Error("unused");
+      },
+    });
+    expect(result).toEqual({
+      items: [],
+      total: 0,
+      nextCursor: null,
+      filterActive: true,
+    });
+  });
+
   test("resolves the name to matching ids (OR semantics across multiple matches), widens the fetch, and re-paginates the filtered set via a local index cursor", async () => {
     const allItems: FakeItem[] = [
       { id: "t1", ownerAgentId: "agent-a" },

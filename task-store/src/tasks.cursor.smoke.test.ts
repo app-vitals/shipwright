@@ -406,6 +406,31 @@ describe("GET /tasks multi-agent scope (smoke, MPV-1.1)", () => {
   });
 });
 
+describe("GET /tasks agentId filter (smoke)", () => {
+  it("repeated ?agentId= is parsed into list({ agentIds }) and combines with limit/cursor", async () => {
+    const captured: TaskListFilters[] = [];
+    const app = makeApp(fakeTaskService({ capturedListFilters: captured }));
+    const res = await app.request(
+      "/tasks?agentId=a&agentId=b&limit=2&cursor=abc",
+      { headers: auth() },
+    );
+    expect(res.status).toBe(200);
+    expect(captured[0]?.agentIds).toEqual(["a", "b"]);
+    expect(captured[0]?.cursor).toBe("abc");
+  });
+
+  it("a comma-separated value is split; an absent or blank param adds no filter", async () => {
+    const captured: TaskListFilters[] = [];
+    const app = makeApp(fakeTaskService({ capturedListFilters: captured }));
+    await app.request("/tasks?agentId=a,b", { headers: auth() });
+    await app.request("/tasks?agentId=", { headers: auth() });
+    await app.request("/tasks", { headers: auth() });
+    expect(captured[0]?.agentIds).toEqual(["a", "b"]);
+    expect(captured[1]?.agentIds).toBeUndefined();
+    expect(captured[2]?.agentIds).toBeUndefined();
+  });
+});
+
 describe("GET /tasks blockedReasonCode + paged ready/blocked (smoke)", () => {
   it("forwards ?blockedReasonCode to list()", async () => {
     const captured: TaskListFilters[] = [];
