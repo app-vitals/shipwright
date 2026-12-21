@@ -95,7 +95,9 @@ rebuttal, a resolve mutation or the ledger. Then branch on what is left:
   5c.5 have settled them, escalate for `WITHHELD_ITEMS` alone with the strings below. The withheld threads
   stay unresolved, and the hand-off print names only them.
   If 5a.7 escalates (`SAME_FINDING`) or 5b reports BLOCKED (`blocked-5c`) instead, that escalation is the
-  only one for this cycle: one block and one claim release, never a second set for `WITHHELD_ITEMS`. Its
+  only one for this cycle: one block and one claim release, never a second set for `WITHHELD_ITEMS`. Append
+  `; finding withheld for privacy` to that block's `blockedReason` so `{% cmd shipwright:unblock %}` runs its
+  withheld flow (it selects on that substring). Its
   hook step leaves the `WITHHELD_ITEMS` threads unresolved, and before its claim release post the
   withheld `{comment_body}` below (with the post-once check) and add the `WITHHELD_ITEMS` thread ids and
   paths to its hand-off print.

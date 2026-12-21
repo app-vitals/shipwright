@@ -330,6 +330,9 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     expect(section).toMatch(/escalate for `WITHHELD_ITEMS` alone/);
     expect(section).toMatch(/withheld threads stay unresolved/);
     expect(section).toMatch(/names only them/);
+    expect(section).toMatch(
+      /Append `; finding withheld for privacy` to that block's `blockedReason`/,
+    );
     expect(section).toMatch(/names? only|WITHHELD_ITEMS only/);
     const spineBlock = stepBlock("5a.6c");
     expect(spineBlock).toMatch(/Other findings remain/);
