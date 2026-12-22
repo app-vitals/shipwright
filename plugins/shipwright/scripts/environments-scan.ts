@@ -142,6 +142,14 @@ export function dirIO(root: string): RepoIO {
 
 const MANIFEST_RE =
   /(^|\/)(package\.json|go\.mod|Cargo\.toml|Gemfile|pyproject\.toml|requirements[^/]*\.txt|pom\.xml|build\.gradle(\.kts)?)$/;
+// Used only to cite the bring-up file in the preview finding; the scorer decides pass/fail.
+const BRINGUP_FILE_RE =
+  /(^|\/)(docker-compose[^/]*\.ya?ml|compose\.ya?ml|Tiltfile|skaffold\.ya?ml)$/;
+const RUNNER_FILE_RE =
+  /(^|\/)(Taskfile\.ya?ml|Makefile|justfile|Justfile|package\.json)$/;
+const BRINGUP_TARGET_RE =
+  /["']?(preview|stack|up|dev:up|dev-up|start:all|bootstrap)[\w:-]*["']?\s*:/i;
+
 export function scanRepo(io: RepoIO): EnvFinding[] {
   const files = io.listFiles();
   const reader: ReadinessReader = {
@@ -179,13 +187,22 @@ export function scanRepo(io: RepoIO): EnvFinding[] {
 
   // Shared checks: the scorer decides; anything but "pass" (fail or n/a) files.
   if (detectPreviewEnvironment(reader) !== "pass") {
+    const entryPoints = files.filter(
+      (f) =>
+        BRINGUP_FILE_RE.test(f) ||
+        (RUNNER_FILE_RE.test(f) &&
+          BRINGUP_TARGET_RE.test(io.readFile(f) ?? "")),
+    );
     out.push({
       id: "preview-environment",
       title: "No preview environment",
-      why: "no bring-up entry point starts the stack from a PR's source and runs tests against it in CI",
+      why:
+        entryPoints.length === 0
+          ? "no bring-up entry point (compose file, task or make target) starts the stack from a PR's source"
+          : "a bring-up entry point exists but no CI job runs tests against it",
       route: "plan",
       priority: 3,
-      paths: workflows.slice(0, 3),
+      paths: entryPoints.length > 0 ? entryPoints : workflows.slice(0, 3),
     });
   }
 

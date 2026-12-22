@@ -168,3 +168,47 @@ describe("scanRepo shared checks", () => {
     expect(ids).toContain("tracing-metrics");
   });
 });
+
+describe("scanRepo preview-environment finding", () => {
+  const scan = (files: Record<string, string>) =>
+    scanRepo({
+      listFiles: () => Object.keys(files),
+      readFile: (p: string) => files[p] ?? null,
+    }).find((f) => f.id === "preview-environment");
+
+  it("cites the bring-up file when it exists but no CI job tests against it", () => {
+    const f = scan({
+      "docker-compose.yml": "services: {}",
+      Tiltfile: "k8s_yaml('x')",
+      ".github/workflows/ci.yml": "steps:\n  - run: bun test\n",
+    });
+    expect(f?.paths).toEqual(["docker-compose.yml", "Tiltfile"]);
+    expect(f?.why).toBe(
+      "a bring-up entry point exists but no CI job runs tests against it",
+    );
+  });
+
+  it("cites up to three workflows when there is no bring-up entry point", () => {
+    const f = scan({
+      ".github/workflows/a.yml": "x",
+      ".github/workflows/b.yml": "x",
+      ".github/workflows/c.yml": "x",
+      ".github/workflows/d.yml": "x",
+    });
+    expect(f?.paths).toEqual([
+      ".github/workflows/a.yml",
+      ".github/workflows/b.yml",
+      ".github/workflows/c.yml",
+    ]);
+    expect(f?.why).toMatch(/^no bring-up entry point/);
+  });
+
+  it("files nothing when the scorer passes", () => {
+    const f = scan({
+      "docker-compose.yml": "services: {}",
+      ".github/workflows/e2e.yml":
+        "steps:\n  - run: docker compose up -d\n  - run: bunx playwright test\n",
+    });
+    expect(f).toBeUndefined();
+  });
+});
