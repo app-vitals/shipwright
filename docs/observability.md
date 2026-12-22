@@ -58,6 +58,7 @@ Where the sections above cover services *reporting* their own errors into Sentry
 |---|---|
 | `SENTRY_ORG` | Sentry organization slug (e.g. `acme-corp`), used to build every Issues API URL (`/api/0/organizations/{org}/...`). |
 | `SENTRY_AUTH_TOKEN` | Bearer token sent as `Authorization: Bearer $SENTRY_AUTH_TOKEN` on every read-side request. Needs `event:read` scope for the GET endpoints below, and `event:write` scope for error-resolve's mutating PUT. |
+| `SENTRY_BASE_URL` | Optional. Base URL of the Sentry-compatible API; defaults to `https://sentry.io`. Set for self-hosted Sentry or GlitchTip. |
 
 Both are env-var-only secrets — see the [Plugin Config](./configuration.md#plugin-config) table in `docs/configuration.md` for the full reference row. Unlike the write-side `SENTRY_DSN` (per-service, optional, silently inert when unset), these two gate whether the read-side skills run at all: each skill checks for both at its first step and exits early (without writing files or mutating the ledger) if either is missing.
 

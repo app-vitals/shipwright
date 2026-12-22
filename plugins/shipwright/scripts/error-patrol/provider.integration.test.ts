@@ -62,3 +62,38 @@ describe("selectProvider", () => {
     for (const u of urls) expect(u).toStartWith("https://s.example/api/0/");
   });
 });
+
+describe("sentry resolveIssue", () => {
+  const make = (status: number) => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init });
+      return new Response("{}", { status });
+    }) as unknown as typeof fetch;
+    const p = selectProvider(
+      { SENTRY_ORG: "o", SENTRY_AUTH_TOKEN: "tok" },
+      fetchFn,
+    );
+    return { calls, p };
+  };
+
+  it("PUTs status resolved with the Authorization header", async () => {
+    const { calls, p } = make(200);
+    await p?.resolveIssue("42");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe(
+      "https://sentry.io/api/0/organizations/o/issues/42/",
+    );
+    expect(calls[0]?.init?.method).toBe("PUT");
+    expect(calls[0]?.init?.body).toBe('{"status":"resolved"}');
+    const h = calls[0]?.init?.headers as Record<string, string>;
+    expect(h.Authorization).toBe("Bearer tok");
+  });
+
+  it("rejects on HTTP 500", async () => {
+    const { p } = make(500);
+    await expect(
+      (async () => p?.resolveIssue("42"))(),
+    ).rejects.toThrow("HTTP 500");
+  });
+});
