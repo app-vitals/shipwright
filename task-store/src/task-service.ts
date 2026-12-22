@@ -1166,8 +1166,17 @@ export class TaskService implements TaskServiceLike {
     if (filters.pr !== undefined) where.pr = filters.pr;
     if (filters.branch !== undefined) where.branch = filters.branch;
     if (filters.hitl !== undefined) where.hitl = filters.hitl;
-    if (filters.hasPr !== undefined)
-      where.pr = filters.hasPr ? { not: null } : null;
+    if (filters.hasPr !== undefined) {
+      // Under AND so it composes with an explicit `pr` filter, not overwrites it.
+      where.AND = [
+        ...(Array.isArray(where.AND)
+          ? where.AND
+          : where.AND
+            ? [where.AND]
+            : []),
+        { pr: filters.hasPr ? { not: null } : null },
+      ];
+    }
     if (filters.kind !== undefined) where.kind = filters.kind;
     else if (filters.excludeKind !== undefined)
       where.kind = { not: filters.excludeKind };

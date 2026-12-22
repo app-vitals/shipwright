@@ -183,5 +183,26 @@ describeOrSkip("TaskService.list orchestration (integration)", () => {
       const all = await service.list(TEST_PRINCIPAL, {});
       expect(all.total).toBe(9);
     });
+
+    it("ANDs with an explicit pr filter", async () => {
+      const yes = await service.list(TEST_PRINCIPAL, { pr: 101, hasPr: true });
+      expect(yes.tasks.map((t) => t.id)).toEqual(["pr-a"]);
+      const no = await service.list(TEST_PRINCIPAL, { pr: 101, hasPr: false });
+      expect(no.tasks).toEqual([]);
+    });
+
+    it("applies in-memory for state=ready", async () => {
+      await seed({ id: "r-pr", pr: 103 });
+      const yes = await service.list(TEST_PRINCIPAL, {
+        state: "ready",
+        hasPr: true,
+      });
+      expect(yes.tasks.map((t) => t.id)).toEqual(["r-pr"]);
+      const no = await service.list(TEST_PRINCIPAL, {
+        state: "ready",
+        hasPr: false,
+      });
+      expect(no.tasks.map((t) => t.id)).toEqual(["r1", "r2", "r3"]);
+    });
   });
 });
