@@ -369,7 +369,7 @@ A task-row match (or Shipwright label) always wins, even over a bot-looking `aut
 The metrics aggregates (perfect-PR headline and parts, cycle times, merged-PR roll-ups) are computed in this service from rows the task store filters and pages; moving them into the store is deferred. The store owns only the verdict-anchor filter (`GET /prs?verdictFrom=&verdictTo=`). Revisit when any one of these holds:
 
 - Dashboard reads are slow, or a read reaches the 10,000-iteration page guard in `metrics/src/lib/task-store-client.ts`.
-- Two services report different numbers for the same figure.
+- Two services report different numbers for the same figure. (The verdict anchor exists twice, in the store and in `qualityPrAnchor`; see [architecture.md](./architecture.md).)
 - Admin or the MCP server want cycle times without recomputing them.
 
 ### Utility routes
