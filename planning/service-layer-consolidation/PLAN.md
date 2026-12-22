@@ -302,3 +302,102 @@ Behavior-preserving or additive. Safe to deploy standalone: yes for every task.
 - Scope: Dan approved all five groups; the metrics aggregates and the reconciler policy move stay deferred.
 - 22.4 must determine whether the admin `?accountId=` difference in three route builders is deliberate before unifying; if it is deliberate it keeps the difference and documents it.
 - Task ids continue at milestone 22 (Pass 4 ended at 21).
+
+## Pass 6 — 2026-12-22 — no spec (verbal description)
+
+### Context
+
+All 68 tasks of Passes 1-5 are deployed. A verification audit of current `main` (read-only subagent reports, not confirmed line by line) found little left; Dan then settled seven open questions one at a time:
+
+1. **Verdict anchor:** task-store owns it. Tasks and PRs already have server-side anchor filters (18.1); the quality figures use a third anchor (`mergedAt` for merged PRs, `verdictEvaluatedAt` for closed-without-merge, none without a verdict) defined only in `metrics/src/lib/perfect-pr.ts`. Only a filter moves; aggregates stay in metrics.
+2. **Scope:** MCP paging leftovers, account stamping, guards, agent/plugin fetch-then-filter, and the metrics smaller step.
+3. **Admin visibility checks:** the member-role detail pages re-implement the list's `scopeAgentIds`/`scopeRepos` rule client-side (`isTaskVisible`, `isPrVisible` in `session-scope.ts`, used in `admin-ui-coding.ts`). Consistency and drift risk, not an active hole; the fix is to let single reads take the same admin-only scope params.
+4. **Copies:** one small task removes or shares the real code copies and leaves comments alone.
+5. **Reconciler:** a design-only look found nothing worth moving into task-store (about eight of eleven decisions need GitHub data). Two cleanups remain: `claim-invariant-reconciler.ts` looks redundant with the DB CHECK constraint, and `reconcileRecord` nulls PR claim fields the service already clears.
+6. **Approach:** the same layering rule as earlier passes applies (see Design below); no new rule was set. 7. **Metrics aggregates stay deferred.** Revisit if dashboard reads get slow or hit the 10,000-iteration page guard, if two services report different numbers for the same figure, or if admin or MCP want cycle times without recomputing them.
+
+### Design
+
+Same rule as earlier passes: services own business logic and access rules; routes, clients and renderers parse, call and shape; clients stop fetch-then-filter. Server changes are additive; consumer tasks delete the workaround and depend on their server task.
+
+**Tests.** Integration on services for each moved rule and new filter; smoke for params; consumer tests use fake upstreams or recorded fixtures and retire the tests of the workarounds they delete.
+
+### Sequencing
+
+27.1, 28.1 and 29.1 are chained (shared task routes and `task-service.ts`). The guard widening (30.1) is last among the code tasks so the tree passes it. The metrics chain (32.x) is independent of the task-store chain.
+
+### Breaking Change Safety
+
+Behavior-preserving or additive. Safe to deploy standalone: yes for every task. 34.1 deletes a reconciler pass only after confirming the DB constraint exists on every deployment.
+
+### Tasks
+
+| ID | Title | Layer | Hours | Cx | Model | Deps |
+|---|---|---|---|---|---|---|
+| 27.1 | feat: repo[] on block-episodes summary and a server limit on task events | API | 5 | 3 | sonnet | — |
+| 27.2 | refactor: task_get and blocked_overview use the server features | Shared | 5 | 3 | sonnet | 27.1 |
+| 28.1 | refactor: create and bulk account stamping into TaskService | API | 5 | 4 | sonnet | 27.1 |
+| 28.2 | refactor: plan account stamping into SessionPlanService | API | 3 | 3 | sonnet | 28.1 |
+| 29.1 | feat: scoped single task and PR reads | API | 5 | 3 | sonnet | 28.1 |
+| 29.2 | refactor: admin detail pages use the server scope | API | 4 | 3 | sonnet | 29.1 |
+| 30.1 | test: widen the layering guards | Shared | 5 | 3 | sonnet | 27.2, 28.2, 29.2, 31.1, 32.3, 33.1, 34.1 |
+| 31.1 | refactor: agent checks and plugin docs stop fetch-then-filter | Shared | 5 | 3 | sonnet | — |
+| 32.1 | feat: verdict-anchor range filter on /prs | API | 6 | 4 | sonnet | — |
+| 32.2 | feat: coverage repo filter and windowed cron-task and sibling reads | API | 5 | 3 | sonnet | — |
+| 32.3 | refactor: metrics client uses the new server filters | API | 6 | 4 | sonnet | 32.1, 32.2 |
+| 33.1 | refactor: share or remove the real admin and agent code copies | Shared | 5 | 3 | sonnet | 29.2 |
+| 34.1 | refactor: remove the redundant claim-invariant reconciler and PR claim nulling | Background | 4 | 3 | sonnet | — |
+| 35.1 | docs: layering updates, verdict-anchor ownership and aggregate triggers | CLI | 2 | 1 | haiku | 30.1, 32.3 |
+
+### Decision Log
+
+- Dan decided: task-store owns the verdict anchor (filter only); item 3 (admin visibility) is included; the copies task is included, comments untouched; the reconciler cleanup task is included; metrics aggregates stay deferred with the triggers above.
+- 34.1 must check the claim read-then-PATCH race in `reconcileRecord` and record the answer in the PR.
+- Task ids continue at milestone 27 (Pass 5 ended at 26).
+
+## Pass 7 — 2026-12-22 — no spec (verbal description)
+
+### Context
+
+All 82 tasks of Passes 1-6 are deployed or merged. A final verification audit of `origin/main` plus a metrics duplication check (read-only subagent reports, not confirmed line by line) found Pass 6 mostly delivered with these leftovers:
+
+- The task-store layering guard's `ACCOUNT_ID_ALLOWLIST` still carries 28 entries, mostly `resolveWriteAccountId` in the readiness-snapshots, coverage-snapshots, cron-runs, patrol-findings, documents, PR and system-cron routes, plus the sessions list scope pass-through (`routes/sessions.ts`). Same fix as 28.1, applied to those routes.
+- `stampAccountId` in `routes/tasks.ts` is dead in production (used only by a plugin integration test), and `delete body.accountId` lines remain.
+- 31.1 missed `agent/src/coding/pr-cron-labels.ts`, which pages `/tasks?repo=` and filters `pr != null` though `hasPr` exists.
+- 21.6 did not fully land: `admin-ui-sessions-list.ts` still fetches 500 sessions and filters by agent in memory, capping `total` at 500; `/sessions` needs an agent-name filter.
+- Two admin `isAdmin` checks duplicate existing policy helpers (`scopeCanConfigureAgent`, `resolveRoleViewScope`); one `CodingPrincipal` sentence in `docs/architecture.md` is stale.
+- Metrics: the local verdict re-filter in `metrics/src/lib/perfect-pr.ts` is redundant now that task-store owns the filter, no test runs the SQL anchor and `qualityPrAnchor` on the same rows, `DASHBOARD_TZ` is declared twice, and the LA-midnight-to-UTC helper exists three times (the metrics and MCP copies try the PST/PDT offsets in opposite order; whether they ever disagree is untested).
+
+Metrics server-side aggregates stay deferred (no figure is computed two ways or twice).
+
+### Design
+
+Same rule as earlier passes. Services own account resolution and scope; routes parse and call. Consumers use server filters. Everything is behavior-preserving or additive.
+
+**Tests.** Integration on services for each moved rule; smoke tests unchanged; new parity tests for the anchor and the reporting-day helper.
+
+### Sequencing
+
+36.1, 36.2 and 36.3 are chained (shared routes and the guard allowlist file). 37.2 follows 36.2 (sessions route); 37.3 follows 37.2 (shared admin files).
+
+### Breaking Change Safety
+
+Behavior-preserving or additive. Safe to deploy standalone: yes for every task.
+
+### Tasks
+
+| ID | Title | Layer | Hours | Cx | Model | Deps |
+|---|---|---|---|---|---|---|
+| 36.1 | refactor: write-account resolution into the snapshot, run, finding and document services | API | 6 | 4 | sonnet | — |
+| 36.2 | refactor: write-account and scope resolution into the PR, system-cron and session services | API | 6 | 4 | sonnet | 36.1 |
+| 36.3 | refactor: remove the dead account stamper and leftover deletes | API | 3 | 2 | haiku | 36.2 |
+| 37.1 | refactor: pr-cron-labels uses hasPr | Shared | 2 | 2 | haiku | — |
+| 37.2 | feat: agent-name filter on /sessions and drop the 500-row admin path | API | 5 | 4 | sonnet | 36.2 |
+| 37.3 | refactor: replace admin isAdmin duplicates and fix the stale docs sentence | API | 3 | 2 | haiku | 37.2 |
+| 38.1 | refactor: delete the local verdict re-filter, add anchor and reporting-day parity tests | API | 5 | 3 | sonnet | — |
+
+### Decision Log
+
+- Dan approved all seven items as drafted after the final audit; metrics aggregates remain deferred with the triggers recorded in Pass 6.
+- 38.1: the reporting-day helpers are made one only if the parity test shows a mismatch; otherwise the test stays as the guard.
+- Task ids continue at milestone 36 (Pass 6 ended at 35).
