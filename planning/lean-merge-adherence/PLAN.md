@@ -1,0 +1,45 @@
+# Plan: lean-merge-adherence
+
+Home repo: app-vitals/shipwright. No spec file; scope came from the planning request (Dan, 2026-12-22).
+
+## Pass 1 — 2026-12-22 — scope from request
+
+### Design
+
+**Merge (A/B).** Ship a lean `merge-lean` skill next to the untouched `merge`. The loop picks the alternate per dispatch via `SHIPWRIGHT_LOOP_MERGE_ALT_COMMAND` / `SHIPWRIGHT_LOOP_MERGE_ALT_SHARE` (`resolvePhaseCommand` in `agent/src/coding/loop-orchestrator.ts`; the alternate must be `/shipwright:<name>` backed by `skills/<name>/SKILL.md`). `merge-lean` is a short spine; heavy sections move to `plugins/shipwright/references/merge/*.md` (1b bundle gate, 2a/2b approval and checks, 3a/3b claim and squash merge, 4 post-merge CI watch). Both arms are scored against one new `required-steps/merge.json`, so the comparison is fair. Precedent: `review-lean` promoted to `review` in #6239.
+
+**Adherence scoring.** Add `merge` to `AdherenceCommand` / `ADHERENCE_COMMANDS` and a scorer lane in the (renamed) adherence module, following the `patch` / `review` lanes. Merge steps are proven by task-store PR records or `[step-ran:N]` closing-message lines (the self-reported proof kind used by `review.json`).
+
+**Rename.** The adherence module is partly generic already (`adherence-access-policy.ts`, `adherence-skipped-rows.ts`, `adherence-facts-double.ts`, `AdherenceCommand`, routes). Rename `admin/src/coding/dev-task-adherence*.ts` (module, reasons, ~25 test files) to `adherence*`, and `DevTaskAdherenceService` / `DevTaskAdherenceReport` to `Adherence*` (check for name collisions with existing `Adherence*` exports first). Update imports and the outside users: `metrics/src/lib/admin-metrics-client.ts` (+ integration test), `plugins/shipwright/test/stated-reasons.content.test.ts`, `agent/src/coding/pr-task-link.integration.test.ts`, `admin/openapi.json`, `admin/src/coding/openapi.coding.json`, and `docs/` pages. Historical `planning/` files are left as written. No behavior change; HTTP routes and response shapes stay identical.
+
+**Out of scope:** trimming other skills, a reference/script link-integrity CI check, a non-loop skill usage view, a recurring-skip rollup.
+
+### Tasks
+
+| Task | Depends on | HITL |
+|------|-----------|------|
+| lean-merge-adherence-1.1 refactor: rename adherence modules | — | |
+| lean-merge-adherence-2.1 feat: score merge in command adherence | 1.1 | |
+| lean-merge-adherence-2.2 feat: add merge-lean skill | 2.1 | |
+| lean-merge-adherence-3.1 chore: enable merge-lean A/B share | 2.2 | ⚠ HITL |
+| lean-merge-adherence-3.2 refactor: promote merge-lean to merge | 3.1 | ⚠ HITL |
+
+```
+[START]
+  └─ 1.1 rename
+        └─ 2.1 score merge
+              └─ 2.2 merge-lean skill
+                    └─ 3.1 enable A/B (HITL)
+                          └─ 3.2 promote (HITL, held for abVerdict)
+```
+
+### Breaking Change Safety
+
+- 1.1: moves files and renames exported symbols. Every consumer is listed above; all are updated in the same PR, so there is no intermediate broken state. Safe to deploy standalone: yes.
+- 2.1: additive (new command value, new JSON file). Safe standalone: yes.
+- 2.2: additive (new skill dir). The default `merge` is untouched. Safe standalone: yes.
+- 3.2: removes the old `merge` and the alternate; depends on 3.1 and a human go/no-go from `abVerdict`.
+
+### Decision Log (interactive)
+
+- Variant approach: Dan chose option 1, A/B via a separate `merge-lean` skill.
