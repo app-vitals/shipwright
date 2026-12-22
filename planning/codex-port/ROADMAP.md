@@ -54,9 +54,9 @@ not settled design.
 | P1 | Pass 3, SPEC-0002 | Provider-neutral plugin source (`plugin-src/`) and a target-keyed generator in `agent-lib`. Claude Code is the first target, defined as data like any later one. Dogfood on the agent repo content, then migrate the shipwright plugin; generated output must match today's. | P0 |
 | P2 | Pass 4, SPEC-0003 | Commands become skills in both renderings, then the `codex` target: one plugin directory with two manifests, Codex rendering under `codex/`, native wording enforced by a forbidden-string check, agents as skills, real-CLI CI check. | P1 |
 | P3 | Pass 5, SPEC-0004 | Codex runtime in `agent`: shared run supervisor with per-runtime adapters, per-agent runtime selector, `codex exec --json` adapter with resume, usage and cost, Codex config (MCP proxy, generated `AGENTS.md`), credentials, pinned CLI in the image, and a HITL real-model smoke that records fixtures. | P1, P2 |
-| P4 | Pass 6, SPEC-0005 | Plugin lifecycle on Codex using `codex plugin add/list/remove` and `marketplace add/upgrade/remove` (Codex 0.179.0), and read-back of the installed version after update. Conditional: TOML custom agents (model pin, capability trimming); drop this item if we opt out. | P2, P3 |
-| P5 | Pass 7, SPEC-0006 | Map `/shipwright:*` cron prompts to Codex skill invocation, and handle `subagent_type` dispatch. | P2, P3 |
-| P6 | Pass 8, SPEC-0007 | Run one pipeline phase end to end on Codex, publish a parity matrix. | P4, P5 |
+| P4 | Pass 7, SPEC-0005 | Codex plugin lifecycle in the agent: a PluginManager contract with a shared reconcile, a Codex manager (`plugin add` as install and update with the version from its JSON result, Git-only `marketplace upgrade`, source change as remove and re-add, stale-cache pruning), runtime selection in the sync, a dual-manifest baked marketplace with a Codex `agent-platform`, runtime-aware cron `preCheck`, version stamp, `/health` and admin reporting, a data-driven admin Runtime card, and a real-CLI CI job. | P2, P3 |
+| P5 | Pass 8, SPEC-0006 | Map `/shipwright:*` cron prompts to Codex skill invocation, and handle `subagent_type` dispatch. Conditional: TOML custom agents (model pin, capability trimming), decided here once dispatch is designed; drop this item if we opt out. | P2, P3 |
+| P6 | Pass 9, SPEC-0007 | Run one pipeline phase end to end on Codex, publish a parity matrix. | P4, P5 |
 
 Phase research and design happen inside each phase's own pass, not here.
 

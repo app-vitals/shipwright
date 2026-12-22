@@ -568,3 +568,139 @@ to `SECRET_ENV_VARS` ships with a `feat!` marker rather than moving out of the e
   store, and the store also resolves these edges by status (#6615), so the flagged edge is kept.
 - Both consumer tasks follow the 8.3/8.4 shape; they are gate-driven, not general pure-bump tasks.
 - 13.1 stays a contract change (`feat!`), per the owner.
+
+## Pass 7 — 2026-12-22 — specs 5 (roadmap phase P4: Codex plugin lifecycle in the agent)
+
+Spec: [`SPEC-0005.md`](./SPEC-0005.md). Home repo `app-vitals/shipwright`; target repos
+`app-vitals/shipwright`, `app-vitals/agent` and `app-vitals/specialists`. Pass 6 was the breaking-change gate
+pairing for spec 4, so the roadmap's pass numbers shift by one from here (P4 is Pass 7).
+
+### Design
+
+**PluginManager contract and shared reconcile (milestone 15).** `runtime/setup.ts` `installPlugins` (a 220-line
+function) splits into a shared reconcile and per-runtime managers under `runtime/plugins/`:
+`types.ts` (a `PluginManager`: runtime kind, state directory, marketplace manifest path, add, remove and update a
+marketplace, read the registry, install, uninstall and update a plugin, read installed state, read the
+marketplace's plugin version, and the child env), `reconcile.ts` (the ledger, ordering of uninstall, remove, add,
+install and update, baked-wins precedence, source normalization, GitHub failure hints, the non-fatal wrapper) and
+`claude.ts` (today's behavior moved unchanged). `installPlugins` stays exported from `setup.ts` with its positional
+signature and gains an optional trailing manager argument that defaults to the runtime's manager, so the
+shipwright callers (`scripts/hitl.ts`, `scripts/agent-workspace-pull.ts`) are untouched. The ledger file is keyed
+per runtime (the Claude one keeps its current name).
+
+**Codex plugin manager (milestone 16).** `runtime/plugins/codex.ts` wraps `codex plugin` with `--json`:
+`marketplace add <source> [--ref]` (Git sources only take a ref; a local path is local), `marketplace remove`,
+`marketplace upgrade` only for Git marketplaces (never for baked local directories, which update when the image
+rolls out), `plugin add` as both install and update with the version taken from its JSON result and compared with
+the marketplace's plugin manifest to warn when the installed version is behind (mirroring the Claude read-back),
+`plugin list --json` for installed state, and `plugin remove`. A changed source or ref is remove then add (Codex
+refuses a marketplace name from a different source). After an add, version directories other than the installed
+path under `cache/<marketplace>/<plugin>/` are pruned. The Codex child env keeps `CODEX_HOME` (the current
+`pluginEnv` strips it) and `CODEX_API_KEY`. The boot, entrypoint and plugin sync gate choose the manager through the
+runtime resolver, and the gate key includes the runtime so a runtime change re-runs the sync. A CI job runs the
+manager against a pinned real `@openai/codex` in an isolated `CODEX_HOME` (local marketplace, add twice, version
+bump re-add, remove, a Git marketplace, and the failure exits).
+
+**Dual-manifest baked marketplace (milestone 17).** `plugin-src/plugin-gen.json` gets a `codex` mapping for
+`agent-platform`; the plugin gains a hand-maintained `.codex-plugin/plugin.json` and the repo root a
+`.agents/plugins/marketplace.json` beside `.claude-plugin/marketplace.json`. The skills' Claude-specific wording
+and the transcript location use the existing target tags and fragments (`{% product %}`, a per-target transcript
+path), with the forbidden-string check applied to the Codex rendering; the MCP tool name stays (Codex exposes
+`mcp__proxy__slack__post_message` too). `runtime/Dockerfile` bakes both manifests into the same
+`/opt/shipwright/marketplaces/app-vitals-agent/` directory. `discoverBakedMarketplaces` and the baked reporter look
+for the active runtime's manifest. The base-image contract smoke test, `plugin-manifests.content.test.ts` and
+`dockerignore.content.test.ts` change together (the repo rule for Dockerfile edits).
+
+**Dependents and reporting (milestone 18).** The cron `preCheck` `plugin:script` lookup resolves through the active
+manager (Claude's installed-plugins file, Codex's `list --json` or install path). The plugin version stamp stops
+pointing at a manifest path that does not exist in this repo and reads the active runtime's. `/health` gains
+additive fields (plugin runtime, installed plugin versions, last sync status) and admin shows the baked
+marketplaces for the active runtime, with a runtime caveat on the Plugins card and runtime-neutral wording.
+The admin Runtime card is driven by a per-runtime field table in `agent-runtime-fields.ts`: Claude shows model
+(`ANTHROPIC_MODEL`), fallback model, effort and credentials (hidden under federation), Codex shows model and API
+key; the selected runtime's group is shown, and the tool-rule warning and the OpenAPI field list read the same
+table.
+
+**Close-out (milestone 19).** Docs for the Codex plugin lifecycle, and the two gate-pairing bump tasks.
+
+#### Test reasoning
+
+- Extraction: `setup.unit.test.ts`, `setup.integration.test.ts`, `plugin-sync-gate.unit.test.ts`,
+  `baked-marketplaces-reporter.unit.test.ts` and the base-image contract smoke test pass unchanged; they are the
+  Claude equivalence proof. Exec stays faked with the existing recording `ExecFn` (no `mock.module`).
+- Codex manager: recording-exec unit tests mirroring the Claude cases (ledger reconcile, stale path, failed
+  uninstall, version read-back match, mismatch, missing entry, update-failure warning), plus the real-CLI CI job.
+- Rendering and baking: content tests for the Codex rendering and both manifests, the existing Dockerfile and
+  manifest tests updated together.
+- Admin: smoke tests for the data-driven card (Claude and Codex), unit tests for the field table.
+
+### Breaking Change Scan
+
+The plugin-flow exports are consumed outside the repo, so the refactor is additive:
+
+| Consumer | Location | Effect |
+|----------|----------|--------|
+| `installPlugins` via `@app-vitals/agent-runtime/setup` | `shipwright/scripts/hitl.ts` lines 44, 652; `shipwright/scripts/agent-workspace-pull.ts` lines 18, 52-53, 206, 273, 340 | signature kept; the manager is an optional trailing argument |
+| `entrypoint.ts` and `boot.ts` plugin sync calls | `agent/runtime` (`entrypoint.ts:159`, `boot.ts:529`, `boot.ts:638-660`) | updated in 16.2 with the runtime resolver |
+| `discoverBakedMarketplaces`, the baked reporter and the sync gate | `agent/runtime` | become manifest-path aware; defaults keep the Claude behavior |
+| Claude plugin state readers | `cron-handler.ts:191-316`, `boot.ts:344-355`, `context-stamp.ts:200-239` | resolved through the manager in 18.1 |
+| Admin plugin rows and the config bundle | `admin/src/agent-plugins.ts`, `api.ts:465-486` | unchanged shape; the same rows are installed by whichever runtime is active |
+
+`specialists` and `vitals-os` do not use these exports. Safe to deploy standalone: yes, each task. Every code task
+touches the agent contract paths (`runtime`, `admin/src`), so the gate-pairing consumer tasks are queued upfront,
+on the lookup's bump branches.
+
+### Tasks
+
+| Task | Repo | Title | Depends on | Hours | Complexity | Model |
+|------|------|-------|-----------|-------|-----------|-------|
+| codex-port-15.1 | app-vitals/agent | refactor: extract a PluginManager contract and shared reconcile from setup.ts | none | 8 | 5 | opus |
+| codex-port-16.1 | app-vitals/agent | feat: add the Codex plugin manager | 15.1 | 7 | 4 | sonnet |
+| codex-port-16.2 | app-vitals/agent | feat: select the plugin manager by runtime in boot, entrypoint and the sync gate | 16.1 | 4 | 3 | sonnet |
+| codex-port-16.3 | app-vitals/agent | test: drive the Codex plugin manager against the real CLI in CI | 16.1 | 5 | 3 | sonnet |
+| codex-port-17.1 | app-vitals/agent | feat: add the Codex rendering of the agent-platform plugin | none | 6 | 4 | sonnet |
+| codex-port-17.2 | app-vitals/agent | feat: bake both manifests and make discovery and reporting runtime-aware | 17.1, 16.1 | 6 | 4 | sonnet |
+| codex-port-18.1 | app-vitals/agent | feat: make the cron preCheck plugin lookup and the plugin version stamp runtime-aware | 16.1 | 5 | 3 | sonnet |
+| codex-port-18.2 | app-vitals/agent | feat: report plugin runtime and installed plugin versions in /health and admin | 16.2, 17.2 | 6 | 4 | sonnet |
+| codex-port-18.3 | app-vitals/agent | feat: make the admin Runtime card data-driven for both runtimes | none | 6 | 4 | sonnet |
+| codex-port-19.1 | app-vitals/agent | docs: add the Codex plugin lifecycle docs | 16.2, 17.2, 18.1, 18.2, 18.3 | 3 | 2 | haiku |
+| codex-port-19.2 | app-vitals/specialists | chore: adopt agent base image release | 15.1, 16.2, 17.2, 18.2, 18.3 (`@released`) | 1 | 1 | haiku |
+| codex-port-19.3 | app-vitals/shipwright | chore: adopt agent platform release | 15.1, 16.2, 17.2, 18.2, 18.3 (`@released`) | 2 | 2 | haiku |
+
+Priority is medium on every task. No tasks share a branch.
+
+### Dependency Map
+
+```
+[START]
+  ├─ codex-port-15.1 → 16.1 ─┬─ 16.2 ──────────────┐
+  │                          ├─ 16.3                │
+  │                          └─ 18.1                │
+  ├─ codex-port-17.1 ────────┴─ 17.2 ── 18.2 (needs 16.2, 17.2)
+  └─ codex-port-18.3
+  16.2 + 17.2 + 18.1 + 18.2 + 18.3 → 19.1                                   (docs)
+  15.1 + 16.2 + 17.2 + 18.2 + 18.3 (@released) → 19.2, 19.3                 (gate-pairing bumps)
+```
+
+All twelve tasks are safe to deploy standalone: yes.
+
+### Not carried
+
+- Cron prompt and `subagent_type` dispatch (P5), TOML custom agents (moved to P5, conditional), the dogfood pass (P6).
+- Plugin hooks, per-runtime admin plugin rows, per-plugin pinned versions.
+
+### Decision Log
+
+- Both manifests in one baked directory (owner chose it over per-runtime directories): one marketplace name and one
+  default `agent-platform@app-vitals-agent` row serve either runtime.
+- TOML custom agents moved from P4 to P5 (owner): dispatch design decides whether they are needed.
+- The admin Runtime card is data-driven for both runtimes (owner asked after seeing it show only Codex fields).
+- `plugin add` is install and update on Codex (no `plugin update` exists); the version comes from its JSON result.
+- `marketplace upgrade` only for Git marketplaces: a local path is local even when it is a git repository
+  (tested), and baked directories update when the image rolls out.
+- Source or ref change is remove and re-add (Codex refuses a marketplace name from a different source).
+- Stale version directories are pruned after an add; the ledger is keyed per runtime.
+- `@released` edges on 19.2 and 19.3 verified against the upstream repo: `app-vitals/agent` tasks `8.1`, `8.2`,
+  `13.1`, `13.4` and `14.1` are `deployed` with non-null `releasedAt`.
+- Gate-pairing consumer tasks queued upfront (Pass 6 showed the gate asks for them when contract paths change),
+  on the lookup's bump branches `chore/agent-base-tag` and `chore/platform-release`.
