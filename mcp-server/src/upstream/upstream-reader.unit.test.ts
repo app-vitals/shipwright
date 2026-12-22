@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import {
   MetricsReader,
   TaskStoreReader,
@@ -167,7 +167,14 @@ describe("error mapping", () => {
         .get("/t", { k: "v" })
         .catch((x) => x)) as UpstreamError;
       const all = e.message + JSON.stringify(logs);
-      for (const bad of [TOKEN, "Bearer", "internal.example", "k=v", "connect failed", "8443"])
+      for (const bad of [
+        TOKEN,
+        "Bearer",
+        "internal.example",
+        "k=v",
+        "connect failed",
+        "8443",
+      ])
         expect(all).not.toContain(bad);
       expect(e.message).toEndWith("(network error: Error)");
     });
@@ -185,5 +192,102 @@ describe("error mapping", () => {
     const e = (await reader.get("/m").catch((x) => x)) as UpstreamError;
     expectSafe(e, "metrics");
     expect(e.message).toContain("invalid JSON");
+  });
+});
+
+describe("timeout and concurrency", () => {
+  test("a request that never answers times out without leaking URL/host/token", async () => {
+    jest.useFakeTimers();
+    try {
+      const fetchImpl = (() =>
+        new Promise(() => {})) as unknown as typeof fetch;
+      const reader = new TaskStoreReader({
+        baseUrl: BASE,
+        token: TOKEN,
+        fetchImpl,
+        timeoutMs: 1000,
+      });
+      const p = reader.get("/tasks").catch((e: Error) => e);
+      await Promise.resolve();
+      await Promise.resolve();
+      jest.advanceTimersByTime(1000);
+      const err = (await p) as Error;
+      expect(err).toBeInstanceOf(UpstreamError);
+      expect(err.message).toContain("task-store");
+      expect(err.message).toContain("timed out");
+      expect(err.message).not.toContain("internal.example.corp");
+      expect(err.message).not.toContain("https://");
+      expect(err.message).not.toContain(TOKEN);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("limit 2: five concurrent gets never exceed 2 in flight and start in order", async () => {
+    let inFlight = 0;
+    let max = 0;
+    const started: string[] = [];
+    const resolvers: (() => void)[] = [];
+    const fetchImpl = ((url: string) => {
+      started.push(new URL(url).pathname);
+      inFlight++;
+      max = Math.max(max, inFlight);
+      return new Promise<Response>((resolve) => {
+        resolvers.push(() => {
+          inFlight--;
+          resolve(Response.json({ ok: 1 }));
+        });
+      });
+    }) as unknown as typeof fetch;
+    const reader = new TaskStoreReader({
+      baseUrl: "https://h.test",
+      token: TOKEN,
+      fetchImpl,
+      maxInFlight: 2,
+    });
+    const done = [0, 1, 2, 3, 4].map((i) => reader.get(`/r${i}`));
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    await tick();
+    expect(started).toEqual(["/r0", "/r1"]);
+    for (let i = 0; i < 5; i++) {
+      while (resolvers.length === 0) await tick();
+      resolvers.shift()!();
+      await tick();
+    }
+    await Promise.all(done);
+    expect(started).toEqual(["/r0", "/r1", "/r2", "/r3", "/r4"]);
+    expect(max).toBe(2);
+  });
+
+  test("timed-out and failed requests release their slot", async () => {
+    jest.useFakeTimers();
+    try {
+      let n = 0;
+      const fetchImpl = (() => {
+        n++;
+        if (n === 1) return new Promise(() => {});
+        if (n === 2) return Promise.reject(new Error("boom"));
+        return Promise.resolve(Response.json({ ok: 1 }));
+      }) as unknown as typeof fetch;
+      const reader = new TaskStoreReader({
+        baseUrl: "https://h.test",
+        token: TOKEN,
+        fetchImpl,
+        maxInFlight: 1,
+        timeoutMs: 500,
+        logFailure: () => {},
+      });
+      const a = reader.get("/a").catch((e: Error) => e);
+      const b = reader.get("/b").catch((e: Error) => e);
+      const c = reader.get("/c");
+      await Promise.resolve();
+      await Promise.resolve();
+      jest.advanceTimersByTime(500);
+      expect(((await a) as Error).message).toContain("timed out");
+      expect(((await b) as Error).message).toContain("network error");
+      expect(await c).toEqual({ ok: 1 });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

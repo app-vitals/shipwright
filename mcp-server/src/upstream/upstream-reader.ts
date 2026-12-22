@@ -25,6 +25,18 @@ export interface UpstreamReaderConfig {
   fetchImpl?: typeof fetch;
   /** Injected failure logger (defaults to one JSON line on stderr). */
   logFailure?: (entry: UpstreamFailureLog) => void;
+  /** Per-request timeout in ms (default env UPSTREAM_TIMEOUT_MS, else 20000). */
+  timeoutMs?: number;
+  /** Max in-flight requests per upstream (default env UPSTREAM_MAX_IN_FLIGHT, else 3). */
+  maxInFlight?: number;
+}
+
+export const DEFAULT_TIMEOUT_MS = 20_000;
+export const DEFAULT_MAX_IN_FLIGHT = 3;
+
+function positiveInt(raw: unknown, fallback: number): number {
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
 }
 
 /** One structured log entry per network failure. No host, query, header or token. */
@@ -72,12 +84,54 @@ export class UpstreamError extends Error {
 }
 
 class UpstreamReader {
+  private readonly timeoutMs: number;
+  private readonly maxInFlight: number;
+  private inFlight = 0;
+  private readonly waiting: (() => void)[] = [];
+
   constructor(
     private readonly upstream: UpstreamName,
     private readonly config: UpstreamReaderConfig,
-  ) {}
+  ) {
+    this.timeoutMs = positiveInt(
+      config.timeoutMs ?? process.env.UPSTREAM_TIMEOUT_MS,
+      DEFAULT_TIMEOUT_MS,
+    );
+    this.maxInFlight = positiveInt(
+      config.maxInFlight ?? process.env.UPSTREAM_MAX_IN_FLIGHT,
+      DEFAULT_MAX_IN_FLIGHT,
+    );
+  }
+
+  /** Take a slot, queueing FIFO when the upstream is at its limit. */
+  async #acquire(): Promise<void> {
+    if (this.inFlight < this.maxInFlight) {
+      this.inFlight++;
+      return;
+    }
+    // The releasing request hands its slot straight to the next waiter.
+    await new Promise<void>((resolve) => this.waiting.push(resolve));
+  }
+
+  #release(): void {
+    const next = this.waiting.shift();
+    if (next) next();
+    else this.inFlight--;
+  }
 
   async get(
+    path: string,
+    query: Record<string, QueryValue> = {},
+  ): Promise<unknown> {
+    await this.#acquire();
+    try {
+      return await this.#request(path, query);
+    } finally {
+      this.#release();
+    }
+  }
+
+  async #request(
     path: string,
     query: Record<string, QueryValue> = {},
   ): Promise<unknown> {
@@ -93,6 +147,36 @@ class UpstreamReader {
       }
     }
 
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(
+          new UpstreamError(
+            this.upstream,
+            `${this.upstream} upstream request timed out after ${this.timeoutMs} ms`,
+          ),
+        );
+      }, this.timeoutMs);
+    });
+    // The race loser must never surface as an unhandled rejection.
+    timedOut.catch(() => {});
+    try {
+      return await Promise.race([
+        this.#fetchAndParse(fetchImpl, url, controller.signal),
+        timedOut,
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async #fetchAndParse(
+    fetchImpl: typeof fetch,
+    url: URL,
+    signal: AbortSignal,
+  ): Promise<unknown> {
     let response: Response;
     try {
       response = await fetchImpl(url.toString(), {
@@ -101,6 +185,7 @@ class UpstreamReader {
           authorization: `Bearer ${this.config.token}`,
           accept: "application/json",
         },
+        signal,
       });
     } catch (err) {
       const cause = describeNetworkCause(err);
