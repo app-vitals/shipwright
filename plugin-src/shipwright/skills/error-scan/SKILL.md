@@ -70,7 +70,7 @@ re-derives it.
 
 ## Step 2: Enumerate Sentry Projects and Service Tags
 
-1. `GET https://sentry.io/api/0/organizations/$SENTRY_ORG/projects/` with
+1. `GET ${SENTRY_BASE_URL:-https://sentry.io}/api/0/organizations/$SENTRY_ORG/projects/` with
    `Authorization: Bearer $SENTRY_AUTH_TOKEN`; follow the `Link` header (`rel="next"`,
    `results="true"`) via `cursor` until exhausted. Record each project `slug`. Derived at
    runtime; never hardcode a slug. If empty, print `No Sentry projects found for org
