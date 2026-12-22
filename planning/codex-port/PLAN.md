@@ -898,7 +898,7 @@ telemetry and `lib` tasks touch the agent contract paths, so the gate-pairing bu
 | codex-port-25.1 | app-vitals/shipwright | feat: rewrite the Codex dispatch fragments for the real Codex tools | 24.2 | 7 | 5 | opus |
 | codex-port-25.2 | app-vitals/shipwright | feat: accept Codex model slugs in the phase methodology config | none | 3 | 2 | haiku |
 | codex-port-25.3 | app-vitals/shipwright | feat: make dev-command run task description commands in the Codex form | 24.2 | 3 | 2 | haiku |
-| codex-port-25.4 | app-vitals/shipwright | chore: review the Codex rendering of plan-session, review, dev-task, patch and prd | 25.1, 25.3 | 5 | 3 | sonnet |
+| codex-port-25.4 | app-vitals/shipwright | chore: review the Codex rendering of every skill that includes the agent-tool fragment (plan-session, review, dev-task, patch, prd, research and learn-dream) | 25.1, 25.3 | 5 | 3 | sonnet |
 | codex-port-25.5 | app-vitals/shipwright | docs: document the Codex invocation form and dispatch | 25.1, 25.2, 25.3 | 3 | 2 | haiku |
 
 Priority is medium on every task. No tasks share a branch.
