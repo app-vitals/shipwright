@@ -17,12 +17,15 @@ import type {
   AccountRepoLookupResult,
 } from "./account-lookup.ts";
 import { resolveAccountLookupFromEnv } from "./account-lookup.ts";
+import { resolveCreateAccount } from "./account-scope.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
 import type { Task } from "./index.ts";
-import type {
-  SessionPlanInput,
-  SessionPlanServiceLike,
+import {
+  requestRepos,
+  type SessionPlanInput,
+  type SessionPlanOptions,
+  type SessionPlanServiceLike,
 } from "./session-plan-service.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskCreateOptions, TaskServiceLike } from "./task-service.ts";
@@ -100,8 +103,19 @@ function makeApp(accountLookup: AccountLookup | undefined) {
     },
   } as unknown as DocumentServiceLike;
   const sessionPlanService: SessionPlanServiceLike = {
-    async plan(input: SessionPlanInput) {
-      captured.plans.push(input);
+    async plan(
+      input: SessionPlanInput,
+      principal: Principal,
+      options?: SessionPlanOptions,
+    ) {
+      // Mirrors SessionPlanService: the service resolves the account.
+      const accountId = await resolveCreateAccount(
+        principal.accountId,
+        options?.accountId,
+        requestRepos(input.plan, input.tasks),
+        options?.accountLookup,
+      );
+      captured.plans.push({ ...input, accountId });
       return { session: input.session } as never;
     },
   };
