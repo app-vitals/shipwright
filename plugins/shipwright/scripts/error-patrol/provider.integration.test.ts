@@ -3,9 +3,9 @@ import { SKIP_MESSAGE, selectProvider } from "./provider.ts";
 
 const recorder = () => {
   const urls: string[] = [];
-  const fetchFn = (async (input: RequestInfo | URL) => {
+  const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
     urls.push(String(input));
-    return new Response("[]");
+    return new Response(init?.method === "PUT" ? '{"status":"resolved"}' : "[]");
   }) as unknown as typeof fetch;
   return { urls, fetchFn };
 };
@@ -64,11 +64,11 @@ describe("selectProvider", () => {
 });
 
 describe("sentry resolveIssue", () => {
-  const make = (status: number) => {
+  const make = (status: number, body = '{"status":"resolved"}') => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
       calls.push({ url: String(input), init });
-      return new Response("{}", { status });
+      return new Response(body, { status });
     }) as unknown as typeof fetch;
     const p = selectProvider(
       { SENTRY_ORG: "o", SENTRY_AUTH_TOKEN: "tok" },
@@ -88,6 +88,13 @@ describe("sentry resolveIssue", () => {
     expect(calls[0]?.init?.body).toBe('{"status":"resolved"}');
     const h = calls[0]?.init?.headers as Record<string, string>;
     expect(h.Authorization).toBe("Bearer tok");
+  });
+
+  it("rejects on a 2xx whose body status is not resolved", async () => {
+    const { p } = make(200, '{"status":"unresolved"}');
+    await expect(
+      (async () => p?.resolveIssue("42"))(),
+    ).rejects.toThrow("expected \"resolved\"");
   });
 
   it("rejects on HTTP 500", async () => {

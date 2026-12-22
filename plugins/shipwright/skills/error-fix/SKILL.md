@@ -1,12 +1,12 @@
 ---
 name: error-fix
-description: "Read open error PatrolFindings from the task store (required --repo), fetch each issue's Sentry detail and stack trace, and route each auto / review / plan as task-store tasks (plus companion observability-fix tasks). Requires /error-scan --repo first. Flags: --repo org/repo (required), --cron ID, --dry-run (preview routing without writing anything)."
+description: "Read open error PatrolFindings from the task store (required --repo), fetch each issue's detail and stack trace from the error-tracking provider (Sentry by default), and route each auto / review / plan as task-store tasks (plus companion observability-fix tasks). Requires /error-scan --repo first. Flags: --repo org/repo (required), --cron ID, --dry-run (preview routing without writing anything)."
 ---
 
 # Error Fix
 
 Read the repo's open error `PatrolFinding`s from the task store and, for each New/Regressed
-issue, fetch its Sentry detail and latest-event stack trace, route it, and queue it as a
+issue, fetch its provider detail and latest-event stack trace, route it, and queue it as a
 task-store task. Findings are never turned into direct PRs, and the scan-to-fix hand-off is the
 store: this skill reads no report file and writes no finding to any repo path.
 
@@ -15,7 +15,8 @@ before recording), so there is no unmapped group here and no guessed repo.
 
 **Prerequisites:**
 - Run `/error-scan --repo org/repo` first so open PatrolFindings exist.
-- `SENTRY_ORG` and `SENTRY_AUTH_TOKEN` must be set (issue detail + latest event).
+- The error-tracking provider's credentials must be set (issue detail + latest event). The
+  provider is selected from them; for Sentry see "Sentry provider" below.
 
 > **Task store setup:** If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is
 > missing, invoke `/shipwright:task-store` for setup instructions.
@@ -46,26 +47,22 @@ curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
 
 Page with `nextCursor` until exhausted. Skip findings whose `taskId` is already set. If none
 remain, print `No open error findings for {repo}. Run /error-scan --repo {repo} first.` and
-stop. Each finding's `fingerprint` is the Sentry issue id and its `detail` holds `shortId`,
+stop. Each finding's `fingerprint` is the provider issue id and its `detail` holds `shortId`,
 `title`, `culprit`, `permalink`, `project`, `count`, `userCount`, `firstSeen`, `lastSeen`.
 Order by `detail.count` descending.
 
 ---
 
-## Step 2: Fetch Sentry Detail Per Issue
+## Step 2: Fetch Provider Detail Per Issue
 
-For each finding (issue id = `fingerprint`):
+For each finding (issue id = `fingerprint`), run
+`bun "${CLAUDE_PLUGIN_ROOT}/scripts/error-patrol/cli.ts" detail --issue "$ISSUE_ID"` (wraps the provider's `getIssueDetail`, see
+`scripts/error-patrol/provider.ts`; prints JSON, exits non-zero on failure). It returns the issue plus the raw latest-event payload,
+including the stack trace. For Sentry this is two GET requests, listed under "Sentry provider".
 
-```bash
-curl -sS -H "Authorization: Bearer $SENTRY_AUTH_TOKEN" \
-  "${SENTRY_BASE_URL:-https://sentry.io}/api/0/organizations/$SENTRY_ORG/issues/$ISSUE_ID/"
-curl -sS -H "Authorization: Bearer $SENTRY_AUTH_TOKEN" \
-  "${SENTRY_BASE_URL:-https://sentry.io}/api/0/organizations/$SENTRY_ORG/issues/$ISSUE_ID/events/latest/"
-```
-
-These are the basis for routing (Step 4) and companion detection (Step 5). Never print or log
-`$SENTRY_AUTH_TOKEN`. If either call fails (non-2xx), skip that issue this run and list it in
-the summary as a distinct "Sentry fetch failed" line; never queue a task on incomplete data.
+These are the basis for routing (Step 4) and companion detection (Step 5). Never print or log a
+provider token. If the call fails, skip that issue this run and list it in the summary as a
+distinct "Provider fetch failed" line; never queue a task on incomplete data.
 
 Run each fetched issue through `references/pre-filing-verification.md` (relative to the plugin
 root) — the finding is a snapshot that may be stale. Drop issues whose cited call site no
@@ -91,9 +88,9 @@ check `nextCursor`: if it is a string, re-run the same query with `&cursor=<next
 (opaque; never parse or build one) and merge the `.tasks` arrays until `nextCursor` is `null`.
 Never build the "already active" set from an incomplete page set.
 
-Collect tasks with `source == "error-fix"`. A Sentry issue is already active (`isIssueActive` in
-`scripts/error-patrol/cluster.ts`) when a task id is `error-{sentry-issue-id}` or starts with
-`error-{sentry-issue-id}-`, **or** the issue id is in any active error-fix task's
+Collect tasks with `source == "error-fix"`. A provider issue is already active (`isIssueActive` in
+`scripts/error-patrol/cluster.ts`) when a task id is `error-{issue-id}` or starts with
+`error-{issue-id}-`, **or** the issue id is in any active error-fix task's
 `metadata.errorPatrol.memberIssueIds`. Skip those issues and print
 `Skipping {shortId} — task already active`. `metadata.errorPatrol.relatedIssueIds` is a hint
 only and never affects dedup. Findings that already carry a `taskId` were skipped
@@ -109,7 +106,7 @@ tasks are not scanned, so a regression of a closed cluster files normally with n
 
 Use agent judgment with general guidance only — no thresholds. Signals worth weighing: the same
 normalized message across call sites, event-time proximity (different errors from one incident),
-a shared dependency. Sentry's grouping docs are useful background for why one cause can split
+a shared dependency. The provider's grouping docs are useful background for why one cause can split
 into several issues.
 
 For each suspected pair, write the hint on **both** tasks via the `PATCH /tasks/{id}` metadata
@@ -119,7 +116,7 @@ PATCH the de-duplicated union of the existing list and the new hint ids — neve
 (`mergeRelatedIssueIds` in `scripts/error-patrol/cluster.ts` computes it):
 
 ```json
-{"metadata": {"errorPatrol": {"relatedIssueIds": ["<existing related ids>", "<other sentry issue id>"]}}}
+{"metadata": {"errorPatrol": {"relatedIssueIds": ["<existing related ids>", "<other issue id>"]}}}
 ```
 
 `metadata.errorPatrol` holds `memberIssueIds` (confirmed members, used by dedup) and
@@ -155,7 +152,7 @@ After a confirm, dedup (`isIssueActive` over the active tasks) files nothing for
 ## Step 4: Route Each Issue (auto / review / plan)
 
 Routing follows the three-way contract in `docs/task-store.md` ("Finding routing"). It is a
-judgment call made at runtime from the Sentry detail and stack trace; no event count, user count
+judgment call made at runtime from the provider detail and stack trace; no event count, user count
 or severity threshold ever forces a route (counts only order the queue).
 
 | Route | When | Task shape |
@@ -165,7 +162,7 @@ or severity threshold ever forces a route (counts only order the queue).
 | **plan** | The fix is bigger than one task: the trace spans several services or repos, or it needs a design decision first | `kind: prd`, `status: blocked`, `blockedReason: "needs-plan: <why>"`, `hitl: false`, no branch; a human takes it through `/shipwright:prd` or `/shipwright:plan-session` and unblocks or cancels it |
 
 Default toward `review` (or `plan` if large) when unsure — never toward `auto`. This skill
-never marks a task as human-only: Sentry issues involve no credential rotation, and a plan task waits
+never marks a task as human-only: error-tracking issues involve no credential rotation, and a plan task waits
 as `blocked` for a human rather than being autonomously planned.
 
 ---
@@ -193,8 +190,8 @@ Print, then stop without writing tasks, findings or a run:
 ```
 ERROR FIX — DRY RUN ({repo})
 Would route {N} tasks:
-  1. error-{sentry-issue-id}  [auto | review | plan]  {issue title}
-  2. error-{sentry-issue-id}-obs  [auto | review | plan]  (companion) {call site}
+  1. error-{issue-id}  [auto | review | plan]  {issue title}
+  2. error-{issue-id}-obs  [auto | review | plan]  (companion) {call site}
 No tasks written. Re-run without --dry-run to queue.
 ```
 
@@ -208,7 +205,7 @@ Cap at 10 issues per run (highest `count` first); note the cap if more remain.
 
 ```json
 {
-  "id": "error-{sentry-issue-id}",
+  "id": "error-{issue-id}",
   "title": "Error fix: {issue title}",
   "source": "error-fix",
   "originKind": "cron",
@@ -225,7 +222,7 @@ Cap at 10 issues per run (highest `count` first); note the cap if more remain.
 }
 ```
 
-The companion id is `error-{sentry-issue-id}-obs`, title `Error fix (observability): {call
+The companion id is `error-{issue-id}-obs`, title `Error fix (observability): {call
 site}`, branch `fix/{companion-id-lowercased}`. The primary id is the finding's
 fingerprint prefixed `error-`. `repo` is `--repo` verbatim (already `org/repo`). `slug`:
 lowercase, hyphens, max 5 words. Plan tasks omit `branch`; omit `blockedReason` unless the route
@@ -233,10 +230,10 @@ is review or plan.
 
 ### 7.2 Description
 
-Enough context for `dev-task` to fix without re-reading Sentry:
+Enough context for `dev-task` to fix without re-reading the provider:
 
 ```
-Sentry issue: {shortId} — {issue title}
+Issue: {shortId} — {issue title}
 Link: {permalink}
 Culprit: {culprit}
 Project: {project} | Repo: {repo} | Route: {auto|review|plan}
@@ -246,7 +243,7 @@ Root cause hypothesis: {best-effort read}
 Fix guidance: {concrete guidance, or the open question for review/plan}
 
 {If a companion was queued: "Related observability task: {id} — {reason}"}
-Issue: {sentry-issue-id}
+Issue: {issue-id}
 ```
 
 The companion description names the gap, the call site, fix guidance and, when relevant,
@@ -280,7 +277,7 @@ The companion description names the gap, the call site, fix guidance and, when r
 
 ```
 ERROR FIX — {repo}: {A} auto, {R} review, {P} plan; {S} skipped
-{If any skipped: one line each — "Skipped (already active)" or "Skipped (Sentry fetch failed)": {shortId}}
+{If any skipped: one line each — "Skipped (already active)" or "Skipped (provider fetch failed)": {shortId}}
 Auto tasks run via the loop; review tasks wait for a human unblock; plan tasks wait for /shipwright:prd | /shipwright:plan-session.
 ```
 
@@ -288,10 +285,23 @@ Stop after printing.
 
 ---
 
+## Sentry provider (default)
+
+Sentry-specific details, implemented in `scripts/error-patrol/sentry.ts`:
+
+- **Credentials:** `SENTRY_ORG` and `SENTRY_AUTH_TOKEN` must be set; `SENTRY_BASE_URL` is
+  optional and defaults to `https://sentry.io` (self-hosted or regional hosts).
+- **Step 2 detail:** two requests with `Authorization: Bearer $SENTRY_AUTH_TOKEN`:
+  `GET {SENTRY_BASE_URL}/api/0/organizations/$SENTRY_ORG/issues/$ISSUE_ID/` and
+  `GET {SENTRY_BASE_URL}/api/0/organizations/$SENTRY_ORG/issues/$ISSUE_ID/events/latest/`.
+  Either returning non-2xx counts as a failed fetch.
+
+---
+
 ## Error Handling
 
 - **Store read fails** (Step 1 or Step 3 dedup): log and stop. Never queue without a dedup pass.
-- **Sentry fetch fails for an issue**: skip it, note it, continue with the rest.
+- **Provider fetch fails for an issue**: skip it, note it, continue with the rest.
 - **Bulk append fails**: log the response body and stop; re-running is idempotent because dedup
   skips already-queued issues and findings with a `taskId` are skipped.
 - **Link-back or run record fails** after tasks were created: print the error and the created
@@ -308,6 +318,6 @@ Stop after printing.
 - **No numeric/count backstop** — counts never force a route.
 - **Dedup before queueing** — never skip Step 3 outside `--dry-run`.
 - **Companion-task reasoning stays local to this file**, not in `references/principles.md`.
-- **Never log or persist `$SENTRY_AUTH_TOKEN`.**
+- **Never log or persist a provider token (for Sentry, `$SENTRY_AUTH_TOKEN`).**
 - **Queue only** — never opens PRs and never leaves the base branch.
 - **`--dry-run` mutates nothing.**

@@ -1,6 +1,6 @@
 interface:
   display_name: "Error Fix"
-  short_description: "Read open error PatrolFindings from the task store (required --repo), fetch each issue's Sentry d..."
+  short_description: "Read open error PatrolFindings from the task store (required --repo), fetch each issue's detail a..."
 
 policy:
   allow_implicit_invocation: false
