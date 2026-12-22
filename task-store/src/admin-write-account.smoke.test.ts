@@ -25,8 +25,8 @@ import type {
   SessionPlanServiceLike,
 } from "./session-plan-service.ts";
 import type { SessionServiceLike } from "./session-service.ts";
-import type { TaskServiceLike } from "./task-service.ts";
-import { scopeAll, scopeOne } from "./test-principal.ts";
+import type { TaskCreateOptions, TaskServiceLike } from "./task-service.ts";
+import { stampAndScopeAll } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 const TOKEN = "admin-token";
@@ -73,13 +73,22 @@ function makeApp(accountLookup: AccountLookup | undefined) {
     plans: SessionPlanInput[];
   } = { created: [], bulk: [], docAccounts: [], plans: [] };
   const taskService = {
-    async create(principal: Principal, input: Record<string, unknown>) {
-      const data = scopeOne(principal, input);
+    async create(
+      principal: Principal,
+      input: Record<string, unknown>,
+      options?: TaskCreateOptions,
+    ) {
+      const [data] = await stampAndScopeAll(principal, [input], options);
       captured.created.push(data);
       return { id: "T-1", ...data } as unknown as Task;
     },
-    async bulk(principal: Principal, input: Record<string, unknown>[]) {
-      const tasks = scopeAll(principal, input);
+    async bulk(
+      principal: Principal,
+      input: Record<string, unknown>[],
+      _tx?: unknown,
+      options?: TaskCreateOptions,
+    ) {
+      const tasks = await stampAndScopeAll(principal, input, options);
       captured.bulk.push(...tasks);
       return { inserted: tasks.length, updated: 0, skipped: [] };
     },
@@ -134,6 +143,25 @@ describe("admin create routes choose an account (multi-account-3.2)", () => {
     const res = await post(app, "/tasks", task("T-1", "org/repo-b"));
     expect(res.status).toBe(201);
     expect(captured.created[0]?.accountId).toBe("acme-b");
+  });
+
+  it("POST /tasks ignores a body accountId and stamps the repo's account", async () => {
+    const { app, captured } = makeApp(lookup);
+    const res = await post(app, "/tasks", {
+      ...task("T-1", "org/repo-b"),
+      accountId: "acme-a",
+    });
+    expect(res.status).toBe(201);
+    expect(captured.created[0]?.accountId).toBe("acme-b");
+  });
+
+  it("POST /tasks/bulk ignores a body accountId and stamps the repo's account", async () => {
+    const { app, captured } = makeApp(lookup);
+    const res = await post(app, "/tasks/bulk", [
+      { ...task("T-1", "org/repo-b"), accountId: "acme-a" },
+    ]);
+    expect(res.status).toBe(200);
+    expect(captured.bulk[0]?.accountId).toBe("acme-b");
   });
 
   it("POST /tasks answers 422 with the choices for an unknown repo", async () => {

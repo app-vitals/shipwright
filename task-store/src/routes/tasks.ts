@@ -21,7 +21,7 @@
  *   - ready/blocked dependency resolution runs within one account's graph.
  *   - creates stamp accountId from the caller (agent → its account; admin →
  *     `?accountId=`, else the account lookup by the tasks' repos — see
- *     resolveCreateAccountId; unclear is a 422, a failed lookup a 503),
+ *     TaskService.create/bulk; unclear is a 422, a failed lookup a 503),
  *     ignoring any body value.
  *   - Task.id is still a GLOBAL primary key (Phase 1 limitation): an agent
  *     token's id collision gets a generic 409 "task id unavailable" that is
@@ -77,11 +77,7 @@ import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { AccountLookup } from "../account-lookup.ts";
-import {
-  principalFromContext,
-  resolveAccountScope,
-  resolveCreateAccountId,
-} from "../account-scope.ts";
+import { principalFromContext, resolveAccountScope } from "../account-scope.ts";
 import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
 import { resolveClaimTtlMs, withClaimState } from "../claim-state.ts";
 import { validateDependencyEntry } from "../dependency.ts";
@@ -1312,14 +1308,13 @@ export function createTasksRoutes(
     validateRepoFormat(body.repo);
     normalizePrField(body);
     assertTaskFieldTypes(body);
-    // A principal without an account (admin, no ?accountId=) is resolved via
-    // the account lookup; the service stamps every other principal's own.
-    body.accountId =
-      principal.accountId === null
-        ? await resolveCreateAccountId(c, [body.repo], opts.accountLookup)
-        : undefined;
+    // A client-supplied accountId is never trusted; the service stamps it.
+    delete body.accountId;
     const created = await withGenericIdConflict(c, () =>
-      taskService.create(principal, body as Prisma.TaskCreateInput),
+      taskService.create(principal, body as Prisma.TaskCreateInput, {
+        accountId: c.req.query("accountId"),
+        accountLookup: opts.accountLookup,
+      }),
     );
     return c.json(created, 201);
   });
@@ -1339,16 +1334,17 @@ export function createTasksRoutes(
     }
     const tasks = body as Record<string, unknown>[];
     validateBulkTasks(tasks);
-    if (principal.accountId === null) {
-      const accountId = await resolveCreateAccountId(
-        c,
-        tasks.map((t) => t.repo),
-        opts.accountLookup,
-      );
-      for (const task of tasks) task.accountId = accountId;
-    }
+    for (const task of tasks) delete task.accountId;
     const result = await withGenericIdConflict(c, () =>
-      taskService.bulk(principal, tasks as unknown as Prisma.TaskCreateInput[]),
+      taskService.bulk(
+        principal,
+        tasks as unknown as Prisma.TaskCreateInput[],
+        undefined,
+        {
+          accountId: c.req.query("accountId"),
+          accountLookup: opts.accountLookup,
+        },
+      ),
     );
     return c.json(result, 200);
   });
