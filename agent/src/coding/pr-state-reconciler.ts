@@ -889,19 +889,9 @@ async function reconcileRecord(
     return "no-op";
   }
 
-  // claimedBy/claimedAt/heartbeatAt aren't in routes/prs.ts's PATCH
-  // allowlist, so including them here is documentation-of-intent rather than
-  // a functional requirement — the actual clearing happens server-side in
-  // PullRequestService.update()'s state === "merged" || "closed" special
-  // case (mirrors CHU-1.3's pattern). `phase` IS allowlisted and is included
-  // here for defense-in-depth alongside the server-side clear.
-  const fields: Record<string, unknown> = {
-    state: newState,
-    claimedBy: null,
-    claimedAt: null,
-    heartbeatAt: null,
-    phase: null,
-  };
+  // PullRequestService.update() clears the claim fields and phase on
+  // merged/closed, so only the state transition is sent here.
+  const fields: Record<string, unknown> = { state: newState };
   if (newState === "merged" && ghState.mergedAt) {
     fields.mergedAt = ghState.mergedAt;
   }
