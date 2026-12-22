@@ -113,12 +113,12 @@ Skill adherence over time: per command (dev-task, review, patch) and day or week
 
 ## `blocked_overview`
 
-What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, plus the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Backed by the task store's blocked summary: totals and groupings cover everything, the item lists are the oldest 1000 per repo. `owner` is not applied. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.
+What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, plus the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Backed by the task store's blocked summary: totals and groupings cover everything, the item lists are the oldest 1000. `owner` narrows to work in sessions owned by that owner. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.
 
 - **Inputs:** 
   - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
   - `repo` (array, optional): One or more repositories as org/repo.
-  - `owner` (string, optional): Accepted but not applied: the blocked summary has no owner filter, so tasks and PRs of every owner are returned. An email address, or `me`.
+  - `owner` (string, optional): An owner's email address, or `me` for the signed-in user.
   - `session` (string, optional): Only blocked tasks of this session, and PRs of its tasks.
   - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
   - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
@@ -250,7 +250,7 @@ Get one task by id: the task itself, its events in order (oldest first), its blo
 
 ## `tasks_list`
 
-List tasks (work items) with their status, block reason and linked PR. Use it to answer what is blocked, what is in flight in a session or repo, or what changed recently. Rows carry id, title, session, repo, status, hitl, blockedReason, blockedReasonCode, blockedAt, pr, prUrl, branch, assignee and updatedAt. Follows the task store's pages itself. When a note says the result is truncated, narrow the filters or pass nextCursor.
+List tasks (work items) with their status, block reason and linked PR. Use it to answer what is blocked, what is in flight in a session or repo, or what changed recently. Rows carry id, title, session, repo, status, hitl, blockedReason, blockedReasonCode, blockedAt, pr, prUrl, branch, assignee and updatedAt. Returns one page; when `nextCursor` is set, pass it back as `cursor` for the next page.
 
 - **Inputs:** 
   - `session` (string, optional): Only tasks in this session (slug).

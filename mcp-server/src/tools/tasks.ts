@@ -17,13 +17,14 @@ import {
   cursorInput,
   limitInput,
   ownerInput,
+  ownerNote,
   repoInput,
   resolveAccount,
 } from "./common-inputs.ts";
 import { ToolInputError } from "./errors.ts";
 import { defineTool, type ToolContext } from "./tool-module.ts";
 
-/** Upstream pages followed per call before stopping with a note. */
+/** Upstream pages `task_get` follows per list before stopping with a note. */
 export const MAX_PAGES = 10;
 const EVENT_PAGE_SIZE = 100;
 
@@ -92,10 +93,6 @@ function ownerEmail(owner: string | undefined): string | undefined {
   return owner;
 }
 
-function ownerNote(owner: string): string {
-  return `The task store could not resolve owner "${owner}", so no tasks matched the owner filter. This does not mean that owner has no tasks.`;
-}
-
 // ─── tasks_list ───────────────────────────────────────────────────────────────
 
 const tasksListInput = z.object({
@@ -144,7 +141,7 @@ const tasksListInput = z.object({
 export const tasksList = defineTool({
   name: "tasks_list",
   description:
-    "List tasks (work items) with their status, block reason and linked PR. Use it to answer what is blocked, what is in flight in a session or repo, or what changed recently. Rows carry id, title, session, repo, status, hitl, blockedReason, blockedReasonCode, blockedAt, pr, prUrl, branch, assignee and updatedAt. Follows the task store's pages itself. When a note says the result is truncated, narrow the filters or pass nextCursor.",
+    "List tasks (work items) with their status, block reason and linked PR. Use it to answer what is blocked, what is in flight in a session or repo, or what changed recently. Rows carry id, title, session, repo, status, hitl, blockedReason, blockedReasonCode, blockedAt, pr, prUrl, branch, assignee and updatedAt. Returns one page; when `nextCursor` is set, pass it back as `cursor` for the next page.",
   inputSchema: tasksListInput,
   readOnlyHint: true,
   exampleInput: { session: "s1", state: "blocked" },
@@ -169,56 +166,19 @@ export const tasksList = defineTool({
     if (args.status) base.status = args.status;
     if (args.updatedSince) base.updatedSince = args.updatedSince;
 
-    const fetchPage = (pageCursor: string | undefined) =>
-      ctx.taskStore.get("/tasks", {
-        ...base,
-        limit: args.limit,
-        cursor: pageCursor,
-      });
-
-    const rows: Row[] = [];
+    // One upstream page; the task store's `nextCursor` is passed through.
+    const body = await ctx.taskStore.get("/tasks", {
+      ...base,
+      limit: args.limit,
+      cursor: args.cursor,
+    });
+    const page = isRow(body) ? body : {};
+    const rows = asRows(page.tasks);
     const notes: string[] = [];
-    let cursor = args.cursor;
-    let total: number | null = null;
-    let nextCursor: string | null = null;
-    let truncated = false;
-    let ownerUnavailable = false;
-    let pages = 0;
+    const total = typeof page.total === "number" ? page.total : null;
+    const nextCursor = str(page.nextCursor);
+    const ownerUnavailable = page.ownerLookup === "unavailable";
 
-    while (true) {
-      const body = await fetchPage(cursor);
-      pages++;
-      const page = isRow(body) ? body : {};
-      if (page.ownerLookup === "unavailable") ownerUnavailable = true;
-      if (pages === 1 && typeof page.total === "number") {
-        total = page.total;
-      }
-      rows.push(...asRows(page.tasks));
-      const next = str(page.nextCursor);
-      if (next === null) {
-        nextCursor = null;
-        break;
-      }
-      cursor = next;
-      nextCursor = next;
-      if (rows.length >= args.limit) break;
-      if (pages >= MAX_PAGES) {
-        truncated = true;
-        notes.push(
-          `Stopped after ${MAX_PAGES} pages with ${rows.length} tasks; pass nextCursor to keep following.`,
-        );
-        break;
-      }
-    }
-
-    if (rows.length > args.limit) {
-      rows.length = args.limit;
-      nextCursor = null;
-      truncated = true;
-      notes.push(
-        `More than ${args.limit} tasks match; showing the first ${args.limit}. Narrow the filters or raise \`limit\` (at most 100) to see the rest.`,
-      );
-    }
     if (ownerUnavailable && owner) notes.push(ownerNote(owner));
     if (
       (args.state === "ready" || args.state === "blocked") &&
@@ -255,7 +215,6 @@ export const tasksList = defineTool({
           : {}),
       },
     });
-    if (truncated) env.truncated = true;
     return env;
   },
 });

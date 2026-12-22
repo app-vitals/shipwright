@@ -89,12 +89,6 @@ export const POST_FILTER_ALLOWLIST: readonly PostFilterAllowance[] = [
   },
   {
     file: "blocked-overview.ts",
-    snippet: "s.nextCursor",
-    reason:
-      "Checks each upstream summary's own paging cursor to report truncation; it inspects the envelope, not a row field.",
-  },
-  {
-    file: "blocked-overview.ts",
     snippet: "for (const i of items)",
     reason:
       "Partitions the one item list into the tasks and prs output keys; every item lands in exactly one, none is dropped.",
