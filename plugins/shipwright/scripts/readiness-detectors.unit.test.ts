@@ -981,6 +981,41 @@ describe("observability providers per category", () => {
     }
   });
 
+  test("OTEL_LOGS_EXPORTER in an env example counts unless it is none", () => {
+    expect(
+      run("structured-logging", {
+        "package.json": '{"name":"x"}',
+        ".env.example": "OTEL_LOGS_EXPORTER=otlp\n",
+      }),
+    ).toBe("pass");
+    expect(
+      run("structured-logging", {
+        "package.json": '{"name":"x"}',
+        ".env.example": "OTEL_LOGS_EXPORTER=none\n",
+      }),
+    ).toBe("fail");
+  });
+
+  test("Datadog set_exc_info and DD_ERROR_TRACKING count with a Datadog dependency", () => {
+    expect(
+      run("error-tracking-configured", {
+        "requirements.txt": "ddtrace==2.0\n",
+        "app.py": "span.set_exc_info(*sys.exc_info())\n",
+      }),
+    ).toBe("pass");
+    expect(
+      run("error-tracking-configured", {
+        "package.json": pkgWith({ "dd-trace": "5" }),
+        ".env.example": "DD_ERROR_TRACKING_ENABLED=true\n",
+      }),
+    ).toBe("pass");
+    expect(
+      run("error-tracking-configured", {
+        "package.json": pkgWith({ "dd-trace": "5" }),
+      }),
+    ).toBe("fail");
+  });
+
   test("no toolchain stays n/a", () => {
     expect(
       run("structured-logging", { "datadog.yaml": "logs_enabled: true\n" }),
