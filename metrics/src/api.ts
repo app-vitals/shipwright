@@ -450,6 +450,10 @@ const perfectPrRoute = createRoute({
       description: "Provider does not support perfect-PR metrics",
       content: { "application/json": { schema: ErrorSchema } },
     },
+    502: {
+      description: "The task-store read failed",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -1292,7 +1296,10 @@ function makePerfectPrHandler(
         200,
       );
     } catch (err) {
-      return handleQueryError(c, err);
+      console.warn("[metrics] perfect-pr: task-store read failed", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return c.json({ error: "perfect-PR figures not available" }, 502);
     }
   };
 }
