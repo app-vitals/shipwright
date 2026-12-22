@@ -24,7 +24,7 @@
  */
 
 import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
-import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
+import { resolveClaimTtlMs } from "./claim-state.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import type { PullRequestService } from "./pull-request-service.ts";
 import type { TaskService } from "./task-service.ts";
@@ -46,11 +46,7 @@ export class StaleClaimReaper {
     private readonly clock: Clock = SystemClock(),
     ttlMs?: number,
   ) {
-    this.ttlMs =
-      ttlMs ??
-      Number(
-        process.env.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS ?? DEFAULT_CLAIM_TTL_MS,
-      );
+    this.ttlMs = ttlMs ?? resolveClaimTtlMs();
   }
 
   /**

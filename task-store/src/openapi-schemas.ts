@@ -100,6 +100,23 @@ export const OkSchema = z
 
 // ─── Task ─────────────────────────────────────────────────────────────────────
 
+/**
+ * Server-computed claim freshness shared by the Task and PullRequest read
+ * shapes (claim-state.ts). Derived on read, never stored or writable.
+ */
+const claimStateFields = {
+  claimState: z.enum(["fresh", "aging", "stale", "none"]).optional().openapi({
+    example: "fresh",
+    description:
+      "Derived on read, not stored: freshness of the claim from `heartbeatAt ?? claimedAt` against the store's claim TTL (`SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS`, default 65 minutes). `fresh` below half the TTL, `aging` from half the TTL up to the TTL, `stale` at or beyond the TTL (age equal to the TTL is stale), `none` when there is no claim timestamp. Returned by GET list and GET by id; under `?fields=` only when named.",
+  }),
+  claimExpiresAt: z.string().nullable().optional().openapi({
+    example: "2026-01-06T13:05:00.000Z",
+    description:
+      "Derived on read, not stored: ISO 8601 time the claim goes stale, `(heartbeatAt ?? claimedAt) + the claim TTL`. Null when `claimState` is `none`.",
+  }),
+};
+
 export const TaskSchema = z
   .object({
     id: z.string().openapi({ example: "clx1234567890" }),
@@ -339,6 +356,7 @@ export const TaskSchema = z
       .nullable()
       .optional()
       .openapi({ example: "2026-01-06T12:00:00.000Z" }),
+    ...claimStateFields,
     simplifyTotal: z
       .number()
       .int()
@@ -585,6 +603,7 @@ export const PullRequestSchema = z
       .nullable()
       .optional()
       .openapi({ example: "2026-01-06T12:00:00.000Z" }),
+    ...claimStateFields,
     phase: z
       .enum(["review", "patch", "merge"])
       .nullable()
@@ -1478,7 +1497,7 @@ export const TaskListQuerySchema = z.object({
   fields: z.string().optional().openapi({
     example: "status,repo",
     description:
-      "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `state`, `owner`, `ownerId`, `ownerType`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`.",
+      "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `state`, `owner`, `ownerId`, `ownerType`, `claimState`, `claimExpiresAt`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`.",
   }),
   ready: z.enum(["true", "false"]).optional().openapi({ example: "true" }),
   accountId: z.string().optional().openapi({

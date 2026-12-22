@@ -1335,3 +1335,72 @@ describe("GET /tasks unknown query parameters (PLU-1.1)", () => {
     }
   });
 });
+
+describe("GET /tasks claimState / claimExpiresAt (SLC-26.1)", () => {
+  const minutesAgo = (m: number) =>
+    new Date(Date.now() - m * 60_000).toISOString();
+
+  it("list and get-by-id carry claimState and claimExpiresAt", async () => {
+    const hb = minutesAgo(2);
+    const app = makeAdminParent(
+      createTasksRoutes(
+        fakeTaskService({
+          tasks: [
+            makeTask({
+              id: "claimed",
+              claimedAt: minutesAgo(90),
+              heartbeatAt: hb,
+            }),
+            makeTask({
+              id: "old",
+              claimedAt: minutesAgo(120),
+              heartbeatAt: null,
+            }),
+            makeTask({ id: "free" }),
+          ],
+        }),
+      ),
+    );
+    const list = (await (await app.request("/")).json()) as {
+      tasks: Array<{
+        id: string;
+        claimState: string;
+        claimExpiresAt: string | null;
+      }>;
+    };
+    const byId = Object.fromEntries(list.tasks.map((t) => [t.id, t]));
+    expect(byId.claimed?.claimState).toBe("fresh");
+    expect(byId.claimed?.claimExpiresAt).toBe(
+      new Date(new Date(hb).getTime() + 3_900_000).toISOString(),
+    );
+    expect(byId.old?.claimState).toBe("stale");
+    expect(byId.free?.claimState).toBe("none");
+    expect(byId.free?.claimExpiresAt).toBeNull();
+
+    const one = (await (await app.request("/old")).json()) as {
+      claimState: string;
+    };
+    expect(one.claimState).toBe("stale");
+  });
+
+  it("?fields= omits claimState unless named, and computes it when named", async () => {
+    const app = makeAdminParent(
+      createTasksRoutes(
+        fakeTaskService({
+          tasks: [
+            makeTask({ id: "t", claimedAt: minutesAgo(40), heartbeatAt: null }),
+          ],
+        }),
+      ),
+    );
+    const plain = (await (await app.request("/?fields=status")).json()) as {
+      tasks: Array<Record<string, unknown>>;
+    };
+    expect(plain.tasks[0]).toEqual({ id: "t", status: "pending" });
+    const named = (await (
+      await app.request("/?fields=claimState,claimExpiresAt")
+    ).json()) as { tasks: Array<Record<string, unknown>> };
+    expect(named.tasks[0]?.claimState).toBe("aging");
+    expect(typeof named.tasks[0]?.claimExpiresAt).toBe("string");
+  });
+});

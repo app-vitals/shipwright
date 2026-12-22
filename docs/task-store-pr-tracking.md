@@ -156,6 +156,8 @@ A pending task is excluded from the ready set if another task in the same repo s
 
 **Freshness definition:** A claim is considered fresh if its `heartbeatAt` (or `claimedAt` if heartbeat is absent) is within `DEFAULT_CLAIM_TTL_MS` (default: 65 minutes — `DEFAULT_CLAUDE_TIMEOUT_MS` + `CLAIM_TTL_BUFFER_MS`, overridable via `SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS`) of now. This mirrors the stale-claim-reaper's exact freshness formula, ensuring a genuinely crashed or abandoned sibling task (one whose agent failed to heartbeat) does not permanently starve pending bundled tasks on the same branch.
 
+**Read shape:** `GET /prs` and `GET /prs/:id` return the derived `claimState` (`fresh`, `aging`, `stale`, `none`) and `claimExpiresAt` (ISO timestamp, `null` when `none`) from the same `heartbeatAt ?? claimedAt` freshness timestamp and TTL. `stale` means age at or beyond the TTL, `aging` means at least half the TTL. With `?fields=` they are returned only when named. See `task-store/src/claim-state.ts`.
+
 **Example:** If two tasks in the same repo share `branch=feat/foo` and the first is `in_progress` with a fresh claim, the second remains excluded from `?ready=true` until either:
 - The first task completes, fails, or is released (no longer `in_progress`)
 - The first task's claim becomes stale (more than 65 minutes without heartbeat) and is reaped

@@ -83,6 +83,7 @@ import {
   resolveCreateAccountId,
 } from "../account-scope.ts";
 import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
+import { resolveClaimTtlMs, withClaimState } from "../claim-state.ts";
 import { validateDependencyEntry } from "../dependency.ts";
 import { BadRequestError, ConflictError } from "../errors.ts";
 import { gateInputError } from "../gate.ts";
@@ -493,6 +494,8 @@ export const TASK_FIELDS_SPEC: FieldsSpec = {
     owner: ["accountId", "session"],
     ownerId: ["accountId", "session"],
     ownerType: ["accountId", "session"],
+    claimState: ["claimedAt", "heartbeatAt"],
+    claimExpiresAt: ["claimedAt", "heartbeatAt"],
   },
   always: ["id"],
   sortFields: ["createdAt", "id"],
@@ -503,9 +506,17 @@ function projectTasks<T extends object>(
   tasks: T[],
   projection: FieldsProjection | undefined,
 ): T[] {
-  return projection
-    ? (tasks.map((t) => projectRecord(t, projection)) as T[])
-    : tasks;
+  // claimState / claimExpiresAt are server-computed on every read; under
+  // `?fields=` they are computed only when named (like the other derived fields).
+  const now = new Date();
+  const ttlMs = resolveClaimTtlMs();
+  if (!projection) return tasks.map((t) => withClaimState(t, now, ttlMs));
+  const wantsClaim =
+    projection.derived.has("claimState") ||
+    projection.derived.has("claimExpiresAt");
+  return tasks.map((t) =>
+    projectRecord(wantsClaim ? withClaimState(t, now, ttlMs) : t, projection),
+  ) as T[];
 }
 
 // ─── Route definitions ────────────────────────────────────────────────────────
@@ -1375,7 +1386,7 @@ export function createTasksRoutes(
       principalFromContext(c),
       c.req.param("id"),
     );
-    return c.json(task, 200);
+    return c.json(withClaimState(task), 200);
   });
 
   // ─── Update ────────────────────────────────────────────────────────────────

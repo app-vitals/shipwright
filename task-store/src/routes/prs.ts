@@ -57,6 +57,7 @@ import {
   resolveWriteAccountId,
 } from "../account-scope.ts";
 import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
+import { resolveClaimTtlMs, withClaimState } from "../claim-state.ts";
 import { withCommitsAfterOpen } from "../commits-after-open.ts";
 import { BadRequestError, NotFoundError } from "../errors.ts";
 import { gateInputError } from "../gate.ts";
@@ -180,6 +181,8 @@ export const PR_FIELDS_SPEC: FieldsSpec = {
       "ciCheckedAt",
       "humanChangeRequests",
     ],
+    claimState: ["claimedAt", "heartbeatAt"],
+    claimExpiresAt: ["claimedAt", "heartbeatAt"],
   },
   always: ["id"],
   sortFields: ["createdAt", "id"],
@@ -921,12 +924,20 @@ export function createPrsRoutes(
       withLinkedDefects: true,
       withOutcomeFields: true,
     });
+    const now = new Date();
+    const ttlMs = resolveClaimTtlMs();
+    const wantsClaim =
+      fields?.derived.has("claimState") ||
+      fields?.derived.has("claimExpiresAt");
     return c.json(
       {
         ...result,
         prs: fields
           ? result.prs.map((p) => ({
-              ...projectRecord(p, fields),
+              ...projectRecord(
+                wantsClaim ? withClaimState(p, now, ttlMs) : p,
+                fields,
+              ),
               // Derived (not a column) so it survives ?fields projection.
               ...("priority" in p ? { priority: p.priority } : {}),
               // Derived too; only computable when both raw counts are projected.
@@ -937,7 +948,9 @@ export function createPrsRoutes(
                   }
                 : {}),
             }))
-          : result.prs.map(withCommitsAfterOpen),
+          : result.prs.map((p) =>
+              withClaimState(withCommitsAfterOpen(p), now, ttlMs),
+            ),
         nextCursor: result.nextCursor ?? null,
       },
       200,
@@ -1139,7 +1152,7 @@ export function createPrsRoutes(
       withCoverage: true,
       ...(expand.length > 0 ? { expand } : {}),
     });
-    return c.json(withCommitsAfterOpen(pr), 200);
+    return c.json(withClaimState(withCommitsAfterOpen(pr)), 200);
   });
 
   // ─── Update ────────────────────────────────────────────────────────────────
