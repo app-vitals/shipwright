@@ -31,7 +31,7 @@ const make = (respond: (c: Call) => Response) => {
   return { calls, p };
 };
 
-const page = (n: number, prefix: string) => ({
+const page = (n: number, prefix: string, service = "svc") => ({
   data: Array.from({ length: n }, (_, i) => ({
     id: `${prefix}${i}`,
     type: "error_tracking_search_result",
@@ -40,7 +40,7 @@ const page = (n: number, prefix: string) => ({
   included: Array.from({ length: n }, (_, i) => ({
     id: `${prefix}${i}`,
     type: "issue",
-    attributes: { service: "svc" },
+    attributes: { service },
   })),
 });
 
@@ -101,21 +101,98 @@ describe("datadog request building and state mapping", () => {
     expect(h["DD-APPLICATION-KEY"]).toBe("APP-SECRET");
   });
 
-  it("splits the window when a state hits the 100-issue cap", async () => {
+  it("partitions by service when the catch-all search hits the 100-issue cap", async () => {
     const { calls, p } = make((c) => {
       const a = c.body.data.attributes;
       if (a.states[0] === "ACKNOWLEDGED")
         return Response.json({ data: [], included: [] });
-      if (a.to - a.from === 30 * DAY) return Response.json(page(DATADOG_SEARCH_CAP, "w"));
+      switch (a.query) {
+        case "*":
+          return Response.json({
+            data: [...page(60, "a").data, ...page(40, "b").data],
+            included: [
+              ...page(60, "a", "svc-a").included,
+              ...page(40, "b", "svc-b").included,
+            ],
+          });
+        case 'service:"svc-a"':
+          return Response.json(page(70, "a", "svc-a"));
+        case 'service:"svc-b"':
+          return Response.json(page(45, "b", "svc-b"));
+        case '-service:"svc-a" -service:"svc-b"':
+          return Response.json(page(3, "c", "svc-c"));
+        default:
+          throw new Error(`unexpected query ${a.query}`);
+      }
+    });
+    const issues = await p.listUnresolvedIssues();
+    expect(calls.map((c) => c.body.data.attributes.query)).toEqual([
+      "*",
+      'service:"svc-a"',
+      'service:"svc-b"',
+      '-service:"svc-a" -service:"svc-b"',
+      "*",
+    ]);
+    for (const c of calls) {
+      expect(c.body.data.attributes.from).toBe(NOW - 30 * DAY);
+      expect(c.body.data.attributes.to).toBe(NOW);
+    }
+    expect(issues).toHaveLength(70 + 45 + 3);
+  });
+
+  it("splits a capped service's window while the halves find new issues", async () => {
+    const { calls, p } = make((c) => {
+      const a = c.body.data.attributes;
+      if (a.states[0] === "ACKNOWLEDGED")
+        return Response.json({ data: [], included: [] });
+      if (a.query.startsWith("-service:"))
+        return Response.json({ data: [], included: [] });
+      if (a.to - a.from === 30 * DAY)
+        return Response.json(page(DATADOG_SEARCH_CAP, "w"));
       return Response.json(page(2, `h${a.from}-`));
     });
     const issues = await p.listUnresolvedIssues();
-    expect(calls).toHaveLength(4); // OPEN full + 2 halves, ACK full
-    const open = calls.slice(0, 3).map((c) => [c.body.data.attributes.from, c.body.data.attributes.to]);
+    // OPEN catch-all, service full window + 2 halves, next catch-all, ACK
+    expect(calls).toHaveLength(6);
     const mid = NOW - 15 * DAY;
-    expect(open[1]).toEqual([NOW - 30 * DAY, mid]);
-    expect(open[2]).toEqual([mid, NOW]);
-    expect(issues).toHaveLength(4);
+    const win = (i: number) => [
+      calls[i]?.body.data.attributes.from,
+      calls[i]?.body.data.attributes.to,
+    ];
+    expect(win(2)).toEqual([NOW - 30 * DAY, mid]);
+    expect(win(3)).toEqual([mid, NOW]);
+    expect(issues).toHaveLength(DATADOG_SEARCH_CAP + 4);
+  });
+
+  it("throws instead of looping when long-lived issues fill every sub-window", async () => {
+    const { calls, p } = make(() => {
+      if (calls.length > 50) throw new Error("unbounded search");
+      return Response.json(page(DATADOG_SEARCH_CAP, "w"));
+    });
+    const err = await p.listUnresolvedIssues().catch((e: Error) => e);
+    expect((err as Error).message).toContain("Datadog issue search truncated");
+    expect((err as Error).message).toContain("OPEN");
+    // catch-all, service full window, first half (same ids) -> stop
+    expect(calls).toHaveLength(3);
+  });
+
+  it("throws at the 1h floor when a service window is still capped", async () => {
+    const HOUR = 60 * 60 * 1000;
+    const { calls, p } = make((c) => {
+      if (calls.length > 50) throw new Error("unbounded search");
+      const a = c.body.data.attributes;
+      // Distinct ids per window so every split looks like progress.
+      return Response.json(page(DATADOG_SEARCH_CAP, `${a.from}-${a.to}-`));
+    });
+    const err = await p.listUnresolvedIssues().catch((e: Error) => e);
+    expect((err as Error).message).toContain("Datadog issue search truncated");
+    const windows = calls
+      .slice(1)
+      .map((c) => c.body.data.attributes.to - c.body.data.attributes.from);
+    // 30d halves down to <= 1h in 10 splits, then the leaf throws.
+    expect(calls.length).toBeLessThanOrEqual(13);
+    expect(windows.at(-1) ?? Infinity).toBeLessThanOrEqual(HOUR);
+    expect(windows.at(-2) ?? 0).toBeGreaterThan(HOUR);
   });
 
   it("dedupes issues across windows and skips results without an issue", async () => {
@@ -134,6 +211,16 @@ describe("datadog request building and state mapping", () => {
           }),
     );
     expect((await p.listUnresolvedIssues()).map((i) => i.id)).toEqual(["a"]);
+  });
+
+  it("fetches issue detail by encoded id with samples included", async () => {
+    const { calls, p } = make(() => Response.json({ data: { id: "a b" } }));
+    await p.getIssueDetail("a b");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe(
+      "https://api.datadoghq.eu/api/v2/error-tracking/issues/a%20b?include=samples",
+    );
+    expect(calls[0]?.init?.method ?? "GET").toBe("GET");
   });
 
   it("resolves with a RESOLVED state PUT", async () => {

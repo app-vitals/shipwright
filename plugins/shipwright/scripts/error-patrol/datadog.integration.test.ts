@@ -17,6 +17,19 @@ describe("datadog provider via the ErrorProvider interface", () => {
     expect(selectProvider({ DD_API_KEY: "k" })).toBeNull();
   });
 
+  it("sends requests to the DD_SITE host", async () => {
+    const urls: string[] = [];
+    const recordingFetch = (async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      return Response.json({ data: [], included: [] });
+    }) as unknown as typeof fetch;
+    const p = selectProvider({ ...env, DD_SITE: "datadoghq.eu" }, recordingFetch)!;
+    await p.listUnresolvedIssues();
+    await p.getIssueDetail("i1");
+    expect(urls.length).toBeGreaterThan(0);
+    for (const u of urls) expect(u.startsWith("https://api.datadoghq.eu/")).toBe(true);
+  });
+
   const search = fixture("datadog-search-page.json");
   const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);

@@ -8,9 +8,12 @@
  *   GET  /api/v2/error-tracking/issues/{id}          detail
  *   PUT  /api/v2/error-tracking/issues/{id}/state    resolve
  *
- * Search returns at most 100 issues per issue state per request. When a
- * (state, time window) query hits that cap, the window is split in half and
- * both halves are searched again, so issues beyond the cap are still reached.
+ * Search returns at most 100 issues per issue state per request. When a query
+ * hits that cap, results are partitioned by `service` (each service searched
+ * on its own, then excluded from the next catch-all query). A single service
+ * that still hits the cap has its time window halved; when halving stops
+ * finding new issues (long-lived issues match every sub-window) or reaches
+ * the 1h floor, the search throws rather than reporting a partial list.
  *
  * The Datadog `service` tag is the provider "project": it is what the caller
  * maps to a repo, and unmapped services are flagged by repo-filter.ts.
@@ -59,6 +62,8 @@ interface RawIssue {
 }
 
 const str = (v: unknown): string => (v == null ? "" : String(v));
+/** Quotes a tag value for the event search syntax. */
+const quote = (v: string): string => `"${v.replace(/["\\]/g, "\\$&")}"`;
 const iso = (ms: unknown): string =>
   typeof ms === "number" ? new Date(ms).toISOString() : "";
 
@@ -111,12 +116,14 @@ export function createDatadogProvider(deps: DatadogDeps): ErrorProvider {
     return res;
   }
 
-  async function searchWindow(
+  /** One search request; returns the result count and the newly added ids. */
+  async function search(
     state: string,
+    query: string,
     from: number,
     to: number,
     out: Map<string, ErrorIssue>,
-  ): Promise<void> {
+  ): Promise<{ capped: boolean; ids: Set<string> }> {
     const res = await call(
       "/api/v2/error-tracking/issues/search?include=issue",
       "issue search",
@@ -126,13 +133,7 @@ export function createDatadogProvider(deps: DatadogDeps): ErrorProvider {
         body: JSON.stringify({
           data: {
             type: "search_request",
-            attributes: {
-              query: "*",
-              from,
-              to,
-              persona: "ALL",
-              states: [state],
-            },
+            attributes: { query, from, to, persona: "ALL", states: [state] },
           },
         }),
       },
@@ -145,21 +146,18 @@ export function createDatadogProvider(deps: DatadogDeps): ErrorProvider {
       included?: Array<RawIssue & { type?: string }>;
     };
     const results = body.data ?? [];
-    if (results.length >= DATADOG_SEARCH_CAP && to - from > MIN_WINDOW_MS) {
-      const mid = Math.floor((from + to) / 2);
-      await searchWindow(state, from, mid, out);
-      await searchWindow(state, mid, to, out);
-      return;
-    }
     const included = new Map(
       (body.included ?? [])
         .filter((i) => i.type === "issue")
         .map((i) => [str(i.id), i]),
     );
+    const ids = new Set<string>();
     for (const r of results) {
       const id = str(r.id);
       const issue = included.get(id);
-      if (!issue || out.has(id)) continue;
+      if (!issue) continue;
+      ids.add(id);
+      if (out.has(id)) continue;
       out.set(
         id,
         normalizeIssue(issue, appBase, {
@@ -168,6 +166,69 @@ export function createDatadogProvider(deps: DatadogDeps): ErrorProvider {
         }),
       );
     }
+    return { capped: results.length >= DATADOG_SEARCH_CAP, ids };
+  }
+
+  const truncated = (state: string, scope: string): Error =>
+    new Error(
+      `Datadog issue search truncated: ${state} issues for ${scope} exceed the ${DATADOG_SEARCH_CAP}-issue cap and cannot be split further`,
+    );
+
+  /**
+   * Searches one service, halving the time window while a request hits the
+   * cap. Long-lived issues match every sub-window, so a split that finds no
+   * issue the parent did not already return, or a capped window at the
+   * MIN_WINDOW_MS floor, throws instead of returning a partial list.
+   */
+  async function searchService(
+    state: string,
+    service: string,
+    from: number,
+    to: number,
+    out: Map<string, ErrorIssue>,
+    parentIds?: Set<string>,
+  ): Promise<void> {
+    const query = `service:${quote(service)}`;
+    const { capped, ids } = await search(state, query, from, to, out);
+    if (!capped) return;
+    const scope = `service ${service}`;
+    if (parentIds && [...ids].every((id) => parentIds.has(id)))
+      throw truncated(state, scope);
+    if (to - from <= MIN_WINDOW_MS) throw truncated(state, scope);
+    const mid = Math.floor((from + to) / 2);
+    await searchService(state, service, from, mid, out, ids);
+    await searchService(state, service, mid, to, out, ids);
+  }
+
+  /**
+   * Searches all services. When a request hits the cap, each service seen in
+   * it is searched on its own, then excluded from the next catch-all query,
+   * until a catch-all query comes back under the cap.
+   */
+  async function searchState(
+    state: string,
+    from: number,
+    to: number,
+    out: Map<string, ErrorIssue>,
+  ): Promise<void> {
+    const done = new Set<string>();
+    for (;;) {
+      const query = done.size
+        ? [...done].map((s) => `-service:${quote(s)}`).join(" ")
+        : "*";
+      const { capped, ids } = await search(state, query, from, to, out);
+      if (!capped) return;
+      const fresh = new Set<string>();
+      for (const id of ids) {
+        const svc = out.get(id)?.project ?? "";
+        if (svc && !done.has(svc)) fresh.add(svc);
+      }
+      if (!fresh.size) throw truncated(state, "issues with no new service tag");
+      for (const svc of [...fresh].sort()) {
+        await searchService(state, svc, from, to, out);
+        done.add(svc);
+      }
+    }
   }
 
   async function listUnresolvedIssues(): Promise<ErrorIssue[]> {
@@ -175,7 +236,7 @@ export function createDatadogProvider(deps: DatadogDeps): ErrorProvider {
     const from = to - lookbackMs;
     const out = new Map<string, ErrorIssue>();
     for (const state of UNRESOLVED_STATES)
-      await searchWindow(state, from, to, out);
+      await searchState(state, from, to, out);
     return [...out.values()];
   }
 
