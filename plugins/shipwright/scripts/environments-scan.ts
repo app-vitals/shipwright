@@ -26,6 +26,7 @@ import {
   type Violation,
 } from "./check-patrol-docs.ts";
 import { type Clock, SystemClock } from "./clock.ts";
+import { guidanceDetails, renderGuidance } from "./environments-guidance.ts";
 import {
   detectDependenciesPinned,
   detectErrorTrackingConfigured,
@@ -266,6 +267,7 @@ export function renderEnvironmentsDoc(
       priority: f.priority,
       title: f.title,
       why: f.choices ? `${f.why} (options: ${f.choices.join(", ")})` : f.why,
+      details: guidanceDetails(f.id),
       paths: f.paths.length > 0 ? f.paths : ["."],
     })),
   });
@@ -311,9 +313,6 @@ export function isoWeekSuffix(d: Date): string {
 
 const ACTIVE = new Set(["pending", "in_progress", "blocked", "pr_open"]);
 
-/** Shipwright's own preview-environment pattern, cited by the preview plan task. */
-export const PREVIEW_PATTERN = `Reference pattern (Shipwright's own preview environment): one bring-up script used both locally and by a CI composite action, which brings the whole stack up from the PR's source in a throwaway cluster with no real credentials, then runs the smoke/canary and e2e suites against it. See docs/preview-environment.md, scripts/preview-env.ts, .github/actions/preview-env and preview/canary/ in app-vitals/shipwright.`;
-
 /** One task per finding; skips findings that already have an active task. */
 export function planTasks(
   findings: EnvFinding[],
@@ -335,7 +334,7 @@ export function planTasks(
       originRef: "environments" as const,
       repo,
       layer: "Shared" as const,
-      description: `Environments patrol finding: ${f.title}\n\n${f.why}\n\nPaths: ${f.paths.join(", ")}${f.choices ? `\nOptions: ${f.choices.join(", ")}` : ""}\n\nCheck: ${f.id} | Route: ${f.route}`,
+      description: `Environments patrol finding: ${f.title}\n\n${f.why}\n\nPaths: ${f.paths.join(", ")}${f.choices ? `\nOptions: ${f.choices.join(", ")}` : ""}\n\n${renderGuidance(f.id)}\n\nCheck: ${f.id} | Route: ${f.route}`,
     };
     if (f.route === "plan") {
       tasks.push({
@@ -344,10 +343,6 @@ export function planTasks(
         kind: "prd",
         status: "pending",
         hitl: true,
-        description:
-          f.id === "preview-environment"
-            ? `${base.description}\n\n${PREVIEW_PATTERN}`
-            : base.description,
       });
     } else {
       const branch = `fix/${base.id.toLowerCase()}`;
