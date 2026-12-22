@@ -83,9 +83,10 @@ import {
   SessionSlugParamSchema,
 } from "../openapi-schemas.ts";
 import { optOwnerType } from "../owner-types.ts";
-import type {
-  SessionPlanDocumentInput,
-  SessionPlanServiceLike,
+import {
+  derivePlanHolder,
+  type SessionPlanDocumentInput,
+  type SessionPlanServiceLike,
 } from "../session-plan-service.ts";
 import {
   assertSessionVisible,
@@ -94,11 +95,7 @@ import {
   type SessionServiceLike,
   type SessionUpdatePatch,
 } from "../session-service.ts";
-import {
-  accountIdForCreate,
-  stampAccountId,
-  validateBulkTasks,
-} from "./tasks.ts";
+import { accountIdForCreate, validateBulkTasks } from "./tasks.ts";
 
 // ─── Route definitions ────────────────────────────────────────────────────────
 
@@ -542,17 +539,6 @@ export function createSessionsRoutes(
     optOwnerType(plan as unknown as Record<string, unknown>); // 400 on a bad ownerType
     const tasks = body.tasks as Record<string, unknown>[];
     const specs = (body.specs ?? []) as number[];
-    for (const task of tasks) {
-      if (
-        task.session !== undefined &&
-        task.session !== null &&
-        task.session !== slug
-      ) {
-        throw new BadRequestError(
-          `task '${String(task.id)}' has session '${String(task.session)}', not '${slug}'`,
-        );
-      }
-    }
     // Format and field checks exactly as POST /tasks/bulk. Scope is passed as
     // unrestricted here because the service enforces it as a 403 across
     // every repo in the request (bulk answers an out-of-scope task repo 400).
@@ -569,18 +555,7 @@ export function createSessionsRoutes(
       ],
       opts.accountLookup,
     );
-    stampAccountId(tasks, accountId);
-    const closesBody = body.closes as { taskId?: unknown } | null | undefined;
-    if (closesBody !== undefined && closesBody !== null) {
-      if (
-        typeof closesBody !== "object" ||
-        typeof closesBody.taskId !== "string"
-      ) {
-        throw new BadRequestError("closes must be { taskId: string }");
-      }
-    }
-    const holder =
-      typeof body.holder === "string" ? body.holder : principalActor(principal);
+    const { holder, releaseLock } = derivePlanHolder(body.holder, principal);
 
     // The service enforces repo scope (403) and the id-collision no-leak rule.
     const result = await planService.plan(
@@ -591,8 +566,8 @@ export function createSessionsRoutes(
         plan,
         tasks: tasks as Prisma.TaskCreateInput[],
         specs,
-        releaseLock: typeof body.holder === "string",
-        closes: closesBody ? { taskId: closesBody.taskId as string } : null,
+        releaseLock,
+        closes: body.closes ?? null,
       },
       principal,
     );
