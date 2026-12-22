@@ -314,7 +314,7 @@ All 68 tasks of Passes 1-5 are deployed. A verification audit of current `main` 
 3. **Admin visibility checks:** the member-role detail pages re-implement the list's `scopeAgentIds`/`scopeRepos` rule client-side (`isTaskVisible`, `isPrVisible` in `session-scope.ts`, used in `admin-ui-coding.ts`). Consistency and drift risk, not an active hole; the fix is to let single reads take the same admin-only scope params.
 4. **Copies:** one small task removes or shares the real code copies and leaves comments alone.
 5. **Reconciler:** a design-only look found nothing worth moving into task-store (about eight of eleven decisions need GitHub data). Two cleanups remain: `claim-invariant-reconciler.ts` looks redundant with the DB CHECK constraint, and `reconcileRecord` nulls PR claim fields the service already clears.
-6. **Same.** 7. **Metrics aggregates stay deferred.** Revisit if dashboard reads get slow or hit the 10,000-iteration page guard, if two services report different numbers for the same figure, or if admin or MCP want cycle times without recomputing them.
+6. **Approach:** the same layering rule as earlier passes applies (see Design below); no new rule was set. 7. **Metrics aggregates stay deferred.** Revisit if dashboard reads get slow or hit the 10,000-iteration page guard, if two services report different numbers for the same figure, or if admin or MCP want cycle times without recomputing them.
 
 ### Design
 
@@ -340,7 +340,7 @@ Behavior-preserving or additive. Safe to deploy standalone: yes for every task. 
 | 28.2 | refactor: plan account stamping into SessionPlanService | API | 3 | 3 | sonnet | 28.1 |
 | 29.1 | feat: scoped single task and PR reads | API | 5 | 3 | sonnet | 28.1 |
 | 29.2 | refactor: admin detail pages use the server scope | API | 4 | 3 | sonnet | 29.1 |
-| 30.1 | test: widen the layering guards | Shared | 5 | 3 | sonnet | 27.2, 28.2, 29.2 |
+| 30.1 | test: widen the layering guards | Shared | 5 | 3 | sonnet | 27.2, 28.2, 29.2, 31.1, 32.3, 33.1, 34.1 |
 | 31.1 | refactor: agent checks and plugin docs stop fetch-then-filter | Shared | 5 | 3 | sonnet | — |
 | 32.1 | feat: verdict-anchor range filter on /prs | API | 6 | 4 | sonnet | — |
 | 32.2 | feat: coverage repo filter and windowed cron-task and sibling reads | API | 5 | 3 | sonnet | — |
@@ -351,6 +351,6 @@ Behavior-preserving or additive. Safe to deploy standalone: yes for every task. 
 
 ### Decision Log
 
-- Dan decided: task-store owns the verdict anchor (filter only); item 4 (admin visibility) is included; the copies task is included, comments untouched; the reconciler cleanup task is included; metrics aggregates stay deferred with the triggers above.
+- Dan decided: task-store owns the verdict anchor (filter only); item 3 (admin visibility) is included; the copies task is included, comments untouched; the reconciler cleanup task is included; metrics aggregates stay deferred with the triggers above.
 - 34.1 must check the claim read-then-PATCH race in `reconcileRecord` and record the answer in the PR.
 - Task ids continue at milestone 27 (Pass 5 ended at 26).
