@@ -203,7 +203,8 @@ describe("admin create routes choose an account (multi-account-3.2)", () => {
     });
     expect(res.status).toBe(200);
     expect(captured.plans[0]?.accountId).toBe("acme-a");
-    expect(captured.plans[0]?.tasks[0]?.accountId).toBe("acme-a");
+    // Stamping tasks with the account is the service's rule
+    // (session-plan-service.unit.test.ts), not the route's.
   });
 
   it("without a lookup configured, admin creates answer 422 naming accountId", async () => {
