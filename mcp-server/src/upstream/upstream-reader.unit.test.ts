@@ -1,4 +1,4 @@
-import { describe, expect, jest, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import {
   MetricsReader,
   TaskStoreReader,
@@ -302,5 +302,97 @@ describe("timeout and concurrency", () => {
     });
     expect(await reader.get("/t")).toEqual({ ok: 1 });
     expect(r.calls).toHaveLength(1);
+  });
+});
+
+describe("defaults and env lookup", () => {
+  const TIMEOUT_ENV = "SHIPWRIGHT_MCP_SERVER_UPSTREAM_TIMEOUT_MS";
+  const MAX_ENV = "SHIPWRIGHT_MCP_SERVER_UPSTREAM_MAX_IN_FLIGHT";
+  const saved = {
+    [TIMEOUT_ENV]: process.env[TIMEOUT_ENV],
+    [MAX_ENV]: process.env[MAX_ENV],
+  };
+
+  beforeEach(() => {
+    delete process.env[TIMEOUT_ENV];
+    delete process.env[MAX_ENV];
+  });
+
+  afterEach(() => {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  const hang = (() => new Promise(() => {})) as unknown as typeof fetch;
+  const flush = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+
+  async function expectTimeoutAt(ms: number) {
+    jest.useFakeTimers();
+    try {
+      const reader = new TaskStoreReader({
+        baseUrl: "https://h.test",
+        token: TOKEN,
+        fetchImpl: hang,
+      });
+      let settled: unknown;
+      reader.get("/t").catch((e: Error) => {
+        settled = e;
+      });
+      await flush();
+      jest.advanceTimersByTime(ms - 1);
+      await flush();
+      expect(settled).toBeUndefined();
+      jest.advanceTimersByTime(1);
+      await flush();
+      expect(settled).toBeInstanceOf(UpstreamError);
+      expect((settled as Error).message).toContain(`timed out after ${ms} ms`);
+    } finally {
+      jest.useRealTimers();
+    }
+  }
+
+  test("timeout comes from the env var when timeoutMs is not passed", async () => {
+    process.env[TIMEOUT_ENV] = "750";
+    await expectTimeoutAt(750);
+  });
+
+  test("timeout defaults to 20000 ms with no env var and no timeoutMs", async () => {
+    await expectTimeoutAt(20_000);
+  });
+
+  async function startedWithFiveGets(): Promise<number> {
+    let calls = 0;
+    const fetchImpl = (() => {
+      calls++;
+      return new Promise(() => {});
+    }) as unknown as typeof fetch;
+    const reader = new TaskStoreReader({
+      baseUrl: "https://h.test",
+      token: TOKEN,
+      fetchImpl,
+      timeoutMs: 60_000,
+    });
+    jest.useFakeTimers();
+    try {
+      for (let i = 0; i < 5; i++) reader.get(`/r${i}`).catch(() => {});
+      await flush();
+      return calls;
+    } finally {
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    }
+  }
+
+  test("max in flight defaults to 3 with no env var and no maxInFlight", async () => {
+    expect(await startedWithFiveGets()).toBe(3);
+  });
+
+  test("max in flight comes from the env var when maxInFlight is not passed", async () => {
+    process.env[MAX_ENV] = "1";
+    expect(await startedWithFiveGets()).toBe(1);
   });
 });
