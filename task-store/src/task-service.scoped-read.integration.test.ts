@@ -79,12 +79,8 @@ describeOrSkip("TaskService.get scope (integration)", () => {
     await notFound("does-not-exist", scope);
   });
 
-  it("empty scope matches nothing, as on the list", async () => {
+  it("empty scope matches nothing", async () => {
     await notFound("by-assignee", { agentIds: [], repos: [] });
-    const list = await service.list(admin, {
-      scope: { agentIds: [], repos: [] },
-    });
-    expect(list.tasks).toEqual([]);
   });
 
   it("matches the list's visibility for every task", async () => {

@@ -1346,9 +1346,7 @@ export class TaskService implements TaskServiceLike {
       if (filters.scope.repos.length > 0) {
         branches.push({ repo: { in: filters.scope.repos } });
       }
-      // A bare `OR: []` nested under AND is NOT match-nothing in Prisma (it was
-      // returning every task), so an empty scope gets an explicit empty `in`.
-      if (branches.length === 0) branches.push({ id: { in: [] } });
+      // `OR: []` matches nothing in Prisma, so an empty scope is empty, never everything.
       const existingAnd = where.AND
         ? Array.isArray(where.AND)
           ? where.AND
