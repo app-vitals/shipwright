@@ -257,6 +257,29 @@ describeOrSkip("CoverageSnapshotService (integration)", () => {
       expect(since.total).toBe(2);
     });
 
+    it("latest narrows to the requested repos and ignores out-of-scope ones", async () => {
+      await seed();
+      await service.record(
+        input({ repo: OTHER_REPO, commitSha: "o-1" }),
+        SYSTEM_PRINCIPAL,
+      );
+      const names = async (
+        repos: string[] | undefined,
+        scope: Parameters<typeof service.latest>[0] = SYSTEM_PRINCIPAL,
+      ) => (await service.latest(scope, { repos })).map((s) => s.repo);
+      expect(await names([OTHER_REPO])).toEqual([OTHER_REPO]);
+      expect(await names([REPO, OTHER_REPO])).toEqual([REPO, OTHER_REPO]);
+      expect(await names([])).toEqual([REPO, OTHER_REPO]);
+      expect(await names(undefined)).toEqual([REPO, OTHER_REPO]);
+      const scoped = {
+        agentId: "test-agent",
+        repos: [REPO],
+        accountId: SYSTEM_PRINCIPAL.accountId,
+      };
+      expect(await names([OTHER_REPO], scoped)).toEqual([]);
+      expect(await names([REPO, OTHER_REPO], scoped)).toEqual([REPO]);
+    });
+
     it("latest returns the newest snapshot per repo", async () => {
       await seed();
       await service.record(

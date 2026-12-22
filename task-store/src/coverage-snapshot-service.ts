@@ -64,6 +64,12 @@ export interface RecordCoverageSnapshotResult {
 }
 
 /** The subset of CoverageSnapshotService the routes depend on. */
+/** Options for the latest-per-repo read. */
+export interface LatestCoverageSnapshotsOptions {
+  /** Narrow to these repos (repeatable `repo`); empty/omitted = every visible repo. */
+  repos?: string[];
+}
+
 export interface CoverageSnapshotServiceLike {
   record(
     data: RecordCoverageSnapshotInput,
@@ -73,7 +79,10 @@ export interface CoverageSnapshotServiceLike {
     opts: ListCoverageSnapshotsOptions | undefined,
     scope: CoverageSnapshotScope,
   ): Promise<ListCoverageSnapshotsResult>;
-  latest(scope: CoverageSnapshotScope): Promise<CoverageSnapshot[]>;
+  latest(
+    scope: CoverageSnapshotScope,
+    opts?: LatestCoverageSnapshotsOptions,
+  ): Promise<CoverageSnapshot[]>;
 }
 
 function isCount(n: unknown): n is number {
@@ -252,12 +261,25 @@ export class CoverageSnapshotService implements CoverageSnapshotServiceLike {
     return { snapshots, total, nextCursor };
   }
 
-  async latest(scope: CoverageSnapshotScope): Promise<CoverageSnapshot[]> {
-    if (scope.repos !== null && scope.repos.length === 0) return [];
+  async latest(
+    scope: CoverageSnapshotScope,
+    opts: LatestCoverageSnapshotsOptions = {},
+  ): Promise<CoverageSnapshot[]> {
+    const requested = [...new Set(opts.repos ?? [])];
+    // Requested repos outside the token's scope are ignored, never an error.
+    const repos =
+      scope.repos !== null
+        ? requested.length > 0
+          ? requested.filter((r) => scope.repos?.includes(r))
+          : scope.repos
+        : requested.length > 0
+          ? requested
+          : null;
+    if (repos !== null && repos.length === 0) return [];
     return this.prisma.coverageSnapshot.findMany({
       where: {
         ...(scope.accountId !== null ? { accountId: scope.accountId } : {}),
-        ...(scope.repos !== null ? { repo: { in: scope.repos } } : {}),
+        ...(repos !== null ? { repo: { in: repos } } : {}),
       },
       // distinct keeps the first row per repo in the given order → newest.
       orderBy: [{ repo: "asc" }, { measuredAt: "desc" }],

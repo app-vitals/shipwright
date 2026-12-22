@@ -494,6 +494,31 @@ describe("/coverage-snapshots routes (smoke)", () => {
     });
   });
 
+  describe("GET /coverage-snapshots/latest ?repo=", () => {
+    const repos = async (app: ReturnType<typeof makeApp>["app"], qs: string) =>
+      (
+        (await (
+          await app.request(`/coverage-snapshots/latest${qs}`, {
+            headers: admin,
+          })
+        ).json()) as { snapshots: { repo: string }[] }
+      ).snapshots.map((s) => s.repo);
+
+    it("narrows to one or several repeated repos; unfiltered is unchanged", async () => {
+      const { app } = makeApp();
+      for (const repo of ["org/a", "org/b", "org/c"]) {
+        await post(app, validBody({ repo, commitSha: `sha-${repo}` }));
+      }
+      expect(await repos(app, "")).toEqual(["org/a", "org/b", "org/c"]);
+      expect(await repos(app, "?repo=org/b")).toEqual(["org/b"]);
+      expect(await repos(app, "?repo=org/a&repo=org/c")).toEqual([
+        "org/a",
+        "org/c",
+      ]);
+      expect(await repos(app, "?repo=org/none")).toEqual([]);
+    });
+  });
+
   describe("account scoping", () => {
     it("agent token never sees another account's rows (list + latest)", async () => {
       const { app } = makeApp(scopeFor(["org/repo"], "acct-a"));
