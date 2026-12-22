@@ -8,10 +8,7 @@ import {
   DEPENDENCY_GATES as ADMIN_GATES,
   parseDependency as adminParse,
 } from "@shipwright/admin/coding/parse-dependency";
-import {
-  DEPENDENCY_GATES,
-  parseDependency,
-} from "./dependency.ts";
+import { DEPENDENCY_GATES, parseDependency } from "./dependency.ts";
 
 describe("admin parseDependency mirror parity", () => {
   it("has the same gate list", () => {
