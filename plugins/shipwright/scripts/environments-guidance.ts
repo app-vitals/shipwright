@@ -76,37 +76,59 @@ export const ENV_GUIDANCE: Readonly<Record<EnvCheckId, CheckGuidance>> = {
   "structured-logging": {
     why: "Structured logs can be queried and alerted on by field, which makes production behaviour debuggable by people and agents.",
     toPass:
-      "A structured logging library is declared in a dependency manifest (package.json, go.mod, Cargo.toml, pyproject.toml, requirements*.txt, Gemfile, pom.xml, build.gradle): for example pino, winston, bunyan, zap, zerolog, logrus, structlog, loguru, tracing-subscriber or slog. Go's log/slog import also counts.",
-    criteria: ["dependency manifest", "pino", "structlog", "slog", "zap"],
+      "A structured logging library is declared in a dependency manifest (package.json, go.mod, Cargo.toml, pyproject.toml, requirements*.txt, Gemfile, pom.xml, build.gradle): for example pino, winston, bunyan, zap, zerolog, logrus, structlog, loguru, tracing-subscriber or slog. Go's log/slog import also counts. Provider logging counts only with a usage marker, never from a dependency alone: Datadog needs DD_LOGS_INJECTION, a Datadog logs transport (datadog-winston, pino-datadog-transport) or logs_enabled: true in datadog.yaml (dd-trace alone is tracing, and @datadog/browser-* is browser RUM); the Grafana stack needs a Loki client (pino-loki, winston-loki), a Promtail or Loki config, an Alloy loki.write block, or an OpenTelemetry logs exporter; New Relic needs a logs enricher or log forwarding enabled.",
+    criteria: [
+      "dependency manifest",
+      "pino",
+      "structlog",
+      "slog",
+      "zap",
+      "DD_LOGS_INJECTION",
+      "logs_enabled",
+      "Loki",
+      "Promtail",
+      "OpenTelemetry logs exporter",
+      "New Relic",
+    ],
     fitToRepo:
-      "Choose the idiomatic library for the repo's language (pino for Node, structlog for Python, slog for Go) and route existing log calls through it incrementally.",
+      "Choose the idiomatic library for the repo's language (pino for Node, structlog for Python, slog for Go) and route existing log calls through it incrementally. If the team ships logs to Datadog, Grafana Loki or New Relic, configure that route instead.",
     waiver: waiver("structured-logging"),
   },
   "error-tracking": {
     why: "Error tracking surfaces production failures with stack traces and context instead of relying on users to report them.",
     toPass:
-      "An error-tracking SDK is declared in a dependency manifest: Sentry (@sentry/*, sentry-sdk, sentry-go, sentry-ruby), Bugsnag, Rollbar, Honeybadger, Airbrake or Raygun; or a sentry.properties, sentry.*.config file or .sentryclirc is committed.",
+      "An error-tracking SDK is declared in a dependency manifest: Sentry (@sentry/*, sentry-sdk, sentry-go, sentry-ruby), Bugsnag, Rollbar, Honeybadger, Airbrake or Raygun; or a sentry.properties, sentry.*.config file or .sentryclirc is committed. Multi-purpose vendors count only with a usage marker: Datadog needs a Datadog dependency plus datadogRum.addError, DD_ERROR_TRACKING, set_exc_info or an error tag on a span (dd-trace alone, or browser RUM init alone, is not error tracking); PostHog needs a PostHog dependency plus exception-capture config (enableExceptionAutocapture, capture_exceptions) or captureException calls (product analytics alone does not count, and PostHog never counts for logging, tracing or metrics); New Relic needs its agent plus noticeError or notice_error calls.",
     criteria: [
       "dependency manifest",
       "Sentry",
       "Bugsnag",
       "Rollbar",
       "sentry.properties",
+      "Datadog",
+      "datadogRum.addError",
+      "PostHog",
+      "captureException",
+      "New Relic",
+      "noticeError",
     ],
     fitToRepo:
-      "Pick the provider the team already uses or can adopt with the least setup; wire only the SDK for the repo's runtime and initialise it at the entry point.",
+      "Pick the provider the team already uses or can adopt with the least setup; wire only the SDK for the repo's runtime and initialise it at the entry point. Sentry, Bugsnag or Rollbar need only the SDK. Datadog (with the APM client plus error tagging) and PostHog (with exception autocapture or captureException) also pass, but only when the team already runs them for errors; do not add either just to satisfy the check.",
     waiver: waiver("error-tracking"),
   },
   "tracing-metrics": {
     why: "Traces and metrics show how the system behaves under real load, so slowdowns and failures are found from data rather than guesses.",
     toPass:
-      "A tracing or metrics client is declared in a dependency manifest: OpenTelemetry (opentelemetry*, @opentelemetry/*), prom-client or another Prometheus client, StatsD, Datadog (dd-trace), Micrometer, New Relic, Honeycomb or Elastic APM; or an otel collector or prometheus.yml config is committed.",
+      "A tracing or metrics client is declared in a dependency manifest: OpenTelemetry (opentelemetry*, @opentelemetry/*), prom-client or another Prometheus client, StatsD, Datadog APM or DogStatsD (dd-trace, ddtrace, dd-java-agent; @datadog/browser-* RUM does not count), Micrometer, New Relic, Honeycomb or Elastic APM; or an otel collector, prometheus.yml, Tempo, Mimir, Pyroscope or Alloy (prometheus.remote_write, otelcol.exporter) config is committed. PostHog never counts.",
     criteria: [
       "dependency manifest",
       "OpenTelemetry",
       "Prometheus",
       "StatsD",
       "collector",
+      "dd-trace",
+      "Tempo",
+      "Pyroscope",
+      "PostHog never counts",
     ],
     fitToRepo:
       "Start with the smallest instrumentation that exports to a backend the team already runs: OpenTelemetry for traces, a Prometheus client for request metrics.",
