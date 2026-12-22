@@ -391,6 +391,22 @@ describe("task_get", () => {
     );
   });
 
+  it("flags truncation, without following pages, when the server has more episodes", async () => {
+    const { call, urls } = await setup((url) => {
+      if (url.pathname === "/block-episodes") {
+        const page = fixture(url) as Record<string, unknown>;
+        return { ...page, nextCursor: "b2" };
+      }
+      return fixture(url);
+    });
+    const r = await call("task_get", { id: "t1" });
+    expect(r.isError).toBe(false);
+    expect(r.env.truncated).toBe(true);
+    expect(urls.filter((u) => u.pathname === "/block-episodes")).toHaveLength(
+      1,
+    );
+  });
+
   it("returns a clear error for an unknown task", async () => {
     const { call } = await setup(fixture);
     const r = await call("task_get", { id: "missing" });
