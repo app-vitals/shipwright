@@ -58,9 +58,9 @@ For each finding (issue id = `fingerprint`):
 
 ```bash
 curl -sS -H "Authorization: Bearer $SENTRY_AUTH_TOKEN" \
-  "https://sentry.io/api/0/organizations/$SENTRY_ORG/issues/$ISSUE_ID/"
+  "${SENTRY_BASE_URL:-https://sentry.io}/api/0/organizations/$SENTRY_ORG/issues/$ISSUE_ID/"
 curl -sS -H "Authorization: Bearer $SENTRY_AUTH_TOKEN" \
-  "https://sentry.io/api/0/organizations/$SENTRY_ORG/issues/$ISSUE_ID/events/latest/"
+  "${SENTRY_BASE_URL:-https://sentry.io}/api/0/organizations/$SENTRY_ORG/issues/$ISSUE_ID/events/latest/"
 ```
 
 These are the basis for routing (Step 4) and companion detection (Step 5). Never print or log

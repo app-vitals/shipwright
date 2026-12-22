@@ -113,7 +113,7 @@ For each ready issue (for a cluster survivor, each id in its member list, one ca
 ```bash
 curl -sS -X PUT -H "Authorization: Bearer $SENTRY_AUTH_TOKEN" -H "Content-Type: application/json" \
   -d '{"status": "resolved"}' \
-  "https://sentry.io/api/0/organizations/$SENTRY_ORG/issues/{issue_id}/"
+  "${SENTRY_BASE_URL:-https://sentry.io}/api/0/organizations/$SENTRY_ORG/issues/{issue_id}/"
 ```
 
 Success requires a 2xx **and** a response body whose `status` is `"resolved"`. Otherwise record

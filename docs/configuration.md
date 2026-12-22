@@ -37,6 +37,7 @@ Configuration for the Shipwright Claude Code plugin (`plugins/shipwright/`). The
 | `SHIPWRIGHT_METRICS_QUALITY_TAB_ENABLED` | `boolean` | unset (off) | Metrics service: turns on the dashboard Quality tab. Set by the chart from `metrics.qualityTab.enabled` (`true` only; the env var is omitted when the value is false). |
 | `SENTRY_ORG` | `string` | — | Sentry organization slug (e.g., `acme-corp`). Required (alongside `SENTRY_AUTH_TOKEN`) for the `error-scan` and `error-resolve` skills to query the Sentry Issues API. When unset, the error-scan and error-resolve skills exit early with a skipped status. Env-var-only (secret — exposes the org name). |
 | `SENTRY_AUTH_TOKEN` | `string` | — | Sentry API token for authentication. Required (alongside `SENTRY_ORG`) for the `error-scan` and `error-resolve` skills to access Sentry project data and issues. Must have permissions to query projects and issues (and mutate issue state for error-resolve) in the target org. Env-var-only (secret). |
+| `SENTRY_BASE_URL` | `string` | `https://sentry.io` | Optional base URL for the Sentry-compatible API the `error-scan`, `error-fix`, and `error-resolve` skills query. Set it for self-hosted Sentry or GlitchTip (e.g., `https://glitchtip.example.com`). Env-var-only. |
 
 ---
 
