@@ -14,6 +14,14 @@ interface with Sentry behind it, then a Datadog backend.
   only; Datadog logging needs `DD_LOGS_INJECTION`, a logs transport or `logs_enabled`; PostHog
   counts only for error tracking and only with exception-capture config or calls. Negative
   fixtures (analytics-only PostHog, APM-only Datadog) must still fail.
+  Grafana stack is detector-only (no patrol backend) and each component needs a config or usage
+  marker, not a bare dependency: Loki or Alloy (e.g. `loki` push endpoint, Alloy config,
+  promtail/Loki logging transport) counts for logging; Tempo (Tempo endpoint or OTLP traces
+  exporter) for tracing; Mimir (Mimir/Prometheus remote-write endpoint or OTLP metrics exporter)
+  for metrics. OpenTelemetry is multi-purpose: an SDK/API dependency alone counts for nothing, and
+  only an exporter/endpoint config (e.g. `OTEL_EXPORTER_OTLP_*`, an OTLP exporter in code) counts,
+  for the matching signal. Negative fixtures (OTel API-only dependency, unrelated mention of
+  Loki/Tempo) must still fail. Task 1.1 covers Grafana alongside the other providers.
 - **Patrol:** `scripts/error-patrol/` gains a provider interface (list issues, issue detail,
   map to repo, resolve); Sentry moves behind it with `SENTRY_BASE_URL`. Datadog uses
   `POST /api/v2/error-tracking/issues/search` and `PUT /api/v2/error-tracking/issues/{id}/state`
