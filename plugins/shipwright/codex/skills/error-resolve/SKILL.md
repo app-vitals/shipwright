@@ -111,7 +111,8 @@ Missing/cancelled {N}: <issue_id> — task {task_id} ({missing|cancelled})
 
 For each ready issue (for a cluster survivor, each id in its member list, one call per id):
 
-Call the provider's `resolveIssue(issueId)`. Success means the provider confirmed the issue is
+Run `bun "../../../scripts/error-patrol/cli.ts" resolve --issue "$ISSUE_ID"` (wraps the provider's `resolveIssue`; exits non-zero on
+failure). Success (exit 0) means the provider confirmed the issue is
 resolved (for Sentry, see "Sentry provider" below). Otherwise record
 the failure (issue id, HTTP status) and leave that finding untouched for a retry; continue with
 the rest.

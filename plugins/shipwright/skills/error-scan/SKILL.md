@@ -69,7 +69,7 @@ re-derives it.
 
 ## Step 2: Enumerate Provider Projects and Service Tags
 
-Use the provider's `listServiceMappingInput`: it returns each project (slug or service name)
+Run `bun "${CLAUDE_PLUGIN_ROOT}/scripts/error-patrol/cli.ts" services` (wraps the provider's `listServiceMappingInput`): it returns each project (slug or service name)
 with the values of its `service` tag. Derived at runtime; never hardcode a slug. If the
 provider returns no projects, print `No projects found for the configured error-tracking
 provider.` and stop. An empty `services` list is valid: that project has no `service` tag.

@@ -128,7 +128,7 @@ export function createSentryProvider(deps: SentryDeps): ErrorProvider {
       return out;
     },
     async resolveIssue(issueId): Promise<void> {
-      await call(
+      const res = await call(
         `/api/0/organizations/${org}/issues/${encodeURIComponent(issueId)}/`,
         "issue resolve",
         {
@@ -137,6 +137,13 @@ export function createSentryProvider(deps: SentryDeps): ErrorProvider {
           body: JSON.stringify({ status: "resolved" }),
         },
       );
+      const body = (await res.json().catch(() => null)) as {
+        status?: string;
+      } | null;
+      if (body?.status !== "resolved")
+        throw new Error(
+          `Sentry issue resolve failed: response status was ${JSON.stringify(body?.status ?? null)}, expected "resolved"`,
+        );
     },
   };
 }

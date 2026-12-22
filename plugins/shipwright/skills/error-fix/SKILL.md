@@ -55,8 +55,9 @@ Order by `detail.count` descending.
 
 ## Step 2: Fetch Provider Detail Per Issue
 
-For each finding (issue id = `fingerprint`), call the provider's `getIssueDetail` (see
-`scripts/error-patrol/provider.ts`). It returns the issue plus the raw latest-event payload,
+For each finding (issue id = `fingerprint`), run
+`bun "${CLAUDE_PLUGIN_ROOT}/scripts/error-patrol/cli.ts" detail --issue "$ISSUE_ID"` (wraps the provider's `getIssueDetail`, see
+`scripts/error-patrol/provider.ts`; prints JSON, exits non-zero on failure). It returns the issue plus the raw latest-event payload,
 including the stack trace. For Sentry this is two GET requests, listed under "Sentry provider".
 
 These are the basis for routing (Step 4) and companion detection (Step 5). Never print or log a
