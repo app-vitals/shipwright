@@ -223,6 +223,14 @@ describe("GET /review-findings/advisory-siblings", () => {
     expect(
       await get(`since=${new Date(T0 + 3 * 60_000).toISOString()}`),
     ).toEqual(["f4", "f5"]);
+    expect(
+      await get(`until=${new Date(T0 + 3 * 60_000).toISOString()}`),
+    ).toEqual(["f1", "f2", "f3"]);
+    expect(
+      await get(
+        `since=${new Date(T0 + 1 * 60_000).toISOString()}&until=${new Date(T0 + 3 * 60_000).toISOString()}`,
+      ),
+    ).toEqual(["f2", "f3"]);
     expect(await get("siblingRepo=org/other")).toEqual(["f3"]);
     expect(await get("verification=dropped")).toEqual(["f4"]);
   });
@@ -248,6 +256,7 @@ describe("GET /review-findings/advisory-siblings", () => {
     const app = makeApp(seeded());
     for (const q of [
       "since=garbage",
+      "until=garbage",
       "verification=maybe",
       "limit=0",
       "limit=abc",

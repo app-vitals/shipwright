@@ -8,7 +8,7 @@
  */
 import { scrubSecrets } from "./check-helpers.ts";
 
-/** Mirrors the task-store caps in task-store/src/gate.ts. */
+/** KEPT mirror of the task-store caps in task-store/src/gate.ts: the agent image ships only agent/src/coding, so it cannot import task-store. */
 export const STATED_REASON_STEP_MAX_LENGTH = 100;
 export const STATED_REASON_MAX_LENGTH = 300;
 export const STATED_REASONS_MAX_ENTRIES = 20;

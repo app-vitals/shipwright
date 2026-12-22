@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   HANDLER_ALLOWLIST,
@@ -103,6 +103,98 @@ describe("scanHandlerSource fixtures: compliant source passes", () => {
         `if (e instanceof ForbiddenError) throw e;\nassertAccess(principal, args);\n`,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("scanHandlerSource fixtures: role gates and direct access rules", () => {
+  const kinds = (src: string) => scanHandlerSource(src).map((v) => v.kind);
+
+  it("flags isAdmin used as a condition, in each position", () => {
+    for (const src of [
+      `if (isAdmin) return all();`,
+      `if (!isAdmin) return none();`,
+      `const v = isAdmin ? a : b;`,
+      `const v = ok && isAdmin;`,
+      `const v = c.var.isAdmin === true ? a : b;`,
+      `if (x || c.var.isAdmin) go();`,
+    ]) {
+      expect(kinds(src)).toEqual(["role-gate"]);
+    }
+  });
+
+  it("flags a role compared to a literal", () => {
+    expect(kinds(`const m = scope.role === "member";`)).toEqual(["role-gate"]);
+    expect(kinds(`if (caller.role !== "owner") deny();`)).toEqual([
+      "role-gate",
+    ]);
+  });
+
+  it("does not flag isAdmin passed on as an argument or typed as a parameter", () => {
+    expect(
+      kinds(
+        `const view = await resolveView(c.var.isAdmin, c.var.userEmail);\nasync function f(userEmail: string, isAdmin: boolean) {}\nconst x = { isAdmin: c.var.isAdmin };\n`,
+      ),
+    ).toEqual([]);
+  });
+
+  it("flags an account, agent or email compared to another value", () => {
+    expect(kinds(`if (agent.accountId !== selectedAccountId) deny();`)).toEqual(
+      ["access-rule"],
+    );
+    expect(kinds(`rows.filter((a) => a.accountId === picked);`)).toEqual([
+      "access-rule",
+    ]);
+    expect(kinds(`if (owner === c.var.userEmail) ok();`)).toEqual([
+      "access-rule",
+    ]);
+    expect(kinds(`if (a.agentId === b.agentId) ok();`)).toEqual([
+      "access-rule",
+    ]);
+  });
+
+  it("does not flag null or undefined tests, typeof shape checks, or prose", () => {
+    expect(
+      kinds(
+        `if (accountId !== null) go();\nif (a.accountId === undefined) go();\nconst s = typeof scope.accountId === "string";\n// if (isAdmin) and accountId === x are policy rules\nconst t = "if (isAdmin) x";\n`,
+      ),
+    ).toEqual([]);
+  });
+
+  it("reports line numbers and one violation per kind per line", () => {
+    const v = scanHandlerSource(
+      `const a = 1;\nif (isAdmin && c.var.isAdmin) go();\n`,
+    );
+    expect(v.map((x) => [x.kind, x.line])).toEqual([["role-gate", 2]]);
+  });
+
+  it("an allowlist entry for one kind does not excuse the other", () => {
+    const v = scanHandlerSource(`if (isAdmin) pick(a.accountId === b);`);
+    const allow = [
+      {
+        file: "p.ts",
+        kind: "role-gate" as const,
+        snippet: "if (isAdmin)",
+        reason: "fixture: only the role gate is reviewed",
+      },
+    ];
+    expect(unallowedViolations("p.ts", v, allow).map((x) => x.kind)).toEqual([
+      "access-rule",
+    ]);
+  });
+});
+
+describe("HANDLER_FILES covers the admin-ui handler files", () => {
+  it("lists every admin-ui-*.ts that registers a route", () => {
+    const registers = readdirSync(BASE).filter(
+      (f) =>
+        /^admin-ui-.*\.ts$/.test(f) &&
+        !/\.(unit|smoke|integration)\.test\.ts$|\.fixtures\.ts$/.test(f) &&
+        /\bapp\.(get|post|put|patch|delete|use)\(/.test(
+          readFileSync(join(BASE, f), "utf8"),
+        ),
+    );
+    expect(registers.length).toBeGreaterThan(3);
+    for (const f of registers) expect(HANDLER_FILES).toContain(f);
   });
 });
 

@@ -124,38 +124,27 @@ describe("HttpTaskStoreClient stage reads", () => {
     expect(urls[0].searchParams.getAll("repo")).toEqual(["o/r", "o/s"]);
   });
 
-  // The quality anchor (verdict-based) has no server equivalent, so the
-  // client keeps a local window filter on it.
-  test("listQualityPrs drops PRs whose quality anchor is outside the window", async () => {
-    const { fetch } = capture({
-      prs: [
-        {
-          id: "in",
-          repo: "o/r",
-          verdictOutcome: "perfect",
-          mergedAt: "2026-11-14T00:00:00.000Z",
-        },
-        {
-          id: "after",
-          repo: "o/r",
-          verdictOutcome: "perfect",
-          mergedAt: "2026-11-20T00:00:00.000Z",
-        },
-        {
-          id: "before",
-          repo: "o/r",
-          verdictOutcome: "perfect",
-          mergedAt: "2026-11-01T00:00:00.000Z",
-        },
-      ],
-      nextCursor: null,
-    });
+  // Retired: "listQualityPrs drops PRs whose quality anchor is outside the
+  // window" tested the local qualityPrAnchor/inWindow re-filter; the store
+  // applies the verdict-anchor window (verdictFrom/verdictTo) itself.
+  test("listQualityPrs sends the window as verdictFrom/verdictTo and returns rows as served", async () => {
+    const rows = [
+      { id: "a", repo: "o/r", verdictOutcome: "perfect" },
+      { id: "b", repo: "o/r", verdictOutcome: "missed" },
+    ];
+    const { fetch, urls } = capture({ prs: rows, nextCursor: null });
     const prs = await new HttpTaskStoreClient(
       "http://s",
       "t",
       fetch,
-    ).listQualityPrs({ from: FROM, to: TO });
-    expect(prs.map((p) => p.id)).toEqual(["in"]);
+    ).listQualityPrs({ from: FROM, to: TO, repo: ["o/r", "o/s"] });
+    const q = urls[0].searchParams;
+    expect(urls[0].pathname).toBe("/prs");
+    expect(q.get("verdictFrom")).toBe(FROM);
+    expect(q.get("verdictTo")).toBe(TO);
+    expect(q.has("updatedSince")).toBe(false);
+    expect(q.getAll("repo")).toEqual(["o/r", "o/s"]);
+    expect(prs.map((p) => p.id)).toEqual(["a", "b"]);
   });
 
   test("listSpecs reads /documents?kind=spec, scoped to the account", async () => {

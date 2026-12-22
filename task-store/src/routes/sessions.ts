@@ -57,7 +57,6 @@ import type { AccountLookup } from "../account-lookup.ts";
 import {
   principalFromContext,
   resolveAccountScope,
-  resolveCreateAccountId,
   resolveSessionAccountId,
 } from "../account-scope.ts";
 import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
@@ -544,25 +543,12 @@ export function createSessionsRoutes(
     // unrestricted here because the service enforces it as a 403 across
     // every repo in the request (bulk answers an out-of-scope task repo 400).
     validateBulkTasks(tasks);
-    // multi-account-3.2: an admin plan without ?accountId= goes to the one
-    // account every repo involved (tasks, plan home and target repos)
-    // resolves to; repos spanning accounts are a 422 naming them.
-    const accountId = await resolveCreateAccountId(
-      c,
-      [
-        ...tasks.map((t) => t.repo),
-        plan?.repo,
-        ...(Array.isArray(plan?.repos) ? plan.repos : []),
-      ],
-      opts.accountLookup,
-    );
     const { holder, releaseLock } = derivePlanHolder(body.holder, principal);
 
     // The service enforces repo scope (403) and the id-collision no-leak rule.
     const result = await planService.plan(
       {
         session: slug,
-        accountId,
         holder,
         plan,
         tasks: tasks as Prisma.TaskCreateInput[],
@@ -571,6 +557,10 @@ export function createSessionsRoutes(
         closes: body.closes ?? null,
       },
       principal,
+      {
+        accountId: c.req.query("accountId"),
+        accountLookup: opts.accountLookup,
+      },
     );
     return c.json(result, 200);
   });

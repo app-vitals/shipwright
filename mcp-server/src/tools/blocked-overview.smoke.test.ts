@@ -9,15 +9,10 @@ type Handler = (url: URL) => unknown;
 
 async function setup(handler: Handler) {
   const urls: URL[] = [];
-  let inFlight = 0;
-  let maxInFlight = 0;
   const fetchImpl = (async (input: string) => {
     const url = new URL(input);
     urls.push(url);
-    inFlight++;
-    maxInFlight = Math.max(maxInFlight, inFlight);
     await new Promise((r) => setTimeout(r, 5));
-    inFlight--;
     return new Response(JSON.stringify(handler(url)));
   }) as unknown as typeof fetch;
   const server = createMcpServer({
@@ -38,7 +33,7 @@ async function setup(handler: Handler) {
       env: JSON.parse(r.content[0].text) as any,
     };
   };
-  return { call, urls, client, maxInFlight: () => maxInFlight };
+  return { call, urls, client };
 }
 
 const group = (key: string, tasks: number, prs: number, at: string | null) => ({
@@ -97,10 +92,7 @@ describe("blocked_overview", () => {
     expect(d.byRepo[0]).toMatchObject({ key: "org/r" });
     expect(d.tasks.map((t: { id: string }) => t.id)).toEqual(["t1"]);
     expect(d.prs.map((p: { id: string }) => p.id)).toEqual(["pr1"]);
-    expect(d.episodeSummary[0]).toMatchObject({
-      repo: "org/r",
-      byReasonCode: episodeSummary.byReasonCode,
-    });
+    expect(d.episodeSummary).toEqual(episodeSummary);
     expect(r.env.truncated).toBeUndefined();
     const call1 = urls.find((u) => u.pathname === "/blocked-summary");
     expect(call1?.searchParams.getAll("repo")).toEqual(["org/r"]);
@@ -141,7 +133,7 @@ describe("blocked_overview", () => {
   });
 
   it("makes one blocked-summary call carrying every repo and uses upstream totals", async () => {
-    const { call, urls, maxInFlight } = await setup(
+    const { call, urls } = await setup(
       upstream(
         blockedSummary({
           totals: { tasks: 7, prs: 3 },
@@ -167,8 +159,11 @@ describe("blocked_overview", () => {
       "a/x",
       "b/y",
     ]);
-    // Every upstream call (summary and episode summaries) ran one at a time.
-    expect(maxInFlight()).toBe(1);
+    // One episode-summary call carries every repo too: two calls in total.
+    const eps = urls.filter((u) => u.pathname === "/block-episodes/summary");
+    expect(eps).toHaveLength(1);
+    expect(eps[0].searchParams.getAll("repo")).toEqual(["a/x", "b/y", "c/z"]);
+    expect(urls).toHaveLength(2);
   });
 
   it("orders items oldest block first", async () => {
@@ -205,15 +200,13 @@ describe("blocked_overview", () => {
     ]);
   });
 
-  it("calls the episode summary once per repo with the default 30d window", async () => {
+  it("calls the episode summary once, carrying every repo, with the default 30d window", async () => {
     const { call, urls } = await setup(upstream(blockedSummary()));
     const r = await call({ repo: ["org/a", "org/b"] });
     expect(r.isError).toBe(false);
     const calls = urls.filter((u) => u.pathname === "/block-episodes/summary");
-    expect(calls.map((u) => u.searchParams.get("repo"))).toEqual([
-      "org/a",
-      "org/b",
-    ]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].searchParams.getAll("repo")).toEqual(["org/a", "org/b"]);
     // fakeContext's now is 2026-01-01T00:00Z, i.e. 2025-12-31 in the
     // reporting time zone; 30d is that day and the 29 before it.
     for (const u of calls) {

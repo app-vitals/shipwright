@@ -282,7 +282,7 @@ const getOneRoute = createRoute({
   tags: ["PRs"],
   summary: "Fetch a single pull request",
   description:
-    "Fetches a single PR record by its ID. Returns `404` if not found or out of the token's repo scope. Agent tokens with `repos: []` have zero access. Also returns the derived outcome fields `mainGreen`, `held`, `strictPerfect` and `coverageLinesDelta` (the only read that computes the coverage delta, from the merge commit's snapshot and the latest earlier snapshot on the same branch). `?expand=` (comma-separated `task`, `ci`, `passes`, `events`) joins those onto the response under `expanded`, scoped exactly like the base read; without it the response is unchanged.",
+    "Fetches a single PR record by its ID. Returns `404` if not found or out of the token's repo scope. Admin tokens may pass `scopeRepos` (comma-separated): a PR whose repo is outside it is the same `404`, an empty value matches nothing, and agent tokens sending it get a `400`. Agent tokens with `repos: []` have zero access. Also returns the derived outcome fields `mainGreen`, `held`, `strictPerfect` and `coverageLinesDelta` (the only read that computes the coverage delta, from the merge commit's snapshot and the latest earlier snapshot on the same branch). `?expand=` (comma-separated `task`, `ci`, `passes`, `events`) joins those onto the response under `expanded`, scoped exactly like the base read; without it the response is unchanged.",
   request: {
     params: PrIdParamSchema,
     query: PrGetQuerySchema,
@@ -294,7 +294,8 @@ const getOneRoute = createRoute({
     },
     400: {
       content: { "application/json": { schema: ErrorSchema } },
-      description: "Bad request — `expand` holds an unknown value",
+      description:
+        "Bad request — `expand` holds an unknown value, or an agent token sent `scopeRepos`",
     },
     404: {
       content: { "application/json": { schema: ErrorSchema } },
@@ -921,6 +922,8 @@ export function createPrsRoutes(
       updatedBefore: c.req.query("updatedBefore"),
       anchorFrom: c.req.query("anchorFrom"),
       anchorTo: c.req.query("anchorTo"),
+      verdictFrom: c.req.query("verdictFrom"),
+      verdictTo: c.req.query("verdictTo"),
       withLinkedDefects: true,
       withOutcomeFields: true,
     });
@@ -1146,10 +1149,20 @@ export function createPrsRoutes(
         `expand must be a comma-separated list of: ${PR_EXPAND_VALUES.join(", ")} (got '${invalid}')`,
       );
     }
+    const scopeReposRaw = c.req.query("scopeRepos");
     const pr = await loadScopedPr(c, {
       withLinkedDefects: true,
       withOutcomeFields: true,
       withCoverage: true,
+      // The admin-only rule (400 for agent tokens) lives in PullRequestService.get.
+      ...(scopeReposRaw !== undefined
+        ? {
+            scopeRepos: scopeReposRaw
+              .split(",")
+              .map((r) => r.trim())
+              .filter(Boolean),
+          }
+        : {}),
       ...(expand.length > 0 ? { expand } : {}),
     });
     return c.json(withClaimState(withCommitsAfterOpen(pr)), 200);

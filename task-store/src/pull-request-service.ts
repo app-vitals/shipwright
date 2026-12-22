@@ -103,7 +103,6 @@ import {
   encodeOffsetCursor,
   keyCursorWhere,
 } from "./lib/cursor.ts";
-import type { SessionPrVerdict } from "./session-service.ts";
 import type { FieldsProjection } from "./lib/fields-projection.ts";
 import { buildRepoOrgWhere } from "./lib/repo-org-filter.ts";
 import { deriveOutcomeFields, type OutcomeFields } from "./outcome-fields.ts";
@@ -122,6 +121,7 @@ import {
   type Priority,
 } from "./priority.ts";
 import { moveReasonCode } from "./routes/reason-code-field.ts";
+import type { SessionPrVerdict } from "./session-service.ts";
 import { isOrgRepo } from "./validate.ts";
 
 /**
@@ -174,6 +174,33 @@ function prAnchorWhere(
           ...(from ? { gte: from } : {}),
           ...(to ? { lte: to } : {}),
         },
+      },
+    ],
+  };
+}
+
+/**
+ * Where clause for the quality-PR anchor (metrics `qualityPrAnchor`) falling in
+ * the inclusive [verdictFrom, verdictTo] range: `verdictEvaluatedAt` for a PR
+ * closed without merge, `mergedAt` for any other verdict, and no anchor (so
+ * excluded) when there is no verdict. A null column never matches a range.
+ */
+function verdictAnchorWhere(
+  verdictFrom: string | undefined,
+  verdictTo: string | undefined,
+): Prisma.PullRequestWhereInput {
+  const from = verdictFrom ? parseTimestamp("verdictFrom", verdictFrom) : null;
+  const to = verdictTo ? parseTimestamp("verdictTo", verdictTo) : null;
+  const variants = isoStringRangeVariants(from, to);
+  return {
+    OR: [
+      {
+        verdictOutcome: "closed_without_merge",
+        OR: variants.map((v) => ({ verdictEvaluatedAt: v })),
+      },
+      {
+        verdictOutcome: { in: ["perfect", "missed", "blank"] },
+        OR: variants.map((v) => ({ mergedAt: v })),
       },
     ],
   };
@@ -466,6 +493,14 @@ export interface PullRequestListFilters {
   /** Window anchor upper bound (inclusive): anchor <= this ISO timestamp. */
   anchorTo?: string;
   /**
+   * Quality-PR anchor lower bound (inclusive), matching the metrics
+   * `qualityPrAnchor`: `mergedAt` for a merged verdict, `verdictEvaluatedAt`
+   * for closed-without-merge; PRs with no verdict are excluded.
+   */
+  verdictFrom?: string;
+  /** Quality-PR anchor upper bound (inclusive). See `verdictFrom`. */
+  verdictTo?: string;
+  /**
    * PrOrigin values to match (OR'd together, i.e. `{ origin: { in: [...] } }`)
    * — POM-1.1's `GET /prs?origin=shipwright,ci` filter. Omitting it preserves
    * current (unfiltered) behavior.
@@ -500,6 +535,12 @@ export interface GetPullRequestOptions {
   withCoverage?: boolean;
   /** Join these onto the result as `expanded` (task, ci, passes, events). */
   expand?: readonly PrExpand[];
+  /**
+   * Admin-only visibility scope: the PR is returned only when its repo is in
+   * this list; otherwise the same masking 404 as a missing/out-of-scope PR. An
+   * empty list matches nothing. Agent principals get a 400.
+   */
+  scopeRepos?: readonly string[];
 }
 
 export interface PullRequestListResult {
@@ -1373,6 +1414,11 @@ export class PullRequestService implements PullRequestServiceLike {
     if (filters.anchorFrom || filters.anchorTo) {
       scopeClauses.push(prAnchorWhere(filters.anchorFrom, filters.anchorTo));
     }
+    if (filters.verdictFrom || filters.verdictTo) {
+      scopeClauses.push(
+        verdictAnchorWhere(filters.verdictFrom, filters.verdictTo),
+      );
+    }
     if (filters.session !== undefined) {
       scopeClauses.push(await this.sessionWhere(principal, filters));
     }
@@ -1550,12 +1596,18 @@ export class PullRequestService implements PullRequestServiceLike {
     id: string,
     opts: GetPullRequestOptions = {},
   ): Promise<PullRequestWithLinkedDefects | null> {
+    if (opts.scopeRepos !== undefined && !isAdmin(principal)) {
+      throw new BadRequestError("scopeRepos is admin-token only");
+    }
     const row = await this.prisma.pullRequest.findUnique({
       where: { id },
       include: { findings: true, events: true },
     });
     if (row) assertCanAccessPullRequest(principal, row);
     if (!row) return row;
+    if (opts.scopeRepos !== undefined && !opts.scopeRepos.includes(row.repo)) {
+      throw new NotFoundError("pr not found");
+    }
     const base = await this.getWithDerived(row, opts);
     if (!opts.expand?.length) return base;
     // Scope was asserted above: the joins are keyed by this PR and its account.

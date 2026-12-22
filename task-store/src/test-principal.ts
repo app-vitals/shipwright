@@ -10,6 +10,8 @@ import {
   SYSTEM_PRINCIPAL,
   scopeTaskCreates,
 } from "./access-policy.ts";
+import type { Prisma } from "./index.ts";
+import { stampCreateAccounts, type TaskCreateOptions } from "./task-service.ts";
 
 /** The unrestricted principal (admin token / internal caller). */
 export const TEST_PRINCIPAL: Principal = SYSTEM_PRINCIPAL;
@@ -31,4 +33,21 @@ export function scopeOne<T>(principal: Principal, input: T): T {
 /** Bulk flavour of scopeOne. */
 export function scopeAll<T>(principal: Principal, inputs: T[]): T[] {
   return scopeTaskCreates(principal, inputs as { repo?: unknown }[]) as T[];
+}
+
+/**
+ * Async flavour for fakes that must mirror the real service's account
+ * resolution (override / lookup) as well as scoping.
+ */
+export async function stampAndScopeAll<T>(
+  principal: Principal,
+  inputs: T[],
+  options: TaskCreateOptions = {},
+): Promise<T[]> {
+  const stamped = await stampCreateAccounts(
+    principal,
+    inputs as Prisma.TaskCreateInput[],
+    options,
+  );
+  return scopeTaskCreates(principal, stamped as { repo?: unknown }[]) as T[];
 }

@@ -92,8 +92,19 @@ function makeApp(seenParams: URLSearchParams[] = []) {
         : TASKS;
       return { tasks: rows, total: rows.length, limit: 50 };
     },
-    fetchTaskStoreTask: async (id: string) =>
-      TASKS.find((t) => t.id === id) ?? null,
+    // Mirrors the task-store's scoped single read: out of scope is null.
+    fetchTaskStoreTask: async (
+      id: string,
+      _accountId?: string,
+      scope?: { agentIds: string[]; repos: string[] },
+    ) => {
+      const t = TASKS.find((x) => x.id === id) ?? null;
+      if (!t || !scope) return t;
+      const visible =
+        (t.assignee && scope.agentIds.includes(t.assignee)) ||
+        (t.repo && scope.repos.includes(t.repo));
+      return visible ? t : null;
+    },
     fetchDistinctTaskValues: async () => ({
       sessions: ["leaky-session"],
       repos: ["org/other"],

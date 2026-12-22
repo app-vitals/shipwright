@@ -11,7 +11,16 @@
  *     `c.json(body, 403)`, `{ status: 403 }` or `c.status(403)`), nor
  *  3. reach the database directly: a value import of a Prisma client module or
  *     `PrismaClient`, or a call such as `prisma.model.findMany(...)` /
- *     `prisma.$transaction(...)`.
+ *     `prisma.$transaction(...)`,
+ *  4. gate on a role itself (`role-gate`): `isAdmin` used as a condition
+ *     (`if (isAdmin)`, `!isAdmin`, `isAdmin ? a : b`, `isAdmin && x`,
+ *     `isAdmin === true`) or a role compared to a literal
+ *     (`scope.role === "member"`). Passing `isAdmin` on
+ *     as an argument to a policy or resolver is not a gate, nor
+ *  5. decide an access rule directly (`access-rule`): compare an
+ *     account, agent or caller-email value to another value with
+ *     `===` / `!==` (`a.accountId === selectedAccountId`). Null and undefined
+ *     tests and `typeof` shape checks are not rules.
  *
  * Type-only imports are erased at runtime and stay allowed. Comments and string
  * contents are blanked first so prose cannot trip or hide a violation. The
@@ -27,7 +36,9 @@
 export type HandlerViolationKind =
   | "forbidden-error"
   | "forbidden-response"
-  | "prisma-access";
+  | "prisma-access"
+  | "role-gate"
+  | "access-rule";
 
 export interface HandlerViolation {
   kind: HandlerViolationKind;
@@ -50,19 +61,161 @@ export interface HandlerAllowance {
 }
 
 /**
- * Reviewed exceptions. Empty: the adherence access rules live in
- * adherence-access-policy.ts and the handlers only call them. A new entry
- * needs a reason a reviewer accepts, and a stale entry fails the guard.
+ * Reviewed exceptions. The adherence handlers (agents-api-coding.ts) have none:
+ * their access rules live in adherence-access-policy.ts. The admin-ui-*.ts
+ * entries are the handler-level role gates and access comparisons that predate
+ * the widened rule (page handlers still resolve a view scope or pick an
+ * account themselves). A new entry needs a reason a reviewer accepts, and a
+ * stale entry fails the guard.
  */
-export const HANDLER_ALLOWLIST: readonly HandlerAllowance[] = [];
+export const HANDLER_ALLOWLIST: readonly HandlerAllowance[] = [
+  {
+    file: "admin-ui-coding.ts",
+    kind: "role-gate",
+    snippet: "if (isAdmin) return true;",
+    reason:
+      "assertCanManageAgent short-circuits for an admin; the agent-management rule has no shared policy module yet, so the admin branch lives with the check.",
+  },
+  {
+    file: "admin-ui-coding.ts",
+    kind: "access-rule",
+    snippet:
+      "accessibleAgents.filter((a) => a.accountId === selectedAccountId)",
+    count: 2,
+    reason:
+      "Narrows the agent picker to the account chosen in the selector (agent list and agent detail); a view filter over already-authorised agents, not an access decision.",
+  },
+  {
+    file: "admin-ui-coding.ts",
+    kind: "access-rule",
+    snippet: "agent.accountId !== selectedAccountId",
+    reason:
+      "Agent detail page rejects an agent outside the selected account; the selector is a view scope and access itself was checked by assertAgentAccess just above.",
+  },
+  {
+    file: "admin-ui-coding.ts",
+    kind: "access-rule",
+    snippet: "sessionInfo.owner?.trim().toLowerCase() ===",
+    reason:
+      "Decides whether to show the Assign to me button (is the caller already the owner); a display hint, the task-store re-checks on PATCH.",
+  },
+  {
+    file: "admin-ui-coding.ts",
+    kind: "forbidden-response",
+    snippet: 'if (view.kind === "none") return new Response("Forbidden"',
+    count: 7,
+    reason:
+      "A caller with no resolved view scope gets 403 from the page handler; the scope is resolved by resolveTaskReadView/resolveTaskStoreView (the policy), the handler only renders its answer.",
+  },
+  {
+    file: "admin-ui-coding.ts",
+    kind: "forbidden-response",
+    snippet: 'return new Response("Forbidden", { status: 403 });',
+    count: 2,
+    reason:
+      "Agent configure route and the agent-scoped page answer 403 on the result of assertCanManageAgent / the resolved view; the rule itself lives in those helpers.",
+  },
+  {
+    file: "admin-ui-sessions-list.ts",
+    kind: "role-gate",
+    snippet: 'if (isAdmin) return { agentIds: "all", repos: [] };',
+    reason:
+      "resolveCallerVisibility maps the admin flag to the unrestricted VisibilityScope; it is the resolver the page calls, not a handler-level gate.",
+  },
+  {
+    file: "admin-ui-sessions-list.ts",
+    kind: "role-gate",
+    snippet: 'callerScope.role === "member"',
+    reason:
+      "Distinguishes a member (repo-pinned) from an owner when pinning the account for the session list; no shared role-view policy module covers this resolver yet.",
+  },
+  {
+    file: "admin-ui-sessions-list.ts",
+    kind: "role-gate",
+    snippet: "const viewScope: RoleViewScope = isAdmin",
+    reason:
+      "Builds the RoleViewScope from the admin flag for the list page; the same mapping resolveRoleViewScope performs elsewhere.",
+  },
+  {
+    file: "admin-ui-sessions-list.ts",
+    kind: "role-gate",
+    snippet: "if (isAdmin && deps.listAccounts)",
+    reason:
+      "Only an admin gets the account selector list; non-admins are pinned to their own account.",
+  },
+  {
+    file: "admin-ui-sessions-list.ts",
+    kind: "role-gate",
+    snippet: "if (isAdmin) selectedAccountId = selection.accountId;",
+    reason:
+      "Only an admin may choose the account via the selector; others stay pinned.",
+  },
+  {
+    file: "admin-ui-sessions-list.ts",
+    kind: "role-gate",
+    snippet: "const accountId = isAdmin",
+    reason:
+      "Admin uses the selected account, others their pinned account, when querying the task-store.",
+  },
+  {
+    file: "admin-ui-system-crons.ts",
+    kind: "role-gate",
+    snippet: "c.var.isAdmin === true",
+    count: 2,
+    reason:
+      "Builds the viewer scope (admin sees every cron, owner their account's, otherwise none) for the system-crons pages; no shared policy module yet.",
+  },
+  {
+    file: "admin-ui-system-crons.ts",
+    kind: "access-rule",
+    snippet: "accounts.find((a) => a.id === viewer.accountId)",
+    reason:
+      "Looks the owner viewer's account up in the account list to show its name; a display lookup.",
+  },
+  {
+    file: "admin-ui-system-crons.ts",
+    kind: "access-rule",
+    snippet: "accounts.find((a) => a.id === accountId)",
+    reason:
+      "Looks the selected account up in the account list to show its name; a display lookup.",
+  },
+  {
+    file: "admin-ui-system-crons.ts",
+    kind: "access-rule",
+    snippet: "cron.accountId === account.id",
+    reason:
+      "Page filter: shows crons of the selected account plus global ones; the task-store already scoped the read to the viewer.",
+  },
+];
 
 /** Source files the guard holds to the rule (relative to `admin/src/coding`). */
-export const HANDLER_FILES: readonly string[] = ["agents-api-coding.ts"];
+export const HANDLER_FILES: readonly string[] = [
+  "agents-api-coding.ts",
+  // The admin-ui-*.ts files that register routes. The other admin-ui-*.ts
+  // files are view renderers with no handler (and no c.var) to hold to the rule.
+  "admin-ui-coding.ts",
+  "admin-ui-session-admin-actions.ts",
+  "admin-ui-sessions-list.ts",
+  "admin-ui-system-crons.ts",
+  "admin-ui-version.ts",
+];
 
 const PRISMA_MODULE = /prisma/i;
 /** A literal 403 answer: `c.json(body, 403)`, `{ status: 403 }`, `c.status(403)`. */
 const FORBIDDEN_RESPONSE =
   /,\s*403\s*\)|\bstatus\s*:\s*403\b|\.\s*status\s*\(\s*403\s*\)/g;
+/** `isAdmin` in a test position (not merely passed on as an argument). */
+const ADMIN_GATE =
+  /(?:\bif\s*\(\s*|!\s*|&&\s*|\|\|\s*|\?\s*)(?:[\w$]+\s*\??\.\s*)*isAdmin\b|\b(?:[\w$]+\s*\??\.\s*)*isAdmin\s*(?:\?(?![.?])|&&|\|\||[!=]==|\)\s*(?:return|throw|\{))/g;
+const ROLE_LITERAL = "[\"'](?:admin|owner|member|viewer|platform)[\"']";
+/** A role compared to a literal: `x.role === "member"`. */
+const ROLE_COMPARE = new RegExp(
+  String.raw`\b(?:role|callerRole)\s*\)?\s*[!=]==\s*${ROLE_LITERAL}|${ROLE_LITERAL}\s*[!=]==\s*[\w$.()?]*\b(?:role|callerRole)\b`,
+  "g",
+);
+/** An account/agent/caller-email value compared to another value (not null/undefined). */
+const ACCESS_COMPARE =
+  /(?:\b(?:accountId|agentId|callerEmail|userEmail|ownerEmail|accountSlug)\b)\s*[!=]==\s*(?!(?:null|undefined)\b)[\w$"'`(]|[!=]==\s*[\w$.]*\b(?:accountId|agentId|callerEmail|userEmail|ownerEmail)\b(?!\s*[!=]==)/g;
 const PRISMA_CALL =
   /\bprisma\s*\??\.\s*(?:\$\w+|\w+\s*\??\.\s*(?:find\w*|create\w*|update\w*|upsert|delete\w*|count|aggregate|groupBy))/g;
 
@@ -175,6 +328,26 @@ export function scanHandlerSource(source: string): HandlerViolation[] {
   for (const m of masked.matchAll(FORBIDDEN_RESPONSE)) {
     add("forbidden-response", m.index);
   }
+
+  // Role gates and direct access rules. Role literals need the string
+  // contents, so those patterns run on comment-blanked source; the rest on
+  // the fully masked source. One violation per kind per line.
+  const seen = new Set<string>();
+  const addOnce = (kind: HandlerViolationKind, index: number) => {
+    const key = `${kind}:${lineOf(masked, index)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    add(kind, index);
+  };
+  for (const m of masked.matchAll(ADMIN_GATE)) addOnce("role-gate", m.index);
+  for (const m of noComments.matchAll(ROLE_COMPARE)) {
+    addOnce("role-gate", m.index);
+  }
+  for (const m of masked.matchAll(ACCESS_COMPARE)) {
+    // `typeof scope.accountId === "string"` is a shape check, not a rule.
+    if (/\btypeof\s+[\w$.?]*$/.test(masked.slice(0, m.index))) continue;
+    addOnce("access-rule", m.index);
+  }
   return out.sort((a, b) => a.line - b.line);
 }
 
@@ -197,7 +370,9 @@ export function unallowedViolations(
 ): HandlerViolation[] {
   const left = allowlist.map((a) => a.count ?? 1);
   return violations.filter((v) => {
-    const i = allowlist.findIndex((a, j) => (left[j] as number) > 0 && matches(file, a, v));
+    const i = allowlist.findIndex(
+      (a, j) => (left[j] as number) > 0 && matches(file, a, v),
+    );
     if (i < 0) return true;
     left[i] = (left[i] as number) - 1;
     return false;

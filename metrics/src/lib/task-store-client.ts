@@ -14,7 +14,6 @@
  */
 
 import type { components } from "../../../admin/src/coding/task-store-types.ts";
-import { qualityPrAnchor } from "./perfect-pr.ts";
 
 // ─── Record types derived from the generated task-store schema ───────────────
 //
@@ -873,7 +872,10 @@ export interface TaskStoreClient {
    */
   listPrsUpdatedSince(
     since: string,
-    params?: AccountScope,
+    params?: AccountScope & {
+      /** Exclusive ISO upper bound on updatedAt (`updatedBefore`). */
+      until?: string;
+    },
   ): Promise<PrRecord[]>;
   /**
    * Tasks in [from, to] with the plan route's own field list (plan and spec
@@ -1010,11 +1012,11 @@ export interface TaskStoreClient {
 
 // ─── Window filtering ─────────────────────────────────────────────────────────
 //
-// The live HTTP client sends the window to the store (`anchorFrom`/`anchorTo`)
-// and the repo scope as repeated `repo` params, so it does not re-filter task
-// and PR rows. These helpers remain the single source of truth for the
-// recorded test double and the providers' in-memory windowing, and for the
-// quality-PR list, whose verdict-based anchor has no server equivalent.
+// The live HTTP client sends the window to the store (`anchorFrom`/`anchorTo`,
+// `verdictFrom`/`verdictTo`, `createdFrom`/`createdTo`, `since`/`until`) and the
+// repo scope as repeated `repo` params, so it does not re-filter rows. These
+// helpers remain the single source of truth for the recorded test double and
+// the providers' in-memory windowing.
 
 /** Pick the timestamp a task is "anchored" to for window filtering. */
 export function taskAnchor(t: TaskRecord): string | null {
@@ -1060,9 +1062,11 @@ export function matchesRepo(
 export type RepoScope = string | readonly string[];
 
 /**
- * Rows narrowed to a scope the store could not filter itself: only a list of
- * several repos (or none) is applied here. A single repo was sent to the store,
- * which already filtered, so its rows pass untouched.
+ * Documented fallback, not a re-filter of server-filtered reads: the coverage
+ * history, sibling-usage and advisory-sibling routes take a single `repo`
+ * only, so a scope of several repos is sent unscoped (see serverRepo) and
+ * narrowed here. A single repo was sent to the store, which already filtered,
+ * so its rows pass untouched. Remove once those routes accept repeatable repo.
  */
 export function keepRepoScope<T extends { repo?: string | null }>(
   rows: T[],
@@ -1451,11 +1455,12 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     extraFields?: readonly string[];
   }): Promise<QualityPrRecord[]> {
     if (isEmptyScope(params.repo)) return [];
-    const prs = await this.fetchAllPages<QualityPrRecord>(
+    return this.fetchAllPages<QualityPrRecord>(
       "/prs",
       "prs",
       {
-        updatedSince: params.from,
+        verdictFrom: params.from,
+        verdictTo: params.to,
         repo: params.repo,
         accountId: this.account(params.accountId),
       },
@@ -1463,9 +1468,6 @@ export class HttpTaskStoreClient implements TaskStoreClient {
         ? [...QUALITY_PR_FIELDS, ...params.extraFields]
         : QUALITY_PR_FIELDS,
     );
-    // The quality anchor (verdict-based) has no server equivalent, so only
-    // the window is applied here; repo scope was applied by the store.
-    return prs.filter((p) => inWindow(qualityPrAnchor(p), params));
   }
 
   async listSpecs(params: AccountScope = {}): Promise<SpecDocumentRecord[]> {
@@ -1540,10 +1542,11 @@ export class HttpTaskStoreClient implements TaskStoreClient {
 
   async listPrsUpdatedSince(
     since: string,
-    params: AccountScope = {},
+    params: AccountScope & { until?: string } = {},
   ): Promise<PrRecord[]> {
     return this.fetchAllPages<PrRecord>("/prs", "prs", {
       updatedSince: since,
+      updatedBefore: params.until,
       accountId: this.account(params.accountId),
     });
   }
@@ -1552,13 +1555,14 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     repo?: RepoScope;
     accountId?: string;
   }): Promise<CoverageSnapshotRecord[]> {
-    // The latest route takes no repo filter, so scope client-side.
+    if (isEmptyScope(params.repo)) return [];
     const res = await this.fetch<{ snapshots?: CoverageSnapshotRecord[] }>(
-      `/coverage-snapshots/latest${HttpTaskStoreClient.query({ accountId: this.account(params.accountId) })}`,
+      `/coverage-snapshots/latest${HttpTaskStoreClient.query({
+        repo: params.repo,
+        accountId: this.account(params.accountId),
+      })}`,
     );
-    return (res.snapshots ?? []).filter((s) =>
-      matchesRepo(s.repo, params.repo),
-    );
+    return res.snapshots ?? [];
   }
 
   async listCoverageHistory(params: {
@@ -1656,24 +1660,19 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     params: SiblingUsageQuery,
   ): Promise<AdvisorySiblingFindingRecord[]> {
     const out: AdvisorySiblingFindingRecord[] = [];
-    const until = new Date(params.to).getTime();
     let cursor: string | null = null;
     for (let guard = 0; guard < 10_000; guard++) {
       const res: PageEnvelope<AdvisorySiblingFindingRecord> = await this.fetch(
         `/review-findings/advisory-siblings${HttpTaskStoreClient.query({
           repo: serverRepo(params.repo),
           since: params.from,
+          until: params.to,
           accountId: this.account(params.accountId),
           limit: "500",
           cursor: cursor ?? undefined,
         })}`,
       );
-      // The route has no upper bound; findings come oldest first, so the walk
-      // stops at the first one at or after `to`.
-      for (const f of res.findings ?? []) {
-        if (new Date(f.createdAt).getTime() >= until) return out;
-        if (keepRepoScope([f], params.repo).length > 0) out.push(f);
-      }
+      out.push(...keepRepoScope(res.findings ?? [], params.repo));
       cursor = res.nextCursor ?? null;
       if (cursor === null) break;
     }
