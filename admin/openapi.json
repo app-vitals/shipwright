@@ -8498,7 +8498,7 @@
     "/agents/{id}": {
       "get": {
         "summary": "Get an agent",
-        "description": "Admin or a `platform.read` / `platform.ops` key. Returns the full agent record including `selfHosted`, `repos`, `reviewAuthorAllowlist`, `patchAuthorAllowlist`, `restrictSlackToMembers`, `specialty`, `accountId`, and `missingRequiredEnv` — required env keys declared by the agent's type with no corresponding AgentEnv row yet (informational only).",
+        "description": "Admin or a `platform.read` / `platform.ops` key. Returns the full agent record including `selfHosted`, `repos`, `reviewAuthorAllowlist`, `patchAuthorAllowlist`, `restrictSlackToMembers`, `specialty`, `accountId`, and `missingRequiredEnv` — required env entries declared by the agent's type with no corresponding AgentEnv row yet (informational only); each entry is either an env key or an `A or B` any-of group (e.g. `CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY`) satisfied when any listed key is set.",
         "parameters": [
           {
             "schema": {
@@ -10602,7 +10602,7 @@
     "/agents/{id}/plugins": {
       "post": {
         "summary": "Install a plugin",
-        "description": "Adds a Claude Code marketplace plugin for the agent.",
+        "description": "Adds a marketplace plugin for the agent. The same plugin rows are installed by whichever runtime (Claude Code or Codex) the agent runs.",
         "parameters": [
           {
             "schema": {
