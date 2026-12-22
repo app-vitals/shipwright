@@ -145,6 +145,25 @@ describe("admin create routes choose an account (multi-account-3.2)", () => {
     expect(captured.created[0]?.accountId).toBe("acme-b");
   });
 
+  it("POST /tasks ignores a body accountId and stamps the repo's account", async () => {
+    const { app, captured } = makeApp(lookup);
+    const res = await post(app, "/tasks", {
+      ...task("T-1", "org/repo-b"),
+      accountId: "acme-a",
+    });
+    expect(res.status).toBe(201);
+    expect(captured.created[0]?.accountId).toBe("acme-b");
+  });
+
+  it("POST /tasks/bulk ignores a body accountId and stamps the repo's account", async () => {
+    const { app, captured } = makeApp(lookup);
+    const res = await post(app, "/tasks/bulk", [
+      { ...task("T-1", "org/repo-b"), accountId: "acme-a" },
+    ]);
+    expect(res.status).toBe(200);
+    expect(captured.bulk[0]?.accountId).toBe("acme-b");
+  });
+
   it("POST /tasks answers 422 with the choices for an unknown repo", async () => {
     const { app, captured } = makeApp(lookup);
     const res = await post(app, "/tasks", task("T-1", "org/repo-z"));
