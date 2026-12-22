@@ -708,6 +708,35 @@ const OBSERVABILITY: Record<
     errors: "fail",
     tracing: "pass",
   },
+  "dd-ruby-gem": {
+    tree: {
+      Gemfile: "source 'https://rubygems.org'\ngem 'rails'\ngem 'datadog'\n",
+      "app.rb": "require 'datadog'\n",
+    },
+    logging: "fail",
+    errors: "fail",
+    tracing: "pass",
+  },
+  "dd-python-pep621": {
+    tree: {
+      "pyproject.toml":
+        '[project]\nname = "x"\ndependencies = [\n  "flask>=3.0",\n  "datadog>=0.49",\n]\n',
+      "app.py": "from datadog import statsd\n",
+    },
+    logging: "fail",
+    errors: "fail",
+    tracing: "pass",
+  },
+  "dd-python-pep621-api-client-only": {
+    tree: {
+      "pyproject.toml":
+        '[project]\nname = "x"\ndependencies = [\n  "flask>=3.0",\n  "datadog-api-client>=2.20",\n]\n',
+      "app.py": "import datadog_api_client\n",
+    },
+    logging: "fail",
+    errors: "fail",
+    tracing: "fail",
+  },
   "dd-python-api-client-only": {
     tree: {
       "requirements.txt": "flask==3.0\ndatadog-api-client==2.20\n",
