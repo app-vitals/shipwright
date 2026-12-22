@@ -110,26 +110,89 @@ const FIXTURES: Record<string, Record<string, string>> = {
       'package main\n\nimport "log/slog"\n\nfunc main() { slog.Info("hi") }\n',
   },
   // Observability providers: positive per provider, negative per multi-purpose vendor.
-  "obs-dd-apm-only": {"package.json": "{\"name\": \"x\", \"dependencies\": {\"dd-trace\": \"5\"}}", "src/a.ts": "import tracer from \"dd-trace\";\ntracer.init();\n"},
-  "obs-dd-browser-rum-only": {"package.json": "{\"name\": \"x\", \"dependencies\": {\"@datadog/browser-rum\": \"5\"}}", "src/a.ts": "import { datadogRum } from \"@datadog/browser-rum\";\ndatadogRum.init({});\n"},
-  "obs-dd-logs-injection": {"package.json": "{\"name\": \"x\", \"dependencies\": {\"dd-trace\": \"5\"}}", ".env.example": "DD_LOGS_INJECTION=true\n"},
-  "obs-dd-logs-transport": {"package.json": "{\"name\": \"x\", \"dependencies\": {\"datadog-winston\": \"1\"}}"},
-  "obs-dd-agent-logs-enabled": {"package.json": "{\"name\":\"x\"}", "datadog.yaml": "logs_enabled: true\n"},
-  "obs-dd-error-tagging": {"package.json": "{\"name\": \"x\", \"dependencies\": {\"dd-trace\": \"5\"}}", "src/a.ts": "span.setTag(\"error\", err);\n"},
-  "obs-dd-rum-add-error": {"package.json": "{\"name\": \"x\", \"dependencies\": {\"@datadog/browser-rum\": \"5\"}}", "src/a.ts": "datadogRum.addError(e);\n"},
-  "obs-posthog-analytics-only": {"package.json": "{\"name\": \"x\", \"dependencies\": {\"posthog-node\": \"4\"}}", "src/a.ts": "posthog.capture({ event: \"signup\" });\n"},
-  "obs-posthog-capture-exception": {"package.json": "{\"name\": \"x\", \"dependencies\": {\"posthog-node\": \"4\"}}", "src/a.ts": "posthog.captureException(err);\n"},
-  "obs-posthog-exception-autocapture": {"package.json": "{\"name\": \"x\", \"dependencies\": {\"posthog-js\": \"1\"}}", "src/a.ts": "posthog.init(\"k\", { capture_exceptions: true });\n"},
-  "obs-grafana-loki-client": {"package.json": "{\"name\": \"x\", \"dependencies\": {\"pino-loki\": \"2\"}}"},
-  "obs-grafana-promtail-config": {"package.json": "{\"name\":\"x\"}", "promtail-config.yaml": "clients: []\n"},
-  "obs-grafana-otel-logs-exporter": {"package.json": "{\"name\": \"x\", \"dependencies\": {\"@opentelemetry/sdk-logs\": \"1\"}}"},
-  "obs-grafana-alloy-loki-write": {"package.json": "{\"name\":\"x\"}", "config.alloy": "loki.write \"default\" {}\n"},
-  "obs-grafana-alloy-metrics": {"package.json": "{\"name\":\"x\"}", "config.alloy": "prometheus.remote_write \"m\" {}\n"},
-  "obs-grafana-tempo-config": {"package.json": "{\"name\":\"x\"}", "tempo.yaml": "server: {}\n"},
-  "obs-grafana-pyroscope-dependency": {"package.json": "{\"name\": \"x\", \"dependencies\": {\"@pyroscope/nodejs\": \"0\"}}"},
-  "obs-newrelic-apm-only": {"package.json": "{\"name\": \"x\", \"dependencies\": {\"newrelic\": \"11\"}}"},
-  "obs-newrelic-notice-error": {"package.json": "{\"name\": \"x\", \"dependencies\": {\"newrelic\": \"11\"}}", "src/a.ts": "newrelic.noticeError(err);\n"},
-  "obs-newrelic-logs-enricher": {"package.json": "{\"name\": \"x\", \"dependencies\": {\"@newrelic/winston-enricher\": \"4\"}}"},
+  "obs-dd-apm-only": {
+    "package.json": '{"name": "x", "dependencies": {"dd-trace": "5"}}',
+    "src/a.ts": 'import tracer from "dd-trace";\ntracer.init();\n',
+  },
+  "obs-dd-browser-rum-only": {
+    "package.json":
+      '{"name": "x", "dependencies": {"@datadog/browser-rum": "5"}}',
+    "src/a.ts":
+      'import { datadogRum } from "@datadog/browser-rum";\ndatadogRum.init({});\n',
+  },
+  "obs-dd-logs-injection": {
+    "package.json": '{"name": "x", "dependencies": {"dd-trace": "5"}}',
+    ".env.example": "DD_LOGS_INJECTION=true\n",
+  },
+  "obs-dd-logs-transport": {
+    "package.json": '{"name": "x", "dependencies": {"datadog-winston": "1"}}',
+  },
+  "obs-dd-agent-logs-enabled": {
+    "package.json": '{"name":"x"}',
+    "datadog.yaml": "logs_enabled: true\n",
+  },
+  "obs-dd-error-tagging": {
+    "package.json": '{"name": "x", "dependencies": {"dd-trace": "5"}}',
+    "src/a.ts": 'span.setTag("error", err);\n',
+  },
+  "obs-dd-rum-add-error": {
+    "package.json":
+      '{"name": "x", "dependencies": {"@datadog/browser-rum": "5"}}',
+    "src/a.ts": "datadogRum.addError(e);\n",
+  },
+  "obs-posthog-analytics-only": {
+    "package.json": '{"name": "x", "dependencies": {"posthog-node": "4"}}',
+    "src/a.ts": 'posthog.capture({ event: "signup" });\n',
+  },
+  "obs-posthog-capture-exception": {
+    "package.json": '{"name": "x", "dependencies": {"posthog-node": "4"}}',
+    "src/a.ts": "posthog.captureException(err);\n",
+  },
+  "obs-posthog-exception-autocapture": {
+    "package.json": '{"name": "x", "dependencies": {"posthog-js": "1"}}',
+    "src/a.ts": 'posthog.init("k", { capture_exceptions: true });\n',
+  },
+  "obs-grafana-loki-client": {
+    "package.json": '{"name": "x", "dependencies": {"pino-loki": "2"}}',
+  },
+  "obs-grafana-promtail-config": {
+    "package.json": '{"name":"x"}',
+    "promtail-config.yaml": "clients: []\n",
+  },
+  "obs-grafana-otel-logs-exporter": {
+    "package.json":
+      '{"name": "x", "dependencies": {"@opentelemetry/sdk-logs": "1"}}',
+  },
+  "obs-grafana-alloy-loki-write": {
+    "package.json": '{"name":"x"}',
+    "config.alloy": 'loki.write "default" {}\n',
+  },
+  "obs-grafana-alloy-metrics": {
+    "package.json": '{"name":"x"}',
+    "config.alloy": 'prometheus.remote_write "m" {}\n',
+  },
+  "obs-grafana-tempo-config": {
+    "package.json": '{"name":"x"}',
+    "tempo.yaml": "server: {}\n",
+  },
+  "obs-grafana-mimir-config": {
+    "package.json": '{"name":"x"}',
+    "mimir.yaml": "server: {}\n",
+  },
+  "obs-grafana-pyroscope-dependency": {
+    "package.json": '{"name": "x", "dependencies": {"@pyroscope/nodejs": "0"}}',
+  },
+  "obs-newrelic-apm-only": {
+    "package.json": '{"name": "x", "dependencies": {"newrelic": "11"}}',
+  },
+  "obs-newrelic-notice-error": {
+    "package.json": '{"name": "x", "dependencies": {"newrelic": "11"}}',
+    "src/a.ts": "newrelic.noticeError(err);\n",
+  },
+  "obs-newrelic-logs-enricher": {
+    "package.json":
+      '{"name": "x", "dependencies": {"@newrelic/winston-enricher": "4"}}',
+  },
   // No recognised toolchain: n/a results still file findings.
   "no-toolchain": {
     "README.md": "# x\n",
@@ -150,26 +213,111 @@ const EXPECTED: Record<string, Record<string, "pass" | "fail" | "n/a">> = {
   "error-tracking-sentry-properties": { "error-tracking-configured": "pass" },
   "staging-then-production-pipeline": { "staged-canary-deploy": "pass" },
   "go-slog-in-source": { "structured-logging": "pass" },
-  "obs-dd-apm-only": { "structured-logging": "fail", "error-tracking-configured": "fail", "tracing-metrics-instrumented": "pass" },
-  "obs-dd-browser-rum-only": { "structured-logging": "fail", "error-tracking-configured": "fail", "tracing-metrics-instrumented": "fail" },
-  "obs-dd-logs-injection": { "structured-logging": "pass", "error-tracking-configured": "fail", "tracing-metrics-instrumented": "pass" },
-  "obs-dd-logs-transport": { "structured-logging": "pass", "error-tracking-configured": "fail", "tracing-metrics-instrumented": "fail" },
-  "obs-dd-agent-logs-enabled": { "structured-logging": "pass", "error-tracking-configured": "fail", "tracing-metrics-instrumented": "fail" },
-  "obs-dd-error-tagging": { "structured-logging": "fail", "error-tracking-configured": "pass", "tracing-metrics-instrumented": "pass" },
-  "obs-dd-rum-add-error": { "structured-logging": "fail", "error-tracking-configured": "pass", "tracing-metrics-instrumented": "fail" },
-  "obs-posthog-analytics-only": { "structured-logging": "fail", "error-tracking-configured": "fail", "tracing-metrics-instrumented": "fail" },
-  "obs-posthog-capture-exception": { "structured-logging": "fail", "error-tracking-configured": "pass", "tracing-metrics-instrumented": "fail" },
-  "obs-posthog-exception-autocapture": { "structured-logging": "fail", "error-tracking-configured": "pass", "tracing-metrics-instrumented": "fail" },
-  "obs-grafana-loki-client": { "structured-logging": "pass", "error-tracking-configured": "fail", "tracing-metrics-instrumented": "fail" },
-  "obs-grafana-promtail-config": { "structured-logging": "pass", "error-tracking-configured": "fail", "tracing-metrics-instrumented": "fail" },
-  "obs-grafana-otel-logs-exporter": { "structured-logging": "pass", "error-tracking-configured": "fail", "tracing-metrics-instrumented": "pass" },
-  "obs-grafana-alloy-loki-write": { "structured-logging": "pass", "error-tracking-configured": "fail", "tracing-metrics-instrumented": "fail" },
-  "obs-grafana-alloy-metrics": { "structured-logging": "fail", "error-tracking-configured": "fail", "tracing-metrics-instrumented": "pass" },
-  "obs-grafana-tempo-config": { "structured-logging": "fail", "error-tracking-configured": "fail", "tracing-metrics-instrumented": "pass" },
-  "obs-grafana-pyroscope-dependency": { "structured-logging": "fail", "error-tracking-configured": "fail", "tracing-metrics-instrumented": "pass" },
-  "obs-newrelic-apm-only": { "structured-logging": "fail", "error-tracking-configured": "fail", "tracing-metrics-instrumented": "pass" },
-  "obs-newrelic-notice-error": { "structured-logging": "fail", "error-tracking-configured": "pass", "tracing-metrics-instrumented": "pass" },
-  "obs-newrelic-logs-enricher": { "structured-logging": "pass", "error-tracking-configured": "fail", "tracing-metrics-instrumented": "fail" },
+  "obs-dd-apm-only": {
+    "structured-logging": "fail",
+    "error-tracking-configured": "fail",
+    "tracing-metrics-instrumented": "pass",
+  },
+  "obs-dd-browser-rum-only": {
+    "structured-logging": "fail",
+    "error-tracking-configured": "fail",
+    "tracing-metrics-instrumented": "fail",
+  },
+  "obs-dd-logs-injection": {
+    "structured-logging": "pass",
+    "error-tracking-configured": "fail",
+    "tracing-metrics-instrumented": "pass",
+  },
+  "obs-dd-logs-transport": {
+    "structured-logging": "pass",
+    "error-tracking-configured": "fail",
+    "tracing-metrics-instrumented": "fail",
+  },
+  "obs-dd-agent-logs-enabled": {
+    "structured-logging": "pass",
+    "error-tracking-configured": "fail",
+    "tracing-metrics-instrumented": "fail",
+  },
+  "obs-dd-error-tagging": {
+    "structured-logging": "fail",
+    "error-tracking-configured": "pass",
+    "tracing-metrics-instrumented": "pass",
+  },
+  "obs-dd-rum-add-error": {
+    "structured-logging": "fail",
+    "error-tracking-configured": "pass",
+    "tracing-metrics-instrumented": "fail",
+  },
+  "obs-posthog-analytics-only": {
+    "structured-logging": "fail",
+    "error-tracking-configured": "fail",
+    "tracing-metrics-instrumented": "fail",
+  },
+  "obs-posthog-capture-exception": {
+    "structured-logging": "fail",
+    "error-tracking-configured": "pass",
+    "tracing-metrics-instrumented": "fail",
+  },
+  "obs-posthog-exception-autocapture": {
+    "structured-logging": "fail",
+    "error-tracking-configured": "pass",
+    "tracing-metrics-instrumented": "fail",
+  },
+  "obs-grafana-loki-client": {
+    "structured-logging": "pass",
+    "error-tracking-configured": "fail",
+    "tracing-metrics-instrumented": "fail",
+  },
+  "obs-grafana-promtail-config": {
+    "structured-logging": "pass",
+    "error-tracking-configured": "fail",
+    "tracing-metrics-instrumented": "fail",
+  },
+  "obs-grafana-otel-logs-exporter": {
+    "structured-logging": "pass",
+    "error-tracking-configured": "fail",
+    "tracing-metrics-instrumented": "pass",
+  },
+  "obs-grafana-alloy-loki-write": {
+    "structured-logging": "pass",
+    "error-tracking-configured": "fail",
+    "tracing-metrics-instrumented": "fail",
+  },
+  "obs-grafana-alloy-metrics": {
+    "structured-logging": "fail",
+    "error-tracking-configured": "fail",
+    "tracing-metrics-instrumented": "pass",
+  },
+  "obs-grafana-tempo-config": {
+    "structured-logging": "fail",
+    "error-tracking-configured": "fail",
+    "tracing-metrics-instrumented": "pass",
+  },
+  "obs-grafana-mimir-config": {
+    "structured-logging": "fail",
+    "error-tracking-configured": "fail",
+    "tracing-metrics-instrumented": "pass",
+  },
+  "obs-grafana-pyroscope-dependency": {
+    "structured-logging": "fail",
+    "error-tracking-configured": "fail",
+    "tracing-metrics-instrumented": "pass",
+  },
+  "obs-newrelic-apm-only": {
+    "structured-logging": "fail",
+    "error-tracking-configured": "fail",
+    "tracing-metrics-instrumented": "pass",
+  },
+  "obs-newrelic-notice-error": {
+    "structured-logging": "fail",
+    "error-tracking-configured": "pass",
+    "tracing-metrics-instrumented": "pass",
+  },
+  "obs-newrelic-logs-enricher": {
+    "structured-logging": "pass",
+    "error-tracking-configured": "fail",
+    "tracing-metrics-instrumented": "fail",
+  },
   "no-toolchain": {
     "structured-logging": "n/a",
     "error-tracking-configured": "n/a",

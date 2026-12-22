@@ -3,7 +3,10 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
-import { type CheckResult, READINESS_CATALOGUE } from "./readiness-catalogue.ts";
+import {
+  type CheckResult,
+  READINESS_CATALOGUE,
+} from "./readiness-catalogue.ts";
 import {
   DETECTORS,
   detectToolchains,
@@ -40,7 +43,9 @@ jobs:
 const tsRepo: Tree = {
   "README.md": "# app\n\n```\nbun run build\nbun test\n```\n",
   "CLAUDE.md": "# hi",
-  "package.json": JSON.stringify({ dependencies: { pino: "1", "@sentry/node": "1", "@opentelemetry/api": "1" } }),
+  "package.json": JSON.stringify({
+    dependencies: { pino: "1", "@sentry/node": "1", "@opentelemetry/api": "1" },
+  }),
   "bun.lock": "",
   "tsconfig.json": "{}",
   "biome.json": "{}",
@@ -60,7 +65,8 @@ const goRepo: Tree = {
   "go.mod": "module x\n\ngo 1.22",
   "go.sum": "",
   ".golangci.yml": "",
-  ".github/workflows/ci.yml": "steps:\n  - run: golangci-lint run\n  - run: go test ./...\n",
+  ".github/workflows/ci.yml":
+    "steps:\n  - run: golangci-lint run\n  - run: go test ./...\n",
   "main.go": 'package main\nimport "log/slog"\n',
   "main_test.go": "",
   "test/smoke/smoke_test.go": "",
@@ -72,7 +78,15 @@ describe("toolchain detection", () => {
     expect(detectToolchains(reader(goRepo))).toEqual(["go"]);
     expect(detectToolchains(reader({}))).toEqual([]);
     expect(
-      detectToolchains(reader({ "Cargo.toml": "", Makefile: "", Gemfile: "", "pom.xml": "", "pyproject.toml": "" })),
+      detectToolchains(
+        reader({
+          "Cargo.toml": "",
+          Makefile: "",
+          Gemfile: "",
+          "pom.xml": "",
+          "pyproject.toml": "",
+        }),
+      ),
     ).toEqual(["rust", "java", "python", "ruby", "make"]);
   });
 });
@@ -135,14 +149,22 @@ describe("Go fixture", () => {
 
 describe("n/a, not TypeScript assumptions", () => {
   test("plain JavaScript has no type checker -> n/a", () => {
-    expect(run("type-checker-configured", { "package.json": "{}", "index.js": "" })).toBe("n/a");
+    expect(
+      run("type-checker-configured", { "package.json": "{}", "index.js": "" }),
+    ).toBe("n/a");
   });
   test("TypeScript sources without tsconfig -> fail", () => {
-    expect(run("type-checker-configured", { "package.json": "{}", "index.ts": "" })).toBe("fail");
+    expect(
+      run("type-checker-configured", { "package.json": "{}", "index.ts": "" }),
+    ).toBe("fail");
   });
   test("python without mypy fails, with mypy passes", () => {
-    expect(run("type-checker-configured", { "pyproject.toml": "" })).toBe("fail");
-    expect(run("type-checker-configured", { "pyproject.toml": "[tool.mypy]\n" })).toBe("pass");
+    expect(run("type-checker-configured", { "pyproject.toml": "" })).toBe(
+      "fail",
+    );
+    expect(
+      run("type-checker-configured", { "pyproject.toml": "[tool.mypy]\n" }),
+    ).toBe("pass");
   });
   test("no toolchain -> language-specific checks are n/a", () => {
     const empty: Tree = { "README.md": "x" };
@@ -179,41 +201,80 @@ describe("individual detectors", () => {
     expect(run("codeowners-present", { CODEOWNERS: "" })).toBe("pass");
   });
   test("build-test-documented requires both commands", () => {
-    expect(run("build-test-documented", { "README.md": "run `make build`" })).toBe("fail");
-    expect(run("build-test-documented", { "CLAUDE.md": "`cargo build` and `cargo test`" })).toBe("pass");
+    expect(
+      run("build-test-documented", { "README.md": "run `make build`" }),
+    ).toBe("fail");
+    expect(
+      run("build-test-documented", {
+        "CLAUDE.md": "`cargo build` and `cargo test`",
+      }),
+    ).toBe("pass");
   });
   test("dependencies-pinned: missing lockfile fails, requirements with == passes", () => {
     expect(run("dependencies-pinned", { "package.json": "{}" })).toBe("fail");
-    expect(run("dependencies-pinned", { "requirements.txt": "flask==2.0\n" })).toBe("pass");
-    expect(run("dependencies-pinned", { "requirements.txt": "flask\n" })).toBe("fail");
-    expect(run("dependencies-pinned", { "Cargo.toml": "", "Cargo.lock": "" })).toBe("pass");
+    expect(
+      run("dependencies-pinned", { "requirements.txt": "flask==2.0\n" }),
+    ).toBe("pass");
+    expect(run("dependencies-pinned", { "requirements.txt": "flask\n" })).toBe(
+      "fail",
+    );
+    expect(
+      run("dependencies-pinned", { "Cargo.toml": "", "Cargo.lock": "" }),
+    ).toBe("pass");
   });
   test("tool versions: devcontainer and Dockerfile count", () => {
-    expect(run("tool-versions-pinned", { ".devcontainer/devcontainer.json": "{}" })).toBe("pass");
+    expect(
+      run("tool-versions-pinned", { ".devcontainer/devcontainer.json": "{}" }),
+    ).toBe("pass");
     expect(run("tool-versions-pinned", { Dockerfile: "" })).toBe("pass");
     expect(run("tool-versions-pinned", { "a.txt": "" })).toBe("fail");
   });
   test("dependency automation needs an update bot, not a scanner", () => {
-    expect(run("dependency-automation", { "renovate.json": "{}" })).toBe("pass");
-    expect(run("dependency-automation", { ".github/dependabot.yml": "" })).toBe("pass");
-    expect(run("dependency-automation", { ".github/workflows/a.yml": "run: cargo audit" })).toBe("fail");
+    expect(run("dependency-automation", { "renovate.json": "{}" })).toBe(
+      "pass",
+    );
+    expect(run("dependency-automation", { ".github/dependabot.yml": "" })).toBe(
+      "pass",
+    );
+    expect(
+      run("dependency-automation", {
+        ".github/workflows/a.yml": "run: cargo audit",
+      }),
+    ).toBe("fail");
     expect(run("dependency-automation", {})).toBe("fail");
   });
   test("cve-scan-ci passes on a recognised scanner, allowed to fail or not", () => {
-    expect(run("cve-scan-ci", { ".github/workflows/a.yml": "run: cargo audit" })).toBe("pass");
     expect(
-      run("cve-scan-ci", { ".github/workflows/a.yml": "- run: osv-scanner .\n  continue-on-error: true\n" }),
+      run("cve-scan-ci", { ".github/workflows/a.yml": "run: cargo audit" }),
     ).toBe("pass");
-    expect(run("cve-scan-ci", { ".github/workflows/a.yml": "uses: anchore/scan-action\nrun: grype img" })).toBe("pass");
+    expect(
+      run("cve-scan-ci", {
+        ".github/workflows/a.yml":
+          "- run: osv-scanner .\n  continue-on-error: true\n",
+      }),
+    ).toBe("pass");
+    expect(
+      run("cve-scan-ci", {
+        ".github/workflows/a.yml": "uses: anchore/scan-action\nrun: grype img",
+      }),
+    ).toBe("pass");
   });
   test("cve-scan-ci ignores Trivy and update bots; the two checks are independent", () => {
-    expect(run("cve-scan-ci", { ".github/workflows/a.yml": "run: trivy fs ." })).toBe("fail");
+    expect(
+      run("cve-scan-ci", { ".github/workflows/a.yml": "run: trivy fs ." }),
+    ).toBe("fail");
     expect(run("cve-scan-ci", { "renovate.json": "{}" })).toBe("fail");
     expect(run("cve-scan-ci", {})).toBe("fail");
     const scannerOnly = { ".github/workflows/a.yml": "run: npm audit" };
-    expect([run("cve-scan-ci", scannerOnly), run("dependency-automation", scannerOnly)]).toEqual(["pass", "fail"]);
+    expect([
+      run("cve-scan-ci", scannerOnly),
+      run("dependency-automation", scannerOnly),
+    ]).toEqual(["pass", "fail"]);
     const botOnly = { ".github/dependabot.yml": "" };
-    expect([run("cve-scan-ci", botOnly), run("dependency-automation", botOnly)]).toEqual(["fail", "pass"]);
+    expect([
+      run("cve-scan-ci", botOnly),
+      run("dependency-automation", botOnly),
+    ]).toEqual(["fail", "pass"]);
   });
   test("preview-environment needs entry point and a CI job using it", () => {
     const entry = { "docker-compose.yml": "" };
@@ -221,23 +282,36 @@ describe("individual detectors", () => {
     expect(
       run("preview-environment", {
         ...entry,
-        ".github/workflows/p.yml": "run: docker compose up -d\nrun: bun run e2e",
+        ".github/workflows/p.yml":
+          "run: docker compose up -d\nrun: bun run e2e",
       }),
     ).toBe("pass");
-    expect(run("preview-environment", { ".github/workflows/p.yml": "run: docker compose up\nrun: test" })).toBe(
-      "fail",
-    );
+    expect(
+      run("preview-environment", {
+        ".github/workflows/p.yml": "run: docker compose up\nrun: test",
+      }),
+    ).toBe("fail");
   });
   test("preview-environment: bring-up plus smoke/e2e in one workflow passes; bare 'preview' fails", () => {
     const entry = { "docker-compose.yml": "" };
     expect(
-      run("preview-environment", { ...entry, ".github/workflows/p.yml": "run: docker compose up -d\nrun: bun run smoke" }),
+      run("preview-environment", {
+        ...entry,
+        ".github/workflows/p.yml":
+          "run: docker compose up -d\nrun: bun run smoke",
+      }),
     ).toBe("pass");
-    expect(run("preview-environment", { ...entry, ".github/workflows/p.yml": "name: preview\nrun: bun test" })).toBe(
-      "fail",
-    );
     expect(
-      run("preview-environment", { ...entry, ".github/workflows/p.yml": "name: preview\nrun: bun run e2e" }),
+      run("preview-environment", {
+        ...entry,
+        ".github/workflows/p.yml": "name: preview\nrun: bun test",
+      }),
+    ).toBe("fail");
+    expect(
+      run("preview-environment", {
+        ...entry,
+        ".github/workflows/p.yml": "name: preview\nrun: bun run e2e",
+      }),
     ).toBe("fail");
     // Bring-up and smoke in different workflows do not count.
     expect(
@@ -249,20 +323,34 @@ describe("individual detectors", () => {
     ).toBe("fail");
   });
   test("staged-canary-deploy: bare 'canary' word and single-environment deploys fail", () => {
-    expect(run("staged-canary-deploy", { "config/labels.yaml": "tags: [canary]\n" })).toBe("fail");
-    expect(run("staged-canary-deploy", { ".github/workflows/d.yml": "name: deploy canary" })).toBe("fail");
-    expect(run("staged-canary-deploy", { ".github/workflows/d.yml": "environment: production\nrun: deploy" })).toBe(
-      "fail",
-    );
+    expect(
+      run("staged-canary-deploy", { "config/labels.yaml": "tags: [canary]\n" }),
+    ).toBe("fail");
+    expect(
+      run("staged-canary-deploy", {
+        ".github/workflows/d.yml": "name: deploy canary",
+      }),
+    ).toBe("fail");
+    expect(
+      run("staged-canary-deploy", {
+        ".github/workflows/d.yml": "environment: production\nrun: deploy",
+      }),
+    ).toBe("fail");
   });
   test("staged-canary-deploy: rollout resource or distinct staged environments pass", () => {
-    expect(run("staged-canary-deploy", { "k8s/r.yaml": "kind: Rollout\n" })).toBe("pass");
     expect(
-      run("staged-canary-deploy", { ".github/workflows/d.yml": "environment: staging\nenvironment: production" }),
+      run("staged-canary-deploy", { "k8s/r.yaml": "kind: Rollout\n" }),
+    ).toBe("pass");
+    expect(
+      run("staged-canary-deploy", {
+        ".github/workflows/d.yml":
+          "environment: staging\nenvironment: production",
+      }),
     ).toBe("pass");
   });
   test("staged-canary-deploy: staging+production in lockfile/OpenAPI/compose does not pass", () => {
-    const both = "servers:\n  - url: https://staging.example.com\n  - url: https://production.example.com\n";
+    const both =
+      "servers:\n  - url: https://staging.example.com\n  - url: https://production.example.com\n";
     expect(
       run("staged-canary-deploy", {
         "package.json": '{"name":"app"}',
@@ -274,24 +362,52 @@ describe("individual detectors", () => {
   });
   test("staged-canary-deploy: staging+production in deploy-ish paths passes", () => {
     const both = "env: staging\n---\nenv: production\n";
-    expect(run("staged-canary-deploy", { "deploy/values.yaml": both })).toBe("pass");
-    expect(run("staged-canary-deploy", { "helm/app/values-envs.yaml": both })).toBe("pass");
-    expect(run("staged-canary-deploy", { "k8s/overlays.yml": both })).toBe("pass");
-    expect(run("staged-canary-deploy", { "main.tf": 'workspace = "staging"\n# production\n' })).toBe("pass");
+    expect(run("staged-canary-deploy", { "deploy/values.yaml": both })).toBe(
+      "pass",
+    );
+    expect(
+      run("staged-canary-deploy", { "helm/app/values-envs.yaml": both }),
+    ).toBe("pass");
+    expect(run("staged-canary-deploy", { "k8s/overlays.yml": both })).toBe(
+      "pass",
+    );
+    expect(
+      run("staged-canary-deploy", {
+        "main.tf": 'workspace = "staging"\n# production\n',
+      }),
+    ).toBe("pass");
     // CANARY keywords still count in any yaml.
-    expect(run("staged-canary-deploy", { "rollout.yaml": "kind: Rollout\n" })).toBe("pass");
+    expect(
+      run("staged-canary-deploy", { "rollout.yaml": "kind: Rollout\n" }),
+    ).toBe("pass");
   });
   test("large files: ratio threshold", () => {
-    const small = Object.fromEntries(Array.from({ length: 19 }, (_, i) => [`s${i}.ts`, lines(10)]));
-    expect(run("large-files-within-limit", { ...small, "big.ts": lines(501) })).toBe("pass"); // 1/20 = 5%
-    expect(run("large-files-within-limit", { ...small, "big.ts": lines(501), "big2.ts": lines(600) })).toBe("fail");
-    expect(run("large-files-within-limit", { "ok.ts": lines(500) })).toBe("pass");
+    const small = Object.fromEntries(
+      Array.from({ length: 19 }, (_, i) => [`s${i}.ts`, lines(10)]),
+    );
+    expect(
+      run("large-files-within-limit", { ...small, "big.ts": lines(501) }),
+    ).toBe("pass"); // 1/20 = 5%
+    expect(
+      run("large-files-within-limit", {
+        ...small,
+        "big.ts": lines(501),
+        "big2.ts": lines(600),
+      }),
+    ).toBe("fail");
+    expect(run("large-files-within-limit", { "ok.ts": lines(500) })).toBe(
+      "pass",
+    );
   });
   test("vendored dirs are ignored", () => {
-    expect(run("unit-tests-exist", { "node_modules/x/a.test.ts": "" })).toBe("fail");
+    expect(run("unit-tests-exist", { "node_modules/x/a.test.ts": "" })).toBe(
+      "fail",
+    );
   });
   test("rust inline tests count as unit tests", () => {
-    expect(run("unit-tests-exist", { "src/lib.rs": "#[cfg(test)]\nmod t {}" })).toBe("pass");
+    expect(
+      run("unit-tests-exist", { "src/lib.rs": "#[cfg(test)]\nmod t {}" }),
+    ).toBe("pass");
   });
 });
 
@@ -323,7 +439,9 @@ describe("determinism and reader isolation", () => {
     expect(Object.values(empty)).not.toContain("pass");
   });
   test("runDetectors returns a result for every detector", () => {
-    expect(Object.keys(runDetectors(reader({}))).sort()).toEqual(Object.keys(DETECTORS).sort());
+    expect(Object.keys(runDetectors(reader({}))).sort()).toEqual(
+      Object.keys(DETECTORS).sort(),
+    );
   });
 });
 
@@ -361,14 +479,24 @@ describe("detector reasons", () => {
 
 describe("docs-links-commands-ci", () => {
   const fixture = (name: string): string =>
-    readFileSync(new URL(`./test-helpers/fixtures/readiness/docs-ci/${name}.workflow.yml`, import.meta.url), "utf8");
-  const tree = (name: string): Tree => ({ ".github/workflows/docs.yml": fixture(name) });
+    readFileSync(
+      new URL(
+        `./test-helpers/fixtures/readiness/docs-ci/${name}.workflow.yml`,
+        import.meta.url,
+      ),
+      "utf8",
+    );
+  const tree = (name: string): Tree => ({
+    ".github/workflows/docs.yml": fixture(name),
+  });
 
   test("a workflow running a link checker passes", () => {
     expect(run("docs-links-commands-ci", tree("link-checker"))).toBe("pass");
   });
   test("a workflow running a docs command check passes", () => {
-    expect(run("docs-links-commands-ci", tree("docs-command-check"))).toBe("pass");
+    expect(run("docs-links-commands-ci", tree("docs-command-check"))).toBe(
+      "pass",
+    );
   });
   test("a workflow with no such step fails with a reason naming what is missing", () => {
     const t = tree("no-docs-check");
@@ -381,7 +509,9 @@ describe("docs-links-commands-ci", () => {
     expect(run("docs-links-commands-ci", { "README.md": "# x" })).toBe("fail");
   });
   test("a link checker outside a CI file does not count", () => {
-    expect(run("docs-links-commands-ci", { "scripts/x.sh": "lychee ." })).toBe("fail");
+    expect(run("docs-links-commands-ci", { "scripts/x.sh": "lychee ." })).toBe(
+      "fail",
+    );
   });
 });
 
@@ -551,27 +681,198 @@ describe("pre-commit hooks meet the standard", () => {
 const pkgWith = (deps: Record<string, string>): string =>
   JSON.stringify({ name: "x", dependencies: deps });
 
-const OBSERVABILITY: Record<string, { tree: Tree; logging: CheckResult; errors: CheckResult; tracing: CheckResult }> = {
-  "dd-apm-only": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"dd-trace\": \"5\"}}", "src/a.ts": "import tracer from \"dd-trace\";\ntracer.init();\n"}, logging: "fail", errors: "fail", tracing: "pass" },
-  "dd-browser-rum-only": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"@datadog/browser-rum\": \"5\"}}", "src/a.ts": "import { datadogRum } from \"@datadog/browser-rum\";\ndatadogRum.init({});\n"}, logging: "fail", errors: "fail", tracing: "fail" },
-  "dd-logs-injection": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"dd-trace\": \"5\"}}", ".env.example": "DD_LOGS_INJECTION=true\n"}, logging: "pass", errors: "fail", tracing: "pass" },
-  "dd-logs-transport": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"datadog-winston\": \"1\"}}"}, logging: "pass", errors: "fail", tracing: "fail" },
-  "dd-agent-logs-enabled": { tree: {"package.json": "{\"name\":\"x\"}", "datadog.yaml": "logs_enabled: true\n"}, logging: "pass", errors: "fail", tracing: "fail" },
-  "dd-error-tagging": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"dd-trace\": \"5\"}}", "src/a.ts": "span.setTag(\"error\", err);\n"}, logging: "fail", errors: "pass", tracing: "pass" },
-  "dd-rum-add-error": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"@datadog/browser-rum\": \"5\"}}", "src/a.ts": "datadogRum.addError(e);\n"}, logging: "fail", errors: "pass", tracing: "fail" },
-  "posthog-analytics-only": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"posthog-node\": \"4\"}}", "src/a.ts": "posthog.capture({ event: \"signup\" });\n"}, logging: "fail", errors: "fail", tracing: "fail" },
-  "posthog-capture-exception": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"posthog-node\": \"4\"}}", "src/a.ts": "posthog.captureException(err);\n"}, logging: "fail", errors: "pass", tracing: "fail" },
-  "posthog-exception-autocapture": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"posthog-js\": \"1\"}}", "src/a.ts": "posthog.init(\"k\", { capture_exceptions: true });\n"}, logging: "fail", errors: "pass", tracing: "fail" },
-  "grafana-loki-client": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"pino-loki\": \"2\"}}"}, logging: "pass", errors: "fail", tracing: "fail" },
-  "grafana-promtail-config": { tree: {"package.json": "{\"name\":\"x\"}", "promtail-config.yaml": "clients: []\n"}, logging: "pass", errors: "fail", tracing: "fail" },
-  "grafana-otel-logs-exporter": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"@opentelemetry/sdk-logs\": \"1\"}}"}, logging: "pass", errors: "fail", tracing: "pass" },
-  "grafana-alloy-loki-write": { tree: {"package.json": "{\"name\":\"x\"}", "config.alloy": "loki.write \"default\" {}\n"}, logging: "pass", errors: "fail", tracing: "fail" },
-  "grafana-alloy-metrics": { tree: {"package.json": "{\"name\":\"x\"}", "config.alloy": "prometheus.remote_write \"m\" {}\n"}, logging: "fail", errors: "fail", tracing: "pass" },
-  "grafana-tempo-config": { tree: {"package.json": "{\"name\":\"x\"}", "tempo.yaml": "server: {}\n"}, logging: "fail", errors: "fail", tracing: "pass" },
-  "grafana-pyroscope-dependency": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"@pyroscope/nodejs\": \"0\"}}"}, logging: "fail", errors: "fail", tracing: "pass" },
-  "newrelic-apm-only": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"newrelic\": \"11\"}}"}, logging: "fail", errors: "fail", tracing: "pass" },
-  "newrelic-notice-error": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"newrelic\": \"11\"}}", "src/a.ts": "newrelic.noticeError(err);\n"}, logging: "fail", errors: "pass", tracing: "pass" },
-  "newrelic-logs-enricher": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"@newrelic/winston-enricher\": \"4\"}}"}, logging: "pass", errors: "fail", tracing: "fail" },
+const OBSERVABILITY: Record<
+  string,
+  {
+    tree: Tree;
+    logging: CheckResult;
+    errors: CheckResult;
+    tracing: CheckResult;
+  }
+> = {
+  "dd-apm-only": {
+    tree: {
+      "package.json": '{"name": "x", "dependencies": {"dd-trace": "5"}}',
+      "src/a.ts": 'import tracer from "dd-trace";\ntracer.init();\n',
+    },
+    logging: "fail",
+    errors: "fail",
+    tracing: "pass",
+  },
+  "dd-browser-rum-only": {
+    tree: {
+      "package.json":
+        '{"name": "x", "dependencies": {"@datadog/browser-rum": "5"}}',
+      "src/a.ts":
+        'import { datadogRum } from "@datadog/browser-rum";\ndatadogRum.init({});\n',
+    },
+    logging: "fail",
+    errors: "fail",
+    tracing: "fail",
+  },
+  "dd-logs-injection": {
+    tree: {
+      "package.json": '{"name": "x", "dependencies": {"dd-trace": "5"}}',
+      ".env.example": "DD_LOGS_INJECTION=true\n",
+    },
+    logging: "pass",
+    errors: "fail",
+    tracing: "pass",
+  },
+  "dd-logs-transport": {
+    tree: {
+      "package.json": '{"name": "x", "dependencies": {"datadog-winston": "1"}}',
+    },
+    logging: "pass",
+    errors: "fail",
+    tracing: "fail",
+  },
+  "dd-agent-logs-enabled": {
+    tree: {
+      "package.json": '{"name":"x"}',
+      "datadog.yaml": "logs_enabled: true\n",
+    },
+    logging: "pass",
+    errors: "fail",
+    tracing: "fail",
+  },
+  "dd-error-tagging": {
+    tree: {
+      "package.json": '{"name": "x", "dependencies": {"dd-trace": "5"}}',
+      "src/a.ts": 'span.setTag("error", err);\n',
+    },
+    logging: "fail",
+    errors: "pass",
+    tracing: "pass",
+  },
+  "dd-rum-add-error": {
+    tree: {
+      "package.json":
+        '{"name": "x", "dependencies": {"@datadog/browser-rum": "5"}}',
+      "src/a.ts": "datadogRum.addError(e);\n",
+    },
+    logging: "fail",
+    errors: "pass",
+    tracing: "fail",
+  },
+  "posthog-analytics-only": {
+    tree: {
+      "package.json": '{"name": "x", "dependencies": {"posthog-node": "4"}}',
+      "src/a.ts": 'posthog.capture({ event: "signup" });\n',
+    },
+    logging: "fail",
+    errors: "fail",
+    tracing: "fail",
+  },
+  "posthog-capture-exception": {
+    tree: {
+      "package.json": '{"name": "x", "dependencies": {"posthog-node": "4"}}',
+      "src/a.ts": "posthog.captureException(err);\n",
+    },
+    logging: "fail",
+    errors: "pass",
+    tracing: "fail",
+  },
+  "posthog-exception-autocapture": {
+    tree: {
+      "package.json": '{"name": "x", "dependencies": {"posthog-js": "1"}}',
+      "src/a.ts": 'posthog.init("k", { capture_exceptions: true });\n',
+    },
+    logging: "fail",
+    errors: "pass",
+    tracing: "fail",
+  },
+  "grafana-loki-client": {
+    tree: {
+      "package.json": '{"name": "x", "dependencies": {"pino-loki": "2"}}',
+    },
+    logging: "pass",
+    errors: "fail",
+    tracing: "fail",
+  },
+  "grafana-promtail-config": {
+    tree: {
+      "package.json": '{"name":"x"}',
+      "promtail-config.yaml": "clients: []\n",
+    },
+    logging: "pass",
+    errors: "fail",
+    tracing: "fail",
+  },
+  "grafana-otel-logs-exporter": {
+    tree: {
+      "package.json":
+        '{"name": "x", "dependencies": {"@opentelemetry/sdk-logs": "1"}}',
+    },
+    logging: "pass",
+    errors: "fail",
+    tracing: "pass",
+  },
+  "grafana-alloy-loki-write": {
+    tree: {
+      "package.json": '{"name":"x"}',
+      "config.alloy": 'loki.write "default" {}\n',
+    },
+    logging: "pass",
+    errors: "fail",
+    tracing: "fail",
+  },
+  "grafana-alloy-metrics": {
+    tree: {
+      "package.json": '{"name":"x"}',
+      "config.alloy": 'prometheus.remote_write "m" {}\n',
+    },
+    logging: "fail",
+    errors: "fail",
+    tracing: "pass",
+  },
+  "grafana-tempo-config": {
+    tree: { "package.json": '{"name":"x"}', "tempo.yaml": "server: {}\n" },
+    logging: "fail",
+    errors: "fail",
+    tracing: "pass",
+  },
+  "grafana-mimir-config": {
+    tree: { "package.json": '{"name":"x"}', "mimir.yaml": "server: {}\n" },
+    logging: "fail",
+    errors: "fail",
+    tracing: "pass",
+  },
+  "grafana-pyroscope-dependency": {
+    tree: {
+      "package.json":
+        '{"name": "x", "dependencies": {"@pyroscope/nodejs": "0"}}',
+    },
+    logging: "fail",
+    errors: "fail",
+    tracing: "pass",
+  },
+  "newrelic-apm-only": {
+    tree: {
+      "package.json": '{"name": "x", "dependencies": {"newrelic": "11"}}',
+    },
+    logging: "fail",
+    errors: "fail",
+    tracing: "pass",
+  },
+  "newrelic-notice-error": {
+    tree: {
+      "package.json": '{"name": "x", "dependencies": {"newrelic": "11"}}',
+      "src/a.ts": "newrelic.noticeError(err);\n",
+    },
+    logging: "fail",
+    errors: "pass",
+    tracing: "pass",
+  },
+  "newrelic-logs-enricher": {
+    tree: {
+      "package.json":
+        '{"name": "x", "dependencies": {"@newrelic/winston-enricher": "4"}}',
+    },
+    logging: "pass",
+    errors: "fail",
+    tracing: "fail",
+  },
 };
 
 describe("observability providers per category", () => {
@@ -584,7 +885,10 @@ describe("observability providers per category", () => {
   }
 
   test("PostHog never counts for logging, tracing or metrics, even with exception capture", () => {
-    for (const name of ["posthog-capture-exception", "posthog-exception-autocapture"]) {
+    for (const name of [
+      "posthog-capture-exception",
+      "posthog-exception-autocapture",
+    ]) {
       const tree = OBSERVABILITY[name]?.tree ?? {};
       expect(run("structured-logging", tree)).toBe("fail");
       expect(run("tracing-metrics-instrumented", tree)).toBe("fail");
@@ -602,11 +906,17 @@ describe("observability providers per category", () => {
 
   test("single-purpose error trackers count from the dependency alone", () => {
     for (const dep of ["@sentry/node", "rollbar", "@bugsnag/js"]) {
-      expect(run("error-tracking-configured", { "package.json": pkgWith({ [dep]: "1" }) })).toBe("pass");
+      expect(
+        run("error-tracking-configured", {
+          "package.json": pkgWith({ [dep]: "1" }),
+        }),
+      ).toBe("pass");
     }
   });
 
   test("no toolchain stays n/a", () => {
-    expect(run("structured-logging", { "datadog.yaml": "logs_enabled: true\n" })).toBe("n/a");
+    expect(
+      run("structured-logging", { "datadog.yaml": "logs_enabled: true\n" }),
+    ).toBe("n/a");
   });
 });
