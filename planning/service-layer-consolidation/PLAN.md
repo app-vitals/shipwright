@@ -243,3 +243,114 @@ All additive or behavior-preserving. Safe to deploy standalone: yes for every ta
 - Scope: Dan approved the 11 groups (19 tasks) as drafted; server-side metrics aggregates are deferred to their own pass.
 - Cross-area chains exist only to avoid edit conflicts in shared route files and the generated MCP docs.
 - Task ids continue at milestone 17 (Pass 3 ended at 16).
+
+## Pass 5 — 2026-12-21 — no spec (verbal description)
+
+### Context
+
+All 54 tasks of Passes 1-4 are deployed. A verification audit of current `main` (read-only subagent reports; the second read only the first part of this plan, so some findings may duplicate earlier passes) found these leftovers. Each task's acceptance criteria require the implementer to confirm its own anchor first.
+
+Security-relevant:
+- `TaskService.listReady`, `listBlocked` and `distinct` take raw `agentId`/`repos`/`accountId`; `TaskService.list` takes an optional `principal`, so omitting it skips the admin-only scope check.
+- `ReviewPassService` (`record`, `list`, `setGithubReviewId`) takes no `Principal` and relies on the route calling `loadScopedPr` first.
+- `ci-result-read-service`, `review-finding-summary-service`, `review-pass-summary-service` and `PullRequestService.claimNext` still take `{repos, accountId}`-style scope values, built inline in their routes.
+- `principalFor` (`routes/tasks.ts`) duplicates `principalFromContext`; `sessions.ts`, `system-crons.ts` and `tokens.ts` build principals from the raw `accountId` and so ignore an admin `?accountId=` narrowing the others honor (whether deliberate is unverified).
+
+Consistency:
+- The roughly 290-line `GET /tasks` list handler holds ready/blocked/list branching, owner resolution and scope derivation; the session plan route holds a task/session consistency check and account stamping; the verification-checks list handler holds a one-mode rule.
+- The layering guards allowlist `routes/tasks.ts` file-wide, do not cover `metrics/` or `admin/`, and the MCP guard only sees inline `.filter(` arrows.
+- Clients still work around missing server capability: `pr-census.ts` filters `pr != null` after listing; admin and the merge skill filter by repo or status after fetching; `tasks_list` follows pages itself up to a cap; `session_get` computes `taskCounts` by fetching every task; `blocked_overview` makes one call per repo and re-merges.
+- The claim TTL and claim-freshness rule is copied in admin (`claim-ttl.ts`, work-item pages) and the agent (`claim-ttl.ts`, `pr-state-reconciler.ts`).
+
+**Still deferred:** server-side metrics aggregates (needs a decision on who owns the anchor rules) and moving PR-state policy out of the agent reconciler (needs per-pass design).
+
+### Design
+
+Same rule as earlier passes. Task-store services take a required `Principal`; handlers parse, call and shape; clients stop fetching-then-filtering what the server can filter. Server changes are additive; consumer tasks delete the workaround and depend on their server task.
+
+**Tests.** Integration on services for each moved rule and new filter; smoke for params; consumer tests use fake upstreams or recorded fixtures; tasks retire only tests of removed workarounds.
+
+### Sequencing
+
+Edits to `task-service.ts` and `routes/tasks.ts` are chained to avoid conflicts: 22.1, 22.4, 23.1, 24.1, 26.1. 22.2 before 22.3 (both touch `routes/prs.ts`). 22.4 (which removes `principalFor` from `routes/tasks.ts`) is chained in ahead of 23.1; 23.2 after 22.4; 25.1 after 23.2 (sessions). 23.3 (guards) waits for the moves it would otherwise flag.
+
+### Breaking Change Safety
+
+Behavior-preserving or additive. Safe to deploy standalone: yes for every task.
+
+### Tasks
+
+| ID | Title | Layer | Hours | Cx | Model | Deps |
+|---|---|---|---|---|---|---|
+| 22.1 | refactor: ready, blocked and distinct take Principal; list requires it | API | 6 | 4 | sonnet | — |
+| 22.2 | refactor: ReviewPassService takes Principal | API | 4 | 3 | sonnet | — |
+| 22.3 | refactor: remaining raw-scope services take Principal | API | 6 | 4 | sonnet | 22.2 |
+| 22.4 | refactor: one principal builder | API | 4 | 3 | sonnet | 22.1 |
+| 23.1 | refactor: move the tasks list orchestration into TaskService | API | 6 | 4 | sonnet | 22.1, 22.4 |
+| 23.2 | refactor: move plan and verification-checks rules into services | API | 5 | 3 | sonnet | 22.4 |
+| 23.3 | test: tighten and extend the layering guards | Shared | 5 | 3 | sonnet | 23.1, 23.2, 22.3 |
+| 24.1 | feat: add hasPr to GET /tasks | API | 3 | 2 | haiku | 23.1 |
+| 24.2 | refactor: census, merge skill and admin use hasPr and repo filters | Shared | 6 | 3 | sonnet | 24.1 |
+| 25.1 | feat: add taskCounts and PR verdict shape to the session read | API | 5 | 3 | sonnet | 23.2 |
+| 25.2 | feat: add repo[] and owner to blocked-summary | API | 5 | 3 | sonnet | — |
+| 25.3 | refactor: session_get, blocked_overview and tasks_list use server features | Shared | 6 | 4 | sonnet | 25.1, 25.2 |
+| 26.1 | feat: add claimState to task and PR reads | API | 5 | 3 | sonnet | 24.1 |
+| 26.2 | refactor: admin and agent drop the claim TTL copies | Shared | 6 | 4 | sonnet | 26.1 |
+
+### Decision Log
+
+- Scope: Dan approved all five groups; the metrics aggregates and the reconciler policy move stay deferred.
+- 22.4 must determine whether the admin `?accountId=` difference in three route builders is deliberate before unifying; if it is deliberate it keeps the difference and documents it.
+- Task ids continue at milestone 22 (Pass 4 ended at 21).
+
+## Pass 6 — 2026-12-22 — no spec (verbal description)
+
+### Context
+
+All 68 tasks of Passes 1-5 are deployed. A verification audit of current `main` (read-only subagent reports, not confirmed line by line) found little left; Dan then settled seven open questions one at a time:
+
+1. **Verdict anchor:** task-store owns it. Tasks and PRs already have server-side anchor filters (18.1); the quality figures use a third anchor (`mergedAt` for merged PRs, `verdictEvaluatedAt` for closed-without-merge, none without a verdict) defined only in `metrics/src/lib/perfect-pr.ts`. Only a filter moves; aggregates stay in metrics.
+2. **Scope:** MCP paging leftovers, account stamping, guards, agent/plugin fetch-then-filter, and the metrics smaller step.
+3. **Admin visibility checks:** the member-role detail pages re-implement the list's `scopeAgentIds`/`scopeRepos` rule client-side (`isTaskVisible`, `isPrVisible` in `session-scope.ts`, used in `admin-ui-coding.ts`). Consistency and drift risk, not an active hole; the fix is to let single reads take the same admin-only scope params.
+4. **Copies:** one small task removes or shares the real code copies and leaves comments alone.
+5. **Reconciler:** a design-only look found nothing worth moving into task-store (about eight of eleven decisions need GitHub data). Two cleanups remain: `claim-invariant-reconciler.ts` looks redundant with the DB CHECK constraint, and `reconcileRecord` nulls PR claim fields the service already clears.
+6. **Same.** 7. **Metrics aggregates stay deferred.** Revisit if dashboard reads get slow or hit the 10,000-iteration page guard, if two services report different numbers for the same figure, or if admin or MCP want cycle times without recomputing them.
+
+### Design
+
+Same rule as earlier passes: services own business logic and access rules; routes, clients and renderers parse, call and shape; clients stop fetch-then-filter. Server changes are additive; consumer tasks delete the workaround and depend on their server task.
+
+**Tests.** Integration on services for each moved rule and new filter; smoke for params; consumer tests use fake upstreams or recorded fixtures and retire the tests of the workarounds they delete.
+
+### Sequencing
+
+27.1, 28.1 and 29.1 are chained (shared task routes and `task-service.ts`). The guard widening (30.1) is last among the code tasks so the tree passes it. The metrics chain (32.x) is independent of the task-store chain.
+
+### Breaking Change Safety
+
+Behavior-preserving or additive. Safe to deploy standalone: yes for every task. 34.1 deletes a reconciler pass only after confirming the DB constraint exists on every deployment.
+
+### Tasks
+
+| ID | Title | Layer | Hours | Cx | Model | Deps |
+|---|---|---|---|---|---|---|
+| 27.1 | feat: repo[] on block-episodes summary and a server limit on task events | API | 5 | 3 | sonnet | — |
+| 27.2 | refactor: task_get and blocked_overview use the server features | Shared | 5 | 3 | sonnet | 27.1 |
+| 28.1 | refactor: create and bulk account stamping into TaskService | API | 5 | 4 | sonnet | 27.1 |
+| 28.2 | refactor: plan account stamping into SessionPlanService | API | 3 | 3 | sonnet | 28.1 |
+| 29.1 | feat: scoped single task and PR reads | API | 5 | 3 | sonnet | 28.1 |
+| 29.2 | refactor: admin detail pages use the server scope | API | 4 | 3 | sonnet | 29.1 |
+| 30.1 | test: widen the layering guards | Shared | 5 | 3 | sonnet | 27.2, 28.2, 29.2 |
+| 31.1 | refactor: agent checks and plugin docs stop fetch-then-filter | Shared | 5 | 3 | sonnet | — |
+| 32.1 | feat: verdict-anchor range filter on /prs | API | 6 | 4 | sonnet | — |
+| 32.2 | feat: coverage repo filter and windowed cron-task and sibling reads | API | 5 | 3 | sonnet | — |
+| 32.3 | refactor: metrics client uses the new server filters | API | 6 | 4 | sonnet | 32.1, 32.2 |
+| 33.1 | refactor: share or remove the real admin and agent code copies | Shared | 5 | 3 | sonnet | 29.2 |
+| 34.1 | refactor: remove the redundant claim-invariant reconciler and PR claim nulling | Background | 4 | 3 | sonnet | — |
+| 35.1 | docs: layering updates, verdict-anchor ownership and aggregate triggers | CLI | 2 | 1 | haiku | 30.1, 32.3 |
+
+### Decision Log
+
+- Dan decided: task-store owns the verdict anchor (filter only); item 4 (admin visibility) is included; the copies task is included, comments untouched; the reconciler cleanup task is included; metrics aggregates stay deferred with the triggers above.
+- 34.1 must check the claim read-then-PATCH race in `reconcileRecord` and record the answer in the PR.
+- Task ids continue at milestone 27 (Pass 5 ended at 26).
