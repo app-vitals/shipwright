@@ -510,7 +510,7 @@ async function processRepoCensus(
  * the last completed tick.
  *
  * A per-repo failure is caught, logged, and does not stop the remaining
- * scoped repos — mirrors pr-state-reconciler.ts/claim-invariant-reconciler.ts's
+ * scoped repos — mirrors pr-state-reconciler.ts's
  * per-repo continue-on-error shape.
  */
 export async function runPrCensus(deps: PrCensusDeps): Promise<void> {

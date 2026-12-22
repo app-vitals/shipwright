@@ -479,13 +479,12 @@ describe("reconcilePrState", () => {
     expect(patchCalls[0].id).toBe("pr-2");
     expect(patchCalls[0].fields.state).toBe("merged");
     expect(patchCalls[0].fields.mergedAt).toBe("2026-07-14T09:00:00.000Z");
-    expect(patchCalls[0].fields.claimedBy).toBeNull();
-    expect(patchCalls[0].fields.claimedAt).toBeNull();
-    expect(patchCalls[0].fields.heartbeatAt).toBeNull();
-    expect(patchCalls[0].fields.phase).toBeNull();
+    // Claim fields and phase are cleared server-side, not sent in the PATCH.
+    expect(patchCalls[0].fields.claimedBy).toBeUndefined();
+    expect(patchCalls[0].fields.phase).toBeUndefined();
   });
 
-  test("closed on GitHub gets reconciled — state synced, no mergedAt, claim fields cleared", async () => {
+  test("closed on GitHub gets reconciled — state synced, no mergedAt", async () => {
     const record = makeRecord({ id: "pr-3", prNumber: 3 });
     const { deps, patchCalls } = makeDeps({
       openRecords: { "acme/example-repo": [record] },
@@ -500,10 +499,9 @@ describe("reconcilePrState", () => {
     expect(patchCalls[0].id).toBe("pr-3");
     expect(patchCalls[0].fields.state).toBe("closed");
     expect(patchCalls[0].fields.mergedAt).toBeUndefined();
-    expect(patchCalls[0].fields.claimedBy).toBeNull();
-    expect(patchCalls[0].fields.claimedAt).toBeNull();
-    expect(patchCalls[0].fields.heartbeatAt).toBeNull();
-    expect(patchCalls[0].fields.phase).toBeNull();
+    // Claim fields and phase are cleared server-side, not sent in the PATCH.
+    expect(patchCalls[0].fields.claimedBy).toBeUndefined();
+    expect(patchCalls[0].fields.phase).toBeUndefined();
   });
 
   test("gh lookup failure for one PR does not abort reconciliation of the others in the same batch", async () => {
