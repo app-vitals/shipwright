@@ -73,7 +73,7 @@ function makeApp(): SweepApp {
       agentService: unreachable(),
       agentPhaseMethodologyService: unreachable(),
       agentWorkQueueService: unreachable(),
-      devTaskAdherenceService: unreachable(),
+      adherenceService: unreachable(),
       agentTokenService: { validate: async () => null } as never,
       agentMemberService: unreachable(),
       sessionSecret: "s".repeat(32),

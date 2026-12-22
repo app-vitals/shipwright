@@ -1,8 +1,8 @@
 /**
- * admin/src/coding/dev-task-adherence-gate.integration.test.ts
+ * admin/src/coding/adherence-gate.integration.test.ts
  * Route-level integration test for the adherence report's gate section
  * (review-dispatch-gate-3.5). Drives the real route app and the real
- * DevTaskAdherenceService with an injected cron-run source and injected
+ * AdherenceService with an injected cron-run source and injected
  * task-store fetchers, so it needs no database.
  */
 
@@ -10,9 +10,9 @@ import { describe, expect, it } from "bun:test";
 import { parseAdminApiKeys } from "@app-vitals/agent-admin/openapi";
 import { createCodingAdminApiApp } from "./agents-api-coding.ts";
 import {
-  DevTaskAdherenceService,
+  AdherenceService,
   REQUIRED_STEPS,
-} from "./dev-task-adherence.ts";
+} from "./adherence.ts";
 
 const KEY = "gate-test-admin-key";
 const auth = { Authorization: `Bearer ${KEY}` };
@@ -49,7 +49,7 @@ const gateEvent = (phase: string, outcome: string) => ({
 });
 
 function makeApp(rows: unknown[], fetchers: object) {
-  const service = new DevTaskAdherenceService(
+  const service = new AdherenceService(
     { agentCronRun: { findMany: async () => rows } } as never,
     REQUIRED_STEPS,
     fetchers,
@@ -67,7 +67,7 @@ function makeApp(rows: unknown[], fetchers: object) {
     },
     agentPhaseMethodologyService: {} as never,
     agentWorkQueueService: {} as never,
-    devTaskAdherenceService: service,
+    adherenceService: service,
     agentTokenService: { validate: async () => null },
     agentMemberService: { listByEmail: async () => [] },
     sessionSecret: "s".repeat(32),
@@ -96,7 +96,7 @@ describe("adherence report gate section (route)", () => {
         return events[id] ?? [];
       },
     });
-    const res = await app.request("/agents/all/cron-runs/dev-task-adherence", {
+    const res = await app.request("/agents/all/cron-runs/adherence", {
       headers: auth,
     });
     expect(res.status).toBe(200);
@@ -132,7 +132,7 @@ describe("adherence report gate section (route)", () => {
       ],
     });
     const res = await app.request(
-      "/agents/all/cron-runs/dev-task-adherence?command=review",
+      "/agents/all/cron-runs/adherence?command=review",
       { headers: auth },
     );
     expect(res.status).toBe(200);
@@ -144,7 +144,7 @@ describe("adherence report gate section (route)", () => {
 
   it("self-serve route carries the gate section too", async () => {
     const app = makeApp([run("r1", "agent-a", "T-1")], {});
-    const res = await app.request("/agents/agent-a/dev-task-adherence", {
+    const res = await app.request("/agents/agent-a/adherence", {
       headers: auth,
     });
     expect(res.status).toBe(200);

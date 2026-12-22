@@ -1,5 +1,5 @@
 /**
- * admin/src/coding/dev-task-adherence-own-account.unit.test.ts
+ * admin/src/coding/adherence-own-account.unit.test.ts
  * An own-account caller never receives another account's runs, through every
  * public adherence entry point (service report, summary, trend, compare,
  * skipped steps, item runs). The cron-run source honours the account where
@@ -21,9 +21,9 @@ import {
   adherenceSkippedSteps,
   adherenceSummary,
   adherenceTrend,
-  DevTaskAdherenceService,
+  AdherenceService,
   REQUIRED_STEPS,
-} from "./dev-task-adherence.ts";
+} from "./adherence.ts";
 
 const FROM = "2026-12-01T00:00:00.000Z";
 const TO = "2026-12-08T00:00:00.000Z";
@@ -147,7 +147,7 @@ function harness() {
     getReviewPasses: spy([]),
     getAdherenceFacts: spy({ tasks: [], prs: [], checks: [], gateEvents: [] }),
   };
-  const service = new DevTaskAdherenceService(
+  const service = new AdherenceService(
     prisma as never,
     REQUIRED_STEPS,
     fetchers as never,

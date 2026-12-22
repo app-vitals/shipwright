@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { statedIdMatchesStep } from "../../../admin/src/coding/dev-task-adherence-reasons.ts";
+import { statedIdMatchesStep } from "../../../admin/src/coding/adherence-reasons.ts";
 
 const read = (p: string) => readFileSync(join(import.meta.dir, p), "utf-8");
 const REF = "../references/stated-reasons.md";

@@ -1,16 +1,16 @@
 /**
- * admin/src/coding/dev-task-adherence-item-runs.integration.test.ts
+ * admin/src/coding/adherence-item-runs.integration.test.ts
  * Per-item run rows on the detailed adherence report (adherence-reasons 3.1).
- * Real DevTaskAdherenceService with an in-memory cron-run source (honouring
+ * Real AdherenceService with an in-memory cron-run source (honouring
  * the where clause the service builds) and injected task-store fetchers.
  */
 
 import { describe, expect, it } from "bun:test";
 import { ALL_ACCOUNTS, accountScope } from "./account-scope.ts";
 import {
-  DevTaskAdherenceService,
+  AdherenceService,
   REQUIRED_STEPS,
-} from "./dev-task-adherence.ts";
+} from "./adherence.ts";
 
 interface Row {
   id: string;
@@ -79,7 +79,7 @@ function makeService(rows: Row[], fetchers: object = {}) {
       },
     },
   };
-  return new DevTaskAdherenceService(prisma as never, REQUIRED_STEPS, fetchers);
+  return new AdherenceService(prisma as never, REQUIRED_STEPS, fetchers);
 }
 
 const gate = (outcome: string, extra: object = {}, atMin = 3) => ({
@@ -980,7 +980,7 @@ describe("per-item run rows: stored proof (one-shot-evidence 5.1)", () => {
       })),
   });
   const stepOf = (
-    report: Awaited<ReturnType<DevTaskAdherenceService["report"]>>,
+    report: Awaited<ReturnType<AdherenceService["report"]>>,
     n: string,
   ) => report.itemRuns?.[0].steps.find((s) => s.stepNumber === n);
 
@@ -1051,11 +1051,11 @@ describe("per-item run rows: stored proof (one-shot-evidence 5.1)", () => {
 
 describe("aggregate report: stored proof for dev-task and patch (one-shot-evidence 5.2)", () => {
   const overall = (
-    report: Awaited<ReturnType<DevTaskAdherenceService["report"]>>,
+    report: Awaited<ReturnType<AdherenceService["report"]>>,
     n: string,
   ) => report.overall.steps.find((s) => s.stepNumber === n);
   const runStep = (
-    report: Awaited<ReturnType<DevTaskAdherenceService["report"]>>,
+    report: Awaited<ReturnType<AdherenceService["report"]>>,
     n: string,
   ) => report.runs[0]?.steps.find((s) => s.stepNumber === n);
 

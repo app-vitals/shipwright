@@ -1,6 +1,6 @@
 /**
- * admin/src/coding/dev-task-adherence-account.integration.test.ts
- * Account filter and bulk enrichment for DevTaskAdherenceService
+ * admin/src/coding/adherence-account.integration.test.ts
+ * Account filter and bulk enrichment for AdherenceService
  * (metrics-quality-tab 4.4), against the admin data layer.
  *
  * Two accounts each run dev-task, patch and review against the same item ids.
@@ -26,8 +26,8 @@ import {
   type AdherenceCommand,
   type AdherenceFetchers,
   adherenceSummary,
-  DevTaskAdherenceService,
-} from "./dev-task-adherence.ts";
+  AdherenceService,
+} from "./adherence.ts";
 import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
 
 const TEST_DB = process.env.DATABASE_URL_ADMIN_TEST;
@@ -101,7 +101,7 @@ function taskStoreDouble(data: { tasks: Row[]; prs: Row[]; checks: Row[] }) {
 }
 
 describeOrSkip(
-  "DevTaskAdherenceService account filter and bulk enrichment (integration)",
+  "AdherenceService account filter and bulk enrichment (integration)",
   () => {
     let prisma: PrismaClient;
     let cronJobService: AgentCronJobService;
@@ -274,7 +274,7 @@ describeOrSkip(
     }
 
     const service = (fetchers: AdherenceFetchers) =>
-      new DevTaskAdherenceService(prisma, undefined, fetchers);
+      new AdherenceService(prisma, undefined, fetchers);
 
     it("an account filter keeps another account's runs out of the run query, for every command", async () => {
       const { a, b } = await seedBothAccounts(2, true);

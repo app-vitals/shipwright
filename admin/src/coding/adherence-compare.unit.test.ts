@@ -1,5 +1,5 @@
 /**
- * admin/src/coding/dev-task-adherence-compare.unit.test.ts
+ * admin/src/coding/adherence-compare.unit.test.ts
  * The adherence period comparison (readonly-mcp-server 6.2): one command over
  * two periods, steps ordered by contribution, splits, reasons of worsened
  * steps and the minimum-runs guard.
@@ -14,10 +14,10 @@ import {
   buildAdherenceCompare,
   COMPARE_MIN_RUNS_DEFAULT,
   comparePeriods,
-  type DevTaskAdherenceService,
-} from "./dev-task-adherence.ts";
+  type AdherenceService,
+} from "./adherence.ts";
 
-type Report = Awaited<ReturnType<DevTaskAdherenceService["report"]>>;
+type Report = Awaited<ReturnType<AdherenceService["report"]>>;
 
 interface FakeStep {
   stepNumber: string;

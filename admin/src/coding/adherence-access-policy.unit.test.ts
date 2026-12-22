@@ -7,7 +7,7 @@ import { ForbiddenError } from "@app-vitals/agent-admin/auth";
 import { ALL_ACCOUNTS, accountScope } from "./account-scope.ts";
 import {
   adherenceAccessKind,
-  assertDevTaskAdherenceAccess,
+  assertAdherenceAccess,
   resolveAdherenceAccount,
   resolveAdherenceScope,
 } from "./adherence-access-policy.ts";
@@ -95,7 +95,7 @@ describe("resolveAdherenceScope", () => {
   });
 });
 
-describe("assertDevTaskAdherenceAccess", () => {
+describe("assertAdherenceAccess", () => {
   it("admits an admin for every query shape", () => {
     for (const q of [
       {},
@@ -103,14 +103,14 @@ describe("assertDevTaskAdherenceAccess", () => {
       { itemId: "t" },
       { itemRuns: "all", itemId: "t" },
     ]) {
-      expect(() => assertDevTaskAdherenceAccess(admin, q)).not.toThrow();
+      expect(() => assertAdherenceAccess(admin, q)).not.toThrow();
     }
   });
 
   it("carve-out: admits platform-read and platform-ops for itemRuns=all without itemId", () => {
     for (const p of [read, ops]) {
       expect(() =>
-        assertDevTaskAdherenceAccess(p, { itemRuns: "all" }),
+        assertAdherenceAccess(p, { itemRuns: "all" }),
       ).not.toThrow();
     }
   });
@@ -118,7 +118,7 @@ describe("assertDevTaskAdherenceAccess", () => {
   it("carve-out is narrow: platform keys are forbidden otherwise", () => {
     for (const p of [read, ops]) {
       for (const q of [{}, { itemId: "t" }, { itemRuns: "all", itemId: "t" }]) {
-        expect(() => assertDevTaskAdherenceAccess(p, q)).toThrow(
+        expect(() => assertAdherenceAccess(p, q)).toThrow(
           ForbiddenError,
         );
       }
@@ -128,7 +128,7 @@ describe("assertDevTaskAdherenceAccess", () => {
   it("forbids own-account and agent callers, even with itemRuns=all", () => {
     for (const p of [owner, agent]) {
       expect(() =>
-        assertDevTaskAdherenceAccess(p, { itemRuns: "all" }),
+        assertAdherenceAccess(p, { itemRuns: "all" }),
       ).toThrow(ForbiddenError);
     }
   });

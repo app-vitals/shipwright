@@ -7,8 +7,8 @@
  * Routes:
  *   GET  /agents/{id}/phase-methodology          — list phase-methodology overrides
  *   PUT  /agents/{id}/phase-methodology/{phase}  — set/clear one phase's override
- *   GET  /agents/all/cron-runs/dev-task-adherence — fleet dev-task adherence (admin)
- *   GET  /agents/{id}/dev-task-adherence         — one agent's dev-task adherence
+ *   GET  /agents/all/cron-runs/adherence — fleet dev-task adherence (admin)
+ *   GET  /agents/{id}/adherence         — one agent's dev-task adherence
  *   GET  /agents/all/cron-runs/adherence-summary — summarised, account-scoped adherence
  *   GET  /agents/all/cron-runs/adherence-trend   — the same, bucketed by day or week
  *   GET  /agents/all/cron-runs/adherence-skipped — skipped-step rows (the CSV's), paged
@@ -65,7 +65,7 @@ import {
   scopeFromAccountId,
 } from "./account-scope.ts";
 import {
-  assertDevTaskAdherenceAccess,
+  assertAdherenceAccess,
   type OwnAccountResolver,
   resolveAdherenceScope as resolveAdherenceScopeFor,
 } from "./adherence-access-policy.ts";
@@ -85,8 +85,8 @@ import {
   adherenceTrend,
   COMPARE_MIN_RUNS_DEFAULT,
   comparePeriods,
-  type DevTaskAdherenceService,
-} from "./dev-task-adherence.ts";
+  type AdherenceService,
+} from "./adherence.ts";
 import {
   AgentPhaseMethodologySchema,
   AgentWorkQueueSnapshotSchema,
@@ -134,7 +134,7 @@ export const CODING_TOOLS_TOKEN_POLICY: readonly ToolsTokenPolicyRule[] = [
   },
   {
     method: "GET",
-    path: "/agents/all/cron-runs/dev-task-adherence",
+    path: "/agents/all/cron-runs/adherence",
     decision: "deny",
     note: "fleet-wide report is admin-only; no skill or script calls it with a tools token",
   },
@@ -187,7 +187,7 @@ export const CODING_TOOLS_TOKEN_POLICY: readonly ToolsTokenPolicyRule[] = [
   },
   {
     method: "GET",
-    path: "/agents/{id}/dev-task-adherence",
+    path: "/agents/{id}/adherence",
     decision: "allow",
   },
 ];
@@ -221,7 +221,7 @@ export interface CodingAdminApiDeps {
   >;
   agentWorkQueueService: Pick<AgentWorkQueueService, "push" | "get">;
   /** DTA-1.2 — optional; the adherence routes 404 when absent. */
-  devTaskAdherenceService?: Pick<DevTaskAdherenceService, "report">;
+  adherenceService?: Pick<AdherenceService, "report">;
   /** Optional; GET /agents/all/cron-runs/summary 404s when absent. */
   runsSummaryService?: Pick<RunsSummaryService, "summary">;
   // Auth — the same deps the platform API's middleware is built from.
@@ -393,9 +393,9 @@ const detailedAdherenceQuerySchema = adherenceQuerySchema.extend({
   }),
 });
 
-const devTaskAdherenceRoute = createRoute({
+const adherenceRoute = createRoute({
   method: "get",
-  path: "/agents/all/cron-runs/dev-task-adherence",
+  path: "/agents/all/cron-runs/adherence",
   summary: "Get dev-task adherence report",
   description:
     "Admin-only, except that `itemRuns=all` without `itemId` (the read the metrics CSV export makes) also accepts a platform key (`platform.read` or `platform.ops`). Per dev-task run, compares skill-usage subagent dispatches against the required-steps table and reports per-step ran/skipped, with per-step adherence rates overall, per variant (contextFingerprint) and per commandVariant (default vs alternate). Rates cover task-bearing runs only (dispatched against a work item); `counts` separates them from silent no-ready-task ticks. A dispatch proves a step started, not that it was done well. Each series also carries `outcomes` (DTA-8.2): PRs, mean patch/review cycles, share of tasks with 0 and 2+ patch cycles, CI first-pass rate and mean ciFixAttempts, computed over tasks whose runs all used one arm; tasks that ran in more than one commandVariant are excluded and reported as `counts.mixedTasks`. Each series also carries `cost` (DTA-9.3): mean cost per run and token totals summed from the run's model breakdown (arm series exclude mixed-arm tasks; overall keeps every run). Each series also carries `effort`: mean turns, mean duration (completedAt - startedAt, ms) and mean first-turn context tokens (baselineContextTokens), each as `{n, missing, mean}` where runs lacking a value (unrecorded turns, unfinished run, resumed run with no baseline) are excluded from the mean and counted in `missing`; merged stalled/resumed runs sum turns and duration, and arm series use the same single-arm filter as `cost`. The response also carries `abVerdict`, next to `byCommandVariant`: a default-vs-alternate verdict per metric (adherence rate, patch cycles, mean turns, mean first-turn context tokens, cost per run) over single-arm tasks. Each metric is `insufficient-data` unless both arms have at least 20 runs (and 20 contributing values for that metric) and, for the relative metrics, the default mean is nonzero (a zero baseline makes the relative change undefined); otherwise it is `regression` (significant and past the bar: adherence down 10 points, or patch cycles/turns/context/cost up 20% relative to default), `improvement` (significant, better direction) or `no-regression-detected-within-MDE`. Every metric reports the minimum detectable effect at 80% power (two-sided alpha 0.05, normal approximation; two-proportion z-test for adherence, Welch z-test on means otherwise) so a small trial cannot read as no difference; the wording never states that quality is unchanged. No LLM judge, no new data sources. With `command=patch`, each series also carries `patchGuardrails` — repeat-patch rate (patched again after a push), CI-green-after-patch rate (a proxy: patched PRs with no CI failure recorded) and mean patch cycles over single-arm PRs — and `counts.mixedPrs` reports PRs that ran in both arms. With `command=review`, each series also carries `reviewGuardrails` over single-arm PRs reviewed at least once — repeat-review rate (reviewCycles > 1), clean-first-pass-approve rate (reviewCycles == 1 and reviewState approved; a proxy, since the PR record keeps no per-review history) and mean review cycles — and `counts.mixedPrs` reports PRs that ran in both arms. Note: repeat-review rate may be confounded by the known false-positive in the unaddressed-findings gate (tracked in DTA-11.1) until that ships — a PR can show as needing re-review because of that gate, not because the review itself was wrong. For `command=dev-task` (default) and `command=review`, the report also carries `gate`: the recorded required-dispatch gate outcomes, read from the task-store gate events (task events for dev-task, PR events for review; the latest event wins) over task-bearing runs only. `gate.counts` is `{pass, miss, exempt, unrecorded}`; a run with no gate event, or whose events could not be fetched, is `unrecorded` and is never counted as pass. `gate.missRate` is miss / (pass + miss), null when that denominator is 0 (exempt and unrecorded are excluded). `gate.byPhase[]` and `gate.byAgent[]` (keyed by the cron run's agentId) carry the same `counts` and `missRate`. `gate.verifier` reports separately `ran` (the run dispatched shipwright:finding-verifier at least once), `notRan` and `multiReviewerRuns` (runs with more than one reviewer dispatch); it never changes pass or miss. The report only aggregates what the gate recorded; the required dispatch types are defined by the required-steps JSON, not here. `command=patch` carries no `gate`. With `command=review` the report also carries `postedComments` (adherence-platform 3.4): `rows[]`, one per run, scoring the review pass recorded in the task store (no GitHub request) — `comment.status` is `ran` when a pass was recorded with a verdict, by every configured reviewer, and every posted finding carries a comment id, `flagged` (in `flags[]`: `verdict`, `reviewers`, `commentId`) when the pass has gaps; the verdict-line wording, `Reviewers:` roster block and `Risk:` line live only in the posted body and read `unmeasured` — plus `reviewers[]` (type, model from run telemetry, dispatched, posted findings naming the reviewer) and `findingCount` (posted findings); `summary` counts posted and adherent runs and flags per check. Runs with no recorded review pass are `posted: false` with `comment.status` `unmeasured`. A run whose record was lost (`completedAt` null and no skill usage: cut off by an agent restart, or still running) is never scored as skipping a step. For dev-task, when any row of a task has a lost record, a dispatch-proven step with no dispatch in the surviving rows reads `unmeasured`; for review and patch the lost rows are ignored and the item is judged on its completed rows, or reads `unmeasured` when it has none. A run held back only by that is counted in `counts.notJudgedRuns` and left out of `runs`, `adherentRuns` and the rates; a run with another mandatory step really skipped stays non-adherent. Per-item rows show the cut-off row's dispatch-proven steps as `unmeasured` with reason `run did not finish; no record`. Review Step 7 is judged against the reviewer list in force when the review ran: each completed pass is matched to the gate event recorded on its PR record (run id first, then time), and the types recorded missing on any pass and not dispatched in any completed pass of the item are the misses; with no recorded `pass` or `miss`, every current type dispatched reads `ran`, no reviewer dispatched reads `skipped`, and anything between reads `unmeasured` (the list at the time is not known; the run is not judged, counted in `counts.notJudgedRuns`, and a per-item row shows reason `reviewer list at the time is not known`). Optional `from`/`to` ISO datetime params bound startedAt. Optional `command` (`dev-task` default, `patch` or `review`) selects which phase to score: review runs are scored against the review required-steps table (Step 7 reviewer dispatch and Step 11b PR-record completion measured, other steps unmeasured); patch runs are scored against the patch required-steps table (lane-agnostic first cut; fix dispatch and PR-record push proof measured, other steps unmeasured) and grouped by commandVariant, with `command` echoed in the response.",
@@ -480,7 +480,7 @@ const adherenceSummaryRoute = createRoute({
   path: "/agents/all/cron-runs/adherence-summary",
   summary: "Get the summarised, account-scoped adherence report",
   description:
-    "Per command (dev-task, review, patch): `runs` judged (task-bearing runs started in the window, not counting `notJudgedRuns`), `adherentRuns` (runs that followed every measured, mandatory step), `notJudgedRuns` (runs counted as neither adherent nor non-adherent because a run's record was lost (it never completed and has no skill usage, so its dispatches are unknown) or, for a review, because the reviewer list in force when it ran is not known (no recorded gate event and only some of the current reviewer types dispatched)) and, per required step, `title`, `proofKind` (dispatch, apiCall, taskStoreState, selfReported or unmeasured) and the counts `followed`, `skipped` (split into `skippedWithReason`, with `skippedWithReasonBySource` giving the count per reason source, and `skippedNoReason`: no reason given or not recorded; the two sum to `skipped`. Reasons a run stated itself are read here only for review (PR gate events); dev-task gate-stated reasons and patch closing-message reasons are not in the bulk read, so a dev-task or patch skip whose only reason the run stated counts in `skippedNoReason` (the per-run GET /agents/all/cron-runs/dev-task-adherence reads them)) and `unmeasured` (runs where the step could not be measured). Returns no per-run rows; the detailed per-run report stays on GET /agents/all/cron-runs/dev-task-adherence. The window's task-store facts are read once per command in bulk, so the request count does not grow with the number of runs; `truncated: true` is set when that read hit its page cap and some runs were scored unenriched. Authorisation: an account caller is held to their own account (a request for another account is refused with 403); a platform admin may ask for any account, or every account by omitting `accountId`; the metrics service key (platform.read) is accepted and is trusted to pass the viewer's account. A dispatch proves a step started, not that it was done well. Not on the MCP allowlist.",
+    "Per command (dev-task, review, patch): `runs` judged (task-bearing runs started in the window, not counting `notJudgedRuns`), `adherentRuns` (runs that followed every measured, mandatory step), `notJudgedRuns` (runs counted as neither adherent nor non-adherent because a run's record was lost (it never completed and has no skill usage, so its dispatches are unknown) or, for a review, because the reviewer list in force when it ran is not known (no recorded gate event and only some of the current reviewer types dispatched)) and, per required step, `title`, `proofKind` (dispatch, apiCall, taskStoreState, selfReported or unmeasured) and the counts `followed`, `skipped` (split into `skippedWithReason`, with `skippedWithReasonBySource` giving the count per reason source, and `skippedNoReason`: no reason given or not recorded; the two sum to `skipped`. Reasons a run stated itself are read here only for review (PR gate events); dev-task gate-stated reasons and patch closing-message reasons are not in the bulk read, so a dev-task or patch skip whose only reason the run stated counts in `skippedNoReason` (the per-run GET /agents/all/cron-runs/adherence reads them)) and `unmeasured` (runs where the step could not be measured). Returns no per-run rows; the detailed per-run report stays on GET /agents/all/cron-runs/adherence. The window's task-store facts are read once per command in bulk, so the request count does not grow with the number of runs; `truncated: true` is set when that read hit its page cap and some runs were scored unenriched. Authorisation: an account caller is held to their own account (a request for another account is refused with 403); a platform admin may ask for any account, or every account by omitting `accountId`; the metrics service key (platform.read) is accepted and is trusted to pass the viewer's account. A dispatch proves a step started, not that it was done well. Not on the MCP allowlist.",
   request: {
     query: adherenceSummaryQuerySchema,
   },
@@ -728,7 +728,7 @@ const adherenceRunsRoute = createRoute({
   path: "/agents/all/cron-runs/adherence-runs",
   summary: "List every adherence run on one task or PR",
   description:
-    "Every dev-task, review and patch run on one task or PR (`itemId`: a task id or PR record id), oldest first, each with its required steps: `status` (`ran`, `skipped` or `unmeasured`), `proofKind` (`selfReported` when the step is proven by the run's own statement) and, for a skipped step, the stored `reason` (`not recorded` when none) with its `reasonSource`. Rows carry `runId`, `command`, `startedAt`, `pr` when known and `state` (`counted`, `did nothing` or `exempt`); did-nothing and exempt runs carry the stored `reason`. This is the per-item lookup of GET /agents/all/cron-runs/dev-task-adherence (`itemId`), whose admin-only access rule is unchanged; this read returns just the runs, with no rates. Optional `command`, `from`/`to` and `accountId`. Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. Not on the MCP allowlist.",
+    "Every dev-task, review and patch run on one task or PR (`itemId`: a task id or PR record id), oldest first, each with its required steps: `status` (`ran`, `skipped` or `unmeasured`), `proofKind` (`selfReported` when the step is proven by the run's own statement) and, for a skipped step, the stored `reason` (`not recorded` when none) with its `reasonSource`. Rows carry `runId`, `command`, `startedAt`, `pr` when known and `state` (`counted`, `did nothing` or `exempt`); did-nothing and exempt runs carry the stored `reason`. This is the per-item lookup of GET /agents/all/cron-runs/adherence (`itemId`), whose admin-only access rule is unchanged; this read returns just the runs, with no rates. Optional `command`, `from`/`to` and `accountId`. Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. Not on the MCP allowlist.",
   request: {
     query: adherenceRunsQuerySchema,
   },
@@ -984,12 +984,12 @@ const runsSummaryRoute = createRoute({
   },
 });
 
-const selfDevTaskAdherenceRoute = createRoute({
+const selfAdherenceRoute = createRoute({
   method: "get",
-  path: "/agents/{id}/dev-task-adherence",
+  path: "/agents/{id}/adherence",
   summary: "Get this agent's dev-task adherence report",
   description:
-    "Self-serve variant of the fleet-wide dev-task adherence report, scoped to the agent in the path. Access is gated by the generic agent-route auth (an agent's own bearer token, an admin, or a member session) — no admin scope required. Same report shape and optional `from`/`to`/`command` params as GET /agents/all/cron-runs/dev-task-adherence.",
+    "Self-serve variant of the fleet-wide dev-task adherence report, scoped to the agent in the path. Access is gated by the generic agent-route auth (an agent's own bearer token, an admin, or a member session) — no admin scope required. Same report shape and optional `from`/`to`/`command` params as GET /agents/all/cron-runs/adherence.",
   request: {
     params: AgentIdParamSchema,
     query: adherenceQuerySchema,
@@ -1019,7 +1019,7 @@ export function createCodingAdminApiApp(
     agentService,
     agentPhaseMethodologyService,
     agentWorkQueueService,
-    devTaskAdherenceService,
+    adherenceService,
     runsSummaryService,
     agentTokenService,
     agentMemberService,
@@ -1052,8 +1052,8 @@ export function createCodingAdminApiApp(
   // router, so a broader pattern would also run in front of platform routes.
   app.use("/agents/:id/phase-methodology", auth);
   app.use("/agents/:id/phase-methodology/:phase", auth);
-  app.use("/agents/all/cron-runs/dev-task-adherence", auth);
-  app.use("/agents/:id/dev-task-adherence", auth);
+  app.use("/agents/all/cron-runs/adherence", auth);
+  app.use("/agents/:id/adherence", auth);
   app.use("/agents/all/cron-runs/adherence-summary", auth);
   app.use("/agents/all/cron-runs/adherence-trend", auth);
   app.use("/agents/all/cron-runs/adherence-skipped", auth);
@@ -1104,18 +1104,18 @@ export function createCodingAdminApiApp(
 
   // ─── Dev-task adherence ────────────────────────────────────────────────────
 
-  // GET /agents/all/cron-runs/dev-task-adherence — per-step dev-task adherence
-  app.openapi(devTaskAdherenceRoute, async (c) => {
+  // GET /agents/all/cron-runs/adherence — per-step dev-task adherence
+  app.openapi(adherenceRoute, async (c) => {
     const { from, to, command, itemId, itemRuns, accountId } =
       c.req.valid("query");
-    assertDevTaskAdherenceAccess(codingPrincipalFromContext(c), {
+    assertAdherenceAccess(codingPrincipalFromContext(c), {
       itemRuns,
       itemId,
     });
-    if (!devTaskAdherenceService) {
+    if (!adherenceService) {
       return c.json({ error: "Adherence reporting not configured" }, 404);
     }
-    const report = await devTaskAdherenceService.report(
+    const report = await adherenceService.report(
       from,
       to,
       undefined,
@@ -1149,11 +1149,11 @@ export function createCodingAdminApiApp(
   app.openapi(adherenceSummaryRoute, async (c) => {
     const { accountId: requested, from, to } = c.req.valid("query");
     const scope = await resolveAdherenceScope(c, requested);
-    if (!devTaskAdherenceService) {
+    if (!adherenceService) {
       return c.json({ error: "Adherence reporting not configured" }, 404);
     }
     return c.json(
-      await adherenceSummary(devTaskAdherenceService, {
+      await adherenceSummary(adherenceService, {
         from,
         to,
         scope,
@@ -1166,11 +1166,11 @@ export function createCodingAdminApiApp(
   app.openapi(adherenceTrendRoute, async (c) => {
     const { accountId: requested, command, ...rest } = c.req.valid("query");
     const scope = await resolveAdherenceScope(c, requested);
-    if (!devTaskAdherenceService) {
+    if (!adherenceService) {
       return c.json({ error: "Adherence reporting not configured" }, 404);
     }
     return c.json(
-      await adherenceTrend(devTaskAdherenceService, {
+      await adherenceTrend(adherenceService, {
         ...rest,
         command: command as AdherenceCommand | undefined,
         scope,
@@ -1183,11 +1183,11 @@ export function createCodingAdminApiApp(
   app.openapi(adherenceSkippedRoute, async (c) => {
     const { accountId: requested, command, ...rest } = c.req.valid("query");
     const scope = await resolveAdherenceScope(c, requested);
-    if (!devTaskAdherenceService) {
+    if (!adherenceService) {
       return c.json({ error: "Adherence reporting not configured" }, 404);
     }
     return c.json(
-      await adherenceSkippedSteps(devTaskAdherenceService, {
+      await adherenceSkippedSteps(adherenceService, {
         ...rest,
         command: command as AdherenceCommand | undefined,
         scope,
@@ -1200,11 +1200,11 @@ export function createCodingAdminApiApp(
   app.openapi(adherenceRunsRoute, async (c) => {
     const { accountId: requested, command, ...rest } = c.req.valid("query");
     const scope = await resolveAdherenceScope(c, requested);
-    if (!devTaskAdherenceService) {
+    if (!adherenceService) {
       return c.json({ error: "Adherence reporting not configured" }, 404);
     }
     return c.json(
-      await adherenceItemRuns(devTaskAdherenceService, {
+      await adherenceItemRuns(adherenceService, {
         ...rest,
         command: command as AdherenceCommand | undefined,
         scope,
@@ -1225,11 +1225,11 @@ export function createCodingAdminApiApp(
       return c.json({ error: (err as Error).message }, 400);
     }
     const scope = await resolveAdherenceScope(c, requested);
-    if (!devTaskAdherenceService) {
+    if (!adherenceService) {
       return c.json({ error: "Adherence reporting not configured" }, 404);
     }
     return c.json(
-      await adherenceCompare(devTaskAdherenceService, {
+      await adherenceCompare(adherenceService, {
         ...rest,
         command: command as AdherenceCommand | undefined,
         scope,
@@ -1255,12 +1255,12 @@ export function createCodingAdminApiApp(
     );
   });
 
-  // GET /agents/{id}/dev-task-adherence — same report scoped to one agent.
+  // GET /agents/{id}/adherence — same report scoped to one agent.
   // No isAdmin check: the generic agent-route auth middleware already rejects
   // a bearer whose agentId doesn't match the path. Registered after the static
   // /agents/all/... route above.
-  app.openapi(selfDevTaskAdherenceRoute, async (c) => {
-    if (!devTaskAdherenceService) {
+  app.openapi(selfAdherenceRoute, async (c) => {
+    if (!adherenceService) {
       return c.json({ error: "Adherence reporting not configured" }, 404);
     }
     const { id: agentId } = c.req.valid("param");
@@ -1271,7 +1271,7 @@ export function createCodingAdminApiApp(
     if (!agent?.accountId) {
       throw new NotFoundError(`agent ${agentId} not found`);
     }
-    const report = await devTaskAdherenceService.report(
+    const report = await adherenceService.report(
       from,
       to,
       agentId,
@@ -1380,10 +1380,10 @@ export function codingAdminOpenApi(): AdminOpenApiContribution {
         "/agents/{id}/phase-methodology": "/agents/{id}/plugins",
         "/agents/{id}/phase-methodology/{phase}":
           "/agents/{id}/phase-methodology",
-        "/agents/all/cron-runs/dev-task-adherence":
+        "/agents/all/cron-runs/adherence":
           "/agents/{id}/cron-runs/outcomes",
         "/agents/all/cron-runs/adherence-summary":
-          "/agents/all/cron-runs/dev-task-adherence",
+          "/agents/all/cron-runs/adherence",
         "/agents/all/cron-runs/adherence-trend":
           "/agents/all/cron-runs/adherence-summary",
         "/agents/all/cron-runs/adherence-skipped":
@@ -1394,7 +1394,7 @@ export function codingAdminOpenApi(): AdminOpenApiContribution {
           "/agents/all/cron-runs/adherence-runs",
         "/agents/all/cron-runs/summary":
           "/agents/all/cron-runs/adherence-compare",
-        "/agents/{id}/dev-task-adherence": "/agents/all/cron-runs/summary",
+        "/agents/{id}/adherence": "/agents/all/cron-runs/summary",
         "/agents/{id}/work-queue": "/agents/{id}/chat-tokens/daily",
       },
       schemas: {

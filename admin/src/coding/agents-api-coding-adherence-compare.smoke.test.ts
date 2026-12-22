@@ -19,7 +19,7 @@ import {
 import type {
   AdherenceCommand,
   AdherenceReportOptions,
-} from "./dev-task-adherence.ts";
+} from "./adherence.ts";
 
 const URL_PATH = "/agents/all/cron-runs/adherence-compare";
 const WINDOW = "from=2026-01-15T00:00:00.000Z&to=2026-01-29T00:00:00.000Z";
@@ -39,7 +39,7 @@ function makeApp(opts: { scopes?: Record<string, CallerScope> } = {}) {
     agentService: { exists: async () => true },
     agentPhaseMethodologyService: {} as never,
     agentWorkQueueService: {} as never,
-    devTaskAdherenceService: {
+    adherenceService: {
       report: async (
         from?: string,
         to?: string,

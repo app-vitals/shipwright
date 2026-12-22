@@ -86,7 +86,7 @@ export interface ContextBaselineAggregate {
   lastSeen: string;
 }
 
-// ─── Adherence summary shapes (mirrors admin/src/coding/dev-task-adherence.ts) ─
+// ─── Adherence summary shapes (mirrors admin/src/coding/adherence.ts) ─
 
 export interface AdherenceSummaryStep {
   stepNumber: string;
@@ -413,7 +413,7 @@ export class HttpAdminMetricsClient implements AdminMetricsClient {
     accountId?: string;
   }): Promise<AdherenceRunRow[]> {
     const report = await this.fetch<{ itemRuns?: AdherenceRunRow[] }>(
-      `/agents/all/cron-runs/dev-task-adherence${HttpAdminMetricsClient.query({ ...params, itemRuns: "all" })}`,
+      `/agents/all/cron-runs/adherence${HttpAdminMetricsClient.query({ ...params, itemRuns: "all" })}`,
     );
     return report.itemRuns ?? [];
   }

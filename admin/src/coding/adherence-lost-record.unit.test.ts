@@ -1,5 +1,5 @@
 /**
- * admin/src/coding/dev-task-adherence-lost-record.unit.test.ts
+ * admin/src/coding/adherence-lost-record.unit.test.ts
  * Scoring rule for runs whose record was lost (a row with completedAt null
  * and no skill usage): their dispatch-proven steps read "unmeasured", never
  * "skipped", and a run held only by that is counted as not judged.
@@ -17,7 +17,7 @@ import {
   REVIEW_REQUIRED_STEPS,
   type RunEnrichment,
   type SkillUsageRow,
-} from "./dev-task-adherence.ts";
+} from "./adherence.ts";
 
 const agent = (name: string, invocations = 1): SkillUsageRow => ({
   kind: "agent",

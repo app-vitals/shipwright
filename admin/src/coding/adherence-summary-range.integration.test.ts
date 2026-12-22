@@ -1,5 +1,5 @@
 /**
- * admin/src/coding/dev-task-adherence-summary-range.integration.test.ts
+ * admin/src/coding/adherence-summary-range.integration.test.ts
  * The adherence summary over long ranges (30 and 90 days) with several
  * thousand recorded runs: it answers, and its database and task-store reads
  * do not grow with the run count. Counting doubles for both reads.
@@ -19,8 +19,8 @@ import { adherenceFactsResponse } from "./adherence-facts-double.ts";
 import {
   type AdherenceCommand,
   adherenceSummary,
-  DevTaskAdherenceService,
-} from "./dev-task-adherence.ts";
+  AdherenceService,
+} from "./adherence.ts";
 import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
 
 const TEST_DB = process.env.DATABASE_URL_ADMIN_TEST;
@@ -222,7 +222,7 @@ describeOrSkip("adherence summary over long ranges (integration)", () => {
     const facts = await seed(n, days);
     const store = taskStoreDouble(facts);
     const db = countingPrisma(prisma);
-    const svc = new DevTaskAdherenceService(
+    const svc = new AdherenceService(
       db.client,
       undefined,
       store.fetchers,
@@ -246,7 +246,7 @@ describeOrSkip("adherence summary over long ranges (integration)", () => {
   it("answers the 90-day range over the same recorded data", async () => {
     const facts = await seed(3000, 30);
     const store = taskStoreDouble(facts);
-    const svc = new DevTaskAdherenceService(prisma, undefined, store.fetchers);
+    const svc = new AdherenceService(prisma, undefined, store.fetchers);
     const wide = await adherenceSummary(svc, window(90));
     expect(wide.commands.map((c) => c.runs)).toEqual([3000, 3000, 3000]);
     expect(wide.truncated).toBeUndefined();
@@ -271,7 +271,7 @@ describeOrSkip("adherence summary over long ranges (integration)", () => {
 
   it("the detailed report (no options) still carries cost and per-run rows", async () => {
     await seed(5, 30);
-    const svc = new DevTaskAdherenceService(prisma, undefined, {});
+    const svc = new AdherenceService(prisma, undefined, {});
     const report = await svc.report(
       iso(30),
       TO.toISOString(),

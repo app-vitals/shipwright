@@ -22,7 +22,7 @@ import {
   type CodingAdminApiDeps,
   createCodingAdminApiApp,
 } from "./agents-api-coding.ts";
-import { DevTaskAdherenceService } from "./dev-task-adherence.ts";
+import { AdherenceService } from "./adherence.ts";
 
 const TEST_DB = process.env.DATABASE_URL_ADMIN_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -300,7 +300,7 @@ describeOrSkip("coding admin API (integration)", () => {
     expect(res.status).toBe(404);
   });
 
-  it("GET /agents/:id/dev-task-adherence is scoped to the caller's own agent", async () => {
+  it("GET /agents/:id/adherence is scoped to the caller's own agent", async () => {
     const otherId = await createAgent(prisma);
     const seed = async (owner: string, itemId: string) => {
       const job = await prisma.agentCronJob.create({
@@ -328,7 +328,7 @@ describeOrSkip("coding admin API (integration)", () => {
 
     const adherenceApp = createCodingAdminApiApp({
       ...makeDeps(prisma),
-      devTaskAdherenceService: new DevTaskAdherenceService(prisma),
+      adherenceService: new AdherenceService(prisma),
     });
     // A tools token: the agent's own skills read this route with it
     // (CODING_TOOLS_TOKEN_POLICY allows it). A runtime token is refused here
@@ -341,7 +341,7 @@ describeOrSkip("coding admin API (integration)", () => {
     );
 
     const own = await adherenceApp.request(
-      `/agents/${agentId}/dev-task-adherence`,
+      `/agents/${agentId}/adherence`,
       { headers: { Authorization: `Bearer ${tokenA}` } },
     );
     expect(own.status).toBe(200);
@@ -351,25 +351,25 @@ describeOrSkip("coding admin API (integration)", () => {
     ]);
 
     const cross = await adherenceApp.request(
-      `/agents/${otherId}/dev-task-adherence`,
+      `/agents/${otherId}/adherence`,
       { headers: { Authorization: `Bearer ${tokenA}` } },
     );
     expect(cross.status).toBe(403);
 
     const anon = await adherenceApp.request(
-      `/agents/${agentId}/dev-task-adherence`,
+      `/agents/${agentId}/adherence`,
     );
     expect(anon.status).toBe(401);
 
     // Fleet-wide admin route is unchanged: sees both agents' runs.
     const fleet = await adherenceApp.request(
-      "/agents/all/cron-runs/dev-task-adherence",
+      "/agents/all/cron-runs/adherence",
       { headers: { Cookie: `admin_session=${cookie}` } },
     );
     expect(fleet.status).toBe(200);
     expect((await fleet.json()).runs).toHaveLength(2);
   });
-  it("GET /agents/all/cron-runs/dev-task-adherence?command=patch selects the patch phase (DTA-9.2)", async () => {
+  it("GET /agents/all/cron-runs/adherence?command=patch selects the patch phase (DTA-9.2)", async () => {
     const job = await prisma.agentCronJob.create({
       data: {
         agentId,
@@ -392,10 +392,10 @@ describeOrSkip("coding admin API (integration)", () => {
     });
     const adherenceApp = createCodingAdminApiApp({
       ...makeDeps(prisma),
-      devTaskAdherenceService: new DevTaskAdherenceService(prisma),
+      adherenceService: new AdherenceService(prisma),
     });
     const patch = await adherenceApp.request(
-      "/agents/all/cron-runs/dev-task-adherence?command=patch",
+      "/agents/all/cron-runs/adherence?command=patch",
       { headers: { Cookie: `admin_session=${cookie}` } },
     );
     expect(patch.status).toBe(200);
@@ -403,12 +403,12 @@ describeOrSkip("coding admin API (integration)", () => {
     expect(body.command).toBe("patch");
     expect(body.byCommandVariant[0].commandVariant).toBe("default");
     const dev = await adherenceApp.request(
-      "/agents/all/cron-runs/dev-task-adherence",
+      "/agents/all/cron-runs/adherence",
       { headers: { Cookie: `admin_session=${cookie}` } },
     );
     expect((await dev.json()).runs).toHaveLength(0);
     const bad = await adherenceApp.request(
-      "/agents/all/cron-runs/dev-task-adherence?command=nope",
+      "/agents/all/cron-runs/adherence?command=nope",
       { headers: { Cookie: `admin_session=${cookie}` } },
     );
     expect(bad.status).toBe(400);
