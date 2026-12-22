@@ -832,7 +832,7 @@ The form is grouped into three sections, **Overview**, **Environment & repos** a
 |---|---|
 | **Provisioned in-cluster** to be selectable | Set `SHIPWRIGHT_K8S_PROVISIONING=enabled` on the admin service. |
 | A different type for account owners, also listed in the picker | Set `SHIPWRIGHT_DEFAULT_AGENT_TYPE` on the admin service. |
-| Every new agent to start with the same defaults | Edit the agent templates at `/admin/settings/templates`. |
+| Every new agent to start with the same defaults | Edit the agent templates at `/admin/settings/templates`; see [Templates](#settings-templates). |
 | Slack connections without pasting a token each time | Store a Slack App Configuration Token at `/admin/settings/slack-config-token`. |
 | More agents in an account | A platform admin raises **Max agents** on the account, under **All accounts** in Settings. |
 | To create agents from a script | Call `POST /agents` with an admin API key. It runs the same create routine and accepts the name, specialty, runtime, repositories, allowlists, members, Claude credentials, account, env values and template opt-out, under its own field names. It has no Slack or GitHub connection fields; make those connections separately. |
@@ -893,7 +893,7 @@ By tab:
 | You want | You change |
 |---|---|
 | To open one tab directly | The address: `/admin/agents/<id>` for Overview, or add `/automation`, `/environment`, `/integrations`, `/access` or `/policy`. The retired `/configuration` and `/extensions` addresses redirect to `/environment` and `/integrations`. |
-| The same rows on every agent a template covers | The agent template under **Settings > Templates**. A template belongs to one account, and covers one specialty or every specialty; an agent detached from it no longer receives its changes. Inherited rows carry a **template** badge; a row you edit on the agent becomes **custom** and can be reset. |
+| The same rows on every agent a template covers | The agent template under **Settings > Templates** (see [Templates](#settings-templates)). A template belongs to one account, and covers one specialty or every specialty; an agent detached from it no longer receives its changes. Inherited rows carry a **template** badge; a row you edit on the agent becomes **custom** and can be reset. |
 | The Recent Verification Activity card | `SHIPWRIGHT_TASK_STORE_URL` and `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN` on the admin service. With either unset the card is not drawn. |
 | Your own card on the page | The `agentDetailCards` hook of an admin extension. A card's placement is `header` (above the four counts on Overview, the default), `environment`, `integrations`, `access` or `policy` (the end of that tab). `configuration` is deprecated: it still works as an alias for `environment`, and renders after cards placed in `environment`. |
 | A tooltip beside a system cron's name | The `help` entry (a summary and a docs link) on that cron in the agent type's default crons. For the coding type the wording lives in `admin/src/coding/loop-cron-docs.ts`. |
@@ -944,7 +944,7 @@ A member sees Personal only, an owner also sees the Account section, and a platf
 |---|---|---|
 | Personal | Preferences | The **Display timezone** card: the zone every date and time in the console is shown in. |
 | Account | Account | Your own account: its agent count against its limit, **Members** with a role each, and **Pending invites**. |
-| Account | Templates | **Agent templates**: the default environment variables, tools, plugins, crons, marketplaces and agent settings for new agents in a scope. |
+| Account | [Templates](#settings-templates) | **Agent templates**: the default environment variables, tools, plugins, crons, marketplaces and agent settings for new agents in a scope. |
 | Account | Registries | The container registries the account's images are pulled from. |
 | Account | Images | The agent images registered on the account, each pinned by digest. |
 | Account | Allowed services | The service images the account's agents may run beside them, each approved at a digest. |
@@ -989,6 +989,68 @@ The last owner of an account cannot be removed or made a member. Removing a memb
 | Your own page in the sidebar | The `settingsNavItems` hook of an admin extension. It names the section the page joins (System crons names Account), and can mark it admin-only or owner-only. System crons is added this way. This one is a code change: the extensions are listed in `admin/src/main.ts`, so you add yours there and build your own admin image. |
 
 **Learn more:** [Admin Console](/docs/admin-console) for the console walkthrough, including the [Slack configuration token settings](/docs/admin-console#slack-configuration-token-settings), and [System Crons](/docs/system-crons) for what each scheduled job does.
+
+<h4 id="settings-templates">Templates</h4>
+
+The page at `/admin/settings/templates` where an account owner or platform admin sets what new agents start with, and what **Sync with template** keeps in line afterwards. A template belongs to one account and covers one specialty or every specialty.
+
+**What it shows:** the page is grouped under the same section names as the agent's page: **Automation**, **Environment & repos**, **Integrations**, **Access & identity** and **Policy**. Each section folds open and closed, starts closed, and summarizes what it holds on its heading line, such as counts of env vars and repos, "image set", or "empty". A section opens by itself when you arrive from a link to it and again after you save in it; **Expand all** and **Collapse all** open or close every section. The specialist's own defaults appear as read-only **Built-in** rows. **Override** opens the add form prefilled so you can set your account's version, after which the default shows **Overridden**.
+
+**How templates work.** An agent's crons, tools, plugins, marketplaces and env rows come from two layers: the specialist's defaults (Built-in) and the account's templates (an all-specialties one and a per-specialty one). An account template item wins over a Built-in default of the same kind and name. On the agent's page each row is labelled **Built-in**, **Template** or **Custom**; see [Row source](#template-row-source).
+
+**What a template can carry**, by agent tab:
+
+| Tab | A template can carry |
+|---|---|
+| Automation | Cron jobs. |
+| Environment & repos | Environment variables, repos, the agent image, services and custom credential routes. |
+| Integrations | Tools, plugins, marketplaces and MCP servers, including the built-in Slack entry. |
+| Access & identity | **Restrict Slack to members**, default members, and the review and patch author allowlists. |
+| Policy | Auto-post reviews, allow self-review, cleanup merged worktrees, minimum confidence, max findings, cleanup after days, review retention days, review on request, and the phase methodology rows. |
+
+**What it cannot carry, and why.** A template holds configuration an owner wants identical across agents, so these stay on the agent:
+
+| Left out | Reason |
+|---|---|
+| Agent identity: name, Slack IDs, owner, GitHub username, provisioned Anthropic identities, the owning account | They name one agent, or are chosen by the account rather than the agent. |
+| Credentials issued to one agent: the Anthropic API key, runtime credentials, the Slack bot token, task store tokens, GitHub Apps | A credential shared across agents would defeat per-agent revocation. |
+| Platform-admin-only settings: specialty, self-hosted, service account names | Only a platform admin may change them, and specialty is the template's own scope. |
+| Lifecycle and billing state, such as trial dates | The platform manages it per agent. |
+| Runtime state and derived values the agent reports | It describes what the agent is doing, not how it is set up. |
+
+The full list with each reason is in the platform reference, [admin-service.md](https://github.com/app-vitals/shipwright/blob/main/docs/platform/admin-service.md#template-coverage).
+
+**Shared credentials.** The header credentials of an MCP server and the literal of a custom credential route are shared by every agent that follows the template. They are encrypted, write-only and never shown: they read as `***`, and `***` or a blank field keeps the saved value. A route literal must be a literal source; `agent-env:`, `github-app` and `platform:` sources are rejected. Saving a new value rotates it for every agent that still follows the template; a route an agent has edited is Custom and keeps its own credential. Audit records name the item, never the value.
+
+**MCP servers.** An OAuth server arrives on each agent configured but not connected, so every agent signs in on its own. A provider that needs a pre-registered client still needs that client ID and secret entered per agent. The built-in Slack entry works once the agent has its own Slack connection.
+
+**How Sync with template decides.** The agent remembers the template values it last applied. For each setting, Sync compares the template, the agent and that record: a setting you changed on the agent since the last apply is left alone and shown as customized, and only one still equal to the record follows the template. Repos and members are add-only: Sync adds a missing one, never removes one, and does not re-add a repo you removed on purpose. Rows (crons, env vars, tools, plugins, marketplaces, MCP servers, credential routes) follow the template live, except Custom rows and rows you deleted on purpose. A preview is shown first and nothing is written until you confirm.
+
+**Learn more:** [Row source](#template-row-source), [Following / Detached](#template-following-detached) and [Managed by Helm values](#template-managed-by) for the labels, and [Agent detail](#agent-detail-overview) for the template card.
+
+<h4 id="template-following-detached">Following / Detached</h4>
+
+Following means a cron still tracks its template, so template changes flow into it. Detached means you edited it locally and it no longer updates from the template.
+
+Resetting a detached cron to its template makes it follow again and discards your local edits.
+
+On the agent's template card, **Stop following template** detaches the whole agent and **Follow template again** re-attaches it. Both are secondary to **Sync with template**, which works on a detached agent too and leaves it detached. **Reset to template** asks for confirmation first because it discards local edits.
+
+<h4 id="template-row-source">Row source</h4>
+
+Where a row on the agent page comes from. **Built-in**: a default of the agent's specialist, such as the system crons. **Template**: inherited from an account template, which wins over the Built-in default of the same name. **Custom**: set on this agent and overrides the template. **disabled**: removed from this agent and not re-added by the template. **from image**: baked into the agent image.
+
+On Settings > Templates, the page is grouped under the same section names as the agent page. The specialist's Built-in defaults appear as read-only rows; **Override** opens the add form prefilled so you can set your own account version, after which the default shows **Overridden**.
+
+**Sync with template** shows a preview first, per kind: rows to add, update, adopt and remove, settings to apply, adopt or leave customized, customized rows left alone, and conflicts. Nothing is written until you confirm. It never changes Custom rows or rows you deleted on purpose.
+
+Only an image update changes a from image row.
+
+<h4 id="template-managed-by">Managed by Helm values</h4>
+
+An item with the **from Helm values** badge is set by `admin.templateSeed` in the deployment's Helm values. Edits made to it in the console are overwritten on the next admin restart.
+
+Items without the badge are not affected.
 
 <h3 id="admin-allowlist">Admin allowlist</h3>
 
