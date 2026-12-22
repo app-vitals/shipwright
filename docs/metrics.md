@@ -364,6 +364,14 @@ Steps 2–4 exist because `gh pr list --json author` normalizes bot authors to `
 
 A task-row match (or Shipwright label) always wins, even over a bot-looking `authorLogin`. **Historical-accuracy caveat (closed, POF-3.1):** `deploy.md`'s canary-revert PR never transitions a task to `pr_open` and never calls `/prs/claim`, so it has no task row and no bot/label signal for the precedence rules above to key off of. Step 6 closes this gap directly: immediately after `gh pr create` succeeds, it calls `POST /prs/census` with `origin: "shipwright"` and `state: "open"` for the revert PR, using the same task-store credentials Step 6 already holds. First-write-wins semantics on `origin` mean this stamp survives any later reconciler/census-sweep pass, so the revert PR is classified `shipwright` correctly once merged rather than falling through to the `human` heuristic. PRs that merged before origin-tracking was deployed (POM-1.1/1.2, deployed 2026-09-16) can still be backfilled via POB-1.1's one-time `agent/scripts/backfill-pr-origin.ts` script; without running the backfill, such PRs remain `origin=null` (`unknown`).
 
+### Deferred server-side aggregates
+
+The metrics aggregates (perfect-PR headline and parts, cycle times, merged-PR roll-ups) are computed in this service from rows the task store filters and pages; moving them into the store is deferred. The store owns only the verdict-anchor filter (`GET /prs?verdictFrom=&verdictTo=`). Revisit when any one of these holds:
+
+- Dashboard reads are slow, or a read reaches the 10,000-iteration page guard in `metrics/src/lib/task-store-client.ts`.
+- Two services report different numbers for the same figure.
+- Admin or the MCP server want cycle times without recomputing them.
+
 ### Utility routes
 
 | Method | Path | Description |
