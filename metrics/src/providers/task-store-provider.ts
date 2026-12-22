@@ -91,7 +91,7 @@ import type {
   SystemCronMetricsRow,
   TrendsGroupBy,
 } from "../metrics-provider.ts";
-import { OWN_SCOPE } from "../metrics-provider.ts";
+import { DASHBOARD_TZ, OWN_SCOPE } from "../metrics-provider.ts";
 import {
   groupOutcomes,
   listPlans,
@@ -108,8 +108,6 @@ import {
   type WindowedRead,
   windowedReadKey,
 } from "./task-store-reads.ts";
-
-const DASHBOARD_TZ = "America/Los_Angeles";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A repo's latest coverage snapshot older than this is flagged `stale`. */
@@ -1065,7 +1063,7 @@ export class TaskStoreProvider implements MetricsProvider {
       ...aggregatePerfectPrs(prs, aggOpts),
       ...(splitBy ? { groups: groupPerfectPrs(prs, splitBy, aggOpts) } : {}),
       ...(opts.includeMissed
-        ? missedPerfectPrs(prs, win, opts.limit ?? DEFAULT_MISSED_LIMIT)
+        ? missedPerfectPrs(prs, opts.limit ?? DEFAULT_MISSED_LIMIT)
         : {}),
       meta: { generatedAt: this.clock.now().toISOString() },
     };

@@ -33,7 +33,7 @@ export function laDateString(d: Date): string {
  * Tries both possible offsets (PST -08:00, PDT -07:00) and picks the one whose
  * resulting instant round-trips back to LA midnight on that date.
  */
-function laMidnightUtc(laDateStr: string): Date {
+export function laMidnightUtc(laDateStr: string): Date {
   for (const offset of ["-07:00", "-08:00"]) {
     const candidate = new Date(`${laDateStr}T00:00:00${offset}`);
     if (laDateString(candidate) !== laDateStr) continue;
