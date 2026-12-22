@@ -329,6 +329,8 @@ describe("task_get", () => {
     const { call, urls } = await setup(fixture);
     const r = await call("task_get", { id: "t1" });
     expect(r.isError).toBe(false);
+    // Both cursors are null, so neither list is truncated.
+    expect(r.env.truncated).toBeUndefined();
     const d = r.env.data as unknown as {
       task: Record<string, unknown>;
       events: { at: string }[];
