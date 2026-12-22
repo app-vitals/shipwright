@@ -1487,6 +1487,11 @@ export const TaskListQuerySchema = z.object({
       "Admin tokens only: narrow results to one account. Ignored for agent tokens, which are always pinned to their own account.",
   }),
   hitl: z.enum(["true", "false"]).optional().openapi({ example: "true" }),
+  hasPr: z.enum(["true", "false"]).optional().openapi({
+    example: "true",
+    description:
+      "`true` returns only tasks with a `pr` set; `false` only tasks without one. Combines with every other filter as an AND; omitted, responses are unchanged.",
+  }),
   kind: z
     .enum(["dev", "prd", "initiative", "idea", "command"])
     .optional()

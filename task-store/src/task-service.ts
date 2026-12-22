@@ -491,6 +491,8 @@ function matchesTaskFilters(task: Task, filters: TaskListPostFilters): boolean {
   if (filters.originRef !== undefined && task.originRef !== filters.originRef)
     return false;
   if (filters.hitl !== undefined && task.hitl !== filters.hitl) return false;
+  if (filters.hasPr !== undefined && (task.pr != null) !== filters.hasPr)
+    return false;
   if (
     filters.agentIds !== undefined &&
     !(
@@ -694,6 +696,8 @@ interface TaskListPostFilters {
   /** SCM-2.2: exact match on Task.originRef (cron id for cron tasks). */
   originRef?: string;
   hitl?: boolean;
+  /** true: `pr` is set; false: it is not. */
+  hasPr?: boolean;
   /** Agent-id any-of post-filter (assignee OR claimedBy), same meaning as TaskListFilters.agentIds. */
   agentIds?: string[];
   /** Id prefix (startsWith) post-filter, same meaning as TaskListFilters.idPrefix. */
@@ -762,6 +766,8 @@ export interface TaskListFilters {
   originKind?: OriginKind;
   originRef?: string;
   hitl?: boolean;
+  /** `?hasPr=true` → `pr` is set; `?hasPr=false` → `pr` is null. */
+  hasPr?: boolean;
   /** TaskKind narrowing (TKD-1.1) — `?kind=dev` / `?kind=prd`. */
   kind?: TaskKind;
   /** Drop tasks of this kind; ignored when `kind` is set. */
@@ -1077,6 +1083,7 @@ export class TaskService implements TaskServiceLike {
       originKind: filters.originKind,
       originRef: filters.originRef,
       hitl: filters.hitl,
+      hasPr: filters.hasPr,
       kind: filters.kind,
       excludeKind: filters.excludeKind,
       blockedReasonCode: filters.blockedReasonCode,
@@ -1255,6 +1262,18 @@ export class TaskService implements TaskServiceLike {
           : [where.AND]
         : [];
       where.AND = [...existingAnd, { repo: { in: filters.repoIn } }];
+    }
+    if (filters.hasPr !== undefined) {
+      // Appended after the repo/org block, which can reassign where.AND.
+      // Under AND so it composes with an explicit `pr` filter, not overwrites it.
+      where.AND = [
+        ...(Array.isArray(where.AND)
+          ? where.AND
+          : where.AND
+            ? [where.AND]
+            : []),
+        { pr: filters.hasPr ? { not: null } : null },
+      ];
     }
     if (filters.anchorFrom || filters.anchorTo) {
       // Appended after the repo/org block, which can reassign where.AND.

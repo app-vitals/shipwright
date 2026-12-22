@@ -154,4 +154,76 @@ describeOrSkip("TaskService.list orchestration (integration)", () => {
       ).rejects.toBeInstanceOf(BadRequestError);
     });
   });
+
+  describe("hasPr filter", () => {
+    beforeEach(async () => {
+      await seed({ id: "pr-a", pr: 101, status: "pr_open" });
+      await seed({ id: "pr-b", pr: 102, status: "pr_open", hitl: true });
+    });
+
+    it("hasPr=true returns only tasks with a pr", async () => {
+      const res = await service.list(TEST_PRINCIPAL, { hasPr: true });
+      expect(res.tasks.map((t) => t.id).sort()).toEqual(["pr-a", "pr-b"]);
+      expect(res.total).toBe(2);
+    });
+
+    it("hasPr=false returns only tasks without a pr", async () => {
+      const res = await service.list(TEST_PRINCIPAL, { hasPr: false });
+      expect(res.tasks.map((t) => t.id)).not.toContain("pr-a");
+      expect(res.tasks.map((t) => t.id)).not.toContain("pr-b");
+      expect(res.total).toBe(7);
+    });
+
+    it("composes with other filters and is a no-op when omitted", async () => {
+      const both = await service.list(TEST_PRINCIPAL, {
+        hasPr: true,
+        hitl: true,
+      });
+      expect(both.tasks.map((t) => t.id)).toEqual(["pr-b"]);
+      const all = await service.list(TEST_PRINCIPAL, {});
+      expect(all.total).toBe(9);
+    });
+
+    it("ANDs with an explicit pr filter", async () => {
+      const yes = await service.list(TEST_PRINCIPAL, { pr: 101, hasPr: true });
+      expect(yes.tasks.map((t) => t.id)).toEqual(["pr-a"]);
+      const no = await service.list(TEST_PRINCIPAL, { pr: 101, hasPr: false });
+      expect(no.tasks).toEqual([]);
+    });
+
+    it("is not dropped by the repo/org block (org, repo+org)", async () => {
+      await seed({ id: "o-pr", pr: 104, repo: "other/repo" });
+      const org = await service.list(TEST_PRINCIPAL, {
+        org: "org",
+        hasPr: true,
+      });
+      expect(org.tasks.map((t) => t.id).sort()).toEqual(["pr-a", "pr-b"]);
+      const both = await service.list(TEST_PRINCIPAL, {
+        repo: ["org/repo", "other/repo"],
+        org: "org",
+        hasPr: true,
+      });
+      expect(both.tasks.map((t) => t.id).sort()).toEqual(["pr-a", "pr-b"]);
+      const none = await service.list(TEST_PRINCIPAL, {
+        org: "org",
+        hasPr: false,
+      });
+      expect(none.tasks.map((t) => t.id)).not.toContain("pr-a");
+      expect(none.tasks.map((t) => t.id)).toContain("r1");
+    });
+
+    it("applies in-memory for state=ready", async () => {
+      await seed({ id: "r-pr", pr: 103 });
+      const yes = await service.list(TEST_PRINCIPAL, {
+        state: "ready",
+        hasPr: true,
+      });
+      expect(yes.tasks.map((t) => t.id)).toEqual(["r-pr"]);
+      const no = await service.list(TEST_PRINCIPAL, {
+        state: "ready",
+        hasPr: false,
+      });
+      expect(no.tasks.map((t) => t.id)).toEqual(["r1", "r2", "r3"]);
+    });
+  });
 });

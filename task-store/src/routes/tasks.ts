@@ -28,7 +28,7 @@
  *     identical whether the id is taken in its own account or another.
  *
  * Routes:
- *   GET    /tasks               list (?status=a[,b...] (comma-separated, any-of), ?idPrefix (id startsWith), ?q (case-insensitive title substring), ?state=open|closed, ?session, ?assignee, ?agentId (repeatable; assignee or claimedBy any-of), ?owner, ?ownerId, ?originKind=document|skill|cron|human, ?originRef, ?createdFrom, ?createdTo, ?anchorFrom, ?anchorTo, ?pr, ?branch, ?hitl=true|false, ?kind=dev|prd|initiative|idea, ?column=planning|ideas|queued|in_progress|blocked, ?fields, ?limit, ?cursor, ?sort, ?ready=true)
+ *   GET    /tasks               list (?status=a[,b...] (comma-separated, any-of), ?idPrefix (id startsWith), ?q (case-insensitive title substring), ?state=open|closed, ?session, ?assignee, ?agentId (repeatable; assignee or claimedBy any-of), ?owner, ?ownerId, ?originKind=document|skill|cron|human, ?originRef, ?createdFrom, ?createdTo, ?anchorFrom, ?anchorTo, ?pr, ?branch, ?hitl=true|false, ?hasPr=true|false, ?kind=dev|prd|initiative|idea, ?column=planning|ideas|queued|in_progress|blocked, ?fields, ?limit, ?cursor, ?sort, ?ready=true)
  *                              returns { tasks, total, limit, nextCursor, scopeDegraded } — scopeDegraded
  *                              nextCursor is an opaque keyset cursor (createdAt,id) for the next
  *                              page, null on the last page (and always null for ?ready/?state=blocked);
@@ -1187,6 +1187,12 @@ export function createTasksRoutes(
         : c.req.query("hitl") === "false"
           ? false
           : undefined;
+    const hasPr =
+      c.req.query("hasPr") === "true"
+        ? true
+        : c.req.query("hasPr") === "false"
+          ? false
+          : undefined;
     // TKD-1.1 / TPG-1.3 / PLU-2.5: the zod query schema already rejects
     // values outside the enums with a 400, so a present value is valid here.
     const kind = c.req.query("kind") as TaskKind | undefined;
@@ -1247,6 +1253,7 @@ export function createTasksRoutes(
       originKind,
       originRef: c.req.query("originRef"),
       hitl,
+      hasPr,
       kind,
       excludeKind,
       column,

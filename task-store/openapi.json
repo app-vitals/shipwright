@@ -338,6 +338,21 @@
             "schema": {
               "type": "string",
               "enum": [
+                "true",
+                "false"
+              ],
+              "example": "true",
+              "description": "`true` returns only tasks with a `pr` set; `false` only tasks without one. Combines with every other filter as an AND; omitted, responses are unchanged."
+            },
+            "required": false,
+            "description": "`true` returns only tasks with a `pr` set; `false` only tasks without one. Combines with every other filter as an AND; omitted, responses are unchanged.",
+            "name": "hasPr",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
                 "dev",
                 "prd",
                 "initiative",
