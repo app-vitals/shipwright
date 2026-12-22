@@ -25,9 +25,9 @@ export interface UpstreamReaderConfig {
   fetchImpl?: typeof fetch;
   /** Injected failure logger (defaults to one JSON line on stderr). */
   logFailure?: (entry: UpstreamFailureLog) => void;
-  /** Per-request timeout in ms (default env UPSTREAM_TIMEOUT_MS, else 20000). */
+  /** Per-request timeout in ms (default env SHIPWRIGHT_MCP_SERVER_UPSTREAM_TIMEOUT_MS, else 20000). */
   timeoutMs?: number;
-  /** Max in-flight requests per upstream (default env UPSTREAM_MAX_IN_FLIGHT, else 3). */
+  /** Max in-flight requests per upstream (default env SHIPWRIGHT_MCP_SERVER_UPSTREAM_MAX_IN_FLIGHT, else 3). */
   maxInFlight?: number;
 }
 
@@ -94,11 +94,11 @@ class UpstreamReader {
     private readonly config: UpstreamReaderConfig,
   ) {
     this.timeoutMs = positiveInt(
-      config.timeoutMs ?? process.env.UPSTREAM_TIMEOUT_MS,
+      config.timeoutMs ?? process.env.SHIPWRIGHT_MCP_SERVER_UPSTREAM_TIMEOUT_MS,
       DEFAULT_TIMEOUT_MS,
     );
     this.maxInFlight = positiveInt(
-      config.maxInFlight ?? process.env.UPSTREAM_MAX_IN_FLIGHT,
+      config.maxInFlight ?? process.env.SHIPWRIGHT_MCP_SERVER_UPSTREAM_MAX_IN_FLIGHT,
       DEFAULT_MAX_IN_FLIGHT,
     );
   }

@@ -290,4 +290,17 @@ describe("timeout and concurrency", () => {
       jest.useRealTimers();
     }
   });
+
+  test("invalid timeoutMs / maxInFlight fall back to the defaults", async () => {
+    const r = recorder(() => Response.json({ ok: 1 }));
+    const reader = new TaskStoreReader({
+      baseUrl: "https://h.test",
+      token: TOKEN,
+      fetchImpl: r.fetchImpl,
+      maxInFlight: 0,
+      timeoutMs: -1,
+    });
+    expect(await reader.get("/t")).toEqual({ ok: 1 });
+    expect(r.calls).toHaveLength(1);
+  });
 });
