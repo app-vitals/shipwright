@@ -97,3 +97,92 @@ describe("sentry resolveIssue", () => {
     ).rejects.toThrow("HTTP 500");
   });
 });
+
+describe("sentry getIssueDetail", () => {
+  const base = "https://sentry.io/api/0/organizations/o/issues/42";
+  const issueFixture = {
+    id: 42,
+    shortId: "APP-1",
+    title: "TypeError: boom",
+    project: { slug: "a" },
+  };
+  const eventFixture = {
+    eventID: "evt-1",
+    entries: [{ type: "exception", data: { values: [{ type: "TypeError" }] } }],
+  };
+  const make = (eventStatus: number) => {
+    const urls: string[] = [];
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      urls.push(url);
+      if (url === `${base}/`) return Response.json(issueFixture);
+      if (url === `${base}/events/latest/`)
+        return eventStatus === 200
+          ? Response.json(eventFixture)
+          : new Response("{}", { status: eventStatus });
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+    const p = selectProvider({ SENTRY_ORG: "o", SENTRY_AUTH_TOKEN: "t" }, fetchFn);
+    return { urls, p };
+  };
+
+  it("returns the normalized issue and the latest event as stackTrace", async () => {
+    const { urls, p } = make(200);
+    const detail = await p?.getIssueDetail("42");
+    expect(detail?.issue.id).toBe("42");
+    expect(detail?.issue.shortId).toBe("APP-1");
+    expect(detail?.issue.project).toBe("a");
+    expect(detail?.stackTrace).toEqual(eventFixture);
+    expect(urls).toEqual([`${base}/`, `${base}/events/latest/`]);
+  });
+
+  it("rejects when the latest event fetch returns HTTP 500", async () => {
+    const { p } = make(500);
+    await expect((async () => p?.getIssueDetail("42"))()).rejects.toThrow(
+      "Sentry latest event fetch failed: HTTP 500",
+    );
+  });
+});
+
+describe("sentry listServiceMappingInput", () => {
+  const base = "https://sentry.io";
+  const projectsUrl = `${base}/api/0/organizations/o/projects/`;
+  const tagUrl = (slug: string) =>
+    `${base}/api/0/projects/o/${slug}/tags/service/values/`;
+
+  it("paginates projects and tolerates a 404 on the service tag", async () => {
+    const urls: string[] = [];
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      urls.push(url);
+      if (url === projectsUrl)
+        return Response.json([{ slug: "a" }], {
+          headers: {
+            Link: `<${projectsUrl}?cursor=c1>; rel="next"; results="true"; cursor="c1"`,
+          },
+        });
+      if (url === `${projectsUrl}?cursor=c1`)
+        return Response.json([{ slug: "b" }], {
+          headers: {
+            Link: `<${projectsUrl}?cursor=c2>; rel="next"; results="false"; cursor="c2"`,
+          },
+        });
+      if (url === tagUrl("a")) return Response.json([{ value: "svc" }, {}]);
+      if (url === tagUrl("b")) return new Response("{}", { status: 404 });
+      return new Response("unexpected", { status: 500 });
+    }) as unknown as typeof fetch;
+    const p = selectProvider({ SENTRY_ORG: "o", SENTRY_AUTH_TOKEN: "t" }, fetchFn);
+
+    const out = await p?.listServiceMappingInput();
+    expect(out).toEqual([
+      { project: "a", services: ["svc"] },
+      { project: "b", services: [] },
+    ]);
+    expect(urls).toEqual([
+      projectsUrl,
+      `${projectsUrl}?cursor=c1`,
+      tagUrl("a"),
+      tagUrl("b"),
+    ]);
+  });
+});
