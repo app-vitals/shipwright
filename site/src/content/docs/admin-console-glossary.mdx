@@ -955,7 +955,7 @@ The last owner of an account cannot be removed or made a member. Removing a memb
 
 **How to read it:**
 
-- **Agents: 2 / 3** on an account is the number of agents it has against its limit. At the limit, creating another agent is refused with "This account has reached its agent limit. Delete an agent to free a slot." An account whose limit is zero sees a disabled **+ New agent** button instead, and only a platform admin raising **Max agents** opens it.
+- **Agents: 2 / 3** on an account is the number of agents it has against its limit. At the limit, creating another agent is refused with "This account has reached its agent limit. Delete an agent to free a slot." An account whose limit is zero shows its owner the agent-limit notice instead of **+ New agent**, until a platform admin raises **Max agents**.
 - **owner** and **member** badges in a Members table are the person's role in that account. They are separate from being a platform admin.
 - **Status** and **Trial expires** on the All accounts list: a suspended or trial-expired account has its agents' crons disabled until it is reactivated, and nothing is deleted. Reactivating is refused while the account's trial date is in the past, and it leaves off the crons of any agent whose own trial has lapsed.
 - **from Helm values** on a template item means the deployment sets it. An edit to such an item in the console is overwritten when the admin service next starts.
