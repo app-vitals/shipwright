@@ -198,13 +198,14 @@
               "enum": [
                 "dev-task",
                 "patch",
-                "review"
+                "review",
+                "merge"
               ],
               "example": "patch",
-              "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch` or `review`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion)."
+              "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch`, `review` or `merge`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion); merge is scored against merge.json (every step self-reported via `[step-ran:N]` lines in the closing message; no line reads unmeasured, never skipped)."
             },
             "required": false,
-            "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch` or `review`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion).",
+            "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch`, `review` or `merge`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion); merge is scored against merge.json (every step self-reported via `[step-ran:N]` lines in the closing message; no line reads unmeasured, never skipped).",
             "name": "command",
             "in": "query"
           },
@@ -461,13 +462,14 @@
               "enum": [
                 "dev-task",
                 "patch",
-                "review"
+                "review",
+                "merge"
               ],
               "example": "dev-task",
-              "description": "One command only. Omitted = dev-task, review and patch."
+              "description": "One command only (dev-task, review, patch or merge). Omitted = dev-task, review and patch."
             },
             "required": false,
-            "description": "One command only. Omitted = dev-task, review and patch.",
+            "description": "One command only (dev-task, review, patch or merge). Omitted = dev-task, review and patch.",
             "name": "command",
             "in": "query"
           },
@@ -585,13 +587,14 @@
               "enum": [
                 "dev-task",
                 "patch",
-                "review"
+                "review",
+                "merge"
               ],
               "example": "dev-task",
-              "description": "One command only. Omitted = dev-task, review and patch."
+              "description": "One command only (dev-task, review, patch or merge). Omitted = dev-task, review and patch."
             },
             "required": false,
-            "description": "One command only. Omitted = dev-task, review and patch.",
+            "description": "One command only (dev-task, review, patch or merge). Omitted = dev-task, review and patch.",
             "name": "command",
             "in": "query"
           },
@@ -761,13 +764,14 @@
               "enum": [
                 "dev-task",
                 "patch",
-                "review"
+                "review",
+                "merge"
               ],
               "example": "patch",
-              "description": "One command only. Omitted = dev-task, review and patch."
+              "description": "One command only (dev-task, review, patch or merge). Omitted = dev-task, review and patch."
             },
             "required": false,
-            "description": "One command only. Omitted = dev-task, review and patch.",
+            "description": "One command only (dev-task, review, patch or merge). Omitted = dev-task, review and patch.",
             "name": "command",
             "in": "query"
           }
@@ -897,13 +901,14 @@
               "enum": [
                 "dev-task",
                 "patch",
-                "review"
+                "review",
+                "merge"
               ],
               "example": "dev-task",
-              "description": "The command to compare. Omitted = dev-task."
+              "description": "The command to compare (dev-task, review, patch or merge). Omitted = dev-task."
             },
             "required": false,
-            "description": "The command to compare. Omitted = dev-task.",
+            "description": "The command to compare (dev-task, review, patch or merge). Omitted = dev-task.",
             "name": "command",
             "in": "query"
           },
@@ -1134,13 +1139,14 @@
               "enum": [
                 "dev-task",
                 "patch",
-                "review"
+                "review",
+                "merge"
               ],
               "example": "patch",
-              "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch` or `review`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion)."
+              "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch`, `review` or `merge`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion); merge is scored against merge.json (every step self-reported via `[step-ran:N]` lines in the closing message; no line reads unmeasured, never skipped)."
             },
             "required": false,
-            "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch` or `review`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion).",
+            "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch`, `review` or `merge`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion); merge is scored against merge.json (every step self-reported via `[step-ran:N]` lines in the closing message; no line reads unmeasured, never skipped).",
             "name": "command",
             "in": "query"
           }
@@ -1441,7 +1447,8 @@
             "enum": [
               "dev-task",
               "review",
-              "patch"
+              "patch",
+              "merge"
             ]
           },
           "runs": {
@@ -1599,7 +1606,8 @@
             "enum": [
               "dev-task",
               "review",
-              "patch"
+              "patch",
+              "merge"
             ]
           },
           "buckets": {
@@ -1689,6 +1697,7 @@
               "dev-task",
               "review",
               "patch",
+              "merge",
               null
             ]
           },
@@ -1829,6 +1838,7 @@
               "dev-task",
               "review",
               "patch",
+              "merge",
               null
             ]
           },
@@ -1857,7 +1867,8 @@
             "enum": [
               "dev-task",
               "review",
-              "patch"
+              "patch",
+              "merge"
             ]
           },
           "startedAt": {
@@ -1979,7 +1990,8 @@
             "enum": [
               "dev-task",
               "review",
-              "patch"
+              "patch",
+              "merge"
             ]
           },
           "accountId": {

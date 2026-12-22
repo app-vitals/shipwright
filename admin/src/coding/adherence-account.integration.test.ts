@@ -146,6 +146,7 @@ describeOrSkip(
       const phases: Record<AdherenceCommand, string> = {
         "dev-task": (await mk("shipwright-dev-task")).id,
         patch: (await mk("shipwright-patch")).id,
+        merge: (await mk("shipwright-merge")).id,
         review: (await mk("shipwright-review")).id,
       };
       return { id: agent.id, loopId: loop.id, phases };

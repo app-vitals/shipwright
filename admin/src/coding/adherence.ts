@@ -145,6 +145,9 @@ import requiredStepsFile from "../../../plugins/shipwright/references/required-s
 import patchStepsFile from "../../../plugins/shipwright/references/required-steps/patch.json" with {
   type: "json",
 };
+import mergeStepsFile from "../../../plugins/shipwright/references/required-steps/merge.json" with {
+  type: "json",
+};
 import reviewStepsFile from "../../../plugins/shipwright/references/required-steps/review.json" with {
   type: "json",
 };
@@ -272,11 +275,12 @@ export interface RunEnrichment {
  * value (dev-command, which executes command-kind tasks) are unrelated despite
  * the shared word.
  */
-export type AdherenceCommand = "dev-task" | "patch" | "review";
+export type AdherenceCommand = "dev-task" | "patch" | "review" | "merge";
 export const ADHERENCE_COMMANDS: readonly AdherenceCommand[] = [
   "dev-task",
   "patch",
   "review",
+  "merge",
 ];
 
 /**
@@ -980,11 +984,22 @@ export const PATCH_REQUIRED_STEPS: RequiredStep[] =
   patchStepsFile.steps as RequiredStep[];
 export const REVIEW_REQUIRED_STEPS: RequiredStep[] =
   reviewStepsFile.steps as RequiredStep[];
+export const MERGE_REQUIRED_STEPS: RequiredStep[] =
+  mergeStepsFile.steps as RequiredStep[];
+
+/**
+ * Commands with no gate record whose stated proof rides on the closing-message
+ * event of the PR record (patch, merge).
+ */
+function usesClosingEvents(command: AdherenceCommand): boolean {
+  return command === "patch" || command === "merge";
+}
 
 /** Required-steps table per non-default command. */
 const COMMAND_STEPS: Partial<Record<AdherenceCommand, RequiredStep[]>> = {
   patch: PATCH_REQUIRED_STEPS,
   review: REVIEW_REQUIRED_STEPS,
+  merge: MERGE_REQUIRED_STEPS,
 };
 
 /** Phase cron name per command (see agent/src/coding/loop-cron-classifier.ts). */
@@ -992,6 +1007,7 @@ const PHASE_CRON_NAME: Record<AdherenceCommand, string> = {
   "dev-task": "shipwright-dev-task",
   patch: "shipwright-patch",
   review: "shipwright-review",
+  merge: "shipwright-merge",
 };
 
 const PATCH_FIX_DISPATCH_STEP = "5b";
@@ -1053,6 +1069,7 @@ function itemProofSteps(
   command: AdherenceCommand,
   steps: RequiredStep[],
 ): Set<string> {
+  if (command === "merge") return new Set();
   if (command === "patch") return new Set([PATCH_PUSH_STEP]);
   if (command === "review") return new Set([REVIEW_RECORD_STEP]);
   return new Set(
@@ -1067,6 +1084,7 @@ function isMeasuredStep(
   command: AdherenceCommand = "dev-task",
 ): boolean {
   if (step.measurable && step.proofKind === "selfReported") return true;
+  if (command === "merge") return false;
   if (command === "patch") {
     return step.measurable && PATCH_MEASURED_STEPS.has(step.stepNumber);
   }
@@ -1199,6 +1217,14 @@ function evaluatePatchRun(
   });
 }
 
+/** Merge evaluation: every step is self-reported, so all start unmeasured. */
+function evaluateMergeRun(steps: RequiredStep[]): RunStepResult[] {
+  return steps.map((step) => ({
+    stepNumber: step.stepNumber,
+    status: "unmeasured" as const,
+  }));
+}
+
 /**
  * Proof stored outside the run's skill usage (one-shot-evidence 5.1): the
  * steps the run stated it did, and the private-scan status of each recorded
@@ -1269,10 +1295,9 @@ export function storedStepsRan(
 ): StepRan[] {
   const byStep = new Map<string, StepRan>();
   for (const key of keys) {
-    const ran =
-      command === "patch"
-        ? matchClosingEvent(events, key.ids)?.stepsRan
-        : matchGateEvent(events, key)?.stepsRan;
+    const ran = usesClosingEvents(command)
+      ? matchClosingEvent(events, key.ids)?.stepsRan
+      : matchGateEvent(events, key)?.stepsRan;
     for (const r of ran ?? []) byStep.set(r.step, r);
   }
   return [...byStep.values()];
@@ -1592,6 +1617,7 @@ export function isDispatchProvenStep(
 ): boolean {
   const step = steps.find((s) => s.stepNumber === stepNumber);
   if (!step) return false;
+  if (command === "merge") return false;
   if (command === "patch") {
     return step.measurable && stepNumber === PATCH_FIX_DISPATCH_STEP;
   }
@@ -1648,11 +1674,13 @@ export function buildRunAdherence(
       : undefined;
   const evaluated = applyStoredProof(
     steps,
-    command === "patch"
-      ? evaluatePatchRun(steps, usage, enrichment)
-      : dispatch
-        ? evaluateReviewRun(steps, dispatch, enrichment)
-        : evaluateRun(steps, usage, enrichment),
+    command === "merge"
+      ? evaluateMergeRun(steps)
+      : command === "patch"
+        ? evaluatePatchRun(steps, usage, enrichment)
+        : dispatch
+          ? evaluateReviewRun(steps, dispatch, enrichment)
+          : evaluateRun(steps, usage, enrichment),
     command,
     stored,
   );
@@ -1978,6 +2006,7 @@ export function buildReport(
   const mixedTasks = [...cvKeys.values()].filter((s) => s.size > 1).length;
 
   const isPatch = command === "patch";
+  const isMerge = command === "merge";
   const isReview = command === "review";
   const singleArmIds = (
     keys: Map<string, Set<string | null>>,
@@ -2036,7 +2065,7 @@ export function buildReport(
       silentTicks: runs.length - taskBearing.length,
       mixedTasks,
       notJudgedRuns: taskBearing.filter((r) => r.notJudged).length,
-      ...(isPatch || isReview ? { mixedPrs: mixedTasks } : {}),
+      ...(isPatch || isReview || isMerge ? { mixedPrs: mixedTasks } : {}),
     },
     runs,
     // Overall spans every arm, so it keeps every task, mixed or not.
@@ -2083,7 +2112,7 @@ export function buildReport(
       }),
     abVerdict: computeAbVerdict(armSample("default"), armSample("alternate")),
     ...(isReview ? { postedComments: postedCommentTable(runs) } : {}),
-    ...(command === "patch"
+    ...(usesClosingEvents(command)
       ? {}
       : {
           gate: aggregateGate(
@@ -2314,7 +2343,7 @@ export class AdherenceService {
       command === "review"
         ? { kind: "pr", id: enrichment?.pr?.id, get: getPrEvents }
         : { kind: "task", id: itemId, get: getTaskEvents };
-    if (command === "patch" || !target.id || !target.get) {
+    if (usesClosingEvents(command) || !target.id || !target.get) {
       return Promise.resolve(null);
     }
     const key = `${target.kind}:${target.id}`;
@@ -2353,15 +2382,16 @@ export class AdherenceService {
   ): Promise<void> {
     const { command, enrichment, ids, events, keepReasonText } = input;
     if (!run.steps.some((s) => s.status === "skipped")) return;
-    const match =
-      command === "patch"
-        ? null
-        : matchGateEvent(events, {
-            ids,
-            startedAt: row.startedAt ?? null,
-            completedAt: row.completedAt ?? null,
-          });
-    const closing = command === "patch" ? matchClosingEvent(events, ids) : null;
+    const match = usesClosingEvents(command)
+      ? null
+      : matchGateEvent(events, {
+          ids,
+          startedAt: row.startedAt ?? null,
+          completedAt: row.completedAt ?? null,
+        });
+    const closing = usesClosingEvents(command)
+      ? matchClosingEvent(events, ids)
+      : null;
     for (const step of run.steps) {
       if (step.status !== "skipped") continue;
       const entry = skippedStepReason(
@@ -2692,14 +2722,13 @@ export class AdherenceService {
       const last = mine[mine.length - 1]?.completedAt ?? null;
       const enrichment = itemId ? enrichments.get(itemId) : undefined;
       const ids = mine.map((r) => r.id);
-      const match =
-        command === "patch"
-          ? null
-          : matchGateEvent(events[i], {
-              ids,
-              startedAt: first,
-              completedAt: last,
-            });
+      const match = usesClosingEvents(command)
+        ? null
+        : matchGateEvent(events[i], {
+            ids,
+            startedAt: first,
+            completedAt: last,
+          });
       const closing = matchClosingEvent(events[i], ids);
       const task = enrichment?.task;
       const exempt = match?.outcome === "exempt";
@@ -2751,8 +2780,9 @@ export class AdherenceService {
                 gate: match,
                 // Patch has no gate record: its stated reasons ride
                 // on the closing-message event.
-                statedReasons:
-                  command === "patch" ? closing?.statedReasons : undefined,
+                statedReasons: usesClosingEvents(command)
+                  ? closing?.statedReasons
+                  : undefined,
                 blockedReason: enrichment?.task.blockedReason,
                 blockedReasonCode: enrichment?.task.blockedReasonCode,
               },
@@ -2992,7 +3022,7 @@ export class AdherenceService {
               [])
           : [];
       }
-      if (command !== "patch") {
+      if (!usesClosingEvents(command)) {
         return (
           (await this.cachedGateEvents(
             command,
@@ -3101,7 +3131,7 @@ export class AdherenceService {
             pass: await this.reviewPass(enrichment, scope, passCache),
           });
         }
-        if (command !== "patch" && row.itemId) {
+        if (!usesClosingEvents(command) && row.itemId) {
           const gate = await this.gateOutcome(
             command,
             row.itemId,

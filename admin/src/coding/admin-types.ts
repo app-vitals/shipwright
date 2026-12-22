@@ -167,8 +167,8 @@ export interface paths {
                 query?: {
                     from?: string;
                     to?: string;
-                    /** @description Command to score by phase: `dev-task` (default; output unchanged), `patch` or `review`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion). */
-                    command?: "dev-task" | "patch" | "review";
+                    /** @description Command to score by phase: `dev-task` (default; output unchanged), `patch`, `review` or `merge`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion); merge is scored against merge.json (every step self-reported via `[step-ran:N]` lines in the closing message; no line reads unmeasured, never skipped). */
+                    command?: "dev-task" | "patch" | "review" | "merge";
                     /** @description Task id or PR record id. Limits the report to that item's runs and adds `itemRuns`: one row per run, oldest first, covering dev-task, review and patch runs unless `command` is set (then only that command's rows). Runs merge into one row only when they share a session id (a stalled run and its resume); separate review passes, patch runs, or a re-run in a new session each get their own row with their own `runId`, `startedAt`, `steps` and gate match. A step proven by the task or PR record as a whole (verification checks, PR-record completion) cannot be tied to one run, so on an item with several rows it reads `unmeasured`, never `skipped`. The rates, counts and gate totals still merge every run of an item as before. Rows are shaped as follows: with `runId`, `command`, `startedAt`, `pr` when known, `state` (`counted`, `did nothing` or `exempt`), the required `steps` (`ran`, `skipped` or `unmeasured`; a skipped step carries a `reason`, `not recorded` when none is stored) and, for did-nothing and exempt runs, the stored `reason`. Did-nothing runs come from a separate read and are not counted in any rate; an exempt run is a scored run whose gate record is exempt, keeps its `steps` and is counted in the rates as before. */
                     itemId?: string;
                     /** @description `all` adds `itemRuns` for every run in the window, in the shape the `itemId` lookup returns (one row per run; only runs sharing a session id merge). Ignored when `itemId` is set. Without `itemId`, this read also accepts a platform key (`platform.read` or `platform.ops`); every other read of this route stays admin-only. */
@@ -336,8 +336,8 @@ export interface paths {
                     bucket?: "day" | "week";
                     /** @description Only runs of this repo (`org/repo`, from the run's task or PR). Runs whose repo is unknown are excluded when set. */
                     repo?: string;
-                    /** @description One command only. Omitted = dev-task, review and patch. */
-                    command?: "dev-task" | "patch" | "review";
+                    /** @description One command only (dev-task, review, patch or merge). Omitted = dev-task, review and patch. */
+                    command?: "dev-task" | "patch" | "review" | "merge";
                     /** @description Only runs of this agent id. */
                     agent?: string;
                 };
@@ -422,8 +422,8 @@ export interface paths {
                     from?: string;
                     /** @description Exclusive end of the window. */
                     to?: string;
-                    /** @description One command only. Omitted = dev-task, review and patch. */
-                    command?: "dev-task" | "patch" | "review";
+                    /** @description One command only (dev-task, review, patch or merge). Omitted = dev-task, review and patch. */
+                    command?: "dev-task" | "patch" | "review" | "merge";
                     /** @description Only runs on a PR of this repo (`org/repo`). */
                     repo?: string;
                     /** @description Only runs of this agent id. */
@@ -516,8 +516,8 @@ export interface paths {
                     to?: string;
                     /** @description Task id or PR record id. */
                     itemId: string;
-                    /** @description One command only. Omitted = dev-task, review and patch. */
-                    command?: "dev-task" | "patch" | "review";
+                    /** @description One command only (dev-task, review, patch or merge). Omitted = dev-task, review and patch. */
+                    command?: "dev-task" | "patch" | "review" | "merge";
                 };
                 header?: never;
                 path?: never;
@@ -604,8 +604,8 @@ export interface paths {
                     baselineFrom?: string;
                     /** @description Exclusive end of the baseline period; must be after `baselineFrom`. Omitted = `from`. */
                     baselineTo?: string;
-                    /** @description The command to compare. Omitted = dev-task. */
-                    command?: "dev-task" | "patch" | "review";
+                    /** @description The command to compare (dev-task, review, patch or merge). Omitted = dev-task. */
+                    command?: "dev-task" | "patch" | "review" | "merge";
                     /** @description Only runs of this repo (`org/repo`, from the run's task or PR). Runs whose repo is unknown are excluded when set. */
                     repo?: string;
                     /** @description Only runs of this agent id. */
@@ -772,8 +772,8 @@ export interface paths {
                 query?: {
                     from?: string;
                     to?: string;
-                    /** @description Command to score by phase: `dev-task` (default; output unchanged), `patch` or `review`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion). */
-                    command?: "dev-task" | "patch" | "review";
+                    /** @description Command to score by phase: `dev-task` (default; output unchanged), `patch`, `review` or `merge`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion); merge is scored against merge.json (every step self-reported via `[step-ran:N]` lines in the closing message; no line reads unmeasured, never skipped). */
+                    command?: "dev-task" | "patch" | "review" | "merge";
                 };
                 header?: never;
                 path: {
@@ -979,7 +979,7 @@ export interface components {
         };
         AdherenceCommandSummary: {
             /** @enum {string} */
-            command: "dev-task" | "review" | "patch";
+            command: "dev-task" | "review" | "patch" | "merge";
             runs: number;
             adherentRuns: number;
             notJudgedRuns: number;
@@ -1016,7 +1016,7 @@ export interface components {
         };
         AdherenceTrendCommand: {
             /** @enum {string} */
-            command: "dev-task" | "review" | "patch";
+            command: "dev-task" | "review" | "patch" | "merge";
             buckets: components["schemas"]["AdherenceTrendBucket"][];
             /** @enum {boolean} */
             truncated?: true;
@@ -1036,7 +1036,7 @@ export interface components {
             to: string | null;
             accountId: string | null;
             /** @enum {string|null} */
-            command: "dev-task" | "review" | "patch" | null;
+            command: "dev-task" | "review" | "patch" | "merge" | null;
             repo: string | null;
             agent: string | null;
             /** @description Rows matching the filters, before paging. */
@@ -1064,13 +1064,13 @@ export interface components {
             itemId: string;
             accountId: string | null;
             /** @enum {string|null} */
-            command: "dev-task" | "review" | "patch" | null;
+            command: "dev-task" | "review" | "patch" | "merge" | null;
             runs: components["schemas"]["AdherenceItemRun"][];
         };
         AdherenceItemRun: {
             runId: string;
             /** @enum {string} */
-            command: "dev-task" | "review" | "patch";
+            command: "dev-task" | "review" | "patch" | "merge";
             startedAt: string | null;
             pr: {
                 repo: string | null;
@@ -1103,7 +1103,7 @@ export interface components {
         };
         AdherenceCompare: {
             /** @enum {string} */
-            command: "dev-task" | "review" | "patch";
+            command: "dev-task" | "review" | "patch" | "merge";
             accountId: string | null;
             repo: string | null;
             agent: string | null;
