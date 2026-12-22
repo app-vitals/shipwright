@@ -28,7 +28,12 @@ import {
 import { type Clock, SystemClock } from "./clock.ts";
 import {
   detectDependenciesPinned,
+  detectErrorTrackingConfigured,
+  detectPreviewEnvironment,
+  detectStagedCanaryDeploy,
+  detectStructuredLogging,
   detectToolVersionsPinned,
+  detectTracingMetricsInstrumented,
   type ReadinessReader,
 } from "./readiness-detectors.ts";
 
@@ -137,31 +142,6 @@ export function dirIO(root: string): RepoIO {
 
 const MANIFEST_RE =
   /(^|\/)(package\.json|go\.mod|Cargo\.toml|Gemfile|pyproject\.toml|requirements[^/]*\.txt|pom\.xml|build\.gradle(\.kts)?)$/;
-const LOGGING_RE =
-  /\b(pino|winston|bunyan|structlog|loguru|zerolog|zap|logrus|log\/slog|serilog|logback|tracing-subscriber|python-json-logger)\b/;
-const ERROR_RE =
-  /(@sentry\/|sentry-sdk|sentry-go|sentry-ruby|sentry-rails|sentry_sdk|bugsnag|rollbar|honeybadger|airbrake|raygun)/i;
-const TRACE_RE =
-  /(opentelemetry|prom-client|prometheus|statsd|dd-trace|micrometer|otel)/i;
-const CANARY_RE =
-  /(canary|kind:\s*Rollout|flagger|blue[-_ ]green|progressive delivery|staged rollout|promote-to-prod)/i;
-const BRINGUP_FILE_RE =
-  /(^|\/)(docker-compose[^/]*\.ya?ml|compose\.ya?ml|Tiltfile|skaffold\.ya?ml)$/;
-const RUNNER_FILE_RE =
-  /(^|\/)(Taskfile\.ya?ml|Makefile|justfile|Justfile|package\.json)$/;
-const BRINGUP_TARGET_RE =
-  /["']?(preview|stack|up|dev:up|dev-up|start:all|bootstrap)[\w:-]*["']?\s*:/i;
-const BRINGUP_CMD_RE =
-  /(docker[- ]compose\s+(-f\s+\S+\s+)?up|\btask\s+\S*(preview|up|stack)|\bmake\s+\S*(preview|up|stack)|\bskaffold\b|\btilt\s+ci|run\s+\S*(preview|stack|up)\b)/i;
-const TEST_CMD_RE = /(test|e2e|smoke|canary|playwright|cypress)/i;
-
-function dependencyHit(io: RepoIO, re: RegExp, files: string[]): boolean {
-  return files.some((f) => {
-    const c = io.readFile(f);
-    return c !== null && re.test(c);
-  });
-}
-
 export function scanRepo(io: RepoIO): EnvFinding[] {
   const files = io.listFiles();
   const reader: ReadinessReader = {
@@ -196,34 +176,20 @@ export function scanRepo(io: RepoIO): EnvFinding[] {
   const workflows = files.filter((f) =>
     /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f),
   );
-  const entryPoints = files.filter(
-    (f) =>
-      BRINGUP_FILE_RE.test(f) ||
-      (RUNNER_FILE_RE.test(f) && BRINGUP_TARGET_RE.test(io.readFile(f) ?? "")),
-  );
-  const ciRunsAgainstIt = workflows.some((w) => {
-    const c = io.readFile(w) ?? "";
-    return BRINGUP_CMD_RE.test(c) && TEST_CMD_RE.test(c);
-  });
-  if (entryPoints.length === 0 || !ciRunsAgainstIt) {
+
+  // Shared checks: the scorer decides; anything but "pass" (fail or n/a) files.
+  if (detectPreviewEnvironment(reader) !== "pass") {
     out.push({
       id: "preview-environment",
       title: "No preview environment",
-      why:
-        entryPoints.length === 0
-          ? "no bring-up entry point (compose file, task or make target) starts the stack from a PR's source"
-          : "a bring-up entry point exists but no CI job runs tests against it",
+      why: "no bring-up entry point starts the stack from a PR's source and runs tests against it in CI",
       route: "plan",
       priority: 3,
-      paths: entryPoints.length > 0 ? entryPoints : workflows.slice(0, 3),
+      paths: workflows.slice(0, 3),
     });
   }
 
-  const sources = [
-    ...manifests,
-    ...files.filter((f) => /\.(go|rs|py|ts|js)$/.test(f)),
-  ];
-  if (!dependencyHit(io, LOGGING_RE, sources)) {
+  if (detectStructuredLogging(reader) !== "pass") {
     out.push({
       id: "structured-logging",
       title: "No structured logging",
@@ -235,7 +201,7 @@ export function scanRepo(io: RepoIO): EnvFinding[] {
     });
   }
 
-  if (!dependencyHit(io, ERROR_RE, manifests)) {
+  if (detectErrorTrackingConfigured(reader) !== "pass") {
     out.push({
       id: "error-tracking",
       title: "No error tracking",
@@ -247,7 +213,7 @@ export function scanRepo(io: RepoIO): EnvFinding[] {
     });
   }
 
-  if (!dependencyHit(io, TRACE_RE, manifests)) {
+  if (detectTracingMetricsInstrumented(reader) !== "pass") {
     out.push({
       id: "tracing-metrics",
       title: "No tracing or metrics",
@@ -258,8 +224,7 @@ export function scanRepo(io: RepoIO): EnvFinding[] {
     });
   }
 
-  const deployFiles = files.filter((f) => /\.(ya?ml|tf)$/.test(f));
-  if (!dependencyHit(io, CANARY_RE, deployFiles)) {
+  if (detectStagedCanaryDeploy(reader) !== "pass") {
     out.push({
       id: "staged-canary",
       title: "No staged or canary deploy",

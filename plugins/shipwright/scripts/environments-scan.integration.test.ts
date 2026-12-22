@@ -72,7 +72,7 @@ describe("environments-scan on fixture repos", () => {
           "@sentry/node": "1",
           "@opentelemetry/api": "1",
         },
-        scripts: { "preview:up": "docker compose up" },
+        scripts: { up: "docker compose up" },
       }),
     );
     put("bun.lock", "");
@@ -80,7 +80,7 @@ describe("environments-scan on fixture repos", () => {
     put("compose.yaml", "services: {}");
     put(
       ".github/workflows/ci.yml",
-      "jobs:\n  e2e:\n    steps:\n      - run: docker compose up -d\n      - run: bun run e2e\n  deploy:\n    steps:\n      - run: echo canary rollout\n",
+      "jobs:\n  e2e:\n    steps:\n      - run: docker compose up -d\n      - run: bun run e2e\n  staging:\n    environment: staging\n    steps:\n      - run: deploy staging\n  prod:\n    environment: production\n    steps:\n      - run: deploy production\n",
     );
     const r = run(renderEnvironmentsDoc([]));
     expect(r.findings).toEqual([]);

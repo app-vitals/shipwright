@@ -7,6 +7,7 @@ import {
   planTasks,
   renderEnvironmentsDoc,
   runEnvironmentsScan,
+  scanRepo,
 } from "./environments-scan.ts";
 
 function finding(i: number): EnvFinding {
@@ -136,5 +137,34 @@ describe("waivers", () => {
     expect(ids(waived).some((i) => i.includes("preview-environment"))).toBe(false);
     expect(waived.findings.length).toBeGreaterThan(0);
     expect(ids(run(null)).some((i) => i.includes("preview-environment"))).toBe(true);
+  });
+});
+
+describe("scanRepo shared checks", () => {
+  it("files a finding when the scorer returns n/a (no recognised toolchain)", () => {
+    const io = { listFiles: () => ["notes.txt"], readFile: () => "" };
+    const ids = scanRepo(io).map((f) => f.id);
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        "structured-logging",
+        "error-tracking",
+        "tracing-metrics",
+      ]),
+    );
+  });
+
+  it("rejects what the scorer rejects: bare canary word and bare otel", () => {
+    const files: Record<string, string> = {
+      "go.mod": "module x",
+      "deploy.yaml": "# canary build tag",
+      "go.sum": "hotel-sdk v1",
+    };
+    const io = {
+      listFiles: () => Object.keys(files),
+      readFile: (p: string) => files[p] ?? null,
+    };
+    const ids = scanRepo(io).map((f) => f.id);
+    expect(ids).toContain("staged-canary");
+    expect(ids).toContain("tracing-metrics");
   });
 });
