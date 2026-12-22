@@ -1577,12 +1577,9 @@ export function createCodingAdminUIApp(
         const result = await fetchTasks(
           view.kind === "member" ? withRepos(params, view.repos) : params,
         );
+        // ACM-7.8: a member only ever sees tasks in their agents' repos —
+        // enforced by the task store via the `repo` filter above.
         tasks = result.tasks;
-        // ACM-7.8: a member only ever sees tasks in their agents' repos — also
-        // enforced here so a store that ignores `repos=` can't leak the rest.
-        if (view.kind === "member") {
-          tasks = tasks.filter((t) => t.repo && view.repos.includes(t.repo));
-        }
       } catch {
         degraded = true;
       }

@@ -43,11 +43,7 @@ const handler = (call: Call): Response => {
   if (call.method === "PATCH") return json({});
   if (call.url.pathname === "/tasks") {
     return json({
-      tasks: [
-        { id: "t1", repo: "o/removed", title: "Task one" },
-        { id: "t2", repo: "o/kept", title: "Wrong repo" },
-        { id: "t3", repo: null, title: "No repo" },
-      ],
+      tasks: [{ id: "t1", repo: "o/removed", title: "Task one" }],
     });
   }
   return json({

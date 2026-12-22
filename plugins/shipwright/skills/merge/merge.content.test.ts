@@ -127,6 +127,7 @@ describe("merge.md — Step 1: Resolve Target PR (own-PRs-only + bundle gate)", 
       "[skip-reason:merge:bundle-incomplete:{HEAD_BRANCH}]",
     );
     expect(section).toContain("tasks?branch=$HEAD_BRANCH&repo={org}/{repo}");
+    expect(section).toContain("status=pending,in_progress,blocked");
     expect(section).toContain("pending");
     expect(section).toContain("in_progress");
     expect(section).toContain("blocked");
@@ -139,7 +140,9 @@ describe("merge.md — Step 1: Resolve Target PR (own-PRs-only + bundle gate)", 
       )?.[0] ?? "";
     expect(section).toContain(".shipwright/branches.json");
     expect(section).toContain("unbundled");
-    expect(section).toContain("select(.pr == $pr)");
+    expect(section).toContain('PR_FILTER="&pr={pr}"');
+    expect(section).not.toContain("select(.pr == $pr)");
+    expect(section).not.toContain("select(.status ==");
     expect(section).not.toMatch(/feat\/release-flow/);
   });
 
@@ -478,7 +481,8 @@ describe("merge.md — Step 4: post-merge CI watch", () => {
   });
 
   it("builds TASK_IDS from pr_open tasks only so later-status bundle-mates are not regressed", () => {
-    expect(content).toContain('select(.status == "pr_open") | .id');
+    expect(content).toContain("&pr={pr}&status=pr_open");
+    expect(content).not.toContain('select(.status == "pr_open")');
   });
 
   it("blocks every linked task with blockedReason naming the failed run id (no legacy note)", () => {
@@ -556,7 +560,10 @@ describe("merge.md — Step 4 infra-flake rerun-once (BKH-1.2)", () => {
   });
 
   it("exhausted reason still matches unblock.md's 'Post-merge CI failed' pattern", () => {
-    const unblock = readFileSync(join(import.meta.dir, "..", "..", "skills", "unblock", "SKILL.md"), "utf-8");
+    const unblock = readFileSync(
+      join(import.meta.dir, "..", "..", "skills", "unblock", "SKILL.md"),
+      "utf-8",
+    );
     expect(unblock).toContain("Post-merge CI failed");
     expect(
       "Post-merge CI failed (infra, rerun exhausted) — run ID: 1",
