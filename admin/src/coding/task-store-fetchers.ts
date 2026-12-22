@@ -245,8 +245,9 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
   async function getJsonOrNull<T>(
     p: string,
     scope: AccountScope,
+    params: URLSearchParams = new URLSearchParams(),
   ): Promise<T | null> {
-    const res = await doFetch(path(p, new URLSearchParams(), scope), {
+    const res = await doFetch(path(p, params, scope), {
       headers: auth,
     });
     if (res.status === 404) return null;
@@ -337,8 +338,16 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     fetchTaskStoreTasks: <T>(params: URLSearchParams, scope: AccountScope) =>
       getJson<T>("/tasks", params, scope, "/tasks"),
 
-    fetchTaskStoreTask: <T>(id: string, scope: AccountScope) =>
-      getJsonOrNull<T>(`/tasks/${encodeURIComponent(id)}`, scope),
+    fetchTaskStoreTask: <T>(
+      id: string,
+      scope: AccountScope,
+      readScope?: { agentIds: string[]; repos: string[] },
+    ) =>
+      getJsonOrNull<T>(
+        `/tasks/${encodeURIComponent(id)}`,
+        scope,
+        readScope ? withTaskScope(new URLSearchParams(), readScope) : undefined,
+      ),
 
     releaseTask: async (id: string, scope: AccountScope): Promise<void> => {
       const res = await doFetch(
@@ -406,8 +415,18 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     fetchTaskStorePrs: <T>(params: URLSearchParams, scope: AccountScope) =>
       getJson<T>("/prs", params, scope, "/prs"),
 
-    fetchTaskStorePrById: <T>(id: string, scope: AccountScope) =>
-      getJsonOrNull<T>(`/prs/${encodeURIComponent(id)}`, scope),
+    fetchTaskStorePrById: <T>(
+      id: string,
+      scope: AccountScope,
+      repos?: string[],
+    ) =>
+      getJsonOrNull<T>(
+        `/prs/${encodeURIComponent(id)}`,
+        scope,
+        repos
+          ? new URLSearchParams({ scopeRepos: repos.join(",") })
+          : undefined,
+      ),
 
     fetchVerificationChecks: <T>(
       params: URLSearchParams,

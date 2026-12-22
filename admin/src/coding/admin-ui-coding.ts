@@ -113,9 +113,7 @@ import {
 } from "./session-documents.ts";
 import {
   deriveSessionVisibilityFromTasks,
-  isPrVisible,
   isSessionVisible,
-  isTaskVisible,
   type SessionForVisibility,
 } from "./session-scope.ts";
 import type { ShipwrightLoopJobService } from "./shipwright-loop-jobs.ts";
@@ -158,6 +156,7 @@ export interface CodingTaskStoreFetchers extends SystemCronsFetchers {
   fetchTaskStoreTask?: (
     id: string,
     accountId?: string,
+    readScope?: { agentIds: string[]; repos: string[] },
   ) => Promise<TaskItem | null>;
   /**
    * Release a task (unclaim → pending) via the task-store service.
@@ -210,6 +209,7 @@ export interface CodingTaskStoreFetchers extends SystemCronsFetchers {
   fetchTaskStorePrById?: (
     id: string,
     accountId?: string,
+    repos?: string[],
   ) => Promise<PrListItem | null>;
   /**
    * Fetch recorded verification-check outcomes (LVB-5.1) for a task or PR
@@ -834,7 +834,12 @@ export function createCodingAdminUIApp(
           )),
       fetchTask:
         fetchTaskStoreTask &&
-        ((id: string) => fetchTaskStoreTask(id, accountId)),
+        ((id: string) =>
+          fetchTaskStoreTask(
+            id,
+            accountId,
+            repos && agentIds ? { agentIds, repos } : undefined,
+          )),
       release: releaseTask && ((id: string) => releaseTask(id, accountId)),
       createTask:
         createTask &&
@@ -854,7 +859,7 @@ export function createCodingAdminUIApp(
           )),
       fetchPrById:
         fetchTaskStorePrById &&
-        ((id: string) => fetchTaskStorePrById(id, accountId)),
+        ((id: string) => fetchTaskStorePrById(id, accountId, repos)),
       fetchChecks:
         fetchVerificationChecks &&
         ((params: URLSearchParams) =>
@@ -1255,14 +1260,9 @@ export function createCodingAdminUIApp(
     // SSP-6.8: for an account user a missing task and another account's task
     // are the same 404, so ids from other accounts can't be probed.
     if (!task && view.kind === "account") return NOT_FOUND();
-    // MPV-1.2: a member gets the same 404 for a missing task and one outside
-    // their scope, so existence isn't leaked.
-    if (
-      view.kind === "member" &&
-      (!task ||
-        !isTaskVisible(task, { agentIds: view.agentIds, repos: view.repos }))
-    )
-      return NOT_FOUND();
+    // MPV-1.2: the task-store applies the member scope to the read, so an
+    // out-of-scope task is the same null (404) as a missing one.
+    if (!task && view.kind === "member") return NOT_FOUND();
     if (!task) return c.redirect("/admin/tasks?error=task_not_found", 302);
 
     // Resolve agent IDs → names from the local admin DB
@@ -2001,13 +2001,9 @@ export function createCodingAdminUIApp(
     }
     // SSP-6.8: another account's PR id is indistinguishable from a missing one.
     if (!pr && view.kind === "account") return NOT_FOUND();
-    // MPV-1.3: a member gets the same 404 for a missing PR and one outside
-    // their agents' repos, so existence isn't leaked.
-    if (
-      view.kind === "member" &&
-      (!pr || !isPrVisible(pr, { agentIds: [], repos: view.repos }))
-    )
-      return NOT_FOUND();
+    // MPV-1.3: the task-store applies the member's repo scope to the read, so
+    // an out-of-scope PR is the same null (404) as a missing one.
+    if (!pr && view.kind === "member") return NOT_FOUND();
     if (!pr) return c.redirect("/admin/prs", 302);
 
     const agentIds = [pr.agentId, pr.claimedBy].filter(

@@ -89,6 +89,21 @@ describe("createTaskStoreFetchers — accountId forwarding (SSP-6.8)", () => {
     expect(params.has("accountId")).toBe(false);
   });
 
+  it("sends the read scope on single task and PR reads", async () => {
+    const { calls, fetchers } = make();
+    await fetchers.fetchTaskStoreTask("T-1", accountScope("acct-a"), {
+      agentIds: ["a1", "a2"],
+      repos: ["org/r"],
+    });
+    await fetchers.fetchTaskStorePrById("pr-1", accountScope("acct-a"), [
+      "org/r",
+    ]);
+    expect(calls[0]?.url.searchParams.get("scopeAgentIds")).toBe("a1,a2");
+    expect(calls[0]?.url.searchParams.get("scopeRepos")).toBe("org/r");
+    expect(calls[1]?.url.searchParams.get("scopeRepos")).toBe("org/r");
+    expect(calls[1]?.url.searchParams.has("scopeAgentIds")).toBe(false);
+  });
+
   it("forwards ?accountId= on by-id fetchers, release and session patch", async () => {
     const { calls, fetchers } = make();
     await fetchers.fetchTaskStoreTask("T-1", accountScope("acct-a"));
