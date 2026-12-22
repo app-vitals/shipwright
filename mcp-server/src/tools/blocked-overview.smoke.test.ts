@@ -207,6 +207,35 @@ describe("blocked_overview", () => {
     for (const u of calls) expect(u.searchParams.get("accountId")).toBe("a1");
   });
 
+  it("notes an unresolved owner instead of reporting an empty queue", async () => {
+    const { call } = await setup(
+      upstream(
+        blockedSummary({
+          totals: { tasks: 0, prs: 0 },
+          byReasonCode: [],
+          bySession: [],
+          byRepo: [],
+          items: [],
+          ownerLookup: "unavailable",
+        }),
+      ),
+    );
+    const r = await call({ owner: "nobody@b.co" });
+    expect(r.isError).toBe(false);
+    expect(r.env.data.totals).toEqual({ tasks: 0, prs: 0 });
+    const notes = r.env.notes.join(" ");
+    expect(notes).toContain('could not resolve owner "nobody@b.co"');
+    expect(notes).toContain("does not mean that owner has no blocked");
+  });
+
+  it("adds no owner note when the owner resolves", async () => {
+    const { call } = await setup(
+      upstream(blockedSummary({ ownerLookup: "ok" })),
+    );
+    const r = await call({ owner: "a@b.co" });
+    expect(r.env.notes.join(" ")).not.toContain("could not resolve owner");
+  });
+
   it("no longer notes that owner is not applied", async () => {
     const { call } = await setup(upstream(blockedSummary()));
     const r = await call({ owner: "a@b.co" });

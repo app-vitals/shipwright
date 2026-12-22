@@ -19,6 +19,7 @@ import {
   accountInput,
   buildFilters,
   ownerInput,
+  ownerNote,
   periodInput,
   repoInput,
   resolveAccount,
@@ -86,6 +87,10 @@ export const blockedOverview = defineTool({
     });
     const summary: Row = isRow(body) ? body : {};
     const items = asRows(summary.items);
+    // An unresolved owner reads as an empty queue; say so instead.
+    if (owner && summary.ownerLookup === "unavailable") {
+      notes.push(ownerNote(owner, "blocked tasks or PRs"));
+    }
     if (str(summary.nextCursor) !== null) {
       truncated = true;
       notes.push(

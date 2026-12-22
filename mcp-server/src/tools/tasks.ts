@@ -17,6 +17,7 @@ import {
   cursorInput,
   limitInput,
   ownerInput,
+  ownerNote,
   repoInput,
   resolveAccount,
 } from "./common-inputs.ts";
@@ -90,10 +91,6 @@ function ownerEmail(owner: string | undefined): string | undefined {
     );
   }
   return owner;
-}
-
-function ownerNote(owner: string): string {
-  return `The task store could not resolve owner "${owner}", so no tasks matched the owner filter. This does not mean that owner has no tasks.`;
 }
 
 // ─── tasks_list ───────────────────────────────────────────────────────────────
