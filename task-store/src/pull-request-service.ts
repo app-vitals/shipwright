@@ -103,6 +103,7 @@ import {
   encodeOffsetCursor,
   keyCursorWhere,
 } from "./lib/cursor.ts";
+import type { SessionPrVerdict } from "./session-service.ts";
 import type { FieldsProjection } from "./lib/fields-projection.ts";
 import { buildRepoOrgWhere } from "./lib/repo-org-filter.ts";
 import { deriveOutcomeFields, type OutcomeFields } from "./outcome-fields.ts";
@@ -1091,6 +1092,61 @@ export class PullRequestService implements PullRequestServiceLike {
       prs = await this.withOutcomeFields(prs, false);
     }
     return { ...result, prs };
+  }
+
+  /**
+   * The PRs linked to a session's tasks, each with its Perfect PR verdict.
+   * A PR is linked when a task's id equals its stored `taskId` or a task's
+   * (repo, pr) names it, within `accountId`. The verdict exists only once the
+   * PR has merged: a merged PR reports `perfectPr` (verdictOutcome),
+   * `strictPerfect` (derived, see outcome-fields.ts) and `missedParts`; any
+   * other PR reports null / null / []. Ordered by repo then PR number.
+   */
+  async lookupSessionPrVerdicts(
+    accountId: string,
+    tasks: { id: string; repo: string | null; pr: number | null }[],
+  ): Promise<SessionPrVerdict[]> {
+    if (tasks.length === 0) return [];
+    const byRepo = new Map<string, number[]>();
+    for (const t of tasks) {
+      if (t.repo === null || t.pr === null) continue;
+      const prs = byRepo.get(t.repo);
+      if (prs) prs.push(t.pr);
+      else byRepo.set(t.repo, [t.pr]);
+    }
+    const rows = await this.prisma.pullRequest.findMany({
+      where: {
+        accountId,
+        OR: [
+          { taskId: { in: tasks.map((t) => t.id) } },
+          ...[...byRepo].map(([repo, prNumber]) => ({
+            repo,
+            prNumber: { in: prNumber },
+          })),
+        ],
+      },
+      orderBy: [{ repo: "asc" }, { prNumber: "asc" }],
+    });
+    const merged = rows.filter((r) => r.state === "merged");
+    const derived = new Map<string, boolean | null>(
+      (
+        await this.withOutcomeFields(
+          await this.withLinkedDefects(merged),
+          false,
+        )
+      ).map((r) => [r.id, r.strictPerfect]),
+    );
+    return rows.map((r) => {
+      const isMerged = r.state === "merged";
+      return {
+        repo: r.repo,
+        prNumber: r.prNumber,
+        state: r.state,
+        perfectPr: isMerged ? (r.verdictOutcome ?? null) : null,
+        strictPerfect: isMerged ? (derived.get(r.id) ?? null) : null,
+        missedParts: isMerged ? r.verdictMissedParts : [],
+      };
+    });
   }
 
   /**
