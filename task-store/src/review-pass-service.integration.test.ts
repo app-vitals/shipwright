@@ -1,4 +1,4 @@
-import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
+import { type Principal, SYSTEM_PRINCIPAL } from "./access-policy.ts";
 /**
  * task-store/src/review-pass-service.integration.test.ts
  *
@@ -132,7 +132,11 @@ describeOrSkip("ReviewPassService (integration)", () => {
   });
 
   it("stores one outcome row per reviewer with type, model and three counts", async () => {
-    const { pass, created } = await service.record(prId, multiReviewerPass());
+    const { pass, created } = await service.record(
+      SYSTEM_PRINCIPAL,
+      prId,
+      multiReviewerPass(),
+    );
     expect(created).toBe(true);
 
     const rows = await prisma.reviewerOutcome.findMany({
@@ -166,7 +170,7 @@ describeOrSkip("ReviewPassService (integration)", () => {
   });
 
   it("stores a reviewer that returned nothing with all three counts 0", async () => {
-    await service.record(prId, multiReviewerPass());
+    await service.record(SYSTEM_PRINCIPAL, prId, multiReviewerPass());
     const silent = await prisma.reviewerOutcome.findFirstOrThrow({
       where: { prRecordId: prId, reviewerType: TESTS },
     });
@@ -176,7 +180,7 @@ describeOrSkip("ReviewPassService (integration)", () => {
   });
 
   it("a single-reviewer pass has exactly one outcome row", async () => {
-    await service.record(prId, {
+    await service.record(SYSTEM_PRINCIPAL, prId, {
       commitSha: "sha-1",
       verdict: "APPROVE",
       totalFindings: 0,
@@ -207,12 +211,12 @@ describeOrSkip("ReviewPassService (integration)", () => {
         i === 0 ? { ...f, originalText: "const token = 'abc' == input;" } : f,
       ),
     };
-    const { pass } = await service.record(prId, withText);
+    const { pass } = await service.record(SYSTEM_PRINCIPAL, prId, withText);
     expect(pass.findings[0]?.originalText).toBe(
       "const token = 'abc' == input;",
     );
     expect(pass.findings[1]?.originalText).toBeNull();
-    const [listed] = await service.list(prId);
+    const [listed] = await service.list(SYSTEM_PRINCIPAL, prId);
     expect(listed?.findings.map((f) => f.originalText)).toEqual([
       "const token = 'abc' == input;",
       null,
@@ -222,7 +226,7 @@ describeOrSkip("ReviewPassService (integration)", () => {
 
   it("stores sibling usage: pass fields on every outcome row, reviewer and finding fields", async () => {
     const base = multiReviewerPass();
-    const { pass } = await service.record(prId, {
+    const { pass } = await service.record(SYSTEM_PRINCIPAL, prId, {
       ...base,
       siblingMode: "available",
       siblingsOffered: ["org/sib-a", "org/sib-b"],
@@ -252,7 +256,7 @@ describeOrSkip("ReviewPassService (integration)", () => {
     expect(pass.siblingMode).toBe("available");
     expect(pass.siblingsOffered).toEqual(["org/sib-a", "org/sib-b"]);
     expect(pass.privateScanMs).toBe(840);
-    const [listed] = await service.list(prId);
+    const [listed] = await service.list(SYSTEM_PRINCIPAL, prId);
     expect(listed?.findings.map((f) => [f.advisory, f.siblingsRelied])).toEqual(
       [
         [true, ["org/sib-a"]],
@@ -265,7 +269,7 @@ describeOrSkip("ReviewPassService (integration)", () => {
 
   it("stores severity, category and confidence per finding and reads them back", async () => {
     const base = multiReviewerPass();
-    await service.record(prId, {
+    await service.record(SYSTEM_PRINCIPAL, prId, {
       ...base,
       findings: base.findings.map((f, i) =>
         i === 0
@@ -287,7 +291,7 @@ describeOrSkip("ReviewPassService (integration)", () => {
             : f,
       ),
     });
-    const [listed] = await service.list(prId);
+    const [listed] = await service.list(SYSTEM_PRINCIPAL, prId);
     expect(
       listed?.findings.map((f) => [f.severity, f.category, f.confidence]),
     ).toEqual([
@@ -299,13 +303,13 @@ describeOrSkip("ReviewPassService (integration)", () => {
 
   it("stores threadId per finding and reads it back; absent stores null", async () => {
     const base = multiReviewerPass();
-    await service.record(prId, {
+    await service.record(SYSTEM_PRINCIPAL, prId, {
       ...base,
       findings: base.findings.map((f, i) =>
         i === 0 ? { ...f, threadId: "PRRT_kwDOabc123" } : f,
       ),
     });
-    const [listed] = await service.list(prId);
+    const [listed] = await service.list(SYSTEM_PRINCIPAL, prId);
     expect(listed?.findings.map((f) => f.threadId)).toEqual([
       "PRRT_kwDOabc123",
       null,
@@ -315,7 +319,7 @@ describeOrSkip("ReviewPassService (integration)", () => {
 
   it("stores criteriaCoverage per finding (including no_task) and reads it back", async () => {
     const base = multiReviewerPass();
-    await service.record(prId, {
+    await service.record(SYSTEM_PRINCIPAL, prId, {
       ...base,
       findings: base.findings.map((f, i) =>
         i === 0
@@ -325,7 +329,7 @@ describeOrSkip("ReviewPassService (integration)", () => {
             : f,
       ),
     });
-    const [listed] = await service.list(prId);
+    const [listed] = await service.list(SYSTEM_PRINCIPAL, prId);
     expect(listed?.findings.map((f) => f.criteriaCoverage)).toEqual([
       "named",
       "no_task",
@@ -334,12 +338,20 @@ describeOrSkip("ReviewPassService (integration)", () => {
   });
 
   it("a pass without criteriaCoverage stores null", async () => {
-    const { pass } = await service.record(prId, multiReviewerPass());
+    const { pass } = await service.record(
+      SYSTEM_PRINCIPAL,
+      prId,
+      multiReviewerPass(),
+    );
     for (const f of pass.findings) expect(f.criteriaCoverage).toBeNull();
   });
 
   it("a pass without severity, category or confidence is accepted and stores nulls", async () => {
-    const { pass } = await service.record(prId, multiReviewerPass());
+    const { pass } = await service.record(
+      SYSTEM_PRINCIPAL,
+      prId,
+      multiReviewerPass(),
+    );
     for (const f of pass.findings) {
       expect(f.severity).toBeNull();
       expect(f.category).toBeNull();
@@ -348,7 +360,11 @@ describeOrSkip("ReviewPassService (integration)", () => {
   });
 
   it("an old payload without the sibling fields reads back null, empty and not advisory", async () => {
-    const { pass } = await service.record(prId, multiReviewerPass());
+    const { pass } = await service.record(
+      SYSTEM_PRINCIPAL,
+      prId,
+      multiReviewerPass(),
+    );
     expect(pass.siblingMode).toBeNull();
     expect(pass.siblingsOffered).toEqual([]);
     expect(pass.privateScanStatus).toBeNull();
@@ -363,7 +379,7 @@ describeOrSkip("ReviewPassService (integration)", () => {
 
   it("re-sending a pass replaces the sibling fields with the new values", async () => {
     const base = multiReviewerPass();
-    await service.record(prId, {
+    await service.record(SYSTEM_PRINCIPAL, prId, {
       ...base,
       siblingMode: "available",
       siblingsOffered: ["org/sib-a"],
@@ -376,7 +392,7 @@ describeOrSkip("ReviewPassService (integration)", () => {
         siblingsRelied: ["org/sib-a"],
       })),
     });
-    const { pass, created } = await service.record(prId, {
+    const { pass, created } = await service.record(SYSTEM_PRINCIPAL, prId, {
       ...base,
       siblingMode: "off",
       privateScanStatus: "clean",
@@ -397,7 +413,7 @@ describeOrSkip("ReviewPassService (integration)", () => {
   });
 
   it("stores a finding raised by two reviewers as one row naming both", async () => {
-    await service.record(prId, multiReviewerPass());
+    await service.record(SYSTEM_PRINCIPAL, prId, multiReviewerPass());
     const shared = await prisma.reviewFinding.findMany({
       where: { prRecordId: prId, file: "src/auth.ts" },
     });
@@ -415,7 +431,7 @@ describeOrSkip("ReviewPassService (integration)", () => {
   });
 
   it("stores dropped and unverified verification states as given", async () => {
-    await service.record(prId, multiReviewerPass());
+    await service.record(SYSTEM_PRINCIPAL, prId, multiReviewerPass());
     const dropped = await prisma.reviewFinding.findFirstOrThrow({
       where: { prRecordId: prId, file: "src/b.ts" },
     });
@@ -423,7 +439,7 @@ describeOrSkip("ReviewPassService (integration)", () => {
     expect(dropped.posted).toBe(false);
     expect(dropped.commentId).toBeNull();
 
-    await service.record(prId, {
+    await service.record(SYSTEM_PRINCIPAL, prId, {
       ...multiReviewerPass({ commitSha: "sha-2" }),
       findings: multiReviewerPass().findings.map((f) => ({
         ...f,
@@ -440,8 +456,16 @@ describeOrSkip("ReviewPassService (integration)", () => {
   });
 
   it("re-sending the same pass creates no duplicate rows", async () => {
-    const first = await service.record(prId, multiReviewerPass());
-    const again = await service.record(prId, multiReviewerPass());
+    const first = await service.record(
+      SYSTEM_PRINCIPAL,
+      prId,
+      multiReviewerPass(),
+    );
+    const again = await service.record(
+      SYSTEM_PRINCIPAL,
+      prId,
+      multiReviewerPass(),
+    );
     expect(first.created).toBe(true);
     expect(again.created).toBe(false);
     expect(
@@ -454,8 +478,8 @@ describeOrSkip("ReviewPassService (integration)", () => {
 
   it("two racing sends of the same pass still leave one copy", async () => {
     await Promise.all([
-      service.record(prId, multiReviewerPass()),
-      service.record(prId, multiReviewerPass()),
+      service.record(SYSTEM_PRINCIPAL, prId, multiReviewerPass()),
+      service.record(SYSTEM_PRINCIPAL, prId, multiReviewerPass()),
     ]);
     expect(
       await prisma.reviewerOutcome.count({ where: { prRecordId: prId } }),
@@ -466,8 +490,9 @@ describeOrSkip("ReviewPassService (integration)", () => {
   });
 
   it("a retry replaces the pass's rows with the latest send", async () => {
-    await service.record(prId, multiReviewerPass());
+    await service.record(SYSTEM_PRINCIPAL, prId, multiReviewerPass());
     await service.record(
+      SYSTEM_PRINCIPAL,
       prId,
       multiReviewerPass({
         verdict: "APPROVE",
@@ -495,8 +520,9 @@ describeOrSkip("ReviewPassService (integration)", () => {
   });
 
   it("a new reviewed commit is a new pass", async () => {
-    await service.record(prId, multiReviewerPass());
+    await service.record(SYSTEM_PRINCIPAL, prId, multiReviewerPass());
     const second = await service.record(
+      SYSTEM_PRINCIPAL,
       prId,
       multiReviewerPass({ commitSha: "sha-2" }),
     );
@@ -508,20 +534,22 @@ describeOrSkip("ReviewPassService (integration)", () => {
       await prisma.reviewFinding.count({ where: { prRecordId: prId } }),
     ).toBe(6);
 
-    const passes = await service.list(prId);
+    const passes = await service.list(SYSTEM_PRINCIPAL, prId);
     expect(passes.map((p) => p.passKey)).toEqual([
       "commit:sha-1",
       "commit:sha-2",
     ]);
-    const filtered = await service.list(prId, { commitSha: "sha-2" });
+    const filtered = await service.list(SYSTEM_PRINCIPAL, prId, {
+      commitSha: "sha-2",
+    });
     expect(filtered).toHaveLength(1);
     expect(filtered[0]?.outcomes).toHaveLength(3);
   });
 
   it("keys a pass by review cycle when no commit is sent", async () => {
     const pass = multiReviewerPass({ commitSha: undefined, reviewCycle: 2 });
-    await service.record(prId, pass);
-    const again = await service.record(prId, pass);
+    await service.record(SYSTEM_PRINCIPAL, prId, pass);
+    const again = await service.record(SYSTEM_PRINCIPAL, prId, pass);
     expect(again.created).toBe(false);
     expect(again.pass.passKey).toBe("cycle:2");
     expect(again.pass.reviewCycle).toBe(2);
@@ -530,20 +558,24 @@ describeOrSkip("ReviewPassService (integration)", () => {
       await prisma.reviewerOutcome.count({ where: { prRecordId: prId } }),
     ).toBe(3);
     const third = await service.record(
+      SYSTEM_PRINCIPAL,
       prId,
       multiReviewerPass({ commitSha: undefined, reviewCycle: 3 }),
     );
     expect(third.created).toBe(true);
-    expect((await service.list(prId, { reviewCycle: 3 })).length).toBe(1);
+    expect(
+      (await service.list(SYSTEM_PRINCIPAL, prId, { reviewCycle: 3 })).length,
+    ).toBe(1);
   });
 
   it("is one transaction: a failure part-way keeps the earlier copy intact", async () => {
-    await service.record(prId, multiReviewerPass());
+    await service.record(SYSTEM_PRINCIPAL, prId, multiReviewerPass());
     const failing = new ReviewPassService(
       failFindingWrites(prisma) as PrismaClient,
     );
     await expect(
       failing.record(
+        SYSTEM_PRINCIPAL,
         prId,
         multiReviewerPass({ verdict: "APPROVE", totalFindings: 9 }),
       ),
@@ -560,7 +592,7 @@ describeOrSkip("ReviewPassService (integration)", () => {
   });
 
   it("does not write the existing findings ledger", async () => {
-    await service.record(prId, multiReviewerPass());
+    await service.record(SYSTEM_PRINCIPAL, prId, multiReviewerPass());
     expect(await prisma.prFinding.count({ where: { prRecordId: prId } })).toBe(
       0,
     );
@@ -569,7 +601,7 @@ describeOrSkip("ReviewPassService (integration)", () => {
   it("an unknown PR record is a NotFoundError with nothing written", async () => {
     let caught: unknown;
     try {
-      await service.record("missing-pr", multiReviewerPass());
+      await service.record(SYSTEM_PRINCIPAL, "missing-pr", multiReviewerPass());
     } catch (err) {
       caught = err;
     }
@@ -577,8 +609,78 @@ describeOrSkip("ReviewPassService (integration)", () => {
     expect(await prisma.reviewerOutcome.count()).toBe(0);
   });
 
+  describe("scope enforced inside the service", () => {
+    const sameScope: Principal = {
+      ...SYSTEM_PRINCIPAL,
+      repos: [REPO],
+      accountId: ACCOUNT_A,
+    };
+    const otherRepo: Principal = {
+      ...SYSTEM_PRINCIPAL,
+      repos: ["org/other"],
+      accountId: ACCOUNT_A,
+    };
+    const otherAccount: Principal = {
+      ...SYSTEM_PRINCIPAL,
+      repos: [REPO],
+      accountId: ACCOUNT_B,
+    };
+
+    async function refused(p: Promise<unknown>): Promise<void> {
+      const err = await p.then(
+        () => undefined,
+        (e) => e,
+      );
+      expect(err).toBeInstanceOf(NotFoundError);
+      expect((err as Error).message).toBe("pr not found");
+    }
+
+    it("an in-scope principal can record, list and set the review id", async () => {
+      await service.record(sameScope, prId, multiReviewerPass());
+      expect(await service.list(sameScope, prId)).toHaveLength(1);
+      const pass = await service.setGithubReviewId(
+        sameScope,
+        prId,
+        "commit:sha-1",
+        "9001",
+      );
+      expect(pass.githubReviewId).toBe("9001");
+    });
+
+    for (const [label, principal] of [
+      ["out-of-scope repo", otherRepo],
+      ["other account", otherAccount],
+    ] as const) {
+      it(`record refuses ${label} and writes nothing`, async () => {
+        await refused(service.record(principal, prId, multiReviewerPass()));
+        expect(await prisma.reviewerOutcome.count()).toBe(0);
+      });
+
+      it(`list refuses ${label}`, async () => {
+        await service.record(SYSTEM_PRINCIPAL, prId, multiReviewerPass());
+        await refused(service.list(principal, prId));
+      });
+
+      it(`setGithubReviewId refuses ${label} and leaves the id unset`, async () => {
+        await service.record(SYSTEM_PRINCIPAL, prId, multiReviewerPass());
+        await refused(
+          service.setGithubReviewId(principal, prId, "commit:sha-1", "9001"),
+        );
+        const [listed] = await service.list(SYSTEM_PRINCIPAL, prId);
+        expect(listed?.githubReviewId).toBeNull();
+      });
+    }
+
+    it("a missing PR is the same masked not-found for list and setGithubReviewId", async () => {
+      await refused(service.list(sameScope, "missing-pr"));
+      await refused(
+        service.setGithubReviewId(sameScope, "missing-pr", "k", "1"),
+      );
+    });
+  });
+
   it("removing the PR record removes its pass rows", async () => {
-    await service.record(prId, multiReviewerPass());
+    await service.record(SYSTEM_PRINCIPAL, prId, multiReviewerPass());
     await prisma.pullRequest.delete({ where: { id: prId } });
     expect(await prisma.reviewerOutcome.count()).toBe(0);
     expect(await prisma.reviewFinding.count()).toBe(0);
@@ -586,8 +688,9 @@ describeOrSkip("ReviewPassService (integration)", () => {
 
   describe("setGithubReviewId (quality-recording-6.1)", () => {
     it("sets the id on every outcome row and the read returns it", async () => {
-      await service.record(prId, multiReviewerPass());
+      await service.record(SYSTEM_PRINCIPAL, prId, multiReviewerPass());
       const pass = await service.setGithubReviewId(
+        SYSTEM_PRINCIPAL,
         prId,
         "commit:sha-1",
         "9001",
@@ -598,20 +701,26 @@ describeOrSkip("ReviewPassService (integration)", () => {
       });
       expect(rows).toHaveLength(3);
       expect(rows.every((r) => r.githubReviewId === "9001")).toBe(true);
-      const [listed] = await service.list(prId);
+      const [listed] = await service.list(SYSTEM_PRINCIPAL, prId);
       expect(listed?.githubReviewId).toBe("9001");
     });
 
     it("a pass with no id reads back null", async () => {
-      await service.record(prId, multiReviewerPass());
-      const [listed] = await service.list(prId);
+      await service.record(SYSTEM_PRINCIPAL, prId, multiReviewerPass());
+      const [listed] = await service.list(SYSTEM_PRINCIPAL, prId);
       expect(listed?.githubReviewId).toBeNull();
     });
 
     it("re-sending the same id changes nothing", async () => {
-      await service.record(prId, multiReviewerPass());
-      await service.setGithubReviewId(prId, "commit:sha-1", "9001");
+      await service.record(SYSTEM_PRINCIPAL, prId, multiReviewerPass());
+      await service.setGithubReviewId(
+        SYSTEM_PRINCIPAL,
+        prId,
+        "commit:sha-1",
+        "9001",
+      );
       const pass = await service.setGithubReviewId(
+        SYSTEM_PRINCIPAL,
         prId,
         "commit:sha-1",
         "9001",
@@ -620,9 +729,15 @@ describeOrSkip("ReviewPassService (integration)", () => {
     });
 
     it("a different id for a pass that already has one is ignored", async () => {
-      await service.record(prId, multiReviewerPass());
-      await service.setGithubReviewId(prId, "commit:sha-1", "9001");
+      await service.record(SYSTEM_PRINCIPAL, prId, multiReviewerPass());
+      await service.setGithubReviewId(
+        SYSTEM_PRINCIPAL,
+        prId,
+        "commit:sha-1",
+        "9001",
+      );
       const pass = await service.setGithubReviewId(
+        SYSTEM_PRINCIPAL,
         prId,
         "commit:sha-1",
         "9002",
@@ -635,10 +750,19 @@ describeOrSkip("ReviewPassService (integration)", () => {
     });
 
     it("only the named pass is touched", async () => {
-      await service.record(prId, multiReviewerPass());
-      await service.record(prId, multiReviewerPass({ commitSha: "sha-2" }));
-      await service.setGithubReviewId(prId, "commit:sha-2", "9002");
-      const passes = await service.list(prId);
+      await service.record(SYSTEM_PRINCIPAL, prId, multiReviewerPass());
+      await service.record(
+        SYSTEM_PRINCIPAL,
+        prId,
+        multiReviewerPass({ commitSha: "sha-2" }),
+      );
+      await service.setGithubReviewId(
+        SYSTEM_PRINCIPAL,
+        prId,
+        "commit:sha-2",
+        "9002",
+      );
+      const passes = await service.list(SYSTEM_PRINCIPAL, prId);
       expect(passes.map((p) => p.githubReviewId).sort()).toEqual([
         "9002",
         null,
@@ -646,10 +770,15 @@ describeOrSkip("ReviewPassService (integration)", () => {
     });
 
     it("an unknown pass is a NotFoundError and writes nothing", async () => {
-      await service.record(prId, multiReviewerPass());
+      await service.record(SYSTEM_PRINCIPAL, prId, multiReviewerPass());
       let caught: unknown;
       try {
-        await service.setGithubReviewId(prId, "commit:nope", "9001");
+        await service.setGithubReviewId(
+          SYSTEM_PRINCIPAL,
+          prId,
+          "commit:nope",
+          "9001",
+        );
       } catch (err) {
         caught = err;
       }
@@ -662,9 +791,18 @@ describeOrSkip("ReviewPassService (integration)", () => {
     });
 
     it("re-recording a pass leaves its new rows without an id", async () => {
-      await service.record(prId, multiReviewerPass());
-      await service.setGithubReviewId(prId, "commit:sha-1", "9001");
-      const { pass } = await service.record(prId, multiReviewerPass());
+      await service.record(SYSTEM_PRINCIPAL, prId, multiReviewerPass());
+      await service.setGithubReviewId(
+        SYSTEM_PRINCIPAL,
+        prId,
+        "commit:sha-1",
+        "9001",
+      );
+      const { pass } = await service.record(
+        SYSTEM_PRINCIPAL,
+        prId,
+        multiReviewerPass(),
+      );
       expect(pass.githubReviewId).toBeNull();
     });
   });
