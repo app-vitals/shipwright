@@ -153,7 +153,6 @@ import {
   splitOrgRepo,
 } from "./check-helpers.ts";
 import type { PrReviewData } from "./check-patch.ts";
-import { DEFAULT_CLAIM_TTL_MS, resolveClaimTtlMs } from "./claim-ttl.ts";
 import {
   buildCiResult,
   CI_MAX_PAGES,
@@ -496,6 +495,14 @@ export interface PrReviewStateRecord {
   claimedBy: string | null;
   claimedAt: string | null;
   heartbeatAt: string | null;
+  /**
+   * Server-computed claim freshness (task-store claim-state.ts). Optional in
+   * the task-store contract (omitted under a `?fields=` projection that does
+   * not name it, or by an older store); see isActivelyClaimed for handling.
+   */
+  claimState?: "fresh" | "aging" | "stale" | "none";
+  /** ISO time the claim goes stale; null when `claimState` is "none". */
+  claimExpiresAt: string | null;
 }
 
 export interface PrReviewStateReconcilerDeps {
@@ -514,8 +521,6 @@ export interface PrReviewStateReconcilerDeps {
   pageLimit?: number;
   /** Injected time source — never call Date.now()/new Date() directly. */
   clock: Clock;
-  /** Claim freshness window in ms; defaults to DEFAULT_CLAIM_TTL_MS (mirrors SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS's own default). */
-  claimTtlMs?: number;
   /**
    * List one page of state:"open" && reviewState:"pending" PR records for a
    * repo, updated at or after `updatedSince` (PSR-1.1). Deliberately NOT
@@ -884,19 +889,9 @@ async function reconcileRecord(
     return "no-op";
   }
 
-  // claimedBy/claimedAt/heartbeatAt aren't in routes/prs.ts's PATCH
-  // allowlist, so including them here is documentation-of-intent rather than
-  // a functional requirement — the actual clearing happens server-side in
-  // PullRequestService.update()'s state === "merged" || "closed" special
-  // case (mirrors CHU-1.3's pattern). `phase` IS allowlisted and is included
-  // here for defense-in-depth alongside the server-side clear.
-  const fields: Record<string, unknown> = {
-    state: newState,
-    claimedBy: null,
-    claimedAt: null,
-    heartbeatAt: null,
-    phase: null,
-  };
+  // PullRequestService.update() clears the claim fields and phase on
+  // merged/closed, so only the state transition is sent here.
+  const fields: Record<string, unknown> = { state: newState };
   if (newState === "merged" && ghState.mergedAt) {
     fields.mergedAt = ghState.mergedAt;
   }
@@ -1723,21 +1718,19 @@ export async function reconcilePrState(
 
 /**
  * A record is "actively claimed" (skip it — never overwrite a live claim's
- * reviewState) when `claimedBy` is set AND its freshness timestamp
- * (`heartbeatAt`, falling back to `claimedAt` when null) is within the claim
- * TTL window of `clock.now()`. If `claimedBy` is null, or both timestamps
- * are null, the record is NOT actively claimed.
+ * reviewState) when `claimedBy` is set AND the task-store's server-computed
+ * `claimState` is `fresh` or `aging`. `stale` and `none` are not active.
+ * When `claimedBy` is set but `claimState` is absent (task-store version skew
+ * or a `?fields=` projection that omits it), the record is treated as
+ * actively claimed — fail closed rather than overwrite a possibly-live claim.
+ *
+ * Boundary note: the server treats claim age === TTL as `stale`; this
+ * function's predecessor treated it as still active (single-ms difference).
  */
-function isActivelyClaimed(
-  record: PrReviewStateRecord,
-  clock: Clock,
-  claimTtlMs: number,
-): boolean {
+function isActivelyClaimed(record: PrReviewStateRecord): boolean {
   if (!record.claimedBy) return false;
-  const freshnessTimestamp = record.heartbeatAt ?? record.claimedAt;
-  if (!freshnessTimestamp) return false;
-  const cutoff = clock.now().getTime() - claimTtlMs;
-  return new Date(freshnessTimestamp).getTime() >= cutoff;
+  if (record.claimState === undefined) return true;
+  return record.claimState === "fresh" || record.claimState === "aging";
 }
 
 /**
@@ -1790,14 +1783,7 @@ async function reconcileReviewStateRecord(
   deps: PrReviewStateReconcilerDeps,
   record: PrReviewStateRecord,
 ): Promise<"patched" | "no-op" | "skipped-claimed"> {
-  // deps.claimTtlMs is NOT left unwired here: buildReviewStateProductionDeps
-  // (below) reads process.env.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS itself and
-  // sets it on the returned deps object, so index.ts's bare
-  // buildReviewStateReconcilerDeps({ ghGraphql }) call site still gets the
-  // env var end-to-end — confirmed by this factory's own unit tests below.
-  const claimTtlMs = deps.claimTtlMs ?? DEFAULT_CLAIM_TTL_MS;
-  if (isActivelyClaimed(record, deps.clock, claimTtlMs))
-    return "skipped-claimed"; // live claim — never overwrite
+  if (isActivelyClaimed(record)) return "skipped-claimed"; // live claim — never overwrite
 
   const [org, repoName] = splitOrgRepo(record.repo);
   const reviewData = await deps.fetchPrReviews(org, repoName, record.prNumber);
@@ -1836,9 +1822,7 @@ async function reconcilePostedReviewStateRecord(
   deps: PrReviewStateReconcilerDeps,
   record: PrReviewStateRecord,
 ): Promise<"patched" | "no-op" | "skipped-claimed"> {
-  const claimTtlMs = deps.claimTtlMs ?? DEFAULT_CLAIM_TTL_MS;
-  if (isActivelyClaimed(record, deps.clock, claimTtlMs))
-    return "skipped-claimed"; // live claim — never overwrite
+  if (isActivelyClaimed(record)) return "skipped-claimed"; // live claim — never overwrite
 
   const [org, repoName] = splitOrgRepo(record.repo);
   const reviewData = await deps.fetchPrReviews(org, repoName, record.prNumber);
@@ -2648,7 +2632,6 @@ export function buildReviewStateProductionDeps(opts: {
     getRepos: () => resolveAllRepos(workspacePath),
     getScopedRepos: opts.getScopedRepos,
     clock: opts.clock ?? SystemClock(),
-    claimTtlMs: resolveClaimTtlMs(),
     listPendingReviewRecords: listReviewRecordsByState("pending"),
     listPostedReviewRecords: listReviewRecordsByState("posted"),
     patchPrRecord: makePatchPrRecord({ baseUrl, headers, doFetch }),

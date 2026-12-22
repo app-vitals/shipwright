@@ -312,7 +312,7 @@ describe("HttpAdminMetricsClient adherenceRuns", () => {
 
     expect(got).toEqual([row]);
     const url = new URL(seen[0]?.url ?? "");
-    expect(url.pathname).toBe("/agents/all/cron-runs/dev-task-adherence");
+    expect(url.pathname).toBe("/agents/all/cron-runs/adherence");
     expect(url.searchParams.get("itemRuns")).toBe("all");
     expect(url.searchParams.get("command")).toBe("review");
     expect(url.searchParams.get("from")).toBe("2026-06-01T07:00:00.000Z");

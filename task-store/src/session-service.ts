@@ -85,6 +85,32 @@ type LookupBlockedPrNumbers = (
 ) => Promise<Set<number>>;
 
 /**
+ * One PR linked to a session, with its Perfect PR verdict. The verdict fields
+ * follow the merged-state rule: only a merged PR carries one (`perfectPr` =
+ * verdictOutcome, `strictPerfect` derived, `missedParts`); otherwise they are
+ * null / null / [].
+ */
+export interface SessionPrVerdict {
+  repo: string;
+  prNumber: number;
+  state: string;
+  perfectPr: string | null;
+  strictPerfect: boolean | null;
+  missedParts: string[];
+}
+
+/**
+ * Resolves the PRs linked to a session's tasks (by stored taskId or by the
+ * task's repo + pr) with the merged-only verdict applied. Injected like
+ * LookupBlockedPrNumbers; the default is a no-op so existing callers are
+ * unaffected.
+ */
+type LookupSessionPrVerdicts = (
+  accountId: string,
+  tasks: { id: string; repo: string | null; pr: number | null }[],
+) => Promise<SessionPrVerdict[]>;
+
+/**
  * Filters accepted by SessionService.list(). `agentScope` (auth) is distinct
  * from `agentId` (a caller-supplied narrowing filter) — see list()'s doc
  * comment.
@@ -168,6 +194,16 @@ export interface SessionListItem {
   archived: boolean;
   totalHours: number;
   distinctLayers: number;
+  /**
+   * Task count per status (every status present, e.g. pending, done).
+   * Returned by the single-session read only; absent from list items.
+   */
+  taskCounts?: Record<string, number>;
+  /**
+   * The PRs linked to the session's tasks with their merged-only verdict.
+   * Returned by the single-session read only; absent from list items.
+   */
+  prs?: SessionPrVerdict[];
 }
 
 /** Paginated list result from SessionService.list. */
@@ -500,6 +536,7 @@ export class SessionService implements SessionServiceLike {
       new Set<number>(),
     /** ACM-8.1: resolves an owner email to a principal; absent means no lookup. */
     private lookupPrincipal?: PrincipalLookup,
+    private lookupPrVerdicts: LookupSessionPrVerdicts = async () => [],
   ) {}
 
   // ─── Scope gates (principal-required) ────────────────────────────────────────
@@ -791,11 +828,19 @@ export class SessionService implements SessionServiceLike {
       externalByAccount.get(accountId) ?? [],
     );
 
+    const taskCounts: Record<string, number> = {};
+    for (const t of tasks) {
+      taskCounts[t.status] = (taskCounts[t.status] ?? 0) + 1;
+    }
+    const prs = await this.lookupPrVerdicts(accountId, tasks);
+
     return {
       ...session,
       owner: null,
       ...rollup,
       documents: documentViews,
+      taskCounts,
+      prs,
     };
   }
 

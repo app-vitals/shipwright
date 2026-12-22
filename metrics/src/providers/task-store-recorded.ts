@@ -635,7 +635,10 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
     return this.inner.listCronTasks(query);
   }
 
-  listPrsUpdatedSince(since: string, params?: AccountScope) {
+  listPrsUpdatedSince(
+    since: string,
+    params?: Parameters<TaskStoreClient["listPrsUpdatedSince"]>[1],
+  ) {
     this.record("listPrsUpdatedSince", since);
     return this.inner.listPrsUpdatedSince(since, params);
   }

@@ -17,15 +17,15 @@ import {
   cursorInput,
   limitInput,
   ownerInput,
+  ownerNote,
   repoInput,
   resolveAccount,
 } from "./common-inputs.ts";
 import { ToolInputError } from "./errors.ts";
-import { defineTool, type ToolContext } from "./tool-module.ts";
+import { defineTool } from "./tool-module.ts";
 
-/** Upstream pages followed per call before stopping with a note. */
-export const MAX_PAGES = 10;
-const EVENT_PAGE_SIZE = 100;
+/** Rows `task_get` asks the task store for in each of its two list reads. */
+const DETAIL_LIMIT = 500;
 
 export const TASK_STATES = [
   "open",
@@ -92,10 +92,6 @@ function ownerEmail(owner: string | undefined): string | undefined {
   return owner;
 }
 
-function ownerNote(owner: string): string {
-  return `The task store could not resolve owner "${owner}", so no tasks matched the owner filter. This does not mean that owner has no tasks.`;
-}
-
 // ─── tasks_list ───────────────────────────────────────────────────────────────
 
 const tasksListInput = z.object({
@@ -144,7 +140,7 @@ const tasksListInput = z.object({
 export const tasksList = defineTool({
   name: "tasks_list",
   description:
-    "List tasks (work items) with their status, block reason and linked PR. Use it to answer what is blocked, what is in flight in a session or repo, or what changed recently. Rows carry id, title, session, repo, status, hitl, blockedReason, blockedReasonCode, blockedAt, pr, prUrl, branch, assignee and updatedAt. Follows the task store's pages itself. When a note says the result is truncated, narrow the filters or pass nextCursor.",
+    "List tasks (work items) with their status, block reason and linked PR. Use it to answer what is blocked, what is in flight in a session or repo, or what changed recently. Rows carry id, title, session, repo, status, hitl, blockedReason, blockedReasonCode, blockedAt, pr, prUrl, branch, assignee and updatedAt. Returns one page; when `nextCursor` is set, pass it back as `cursor` for the next page.",
   inputSchema: tasksListInput,
   readOnlyHint: true,
   exampleInput: { session: "s1", state: "blocked" },
@@ -169,56 +165,19 @@ export const tasksList = defineTool({
     if (args.status) base.status = args.status;
     if (args.updatedSince) base.updatedSince = args.updatedSince;
 
-    const fetchPage = (pageCursor: string | undefined) =>
-      ctx.taskStore.get("/tasks", {
-        ...base,
-        limit: args.limit,
-        cursor: pageCursor,
-      });
-
-    const rows: Row[] = [];
+    // One upstream page; the task store's `nextCursor` is passed through.
+    const body = await ctx.taskStore.get("/tasks", {
+      ...base,
+      limit: args.limit,
+      cursor: args.cursor,
+    });
+    const page = isRow(body) ? body : {};
+    const rows = asRows(page.tasks);
     const notes: string[] = [];
-    let cursor = args.cursor;
-    let total: number | null = null;
-    let nextCursor: string | null = null;
-    let truncated = false;
-    let ownerUnavailable = false;
-    let pages = 0;
+    const total = typeof page.total === "number" ? page.total : null;
+    const nextCursor = str(page.nextCursor);
+    const ownerUnavailable = page.ownerLookup === "unavailable";
 
-    while (true) {
-      const body = await fetchPage(cursor);
-      pages++;
-      const page = isRow(body) ? body : {};
-      if (page.ownerLookup === "unavailable") ownerUnavailable = true;
-      if (pages === 1 && typeof page.total === "number") {
-        total = page.total;
-      }
-      rows.push(...asRows(page.tasks));
-      const next = str(page.nextCursor);
-      if (next === null) {
-        nextCursor = null;
-        break;
-      }
-      cursor = next;
-      nextCursor = next;
-      if (rows.length >= args.limit) break;
-      if (pages >= MAX_PAGES) {
-        truncated = true;
-        notes.push(
-          `Stopped after ${MAX_PAGES} pages with ${rows.length} tasks; pass nextCursor to keep following.`,
-        );
-        break;
-      }
-    }
-
-    if (rows.length > args.limit) {
-      rows.length = args.limit;
-      nextCursor = null;
-      truncated = true;
-      notes.push(
-        `More than ${args.limit} tasks match; showing the first ${args.limit}. Narrow the filters or raise \`limit\` (at most 100) to see the rest.`,
-      );
-    }
     if (ownerUnavailable && owner) notes.push(ownerNote(owner));
     if (
       (args.state === "ready" || args.state === "blocked") &&
@@ -255,7 +214,6 @@ export const tasksList = defineTool({
           : {}),
       },
     });
-    if (truncated) env.truncated = true;
     return env;
   },
 });
@@ -301,26 +259,6 @@ const pick = (r: Row, fields: readonly string[]): Row => {
   return out;
 };
 
-/** Follow `nextCursor` on a list route; stops at MAX_PAGES and reports it. */
-async function pageAll(
-  ctx: ToolContext,
-  path: string,
-  query: Record<string, string | number>,
-  key: string,
-): Promise<{ items: Row[]; capped: boolean }> {
-  const items: Row[] = [];
-  let cursor: string | undefined;
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const body = await ctx.taskStore.get(path, { ...query, cursor });
-    const b = isRow(body) ? body : {};
-    items.push(...asRows(b[key]));
-    const next = str(b.nextCursor);
-    if (next === null) return { items, capped: false };
-    cursor = next;
-  }
-  return { items, capped: true };
-}
-
 export const taskGet = defineTool({
   name: "task_get",
   description:
@@ -350,31 +288,23 @@ export const taskGet = defineTool({
     const repo = str(task.repo);
     const prNumber = typeof task.pr === "number" ? task.pr : null;
 
-    const events = await pageAll(
-      ctx,
-      `${path}/events`,
-      { limit: EVENT_PAGE_SIZE },
-      "events",
-    );
-    if (events.capped) {
-      notes.push(
-        `Events stopped after ${MAX_PAGES} pages (${events.items.length} events, oldest first); later ones follow in the task store.`,
-      );
-    }
-
-    // The episodes route filters by subject; it returns newest first.
-    const found = await pageAll(
-      ctx,
-      "/block-episodes",
-      { subjectKind: "task", subjectId: id, limit: 100 },
-      "episodes",
-    );
-    const episodes = [...found.items].reverse();
-    if (found.capped) {
-      notes.push(
-        `Block episodes stopped after ${MAX_PAGES} pages (${found.items.length} episodes); older ones follow in the task store.`,
-      );
-    }
+    // One read each, with a server limit; a `nextCursor` marks the envelope
+    // truncated. The episodes route returns newest first.
+    const [eventsBody, episodesBody] = await Promise.all([
+      ctx.taskStore.get(`${path}/events`, { limit: DETAIL_LIMIT }),
+      ctx.taskStore.get("/block-episodes", {
+        subjectKind: "task",
+        subjectId: id,
+        limit: DETAIL_LIMIT,
+      }),
+    ]);
+    const eventsPage = isRow(eventsBody) ? eventsBody : {};
+    const episodesPage = isRow(episodesBody) ? episodesBody : {};
+    const events = asRows(eventsPage.events);
+    const episodes = asRows(episodesPage.episodes).reverse();
+    const truncated =
+      str(eventsPage.nextCursor) !== null ||
+      str(episodesPage.nextCursor) !== null;
 
     let pullRequest: Row | null = null;
     if (repo && prNumber !== null) {
@@ -389,10 +319,10 @@ export const taskGet = defineTool({
     }
 
     const { blockedBy, ...rest } = task;
-    return buildEnvelope({
+    const env = buildEnvelope({
       data: {
         task: rest,
-        events: events.items.map((e) => pick(e, EVENT_FIELDS)),
+        events: events.map((e) => pick(e, EVENT_FIELDS)),
         blockEpisodes: episodes.map((e) => pick(e, EPISODE_FIELDS)),
         dependencies: Array.isArray(task.dependencies) ? task.dependencies : [],
         blockers: Array.isArray(blockedBy) ? blockedBy : [],
@@ -402,5 +332,7 @@ export const taskGet = defineTool({
       filters: { id },
       notes,
     });
+    if (truncated) env.truncated = true;
+    return env;
   },
 });

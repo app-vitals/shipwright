@@ -47,7 +47,7 @@ describeOrSkip("create-as-blocked (integration, PCR-1.3)", () => {
   });
 
   async function readyIds(): Promise<string[]> {
-    return (await service.listReady()).map((t) => t.id);
+    return (await service.listReady(TEST_PRINCIPAL)).map((t) => t.id);
   }
 
   it("create() stamps blockedAt, hides from ready, and unblock restores it", async () => {

@@ -43,11 +43,7 @@ const handler = (call: Call): Response => {
   if (call.method === "PATCH") return json({});
   if (call.url.pathname === "/tasks") {
     return json({
-      tasks: [
-        { id: "t1", repo: "o/removed", title: "Task one" },
-        { id: "t2", repo: "o/kept", title: "Wrong repo" },
-        { id: "t3", repo: null, title: "No repo" },
-      ],
+      tasks: [{ id: "t1", repo: "o/removed", title: "Task one" }],
     });
   }
   return json({
@@ -105,6 +101,10 @@ describe("createTaskStoreOpenWorkPort", () => {
     expect(taskCalls[0]?.url.searchParams.getAll("repo")).toEqual([
       "o/removed",
     ]);
+    // The repo param is the only scope on which PRs get blocked.
+    const prCalls = calls.filter((c) => c.url.pathname === "/prs");
+    expect(prCalls).toHaveLength(1);
+    expect(prCalls[0]?.url.searchParams.getAll("repo")).toEqual(["o/removed"]);
   });
 
   it("blocks each open task and PR with the reason", async () => {

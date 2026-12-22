@@ -27,8 +27,9 @@ import type { ToolContext, ToolModule } from "./tool-module.ts";
 type Row = Record<string, unknown>;
 
 const COUNTED_STATES = ["waiting", "active", "closed"] as const;
-const MAX_TASK_PAGES = 5;
-const MAX_PR_PAGES = 5;
+/** One upstream page of unfinished tasks and of PR detail (the routes' caps). */
+const TASK_PAGE_LIMIT = 1000;
+const PR_PAGE_LIMIT = 100;
 
 const asRows = (v: unknown): Row[] => (Array.isArray(v) ? (v as Row[]) : []);
 const asNum = (v: unknown): number => (typeof v === "number" ? v : 0);
@@ -209,77 +210,69 @@ function taskView(t: Row): Row {
   };
 }
 
-/**
- * Pages one `/tasks` query for a session, up to MAX_TASK_PAGES. `state` is the
- * server-side open/closed filter, so finished tasks never cross the wire in
- * full.
- */
-async function fetchTasks(
-  ctx: ToolContext,
-  query: { slug: string; accountId: string | undefined; state: string },
-  fields: string,
-  notes: string[],
-): Promise<Row[]> {
-  const tasks: Row[] = [];
-  let cursor: string | undefined;
-  for (let page = 0; page < MAX_TASK_PAGES; page++) {
-    const body = (await ctx.taskStore.get("/tasks", {
-      session: query.slug,
-      accountId: query.accountId,
-      state: query.state,
-      fields,
-      limit: 1000,
-      cursor,
-    })) as Row | null;
-    tasks.push(...asRows(body?.tasks));
-    cursor = typeof body?.nextCursor === "string" ? body.nextCursor : undefined;
-    if (!cursor) return tasks;
-  }
-  notes.push(
-    `The ${query.state} task list was capped at ${tasks.length} tasks; counts and unfinished tasks may be incomplete.`,
-  );
-  return tasks;
-}
-
-async function sessionPrs(
+/** One page of the session's unfinished tasks; a note says when there is more. */
+async function fetchOpenTasks(
   ctx: ToolContext,
   slug: string,
   accountId: string | undefined,
   notes: string[],
+): Promise<Row[]> {
+  const body = (await ctx.taskStore.get("/tasks", {
+    session: slug,
+    accountId,
+    state: "open",
+    fields: TASK_FIELDS,
+    limit: TASK_PAGE_LIMIT,
+  })) as Row | null;
+  if (typeof body?.nextCursor === "string") {
+    notes.push(
+      `Only the first ${TASK_PAGE_LIMIT} unfinished tasks are listed; use tasks_list with this session for the rest.`,
+    );
+  }
+  return asRows(body?.tasks);
+}
+
+/**
+ * PR rows: the verdict fields come from the session read (`session.prs`);
+ * review state and block detail come from one `/prs` page, joined by repo and
+ * number.
+ */
+async function sessionPrs(
+  ctx: ToolContext,
+  session: Row,
+  slug: string,
+  accountId: string | undefined,
+  notes: string[],
 ) {
-  const prs: Row[] = [];
-  let cursor: string | undefined;
-  let capped = true;
-  for (let page = 0; page < MAX_PR_PAGES; page++) {
-    const body = (await ctx.taskStore.get("/prs", {
-      session: slug,
-      accountId,
-      sort: "asc",
-      cursor,
-    })) as Row | null;
-    prs.push(...asRows(body?.prs));
-    cursor = typeof body?.nextCursor === "string" ? body.nextCursor : undefined;
-    if (!cursor) {
-      capped = false;
-      break;
-    }
+  const body = (await ctx.taskStore.get("/prs", {
+    session: slug,
+    accountId,
+    sort: "asc",
+    limit: PR_PAGE_LIMIT,
+  })) as Row | null;
+  if (typeof body?.nextCursor === "string") {
+    notes.push(
+      `PR review detail covers the first ${PR_PAGE_LIMIT} PRs only; use prs_list with this session for the rest.`,
+    );
   }
-  if (capped) {
-    notes.push(`PR list capped at ${prs.length} PRs; more exist.`);
-  }
-  return prs.map((pr) => ({
-    number: pr.prNumber,
-    repo: pr.repo,
-    state: pr.state,
-    reviewState: pr.reviewState,
-    blocked: pr.blocked ?? false,
-    blockedReason: pr.blockedReason ?? null,
-    blockedReasonCode: pr.blockedReasonCode ?? null,
-    // The Perfect PR verdict only exists once the PR has merged.
-    perfectPr: pr.state === "merged" ? (pr.verdictOutcome ?? null) : null,
-    strictPerfect: pr.state === "merged" ? (pr.strictPerfect ?? null) : null,
-    missedParts: pr.state === "merged" ? (pr.verdictMissedParts ?? []) : [],
-  }));
+  const detail = new Map(
+    asRows(body?.prs).map((pr) => [`${pr.repo}#${pr.prNumber}`, pr]),
+  );
+  return asRows(session.prs).map((pr) => {
+    const d = detail.get(`${pr.repo}#${pr.prNumber}`) ?? {};
+    return {
+      number: pr.prNumber,
+      repo: pr.repo,
+      state: pr.state,
+      reviewState: d.reviewState ?? null,
+      blocked: d.blocked ?? false,
+      blockedReason: d.blockedReason ?? null,
+      blockedReasonCode: d.blockedReasonCode ?? null,
+      perfectPr: pr.perfectPr ?? null,
+      strictPerfect: pr.strictPerfect ?? null,
+      missedParts: pr.missedParts ?? [],
+    };
+  });
 }
 
 /** The accounts holding this slug, for the ambiguous-slug error. */
@@ -339,31 +332,14 @@ export const sessionGet: ToolModule<typeof getSchema> = {
     // `/prs?session=` matches the slug case-sensitively, unlike
     // `/sessions/:slug` and `/tasks?session=`, so pass the stored slug.
     const slug = typeof session.slug === "string" ? session.slug : args.slug;
-    // `session.counts` only splits open from closed, so the per-status
-    // `taskCounts` still come from the tasks: open ones in full, closed ones
-    // as a status-only projection.
-    const [openTasks, closedTasks, prs, names] = await Promise.all([
-      fetchTasks(
-        ctx,
-        { slug: args.slug, accountId, state: "open" },
-        TASK_FIELDS,
-        notes,
-      ),
-      fetchTasks(
-        ctx,
-        { slug: args.slug, accountId, state: "closed" },
-        "status",
-        notes,
-      ),
-      sessionPrs(ctx, slug, accountId, notes),
+    // The session read carries `taskCounts` and the PR verdicts; the
+    // unfinished tasks are one page.
+    const [openTasks, prs, names] = await Promise.all([
+      fetchOpenTasks(ctx, args.slug, accountId, notes),
+      sessionPrs(ctx, session, slug, accountId, notes),
       accountNames(ctx, notes),
     ]);
 
-    const taskCounts: Record<string, number> = {};
-    for (const t of [...openTasks, ...closedTasks]) {
-      const status = String(t.status);
-      taskCounts[status] = (taskCounts[status] ?? 0) + 1;
-    }
     const byId = new Map(openTasks.map((t) => [t.id, t]));
     const waitingTasks = asRows(session.waitingTasks).map((w) => {
       const t = byId.get(w.id);
@@ -382,7 +358,7 @@ export const sessionGet: ToolModule<typeof getSchema> = {
       lastActivityAt: session.lastActivityAt ?? null,
       counts: session.counts,
       repos: session.repos ?? [],
-      taskCounts,
+      taskCounts: session.taskCounts ?? {},
       waitingTasks,
       unfinishedTasks: openTasks.map(taskView),
       prs,

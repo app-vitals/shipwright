@@ -45,7 +45,7 @@
  * continue-on-error shape as `pr-state-reconciler.ts`'s per-repo passes.
  *
  * Wired into agent/src/index.ts's existing PR-state-reconciler setInterval
- * tick as a fifth independent try/catch pass — NOT a new timer/process. See
+ * tick as a fourth independent try/catch pass — NOT a new timer/process. See
  * that file's Step 5b doc comment for the full multi-pass rationale.
  *
  * Out of scope, deliberately not built here: full historical backfill (a
@@ -272,7 +272,7 @@ export interface PrCensusDeps {
   ghJson: <T>(args: string[], owner: string) => Promise<T>;
   /** GET /prs/census/cursor?repo=<repo> — returns the incremental search-window cursor, or null on a repo's first run. */
   getCensusCursor: (repo: string) => Promise<string | null>;
-  /** All task-store tasks for a repo with a non-null `pr` field (client-side filtered by the production implementation). */
+  /** All task-store tasks for a repo with a non-null `pr` field (filtered server-side via `?hasPr=true`). */
   listTasksWithPr: (repo: string) => Promise<CensusTaskRecord[]>;
   /** POST /prs/census with one chunk (<= MAX_CENSUS_ENTRIES) of classified entries for a repo. */
   postCensusBatch: (repo: string, entries: CensusEntry[]) => Promise<void>;
@@ -286,7 +286,7 @@ export interface PrCensusDeps {
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-/** Matches task-store's own MAX_CENSUS_ENTRIES (task-store/src/pull-request-service.ts) — kept as a literal here rather than importing across the service boundary, mirroring this file's other task-store-shape mirrors above. Exported so pr-origin-backfill.ts (POB-1.1's one-off historical backfill script) can chunk its own POST /prs/census calls identically instead of re-declaring the literal. */
+/** Matches task-store's own MAX_CENSUS_ENTRIES (task-store/src/pull-request-service.ts) — kept as a literal here because agent/ has no import path into task-store/ (separate packages; the agent only mirrors task-store shapes), so the value is documented rather than shared. Exported so pr-origin-backfill.ts (POB-1.1's one-off historical backfill script) can chunk its own POST /prs/census calls identically instead of re-declaring the literal. */
 export const CENSUS_CHUNK_SIZE = 200;
 
 // ─── Throttle state ───────────────────────────────────────────────────────────
@@ -510,7 +510,7 @@ async function processRepoCensus(
  * the last completed tick.
  *
  * A per-repo failure is caught, logged, and does not stop the remaining
- * scoped repos — mirrors pr-state-reconciler.ts/claim-invariant-reconciler.ts's
+ * scoped repos — mirrors pr-state-reconciler.ts's
  * per-repo continue-on-error shape.
  */
 export async function runPrCensus(deps: PrCensusDeps): Promise<void> {
@@ -568,7 +568,7 @@ export function buildProductionDeps(opts: {
 
   // Read once at deps-construction time, matching this codebase's other
   // env-var-read-once-at-buildProductionDeps-time conventions (e.g.
-  // pr-state-reconciler.ts's claimTtlMs on buildReviewStateProductionDeps).
+  // pr-state-reconciler.ts's buildReviewStateProductionDeps).
   const enabledRaw = (process.env.SHIPWRIGHT_AGENT_PR_CENSUS_ENABLED ?? "")
     .trim()
     .toLowerCase();
@@ -607,6 +607,7 @@ export function buildProductionDeps(opts: {
       do {
         const params = new URLSearchParams({
           repo,
+          hasPr: "true",
           limit: String(limit),
           ...(cursor !== null ? { cursor } : {}),
         });
@@ -626,7 +627,7 @@ export function buildProductionDeps(opts: {
         }
       } while (cursor !== null);
 
-      return tasks.filter((task) => task.pr !== null && task.pr !== undefined);
+      return tasks;
     },
     postCensusBatch: async (repo: string, entries: CensusEntry[]) => {
       const res = await doFetch(`${baseUrl}/prs/census`, {

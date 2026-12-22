@@ -10,7 +10,7 @@
  */
 
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { principalFromContext, resolveAccountScope } from "../account-scope.ts";
+import { principalFromContext } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { BadRequestError } from "../errors.ts";
 import {
@@ -114,16 +114,13 @@ export function createReviewFindingsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: result is JSON-serializable; shape is validated by the OpenAPI schema
   app.openapi(summaryRoute, async (c): Promise<any> => {
     const q = c.req.query();
-    const result = await summaryService.summary(
-      { repos: c.get("repos"), accountId: resolveAccountScope(c) },
-      {
-        groupBy: parseGroupBy(c.req.queries("groupBy") ?? []),
-        bucket: parseBucket(q.bucket),
-        repo: q.repo || undefined,
-        from: q.from || undefined,
-        to: q.to || undefined,
-      },
-    );
+    const result = await summaryService.summary(principalFromContext(c), {
+      groupBy: parseGroupBy(c.req.queries("groupBy") ?? []),
+      bucket: parseBucket(q.bucket),
+      repo: q.repo || undefined,
+      from: q.from || undefined,
+      to: q.to || undefined,
+    });
     return c.json(result, 200);
   });
 

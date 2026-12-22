@@ -72,7 +72,7 @@ const nextCursorField = z.string().nullable().openapi({
   description:
     "Opaque cursor for the next page (pass as `?cursor=`); null on the last page.",
 });
-/** `ownerLookup` on GET /sessions and GET /tasks; present only with an `owner` filter. */
+/** `ownerLookup` on GET /sessions, GET /tasks and GET /blocked-summary; present only with an `owner` filter. */
 const ownerLookupField = z.enum(["ok", "unavailable"]).optional().openapi({
   example: "ok",
   description:
@@ -99,6 +99,23 @@ export const OkSchema = z
   .openapi("Ok");
 
 // ─── Task ─────────────────────────────────────────────────────────────────────
+
+/**
+ * Server-computed claim freshness shared by the Task and PullRequest read
+ * shapes (claim-state.ts). Derived on read, never stored or writable.
+ */
+const claimStateFields = {
+  claimState: z.enum(["fresh", "aging", "stale", "none"]).optional().openapi({
+    example: "fresh",
+    description:
+      "Derived on read, not stored: freshness of the claim from `heartbeatAt ?? claimedAt` against the store's claim TTL (`SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS`, default 65 minutes). `fresh` below half the TTL, `aging` from half the TTL up to the TTL, `stale` at or beyond the TTL (age equal to the TTL is stale), `none` when there is no claim timestamp. Returned by GET list and GET by id; under `?fields=` only when named.",
+  }),
+  claimExpiresAt: z.string().nullable().optional().openapi({
+    example: "2026-01-06T13:05:00.000Z",
+    description:
+      "Derived on read, not stored: ISO 8601 time the claim goes stale, `(heartbeatAt ?? claimedAt) + the claim TTL`. Null when `claimState` is `none`.",
+  }),
+};
 
 export const TaskSchema = z
   .object({
@@ -339,6 +356,7 @@ export const TaskSchema = z
       .nullable()
       .optional()
       .openapi({ example: "2026-01-06T12:00:00.000Z" }),
+    ...claimStateFields,
     simplifyTotal: z
       .number()
       .int()
@@ -585,6 +603,7 @@ export const PullRequestSchema = z
       .nullable()
       .optional()
       .openapi({ example: "2026-01-06T12:00:00.000Z" }),
+    ...claimStateFields,
     phase: z
       .enum(["review", "patch", "merge"])
       .nullable()
@@ -1051,6 +1070,42 @@ export const SessionSchema = z
         example: [{ id: "task-1", kind: "hitl", title: "Rotate the API key" }],
       }),
     archived: z.boolean().openapi({ example: false }),
+    taskCounts: z
+      .record(z.string(), z.number().int())
+      .optional()
+      .openapi({
+        example: { pending: 2, done: 1 },
+        description:
+          "Task count per status (only statuses with at least one task appear), across every task of the session. Returned by GET /sessions/{slug} only; absent from list items. `counts` keeps its open/closed split.",
+      }),
+    prs: z
+      .array(
+        z.object({
+          repo: z.string().openapi({ example: "org/repo" }),
+          prNumber: z.number().int().openapi({ example: 42 }),
+          state: z.string().openapi({ example: "merged" }),
+          perfectPr: z.string().nullable().openapi({
+            example: "perfect",
+            description:
+              "The Perfect PR verdict outcome (`verdictOutcome`). Null unless `state` is `merged`, and null for a merged PR never evaluated.",
+          }),
+          strictPerfect: z.boolean().nullable().openapi({
+            example: true,
+            description:
+              "Derived strict-perfect flag (verdict perfect, main green, held, no friction). Null unless `state` is `merged`, or when not yet known.",
+          }),
+          missedParts: z.array(z.string()).openapi({
+            example: [],
+            description:
+              "Parts that missed (commits, ci, review). Empty unless `state` is `merged` and the verdict is `missed`.",
+          }),
+        }),
+      )
+      .optional()
+      .openapi({
+        description:
+          "PRs linked to the session's tasks (by task id or repo + PR number) with the merged-only Perfect PR verdict. Returned by GET /sessions/{slug} only; absent from list items.",
+      }),
   })
   .openapi("Session");
 
@@ -1442,7 +1497,7 @@ export const TaskListQuerySchema = z.object({
   fields: z.string().optional().openapi({
     example: "status,repo",
     description:
-      "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `state`, `owner`, `ownerId`, `ownerType`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`.",
+      "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `state`, `owner`, `ownerId`, `ownerType`, `claimState`, `claimExpiresAt`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`.",
   }),
   ready: z.enum(["true", "false"]).optional().openapi({ example: "true" }),
   accountId: z.string().optional().openapi({
@@ -1451,6 +1506,11 @@ export const TaskListQuerySchema = z.object({
       "Admin tokens only: narrow results to one account. Ignored for agent tokens, which are always pinned to their own account.",
   }),
   hitl: z.enum(["true", "false"]).optional().openapi({ example: "true" }),
+  hasPr: z.enum(["true", "false"]).optional().openapi({
+    example: "true",
+    description:
+      "`true` returns only tasks with a `pr` set; `false` only tasks without one. Combines with every other filter as an AND; omitted, responses are unchanged.",
+  }),
   kind: z
     .enum(["dev", "prd", "initiative", "idea", "command"])
     .optional()
@@ -2153,6 +2213,16 @@ export const PrListQuerySchema = z
       example: "2026-11-08T00:00:00.000Z",
       description:
         "Only return PRs whose window anchor (`mergedAt ?? createdAt`) is <= this ISO timestamp (inclusive). An unparseable value is a 400.",
+    }),
+    verdictFrom: z.string().optional().openapi({
+      example: "2026-11-01T00:00:00.000Z",
+      description:
+        "Only return PRs whose quality anchor is >= this ISO timestamp (inclusive). The quality anchor is `verdictEvaluatedAt` for a PR closed without merge and `mergedAt` for any other verdict; PRs with no verdict (or no usable anchor time) are excluded. An unparseable value is a 400.",
+    }),
+    verdictTo: z.string().optional().openapi({
+      example: "2026-11-08T00:00:00.000Z",
+      description:
+        "Only return PRs whose quality anchor (see `verdictFrom`) is <= this ISO timestamp (inclusive). An unparseable value is a 400.",
     }),
     origin: z.string().optional().openapi({
       example: "shipwright,ci",
@@ -3489,6 +3559,14 @@ export const CoverageSnapshotListQuerySchema = z
 /** Query params for GET /coverage-snapshots/latest */
 export const CoverageSnapshotLatestQuerySchema = z
   .object({
+    repo: z
+      .union([z.string(), z.array(z.string())])
+      .optional()
+      .openapi({
+        example: "org/repo",
+        description:
+          "Only these repos. Repeat the param for several. Repos outside the caller's scope are ignored. Omitted = every visible repo.",
+      }),
     accountId: z.string().optional().openapi({
       example: "acct_123",
       description: "Admin tokens only: narrow to one account.",
@@ -4637,7 +4715,17 @@ export const BlockEpisodeListQuerySchema = z
 
 /** Query params for GET /block-episodes/summary */
 export const BlockEpisodeSummaryQuerySchema = z
-  .object(blockEpisodeWindowQuery)
+  .object({
+    ...blockEpisodeWindowQuery,
+    repo: z
+      .union([z.string(), z.array(z.string())])
+      .optional()
+      .openapi({
+        example: "org/repo",
+        description:
+          "Only episodes for these repos. Repeat the param for several; groups are merged across them. Repos outside the caller's scope are ignored.",
+      }),
+  })
   .openapi("BlockEpisodeSummaryQuery");
 
 export const BlockEpisodeSchema = z
@@ -4841,6 +4929,11 @@ export const AdvisorySiblingFindingListQuerySchema = z
     since: z.string().optional().openapi({
       example: "2026-12-01T00:00:00.000Z",
       description: "ISO timestamp; only findings created at or after it.",
+    }),
+    until: z.string().optional().openapi({
+      example: "2026-12-08T00:00:00.000Z",
+      description:
+        "ISO timestamp; only findings created before it (exclusive). Pairs with `since` (inclusive) as a half-open window.",
     }),
     siblingRepo: z.string().optional().openapi({
       example: "org/sibling",
@@ -5126,9 +5219,18 @@ export const AdherenceFactsResponseSchema = z
 /** Query params for GET /blocked-summary */
 export const BlockedSummaryQuerySchema = z
   .object({
-    repo: z.string().optional().openapi({
-      example: "org/repo",
-      description: "Only blocked tasks and PRs of this repo.",
+    repo: z
+      .union([z.string(), z.array(z.string())])
+      .optional()
+      .openapi({
+        example: "org/repo",
+        description:
+          "Only blocked tasks and PRs of this repo. Repeatable (`?repo=a/b&repo=c/d`): any of the repos, merged and sorted.",
+      }),
+    owner: z.string().optional().openapi({
+      example: "dev@example.com",
+      description:
+        "Only blocked work whose session is owned by this principal (email). A PR matches by its linked task's session; a PR with no linked task never matches. No such principal: nothing.",
     }),
     session: z.string().optional().openapi({
       example: "my-session",
@@ -5184,6 +5286,7 @@ export const BlockedSummaryResponseSchema = z
     items: z.array(BlockedSummaryItemSchema),
     limit: z.number().int().openapi({ example: 100 }),
     nextCursor: nextCursorField,
+    ownerLookup: ownerLookupField,
   })
   .openapi("BlockedSummaryResponse");
 

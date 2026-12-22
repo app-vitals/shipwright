@@ -22,10 +22,6 @@ import { cleanupMergedWorktreesRef } from "@app-vitals/agent-runtime/cleanup-mer
 import { NoopCronRunReporter } from "@app-vitals/agent-runtime/cron-run-reporter";
 import { ghGraphql, ghJson, ghRun } from "@app-vitals/agent-runtime/gh-helpers";
 import { allowSelfReviewRef } from "./allow-self-review-ref.ts";
-import {
-  buildProductionDeps as buildClaimInvariantReconcilerDeps,
-  reconcileClaimInvariant,
-} from "./claim-invariant-reconciler.ts";
 import { createAgentConfigFetcher } from "./dispatch-gate-recorder.ts";
 import { withGhAuthGuard } from "./gh-auth-guard.ts";
 import {
@@ -120,14 +116,11 @@ export function createCodingExtension(
   // ─── Periodic passes ────────────────────────────────────────────────────────
   // Crash backstops and self-heal sweeps; each builds its deps lazily on first
   // tick so a not-yet-ready workspace/GH auth at boot can't crash startup.
-  // See pr-state-reconciler.ts, claim-invariant-reconciler.ts pr-census.ts and pr-cron-labels.ts
+  // See pr-state-reconciler.ts, pr-census.ts and pr-cron-labels.ts
   // for the per-pass rationale.
   let reconcilerDeps: ReturnType<typeof buildPrStateReconcilerDeps> | undefined;
   let reviewStateReconcilerDeps:
     | ReturnType<typeof buildReviewStateReconcilerDeps>
-    | undefined;
-  let claimInvariantReconcilerDeps:
-    | ReturnType<typeof buildClaimInvariantReconcilerDeps>
     | undefined;
   let prCensusDeps: ReturnType<typeof buildPrCensusDeps> | undefined;
   let prCronLabelsDeps: ReturnType<typeof buildPrCronLabelsDeps> | undefined;
@@ -160,16 +153,6 @@ export function createCodingExtension(
           getScopedRepos: agentReposRef.get,
         });
         await reconcileReviewState(reviewStateReconcilerDeps);
-      },
-    },
-    {
-      name: "claim-invariant",
-      logPrefix: "[claim-invariant-reconciler]",
-      run: async () => {
-        claimInvariantReconcilerDeps ??= buildClaimInvariantReconcilerDeps({
-          getScopedRepos: agentReposRef.get,
-        });
-        await reconcileClaimInvariant(claimInvariantReconcilerDeps);
       },
     },
     {

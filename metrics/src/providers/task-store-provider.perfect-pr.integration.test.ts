@@ -245,11 +245,17 @@ function setupDetail(account?: string, cacheTtlMs = 0) {
 }
 
 describe("TaskStoreProvider.perfectPr groups and missed list", () => {
-  test("with a live cache, a groupBy=account read does not reuse the plain read's rows", async () => {
+  test("with a live cache, trend, repo and account groupings and the missed list share one read", async () => {
     const { store, provider } = setupDetail(undefined, 60_000);
-    await provider.perfectPr(OWN_SCOPE, "30d");
+    await provider.perfectPr(OWN_SCOPE, "30d", "week", {
+      includeMissed: true,
+    });
+    await provider.perfectPr(OWN_SCOPE, "30d", "repo");
     const r = await provider.perfectPr(OWN_SCOPE, "30d", "account");
-    expect(store.count("listQualityPrs")).toBe(2);
+    expect(store.count("listQualityPrs")).toBe(1);
+    expect(store.calls[0]?.params).toMatchObject({
+      extraFields: ["accountId", "title", "verdictMissedParts"],
+    });
     expect(r.groups?.map((g) => g.key)).toEqual(["a1", "a2"]);
   });
 

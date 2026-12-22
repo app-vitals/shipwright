@@ -6403,6 +6403,46 @@ describe("merge phase", () => {
   });
 });
 
+describe("resolvePhaseCommand merge alternate", () => {
+  const KEY = "SHIPWRIGHT_LOOP_MERGE_ALT_COMMAND";
+  const SHARE = "SHIPWRIGHT_LOOP_MERGE_ALT_SHARE";
+
+  function withEnv(command: string, share: string, fn: () => void): void {
+    const saved = [process.env[KEY], process.env[SHARE]];
+    process.env[KEY] = command;
+    process.env[SHARE] = share;
+    try {
+      fn();
+    } finally {
+      for (const [name, value] of [
+        [KEY, saved[0]],
+        [SHARE, saved[1]],
+      ] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  }
+
+  test("picks /shipwright:merge-lean via the real plugin existence check", () => {
+    withEnv("/shipwright:merge-lean", "100", () => {
+      expect(resolvePhaseCommand("merge", () => 0)).toEqual({
+        command: "/shipwright:merge-lean",
+        variant: "alternate",
+      });
+    });
+  });
+
+  test("keeps /shipwright:merge when the draw is outside the share", () => {
+    withEnv("/shipwright:merge-lean", "50", () => {
+      expect(resolvePhaseCommand("merge", () => 0.99)).toEqual({
+        command: "/shipwright:merge",
+        variant: "default",
+      });
+    });
+  });
+});
+
 // ─── Worktree cleanup after dispatch ─────────────────────────────────────────
 
 describe("worktree cleanup after dispatch", () => {

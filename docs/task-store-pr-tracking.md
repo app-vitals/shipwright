@@ -59,6 +59,8 @@ census sweep uses to avoid re-scanning the same PRs every run.
 
 `GET /prs` also accepts `?verdict=perfect|missed` (PRs whose `verdictOutcome` is that value; any other value is a `400`), `?session=<slug>` (PRs whose linked task belongs to the session: the stored `taskId` is a task of the session, or a task of the session points at the PR by repo and PR number) and `?blocked=false` (exactly the PRs `?blocked=true` leaves out: neither the PR nor a linked task is blocked). All three are applied by the store, so `total` counts the filtered set and `nextCursor` pages it; `blocked` filtering wraps an offset in the cursor as before. Omitting them changes nothing.
 
+`GET /prs` also accepts `?verdictFrom=` / `?verdictTo=`, which bound the PR's quality anchor inclusively on both ends, `[verdictFrom, verdictTo]`, exactly as the metrics `qualityPrAnchor` + `inWindow` place a PR: `verdictEvaluatedAt` for a PR whose verdict is `closed_without_merge`, `mergedAt` for any other verdict (`perfect`, `missed`, `blank`), and no anchor, so excluded, for a PR with no verdict or no usable anchor time. They take ISO timestamps (an unparseable value is a `400`), are ANDed with every other filter, and absent they change nothing.
+
 **Known gap:** a PR that never goes through the `pr_open` transition, `POST /prs/claim`, or the
 census sweep has no PullRequest row at all, and therefore no `origin`. As of POF-3.1, this gap
 was closed for the (since removed) deploy command's canary-revert PR: immediately after `gh pr create` succeeded,
@@ -155,6 +157,8 @@ This automatic clearing is independent of and complements the manual `POST /prs/
 A pending task is excluded from the ready set if another task in the same repo shares its non-null/non-empty `branch` field and is `in_progress` with a fresh claim. Both the branch and the repo must match; the same branch name in a different repo is not a conflict. This "same-branch exclusivity guard" prevents multiple agents from simultaneously executing tasks bound to the same feature branch — a real dev-task session is likely mid-flight on that shared git branch.
 
 **Freshness definition:** A claim is considered fresh if its `heartbeatAt` (or `claimedAt` if heartbeat is absent) is within `DEFAULT_CLAIM_TTL_MS` (default: 65 minutes — `DEFAULT_CLAUDE_TIMEOUT_MS` + `CLAIM_TTL_BUFFER_MS`, overridable via `SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS`) of now. This mirrors the stale-claim-reaper's exact freshness formula, ensuring a genuinely crashed or abandoned sibling task (one whose agent failed to heartbeat) does not permanently starve pending bundled tasks on the same branch.
+
+**Read shape:** `GET /prs` and `GET /prs/:id` return the derived `claimState` (`fresh`, `aging`, `stale`, `none`) and `claimExpiresAt` (ISO timestamp, `null` when `none`) from the same `heartbeatAt ?? claimedAt` freshness timestamp and TTL. `stale` means age at or beyond the TTL, `aging` means at least half the TTL. With `?fields=` they are returned only when named. See `task-store/src/claim-state.ts`.
 
 **Example:** If two tasks in the same repo share `branch=feat/foo` and the first is `in_progress` with a fresh claim, the second remains excluded from `?ready=true` until either:
 - The first task completes, fails, or is released (no longer `in_progress`)

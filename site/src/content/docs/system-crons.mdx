@@ -432,7 +432,7 @@ Each day, records the new and regressed Sentry errors that map to a repo, queues
 
 <Reel name="error-patrol" title="Error patrol" length="3 to 4 min" />
 
-**Schedule:** Daily at 04:00 UTC. It is seeded disabled. Each fire queues one task per repo in the cron's scope, and an agent with that repo in scope runs it. The task runs three commands in order, in one session: `/shipwright:error-scan`, `/shipwright:error-fix` and `/shipwright:error-resolve`, each with `--repo`. The agent needs `SENTRY_ORG` and `SENTRY_AUTH_TOKEN` in its environment.
+**Schedule:** Daily at 04:00 UTC. It is seeded disabled. Each fire queues one task per repo in the cron's scope, and an agent with that repo in scope runs it. The task runs three commands in order, in one session: `/shipwright:error-scan`, `/shipwright:error-fix` and `/shipwright:error-resolve`, each with `--repo`. The agent needs `SENTRY_ORG` and `SENTRY_AUTH_TOKEN` in its environment, or `DD_API_KEY` and `DD_APP_KEY` (optional `DD_SITE`) to use Datadog Error Tracking instead; Sentry wins when both are set.
 
 **Produces:** Findings in the task store, tasks, and resolved Sentry issues. It writes nothing to the repo and opens no pull request itself.
 

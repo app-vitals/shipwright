@@ -655,7 +655,7 @@ The settings page where an admin or account owner turns per-repo system crons on
 
 <Reel name="system-crons" title="The System Crons settings page" length="3 to 4 min" />
 
-**What it shows:** the page is under Settings at `/admin/settings/system-crons`, and shows one account at a time: platform admins pick it, and an account owner always sees their own. From the top:
+**What it shows:** the page is in the **Account** section of the Settings sidebar, at `/admin/settings/system-crons`. Account owners and platform admins see it; members do not. It shows one account at a time: platform admins pick it, and an account owner always sees their own. From the top:
 
 1. The **Account** selector, which picks the account whose crons are listed. Platform admins only; owners have no selector.
 2. The **Field guide** card, which holds the tooltips for the terms below.
@@ -795,22 +795,24 @@ decision.
 
 The form that creates an agent: name it, pick its specialty and choose where it runs. The Slack and GitHub connections, repositories and allowlists are optional here and can be added later from the agent's page.
 
+The form is grouped into three sections, **Overview**, **Environment & repos** and **Access & identity**, the same names as the tabs of the agent's page.
+
 <Reel name="new-agent-overview" title="The new agent form" length="3 to 4 min" />
 
-**What it shows:** the page titled **New Agent**, at `/admin/agents/new`. Platform admins open it from **+ New agent** on the Agents list; the list shows that button to platform admins only, so an account owner opens the page by its address. From top to bottom:
+**What it shows:** the page titled **New Agent**, at `/admin/agents/new`. Platform admins and account owners open it from **+ New agent** on the Agents list. Platform admins always see the button; an owner sees it only while the account is below its agent limit, and at the limit sees the limit notice instead. Members never see it. From top to bottom, under the three section headings:
 
 1. A link back to the Agents list, and a red banner when the last submit was rejected.
 2. For an account owner, an **Agent quota** card: how many agents the account may still create, and what to have ready (a Slack App Configuration Token unless one is stored, a GitHub org with an App or a personal access token, and a Claude API key or OAuth token).
-3. **Agent name**, the only field you must type.
-4. **Specialty**, a picker of the agent types this deployment offers, including **Coding Agent**. Account owners do not see it: their agents are always the deployment's default type. A platform admin also sees an **Account** picker when more than one account exists.
-5. **Runtime**: **Provisioned in-cluster** or **Self-hosted**.
-6. **Claude Code OAuth Token** and **Anthropic API Key**, both optional here. They are not shown when the deployment uses Anthropic workload identity federation.
-7. **Repos**, **Author allowlist (review)** and **Patch author allowlist**, one entry per line.
-8. For the in-cluster runtime only: **Restrict Slack to members**, a **Slack** box with **Connect Slack**, and a **GitHub Authentication** box with **Skip**, **Personal Access Token**, **Create GitHub App** and **Use existing GitHub App**.
-9. **Agent template**: a table of template defaults (Kind, Key, Default, Applies to), an **Env overrides** box for platform admins, and **Start without the template (opt out)**. A platform admin sees the rows of every agent template, for every account and agent type; an account owner sees the rows of their own account's templates only, not the deployment-wide ones. **Applies to** shows whether a row covers one account or all accounts, and which agent type.
+3. **Overview**: first the **Agent template**, a table of the template defaults the new agent will start with (Kind, Key, Default, Applies to) and **Start without the template (opt out)**. A platform admin sees the rows of every agent template, for every account and agent type; an account owner sees the rows of their own account's templates only. **Applies to** shows whether a row covers one specialty or every specialty.
+4. Still under **Overview**: an **Account** picker for platform admins when more than one account exists, then **Specialty**, a picker of the agent types this deployment offers, including **Coding Agent**. Account owners do not see it: their agents are always the deployment's default type.
+5. **Agent name**, the only field you must type, and **Runtime**: **Provisioned in-cluster** or **Self-hosted**.
+6. **Environment & repos**: **Repos**, one entry per line.
+7. Also under **Environment & repos**: **Claude Code OAuth Token** and **Anthropic API Key**, both optional here and not shown when the deployment uses Anthropic workload identity federation, then an **Env overrides** box for platform admins.
+8. **Access & identity**, for the in-cluster runtime only: a **Slack** box with **Connect Slack**, and a **GitHub Authentication** box with **Skip**, **Personal Access Token**, **Create GitHub App** and **Use existing GitHub App**.
+9. Also under **Access & identity**: **Author allowlist (review)** and **Patch author allowlist**, one entry per line, then, for the in-cluster runtime, **Restrict Slack to members** with its **Member emails** box.
 10. **Create agent** and **Cancel**.
 
-**What you can do here:** create one agent. Platform admins choose any specialty and, when several accounts exist, the account. Account owners create the default type in their own account, up to its quota. Account members cannot open the page. On submit the admin service creates the agent, seeds its tools and plugins from the agent template (or from the specialty's built-in defaults when you opt out), attaches the repositories, allowlists and members, stores the Claude credentials, creates the cluster resources for an in-cluster agent, and seeds the specialty's built-in crons. You then land on the agent's page. If you ticked **Connect Slack** you are sent to Slack first to authorize the app, and if you chose **Create GitHub App** you are sent to GitHub to create the App in your organization.
+**What you can do here:** create one agent. Only platform admins, and account owners while the account is below its agent limit, can create agents. Platform admins choose any specialty and, when several accounts exist, the account. Account owners create the default type in their own account, up to its quota. Account members cannot open the page; they configure the agents they belong to, but create and delete stay with owners and platform admins. On submit the admin service creates the agent, seeds its tools and plugins from the agent template (or from the specialty's built-in defaults when you opt out), attaches the repositories, allowlists and members, stores the Claude credentials, creates the cluster resources for an in-cluster agent, and seeds the specialty's built-in crons. You then land on the agent's page. If you ticked **Connect Slack** you are sent to Slack first to authorize the app, and if you chose **Create GitHub App** you are sent to GitHub to create the App in your organization.
 
 **How to read it:**
 
@@ -830,43 +832,54 @@ The form that creates an agent: name it, pick its specialty and choose where it 
 |---|---|
 | **Provisioned in-cluster** to be selectable | Set `SHIPWRIGHT_K8S_PROVISIONING=enabled` on the admin service. |
 | A different type for account owners, also listed in the picker | Set `SHIPWRIGHT_DEFAULT_AGENT_TYPE` on the admin service. |
-| Every new agent to start with the same defaults | Edit the agent templates at `/admin/settings/templates`. |
+| Every new agent to start with the same defaults | Edit the agent templates at `/admin/settings/templates`; see [Templates](#settings-templates). |
 | Slack connections without pasting a token each time | Store a Slack App Configuration Token at `/admin/settings/slack-config-token`. |
-| More agents in an account | A platform admin raises **Max agents** on the account, under **Accounts** in Settings. |
+| More agents in an account | A platform admin raises **Max agents** on the account, under **All accounts** in Settings. |
 | To create agents from a script | Call `POST /agents` with an admin API key. It runs the same create routine and accepts the name, specialty, runtime, repositories, allowlists, members, Claude credentials, account, env values and template opt-out, under its own field names. It has no Slack or GitHub connection fields; make those connections separately. |
 
 **Learn more:** the [Agents section of the console walkthrough](/docs/admin-console#agents), [Deploying to cloud](/docs/deploying-to-cloud) for in-cluster provisioning, and [Slack integration](/docs/slack-integration).
 
 <h3 id="agent-detail-overview">Agent detail</h3>
 
-The page for one agent, split into five sections: General, Automation, Configuration, Access and Extensions. Platform admins and the owner of the agent's account can change it; the agent's members get a read-only view.
+The page for one agent, split into six tabs: Overview, Automation, Environment & repos, Integrations, Access & identity and Policy. Platform admins, account owners and the agent's members can configure it; creating and deleting agents stays with owners and admins.
 
 <Reel name="agent-detail-overview" title="The agent detail page" length="3 to 4 min" />
 
-**What it shows:** the agent's name as the page title, a sidebar with the five sections, and one section at a time. Each section has its own address: General is `/admin/agents/<id>`, the others add `/automation`, `/configuration`, `/access` or `/extensions`.
+**What it shows:** the agent's name as the page title, a sidebar with the six tabs, and one tab at a time. Each tab has its own address: Overview is `/admin/agents/<id>`, the others add `/automation`, `/environment`, `/integrations`, `/access` or `/policy`. The old `/configuration` address redirects to Environment & repos and `/extensions` to Integrations (the query string is kept), so saved links keep working.
 
-- **General.** A header with a link back to the agents list, the agent's type and its Slack ID, and a **Sync Manifest** button for an agent that has a Slack ID. Then the **Recent Verification Activity** card, the **GitHub Installations** card, a strip of four counts (**crons active**, **missing env vars**, **members**, **repos**) and the **Danger Zone**.
+- **Overview.** A header with a link back to the agents list, the agent's type and its Slack ID, and a **Sync Manifest** button for an agent that has a Slack ID. Then the **Configured settings** card, a checklist of each area of the agent with a mark (set up, needs attention, or information only) and a **Fix** or **View** button that opens the tab that edits it. Then the **Agent template** card, a strip of four counts (**crons active**, **missing env vars**, **members**, **repos**) and the **Danger Zone**. The **Recent Verification Activity** and **GitHub Installations** cards also sit here.
 - **Automation.** The **Cron Jobs** card: a **System** table and a **Custom** table with the same columns (Schedule, Prompt, Pre-check, Target, Status, Last run, Created). The phases of `shipwright-loop` are listed under it as **Phases of shipwright-loop**.
-- **Configuration.** **Agent template**, **Env Vars** (not shown for a self-hosted agent), **Repos**, **Phase Methodology** and **Agent Policy**.
-- **Access.** **Owner & identities**, **Members**, **Author allowlist (review)**, **Author allowlist (patch)**, **Slack**, **GitHub** and **Task Store Tokens**.
-- **Extensions.** **Tools**, **Plugins**, **Marketplaces** and **MCP Servers**.
+- **Environment & repos.** **Env Vars** (not shown for a self-hosted agent), **Credential routes**, **Services**, **Repos**, and any extension cards placed there.
+- **Integrations.** **Tools**, **Plugins**, **Marketplaces** and **MCP Servers**.
+- **Access & identity.** **Owner & identities**, **Members**, **Author allowlist (review)**, **Author allowlist (patch)**, **Slack**, **GitHub** and **Task Store Tokens**.
+- **Policy.** **Agent Policy**, which holds the policy fields and the **Phase Methodology** rows.
 
-**What you can do here:** platform admins can change everything on the page. The owner of the account the agent belongs to manages the agent with the same controls, apart from a few GitHub ones drawn for platform admins only: the GitHub username row under Owner & identities, the sync and GitHub Apps parts of the GitHub card, and the preview of open work shown before a repo is removed. A member of the agent can open every section but gets no forms or buttons that change anything, and does not see the Members, Slack and GitHub cards or the Danger Zone.
+Rows carry a **Built-in**, **Template** or **Custom** label: Built-in is a default of the agent's specialty, Template is inherited from the agent's template, and Custom is set on this agent (editing a Built-in or Template row makes it Custom). Several cards also show a role-aware button that links to the page governing the setting, such as the template for the agent's type, Images, allowed services or the Slack config token. Only account owners and platform admins see those buttons.
 
-- **Crons.** Enable or disable any cron, including a single loop phase. Add, edit and delete custom crons. A system cron has no Edit or Delete. **Logs** on a row opens [Queue & Activity](#queue-activity) filtered to that cron.
-- **Configuration.** Add and delete env vars (values are always shown masked), add and remove repos, set a subagent type per phase, and save the Agent Policy. With an agent template you can detach from it, reattach, or reset an overridden row to the template value.
-- **Access.** Add and remove members and the usernames on the two author allowlists, restrict Slack to members, connect Slack or GitHub, and create or revoke task store tokens. A new token is shown once, in a banner, straight after you create it.
-- **Extensions.** Add, enable, disable and delete tool patterns; add and delete plugins and marketplaces; manage MCP servers.
-- **General.** Sync the Slack app manifest, and delete the agent. Deleting asks for confirmation, removes the agent's env vars, crons, tools, tokens, plugins and members, terminates its pod, and cannot be undone.
+**What you can do here:**
+
+- **Agent members** open and configure the agents they belong to: crons, env vars, repos, the agent image and services, integrations, allowlists, policy and template sync. They also see the Members, Slack and GitHub cards, and can manage members, connect Slack and GitHub, and create and revoke task store tokens. A few GitHub controls are drawn for platform admins only (see below). **Creating and deleting agents, and the Danger Zone, stay with owners and platform admins**.
+- **Account owners** can do everything a member can on the agents of their own account, and also delete the agent. Their buttons that link to the page governing a setting are role-aware. A few GitHub controls are drawn for platform admins only: the GitHub username row under Owner & identities, the sync and GitHub Apps parts of the GitHub card, and the preview of open work shown before a repo is removed.
+- **Platform admins** can change everything. They alone see the platform-managed credential routes (a collapsed section of the Credential routes card, never editable) and the identity ids on Owner & identities.
+
+By tab:
+
+- **Automation.** Enable or disable any cron, including a single loop phase. Add, edit and delete custom crons. A system cron has no Edit or Delete. **Logs** on a row opens [Queue & Activity](#queue-activity) filtered to that cron.
+- **Environment & repos.** Add and delete env vars (values are always shown masked), add, edit and delete custom credential routes, set the agent's services, and add and remove repos.
+- **Integrations.** Add, enable, disable and delete tool patterns; add and delete plugins and marketplaces; manage MCP servers.
+- **Access & identity.** Add and remove members and the usernames on the two author allowlists, restrict Slack to members, connect Slack or GitHub, and create or revoke task store tokens. A new token is shown once, in a banner, straight after you create it.
+- **Policy.** Save the Agent Policy and set a subagent type per phase.
+- **Overview.** Sync the Slack app manifest and delete the agent. Deleting asks for confirmation, removes the agent's env vars, crons, tools, tokens, plugins and members, terminates its pod, and cannot be undone.
+- **Agent template** (Overview). **Sync with template** opens a preview first, listing per kind the rows to add, update, adopt and remove, the settings to apply or leave customized, and conflicts; nothing is written until you confirm, and it never changes Custom rows or rows you deleted on purpose. **Stop following template** detaches the agent, **Follow template again** reattaches it, and **Reset to template** drops local overrides after a confirmation.
 
 **How to read it:**
 
-- **The four counts.** *crons active* counts enabled top-level crons, so the loop counts once and its phases are not added. *missing env vars* counts the keys the agent's type requires that have no enabled env var on this agent; the tile is highlighted when it is above zero. *repos* is the length of the Repos list. *members* is the number of [agent members](#agent-members), and reads 0 in the read-only view because the member list is not loaded for it.
+- **The four counts.** *crons active* counts enabled top-level crons, so the loop counts once and its phases are not added. *missing env vars* counts the keys the agent's type requires that have no enabled env var on this agent; the tile is highlighted when it is above zero. *repos* is the length of the Repos list. *members* is the number of [agent members](#agent-members).
 - **Cron rows.** Status is **enabled** or **disabled**. Last run shows how long ago the cron last started, the recorded outcome as a badge (such as `posted`, `dm`, `silent`, `skipped` or `error`, with `unknown` when the run has no outcome recorded) and the number of runs today, printed as a plain count such as *3 runs*; **never** means no run is recorded for that row. Today starts at midnight UTC, whatever timezone the console shows dates in. A phase row under the loop has no time and no run count. The loop records the runs of its phases on its own row, so a phase row reads **never** unless a run is recorded under the phase itself, when it shows only the outcome badge. A run is `skipped` when it did not go ahead, for example because its [pre-check](#cron-precheck) had nothing to report. See [System vs Custom crons](#cron-system-vs-custom) and [Target](#cron-target) for the rest of the row.
 - **Row badges.** **template** and **custom** say where a row comes from: see [Row source](#template-row-source) and [Following / Detached](#template-following-detached). A repo that the agent's GitHub App does not cover is marked as described under [Repository not covered](#repo-uncovered).
 - **Recent Verification Activity.** Status counts for the agent's recent work, then the same counts per check name, per repo when more than one repo is involved, and a list of environmental issues. The statuses and reasons are defined under [Verification checks](#verification-checks) and [Environmental issues](#verification-environmental-issues).
 - **GitHub Installations.** One row per owner with a state badge: [in scope](#github-installation-in-scope), [discovered, not in scope](#github-installation-not-in-scope), [broken](#github-installation-broken) or [pinned](#github-installation-pinned). A **Stale** warning means the agent last reported more than 90 minutes ago.
-- **Phase Methodology.** One row per [phase](#phase-methodology-phase); **default** in the [Subagent Type](#phase-methodology-subagent-type) column means no override is set.
+- **Phase Methodology.** On the Policy tab, one row per [phase](#phase-methodology-phase); **default** in the [Subagent Type](#phase-methodology-subagent-type) column means no override is set.
 - **The remaining cards** have their own entries: [Agent Policy](#agent-policy), [Owner & identities](#owner-identities), [Task Store Tokens](#task-store-tokens), [Restrict Slack to members](#restrict-slack-to-members), [Review author allowlist](#review-author-allowlist), [Patch author allowlist](#patch-author-allowlist), [Tools pattern](#tools-pattern), [Plugins](#plugins) and [Marketplaces](#marketplaces).
 
 **Where the data comes from:** the page is built on each load and does not refresh itself, so reload it to see a change made elsewhere.
@@ -879,10 +892,10 @@ The page for one agent, split into five sections: General, Automation, Configura
 
 | You want | You change |
 |---|---|
-| To open one section directly | The address: `/admin/agents/<id>` for General, or add `/automation`, `/configuration`, `/access` or `/extensions`. |
-| The same rows on every agent a template covers | The agent template under **Settings > Templates**. A template covers one account or the whole deployment, and one specialty or every specialty; an agent detached from it no longer receives its changes. Inherited rows carry a **template** badge; a row you edit on the agent becomes **custom** and can be reset. |
+| To open one tab directly | The address: `/admin/agents/<id>` for Overview, or add `/automation`, `/environment`, `/integrations`, `/access` or `/policy`. The retired `/configuration` and `/extensions` addresses redirect to `/environment` and `/integrations`. |
+| The same rows on every agent a template covers | The agent template under **Settings > Templates** (see [Templates](#settings-templates)). A template belongs to one account, and covers one specialty or every specialty; an agent detached from it no longer receives its changes. Inherited rows carry a **template** badge; a row you edit on the agent becomes **custom** and can be reset. |
 | The Recent Verification Activity card | `SHIPWRIGHT_TASK_STORE_URL` and `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN` on the admin service. With either unset the card is not drawn. |
-| Your own card on the page | The `agentDetailCards` hook of an admin extension. A card is placed in the `header` (above the four counts on General) or in `configuration` (after Repos). |
+| Your own card on the page | The `agentDetailCards` hook of an admin extension. A card's placement is `header` (above the four counts on Overview, the default), `environment`, `integrations`, `access` or `policy` (the end of that tab). `configuration` is deprecated: it still works as an alias for `environment`, and renders after cards placed in `environment`. |
 | A tooltip beside a system cron's name | The `help` entry (a summary and a docs link) on that cron in the agent type's default crons. For the coding type the wording lives in `admin/src/coding/loop-cron-docs.ts`. |
 
 **Learn more:** the [agent detail walkthrough](/docs/admin-console#agent-detail--get-adminagentsid) in the admin console guide, the [cron reference](/docs/cron-jobs) for what each system cron does, and [Queue & Activity](#queue-activity) for what the agent is doing now.
@@ -921,6 +934,8 @@ The kind of helper agent that handles the phase; Default means the built-in choi
 
 Settings groups your own preferences, your account's members and invites, and platform-wide configuration in a sidebar of three sections: Personal, Account and Platform. It lists only the pages your role may open, so a member sees fewer than an owner or a platform admin.
 
+A member sees Personal only, an owner also sees the Account section, and a platform admin also sees Platform.
+
 <Reel name="settings-overview" title="Settings and accounts" length="3 to 4 min" />
 
 **What it shows:** a sidebar on the left with up to three sections, and the selected page beside it. On a narrow screen the sidebar becomes a menu labelled with the current page. **Settings** in the top bar opens the first page you may see.
@@ -929,12 +944,15 @@ Settings groups your own preferences, your account's members and invites, and pl
 |---|---|---|
 | Personal | Preferences | The **Display timezone** card: the zone every date and time in the console is shown in. |
 | Account | Account | Your own account: its agent count against its limit, **Members** with a role each, and **Pending invites**. |
-| Account | Accounts | Every account in the deployment: Name, Owner, Members, Agents, Status, Trial expires and Created, with **Manage** opening one account. |
-| Platform | GitHub Enterprise | The optional **Installer app** and **Lookup app**, and the **Organizations** they cover. |
-| Platform | Audit events | A filterable list of recorded admin actions: Time, Actor, Action, Target, Outcome, IP and Request ID. Platform admins only. |
-| Platform | Slack config token | The token used to create and update agent Slack apps: its **Status**, and a form to add or replace it. |
-| Platform | Templates | **Agent templates**: the default environment variables, tools, plugins, crons, marketplaces and agent settings for new agents in a scope. |
-| Platform | System crons | The per-repository scheduled jobs, each with a switch, a schedule and its recent runs. |
+| Account | [Templates](#settings-templates) | **Agent templates**: the default environment variables, tools, plugins, crons, marketplaces and agent settings for new agents in a scope. |
+| Account | Registries | The container registries the account's images are pulled from. |
+| Account | Images | The agent images registered on the account, each pinned by digest. |
+| Account | Allowed services | The service images the account's agents may run beside them, each approved at a digest. |
+| Account | GitHub Enterprise | The optional **Installer app** and **Lookup app**, and the **Organizations** they cover. |
+| Account | Slack config token | The token used to create and update agent Slack apps: its **Status**, and a form to add or replace it. |
+| Account | System crons | The per-repository scheduled jobs, each with a switch, a schedule and its recent runs. |
+| Account | Audit events | A filterable list of recorded admin actions: Time, Actor, Action, Target, Outcome, IP and Request ID. Owners see their own account's; platform admins see every account's. |
+| Platform | All accounts | Every account in the deployment: Name, Owner, Members, Agents, Status, Trial expires and Created, with **Manage** opening one account. Platform admins only. |
 
 A page is listed only when the deployment has its feature wired in, so a small installation can show fewer rows than this.
 
@@ -942,18 +960,17 @@ A page is listed only when the deployment has its feature wired in, so a small i
 
 | Role | Pages | Actions |
 |---|---|---|
-| Member | Preferences | Save a timezone or go back to the browser's. |
-| Account owner | The above, plus Account, Slack config token, Templates and System crons | Rename the account, invite a person by email, revoke an invite, make a member an owner or an owner a member, and remove a member. Save, rotate or clear the account's own Slack config token. Edit the account's own templates. |
-| Platform admin | Every page, except Account for an admin who belongs to no account | On **Accounts**: change an account's name, agent limit, plan and trial date, add members, assign or unassign an agent, and suspend or reactivate the account. Configure the GitHub Enterprise Apps, edit the system crons, and edit the deployment-wide token and templates. Once more than one account exists, nobody can create or change a deployment-wide App, token or template: the admin chooses an account, and an existing deployment-wide one can still be removed. |
+| Member | Personal only (Preferences) | Save a timezone or go back to the browser's. |
+| Account owner | The above, plus the Account section: Account, Templates, Registries, Images, Allowed services, GitHub Enterprise, Slack config token, System crons and Audit events | Rename the account, invite a person by email, revoke an invite, make a member an owner or an owner a member, and remove a member. Manage the account's own registries, images, allowed services and GitHub Enterprise apps. Save, rotate or clear the account's own Slack config token. Edit the account's own templates and system crons. Read the account's own audit events. |
+| Platform admin | Every page, including **All accounts** (the Platform section); Account only for an admin who belongs to an account | On **All accounts**: change an account's name, agent limit, plan and trial date, add members, assign or unassign an agent, and suspend or reactivate the account. Edit the system crons. Pick an account, then edit that account's Slack config token, templates and GitHub Enterprise Apps. The token and GitHub Enterprise Apps each belong to one account, with no deployment-wide one, and a save that names no account is refused. Templates also belong to one account; a template can cover one specialty or every specialty. |
 
 The last owner of an account cannot be removed or made a member. Removing a member also removes their agent access, push subscriptions and saved preferences. A platform admin who belongs to an account without owning it sees its Account page read-only. A sign-in with no member profile, such as a platform admin who belongs to no account, gets no timezone form on Preferences and cannot save one.
 
 **How to read it:**
 
-- **Agents: 2 / 3** on an account is the number of agents it has against its limit. At the limit, creating another agent is refused with "This account has reached its agent limit. Delete an agent to free a slot." An account whose limit is zero sees a disabled **+ New agent** button instead, and only a platform admin raising **Max agents** opens it.
+- **Agents: 2 / 3** on an account is the number of agents it has against its limit. At the limit, creating another agent is refused with "This account has reached its agent limit. Delete an agent to free a slot." An account whose limit is zero shows its owner the agent-limit notice instead of **+ New agent**, until a platform admin raises **Max agents**.
 - **owner** and **member** badges in a Members table are the person's role in that account. They are separate from being a platform admin.
-- **Status** and **Trial expires** on the Accounts list: a suspended or trial-expired account has its agents' crons disabled until it is reactivated, and nothing is deleted. Reactivating is refused while the account's trial date is in the past, and it leaves off the crons of any agent whose own trial has lapsed.
-- A **Deployment-wide fallback** badge, shown only on the GitHub Enterprise page, means the account has no App of its own and uses the shared one. On the Slack config token page an account's own token overrides the deployment-wide one.
+- **Status** and **Trial expires** on the All accounts list: a suspended or trial-expired account has its agents' crons disabled until it is reactivated, and nothing is deleted. Reactivating is refused while the account's trial date is in the past, and it leaves off the crons of any agent whose own trial has lapsed.
 - **from Helm values** on a template item means the deployment sets it. An edit to such an item in the console is overwritten when the admin service next starts.
 - On Preferences, **Currently showing** is the timezone in effect: your saved one, otherwise your browser's, otherwise the deployment default.
 - The System crons fields are defined under [System crons](#system-crons).
@@ -968,10 +985,72 @@ The last owner of an account cannot be removed or made a member. Removing a memb
 | A different timezone for people with no saved or browser zone | `SHIPWRIGHT_ADMIN_TZ` on the admin service (default `America/Los_Angeles`). |
 | Marketplaces and plugins that every agent starts with | `admin.templateSeed` in the Helm values. The items appear on Templates with the **from Helm values** badge. |
 | To be able to save a Slack config token | `SHIPWRIGHT_ENCRYPTION_KEY` on the admin service. Without it the page says so and the save button is disabled. |
-| To manage accounts or templates from a script | `POST /accounts` and `PATCH /accounts/:id` for an account's limit, plan, trial and status, and `PUT /templates` for template items, on the admin API. |
-| Your own page in the sidebar | The `settingsNavItems` hook of an admin extension. It names the section the page joins, and can mark it admin-only or owner-only. System crons is added this way. This one is a code change: the extensions are listed in `admin/src/main.ts`, so you add yours there and build your own admin image. |
+| To manage accounts or templates from a script | `POST /accounts` and `PATCH /accounts/:id` for an account's limit, plan, trial and status, and `PUT /templates` for template items, on the admin API. An account owner reaches the account API routes, such as an account's registries, images and allowed services, by browser session only; a bearer key or token keeps the admin profile. |
+| Your own page in the sidebar | The `settingsNavItems` hook of an admin extension. It names the section the page joins (System crons names Account), and can mark it admin-only or owner-only. System crons is added this way. This one is a code change: the extensions are listed in `admin/src/main.ts`, so you add yours there and build your own admin image. |
 
 **Learn more:** [Admin Console](/docs/admin-console) for the console walkthrough, including the [Slack configuration token settings](/docs/admin-console#slack-configuration-token-settings), and [System Crons](/docs/system-crons) for what each scheduled job does.
+
+<h4 id="settings-templates">Templates</h4>
+
+The page at `/admin/settings/templates` where an account owner or platform admin sets what new agents start with, and what **Sync with template** keeps in line afterwards. A template belongs to one account and covers one specialty or every specialty.
+
+**What it shows:** the page is grouped under the same section names as the agent's page: **Automation**, **Environment & repos**, **Integrations**, **Access & identity** and **Policy**. Each section folds open and closed, starts closed, and summarizes what it holds on its heading line, such as counts of env vars and repos, "image set", or "empty". A section opens by itself when you arrive from a link to it and again after you save in it; **Expand all** and **Collapse all** open or close every section. The specialist's own defaults appear as read-only **Built-in** rows. **Override** opens the add form prefilled so you can set your account's version, after which the default shows **Overridden**.
+
+**How templates work.** An agent's crons, tools, plugins, marketplaces and env rows come from two layers: the specialist's defaults (Built-in) and the account's templates (an all-specialties one and a per-specialty one). An account template item wins over a Built-in default of the same kind and name. On the agent's page each row is labelled **Built-in**, **Template** or **Custom**; see [Row source](#template-row-source).
+
+**What a template can carry**, by agent tab:
+
+| Tab | A template can carry |
+|---|---|
+| Automation | Cron jobs. |
+| Environment & repos | Environment variables, repos, the agent image, services and custom credential routes. |
+| Integrations | Tools, plugins, marketplaces and MCP servers, including the built-in Slack entry. |
+| Access & identity | **Restrict Slack to members**, default members, and the review and patch author allowlists. |
+| Policy | Auto-post reviews, allow self-review, cleanup merged worktrees, minimum confidence, max findings, cleanup after days, review retention days, review on request, and the phase methodology rows. |
+
+**What it cannot carry, and why.** A template holds configuration an owner wants identical across agents, so these stay on the agent:
+
+| Left out | Reason |
+|---|---|
+| Agent identity: name, Slack IDs, owner, GitHub username, provisioned Anthropic identities, the owning account | They name one agent, or are chosen by the account rather than the agent. |
+| Credentials issued to one agent: the Anthropic API key, runtime credentials, the Slack bot token, task store tokens, GitHub Apps | A credential shared across agents would defeat per-agent revocation. |
+| Platform-admin-only settings: specialty, self-hosted, service account names | Only a platform admin may change them, and specialty is the template's own scope. |
+| Lifecycle and billing state, such as trial dates | The platform manages it per agent. |
+| Runtime state and derived values the agent reports | It describes what the agent is doing, not how it is set up. |
+
+The full list with each reason is in the platform reference, [admin-service.md](https://github.com/app-vitals/shipwright/blob/main/docs/platform/admin-service.md#template-coverage).
+
+**Shared credentials.** The header credentials of an MCP server and the literal of a custom credential route are shared by every agent that follows the template. They are encrypted, write-only and never shown: they read as `***`, and `***` or a blank field keeps the saved value. A route literal must be a literal source; `agent-env:`, `github-app` and `platform:` sources are rejected. Saving a new value rotates it for every agent that still follows the template; a route an agent has edited is Custom and keeps its own credential. Audit records name the item, never the value.
+
+**MCP servers.** An OAuth server arrives on each agent configured but not connected, so every agent signs in on its own. A provider that needs a pre-registered client still needs that client ID and secret entered per agent. The built-in Slack entry works once the agent has its own Slack connection.
+
+**How Sync with template decides.** The agent remembers the template values it last applied. For each setting, Sync compares the template, the agent and that record: a setting you changed on the agent since the last apply is left alone and shown as customized, and only one still equal to the record follows the template. Repos and members are add-only: Sync adds a missing one, never removes one, and does not re-add a repo you removed on purpose. Rows (crons, env vars, tools, plugins, marketplaces, MCP servers, credential routes) follow the template live, except Custom rows and rows you deleted on purpose. A preview is shown first and nothing is written until you confirm.
+
+**Learn more:** [Row source](#template-row-source), [Following / Detached](#template-following-detached) and [Managed by Helm values](#template-managed-by) for the labels, and [Agent detail](#agent-detail-overview) for the template card.
+
+<h4 id="template-following-detached">Following / Detached</h4>
+
+Following means a cron still tracks its template, so template changes flow into it. Detached means you edited it locally and it no longer updates from the template.
+
+Resetting a detached cron to its template makes it follow again and discards your local edits.
+
+On the agent's template card, **Stop following template** detaches the whole agent and **Follow template again** re-attaches it. Both are secondary to **Sync with template**, which works on a detached agent too and leaves it detached. **Reset to template** asks for confirmation first because it discards local edits.
+
+<h4 id="template-row-source">Row source</h4>
+
+Where a row on the agent page comes from. **Built-in**: a default of the agent's specialist, such as the system crons. **Template**: inherited from an account template, which wins over the Built-in default of the same name. **Custom**: set on this agent and overrides the template. **disabled**: removed from this agent and not re-added by the template. **from image**: baked into the agent image.
+
+On Settings > Templates, the page is grouped under the same section names as the agent page. The specialist's Built-in defaults appear as read-only rows; **Override** opens the add form prefilled so you can set your own account version, after which the default shows **Overridden**.
+
+**Sync with template** shows a preview first, per kind: rows to add, update, adopt and remove, settings to apply, adopt or leave customized, customized rows left alone, and conflicts. Nothing is written until you confirm. It never changes Custom rows or rows you deleted on purpose.
+
+Only an image update changes a from image row.
+
+<h4 id="template-managed-by">Managed by Helm values</h4>
+
+An item with the **from Helm values** badge is set by `admin.templateSeed` in the deployment's Helm values. Edits made to it in the console are overwritten on the next admin restart.
+
+Items without the badge are not affected.
 
 <h3 id="admin-allowlist">Admin allowlist</h3>
 

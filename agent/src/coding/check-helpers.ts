@@ -1286,7 +1286,16 @@ export function createBundleCompleteQuery(opts?: {
         "SHIPWRIGHT_TASK_STORE_URL/SHIPWRIGHT_TASK_STORE_TOKEN not configured",
       );
     }
-    const params = new URLSearchParams({ branch, repo });
+    // The server filters by in-flight status, and by pr when the branch is
+    // unbundled (only the task that owns this PR gates it).
+    const params = new URLSearchParams({
+      branch,
+      repo,
+      status: [...INCOMPLETE_BUNDLE_STATUSES].join(","),
+    });
+    if (prNumber !== undefined && isUnbundled(repo, branch)) {
+      params.set("pr", String(prNumber));
+    }
     const res = await doFetch(`${baseUrl}/tasks?${params}`, {
       headers,
     });
@@ -1308,13 +1317,7 @@ export function createBundleCompleteQuery(opts?: {
         `Unexpected task-store response format: ${JSON.stringify(data)}`,
       );
     }
-    // An unbundled branch serializes tasks with one PR each: only the task
-    // that owns this PR gates it, not its siblings.
-    const gating =
-      prNumber !== undefined && isUnbundled(repo, branch)
-        ? tasks.filter((task) => task.pr === prNumber)
-        : tasks;
-    return !gating.some((task) => INCOMPLETE_BUNDLE_STATUSES.has(task.status));
+    return tasks.length === 0;
   };
 }
 

@@ -23,13 +23,13 @@ import { ToolInputError } from "./errors.ts";
 import { QUALITY_OFF_MESSAGE } from "./metric-get.ts";
 import { defineTool, type ToolContext } from "./tool-module.ts";
 
-const COMMANDS = ["dev-task", "review", "patch"] as const;
+const COMMANDS = ["dev-task", "review", "patch", "merge"] as const;
 
 const commandInput = {
   command: z
     .enum(COMMANDS)
     .optional()
-    .describe("One command only: dev-task, review or patch."),
+    .describe("One command only: dev-task, review, patch or merge."),
 };
 const agentInput = {
   agent: z.string().min(1).optional().describe("Only runs of this agent id."),

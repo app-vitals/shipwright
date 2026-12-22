@@ -296,4 +296,324 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
     expect(seen).toHaveLength(totals.tasks + totals.prs);
     expect(new Set(seen).size).toBe(seen.length);
   });
+
+  describe("repo[] and owner", () => {
+    const principal = { ...SYSTEM_PRINCIPAL, accountId: ACCT_A };
+    const OWNER = "principal-bs-owner";
+
+    it("merges several repos into one sorted result", async () => {
+      const r = await service.summary(principal, {
+        repo: [REPO_IN, REPO_OUT],
+      });
+      const solo = await service.summary(principal, {});
+      expect(r.totals).toEqual(solo.totals);
+      expect(r.byRepo.map((g) => g.key).sort()).toEqual([REPO_IN, REPO_OUT]);
+      const times = r.items.map((i) => i.blockedAt ?? "~");
+      expect(times).toEqual([...times].sort());
+      const one = await service.summary(principal, { repo: [REPO_OUT] });
+      expect(one.byRepo.map((g) => g.key)).toEqual([REPO_OUT]);
+    });
+
+    it("keeps a single-string repo working", async () => {
+      const a = await service.summary(principal, { repo: REPO_IN });
+      const b = await service.summary(principal, { repo: [REPO_IN] });
+      expect(a).toEqual(b);
+    });
+
+    it("filters by owner through the session, for tasks and linked PRs", async () => {
+      await prisma.session.deleteMany({ where: { accountId: ACCT_A } });
+      await prisma.session.createMany({
+        data: ["sess-2", "sess-3"].map((slug) => ({
+          accountId: ACCT_A,
+          slug,
+          ownerId: OWNER,
+          ownerType: "user",
+        })) as never,
+      });
+      const r = await service.summary(principal, { ownerId: OWNER });
+      // bs-t2 (sess-2) and PR 5 of REPO_IN (linked task bs-t3, sess-3).
+      expect(r.items.map((i) => i.id).sort()).toEqual(
+        ["bs-t2", String(r.items.find((i) => i.kind === "pr")?.id)].sort(),
+      );
+      expect(r.totals).toEqual({ tasks: 1, prs: 1 });
+      const none = await service.summary(principal, { ownerId: "nobody" });
+      expect(none.totals).toEqual({ tasks: 0, prs: 0 });
+    });
+
+    it("resolves an owner email, and an unknown owner matches nothing", async () => {
+      const lookup = new TaskService(
+        prisma,
+        undefined,
+        undefined,
+        undefined,
+        async (email: string) =>
+          email === "o@example.com" ? ({ id: OWNER } as never) : null,
+      );
+      const svc = new BlockedSummaryService(
+        prisma,
+        lookup,
+        new PullRequestService(prisma),
+      );
+      await prisma.session.deleteMany({ where: { accountId: ACCT_A } });
+      await prisma.session.create({
+        data: {
+          accountId: ACCT_A,
+          slug: "sess-2",
+          ownerId: OWNER,
+          ownerType: "user",
+        } as never,
+      });
+      const hit = await svc.summary(principal, { owner: "o@example.com" });
+      expect(hit.items.map((i) => i.id)).toEqual(["bs-t2"]);
+      const miss = await svc.summary(principal, { owner: "x@example.com" });
+      expect(miss.totals).toEqual({ tasks: 0, prs: 0 });
+      expect(hit.ownerLookup).toBe("ok");
+      expect(miss.ownerLookup).toBe("unavailable");
+    });
+
+    it("reports ownerLookup unavailable on a lookup outage, absent without owner", async () => {
+      const down = new TaskService(
+        prisma,
+        undefined,
+        undefined,
+        undefined,
+        async () => {
+          throw new Error("principal lookup down");
+        },
+      );
+      const svc = new BlockedSummaryService(
+        prisma,
+        down,
+        new PullRequestService(prisma),
+      );
+      const out = await svc.summary(principal, { owner: "o@example.com" });
+      expect(out.ownerLookup).toBe("unavailable");
+      expect(out.totals).toEqual({ tasks: 0, prs: 0 });
+      const explicit = await svc.summary(principal, {
+        owner: "o@example.com",
+        ownerId: OWNER,
+      });
+      expect(explicit.ownerLookup).toBe("ok");
+      const bare = await svc.summary(principal, {});
+      expect("ownerLookup" in bare).toBe(false);
+    });
+
+    it("never widens an agent Principal's scope", async () => {
+      const r = await service.summary(agentA, { repo: [REPO_IN, REPO_OUT] });
+      expect(r.byRepo.map((g) => g.key)).toEqual([REPO_IN]);
+      expect(r.items.map((i) => i.id)).not.toContain("bs-t-out-repo");
+    });
+  });
+
+  describe("dependency-blocked tasks over the narrowed columns", () => {
+    // Every task here is open (never status `blocked`), so it is listed only
+    // when the dependency graph computed from the narrowed select says so.
+    // Dropping status, dependencies, branch, releasedAt, deployedAt or
+    // assignee from BLOCKED_SUMMARY_TASK_COLUMNS flips one of these cases.
+    const REPO_DEPS = "org/bs-deps";
+    const principal = { ...SYSTEM_PRINCIPAL, accountId: ACCT_A };
+    const open = (id: string, over: Record<string, unknown>) => ({
+      id,
+      accountId: ACCT_A,
+      title: id,
+      status: "pending",
+      repo: REPO_DEPS,
+      session: "sess-deps",
+      ...over,
+    });
+
+    beforeEach(async () => {
+      await prisma.task.createMany({
+        data: [
+          open("dep-cross", { status: "in_progress", branch: "feat-b" }),
+          open("dep-bundled", { status: "pr_open", branch: "feat-a" }),
+          open("dep-rel", {
+            status: "merged",
+            releasedAt: "2026-12-01T00:00:00.000Z",
+          }),
+          open("dep-dep", {
+            status: "merged",
+            deployedAt: "2026-12-01T00:00:00.000Z",
+          }),
+          // Waits on a cross-branch in_progress task: blocked.
+          open("deps-waiting", {
+            branch: "feat-a",
+            dependencies: ["dep-cross"],
+          }),
+          // Same-branch pr_open dependency is bundled: not blocked.
+          open("deps-bundled", {
+            branch: "feat-a",
+            dependencies: ["dep-bundled"],
+          }),
+          // Flagged edges satisfied by the dependency's timestamps.
+          open("deps-released", { dependencies: ["dep-rel@released"] }),
+          open("deps-deployed", { dependencies: ["dep-dep@deployed"] }),
+          // Outside agentA's repos, but assigned to it: in its scope.
+          open("deps-assigned", {
+            assignee: agentA.agentId,
+            dependencies: ["dep-cross"],
+          }),
+        ] as never,
+      });
+    });
+
+    it("lists a task blocked only by an unmet dependency, not a bundled or gate-satisfied one", async () => {
+      const r = await service.summary(principal, { repo: REPO_DEPS });
+      expect(r.items.map((i) => i.id).sort()).toEqual([
+        "deps-assigned",
+        "deps-waiting",
+      ]);
+      expect(r.totals).toEqual({ tasks: 2, prs: 0 });
+      expect(r.items.find((i) => i.id === "deps-waiting")).toMatchObject({
+        kind: "task",
+        repo: REPO_DEPS,
+        session: "sess-deps",
+        blockedReasonCode: null,
+      });
+    });
+
+    it("lists an open hitl task with no dependencies, carrying hitl: true", async () => {
+      // Only the hitl gate in computeBlockedBy lists this task. Dropping
+      // "hitl" from BLOCKED_SUMMARY_TASK_COLUMNS leaves it undefined, so the
+      // task vanishes from the summary.
+      const REPO_HITL = "org/bs-hitl";
+      await prisma.task.create({
+        data: open("hitl-only", { repo: REPO_HITL, hitl: true }) as never,
+      });
+      const r = await service.summary(principal, { repo: REPO_HITL });
+      expect(r.totals).toEqual({ tasks: 1, prs: 0 });
+      expect(r.items).toHaveLength(1);
+      expect(r.items[0]).toMatchObject({
+        kind: "task",
+        id: "hitl-only",
+        repo: REPO_HITL,
+        hitl: true,
+      });
+    });
+
+    it("keeps a dependency-blocked task assigned to the agent in its scope", async () => {
+      const r = await service.summary(agentA, {});
+      const ids = r.items.map((i) => i.id);
+      expect(ids).toContain("deps-assigned");
+      expect(ids).not.toContain("deps-waiting");
+    });
+  });
+
+  describe("more than one PR page", () => {
+    const REPO_PAGED = "org/bs-paged";
+    const principal: Principal = {
+      agentId: null,
+      repos: [REPO_PAGED],
+      accountId: ACCT_A,
+    };
+
+    beforeEach(async () => {
+      await prisma.blockEpisode.deleteMany();
+      await prisma.pullRequest.deleteMany();
+      await prisma.task.deleteMany();
+      await prisma.task.createMany({
+        data: Array.from({ length: 4 }, (_, i) => ({
+          id: `pg-t${i}`,
+          accountId: ACCT_A,
+          title: `t${i}`,
+          status: "blocked",
+          repo: REPO_PAGED,
+          session: i % 2 === 0 ? "pg-even" : "pg-odd",
+          description: "heavy".repeat(100),
+          blockedReason: "r",
+          blockedReasonCode: "needs_human",
+          blockedAt: `2026-11-0${i + 1}T00:00:00.000Z`,
+        })) as never,
+      });
+      await prisma.pullRequest.createMany({
+        data: [
+          // 7 blocked PRs (3 pages of 3) plus unblocked noise.
+          ...Array.from({ length: 7 }, (_, i) => ({
+            accountId: ACCT_A,
+            repo: REPO_PAGED,
+            prNumber: 100 + i,
+            title: `pr${i}`,
+            blocked: true,
+            blockedReason: "ci red",
+            blockedReasonCode: "ci_failing",
+            blockedAt: `2026-12-0${i + 1}T00:00:00.000Z`,
+          })),
+          ...Array.from({ length: 5 }, (_, i) => ({
+            accountId: ACCT_A,
+            repo: REPO_PAGED,
+            prNumber: 200 + i,
+            blocked: false,
+          })),
+        ] as never,
+      });
+    });
+
+    it("walks every PR page and still counts every item when limit is smaller", async () => {
+      const paged = new BlockedSummaryService(
+        prisma,
+        new TaskService(prisma),
+        new PullRequestService(prisma),
+        { prPageSize: 3 },
+      );
+      const small = await paged.summary(principal, { limit: 2 });
+      expect(small.items.length).toBe(2);
+      expect(small.nextCursor).not.toBeNull();
+      expect(small.totals).toEqual({ tasks: 4, prs: 7 });
+      const total = (g: { count: number }[]) =>
+        g.reduce((n, x) => n + x.count, 0);
+      expect(total(small.byReasonCode)).toBe(11);
+      expect(total(small.bySession)).toBe(11);
+      expect(total(small.byRepo)).toBe(11);
+      expect(keyed(small)).toEqual({ needs_human: 4, ci_failing: 7 });
+
+      // Same answer as a walk in one page, and as a limit-1000 read.
+      const single = await service.summary(principal, { limit: 1000 });
+      expect(single.totals).toEqual(small.totals);
+      expect(single.byReasonCode).toEqual(small.byReasonCode);
+      expect(single.bySession).toEqual(small.bySession);
+      expect(single.items.length).toBe(11);
+      expect(single.nextCursor).toBeNull();
+    });
+
+    it("issues no count query and selects narrow columns across the walk", async () => {
+      const seen: { op: string; args: Record<string, unknown> }[] = [];
+      const spy = (model: "pullRequest" | "task" | "blockEpisode") => {
+        const delegate = prisma[model] as unknown as Record<
+          string,
+          (a: Record<string, unknown>) => unknown
+        >;
+        for (const op of ["findMany", "count"]) {
+          const orig = delegate[op].bind(delegate);
+          delegate[op] = (a) => {
+            seen.push({ op: `${model}.${op}`, args: a });
+            return orig(a);
+          };
+        }
+      };
+      spy("pullRequest");
+      spy("task");
+      spy("blockEpisode");
+      const paged = new BlockedSummaryService(
+        prisma,
+        new TaskService(prisma),
+        new PullRequestService(prisma),
+        { prPageSize: 3 },
+      );
+      await paged.summary(principal, { limit: 1 });
+      expect(seen.filter((c) => c.op.endsWith(".count"))).toEqual([]);
+      const prReads = seen.filter((c) => c.op === "pullRequest.findMany");
+      expect(prReads.length).toBe(3);
+      for (const r of prReads) {
+        expect(r.args.include).toBeUndefined();
+        expect(r.args.select).toBeDefined();
+      }
+      const taskReads = seen.filter((c) => c.op === "task.findMany");
+      expect(taskReads.length).toBeGreaterThan(0);
+      for (const r of taskReads) {
+        const sel = r.args.select as Record<string, true> | undefined;
+        expect(sel).toBeDefined();
+        expect(sel?.description).toBeUndefined();
+      }
+    });
+  });
 });

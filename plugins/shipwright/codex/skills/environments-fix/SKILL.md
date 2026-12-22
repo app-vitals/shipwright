@@ -45,11 +45,13 @@ three routes.
 `originKind: "cron"`, `originRef: "environments"` and `repo`. The scan already planned the
 tasks (`tasks` in the handoff) with ids `environments-{check}-{repo-slug}-{YYYY-Www}`.
 
-The `preview-environment` plan task's description cites Shipwright's own pattern: one bring-up
-script used locally and by a CI composite action, bringing the whole stack up from the PR's source
-in a throwaway cluster with no real credentials, then running smoke/canary and e2e suites
-(`docs/preview-environment.md`, `scripts/preview-env.ts`, `.github/actions/preview-env`,
-`preview/canary/`).
+Every task description (and every finding in `docs/patrols/environments.md`) carries four sections
+from the guidance table in `scripts/environments-guidance.ts`: **Why** (the outcome the check
+protects), **To pass** (the exact criteria the detector accepts), **Fit to this repo** (choose the
+smallest option that suits the repo's stack; do not force a fixed setup) and **Waiver** (how to
+waive the check). The `preview-environment` task names no specific repo: any bring-up entry point
+that starts the stack from the PR's source plus a CI workflow that runs it and the smoke/e2e layer
+passes.
 
 **Waivers:** a check can be waived per repo in `docs/patrols/environments-waivers.json`
 (`{"waivers":[{"check":"<check-id>","reason":"<why>"}]}`). Waived checks never reach the handoff, so no

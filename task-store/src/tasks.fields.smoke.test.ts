@@ -6,6 +6,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskListFilters, TaskServiceLike } from "./task-service.ts";
@@ -44,7 +45,7 @@ const ROW = {
 function makeApp(captured: TaskListFilters[] = []) {
   const taskService = new Proxy(
     {
-      async list(filters?: TaskListFilters) {
+      async list(_principal: Principal, filters?: TaskListFilters) {
         captured.push({ ...filters });
         return {
           tasks: [{ ...ROW }],

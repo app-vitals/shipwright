@@ -873,7 +873,10 @@ export interface TaskStoreClient {
    */
   listPrsUpdatedSince(
     since: string,
-    params?: AccountScope,
+    params?: AccountScope & {
+      /** Exclusive ISO upper bound on updatedAt (`updatedBefore`). */
+      until?: string;
+    },
   ): Promise<PrRecord[]>;
   /**
    * Tasks in [from, to] with the plan route's own field list (plan and spec
@@ -1540,10 +1543,11 @@ export class HttpTaskStoreClient implements TaskStoreClient {
 
   async listPrsUpdatedSince(
     since: string,
-    params: AccountScope = {},
+    params: AccountScope & { until?: string } = {},
   ): Promise<PrRecord[]> {
     return this.fetchAllPages<PrRecord>("/prs", "prs", {
       updatedSince: since,
+      updatedBefore: params.until,
       accountId: this.account(params.accountId),
     });
   }
@@ -1552,9 +1556,14 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     repo?: RepoScope;
     accountId?: string;
   }): Promise<CoverageSnapshotRecord[]> {
-    // The latest route takes no repo filter, so scope client-side.
+    if (isEmptyScope(params.repo)) return [];
+    // The latest route filters by repeatable `repo`; matchesRepo stays as a
+    // guard for a store that predates the param.
     const res = await this.fetch<{ snapshots?: CoverageSnapshotRecord[] }>(
-      `/coverage-snapshots/latest${HttpTaskStoreClient.query({ accountId: this.account(params.accountId) })}`,
+      `/coverage-snapshots/latest${HttpTaskStoreClient.query({
+        repo: params.repo,
+        accountId: this.account(params.accountId),
+      })}`,
     );
     return (res.snapshots ?? []).filter((s) =>
       matchesRepo(s.repo, params.repo),
@@ -1663,13 +1672,14 @@ export class HttpTaskStoreClient implements TaskStoreClient {
         `/review-findings/advisory-siblings${HttpTaskStoreClient.query({
           repo: serverRepo(params.repo),
           since: params.from,
+          until: params.to,
           accountId: this.account(params.accountId),
           limit: "500",
           cursor: cursor ?? undefined,
         })}`,
       );
-      // The route has no upper bound; findings come oldest first, so the walk
-      // stops at the first one at or after `to`.
+      // The route applies `until` itself; findings come oldest first, so this
+      // guard only matters against a store that predates the param.
       for (const f of res.findings ?? []) {
         if (new Date(f.createdAt).getTime() >= until) return out;
         if (keepRepoScope([f], params.repo).length > 0) out.push(f);

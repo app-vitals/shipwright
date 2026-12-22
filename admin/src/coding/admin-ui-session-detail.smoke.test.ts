@@ -770,7 +770,14 @@ describe("admin UI — session detail page", () => {
           agentService: repoAgentService(),
           fetchTaskStoreTasks: async (params: URLSearchParams) => {
             seen.push(params.get("repos") ?? "");
-            return { tasks: mockTasks, total: mockTasks.length, limit: 500 };
+            // The task store applies the repo scope; the page no longer re-filters.
+            const repos = (params.get("repos") ?? "")
+              .split(",")
+              .filter(Boolean);
+            const scoped = repos.length
+              ? mockTasks.filter((t) => repos.includes(t.repo))
+              : mockTasks;
+            return { tasks: scoped, total: scoped.length, limit: 500 };
           },
         }),
       );

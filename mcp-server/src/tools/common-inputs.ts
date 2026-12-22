@@ -205,6 +205,15 @@ export function resolveOwner(
   );
 }
 
+/**
+ * Note for a response whose `ownerLookup` is `"unavailable"`: the task store
+ * could not resolve the owner, so the empty result is not a real answer.
+ * `what` names the rows the owner filter matched nothing of (e.g. "tasks").
+ */
+export function ownerNote(owner: string, what = "tasks"): string {
+  return `The task store could not resolve owner "${owner}", so no ${what} matched the owner filter. This does not mean that owner has no ${what}.`;
+}
+
 // ─── Period resolution ────────────────────────────────────────────────────────
 
 export interface ResolvedPeriod {

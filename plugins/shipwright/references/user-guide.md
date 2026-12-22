@@ -66,32 +66,20 @@ Full reference: [`reference.mdx`](../../../site/src/content/docs/reference.mdx) 
 
 ### Add an MCP server
 
-Register an MCP server the same way you would in any Claude Code session:
+On a managed agent, register MCP servers in the admin app, not with a CLI command. The agent's
+MCP proxy is the only MCP server Claude Code sees, and at startup it removes every other
+entry from the config, so a server added from the command line does not survive.
 
-```bash
-claude mcp add <name> <command> [args...]
-# or, for an HTTP/SSE server:
-claude mcp add --transport http <name> <url>
-```
+1. Open the agent in the admin app and go to the **Integrations** section's **MCP Servers** card.
+2. Add the server: a `stdio` server needs a command and args, an `http` server needs an
+   https URL. For an OAuth-protected server, use **Add by URL** and click **Connect**.
+3. Set the **tool allowlist**: the proxy exposes only the tools you list, so an empty
+   allowlist exposes nothing.
+4. Put secrets in the card's **credentials** field (write-only, encrypted, shown as `***`),
+   never in the command line, so they don't show up in process listings.
 
-This writes the registration into `~/.claude.json`. On a Shipwright agent, `~/.claude.json`
-is **not** a real file — it's a symlink to `$AGENT_HOME/claude.json`, set up by
-`ensureDotClaudeSymlink()` in `agent/src/setup.ts` at every startup. The same function also
-symlinks `~/.claude` → `$AGENT_HOME/dot-claude`. Both live on the agent's persistent volume
-(PVC), which survives pod restarts; the container's own filesystem does not.
-
-This matters because `~/.claude.json` is where MCP server registrations actually live —
-**outside** `~/.claude/`, as a sibling file — so it needs its own symlink distinct from the
-`~/.claude` directory symlink. Without it, a server you register with `claude mcp add` would
-be written into the ephemeral image copy of `~/.claude.json` and silently vanish the next time
-the pod restarts, because Claude Code would read the fresh image copy instead of the PVC's
-persisted one. If an MCP server you registered "disappeared," this symlink is the first thing
-to check — confirm `~/.claude.json` is actually a symlink (`ls -la ~/.claude.json`) pointing at
-`$AGENT_HOME/claude.json`, and that the target file exists and contains your registration.
-
-Do not point an MCP server registration at a secret directly in the command line if you can
-avoid it — prefer an env var reference so the secret doesn't end up readable in `claude mcp
-list` output or process listings.
+Full reference: [`mcp-proxy.md`](../../../docs/platform/mcp-proxy.md) and
+[`mcp-connectors.md`](../../../docs/platform/mcp-connectors.md).
 
 ---
 

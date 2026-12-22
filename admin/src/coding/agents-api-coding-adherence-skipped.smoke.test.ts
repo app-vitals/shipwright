@@ -19,7 +19,7 @@ import {
 import type {
   AdherenceCommand,
   AdherenceReportOptions,
-} from "./dev-task-adherence.ts";
+} from "./adherence.ts";
 
 const SKIPPED = "/agents/all/cron-runs/adherence-skipped";
 const RUNS = "/agents/all/cron-runs/adherence-runs";
@@ -46,7 +46,7 @@ function makeApp(
     agentService: { exists: async () => true },
     agentPhaseMethodologyService: {} as never,
     agentWorkQueueService: {} as never,
-    devTaskAdherenceService:
+    adherenceService:
       opts.configured === false
         ? undefined
         : {

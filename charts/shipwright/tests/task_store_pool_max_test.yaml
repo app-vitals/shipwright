@@ -1,0 +1,21 @@
+suite: task-store pool max
+tests:
+  - it: omits SHIPWRIGHT_TASK_STORE_POOL_MAX by default
+    template: templates/task-store-deployment.yaml
+    set:
+      taskStore.enabled: true
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == "SHIPWRIGHT_TASK_STORE_POOL_MAX")]
+
+  - it: renders SHIPWRIGHT_TASK_STORE_POOL_MAX when taskStore.pool.max is set
+    template: templates/task-store-deployment.yaml
+    set:
+      taskStore.enabled: true
+      taskStore.pool.max: 10
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_TASK_STORE_POOL_MAX
+            value: "10"

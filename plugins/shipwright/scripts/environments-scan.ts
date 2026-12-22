@@ -26,9 +26,15 @@ import {
   type Violation,
 } from "./check-patrol-docs.ts";
 import { type Clock, SystemClock } from "./clock.ts";
+import { guidanceDetails, renderGuidance } from "./environments-guidance.ts";
 import {
   detectDependenciesPinned,
+  detectErrorTrackingConfigured,
+  detectPreviewEnvironment,
+  detectStagedCanaryDeploy,
+  detectStructuredLogging,
   detectToolVersionsPinned,
+  detectTracingMetricsInstrumented,
   type ReadinessReader,
 } from "./readiness-detectors.ts";
 
@@ -137,30 +143,13 @@ export function dirIO(root: string): RepoIO {
 
 const MANIFEST_RE =
   /(^|\/)(package\.json|go\.mod|Cargo\.toml|Gemfile|pyproject\.toml|requirements[^/]*\.txt|pom\.xml|build\.gradle(\.kts)?)$/;
-const LOGGING_RE =
-  /\b(pino|winston|bunyan|structlog|loguru|zerolog|zap|logrus|log\/slog|serilog|logback|tracing-subscriber|python-json-logger)\b/;
-const ERROR_RE =
-  /(@sentry\/|sentry-sdk|sentry-go|sentry-ruby|sentry-rails|sentry_sdk|bugsnag|rollbar|honeybadger|airbrake|raygun)/i;
-const TRACE_RE =
-  /(opentelemetry|prom-client|prometheus|statsd|dd-trace|micrometer|otel)/i;
-const CANARY_RE =
-  /(canary|kind:\s*Rollout|flagger|blue[-_ ]green|progressive delivery|staged rollout|promote-to-prod)/i;
+// Used only to cite the bring-up file in the preview finding; the scorer decides pass/fail.
 const BRINGUP_FILE_RE =
   /(^|\/)(docker-compose[^/]*\.ya?ml|compose\.ya?ml|Tiltfile|skaffold\.ya?ml)$/;
 const RUNNER_FILE_RE =
   /(^|\/)(Taskfile\.ya?ml|Makefile|justfile|Justfile|package\.json)$/;
 const BRINGUP_TARGET_RE =
   /["']?(preview|stack|up|dev:up|dev-up|start:all|bootstrap)[\w:-]*["']?\s*:/i;
-const BRINGUP_CMD_RE =
-  /(docker[- ]compose\s+(-f\s+\S+\s+)?up|\btask\s+\S*(preview|up|stack)|\bmake\s+\S*(preview|up|stack)|\bskaffold\b|\btilt\s+ci|run\s+\S*(preview|stack|up)\b)/i;
-const TEST_CMD_RE = /(test|e2e|smoke|canary|playwright|cypress)/i;
-
-function dependencyHit(io: RepoIO, re: RegExp, files: string[]): boolean {
-  return files.some((f) => {
-    const c = io.readFile(f);
-    return c !== null && re.test(c);
-  });
-}
 
 export function scanRepo(io: RepoIO): EnvFinding[] {
   const files = io.listFiles();
@@ -196,16 +185,15 @@ export function scanRepo(io: RepoIO): EnvFinding[] {
   const workflows = files.filter((f) =>
     /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f),
   );
-  const entryPoints = files.filter(
-    (f) =>
-      BRINGUP_FILE_RE.test(f) ||
-      (RUNNER_FILE_RE.test(f) && BRINGUP_TARGET_RE.test(io.readFile(f) ?? "")),
-  );
-  const ciRunsAgainstIt = workflows.some((w) => {
-    const c = io.readFile(w) ?? "";
-    return BRINGUP_CMD_RE.test(c) && TEST_CMD_RE.test(c);
-  });
-  if (entryPoints.length === 0 || !ciRunsAgainstIt) {
+
+  // Shared checks: the scorer decides; anything but "pass" (fail or n/a) files.
+  if (detectPreviewEnvironment(reader) !== "pass") {
+    const entryPoints = files.filter(
+      (f) =>
+        BRINGUP_FILE_RE.test(f) ||
+        (RUNNER_FILE_RE.test(f) &&
+          BRINGUP_TARGET_RE.test(io.readFile(f) ?? "")),
+    );
     out.push({
       id: "preview-environment",
       title: "No preview environment",
@@ -219,11 +207,7 @@ export function scanRepo(io: RepoIO): EnvFinding[] {
     });
   }
 
-  const sources = [
-    ...manifests,
-    ...files.filter((f) => /\.(go|rs|py|ts|js)$/.test(f)),
-  ];
-  if (!dependencyHit(io, LOGGING_RE, sources)) {
+  if (detectStructuredLogging(reader) !== "pass") {
     out.push({
       id: "structured-logging",
       title: "No structured logging",
@@ -235,7 +219,7 @@ export function scanRepo(io: RepoIO): EnvFinding[] {
     });
   }
 
-  if (!dependencyHit(io, ERROR_RE, manifests)) {
+  if (detectErrorTrackingConfigured(reader) !== "pass") {
     out.push({
       id: "error-tracking",
       title: "No error tracking",
@@ -247,7 +231,7 @@ export function scanRepo(io: RepoIO): EnvFinding[] {
     });
   }
 
-  if (!dependencyHit(io, TRACE_RE, manifests)) {
+  if (detectTracingMetricsInstrumented(reader) !== "pass") {
     out.push({
       id: "tracing-metrics",
       title: "No tracing or metrics",
@@ -258,8 +242,7 @@ export function scanRepo(io: RepoIO): EnvFinding[] {
     });
   }
 
-  const deployFiles = files.filter((f) => /\.(ya?ml|tf)$/.test(f));
-  if (!dependencyHit(io, CANARY_RE, deployFiles)) {
+  if (detectStagedCanaryDeploy(reader) !== "pass") {
     out.push({
       id: "staged-canary",
       title: "No staged or canary deploy",
@@ -284,6 +267,7 @@ export function renderEnvironmentsDoc(
       priority: f.priority,
       title: f.title,
       why: f.choices ? `${f.why} (options: ${f.choices.join(", ")})` : f.why,
+      details: guidanceDetails(f.id),
       paths: f.paths.length > 0 ? f.paths : ["."],
     })),
   });
@@ -329,9 +313,6 @@ export function isoWeekSuffix(d: Date): string {
 
 const ACTIVE = new Set(["pending", "in_progress", "blocked", "pr_open"]);
 
-/** Shipwright's own preview-environment pattern, cited by the preview plan task. */
-export const PREVIEW_PATTERN = `Reference pattern (Shipwright's own preview environment): one bring-up script used both locally and by a CI composite action, which brings the whole stack up from the PR's source in a throwaway cluster with no real credentials, then runs the smoke/canary and e2e suites against it. See docs/preview-environment.md, scripts/preview-env.ts, .github/actions/preview-env and preview/canary/ in app-vitals/shipwright.`;
-
 /** One task per finding; skips findings that already have an active task. */
 export function planTasks(
   findings: EnvFinding[],
@@ -353,7 +334,7 @@ export function planTasks(
       originRef: "environments" as const,
       repo,
       layer: "Shared" as const,
-      description: `Environments patrol finding: ${f.title}\n\n${f.why}\n\nPaths: ${f.paths.join(", ")}${f.choices ? `\nOptions: ${f.choices.join(", ")}` : ""}\n\nCheck: ${f.id} | Route: ${f.route}`,
+      description: `Environments patrol finding: ${f.title}\n\n${f.why}\n\nPaths: ${f.paths.join(", ")}${f.choices ? `\nOptions: ${f.choices.join(", ")}` : ""}\n\n${renderGuidance(f.id)}\n\nCheck: ${f.id} | Route: ${f.route}`,
     };
     if (f.route === "plan") {
       tasks.push({
@@ -362,10 +343,6 @@ export function planTasks(
         kind: "prd",
         status: "pending",
         hitl: true,
-        description:
-          f.id === "preview-environment"
-            ? `${base.description}\n\n${PREVIEW_PATTERN}`
-            : base.description,
       });
     } else {
       const branch = `fix/${base.id.toLowerCase()}`;

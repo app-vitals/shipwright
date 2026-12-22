@@ -28,7 +28,7 @@ interface StoredTask {
   prCreatedAt: string | null;
 }
 
-/** Mirrors the adherence Step 9 proof in admin/src/coding/dev-task-adherence.ts. */
+/** Mirrors the adherence Step 9 proof in admin/src/coding/adherence.ts. */
 const step9Proof = (t: StoredTask) => t.pr != null || t.prCreatedAt != null;
 
 function makeHarness(tasks: StoredTask[], openPrs: unknown[]) {

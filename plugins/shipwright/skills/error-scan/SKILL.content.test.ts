@@ -64,3 +64,21 @@ describe("error-scan SKILL.md — per-repo contract (PCR-3.4)", () => {
     );
   });
 });
+
+describe("error-scan SKILL.md — provider-neutral (datadog-observability-2.2)", () => {
+  const sentrySection = () =>
+    content.match(/## Sentry provider \(default\)[\s\S]*?\n---/)?.[0] ?? "";
+  const outside = () => content.replace(sentrySection(), "");
+
+  it("keeps sentry.io and Sentry API paths inside the Sentry provider section", () => {
+    expect(sentrySection()).toContain("SENTRY_BASE_URL");
+    expect(outside()).not.toContain("sentry.io");
+    expect(outside()).not.toContain("/api/0/");
+    expect(outside()).not.toContain("curl -sS");
+  });
+
+  it("routes provider calls through the provider interface", () => {
+    expect(content).toContain("scripts/error-patrol/provider.ts");
+    expect(content).toContain("listUnresolvedIssues");
+  });
+});

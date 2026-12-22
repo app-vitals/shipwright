@@ -52,13 +52,12 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { assertAccountAccess } from "../access-policy.ts";
 import {
   principalFromContext,
-  resolveAccountScope,
   resolveWriteAccountId,
 } from "../account-scope.ts";
 import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
+import { resolveClaimTtlMs, withClaimState } from "../claim-state.ts";
 import { withCommitsAfterOpen } from "../commits-after-open.ts";
 import { BadRequestError, NotFoundError } from "../errors.ts";
 import { gateInputError } from "../gate.ts";
@@ -182,6 +181,8 @@ export const PR_FIELDS_SPEC: FieldsSpec = {
       "ciCheckedAt",
       "humanChangeRequests",
     ],
+    claimState: ["claimedAt", "heartbeatAt"],
+    claimExpiresAt: ["claimedAt", "heartbeatAt"],
   },
   always: ["id"],
   sortFields: ["createdAt", "id"],
@@ -920,15 +921,25 @@ export function createPrsRoutes(
       updatedBefore: c.req.query("updatedBefore"),
       anchorFrom: c.req.query("anchorFrom"),
       anchorTo: c.req.query("anchorTo"),
+      verdictFrom: c.req.query("verdictFrom"),
+      verdictTo: c.req.query("verdictTo"),
       withLinkedDefects: true,
       withOutcomeFields: true,
     });
+    const now = new Date();
+    const ttlMs = resolveClaimTtlMs();
+    const wantsClaim =
+      fields?.derived.has("claimState") ||
+      fields?.derived.has("claimExpiresAt");
     return c.json(
       {
         ...result,
         prs: fields
           ? result.prs.map((p) => ({
-              ...projectRecord(p, fields),
+              ...projectRecord(
+                wantsClaim ? withClaimState(p, now, ttlMs) : p,
+                fields,
+              ),
               // Derived (not a column) so it survives ?fields projection.
               ...("priority" in p ? { priority: p.priority } : {}),
               // Derived too; only computable when both raw counts are projected.
@@ -939,7 +950,9 @@ export function createPrsRoutes(
                   }
                 : {}),
             }))
-          : result.prs.map(withCommitsAfterOpen),
+          : result.prs.map((p) =>
+              withClaimState(withCommitsAfterOpen(p), now, ttlMs),
+            ),
         nextCursor: result.nextCursor ?? null,
       },
       200,
@@ -1020,10 +1033,6 @@ export function createPrsRoutes(
   // Must be before /:id to avoid param capture.
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(claimNextRoute, async (c): Promise<any> => {
-    const principal = c.get("principal");
-    // Early guard so a no-access principal gets 403 before body parsing;
-    // claimNext() applies the same rule when called directly.
-    assertAccountAccess(principal);
     const body = await readJson(c);
 
     const { maxConcurrent } = body;
@@ -1033,11 +1042,10 @@ export function createPrsRoutes(
         ? maxConcurrent
         : 1;
 
-    const result = await prService.claimNext(
-      principal,
-      { agentId: body.agentId, maxConcurrent: resolvedMaxConcurrent },
-      resolveAccountScope(c),
-    );
+    const result = await prService.claimNext(principalFromContext(c), {
+      agentId: body.agentId,
+      maxConcurrent: resolvedMaxConcurrent,
+    });
 
     if (result === null) {
       return c.body(null, 204);
@@ -1050,7 +1058,6 @@ export function createPrsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(censusRoute, async (c): Promise<any> => {
     const principal = c.get("principal");
-    assertAccountAccess(principal);
     // readJson() deliberately collapses an array body to {} (it's built for
     // object-shaped PATCH bodies) — read the raw JSON directly here, mirroring
     // routes/tasks.ts's bulkRoute handler for the same array-body shape.
@@ -1120,7 +1127,6 @@ export function createPrsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(censusCursorRoute, async (c): Promise<any> => {
     const principal = c.get("principal");
-    assertAccountAccess(principal);
     const repo = c.req.query("repo");
     if (typeof repo !== "string" || !repo) {
       throw new BadRequestError("repo is required");
@@ -1148,7 +1154,7 @@ export function createPrsRoutes(
       withCoverage: true,
       ...(expand.length > 0 ? { expand } : {}),
     });
-    return c.json(withCommitsAfterOpen(pr), 200);
+    return c.json(withClaimState(withCommitsAfterOpen(pr)), 200);
   });
 
   // ─── Update ────────────────────────────────────────────────────────────────
@@ -1391,6 +1397,7 @@ export function createPrsRoutes(
     const error = reviewPassInputError(input);
     if (error) throw new BadRequestError(error);
     const { pass, created } = await reviewPassService.record(
+      principalFromContext(c),
       c.req.param("id"),
       input,
     );
@@ -1409,10 +1416,11 @@ export function createPrsRoutes(
         throw new BadRequestError("reviewCycle must be a non-negative integer");
       }
     }
-    const passes = await reviewPassService.list(c.req.param("id"), {
-      commitSha,
-      reviewCycle,
-    });
+    const passes = await reviewPassService.list(
+      principalFromContext(c),
+      c.req.param("id"),
+      { commitSha, reviewCycle },
+    );
     return c.json({ passes }, 200);
   });
 
@@ -1421,6 +1429,7 @@ export function createPrsRoutes(
     await loadScopedPr(c);
     const { githubReviewId } = c.req.valid("json");
     const pass = await reviewPassService.setGithubReviewId(
+      principalFromContext(c),
       c.req.param("id"),
       c.req.valid("param").passKey,
       githubReviewId,

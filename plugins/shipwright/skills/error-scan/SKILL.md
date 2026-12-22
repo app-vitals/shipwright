@@ -1,20 +1,22 @@
 ---
 name: error-scan
-description: "Scan Sentry (required --repo) for new/regressed unresolved issues whose project maps to that repo. Records PatrolFindings in the task store; no repo files, no code changes. Flags: --repo org/repo (required), --cron ID, --summary (print counts only), --dry-run (full scan, record nothing)."
+description: "Scan the configured error-tracking provider, Sentry by default (required --repo) for new/regressed unresolved issues whose project maps to that repo. Records PatrolFindings in the task store; no repo files, no code changes. Flags: --repo org/repo (required), --cron ID, --summary (print counts only), --dry-run (full scan, record nothing)."
 ---
 
 # Error Scan
 
-Query Sentry for currently-unresolved issues, keep only the ones whose Sentry project maps to
+Query the error-tracking provider for currently-unresolved issues, keep only the ones whose provider project maps to
 the **one repo named by `--repo`**, diff them against that repo's `PatrolFinding`s in the task
 store to find what is **new** or **regressed**, and record the findings plus one run. All finding
 detail lives in the store and the scan-to-fix hand-off is the store; nothing is written to any
 repo path. This skill makes **no code changes**. Use `/error-fix` to act on the findings.
 
-This skill hardcodes Sentry as the backend (no provider abstraction). Other backends are out of
-scope.
+Provider calls go through the provider interface in `scripts/error-patrol/provider.ts`
+(`listUnresolvedIssues`, `getIssueDetail`, `listServiceMappingInput`, `resolveIssue`), selected
+from the credentials in the environment. Sentry is the default; see "Sentry provider" below for
+its credentials and endpoints.
 
-Issue tracking lives in `PatrolFinding` (fingerprint = the Sentry issue id). The Sentry
+Issue tracking lives in `PatrolFinding` (fingerprint = the provider's issue id). The
 project-to-repo mapping lives in the run's `machineState` as `projectRepoMap`
 (`{ "<project slug>": "org/repo" | null }`).
 
@@ -38,17 +40,14 @@ Set `REPO` to the `--repo` value. `cd` into the repo's local clone before Step 3
 
 ## Step 0: Preconditions
 
-1. Confirm `SENTRY_ORG` and `SENTRY_AUTH_TOKEN` are set (`echo "org=$SENTRY_ORG
-   token_set=$([ -n "$SENTRY_AUTH_TOKEN" ] && echo yes || echo no)"`). If either is unset or
-   empty, print:
-   ```
-   error-scan requires SENTRY_ORG and SENTRY_AUTH_TOKEN to be set in the environment. Skipping scan.
-   ```
-   and stop. Record nothing.
+1. Confirm a provider is configured: the credentials `selectProvider` reads must be set (for
+   Sentry, see "Sentry provider" below). Check by name only, e.g.
+   `[ -n "$SENTRY_AUTH_TOKEN" ] && echo yes || echo no`. If no provider can be selected, print
+   the script's skip message (`SKIP_MESSAGE` in `provider.ts`) and stop. Record nothing.
 2. Confirm `SHIPWRIGHT_TASK_STORE_URL` and `SHIPWRIGHT_TASK_STORE_TOKEN` are set; otherwise
    invoke `/shipwright:task-store` for setup and stop.
-3. Never print `$SENTRY_AUTH_TOKEN`, never write it to any file, and never echo the literal
-   value of `$SENTRY_ORG` into persistent output — reference both by env var name.
+3. Never print a provider token, never write it to any file, and never echo the literal
+   organization value into persistent output — reference credentials by env var name.
 
 ---
 
@@ -68,15 +67,13 @@ re-derives it.
 
 ---
 
-## Step 2: Enumerate Sentry Projects and Service Tags
+## Step 2: Enumerate Provider Projects and Service Tags
 
-1. `GET https://sentry.io/api/0/organizations/$SENTRY_ORG/projects/` with
-   `Authorization: Bearer $SENTRY_AUTH_TOKEN`; follow the `Link` header (`rel="next"`,
-   `results="true"`) via `cursor` until exhausted. Record each project `slug`. Derived at
-   runtime; never hardcode a slug. If empty, print `No Sentry projects found for org
-   $SENTRY_ORG.` and stop.
-2. For each slug, `GET /api/0/projects/$SENTRY_ORG/$SLUG/tags/service/values/` and collect the
-   `value`s (404 or empty is valid: that project has no `service` tag).
+Run `bun "${CLAUDE_PLUGIN_ROOT}/scripts/error-patrol/cli.ts" services` (wraps the provider's `listServiceMappingInput`): it returns each project (slug or service name)
+with the values of its `service` tag. Derived at runtime; never hardcode a slug. If the
+provider returns no projects, print `No projects found for the configured error-tracking
+provider.` and stop. An empty `services` list is valid: that project has no `service` tag.
+For Sentry, the endpoints behind this call are listed under "Sentry provider".
 
 ---
 
@@ -95,7 +92,7 @@ grep -rn --exclude-dir=node_modules --exclude-dir=dist --exclude-dir=build --exc
 ```
 
 A match is a **confident hit** only when nearby lines (a few before/after) also contain
-`sentry`/`Sentry` **and** a `service` key. A bare match is incidental and discarded. Then:
+the provider name (e.g. `sentry`/`Sentry`, or `datadog`/`dd-trace` for Datadog) **and** a `service` key. A bare match is incidental and discarded. Then:
 
 - ≥1 confident hit for any of the project's service tags → `projectRepoMap[slug] = REPO`.
 - No confident hit → `projectRepoMap[slug] = null` (unmapped), unless the Step 1 seed already
@@ -119,9 +116,9 @@ bun "${CLAUDE_PLUGIN_ROOT}/scripts/error-patrol/cli.ts" --repo "$REPO" \
 ```
 
 The filter is `scripts/error-patrol/repo-filter.ts` (covered by
-`repo-filter.integration.test.ts` on recorded Sentry fixtures). Its result:
+`repo-filter.integration.test.ts` on recorded provider fixtures). Its result:
 
-- **New**: no PatrolFinding with that fingerprint (the Sentry issue id).
+- **New**: no PatrolFinding with that fingerprint (the provider issue id).
 - **Regressed**: one exists and *either* its status was not `open` (resolved/suppressed, now
   unresolved again) *or* it was `open` and `detail.count` grew.
 - **Unchanged**: `open` and the count has not grown. Summary counts only.
@@ -131,7 +128,7 @@ The filter is `scripts/error-patrol/repo-filter.ts` (covered by
   produce **no finding and no task**, and are never named in recorded output. Issues mapped to
   a different repo are counted in `metrics.other_repo` and also produce nothing.
 
-Each finding is `{fingerprint: <sentry issue id>, status, detail: {shortId, title, culprit,
+Each finding is `{fingerprint: <provider issue id>, status, detail: {shortId, title, culprit,
 permalink, project, repo, count, userCount, firstSeen, lastSeen}}`; `/error-fix` orders by
 `detail.count`.
 
@@ -177,6 +174,38 @@ after both posts succeed. This skill never reads or writes that file directly an
 
 ---
 
+## Sentry provider (default)
+
+Sentry-specific details, implemented in `scripts/error-patrol/sentry.ts`:
+
+- **Credentials:** `SENTRY_ORG` and `SENTRY_AUTH_TOKEN` must both be set. `SENTRY_BASE_URL`
+  is optional and defaults to `https://sentry.io`; set it for self-hosted Sentry or a regional
+  host.
+- **Project enumeration:** `GET {SENTRY_BASE_URL}/api/0/organizations/$SENTRY_ORG/projects/`
+  with `Authorization: Bearer $SENTRY_AUTH_TOKEN`, following the `Link` header
+  (`rel="next"`, `results="true"`) via `cursor`.
+- **Service tag values:** `GET /api/0/projects/$SENTRY_ORG/$SLUG/tags/service/values/`
+  (404 or empty means no `service` tag).
+
+---
+
+## Datadog provider
+
+Datadog-specific details, implemented in `scripts/error-patrol/datadog.ts`:
+
+- **Selection:** the Sentry credentials win when both pairs are set; Datadog is used only when
+  `SENTRY_ORG`/`SENTRY_AUTH_TOKEN` are not both set and `DD_API_KEY` and `DD_APP_KEY` are.
+- **Credentials:** `DD_API_KEY` (API key) and `DD_APP_KEY` (Application Key) must both be set,
+  sent as the `DD-API-KEY` and `DD-APPLICATION-KEY` headers. `DD_SITE` is optional and defaults
+  to `datadoghq.com` (e.g. `datadoghq.eu`, `us5.datadoghq.com`).
+- **Application Key scopes:** `error_tracking_read` for scan and fix; `error_tracking_write`
+  for error-resolve.
+- **Services:** each distinct Datadog `service` tag on an unresolved issue is a "project" for
+  mapping to a repo.
+- **Unresolved:** issues in state `OPEN` or `ACKNOWLEDGED`.
+
+---
+
 ## Constraints (Do Not Violate)
 
 - **`--repo` is required.** No fallback to the current directory or a repo list, and no
@@ -186,9 +215,9 @@ after both posts succeed. This skill never reads or writes that file directly an
 - **Findings live in the store.** The hand-off to `/error-fix` is the store, not a file.
 - **No git operations** (reading `git rev-parse HEAD` is fine). No PR or task creation: queueing
   belongs to `/error-fix`.
-- **Read-only Sentry.** Only `GET` requests; resolving belongs to `/error-resolve`.
+- **Read-only provider access.** Only read calls (no `resolveIssue`); resolving belongs to `/error-resolve`.
 - **No hardcoded org, project, service or repo names.**
-- **Never log or persist `$SENTRY_AUTH_TOKEN`.**
+- **Never log or persist a provider token (for Sentry, `$SENTRY_AUTH_TOKEN`; for Datadog, `$DD_API_KEY` or `$DD_APP_KEY`).**
 - **Unmapped over guessed.** An unmapped project's issues are counted, never assigned to a
   repo and never given a task.
 - **`--dry-run` records nothing.**

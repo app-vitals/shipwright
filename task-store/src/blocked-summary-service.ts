@@ -25,21 +25,93 @@
 import type { Principal } from "./access-policy.ts";
 import { BadRequestError } from "./errors.ts";
 import type { PrismaClient } from "./index.ts";
+import type { FieldsProjection } from "./lib/fields-projection.ts";
+import type { OwnerLookupStatus } from "./owner-sync.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import { deriveReasonCode, NONE } from "./reason-code.ts";
+import { loadSessionOwners, ownerForRow } from "./session-owner.ts";
 import type { TaskServiceLike } from "./task-service.ts";
 
 export const DEFAULT_BLOCKED_SUMMARY_LIMIT = 100;
 export const MAX_BLOCKED_SUMMARY_LIMIT = 1000;
 const PR_PAGE = 500;
+/**
+ * Columns the blocked-PR walk reads (the PR list's field projection):
+ * `createdAt` is the list's sort key; `accountId`/`repo`/`prNumber`/`blocked`
+ * join PRs to tasks and derive the blocked set.
+ */
+export const BLOCKED_SUMMARY_PR_COLUMNS = [
+  "id",
+  "createdAt",
+  "accountId",
+  "repo",
+  "prNumber",
+  "title",
+  "blocked",
+  "blockedReason",
+  "blockedReasonCode",
+  "blockedAt",
+] as const;
+/**
+ * Columns the blocked-task read needs: those the summary items carry, plus
+ * what the dependency graph (status, dependencies, branch, kind, hitl,
+ * releasedAt, deployedAt), the post-filters (source, claimedBy, assignee,
+ * originKind, originRef) and the session-owner lookup read.
+ */
+export const BLOCKED_SUMMARY_TASK_COLUMNS = [
+  "id",
+  "accountId",
+  "title",
+  "status",
+  "source",
+  "session",
+  "repo",
+  "branch",
+  "dependencies",
+  "pr",
+  "blockedAt",
+  "blockedReason",
+  "blockedReasonCode",
+  "assignee",
+  "claimedBy",
+  "hitl",
+  "kind",
+  "originKind",
+  "originRef",
+  "releasedAt",
+  "deployedAt",
+  "createdAt",
+] as const;
+
+const selectOf = <const C extends readonly string[]>(cols: C) =>
+  Object.fromEntries(cols.map((c) => [c, true as const])) as Record<
+    C[number],
+    true
+  >;
+const PR_PROJECTION: FieldsProjection = {
+  requested: BLOCKED_SUMMARY_PR_COLUMNS.filter((c) => c !== "id"),
+  select: selectOf(BLOCKED_SUMMARY_PR_COLUMNS),
+  derived: new Set(),
+  output: BLOCKED_SUMMARY_PR_COLUMNS,
+};
 const IN_CHUNK = 1000;
 const NO_CODE = "(none)";
 const NO_SESSION = "(no session)";
 const NO_REPO = "(no repo)";
+/** An owner id no principal has: an unresolvable owner matches nothing. */
+const NO_OWNER_MATCH = "\u0000no-owner-match";
 
 export interface BlockedSummaryFilter {
-  repo?: string;
+  /** One repo or several (any match); merged and sorted by the service. */
+  repo?: string | string[];
   session?: string;
+  /**
+   * Owner email (resolved to a principal id) or the owner's principal id via
+   * `ownerId`. Owner is the session's: a task matches by its own session, a
+   * PR by its linked task's session (a PR with no linked task never matches).
+   */
+  owner?: string;
+  ownerId?: string;
   limit?: number;
   cursor?: string;
 }
@@ -77,6 +149,8 @@ export interface BlockedSummaryResult {
   items: BlockedSummaryItem[];
   limit: number;
   nextCursor: string | null;
+  /** Present only when an `owner` filter was sent (mirrors GET /tasks). */
+  ownerLookup?: OwnerLookupStatus;
 }
 
 export interface BlockedSummaryServiceLike {
@@ -93,7 +167,7 @@ export function clampBlockedSummaryLimit(limit: number | undefined): number {
   );
 }
 
-type Db = Pick<PrismaClient, "task" | "blockEpisode">;
+type Db = Pick<PrismaClient, "task" | "blockEpisode" | "session">;
 type Row = Record<string, unknown>;
 const str = (v: unknown): string | null =>
   typeof v === "string" && v !== "" ? v : null;
@@ -194,8 +268,12 @@ function chunks<T>(list: T[], size: number): T[][] {
 export class BlockedSummaryService implements BlockedSummaryServiceLike {
   constructor(
     private readonly prisma: Db,
-    private readonly taskService: Pick<TaskServiceLike, "listBlocked">,
+    private readonly taskService: Pick<
+      TaskServiceLike,
+      "listBlocked" | "resolveOwner"
+    >,
     private readonly prService: Pick<PullRequestServiceLike, "list">,
+    private readonly options: { prPageSize?: number } = {},
   ) {}
 
   async summary(
@@ -205,17 +283,19 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
     const limit = clampBlockedSummaryLimit(filter.limit);
     const after = filter.cursor !== undefined ? decode(filter.cursor) : null;
 
+    const repo = filter.repo === undefined ? undefined : [filter.repo].flat();
+    const { ownerId, ownerLookup } = await this.resolveOwnerId(filter);
     const tasks = await this.taskService.listBlocked(
-      principal.agentId ?? undefined,
-      principal.repos ?? undefined,
+      principal,
       "asc",
-      { session: filter.session, repo: filter.repo },
-      principal.accountId,
+      { session: filter.session, repo, ownerId },
+      selectOf(BLOCKED_SUMMARY_TASK_COLUMNS),
     );
-    const prs = await this.blockedPrs(principal, filter);
+    let prs = await this.blockedPrs(principal, { ...filter, repo });
     const listedTaskIds = new Set<string>(tasks.map((t) => t.id));
 
     const links = await this.linkedTasks(prs);
+    if (ownerId !== undefined) prs = await this.ownedPrs(prs, links, ownerId);
     const episodes = await this.openEpisodes(prs);
 
     const items: BlockedSummaryItem[] = tasks.map((t) => ({
@@ -284,7 +364,56 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
       items: page,
       limit,
       nextCursor: more && last ? encode(last) : null,
+      ...(ownerLookup !== undefined ? { ownerLookup } : {}),
     };
+  }
+
+  /** The principal id an `owner` email / `ownerId` filter asks for, if any, plus the lookup outcome. */
+  private async resolveOwnerId(filter: BlockedSummaryFilter): Promise<{
+    ownerId?: string;
+    ownerLookup?: OwnerLookupStatus;
+  }> {
+    const status: { ownerLookup?: OwnerLookupStatus } =
+      filter.owner !== undefined && filter.ownerId !== undefined
+        ? { ownerLookup: "ok" }
+        : {};
+    if (filter.ownerId !== undefined) {
+      return { ownerId: filter.ownerId, ...status };
+    }
+    if (filter.owner === undefined) return {};
+    const resolved = await this.taskService.resolveOwner?.({
+      owner: filter.owner,
+    });
+    // No resolver wired: nothing can match, rather than every owner.
+    return {
+      ownerId: resolved?.filters.ownerId ?? NO_OWNER_MATCH,
+      ownerLookup: resolved?.ownerLookup ?? "unavailable",
+    };
+  }
+
+  /** PRs whose linked task's session is owned by `ownerId` (one session read). */
+  private async ownedPrs<
+    P extends { accountId: string; repo: string; prNumber: number },
+  >(prs: P[], links: Map<string, Row>, ownerId: string): Promise<P[]> {
+    const linkOf = (p: P) =>
+      links.get(`${p.accountId}|${p.repo}#${p.prNumber}`);
+    const refs = prs.flatMap((p) => {
+      const link = linkOf(p);
+      return link
+        ? [{ accountId: p.accountId, session: str(link.session) }]
+        : [];
+    });
+    const owners = await loadSessionOwners(this.prisma, refs);
+    return prs.filter((p) => {
+      const link = linkOf(p);
+      if (!link) return false;
+      return (
+        ownerForRow(owners, {
+          accountId: p.accountId,
+          session: str(link.session),
+        }).ownerId === ownerId
+      );
+    });
   }
 
   /** Every blocked PR in scope, following the service's own cursor to the end. */
@@ -297,8 +426,10 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
         repo: filter.repo,
         session: filter.session,
         sort: "asc",
-        limit: PR_PAGE,
+        limit: this.options.prPageSize ?? PR_PAGE,
         cursor,
+        fields: PR_PROJECTION,
+        skipTotal: true,
       });
       out.push(...page.prs);
       cursor = page.nextCursor ?? undefined;
@@ -375,6 +506,12 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
           subjectKind: "pull_request",
           subjectId: { in: batch },
           endTime: null,
+        },
+        select: {
+          id: true,
+          subjectId: true,
+          reasonCode: true,
+          startTime: true,
         },
         orderBy: [{ startTime: "asc" }, { id: "asc" }],
       })) as Row[];

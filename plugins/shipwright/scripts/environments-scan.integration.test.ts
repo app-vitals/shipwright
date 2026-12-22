@@ -72,7 +72,7 @@ describe("environments-scan on fixture repos", () => {
           "@sentry/node": "1",
           "@opentelemetry/api": "1",
         },
-        scripts: { "preview:up": "docker compose up" },
+        scripts: { up: "docker compose up" },
       }),
     );
     put("bun.lock", "");
@@ -80,7 +80,7 @@ describe("environments-scan on fixture repos", () => {
     put("compose.yaml", "services: {}");
     put(
       ".github/workflows/ci.yml",
-      "jobs:\n  e2e:\n    steps:\n      - run: docker compose up -d\n      - run: bun run e2e\n  deploy:\n    steps:\n      - run: echo canary rollout\n",
+      "jobs:\n  e2e:\n    steps:\n      - run: docker compose up -d\n      - run: bun run e2e\n  staging:\n    environment: staging\n    steps:\n      - run: deploy staging\n  prod:\n    environment: production\n    steps:\n      - run: deploy production\n",
     );
     const r = run(renderEnvironmentsDoc([]));
     expect(r.findings).toEqual([]);
@@ -107,30 +107,22 @@ describe("environments-scan on fixture repos", () => {
 });
 
 describe("environments-fix routing (planned tasks)", () => {
-  it("queues the preview plan task as prd + hitl citing the preview pattern", () => {
+  it("queues the preview plan task as prd + hitl with guidance and no repo-specific reference", () => {
     bareRepo();
     const t = run(null).tasks.find((x) =>
       x.id.startsWith("environments-preview-environment-"),
     );
     expect(t?.kind).toBe("prd");
     expect(t?.hitl).toBe(true);
-    for (const ref of [
+    expect(t?.description).toContain("**To pass:**");
+    expect(t?.description).toContain("compose");
+    for (const gone of [
       "docs/preview-environment.md",
       "scripts/preview-env.ts",
-      ".github/actions/preview-env",
-      "preview/canary/",
+      "app-vitals/shipwright",
       "throwaway cluster",
     ])
-      expect(t?.description).toContain(ref);
-  });
-
-  it("does not add the preview pattern to other plan tasks", () => {
-    bareRepo();
-    const t = run(null).tasks.find((x) =>
-      x.id.startsWith("environments-tracing-metrics-"),
-    );
-    expect(t?.kind).toBe("prd");
-    expect(t?.description).not.toContain("preview-env");
+      expect(t?.description).not.toContain(gone);
   });
 });
 

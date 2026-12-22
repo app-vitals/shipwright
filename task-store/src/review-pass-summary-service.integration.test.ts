@@ -9,6 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { ReviewPassService } from "./review-pass-service.ts";
 import { ReviewPassSummaryService } from "./review-pass-summary-service.ts";
@@ -22,8 +23,12 @@ const CODE = "shipwright:code-reviewer";
 const SECURITY = "example:security-reviewer";
 const TESTS = "example:test-reviewer";
 
-const OF_A = { accountId: ACCOUNT_A, repos: null } as const;
-const ALL = { accountId: null, repos: null } as const;
+const OF_A = {
+  agentId: "agent-test",
+  accountId: ACCOUNT_A,
+  repos: null,
+} as const;
+const ALL = { agentId: null, accountId: null, repos: null } as const;
 
 async function resetTables(prisma: PrismaClient): Promise<void> {
   await prisma.reviewFinding.deleteMany();
@@ -66,7 +71,7 @@ describeOrSkip("ReviewPassSummaryService (integration)", () => {
 
   async function seedMain() {
     const a1 = await pr(ACCOUNT_A, 1);
-    await passes.record(a1, {
+    await passes.record(SYSTEM_PRINCIPAL, a1, {
       commitSha: "s1",
       verdict: "COMMENT",
       totalFindings: 3,
@@ -98,7 +103,7 @@ describeOrSkip("ReviewPassSummaryService (integration)", () => {
       ],
     });
     // second pass on the same PR, a new commit: a new pass
-    await passes.record(a1, {
+    await passes.record(SYSTEM_PRINCIPAL, a1, {
       commitSha: "s2",
       verdict: "APPROVE",
       totalFindings: 0,
@@ -143,7 +148,7 @@ describeOrSkip("ReviewPassSummaryService (integration)", () => {
     const id = await pr(ACCOUNT_A, 50);
     // Stored counts are in the old, mismatched unit (raw responses): the
     // security reviewer "returned" 0 yet is named on two merged findings.
-    await passes.record(id, {
+    await passes.record(SYSTEM_PRINCIPAL, id, {
       commitSha: "m1",
       verdict: "COMMENT",
       totalFindings: 2,
@@ -168,7 +173,7 @@ describeOrSkip("ReviewPassSummaryService (integration)", () => {
       ],
     });
     // A pass naming a reviewer on a finding but with no outcome row for it.
-    await passes.record(id, {
+    await passes.record(SYSTEM_PRINCIPAL, id, {
       commitSha: "m2",
       verdict: "COMMENT",
       totalFindings: 2,
@@ -227,7 +232,7 @@ describeOrSkip("ReviewPassSummaryService (integration)", () => {
   it("scopes to the caller's account", async () => {
     await seedMain();
     const b = await pr(ACCOUNT_B, 1);
-    await passes.record(b, {
+    await passes.record(SYSTEM_PRINCIPAL, b, {
       commitSha: "b1",
       verdict: "COMMENT",
       totalFindings: 1,
@@ -256,7 +261,7 @@ describeOrSkip("ReviewPassSummaryService (integration)", () => {
     expect(mine.reviewers[2]?.returned).toBe(3);
     expect(mine.reviewers[2]?.alsoRaised).toBe(1);
     const theirs = await service.summary(
-      { accountId: ACCOUNT_B, repos: null },
+      { agentId: "agent-test", accountId: ACCOUNT_B, repos: null },
       {},
     );
     expect(theirs.reviewers.map((r) => r.reviewerType)).toEqual([
@@ -268,24 +273,35 @@ describeOrSkip("ReviewPassSummaryService (integration)", () => {
     expect(all.reviewers.find((r) => r.reviewerType === CODE)?.returned).toBe(
       4,
     );
-    const none = await service.summary({ accountId: "", repos: null }, {});
+    const none = await service.summary(
+      { agentId: "agent-test", accountId: "", repos: null },
+      {},
+    );
     expect(none.reviewers).toEqual([]);
   });
 
   it("restricts to the agent's repos and the repo filter", async () => {
     await seedMain();
     expect(
-      (await service.summary({ accountId: ACCOUNT_A, repos: [] }, {}))
-        .reviewers,
-    ).toEqual([]);
-    expect(
-      (await service.summary({ accountId: ACCOUNT_A, repos: ["org/two"] }, {}))
-        .reviewers,
+      (
+        await service.summary(
+          { agentId: "agent-test", accountId: ACCOUNT_A, repos: [] },
+          {},
+        )
+      ).reviewers,
     ).toEqual([]);
     expect(
       (
         await service.summary(
-          { accountId: ACCOUNT_A, repos: ["org/one"] },
+          { agentId: "agent-test", accountId: ACCOUNT_A, repos: ["org/two"] },
+          {},
+        )
+      ).reviewers,
+    ).toEqual([]);
+    expect(
+      (
+        await service.summary(
+          { agentId: "agent-test", accountId: ACCOUNT_A, repos: ["org/one"] },
           { repo: "org/two" },
         )
       ).reviewers,
@@ -293,7 +309,7 @@ describeOrSkip("ReviewPassSummaryService (integration)", () => {
     expect(
       (
         await service.summary(
-          { accountId: ACCOUNT_A, repos: ["org/one"] },
+          { agentId: "agent-test", accountId: ACCOUNT_A, repos: ["org/one"] },
           { repo: "org/one" },
         )
       ).reviewers,
@@ -302,7 +318,7 @@ describeOrSkip("ReviewPassSummaryService (integration)", () => {
 
   it("never carries a finding's originalText into the summary", async () => {
     const prId = await pr(ACCOUNT_A, 1);
-    await passes.record(prId, {
+    await passes.record(SYSTEM_PRINCIPAL, prId, {
       commitSha: "s1",
       verdict: "COMMENT",
       totalFindings: 1,

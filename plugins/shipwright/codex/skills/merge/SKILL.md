@@ -50,6 +50,7 @@ TASK_JSON=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" "$S
 TASK_ID=$(echo "$TASK_JSON" | jq -r '.tasks[0].id // empty')
 TASK_TITLE=$(echo "$TASK_JSON" | jq -r '.tasks[0].title // empty')
 TASK_STATUS=$(echo "$TASK_JSON" | jq -r '.tasks[0].status // empty')
+# Same response as TASK_ID/TASK_STATUS: a second request could fail on its own and leave TASK_IDS empty.
 TASK_IDS=$(echo "$TASK_JSON" | jq -r '[.tasks[] | select(.status == "pr_open") | .id] | join(" ")')
 ```
 
@@ -109,15 +110,16 @@ sibling tasks on the same branch are still being developed or are blocked.
 
 ```bash
 HEAD_BRANCH=$(gh pr view {pr} --repo {org}/{repo} --json headRefName --jq '.headRefName')
-BRANCH_TASKS=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" "$SHIPWRIGHT_TASK_STORE_URL/tasks?branch=$HEAD_BRANCH&repo={org}/{repo}" 2>/dev/null)
+# Unbundled branch (listed in the repo's .shipwright/branches.json): only the task that owns this PR gates it.
+UNBUNDLED=$(jq -r --arg b "$HEAD_BRANCH" '(.unbundled // []) | index($b) != null' "repos/{repo}/.shipwright/branches.json" 2>/dev/null || echo false)
+PR_FILTER=""; [ "$UNBUNDLED" = "true" ] && PR_FILTER="&pr={pr}"
+# The server filters by in-flight status (and by pr when unbundled); no client-side selection.
+BRANCH_TASKS=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" "$SHIPWRIGHT_TASK_STORE_URL/tasks?branch=$HEAD_BRANCH&repo={org}/{repo}&status=pending,in_progress,blocked$PR_FILTER" 2>/dev/null)
 # A failed or malformed response (no .tasks array) is NOT an empty bundle.
 if ! echo "$BRANCH_TASKS" | jq -e '.tasks | type == "array"' >/dev/null 2>&1; then
   BUNDLE_LOOKUP_FAILED=1
 fi
-# Unbundled branch (listed in the repo's .shipwright/branches.json): only the task that owns this PR gates it.
-UNBUNDLED=$(jq -r --arg b "$HEAD_BRANCH" '(.unbundled // []) | index($b) != null' "repos/{repo}/.shipwright/branches.json" 2>/dev/null || echo false)
-[ "$UNBUNDLED" = "true" ] && BRANCH_TASKS=$(echo "$BRANCH_TASKS" | jq --argjson pr {pr} '{tasks: [.tasks[] | select(.pr == $pr)]}')
-INCOMPLETE_TASKS=$(echo "$BRANCH_TASKS" | jq '[.tasks[] | select(.status == "pending" or .status == "in_progress" or .status == "blocked") | {id, status}]')
+INCOMPLETE_TASKS=$(echo "$BRANCH_TASKS" | jq '[.tasks[]? | {id, status}]')
 INCOMPLETE=$(echo "$INCOMPLETE_TASKS" | jq 'length')
 ```
 
@@ -642,3 +644,8 @@ PR:   #{pr} — {pr_title}
 SHA:  {SQUASH_SHA[0..7]}
 {pr_url}
 ```
+
+**Proof:** the handoff block above. End the run with one `[step-ran:<step-id>] <result>` line per
+self-reported step you ran (1a, 1b, 2a, 2b, 3a, 3b, 3c, 4, 5) and one `[missed-step:<step-id>] <reason>`
+line per required step not done; a missing reason never blocks the run
+([stated-reasons.md](../../references/stated-reasons.md)).

@@ -1,0 +1,203 @@
+/**
+ * admin/src/coding/adherence-lost-record.unit.test.ts
+ * Scoring rule for runs whose record was lost (a row with completedAt null
+ * and no skill usage): their dispatch-proven steps read "unmeasured", never
+ * "skipped", and a run held only by that is counted as not judged.
+ */
+
+import { describe, expect, it } from "bun:test";
+import {
+  buildAdherenceSummary,
+  buildReport,
+  buildRunAdherence,
+  type CronRunRow,
+  mergeRunRows,
+  PATCH_REQUIRED_STEPS,
+  REQUIRED_STEPS,
+  REVIEW_REQUIRED_STEPS,
+  type RunEnrichment,
+  type SkillUsageRow,
+} from "./adherence.ts";
+
+const agent = (name: string, invocations = 1): SkillUsageRow => ({
+  kind: "agent",
+  name,
+  invocations,
+});
+
+const T = new Date("2026-01-01T00:00:00Z");
+
+const lost = (id: string, itemId: string): CronRunRow => ({
+  id,
+  itemId,
+  contextFingerprint: null,
+  commandVariant: null,
+  skillUsage: [],
+  startedAt: T,
+  completedAt: null,
+});
+
+const done = (
+  id: string,
+  itemId: string,
+  skillUsage: SkillUsageRow[],
+): CronRunRow => ({
+  id,
+  itemId,
+  contextFingerprint: null,
+  commandVariant: null,
+  skillUsage,
+  startedAt: T,
+  completedAt: new Date(T.getTime() + 60_000),
+});
+
+const score = (
+  rows: CronRunRow[],
+  command: "dev-task" | "review" | "patch" = "dev-task",
+  enrichment?: RunEnrichment,
+) => {
+  const steps =
+    command === "review"
+      ? REVIEW_REQUIRED_STEPS
+      : command === "patch"
+        ? PATCH_REQUIRED_STEPS
+        : REQUIRED_STEPS;
+  const merged = mergeRunRows(rows);
+  return merged.map((m) =>
+    buildRunAdherence(steps, m, m.skillUsage, enrichment, command),
+  );
+};
+const status = (
+  r: { steps: { stepNumber: string; status: string }[] },
+  n: string,
+) => r.steps.find((s) => s.stepNumber === n)?.status;
+
+const IMPLEMENTER = agent("general-purpose", 2);
+
+describe("lost run record scoring", () => {
+  it("dev-task: lost row + completed row without step 5 reads 5 unmeasured, run not judged", () => {
+    const [r] = score([lost("a", "T-1"), done("b", "T-1", [])]);
+    expect(status(r, "5")).toBe("unmeasured");
+    expect(status(r, "6.5")).toBe("unmeasured");
+    expect(r.adherent).toBe(false);
+    expect(r.notJudged).toBe(true);
+    expect(r.missingSteps).toEqual([]);
+  });
+
+  it("dev-task: a step dispatched in the surviving row still reads ran", () => {
+    const [r] = score([lost("a", "T-1"), done("b", "T-1", [IMPLEMENTER])]);
+    expect(status(r, "5")).toBe("ran");
+    expect(status(r, "6.5")).toBe("ran");
+    expect(r.adherent).toBe(true);
+    expect(r.notJudged).toBeUndefined();
+  });
+
+  it("dev-task: all rows complete and no step 5 dispatch still reads skipped", () => {
+    const [r] = score([done("a", "T-1", []), done("b", "T-1", [])]);
+    expect(status(r, "5")).toBe("skipped");
+    expect(r.adherent).toBe(false);
+    expect(r.notJudged).toBeUndefined();
+    expect(r.missingSteps).toContain("5");
+  });
+
+  it("dev-task: a really skipped task-store step keeps the run non-adherent", () => {
+    const enrichment: RunEnrichment = {
+      task: { startedAt: null, pr: null, prCreatedAt: null },
+      checks: [{ status: "skipped" }],
+      pr: null,
+    };
+    const [r] = score(
+      [lost("a", "T-1"), done("b", "T-1", [])],
+      "dev-task",
+      enrichment,
+    );
+    expect(status(r, "5")).toBe("unmeasured");
+    expect(status(r, "8")).toBe("skipped");
+    expect(r.adherent).toBe(false);
+    expect(r.notJudged).toBeUndefined();
+    expect(r.missingSteps).toEqual(["8"]);
+  });
+
+  it("an in-progress run (no usage yet) is not counted as skipping steps", () => {
+    const [r] = score([lost("a", "T-1")]);
+    expect(status(r, "5")).toBe("unmeasured");
+    expect(r.notJudged).toBe(true);
+  });
+
+  it("a row with no completedAt key (not a Prisma null) is not lost", () => {
+    const row: CronRunRow = { ...lost("a", "T-1"), completedAt: undefined };
+    const [r] = score([row]);
+    expect(status(r, "5")).toBe("skipped");
+  });
+
+  it("review: lost pass is ignored when a completed pass exists", () => {
+    const [ran] = score(
+      [
+        lost("a", "o/r#1"),
+        done("b", "o/r#1", [agent("shipwright:code-reviewer")]),
+      ],
+      "review",
+    );
+    expect(status(ran, "7")).toBe("ran");
+    const [missed] = score(
+      [lost("a", "o/r#1"), done("b", "o/r#1", [])],
+      "review",
+    );
+    // The completed pass really did not dispatch the reviewer.
+    expect(status(missed, "7")).toBe("skipped");
+    expect(missed.notJudged).toBeUndefined();
+  });
+
+  it("review and patch: an item with only lost passes is not judged", () => {
+    const [rv] = score([lost("a", "o/r#1"), lost("b", "o/r#1")], "review");
+    expect(status(rv, "7")).toBe("unmeasured");
+    expect(rv.notJudged).toBe(true);
+    expect(rv.missingReviewerTypes).toBeUndefined();
+    const [pt] = score([lost("a", "o/r#2")], "patch");
+    expect(status(pt, "5b")).toBe("unmeasured");
+    expect(pt.notJudged).toBe(true);
+  });
+
+  it("report and summary count the not-judged runs and keep rates over measured runs", () => {
+    const runs = score([
+      lost("a", "T-1"),
+      done("b", "T-1", []),
+      done("c", "T-2", [IMPLEMENTER]),
+    ]);
+    const report = buildReport(REQUIRED_STEPS, runs);
+    expect(report.counts.notJudgedRuns).toBe(1);
+    expect(report.overall.runs).toBe(1);
+    expect(report.overall.adherentRuns).toBe(1);
+    expect(report.overall.adherenceRate).toBe(1);
+    const five = report.overall.steps.find((s) => s.stepNumber === "5");
+    expect(five).toMatchObject({ ran: 1, skipped: 0, rate: 1 });
+    const summary = buildAdherenceSummary("dev-task", report);
+    expect(summary.notJudgedRuns).toBe(1);
+    expect(summary.runs).toBe(1);
+    expect(summary.adherentRuns).toBe(1);
+    const s5 = summary.steps.find((s) => s.stepNumber === "5");
+    expect(s5).toMatchObject({ followed: 1, skipped: 0, unmeasured: 1 });
+  });
+
+  it("abVerdict excludes a not-judged run from the arm's adherence sample", () => {
+    const arm = (row: CronRunRow, commandVariant: string): CronRunRow => ({
+      ...row,
+      commandVariant,
+    });
+    const runs = score([
+      arm(done("a", "T-1", [IMPLEMENTER]), "default"),
+      arm(done("b", "T-2", [IMPLEMENTER]), "alternate"),
+      arm(lost("c", "T-3"), "alternate"),
+      arm(done("d", "T-3", []), "alternate"),
+    ]);
+    expect(runs.find((r) => r.itemId === "T-3")?.notJudged).toBe(true);
+    const { abVerdict } = buildReport(REQUIRED_STEPS, runs);
+    expect(abVerdict.defaultRuns).toBe(1);
+    expect(abVerdict.alternateRuns).toBe(1);
+    expect(abVerdict.metrics.adherenceRate).toMatchObject({
+      defaultN: 1,
+      alternateN: 1,
+      alternateValue: 1,
+    });
+  });
+});

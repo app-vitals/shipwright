@@ -72,6 +72,10 @@ lockfile and manifest recognition (`references/toolchain-patterns.md`). The outp
 - **tracing-metrics** — no OpenTelemetry, Prometheus or StatsD client (route: plan)
 - **staged-canary** — no staged or canary deploy (route: plan)
 
+Each finding's doc entry and planned task renders the four guidance sections (Why, To pass, Fit to
+this repo, Waiver) from `scripts/environments-guidance.ts`, so the reader never has to open the
+detector to learn how to pass.
+
 Write the findings and planned tasks to `.environments-patrol/findings.json` in the worktree
 (local scratch for `/environments-fix`, never committed).
 

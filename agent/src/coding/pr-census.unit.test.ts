@@ -11,7 +11,7 @@
  * Uses fully injected ghJson/task-store-HTTP doubles and an injected Clock
  * (FixedClock) — no real fetch, no gh CLI, no global.fetch/global.*
  * overrides — per this repo's unit-test isolation contract. Modeled on
- * claim-invariant-reconciler.unit.test.ts / worktree-reaper.unit.test.ts's
+ * worktree-reaper.unit.test.ts's
  * structure.
  */
 
@@ -951,7 +951,7 @@ describe("runPrCensus", () => {
 });
 
 describe("buildProductionDeps listTasksWithPr (keyset paging)", () => {
-  test("follows nextCursor until null, never sends offset, and keeps only tasks with a PR", async () => {
+  test("follows nextCursor until null, never sends offset, and asks the server for hasPr=true", async () => {
     const urls: string[] = [];
     const fetchFn = async (url: RequestInfo | URL) => {
       urls.push(String(url));
@@ -963,7 +963,7 @@ describe("buildProductionDeps listTasksWithPr (keyset paging)", () => {
         cursor === null
           ? { tasks: [{ pr: 1 }], nextCursor: "c1" }
           : cursor === "c1"
-            ? { tasks: [{ pr: null }], nextCursor: "c2" }
+            ? { tasks: [{ pr: 2 }], nextCursor: "c2" }
             : { tasks: [{ pr: 3 }], nextCursor: null };
       return new Response(JSON.stringify(body), { status: 200 });
     };
@@ -975,11 +975,16 @@ describe("buildProductionDeps listTasksWithPr (keyset paging)", () => {
 
     const tasks = await deps.listTasksWithPr("org/repo");
 
-    expect(tasks.map((t) => t.pr)).toEqual([1, 3]);
+    expect(tasks.map((t) => t.pr)).toEqual([1, 2, 3]);
     expect(urls).toHaveLength(3);
     expect(urls[0]).not.toContain("cursor=");
     expect(urls[1]).toContain("cursor=c1");
     expect(urls[2]).toContain("cursor=c2");
-    for (const u of urls) expect(u).not.toContain("offset");
+    for (const u of urls) {
+      expect(u).not.toContain("offset");
+      const q = new URL(u, "http://task-store.test").searchParams;
+      expect(q.get("hasPr")).toBe("true");
+      expect(q.get("repo")).toBe("org/repo");
+    }
   });
 });

@@ -17,6 +17,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
+import { ForbiddenError } from "./errors.ts";
 import { claimNextPr } from "./pr-claim-test-helpers.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
@@ -113,10 +114,12 @@ describeOrSkip("PullRequest account scoping (integration)", () => {
     expect(b?.claimedBy).toBeNull();
   });
 
-  it("claimNext() with the empty no-access scope claims nothing, even with open PRs in other accounts", async () => {
+  it("claimNext() with the empty no-access scope is refused and claims nothing, even with open PRs in other accounts", async () => {
     await prisma.pullRequest.create({ data: openPr(ACCOUNT_A, 1) });
     await prisma.pullRequest.create({ data: openPr(ACCOUNT_B, 2) });
-    expect(await claimNextPr(service, "agent-x", 5, [REPO], "")).toBeNull();
+    await expect(
+      claimNextPr(service, "agent-x", 5, [REPO], ""),
+    ).rejects.toBeInstanceOf(ForbiddenError);
     expect(
       await prisma.pullRequest.count({ where: { claimedBy: { not: null } } }),
     ).toBe(0);

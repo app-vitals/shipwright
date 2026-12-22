@@ -18,7 +18,7 @@ import {
 import type {
   AdherenceCommand,
   AdherenceReportOptions,
-} from "./dev-task-adherence.ts";
+} from "./adherence.ts";
 
 const URL_PATH = "/agents/all/cron-runs/adherence-trend";
 const KEYS = parseAdminApiKeys(
@@ -35,7 +35,7 @@ function makeApp(opts: { scopes?: Record<string, CallerScope> } = {}) {
     agentService: { exists: async () => true },
     agentPhaseMethodologyService: {} as never,
     agentWorkQueueService: {} as never,
-    devTaskAdherenceService: {
+    adherenceService: {
       report: async (
         _f?: string,
         _t?: string,

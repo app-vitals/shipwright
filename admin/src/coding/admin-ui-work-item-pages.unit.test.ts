@@ -16,7 +16,6 @@ import {
   computeDependencyNodes,
   type DependencyNode,
   effectivePriority,
-  heartbeatFreshness,
   type PrListItem,
   type PullRequestItem,
   promoteTargetKind,
@@ -3294,6 +3293,8 @@ const PR_LIST_ITEM_1: PrListItem = {
   mergedAt: null,
   claimedAt: "2026-06-01T10:00:00Z",
   heartbeatAt: null,
+  claimState: "fresh",
+  claimExpiresAt: "2026-06-01T11:05:00.000Z",
   createdAt: "2026-06-01T09:00:00Z",
   updatedAt: "2026-06-01T10:00:00Z",
 };
@@ -3325,53 +3326,6 @@ const EMPTY_PR_PAGINATION = {
   limit: 50,
   state: { prev: [] },
 };
-
-// ─── heartbeatFreshness (AXR-2.1) ────────────────────────────────────────────
-
-describe("heartbeatFreshness", () => {
-  test("returns null when both claimedAt and heartbeatAt are absent", () => {
-    expect(heartbeatFreshness(null, null, new Date())).toBeNull();
-  });
-
-  test("returns null when both claimedAt and heartbeatAt are undefined", () => {
-    expect(heartbeatFreshness(undefined, undefined, new Date())).toBeNull();
-  });
-
-  test("falls back to claimedAt when heartbeatAt is absent", () => {
-    const now = new Date("2026-06-01T10:05:00Z");
-    expect(heartbeatFreshness("2026-06-01T10:00:00Z", null, now)).toBe("fresh");
-  });
-
-  test("prefers heartbeatAt over claimedAt when both are present", () => {
-    const now = new Date("2026-06-01T10:05:00Z");
-    expect(
-      heartbeatFreshness(
-        "2026-01-01T00:00:00Z", // very stale on its own
-        "2026-06-01T10:00:00Z", // fresh
-        now,
-      ),
-    ).toBe("fresh");
-  });
-
-  test("returns 'fresh' well within the TTL", () => {
-    const now = new Date("2026-06-01T10:05:00Z"); // +5min
-    expect(heartbeatFreshness(null, "2026-06-01T10:00:00Z", now)).toBe("fresh");
-  });
-
-  test("returns 'aging' partway through the TTL", () => {
-    const now = new Date("2026-06-01T10:35:00Z"); // +35min
-    expect(heartbeatFreshness(null, "2026-06-01T10:00:00Z", now)).toBe("aging");
-  });
-
-  test("returns 'stale' once past the TTL", () => {
-    const now = new Date("2026-06-01T11:10:00Z"); // +70min > 65min TTL
-    expect(heartbeatFreshness(null, "2026-06-01T10:00:00Z", now)).toBe("stale");
-  });
-
-  test("does not crash on an unparseable timestamp, returns null", () => {
-    expect(heartbeatFreshness(null, "not-a-real-date", new Date())).toBeNull();
-  });
-});
 
 describe("renderPrsPage", () => {
   function render(
@@ -3650,33 +3604,39 @@ describe("renderPrsPage", () => {
     expect(html).not.toContain("data-tip=");
   });
 
-  test("heartbeat-dot renders class 'fresh' when the claim is recent (AC4)", () => {
-    // PR_LIST_ITEM_1.claimedAt = 2026-06-01T10:00:00Z, heartbeatAt = null.
-    const now = new Date("2026-06-01T10:05:00Z"); // +5min
-    const html = render([PR_LIST_ITEM_1], {}, false, now);
+  test("heartbeat-dot renders class 'fresh' from server claimState (AC4)", () => {
+    const html = render([{ ...PR_LIST_ITEM_1, claimState: "fresh" }]);
     expect(html).toContain('class="heartbeat-dot fresh"');
   });
 
-  test("heartbeat-dot renders class 'aging' partway through the claim TTL (AC4)", () => {
-    const now = new Date("2026-06-01T10:35:00Z"); // +35min
-    const html = render([PR_LIST_ITEM_1], {}, false, now);
+  test("heartbeat-dot renders class 'aging' from server claimState (AC4)", () => {
+    const html = render([{ ...PR_LIST_ITEM_1, claimState: "aging" }]);
     expect(html).toContain('class="heartbeat-dot aging"');
   });
 
-  test("heartbeat-dot renders class 'stale' once past the claim TTL (AC4)", () => {
-    const now = new Date("2026-06-01T11:10:00Z"); // +70min, past DEFAULT_CLAIM_TTL_MS (65min)
-    const html = render([PR_LIST_ITEM_1], {}, false, now);
+  test("heartbeat-dot renders class 'stale' from server claimState (AC4)", () => {
+    const html = render([{ ...PR_LIST_ITEM_1, claimState: "stale" }]);
     expect(html).toContain('class="heartbeat-dot stale"');
   });
 
-  test("heartbeat-dot uses heartbeatAt over claimedAt when both are present (AC4)", () => {
-    const prWithHeartbeat: PrListItem = {
-      ...PR_LIST_ITEM_1,
-      claimedAt: "2026-06-01T00:00:00Z", // would be "stale" on its own
-      heartbeatAt: "2026-06-01T10:00:00Z", // fresh relative to `now`
-    };
-    const now = new Date("2026-06-01T10:05:00Z");
-    const html = render([prWithHeartbeat], {}, false, now);
+  test("claimState 'none' renders no dot even when timestamps are present", () => {
+    const html = render([{ ...PR_LIST_ITEM_1, claimState: "none" }]);
+    expect(html).not.toContain('<span class="heartbeat-dot');
+  });
+
+  test("renders from claimState, ignoring the timestamps (no client-side TTL)", () => {
+    const html = render(
+      [
+        {
+          ...PR_LIST_ITEM_1,
+          claimedAt: "2020-01-01T00:00:00Z",
+          claimState: "fresh",
+        },
+      ],
+      {},
+      false,
+      new Date("2026-06-01T10:05:00Z"),
+    );
     expect(html).toContain('class="heartbeat-dot fresh"');
   });
 

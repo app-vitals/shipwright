@@ -290,10 +290,10 @@
             "schema": {
               "type": "string",
               "example": "status,repo",
-              "description": "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `state`, `owner`, `ownerId`, `ownerType`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`."
+              "description": "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `state`, `owner`, `ownerId`, `ownerType`, `claimState`, `claimExpiresAt`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`."
             },
             "required": false,
-            "description": "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `state`, `owner`, `ownerId`, `ownerType`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`.",
+            "description": "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `state`, `owner`, `ownerId`, `ownerType`, `claimState`, `claimExpiresAt`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`.",
             "name": "fields",
             "in": "query"
           },
@@ -332,6 +332,21 @@
             },
             "required": false,
             "name": "hitl",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "example": "true",
+              "description": "`true` returns only tasks with a `pr` set; `false` only tasks without one. Combines with every other filter as an AND; omitted, responses are unchanged."
+            },
+            "required": false,
+            "description": "`true` returns only tasks with a `pr` set; `false` only tasks without one. Combines with every other filter as an AND; omitted, responses are unchanged.",
+            "name": "hasPr",
             "in": "query"
           },
           {
@@ -2335,6 +2350,28 @@
           {
             "schema": {
               "type": "string",
+              "example": "2026-11-01T00:00:00.000Z",
+              "description": "Only return PRs whose quality anchor is >= this ISO timestamp (inclusive). The quality anchor is `verdictEvaluatedAt` for a PR closed without merge and `mergedAt` for any other verdict; PRs with no verdict (or no usable anchor time) are excluded. An unparseable value is a 400."
+            },
+            "required": false,
+            "description": "Only return PRs whose quality anchor is >= this ISO timestamp (inclusive). The quality anchor is `verdictEvaluatedAt` for a PR closed without merge and `mergedAt` for any other verdict; PRs with no verdict (or no usable anchor time) are excluded. An unparseable value is a 400.",
+            "name": "verdictFrom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-11-08T00:00:00.000Z",
+              "description": "Only return PRs whose quality anchor (see `verdictFrom`) is <= this ISO timestamp (inclusive). An unparseable value is a 400."
+            },
+            "required": false,
+            "description": "Only return PRs whose quality anchor (see `verdictFrom`) is <= this ISO timestamp (inclusive). An unparseable value is a 400.",
+            "name": "verdictTo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
               "example": "shipwright,ci",
               "description": "Comma-separated list of PrOrigin values (shipwright, ci, dependency_bot, human, unknown). Matches rows whose origin is any of the given values."
             },
@@ -3764,7 +3801,7 @@
           "sessions"
         ],
         "summary": "Get a session by slug",
-        "description": "Returns the same flattened session+rollup shape as the list route, including `owner`, `homeRepo`, `repos` and the session's `documents`. A session with no qualifying task is also visible to an agent token when one of its documents has its home repo or a target repo in the token's scope. Returns `404` if the session doesn't exist, or if an agent token has no qualifying task in it (same visibility rule as list) — the two cases are indistinguishable to the caller by design. Sessions are keyed by `[accountId, slug]`: agent tokens resolve the slug within their own account; admin tokens address `?accountId=`, else the one account holding the slug (several: `422` listing them).",
+        "description": "Returns the same flattened session+rollup shape as the list route, including `owner`, `homeRepo`, `repos` and the session's `documents`, plus two single-read fields: `taskCounts` (task count per status, where `counts` only splits open/closed) and `prs` (PRs linked to the session's tasks, each with `perfectPr`, `strictPerfect` and `missedParts`, populated only for merged PRs; otherwise null, null and `[]`). A session with no qualifying task is also visible to an agent token when one of its documents has its home repo or a target repo in the token's scope. Returns `404` if the session doesn't exist, or if an agent token has no qualifying task in it (same visibility rule as list) — the two cases are indistinguishable to the caller by design. Sessions are keyed by `[accountId, slug]`: agent tokens resolve the slug within their own account; admin tokens address `?accountId=`, else the one account holding the slug (several: `422` listing them).",
         "parameters": [
           {
             "schema": {
@@ -4966,8 +5003,29 @@
           "Coverage Snapshots"
         ],
         "summary": "Latest coverage snapshot per repo",
-        "description": "Returns `{ snapshots }` with exactly one row per repo — the newest by `measuredAt` — across the repos visible to the caller. Agent tokens only see their own account's rows; admin tokens are unrestricted and may narrow with `?accountId=`.",
+        "description": "Returns `{ snapshots }` with exactly one row per repo — the newest by `measuredAt` — across the repos visible to the caller, optionally narrowed to one or more `repo` params (repeat `repo` for several; repos outside the caller's scope are ignored, so the response only ever holds visible repos). Agent tokens only see their own account's rows; admin tokens are unrestricted and may narrow with `?accountId=`.",
         "parameters": [
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ],
+              "example": "org/repo",
+              "description": "Only these repos. Repeat the param for several. Repos outside the caller's scope are ignored. Omitted = every visible repo."
+            },
+            "required": false,
+            "description": "Only these repos. Repeat the param for several. Repos outside the caller's scope are ignored. Omitted = every visible repo.",
+            "name": "repo",
+            "in": "query"
+          },
           {
             "schema": {
               "type": "string",
@@ -5151,16 +5209,26 @@
           "Block Episodes"
         ],
         "summary": "Summarise block episodes by reason code and by resolver",
-        "description": "Over episodes started in the `from`/`to` window (optionally one `repo`), returns `{ byReasonCode, byResolver }`. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list.",
+        "description": "Over episodes started in the `from`/`to` window (optionally narrowed to one or more `repo` params; repeat `repo` for several, merged into one set of groups), returns `{ byReasonCode, byResolver }`. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list.",
         "parameters": [
           {
             "schema": {
-              "type": "string",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ],
               "example": "org/repo",
-              "description": "Only episodes for this repo."
+              "description": "Only episodes for these repos. Repeat the param for several; groups are merged across them. Repos outside the caller's scope are ignored."
             },
             "required": false,
-            "description": "Only episodes for this repo.",
+            "description": "Only episodes for these repos. Repeat the param for several; groups are merged across them. Repos outside the caller's scope are ignored.",
             "name": "repo",
             "in": "query"
           },
@@ -6097,7 +6165,7 @@
           "Review Findings"
         ],
         "summary": "List advisory sibling findings across PRs",
-        "description": "Returns `{ findings, total, limit, nextCursor }` for review findings marked `advisory` (they relied on a sibling repo), ordered by `createdAt` then `id` ascending (default `limit=100`, at most 500). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`. Filters: `repo`, `since` (ISO timestamp, inclusive), `siblingRepo` (the finding's `siblingsRelied` contains it) and `verification` (`verified`, `dropped` or `unverified`). Each finding carries its pass's sibling usage (`siblingMode`, `siblingsOffered`, `privateScanStatus`, `privateScanReason`, `privateScanMs`), taken from the reviewer outcomes of the same pass; those are null/empty when the pass recorded none. `originalText` is never returned: read it per PR with `GET /prs/:id/review-passes`. A bad timestamp, verification, `limit` or cursor is a 400. Agent tokens only see their own account's findings, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.",
+        "description": "Returns `{ findings, total, limit, nextCursor }` for review findings marked `advisory` (they relied on a sibling repo), ordered by `createdAt` then `id` ascending (default `limit=100`, at most 500). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`. Filters: `repo`, `since` (ISO timestamp, inclusive), `until` (ISO timestamp, exclusive), `siblingRepo` (the finding's `siblingsRelied` contains it) and `verification` (`verified`, `dropped` or `unverified`). Each finding carries its pass's sibling usage (`siblingMode`, `siblingsOffered`, `privateScanStatus`, `privateScanReason`, `privateScanMs`), taken from the reviewer outcomes of the same pass; those are null/empty when the pass recorded none. `originalText` is never returned: read it per PR with `GET /prs/:id/review-passes`. A bad timestamp, verification, `limit` or cursor is a 400. Agent tokens only see their own account's findings, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.",
         "parameters": [
           {
             "schema": {
@@ -6119,6 +6187,17 @@
             "required": false,
             "description": "ISO timestamp; only findings created at or after it.",
             "name": "since",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-08T00:00:00.000Z",
+              "description": "ISO timestamp; only findings created before it (exclusive). Pairs with `since` (inclusive) as a half-open window."
+            },
+            "required": false,
+            "description": "ISO timestamp; only findings created before it (exclusive). Pairs with `since` (inclusive) as a half-open window.",
+            "name": "until",
             "in": "query"
           },
           {
@@ -6391,17 +6470,38 @@
           "Blocked Summary"
         ],
         "summary": "Summarise blocked tasks and PRs by reason code, session and repo",
-        "description": "Returns `{ totals, byReasonCode, bySession, byRepo, items, limit, nextCursor }`. The totals and the three groupings (each `{ key, count, tasks, prs, oldestBlockedAt }`, oldest block first) cover every blocked item in scope: nothing is capped. `items` lists the blocked tasks and PRs, oldest block first (items with no block time last), paged by an explicit cursor: follow `nextCursor` (pass it back as `?cursor=`) until it is `null` (default `limit=100`, at most 1000). A blocked task is `status` blocked or open with a non-empty `blockedBy`. A blocked PR is blocked on its own (`blockedVia: pr`, block time from its open block episode) or only through a linked blocked task (`blockedVia: task`, the task's reason code and block time); a PR whose blocking task is already listed is counted once, under the task. A PR's session is its linked task's session; items with none group under `(no session)`, and a missing reason code under `(none)`. Filters: `repo`, `session`. Agent tokens only see their own account's rows in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. A bad `limit` or cursor is a 400. Read-only.",
+        "description": "Returns `{ totals, byReasonCode, bySession, byRepo, items, limit, nextCursor }`. The totals and the three groupings (each `{ key, count, tasks, prs, oldestBlockedAt }`, oldest block first) cover every blocked item in scope: nothing is capped. `items` lists the blocked tasks and PRs, oldest block first (items with no block time last), paged by an explicit cursor: follow `nextCursor` (pass it back as `?cursor=`) until it is `null` (default `limit=100`, at most 1000). A blocked task is `status` blocked or open with a non-empty `blockedBy`. A blocked PR is blocked on its own (`blockedVia: pr`, block time from its open block episode) or only through a linked blocked task (`blockedVia: task`, the task's reason code and block time); a PR whose blocking task is already listed is counted once, under the task. A PR's session is its linked task's session; items with none group under `(no session)`, and a missing reason code under `(none)`. Filters: `repo` (repeatable: any of the repos, merged and sorted by the service), `owner` (an email address; the session owner, so a PR matches by its linked task's session and a PR with no linked task never does), `session`. An `owner` that matches no principal returns nothing. Agent tokens only see their own account's rows in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. A bad `limit` or cursor is a 400. Read-only.",
         "parameters": [
           {
             "schema": {
-              "type": "string",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ],
               "example": "org/repo",
-              "description": "Only blocked tasks and PRs of this repo."
+              "description": "Only blocked tasks and PRs of this repo. Repeatable (`?repo=a/b&repo=c/d`): any of the repos, merged and sorted."
             },
             "required": false,
-            "description": "Only blocked tasks and PRs of this repo.",
+            "description": "Only blocked tasks and PRs of this repo. Repeatable (`?repo=a/b&repo=c/d`): any of the repos, merged and sorted.",
             "name": "repo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "dev@example.com",
+              "description": "Only blocked work whose session is owned by this principal (email). A PR matches by its linked task's session; a PR with no linked task never matches. No such principal: nothing."
+            },
+            "required": false,
+            "description": "Only blocked work whose session is owned by this principal (email). A PR matches by its linked task's session; a PR with no linked task never matches. No such principal: nothing.",
+            "name": "owner",
             "in": "query"
           },
           {
@@ -8351,6 +8451,25 @@
             ],
             "example": "2026-01-06T12:00:00.000Z"
           },
+          "claimState": {
+            "type": "string",
+            "enum": [
+              "fresh",
+              "aging",
+              "stale",
+              "none"
+            ],
+            "example": "fresh",
+            "description": "Derived on read, not stored: freshness of the claim from `heartbeatAt ?? claimedAt` against the store's claim TTL (`SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS`, default 65 minutes). `fresh` below half the TTL, `aging` from half the TTL up to the TTL, `stale` at or beyond the TTL (age equal to the TTL is stale), `none` when there is no claim timestamp. Returned by GET list and GET by id; under `?fields=` only when named."
+          },
+          "claimExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2026-01-06T13:05:00.000Z",
+            "description": "Derived on read, not stored: ISO 8601 time the claim goes stale, `(heartbeatAt ?? claimedAt) + the claim TTL`. Null when `claimState` is `none`."
+          },
           "simplifyTotal": {
             "type": [
               "integer",
@@ -9653,6 +9772,25 @@
               "null"
             ],
             "example": "2026-01-06T12:00:00.000Z"
+          },
+          "claimState": {
+            "type": "string",
+            "enum": [
+              "fresh",
+              "aging",
+              "stale",
+              "none"
+            ],
+            "example": "fresh",
+            "description": "Derived on read, not stored: freshness of the claim from `heartbeatAt ?? claimedAt` against the store's claim TTL (`SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS`, default 65 minutes). `fresh` below half the TTL, `aging` from half the TTL up to the TTL, `stale` at or beyond the TTL (age equal to the TTL is stale), `none` when there is no claim timestamp. Returned by GET list and GET by id; under `?fields=` only when named."
+          },
+          "claimExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2026-01-06T13:05:00.000Z",
+            "description": "Derived on read, not stored: ISO 8601 time the claim goes stale, `(heartbeatAt ?? claimedAt) + the claim TTL`. Null when `claimState` is `none`."
           },
           "phase": {
             "type": [
@@ -10998,6 +11136,25 @@
                   "null"
                 ],
                 "example": "2026-01-06T12:00:00.000Z"
+              },
+              "claimState": {
+                "type": "string",
+                "enum": [
+                  "fresh",
+                  "aging",
+                  "stale",
+                  "none"
+                ],
+                "example": "fresh",
+                "description": "Derived on read, not stored: freshness of the claim from `heartbeatAt ?? claimedAt` against the store's claim TTL (`SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS`, default 65 minutes). `fresh` below half the TTL, `aging` from half the TTL up to the TTL, `stale` at or beyond the TTL (age equal to the TTL is stale), `none` when there is no claim timestamp. Returned by GET list and GET by id; under `?fields=` only when named."
+              },
+              "claimExpiresAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "2026-01-06T13:05:00.000Z",
+                "description": "Derived on read, not stored: ISO 8601 time the claim goes stale, `(heartbeatAt ?? claimedAt) + the claim TTL`. Null when `claimState` is `none`."
               },
               "simplifyTotal": {
                 "type": [
@@ -12570,6 +12727,70 @@
           "archived": {
             "type": "boolean",
             "example": false
+          },
+          "taskCounts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "example": {
+              "pending": 2,
+              "done": 1
+            },
+            "description": "Task count per status (only statuses with at least one task appear), across every task of the session. Returned by GET /sessions/{slug} only; absent from list items. `counts` keeps its open/closed split."
+          },
+          "prs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "string",
+                  "example": "org/repo"
+                },
+                "prNumber": {
+                  "type": "integer",
+                  "example": 42
+                },
+                "state": {
+                  "type": "string",
+                  "example": "merged"
+                },
+                "perfectPr": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "example": "perfect",
+                  "description": "The Perfect PR verdict outcome (`verdictOutcome`). Null unless `state` is `merged`, and null for a merged PR never evaluated."
+                },
+                "strictPerfect": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "example": true,
+                  "description": "Derived strict-perfect flag (verdict perfect, main green, held, no friction). Null unless `state` is `merged`, or when not yet known."
+                },
+                "missedParts": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "example": [],
+                  "description": "Parts that missed (commits, ci, review). Empty unless `state` is `merged` and the verdict is `missed`."
+                }
+              },
+              "required": [
+                "repo",
+                "prNumber",
+                "state",
+                "perfectPr",
+                "strictPerfect",
+                "missedParts"
+              ]
+            },
+            "description": "PRs linked to the session's tasks (by task id or repo + PR number) with the merged-only Perfect PR verdict. Returned by GET /sessions/{slug} only; absent from list items."
           }
         },
         "required": [
@@ -15540,6 +15761,15 @@
             ],
             "example": null,
             "description": "Opaque cursor for the next page (pass as `?cursor=`); null on the last page."
+          },
+          "ownerLookup": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "example": "ok",
+            "description": "Present only when the `owner` (email) filter was sent. `ok` when the email resolved to a principal (or an explicit `ownerId` was also sent); `unavailable` when it could not be resolved (no matching principal, lookup outage or timeout, or no lookup configured) and the result is therefore empty."
           }
         },
         "required": [

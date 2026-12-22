@@ -264,7 +264,6 @@ function fakePrService(
     async claimNext(
       _principal: Principal,
       _input: ClaimNextInput,
-      _accountScope: string | null,
     ): Promise<{
       pr: PullRequest;
       phase: "review" | "patch" | "merge";
@@ -420,6 +419,29 @@ describe("createPrsRoutes — OpenAPIHono migration (TSM-1.3)", () => {
     expect(receivedFilters?.updatedBefore).toBeUndefined();
     expect(receivedFilters?.anchorFrom).toBeUndefined();
     expect(receivedFilters?.anchorTo).toBeUndefined();
+  });
+
+  it("GET /?verdictFrom&verdictTo pass through to prService.list(); absent they are undefined", async () => {
+    let receivedFilters: PullRequestListFilters | undefined;
+    const app = createPrsRoutes(
+      fakePrService({
+        store: new Map(),
+        onList: (filters) => {
+          receivedFilters = filters;
+        },
+      }),
+    );
+
+    const res = await app.request(
+      "/?verdictFrom=2026-07-01T00:00:00.000Z&verdictTo=2026-07-07T00:00:00.000Z",
+    );
+    expect(res.status).toBe(200);
+    expect(receivedFilters?.verdictFrom).toBe("2026-07-01T00:00:00.000Z");
+    expect(receivedFilters?.verdictTo).toBe("2026-07-07T00:00:00.000Z");
+
+    await app.request("/");
+    expect(receivedFilters?.verdictFrom).toBeUndefined();
+    expect(receivedFilters?.verdictTo).toBeUndefined();
   });
 
   it("GET / with no updatedSince param passes updatedSince: undefined through to prService.list() (existing behavior)", async () => {
@@ -677,5 +699,59 @@ describe("createPrsRoutes — OpenAPIHono migration (TSM-1.3)", () => {
     const app = createPrsRoutes(fakePrService({ store }));
     const res = await app.request("/pr-1/events");
     expect(res.status).not.toBe(404);
+  });
+});
+
+describe("GET /prs claimState / claimExpiresAt (SLC-26.1)", () => {
+  const minutesAgo = (m: number) =>
+    new Date(Date.now() - m * 60_000).toISOString();
+
+  it("list and get-by-id carry claimState and claimExpiresAt", async () => {
+    const hb = minutesAgo(1);
+    const store = new Map<string, PullRequest>();
+    store.set(
+      "a",
+      makePr({ id: "a", claimedAt: minutesAgo(200), heartbeatAt: hb }),
+    );
+    store.set(
+      "b",
+      makePr({ id: "b", claimedAt: minutesAgo(200), heartbeatAt: null }),
+    );
+    store.set("c", makePr({ id: "c", claimedAt: null, heartbeatAt: null }));
+    const app = makeAdminParent(createPrsRoutes(fakePrService({ store })));
+    const list = (await (await app.request("/")).json()) as {
+      prs: Array<{
+        id: string;
+        claimState: string;
+        claimExpiresAt: string | null;
+      }>;
+    };
+    const byId = Object.fromEntries(list.prs.map((p) => [p.id, p]));
+    expect(byId.a?.claimState).toBe("fresh");
+    expect(byId.a?.claimExpiresAt).toBe(
+      new Date(new Date(hb).getTime() + 3_900_000).toISOString(),
+    );
+    expect(byId.b?.claimState).toBe("stale");
+    expect(byId.c?.claimState).toBe("none");
+    expect(byId.c?.claimExpiresAt).toBeNull();
+
+    const one = (await (await app.request("/b")).json()) as {
+      claimState: string;
+    };
+    expect(one.claimState).toBe("stale");
+  });
+
+  it("?fields= omits claimState unless named", async () => {
+    const store = new Map<string, PullRequest>();
+    store.set("a", makePr({ id: "a", claimedAt: minutesAgo(40) }));
+    const app = makeAdminParent(createPrsRoutes(fakePrService({ store })));
+    const plain = (await (await app.request("/?fields=state")).json()) as {
+      prs: Array<Record<string, unknown>>;
+    };
+    expect("claimState" in (plain.prs[0] ?? {})).toBe(false);
+    const named = (await (await app.request("/?fields=claimState")).json()) as {
+      prs: Array<Record<string, unknown>>;
+    };
+    expect(named.prs[0]?.claimState).toBe("aging");
   });
 });

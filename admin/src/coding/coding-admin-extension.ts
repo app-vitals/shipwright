@@ -68,7 +68,7 @@ import {
   HttpTaskStoreProvisioningClient,
   NoopTaskStoreProvisioningClient,
 } from "./coding-task-store-provisioning-client.ts";
-import { DevTaskAdherenceService } from "./dev-task-adherence.ts";
+import { AdherenceService } from "./adherence.ts";
 import { createTaskStoreOpenWorkPort } from "./reconcile-open-work.ts";
 import { RunsSummaryService } from "./runs-summary.ts";
 import { ShipwrightLoopJobService } from "./shipwright-loop-jobs.ts";
@@ -255,7 +255,7 @@ export const codingAdminExtension: AdminExtension = {
         agentService: ctx.services.agentService,
         agentPhaseMethodologyService: phaseMethodologyService(ctx),
         agentWorkQueueService: new AgentWorkQueueService(ctx.prisma),
-        devTaskAdherenceService: new DevTaskAdherenceService(
+        adherenceService: new AdherenceService(
           ctx.prisma,
           undefined,
           {

@@ -58,7 +58,7 @@ Compare skill adherence for one command (default dev-task) over a period with th
   - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
   - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
   - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
-  - `command` (string, optional, one of `dev-task`, `review`, `patch`): One command only: dev-task, review or patch.
+  - `command` (string, optional, one of `dev-task`, `review`, `patch`, `merge`): One command only: dev-task, review, patch or merge.
   - `agent` (string, optional): Only runs of this agent id.
   - `minRuns` (integer, optional): Runs each period needs before steps and splits are returned (default 20).
 - **Row fields:** `compare`, `comparison`, `enoughData`, `current`, `baseline`, `change`, `steps`, `splits`
@@ -74,7 +74,7 @@ Every dev-task, review and patch run on one task or PR (`itemId`, required), old
   - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
   - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
   - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
-  - `command` (string, optional, one of `dev-task`, `review`, `patch`): One command only: dev-task, review or patch.
+  - `command` (string, optional, one of `dev-task`, `review`, `patch`, `merge`): One command only: dev-task, review, patch or merge.
 - **Row fields:** `runId`, `command`, `startedAt`, `pr`, `state`, `steps`
 - **Example question:** Did the runs on task T-1.2 follow every required step?
 
@@ -88,7 +88,7 @@ The skipped required steps behind the adherence numbers: one row per skipped ste
   - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
   - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
   - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
-  - `command` (string, optional, one of `dev-task`, `review`, `patch`): One command only: dev-task, review or patch.
+  - `command` (string, optional, one of `dev-task`, `review`, `patch`, `merge`): One command only: dev-task, review, patch or merge.
   - `agent` (string, optional): Only runs of this agent id.
   - `limit` (integer, optional): Page size (default 100, at most 1000).
   - `offset` (integer, optional): Rows to skip (default 0); use the previous `nextOffset`.
@@ -105,7 +105,7 @@ Skill adherence over time: per command (dev-task, review, patch) and day or week
   - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
   - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
   - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
-  - `command` (string, optional, one of `dev-task`, `review`, `patch`): One command only: dev-task, review or patch.
+  - `command` (string, optional, one of `dev-task`, `review`, `patch`, `merge`): One command only: dev-task, review, patch or merge.
   - `agent` (string, optional): Only runs of this agent id.
   - `groupBy` (string, optional, one of `day`, `week`): Bucket width: `week` (default, Monday-anchored UTC) or `day`.
 - **Row fields:** `commands`, `bucket`, `from`, `to`
@@ -113,12 +113,12 @@ Skill adherence over time: per command (dev-task, review, patch) and day or week
 
 ## `blocked_overview`
 
-What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, plus the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Backed by the task store's blocked summary: totals and groupings cover everything, the item lists are the oldest 1000 per repo. `owner` is not applied. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.
+What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, plus the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Backed by the task store's blocked summary: totals and groupings cover everything, the item lists are the oldest 100. `owner` narrows to work in sessions owned by that owner. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.
 
 - **Inputs:** 
   - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
   - `repo` (array, optional): One or more repositories as org/repo.
-  - `owner` (string, optional): Accepted but not applied: the blocked summary has no owner filter, so tasks and PRs of every owner are returned. An email address, or `me`.
+  - `owner` (string, optional): An owner's email address, or `me` for the signed-in user.
   - `session` (string, optional): Only blocked tasks of this session, and PRs of its tasks.
   - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
   - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
@@ -250,7 +250,7 @@ Get one task by id: the task itself, its events in order (oldest first), its blo
 
 ## `tasks_list`
 
-List tasks (work items) with their status, block reason and linked PR. Use it to answer what is blocked, what is in flight in a session or repo, or what changed recently. Rows carry id, title, session, repo, status, hitl, blockedReason, blockedReasonCode, blockedAt, pr, prUrl, branch, assignee and updatedAt. Follows the task store's pages itself. When a note says the result is truncated, narrow the filters or pass nextCursor.
+List tasks (work items) with their status, block reason and linked PR. Use it to answer what is blocked, what is in flight in a session or repo, or what changed recently. Rows carry id, title, session, repo, status, hitl, blockedReason, blockedReasonCode, blockedAt, pr, prUrl, branch, assignee and updatedAt. Returns one page; when `nextCursor` is set, pass it back as `cursor` for the next page.
 
 - **Inputs:** 
   - `session` (string, optional): Only tasks in this session (slug).
@@ -269,7 +269,7 @@ List tasks (work items) with their status, block reason and linked PR. Use it to
 
 ## `whoami`
 
-Say who you are signed in as (email, admin flag), which accounts can be read, the server version, and which optional data is available. email and isAdmin are null until the server can identify the calling user (see notes); accounts are those the server's service credential can read, or null if they could not be fetched (see notes). optionalData.qualityMetrics is true when the Quality metrics are switched on; optionalData.oneShotEvidence is true when pull requests carry the one-shot-evidence `verdictOutcome` field. A null value means it could not be determined (see notes). Call this first to learn what other tools can answer.
+Say who you are signed in as (email, admin flag), which accounts can be read, the server version, and which optional data is available. email and isAdmin describe the signed-in user; email is null with a note when the caller is the service credential; accounts are those the server's service credential can read, or null if they could not be fetched (see notes). optionalData.qualityMetrics is true when the Quality metrics are switched on; optionalData.oneShotEvidence is true when pull requests carry the one-shot-evidence `verdictOutcome` field. A null value means it could not be determined (see notes). Call this first to learn what other tools can answer.
 
 - **Inputs:** None
 - **Row fields:** `email`, `isAdmin`, `accounts`, `serverVersion`, `optionalData.qualityMetrics`, `optionalData.oneShotEvidence`

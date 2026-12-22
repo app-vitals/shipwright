@@ -17,6 +17,7 @@ import {
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { ApiError, BadRequestError, NotFoundError } from "../errors.ts";
 import { ownedGet } from "../fake-owned-get.ts";
+import { withServiceList } from "../fake-service-list.ts";
 import { buildTaskStoreSpec } from "../generate-spec.ts";
 import type { Task, TaskEvent } from "../index.ts";
 import { type SpecParam, sampleValue } from "../lib/spec-param-sample.ts";
@@ -119,11 +120,11 @@ function fakeTaskService(
   } = {},
 ): TaskServiceLike {
   const tasks = opts.tasks ?? [];
-  return {
+  return withServiceList({
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
-    async list(filters) {
+    async list(_principal, filters) {
       opts.onList?.(filters);
       return {
         tasks: tasks.map(withBlockedBy),
@@ -144,11 +145,11 @@ function fakeTaskService(
           },
         }
       : {}),
-    async listReady(_agentId, _repos, filters) {
+    async listReady(_principal, filters) {
       opts.onListReady?.(filters);
       return tasks;
     },
-    async listBlocked(_agentId, _repos, _sort, filters) {
+    async listBlocked(_principal, _sort, filters) {
       opts.onListBlocked?.(filters);
       return tasks.map(withBlockedBy);
     },
@@ -219,7 +220,7 @@ function fakeTaskService(
       assertCanAccessTask({ ...principal, accountId: null }, task);
       return { events: [], total: 0 };
     },
-  };
+  });
 }
 
 /** Build a typed parent app that injects the given auth context (agentId, repos, scopeDegraded). */
@@ -604,6 +605,42 @@ describe("createTasksRoutes — OpenAPIHono migration (TSM-1.2)", () => {
 
     const res = await parent.request("/?hitl=garbage");
     expect(res.status).toBe(400);
+  });
+
+  it("GET /?hasPr=true|false passes hasPr through to taskService.list()", async () => {
+    for (const [q, want] of [
+      ["true", true],
+      ["false", false],
+    ] as const) {
+      let receivedFilters: unknown;
+      const app = createTasksRoutes(
+        fakeTaskService({
+          tasks: [makeTask({ id: "t-1" })],
+          onList: (filters) => {
+            receivedFilters = filters;
+          },
+        }),
+      );
+      const res = await makeAdminParent(app).request(`/?hasPr=${q}`);
+      expect(res.status).toBe(200);
+      expect((receivedFilters as { hasPr?: boolean }).hasPr).toBe(want);
+    }
+  });
+
+  it("GET / without hasPr leaves hasPr undefined; hasPr=garbage is a 400", async () => {
+    let receivedFilters: unknown;
+    const app = createTasksRoutes(
+      fakeTaskService({
+        tasks: [makeTask({ id: "t-1" })],
+        onList: (filters) => {
+          receivedFilters = filters;
+        },
+      }),
+    );
+    const parent = makeAdminParent(app);
+    expect((await parent.request("/")).status).toBe(200);
+    expect((receivedFilters as { hasPr?: boolean }).hasPr).toBeUndefined();
+    expect((await parent.request("/?hasPr=garbage")).status).toBe(400);
   });
 
   it("GET /?kind=prd passes kind: 'prd' through to taskService.list() (TKD-1.1)", async () => {
@@ -1296,5 +1333,74 @@ describe("GET /tasks unknown query parameters (PLU-1.1)", () => {
       );
       expect(`${p.name}:${res.status}`).toBe(`${p.name}:200`);
     }
+  });
+});
+
+describe("GET /tasks claimState / claimExpiresAt (SLC-26.1)", () => {
+  const minutesAgo = (m: number) =>
+    new Date(Date.now() - m * 60_000).toISOString();
+
+  it("list and get-by-id carry claimState and claimExpiresAt", async () => {
+    const hb = minutesAgo(2);
+    const app = makeAdminParent(
+      createTasksRoutes(
+        fakeTaskService({
+          tasks: [
+            makeTask({
+              id: "claimed",
+              claimedAt: minutesAgo(90),
+              heartbeatAt: hb,
+            }),
+            makeTask({
+              id: "old",
+              claimedAt: minutesAgo(120),
+              heartbeatAt: null,
+            }),
+            makeTask({ id: "free" }),
+          ],
+        }),
+      ),
+    );
+    const list = (await (await app.request("/")).json()) as {
+      tasks: Array<{
+        id: string;
+        claimState: string;
+        claimExpiresAt: string | null;
+      }>;
+    };
+    const byId = Object.fromEntries(list.tasks.map((t) => [t.id, t]));
+    expect(byId.claimed?.claimState).toBe("fresh");
+    expect(byId.claimed?.claimExpiresAt).toBe(
+      new Date(new Date(hb).getTime() + 3_900_000).toISOString(),
+    );
+    expect(byId.old?.claimState).toBe("stale");
+    expect(byId.free?.claimState).toBe("none");
+    expect(byId.free?.claimExpiresAt).toBeNull();
+
+    const one = (await (await app.request("/old")).json()) as {
+      claimState: string;
+    };
+    expect(one.claimState).toBe("stale");
+  });
+
+  it("?fields= omits claimState unless named, and computes it when named", async () => {
+    const app = makeAdminParent(
+      createTasksRoutes(
+        fakeTaskService({
+          tasks: [
+            makeTask({ id: "t", claimedAt: minutesAgo(40), heartbeatAt: null }),
+          ],
+        }),
+      ),
+    );
+    const plain = (await (await app.request("/?fields=status")).json()) as {
+      tasks: Array<Record<string, unknown>>;
+    };
+    expect(plain.tasks[0]).toEqual({ id: "t", status: "pending" });
+    const named = (await (
+      await app.request("/?fields=claimState,claimExpiresAt")
+    ).json()) as { tasks: Array<Record<string, unknown>> };
+    expect(named.tasks[0]?.claimState).toBe("aging");
+    expect(typeof named.tasks[0]?.claimExpiresAt).toBe("string");
   });
 });

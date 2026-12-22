@@ -14,7 +14,7 @@ import { BadRequestError } from "./errors.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import { paginateKeyset, TaskService } from "./task-service.ts";
-import { testPrincipal } from "./test-principal.ts";
+import { TEST_PRINCIPAL, testPrincipal } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
@@ -94,7 +94,9 @@ describeOrSkip("blockedReasonCode filter (integration)", () => {
   const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
 
   it("list: filters on blockedReasonCode, total reflects the filter", async () => {
-    const page = await service.list({ blockedReasonCode: "main_red" });
+    const page = await service.list(TEST_PRINCIPAL, {
+      blockedReasonCode: "main_red",
+    });
     expect(ids(page.tasks)).toEqual(["b-1", "b-2", "b-3", "b-4"]);
     expect(page.total).toBe(4);
   });
@@ -103,7 +105,7 @@ describeOrSkip("blockedReasonCode filter (integration)", () => {
     const seen: string[] = [];
     let cursor: string | undefined;
     for (let guard = 0; guard < 10; guard++) {
-      const page = await service.list({
+      const page = await service.list(TEST_PRINCIPAL, {
         blockedReasonCode: "main_red",
         status: "blocked",
         limit: 3,
@@ -118,13 +120,15 @@ describeOrSkip("blockedReasonCode filter (integration)", () => {
   });
 
   it("list: an unknown code matches nothing", async () => {
-    const page = await service.list({ blockedReasonCode: "nope" });
+    const page = await service.list(TEST_PRINCIPAL, {
+      blockedReasonCode: "nope",
+    });
     expect(page.tasks).toEqual([]);
     expect(page.total).toBe(0);
   });
 
   it("list: composes with scope (assignee OR repo)", async () => {
-    const page = await service.list({
+    const page = await service.list(TEST_PRINCIPAL, {
       blockedReasonCode: "main_red",
       scope: { agentIds: ["agent-a"], repos: ["org/c"] },
     });
@@ -133,62 +137,62 @@ describeOrSkip("blockedReasonCode filter (integration)", () => {
 
   it("list: scope params are rejected for a non-admin principal", async () => {
     await expect(
-      service.list({
+      service.list(testPrincipal({ agentId: "agent-a", repos: ["org/a"] }), {
         scope: { agentIds: ["agent-a"], repos: [] },
-        principal: testPrincipal({ agentId: "agent-a", repos: ["org/a"] }),
       }),
     ).rejects.toBeInstanceOf(BadRequestError);
   });
 
   it("list: scope params are allowed for an admin principal", async () => {
-    const page = await service.list({
+    const page = await service.list(testPrincipal(), {
       scope: { agentIds: ["agent-a"], repos: [] },
-      principal: testPrincipal(),
     });
     expect(ids(page.tasks)).toEqual(["b-1"]);
   });
 
   it("listBlocked: filters on blockedReasonCode", async () => {
-    const rows = await service.listBlocked(undefined, undefined, undefined, {
+    const rows = await service.listBlocked(TEST_PRINCIPAL, undefined, {
       blockedReasonCode: "gate",
     });
     expect(ids(rows)).toEqual(["g-1"]);
-    const main = await service.listBlocked(undefined, undefined, undefined, {
+    const main = await service.listBlocked(TEST_PRINCIPAL, undefined, {
       blockedReasonCode: "main_red",
     });
     expect(ids(main)).toEqual(["b-1", "b-2", "b-3", "b-4"]);
   });
 
   it("listBlocked: composes with repoIn (admin ?repos= narrowing) and scoped agents", async () => {
-    const narrowed = await service.listBlocked(
-      undefined,
-      undefined,
-      undefined,
-      { blockedReasonCode: "main_red", repoIn: ["org/a"] },
-    );
+    const narrowed = await service.listBlocked(TEST_PRINCIPAL, undefined, {
+      blockedReasonCode: "main_red",
+      repoIn: ["org/a"],
+    });
     expect(ids(narrowed)).toEqual(["b-1", "b-3"]);
-    const none = await service.listBlocked(undefined, undefined, undefined, {
+    const none = await service.listBlocked(TEST_PRINCIPAL, undefined, {
       repoIn: [],
     });
     expect(none).toEqual([]);
-    const agent = await service.listBlocked("agent-a", ["org/c"], undefined, {
-      blockedReasonCode: "main_red",
-    });
+    const agent = await service.listBlocked(
+      testPrincipal({ agentId: "agent-a", repos: ["org/c"] }),
+      undefined,
+      {
+        blockedReasonCode: "main_red",
+      },
+    );
     expect(ids(agent)).toEqual(["b-1", "b-4"]);
   });
 
   it("listReady: blockedReasonCode narrows the ready set", async () => {
-    const rows = await service.listReady(undefined, undefined, {
+    const rows = await service.listReady(TEST_PRINCIPAL, {
       blockedReasonCode: "main_red",
     });
     expect(rows).toEqual([]);
-    const all = await service.listReady(undefined, undefined, {});
+    const all = await service.listReady(TEST_PRINCIPAL, {});
     expect(ids(all)).toEqual(["p-1"]);
   });
 
   it("paginateKeyset: pages blocked rows by (createdAt, id) with no skips, asc and desc", async () => {
     for (const sort of ["asc", "desc"] as const) {
-      const rows = await service.listBlocked(undefined, undefined, sort, {
+      const rows = await service.listBlocked(TEST_PRINCIPAL, sort, {
         blockedReasonCode: "main_red",
       });
       const seen: string[] = [];
@@ -206,7 +210,7 @@ describeOrSkip("blockedReasonCode filter (integration)", () => {
   });
 
   it("paginateKeyset: no limit and no cursor returns the rows untouched", async () => {
-    const rows = await service.listBlocked(undefined, undefined, undefined, {});
+    const rows = await service.listBlocked(TEST_PRINCIPAL, undefined, {});
     const page = paginateKeyset(rows, {});
     expect(page.rows).toBe(rows);
     expect(page.nextCursor).toBeNull();
@@ -337,7 +341,9 @@ describeOrSkip("GET /tasks agentId filter (integration)", () => {
   });
 
   it("matches assignee OR claimedBy against any listed id", async () => {
-    const page = await service.list({ agentIds: ["agent-a", "agent-c"] });
+    const page = await service.list(TEST_PRINCIPAL, {
+      agentIds: ["agent-a", "agent-c"],
+    });
     expect(ids(page.tasks)).toEqual(["t-1", "t-3", "t-4", "t-5"]);
     expect(page.total).toBe(4);
   });
@@ -346,7 +352,7 @@ describeOrSkip("GET /tasks agentId filter (integration)", () => {
     const seen: string[] = [];
     let cursor: string | undefined;
     for (let guard = 0; guard < 10; guard++) {
-      const page = await service.list({
+      const page = await service.list(TEST_PRINCIPAL, {
         agentIds: ["agent-a", "agent-b"],
         limit: 2,
         cursor,
@@ -360,8 +366,10 @@ describeOrSkip("GET /tasks agentId filter (integration)", () => {
   });
 
   it("an empty list matches nothing; unset leaves results unchanged", async () => {
-    expect((await service.list({ agentIds: [] })).total).toBe(0);
-    expect((await service.list({})).total).toBe(5);
+    expect((await service.list(TEST_PRINCIPAL, { agentIds: [] })).total).toBe(
+      0,
+    );
+    expect((await service.list(TEST_PRINCIPAL, {})).total).toBe(5);
   });
 
   it("over HTTP, repeated ?agentId= narrows an admin token's list", async () => {

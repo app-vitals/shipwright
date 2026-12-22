@@ -34,12 +34,21 @@
  * including the session row and the plan document.
  *
  * The repos named by the request itself (plan repo, plan.repos, task repos)
- * are scope-checked before the transaction opens. Task payload validation
- * (status, repo format, field types, accountId stamping) is the route's job,
- * shared with POST /tasks/bulk.
+ * are scope-checked before the transaction opens. The account is resolved
+ * here too (resolveCreateAccount): a scoped principal's own, else the admin
+ * `?accountId=` override, else the one account every repo involved resolves
+ * to. Task payload validation (status, repo format, field types) is the
+ * route's job, shared with POST /tasks/bulk.
  */
 
-import { type Principal, reposOutsideScope } from "./access-policy.ts";
+import {
+  assertCanCreate,
+  type Principal,
+  principalActor,
+  reposOutsideScope,
+} from "./access-policy.ts";
+import type { AccountLookup } from "./account-lookup.ts";
+import { resolveCreateAccount } from "./account-scope.ts";
 import type { Clock } from "./clock.ts";
 import { SystemClock } from "./clock.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
@@ -84,18 +93,33 @@ export interface SessionPlanDocumentInput {
 
 export interface SessionPlanInput {
   session: string;
-  accountId: string;
+  /**
+   * Pre-resolved account for internal callers; the route leaves it unset and
+   * the service resolves it from the principal, override and lookup.
+   */
+  accountId?: string;
   /** Planning-lock identity; a live lock held by anyone else is a 409. */
   holder: string;
   plan: SessionPlanDocumentInput;
-  /** Already validated and accountId-stamped (see routes/tasks.ts). */
+  /** Already validated (see routes/tasks.ts); stamped with the account here. */
   tasks: Prisma.TaskCreateInput[];
   /** Spec numbers to mark planned; each must be referenced by a task. */
   specs: number[];
   /** Release the planning lock on success (the caller passed `holder`). */
   releaseLock?: boolean;
-  /** Close (or link) an initiative/idea/prd task with this plan. */
-  closes?: { taskId: string } | null;
+  /**
+   * Close (or link) an initiative/idea/prd task with this plan. Shape is
+   * validated here: anything but `{ taskId: string }` is a 400.
+   */
+  closes?: unknown;
+}
+
+/** Data a caller passes for account resolution. */
+export interface SessionPlanOptions {
+  /** Admin's explicit `?accountId=` override; ignored for scoped principals. */
+  accountId?: string;
+  /** Resolves an unscoped plan's account by repo when no override is given. */
+  accountLookup?: AccountLookup;
 }
 
 export interface SessionPlanResult {
@@ -113,7 +137,51 @@ export interface SessionPlanServiceLike {
   plan(
     input: SessionPlanInput,
     principal: Principal,
+    options?: SessionPlanOptions,
   ): Promise<SessionPlanResult>;
+}
+
+/**
+ * The planning-lock identity for a plan write: an explicit body `holder`
+ * (which also asks for the lock release on success), else the caller's actor.
+ */
+export function derivePlanHolder(
+  explicitHolder: unknown,
+  principal: Principal,
+): { holder: string; releaseLock: boolean } {
+  return typeof explicitHolder === "string"
+    ? { holder: explicitHolder, releaseLock: true }
+    : { holder: principalActor(principal), releaseLock: false };
+}
+
+/** Every task that names a session must name this one. */
+export function assertTasksMatchSession(
+  slug: string,
+  tasks: { id?: unknown; session?: unknown }[],
+): void {
+  for (const task of tasks) {
+    if (
+      task.session !== undefined &&
+      task.session !== null &&
+      task.session !== slug
+    ) {
+      throw new BadRequestError(
+        `task '${String(task.id)}' has session '${String(task.session)}', not '${slug}'`,
+      );
+    }
+  }
+}
+
+/** `closes` must be absent/null or `{ taskId: string }`. */
+export function parseCloses(closes: unknown): { taskId: string } | null {
+  if (closes === undefined || closes === null) return null;
+  if (
+    typeof closes !== "object" ||
+    typeof (closes as { taskId?: unknown }).taskId !== "string"
+  ) {
+    throw new BadRequestError("closes must be { taskId: string }");
+  }
+  return { taskId: (closes as { taskId: string }).taskId };
 }
 
 /** The repos the request itself names: plan home + targets + every task repo. */
@@ -127,6 +195,8 @@ export function requestRepos(
   }
   return [...repos];
 }
+
+type ResolvedPlanInput = SessionPlanInput & { accountId: string };
 
 export class SessionPlanService implements SessionPlanServiceLike {
   constructor(
@@ -142,9 +212,30 @@ export class SessionPlanService implements SessionPlanServiceLike {
   ) {}
 
   async plan(
-    input: SessionPlanInput,
+    rawInput: SessionPlanInput,
     principal: Principal,
+    options: SessionPlanOptions = {},
   ): Promise<SessionPlanResult> {
+    assertTasksMatchSession(rawInput.session, rawInput.tasks);
+    const closes = parseCloses(rawInput.closes);
+    // multi-account-3.2: an admin plan without an override goes to the one
+    // account every repo involved resolves to (422 naming them when several,
+    // 503 on a failed lookup).
+    const accountId =
+      rawInput.accountId ??
+      (await resolveCreateAccount(
+        principal.accountId,
+        options.accountId,
+        requestRepos(rawInput.plan, rawInput.tasks),
+        options.accountLookup,
+      ));
+    // Every task lands in the account the plan resolved to.
+    const input: ResolvedPlanInput = {
+      ...rawInput,
+      accountId,
+      closes,
+      tasks: rawInput.tasks.map((t) => ({ ...t, accountId })),
+    };
     try {
       return await this.planScoped(input, principal);
     } catch (err) {
@@ -163,9 +254,11 @@ export class SessionPlanService implements SessionPlanServiceLike {
   }
 
   private async planScoped(
-    input: SessionPlanInput,
+    input: ResolvedPlanInput,
     principal: Principal,
   ): Promise<SessionPlanResult> {
+    // A no-access agent cannot create (the route used to refuse it up front).
+    assertCanCreate(principal);
     const scope = { repos: principal.repos };
     const slug = input.session;
     if (isBlankSession(slug)) throw new BadRequestError("session is required");
@@ -318,10 +411,11 @@ export class SessionPlanService implements SessionPlanServiceLike {
         }
         // 5b. Close (or link) the initiative/prd task this plan answers.
         // A missing or non-closable task is left alone, never an error.
-        if (input.closes?.taskId) {
+        const closes = input.closes as { taskId: string } | null;
+        if (closes?.taskId) {
           await closeOutTask(tx, {
             accountId,
-            taskId: input.closes.taskId,
+            taskId: closes.taskId,
             link: "planDocumentId",
             documentId: doc.id,
             documentPath: input.plan.path,

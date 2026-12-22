@@ -125,7 +125,7 @@ function makeApp() {
   }> = [];
 
   const reviewPassService: ReviewPassServiceLike = {
-    async record(id, input) {
+    async record(_principal, id, input) {
       recordCalls.push({ id, input });
       const passKey = reviewPassKey(input) as string;
       const created = !stored.has(`${id}|${passKey}`);
@@ -145,11 +145,11 @@ function makeApp() {
       };
       return { pass, created };
     },
-    async list(id, filter) {
+    async list(_principal, id, filter) {
       listCalls.push({ id, filter });
       return storedPasses.filter((p) => p.prRecordId === id);
     },
-    async setGithubReviewId(id, passKey, githubReviewId) {
+    async setGithubReviewId(_principal, id, passKey, githubReviewId) {
       setCalls.push({ id, passKey, githubReviewId });
       if (!stored.has(`${id}|${passKey}`)) {
         throw new NotFoundError("review pass not found");

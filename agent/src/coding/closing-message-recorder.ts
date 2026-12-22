@@ -1,6 +1,6 @@
 /**
- * adherence-reasons-5.3 — saves the closing message of each dev-task, review
- * and patch dispatch as one event on the item's existing event log
+ * adherence-reasons-5.3 — saves the closing message of each dev-task, review,
+ * patch and merge dispatch as one event on the item's existing event log
  * (POST /tasks/:id/closing-message or /prs/:id/closing-message). The text is
  * scrubbed with the shared secret patterns and capped; transcripts are never
  * stored. Fail-soft: every error is logged and swallowed.
@@ -18,7 +18,12 @@ export const CLOSING_MESSAGE_CAP = 4000;
 /** Appended when the message was truncated. */
 export const CLOSING_MESSAGE_TRUNCATION_MARKER = "\n…[truncated]";
 
-const RECORDED_PHASES: readonly string[] = ["dev-task", "review", "patch"];
+const RECORDED_PHASES: readonly string[] = [
+  "dev-task",
+  "review",
+  "patch",
+  "merge",
+];
 
 /**
  * Scrubs secrets over the WHOLE text first (so a secret straddling the cap is
@@ -66,10 +71,10 @@ export function createClosingMessageRecorder(deps: {
         phase: run.phase,
         message,
       };
-      // adherence-reasons-6.2: patch has no gate record, so its stated
+      // adherence-reasons-6.2: patch and merge have no gate record, so its stated
       // reasons ride on the closing-message event. Review/dev-task reasons
       // live on their gate record instead.
-      if (run.phase === "patch") {
+      if (run.phase === "patch" || run.phase === "merge") {
         try {
           const statedReasons = parseStatedReasons(run.message);
           if (statedReasons.length > 0) body.statedReasons = statedReasons;
