@@ -78,7 +78,7 @@ import {
   resolveOwnerFilter,
   resolveOwnerFilterWithStatus,
 } from "./owner-sync.ts";
-import { DEFAULT_PRIORITY } from "./priority.ts";
+import { DEFAULT_PRIORITY, normalizePriority } from "./priority.ts";
 import {
   type PrKey,
   type PrOriginStamper,
@@ -523,6 +523,31 @@ function matchesTaskFilters(task: Task, filters: TaskListPostFilters): boolean {
   return true;
 }
 
+const VALID_STATUSES = new Set<string>([...OPEN_STATUSES, ...CLOSED_STATUSES]);
+
+/**
+ * Parse a `status` filter: a comma-separated string (or list) of statuses,
+ * any-of. One value stays a plain string so the query shape is unchanged for
+ * single-status callers; an empty list or unknown status is a 400. An empty
+ * array is left alone (no filter), as before.
+ */
+function parseStatusFilter(
+  raw: string | string[],
+): string | string[] | undefined {
+  if (Array.isArray(raw) && raw.length === 0) return raw;
+  const list = (Array.isArray(raw) ? raw : raw.split(","))
+    .map((x) => x.trim())
+    .filter(Boolean);
+  if (list.length === 0) {
+    throw new BadRequestError(`invalid status: '${String(raw)}'`);
+  }
+  for (const s of list) {
+    if (!VALID_STATUSES.has(s))
+      throw new BadRequestError(`invalid status: '${s}'`);
+  }
+  return list.length === 1 ? list[0] : list;
+}
+
 /**
  * Keyset-pages an already-resolved ready/blocked array by (createdAt, id) in
  * `sort` order, reusing the opaque cursor of TaskService.list. With neither
@@ -694,15 +719,19 @@ interface TaskListPostFilters {
 export interface TaskListFilters {
   /**
    * One status, or a list matching any of them (`where.status = { in }`).
-   * Takes precedence over `state`. Values must already be validated.
+   * Takes precedence over `state`. A string may be a comma-separated list;
+   * every value is validated (400 on an unknown status) by TaskService.list.
    */
   status?: string | string[];
   /** Task id startsWith match (case-sensitive). */
   idPrefix?: string;
   /** Case-insensitive title substring match. */
   q?: string;
-  /** High-level lifecycle filter: "open" | "closed" | "in_progress". */
-  state?: "open" | "closed" | "in_progress";
+  /**
+   * High-level lifecycle filter: "open" | "closed" | "in_progress", or the
+   * whole-graph "ready" | "blocked" sets (see TaskService.list).
+   */
+  state?: "open" | "closed" | "in_progress" | "ready" | "blocked";
   source?: string;
   session?: string;
   /**
@@ -794,7 +823,8 @@ export interface TaskListFilters {
 export interface TaskListResult {
   tasks: TaskWithBlockedBy[];
   total: number;
-  limit: number;
+  /** The page size; absent for state=ready|blocked (unpaged unless limit/cursor sent). */
+  limit?: number;
   /** Cursor for the next page; null on the last page. TaskService always sets it; test doubles may omit (route coerces to null). */
   nextCursor?: string | null;
   /** Set only when an `owner` filter was sent: whether it resolved to a principal. */
@@ -986,9 +1016,110 @@ export class TaskService implements TaskServiceLike {
     return resolveOwnerFilterWithStatus(filters, this.lookupPrincipal);
   }
 
+  /**
+   * The GET /tasks read. `filters.state` ready|blocked resolves the whole
+   * task graph (listReady/listBlocked), then keyset-pages the result only when
+   * `limit`/`cursor` are sent; an `owner` email is resolved once so
+   * `ownerLookup` is reported. Every other state (or none) is the paged
+   * Prisma-filtered list. `status`, `fields`, `column`, `scope` and the date
+   * bounds apply to the paged branch only.
+   */
   async list(
     principal: Principal,
-    rawFilters: TaskListFilters = {},
+    filters: TaskListFilters = {},
+  ): Promise<TaskListResult> {
+    if (filters.state !== "ready" && filters.state !== "blocked") {
+      return this.listPage(
+        principal,
+        filters.status === undefined
+          ? filters
+          : { ...filters, status: parseStatusFilter(filters.status) },
+      );
+    }
+    const {
+      state,
+      owner: ownerRaw,
+      ownerId: ownerIdRaw,
+      limit,
+      cursor,
+      sort,
+    } = filters;
+    // The ready/blocked arrays can't report ownerLookup themselves, so
+    // resolve the owner email here and hand them the resolved ownerId.
+    let owner = ownerRaw;
+    let ownerId = ownerIdRaw;
+    let ownerLookup: OwnerLookupStatus | undefined;
+    if (ownerRaw !== undefined) {
+      const resolved = await this.resolveOwner({
+        owner: ownerRaw,
+        ownerId: ownerIdRaw,
+      });
+      owner = undefined;
+      ownerId = resolved.filters.ownerId;
+      ownerLookup = resolved.ownerLookup;
+    }
+    const post: TaskListPostFilters = {
+      session: filters.session,
+      source: filters.source,
+      repo: filters.repo,
+      org: filters.org,
+      claimedBy: filters.claimedBy,
+      pr: filters.pr,
+      branch: filters.branch,
+      assignee: filters.assignee,
+      ...(filters.agentIds && filters.agentIds.length > 0
+        ? { agentIds: filters.agentIds }
+        : {}),
+      idPrefix: filters.idPrefix,
+      q: filters.q,
+      owner,
+      ownerId,
+      originKind: filters.originKind,
+      originRef: filters.originRef,
+      hitl: filters.hitl,
+      kind: filters.kind,
+      excludeKind: filters.excludeKind,
+      blockedReasonCode: filters.blockedReasonCode,
+      repoIn: filters.repoIn,
+    };
+    const ownerStatus = ownerLookup !== undefined ? { ownerLookup } : {};
+    if (state === "ready") {
+      const page = paginateKeyset(await this.listReady(principal, post), {
+        limit,
+        cursor,
+      });
+      return {
+        // Ready rows carry `state` but no blockedBy (they are unblocked by
+        // definition) — the response shape predates TaskListResult.
+        tasks: page.rows.map((t) => ({
+          ...t,
+          priority: normalizePriority(t.priority),
+        })) as unknown as TaskWithBlockedBy[],
+        total: page.total,
+        nextCursor: page.nextCursor,
+        ...ownerStatus,
+      };
+    }
+    const dir = sort === "desc" ? "desc" : "asc";
+    const page = paginateKeyset(
+      await this.listBlocked(
+        principal,
+        sort === "desc" ? "desc" : undefined,
+        post,
+      ),
+      { limit, cursor, sort: dir },
+    );
+    return {
+      tasks: page.rows,
+      total: page.total,
+      nextCursor: page.nextCursor,
+      ...ownerStatus,
+    };
+  }
+
+  private async listPage(
+    principal: Principal,
+    rawFilters: TaskListFilters,
   ): Promise<TaskListResult> {
     // Multi-agent scope is admin-only: enforced here, not in the route, so
     // every caller of the service gets the same rule.

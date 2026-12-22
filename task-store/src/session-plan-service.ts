@@ -40,6 +40,7 @@
  */
 
 import {
+  assertCanCreate,
   type Principal,
   principalActor,
   reposOutsideScope,
@@ -227,6 +228,8 @@ export class SessionPlanService implements SessionPlanServiceLike {
     input: SessionPlanInput,
     principal: Principal,
   ): Promise<SessionPlanResult> {
+    // A no-access agent cannot create (the route used to refuse it up front).
+    assertCanCreate(principal);
     const scope = { repos: principal.repos };
     const slug = input.session;
     if (isBlankSession(slug)) throw new BadRequestError("session is required");

@@ -17,6 +17,7 @@ import {
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { ApiError, BadRequestError, NotFoundError } from "../errors.ts";
 import { ownedGet } from "../fake-owned-get.ts";
+import { withServiceList } from "../fake-service-list.ts";
 import { buildTaskStoreSpec } from "../generate-spec.ts";
 import type { Task, TaskEvent } from "../index.ts";
 import { type SpecParam, sampleValue } from "../lib/spec-param-sample.ts";
@@ -119,7 +120,7 @@ function fakeTaskService(
   } = {},
 ): TaskServiceLike {
   const tasks = opts.tasks ?? [];
-  return {
+  return withServiceList({
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
@@ -219,7 +220,7 @@ function fakeTaskService(
       assertCanAccessTask({ ...principal, accountId: null }, task);
       return { events: [], total: 0 };
     },
-  };
+  });
 }
 
 /** Build a typed parent app that injects the given auth context (agentId, repos, scopeDegraded). */

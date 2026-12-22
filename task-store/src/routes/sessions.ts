@@ -57,6 +57,7 @@ import type { AccountLookup } from "../account-lookup.ts";
 import {
   principalFromContext,
   resolveAccountScope,
+  resolveCreateAccountId,
   resolveSessionAccountId,
 } from "../account-scope.ts";
 import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
@@ -95,7 +96,7 @@ import {
   type SessionServiceLike,
   type SessionUpdatePatch,
 } from "../session-service.ts";
-import { accountIdForCreate, validateBulkTasks } from "./tasks.ts";
+import { validateBulkTasks } from "./tasks.ts";
 
 // ─── Route definitions ────────────────────────────────────────────────────────
 
@@ -546,7 +547,7 @@ export function createSessionsRoutes(
     // multi-account-3.2: an admin plan without ?accountId= goes to the one
     // account every repo involved (tasks, plan home and target repos)
     // resolves to; repos spanning accounts are a 422 naming them.
-    const accountId = await accountIdForCreate(
+    const accountId = await resolveCreateAccountId(
       c,
       [
         ...tasks.map((t) => t.repo),

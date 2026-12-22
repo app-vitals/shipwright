@@ -19,7 +19,7 @@ import {
   SYSTEM_PRINCIPAL,
 } from "../access-policy.ts";
 import { createStandaloneAccountLookup } from "../account-lookup.ts";
-import type { TaskStoreAuthEnv } from "../auth.ts";
+import { NO_ACCESS_ACCOUNT_ID, type TaskStoreAuthEnv } from "../auth.ts";
 import type { Clock } from "../clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
 import { DocumentService } from "../document-service.ts";
@@ -71,6 +71,8 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
   type Overrides = {
     documentService?: DocumentService;
     taskService?: TaskService;
+    /** The caller's account; defaults to "default" for agents, null for admin. */
+    accountId?: string | null;
   };
 
   function appFor(
@@ -88,7 +90,14 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     parent.use("*", async (c, next) => {
       c.set("agentId", agentId);
       c.set("repos", repos);
-      c.set("accountId", agentId === null ? null : "default");
+      c.set(
+        "accountId",
+        overrides.accountId !== undefined
+          ? overrides.accountId
+          : agentId === null
+            ? null
+            : "default",
+      );
       c.set("scopeDegraded", false);
       await next();
     });
@@ -405,6 +414,29 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     expect(await prisma.task.count()).toBe(1);
     expect(await prisma.planDocument.count()).toBe(0);
   });
+
+  // Every repo is in scope, so only the no-access refusal can stop this. With
+  // no tasks, TaskService.bulk (which also refuses) is never reached, so
+  // assertCanCreate in SessionPlanService is the sole guard.
+  it.each([
+    ["with tasks", [task("S-1.1"), task("S-1.2", "org/b")]],
+    ["with no tasks", []],
+  ])(
+    "403 when the agent has no account (no-access sentinel), %s, and writes nothing",
+    async (_label, tasks) => {
+      const res = await post(
+        agent(["org/home", "org/a", "org/b"], {
+          accountId: NO_ACCESS_ACCOUNT_ID,
+        }),
+        "fresh",
+        planBody({ specs: [], tasks }),
+      );
+      expect(res.status).toBe(403);
+      expect(await prisma.session.count({ where: { slug: "fresh" } })).toBe(0);
+      expect(await prisma.planDocument.count()).toBe(0);
+      expect(await prisma.task.count()).toBe(0);
+    },
+  );
 
   // ─── Planning lock ──────────────────────────────────────────────────────
 

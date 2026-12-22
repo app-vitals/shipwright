@@ -82,13 +82,9 @@ import {
   resolveAccountScope,
   resolveCreateAccountId,
 } from "../account-scope.ts";
-import {
-  adminReposNarrowing,
-  NO_ACCESS_ACCOUNT_ID,
-  type TaskStoreAuthEnv,
-} from "../auth.ts";
+import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
 import { validateDependencyEntry } from "../dependency.ts";
-import { BadRequestError, ConflictError, ForbiddenError } from "../errors.ts";
+import { BadRequestError, ConflictError } from "../errors.ts";
 import { gateInputError } from "../gate.ts";
 import type { Prisma, TaskKind } from "../index.ts";
 import {
@@ -137,6 +133,7 @@ import {
   MAX_PATCH_BY_PR_NUMBERS,
   paginateKeyset,
   type TaskColumn,
+  type TaskListFilters,
   type TaskServiceLike,
   UNBLOCK_TARGETS,
   type UnblockTarget,
@@ -443,24 +440,6 @@ export function stampAccountId(
   accountId: string,
 ): void {
   for (const task of tasks) task.accountId = accountId;
-}
-
-/**
- * The accountId a create should stamp (SSP-6.5, multi-account-3.2). Agent
- * tokens always get their resolved account; an agent whose scope resolution
- * failed (NO_ACCESS_ACCOUNT_ID) can't create at all. Admin tokens use
- * `?accountId=`, else the account lookup by the work's repos
- * (resolveCreateAccountId) — never a body-supplied value.
- */
-export async function accountIdForCreate(
-  c: Context<TaskStoreAuthEnv>,
-  repos: readonly unknown[],
-  accountLookup: AccountLookup | undefined,
-): Promise<string> {
-  if (c.get("accountId") === NO_ACCESS_ACCOUNT_ID) {
-    throw new ForbiddenError("account scope unavailable — cannot create tasks");
-  }
-  return resolveCreateAccountId(c, repos, accountLookup);
 }
 
 /** Generic id-collision message for account-scoped callers (SSP-6.5). */
@@ -1208,59 +1187,22 @@ export function createTasksRoutes(
         : c.req.query("hitl") === "false"
           ? false
           : undefined;
-    // TKD-1.1. The zod query schema already rejects anything outside the enum
-    // with a 400, so a present value is always a TaskKind here.
+    // TKD-1.1 / TPG-1.3 / PLU-2.5: the zod query schema already rejects
+    // values outside the enums with a 400, so a present value is valid here.
     const kind = c.req.query("kind") as TaskKind | undefined;
     const excludeKind = c.req.query("excludeKind") as TaskKind | undefined;
-    // TPG-1.3: the zod enum already 400s unknown columns.
     const column = c.req.query("column") as TaskColumn | undefined;
-    // PLU-2.5: same registered-list guarantee for originKind.
-    const ownerRaw = c.req.query("owner");
-    const ownerIdRaw = c.req.query("ownerId");
     const originKind = c.req.query("originKind") as OriginKind | undefined;
-    const originRef = c.req.query("originRef");
-    const blockedReasonCode = c.req.query("blockedReasonCode") || undefined;
-    // state=ready|blocked stay unpaged unless the caller sends ?limit/?cursor.
-    const limitQuery = c.req.query("limit");
-    const pageOpts = {
-      limit:
-        limitQuery !== undefined
-          ? Number.parseInt(limitQuery, 10) || undefined
-          : undefined,
-      cursor: c.req.query("cursor"),
-    };
-
-    // Note: ?updatedSince is intentionally NOT threaded into listReady()/
-    // listBlocked() below (?sort applies only to the ?state=blocked branch).
-    // Both are convenience endpoints computed over the *entire* task graph
-    // (dependency resolution needs every task, not a recency-windowed
-    // subset). ?limit/?cursor only page the already-resolved result
-    // (paginateKeyset) and are unpaged by default. session/source/repo/org/
-    // claimedBy/pr/branch/assignee/hitl DO apply to
-    // both listReady() (TRF-1.1) and listBlocked() (ATB-1.2, HTF-1.1) — same
-    // parsing as the fallback branch below, just also forwarded here.
-    // ?ready=true is the legacy spelling; ?state=ready is the new form.
-    // ready/blocked return bare arrays, so resolve the owner email here once
-    // to report ownerLookup; the paged list() below reports its own.
+    // ?ready=true is the legacy spelling of ?state=ready.
     const isReady = c.req.query("ready") === "true" || stateRaw === "ready";
-    let owner = ownerRaw;
-    let ownerId = ownerIdRaw;
-    let ownerStatus: { ownerLookup?: OwnerLookupStatus } = {};
-    if (
-      (isReady || stateRaw === "blocked") &&
-      ownerRaw !== undefined &&
-      taskService.resolveOwner
-    ) {
-      const resolved = await taskService.resolveOwner({
-        owner: ownerRaw,
-        ownerId: ownerIdRaw,
-      });
-      owner = undefined;
-      ownerId = resolved.filters.ownerId;
-      if (resolved.ownerLookup !== undefined) {
-        ownerStatus = { ownerLookup: resolved.ownerLookup };
-      }
-    }
+    const state: TaskListFilters["state"] = isReady
+      ? "ready"
+      : stateRaw === "blocked" ||
+          stateRaw === "open" ||
+          stateRaw === "closed" ||
+          stateRaw === "in_progress"
+        ? stateRaw
+        : undefined;
     const splitCsv = (v: string | undefined): string[] =>
       (v ?? "")
         .split(",")
@@ -1269,137 +1211,17 @@ export function createTasksRoutes(
     // ?agentId= is repeatable and each value may be comma-separated; blank
     // values are dropped, so an absent/blank param is no filter at all.
     const agentIds = (c.req.queries("agentId") ?? []).flatMap(splitCsv);
-
-    if (isReady) {
-      const readyAll = await taskService.listReady(principal, {
-        session: c.req.query("session"),
-        source: c.req.query("source"),
-        repo: c.req.queries("repo"),
-        org: c.req.queries("org"),
-        claimedBy: c.req.query("claimedBy"),
-        pr: prRaw !== undefined ? Number.parseInt(prRaw, 10) : undefined,
-        branch: c.req.query("branch"),
-        assignee: c.req.query("assignee"),
-        ...(agentIds.length > 0 ? { agentIds } : {}),
-        idPrefix: c.req.query("idPrefix") || undefined,
-        q: c.req.query("q") || undefined,
-        owner,
-        ownerId,
-        originKind,
-        originRef,
-        hitl,
-        kind,
-        excludeKind,
-        blockedReasonCode,
-        repoIn: narrowedRepos,
-      });
-      const readyPage = paginateKeyset(readyAll, pageOpts);
-      const tasks = projectTasks(
-        readyPage.rows.map((t) => ({
-          ...t,
-          priority: normalizePriority(t.priority),
-        })),
-        fields,
-      );
-      return c.json(
-        {
-          tasks,
-          total: readyPage.total,
-          nextCursor: readyPage.nextCursor,
-          scopeDegraded,
-          ...ownerStatus,
-        },
-        200,
-      );
-    }
-
-    // ?state=blocked delegates to listBlocked().
-    if (stateRaw === "blocked") {
-      const blockedAll = await taskService.listBlocked(
-        principal,
-        c.req.query("sort") === "desc" ? "desc" : undefined,
-        {
-          session: c.req.query("session"),
-          source: c.req.query("source"),
-          repo: c.req.queries("repo"),
-          org: c.req.queries("org"),
-          claimedBy: c.req.query("claimedBy"),
-          pr: prRaw !== undefined ? Number.parseInt(prRaw, 10) : undefined,
-          branch: c.req.query("branch"),
-          assignee: c.req.query("assignee"),
-          ...(agentIds.length > 0 ? { agentIds } : {}),
-          idPrefix: c.req.query("idPrefix") || undefined,
-          q: c.req.query("q") || undefined,
-          owner,
-          ownerId,
-          originKind,
-          originRef,
-          hitl,
-          kind,
-          excludeKind,
-          blockedReasonCode,
-          repoIn: narrowedRepos,
-        },
-      );
-      const blockedPage = paginateKeyset(blockedAll, {
-        ...pageOpts,
-        sort: c.req.query("sort") === "desc" ? "desc" : "asc",
-      });
-      const tasks = projectTasks(blockedPage.rows, fields);
-      return c.json(
-        {
-          tasks,
-          total: blockedPage.total,
-          nextCursor: blockedPage.nextCursor,
-          scopeDegraded,
-          ...ownerStatus,
-        },
-        200,
-      );
-    }
-
     const limitRaw = c.req.query("limit");
-    const state =
-      stateRaw === "open" || stateRaw === "closed" || stateRaw === "in_progress"
-        ? stateRaw
-        : undefined;
-
-    // ?status accepts a comma-separated list (any-of). A single value stays
-    // a plain string so the service query is unchanged for existing callers.
-    const statusRaw = c.req.query("status");
-    let statusFilter: string | string[] | undefined;
-    if (statusRaw !== undefined) {
-      const statusList = statusRaw
-        .split(",")
-        .map((x) => x.trim())
-        .filter(Boolean);
-      if (statusList.length === 0) {
-        throw new BadRequestError(`invalid status: '${statusRaw}'`);
-      }
-      for (const s of statusList) {
-        if (!VALID_STATUSES.has(s)) {
-          throw new BadRequestError(`invalid status: '${s}'`);
-        }
-      }
-      statusFilter = statusList.length === 1 ? statusList[0] : statusList;
-    }
-    const idPrefix = c.req.query("idPrefix") || undefined;
-    const q = c.req.query("q") || undefined;
-
-    const cursor = c.req.query("cursor");
-
-    // Multi-agent scope is admin-token only; TaskService.list enforces that
-    // (400 for a non-admin principal), so it is not re-checked here.
     const scopeAgentIdsRaw = c.req.query("scopeAgentIds");
     const scopeReposRaw = c.req.query("scopeRepos");
-    const scopeRequested =
-      scopeAgentIdsRaw !== undefined || scopeReposRaw !== undefined;
-    // The agent/repo-pool scope and account scope are derived from the
-    // principal inside TaskService.list; ?assignee= is just the caller's filter.
+    const prNum = prRaw !== undefined ? Number.parseInt(prRaw, 10) : undefined;
+
+    // Ready/blocked/paged branching, owner resolution, agent scope and the
+    // admin-only scope check all live in TaskService.list.
     const result = await taskService.list(principal, {
-      blockedReasonCode,
+      blockedReasonCode: c.req.query("blockedReasonCode") || undefined,
       repoIn: narrowedRepos,
-      ...(scopeRequested
+      ...(scopeAgentIdsRaw !== undefined || scopeReposRaw !== undefined
         ? {
             scope: {
               agentIds: splitCsv(scopeAgentIdsRaw),
@@ -1407,10 +1229,10 @@ export function createTasksRoutes(
             },
           }
         : {}),
-      status: statusFilter,
-      idPrefix,
-      q,
-      cursor,
+      status: c.req.query("status"),
+      idPrefix: c.req.query("idPrefix") || undefined,
+      q: c.req.query("q") || undefined,
+      cursor: c.req.query("cursor"),
       state,
       source: c.req.query("source"),
       session: c.req.query("session"),
@@ -1418,12 +1240,12 @@ export function createTasksRoutes(
       org: c.req.queries("org"),
       claimedBy: c.req.query("claimedBy"),
       ...(agentIds.length > 0 ? { agentIds } : {}),
-      pr: prRaw !== undefined ? Number.parseInt(prRaw, 10) : undefined,
+      pr: prNum,
       branch: c.req.query("branch"),
-      owner,
-      ownerId,
+      owner: c.req.query("owner"),
+      ownerId: c.req.query("ownerId"),
       originKind,
-      originRef,
+      originRef: c.req.query("originRef"),
       hitl,
       kind,
       excludeKind,

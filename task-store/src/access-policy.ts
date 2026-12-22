@@ -168,6 +168,16 @@ export function assertAccountAccess(principal: Principal): void {
 }
 
 /**
+ * An agent whose account lookup failed (the no-access scope) cannot create
+ * tasks. Shared by scopeTaskCreates and the session-plan write.
+ */
+export function assertCanCreate(principal: Principal): void {
+  if (principal.accountId === NO_ACCESS_SENTINEL) {
+    throw new ForbiddenError("account scope unavailable — cannot create tasks");
+  }
+}
+
+/**
  * Create-path authorization shared by TaskService.create()/bulk(): every
  * input's repo must be inside the principal's scope (400), an agent whose
  * account lookup failed cannot create (403), and an account-scoped
@@ -179,9 +189,7 @@ export function scopeTaskCreates<T extends { repo?: unknown }>(
   inputs: T[],
 ): (T & { accountId?: string })[] {
   for (const input of inputs) assertRepoInScope(principal, input.repo);
-  if (principal.accountId === NO_ACCESS_SENTINEL) {
-    throw new ForbiddenError("account scope unavailable — cannot create tasks");
-  }
+  assertCanCreate(principal);
   const accountId = principal.accountId;
   if (accountId === null) return inputs;
   return inputs.map((t) => ({ ...t, accountId }));
