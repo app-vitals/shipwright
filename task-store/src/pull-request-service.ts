@@ -857,7 +857,6 @@ export interface PullRequestServiceLike {
   claimNext(
     principal: Principal,
     input: ClaimNextInput,
-    accountScope: string | null,
   ): Promise<{ pr: PullRequest; phase: PrPhase } | null>;
   /** NotFoundError("pr not found") when missing or out of the principal's scope. */
   appendFinding(
@@ -976,7 +975,6 @@ export function resolveClaimInput(
 export function resolveClaimNextInput(
   principal: Principal,
   input: ClaimNextInput,
-  accountScope: string | null,
 ): {
   agentId: string;
   maxConcurrent: number;
@@ -999,7 +997,7 @@ export function resolveClaimNextInput(
     maxConcurrent: input.maxConcurrent,
     repos:
       principal.agentId !== null ? (principal.repos ?? undefined) : undefined,
-    accountScope,
+    accountScope: principal.accountId,
   };
 }
 
@@ -2276,14 +2274,13 @@ export class PullRequestService implements PullRequestServiceLike {
   async claimNext(
     principal: Principal,
     input: ClaimNextInput,
-    accountScope: string | null,
   ): Promise<{ pr: PullRequest; phase: PrPhase } | null> {
     const {
       agentId,
       maxConcurrent,
       repos,
       accountScope: accountId,
-    } = resolveClaimNextInput(principal, input, accountScope);
+    } = resolveClaimNextInput(principal, input);
     const now = this.clock.now();
     const nowIso = now.toISOString();
     // Cutoff for "fresh" heartbeat — mirrors the reaper's own default

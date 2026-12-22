@@ -19,7 +19,7 @@ const ACCT_A = "acct-rfs-a";
 const ACCT_B = "acct-rfs-b";
 const REPO_1 = "org/rfs-one";
 const REPO_2 = "org/rfs-two";
-const OF_A = { accountId: ACCT_A, repos: null } as const;
+const OF_A = { agentId: "agent-test", accountId: ACCT_A, repos: null } as const;
 
 // Monday 2026-12-07 is the start of the week of Wed 2026-12-09 and Sun 2026-12-13;
 // Mon 2026-12-14 starts the next week.
@@ -229,7 +229,11 @@ describeOrSkip("ReviewFindingSummaryService (integration)", () => {
     expect(justAfter.total).toBe(3);
 
     // An agent scoped to REPO_2 sees only that repo, whatever repo it asks for.
-    const agentScope = { accountId: ACCT_A, repos: [REPO_2] };
+    const agentScope = {
+      agentId: "agent-test",
+      accountId: ACCT_A,
+      repos: [REPO_2],
+    };
     expect(
       (await service.summary(agentScope, { groupBy: ["severity"] })).total,
     ).toBe(1);
@@ -244,7 +248,7 @@ describeOrSkip("ReviewFindingSummaryService (integration)", () => {
     expect(
       (
         await service.summary(
-          { accountId: ACCT_A, repos: [] },
+          { agentId: "agent-test", accountId: ACCT_A, repos: [] },
           { groupBy: ["severity"] },
         )
       ).total,
@@ -253,7 +257,7 @@ describeOrSkip("ReviewFindingSummaryService (integration)", () => {
     expect(
       (
         await service.summary(
-          { accountId: "", repos: null },
+          { agentId: "agent-test", accountId: "", repos: null },
           { groupBy: ["severity"] },
         )
       ).total,

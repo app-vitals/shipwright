@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "../access-policy.ts";
 import { createTaskStoreApp } from "../app.ts";
 import type { ScopeResolver } from "../auth.ts";
 import {
@@ -47,7 +48,7 @@ const admin = { Authorization: `Bearer ${ADMIN_TOKEN}` };
 const agent = { Authorization: `Bearer ${AGENT_TOKEN}` };
 
 type Call = {
-  scope: { accountId: string | null; repos: string[] | null };
+  scope: Principal;
   filter: ReviewFindingSummaryFilter;
 };
 
@@ -114,7 +115,10 @@ describe("GET /review-findings/summary", () => {
       from: "2026-12-07T00:00:00.000Z",
       to: "2026-12-14T00:00:00.000Z",
     });
-    expect(calls[0]?.scope).toEqual({ accountId: "acct-1", repos: null });
+    expect(calls[0]?.scope).toMatchObject({
+      accountId: "acct-1",
+      repos: null,
+    });
   });
 
   it("400s on an unknown groupBy, bad bucket, or neither", async () => {
@@ -162,7 +166,10 @@ describe("GET /review-findings/summary", () => {
       { headers: agent },
     );
     expect(res.status).toBe(200);
-    expect(calls[0]?.scope).toEqual({ accountId: "acct-1", repos: ["org/a"] });
+    expect(calls[0]?.scope).toMatchObject({
+      accountId: "acct-1",
+      repos: ["org/a"],
+    });
   });
 
   it("binds every request value as a SQL parameter", async () => {
