@@ -36,7 +36,7 @@ import type {
   TaskServiceLike,
   TaskWithBlockedBy,
 } from "./task-service.ts";
-import { scopeAll, scopeOne } from "./test-principal.ts";
+import { stampAndScopeAll } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 /** No-op SessionService double — session routes aren't under test here. */
@@ -227,8 +227,8 @@ function fakeTaskService(
       return (opts.listBlockedResult ?? []).map(withBlockedBy);
     },
     get,
-    async create(principal: Principal, data) {
-      data = scopeOne(principal, data);
+    async create(principal: Principal, data, options) {
+      [data] = await stampAndScopeAll(principal, [data], options);
       return makeTask({ ...(data as Partial<Task>), id: "created-1" });
     },
     async update(_principal: Principal, id, data) {
@@ -284,8 +284,8 @@ function fakeTaskService(
         heartbeatAt: null,
       });
     },
-    async bulk(principal: Principal, _tasks) {
-      _tasks = scopeAll(principal, _tasks);
+    async bulk(principal: Principal, _tasks, _tx, options) {
+      _tasks = await stampAndScopeAll(principal, _tasks, options);
       return { inserted: 0, updated: 0, skipped: [] };
     },
     async distinct(_principal: Principal) {
@@ -1533,18 +1533,17 @@ describe("task-store API (smoke) — account scope (SSP-6.5)", () => {
         calls.get.push(principal.accountId);
         return base.get(principal, id);
       },
-      async create(principal, data) {
+      async create(principal, data, options) {
         if (opts.createThrows) throw opts.createThrows;
-        calls.created.push(
-          scopeOne(principal, data) as Record<string, unknown>,
-        );
-        return base.create(principal, data);
+        const [stamped] = await stampAndScopeAll(principal, [data], options);
+        calls.created.push(stamped as Record<string, unknown>);
+        return base.create(principal, data, options);
       },
-      async bulk(principal, tasks) {
+      async bulk(principal, tasks, tx, options) {
         if (opts.bulkThrows) throw opts.bulkThrows;
-        for (const t of scopeAll(principal, tasks))
+        for (const t of await stampAndScopeAll(principal, tasks, options))
           calls.created.push(t as Record<string, unknown>);
-        return base.bulk(principal, tasks);
+        return base.bulk(principal, tasks, tx, options);
       },
     };
     return { service, calls };

@@ -118,10 +118,28 @@ export async function resolveCreateAccountId(
   repos: readonly unknown[],
   lookup: AccountLookup | undefined,
 ): Promise<string> {
-  const callerAccountId = c.get("accountId");
+  return resolveCreateAccount(
+    c.get("accountId"),
+    c.req.query("accountId"),
+    repos,
+    lookup,
+  );
+}
+
+/**
+ * Context-free core of resolveCreateAccountId, driven by data: the caller's
+ * account scope (null = unrestricted admin), an optional admin account
+ * override, the repos being written and the account lookup. Used by
+ * TaskService.create/bulk so routes only parse the override.
+ */
+export async function resolveCreateAccount(
+  callerAccountId: string | null,
+  override: string | undefined,
+  repos: readonly unknown[],
+  lookup: AccountLookup | undefined,
+): Promise<string> {
   if (callerAccountId !== null) return callerAccountId;
-  const requested = c.req.query("accountId");
-  if (requested) return requested;
+  if (override) return override;
   if (!lookup) throw accountRequiredError();
   const named = repos.filter(
     (r): r is string => typeof r === "string" && r.length > 0,

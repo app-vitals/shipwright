@@ -21,7 +21,8 @@ import {
   type Principal,
   scopeTaskCreates,
 } from "./access-policy.ts";
-import { isAccountScoped } from "./account-scope.ts";
+import type { AccountLookup } from "./account-lookup.ts";
+import { isAccountScoped, resolveCreateAccount } from "./account-scope.ts";
 import { type BlockedByEntry, computeBlockedBy } from "./blocked-by.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import {
@@ -845,6 +846,14 @@ interface GetTaskEventsResult {
   nextCursor?: string | null;
 }
 
+/** Data a create/bulk caller passes for account resolution. */
+export interface TaskCreateOptions {
+  /** Admin's explicit `?accountId=` override; ignored for scoped principals. */
+  accountId?: string;
+  /** Resolves an unscoped create's account by repo when no override is given. */
+  accountLookup?: AccountLookup;
+}
+
 /** The subset of TaskService the routes depend on. */
 export interface TaskServiceLike {
   list(
@@ -879,11 +888,16 @@ export interface TaskServiceLike {
    * out-of-account) / ForbiddenError (not owned) per assertCanAccessTask.
    */
   get(principal: Principal, id: string): Promise<TaskWithBlockedBy>;
-  create(principal: Principal, data: Prisma.TaskCreateInput): Promise<Task>;
+  create(
+    principal: Principal,
+    data: Prisma.TaskCreateInput,
+    options?: TaskCreateOptions,
+  ): Promise<Task>;
   bulk(
     principal: Principal,
     tasks: Prisma.TaskCreateInput[],
     tx?: BulkTxClient,
+    options?: TaskCreateOptions,
   ): Promise<{ inserted: number; updated: number; skipped: string[] }>;
   markMergedByPr(
     principal: Principal,
@@ -975,6 +989,29 @@ interface ReapedTaskRow {
   claimedAt: Task["claimedAt"];
   heartbeatAt: Task["heartbeatAt"];
   startedAt: Task["startedAt"];
+}
+
+/**
+ * For an unscoped principal, resolves the one account for the inputs that
+ * carry none (internal callers pre-stamp theirs; routes strip client values)
+ * and stamps it on copies. Scoped principals pass through unchanged —
+ * scopeTaskCreates stamps their own account.
+ */
+export async function stampCreateAccounts(
+  principal: Principal,
+  inputs: Prisma.TaskCreateInput[],
+  options: TaskCreateOptions,
+): Promise<Prisma.TaskCreateInput[]> {
+  if (principal.accountId !== null) return inputs;
+  const unstamped = inputs.filter((t) => !t.accountId);
+  if (unstamped.length === 0) return inputs;
+  const accountId = await resolveCreateAccount(
+    null,
+    options.accountId,
+    unstamped.map((t) => (t as { repo?: unknown }).repo),
+    options.accountLookup,
+  );
+  return inputs.map((t) => (t.accountId ? t : { ...t, accountId }));
 }
 
 export class TaskService implements TaskServiceLike {
@@ -1818,15 +1855,20 @@ export class TaskService implements TaskServiceLike {
   /**
    * The repo must be inside the principal's scope (400), a no-access agent
    * cannot create (403), and an account-scoped principal's account is
-   * stamped over whatever the body carries. An unrestricted principal
-   * supplies `accountId` on the input (resolved by the caller, never taken
-   * from a client body).
+   * stamped over whatever the body carries. An unrestricted principal's
+   * account is the `options.accountId` override, else resolved by repo via
+   * the account lookup (422 when unclear, 503 on a failed lookup) — never
+   * taken from the client body.
    */
   async create(
     principal: Principal,
     input: Prisma.TaskCreateInput,
+    options: TaskCreateOptions = {},
   ): Promise<Task> {
-    const [scoped] = scopeTaskCreates(principal, [input]);
+    const [stamped] = await stampCreateAccounts(principal, [input], options);
+    const [scoped] = scopeTaskCreates(principal, [
+      stamped as Prisma.TaskCreateInput,
+    ]);
     return withSessionOwner(
       this.prisma,
       await this.createRow(scoped as Prisma.TaskCreateInput),
@@ -2354,8 +2396,12 @@ export class TaskService implements TaskServiceLike {
     principal: Principal,
     inputs: Prisma.TaskCreateInput[],
     tx?: BulkTxClient,
+    options: TaskCreateOptions = {},
   ): Promise<{ inserted: number; updated: number; skipped: string[] }> {
-    const tasks = scopeTaskCreates(principal, inputs);
+    const tasks = scopeTaskCreates(
+      principal,
+      await stampCreateAccounts(principal, inputs, options),
+    );
     // Rejected before the transaction opens: an over-cap batch is a caller
     // error, and answering 400 up front is strictly better than opening a
     // transaction whose budget we've deliberately declined to extend that

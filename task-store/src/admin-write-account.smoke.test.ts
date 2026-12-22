@@ -25,8 +25,8 @@ import type {
   SessionPlanServiceLike,
 } from "./session-plan-service.ts";
 import type { SessionServiceLike } from "./session-service.ts";
-import type { TaskServiceLike } from "./task-service.ts";
-import { scopeAll, scopeOne } from "./test-principal.ts";
+import type { TaskCreateOptions, TaskServiceLike } from "./task-service.ts";
+import { stampAndScopeAll } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 const TOKEN = "admin-token";
@@ -73,13 +73,22 @@ function makeApp(accountLookup: AccountLookup | undefined) {
     plans: SessionPlanInput[];
   } = { created: [], bulk: [], docAccounts: [], plans: [] };
   const taskService = {
-    async create(principal: Principal, input: Record<string, unknown>) {
-      const data = scopeOne(principal, input);
+    async create(
+      principal: Principal,
+      input: Record<string, unknown>,
+      options?: TaskCreateOptions,
+    ) {
+      const [data] = await stampAndScopeAll(principal, [input], options);
       captured.created.push(data);
       return { id: "T-1", ...data } as unknown as Task;
     },
-    async bulk(principal: Principal, input: Record<string, unknown>[]) {
-      const tasks = scopeAll(principal, input);
+    async bulk(
+      principal: Principal,
+      input: Record<string, unknown>[],
+      _tx?: unknown,
+      options?: TaskCreateOptions,
+    ) {
+      const tasks = await stampAndScopeAll(principal, input, options);
       captured.bulk.push(...tasks);
       return { inserted: tasks.length, updated: 0, skipped: [] };
     },

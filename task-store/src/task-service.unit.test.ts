@@ -482,6 +482,10 @@ describe("TaskService.listBlocked() sort (unit)", () => {
 
 // ─── TaskService.bulk() ─────────────────────────────────────────────────────
 
+// bulk() resolves the account of unscoped principals (422 without one), so
+// these fixtures — which carry no accountId — run as an account-scoped caller.
+const BULK_PRINCIPAL = { ...TEST_PRINCIPAL, accountId: "acct-unit" };
+
 describe("TaskService.bulk (unit)", () => {
   it("rejects with ConflictError on a P2002 collision and halts the transaction callback at the failing item — nothing after it gets created", async () => {
     const created: string[] = [];
@@ -517,7 +521,7 @@ describe("TaskService.bulk (unit)", () => {
     const service = new TaskService(fakePrisma);
 
     await expect(
-      service.bulk(TEST_PRINCIPAL, [
+      service.bulk(BULK_PRINCIPAL, [
         { id: "before-task", title: "Before", status: "pending" } as never,
         { id: "dup-task", title: "Duplicate", status: "pending" } as never,
         { id: "after-task", title: "After", status: "pending" } as never,
@@ -587,7 +591,7 @@ describe("TaskService.bulk (unit)", () => {
     const service = new TaskService(prisma, undefined, async () => {});
 
     await service.bulk(
-      TEST_PRINCIPAL,
+      BULK_PRINCIPAL,
       Array.from({ length: 20 }, (_, i) => ({
         id: `bulk-${i}`,
         title: "t",
@@ -608,7 +612,7 @@ describe("TaskService.bulk (unit)", () => {
 
     await expect(
       service.bulk(
-        TEST_PRINCIPAL,
+        BULK_PRINCIPAL,
         Array.from({ length: MAX_BULK_TASKS + 1 }, (_, i) => ({
           id: `over-${i}`,
           title: "t",
@@ -627,7 +631,7 @@ describe("TaskService.bulk (unit)", () => {
     const service = new TaskService(prisma, undefined, async () => {});
 
     const result = await service.bulk(
-      TEST_PRINCIPAL,
+      BULK_PRINCIPAL,
       Array.from({ length: MAX_BULK_TASKS }, (_, i) => ({
         id: `at-cap-${i}`,
         title: "t",
@@ -659,7 +663,7 @@ describe("TaskService.bulk (unit)", () => {
     });
 
     const result = await service.bulk(
-      TEST_PRINCIPAL,
+      BULK_PRINCIPAL,
       [
         { id: "tx-1", title: "t", status: "pending" },
         { id: "tx-2", title: "t", status: "pending" },
@@ -688,7 +692,7 @@ describe("TaskService.bulk (unit)", () => {
     const service = new TaskService(prisma, undefined, async () => {});
     await expect(
       service.bulk(
-        TEST_PRINCIPAL,
+        BULK_PRINCIPAL,
         [{ id: "dup", title: "t", status: "pending" }] as never,
         tx as never,
       ),
@@ -700,7 +704,7 @@ describe("TaskService.bulk (unit)", () => {
     const service = new TaskService(prisma, undefined, async () => {});
     await expect(
       service.bulk(
-        TEST_PRINCIPAL,
+        BULK_PRINCIPAL,
         Array.from({ length: MAX_BULK_TASKS + 1 }, (_, i) => ({
           id: `over-tx-${i}`,
           title: "t",
