@@ -10,7 +10,7 @@ worktree through a subagent and push. Mechanics live in `plugins/shipwright/refe
 and cuts are listed in [dropped-details.md](../../references/patch/dropped-details.md). Each step ends with a **Proof:** line, the
 observable signal that it ran (`plugins/shipwright/references/required-steps/patch.json`). No size exemption: an inline or sed-style fix
 counts as skipping the subagent. Guards stay here; when one fires, apply its stop rule and Read the linked reference for exact strings.
-**This command runs autonomously. Do not pause for user input.** Task store env unset → invoke `shipwright:task-store` for setup.
+**This command runs autonomously. Do not pause for user input.** Task store env unset → invoke `$shipwright:task-store` for setup.
 
 ## Step 0: Require Explicit Target
 

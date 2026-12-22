@@ -11,7 +11,7 @@ Scan **one repo** for the gaps behind the readiness catalogue's `environments` c
 skill makes **no code changes** to the scanned code.
 
 Run by the `environments` system cron, one task per repo, as
-`shipwright:environments-scan --repo {repo}` then `shipwright:environments-fix --repo {repo}`
+`$shipwright:environments-scan --repo {repo}` then `$shipwright:environments-fix --repo {repo}`
 (the system-cron contract: [docs/task-store.md](../../../../docs/task-store.md), "System-cron contract").
 
 ## Setup: Parse Arguments
@@ -20,7 +20,7 @@ Run by the `environments` system cron, one task per repo, as
 scanning `repos/` or doing any other work:
 
 ```
-Usage: shipwright:environments-scan --repo org/repo [--summary] [--dry-run]
+Usage: $shipwright:environments-scan --repo org/repo [--summary] [--dry-run]
 ```
 
 - `--summary` — print the summary only; skip the docs file and the handoff
@@ -30,7 +30,7 @@ Usage: shipwright:environments-scan --repo org/repo [--summary] [--dry-run]
 
 Find the repo's clone by matching each `repos/*/` `origin` remote against `org/repo` (clone it
 if none matches) and work in a worktree, never in the clone itself. Follow the docs-PR flow of
-`shipwright:entropy-scan` Step 0 with the branch prefix `docs/environments-patrol-`
+`$shipwright:entropy-scan` Step 0 with the branch prefix `docs/environments-patrol-`
 (open-PR supersession check first; reuse an earlier-day PR's branch). Note `git rev-parse HEAD`.
 
 ## Step 1: Read the prior run
@@ -111,7 +111,7 @@ resolved items, no timestamps. All numbers go in the run record.
 - **Not `materiallyChanged`:** leave the file untouched, commit nothing, open no PR.
 - **`materiallyChanged`, not `--dry-run`:** copy the candidate over the file, commit
   `docs: environments patrol ({YYYYMMDD})`, push, and open (or update) the docs PR with the
-  `shipwright` label, as in `shipwright:entropy-scan` Step 4.3.
+  `shipwright` label, as in `$shipwright:entropy-scan` Step 4.3.
 - **`--dry-run`:** print whether a PR would open; write nothing.
 
 On failure, record a failed run (below) before stopping.

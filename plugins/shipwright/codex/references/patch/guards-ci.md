@@ -120,7 +120,7 @@ jobs (`CI_FAILURE_SIGNATURE`) are failing on the latest completed CI run of the 
 (`gh run list --repo {org}/{repo} --branch {base} --status completed --limit 1`). If so, escalate via
 `references/escalation-pattern.md` (PR record `blocked: true`) with a `blockedReason` starting `main_red:` naming main's sha and the signature; post one PR
 comment saying the PR is waiting on main and how to resume (re-run CI or update the branch once main is
-green, then `shipwright:unblock`); release the claim and skip 6c–6d.5. **Do NOT write the `ci:` ledger
+green, then `$shipwright:unblock`); release the claim and skip 6c–6d.5. **Do NOT write the `ci:` ledger
 entry on this path** (an unblock at the same SHA would stay settled). This path ends blocked, so it never
 ends `[silent]`. If main is green or its failures differ, continue below.
 
@@ -137,7 +137,7 @@ The file is a JSON list of `{check, logPattern, reason}` (schema:
 `check` has a 6b log matching `logPattern` (a regex). On the first match, escalate via
 `references/escalation-pattern.md` (PR record `blocked: true`) with `blockedReason` `ci_needs_human: {reason}` and temp-file slug `ci-needs-human`. Post ONE PR
 comment naming the failing check and the reason, and saying how to resume: a human or planning pass
-resolves it, then `shipwright:unblock`. Release the claim and skip 6c–6d.5. **Do NOT write the `ci:` ledger
+resolves it, then `$shipwright:unblock`. Release the claim and skip 6c–6d.5. **Do NOT write the `ci:` ledger
 entry on this path.** It runs before the external-CI and rerun judgments because a declared match is
 deterministic and those are model judgment. **Fail open:** no file (404), an unreadable or non-JSON file,
 a non-list document, an entry missing a string `check`, `logPattern` or `reason`, or a `logPattern` that
@@ -164,7 +164,7 @@ blocks, so it never ends `[silent]`.
 Escalate via `references/escalation-pattern.md` (PR record `blocked: true`) with `blockedReason`
 `external_ci: {failing check} — {cause outside this repo}` and temp-file slug `external-ci`. Post one PR
 comment naming the failing check, the cause, and how to resume: fix the cause, rerun the failed check,
-then `shipwright:unblock`. Release the claim and skip 6c–6d.5.
+then `$shipwright:unblock`. Release the claim and skip 6c–6d.5.
 
 ### One rerun for a possibly intermittent failure
 
@@ -213,7 +213,7 @@ ALREADY_RETRIED=$(printf '%s' "$PR_RECORD_JSON" | \
 
 The `ci_flaky:` block uses the same escalation pattern (slug `ci-flaky`) and one PR comment naming the
 failing check, that it was retried once and failed again, and how to resume: fix it or rerun the check,
-then `shipwright:unblock`. Release the claim and skip 6c–6d.5.
+then `$shipwright:unblock`. Release the claim and skip 6c–6d.5.
 
 A later push changes `$HEAD_SHA`, so the retry marker stops matching and a new commit gets its own single
 rerun.

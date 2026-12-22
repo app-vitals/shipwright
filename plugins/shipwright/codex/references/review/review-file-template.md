@@ -1,7 +1,7 @@
 # review: classification categories and the review file
 
 Mechanics for `skills/review/SKILL.md` Step 6 (classification) and Step 9 (`$WORKSPACE_ROOT/state/reviews/PR_REVIEW_{pr}.md`,
-consumed by `shipwright:review-staged`).
+consumed by `$shipwright:review-staged`).
 
 ## Step 6 categories
 

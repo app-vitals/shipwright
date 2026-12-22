@@ -25,7 +25,7 @@ mechanism is explicitly out of scope.
 
 > **Task store setup:** This skill pushes findings to the Shipwright task store. If
 > `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke
-> `shipwright:task-store` for setup instructions.
+> `$shipwright:task-store` for setup instructions.
 
 ---
 
@@ -36,7 +36,7 @@ this usage error and stop without reading or writing anything:
 
 ```
 --repo is required.
-Usage: shipwright:duplication-fix --repo org/repo [--dry-run] [--pattern fingerprint]
+Usage: $shipwright:duplication-fix --repo org/repo [--dry-run] [--pattern fingerprint]
 ```
 
 Derive `repo-slug` from it: the last path segment, lowercased — e.g.
@@ -306,7 +306,7 @@ strangler-fig plan spanning several PRs routes to plan.**
   abstraction needs a dependency or publishing surface that does not exist yet), or
   otherwise needs architectural sequencing. Task: `kind: prd`, `hitl: true`,
   description = a draft problem statement plus the finding and its strangler-fig
-  plan. A human runs it through `shipwright:prd` or `shipwright:plan-session`,
+  plan. A human runs it through `$shipwright:prd` or `$shipwright:plan-session`,
   which produces the agent-executable PR tasks; the autonomous plan phase skips it
   because it is `hitl: true`.
 - "~5 call sites" is a heuristic for judgment to weigh, not a hard cutoff (4 call
@@ -449,7 +449,7 @@ Suppressed (accepted as debt):
   {fingerprint} — {duplication-decisions.md entry name}
 
 Auto tasks run through the normal dev loop; review tasks wait for a human to unblock
-them; plan tasks wait for a human to run shipwright:prd or shipwright:plan-session.
+them; plan tasks wait for a human to run $shipwright:prd or $shipwright:plan-session.
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ```
 
@@ -478,7 +478,7 @@ Stop after printing — this is the sole final output.
   entries into one task.
 - **Queue only, no PR creation** — this skill never opens PRs and never leaves the
   base branch. It only writes tasks to the task store; the actual fix lands later
-  via the normal dev loop (auto/review) or a human-run `shipwright:prd` (plan).
+  via the normal dev loop (auto/review) or a human-run `$shipwright:prd` (plan).
 - **No code changes made directly by this skill.** It drafts a proposal and a plan
   in the task description; it does not implement any part of the migration itself.
 - **No new task-store schema.** Every field in the task JSON (Step 8) is a field

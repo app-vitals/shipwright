@@ -176,7 +176,7 @@ INSTRUCTIONS — follow in order:
 
     This only works for review-body-level findings, though — `hasUnaddressedFindings()`
     short-circuits to `true` whenever any unresolved **inline** thread exists, regardless
-    of this comment. Since most real findings arrive as inline threads (`shipwright:review`
+    of this comment. Since most real findings arrive as inline threads (`$shipwright:review`
     maps any `file:line` finding to an inline comment), also resolve the inline threads for
     the REJECTed findings now, right after posting the rebuttal comment:
     ```bash

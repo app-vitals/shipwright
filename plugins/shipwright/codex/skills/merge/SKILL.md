@@ -13,7 +13,7 @@ affected tasks for a human; there is no canary and no promote.
 
 **This command runs autonomously. Do not pause for user input unless pre-flight fails.**
 
-> **Task store setup:** This command updates task status in the Shipwright task store on merge completion. If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke `shipwright:task-store` for setup instructions.
+> **Task store setup:** This command updates task status in the Shipwright task store on merge completion. If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke `$shipwright:task-store` for setup instructions.
 
 ---
 
@@ -211,7 +211,7 @@ If no matching review is found (or `allow_self_review` is false), release any pr
   No APPROVE review found on GitHub for this PR.
   Options:
     1. Have a human approve the PR on GitHub, or
-    2. Run shipwright:review on the PR — once an APPROVE review is posted, re-run shipwright:merge.
+    2. Run $shipwright:review on the PR — once an APPROVE review is posted, re-run $shipwright:merge.
 ```
 
 ### 2b. Verify All Checks Are Green
@@ -594,7 +594,7 @@ BLOCK_REASON="Post-merge CI failed (infra, rerun exhausted) — run ID: {id} —
 BLOCK_REASON="Post-merge CI failed (infra, rerun exhausted) — run ID: {id} — scan ran and failed (infra signature, not a clean scan result)"
 ```
 (Assign only the one that applies; the first line is the default for real failures.) Every
-variant keeps the `Post-merge CI failed` substring that `shipwright:unblock` matches on.
+variant keeps the `Post-merge CI failed` substring that `$shipwright:unblock` matches on.
 
 Block every task on `TASK_IDS` (not just the primary — bundle-mates were merged together and
 fail together). Only do so when Step 3b actually marked them merged: in merge-only mode

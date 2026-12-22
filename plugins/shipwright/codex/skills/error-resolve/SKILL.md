@@ -30,7 +30,7 @@ file.
 
 1. `SHIPWRIGHT_TASK_STORE_URL` and `SHIPWRIGHT_TASK_STORE_TOKEN` must be set; otherwise print
    `error-resolve requires SHIPWRIGHT_TASK_STORE_URL and SHIPWRIGHT_TASK_STORE_TOKEN to be set.
-   Invoke shipwright:task-store for setup instructions. Skipping resolve.` and stop.
+   Invoke $shipwright:task-store for setup instructions. Skipping resolve.` and stop.
 2. The error-tracking provider's credentials must be set (the provider is selected from them;
    for Sentry see "Sentry provider" below); otherwise print
    `error-resolve requires error-tracking provider credentials to be set in the environment.

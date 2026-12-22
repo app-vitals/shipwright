@@ -3,7 +3,7 @@
 The interface any subagent plugged into the "review" pipeline phase must satisfy — whether
 that's the bundled `code-reviewer` agent or a custom, operator-supplied subagent
 swapped in via a per-agent, per-phase `AgentPhaseMethodology` override (`phase ->
-subagentType or null`). The `shipwright:review` command is the caller: it gathers the inputs
+subagentType or null`). The `$shipwright:review` command is the caller: it gathers the inputs
 below, dispatches whichever subagent is configured for the review phase, and parses the
 output shape below regardless of which concrete agent produced it. A drop-in replacement for
 the built-in reviewer must accept exactly these inputs and return exactly this output shape —

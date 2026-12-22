@@ -35,7 +35,7 @@ task-lifecycle.md.
 Treat `description` as the command, not a spec. Run it verbatim, without paraphrasing, adding
 flags or substituting arguments:
 
-- **Single command** (`shipwright:error-scan --repo org/repo`): invoke it via the Skill tool
+- **Single command** (`$shipwright:error-scan --repo org/repo`): invoke it via the Skill tool
   (or an Agent dispatch with `wait for the result` if it is not a skill).
 - **Chained commands** (one per line or separated by `&&`/`then`, e.g. error-patrol's
   `/error-scan`, `/error-fix`, `/error-resolve` sequence): run them in the written order, each to

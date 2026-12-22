@@ -5,7 +5,7 @@ description: Review a specific open PR, deep single-pass review with inline comm
 # Review
 Review one named PR; no patching or merging. Mechanics live in `plugins/shipwright/references/review/` and cuts are listed in [dropped-details.md](../../references/review/dropped-details.md). Each
 `plugins/shipwright/references/required-steps/review.json` step ends with a **Proof:** line. Guards stay here; when one fires, apply its stop rule. Execution order is the section order below (Step 14 runs first) — never reorder. **Runs autonomously.** PR state lives in the task store `/prs` API; the
-narrative goes to `$WORKSPACE_ROOT/state/reviews/PR_REVIEW_{pr}.md` and `pr_review_{pr}.json`. Task store env unset → invoke `shipwright:task-store`. Every task-store call: `curl -sf` with `Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN` (+ `Content-Type: application/json` with a body).
+narrative goes to `$WORKSPACE_ROOT/state/reviews/PR_REVIEW_{pr}.md` and `pr_review_{pr}.json`. Task store env unset → invoke `$shipwright:task-store`. Every task-store call: `curl -sf` with `Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN` (+ `Content-Type: application/json` with a body).
 ## Arguments
 `the arguments the user gave` (`org/repo#number`, `number`/`#number` using `repos[0]`, or a GitHub PR URL) is **required**. **No arguments**: respond `[silent]` and stop immediately — before any GitHub or task-store query; no PR discovery. A trailing `[preclaim:{recordId}:{commitSha}]` marker (loop orchestrator only, CBD-1.3):
 extract `PRECLAIM_RECORD_ID`/`PRECLAIM_COMMIT_SHA` and strip it before parsing. Never posts a staged review.
@@ -36,7 +36,7 @@ PATCH, no separate release (`reviewState: "posted"` clears `claimedBy`/`claimedA
   No claim, no checkout.
 - **Pre-Claim Fast Path (CBD-1.4)**: marker present → `headRefOid=$(gh pr view {pr} --repo {org}/{repo} --json headRefOid -q '.headRefOid')`; equal to `PRECLAIM_COMMIT_SHA` → `PR_RECORD_ID = PRECLAIM_RECORD_ID`, skip the record fetch, staged check, dedup check and the claim call; go to Step 4.
   `LAST_REVIEWED_COMMIT` stays unset, so Step 5's Unresolved Comment Check treats it as a first review. Stale or no marker → continue.
-- Record lookup, then the live `headRefOid` (same `gh pr view`). **Staged** (`staged: true`): head == `reviewedCommitSha` → print `#{pr} already has a staged review ({verdict}) waiting on a decision.` and `Run shipwright:review-staged to post, skip, or discuss it.` (`approved` → APPROVE, else
+- Record lookup, then the live `headRefOid` (same `gh pr view`). **Staged** (`staged: true`): head == `reviewedCommitSha` → print `#{pr} already has a staged review ({verdict}) waiting on a decision.` and `Run $shipwright:review-staged to post, skip, or discuss it.` (`approved` → APPROVE, else
   COMMENT), stop; head moved → claim, print `Staged review is stale — {pr} has new commits since the review was written ({record.reviewedCommitSha[0..7]} → {headRefOid[0..7]}).`, re-review.
 - **Dedup**: `reviewState` `posted`/`approved` and head == `reviewedCommitSha` → settle-and-stop `already-reviewed-at-head`, printing `Skipping #{pr} — already reviewed at this commit ({headRefOid[0..7]}), nothing to do.` No record, `pending`, or head moved → claim.
 ## Step 4: Claim, Worktree, Model Tier

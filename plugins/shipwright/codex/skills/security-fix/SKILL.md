@@ -1,6 +1,6 @@
 ---
 name: security-fix
-description: Read open security PatrolFindings from the task store (required --repo) and route each rule group auto / review / plan as task-store tasks, one task per rule; credential rotation/revocation findings keep hitl true and go through shipwright:hitl. Requires security-scan to have run first.
+description: Read open security PatrolFindings from the task store (required --repo) and route each rule group auto / review / plan as task-store tasks, one task per rule; credential rotation/revocation findings keep hitl true and go through $shipwright:hitl. Requires security-scan to have run first.
 ---
 
 # Security Fix
@@ -13,7 +13,7 @@ this skill reads no report file and writes no finding to any repo path.
 **Prerequisites:** Run `/security-scan --repo org/repo` first so open PatrolFindings exist.
 
 > **Task store setup:** If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is
-> missing, invoke `shipwright:task-store` for setup instructions.
+> missing, invoke `$shipwright:task-store` for setup instructions.
 
 ---
 
@@ -54,7 +54,7 @@ Each finding's `fingerprint` is `security-{rule}-{repo-slug}-{YYYY-Www}` and its
 
 The rules below are a fixed, closed set defined by `security-scan`. This table is the single
 source of truth for classification. **Route** maps today's HITL column onto the three finding
-routes (see `shipwright:task-store` "Finding routing"): `auto` = `kind: dev`, `pending`,
+routes (see `$shipwright:task-store` "Finding routing"): `auto` = `kind: dev`, `pending`,
 `hitl: false`; `review` = `kind: dev`, created `blocked`, `blockedReason: "needs-review: <question>"`,
 never `hitl: true`; `plan` = `kind: prd`, `hitl: true`. `credential` is the one human-only
 exception.
@@ -79,7 +79,7 @@ exception.
 **Never-auto rule.** Any finding that today's criteria would send to a human (`HITL: always`,
 or a `HITL: per-finding` group that is ambiguous, cross-boundary, precedent-free, or that
 fails pre-filing verification) must never become `auto`: credential findings stay
-`hitl: true` via `shipwright:hitl`; the others become `review` or `plan`. Do not hardcode a
+`hitl: true` via `$shipwright:hitl`; the others become `review` or `plan`. Do not hardcode a
 duplicate copy of this table elsewhere.
 
 ---
@@ -221,7 +221,7 @@ the same `source`/`title` filter and rule-ID extraction to build a separate "rec
 set — keyed by rule ID, each entry keeping the done task's `completedAt` (or `updatedAt` if
 `completedAt` is absent) and an outcome string for use in the skip message below. Resolve the
 outcome as the first of these that is a non-empty string: the done task's `note` (the field
-`shipwright:hitl` Step 6 optionally sets from the human's close-out summary — the primary
+`$shipwright:hitl` Step 6 optionally sets from the human's close-out summary — the primary
 path for the PR's motivating HITL-false-positive case), then its `blockedReason` (set by other
 close paths, even though it's not typically paired with `status: "done"`), then the literal
 `"resolved"` if neither is present.
@@ -282,7 +282,7 @@ For review, open with the question; for plan, open with a draft problem statemen
 ### 6.4 Description — credential-rotation tasks (`requires-credential-action: true`)
 
 Filing the task with `hitl: true` plus a well-formed `## Human steps` block IS the routing
-mechanism: `shipwright:hitl {task-id}` finds and displays this section.
+mechanism: `$shipwright:hitl {task-id}` finds and displays this section.
 
 ```
 Security patrol finding: {rule} — {rule description} ({severity}, tier {tier})
@@ -290,7 +290,7 @@ Security patrol finding: {rule} — {rule description} ({severity}, tier {tier})
 This finding is tagged requires-credential-action: true. A committed or hardcoded credential
 is compromised the moment it exists in the codebase or its history — code changes alone
 cannot undo that. This task is never auto-remediated by security-fix or dev-task; it is
-routed to a human via shipwright:hitl.
+routed to a human via $shipwright:hitl.
 
 Findings ({count} total):
 - {file}:{line} — {finding_description}
@@ -309,7 +309,7 @@ Findings ({count} total):
 5. Confirm no other references to the old credential remain — grep the codebase and check
    recent git history.
 
-Pick this up via shipwright:hitl {task-id}.
+Pick this up via $shipwright:hitl {task-id}.
 
 Rule: {rule} | Severity: {severity} | Tier: {tier} | HITL: true | requires-credential-action: true
 ```
@@ -339,7 +339,7 @@ Rule: {rule} | Severity: {severity} | Tier: {tier} | HITL: true | requires-crede
 ```
 SECURITY FIX — {repo}: {A} auto, {R} review, {P} plan, {C} credential (hitl); {S} skipped
 {If any skipped: one line per rule — "Skipped (already active)", "Skipped (recently closed, within 14-day dedup window): {rule} — closed {date} as {outcome}", or "Skipped (suppressed in .shipwright/suppressions.yml): {rule} — {status}: {reason}".}
-Auto tasks run via the loop; review tasks wait for a human unblock; plan and credential tasks go to shipwright:prd | shipwright:plan-session and shipwright:hitl.
+Auto tasks run via the loop; review tasks wait for a human unblock; plan and credential tasks go to $shipwright:prd | $shipwright:plan-session and $shipwright:hitl.
 ```
 
 Stop after printing.

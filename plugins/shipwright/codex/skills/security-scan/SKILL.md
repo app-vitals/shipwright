@@ -191,7 +191,7 @@ Record each finding in the common finding-record shape (Step 6).
 > `-i`/`--gitleaks-ignore-path` to `.` — no flag change is needed). Entries in
 > `.gitleaksignore` use the fingerprint format `commit:file:rule:startLine`. Suppression
 > entries are only added when a human confirms a false-positive finding while closing a HITL
-> task via `shipwright:hitl` (see GLB-2.2), never automatically.
+> task via `$shipwright:hitl` (see GLB-2.2), never automatically.
 
 ### 3.3 grype — container / filesystem CVE scan
 

@@ -60,7 +60,7 @@ curl -sf -X POST "$SHIPWRIGHT_TASK_STORE_URL/tokens" \
   - **Local plugin / shell:** `export SHIPWRIGHT_TASK_STORE_TOKEN=<rawToken>`
   - **Managed Shipwright agent:** add `SHIPWRIGHT_TASK_STORE_TOKEN=<rawToken>` as an agent env var via the Shipwright admin UI — it takes effect within 60 seconds, no restart needed
 
-**HITL note:** For local HITL execution (`shipwright:hitl`), mint an admin token with **`agentId` omitted** — this keeps the token unscoped so it can read any agent's tasks. Pass the task ID explicitly when invoking the skill.
+**HITL note:** For local HITL execution (`$shipwright:hitl`), mint an admin token with **`agentId` omitted** — this keeps the token unscoped so it can read any agent's tasks. Pass the task ID explicitly when invoking the skill.
 
 ---
 
@@ -255,9 +255,9 @@ Fix skills create follow-on tasks one of three ways. Full contract: [docs/task-s
 |---|---|
 | **auto** | `kind: "dev"`, `status: "pending"`, `hitl: false`. Agents execute it. |
 | **review** | `kind: "dev"`, `status: "blocked"`, `blockedReason: "needs-review: <the specific question>"`, never `hitl: true`. A human unblocks it with `POST /tasks/{id}/unblock`, then agents execute it. |
-| **plan** | `kind: "prd"`, `hitl: true`, description = draft problem statement plus the findings. A human runs it through `shipwright:prd` or `shipwright:plan-session`. |
+| **plan** | `kind: "prd"`, `hitl: true`, description = draft problem statement plus the findings. A human runs it through `$shipwright:prd` or `$shipwright:plan-session`. |
 
-Human-only dev tasks are the exception and keep `hitl: true` (run via `shipwright:hitl`): credential rotation/revocation (security-fix) and the branch-protection settings task (test-fix, `status: pending`, `## Human steps`, no coding). Other routes never use it on a dev task. Every routed task carries `originKind: "cron"`, `originRef` = the system-cron id, and `repo`; the run's metrics count auto/review/plan separately.
+Human-only dev tasks are the exception and keep `hitl: true` (run via `$shipwright:hitl`): credential rotation/revocation (security-fix) and the branch-protection settings task (test-fix, `status: pending`, `## Human steps`, no coding). Other routes never use it on a dev task. Every routed task carries `originKind: "cron"`, `originRef` = the system-cron id, and `repo`; the run's metrics count auto/review/plan separately.
 
 ---
 
@@ -304,7 +304,7 @@ Branch statuses: `blocked`, `cancelled`, `deployed`, `released`, `done`
 
 ### Write a whole plan (planning sessions)
 
-`shipwright:plan-session` reads the session once (`GET /sessions/{slug}`: `homeRepo`, `ownerId`,
+`$shipwright:plan-session` reads the session once (`GET /sessions/{slug}`: `homeRepo`, `ownerId`,
 `documents[]` with derived `prState` and, for specs, `planned`), acquires the planning lock, and
 then writes the plan document, its tasks, the planned-spec marks and the close-out with one call,
 `POST /sessions/{slug}/plan`. Body: `{plan: {repo, path, owner?, title?, repos?}, tasks: [...],
@@ -320,7 +320,7 @@ It is atomic: a `409` (planning lock held by someone else, or a task id already 
 `400` (invalid task, or a listed spec no task references), `403` (repo out of scope) or `502`
 writes nothing.
 
-`shipwright:prd` writes a spec with one `POST /documents` (`{session, kind: "spec", number, repo,
+`$shipwright:prd` writes a spec with one `POST /documents` (`{session, kind: "spec", number, repo,
 path, repos?, originTaskId?}`; `owner` only for a new session): `originTaskId` closes the
 initiative/idea/prd task and links `specDocumentId`.
 
@@ -403,7 +403,7 @@ Answer "what is waiting on me?" in three levels. Replies follow Slack style: hea
 
 | `kind` | Action | Notes |
 |---|---|---|
-| `hitl` | `shipwright:hitl` | Human-in-the-loop task; hands off to the hitl command |
+| `hitl` | `$shipwright:hitl` | Human-in-the-loop task; hands off to the hitl command |
 | `blocked` | `POST /tasks/{id}/unblock` | Show `blockedReason` first; optional body `{to}` |
 | `pr_blocked` | `POST /prs/{id}/unblock` | `{id}` is the **PR record id** (verified: `unblock` in `task-store/src/pull-request-service.ts` looks up the row by primary key), **not** the PR number. Resolve it with `GET /prs?repo={org/repo}&prNumber={n}` → `.prs[].id` |
 
