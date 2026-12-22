@@ -92,7 +92,7 @@ grep -rn --exclude-dir=node_modules --exclude-dir=dist --exclude-dir=build --exc
 ```
 
 A match is a **confident hit** only when nearby lines (a few before/after) also contain
-the provider name (e.g. `sentry`/`Sentry`) **and** a `service` key. A bare match is incidental and discarded. Then:
+the provider name (e.g. `sentry`/`Sentry`, or `datadog`/`dd-trace` for Datadog) **and** a `service` key. A bare match is incidental and discarded. Then:
 
 - ≥1 confident hit for any of the project's service tags → `projectRepoMap[slug] = REPO`.
 - No confident hit → `projectRepoMap[slug] = null` (unmapped), unless the Step 1 seed already
@@ -189,6 +189,23 @@ Sentry-specific details, implemented in `scripts/error-patrol/sentry.ts`:
 
 ---
 
+## Datadog provider
+
+Datadog-specific details, implemented in `scripts/error-patrol/datadog.ts`:
+
+- **Selection:** the Sentry credentials win when both pairs are set; Datadog is used only when
+  `SENTRY_ORG`/`SENTRY_AUTH_TOKEN` are not both set and `DD_API_KEY` and `DD_APP_KEY` are.
+- **Credentials:** `DD_API_KEY` (API key) and `DD_APP_KEY` (Application Key) must both be set,
+  sent as the `DD-API-KEY` and `DD-APPLICATION-KEY` headers. `DD_SITE` is optional and defaults
+  to `datadoghq.com` (e.g. `datadoghq.eu`, `us5.datadoghq.com`).
+- **Application Key scopes:** `error_tracking_read` for scan and fix; `error_tracking_write`
+  for error-resolve.
+- **Services:** each distinct Datadog `service` tag on an unresolved issue is a "project" for
+  mapping to a repo.
+- **Unresolved:** issues in state `OPEN` or `ACKNOWLEDGED`.
+
+---
+
 ## Constraints (Do Not Violate)
 
 - **`--repo` is required.** No fallback to the current directory or a repo list, and no
@@ -200,7 +217,7 @@ Sentry-specific details, implemented in `scripts/error-patrol/sentry.ts`:
   belongs to `/error-fix`.
 - **Read-only provider access.** Only read calls (no `resolveIssue`); resolving belongs to `/error-resolve`.
 - **No hardcoded org, project, service or repo names.**
-- **Never log or persist a provider token (for Sentry, `$SENTRY_AUTH_TOKEN`).**
+- **Never log or persist a provider token (for Sentry, `$SENTRY_AUTH_TOKEN`; for Datadog, `$DD_API_KEY` or `$DD_APP_KEY`).**
 - **Unmapped over guessed.** An unmapped project's issues are counted, never assigned to a
   repo and never given a task.
 - **`--dry-run` records nothing.**

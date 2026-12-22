@@ -38,6 +38,9 @@ Configuration for the Shipwright Claude Code plugin (`plugins/shipwright/`). The
 | `SENTRY_ORG` | `string` | — | Sentry organization slug (e.g., `acme-corp`). Required (alongside `SENTRY_AUTH_TOKEN`) for the `error-scan` and `error-resolve` skills to query the Sentry Issues API. When unset, the error-scan and error-resolve skills exit early with a skipped status. Env-var-only (secret — exposes the org name). |
 | `SENTRY_AUTH_TOKEN` | `string` | — | Sentry API token for authentication. Required (alongside `SENTRY_ORG`) for the `error-scan` and `error-resolve` skills to access Sentry project data and issues. Must have permissions to query projects and issues (and mutate issue state for error-resolve) in the target org. Env-var-only (secret). |
 | `SENTRY_BASE_URL` | `string` | `https://sentry.io` | Optional base URL for the Sentry-compatible API the `error-scan`, `error-fix`, and `error-resolve` skills query. Set it for self-hosted Sentry or GlitchTip (e.g., `https://glitchtip.example.com`). Env-var-only. |
+| `DD_API_KEY` | `string` | — | Datadog API key for the error-patrol skills. With `DD_APP_KEY`, selects the Datadog Error Tracking provider when the Sentry credentials are not both set. Env-var-only (secret). See [Datadog provider](./observability.md#datadog-provider). |
+| `DD_APP_KEY` | `string` | — | Datadog Application Key. Required (alongside `DD_API_KEY`). Scopes: `error_tracking_read` (error-scan, error-fix) and `error_tracking_write` (error-resolve). Env-var-only (secret). |
+| `DD_SITE` | `string` | `datadoghq.com` | Optional Datadog site (e.g. `datadoghq.eu`). Env-var-only. |
 
 ---
 

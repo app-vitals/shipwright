@@ -50,7 +50,7 @@ The admin service instruments its own `pg.Pool` (separate from task-store's) usi
 
 ## Read side
 
-Where the sections above cover services *reporting* their own errors into Sentry (the write side), the **error-patrol** subsystem reads *out* of Sentry's Issues API to drive automated triage, fixing, and resolution. It's a separate credential pair — `SENTRY_ORG` / `SENTRY_AUTH_TOKEN` — from the write-side `SENTRY_DSN`, and the two are independent: a service can report to Sentry without error-patrol configured, and vice versa.
+Where the sections above cover services *reporting* their own errors into Sentry (the write side), the **error-patrol** subsystem reads *out* of Sentry's Issues API (or Datadog Error Tracking) to drive automated triage, fixing, and resolution. It's a separate credential pair — `SENTRY_ORG` / `SENTRY_AUTH_TOKEN` — from the write-side `SENTRY_DSN`, and the two are independent: a service can report to Sentry without error-patrol configured, and vice versa.
 
 ### Credentials
 
@@ -61,6 +61,20 @@ Where the sections above cover services *reporting* their own errors into Sentry
 | `SENTRY_BASE_URL` | Optional. Base URL of the Sentry-compatible API; defaults to `https://sentry.io`. Set for self-hosted Sentry or GlitchTip. |
 
 Both are env-var-only secrets — see the [Plugin Config](./configuration.md#plugin-config) table in `docs/configuration.md` for the full reference row. Unlike the write-side `SENTRY_DSN` (per-service, optional, silently inert when unset), these two gate whether the read-side skills run at all: each skill checks for both at its first step and exits early (without writing files or mutating the ledger) if either is missing.
+
+### Datadog provider
+
+Error-patrol can read from Datadog Error Tracking instead of Sentry. The provider is chosen by which credentials are present (`selectProvider` in `plugins/shipwright/scripts/error-patrol/provider.ts`): when both `SENTRY_ORG` and `SENTRY_AUTH_TOKEN` are set, Sentry wins; otherwise, when both `DD_API_KEY` and `DD_APP_KEY` are set, Datadog is used. With neither pair set the skills print the skip message and exit without recording anything.
+
+| Var | Purpose |
+|---|---|
+| `DD_API_KEY` | Datadog API key, sent as the `DD-API-KEY` header. Required. |
+| `DD_APP_KEY` | Datadog Application Key, sent as the `DD-APPLICATION-KEY` header. Required. Needs the `error_tracking_read` scope for error-scan and error-fix, and `error_tracking_write` for error-resolve. |
+| `DD_SITE` | Optional Datadog site, e.g. `datadoghq.eu` or `us5.datadoghq.com`; defaults to `datadoghq.com`. A leading `api.` or `app.` is stripped. |
+
+All three are env-var-only secrets (keys are never logged). The provider calls `POST /api/v2/error-tracking/issues/search` (issues in state `OPEN` or `ACKNOWLEDGED`, looking back 30 days), `GET /api/v2/error-tracking/issues/{id}` and `PUT /api/v2/error-tracking/issues/{id}/state` on `api.{DD_SITE}`.
+
+**Service-to-repo mapping.** The Datadog `service` tag on each issue plays the role of a Sentry project: error-scan collects the distinct service values and maps each to the `--repo` checkout by finding the quoted service name in code next to a `datadog`/`dd-trace` reference and a `service` key. Services with no confident hit are unmapped: counted in the run metrics and given no task.
 
 ### Skills and scripts
 
