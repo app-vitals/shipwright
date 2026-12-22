@@ -581,8 +581,10 @@ export const detectTracingMetricsInstrumented: Detector = (r) =>
   observabilityCheck(
     r,
     // dd-trace/ddtrace and DogStatsD only: @datadog/browser-* (RUM, browser logs) is not tracing,
-    // and New Relic's logging enrichers are logging-only.
-    /\b(opentelemetry[\w./@-]*|@opentelemetry\/[\w-]+|otel|prom-client|prometheus[\w_-]*|client_golang|dd-trace|ddtrace|dd-java-agent|dogstatsd|datadog-metrics|datadog-lambda|micrometer[\w-]*|statsd|newrelic(?![\w/-]*enricher|[-_]logg)|new_relic|honeycomb|elastic-apm)\b/i,
+    // and New Relic's logging enrichers are logging-only. The Python `datadog` package (DogStatsD)
+    // counts only as a line-anchored requirement (`datadog==x`, `datadog = "x"`), so npm's
+    // `"@datadog/browser-rum"` and `datadog-api-client` do not match.
+    /\b(opentelemetry[\w./@-]*|@opentelemetry\/[\w-]+|otel|prom-client|prometheus[\w_-]*|client_golang|dd-trace|ddtrace|dd-java-agent|dogstatsd|datadog-go|datadog-metrics|datadog-lambda|micrometer[\w-]*|statsd|newrelic(?![\w/-]*enricher|[-_]logg)|new_relic|honeycomb|elastic-apm)\b|^datadog\s*([=<>~!]|$)/im,
     ({ fs, usage }) =>
       GRAFANA_TRACING_METRICS.test(usage) ||
       (readsMatching(r, fs, /\.(alloy|river)$/, /\b(prometheus\.remote_write|otelcol\.exporter|pyroscope\.write)/)),

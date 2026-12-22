@@ -699,6 +699,34 @@ const OBSERVABILITY: Record<
     errors: "fail",
     tracing: "pass",
   },
+  "dd-python-dogstatsd": {
+    tree: {
+      "requirements.txt": "flask==3.0\ndatadog==0.49.1\n",
+      "app.py": "from datadog import statsd\n",
+    },
+    logging: "fail",
+    errors: "fail",
+    tracing: "pass",
+  },
+  "dd-python-api-client-only": {
+    tree: {
+      "requirements.txt": "flask==3.0\ndatadog-api-client==2.20\n",
+      "app.py": "import datadog_api_client\n",
+    },
+    logging: "fail",
+    errors: "fail",
+    tracing: "fail",
+  },
+  "dd-go-dogstatsd": {
+    tree: {
+      "go.mod":
+        "module example.com/x\n\ngo 1.22\n\nrequire github.com/DataDog/datadog-go/v5 v5.5.0\n",
+      "main.go": 'package main\n\nimport "github.com/DataDog/datadog-go/v5/statsd"\n',
+    },
+    logging: "fail",
+    errors: "fail",
+    tracing: "pass",
+  },
   "dd-browser-rum-only": {
     tree: {
       "package.json":
@@ -900,6 +928,16 @@ describe("observability providers per category", () => {
       run("error-tracking-configured", {
         "package.json": pkgWith({ "posthog-node": "4" }),
         "src/a.test.ts": "posthog.captureException(err);\n",
+      }),
+    ).toBe("fail");
+  });
+
+  test("vendor error markers without the vendor dependency do not count", () => {
+    expect(
+      run("error-tracking-configured", {
+        "package.json": pkgWith({ express: "4" }),
+        "src/a.ts":
+          'captureException(err);\nspan.setTag("error", e);\nnoticeError(e);\n',
       }),
     ).toBe("fail");
   });
