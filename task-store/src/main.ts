@@ -22,6 +22,7 @@ import { createTaskStoreApp } from "./app.ts";
 import { createScopeResolver } from "./auth.ts";
 import { createBlockEpisodeRecorder } from "./block-episode-recorder.ts";
 import { BlockEpisodeService } from "./block-episode-service.ts";
+import { CachedBlockedSummaryService } from "./blocked-summary-cache.ts";
 import { BlockedSummaryService } from "./blocked-summary-service.ts";
 import { CiResultReadService } from "./ci-result-read-service.ts";
 import { checkClaimTtlBuffer } from "./claim-ttl-buffer-check.ts";
@@ -326,10 +327,8 @@ async function startServer(): Promise<void> {
     new ReviewPassSiblingUsageReadService(prisma);
   const gateEventReadService = new GateEventReadService(prisma);
   const adherenceFactReadService = new AdherenceFactReadService(prisma);
-  const blockedSummaryService = new BlockedSummaryService(
-    prisma,
-    taskService,
-    pullRequestService,
+  const blockedSummaryService = new CachedBlockedSummaryService(
+    new BlockedSummaryService(prisma, taskService, pullRequestService),
   );
   const reviewPassSummaryService = new ReviewPassSummaryService(prisma);
 

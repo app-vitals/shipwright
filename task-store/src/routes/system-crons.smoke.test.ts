@@ -983,3 +983,23 @@ describe("per-account system crons (SCPA-1.3)", () => {
     }
   });
 });
+
+describe("principal builder (admin ?accountId= narrowing)", () => {
+  it("passes the narrowed account to the service on GET /system-crons", async () => {
+    const principals: Principal[] = [];
+    const inner = fakeService();
+    const service: SystemCronServiceLike = {
+      ...inner,
+      async list(principal, filters) {
+        principals.push(principal);
+        return inner.list(principal, filters);
+      },
+    };
+    const res = await makeApp(service).request(
+      req("/system-crons?accountId=acct-1"),
+    );
+    expect(res.status).toBe(200);
+    expect(principals[0].agentId).toBeNull();
+    expect(principals[0].accountId).toBe("acct-1");
+  });
+});

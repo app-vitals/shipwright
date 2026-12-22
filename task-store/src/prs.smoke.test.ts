@@ -541,12 +541,11 @@ function fakePrService(
     async claimNext(
       principal: Principal,
       input: ClaimNextInput,
-      accountScope: string | null,
     ): Promise<{
       pr: PullRequest;
       phase: "review" | "patch" | "merge";
     } | null> {
-      resolveClaimNextInput(principal, input, accountScope);
+      resolveClaimNextInput(principal, input);
       if ("claimNextResult" in opts) return opts.claimNextResult ?? null;
       return null;
     },
@@ -2451,12 +2450,8 @@ describe("/prs routes (smoke)", () => {
 
     const prServiceWithCapture: PullRequestServiceLike = {
       ...fakePrService({ claimNextResult: { pr, phase: "review" } }),
-      async claimNext(principal, input, accountScope) {
-        capturedAgentId = resolveClaimNextInput(
-          principal,
-          input,
-          accountScope,
-        ).agentId;
+      async claimNext(principal, input) {
+        capturedAgentId = resolveClaimNextInput(principal, input).agentId;
         return { pr, phase: "review" as const };
       },
     } as PullRequestServiceLike;
@@ -2483,12 +2478,8 @@ describe("/prs routes (smoke)", () => {
 
     const prServiceWithCapture: PullRequestServiceLike = {
       ...fakePrService({ claimNextResult: { pr, phase: "review" } }),
-      async claimNext(principal, input, accountScope) {
-        capturedAgentId = resolveClaimNextInput(
-          principal,
-          input,
-          accountScope,
-        ).agentId;
+      async claimNext(principal, input) {
+        capturedAgentId = resolveClaimNextInput(principal, input).agentId;
         return { pr, phase: "review" as const };
       },
     } as PullRequestServiceLike;
@@ -2516,12 +2507,8 @@ describe("/prs routes (smoke)", () => {
 
     const prServiceWithCapture: PullRequestServiceLike = {
       ...fakePrService({ claimNextResult: { pr, phase: "review" } }),
-      async claimNext(principal, input, accountScope) {
-        capturedRepos = resolveClaimNextInput(
-          principal,
-          input,
-          accountScope,
-        ).repos;
+      async claimNext(principal, input) {
+        capturedRepos = resolveClaimNextInput(principal, input).repos;
         return { pr, phase: "review" as const };
       },
     } as PullRequestServiceLike;
@@ -2548,12 +2535,8 @@ describe("/prs routes (smoke)", () => {
 
     const prServiceWithCapture: PullRequestServiceLike = {
       ...fakePrService({ claimNextResult: { pr, phase: "review" } }),
-      async claimNext(principal, input, accountScope) {
-        capturedRepos = resolveClaimNextInput(
-          principal,
-          input,
-          accountScope,
-        ).repos;
+      async claimNext(principal, input) {
+        capturedRepos = resolveClaimNextInput(principal, input).repos;
         return { pr, phase: "review" as const };
       },
     } as PullRequestServiceLike;

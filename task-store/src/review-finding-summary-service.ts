@@ -26,6 +26,7 @@
  * unrestricted) and `repos` (null = every repo; [] matches nothing).
  */
 
+import type { Principal } from "./access-policy.ts";
 import { BadRequestError } from "./errors.ts";
 import { Prisma, type PrismaClient } from "./index.ts";
 
@@ -42,11 +43,6 @@ export type SummaryDimension = (typeof SUMMARY_DIMENSIONS)[number];
 
 export const SUMMARY_BUCKETS = ["day", "week"] as const;
 export type SummaryBucket = (typeof SUMMARY_BUCKETS)[number];
-
-export interface ReviewFindingScope {
-  accountId: string | null;
-  repos: string[] | null;
-}
 
 export interface ReviewFindingSummaryFilter {
   groupBy: SummaryDimension[];
@@ -74,7 +70,7 @@ export interface ReviewFindingSummaryResult {
 
 export interface ReviewFindingSummaryServiceLike {
   summary(
-    scope: ReviewFindingScope,
+    principal: Principal,
     filter: ReviewFindingSummaryFilter,
   ): Promise<ReviewFindingSummaryResult>;
 }
@@ -146,7 +142,7 @@ export class ReviewFindingSummaryService
   constructor(private readonly prisma: PrismaClient) {}
 
   async summary(
-    scope: ReviewFindingScope,
+    principal: Principal,
     filter: ReviewFindingSummaryFilter,
   ): Promise<ReviewFindingSummaryResult> {
     const dims = filter.groupBy;
@@ -157,17 +153,17 @@ export class ReviewFindingSummaryService
     const from = filter.from ? parseTime("from", filter.from) : undefined;
     const to = filter.to ? parseTime("to", filter.to) : undefined;
     const empty = { groupBy: dims, bucket, groups: [], total: 0 };
-    if (scope.repos !== null) {
-      if (scope.repos.length === 0) return empty;
-      if (filter.repo && !scope.repos.includes(filter.repo)) return empty;
+    if (principal.repos !== null) {
+      if (principal.repos.length === 0) return empty;
+      if (filter.repo && !principal.repos.includes(filter.repo)) return empty;
     }
 
     const conds: Prisma.Sql[] = [Prisma.sql`TRUE`];
-    if (scope.accountId !== null) {
-      conds.push(Prisma.sql`f."accountId" = ${scope.accountId}`);
+    if (principal.accountId !== null) {
+      conds.push(Prisma.sql`f."accountId" = ${principal.accountId}`);
     }
-    if (scope.repos !== null) {
-      conds.push(Prisma.sql`f."repo" = ANY(${scope.repos}::text[])`);
+    if (principal.repos !== null) {
+      conds.push(Prisma.sql`f."repo" = ANY(${principal.repos}::text[])`);
     }
     if (filter.repo) conds.push(Prisma.sql`f."repo" = ${filter.repo}`);
     if (from) conds.push(Prisma.sql`f."createdAt" >= ${from}`);

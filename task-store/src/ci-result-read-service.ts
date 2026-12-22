@@ -14,22 +14,19 @@
  *     shows how much of the failures had no informative rerun.
  *   - The time window filters on createdAt (when the result was first stored).
  *
- * Every read is scoped: `accountId` (a string, including the empty
- * no-access sentinel, restricts; null = unrestricted) and `repos` (null =
- * unrestricted; an array restricts, [] matches nothing).
+ * Every read takes the caller's Principal and is scoped by it: `accountId`
+ * (a string, including the empty no-access sentinel, restricts; null =
+ * unrestricted) and `repos` (null = unrestricted; an array restricts, []
+ * matches nothing).
  */
 
+import type { Principal } from "./access-policy.ts";
 import { BadRequestError } from "./errors.ts";
 import type { CiCheckResult, PrismaClient } from "./index.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
 
 export type CiResultPhase = "pre_merge" | "post_merge";
 export type CiResultVerdict = "flake" | "real" | "unknown";
-
-export interface CiResultScope {
-  accountId: string | null;
-  repos: string[] | null;
-}
 
 export interface CiSummaryFilter {
   repo?: string;
@@ -74,11 +71,11 @@ export interface CiSummaryResult {
 
 export interface CiResultReadServiceLike {
   list(
-    scope: CiResultScope,
+    principal: Principal,
     filter: CiResultListFilter,
   ): Promise<CiResultListResult>;
   summary(
-    scope: CiResultScope,
+    principal: Principal,
     filter: CiSummaryFilter,
   ): Promise<CiSummaryResult>;
 }
@@ -99,19 +96,21 @@ export class CiResultReadService implements CiResultReadServiceLike {
 
   /** Where clause for the scope and shared filters; null = matches nothing. */
   private where(
-    scope: CiResultScope,
+    principal: Principal,
     f: CiSummaryFilter,
   ): Record<string, unknown> | null {
-    if (scope.repos !== null) {
-      if (scope.repos.length === 0) return null;
-      if (f.repo && !scope.repos.includes(f.repo)) return null;
+    if (principal.repos !== null) {
+      if (principal.repos.length === 0) return null;
+      if (f.repo && !principal.repos.includes(f.repo)) return null;
     }
     const created: Record<string, Date> = {};
     if (f.since) created.gte = parseTime("since", f.since);
     if (f.until) created.lt = parseTime("until", f.until);
     return {
-      ...(scope.accountId !== null ? { accountId: scope.accountId } : {}),
-      ...(scope.repos !== null ? { repo: { in: scope.repos } } : {}),
+      ...(principal.accountId !== null
+        ? { accountId: principal.accountId }
+        : {}),
+      ...(principal.repos !== null ? { repo: { in: principal.repos } } : {}),
       ...(f.repo ? { repo: f.repo } : {}),
       ...(f.workflowName ? { workflowName: f.workflowName } : {}),
       ...(f.phase ? { phase: f.phase } : {}),
@@ -120,10 +119,10 @@ export class CiResultReadService implements CiResultReadServiceLike {
   }
 
   async list(
-    scope: CiResultScope,
+    principal: Principal,
     filter: CiResultListFilter,
   ): Promise<CiResultListResult> {
-    const base = this.where(scope, filter);
+    const base = this.where(principal, filter);
     if (base === null) return { results: [], total: 0, nextCursor: null };
     const limit = Math.min(
       Math.max(filter.limit ?? DEFAULT_CI_LIST_LIMIT, 1),
@@ -156,10 +155,10 @@ export class CiResultReadService implements CiResultReadServiceLike {
   }
 
   async summary(
-    scope: CiResultScope,
+    principal: Principal,
     filter: CiSummaryFilter,
   ): Promise<CiSummaryResult> {
-    const base = this.where(scope, filter);
+    const base = this.where(principal, filter);
     if (base === null) return { groups: [] };
     const rows = await this.prisma.ciCheckResult.groupBy({
       by: ["workflowName", "phase", "verdict"],

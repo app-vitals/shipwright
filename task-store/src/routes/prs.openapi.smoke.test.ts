@@ -264,7 +264,6 @@ function fakePrService(
     async claimNext(
       _principal: Principal,
       _input: ClaimNextInput,
-      _accountScope: string | null,
     ): Promise<{
       pr: PullRequest;
       phase: "review" | "patch" | "merge";

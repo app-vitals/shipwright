@@ -747,3 +747,75 @@ describe("VerificationCheckService.listByRepoAndCheck()", () => {
     ]);
   });
 });
+
+describe("VerificationCheckService.listByQuery mode rules", () => {
+  const svc = () => new VerificationCheckService(makePrismaDouble() as never);
+  const none =
+    "exactly one of ?taskId=, ?prId=, (?repo=+?checkName=) or ?since= is required — none was provided";
+  const many =
+    "exactly one of ?taskId=, ?prId=, (?repo=+?checkName=) or ?since= is required — more than one was provided";
+
+  test("no mode is a 400", async () => {
+    await expect(
+      svc().listByQuery({}, undefined, SYSTEM_PRINCIPAL),
+    ).rejects.toThrow(none);
+    await expect(
+      svc().listByQuery({ taskId: "", since: "" }, undefined, SYSTEM_PRINCIPAL),
+    ).rejects.toThrow(none);
+  });
+
+  test("repo without checkName (or vice versa) is a 400", async () => {
+    for (const q of [{ repo: "o/r" }, { checkName: "lint" }]) {
+      await expect(
+        svc().listByQuery(q, undefined, SYSTEM_PRINCIPAL),
+      ).rejects.toThrow(
+        "?repo= and ?checkName= must both be supplied together",
+      );
+    }
+  });
+
+  test("more than one mode is a 400", async () => {
+    await expect(
+      svc().listByQuery(
+        { taskId: "t", prId: "p" },
+        undefined,
+        SYSTEM_PRINCIPAL,
+      ),
+    ).rejects.toThrow(many);
+    await expect(
+      svc().listByQuery(
+        { repo: "o/r", checkName: "lint", since: "2026-01-01T00:00:00Z" },
+        undefined,
+        SYSTEM_PRINCIPAL,
+      ),
+    ).rejects.toThrow(many);
+  });
+
+  test("a single mode dispatches to its list method", async () => {
+    const s = svc();
+    const calls: string[] = [];
+    const empty = { checks: [], total: 0 };
+    s.listForTask = async () => {
+      calls.push("task");
+      return empty;
+    };
+    s.listForPr = async () => {
+      calls.push("pr");
+      return empty;
+    };
+    s.listSince = async () => {
+      calls.push("since");
+      return empty;
+    };
+    s.listByRepoAndCheck = async () => {
+      calls.push("repo");
+      return empty;
+    };
+    const q = (x: object) => s.listByQuery(x, undefined, SYSTEM_PRINCIPAL);
+    await q({ taskId: "t" });
+    await q({ prId: "p" });
+    await q({ since: "2026-01-01T00:00:00Z" });
+    await q({ repo: "o/r", checkName: "lint" });
+    expect(calls).toEqual(["task", "pr", "since", "repo"]);
+  });
+});

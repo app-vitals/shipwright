@@ -192,6 +192,9 @@ const noopVerificationCheckService: VerificationCheckServiceLike = {
   async listSince(_since, _opts?) {
     return { checks: [], total: 0 };
   },
+  async listByQuery() {
+    return { checks: [], total: 0 };
+  },
   async summary() {
     return { checks: [] };
   },

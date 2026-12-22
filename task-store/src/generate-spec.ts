@@ -255,6 +255,9 @@ const stubVerificationCheckService: VerificationCheckServiceLike = {
   async listSince() {
     return { checks: [], total: 0 };
   },
+  async listByQuery() {
+    return { checks: [], total: 0 };
+  },
   async summary() {
     return { checks: [] };
   },

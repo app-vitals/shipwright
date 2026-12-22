@@ -157,6 +157,15 @@ export interface VerificationCheckSummaryResult {
   checks: VerificationCheckSummaryRow[];
 }
 
+/** Raw list filters; empty strings count as absent. */
+export interface VerificationCheckListQuery {
+  taskId?: string;
+  prId?: string;
+  repo?: string;
+  checkName?: string;
+  since?: string;
+}
+
 /** The subset of VerificationCheckService the routes depend on. */
 export interface VerificationCheckServiceLike {
   record(
@@ -195,6 +204,16 @@ export interface VerificationCheckServiceLike {
    */
   listSince(
     since: string,
+    opts: ListOpts | undefined,
+    scope: VerificationCheckScope,
+  ): Promise<ListVerificationChecksResult>;
+  /**
+   * The list endpoint's entry point: enforces that exactly one of `taskId`,
+   * `prId`, (`repo` + `checkName`) or `since` is given (400 otherwise) and
+   * dispatches to the matching mode.
+   */
+  listByQuery(
+    query: VerificationCheckListQuery,
     opts: ListOpts | undefined,
     scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult>;
@@ -354,6 +373,48 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
       throw new NotFoundError("pr not found");
     }
     return pr;
+  }
+
+  async listByQuery(
+    query: VerificationCheckListQuery,
+    opts: ListOpts = {},
+    scope: VerificationCheckScope,
+  ): Promise<ListVerificationChecksResult> {
+    const { taskId, prId, repo, checkName, since } = query;
+    const hasTask = Boolean(taskId);
+    const hasPr = Boolean(prId);
+    const hasSince = Boolean(since);
+    const hasRepoCheck = Boolean(repo) && Boolean(checkName);
+    const hasPartialRepoCheck =
+      (Boolean(repo) || Boolean(checkName)) && !hasRepoCheck;
+
+    if (hasPartialRepoCheck) {
+      throw new BadRequestError(
+        "?repo= and ?checkName= must both be supplied together",
+      );
+    }
+    const modeCount = [hasTask, hasPr, hasRepoCheck, hasSince].filter(
+      Boolean,
+    ).length;
+    if (modeCount === 0) {
+      throw new BadRequestError(
+        "exactly one of ?taskId=, ?prId=, (?repo=+?checkName=) or ?since= is required — none was provided",
+      );
+    }
+    if (modeCount > 1) {
+      throw new BadRequestError(
+        "exactly one of ?taskId=, ?prId=, (?repo=+?checkName=) or ?since= is required — more than one was provided",
+      );
+    }
+    if (hasTask) return this.listForTask(taskId as string, opts, scope);
+    if (hasPr) return this.listForPr(prId as string, opts, scope);
+    if (hasSince) return this.listSince(since as string, opts, scope);
+    return this.listByRepoAndCheck(
+      repo as string,
+      checkName as string,
+      opts,
+      scope,
+    );
   }
 
   async listForTask(
