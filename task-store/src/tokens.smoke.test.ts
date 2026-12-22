@@ -356,3 +356,25 @@ describe("createTokensRoutes", () => {
     expect(app).toBeInstanceOf(OpenAPIHono);
   });
 });
+
+describe("GET /tokens principal builder", () => {
+  it("honors an admin ?accountId= narrowing and still lists", async () => {
+    const principals: Principal[] = [];
+    const inner = fakeAdminTokenService();
+    const app = makeApp({
+      tokenService: {
+        ...inner,
+        async list(principal: Principal) {
+          principals.push(principal);
+          return inner.list(principal);
+        },
+      },
+    });
+    const res = await app.request("/tokens?accountId=acct-1", {
+      headers: auth(),
+    });
+    expect(res.status).toBe(200);
+    expect(principals[0].agentId).toBeNull();
+    expect(principals[0].accountId).toBe("acct-1");
+  });
+});

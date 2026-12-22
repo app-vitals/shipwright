@@ -49,6 +49,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { assertAdminForbidden } from "./access-policy.ts";
 import type { AccountLookup } from "./account-lookup.ts";
+import type { AdherenceFactReadServiceLike } from "./adherence-fact-read-service.ts";
 import type { AdvisorySiblingFindingReadServiceLike } from "./advisory-sibling-finding-read-service.ts";
 import {
   createBearerAuthMiddleware,
@@ -56,6 +57,7 @@ import {
   type TaskStoreAuthEnv,
 } from "./auth.ts";
 import type { BlockEpisodeReadServiceLike } from "./block-episode-service.ts";
+import type { BlockedSummaryServiceLike } from "./blocked-summary-service.ts";
 import type { CiResultReadServiceLike } from "./ci-result-read-service.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
@@ -65,8 +67,6 @@ import {
   ApiError,
   ConflictError,
 } from "./errors.ts";
-import type { AdherenceFactReadServiceLike } from "./adherence-fact-read-service.ts";
-import type { BlockedSummaryServiceLike } from "./blocked-summary-service.ts";
 import type { GateEventReadServiceLike } from "./gate-event-read-service.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
@@ -78,14 +78,14 @@ import type { ReviewFindingSummaryServiceLike } from "./review-finding-summary-s
 import type { ReviewPassServiceLike } from "./review-pass-service.ts";
 import type { ReviewPassSiblingUsageReadServiceLike } from "./review-pass-sibling-usage-read-service.ts";
 import type { ReviewPassSummaryServiceLike } from "./review-pass-summary-service.ts";
+import { createAdherenceFactsRoutes } from "./routes/adherence-facts.ts";
 import { createAdvisorySiblingFindingsRoutes } from "./routes/advisory-sibling-findings.ts";
 import { createBlockEpisodesRoutes } from "./routes/block-episodes.ts";
+import { createBlockedSummaryRoutes } from "./routes/blocked-summary.ts";
 import { createCiResultReadRoutes } from "./routes/ci-result-reads.ts";
 import { createCoverageSnapshotsRoutes } from "./routes/coverage-snapshots.ts";
 import { createCronRunsRoutes } from "./routes/cron-runs.ts";
 import { createDocumentsRoutes } from "./routes/documents.ts";
-import { createAdherenceFactsRoutes } from "./routes/adherence-facts.ts";
-import { createBlockedSummaryRoutes } from "./routes/blocked-summary.ts";
 import { createGateEventsRoutes } from "./routes/gate-events.ts";
 import { createPatrolFindingsRoutes } from "./routes/patrol-findings.ts";
 import { createPrsRoutes } from "./routes/prs.ts";
@@ -190,6 +190,9 @@ const noopVerificationCheckService: VerificationCheckServiceLike = {
     return { checks: [], total: 0 };
   },
   async listSince(_since, _opts?) {
+    return { checks: [], total: 0 };
+  },
+  async listByQuery() {
     return { checks: [], total: 0 };
   },
   async summary() {

@@ -19,7 +19,10 @@ import type {
 } from "./index.ts";
 import type { ReviewFindingOutcome } from "./review-finding-outcome.ts";
 import { findingOutcomeResolver } from "./review-finding-read-service.ts";
-import { type ReviewPass, ReviewPassService } from "./review-pass-service.ts";
+import {
+  listReviewPassesUnscoped,
+  type ReviewPass,
+} from "./review-pass-service.ts";
 
 export const PR_EXPAND_VALUES = ["task", "ci", "passes", "events"] as const;
 export type PrExpand = (typeof PR_EXPAND_VALUES)[number];
@@ -84,7 +87,7 @@ async function passesWithOutcomes(
   prisma: PrismaClient,
   prId: string,
 ): Promise<ExpandedReviewPass[]> {
-  const passes = await new ReviewPassService(prisma).list(prId);
+  const passes = await listReviewPassesUnscoped(prisma, prId);
   const outcomeOf = await findingOutcomeResolver(
     prisma,
     passes.flatMap((p) => p.findings),

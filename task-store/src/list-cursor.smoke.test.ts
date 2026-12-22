@@ -158,7 +158,7 @@ const SETUPS: Record<string, Setup> = {
     build: (calls, nextCursor) =>
       app({
         verificationCheckService: stub<VerificationCheckServiceLike>({
-          async listForTask(_id: string, opts: unknown) {
+          async listByQuery(_query: unknown, opts: unknown) {
             calls.push(opts);
             return { checks: [], total: 0, nextCursor };
           },

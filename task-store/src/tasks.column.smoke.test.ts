@@ -119,7 +119,7 @@ function fakeTaskService(opts: {
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
-    async list(filters?: TaskListFilters) {
+    async list(_principal: Principal, filters?: TaskListFilters) {
       if (opts.capturedListFilters && filters) {
         opts.capturedListFilters.push({ ...filters });
       }
@@ -131,16 +131,17 @@ function fakeTaskService(opts: {
         nextCursor: opts.listNextCursor,
       };
     },
-    async listReady(agentId?: string) {
+    async listReady(principal: Principal) {
+      const agentId = principal.agentId ?? undefined;
       if (opts.capturedListReadyArgs) opts.capturedListReadyArgs.push(agentId);
       return opts.listReadyResult ?? [];
     },
     async listBlocked(
-      agentId?: string,
-      _repos?: string[],
+      principal: Principal,
       sort?: "asc" | "desc",
       filters?: Record<string, unknown>,
     ) {
+      const agentId = principal.agentId ?? undefined;
       if (opts.capturedListBlockedCalls) opts.capturedListBlockedCalls.push(1);
       if (opts.capturedListBlockedArgs)
         opts.capturedListBlockedArgs.push(agentId);

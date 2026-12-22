@@ -52,7 +52,8 @@ const CI_HEAD_REF_PATTERN = /^chore\/(chart|plugin-version)-v/;
  * login (`renovate[bot]`), gh's `app/<slug>` normalization (`app/renovate`),
  * or the bare slug — case-insensitively.
  */
-const DEPENDENCY_BOT_LOGIN_PATTERN = /^(app\/)?(renovate|dependabot)(\[bot\])?$/i;
+const DEPENDENCY_BOT_LOGIN_PATTERN =
+  /^(app\/)?(renovate|dependabot)(\[bot\])?$/i;
 
 function isDependencyBotLogin(authorLogin: string | null | undefined): boolean {
   return (

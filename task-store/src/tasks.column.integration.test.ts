@@ -16,6 +16,7 @@ import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TASK_FIELDS_SPEC } from "./routes/tasks.ts";
 import { TaskService } from "./task-service.ts";
 import { bucketTaskColumn, classifyTaskState } from "./task-state.ts";
+import { TEST_PRINCIPAL } from "./test-principal.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -147,7 +148,7 @@ describeOrSkip("GET /tasks?column= vs bucketTaskColumn (integration)", () => {
     expect(expected.in_progress).toEqual(["ip1", "ip2", "ip3"]);
 
     for (const column of COLUMNS) {
-      const page = await service.list({ column, limit: 100 });
+      const page = await service.list(TEST_PRINCIPAL, { column, limit: 100 });
       expect(page.tasks.map((t) => t.id)).toEqual(expected[column] ?? []);
       expect(page.total).toBe((expected[column] ?? []).length);
     }
@@ -158,7 +159,11 @@ describeOrSkip("GET /tasks?column= vs bucketTaskColumn (integration)", () => {
     const ids: string[] = [];
     let cursor: string | undefined;
     for (let guard = 0; guard < 20; guard++) {
-      const page = await service.list({ column: "blocked", limit: 2, cursor });
+      const page = await service.list(TEST_PRINCIPAL, {
+        column: "blocked",
+        limit: 2,
+        cursor,
+      });
       expect(page.total).toBe(expected.length);
       expect(page.tasks.length).toBeLessThanOrEqual(2);
       ids.push(...page.tasks.map((t) => t.id));
@@ -170,12 +175,12 @@ describeOrSkip("GET /tasks?column= vs bucketTaskColumn (integration)", () => {
 
   it("works with cursor paging and desc sort", async () => {
     const expected = (await expectedByColumn()).blocked ?? [];
-    const first = await service.list({
+    const first = await service.list(TEST_PRINCIPAL, {
       column: "blocked",
       limit: 2,
       sort: "desc",
     });
-    const page = await service.list({
+    const page = await service.list(TEST_PRINCIPAL, {
       column: "blocked",
       limit: 2,
       sort: "desc",
@@ -188,14 +193,17 @@ describeOrSkip("GET /tasks?column= vs bucketTaskColumn (integration)", () => {
   });
 
   it("composes with other filters", async () => {
-    const page = await service.list({ column: "blocked", hitl: true });
+    const page = await service.list(TEST_PRINCIPAL, {
+      column: "blocked",
+      hitl: true,
+    });
     expect(page.tasks.map((t) => t.id)).toEqual(["h1"]);
     expect(page.total).toBe(1);
   });
 
   it("serves each task's derived `state` on list and get, matching classifyTaskState", async () => {
     const all = await prisma.task.findMany();
-    const page = await service.list({ limit: 100 });
+    const page = await service.list(TEST_PRINCIPAL, { limit: 100 });
     expect(page.tasks.length).toBe(all.length);
     for (const t of page.tasks) {
       expect(t.state).toBe(classifyTaskState(t));
@@ -212,7 +220,7 @@ describeOrSkip("GET /tasks?column= vs bucketTaskColumn (integration)", () => {
   });
 
   it("serves `state` through ?fields= projection", async () => {
-    const page = await service.list({
+    const page = await service.list(TEST_PRINCIPAL, {
       limit: 100,
       fields: parseFields("state", TASK_FIELDS_SPEC),
     });
@@ -225,7 +233,7 @@ describeOrSkip("GET /tasks?column= vs bucketTaskColumn (integration)", () => {
     expect(byId.b1).toBe("blocked");
     expect(byId.ip1).toBe("in_progress");
     expect(byId.q1).toBe("ready");
-    const full = await service.list({ limit: 100 });
+    const full = await service.list(TEST_PRINCIPAL, { limit: 100 });
     for (const t of full.tasks) expect(byId[t.id]).toBe(t.state);
   });
 });

@@ -39,7 +39,11 @@
  * shared with POST /tasks/bulk.
  */
 
-import { type Principal, reposOutsideScope } from "./access-policy.ts";
+import {
+  type Principal,
+  principalActor,
+  reposOutsideScope,
+} from "./access-policy.ts";
 import type { Clock } from "./clock.ts";
 import { SystemClock } from "./clock.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
@@ -94,8 +98,11 @@ export interface SessionPlanInput {
   specs: number[];
   /** Release the planning lock on success (the caller passed `holder`). */
   releaseLock?: boolean;
-  /** Close (or link) an initiative/idea/prd task with this plan. */
-  closes?: { taskId: string } | null;
+  /**
+   * Close (or link) an initiative/idea/prd task with this plan. Shape is
+   * validated here: anything but `{ taskId: string }` is a 400.
+   */
+  closes?: unknown;
 }
 
 export interface SessionPlanResult {
@@ -114,6 +121,49 @@ export interface SessionPlanServiceLike {
     input: SessionPlanInput,
     principal: Principal,
   ): Promise<SessionPlanResult>;
+}
+
+/**
+ * The planning-lock identity for a plan write: an explicit body `holder`
+ * (which also asks for the lock release on success), else the caller's actor.
+ */
+export function derivePlanHolder(
+  explicitHolder: unknown,
+  principal: Principal,
+): { holder: string; releaseLock: boolean } {
+  return typeof explicitHolder === "string"
+    ? { holder: explicitHolder, releaseLock: true }
+    : { holder: principalActor(principal), releaseLock: false };
+}
+
+/** Every task that names a session must name this one. */
+export function assertTasksMatchSession(
+  slug: string,
+  tasks: { id?: unknown; session?: unknown }[],
+): void {
+  for (const task of tasks) {
+    if (
+      task.session !== undefined &&
+      task.session !== null &&
+      task.session !== slug
+    ) {
+      throw new BadRequestError(
+        `task '${String(task.id)}' has session '${String(task.session)}', not '${slug}'`,
+      );
+    }
+  }
+}
+
+/** `closes` must be absent/null or `{ taskId: string }`. */
+export function parseCloses(closes: unknown): { taskId: string } | null {
+  if (closes === undefined || closes === null) return null;
+  if (
+    typeof closes !== "object" ||
+    typeof (closes as { taskId?: unknown }).taskId !== "string"
+  ) {
+    throw new BadRequestError("closes must be { taskId: string }");
+  }
+  return { taskId: (closes as { taskId: string }).taskId };
 }
 
 /** The repos the request itself names: plan home + targets + every task repo. */
@@ -142,9 +192,20 @@ export class SessionPlanService implements SessionPlanServiceLike {
   ) {}
 
   async plan(
-    input: SessionPlanInput,
+    rawInput: SessionPlanInput,
     principal: Principal,
   ): Promise<SessionPlanResult> {
+    assertTasksMatchSession(rawInput.session, rawInput.tasks);
+    const closes = parseCloses(rawInput.closes);
+    // Every task lands in the account the plan resolved to.
+    const input: SessionPlanInput = {
+      ...rawInput,
+      closes,
+      tasks: rawInput.tasks.map((t) => ({
+        ...t,
+        accountId: rawInput.accountId,
+      })),
+    };
     try {
       return await this.planScoped(input, principal);
     } catch (err) {
@@ -318,10 +379,11 @@ export class SessionPlanService implements SessionPlanServiceLike {
         }
         // 5b. Close (or link) the initiative/prd task this plan answers.
         // A missing or non-closable task is left alone, never an error.
-        if (input.closes?.taskId) {
+        const closes = input.closes as { taskId: string } | null;
+        if (closes?.taskId) {
           await closeOutTask(tx, {
             accountId,
-            taskId: input.closes.taskId,
+            taskId: closes.taskId,
             link: "planDocumentId",
             documentId: doc.id,
             documentPath: input.plan.path,

@@ -16,6 +16,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
+import type { Principal } from "../access-policy.ts";
 import { createStandaloneAccountLookup } from "../account-lookup.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
@@ -1436,5 +1437,47 @@ describe("POST /sessions/:slug/plan one-spec default link (smoke)", () => {
       "spec-2",
       undefined,
     ]);
+  });
+});
+
+describe("principal builder (admin ?accountId= narrowing)", () => {
+  it("GET /sessions narrows the list to the admin's ?accountId=", async () => {
+    const app = makeAdminParent(makeApp());
+    const all = (await (await app.request("/?state=all")).json()) as {
+      sessions: { slug: string; accountId?: string }[];
+    };
+    const narrowed = (await (
+      await app.request("/?state=all&accountId=no-such-account")
+    ).json()) as { sessions: unknown[] };
+    expect(all.sessions.length).toBeGreaterThan(0);
+    expect(narrowed.sessions).toEqual([]);
+  });
+
+  it("POST /sessions/:slug/plan gives the planner a narrowed principal", async () => {
+    const principals: Principal[] = [];
+    const planner = {
+      async plan(_input: unknown, principal: Principal) {
+        principals.push(principal);
+        return { planDocumentId: "doc1", inserted: 0 };
+      },
+    };
+    // biome-ignore lint/suspicious/noExplicitAny: minimal planner double
+    const app = createSessionsRoutes(fakeSessionService([]), planner as any, {
+      accountLookup: createStandaloneAccountLookup("default"),
+    });
+    const res = await makeAdminParent(app).request(
+      "/s/plan?accountId=default",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          plan: { repo: "org/home", path: "planning/s/PLAN.md" },
+          tasks: [],
+        }),
+      },
+    );
+    expect(res.status).toBe(200);
+    expect(principals[0].agentId).toBeNull();
+    expect(principals[0].accountId).toBe("default");
   });
 });

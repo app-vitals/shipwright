@@ -25,6 +25,12 @@ export const pluginEnvVars: ConfigVar[] = [
     desc: "Direct workspace path override. Takes precedence over AGENT_HOME-based discovery when set.",
   },
   {
+    name: "SHIPWRIGHT_TASK_STORE_POOL_MAX",
+    type: "number",
+    def: "10",
+    desc: "Task-store only. Maximum size of the pg connection pool (positive integer). Takes precedence over connection_limit in DATABASE_URL_SHIPWRIGHT_TASK_STORE; when neither is set pg's default of 10 applies. Invalid values are ignored with a warning. The effective max is logged once at startup. Helm: taskStore.pool.max.",
+  },
+  {
     name: "SHIPWRIGHT_TASK_STORE_URL",
     type: "string",
     def: "—",

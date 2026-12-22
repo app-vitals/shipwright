@@ -54,7 +54,7 @@ export function claimNextPr(
 ) {
   const principal: Principal =
     repos === undefined
-      ? SYSTEM_PRINCIPAL
-      : { agentId, repos, accountId: null };
-  return service.claimNext(principal, { agentId, maxConcurrent }, accountScope);
+      ? { ...SYSTEM_PRINCIPAL, accountId: accountScope }
+      : { agentId, repos, accountId: accountScope };
+  return service.claimNext(principal, { agentId, maxConcurrent });
 }

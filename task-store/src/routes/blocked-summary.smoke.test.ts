@@ -88,19 +88,13 @@ function makeApp(data: Data, scopeResolver?: ScopeResolver) {
       };
     },
     async listBlocked(
-      agentId: string | undefined,
-      repos: string[] | undefined,
+      principal: Principal,
       _sort: unknown,
       filters:
         | { session?: string; repo?: string[]; ownerId?: string }
         | undefined,
-      accountId: string | null | undefined,
     ) {
-      const p: Principal = {
-        agentId: agentId ?? null,
-        repos: repos ?? null,
-        accountId: accountId ?? null,
-      };
+      const p: Principal = principal;
       return data.tasks.filter(
         (t) =>
           t.status === "blocked" &&

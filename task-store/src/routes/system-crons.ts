@@ -48,8 +48,8 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { type Principal, principalFromAuth } from "../access-policy.ts";
 import {
+  principalFromContext,
   resolveAccountScope,
   resolveWriteAccountId,
 } from "../account-scope.ts";
@@ -76,15 +76,6 @@ import {
   type UpdateSystemCronInput,
   validateTimezone,
 } from "../system-cron-service.ts";
-
-/** The caller's Principal; the service enforces admin and repo-scope rules. */
-function principalOf(c: Context<TaskStoreAuthEnv>): Principal {
-  return principalFromAuth({
-    agentId: c.get("agentId"),
-    repos: c.get("repos"),
-    accountId: c.get("accountId"),
-  });
-}
 
 const TAGS = ["System Crons"];
 
@@ -382,14 +373,14 @@ export function createSystemCronsRoutes(
   // service. The write gate runs ahead of request validation so a denied
   // caller always sees 403.
   app.use("*", async (c, next) => {
-    if (c.req.method !== "GET") service.assertCanWrite(principalOf(c));
+    if (c.req.method !== "GET") service.assertCanWrite(principalFromContext(c));
     return next();
   });
 
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(listRoute, async (c): Promise<any> => {
     const enabledRaw = c.req.query("enabled");
-    const systemCrons = await service.list(principalOf(c), {
+    const systemCrons = await service.list(principalFromContext(c), {
       accountId: resolveAccountScope(c),
       enabled:
         enabledRaw === "true"
@@ -406,7 +397,7 @@ export function createSystemCronsRoutes(
     const body = await readJson(c);
     if (body.timezone !== undefined) validateTimezone(body.timezone);
     const def = await service.create(
-      principalOf(c),
+      principalFromContext(c),
       {
         ...(pickKeys(body, ["id", ...PATCHABLE]) as CreateSystemCronInput),
         ...pickScope(body),
@@ -424,7 +415,7 @@ export function createSystemCronsRoutes(
     assertPatchAllowed(c.req.param("id"), body);
     if (body.timezone !== undefined) validateTimezone(body.timezone);
     const def = await service.update(
-      principalOf(c),
+      principalFromContext(c),
       c.req.param("id"),
       {
         ...(pickKeys(body, PATCHABLE) as UpdateSystemCronInput),
@@ -438,7 +429,7 @@ export function createSystemCronsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: see above
   app.openapi(deleteRoute, async (c): Promise<any> => {
     await service.delete(
-      principalOf(c),
+      principalFromContext(c),
       c.req.param("id"),
       resolveWriteAccountId(c),
     );
@@ -448,7 +439,7 @@ export function createSystemCronsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: see above
   app.openapi(enableRoute, async (c): Promise<any> => {
     const def = await service.setEnabled(
-      principalOf(c),
+      principalFromContext(c),
       c.req.param("id"),
       true,
       resolveWriteAccountId(c),
@@ -459,7 +450,7 @@ export function createSystemCronsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: see above
   app.openapi(disableRoute, async (c): Promise<any> => {
     const def = await service.setEnabled(
-      principalOf(c),
+      principalFromContext(c),
       c.req.param("id"),
       false,
       resolveWriteAccountId(c),
@@ -472,7 +463,7 @@ export function createSystemCronsRoutes(
     const accountId = resolveWriteAccountId(c);
     const body = await readJson(c);
     const result = await service.fire(
-      principalOf(c),
+      principalFromContext(c),
       c.req.param("id"),
       { scheduledFor: body.scheduledFor, repos: body.repos },
       accountId,
@@ -483,7 +474,7 @@ export function createSystemCronsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: see above
   app.openapi(lastTriggerRoute, async (c): Promise<any> => {
     const result = await service.lastTrigger(
-      principalOf(c),
+      principalFromContext(c),
       c.req.param("id"),
       resolveWriteAccountId(c),
     );
@@ -494,7 +485,7 @@ export function createSystemCronsRoutes(
   app.openapi(triggersRoute, async (c): Promise<any> => {
     const { limit, cursor } = c.req.valid("query");
     const result = await service.recentTriggers(
-      principalOf(c),
+      principalFromContext(c),
       c.req.param("id"),
       limit,
       resolveWriteAccountId(c),

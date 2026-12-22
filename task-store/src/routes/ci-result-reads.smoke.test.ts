@@ -7,11 +7,11 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "../access-policy.ts";
 import { createTaskStoreApp } from "../app.ts";
 import type {
   CiResultListFilter,
   CiResultReadServiceLike,
-  CiResultScope,
   CiSummaryFilter,
 } from "../ci-result-read-service.ts";
 import type { SessionServiceLike } from "../session-service.ts";
@@ -34,8 +34,8 @@ function notImplemented<T extends object>(overrides: Partial<T>): T {
 
 function makeApp() {
   const calls: {
-    list: Array<{ scope: CiResultScope; filter: CiResultListFilter }>;
-    summary: Array<{ scope: CiResultScope; filter: CiSummaryFilter }>;
+    list: Array<{ scope: Principal; filter: CiResultListFilter }>;
+    summary: Array<{ scope: Principal; filter: CiSummaryFilter }>;
   } = { list: [], summary: [] };
   const service: CiResultReadServiceLike = {
     async list(scope, filter) {
@@ -125,7 +125,7 @@ describe("GET /ci-results", () => {
       verdict: "flake",
       attemptCount: 2,
     });
-    expect(calls.list[0]?.scope).toEqual({
+    expect(calls.list[0]?.scope).toMatchObject({
       accountId: "acct-a",
       repos: ["org/repo"],
     });
@@ -155,7 +155,11 @@ describe("GET /ci-results", () => {
       until: "2026-12-10T00:00:00Z",
       limit: 5,
     });
-    expect(calls.list[0]?.scope).toEqual({ accountId: null, repos: null });
+    expect(calls.list[0]?.scope).toMatchObject({
+      agentId: null,
+      accountId: null,
+      repos: null,
+    });
   });
 
   it("rejects a bad phase, verdict or timestamp with 400", async () => {
