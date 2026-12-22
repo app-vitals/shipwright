@@ -1,5 +1,5 @@
 /**
- * admin/src/coding/dev-task-adherence-summary.unit.test.ts
+ * admin/src/coding/adherence-summary.unit.test.ts
  * The summarised adherence report (metrics-quality-tab 4.5): per command,
  * runs judged, fully adherent runs and per-step followed/skipped/unmeasured,
  * built from bulk reports with no per-run rows.
@@ -12,13 +12,13 @@ import {
   type AdherenceReportOptions,
   adherenceSummary,
   buildAdherenceSummary,
-  type DevTaskAdherenceService,
+  type AdherenceService,
   PATCH_REQUIRED_STEPS,
   REQUIRED_STEPS,
   REVIEW_REQUIRED_STEPS,
-} from "./dev-task-adherence.ts";
+} from "./adherence.ts";
 
-type Report = Awaited<ReturnType<DevTaskAdherenceService["report"]>>;
+type Report = Awaited<ReturnType<AdherenceService["report"]>>;
 
 function report(
   runs: { taskBearing: boolean; adherent: boolean; steps: object[] }[],

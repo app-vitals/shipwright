@@ -20,7 +20,7 @@ import {
 import type {
   AdherenceCommand,
   AdherenceReportOptions,
-} from "./dev-task-adherence.ts";
+} from "./adherence.ts";
 
 const SESSION_SECRET = "test-admin-session-secret-32-bytes!";
 const URL_PATH = "/agents/all/cron-runs/adherence-summary";
@@ -62,7 +62,7 @@ function makeApp(opts: { scopes?: Record<string, CallerScope> } = {}) {
     agentService: { exists: async () => true },
     agentPhaseMethodologyService: {} as never,
     agentWorkQueueService: {} as never,
-    devTaskAdherenceService: {
+    adherenceService: {
       report: async (
         _f?: string,
         _t?: string,

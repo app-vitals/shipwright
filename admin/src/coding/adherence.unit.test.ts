@@ -6,7 +6,7 @@ import {
   buildReport,
   buildRunAdherence,
   type CronRunRow,
-  DevTaskAdherenceService,
+  AdherenceService,
   ENRICHMENT_CONCURRENCY,
   enrichmentsFromFacts,
   findingVerifierRan,
@@ -24,7 +24,7 @@ import {
   type RunEnrichment,
   reviewerDispatchCount,
   type SkillUsageRow,
-} from "./dev-task-adherence.ts";
+} from "./adherence.ts";
 
 const agent = (name: string, invocations = 1): SkillUsageRow => ({
   kind: "agent",
@@ -355,7 +355,7 @@ describe("dev-task adherence", () => {
       ).toBe(2);
 
       const p = { agentCronRun: { findMany: async () => rows } } as never;
-      const report = await new DevTaskAdherenceService(p).report(
+      const report = await new AdherenceService(p).report(
         undefined,
         undefined,
         undefined,
@@ -386,7 +386,7 @@ describe("dev-task adherence", () => {
     });
   });
 
-  describe("DevTaskAdherenceService enrichment fetching", () => {
+  describe("AdherenceService enrichment fetching", () => {
     const rows = [
       {
         id: "r1",
@@ -432,7 +432,7 @@ describe("dev-task adherence", () => {
 
     it("enriches task-bearing runs, degrading on 404 and fetch failure", async () => {
       const calls: string[] = [];
-      const svc = new DevTaskAdherenceService(prisma, REQUIRED_STEPS, {
+      const svc = new AdherenceService(prisma, REQUIRED_STEPS, {
         getTask: async (id: string) => {
           calls.push(id);
           if (id === "T-2") return null;
@@ -476,7 +476,7 @@ describe("dev-task adherence", () => {
       } as never;
       let inFlight = 0;
       let max = 0;
-      const svc = new DevTaskAdherenceService(p, REQUIRED_STEPS, {
+      const svc = new AdherenceService(p, REQUIRED_STEPS, {
         getTask: async () => {
           inFlight++;
           max = Math.max(max, inFlight);
@@ -504,7 +504,7 @@ describe("dev-task adherence", () => {
         },
       } as never;
       const calls = { task: 0, checks: 0, pr: 0 };
-      const svc = new DevTaskAdherenceService(p, REQUIRED_STEPS, {
+      const svc = new AdherenceService(p, REQUIRED_STEPS, {
         getTask: async () => {
           calls.task++;
           return task;
@@ -529,7 +529,7 @@ describe("dev-task adherence", () => {
     });
 
     it("behaves as before with no fetchers", async () => {
-      const report = await new DevTaskAdherenceService(prisma).report(
+      const report = await new AdherenceService(prisma).report(
         undefined,
         undefined,
         undefined,
@@ -687,7 +687,7 @@ describe("per-arm outcomes (DTA-8.2)", () => {
       skillUsage: [],
     }));
     const calls = { task: 0, pr: 0 };
-    const svc = new DevTaskAdherenceService(
+    const svc = new AdherenceService(
       { agentCronRun: { findMany: async () => rows } } as never,
       REQUIRED_STEPS,
       {
@@ -933,7 +933,7 @@ describe("patch adherence (DTA-9.2)", () => {
     it("queries the shipwright-patch cron, merges resumes, and enriches via PR ref or task", async () => {
       const { prisma, where } = make();
       const prCalls: string[] = [];
-      const svc = new DevTaskAdherenceService(prisma, REQUIRED_STEPS, {
+      const svc = new AdherenceService(prisma, REQUIRED_STEPS, {
         getTask: async () => ({
           repo: "o/r",
           startedAt: null,
@@ -974,7 +974,7 @@ describe("patch adherence (DTA-9.2)", () => {
 
     it("defaults to dev-task with unchanged output (no command key)", async () => {
       const { prisma, where } = make();
-      const report = await new DevTaskAdherenceService(prisma).report(
+      const report = await new AdherenceService(prisma).report(
         undefined,
         undefined,
         undefined,
@@ -1666,7 +1666,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
     });
   });
 
-  describe("DevTaskAdherenceService skipped-step reason counts", () => {
+  describe("AdherenceService skipped-step reason counts", () => {
     const rows = ["T-1", "T-2"].map((itemId, i) => ({
       id: `r${i}`,
       itemId,
@@ -1686,7 +1686,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
     });
 
     it("splits each step's skipped count; with + without equals skipped", async () => {
-      const svc = new DevTaskAdherenceService(prisma, REQUIRED_STEPS, {
+      const svc = new AdherenceService(prisma, REQUIRED_STEPS, {
         getTaskEvents: async (id: string) =>
           id === "T-1"
             ? [{ field: "gate", method: "recordGate", newValue: stated }]
@@ -1737,12 +1737,12 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
       }),
     });
     const stepOf = (
-      report: Awaited<ReturnType<DevTaskAdherenceService["report"]>>,
+      report: Awaited<ReturnType<AdherenceService["report"]>>,
       n: string,
     ) => report.overall.steps.find((x) => x.stepNumber === n);
 
     it("bulk: counts a PR gate event's stated reason; a run with none reads no-reason", async () => {
-      const svc = new DevTaskAdherenceService(
+      const svc = new AdherenceService(
         prRows(["o/r#5", "o/r#6"]),
         REVIEW_REQUIRED_STEPS,
         {
@@ -1774,7 +1774,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
     });
 
     it("review: a PR gate event's stated reason is counted self-reported", async () => {
-      const svc = new DevTaskAdherenceService(
+      const svc = new AdherenceService(
         prRows(["o/r#5"]),
         REVIEW_REQUIRED_STEPS,
         {
@@ -1806,7 +1806,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
           statedReasons: [{ step: "4c.5", reason: "no findings" }],
         }),
       };
-      const svc = new DevTaskAdherenceService(
+      const svc = new AdherenceService(
         prRows(["o/r#5"]),
         PATCH_REQUIRED_STEPS,
         {
@@ -1838,7 +1838,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
           statedReasons: [{ step: "4c.5", reason: "no findings" }],
         }),
       };
-      const svc = new DevTaskAdherenceService(
+      const svc = new AdherenceService(
         prRows(["o/r#5"]),
         PATCH_REQUIRED_STEPS,
         {
@@ -1892,7 +1892,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
       }) as never;
 
     it("counts a blocked task's reason as task-blocked", async () => {
-      const svc = new DevTaskAdherenceService(
+      const svc = new AdherenceService(
         devRows(["T-1"]),
         REQUIRED_STEPS,
         {
@@ -1914,7 +1914,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
     });
 
     it("counts a skipped verification check's category on step 8 as verification-check", async () => {
-      const svc = new DevTaskAdherenceService(
+      const svc = new AdherenceService(
         devRows(["T-1"]),
         REQUIRED_STEPS,
         {
@@ -1942,7 +1942,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
 
     it("counts the task's docsSkipReason on step 8.5 as docs-skip, also for an item's merged runs", async () => {
       for (const itemIds of [["T-1"], ["T-1", "T-1"]]) {
-        const svc = new DevTaskAdherenceService(
+        const svc = new AdherenceService(
           devRows(itemIds),
           REQUIRED_STEPS,
           {
@@ -1966,7 +1966,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
     });
   });
 
-  describe("DevTaskAdherenceService gate section", () => {
+  describe("AdherenceService gate section", () => {
     const rows = ["T-1", "T-2", "T-3", "T-4"].map((itemId, i) => ({
       id: `r${i}`,
       itemId,
@@ -1997,7 +1997,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
 
     it("aggregates recorded events; failures and absent events are unrecorded", async () => {
       const calls: string[] = [];
-      const svc = new DevTaskAdherenceService(prisma, REQUIRED_STEPS, {
+      const svc = new AdherenceService(prisma, REQUIRED_STEPS, {
         getTaskEvents: async (id: string) => {
           calls.push(id);
           if (id === "T-1") return gateEv("pass");
@@ -2029,7 +2029,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
     });
 
     it("without gate fetchers every run is unrecorded, never pass", async () => {
-      const report = await new DevTaskAdherenceService(prisma).report(
+      const report = await new AdherenceService(prisma).report(
         undefined,
         undefined,
         undefined,
@@ -2045,7 +2045,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
     });
 
     it("patch reports carry no gate section", async () => {
-      const report = await new DevTaskAdherenceService(prisma).report(
+      const report = await new AdherenceService(prisma).report(
         undefined,
         undefined,
         undefined,
@@ -2056,7 +2056,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
     });
 
     it("review resolves the PR record id and reads PR events", async () => {
-      const svc = new DevTaskAdherenceService(
+      const svc = new AdherenceService(
         {
           agentCronRun: {
             findMany: async () => [

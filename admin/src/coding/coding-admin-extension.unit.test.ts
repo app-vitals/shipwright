@@ -43,8 +43,8 @@ describe("codingAdminExtension toolsTokenPolicy", () => {
         "POST /agents/{id}/work-queue deny",
         "GET /agents/{id}/phase-methodology allow",
         "GET /agents/{id}/work-queue allow",
-        "GET /agents/{id}/dev-task-adherence allow",
-        "GET /agents/all/cron-runs/dev-task-adherence deny",
+        "GET /agents/{id}/adherence allow",
+        "GET /agents/all/cron-runs/adherence deny",
         "GET /agents/all/cron-runs/adherence-summary deny",
         "GET /agents/all/cron-runs/adherence-trend deny",
         "GET /agents/all/cron-runs/adherence-skipped deny",
@@ -62,19 +62,19 @@ describe("codingAdminExtension toolsTokenPolicy", () => {
     expect(d("POST", "/agents/a1/work-queue")).toBe("deny");
     expect(d("GET", "/agents/a1/phase-methodology")).toBe("allow");
     expect(d("GET", "/agents/a1/work-queue")).toBe("allow");
-    expect(d("GET", "/agents/a1/dev-task-adherence")).toBe("allow");
+    expect(d("GET", "/agents/a1/adherence")).toBe("allow");
   });
 
   it("explicitly denies the admin-only fleet adherence route", () => {
     const rule = CODING_TOOLS_TOKEN_POLICY.find(
-      (r) => r.path === "/agents/all/cron-runs/dev-task-adherence",
+      (r) => r.path === "/agents/all/cron-runs/adherence",
     );
     expect(rule).toMatchObject({ method: "GET", decision: "deny" });
     expect(rule?.note).toBeTruthy();
     expect(
       toolsTokenDecision(
         "GET",
-        "/agents/all/cron-runs/dev-task-adherence",
+        "/agents/all/cron-runs/adherence",
         CODING_TOOLS_TOKEN_POLICY,
       ),
     ).toBe("deny");
@@ -147,14 +147,14 @@ describe("codingAdminExtension", () => {
       codingAdminExtension,
     ]);
     expect(Object.keys(paths).sort()).toEqual([
+      "/agents/all/cron-runs/adherence",
       "/agents/all/cron-runs/adherence-compare",
       "/agents/all/cron-runs/adherence-runs",
       "/agents/all/cron-runs/adherence-skipped",
       "/agents/all/cron-runs/adherence-summary",
       "/agents/all/cron-runs/adherence-trend",
-      "/agents/all/cron-runs/dev-task-adherence",
       "/agents/all/cron-runs/summary",
-      "/agents/{id}/dev-task-adherence",
+      "/agents/{id}/adherence",
       "/agents/{id}/phase-methodology",
       "/agents/{id}/phase-methodology/{phase}",
       "/agents/{id}/work-queue",

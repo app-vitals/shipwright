@@ -1,5 +1,5 @@
 /**
- * admin/src/coding/dev-task-adherence.ts
+ * admin/src/coding/adherence.ts
  * Command adherence report (originally the dev-task adherence report, DTA-1.2;
  * dev-task remains the default command). For each non-skipped dev-task run,
  * compares the run's AgentCronRunSkillUsage rows (subagents appear as
@@ -176,7 +176,7 @@ import {
   type StoredReasonContext,
   skippedStepReason,
   statedIdMatchesStep,
-} from "./dev-task-adherence-reasons.ts";
+} from "./adherence-reasons.ts";
 import {
   type PostedCommentFlag,
   type PostedCommentScore,
@@ -943,7 +943,7 @@ const reasonFields = (e: ReasonEntry) => ({
   ...(e.source ? { reasonSource: e.source } : {}),
 });
 
-interface DevTaskAdherenceReport {
+interface AdherenceReport {
   /** Set only when the request named an item: that item's runs, oldest first. */
   itemRuns?: ItemRunRow[];
   disclaimer: string;
@@ -1955,7 +1955,7 @@ export function buildReport(
    * the raw pre-merge cron rows so cross-arm retries stay visible as mixed.
    */
   armRows?: ArmKeyRow[],
-): DevTaskAdherenceReport {
+): AdherenceReport {
   const taskBearing = runs.filter((r) => r.taskBearing);
   const keyRows = armRows ?? taskBearing;
 
@@ -2099,7 +2099,7 @@ export function buildReport(
   };
 }
 
-/** Options of DevTaskAdherenceService.report; omitted = the detailed report. */
+/** Options of AdherenceService.report; omitted = the detailed report. */
 export interface AdherenceReportOptions {
   /**
    * Only runs of this account's agents, and every task-store read narrowed to
@@ -2115,7 +2115,7 @@ export interface AdherenceReportOptions {
    */
   bulk?: boolean;
   /**
-   * With `bulk`: the window's facts, already read (DevTaskAdherenceService
+   * With `bulk`: the window's facts, already read (AdherenceService
    * .readFacts), instead of reading them again. The summary reads them once
    * and shares them across its commands. `null` = the read failed.
    */
@@ -2247,7 +2247,7 @@ export function enrichmentsFromFacts(
   return out;
 }
 
-export class DevTaskAdherenceService {
+export class AdherenceService {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly steps: RequiredStep[] = REQUIRED_STEPS,
@@ -2840,7 +2840,7 @@ export class DevTaskAdherenceService {
     agentId: string | undefined,
     command: AdherenceCommand | undefined,
     options: AdherenceReportOptions,
-  ): Promise<DevTaskAdherenceReport> {
+  ): Promise<AdherenceReport> {
     if (command !== undefined || !options.itemId) {
       return this.reportCommand(from, to, agentId, command, options);
     }
@@ -2871,7 +2871,7 @@ export class DevTaskAdherenceService {
     agentId: string | undefined,
     commandArg: AdherenceCommand | undefined,
     options: AdherenceReportOptions,
-  ): Promise<DevTaskAdherenceReport> {
+  ): Promise<AdherenceReport> {
     const command = commandArg ?? "dev-task";
     const {
       scope,
@@ -3225,7 +3225,7 @@ const SUMMARY_COMMANDS: readonly AdherenceCommand[] = [
  */
 export function buildAdherenceSummary(
   command: AdherenceCommand,
-  report: Pick<DevTaskAdherenceReport, "runs" | "overall" | "truncated">,
+  report: Pick<AdherenceReport, "runs" | "overall" | "truncated">,
 ): AdherenceCommandSummary {
   const judged = report.runs.filter((r) => r.taskBearing);
   return {
@@ -3272,8 +3272,8 @@ function countSummarySteps(
  * given, then reduced to counts.
  */
 export async function adherenceSummary(
-  service: Pick<DevTaskAdherenceService, "report"> &
-    Partial<Pick<DevTaskAdherenceService, "readFacts">>,
+  service: Pick<AdherenceService, "report"> &
+    Partial<Pick<AdherenceService, "readFacts">>,
   window: { from?: string; to?: string; scope: AccountScope },
 ): Promise<AdherenceSummary> {
   const { from, to, scope } = window;
@@ -3354,7 +3354,7 @@ export function trendBucketStart(at: Date, bucket: TrendBucket): string {
  */
 export function buildAdherenceTrend(
   command: AdherenceCommand,
-  report: Pick<DevTaskAdherenceReport, "runs" | "truncated">,
+  report: Pick<AdherenceReport, "runs" | "truncated">,
   opts: { bucket?: TrendBucket; repo?: string } = {},
 ): AdherenceTrendCommand {
   const { bucket = "week", repo } = opts;
@@ -3391,8 +3391,8 @@ export function buildAdherenceTrend(
  * bulk, scoped to `accountId` and `agent`, filtered by `repo`, then bucketed.
  */
 export async function adherenceTrend(
-  service: Pick<DevTaskAdherenceService, "report"> &
-    Partial<Pick<DevTaskAdherenceService, "readFacts">>,
+  service: Pick<AdherenceService, "report"> &
+    Partial<Pick<AdherenceService, "readFacts">>,
   window: {
     from?: string;
     to?: string;
@@ -3697,8 +3697,8 @@ function compareReasons(
  */
 export function buildAdherenceCompare(
   command: AdherenceCommand,
-  current: Pick<DevTaskAdherenceReport, "runs" | "truncated">,
-  baseline: Pick<DevTaskAdherenceReport, "runs" | "truncated">,
+  current: Pick<AdherenceReport, "runs" | "truncated">,
+  baseline: Pick<AdherenceReport, "runs" | "truncated">,
   opts: {
     periods: { current: ComparePeriod; baseline: ComparePeriod };
     repo?: string;
@@ -3709,7 +3709,7 @@ export function buildAdherenceCompare(
 ): AdherenceCompare {
   const { periods, repo } = opts;
   const minRuns = opts.minRuns ?? COMPARE_MIN_RUNS_DEFAULT;
-  const judge = (r: Pick<DevTaskAdherenceReport, "runs">) =>
+  const judge = (r: Pick<AdherenceReport, "runs">) =>
     r.runs.filter((x) => x.taskBearing && (!repo || x.repo === repo));
   const cur = judge(current);
   const base = judge(baseline);
@@ -3784,8 +3784,8 @@ export function buildAdherenceCompare(
  * defaults to the period of the same length just before [from, to).
  */
 export async function adherenceCompare(
-  service: Pick<DevTaskAdherenceService, "report"> &
-    Partial<Pick<DevTaskAdherenceService, "readFacts">>,
+  service: Pick<AdherenceService, "report"> &
+    Partial<Pick<AdherenceService, "readFacts">>,
   window: {
     from: string;
     to: string;
@@ -3859,7 +3859,7 @@ export interface AdherenceSkippedPage {
  * repo) and paged by `limit`/`offset`.
  */
 export async function adherenceSkippedSteps(
-  service: Pick<DevTaskAdherenceService, "report">,
+  service: Pick<AdherenceService, "report">,
   window: {
     from?: string;
     to?: string;
@@ -3916,7 +3916,7 @@ export interface AdherenceItemRuns {
  * `command` omitted reads dev-task, review and patch.
  */
 export async function adherenceItemRuns(
-  service: Pick<DevTaskAdherenceService, "report">,
+  service: Pick<AdherenceService, "report">,
   params: {
     itemId: string;
     from?: string;

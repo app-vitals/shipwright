@@ -74,7 +74,7 @@ export async function resolveAdherenceScope(
  * except the carve-out: `itemRuns=all` without `itemId` also admits a
  * platform-read or platform-ops key.
  */
-export function assertDevTaskAdherenceAccess(
+export function assertAdherenceAccess(
   principal: CodingPrincipal,
   query: { itemRuns?: string | undefined; itemId?: string | undefined },
 ): void {

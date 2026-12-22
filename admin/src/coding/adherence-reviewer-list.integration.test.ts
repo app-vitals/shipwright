@@ -1,5 +1,5 @@
 /**
- * admin/src/coding/dev-task-adherence-reviewer-list.integration.test.ts
+ * admin/src/coding/adherence-reviewer-list.integration.test.ts
  * Review step 7 judged against the reviewer list in force when the review ran
  * (adherence-reasons 3.5): detailed report, per-item rows and the bulk path,
  * over an in-memory cron-run source and injected task-store fetchers.
@@ -10,9 +10,9 @@ import { ALL_ACCOUNTS } from "./account-scope.ts";
 import {
   type AdherenceReportOptions,
   adherenceSummary,
-  DevTaskAdherenceService,
+  AdherenceService,
   REQUIRED_STEPS,
-} from "./dev-task-adherence.ts";
+} from "./adherence.ts";
 
 interface Row {
   id: string;
@@ -82,7 +82,7 @@ function makeService(rows: Row[], fetchers: object = {}) {
       },
     },
   };
-  return new DevTaskAdherenceService(prisma as never, REQUIRED_STEPS, fetchers);
+  return new AdherenceService(prisma as never, REQUIRED_STEPS, fetchers);
 }
 
 const gate = (outcome: string, extra: object = {}, atMin = 3) => ({
@@ -134,7 +134,7 @@ const step7 = (r: { steps: { stepNumber: string; status: string }[] }) =>
   r.steps.find((s) => s.stepNumber === "7")?.status;
 
 const review = (
-  svc: DevTaskAdherenceService,
+  svc: AdherenceService,
   opts: Partial<AdherenceReportOptions> = {},
 ) =>
   svc.report(undefined, undefined, undefined, "review", {

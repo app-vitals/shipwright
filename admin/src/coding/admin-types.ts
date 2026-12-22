@@ -151,7 +151,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/agents/all/cron-runs/dev-task-adherence": {
+    "/agents/all/cron-runs/adherence": {
         parameters: {
             query?: never;
             header?: never;
@@ -239,7 +239,7 @@ export interface paths {
         };
         /**
          * Get the summarised, account-scoped adherence report
-         * @description Per command (dev-task, review, patch): `runs` judged (task-bearing runs started in the window, not counting `notJudgedRuns`), `adherentRuns` (runs that followed every measured, mandatory step), `notJudgedRuns` (runs counted as neither adherent nor non-adherent because a run's record was lost (it never completed and has no skill usage, so its dispatches are unknown) or, for a review, because the reviewer list in force when it ran is not known (no recorded gate event and only some of the current reviewer types dispatched)) and, per required step, `title`, `proofKind` (dispatch, apiCall, taskStoreState, selfReported or unmeasured) and the counts `followed`, `skipped` (split into `skippedWithReason`, with `skippedWithReasonBySource` giving the count per reason source, and `skippedNoReason`: no reason given or not recorded; the two sum to `skipped`. Reasons a run stated itself are read here only for review (PR gate events); dev-task gate-stated reasons and patch closing-message reasons are not in the bulk read, so a dev-task or patch skip whose only reason the run stated counts in `skippedNoReason` (the per-run GET /agents/all/cron-runs/dev-task-adherence reads them)) and `unmeasured` (runs where the step could not be measured). Returns no per-run rows; the detailed per-run report stays on GET /agents/all/cron-runs/dev-task-adherence. The window's task-store facts are read once per command in bulk, so the request count does not grow with the number of runs; `truncated: true` is set when that read hit its page cap and some runs were scored unenriched. Authorisation: an account caller is held to their own account (a request for another account is refused with 403); a platform admin may ask for any account, or every account by omitting `accountId`; the metrics service key (platform.read) is accepted and is trusted to pass the viewer's account. A dispatch proves a step started, not that it was done well. Not on the MCP allowlist.
+         * @description Per command (dev-task, review, patch): `runs` judged (task-bearing runs started in the window, not counting `notJudgedRuns`), `adherentRuns` (runs that followed every measured, mandatory step), `notJudgedRuns` (runs counted as neither adherent nor non-adherent because a run's record was lost (it never completed and has no skill usage, so its dispatches are unknown) or, for a review, because the reviewer list in force when it ran is not known (no recorded gate event and only some of the current reviewer types dispatched)) and, per required step, `title`, `proofKind` (dispatch, apiCall, taskStoreState, selfReported or unmeasured) and the counts `followed`, `skipped` (split into `skippedWithReason`, with `skippedWithReasonBySource` giving the count per reason source, and `skippedNoReason`: no reason given or not recorded; the two sum to `skipped`. Reasons a run stated itself are read here only for review (PR gate events); dev-task gate-stated reasons and patch closing-message reasons are not in the bulk read, so a dev-task or patch skip whose only reason the run stated counts in `skippedNoReason` (the per-run GET /agents/all/cron-runs/adherence reads them)) and `unmeasured` (runs where the step could not be measured). Returns no per-run rows; the detailed per-run report stays on GET /agents/all/cron-runs/adherence. The window's task-store facts are read once per command in bulk, so the request count does not grow with the number of runs; `truncated: true` is set when that read hit its page cap and some runs were scored unenriched. Authorisation: an account caller is held to their own account (a request for another account is refused with 403); a platform admin may ask for any account, or every account by omitting `accountId`; the metrics service key (platform.read) is accepted and is trusted to pass the viewer's account. A dispatch proves a step started, not that it was done well. Not on the MCP allowlist.
          */
         get: {
             parameters: {
@@ -503,7 +503,7 @@ export interface paths {
         };
         /**
          * List every adherence run on one task or PR
-         * @description Every dev-task, review and patch run on one task or PR (`itemId`: a task id or PR record id), oldest first, each with its required steps: `status` (`ran`, `skipped` or `unmeasured`), `proofKind` (`selfReported` when the step is proven by the run's own statement) and, for a skipped step, the stored `reason` (`not recorded` when none) with its `reasonSource`. Rows carry `runId`, `command`, `startedAt`, `pr` when known and `state` (`counted`, `did nothing` or `exempt`); did-nothing and exempt runs carry the stored `reason`. This is the per-item lookup of GET /agents/all/cron-runs/dev-task-adherence (`itemId`), whose admin-only access rule is unchanged; this read returns just the runs, with no rates. Optional `command`, `from`/`to` and `accountId`. Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. Not on the MCP allowlist.
+         * @description Every dev-task, review and patch run on one task or PR (`itemId`: a task id or PR record id), oldest first, each with its required steps: `status` (`ran`, `skipped` or `unmeasured`), `proofKind` (`selfReported` when the step is proven by the run's own statement) and, for a skipped step, the stored `reason` (`not recorded` when none) with its `reasonSource`. Rows carry `runId`, `command`, `startedAt`, `pr` when known and `state` (`counted`, `did nothing` or `exempt`); did-nothing and exempt runs carry the stored `reason`. This is the per-item lookup of GET /agents/all/cron-runs/adherence (`itemId`), whose admin-only access rule is unchanged; this read returns just the runs, with no rates. Optional `command`, `from`/`to` and `accountId`. Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. Not on the MCP allowlist.
          */
         get: {
             parameters: {
@@ -756,7 +756,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/agents/{id}/dev-task-adherence": {
+    "/agents/{id}/adherence": {
         parameters: {
             query?: never;
             header?: never;
@@ -765,7 +765,7 @@ export interface paths {
         };
         /**
          * Get this agent's dev-task adherence report
-         * @description Self-serve variant of the fleet-wide dev-task adherence report, scoped to the agent in the path. Access is gated by the generic agent-route auth (an agent's own bearer token, an admin, or a member session) — no admin scope required. Same report shape and optional `from`/`to`/`command` params as GET /agents/all/cron-runs/dev-task-adherence.
+         * @description Self-serve variant of the fleet-wide dev-task adherence report, scoped to the agent in the path. Access is gated by the generic agent-route auth (an agent's own bearer token, an admin, or a member session) — no admin scope required. Same report shape and optional `from`/`to`/`command` params as GET /agents/all/cron-runs/adherence.
          */
         get: {
             parameters: {

@@ -1,5 +1,5 @@
 /**
- * admin/src/coding/dev-task-adherence-compare.integration.test.ts
+ * admin/src/coding/adherence-compare.integration.test.ts
  * The adherence period comparison (readonly-mcp-server 6.2) over recorded
  * runs: the step with the largest change first with its reasons by source,
  * the drop showing only in its repo's split, and the minimum-runs guard. The
@@ -26,8 +26,8 @@ import { adherenceFactsResponse } from "./adherence-facts-double.ts";
 import {
   type AdherenceCommand,
   adherenceCompare,
-  DevTaskAdherenceService,
-} from "./dev-task-adherence.ts";
+  AdherenceService,
+} from "./adherence.ts";
 import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
 
 const TEST_DB = process.env.DATABASE_URL_ADMIN_TEST;
@@ -207,7 +207,7 @@ describeOrSkip("adherenceCompare (integration)", () => {
     return {
       x,
       y,
-      service: new DevTaskAdherenceService(
+      service: new AdherenceService(
         prisma,
         undefined,
         taskStoreDouble({ tasks }),

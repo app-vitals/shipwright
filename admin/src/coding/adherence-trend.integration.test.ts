@@ -1,5 +1,5 @@
 /**
- * admin/src/coding/dev-task-adherence-trend.integration.test.ts
+ * admin/src/coding/adherence-trend.integration.test.ts
  * The adherence trend (readonly-mcp-server 6.1) over recorded runs: weekly
  * buckets with the right rates, and the repo, command, agent and account
  * filters narrowing the counts. The task store is an in-memory double behind
@@ -25,8 +25,8 @@ import { adherenceFactsResponse } from "./adherence-facts-double.ts";
 import {
   type AdherenceCommand,
   adherenceTrend,
-  DevTaskAdherenceService,
-} from "./dev-task-adherence.ts";
+  AdherenceService,
+} from "./adherence.ts";
 import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
 
 const TEST_DB = process.env.DATABASE_URL_ADMIN_TEST;
@@ -186,7 +186,7 @@ describeOrSkip("adherenceTrend (integration)", () => {
     return {
       x,
       y,
-      service: new DevTaskAdherenceService(prisma, undefined, store),
+      service: new AdherenceService(prisma, undefined, store),
     };
   }
 

@@ -1,5 +1,5 @@
 /**
- * admin/src/coding/dev-task-adherence-reasons.ts
+ * admin/src/coding/adherence-reasons.ts
  * Read-only mapping from fields the task store already holds to the reason
  * entry of a skipped step on a per-item run row (adherence-reasons 4.1).
  * Nothing here fetches or writes; absent stored data reads "not recorded".

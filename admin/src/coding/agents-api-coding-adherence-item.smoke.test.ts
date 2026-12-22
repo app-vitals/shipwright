@@ -11,12 +11,12 @@ import { describe, expect, it } from "bun:test";
 import { parseAdminApiKeys } from "@app-vitals/agent-admin/openapi";
 import { ALL_ACCOUNTS, accountScope } from "./account-scope.ts";
 import { createCodingAdminApiApp } from "./agents-api-coding.ts";
-import type { AdherenceReportOptions } from "./dev-task-adherence.ts";
+import type { AdherenceReportOptions } from "./adherence.ts";
 
 const KEYS = parseAdminApiKeys(
   "root:admin-tok:*,metrics:metrics-tok:platform.read",
 );
-const PATH = "/agents/all/cron-runs/dev-task-adherence";
+const PATH = "/agents/all/cron-runs/adherence";
 
 function makeApp() {
   const calls: (AdherenceReportOptions | undefined)[] = [];
@@ -42,7 +42,7 @@ function makeApp() {
     agentService: { exists: async () => true },
     agentPhaseMethodologyService: {} as never,
     agentWorkQueueService: {} as never,
-    devTaskAdherenceService: {
+    adherenceService: {
       report: async (
         _f?: string,
         _t?: string,
@@ -68,7 +68,7 @@ function makeApp() {
 
 const admin = { Authorization: "Bearer admin-tok" };
 
-describe("GET dev-task-adherence with itemId", () => {
+describe("GET adherence with itemId", () => {
   it("passes itemId and accountId to the service and returns itemRuns", async () => {
     const { app, calls } = makeApp();
     const res = await app.request(`${PATH}?itemId=T-1&accountId=acct-1`, {

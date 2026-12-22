@@ -58,12 +58,12 @@ Supports optional `from`/`to` ISO datetime query parameters to bound the date ra
 ### Command step adherence
 
 ```
-GET /agents/all/cron-runs/dev-task-adherence
+GET /agents/all/cron-runs/adherence
 ```
 
-Self-serve variant: `GET /agents/{id}/dev-task-adherence` returns the same report scoped to that agent, with no admin scope required (agent's own token, admin, or member session).
+Self-serve variant: `GET /agents/{id}/adherence` returns the same report scoped to that agent, with no admin scope required (agent's own token, admin, or member session).
 
-Admin-only. Returns the `dev-task` step-adherence report: per run, which required steps ran or were skipped. Steps can be measured via either **agent dispatch** (all dispatch-compatible steps) or **task-store data** (steps 2, 8, 9, 9b when task-store is configured and the run's task record is found; DTA-6.2). A dispatch proves a step started; task-store data proves it without a dispatch. Steps with no proof of either kind (steps 6, 7, 10) are reported as `unmeasured` and excluded from adherence rates. The response (`DevTaskAdherenceReport` in `admin/src/coding/dev-task-adherence.ts` in app-vitals/shipwright) contains:
+Admin-only. Returns the `dev-task` step-adherence report: per run, which required steps ran or were skipped. Steps can be measured via either **agent dispatch** (all dispatch-compatible steps) or **task-store data** (steps 2, 8, 9, 9b when task-store is configured and the run's task record is found; DTA-6.2). A dispatch proves a step started; task-store data proves it without a dispatch. Steps with no proof of either kind (steps 6, 7, 10) are reported as `unmeasured` and excluded from adherence rates. The response (`AdherenceReport` in `admin/src/coding/adherence.ts` in app-vitals/shipwright) contains:
 
 - **`disclaimer`:** caveat on what measurements prove and which steps can be measured
 - **`counts`:** `totalRuns` (non-skipped dev-task runs), `taskBearingRuns` (dispatched against a work item, i.e. `itemId` set) and `silentTicks` (no work item). All series below, and their rates, cover task-bearing runs only

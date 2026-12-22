@@ -1,6 +1,6 @@
 /**
  * Route-level integration test for the review report's posted-comment table.
- * Real route app + real DevTaskAdherenceService + the real task-store fetchers
+ * Real route app + real AdherenceService + the real task-store fetchers
  * driven by a task-store double (injected fetch). The cron-run source stands
  * in for the admin database. Every outbound request is recorded.
  */
@@ -9,9 +9,9 @@ import { describe, expect, it } from "bun:test";
 import { parseAdminApiKeys } from "@app-vitals/agent-admin/openapi";
 import { createCodingAdminApiApp } from "./agents-api-coding.ts";
 import {
-  DevTaskAdherenceService,
+  AdherenceService,
   REQUIRED_STEPS,
-} from "./dev-task-adherence.ts";
+} from "./adherence.ts";
 import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
 
 const KEY = "posted-comment-admin-key";
@@ -81,7 +81,7 @@ function makeApp(requests: string[]) {
     adminToken: "t",
     fetch: fetch as never,
   } as never);
-  const service = new DevTaskAdherenceService(
+  const service = new AdherenceService(
     { agentCronRun: { findMany: async () => rows } } as never,
     REQUIRED_STEPS,
     {
@@ -95,7 +95,7 @@ function makeApp(requests: string[]) {
     agentService: { exists: async () => true, getSummary: async () => null },
     agentPhaseMethodologyService: {} as never,
     agentWorkQueueService: {} as never,
-    devTaskAdherenceService: service,
+    adherenceService: service,
     agentTokenService: { validate: async () => null },
     agentMemberService: { listByEmail: async () => [] },
     sessionSecret: "s".repeat(32),
@@ -103,7 +103,7 @@ function makeApp(requests: string[]) {
   });
 }
 
-const URL_ = "/agents/all/cron-runs/dev-task-adherence?command=review";
+const URL_ = "/agents/all/cron-runs/adherence?command=review";
 
 describe("review report posted-comment table (route)", () => {
   it("scores the posted-comment check from review-pass records", async () => {
@@ -147,7 +147,7 @@ describe("review report posted-comment table (route)", () => {
 
   it("dev-task reports carry no posted-comment table", async () => {
     const res = await makeApp([]).request(
-      "/agents/all/cron-runs/dev-task-adherence",
+      "/agents/all/cron-runs/adherence",
       { headers: auth },
     );
     expect((await res.json()).postedComments).toBeUndefined();

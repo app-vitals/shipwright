@@ -23,7 +23,7 @@ const KEYS = parseAdminApiKeys(
   "root:admin-tok:*,reader:read-tok:platform.read,ops:ops-tok:platform.ops,agent:agent-tok:agent-1",
 );
 const BASE = "/agents/all/cron-runs";
-const DEV_TASK = `${BASE}/dev-task-adherence`;
+const DEV_TASK = `${BASE}/adherence`;
 /** The six account-scoped reads. */
 const ACCOUNT_ROUTES = [
   "adherence-summary",
@@ -46,7 +46,7 @@ function makeApp(opts: { configured?: boolean } = {}) {
     },
     agentPhaseMethodologyService: {} as never,
     agentWorkQueueService: {} as never,
-    devTaskAdherenceService: configured
+    adherenceService: configured
       ? {
           report: async (...args: unknown[]) => {
             calls.push(args);
@@ -104,7 +104,7 @@ const WINDOW = "from=2026-01-15T00:00:00.000Z&to=2026-01-29T00:00:00.000Z";
 const withQuery = (path: string, q: string) =>
   `${BASE}/${path}${path.includes("?") ? "&" : "?"}${q}`;
 
-describe("dev-task-adherence access", () => {
+describe("adherence access", () => {
   it("lets an admin bearer read every shape", async () => {
     const { app } = makeApp();
     for (const q of [
@@ -226,8 +226,8 @@ describe("account-scoped adherence reads access", () => {
   });
 });
 
-describe("self-serve /agents/{id}/dev-task-adherence scope", () => {
-  const SELF = "/agents/agent-1/dev-task-adherence";
+describe("self-serve /agents/{id}/adherence scope", () => {
+  const SELF = "/agents/agent-1/adherence";
 
   it("holds an agent key to the agent's own account", async () => {
     const { app, calls } = makeApp();
@@ -250,7 +250,7 @@ describe("self-serve /agents/{id}/dev-task-adherence scope", () => {
     const { app, calls } = makeApp();
     const res = await get(
       app,
-      "/agents/agent-x/dev-task-adherence",
+      "/agents/agent-x/adherence",
       "admin-tok",
     );
     expect(res.status).toBe(404);

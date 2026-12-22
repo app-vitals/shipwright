@@ -1,8 +1,8 @@
 /**
- * admin/src/coding/dev-task-adherence-lost-record.integration.test.ts
+ * admin/src/coding/adherence-lost-record.integration.test.ts
  * Runs whose record was lost (adherence-reasons 3.4): report, per-item rows
  * and summary, over an in-memory cron-run source.
- * Real DevTaskAdherenceService with an in-memory cron-run source (honouring
+ * Real AdherenceService with an in-memory cron-run source (honouring
  * the where clause the service builds) and injected task-store fetchers.
  */
 
@@ -10,9 +10,9 @@ import { describe, expect, it } from "bun:test";
 import { ALL_ACCOUNTS } from "./account-scope.ts";
 import {
   adherenceSummary,
-  DevTaskAdherenceService,
+  AdherenceService,
   REQUIRED_STEPS,
-} from "./dev-task-adherence.ts";
+} from "./adherence.ts";
 
 interface Row {
   id: string;
@@ -81,7 +81,7 @@ function makeService(rows: Row[], fetchers: object = {}) {
       },
     },
   };
-  return new DevTaskAdherenceService(prisma as never, REQUIRED_STEPS, fetchers);
+  return new AdherenceService(prisma as never, REQUIRED_STEPS, fetchers);
 }
 
 const gate = (outcome: string, extra: object = {}, atMin = 3) => ({

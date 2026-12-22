@@ -1,5 +1,5 @@
 /**
- * admin/src/coding/dev-task-adherence-skipped.integration.test.ts
+ * admin/src/coding/adherence-skipped.integration.test.ts
  * The skipped-step rows and the per-item runs (readonly-mcp-server 6.3) over
  * recorded runs in Postgres: the rows match what the metrics CSV builds from
  * the same per-run reads, and the repo, command, agent, account and paging
@@ -31,8 +31,8 @@ import {
   type AdherenceCommand,
   adherenceItemRuns,
   adherenceSkippedSteps,
-  DevTaskAdherenceService,
-} from "./dev-task-adherence.ts";
+  AdherenceService,
+} from "./adherence.ts";
 import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
 
 const TEST_DB = process.env.DATABASE_URL_ADMIN_TEST;
@@ -199,7 +199,7 @@ describeOrSkip("adherence skipped steps and item runs (integration)", () => {
       x,
       y,
       t2,
-      service: new DevTaskAdherenceService(prisma, undefined, store),
+      service: new AdherenceService(prisma, undefined, store),
     };
   }
 

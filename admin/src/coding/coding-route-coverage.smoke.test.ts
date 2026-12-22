@@ -35,7 +35,7 @@ function makeCodingApp(): SweepApp &
     agentService: unreachable(),
     agentPhaseMethodologyService: unreachable(),
     agentWorkQueueService: unreachable(),
-    devTaskAdherenceService: unreachable(),
+    adherenceService: unreachable(),
     runsSummaryService: unreachable(),
     agentTokenService: { validate: async () => null } as never,
     agentMemberService: unreachable(),

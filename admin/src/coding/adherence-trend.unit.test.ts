@@ -1,5 +1,5 @@
 /**
- * admin/src/coding/dev-task-adherence-trend.unit.test.ts
+ * admin/src/coding/adherence-trend.unit.test.ts
  * The adherence trend (readonly-mcp-server 6.1): bulk run rows bucketed by
  * UTC day or ISO week of startedAt, with the summary's per-step counts.
  */
@@ -11,12 +11,12 @@ import {
   type AdherenceReportOptions,
   adherenceTrend,
   buildAdherenceTrend,
-  type DevTaskAdherenceService,
+  type AdherenceService,
   REQUIRED_STEPS,
   trendBucketStart,
-} from "./dev-task-adherence.ts";
+} from "./adherence.ts";
 
-type Report = Awaited<ReturnType<DevTaskAdherenceService["report"]>>;
+type Report = Awaited<ReturnType<AdherenceService["report"]>>;
 
 interface FakeRun {
   startedAt: string | null;

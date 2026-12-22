@@ -1,6 +1,6 @@
 /**
- * admin/src/coding/dev-task-adherence.integration.test.ts
- * Integration test for DevTaskAdherenceService against the admin data layer.
+ * admin/src/coding/adherence.integration.test.ts
+ * Integration test for AdherenceService against the admin data layer.
  *
  * Requires DATABASE_URL_ADMIN_TEST to be set; skips otherwise.
  */
@@ -14,16 +14,16 @@ import {
   FixedClock,
 } from "@app-vitals/agent-admin/services";
 import { ALL_ACCOUNTS } from "./account-scope.ts";
-import { DevTaskAdherenceService } from "./dev-task-adherence.ts";
+import { AdherenceService } from "./adherence.ts";
 
 const TEST_DB = process.env.DATABASE_URL_ADMIN_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
 
-describeOrSkip("DevTaskAdherenceService (integration)", () => {
+describeOrSkip("AdherenceService (integration)", () => {
   let prisma: PrismaClient;
   let cronJobService: AgentCronJobService;
   let runService: AgentCronRunService;
-  let service: DevTaskAdherenceService;
+  let service: AdherenceService;
 
   beforeEach(async () => {
     prisma = createAdminPrismaClient(TEST_DB as string);
@@ -40,7 +40,7 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
       FixedClock(new Date("2026-01-15T12:00:00Z")),
     );
     runService = new AgentCronRunService(prisma);
-    service = new DevTaskAdherenceService(prisma);
+    service = new AdherenceService(prisma);
   });
 
   afterEach(async () => {

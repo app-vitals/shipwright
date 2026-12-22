@@ -8,7 +8,7 @@ import {
   skippedStepReason,
   STEP_ID_ALIASES,
   statedIdMatchesStep,
-} from "./dev-task-adherence-reasons.ts";
+} from "./adherence-reasons.ts";
 
 describe("skippedStepReason", () => {
   it("verification step: returns the skipped check's category with source", () => {

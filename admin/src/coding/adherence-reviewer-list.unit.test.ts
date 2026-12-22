@@ -1,5 +1,5 @@
 /**
- * admin/src/coding/dev-task-adherence-reviewer-list.unit.test.ts
+ * admin/src/coding/adherence-reviewer-list.unit.test.ts
  * Review dispatch (step 7) judged against the reviewer list in force when the
  * review ran (adherence-reasons 3.5): the pure scoring rule.
  */
@@ -13,7 +13,7 @@ import {
   reviewPassKeys,
   type SkillUsageRow,
   scoreReviewDispatch,
-} from "./dev-task-adherence.ts";
+} from "./adherence.ts";
 
 const agent = (name: string): SkillUsageRow => ({
   kind: "agent",
