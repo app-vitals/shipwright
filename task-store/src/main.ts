@@ -283,6 +283,8 @@ async function startServer(): Promise<void> {
     undefined,
     (pairs) => pullRequestService.lookupBlockedPrNumbers(pairs),
     principalLookup,
+    (accountId, tasks) =>
+      pullRequestService.lookupSessionPrVerdicts(accountId, tasks),
   );
   const verificationCheckService = new VerificationCheckService(prisma);
   const documentService = new DocumentService(prisma, principalLookup);

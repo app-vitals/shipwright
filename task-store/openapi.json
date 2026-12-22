@@ -3764,7 +3764,7 @@
           "sessions"
         ],
         "summary": "Get a session by slug",
-        "description": "Returns the same flattened session+rollup shape as the list route, including `owner`, `homeRepo`, `repos` and the session's `documents`. A session with no qualifying task is also visible to an agent token when one of its documents has its home repo or a target repo in the token's scope. Returns `404` if the session doesn't exist, or if an agent token has no qualifying task in it (same visibility rule as list) — the two cases are indistinguishable to the caller by design. Sessions are keyed by `[accountId, slug]`: agent tokens resolve the slug within their own account; admin tokens address `?accountId=`, else the one account holding the slug (several: `422` listing them).",
+        "description": "Returns the same flattened session+rollup shape as the list route, including `owner`, `homeRepo`, `repos` and the session's `documents`, plus two single-read fields: `taskCounts` (task count per status, where `counts` only splits open/closed) and `prs` (PRs linked to the session's tasks, each with `perfectPr`, `strictPerfect` and `missedParts`, populated only for merged PRs; otherwise null, null and `[]`). A session with no qualifying task is also visible to an agent token when one of its documents has its home repo or a target repo in the token's scope. Returns `404` if the session doesn't exist, or if an agent token has no qualifying task in it (same visibility rule as list) — the two cases are indistinguishable to the caller by design. Sessions are keyed by `[accountId, slug]`: agent tokens resolve the slug within their own account; admin tokens address `?accountId=`, else the one account holding the slug (several: `422` listing them).",
         "parameters": [
           {
             "schema": {
@@ -12591,6 +12591,70 @@
           "archived": {
             "type": "boolean",
             "example": false
+          },
+          "taskCounts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "example": {
+              "pending": 2,
+              "done": 1
+            },
+            "description": "Task count per status (only statuses with at least one task appear), across every task of the session. Returned by GET /sessions/{slug} only; absent from list items. `counts` keeps its open/closed split."
+          },
+          "prs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "string",
+                  "example": "org/repo"
+                },
+                "prNumber": {
+                  "type": "integer",
+                  "example": 42
+                },
+                "state": {
+                  "type": "string",
+                  "example": "merged"
+                },
+                "perfectPr": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "example": "perfect",
+                  "description": "The Perfect PR verdict outcome (`verdictOutcome`). Null unless `state` is `merged`, and null for a merged PR never evaluated."
+                },
+                "strictPerfect": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "example": true,
+                  "description": "Derived strict-perfect flag (verdict perfect, main green, held, no friction). Null unless `state` is `merged`, or when not yet known."
+                },
+                "missedParts": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "example": [],
+                  "description": "Parts that missed (commits, ci, review). Empty unless `state` is `merged` and the verdict is `missed`."
+                }
+              },
+              "required": [
+                "repo",
+                "prNumber",
+                "state",
+                "perfectPr",
+                "strictPerfect",
+                "missedParts"
+              ]
+            },
+            "description": "PRs linked to the session's tasks (by task id or repo + PR number) with the merged-only Perfect PR verdict. Returned by GET /sessions/{slug} only; absent from list items."
           }
         },
         "required": [
