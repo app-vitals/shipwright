@@ -3,8 +3,11 @@
  *
  * Error-tracking provider interface for the error-patrol scripts. Sentry is the
  * default implementation (sentry.ts); other backends plug in behind the same
- * interface. Provider selection comes from which credentials are configured.
+ * interface. Provider selection comes from which credentials are configured: Sentry
+ * (SENTRY_ORG + SENTRY_AUTH_TOKEN) wins when both are set, else Datadog
+ * (DD_API_KEY + DD_APP_KEY, optional DD_SITE).
  */
+import { createDatadogProvider } from "./datadog.ts";
 import { createSentryProvider, DEFAULT_SENTRY_BASE_URL } from "./sentry.ts";
 
 export interface ErrorIssue {
@@ -44,7 +47,7 @@ export interface ErrorProvider {
 }
 
 export const SKIP_MESSAGE =
-  "error-scan requires SENTRY_ORG and SENTRY_AUTH_TOKEN to be set in the environment. Skipping scan.";
+  "error-scan requires SENTRY_ORG and SENTRY_AUTH_TOKEN, or DD_API_KEY and DD_APP_KEY, to be set in the environment. Skipping scan.";
 
 type Env = Record<string, string | undefined>;
 
@@ -61,6 +64,14 @@ export function selectProvider(
       org,
       token,
       baseUrl: env.SENTRY_BASE_URL || DEFAULT_SENTRY_BASE_URL,
+    });
+  }
+  if (env.DD_API_KEY && env.DD_APP_KEY) {
+    return createDatadogProvider({
+      fetchFn,
+      apiKey: env.DD_API_KEY,
+      appKey: env.DD_APP_KEY,
+      site: env.DD_SITE,
     });
   }
   return null;
