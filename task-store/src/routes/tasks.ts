@@ -108,6 +108,7 @@ import {
   SkipBodySchema,
   TaskEventsQuerySchema,
   TaskEventsResponseSchema,
+  TaskGetQuerySchema,
   TaskIdParamSchema,
   TaskListQuerySchema,
   TaskListResponseSchema,
@@ -690,9 +691,10 @@ const getOneRoute = createRoute({
   tags: ["tasks"],
   summary: "Get a task by ID",
   description:
-    "Fetches a single task by its ID. Returns `404` if the task doesn't exist or belongs to another account (never `403`, so existence isn't revealed); `403` if it's in the caller's account but outside the agent token's ownership/repo scope.",
+    "Fetches a single task by its ID. Returns `404` if the task doesn't exist or belongs to another account (never `403`, so existence isn't revealed); `403` if it's in the caller's account but outside the agent token's ownership/repo scope. Admin tokens may pass `scopeAgentIds`/`scopeRepos` (same semantics as the list): a task outside that scope is the same `404` as a missing one. Agent tokens sending them get a `400`.",
   request: {
     params: TaskIdParamSchema,
+    query: TaskGetQuerySchema,
   },
   responses: {
     200: {
@@ -701,6 +703,10 @@ const getOneRoute = createRoute({
     },
     401: {
       description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    400: {
+      description: "Bad request — an agent token sent scopeAgentIds/scopeRepos",
       content: { "application/json": { schema: ErrorSchema } },
     },
     403: {
@@ -1378,9 +1384,23 @@ export function createTasksRoutes(
   // ─── Get one ───────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(getOneRoute, async (c): Promise<any> => {
+    const scopeAgentIdsRaw = c.req.query("scopeAgentIds");
+    const scopeReposRaw = c.req.query("scopeRepos");
+    const splitCsv = (v: string | undefined): string[] =>
+      (v ?? "")
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+    // The admin-only rule (400 for agent tokens) lives in TaskService.get.
     const task = await taskService.get(
       principalFromContext(c),
       c.req.param("id"),
+      scopeAgentIdsRaw !== undefined || scopeReposRaw !== undefined
+        ? {
+            agentIds: splitCsv(scopeAgentIdsRaw),
+            repos: splitCsv(scopeReposRaw),
+          }
+        : undefined,
     );
     return c.json(withClaimState(task), 200);
   });

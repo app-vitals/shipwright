@@ -103,7 +103,6 @@ import {
   encodeOffsetCursor,
   keyCursorWhere,
 } from "./lib/cursor.ts";
-import type { SessionPrVerdict } from "./session-service.ts";
 import type { FieldsProjection } from "./lib/fields-projection.ts";
 import { buildRepoOrgWhere } from "./lib/repo-org-filter.ts";
 import { deriveOutcomeFields, type OutcomeFields } from "./outcome-fields.ts";
@@ -122,6 +121,7 @@ import {
   type Priority,
 } from "./priority.ts";
 import { moveReasonCode } from "./routes/reason-code-field.ts";
+import type { SessionPrVerdict } from "./session-service.ts";
 import { isOrgRepo } from "./validate.ts";
 
 /**
@@ -535,6 +535,12 @@ export interface GetPullRequestOptions {
   withCoverage?: boolean;
   /** Join these onto the result as `expanded` (task, ci, passes, events). */
   expand?: readonly PrExpand[];
+  /**
+   * Admin-only visibility scope: the PR is returned only when its repo is in
+   * this list; otherwise the same masking 404 as a missing/out-of-scope PR. An
+   * empty list matches nothing. Agent principals get a 400.
+   */
+  scopeRepos?: readonly string[];
 }
 
 export interface PullRequestListResult {
@@ -1590,12 +1596,18 @@ export class PullRequestService implements PullRequestServiceLike {
     id: string,
     opts: GetPullRequestOptions = {},
   ): Promise<PullRequestWithLinkedDefects | null> {
+    if (opts.scopeRepos !== undefined && !isAdmin(principal)) {
+      throw new BadRequestError("scopeRepos is admin-token only");
+    }
     const row = await this.prisma.pullRequest.findUnique({
       where: { id },
       include: { findings: true, events: true },
     });
     if (row) assertCanAccessPullRequest(principal, row);
     if (!row) return row;
+    if (opts.scopeRepos !== undefined && !opts.scopeRepos.includes(row.repo)) {
+      throw new NotFoundError("pr not found");
+    }
     const base = await this.getWithDerived(row, opts);
     if (!opts.expand?.length) return base;
     // Scope was asserted above: the joins are keyed by this PR and its account.

@@ -1405,6 +1405,20 @@ export const TaskIdParamSchema = z.object({
   id: z.string().openapi({ example: "clx1234567890" }),
 });
 
+/** Query params for GET /tasks/:id */
+export const TaskGetQuerySchema = z.object({
+  scopeAgentIds: z.string().optional().openapi({
+    example: "agent-a,agent-b",
+    description:
+      "Admin tokens only: comma-separated agent ids. With `scopeRepos`, the task is returned only when its `assignee` is in these ids OR its `repo` is in `scopeRepos` (same rule as the list; assignee only, not claimedBy); otherwise the same `404` as a missing task. The scope is active when either param is present; an empty scope matches nothing. Agent tokens get a 400.",
+  }),
+  scopeRepos: z.string().optional().openapi({
+    example: "org/a,org/b",
+    description:
+      "Admin tokens only: comma-separated repos (`org/repo`). See `scopeAgentIds`.",
+  }),
+});
+
 /** Query params for GET /tasks */
 export const TaskListQuerySchema = z.object({
   status: z.string().optional().openapi({
@@ -3039,6 +3053,11 @@ export const CiCheckResultListResponseSchema = z
 /** Query params for GET /prs/:id */
 export const PrGetQuerySchema = z
   .object({
+    scopeRepos: z.string().optional().openapi({
+      example: "org/a,org/b",
+      description:
+        "Admin tokens only: comma-separated repos. The PR is returned only when its repo is in this set; otherwise the same `404` as a missing PR. An empty value matches nothing. Agent tokens get a 400 — they cannot widen their own visibility. Absent is unrestricted.",
+    }),
     expand: z.string().optional().openapi({
       example: "task,ci,passes,events",
       description:
