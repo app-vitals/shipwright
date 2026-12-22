@@ -6,9 +6,8 @@
  * The task store does the work: `/blocked-summary` returns the totals, the
  * three groupings and the blocked items in one call (it takes `repo` as a list
  * and an `owner`), and `/block-episodes/summary` returns the episode summary
- * for a single repo, so the tool makes one blocked-summary call in total and
- * one episode-summary call per requested repo (once when no repo is given),
- * strictly one after the other. The items are the first page only (at most
+ * for all the requested repos (`repo` is repeatable there too), so the tool
+ * makes two calls in total, however many repos are requested. The items are the first page only (at most
  * MAX_ITEMS, oldest block first); the totals and groupings always cover
  * everything.
  */
@@ -109,23 +108,14 @@ export const blockedOverview = defineTool({
     const t = isRow(summary.totals) ? summary.totals : {};
     const totals = { tasks: num(t.tasks), prs: num(t.prs) };
 
-    // Episode summary: the route takes one repo, so one call per repo, strictly in sequence.
-    const window = {
+    // Episode summary: one call; the route merges the repos into one set of groups.
+    const episodeBody = await ctx.taskStore.get("/block-episodes/summary", {
+      repo: args.repo?.length ? args.repo : undefined,
+      accountId: account?.id,
       from: `${period.from}T00:00:00.000Z`,
       to: `${period.to}T23:59:59.999Z`,
-    };
-    const episodeSummary: Row[] = [];
-    const repos: (string | undefined)[] = args.repo?.length
-      ? args.repo
-      : [undefined];
-    for (const repo of repos) {
-      const body = await ctx.taskStore.get("/block-episodes/summary", {
-        repo,
-        accountId: account?.id,
-        ...window,
-      });
-      episodeSummary.push({ repo: repo ?? null, ...(isRow(body) ? body : {}) });
-    }
+    });
+    const episodeSummary: Row = isRow(episodeBody) ? episodeBody : {};
     notes.push(
       "The episode summary covers episodes started in the period (days are UTC here) and is not narrowed by session or owner.",
     );
