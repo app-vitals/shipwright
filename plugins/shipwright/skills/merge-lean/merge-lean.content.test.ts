@@ -110,7 +110,10 @@ describe("merge-lean — references", () => {
 
 describe("merge-lean — guardrails kept", () => {
   it("own-PRs-only, bundle gate skip-reasons and fail-closed lookup", () => {
-    expect(stepBlock("1a")).toContain("login-identity.ts");
+    const own = norm(stepBlock("1a"));
+    expect(own).toContain("login-identity.ts");
+    expect(own).toContain("skip silently and stop");
+    expect(own).toContain("only own PRs");
     const gate = stepBlock("1b");
     expect(gate).toContain(
       "[skip-reason:merge:bundle-unverified:{HEAD_BRANCH}]",
@@ -125,12 +128,17 @@ describe("merge-lean — guardrails kept", () => {
     const block = stepBlock("2a");
     expect(block).toContain("select(. != null)");
     expect(block).toContain("allowSelfReview");
+    expect(norm(block)).toContain("is not approved.` and stop");
   });
 
   it("checks use is-ci-green.ts and fail closed on an empty run list", () => {
     const block = stepBlock("2b");
     expect(block).toContain("is-ci-green.ts");
     expect(norm(block)).toContain("an empty list is not green");
+  });
+
+  it("step 1 sets MERGE_ONLY=true when there is no pr_open task", () => {
+    expect(stepBlock("1")).toContain("MERGE_ONLY=true");
   });
 
   it("claim: pre-claim fast path, merge phase, 409 stop", () => {
@@ -147,6 +155,7 @@ describe("merge-lean — guardrails kept", () => {
     expect(block).toContain("never bypass branch protection");
     expect(block).toContain("never the task");
     expect(block).toContain("Never PATCH the task to `blocked`");
+    expect(block).toContain("skip in merge-only mode");
   });
 
   it("post-merge watch: foreground poll, classifier, one rerun, block substring", () => {

@@ -29,6 +29,7 @@ export const EXPLICIT_ONLY_SKILLS: ReadonlySet<string> = new Set([
   "review",
   "review-staged",
   "merge",
+  "merge-lean",
   "hitl",
   "unblock",
   "investigate-stuck",
