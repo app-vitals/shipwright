@@ -20,7 +20,10 @@
  *  - Comments are stripped first so prose cannot trip or hide a violation.
  */
 
-export type RouteViolationKind = "prisma-client-import" | "forbidden-error";
+export type RouteViolationKind =
+  | "prisma-client-import"
+  | "forbidden-error"
+  | "account-id";
 
 export interface RouteViolation {
   kind: RouteViolationKind;
@@ -45,25 +48,299 @@ export interface ForbiddenErrorAllowance {
  */
 export const FORBIDDEN_ERROR_ALLOWLIST: readonly ForbiddenErrorAllowance[] = [];
 
-/** Violations of `file` not covered by a per-occurrence allowance. */
+export interface AccountIdAllowance {
+  file: string;
+  /** Substring of the offending line. Each entry excuses exactly ONE occurrence. */
+  snippet: string;
+  reason: string;
+}
+
+/**
+ * Route occurrences of `accountId` stamping or resolution (an `accountId`
+ * identifier in code, or a call to `resolveWriteAccountId` /
+ * `resolveAccountScope`) that predate the rule. The rule: a route hands the
+ * caller (`principalFromContext`) to a service, and the service resolves and
+ * stamps the account. These are the places where a route still names the
+ * account itself; each is one occurrence, so a new one in the same file fails.
+ * Moving the account rule into the service retires the entry (a stale entry
+ * fails the guard).
+ */
+export const ACCOUNT_ID_ALLOWLIST: readonly AccountIdAllowance[] = [
+  {
+    file: "readiness-snapshots.ts",
+    snippet: "const accountId = resolveWriteAccountId(c, body.accountId)",
+    reason:
+      "POST names the write account itself (agent token's, else body/query, else 422); the account rule belongs in ReadinessSnapshotService.",
+  },
+  {
+    file: "coverage-snapshots.ts",
+    snippet: "const accountId = resolveWriteAccountId(c, body.accountId)",
+    reason:
+      "POST names the write account itself; the account rule belongs in CoverageSnapshotService.",
+  },
+  {
+    file: "cron-runs.ts",
+    snippet: "const accountId = resolveWriteAccountId(c, body.accountId)",
+    reason:
+      "POST names the write account itself; the account rule belongs in RepoCronRunService.",
+  },
+  {
+    file: "patrol-findings.ts",
+    snippet: "const accountId = resolveWriteAccountId(c, body.accountId)",
+    reason:
+      "POST names the write account itself; the account rule belongs in PatrolFindingService.",
+  },
+  {
+    file: "documents.ts",
+    snippet: "const accountId = input.repo",
+    reason:
+      "POST /documents resolves the write account from the repo lookup, falling back to the caller's; the rule belongs in DocumentService.",
+  },
+  {
+    file: "documents.ts",
+    snippet: ": resolveWriteAccountId(c);",
+    reason:
+      "Fallback branch of the same POST /documents account resolution as above.",
+  },
+  {
+    file: "sessions.ts",
+    snippet: "accountId: resolveAccountScope(c)",
+    reason:
+      "GET /sessions list resolves the read scope in the route; it belongs in SessionService via the Principal.",
+  },
+  {
+    file: "sessions.ts",
+    snippet: 'accountId: c.req.query("accountId")',
+    reason:
+      "Single-session routes pass the raw ?accountId= to the service's account disambiguation; the route should hand over the Principal only.",
+  },
+  {
+    file: "prs.ts",
+    snippet: "() => resolveWriteAccountId(c),",
+    reason:
+      "PR write route resolves the account before calling PullRequestService; the account rule belongs in the service.",
+  },
+  {
+    file: "prs.ts",
+    snippet: "resolveWriteAccountId(c),",
+    reason:
+      "PR write route resolves the account before calling PullRequestService (first of two such call sites).",
+  },
+  {
+    file: "prs.ts",
+    snippet: "resolveWriteAccountId(c),",
+    reason:
+      "PR write route resolves the account before calling PullRequestService (second of two such call sites).",
+  },
+  {
+    file: "system-crons.ts",
+    snippet: "accountId: resolveAccountScope(c)",
+    reason:
+      "GET /system-crons resolves the read scope in the route; it belongs in SystemCronService via the Principal.",
+  },
+  {
+    file: "system-crons.ts",
+    snippet: "const accountId = resolveWriteAccountId(c);",
+    reason:
+      "Create resolves the write account in the route; the account rule belongs in SystemCronService.",
+  },
+  {
+    file: "system-crons.ts",
+    snippet: "const accountId = resolveWriteAccountId(c);",
+    reason:
+      "Delete resolves the write account in the route; the account rule belongs in SystemCronService.",
+  },
+  {
+    file: "system-crons.ts",
+    snippet: "resolveWriteAccountId(c),",
+    reason:
+      "Per-cron route (update/enable/disable/fire/last-trigger/triggers) passes the resolved account into SystemCronService instead of the Principal alone.",
+  },
+  {
+    file: "system-crons.ts",
+    snippet: "resolveWriteAccountId(c),",
+    reason:
+      "Per-cron route (update/enable/disable/fire/last-trigger/triggers) passes the resolved account into SystemCronService instead of the Principal alone.",
+  },
+  {
+    file: "system-crons.ts",
+    snippet: "resolveWriteAccountId(c),",
+    reason:
+      "Per-cron route (update/enable/disable/fire/last-trigger/triggers) passes the resolved account into SystemCronService instead of the Principal alone.",
+  },
+  {
+    file: "system-crons.ts",
+    snippet: "resolveWriteAccountId(c),",
+    reason:
+      "Per-cron route (update/enable/disable/fire/last-trigger/triggers) passes the resolved account into SystemCronService instead of the Principal alone.",
+  },
+  {
+    file: "system-crons.ts",
+    snippet: "resolveWriteAccountId(c),",
+    reason:
+      "Per-cron route (update/enable/disable/fire/last-trigger/triggers) passes the resolved account into SystemCronService instead of the Principal alone.",
+  },
+  {
+    file: "system-crons.ts",
+    snippet: "resolveWriteAccountId(c),",
+    reason:
+      "Per-cron route (update/enable/disable/fire/last-trigger/triggers) passes the resolved account into SystemCronService instead of the Principal alone.",
+  },
+  {
+    file: "tasks.ts",
+    snippet: "for (const task of tasks) task.accountId = accountId;",
+    reason:
+      "Bulk create stamps the resolved accountId on each task body in the route; TaskService.bulk should stamp it from the Principal.",
+  },
+  {
+    file: "tasks.ts",
+    snippet: 'c.get("accountId") !== null',
+    reason:
+      "Create-conflict handling branches on the caller's account in the route; the service should raise the right error for the Principal.",
+  },
+  {
+    file: "tasks.ts",
+    snippet: "delete body.accountId;",
+    reason:
+      "Route strips a client-supplied accountId so the service can stamp it; the service should ignore the field instead.",
+  },
+  {
+    file: "tasks.ts",
+    snippet: 'accountId: c.req.query("accountId"),',
+    reason:
+      "Create passes the raw ?accountId= to the service (first of two call sites: single create and bulk).",
+  },
+  {
+    file: "tasks.ts",
+    snippet: "for (const task of tasks) delete task.accountId;",
+    reason:
+      "Bulk create strips client-supplied accountId from each task in the route; the service should ignore the field.",
+  },
+  {
+    file: "tasks.ts",
+    snippet: 'accountId: c.req.query("accountId"),',
+    reason:
+      "Create passes the raw ?accountId= to the service (second of two call sites).",
+  },
+];
+
+/**
+ * Violations of `file` not covered by a per-occurrence allowance. A
+ * `forbidden-error` entry may match any line containing its snippet; an
+ * `account-id` entry is consumed by the first occurrence it matches, so N
+ * identical lines need N entries.
+ */
 export function unallowedViolations(
   file: string,
   violations: readonly RouteViolation[],
   allowlist: readonly ForbiddenErrorAllowance[] = FORBIDDEN_ERROR_ALLOWLIST,
+  accountIdAllowlist: readonly AccountIdAllowance[] = ACCOUNT_ID_ALLOWLIST,
 ): RouteViolation[] {
-  return violations.filter(
-    (v) =>
-      !(
-        v.kind === "forbidden-error" &&
-        allowlist.some((a) => a.file === file && v.snippet.includes(a.snippet))
-      ),
-  );
+  const unused = accountIdAllowlist.filter((a) => a.file === file);
+  return violations.filter((v) => {
+    if (v.kind === "forbidden-error") {
+      return !allowlist.some(
+        (a) => a.file === file && v.snippet.includes(a.snippet),
+      );
+    }
+    if (v.kind === "account-id") {
+      const i = unused.findIndex((a) => v.snippet.includes(a.snippet));
+      if (i < 0) return true;
+      unused.splice(i, 1);
+      return false;
+    }
+    return true;
+  });
+}
+
+/** Entries of `allowlist` for `file` that no violation consumed (stale). */
+export function staleAccountIdAllowances(
+  file: string,
+  violations: readonly RouteViolation[],
+  allowlist: readonly AccountIdAllowance[] = ACCOUNT_ID_ALLOWLIST,
+): AccountIdAllowance[] {
+  const lines = violations
+    .filter((v) => v.kind === "account-id")
+    .map((v) => v.snippet);
+  const stale: AccountIdAllowance[] = [];
+  for (const a of allowlist.filter((x) => x.file === file)) {
+    const i = lines.findIndex((l) => l.includes(a.snippet));
+    if (i < 0) stale.push(a);
+    else lines.splice(i, 1);
+  }
+  return stale;
+}
+
+export type ServiceViolationKind = "optional-principal";
+
+export interface ServiceViolation {
+  kind: ServiceViolationKind;
+  line: number;
+  detail: string;
+  snippet: string;
+}
+
+export type RequestPathViolationKind = "system-principal";
+
+export interface RequestPathViolation {
+  kind: RequestPathViolationKind;
+  line: number;
+  detail: string;
+  snippet: string;
+}
+
+/**
+ * Non-test source files that may name `SYSTEM_PRINCIPAL`: the definition, the
+ * two reapers (internal callers with no token), the test-only principal
+ * helpers and this scanner. Everything else in `task-store/src` (routes, services, auth, app) is
+ * request-path code and gets its Principal from the caller.
+ */
+export const SYSTEM_PRINCIPAL_ALLOWED_FILES: readonly string[] = [
+  "access-policy.ts",
+  "stale-claim-reaper.ts",
+  "session-retention-reaper.ts",
+  "test-principal.ts",
+  "pr-claim-test-helpers.ts",
+  // The scanner source itself names the token in its own prose and patterns.
+  "layering-guard.ts",
+];
+
+export interface SystemPrincipalAllowance {
+  file: string;
+  /** Substring of the offending line; each entry excuses exactly one occurrence. */
+  snippet: string;
+  reason: string;
+}
+
+/** Individual request-path `SYSTEM_PRINCIPAL` uses that are reviewed and kept. */
+export const SYSTEM_PRINCIPAL_ALLOWLIST: readonly SystemPrincipalAllowance[] =
+  [];
+
+/** Request-path violations of `file` not covered by the allowed files or allowlist. */
+export function unallowedRequestPathViolations(
+  file: string,
+  violations: readonly RequestPathViolation[],
+  allowlist: readonly SystemPrincipalAllowance[] = SYSTEM_PRINCIPAL_ALLOWLIST,
+  allowedFiles: readonly string[] = SYSTEM_PRINCIPAL_ALLOWED_FILES,
+): RequestPathViolation[] {
+  if (allowedFiles.includes(file)) return [];
+  const unused = allowlist.filter((a) => a.file === file);
+  return violations.filter((v) => {
+    const i = unused.findIndex((a) => v.snippet.includes(a.snippet));
+    if (i < 0) return true;
+    unused.splice(i, 1);
+    return false;
+  });
 }
 
 const CLIENT_MODULE = /(^|\/)prisma-client(\.ts|\.js)?$|^@prisma\/client(\/|$)/;
 
-/** Blank out comments (string-aware), preserving length and newlines. */
-function stripComments(src: string): string {
+/**
+ * Blank out comments (string-aware), preserving length and newlines. With
+ * `blankStrings`, string and template literal contents are blanked too, so
+ * prose in a description (`"... ?accountId= ..."`) cannot trip a token scan.
+ */
+function stripComments(src: string, blankStrings = false): string {
   let out = "";
   let i = 0;
   while (i < src.length) {
@@ -86,10 +363,11 @@ function stripComments(src: string): string {
       i++;
       while (i < src.length && src[i] !== c) {
         if (src[i] === "\\") {
-          out += src[i] as string;
+          out += blankStrings ? " " : (src[i] as string);
           i++;
         }
-        out += src[i] ?? "";
+        const ch = src[i] ?? "";
+        out += blankStrings && ch !== "\n" ? " " : ch;
         i++;
       }
       out += c;
@@ -187,5 +465,72 @@ export function scanRouteSource(source: string): RouteViolation[] {
     });
   }
 
+  // accountId stamping or resolution (one violation per line): a call to a
+  // route-side account resolver, reading the account off the context or query,
+  // assigning or deleting `.accountId` on a record, or binding a local
+  // `accountId`. Strings are blanked for the token forms (so prose in a route
+  // description cannot trip them) but kept for the `get("accountId")` forms.
+  const code = stripComments(source, true);
+  const seen = new Set<number>();
+  const flag = (index: number) => {
+    const line = lineOf(code, index);
+    if (seen.has(line)) return;
+    seen.add(line);
+    out.push({
+      kind: "account-id",
+      line,
+      detail: "stamps or resolves accountId in a route",
+      snippet: lineTextAt(source, index),
+    });
+  };
+  const tokenForms = [
+    /\b(?:resolveWriteAccountId|resolveAccountScope)\s*\(/g,
+    /\.accountId\s*=(?!=)/g,
+    /\bdelete\s+[\w.]+\.accountId\b/g,
+    /\b(?:const|let)\s+accountId\b/g,
+  ];
+  for (const re of tokenForms) {
+    for (let m = re.exec(code); m; m = re.exec(code)) flag(m.index);
+  }
+  const keyed = /\.\s*(?:get|query)\(\s*(["'])accountId\1\s*\)/g;
+  for (let m = keyed.exec(src); m; m = keyed.exec(src)) flag(m.index);
+
   return out.sort((a, b) => a.line - b.line);
+}
+
+/**
+ * A service takes its Principal as a required first argument. An optional
+ * (`principal?: Principal`), nullable, or defaulted `principal` parameter would
+ * let a caller skip the access check.
+ */
+export function scanServiceSource(source: string): ServiceViolation[] {
+  const src = stripComments(source, true);
+  const out: ServiceViolation[] = [];
+  const re =
+    /\bprincipal\s*\?\s*:|\bprincipal\s*:\s*Principal\s*(?:\|\s*(?:undefined|null)\b|=)/g;
+  for (let m = re.exec(src); m; m = re.exec(src)) {
+    out.push({
+      kind: "optional-principal",
+      line: lineOf(src, m.index),
+      detail: "optional, nullable or defaulted principal parameter",
+      snippet: lineTextAt(source, m.index),
+    });
+  }
+  return out;
+}
+
+/** `SYSTEM_PRINCIPAL` named in request-path code (comments and strings ignored). */
+export function scanRequestPathSource(source: string): RequestPathViolation[] {
+  const src = stripComments(source, true);
+  const out: RequestPathViolation[] = [];
+  const re = /\bSYSTEM_PRINCIPAL\b/g;
+  for (let m = re.exec(src); m; m = re.exec(src)) {
+    out.push({
+      kind: "system-principal",
+      line: lineOf(src, m.index),
+      detail: "request-path code names the unrestricted SYSTEM_PRINCIPAL",
+      snippet: lineTextAt(source, m.index),
+    });
+  }
+  return out;
 }

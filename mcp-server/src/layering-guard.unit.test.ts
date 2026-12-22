@@ -13,7 +13,12 @@
 import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { POST_FILTER_ALLOWLIST, scanToolSource } from "./layering-guard.ts";
+import {
+  POST_FILTER_ALLOWLIST,
+  REPEATED_UPSTREAM_ALLOWLIST,
+  scanRepeatedUpstreamSource,
+  scanToolSource,
+} from "./layering-guard.ts";
 
 const TOOLS_DIR = join(import.meta.dir, "tools");
 
@@ -165,6 +170,111 @@ describe("MCP tools obey the layering rule (real tree)", () => {
       const src = readFileSync(join(TOOLS_DIR, a.file), "utf8");
       expect(
         scanToolSource(src).some((v) => v.snippet.includes(a.snippet)),
+      ).toBe(true);
+    }
+  });
+});
+
+describe("scanRepeatedUpstreamSource fixtures: repeated upstream calls", () => {
+  const kinds = (src: string) =>
+    scanRepeatedUpstreamSource(src).map((v) => v.kind);
+
+  it("flags a page-follow loop (while with nextCursor)", () => {
+    const v = scanRepeatedUpstreamSource(
+      `let cursor;\nwhile (true) {\n  const page = await ctx.taskStore.get("/tasks", { cursor });\n  cursor = page.nextCursor;\n  if (!cursor) break;\n}\n`,
+    );
+    expect(v.map((x) => [x.kind, x.line])).toEqual([["upstream-in-loop", 3]]);
+  });
+
+  it("flags do...while and for loops that call upstream", () => {
+    expect(
+      kinds(
+        `do {\n  page = await ctx.taskStore.get("/prs", { cursor });\n} while (page.nextCursor);`,
+      ),
+    ).toEqual(["upstream-in-loop"]);
+    expect(
+      kinds(`for (let i = 0; i < n; i++) await ctx.metrics.get("/x");`),
+    ).toEqual(["upstream-in-loop"]);
+    expect(
+      kinds(`for (const id of ids) {\n  await ctx.taskStore.get("/tasks/" + id);\n}`),
+    ).toEqual(["upstream-in-loop"]);
+  });
+
+  it("flags a per-item lookup in a .map callback (Promise.all fan-out) or forEach", () => {
+    expect(
+      kinds(
+        `await Promise.all(rows.map((r) => ctx.taskStore.get("/prs/" + r.id)));`,
+      ),
+    ).toEqual(["upstream-in-loop"]);
+    expect(
+      kinds(`rows.forEach(async (r) => { await reader.get("/x", { id: r.id }); });`),
+    ).toEqual(["upstream-in-loop"]);
+  });
+
+  it("flags a helper that calls upstream when it is called per item, including a helper of a helper", () => {
+    const helper = `async function lookup(ctx, id) {\n  return ctx.taskStore.get("/tasks/" + id);\n}\n`;
+    expect(
+      kinds(`${helper}const out = await Promise.all(ids.map((id) => lookup(ctx, id)));`),
+    ).toEqual(["upstream-helper-in-loop"]);
+    expect(
+      kinds(`${helper}for (const id of ids) {\n  await lookup(ctx, id);\n}`),
+    ).toEqual(["upstream-helper-in-loop"]);
+    const outer = `${helper}const wrap = async (ctx, id) => { return lookup(ctx, id); };\n`;
+    expect(kinds(`${outer}for (const id of ids) await wrap(ctx, id);`)).toEqual([
+      "upstream-helper-in-loop",
+    ]);
+  });
+
+  it("does not flag a single read, a helper called once, or a loop that never reaches upstream", () => {
+    expect(
+      kinds(
+        `async function lookup(ctx, id) {\n  return ctx.taskStore.get("/tasks");\n}\nconst a = await lookup(ctx, 1);\nconst b = await ctx.metrics.get("/x");\nfor (const r of rows) out.push(r.id);\nrows.map((r) => r.id);\n`,
+      ),
+    ).toEqual([]);
+  });
+
+  it("does not flag one upstream read whose result is mapped afterwards, or prose", () => {
+    expect(
+      kinds(
+        `const body = await ctx.taskStore.get("/tasks");\nconst rows = asRows(body.tasks).map((t) => t.id);\n// while (x) await ctx.taskStore.get("/y");\n`,
+      ),
+    ).toEqual([]);
+  });
+
+  it("does not treat the tail of do...while as a loop around an unrelated read", () => {
+    expect(
+      kinds(`do {\n  n++;\n} while (n < 3);\nawait ctx.taskStore.get("/x");`),
+    ).toEqual([]);
+  });
+});
+
+describe("MCP tools make no repeated upstream calls (real tree)", () => {
+  const files = readdirSync(TOOLS_DIR).filter(
+    (f) => f.endsWith(".ts") && !f.endsWith(".test.ts"),
+  );
+
+  for (const file of files) {
+    it(`tools/${file}`, () => {
+      const src = readFileSync(join(TOOLS_DIR, file), "utf8");
+      const unexpected = scanRepeatedUpstreamSource(src).filter(
+        (v) =>
+          !REPEATED_UPSTREAM_ALLOWLIST.some(
+            (a) => a.file === file && v.snippet.includes(a.snippet),
+          ),
+      );
+      expect(unexpected).toEqual([]);
+    });
+  }
+
+  it("every repeated-upstream allowlist entry has a reason and still matches (no stale entries)", () => {
+    for (const a of REPEATED_UPSTREAM_ALLOWLIST) {
+      expect(a.reason.length).toBeGreaterThan(20);
+      expect(files).toContain(a.file);
+      const src = readFileSync(join(TOOLS_DIR, a.file), "utf8");
+      expect(
+        scanRepeatedUpstreamSource(src).some((v) =>
+          v.snippet.includes(a.snippet),
+        ),
       ).toBe(true);
     }
   });
