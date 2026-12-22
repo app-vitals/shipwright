@@ -254,6 +254,49 @@ describe("scanRepeatedUpstreamSource fixtures: repeated upstream calls", () => {
   });
 });
 
+/**
+ * Each allowlist entry excuses exactly one violation (consumed on match), so a
+ * second matching violation in the same file is reported. Unconsumed entries
+ * are stale.
+ */
+function applyRepeatedAllowlist(
+  file: string,
+  src: string,
+  allowlist: readonly { file: string; snippet: string }[],
+) {
+  const unused = allowlist.filter((a) => a.file === file);
+  const unexpected = scanRepeatedUpstreamSource(src).filter((v) => {
+    const i = unused.findIndex((a) => v.snippet.includes(a.snippet));
+    if (i < 0) return true;
+    unused.splice(i, 1);
+    return false;
+  });
+  return { unexpected, stale: unused };
+}
+
+describe("repeated-upstream allowlist is consumed per occurrence", () => {
+  const read = (n: number) =>
+    `for (const s of S${n}) await ctx.taskStore.get("/x", { state: s, limit: 1 });\n`;
+  const entry = { file: "a.ts", snippet: 'state: s, limit: 1' };
+
+  it("excuses one violation with one entry", () => {
+    const r = applyRepeatedAllowlist("a.ts", read(1), [entry]);
+    expect(r.unexpected).toEqual([]);
+    expect(r.stale).toEqual([]);
+  });
+
+  it("reports a second matching violation when only one entry exists", () => {
+    const r = applyRepeatedAllowlist("a.ts", read(1) + read(2), [entry]);
+    expect(r.unexpected.length).toBe(1);
+  });
+
+  it("reports an entry no violation consumed as stale", () => {
+    const r = applyRepeatedAllowlist("a.ts", read(1), [entry, entry]);
+    expect(r.unexpected).toEqual([]);
+    expect(r.stale.length).toBe(1);
+  });
+});
+
 describe("MCP tools make no repeated upstream calls (real tree)", () => {
   const files = readdirSync(TOOLS_DIR).filter(
     (f) => f.endsWith(".ts") && !f.endsWith(".test.ts"),
@@ -262,26 +305,23 @@ describe("MCP tools make no repeated upstream calls (real tree)", () => {
   for (const file of files) {
     it(`tools/${file}`, () => {
       const src = readFileSync(join(TOOLS_DIR, file), "utf8");
-      const unexpected = scanRepeatedUpstreamSource(src).filter(
-        (v) =>
-          !REPEATED_UPSTREAM_ALLOWLIST.some(
-            (a) => a.file === file && v.snippet.includes(a.snippet),
-          ),
-      );
-      expect(unexpected).toEqual([]);
+      expect(
+        applyRepeatedAllowlist(file, src, REPEATED_UPSTREAM_ALLOWLIST)
+          .unexpected,
+      ).toEqual([]);
     });
   }
 
-  it("every repeated-upstream allowlist entry has a reason and still matches (no stale entries)", () => {
+  it("every repeated-upstream allowlist entry has a reason and is consumed by a real violation (no stale entries)", () => {
     for (const a of REPEATED_UPSTREAM_ALLOWLIST) {
       expect(a.reason.length).toBeGreaterThan(20);
       expect(files).toContain(a.file);
-      const src = readFileSync(join(TOOLS_DIR, a.file), "utf8");
+    }
+    for (const file of new Set(REPEATED_UPSTREAM_ALLOWLIST.map((a) => a.file))) {
+      const src = readFileSync(join(TOOLS_DIR, file), "utf8");
       expect(
-        scanRepeatedUpstreamSource(src).some((v) =>
-          v.snippet.includes(a.snippet),
-        ),
-      ).toBe(true);
+        applyRepeatedAllowlist(file, src, REPEATED_UPSTREAM_ALLOWLIST).stale,
+      ).toEqual([]);
     }
   });
 });
