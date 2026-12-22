@@ -248,12 +248,24 @@ describe("self-serve /agents/{id}/adherence scope", () => {
 
   it("404s an unknown agent without reading", async () => {
     const { app, calls } = makeApp();
-    const res = await get(
-      app,
-      "/agents/agent-x/adherence",
-      "admin-tok",
-    );
+    const res = await get(app, "/agents/agent-x/adherence", "admin-tok");
     expect(res.status).toBe(404);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("pre-rename dev-task-adherence routes", () => {
+  it("404s the old fleet-wide and per-agent paths for an admin bearer", async () => {
+    const { app, calls } = makeApp();
+    for (const path of [
+      `${BASE}/dev-task-adherence`,
+      "/agents/agent-1/dev-task-adherence",
+    ]) {
+      expect([path, (await get(app, path, "admin-tok")).status]).toEqual([
+        path,
+        404,
+      ]);
+    }
     expect(calls).toHaveLength(0);
   });
 });
