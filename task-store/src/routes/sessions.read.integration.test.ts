@@ -183,6 +183,62 @@ describeOrSkip("GET /sessions/{slug} (integration)", () => {
     });
   });
 
+  it("links a PR by its stored taskId when the task has no repo/pr", async () => {
+    await task("linked-by-id", "done");
+    await prisma.pullRequest.create({
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "org/other",
+        prNumber: 77,
+        taskId: "linked-by-id",
+        state: "merged",
+        mergedAt: OLD_MERGE,
+        verdictOutcome: "missed",
+        verdictMissedParts: ["ci"],
+      },
+    });
+
+    const body = await read();
+
+    expect(body.prs).toHaveLength(1);
+    expect(body.prs[0]).toMatchObject({
+      repo: "org/other",
+      prNumber: 77,
+      state: "merged",
+      perfectPr: "missed",
+      strictPerfect: false,
+      missedParts: ["ci"],
+    });
+  });
+
+  it("does not surface another account's PR with the same repo and number", async () => {
+    await task("t1", "done", { repo: REPO, pr: 1 });
+    await pr(1, {
+      state: "merged",
+      mergedAt: OLD_MERGE,
+      verdictOutcome: "perfect",
+    });
+    await prisma.pullRequest.create({
+      data: {
+        accountId: "other-account",
+        repo: REPO,
+        prNumber: 1,
+        state: "merged",
+        mergedAt: OLD_MERGE,
+        verdictOutcome: "missed",
+        verdictMissedParts: ["ci"],
+      },
+    });
+
+    const body = await read();
+
+    expect(body.prs).toHaveLength(1);
+    expect(body.prs[0]).toMatchObject({
+      perfectPr: "perfect",
+      missedParts: [],
+    });
+  });
+
   it("returns an empty prs list for a session with no linked PRs", async () => {
     await task("solo", "pending");
     const body = await read();
