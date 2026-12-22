@@ -487,7 +487,9 @@ describe("review.md — kept guards (DTA-10.4 'keep in spine')", () => {
   it("Step 7: dispatch inputs, failure chain, risk rating", () => {
     const block = norm(stepBlock("7"));
     expect(block).toContain("`subagent_type: REVIEW_SUBAGENT_TYPE`");
-    expect(block).toContain("entry model, else `TASK_MODEL`, else `'sonnet'`");
+    expect(block).toContain(
+      "entry model if it is `haiku`, `sonnet` or `opus`, else `TASK_MODEL`, else `'sonnet'`",
+    );
     expect(block).toContain("`run_in_background: false`");
     expect(block).toContain("`Prior Findings — Requires Resolution Check`");
     expect(block).toContain("`acceptanceCriteria`");
@@ -1021,10 +1023,16 @@ describe("review — per-reviewer model resolution", () => {
   it("multi-reviewer.md resolves each reviewer's model and keeps the verifier rule", () => {
     const s = norm(refs["multi-reviewer.md"]);
     expect(s).toContain(
-      "that entry's resolved `model` (the entry's model, else `TASK_MODEL` raised to `'sonnet'` when it is `haiku`, else",
+      "that entry's resolved `model` (the entry's model if it is `haiku`, `sonnet` or `opus`, else `TASK_MODEL` raised to `'sonnet'` when it is `haiku`, else",
     );
     expect(s).toContain("the same `subagent_type` and model");
     expect(s).toContain("`model: TASK_MODEL ?? 'sonnet'` (unchanged");
+  });
+
+  it("step7-dispatch.md never hands a non-tier (Codex) entry model to the Agent tool", () => {
+    expect(norm(refs["step7-dispatch.md"])).toContain(
+      "An entry model that is not `haiku`, `sonnet` or `opus` (a Codex slug such as `gpt-5.5`, which the API accepts for Codex-runtime agents) is not a Claude model: never pass it to the Agent tool; resolve that reviewer as if its entry had no model.",
+    );
   });
 
   it("the reviewer-failed marker uses the bare subagent type without the model suffix", () => {
@@ -1112,6 +1120,7 @@ describe("review.md — --reviewers flag (RRF-1.1)", () => {
     expect(a).toContain("--reviewers <list>");
     expect(a).toContain("subagent_type[@model]");
     expect(a).toContain("haiku|sonnet|opus");
+    expect(a).toContain("or a Codex slug (`gpt-`");
     expect(a).toContain("at most 5 entries");
     expect(a).toContain("trim whitespace");
     expect(a).toContain("first occurrence wins");

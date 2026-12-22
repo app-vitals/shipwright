@@ -641,7 +641,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "phase-methodology-subagent-type": {
     summary:
-      "The kind of helper agent that handles the phase; Default means the built-in choice. Use subagent_type, or subagent_type@model (haiku, sonnet or opus) on review, which also accepts up to five.",
+      "The kind of helper agent that handles the phase; Default means the built-in choice. Use subagent_type, or subagent_type@model (haiku, sonnet, opus or a Codex slug such as gpt-5.5) on review, which also accepts up to five.",
     anchor: "phase-methodology-subagent-type",
   },
 };
