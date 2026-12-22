@@ -101,6 +101,10 @@ describe("createTaskStoreOpenWorkPort", () => {
     expect(taskCalls[0]?.url.searchParams.getAll("repo")).toEqual([
       "o/removed",
     ]);
+    // The repo param is the only scope on which PRs get blocked.
+    const prCalls = calls.filter((c) => c.url.pathname === "/prs");
+    expect(prCalls).toHaveLength(1);
+    expect(prCalls[0]?.url.searchParams.getAll("repo")).toEqual(["o/removed"]);
   });
 
   it("blocks each open task and PR with the reason", async () => {
