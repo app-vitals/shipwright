@@ -113,7 +113,7 @@ Skill adherence over time: per command (dev-task, review, patch) and day or week
 
 ## `blocked_overview`
 
-What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, plus the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Backed by the task store's blocked summary: totals and groupings cover everything, the item lists are the oldest 1000. `owner` narrows to work in sessions owned by that owner. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.
+What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, plus the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Backed by the task store's blocked summary: totals and groupings cover everything, the item lists are the oldest 100. `owner` narrows to work in sessions owned by that owner. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.
 
 - **Inputs:** 
   - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.

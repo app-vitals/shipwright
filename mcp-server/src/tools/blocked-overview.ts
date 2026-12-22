@@ -5,12 +5,12 @@
  *
  * The task store does the work: `/blocked-summary` returns the totals, the
  * three groupings and the blocked items in one call (it takes `repo` as a list
- * and an `owner`), and `/block-episodes/summary` returns the episode summary.
- * The blocked summary is one call whatever is blocked or however many repos
- * are asked for. The items are the first page only (at most MAX_ITEMS, oldest
- * block first); the totals and groupings always cover everything. The episode
- * summary route takes a single repo, so it is called once per requested repo
- * (once when no repo is given).
+ * and an `owner`), and `/block-episodes/summary` returns the episode summary
+ * for a single repo, so the tool makes one blocked-summary call in total and
+ * one episode-summary call per requested repo (once when no repo is given),
+ * strictly one after the other. The items are the first page only (at most
+ * MAX_ITEMS, oldest block first); the totals and groupings always cover
+ * everything.
  */
 
 import { z } from "zod";
@@ -28,8 +28,8 @@ import {
 } from "./common-inputs.ts";
 import { defineTool } from "./tool-module.ts";
 
-/** Blocked items returned (the route's maximum page size). */
-const MAX_ITEMS = 1000;
+/** Blocked items returned in the one page. */
+const MAX_ITEMS = 100;
 
 type Row = Record<string, unknown>;
 const isRow = (v: unknown): v is Row =>
@@ -37,6 +37,15 @@ const isRow = (v: unknown): v is Row =>
 const asRows = (v: unknown): Row[] => (Array.isArray(v) ? v.filter(isRow) : []);
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 const num = (v: unknown): number => (typeof v === "number" ? v : 0);
+
+const time = (v: unknown): number => {
+  const t = Date.parse(str(v) ?? "");
+  return Number.isNaN(t) ? Number.POSITIVE_INFINITY : t;
+};
+
+/** Oldest block first; rows with no `blockedAt` last. */
+const oldestFirst = (a: Row, b: Row): number =>
+  time(a.blockedAt) - time(b.blockedAt);
 
 const inputSchema = z.object({
   ...accountInput,
@@ -53,7 +62,7 @@ const inputSchema = z.object({
 export const blockedOverview = defineTool({
   name: "blocked_overview",
   description:
-    'What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, plus the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Backed by the task store\'s blocked summary: totals and groupings cover everything, the item lists are the oldest 1000. `owner` narrows to work in sessions owned by that owner. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.',
+    'What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, plus the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Backed by the task store\'s blocked summary: totals and groupings cover everything, the item lists are the oldest 100. `owner` narrows to work in sessions owned by that owner. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.',
   inputSchema,
   readOnlyHint: true,
   exampleInput: { repo: ["org/r"] },
@@ -72,12 +81,8 @@ export const blockedOverview = defineTool({
     const notes: string[] = [];
     let truncated = false;
 
-    const repos: (string | undefined)[] = args.repo?.length
-      ? args.repo
-      : [undefined];
-
-    // One blocked-summary call: totals and groupings cover every blocked item;
-    // items are the first page.
+    // One blocked-summary call for all repos: totals and groupings cover
+    // every blocked item; items are the first page.
     const body = await ctx.taskStore.get("/blocked-summary", {
       repo: args.repo?.length ? args.repo : undefined,
       owner,
@@ -86,7 +91,7 @@ export const blockedOverview = defineTool({
       limit: MAX_ITEMS,
     });
     const summary: Row = isRow(body) ? body : {};
-    const items = asRows(summary.items);
+    const items = asRows(summary.items).sort(oldestFirst);
     // An unresolved owner reads as an empty queue; say so instead.
     if (owner && summary.ownerLookup === "unavailable") {
       notes.push(ownerNote(owner, "blocked tasks or PRs"));
@@ -101,24 +106,26 @@ export const blockedOverview = defineTool({
     const tasks: Row[] = [];
     const prs: Row[] = [];
     for (const i of items) (i.kind === "task" ? tasks : prs).push(i);
-    const totalsRow = isRow(summary.totals) ? summary.totals : {};
-    const totals = { tasks: num(totalsRow.tasks), prs: num(totalsRow.prs) };
+    const t = isRow(summary.totals) ? summary.totals : {};
+    const totals = { tasks: num(t.tasks), prs: num(t.prs) };
 
-    // Episode summary: the route takes one repo, so one call per repo.
+    // Episode summary: the route takes one repo, so one call per repo, strictly in sequence.
     const window = {
       from: `${period.from}T00:00:00.000Z`,
       to: `${period.to}T23:59:59.999Z`,
     };
-    const episodeSummary: Row[] = await Promise.all(
-      repos.map(async (repo) => {
-        const eb = await ctx.taskStore.get("/block-episodes/summary", {
-          repo,
-          accountId: account?.id,
-          ...window,
-        });
-        return { repo: repo ?? null, ...(isRow(eb) ? eb : {}) };
-      }),
-    );
+    const episodeSummary: Row[] = [];
+    const repos: (string | undefined)[] = args.repo?.length
+      ? args.repo
+      : [undefined];
+    for (const repo of repos) {
+      const body = await ctx.taskStore.get("/block-episodes/summary", {
+        repo,
+        accountId: account?.id,
+        ...window,
+      });
+      episodeSummary.push({ repo: repo ?? null, ...(isRow(body) ? body : {}) });
+    }
     notes.push(
       "The episode summary covers episodes started in the period (days are UTC here) and is not narrowed by session or owner.",
     );

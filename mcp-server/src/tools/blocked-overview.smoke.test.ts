@@ -9,9 +9,15 @@ type Handler = (url: URL) => unknown;
 
 async function setup(handler: Handler) {
   const urls: URL[] = [];
+  let inFlight = 0;
+  let maxInFlight = 0;
   const fetchImpl = (async (input: string) => {
     const url = new URL(input);
     urls.push(url);
+    inFlight++;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((r) => setTimeout(r, 5));
+    inFlight--;
     return new Response(JSON.stringify(handler(url)));
   }) as unknown as typeof fetch;
   const server = createMcpServer({
@@ -32,7 +38,7 @@ async function setup(handler: Handler) {
       env: JSON.parse(r.content[0].text) as any,
     };
   };
-  return { call, urls, client };
+  return { call, urls, client, maxInFlight: () => maxInFlight };
 }
 
 const group = (key: string, tasks: number, prs: number, at: string | null) => ({
@@ -65,7 +71,7 @@ const blockedSummary = (extra: Record<string, unknown> = {}) => ({
     item("pr", "pr1", "2026-12-01T00:00:00Z", { prNumber: 1 }),
     item("task", "t1", "2026-12-03T00:00:00Z"),
   ],
-  limit: 1000,
+  limit: 100,
   nextCursor: null,
   ...extra,
 });
@@ -99,7 +105,7 @@ describe("blocked_overview", () => {
     const call1 = urls.find((u) => u.pathname === "/blocked-summary");
     expect(call1?.searchParams.getAll("repo")).toEqual(["org/r"]);
     expect(call1?.searchParams.get("session")).toBe("s1");
-    expect(call1?.searchParams.get("limit")).toBe("1000");
+    expect(call1?.searchParams.get("limit")).toBe("100");
   });
 
   it("makes a bounded number of upstream calls however much is blocked", async () => {
@@ -131,6 +137,58 @@ describe("blocked_overview", () => {
     const r = await call({});
     expect(r.env.truncated).toBe(true);
     expect(r.env.notes.join(" ")).toContain("totals and groupings cover all");
+    expect(r.env.notes.join(" ")).toContain("100 oldest");
+  });
+
+  it("makes one blocked-summary call carrying every repo and uses upstream totals", async () => {
+    const { call, urls, maxInFlight } = await setup(
+      upstream(
+        blockedSummary({
+          totals: { tasks: 7, prs: 3 },
+          byRepo: [
+            group("a/x", 4, 1, "2026-12-01T00:00:00Z"),
+            group("b/y", 3, 2, "2026-12-02T00:00:00Z"),
+          ],
+        }),
+      ),
+    );
+    const r = await call({ repo: ["a/x", "b/y", "c/z"] });
+    expect(r.isError).toBe(false);
+    const summaries = urls.filter((u) => u.pathname === "/blocked-summary");
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0].searchParams.getAll("repo")).toEqual([
+      "a/x",
+      "b/y",
+      "c/z",
+    ]);
+    expect(summaries[0].searchParams.get("limit")).toBe("100");
+    expect(r.env.data.totals).toEqual({ tasks: 7, prs: 3 });
+    expect(r.env.data.byRepo.map((g: { key: string }) => g.key)).toEqual([
+      "a/x",
+      "b/y",
+    ]);
+    // Every upstream call (summary and episode summaries) ran one at a time.
+    expect(maxInFlight()).toBe(1);
+  });
+
+  it("orders items oldest block first", async () => {
+    const { call } = await setup(
+      upstream(
+        blockedSummary({
+          items: [
+            item("task", "late", "2026-12-05T00:00:00Z"),
+            item("task", "early", "2026-12-01T00:00:00Z"),
+            item("task", "none", null),
+          ],
+        }),
+      ),
+    );
+    const r = await call({ repo: ["org/a", "org/b"] });
+    expect(r.env.data.tasks.map((t: { id: string }) => t.id)).toEqual([
+      "early",
+      "late",
+      "none",
+    ]);
   });
 
   it("calls /blocked-summary once with every repo and passes the groupings through", async () => {
