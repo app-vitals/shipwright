@@ -191,6 +191,27 @@ describeOrSkip("TaskService.list orchestration (integration)", () => {
       expect(no.tasks).toEqual([]);
     });
 
+    it("is not dropped by the repo/org block (org, repo+org)", async () => {
+      await seed({ id: "o-pr", pr: 104, repo: "other/repo" });
+      const org = await service.list(TEST_PRINCIPAL, {
+        org: "org",
+        hasPr: true,
+      });
+      expect(org.tasks.map((t) => t.id).sort()).toEqual(["pr-a", "pr-b"]);
+      const both = await service.list(TEST_PRINCIPAL, {
+        repo: ["org/repo", "other/repo"],
+        org: "org",
+        hasPr: true,
+      });
+      expect(both.tasks.map((t) => t.id).sort()).toEqual(["pr-a", "pr-b"]);
+      const none = await service.list(TEST_PRINCIPAL, {
+        org: "org",
+        hasPr: false,
+      });
+      expect(none.tasks.map((t) => t.id)).not.toContain("pr-a");
+      expect(none.tasks.map((t) => t.id)).toContain("r1");
+    });
+
     it("applies in-memory for state=ready", async () => {
       await seed({ id: "r-pr", pr: 103 });
       const yes = await service.list(TEST_PRINCIPAL, {
