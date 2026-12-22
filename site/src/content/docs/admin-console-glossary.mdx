@@ -655,7 +655,7 @@ The settings page where an admin or account owner turns per-repo system crons on
 
 <Reel name="system-crons" title="The System Crons settings page" length="3 to 4 min" />
 
-**What it shows:** the page is under Settings at `/admin/settings/system-crons`, and shows one account at a time: platform admins pick it, and an account owner always sees their own. From the top:
+**What it shows:** the page is in the **Account** section of the Settings sidebar, at `/admin/settings/system-crons`. Account owners and platform admins see it; members do not. It shows one account at a time: platform admins pick it, and an account owner always sees their own. From the top:
 
 1. The **Account** selector, which picks the account whose crons are listed. Platform admins only; owners have no selector.
 2. The **Field guide** card, which holds the tooltips for the terms below.
@@ -797,7 +797,7 @@ The form that creates an agent: name it, pick its specialty and choose where it 
 
 <Reel name="new-agent-overview" title="The new agent form" length="3 to 4 min" />
 
-**What it shows:** the page titled **New Agent**, at `/admin/agents/new`. Platform admins open it from **+ New agent** on the Agents list; the list shows that button to platform admins only, so an account owner opens the page by its address. From top to bottom:
+**What it shows:** the page titled **New Agent**, at `/admin/agents/new`. Platform admins and account owners open it from **+ New agent** on the Agents list. Platform admins always see the button; an owner sees it only while the account is below its agent limit, and at the limit sees the limit notice instead. Members never see it. From top to bottom:
 
 1. A link back to the Agents list, and a red banner when the last submit was rejected.
 2. For an account owner, an **Agent quota** card: how many agents the account may still create, and what to have ready (a Slack App Configuration Token unless one is stored, a GitHub org with an App or a personal access token, and a Claude API key or OAuth token).
@@ -807,7 +807,7 @@ The form that creates an agent: name it, pick its specialty and choose where it 
 6. **Claude Code OAuth Token** and **Anthropic API Key**, both optional here. They are not shown when the deployment uses Anthropic workload identity federation.
 7. **Repos**, **Author allowlist (review)** and **Patch author allowlist**, one entry per line.
 8. For the in-cluster runtime only: **Restrict Slack to members**, a **Slack** box with **Connect Slack**, and a **GitHub Authentication** box with **Skip**, **Personal Access Token**, **Create GitHub App** and **Use existing GitHub App**.
-9. **Agent template**: a table of template defaults (Kind, Key, Default, Applies to), an **Env overrides** box for platform admins, and **Start without the template (opt out)**. A platform admin sees the rows of every agent template, for every account and agent type; an account owner sees the rows of their own account's templates only, not the deployment-wide ones. **Applies to** shows whether a row covers one account or all accounts, and which agent type.
+9. **Agent template**: a table of template defaults (Kind, Key, Default, Applies to), an **Env overrides** box for platform admins, and **Start without the template (opt out)**. A platform admin sees the rows of every agent template, for every account and agent type; an account owner sees the rows of their own account's templates only. **Applies to** shows whether a row covers one specialty or every specialty.
 10. **Create agent** and **Cancel**.
 
 **What you can do here:** create one agent. Platform admins choose any specialty and, when several accounts exist, the account. Account owners create the default type in their own account, up to its quota. Account members cannot open the page. On submit the admin service creates the agent, seeds its tools and plugins from the agent template (or from the specialty's built-in defaults when you opt out), attaches the repositories, allowlists and members, stores the Claude credentials, creates the cluster resources for an in-cluster agent, and seeds the specialty's built-in crons. You then land on the agent's page. If you ticked **Connect Slack** you are sent to Slack first to authorize the app, and if you chose **Create GitHub App** you are sent to GitHub to create the App in your organization.
@@ -832,7 +832,7 @@ The form that creates an agent: name it, pick its specialty and choose where it 
 | A different type for account owners, also listed in the picker | Set `SHIPWRIGHT_DEFAULT_AGENT_TYPE` on the admin service. |
 | Every new agent to start with the same defaults | Edit the agent templates at `/admin/settings/templates`. |
 | Slack connections without pasting a token each time | Store a Slack App Configuration Token at `/admin/settings/slack-config-token`. |
-| More agents in an account | A platform admin raises **Max agents** on the account, under **Accounts** in Settings. |
+| More agents in an account | A platform admin raises **Max agents** on the account, under **All accounts** in Settings. |
 | To create agents from a script | Call `POST /agents` with an admin API key. It runs the same create routine and accepts the name, specialty, runtime, repositories, allowlists, members, Claude credentials, account, env values and template opt-out, under its own field names. It has no Slack or GitHub connection fields; make those connections separately. |
 
 **Learn more:** the [Agents section of the console walkthrough](/docs/admin-console#agents), [Deploying to cloud](/docs/deploying-to-cloud) for in-cluster provisioning, and [Slack integration](/docs/slack-integration).
@@ -880,7 +880,7 @@ The page for one agent, split into five sections: General, Automation, Configura
 | You want | You change |
 |---|---|
 | To open one section directly | The address: `/admin/agents/<id>` for General, or add `/automation`, `/configuration`, `/access` or `/extensions`. |
-| The same rows on every agent a template covers | The agent template under **Settings > Templates**. A template covers one account or the whole deployment, and one specialty or every specialty; an agent detached from it no longer receives its changes. Inherited rows carry a **template** badge; a row you edit on the agent becomes **custom** and can be reset. |
+| The same rows on every agent a template covers | The agent template under **Settings > Templates**. A template belongs to one account, and covers one specialty or every specialty; an agent detached from it no longer receives its changes. Inherited rows carry a **template** badge; a row you edit on the agent becomes **custom** and can be reset. |
 | The Recent Verification Activity card | `SHIPWRIGHT_TASK_STORE_URL` and `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN` on the admin service. With either unset the card is not drawn. |
 | Your own card on the page | The `agentDetailCards` hook of an admin extension. A card is placed in the `header` (above the four counts on General) or in `configuration` (after Repos). |
 | A tooltip beside a system cron's name | The `help` entry (a summary and a docs link) on that cron in the agent type's default crons. For the coding type the wording lives in `admin/src/coding/loop-cron-docs.ts`. |
@@ -921,6 +921,8 @@ The kind of helper agent that handles the phase; Default means the built-in choi
 
 Settings groups your own preferences, your account's members and invites, and platform-wide configuration in a sidebar of three sections: Personal, Account and Platform. It lists only the pages your role may open, so a member sees fewer than an owner or a platform admin.
 
+A member sees Personal only, an owner also sees the Account section, and a platform admin also sees Platform.
+
 <Reel name="settings-overview" title="Settings and accounts" length="3 to 4 min" />
 
 **What it shows:** a sidebar on the left with up to three sections, and the selected page beside it. On a narrow screen the sidebar becomes a menu labelled with the current page. **Settings** in the top bar opens the first page you may see.
@@ -929,12 +931,15 @@ Settings groups your own preferences, your account's members and invites, and pl
 |---|---|---|
 | Personal | Preferences | The **Display timezone** card: the zone every date and time in the console is shown in. |
 | Account | Account | Your own account: its agent count against its limit, **Members** with a role each, and **Pending invites**. |
-| Account | Accounts | Every account in the deployment: Name, Owner, Members, Agents, Status, Trial expires and Created, with **Manage** opening one account. |
-| Platform | GitHub Enterprise | The optional **Installer app** and **Lookup app**, and the **Organizations** they cover. |
-| Platform | Audit events | A filterable list of recorded admin actions: Time, Actor, Action, Target, Outcome, IP and Request ID. Platform admins only. |
-| Platform | Slack config token | The token used to create and update agent Slack apps: its **Status**, and a form to add or replace it. |
-| Platform | Templates | **Agent templates**: the default environment variables, tools, plugins, crons, marketplaces and agent settings for new agents in a scope. |
-| Platform | System crons | The per-repository scheduled jobs, each with a switch, a schedule and its recent runs. |
+| Account | Templates | **Agent templates**: the default environment variables, tools, plugins, crons, marketplaces and agent settings for new agents in a scope. |
+| Account | Registries | The container registries the account's images are pulled from. |
+| Account | Images | The agent images registered on the account, each pinned by digest. |
+| Account | Allowed services | The service images the account's agents may run beside them, each approved at a digest. |
+| Account | GitHub Enterprise | The optional **Installer app** and **Lookup app**, and the **Organizations** they cover. |
+| Account | Slack config token | The token used to create and update agent Slack apps: its **Status**, and a form to add or replace it. |
+| Account | System crons | The per-repository scheduled jobs, each with a switch, a schedule and its recent runs. |
+| Account | Audit events | A filterable list of recorded admin actions: Time, Actor, Action, Target, Outcome, IP and Request ID. Owners see their own account's; platform admins see every account's. |
+| Platform | All accounts | Every account in the deployment: Name, Owner, Members, Agents, Status, Trial expires and Created, with **Manage** opening one account. Platform admins only. |
 
 A page is listed only when the deployment has its feature wired in, so a small installation can show fewer rows than this.
 
@@ -942,18 +947,17 @@ A page is listed only when the deployment has its feature wired in, so a small i
 
 | Role | Pages | Actions |
 |---|---|---|
-| Member | Preferences | Save a timezone or go back to the browser's. |
-| Account owner | The above, plus Account, Slack config token, Templates and System crons | Rename the account, invite a person by email, revoke an invite, make a member an owner or an owner a member, and remove a member. Save, rotate or clear the account's own Slack config token. Edit the account's own templates. |
-| Platform admin | Every page, except Account for an admin who belongs to no account | On **Accounts**: change an account's name, agent limit, plan and trial date, add members, assign or unassign an agent, and suspend or reactivate the account. Configure the GitHub Enterprise Apps, edit the system crons, and edit the deployment-wide token and templates. Once more than one account exists, nobody can create or change a deployment-wide App, token or template: the admin chooses an account, and an existing deployment-wide one can still be removed. |
+| Member | Personal only (Preferences) | Save a timezone or go back to the browser's. |
+| Account owner | The above, plus the Account section: Account, Templates, Registries, Images, Allowed services, GitHub Enterprise, Slack config token, System crons and Audit events | Rename the account, invite a person by email, revoke an invite, make a member an owner or an owner a member, and remove a member. Manage the account's own registries, images, allowed services and GitHub Enterprise apps. Save, rotate or clear the account's own Slack config token. Edit the account's own templates and system crons. Read the account's own audit events. |
+| Platform admin | Every page, including **All accounts** (the Platform section); Account only for an admin who belongs to an account | On **All accounts**: change an account's name, agent limit, plan and trial date, add members, assign or unassign an agent, and suspend or reactivate the account. Edit the system crons. Pick an account, then edit that account's Slack config token, templates and GitHub Enterprise Apps. The token and GitHub Enterprise Apps each belong to one account, with no deployment-wide one, and a save that names no account is refused. Templates also belong to one account; a template can cover one specialty or every specialty. |
 
 The last owner of an account cannot be removed or made a member. Removing a member also removes their agent access, push subscriptions and saved preferences. A platform admin who belongs to an account without owning it sees its Account page read-only. A sign-in with no member profile, such as a platform admin who belongs to no account, gets no timezone form on Preferences and cannot save one.
 
 **How to read it:**
 
-- **Agents: 2 / 3** on an account is the number of agents it has against its limit. At the limit, creating another agent is refused with "This account has reached its agent limit. Delete an agent to free a slot." An account whose limit is zero sees a disabled **+ New agent** button instead, and only a platform admin raising **Max agents** opens it.
+- **Agents: 2 / 3** on an account is the number of agents it has against its limit. At the limit, creating another agent is refused with "This account has reached its agent limit. Delete an agent to free a slot." An account whose limit is zero shows its owner the agent-limit notice instead of **+ New agent**, until a platform admin raises **Max agents**.
 - **owner** and **member** badges in a Members table are the person's role in that account. They are separate from being a platform admin.
-- **Status** and **Trial expires** on the Accounts list: a suspended or trial-expired account has its agents' crons disabled until it is reactivated, and nothing is deleted. Reactivating is refused while the account's trial date is in the past, and it leaves off the crons of any agent whose own trial has lapsed.
-- A **Deployment-wide fallback** badge, shown only on the GitHub Enterprise page, means the account has no App of its own and uses the shared one. On the Slack config token page an account's own token overrides the deployment-wide one.
+- **Status** and **Trial expires** on the All accounts list: a suspended or trial-expired account has its agents' crons disabled until it is reactivated, and nothing is deleted. Reactivating is refused while the account's trial date is in the past, and it leaves off the crons of any agent whose own trial has lapsed.
 - **from Helm values** on a template item means the deployment sets it. An edit to such an item in the console is overwritten when the admin service next starts.
 - On Preferences, **Currently showing** is the timezone in effect: your saved one, otherwise your browser's, otherwise the deployment default.
 - The System crons fields are defined under [System crons](#system-crons).
@@ -968,8 +972,8 @@ The last owner of an account cannot be removed or made a member. Removing a memb
 | A different timezone for people with no saved or browser zone | `SHIPWRIGHT_ADMIN_TZ` on the admin service (default `America/Los_Angeles`). |
 | Marketplaces and plugins that every agent starts with | `admin.templateSeed` in the Helm values. The items appear on Templates with the **from Helm values** badge. |
 | To be able to save a Slack config token | `SHIPWRIGHT_ENCRYPTION_KEY` on the admin service. Without it the page says so and the save button is disabled. |
-| To manage accounts or templates from a script | `POST /accounts` and `PATCH /accounts/:id` for an account's limit, plan, trial and status, and `PUT /templates` for template items, on the admin API. |
-| Your own page in the sidebar | The `settingsNavItems` hook of an admin extension. It names the section the page joins, and can mark it admin-only or owner-only. System crons is added this way. This one is a code change: the extensions are listed in `admin/src/main.ts`, so you add yours there and build your own admin image. |
+| To manage accounts or templates from a script | `POST /accounts` and `PATCH /accounts/:id` for an account's limit, plan, trial and status, and `PUT /templates` for template items, on the admin API. An account owner reaches the account API routes, such as an account's registries, images and allowed services, by browser session only; a bearer key or token keeps the admin profile. |
+| Your own page in the sidebar | The `settingsNavItems` hook of an admin extension. It names the section the page joins (System crons names Account), and can mark it admin-only or owner-only. System crons is added this way. This one is a code change: the extensions are listed in `admin/src/main.ts`, so you add yours there and build your own admin image. |
 
 **Learn more:** [Admin Console](/docs/admin-console) for the console walkthrough, including the [Slack configuration token settings](/docs/admin-console#slack-configuration-token-settings), and [System Crons](/docs/system-crons) for what each scheduled job does.
 
