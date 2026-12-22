@@ -3,9 +3,10 @@
  * error-scan helper: `bun cli.ts --repo org/repo --map MAP.json --prior PRIOR.json`
  * prints the recorder result JSON ({outcome, metrics, machineState, findings}).
  * MAP.json = ProjectRepoMap; PRIOR.json = the `findings` array from
- * `cron-run-recorder.ts prior`. Reads SENTRY_ORG / SENTRY_AUTH_TOKEN from env.
+ * `cron-run-recorder.ts prior`. Reads SENTRY_ORG / SENTRY_AUTH_TOKEN (and optional SENTRY_BASE_URL) from env.
  */
 import { readFileSync } from "node:fs";
+import { SKIP_MESSAGE, selectProvider } from "./provider.ts";
 import { scanRepo } from "./repo-filter.ts";
 
 export function arg(argv: string[], name: string): string | undefined {
@@ -17,21 +18,21 @@ if (import.meta.main) {
   const repo = arg(process.argv, "repo");
   const mapPath = arg(process.argv, "map");
   const priorPath = arg(process.argv, "prior");
-  const org = process.env.SENTRY_ORG;
-  const token = process.env.SENTRY_AUTH_TOKEN;
-  if (!repo || !mapPath || !org || !token) {
+  if (!repo || !mapPath) {
     console.error(
-      "Usage: cli.ts --repo org/repo --map MAP.json [--prior PRIOR.json] (needs SENTRY_ORG, SENTRY_AUTH_TOKEN)",
+      "Usage: cli.ts --repo org/repo --map MAP.json [--prior PRIOR.json] (needs SENTRY_ORG, SENTRY_AUTH_TOKEN; optional SENTRY_BASE_URL)",
     );
     process.exit(2);
   }
-  const result = await scanRepo(
-    { fetchFn: fetch, org, token },
-    {
-      repo,
-      projectRepoMap: JSON.parse(readFileSync(mapPath, "utf8")),
-      prior: priorPath ? JSON.parse(readFileSync(priorPath, "utf8")) : [],
-    },
-  );
+  const provider = selectProvider(process.env);
+  if (!provider) {
+    console.error(SKIP_MESSAGE);
+    process.exit(2);
+  }
+  const result = await scanRepo(provider, {
+    repo,
+    projectRepoMap: JSON.parse(readFileSync(mapPath, "utf8")),
+    prior: priorPath ? JSON.parse(readFileSync(priorPath, "utf8")) : [],
+  });
   console.log(JSON.stringify(result));
 }
