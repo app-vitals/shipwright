@@ -273,6 +273,17 @@ describeOrSkip("PullRequestService.list new filters (integration)", () => {
         verdictOutcome: "perfect",
         ...at("2026-03-08T00:00:00.001Z"),
       });
+      // merged verdicts ignore verdictEvaluatedAt, even when it conflicts
+      await pr("va-m-eval-in", REPO_A, 17, {
+        verdictOutcome: "perfect",
+        ...at("2026-02-20T00:00:00.000Z"),
+        verdictEvaluatedAt: "2026-03-04T00:00:00.000Z",
+      });
+      await pr("va-m-eval-out", REPO_A, 18, {
+        verdictOutcome: "perfect",
+        ...at("2026-03-04T00:00:00.000Z"),
+        verdictEvaluatedAt: "2026-04-01T00:00:00.000Z",
+      });
       // closed without merge anchors on verdictEvaluatedAt, not mergedAt
       await pr("va-c-before", REPO_A, 21, {
         verdictOutcome: "closed_without_merge",
@@ -315,9 +326,16 @@ describeOrSkip("PullRequestService.list new filters (integration)", () => {
         verdictTo: TO,
       });
       expect(ids(r).sort()).toEqual(
-        ["va-m-from", "va-m-mid", "va-m-to", "va-c-from", "va-c-to"].sort(),
+        [
+          "va-m-from",
+          "va-m-mid",
+          "va-m-to",
+          "va-m-eval-out",
+          "va-c-from",
+          "va-c-to",
+        ].sort(),
       );
-      expect(r.total).toBe(5);
+      expect(r.total).toBe(6);
     });
 
     it("accepts a GitHub second-precision mergedAt at the upper bound", async () => {
@@ -347,7 +365,13 @@ describeOrSkip("PullRequestService.list new filters (integration)", () => {
       );
       const to = await service.list(SYSTEM_PRINCIPAL, { verdictTo: FROM });
       expect(ids(to).sort()).toEqual(
-        ["va-m-before", "va-m-from", "va-c-before", "va-c-from"].sort(),
+        [
+          "va-m-before",
+          "va-m-from",
+          "va-m-eval-in",
+          "va-c-before",
+          "va-c-from",
+        ].sort(),
       );
     });
 
@@ -370,7 +394,7 @@ describeOrSkip("PullRequestService.list new filters (integration)", () => {
     it("without the params returns every PR as before", async () => {
       await seed();
       const r = await service.list(SYSTEM_PRINCIPAL, {});
-      expect(r.total).toBe(14);
+      expect(r.total).toBe(16);
     });
   });
 });
