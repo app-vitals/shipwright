@@ -88,6 +88,8 @@ export type BlockEpisodeScope = Principal;
 
 export interface BlockEpisodeFilter {
   repo?: string;
+  /** Additional repos (repeatable `repo` on the summary); merged with `repo`. */
+  repos?: string[];
   /** Start-time window, inclusive on both ends. */
   from?: Date;
   to?: Date;
@@ -199,17 +201,25 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
     q: BlockEpisodeFilter,
     scope: BlockEpisodeScope,
   ): Record<string, unknown> | null {
+    const requested = [
+      ...new Set([...(q.repo ? [q.repo] : []), ...(q.repos ?? [])]),
+    ];
+    let repoFilter: Record<string, unknown> = {};
     if (scope.repos !== null) {
-      if (scope.repos.length === 0) return null;
-      if (q.repo && !scope.repos.includes(q.repo)) return null;
+      const allowed =
+        requested.length > 0
+          ? requested.filter((r) => scope.repos?.includes(r))
+          : scope.repos;
+      if (allowed.length === 0) return null;
+      repoFilter = { repo: { in: allowed } };
+    } else if (requested.length === 1) {
+      repoFilter = { repo: requested[0] };
+    } else if (requested.length > 1) {
+      repoFilter = { repo: { in: requested } };
     }
     return {
       ...(scope.accountId !== null ? { accountId: scope.accountId } : {}),
-      ...(q.repo
-        ? { repo: q.repo }
-        : scope.repos !== null
-          ? { repo: { in: scope.repos } }
-          : {}),
+      ...repoFilter,
       ...(q.from || q.to
         ? {
             startTime: {

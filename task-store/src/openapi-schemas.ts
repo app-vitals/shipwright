@@ -4697,7 +4697,17 @@ export const BlockEpisodeListQuerySchema = z
 
 /** Query params for GET /block-episodes/summary */
 export const BlockEpisodeSummaryQuerySchema = z
-  .object(blockEpisodeWindowQuery)
+  .object({
+    ...blockEpisodeWindowQuery,
+    repo: z
+      .union([z.string(), z.array(z.string())])
+      .optional()
+      .openapi({
+        example: "org/repo",
+        description:
+          "Only episodes for these repos. Repeat the param for several; groups are merged across them. Repos outside the caller's scope are ignored.",
+      }),
+  })
   .openapi("BlockEpisodeSummaryQuery");
 
 export const BlockEpisodeSchema = z

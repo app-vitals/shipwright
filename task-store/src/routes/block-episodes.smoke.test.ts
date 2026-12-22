@@ -234,6 +234,44 @@ describe("GET /block-episodes/summary", () => {
     });
   });
 
+  it("merges repeated repo params into one set of groups", async () => {
+    const rows = [
+      ep({ id: "a", repo: "org/a" }),
+      ep({ id: "b", repo: "org/b" }),
+      ep({ id: "c", repo: "org/c" }),
+    ];
+    const get = async (q: string, app = makeApp(rows)) =>
+      (await (
+        await app.request(`/block-episodes/summary?accountId=acct-1${q}`, {
+          headers: admin,
+        })
+      ).json()) as { byReasonCode: { key: string; episodes: number }[] };
+    expect((await get("&repo=org/a&repo=org/b")).byReasonCode).toEqual([
+      expect.objectContaining({ key: "gate", episodes: 2 }),
+    ]);
+    expect((await get("&repo=org/a")).byReasonCode[0]?.episodes).toBe(1);
+    expect((await get("")).byReasonCode[0]?.episodes).toBe(3);
+  });
+
+  it("drops repos outside an agent token's scope", async () => {
+    const rows = [
+      ep({ id: "a", repo: "org/a" }),
+      ep({ id: "b", repo: "org/b" }),
+    ];
+    const app = makeApp(rows, async () => ({
+      repos: ["org/a"],
+      accountId: "acct-1",
+    }));
+    const get = async (q: string) =>
+      (await (
+        await app.request(`/block-episodes/summary?${q}`, { headers: agent })
+      ).json()) as { byReasonCode: { episodes: number }[] };
+    expect((await get("repo=org/a&repo=org/b")).byReasonCode[0]?.episodes).toBe(
+      1,
+    );
+    expect((await get("repo=org/b")).byReasonCode).toEqual([]);
+  });
+
   it("400s on a bad window", async () => {
     const res = await makeApp([]).request("/block-episodes/summary?to=x", {
       headers: admin,
