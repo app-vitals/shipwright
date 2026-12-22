@@ -1,0 +1,167 @@
+import { beforeAll, describe, expect, it } from "bun:test";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+
+const SPINE_PATH = join(import.meta.dir, "SKILL.md");
+const DEFAULT_PATH = join(import.meta.dir, "..", "merge", "SKILL.md");
+const REFERENCES_DIR = join(import.meta.dir, "..", "..", "references", "merge");
+const REQUIRED_STEPS_PATH = join(
+  import.meta.dir,
+  "..",
+  "..",
+  "references",
+  "required-steps",
+  "merge.json",
+);
+
+let spine: string;
+let corpus: string;
+let steps: { stepNumber: string }[];
+let refFiles: string[];
+
+/** Collapse whitespace so wrapped prose compares equal. */
+function norm(s: string): string {
+  return s.replace(/\s+/g, " ");
+}
+
+/** Text of one `## Step N:` / `### Na.` section of the spine. */
+function stepBlock(stepNumber: string): string {
+  const re = new RegExp(`^#{2,3} (Step )?${stepNumber}[.:]`, "m");
+  const m = re.exec(spine);
+  if (!m) return "";
+  const rest = spine.slice(m.index + m[0].length);
+  const end = rest.search(/^#{2,3} /m);
+  return rest.slice(0, end === -1 ? undefined : end);
+}
+
+beforeAll(() => {
+  spine = readFileSync(SPINE_PATH, "utf-8");
+  refFiles = readdirSync(REFERENCES_DIR).filter((f) => f.endsWith(".md"));
+  corpus = [
+    spine,
+    ...refFiles.map((f) => readFileSync(join(REFERENCES_DIR, f), "utf-8")),
+  ].join("\n\n");
+  steps = JSON.parse(readFileSync(REQUIRED_STEPS_PATH, "utf-8")).steps;
+});
+
+describe("merge-lean — spine shape", () => {
+  it("is under 200 lines", () => {
+    expect(spine.split("\n").length).toBeLessThan(200);
+  });
+
+  it("has name, description and the merge argument-hint", () => {
+    const fm = spine.slice(0, spine.indexOf("---", 3));
+    expect(fm).toContain("name: merge-lean");
+    expect(fm).toContain("description:");
+    expect(fm).toContain('argument-hint: "[org/repo#number | number]"');
+  });
+
+  it("is autonomous, scoped to merge only, and requires an explicit target", () => {
+    expect(spine).toContain(
+      "This command runs autonomously. Do not pause for user input unless pre-flight fails.",
+    );
+    expect(spine).toMatch(/does not run\s+canary or promote/);
+    expect(spine).toContain("[silent]");
+    expect(spine).toContain("[preclaim:{recordId}:{commitSha}]");
+    expect(spine).toContain("SHIPWRIGHT_TASK_STORE_TOKEN");
+  });
+
+  it("leaves the default merge skill in place", () => {
+    expect(existsSync(DEFAULT_PATH)).toBe(true);
+    expect(readFileSync(DEFAULT_PATH, "utf-8")).toContain("name: merge\n");
+  });
+});
+
+describe("merge-lean — required steps", () => {
+  it("has a block with a Proof line and [step-ran:N] for every merge.json step", () => {
+    expect(steps.length).toBeGreaterThan(0);
+    for (const { stepNumber } of steps) {
+      const block = stepBlock(stepNumber);
+      expect({ stepNumber, found: block !== "" }).toEqual({
+        stepNumber,
+        found: true,
+      });
+      expect(block).toContain("**Proof:**");
+      expect(block).toContain(`[step-ran:${stepNumber}]`);
+    }
+  });
+});
+
+describe("merge-lean — references", () => {
+  it("links every reference file from the spine and every link resolves", () => {
+    expect(refFiles.length).toBeGreaterThan(0);
+    for (const f of refFiles) {
+      expect(spine).toContain(`../../references/merge/${f}`);
+    }
+    const links = [...spine.matchAll(/\]\(([^)\s]+)\)/g)]
+      .map((m) => m[1].split("#")[0])
+      .filter((t) => t !== "" && !/^[a-z]+:/i.test(t));
+    for (const link of links) {
+      expect({
+        link,
+        ok: existsSync(resolve(dirname(SPINE_PATH), link)),
+      }).toEqual({
+        link,
+        ok: true,
+      });
+    }
+  });
+});
+
+describe("merge-lean — guardrails kept", () => {
+  it("own-PRs-only, bundle gate skip-reasons and fail-closed lookup", () => {
+    expect(stepBlock("1a")).toContain("login-identity.ts");
+    const gate = stepBlock("1b");
+    expect(gate).toContain(
+      "[skip-reason:merge:bundle-unverified:{HEAD_BRANCH}]",
+    );
+    expect(gate).toContain(
+      "[skip-reason:merge:bundle-incomplete:{HEAD_BRANCH}]",
+    );
+    expect(norm(gate)).toContain("fails closed");
+  });
+
+  it("approval uses select(. != null) and gates self-review on allowSelfReview", () => {
+    const block = stepBlock("2a");
+    expect(block).toContain("select(. != null)");
+    expect(block).toContain("allowSelfReview");
+  });
+
+  it("checks use is-ci-green.ts and fail closed on an empty run list", () => {
+    const block = stepBlock("2b");
+    expect(block).toContain("is-ci-green.ts");
+    expect(norm(block)).toContain("an empty list is not green");
+  });
+
+  it("claim: pre-claim fast path, merge phase, 409 stop", () => {
+    const block = stepBlock("3a");
+    expect(block).toContain("Pre-Claim Fast Path");
+    expect(block).toContain("PRECLAIM_COMMIT_SHA");
+    expect(block).toContain('phase: "merge"');
+    expect(block).toContain("`409`");
+  });
+
+  it("squash merge never bypasses protection and never blocks the task", () => {
+    const block = norm(stepBlock("3b"));
+    expect(block).toContain("--squash");
+    expect(block).toContain("never bypass branch protection");
+    expect(block).toContain("never the task");
+    expect(block).toContain("Never PATCH the task to `blocked`");
+  });
+
+  it("post-merge watch: foreground poll, classifier, one rerun, block substring", () => {
+    const block = norm(stepBlock("4"));
+    expect(block).toContain("never a leading `sleep N`");
+    expect(block).toContain("classify-ci-failure.ts");
+    expect(block).toContain("rerun once");
+    expect(block).toContain("Post-merge CI failed");
+  });
+
+  it("references keep the full mechanics", () => {
+    const c = norm(corpus);
+    expect(c).toContain("base branch policy prohibits the merge");
+    expect(c).toContain("RERUN_IDS");
+    expect(c).toContain("MERGE_ONLY");
+    expect(c).toContain("Merge did not complete within 60 seconds");
+  });
+});

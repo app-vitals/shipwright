@@ -1,0 +1,3 @@
+interface:
+  display_name: "Merge Lean"
+  short_description: "Merge an approved, CI-green PR, mark its task-store records merged, and watch post-merge CI"
