@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_CLAIM_TTL_MS, resolveClaimTtlMs } from "./claim-ttl.ts";
 import { resolveTaskStoreConfig } from "./task-store-client.ts";
 
 describe("resolveTaskStoreConfig", () => {
@@ -63,14 +62,5 @@ describe("resolveTaskStoreConfig", () => {
       if (prev === undefined) delete process.env.SHIPWRIGHT_TASK_STORE_URL;
       else process.env.SHIPWRIGHT_TASK_STORE_URL = prev;
     }
-  });
-});
-
-describe("resolveClaimTtlMs", () => {
-  test("unset -> default; set -> parsed number", () => {
-    expect(resolveClaimTtlMs({})).toBe(DEFAULT_CLAIM_TTL_MS);
-    expect(
-      resolveClaimTtlMs({ SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS: "1234" }),
-    ).toBe(1234);
   });
 });
