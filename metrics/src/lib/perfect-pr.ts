@@ -231,6 +231,12 @@ export const PERFECT_PR_DETAIL_FIELDS = {
   missed: ["title", "verdictMissedParts"],
 } as const;
 
+/** Every extra column one shared read carries, so any grouping can reuse it. */
+export const PERFECT_PR_ROW_FIELDS = [
+  ...PERFECT_PR_DETAIL_FIELDS.account,
+  ...PERFECT_PR_DETAIL_FIELDS.missed,
+] as const;
+
 /** Missed PRs listed when `limit` is not given. */
 export const DEFAULT_MISSED_LIMIT = 50;
 

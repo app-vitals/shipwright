@@ -41,7 +41,7 @@ import {
   DEFAULT_MISSED_LIMIT,
   groupPerfectPrs,
   missedPerfectPrs,
-  PERFECT_PR_DETAIL_FIELDS,
+  PERFECT_PR_ROW_FIELDS,
   type PerfectPrDetailRecord,
   qualityPrAnchor,
 } from "../lib/perfect-pr.ts";
@@ -1011,6 +1011,33 @@ export class TaskStoreProvider implements MetricsProvider {
   }
 
   /**
+   * The window's PR rows with the union of the detail fields (account split
+   * and missed list). One cache key per window and scope, so the trend, repo
+   * and account groupings and the missed list all reuse one paged read.
+   */
+  private async perfectPrRows(win: {
+    from: string;
+    to: string;
+  }): Promise<PerfectPrDetailRecord[]> {
+    return (await this.cache.get(
+      readKey({
+        kind: "qualityPrs",
+        ...win,
+        scope: repoKey(this.repoScope),
+        account: this.account,
+        extraFields: PERFECT_PR_ROW_FIELDS,
+      }),
+      () =>
+        this.taskStore.listQualityPrs({
+          ...win,
+          repo: this.repoScope,
+          accountId: this.account,
+          extraFields: [...PERFECT_PR_ROW_FIELDS],
+        }),
+    )) as PerfectPrDetailRecord[];
+  }
+
+  /**
    * Perfect-PR figures from one windowed PR list read with the route's own
    * field list; no per-PR request. Aggregation lives in lib/perfect-pr.ts.
    */
@@ -1026,26 +1053,7 @@ export class TaskStoreProvider implements MetricsProvider {
     const trendBy = groupBy === "day" ? "day" : "week";
     const splitBy =
       groupBy === "repo" || groupBy === "account" ? groupBy : null;
-    const extraFields: string[] = [
-      ...(splitBy === "account" ? PERFECT_PR_DETAIL_FIELDS.account : []),
-      ...(opts.includeMissed ? PERFECT_PR_DETAIL_FIELDS.missed : []),
-    ];
-    const prs = (await this.cache.get(
-      readKey({
-        kind: "qualityPrs",
-        ...win,
-        scope: repoKey(this.repoScope),
-        account: this.account,
-        ...(extraFields.length ? { extraFields } : {}),
-      }),
-      () =>
-        this.taskStore.listQualityPrs({
-          ...win,
-          repo: this.repoScope,
-          accountId: this.account,
-          ...(extraFields.length ? { extraFields } : {}),
-        }),
-    )) as PerfectPrDetailRecord[];
+    const prs = await this.perfectPrRows(win);
     const aggOpts = {
       ...win,
       weekOf: trendBy === "day" ? dayBucket : weekBucket,
