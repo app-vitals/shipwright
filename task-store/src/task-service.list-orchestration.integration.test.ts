@@ -154,4 +154,34 @@ describeOrSkip("TaskService.list orchestration (integration)", () => {
       ).rejects.toBeInstanceOf(BadRequestError);
     });
   });
+
+  describe("hasPr filter", () => {
+    beforeEach(async () => {
+      await seed({ id: "pr-a", pr: 101, status: "pr_open" });
+      await seed({ id: "pr-b", pr: 102, status: "pr_open", hitl: true });
+    });
+
+    it("hasPr=true returns only tasks with a pr", async () => {
+      const res = await service.list(TEST_PRINCIPAL, { hasPr: true });
+      expect(res.tasks.map((t) => t.id).sort()).toEqual(["pr-a", "pr-b"]);
+      expect(res.total).toBe(2);
+    });
+
+    it("hasPr=false returns only tasks without a pr", async () => {
+      const res = await service.list(TEST_PRINCIPAL, { hasPr: false });
+      expect(res.tasks.map((t) => t.id)).not.toContain("pr-a");
+      expect(res.tasks.map((t) => t.id)).not.toContain("pr-b");
+      expect(res.total).toBe(7);
+    });
+
+    it("composes with other filters and is a no-op when omitted", async () => {
+      const both = await service.list(TEST_PRINCIPAL, {
+        hasPr: true,
+        hitl: true,
+      });
+      expect(both.tasks.map((t) => t.id)).toEqual(["pr-b"]);
+      const all = await service.list(TEST_PRINCIPAL, {});
+      expect(all.total).toBe(9);
+    });
+  });
 });

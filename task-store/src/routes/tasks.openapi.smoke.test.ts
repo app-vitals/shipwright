@@ -607,6 +607,42 @@ describe("createTasksRoutes — OpenAPIHono migration (TSM-1.2)", () => {
     expect(res.status).toBe(400);
   });
 
+  it("GET /?hasPr=true|false passes hasPr through to taskService.list()", async () => {
+    for (const [q, want] of [
+      ["true", true],
+      ["false", false],
+    ] as const) {
+      let receivedFilters: unknown;
+      const app = createTasksRoutes(
+        fakeTaskService({
+          tasks: [makeTask({ id: "t-1" })],
+          onList: (filters) => {
+            receivedFilters = filters;
+          },
+        }),
+      );
+      const res = await makeAdminParent(app).request(`/?hasPr=${q}`);
+      expect(res.status).toBe(200);
+      expect((receivedFilters as { hasPr?: boolean }).hasPr).toBe(want);
+    }
+  });
+
+  it("GET / without hasPr leaves hasPr undefined; hasPr=garbage is a 400", async () => {
+    let receivedFilters: unknown;
+    const app = createTasksRoutes(
+      fakeTaskService({
+        tasks: [makeTask({ id: "t-1" })],
+        onList: (filters) => {
+          receivedFilters = filters;
+        },
+      }),
+    );
+    const parent = makeAdminParent(app);
+    expect((await parent.request("/")).status).toBe(200);
+    expect((receivedFilters as { hasPr?: boolean }).hasPr).toBeUndefined();
+    expect((await parent.request("/?hasPr=garbage")).status).toBe(400);
+  });
+
   it("GET /?kind=prd passes kind: 'prd' through to taskService.list() (TKD-1.1)", async () => {
     const task = makeTask({ id: "t-1", kind: "prd" });
     let receivedFilters: unknown;
