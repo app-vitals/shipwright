@@ -52,10 +52,8 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { assertAccountAccess } from "../access-policy.ts";
 import {
   principalFromContext,
-  resolveAccountScope,
   resolveWriteAccountId,
 } from "../account-scope.ts";
 import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
@@ -1020,10 +1018,6 @@ export function createPrsRoutes(
   // Must be before /:id to avoid param capture.
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(claimNextRoute, async (c): Promise<any> => {
-    const principal = c.get("principal");
-    // Early guard so a no-access principal gets 403 before body parsing;
-    // claimNext() applies the same rule when called directly.
-    assertAccountAccess(principal);
     const body = await readJson(c);
 
     const { maxConcurrent } = body;
@@ -1033,11 +1027,10 @@ export function createPrsRoutes(
         ? maxConcurrent
         : 1;
 
-    const result = await prService.claimNext(
-      principal,
-      { agentId: body.agentId, maxConcurrent: resolvedMaxConcurrent },
-      resolveAccountScope(c),
-    );
+    const result = await prService.claimNext(principalFromContext(c), {
+      agentId: body.agentId,
+      maxConcurrent: resolvedMaxConcurrent,
+    });
 
     if (result === null) {
       return c.body(null, 204);
@@ -1050,7 +1043,6 @@ export function createPrsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(censusRoute, async (c): Promise<any> => {
     const principal = c.get("principal");
-    assertAccountAccess(principal);
     // readJson() deliberately collapses an array body to {} (it's built for
     // object-shaped PATCH bodies) — read the raw JSON directly here, mirroring
     // routes/tasks.ts's bulkRoute handler for the same array-body shape.
@@ -1120,7 +1112,6 @@ export function createPrsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(censusCursorRoute, async (c): Promise<any> => {
     const principal = c.get("principal");
-    assertAccountAccess(principal);
     const repo = c.req.query("repo");
     if (typeof repo !== "string" || !repo) {
       throw new BadRequestError("repo is required");

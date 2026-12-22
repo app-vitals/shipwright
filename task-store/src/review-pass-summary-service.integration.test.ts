@@ -23,8 +23,12 @@ const CODE = "shipwright:code-reviewer";
 const SECURITY = "example:security-reviewer";
 const TESTS = "example:test-reviewer";
 
-const OF_A = { accountId: ACCOUNT_A, repos: null } as const;
-const ALL = { accountId: null, repos: null } as const;
+const OF_A = {
+  agentId: "agent-test",
+  accountId: ACCOUNT_A,
+  repos: null,
+} as const;
+const ALL = { agentId: null, accountId: null, repos: null } as const;
 
 async function resetTables(prisma: PrismaClient): Promise<void> {
   await prisma.reviewFinding.deleteMany();
@@ -257,7 +261,7 @@ describeOrSkip("ReviewPassSummaryService (integration)", () => {
     expect(mine.reviewers[2]?.returned).toBe(3);
     expect(mine.reviewers[2]?.alsoRaised).toBe(1);
     const theirs = await service.summary(
-      { accountId: ACCOUNT_B, repos: null },
+      { agentId: "agent-test", accountId: ACCOUNT_B, repos: null },
       {},
     );
     expect(theirs.reviewers.map((r) => r.reviewerType)).toEqual([
@@ -269,24 +273,35 @@ describeOrSkip("ReviewPassSummaryService (integration)", () => {
     expect(all.reviewers.find((r) => r.reviewerType === CODE)?.returned).toBe(
       4,
     );
-    const none = await service.summary({ accountId: "", repos: null }, {});
+    const none = await service.summary(
+      { agentId: "agent-test", accountId: "", repos: null },
+      {},
+    );
     expect(none.reviewers).toEqual([]);
   });
 
   it("restricts to the agent's repos and the repo filter", async () => {
     await seedMain();
     expect(
-      (await service.summary({ accountId: ACCOUNT_A, repos: [] }, {}))
-        .reviewers,
-    ).toEqual([]);
-    expect(
-      (await service.summary({ accountId: ACCOUNT_A, repos: ["org/two"] }, {}))
-        .reviewers,
+      (
+        await service.summary(
+          { agentId: "agent-test", accountId: ACCOUNT_A, repos: [] },
+          {},
+        )
+      ).reviewers,
     ).toEqual([]);
     expect(
       (
         await service.summary(
-          { accountId: ACCOUNT_A, repos: ["org/one"] },
+          { agentId: "agent-test", accountId: ACCOUNT_A, repos: ["org/two"] },
+          {},
+        )
+      ).reviewers,
+    ).toEqual([]);
+    expect(
+      (
+        await service.summary(
+          { agentId: "agent-test", accountId: ACCOUNT_A, repos: ["org/one"] },
           { repo: "org/two" },
         )
       ).reviewers,
@@ -294,7 +309,7 @@ describeOrSkip("ReviewPassSummaryService (integration)", () => {
     expect(
       (
         await service.summary(
-          { accountId: ACCOUNT_A, repos: ["org/one"] },
+          { agentId: "agent-test", accountId: ACCOUNT_A, repos: ["org/one"] },
           { repo: "org/one" },
         )
       ).reviewers,
