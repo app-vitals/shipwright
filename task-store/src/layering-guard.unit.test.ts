@@ -15,6 +15,7 @@ import { join } from "node:path";
 import {
   FORBIDDEN_ERROR_ALLOWLIST,
   scanRouteSource,
+  unallowedViolations,
 } from "./layering-guard.ts";
 
 const ROUTES_DIR = join(import.meta.dir, "routes");
@@ -117,22 +118,54 @@ describe("route handlers obey the layering rule (real tree)", () => {
     it(`routes/${file}`, () => {
       const src = readFileSync(join(ROUTES_DIR, file), "utf8");
       const violations = scanRouteSource(src);
-      const allowed = FORBIDDEN_ERROR_ALLOWLIST[file];
-      const unexpected = violations.filter(
-        (v) => !(v.kind === "forbidden-error" && allowed !== undefined),
-      );
+      const unexpected = unallowedViolations(file, violations);
       expect(unexpected).toEqual([]);
     });
   }
 
-  it("every allowlist entry names an existing route that still throws ForbiddenError, with a reason", () => {
-    for (const [file, reason] of Object.entries(FORBIDDEN_ERROR_ALLOWLIST)) {
-      expect(reason.length).toBeGreaterThan(20);
-      expect(files).toContain(file);
-      const src = readFileSync(join(ROUTES_DIR, file), "utf8");
+  it("every allowlist entry names an existing route that still has that occurrence, with a reason", () => {
+    for (const a of FORBIDDEN_ERROR_ALLOWLIST) {
+      expect(a.reason.length).toBeGreaterThan(20);
+      expect(files).toContain(a.file);
+      const src = readFileSync(join(ROUTES_DIR, a.file), "utf8");
       expect(
-        scanRouteSource(src).some((v) => v.kind === "forbidden-error"),
+        scanRouteSource(src).some(
+          (v) => v.kind === "forbidden-error" && v.snippet.includes(a.snippet),
+        ),
       ).toBe(true);
     }
+  });
+});
+
+describe("unallowedViolations is per occurrence, not per file", () => {
+  const src = `function a() {\n  throw new ForbiddenError("legacy rule");\n}\nfunction b() {\n  throw new ForbiddenError("new rule");\n}\n`;
+  const allow = [
+    {
+      file: "tasks.ts",
+      snippet: "legacy rule",
+      reason: "fixture: one reviewed occurrence only",
+    },
+  ];
+
+  it("a new ForbiddenError in an allowlisted file still fails", () => {
+    const left = unallowedViolations("tasks.ts", scanRouteSource(src), allow);
+    expect(left.map((v) => [v.kind, v.line])).toEqual([["forbidden-error", 5]]);
+  });
+
+  it("the same throw in a file with no entry fails", () => {
+    expect(
+      unallowedViolations("prs.ts", scanRouteSource(src), allow).length,
+    ).toBe(2);
+  });
+
+  it("an allowlist entry never excuses a Prisma client import", () => {
+    const v = scanRouteSource(
+      `import { getPrisma } from "../prisma-client.ts";`,
+    );
+    expect(unallowedViolations("tasks.ts", v, allow).length).toBe(1);
+  });
+
+  it("the real allowlist is empty: no route may throw ForbiddenError", () => {
+    expect(FORBIDDEN_ERROR_ALLOWLIST).toEqual([]);
   });
 });

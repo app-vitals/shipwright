@@ -1146,11 +1146,7 @@ describeOrSkip(
       await seed(OUT_REPO, 6, DEFAULT_ACCOUNT_ID, {
         readyForReviewAt: new Date(0).toISOString(),
       });
-      const result = await service.claimNext(
-        repoAgent,
-        { maxConcurrent: 5 },
-        DEFAULT_ACCOUNT_ID,
-      );
+      const result = await service.claimNext(repoAgent, { maxConcurrent: 5 });
       expect(result).toBeNull();
     });
   },

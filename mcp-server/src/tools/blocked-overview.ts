@@ -4,12 +4,13 @@
  * repo (oldest block first), plus the block-episode summary for the period.
  *
  * The task store does the work: `/blocked-summary` returns the totals, the
- * three groupings and the blocked items in one call (it takes several repos,
- * repeated `repo`), and `/block-episodes/summary` returns the episode summary
+ * three groupings and the blocked items in one call (it takes `repo` as a list
+ * and an `owner`), and `/block-episodes/summary` returns the episode summary
  * for a single repo, so the tool makes one blocked-summary call in total and
- * one episode-summary call per requested repo, strictly one after the other.
- * The items are the first page only (at most MAX_ITEMS, oldest block first);
- * the totals and groupings always cover everything.
+ * one episode-summary call per requested repo (once when no repo is given),
+ * strictly one after the other. The items are the first page only (at most
+ * MAX_ITEMS, oldest block first); the totals and groupings always cover
+ * everything.
  */
 
 import { z } from "zod";
@@ -17,6 +18,8 @@ import { buildEnvelope } from "../envelope.ts";
 import {
   accountInput,
   buildFilters,
+  ownerInput,
+  ownerNote,
   periodInput,
   repoInput,
   resolveAccount,
@@ -47,13 +50,7 @@ const oldestFirst = (a: Row, b: Row): number =>
 const inputSchema = z.object({
   ...accountInput,
   ...repoInput,
-  owner: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      "Accepted but not applied: the blocked summary has no owner filter, so tasks and PRs of every owner are returned. An email address, or `me`.",
-    ),
+  ...ownerInput,
   session: z
     .string()
     .min(1)
@@ -65,7 +62,7 @@ const inputSchema = z.object({
 export const blockedOverview = defineTool({
   name: "blocked_overview",
   description:
-    'What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, plus the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Backed by the task store\'s blocked summary: totals and groupings cover everything, the item lists are the oldest 100. `owner` is not applied. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.',
+    'What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, plus the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Backed by the task store\'s blocked summary: totals and groupings cover everything, the item lists are the oldest 100. `owner` narrows to work in sessions owned by that owner. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.',
   inputSchema,
   readOnlyHint: true,
   exampleInput: { repo: ["org/r"] },
@@ -83,22 +80,22 @@ export const blockedOverview = defineTool({
     );
     const notes: string[] = [];
     let truncated = false;
-    if (owner) {
-      notes.push(
-        "`owner` is not applied: the task store's blocked summary has no owner filter, so tasks and PRs of every owner are listed.",
-      );
-    }
 
     // One blocked-summary call for all repos: totals and groupings cover
     // every blocked item; items are the first page.
     const body = await ctx.taskStore.get("/blocked-summary", {
       repo: args.repo?.length ? args.repo : undefined,
+      owner,
       session: args.session,
       accountId: account?.id,
       limit: MAX_ITEMS,
     });
     const summary: Row = isRow(body) ? body : {};
     const items = asRows(summary.items).sort(oldestFirst);
+    // An unresolved owner reads as an empty queue; say so instead.
+    if (owner && summary.ownerLookup === "unavailable") {
+      notes.push(ownerNote(owner, "blocked tasks or PRs"));
+    }
     if (str(summary.nextCursor) !== null) {
       truncated = true;
       notes.push(

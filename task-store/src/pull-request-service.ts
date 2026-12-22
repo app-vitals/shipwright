@@ -103,6 +103,7 @@ import {
   encodeOffsetCursor,
   keyCursorWhere,
 } from "./lib/cursor.ts";
+import type { SessionPrVerdict } from "./session-service.ts";
 import type { FieldsProjection } from "./lib/fields-projection.ts";
 import { buildRepoOrgWhere } from "./lib/repo-org-filter.ts";
 import { deriveOutcomeFields, type OutcomeFields } from "./outcome-fields.ts";
@@ -341,6 +342,13 @@ const CLEARED_BLOCK_FIELDS = {
 
 /** Filters accepted by PullRequestService.list. */
 export interface PullRequestListFilters {
+  /**
+   * Skip the per-page total count (a second query in the same transaction).
+   * `total` is then the number of rows on the page. For walkers that follow
+   * `nextCursor` and never read `total`. Has no effect on `blocked` reads,
+   * whose total is free (computed in memory).
+   */
+  skipTotal?: boolean;
   /**
    * A single repo string preserves today's exact-match behavior
    * (`where.repo = repo`). An array (or an `org` filter alongside it) is
@@ -850,7 +858,6 @@ export interface PullRequestServiceLike {
   claimNext(
     principal: Principal,
     input: ClaimNextInput,
-    accountScope: string | null,
   ): Promise<{ pr: PullRequest; phase: PrPhase } | null>;
   /** NotFoundError("pr not found") when missing or out of the principal's scope. */
   appendFinding(
@@ -969,7 +976,6 @@ export function resolveClaimInput(
 export function resolveClaimNextInput(
   principal: Principal,
   input: ClaimNextInput,
-  accountScope: string | null,
 ): {
   agentId: string;
   maxConcurrent: number;
@@ -992,7 +998,7 @@ export function resolveClaimNextInput(
     maxConcurrent: input.maxConcurrent,
     repos:
       principal.agentId !== null ? (principal.repos ?? undefined) : undefined,
-    accountScope,
+    accountScope: principal.accountId,
   };
 }
 
@@ -1086,6 +1092,61 @@ export class PullRequestService implements PullRequestServiceLike {
       prs = await this.withOutcomeFields(prs, false);
     }
     return { ...result, prs };
+  }
+
+  /**
+   * The PRs linked to a session's tasks, each with its Perfect PR verdict.
+   * A PR is linked when a task's id equals its stored `taskId` or a task's
+   * (repo, pr) names it, within `accountId`. The verdict exists only once the
+   * PR has merged: a merged PR reports `perfectPr` (verdictOutcome),
+   * `strictPerfect` (derived, see outcome-fields.ts) and `missedParts`; any
+   * other PR reports null / null / []. Ordered by repo then PR number.
+   */
+  async lookupSessionPrVerdicts(
+    accountId: string,
+    tasks: { id: string; repo: string | null; pr: number | null }[],
+  ): Promise<SessionPrVerdict[]> {
+    if (tasks.length === 0) return [];
+    const byRepo = new Map<string, number[]>();
+    for (const t of tasks) {
+      if (t.repo === null || t.pr === null) continue;
+      const prs = byRepo.get(t.repo);
+      if (prs) prs.push(t.pr);
+      else byRepo.set(t.repo, [t.pr]);
+    }
+    const rows = await this.prisma.pullRequest.findMany({
+      where: {
+        accountId,
+        OR: [
+          { taskId: { in: tasks.map((t) => t.id) } },
+          ...[...byRepo].map(([repo, prNumber]) => ({
+            repo,
+            prNumber: { in: prNumber },
+          })),
+        ],
+      },
+      orderBy: [{ repo: "asc" }, { prNumber: "asc" }],
+    });
+    const merged = rows.filter((r) => r.state === "merged");
+    const derived = new Map<string, boolean | null>(
+      (
+        await this.withOutcomeFields(
+          await this.withLinkedDefects(merged),
+          false,
+        )
+      ).map((r) => [r.id, r.strictPerfect]),
+    );
+    return rows.map((r) => {
+      const isMerged = r.state === "merged";
+      return {
+        repo: r.repo,
+        prNumber: r.prNumber,
+        state: r.state,
+        perfectPr: isMerged ? (r.verdictOutcome ?? null) : null,
+        strictPerfect: isMerged ? (derived.get(r.id) ?? null) : null,
+        missedParts: isMerged ? r.verdictMissedParts : [],
+      };
+    });
   }
 
   /**
@@ -1419,19 +1480,22 @@ export class PullRequestService implements PullRequestServiceLike {
         : where;
 
     // Fetch limit+1 rows to learn whether another page exists.
-    const [fetched, total] = await this.prisma.$transaction([
-      this.prisma.pullRequest.findMany({
-        where: pageWhere,
-        orderBy,
-        take: limit + 1,
-        // Projection pushes down to the query; cursor sort fields are always
-        // part of `select` (see parseFields).
-        ...(filters.fields
-          ? { select: filters.fields.select as Prisma.PullRequestSelect }
-          : { include: { findings: true, events: true } }),
-      } as Prisma.PullRequestFindManyArgs),
-      this.prisma.pullRequest.count({ where }),
-    ]);
+    const pageQuery = {
+      where: pageWhere,
+      orderBy,
+      take: limit + 1,
+      // Projection pushes down to the query; cursor sort fields are always
+      // part of `select` (see parseFields).
+      ...(filters.fields
+        ? { select: filters.fields.select as Prisma.PullRequestSelect }
+        : { include: { findings: true, events: true } }),
+    } as Prisma.PullRequestFindManyArgs;
+    const [fetched, total] = filters.skipTotal
+      ? [await this.prisma.pullRequest.findMany(pageQuery), null]
+      : await this.prisma.$transaction([
+          this.prisma.pullRequest.findMany(pageQuery),
+          this.prisma.pullRequest.count({ where }),
+        ]);
     const hasMore = fetched.length > limit;
     const prs = (hasMore
       ? fetched.slice(0, limit)
@@ -1444,7 +1508,7 @@ export class PullRequestService implements PullRequestServiceLike {
 
     return {
       prs: filters.ready ? await this.withLinkedPriority(prs) : prs,
-      total,
+      total: total ?? prs.length,
       limit,
       nextCursor,
     };
@@ -2266,14 +2330,13 @@ export class PullRequestService implements PullRequestServiceLike {
   async claimNext(
     principal: Principal,
     input: ClaimNextInput,
-    accountScope: string | null,
   ): Promise<{ pr: PullRequest; phase: PrPhase } | null> {
     const {
       agentId,
       maxConcurrent,
       repos,
       accountScope: accountId,
-    } = resolveClaimNextInput(principal, input, accountScope);
+    } = resolveClaimNextInput(principal, input);
     const now = this.clock.now();
     const nowIso = now.toISOString();
     // Cutoff for "fresh" heartbeat — mirrors the reaper's own default

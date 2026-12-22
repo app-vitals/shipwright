@@ -15,13 +15,12 @@
 
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { resolveAccountScope } from "../account-scope.ts";
+import { principalFromContext } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import type {
   CiResultListFilter,
   CiResultPhase,
   CiResultReadServiceLike,
-  CiResultScope,
   CiResultVerdict,
   CiSummaryFilter,
 } from "../ci-result-read-service.ts";
@@ -81,10 +80,6 @@ const summaryRoute = createRoute({
   },
 });
 
-function callerScope(c: Context<TaskStoreAuthEnv>): CiResultScope {
-  return { repos: c.get("repos"), accountId: resolveAccountScope(c) };
-}
-
 function summaryFilter(c: Context<TaskStoreAuthEnv>): CiSummaryFilter {
   const phase = c.req.query("phase");
   if (phase && !(CI_PHASES as readonly string[]).includes(phase)) {
@@ -124,7 +119,7 @@ export function createCiResultReadRoutes(
         ? Number.parseInt(limitRaw, 10) || undefined
         : undefined;
     filter.cursor = c.req.query("cursor");
-    const result = await service.list(callerScope(c), filter);
+    const result = await service.list(principalFromContext(c), filter);
     return c.json(
       {
         results: result.results,
@@ -141,7 +136,10 @@ export function createCiResultReadRoutes(
 
   // biome-ignore lint/suspicious/noExplicitAny: service result is JSON-serializable; response shape is validated by the OpenAPI schema
   app.openapi(summaryRoute, async (c): Promise<any> => {
-    return c.json(await service.summary(callerScope(c), summaryFilter(c)), 200);
+    return c.json(
+      await service.summary(principalFromContext(c), summaryFilter(c)),
+      200,
+    );
   });
 
   return app;

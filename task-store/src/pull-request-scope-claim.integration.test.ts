@@ -195,18 +195,17 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
           reviewState: "pending",
         },
       });
-      const result = await service.claimNext(
-        agent,
-        { agentId: "ignored", maxConcurrent: 1 },
-        ACCOUNT,
-      );
+      const result = await service.claimNext(agent, {
+        agentId: "ignored",
+        maxConcurrent: 1,
+      });
       expect(result?.pr.repo).toBe(IN_SCOPE);
       expect(result?.pr.claimedBy).toBe("agent-1");
     });
 
     it("system principal must name the agent and is unscoped", async () => {
       const err = await service
-        .claimNext(SYSTEM_PRINCIPAL, { maxConcurrent: 1 }, null)
+        .claimNext(SYSTEM_PRINCIPAL, { maxConcurrent: 1 })
         .catch((e) => e);
       expect(err).toBeInstanceOf(BadRequestError);
       expect(err.message).toBe("agentId is required");
@@ -220,11 +219,10 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
           reviewState: "pending",
         },
       });
-      const result = await service.claimNext(
-        SYSTEM_PRINCIPAL,
-        { agentId: "admin-agent", maxConcurrent: 1 },
-        null,
-      );
+      const result = await service.claimNext(SYSTEM_PRINCIPAL, {
+        agentId: "admin-agent",
+        maxConcurrent: 1,
+      });
       expect(result?.pr.claimedBy).toBe("admin-agent");
     });
   });
@@ -232,7 +230,7 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
   describe("no-access account", () => {
     it("is refused with 403 by claim-next, census and the census cursor", async () => {
       const calls = [
-        service.claimNext(noAccessAgent, { maxConcurrent: 1 }, ""),
+        service.claimNext(noAccessAgent, { maxConcurrent: 1 }),
         service.census(noAccessAgent, [], ACCOUNT),
         service.getCensusCursor(noAccessAgent, IN_SCOPE, ACCOUNT),
       ];

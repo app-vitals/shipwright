@@ -17,6 +17,7 @@ import {
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { ApiError, BadRequestError, NotFoundError } from "../errors.ts";
 import { ownedGet } from "../fake-owned-get.ts";
+import { withServiceList } from "../fake-service-list.ts";
 import { buildTaskStoreSpec } from "../generate-spec.ts";
 import type { Task, TaskEvent } from "../index.ts";
 import { type SpecParam, sampleValue } from "../lib/spec-param-sample.ts";
@@ -119,11 +120,11 @@ function fakeTaskService(
   } = {},
 ): TaskServiceLike {
   const tasks = opts.tasks ?? [];
-  return {
+  return withServiceList({
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
-    async list(filters) {
+    async list(_principal, filters) {
       opts.onList?.(filters);
       return {
         tasks: tasks.map(withBlockedBy),
@@ -144,11 +145,11 @@ function fakeTaskService(
           },
         }
       : {}),
-    async listReady(_agentId, _repos, filters) {
+    async listReady(_principal, filters) {
       opts.onListReady?.(filters);
       return tasks;
     },
-    async listBlocked(_agentId, _repos, _sort, filters) {
+    async listBlocked(_principal, _sort, filters) {
       opts.onListBlocked?.(filters);
       return tasks.map(withBlockedBy);
     },
@@ -219,7 +220,7 @@ function fakeTaskService(
       assertCanAccessTask({ ...principal, accountId: null }, task);
       return { events: [], total: 0 };
     },
-  };
+  });
 }
 
 /** Build a typed parent app that injects the given auth context (agentId, repos, scopeDegraded). */
@@ -604,6 +605,42 @@ describe("createTasksRoutes — OpenAPIHono migration (TSM-1.2)", () => {
 
     const res = await parent.request("/?hitl=garbage");
     expect(res.status).toBe(400);
+  });
+
+  it("GET /?hasPr=true|false passes hasPr through to taskService.list()", async () => {
+    for (const [q, want] of [
+      ["true", true],
+      ["false", false],
+    ] as const) {
+      let receivedFilters: unknown;
+      const app = createTasksRoutes(
+        fakeTaskService({
+          tasks: [makeTask({ id: "t-1" })],
+          onList: (filters) => {
+            receivedFilters = filters;
+          },
+        }),
+      );
+      const res = await makeAdminParent(app).request(`/?hasPr=${q}`);
+      expect(res.status).toBe(200);
+      expect((receivedFilters as { hasPr?: boolean }).hasPr).toBe(want);
+    }
+  });
+
+  it("GET / without hasPr leaves hasPr undefined; hasPr=garbage is a 400", async () => {
+    let receivedFilters: unknown;
+    const app = createTasksRoutes(
+      fakeTaskService({
+        tasks: [makeTask({ id: "t-1" })],
+        onList: (filters) => {
+          receivedFilters = filters;
+        },
+      }),
+    );
+    const parent = makeAdminParent(app);
+    expect((await parent.request("/")).status).toBe(200);
+    expect((receivedFilters as { hasPr?: boolean }).hasPr).toBeUndefined();
+    expect((await parent.request("/?hasPr=garbage")).status).toBe(400);
   });
 
   it("GET /?kind=prd passes kind: 'prd' through to taskService.list() (TKD-1.1)", async () => {

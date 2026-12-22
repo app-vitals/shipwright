@@ -13,6 +13,7 @@
  */
 
 import {
+  agentScopeFromPrincipal,
   assertCanAccessTask,
   assertCanMarkMergedByPr,
   assertCanUpdateTaskFields,
@@ -77,7 +78,7 @@ import {
   resolveOwnerFilter,
   resolveOwnerFilterWithStatus,
 } from "./owner-sync.ts";
-import { DEFAULT_PRIORITY } from "./priority.ts";
+import { DEFAULT_PRIORITY, normalizePriority } from "./priority.ts";
 import {
   type PrKey,
   type PrOriginStamper,
@@ -419,6 +420,23 @@ function matchesRepoOrg(
 }
 
 /**
+ * The raw agentId/repos/accountId scope the ready/blocked/distinct reads
+ * filter on, derived from the caller's Principal: an admin principal is
+ * unrestricted (agentId/repos undefined), an agent principal is always scoped.
+ */
+function taskReadScope(principal: Principal): {
+  agentId: string | undefined;
+  repos: string[] | undefined;
+  accountId: string | null;
+} {
+  return {
+    agentId: principal.agentId ?? undefined,
+    repos: principal.repos ?? undefined,
+    accountId: principal.accountId,
+  };
+}
+
+/**
  * When an agent token has no repo scope (repos undefined/empty), a
  * caller-supplied `assignee` filter must not AND-narrow on top of the
  * agentId match — doing so would silently produce an always-empty result
@@ -473,6 +491,8 @@ function matchesTaskFilters(task: Task, filters: TaskListPostFilters): boolean {
   if (filters.originRef !== undefined && task.originRef !== filters.originRef)
     return false;
   if (filters.hitl !== undefined && task.hitl !== filters.hitl) return false;
+  if (filters.hasPr !== undefined && (task.pr != null) !== filters.hasPr)
+    return false;
   if (
     filters.agentIds !== undefined &&
     !(
@@ -503,6 +523,31 @@ function matchesTaskFilters(task: Task, filters: TaskListPostFilters): boolean {
     return false;
   if (!matchesRepoOrg(task, filters.repo, filters.org)) return false;
   return true;
+}
+
+const VALID_STATUSES = new Set<string>([...OPEN_STATUSES, ...CLOSED_STATUSES]);
+
+/**
+ * Parse a `status` filter: a comma-separated string (or list) of statuses,
+ * any-of. One value stays a plain string so the query shape is unchanged for
+ * single-status callers; an empty list or unknown status is a 400. An empty
+ * array is left alone (no filter), as before.
+ */
+function parseStatusFilter(
+  raw: string | string[],
+): string | string[] | undefined {
+  if (Array.isArray(raw) && raw.length === 0) return raw;
+  const list = (Array.isArray(raw) ? raw : raw.split(","))
+    .map((x) => x.trim())
+    .filter(Boolean);
+  if (list.length === 0) {
+    throw new BadRequestError(`invalid status: '${String(raw)}'`);
+  }
+  for (const s of list) {
+    if (!VALID_STATUSES.has(s))
+      throw new BadRequestError(`invalid status: '${s}'`);
+  }
+  return list.length === 1 ? list[0] : list;
 }
 
 /**
@@ -651,6 +696,8 @@ interface TaskListPostFilters {
   /** SCM-2.2: exact match on Task.originRef (cron id for cron tasks). */
   originRef?: string;
   hitl?: boolean;
+  /** true: `pr` is set; false: it is not. */
+  hasPr?: boolean;
   /** Agent-id any-of post-filter (assignee OR claimedBy), same meaning as TaskListFilters.agentIds. */
   agentIds?: string[];
   /** Id prefix (startsWith) post-filter, same meaning as TaskListFilters.idPrefix. */
@@ -676,15 +723,19 @@ interface TaskListPostFilters {
 export interface TaskListFilters {
   /**
    * One status, or a list matching any of them (`where.status = { in }`).
-   * Takes precedence over `state`. Values must already be validated.
+   * Takes precedence over `state`. A string may be a comma-separated list;
+   * every value is validated (400 on an unknown status) by TaskService.list.
    */
   status?: string | string[];
   /** Task id startsWith match (case-sensitive). */
   idPrefix?: string;
   /** Case-insensitive title substring match. */
   q?: string;
-  /** High-level lifecycle filter: "open" | "closed" | "in_progress". */
-  state?: "open" | "closed" | "in_progress";
+  /**
+   * High-level lifecycle filter: "open" | "closed" | "in_progress", or the
+   * whole-graph "ready" | "blocked" sets (see TaskService.list).
+   */
+  state?: "open" | "closed" | "in_progress" | "ready" | "blocked";
   source?: string;
   session?: string;
   /**
@@ -715,18 +766,14 @@ export interface TaskListFilters {
   originKind?: OriginKind;
   originRef?: string;
   hitl?: boolean;
+  /** `?hasPr=true` → `pr` is set; `?hasPr=false` → `pr` is null. */
+  hasPr?: boolean;
   /** TaskKind narrowing (TKD-1.1) — `?kind=dev` / `?kind=prd`. */
   kind?: TaskKind;
   /** Drop tasks of this kind; ignored when `kind` is set. */
   excludeKind?: TaskKind;
   /** Exact match on Task.blockedReasonCode (an open string, e.g. `main_red`). */
   blockedReasonCode?: string;
-  /**
-   * The caller. When set, the admin-only `scope` is rejected (400) for any
-   * non-admin principal, so a token can never widen its own visibility. Left
-   * unset by trusted internal callers (unrestricted).
-   */
-  principal?: Principal;
   /**
    * TPG-1.3: board-column membership, computed server-side so it matches the
    * bucketTaskColumn (task-state.ts) exactly (see columnWhere).
@@ -768,36 +815,22 @@ export interface TaskListFilters {
   /** Window anchor upper bound (inclusive): anchor <= this ISO timestamp. */
   anchorTo?: string;
   /**
-   * Repo-scoped visibility for agent tokens.
-   * When set, replaces the simple `assignee` filter with an OR clause:
-   *   - tasks explicitly assigned to this agent, OR
-   *   - any pool task whose repo is in the agent's scope (regardless of assignee)
-   * A separate `?repo=X` filter still applies as an additional AND condition.
-   */
-  agentScope?: { agentId: string; repos: string[] };
-  /**
    * Admin multi-agent visibility scope. A task matches iff its `assignee` is in
    * `agentIds` OR its `repo` is in `repos` (assignee only — not claimedBy,
-   * mirroring agentScope). An empty scope matches nothing. ANDed with every
-   * other filter; combines with agentScope/repo-org ORs under `where.AND`.
+   * mirroring the principal's agent scope). An empty scope matches nothing. ANDed with every
+   * other filter; combines with the agent-scope/repo-org ORs under `where.AND`.
    */
   scope?: { agentIds: string[]; repos: string[] };
   /** ACM-7.6 admin narrowing: only tasks whose repo is in this set (empty = none). ANDed with every other filter. */
   repoIn?: string[];
-  /**
-   * Account (tenant) scope (SSP-6.5). A string restricts the result to rows
-   * with that accountId; null/undefined is unrestricted (admin token without
-   * `?accountId=`). Applied as an AND condition on top of every other
-   * filter, including agentScope.
-   */
-  accountId?: string | null;
 }
 
 /** Paginated list result from TaskService.list. */
 export interface TaskListResult {
   tasks: TaskWithBlockedBy[];
   total: number;
-  limit: number;
+  /** The page size; absent for state=ready|blocked (unpaged unless limit/cursor sent). */
+  limit?: number;
   /** Cursor for the next page; null on the last page. TaskService always sets it; test doubles may omit (route coerces to null). */
   nextCursor?: string | null;
   /** Set only when an `owner` filter was sent: whether it resolved to a principal. */
@@ -814,7 +847,10 @@ interface GetTaskEventsResult {
 
 /** The subset of TaskService the routes depend on. */
 export interface TaskServiceLike {
-  list(filters?: TaskListFilters): Promise<TaskListResult>;
+  list(
+    principal: Principal,
+    filters?: TaskListFilters,
+  ): Promise<TaskListResult>;
   /**
    * Resolve an `owner` email filter to `ownerId` once, plus the lookup
    * outcome, so the ready/blocked routes can report `ownerLookup` (their
@@ -826,22 +862,17 @@ export interface TaskServiceLike {
     ownerLookup?: OwnerLookupStatus;
   }>;
   listReady(
-    agentId?: string,
-    repos?: string[],
+    principal: Principal,
     filters?: TaskListPostFilters,
-    accountId?: string | null,
   ): Promise<TaskWithState[]>;
   listBlocked(
-    agentId?: string,
-    repos?: string[],
+    principal: Principal,
     sort?: "asc" | "desc",
     filters?: TaskListPostFilters,
-    accountId?: string | null,
+    select?: Prisma.TaskSelect,
   ): Promise<TaskWithBlockedBy[]>;
   distinct(
-    agentId?: string,
-    scopeRepos?: string[],
-    accountId?: string | null,
+    principal: Principal,
   ): Promise<{ sessions: string[]; repos: string[]; orgs: string[] }>;
   /**
    * Account-scoped, ownership-checked read. Throws NotFoundError (missing or
@@ -991,14 +1022,115 @@ export class TaskService implements TaskServiceLike {
     return resolveOwnerFilterWithStatus(filters, this.lookupPrincipal);
   }
 
-  async list(rawFilters: TaskListFilters = {}): Promise<TaskListResult> {
+  /**
+   * The GET /tasks read. `filters.state` ready|blocked resolves the whole
+   * task graph (listReady/listBlocked), then keyset-pages the result only when
+   * `limit`/`cursor` are sent; an `owner` email is resolved once so
+   * `ownerLookup` is reported. Every other state (or none) is the paged
+   * Prisma-filtered list. `status`, `fields`, `column`, `scope` and the date
+   * bounds apply to the paged branch only.
+   */
+  async list(
+    principal: Principal,
+    filters: TaskListFilters = {},
+  ): Promise<TaskListResult> {
+    if (filters.state !== "ready" && filters.state !== "blocked") {
+      return this.listPage(
+        principal,
+        filters.status === undefined
+          ? filters
+          : { ...filters, status: parseStatusFilter(filters.status) },
+      );
+    }
+    const {
+      state,
+      owner: ownerRaw,
+      ownerId: ownerIdRaw,
+      limit,
+      cursor,
+      sort,
+    } = filters;
+    // The ready/blocked arrays can't report ownerLookup themselves, so
+    // resolve the owner email here and hand them the resolved ownerId.
+    let owner = ownerRaw;
+    let ownerId = ownerIdRaw;
+    let ownerLookup: OwnerLookupStatus | undefined;
+    if (ownerRaw !== undefined) {
+      const resolved = await this.resolveOwner({
+        owner: ownerRaw,
+        ownerId: ownerIdRaw,
+      });
+      owner = undefined;
+      ownerId = resolved.filters.ownerId;
+      ownerLookup = resolved.ownerLookup;
+    }
+    const post: TaskListPostFilters = {
+      session: filters.session,
+      source: filters.source,
+      repo: filters.repo,
+      org: filters.org,
+      claimedBy: filters.claimedBy,
+      pr: filters.pr,
+      branch: filters.branch,
+      assignee: filters.assignee,
+      ...(filters.agentIds && filters.agentIds.length > 0
+        ? { agentIds: filters.agentIds }
+        : {}),
+      idPrefix: filters.idPrefix,
+      q: filters.q,
+      owner,
+      ownerId,
+      originKind: filters.originKind,
+      originRef: filters.originRef,
+      hitl: filters.hitl,
+      hasPr: filters.hasPr,
+      kind: filters.kind,
+      excludeKind: filters.excludeKind,
+      blockedReasonCode: filters.blockedReasonCode,
+      repoIn: filters.repoIn,
+    };
+    const ownerStatus = ownerLookup !== undefined ? { ownerLookup } : {};
+    if (state === "ready") {
+      const page = paginateKeyset(await this.listReady(principal, post), {
+        limit,
+        cursor,
+      });
+      return {
+        // Ready rows carry `state` but no blockedBy (they are unblocked by
+        // definition) — the response shape predates TaskListResult.
+        tasks: page.rows.map((t) => ({
+          ...t,
+          priority: normalizePriority(t.priority),
+        })) as unknown as TaskWithBlockedBy[],
+        total: page.total,
+        nextCursor: page.nextCursor,
+        ...ownerStatus,
+      };
+    }
+    const dir = sort === "desc" ? "desc" : "asc";
+    const page = paginateKeyset(
+      await this.listBlocked(
+        principal,
+        sort === "desc" ? "desc" : undefined,
+        post,
+      ),
+      { limit, cursor, sort: dir },
+    );
+    return {
+      tasks: page.rows,
+      total: page.total,
+      nextCursor: page.nextCursor,
+      ...ownerStatus,
+    };
+  }
+
+  private async listPage(
+    principal: Principal,
+    rawFilters: TaskListFilters,
+  ): Promise<TaskListResult> {
     // Multi-agent scope is admin-only: enforced here, not in the route, so
     // every caller of the service gets the same rule.
-    if (
-      rawFilters.scope !== undefined &&
-      rawFilters.principal !== undefined &&
-      !isAdmin(rawFilters.principal)
-    ) {
+    if (rawFilters.scope !== undefined && !isAdmin(principal)) {
       throw new BadRequestError(
         "scopeAgentIds/scopeRepos are admin-token only",
       );
@@ -1007,6 +1139,7 @@ export class TaskService implements TaskServiceLike {
       rawFilters,
       this.lookupPrincipal,
     );
+    const accountId = principal.accountId;
     const ownerStatus = ownerLookup !== undefined ? { ownerLookup } : {};
     const where: Prisma.TaskWhereInput = {};
     if (Array.isArray(filters.status) && filters.status.length > 0) {
@@ -1043,7 +1176,7 @@ export class TaskService implements TaskServiceLike {
       const ownerWhere = await sessionOwnerWhere(
         this.prisma,
         filters,
-        filters.accountId,
+        accountId,
       );
       where.AND = [
         ...(Array.isArray(where.AND)
@@ -1070,13 +1203,20 @@ export class TaskService implements TaskServiceLike {
       };
     }
 
-    if (filters.agentScope) {
+    // Agent tokens with a repo scope see the OR union of assigned + pool
+    // tasks; agents without repos fall back to an assignee-only filter (their
+    // own id always wins over a caller-supplied assignee); admin principals
+    // use the caller-supplied assignee unrestricted.
+    const agentScope = agentScopeFromPrincipal(principal);
+    const useAgentScope =
+      agentScope !== undefined && agentScope.repos.length > 0;
+    if (agentScope && useAgentScope) {
       // Repo-scoped visibility: include tasks explicitly assigned to the agent,
       // OR any task whose repo is in the agent's scope (regardless of assignee).
       // Write access is still enforced separately via requireOwnership.
       where.OR = [
-        { assignee: filters.agentScope.agentId },
-        { repo: { in: filters.agentScope.repos } },
+        { assignee: agentScope.agentId },
+        { repo: { in: agentScope.repos } },
       ];
     }
     // A ?repo=X or ?assignee=X filter still applies as an additional AND
@@ -1108,8 +1248,13 @@ export class TaskService implements TaskServiceLike {
         Object.assign(where, repoOrgWhere);
       }
     }
-    if (filters.assignee) where.assignee = filters.assignee;
-    if (isAccountScoped(filters.accountId)) where.accountId = filters.accountId;
+    // Under the agent scope an explicit caller assignee further narrows the
+    // already-visible OR set; without repos the token's own agentId wins.
+    const assignee = useAgentScope
+      ? filters.assignee
+      : (principal.agentId ?? filters.assignee);
+    if (assignee) where.assignee = assignee;
+    if (isAccountScoped(accountId)) where.accountId = accountId;
     if (filters.repoIn) {
       const existingAnd = where.AND
         ? Array.isArray(where.AND)
@@ -1117,6 +1262,18 @@ export class TaskService implements TaskServiceLike {
           : [where.AND]
         : [];
       where.AND = [...existingAnd, { repo: { in: filters.repoIn } }];
+    }
+    if (filters.hasPr !== undefined) {
+      // Appended after the repo/org block, which can reassign where.AND.
+      // Under AND so it composes with an explicit `pr` filter, not overwrites it.
+      where.AND = [
+        ...(Array.isArray(where.AND)
+          ? where.AND
+          : where.AND
+            ? [where.AND]
+            : []),
+        { pr: filters.hasPr ? { not: null } : null },
+      ];
     }
     if (filters.anchorFrom || filters.anchorTo) {
       // Appended after the repo/org block, which can reassign where.AND.
@@ -1168,10 +1325,7 @@ export class TaskService implements TaskServiceLike {
       // ANDed in (never spread onto where.OR/where.AND wholesale) so it can't
       // clobber agentScope's OR or the repo/org fragment. `total` and the
       // page query both see it, so per-column totals are exact.
-      const columnWhere = await this.columnWhere(
-        filters.column,
-        filters.accountId,
-      );
+      const columnWhere = await this.columnWhere(filters.column, accountId);
       const existing = where.AND
         ? Array.isArray(where.AND)
           ? where.AND
@@ -1417,11 +1571,10 @@ export class TaskService implements TaskServiceLike {
    * deterministic selection regardless of insertion order.
    */
   async listReady(
-    agentId?: string,
-    repos?: string[],
+    principal: Principal,
     rawFilters?: TaskListPostFilters,
-    accountId?: string | null,
   ): Promise<TaskWithState[]> {
+    const { agentId, repos, accountId } = taskReadScope(principal);
     const filters = rawFilters
       ? await resolveOwnerFilter(rawFilters, this.lookupPrincipal)
       : undefined;
@@ -1503,21 +1656,28 @@ export class TaskService implements TaskServiceLike {
    * objects rather than built as a Prisma where-clause.
    */
   async listBlocked(
-    agentId?: string,
-    repos?: string[],
+    principal: Principal,
     sort?: "asc" | "desc",
     rawFilters?: TaskListPostFilters,
-    accountId?: string | null,
+    select?: Prisma.TaskSelect,
   ): Promise<TaskWithBlockedBy[]> {
+    const { agentId, repos, accountId } = taskReadScope(principal);
     const filters = rawFilters
       ? await resolveOwnerFilter(rawFilters, this.lookupPrincipal)
       : undefined;
     // accountId narrows the graph BEFORE computeBlockedBy (SSP-6.5); an
     // unrestricted load still resolves each task within its own account.
-    const allTasks = await this.prisma.task.findMany({
+    // `select` narrows the columns read (the whole graph is loaded, so a
+    // caller that needs a few columns should not pay for every text column).
+    // It must name everything the dependency graph, the post-filters and the
+    // caller read: id, accountId, status, session, repo, branch, pr, kind,
+    // hitl, dependencies, claimedBy, assignee, source, originKind/Ref, title,
+    // blockedReason, blockedReasonCode, releasedAt, deployedAt, createdAt.
+    const allTasks = (await this.prisma.task.findMany({
       where: isAccountScoped(accountId) ? { accountId } : {},
       orderBy: { createdAt: sort ?? "asc" },
-    });
+      ...(select ? { select } : {}),
+    })) as Task[];
     const byAccount = groupByAccount(allTasks);
     const useRepoScope =
       agentId !== undefined && repos !== undefined && repos.length > 0;
@@ -1563,10 +1723,9 @@ export class TaskService implements TaskServiceLike {
   }
 
   async distinct(
-    agentId?: string,
-    scopeRepos?: string[],
-    accountId?: string | null,
+    principal: Principal,
   ): Promise<{ sessions: string[]; repos: string[]; orgs: string[] }> {
+    const { agentId, repos: scopeRepos, accountId } = taskReadScope(principal);
     const useRepoScope =
       agentId !== undefined &&
       scopeRepos !== undefined &&

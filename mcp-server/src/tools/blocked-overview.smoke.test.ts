@@ -103,7 +103,7 @@ describe("blocked_overview", () => {
     });
     expect(r.env.truncated).toBeUndefined();
     const call1 = urls.find((u) => u.pathname === "/blocked-summary");
-    expect(call1?.searchParams.get("repo")).toBe("org/r");
+    expect(call1?.searchParams.getAll("repo")).toEqual(["org/r"]);
     expect(call1?.searchParams.get("session")).toBe("s1");
     expect(call1?.searchParams.get("limit")).toBe("100");
   });
@@ -191,6 +191,20 @@ describe("blocked_overview", () => {
     ]);
   });
 
+  it("calls /blocked-summary once with every repo and passes the groupings through", async () => {
+    const { call, urls } = await setup(upstream(blockedSummary()));
+    const r = await call({ repo: ["org/a", "org/b"], owner: "a@b.co" });
+    expect(r.isError).toBe(false);
+    const calls = urls.filter((u) => u.pathname === "/blocked-summary");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].searchParams.getAll("repo")).toEqual(["org/a", "org/b"]);
+    expect(calls[0].searchParams.get("owner")).toBe("a@b.co");
+    expect(r.env.data.totals).toEqual({ tasks: 1, prs: 1 });
+    expect(r.env.data.byRepo.map((g: { key: string }) => g.key)).toEqual([
+      "org/r",
+    ]);
+  });
+
   it("calls the episode summary once per repo with the default 30d window", async () => {
     const { call, urls } = await setup(upstream(blockedSummary()));
     const r = await call({ repo: ["org/a", "org/b"] });
@@ -251,28 +265,39 @@ describe("blocked_overview", () => {
     for (const u of calls) expect(u.searchParams.get("accountId")).toBe("a1");
   });
 
-  it("notes that owner is not applied", async () => {
-    const { call, urls } = await setup(upstream(blockedSummary()));
-    const r = await call({ owner: "a@b.co" });
+  it("notes an unresolved owner instead of reporting an empty queue", async () => {
+    const { call } = await setup(
+      upstream(
+        blockedSummary({
+          totals: { tasks: 0, prs: 0 },
+          byReasonCode: [],
+          bySession: [],
+          byRepo: [],
+          items: [],
+          ownerLookup: "unavailable",
+        }),
+      ),
+    );
+    const r = await call({ owner: "nobody@b.co" });
     expect(r.isError).toBe(false);
-    expect(r.env.notes.join(" ")).toContain("`owner` is not applied");
-    expect(urls.every((u) => !u.searchParams.has("owner"))).toBe(true);
-
-    const none = await call({});
-    expect(none.env.notes.join(" ")).not.toContain("`owner` is not applied");
+    expect(r.env.data.totals).toEqual({ tasks: 0, prs: 0 });
+    const notes = r.env.notes.join(" ");
+    expect(notes).toContain('could not resolve owner "nobody@b.co"');
+    expect(notes).toContain("does not mean that owner has no blocked");
   });
 
-  it("describes the owner field as accepted but not applied", async () => {
-    const { client } = await setup(upstream(blockedSummary()));
-    const { tools } = await client.listTools();
-    const tool = tools.find((t) => t.name === "blocked_overview");
-    expect(tool).toBeDefined();
-    const props = tool?.inputSchema.properties as Record<
-      string,
-      { description?: string }
-    >;
-    const owner = props.owner;
-    expect(owner.description).toContain("not applied");
-    expect(owner.description).not.toContain("Applies to tasks");
+  it("adds no owner note when the owner resolves", async () => {
+    const { call } = await setup(
+      upstream(blockedSummary({ ownerLookup: "ok" })),
+    );
+    const r = await call({ owner: "a@b.co" });
+    expect(r.env.notes.join(" ")).not.toContain("could not resolve owner");
+  });
+
+  it("no longer notes that owner is not applied", async () => {
+    const { call } = await setup(upstream(blockedSummary()));
+    const r = await call({ owner: "a@b.co" });
+    expect(r.isError).toBe(false);
+    expect(r.env.notes.join(" ")).not.toContain("is not applied");
   });
 });

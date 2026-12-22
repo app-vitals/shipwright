@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { ownedGet } from "./fake-owned-get.ts";
+import { withServiceList } from "./fake-service-list.ts";
 import type { Task } from "./index.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type {
@@ -113,11 +114,11 @@ function fakeTaskService(opts: {
   capturedListBlockedSortArgs?: Array<"asc" | "desc" | undefined>;
   capturedListBlockedFilters?: Array<Record<string, unknown> | undefined>;
 }): TaskServiceLike {
-  return {
+  return withServiceList({
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
-    async list(filters?: TaskListFilters) {
+    async list(_principal: Principal, filters?: TaskListFilters) {
       if (opts.capturedListFilters && filters) {
         opts.capturedListFilters.push({ ...filters });
       }
@@ -128,16 +129,17 @@ function fakeTaskService(opts: {
         limit: filters?.limit ?? 50,
       };
     },
-    async listReady(agentId?: string) {
+    async listReady(principal: Principal) {
+      const agentId = principal.agentId ?? undefined;
       if (opts.capturedListReadyArgs) opts.capturedListReadyArgs.push(agentId);
       return opts.listReadyResult ?? [];
     },
     async listBlocked(
-      agentId?: string,
-      _repos?: string[],
+      principal: Principal,
       sort?: "asc" | "desc",
       filters?: Record<string, unknown>,
     ) {
+      const agentId = principal.agentId ?? undefined;
       if (opts.capturedListBlockedCalls) opts.capturedListBlockedCalls.push(1);
       if (opts.capturedListBlockedArgs)
         opts.capturedListBlockedArgs.push(agentId);
@@ -200,7 +202,7 @@ function fakeTaskService(opts: {
     async getEvents() {
       return { events: [], total: 0 };
     },
-  };
+  });
 }
 
 /** No-op SessionService double — session routes aren't under test here. */
@@ -346,8 +348,7 @@ describe("GET /tasks state filter (smoke)", () => {
     const taskService: TaskServiceLike = {
       ...baseFake,
       async listReady(
-        _agentId?: string,
-        _repos?: string[],
+        _principal: Principal,
         filters?: Record<string, unknown>,
       ) {
         capturedFilters.push(filters);
@@ -382,8 +383,7 @@ describe("GET /tasks state filter (smoke)", () => {
     const taskService: TaskServiceLike = {
       ...baseFake,
       async listReady(
-        _agentId?: string,
-        _repos?: string[],
+        _principal: Principal,
         filters?: Record<string, unknown>,
       ) {
         capturedFilters.push(filters);
@@ -406,8 +406,7 @@ describe("GET /tasks state filter (smoke)", () => {
     const taskService: TaskServiceLike = {
       ...baseFake,
       async listReady(
-        _agentId?: string,
-        _repos?: string[],
+        _principal: Principal,
         filters?: Record<string, unknown>,
       ) {
         capturedFilters.push(filters);
@@ -430,8 +429,7 @@ describe("GET /tasks state filter (smoke)", () => {
     const taskService: TaskServiceLike = {
       ...baseFake,
       async listReady(
-        _agentId?: string,
-        _repos?: string[],
+        _principal: Principal,
         filters?: Record<string, unknown>,
       ) {
         capturedFilters.push(filters);
@@ -633,12 +631,8 @@ describe("GET /tasks state filter (smoke)", () => {
     });
     const taskServiceWithSort: TaskServiceLike = {
       ...baseFake,
-      async listBlocked(
-        agentId?: string,
-        repos?: string[],
-        sort?: "asc" | "desc",
-      ) {
-        const tasks = await baseFake.listBlocked(agentId, repos, sort);
+      async listBlocked(principal: Principal, sort?: "asc" | "desc") {
+        const tasks = await baseFake.listBlocked(principal, sort);
         const sorted = [...tasks].sort((a, b) => {
           const diff = a.createdAt.getTime() - b.createdAt.getTime();
           return sort === "desc" ? -diff : diff;

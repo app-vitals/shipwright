@@ -14,8 +14,8 @@
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { AdherenceFactReadServiceLike } from "./adherence-fact-read-service.ts";
-import type { BlockedSummaryServiceLike } from "./blocked-summary-service.ts";
 import type { BlockEpisodeReadServiceLike } from "./block-episode-service.ts";
+import type { BlockedSummaryServiceLike } from "./blocked-summary-service.ts";
 import type { CiResultReadServiceLike } from "./ci-result-read-service.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
@@ -31,9 +31,9 @@ import type { ReviewFindingReadServiceLike } from "./review-finding-read-service
 import type { ReviewFindingSummaryServiceLike } from "./review-finding-summary-service.ts";
 import type { ReviewPassSummaryServiceLike } from "./review-pass-summary-service.ts";
 import { createAdherenceFactsRoutes } from "./routes/adherence-facts.ts";
-import { createBlockedSummaryRoutes } from "./routes/blocked-summary.ts";
 import { createAdvisorySiblingFindingsRoutes } from "./routes/advisory-sibling-findings.ts";
 import { createBlockEpisodesRoutes } from "./routes/block-episodes.ts";
+import { createBlockedSummaryRoutes } from "./routes/blocked-summary.ts";
 import { createCiResultReadRoutes } from "./routes/ci-result-reads.ts";
 import { createCoverageSnapshotsRoutes } from "./routes/coverage-snapshots.ts";
 import { createCronRunsRoutes } from "./routes/cron-runs.ts";
@@ -253,6 +253,9 @@ const stubVerificationCheckService: VerificationCheckServiceLike = {
     return { checks: [], total: 0 };
   },
   async listSince() {
+    return { checks: [], total: 0 };
+  },
+  async listByQuery() {
     return { checks: [], total: 0 };
   },
   async summary() {

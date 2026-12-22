@@ -25,6 +25,7 @@
 import type { Principal } from "./access-policy.ts";
 import { BadRequestError } from "./errors.ts";
 import type { PrismaClient } from "./index.ts";
+import type { FieldsProjection } from "./lib/fields-projection.ts";
 import type { OwnerLookupStatus } from "./owner-sync.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import { deriveReasonCode, NONE } from "./reason-code.ts";
@@ -34,6 +35,65 @@ import type { TaskServiceLike } from "./task-service.ts";
 export const DEFAULT_BLOCKED_SUMMARY_LIMIT = 100;
 export const MAX_BLOCKED_SUMMARY_LIMIT = 1000;
 const PR_PAGE = 500;
+/**
+ * Columns the blocked-PR walk reads (the PR list's field projection):
+ * `createdAt` is the list's sort key; `accountId`/`repo`/`prNumber`/`blocked`
+ * join PRs to tasks and derive the blocked set.
+ */
+export const BLOCKED_SUMMARY_PR_COLUMNS = [
+  "id",
+  "createdAt",
+  "accountId",
+  "repo",
+  "prNumber",
+  "title",
+  "blocked",
+  "blockedReason",
+  "blockedReasonCode",
+  "blockedAt",
+] as const;
+/**
+ * Columns the blocked-task read needs: those the summary items carry, plus
+ * what the dependency graph (status, dependencies, branch, kind, hitl,
+ * releasedAt, deployedAt), the post-filters (source, claimedBy, assignee,
+ * originKind, originRef) and the session-owner lookup read.
+ */
+export const BLOCKED_SUMMARY_TASK_COLUMNS = [
+  "id",
+  "accountId",
+  "title",
+  "status",
+  "source",
+  "session",
+  "repo",
+  "branch",
+  "dependencies",
+  "pr",
+  "blockedAt",
+  "blockedReason",
+  "blockedReasonCode",
+  "assignee",
+  "claimedBy",
+  "hitl",
+  "kind",
+  "originKind",
+  "originRef",
+  "releasedAt",
+  "deployedAt",
+  "createdAt",
+] as const;
+
+const selectOf = <const C extends readonly string[]>(cols: C) =>
+  Object.fromEntries(cols.map((c) => [c, true as const])) as Record<
+    C[number],
+    true
+  >;
+const PR_PROJECTION: FieldsProjection = {
+  requested: BLOCKED_SUMMARY_PR_COLUMNS.filter((c) => c !== "id"),
+  select: selectOf(BLOCKED_SUMMARY_PR_COLUMNS),
+  derived: new Set(),
+  output: BLOCKED_SUMMARY_PR_COLUMNS,
+};
 const IN_CHUNK = 1000;
 const NO_CODE = "(none)";
 const NO_SESSION = "(no session)";
@@ -213,6 +273,7 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
       "listBlocked" | "resolveOwner"
     >,
     private readonly prService: Pick<PullRequestServiceLike, "list">,
+    private readonly options: { prPageSize?: number } = {},
   ) {}
 
   async summary(
@@ -225,11 +286,10 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
     const repo = filter.repo === undefined ? undefined : [filter.repo].flat();
     const { ownerId, ownerLookup } = await this.resolveOwnerId(filter);
     const tasks = await this.taskService.listBlocked(
-      principal.agentId ?? undefined,
-      principal.repos ?? undefined,
+      principal,
       "asc",
       { session: filter.session, repo, ownerId },
-      principal.accountId,
+      selectOf(BLOCKED_SUMMARY_TASK_COLUMNS),
     );
     let prs = await this.blockedPrs(principal, { ...filter, repo });
     const listedTaskIds = new Set<string>(tasks.map((t) => t.id));
@@ -366,8 +426,10 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
         repo: filter.repo,
         session: filter.session,
         sort: "asc",
-        limit: PR_PAGE,
+        limit: this.options.prPageSize ?? PR_PAGE,
         cursor,
+        fields: PR_PROJECTION,
+        skipTotal: true,
       });
       out.push(...page.prs);
       cursor = page.nextCursor ?? undefined;
@@ -444,6 +506,12 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
           subjectKind: "pull_request",
           subjectId: { in: batch },
           endTime: null,
+        },
+        select: {
+          id: true,
+          subjectId: true,
+          reasonCode: true,
+          startTime: true,
         },
         orderBy: [{ startTime: "asc" }, { id: "asc" }],
       })) as Row[];

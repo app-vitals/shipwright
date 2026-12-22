@@ -8,11 +8,11 @@
  */
 
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import { principalFromContext } from "../account-scope.ts";
 import {
   type AdherenceFactReadServiceLike,
   clampAdherenceFactLimit,
 } from "../adherence-fact-read-service.ts";
-import { principalFromContext } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { BadRequestError } from "../errors.ts";
 import {

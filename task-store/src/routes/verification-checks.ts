@@ -219,33 +219,6 @@ export function createVerificationChecksRoutes(
     const checkName = c.req.query("checkName");
     const since = c.req.query("since");
 
-    const hasTask = Boolean(taskId);
-    const hasPr = Boolean(prId);
-    const hasSince = Boolean(since);
-    const hasRepoCheck = Boolean(repo) && Boolean(checkName);
-    const hasPartialRepoCheck =
-      (Boolean(repo) || Boolean(checkName)) && !hasRepoCheck;
-
-    if (hasPartialRepoCheck) {
-      throw new BadRequestError(
-        "?repo= and ?checkName= must both be supplied together",
-      );
-    }
-
-    const modeCount = [hasTask, hasPr, hasRepoCheck, hasSince].filter(
-      Boolean,
-    ).length;
-    if (modeCount === 0) {
-      throw new BadRequestError(
-        "exactly one of ?taskId=, ?prId=, (?repo=+?checkName=) or ?since= is required — none was provided",
-      );
-    }
-    if (modeCount > 1) {
-      throw new BadRequestError(
-        "exactly one of ?taskId=, ?prId=, (?repo=+?checkName=) or ?since= is required — more than one was provided",
-      );
-    }
-
     const latestRaw = c.req.query("latest");
     if (
       latestRaw !== undefined &&
@@ -263,31 +236,11 @@ export function createVerificationChecksRoutes(
         ? Number.parseInt(limitRaw, 10) || undefined
         : undefined;
 
-    const scope = principalFromContext(c);
-    const result = hasTask
-      ? await service.listForTask(
-          taskId as string,
-          { limit, cursor, latest },
-          scope,
-        )
-      : hasPr
-        ? await service.listForPr(
-            prId as string,
-            { limit, cursor, latest },
-            scope,
-          )
-        : hasSince
-          ? await service.listSince(
-              since as string,
-              { limit, cursor, latest },
-              scope,
-            )
-          : await service.listByRepoAndCheck(
-              repo as string,
-              checkName as string,
-              { limit, cursor, latest },
-              scope,
-            );
+    const result = await service.listByQuery(
+      { taskId, prId, repo, checkName, since },
+      { limit, cursor, latest },
+      principalFromContext(c),
+    );
 
     return c.json(
       {

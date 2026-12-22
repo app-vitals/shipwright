@@ -1051,6 +1051,42 @@ export const SessionSchema = z
         example: [{ id: "task-1", kind: "hitl", title: "Rotate the API key" }],
       }),
     archived: z.boolean().openapi({ example: false }),
+    taskCounts: z
+      .record(z.string(), z.number().int())
+      .optional()
+      .openapi({
+        example: { pending: 2, done: 1 },
+        description:
+          "Task count per status (only statuses with at least one task appear), across every task of the session. Returned by GET /sessions/{slug} only; absent from list items. `counts` keeps its open/closed split.",
+      }),
+    prs: z
+      .array(
+        z.object({
+          repo: z.string().openapi({ example: "org/repo" }),
+          prNumber: z.number().int().openapi({ example: 42 }),
+          state: z.string().openapi({ example: "merged" }),
+          perfectPr: z.string().nullable().openapi({
+            example: "perfect",
+            description:
+              "The Perfect PR verdict outcome (`verdictOutcome`). Null unless `state` is `merged`, and null for a merged PR never evaluated.",
+          }),
+          strictPerfect: z.boolean().nullable().openapi({
+            example: true,
+            description:
+              "Derived strict-perfect flag (verdict perfect, main green, held, no friction). Null unless `state` is `merged`, or when not yet known.",
+          }),
+          missedParts: z.array(z.string()).openapi({
+            example: [],
+            description:
+              "Parts that missed (commits, ci, review). Empty unless `state` is `merged` and the verdict is `missed`.",
+          }),
+        }),
+      )
+      .optional()
+      .openapi({
+        description:
+          "PRs linked to the session's tasks (by task id or repo + PR number) with the merged-only Perfect PR verdict. Returned by GET /sessions/{slug} only; absent from list items.",
+      }),
   })
   .openapi("Session");
 
@@ -1451,6 +1487,11 @@ export const TaskListQuerySchema = z.object({
       "Admin tokens only: narrow results to one account. Ignored for agent tokens, which are always pinned to their own account.",
   }),
   hitl: z.enum(["true", "false"]).optional().openapi({ example: "true" }),
+  hasPr: z.enum(["true", "false"]).optional().openapi({
+    example: "true",
+    description:
+      "`true` returns only tasks with a `pr` set; `false` only tasks without one. Combines with every other filter as an AND; omitted, responses are unchanged.",
+  }),
   kind: z
     .enum(["dev", "prd", "initiative", "idea", "command"])
     .optional()
