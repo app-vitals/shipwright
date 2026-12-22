@@ -3549,6 +3549,14 @@ export const CoverageSnapshotListQuerySchema = z
 /** Query params for GET /coverage-snapshots/latest */
 export const CoverageSnapshotLatestQuerySchema = z
   .object({
+    repo: z
+      .union([z.string(), z.array(z.string())])
+      .optional()
+      .openapi({
+        example: "org/repo",
+        description:
+          "Only these repos. Repeat the param for several. Repos outside the caller's scope are ignored. Omitted = every visible repo.",
+      }),
     accountId: z.string().optional().openapi({
       example: "acct_123",
       description: "Admin tokens only: narrow to one account.",
@@ -4911,6 +4919,11 @@ export const AdvisorySiblingFindingListQuerySchema = z
     since: z.string().optional().openapi({
       example: "2026-12-01T00:00:00.000Z",
       description: "ISO timestamp; only findings created at or after it.",
+    }),
+    until: z.string().optional().openapi({
+      example: "2026-12-08T00:00:00.000Z",
+      description:
+        "ISO timestamp; only findings created before it (exclusive). Pairs with `since` (inclusive) as a half-open window.",
     }),
     siblingRepo: z.string().optional().openapi({
       example: "org/sibling",

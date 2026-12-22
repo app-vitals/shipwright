@@ -9,7 +9,7 @@ Telemetry-style resources of the task store service, split out of [`task-store.m
 - `POST /coverage-snapshots` takes counts only; the server computes each pct as `covered / total * 100` (a branches/functions pair with `total` 0 gets a `null` pct). It upserts on `(accountId, repo, commitSha)`: `201` when the row is new, `200` when a repeat POST for the same commit replaced it (still one row per commit). `measuredAt` defaults to now.
 - `400` when `linesTotal` is not > 0, any covered exceeds its total, a branches/functions pair is only half supplied, a count is negative or non-integer, `commitSha`/`branch`/`tool` is empty, or `repo` is not `owner/repo`.
 - `GET /coverage-snapshots?repo=&since=&limit=&cursor=` returns `{ snapshots, total, limit, nextCursor }`, newest `measuredAt` first (default `limit=50`); cursor paging follows the rules in "Cursor paging on the other list endpoints" above. `since` is an ISO timestamp (`400` if unparseable).
-- `GET /coverage-snapshots/latest` returns `{ snapshots }` with exactly one row per repo, the newest by `measuredAt`.
+- `GET /coverage-snapshots/latest` returns `{ snapshots }` with exactly one row per repo, the newest by `measuredAt`. Repeat `?repo=` to narrow to one or more repos (repos outside the caller's scope are ignored); without it every visible repo is returned.
 - Scope: agent tokens may write only repos in their scope (`403` otherwise), always write to and read from their own account (a client-supplied `accountId` is ignored); admin tokens are unrestricted and must name the account on POST (body `accountId` or `?accountId=`; `422` without one, never `default`) and may narrow GET with `?accountId=`.
 
 ## Readiness snapshots

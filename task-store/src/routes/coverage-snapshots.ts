@@ -11,7 +11,7 @@
  *                                    computes every pct from the counts.
  *                                    201 created / 200 updated
  *   GET  /coverage-snapshots         ?repo=&since=&limit=&cursor=, newest first
- *   GET  /coverage-snapshots/latest  newest snapshot per repo
+ *   GET  /coverage-snapshots/latest  ?repo=&repo= (repeatable), newest snapshot per repo
  *
  * A snapshot has no parent task/PR, so its account comes from the caller:
  * agent tokens write to (and read from) their own account only, and may write
@@ -111,7 +111,7 @@ const latestRoute = createRoute({
   tags: ["Coverage Snapshots"],
   summary: "Latest coverage snapshot per repo",
   description:
-    "Returns `{ snapshots }` with exactly one row per repo — the newest by `measuredAt` — across the repos visible to the caller. Agent tokens only see their own account's rows; admin tokens are unrestricted and may narrow with `?accountId=`.",
+    "Returns `{ snapshots }` with exactly one row per repo — the newest by `measuredAt` — across the repos visible to the caller, optionally narrowed to one or more `repo` params (repeat `repo` for several; repos outside the caller's scope are ignored, so the response only ever holds visible repos). Agent tokens only see their own account's rows; admin tokens are unrestricted and may narrow with `?accountId=`.",
   request: { query: CoverageSnapshotLatestQuerySchema },
   responses: {
     200: {
@@ -203,7 +203,9 @@ export function createCoverageSnapshotsRoutes(
   // ─── Latest per repo ───────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(latestRoute, async (c): Promise<any> => {
-    const snapshots = await service.latest(principalFromContext(c));
+    const snapshots = await service.latest(principalFromContext(c), {
+      repos: (c.req.queries("repo") ?? []).filter((r) => r !== ""),
+    });
     return c.json({ snapshots }, 200);
   });
 

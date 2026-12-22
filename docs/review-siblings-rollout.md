@@ -24,7 +24,7 @@ A fork PR never gets a private sibling in any mode. The private-detail scan (Ste
 
 ## Reading the data
 
-- **Advisory list.** The task store's `GET /review-findings/advisory-siblings` lists held findings across PRs, oldest first. Filter by `repo`, `since`, `siblingRepo` and `verification` (`verified`, `dropped`, `unverified`); follow `nextCursor` until it is `null`. Each row carries the pass's sibling usage and scan fields. It never returns the finding text; read that per PR with `GET /prs/:id/review-passes`.
+- **Advisory list.** The task store's `GET /review-findings/advisory-siblings` lists held findings across PRs, oldest first. Filter by `repo`, `since`, `until`, `siblingRepo` and `verification` (`verified`, `dropped`, `unverified`); follow `nextCursor` until it is `null`. Each row carries the pass's sibling usage and scan fields. It never returns the finding text; read that per PR with `GET /prs/:id/review-passes`.
 - **Usefulness view.** The metrics service's `GET /metrics/quality/sibling-usefulness` summarizes the same data per repo and in total for a date range: reviews with siblings offered and opened, advisory findings, how many the verifier substantiated (`verifiedShare`), advisory findings no same-repo reviewer raised, and scan status counts with p50 and p95 duration. It needs the Quality tab switch on. Field details: [Metrics dashboard](./metrics.md).
 
 ## Setting the mode per agent

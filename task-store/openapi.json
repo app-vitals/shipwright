@@ -4981,8 +4981,29 @@
           "Coverage Snapshots"
         ],
         "summary": "Latest coverage snapshot per repo",
-        "description": "Returns `{ snapshots }` with exactly one row per repo — the newest by `measuredAt` — across the repos visible to the caller. Agent tokens only see their own account's rows; admin tokens are unrestricted and may narrow with `?accountId=`.",
+        "description": "Returns `{ snapshots }` with exactly one row per repo — the newest by `measuredAt` — across the repos visible to the caller, optionally narrowed to one or more `repo` params (repeat `repo` for several; repos outside the caller's scope are ignored, so the response only ever holds visible repos). Agent tokens only see their own account's rows; admin tokens are unrestricted and may narrow with `?accountId=`.",
         "parameters": [
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ],
+              "example": "org/repo",
+              "description": "Only these repos. Repeat the param for several. Repos outside the caller's scope are ignored. Omitted = every visible repo."
+            },
+            "required": false,
+            "description": "Only these repos. Repeat the param for several. Repos outside the caller's scope are ignored. Omitted = every visible repo.",
+            "name": "repo",
+            "in": "query"
+          },
           {
             "schema": {
               "type": "string",
@@ -6122,7 +6143,7 @@
           "Review Findings"
         ],
         "summary": "List advisory sibling findings across PRs",
-        "description": "Returns `{ findings, total, limit, nextCursor }` for review findings marked `advisory` (they relied on a sibling repo), ordered by `createdAt` then `id` ascending (default `limit=100`, at most 500). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`. Filters: `repo`, `since` (ISO timestamp, inclusive), `siblingRepo` (the finding's `siblingsRelied` contains it) and `verification` (`verified`, `dropped` or `unverified`). Each finding carries its pass's sibling usage (`siblingMode`, `siblingsOffered`, `privateScanStatus`, `privateScanReason`, `privateScanMs`), taken from the reviewer outcomes of the same pass; those are null/empty when the pass recorded none. `originalText` is never returned: read it per PR with `GET /prs/:id/review-passes`. A bad timestamp, verification, `limit` or cursor is a 400. Agent tokens only see their own account's findings, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.",
+        "description": "Returns `{ findings, total, limit, nextCursor }` for review findings marked `advisory` (they relied on a sibling repo), ordered by `createdAt` then `id` ascending (default `limit=100`, at most 500). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`. Filters: `repo`, `since` (ISO timestamp, inclusive), `until` (ISO timestamp, exclusive), `siblingRepo` (the finding's `siblingsRelied` contains it) and `verification` (`verified`, `dropped` or `unverified`). Each finding carries its pass's sibling usage (`siblingMode`, `siblingsOffered`, `privateScanStatus`, `privateScanReason`, `privateScanMs`), taken from the reviewer outcomes of the same pass; those are null/empty when the pass recorded none. `originalText` is never returned: read it per PR with `GET /prs/:id/review-passes`. A bad timestamp, verification, `limit` or cursor is a 400. Agent tokens only see their own account's findings, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.",
         "parameters": [
           {
             "schema": {
@@ -6144,6 +6165,17 @@
             "required": false,
             "description": "ISO timestamp; only findings created at or after it.",
             "name": "since",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-08T00:00:00.000Z",
+              "description": "ISO timestamp; only findings created before it (exclusive). Pairs with `since` (inclusive) as a half-open window."
+            },
+            "required": false,
+            "description": "ISO timestamp; only findings created before it (exclusive). Pairs with `since` (inclusive) as a half-open window.",
+            "name": "until",
             "in": "query"
           },
           {
