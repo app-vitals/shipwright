@@ -51,7 +51,8 @@ TASK_JSON=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" "$S
 TASK_ID=$(echo "$TASK_JSON" | jq -r '.tasks[0].id // empty')
 TASK_TITLE=$(echo "$TASK_JSON" | jq -r '.tasks[0].title // empty')
 TASK_STATUS=$(echo "$TASK_JSON" | jq -r '.tasks[0].status // empty')
-TASK_IDS=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" "$SHIPWRIGHT_TASK_STORE_URL/tasks?repo={org}/{repo}&pr={pr}&status=pr_open" | jq -r '[.tasks[].id] | join(" ")')
+# Same response as TASK_ID/TASK_STATUS: a second request could fail on its own and leave TASK_IDS empty.
+TASK_IDS=$(echo "$TASK_JSON" | jq -r '[.tasks[] | select(.status == "pr_open") | .id] | join(" ")')
 ```
 
 **Bundled PRs (`TASK_IDS`).** A single PR can carry several tasks. `TASK_IDS` is the

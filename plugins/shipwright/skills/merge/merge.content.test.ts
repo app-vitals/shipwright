@@ -481,8 +481,14 @@ describe("merge.md — Step 4: post-merge CI watch", () => {
   });
 
   it("builds TASK_IDS from pr_open tasks only so later-status bundle-mates are not regressed", () => {
-    expect(content).toContain("&pr={pr}&status=pr_open");
-    expect(content).not.toContain('select(.status == "pr_open")');
+    expect(content).toContain(
+      `TASK_IDS=$(echo "$TASK_JSON" | jq -r '[.tasks[] | select(.status == "pr_open") | .id] | join(" ")')`,
+    );
+  });
+
+  it("derives TASK_IDS from the same TASK_JSON response, not a second unchecked request", () => {
+    expect(content).not.toContain("&pr={pr}&status=pr_open");
+    expect(content).not.toMatch(/TASK_IDS=\$\(curl/);
   });
 
   it("blocks every linked task with blockedReason naming the failed run id (no legacy note)", () => {
