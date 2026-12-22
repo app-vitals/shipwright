@@ -31,7 +31,7 @@ describe("boot.ts boot sequence", () => {
       "ensureAgentHome(config.paths.home)",
       "startHealthServer(",
       "await runMiseStartup(",
-      "await installPlugins();",
+      "await installPlugins(",
       "new HttpShipwrightRuntimeClient(",
       "await syncConfig();",
       "runtimeClient.reconcileSystemCrons(agentId)",
