@@ -58,7 +58,7 @@ Compare skill adherence for one command (default dev-task) over a period with th
   - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
   - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
   - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
-  - `command` (string, optional, one of `dev-task`, `review`, `patch`): One command only: dev-task, review or patch.
+  - `command` (string, optional, one of `dev-task`, `review`, `patch`, `merge`): One command only: dev-task, review, patch or merge.
   - `agent` (string, optional): Only runs of this agent id.
   - `minRuns` (integer, optional): Runs each period needs before steps and splits are returned (default 20).
 - **Row fields:** `compare`, `comparison`, `enoughData`, `current`, `baseline`, `change`, `steps`, `splits`
@@ -74,7 +74,7 @@ Every dev-task, review and patch run on one task or PR (`itemId`, required), old
   - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
   - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
   - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
-  - `command` (string, optional, one of `dev-task`, `review`, `patch`): One command only: dev-task, review or patch.
+  - `command` (string, optional, one of `dev-task`, `review`, `patch`, `merge`): One command only: dev-task, review, patch or merge.
 - **Row fields:** `runId`, `command`, `startedAt`, `pr`, `state`, `steps`
 - **Example question:** Did the runs on task T-1.2 follow every required step?
 
@@ -88,7 +88,7 @@ The skipped required steps behind the adherence numbers: one row per skipped ste
   - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
   - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
   - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
-  - `command` (string, optional, one of `dev-task`, `review`, `patch`): One command only: dev-task, review or patch.
+  - `command` (string, optional, one of `dev-task`, `review`, `patch`, `merge`): One command only: dev-task, review, patch or merge.
   - `agent` (string, optional): Only runs of this agent id.
   - `limit` (integer, optional): Page size (default 100, at most 1000).
   - `offset` (integer, optional): Rows to skip (default 0); use the previous `nextOffset`.
@@ -105,7 +105,7 @@ Skill adherence over time: per command (dev-task, review, patch) and day or week
   - `period` (string, optional, one of `today`, `7d`, `30d`, `90d`): Preset window ending today: today, 7d, 30d or 90d. Mutually exclusive with from/to.
   - `from` (string, optional): Start date (YYYY-MM-DD, reporting time zone). Use with `to`.
   - `to` (string, optional): End date (YYYY-MM-DD, reporting time zone). Use with `from`.
-  - `command` (string, optional, one of `dev-task`, `review`, `patch`): One command only: dev-task, review or patch.
+  - `command` (string, optional, one of `dev-task`, `review`, `patch`, `merge`): One command only: dev-task, review, patch or merge.
   - `agent` (string, optional): Only runs of this agent id.
   - `groupBy` (string, optional, one of `day`, `week`): Bucket width: `week` (default, Monday-anchored UTC) or `day`.
 - **Row fields:** `commands`, `bucket`, `from`, `to`

@@ -87,6 +87,21 @@ describe("createClosingMessageRecorder", () => {
     for (const call of post.mock.calls)
       expect(call[1]).not.toHaveProperty("statedReasons");
   });
+  test("merge records like patch: pr kind, stated reasons and stepsRan", async () => {
+    const post = mock(async (_t: unknown, _b: unknown) => ({}));
+    await createClosingMessageRecorder({ postClosingMessage: post })({
+      ...base,
+      phase: "merge",
+      itemType: "pr",
+      message:
+        "MERGED\n[step-ran:3b] squash merged\n[missed-step:4] watch cut short",
+    });
+    expect(post.mock.calls[0]?.[0]).toEqual({ kind: "pr", id: "t1" });
+    const body = post.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(body.phase).toBe("merge");
+    expect(body.stepsRan).toEqual([{ step: "3b", result: "squash merged" }]);
+    expect(JSON.stringify(body.statedReasons)).toContain("4");
+  });
   test("patch carries stepsRan; gated phases do not", async () => {
     const post = mock(async (_t: unknown, _b: unknown) => ({}));
     const rec = createClosingMessageRecorder({ postClosingMessage: post });
@@ -108,7 +123,7 @@ describe("createClosingMessageRecorder", () => {
     await rec({ ...base, message: "  \n" });
     await rec({ ...base, message: undefined });
     await rec({ ...base, runId: undefined });
-    await rec({ ...base, phase: "merge" });
+    await rec({ ...base, phase: "plan" });
     expect(post).not.toHaveBeenCalled();
   });
   test("post error is logged and swallowed", async () => {

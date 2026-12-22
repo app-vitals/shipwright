@@ -371,7 +371,7 @@ const adherenceQuerySchema = cronRunStatsQuerySchema.extend({
     .openapi({
       example: "patch",
       description:
-        "Command to score by phase: `dev-task` (default; output unchanged), `patch` or `review`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion).",
+        "Command to score by phase: `dev-task` (default; output unchanged), `patch`, `review` or `merge`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion); merge is scored against merge.json (every step self-reported via `[step-ran:N]` lines in the closing message; no line reads unmeasured, never skipped).",
     }),
 });
 
@@ -456,7 +456,7 @@ const AdherenceSummaryStepSchema = z
 
 const AdherenceCommandSummarySchema = z
   .object({
-    command: z.enum(["dev-task", "review", "patch"]),
+    command: z.enum(["dev-task", "review", "patch", "merge"]),
     runs: z.number().int(),
     adherentRuns: z.number().int(),
     notJudgedRuns: z.number().int(),
@@ -515,7 +515,8 @@ const adherenceTrendQuerySchema = adherenceSummaryQuerySchema.extend({
     .optional()
     .openapi({
       example: "dev-task",
-      description: "One command only. Omitted = dev-task, review and patch.",
+      description:
+        "One command only (dev-task, review, patch or merge). Omitted = dev-task, review and patch.",
     }),
   agent: z.string().min(1).optional().openapi({
     example: "agent_123",
@@ -538,7 +539,7 @@ const AdherenceTrendBucketSchema = z
 
 const AdherenceTrendCommandSchema = z
   .object({
-    command: z.enum(["dev-task", "review", "patch"]),
+    command: z.enum(["dev-task", "review", "patch", "merge"]),
     buckets: z.array(AdherenceTrendBucketSchema),
     truncated: z.literal(true).optional(),
   })
@@ -587,7 +588,8 @@ const adherenceSkippedQuerySchema = adherenceSummaryQuerySchema.extend({
     .optional()
     .openapi({
       example: "dev-task",
-      description: "One command only. Omitted = dev-task, review and patch.",
+      description:
+        "One command only (dev-task, review, patch or merge). Omitted = dev-task, review and patch.",
     }),
   repo: z.string().min(1).optional().openapi({
     example: "org/repo",
@@ -627,7 +629,7 @@ const AdherenceSkippedSchema = z
     from: z.string().nullable(),
     to: z.string().nullable(),
     accountId: z.string().nullable(),
-    command: z.enum(["dev-task", "review", "patch"]).nullable(),
+    command: z.enum(["dev-task", "review", "patch", "merge"]).nullable(),
     repo: z.string().nullable(),
     agent: z.string().nullable(),
     total: z.number().int().openapi({
@@ -676,7 +678,8 @@ const adherenceRunsQuerySchema = adherenceSummaryQuerySchema.extend({
     .optional()
     .openapi({
       example: "patch",
-      description: "One command only. Omitted = dev-task, review and patch.",
+      description:
+        "One command only (dev-task, review, patch or merge). Omitted = dev-task, review and patch.",
     }),
 });
 
@@ -697,7 +700,7 @@ const ItemRunStepSchema = z
 const ItemRunRowSchema = z
   .object({
     runId: z.string(),
-    command: z.enum(["dev-task", "review", "patch"]),
+    command: z.enum(["dev-task", "review", "patch", "merge"]),
     startedAt: z.string().nullable(),
     pr: z
       .object({ repo: z.string().nullable(), number: z.number().int() })
@@ -718,7 +721,7 @@ const AdherenceItemRunsSchema = z
   .object({
     itemId: z.string(),
     accountId: z.string().nullable(),
-    command: z.enum(["dev-task", "review", "patch"]).nullable(),
+    command: z.enum(["dev-task", "review", "patch", "merge"]).nullable(),
     runs: z.array(ItemRunRowSchema),
   })
   .openapi("AdherenceItemRuns");
@@ -774,7 +777,8 @@ const adherenceCompareQuerySchema = z.object({
     .optional()
     .openapi({
       example: "dev-task",
-      description: "The command to compare. Omitted = dev-task.",
+      description:
+        "The command to compare (dev-task, review, patch or merge). Omitted = dev-task.",
     }),
   repo: z.string().min(1).optional().openapi({
     example: "org/repo",
@@ -881,7 +885,7 @@ const AdherenceCompareSplitRowSchema = z
 
 const AdherenceCompareSchema = z
   .object({
-    command: z.enum(["dev-task", "review", "patch"]),
+    command: z.enum(["dev-task", "review", "patch", "merge"]),
     accountId: z.string().nullable(),
     repo: z.string().nullable(),
     agent: z.string().nullable(),
@@ -1380,8 +1384,7 @@ export function codingAdminOpenApi(): AdminOpenApiContribution {
         "/agents/{id}/phase-methodology": "/agents/{id}/plugins",
         "/agents/{id}/phase-methodology/{phase}":
           "/agents/{id}/phase-methodology",
-        "/agents/all/cron-runs/adherence":
-          "/agents/{id}/cron-runs/outcomes",
+        "/agents/all/cron-runs/adherence": "/agents/{id}/cron-runs/outcomes",
         "/agents/all/cron-runs/adherence-summary":
           "/agents/all/cron-runs/adherence",
         "/agents/all/cron-runs/adherence-trend":

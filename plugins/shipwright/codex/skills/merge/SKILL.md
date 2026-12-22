@@ -644,3 +644,8 @@ PR:   #{pr} — {pr_title}
 SHA:  {SQUASH_SHA[0..7]}
 {pr_url}
 ```
+
+**Proof:** the handoff block above. End the run with one `[step-ran:<step-id>] <result>` line per
+self-reported step you ran (1a, 1b, 2a, 2b, 3a, 3b, 3c, 4, 5) and one `[missed-step:<step-id>] <reason>`
+line per required step not done; a missing reason never blocks the run
+([stated-reasons.md](../../references/stated-reasons.md)).

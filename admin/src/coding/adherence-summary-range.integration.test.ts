@@ -137,6 +137,7 @@ describeOrSkip("adherence summary over long ranges (integration)", () => {
     phases = {
       "dev-task": await mk("shipwright-dev-task"),
       patch: await mk("shipwright-patch"),
+      merge: await mk("shipwright-merge"),
       review: await mk("shipwright-review"),
     };
   });
@@ -222,11 +223,7 @@ describeOrSkip("adherence summary over long ranges (integration)", () => {
     const facts = await seed(n, days);
     const store = taskStoreDouble(facts);
     const db = countingPrisma(prisma);
-    const svc = new AdherenceService(
-      db.client,
-      undefined,
-      store.fetchers,
-    );
+    const svc = new AdherenceService(db.client, undefined, store.fetchers);
     const started = performance.now();
     const summary = await adherenceSummary(svc, window(days));
     const ms = performance.now() - started;

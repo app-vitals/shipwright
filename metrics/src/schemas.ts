@@ -139,7 +139,7 @@ export const TrendsQuerySchema = RepoDateRangeQuerySchema.extend({
 
 // ─── Adherence read query schemas ────────────────────────────────────────────
 
-const AdherenceCommandSchema = z.enum(["dev-task", "review", "patch"]);
+const AdherenceCommandSchema = z.enum(["dev-task", "review", "patch", "merge"]);
 
 /** Filters the adherence reads share: one repo, one command, one agent. */
 const AdherenceFilterQuerySchema = z.object({
@@ -150,7 +150,7 @@ const AdherenceFilterQuerySchema = z.object({
   }),
   command: AdherenceCommandSchema.optional().openapi({
     description:
-      "One command only (dev-task, review or patch). Echoed in meta.filters.command.",
+      "One command only (dev-task, review, patch or merge). Echoed in meta.filters.command.",
   }),
   agent: z.string().min(1).optional().openapi({
     description: "Only runs of this agent id. Echoed in meta.filters.agent.",
