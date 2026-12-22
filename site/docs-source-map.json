@@ -24,11 +24,15 @@
   "admin-console.mdx": [
     "docs/agent-web-ui.md",
     "docs/platform/agent-web-ui.md",
+    "docs/platform/admin-console-glossary.md",
+    "docs/platform/admin-service.md",
+    "docs/platform/self-serve.md",
     "docs/platform/agent-api.md",
     "docs/agent.md",
     "docs/platform/agent.md",
     "docs/agent-key-files.md",
-    "docs/platform/agent-key-files.md"
+    "docs/platform/agent-key-files.md",
+    "admin/src/coding/view-scope.ts"
   ],
   "agent-skills.mdx": [
     "plugins/shipwright/skills"

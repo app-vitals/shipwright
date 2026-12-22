@@ -34,7 +34,8 @@ test("admin-console sidebar is present", async ({ page }) => {
 const MAJOR_SECTIONS: Array<[string, RegExp]> = [
   ["Agents", /agents/i],
   ["Queue & Activity", /queue\s*&\s*activity/i],
-  ["Provisioning", /provision/i],
+  ["Settings", /settings/i],
+  ["New agent", /new agent/i],
   ["Tasks", /tasks/i],
   ["PRs", /prs|pull requests/i],
   ["Chat", /chat/i],
