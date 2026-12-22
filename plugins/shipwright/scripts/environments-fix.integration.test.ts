@@ -84,7 +84,8 @@ describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
     const preview = get("preview-environment");
     expect(preview?.kind).toBe("prd");
     expect(preview?.hitl).toBe(true);
-    expect(preview?.description).toContain("docs/preview-environment.md");
+    expect(preview?.description).toContain("**To pass:**");
+    expect(preview?.description).not.toContain("docs/preview-environment.md");
 
     const errors = get("error-tracking");
     expect(errors?.status).toBe("blocked");

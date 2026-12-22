@@ -20,9 +20,11 @@ describe("environments-fix SKILL.md", () => {
     expect(fix).toContain("`kind: prd`, `hitl: true`");
   });
 
-  it("points the preview plan task at Shipwright's own pattern", () => {
-    expect(fix).toContain("docs/preview-environment.md");
-    expect(fix).toContain("scripts/preview-env.ts");
+  it("explains each task with why, to pass, fit to repo and waiver, naming no specific repo", () => {
+    for (const label of ["Why", "To pass", "Fit to this repo", "Waiver"])
+      expect(fix).toContain(label);
+    expect(fix).not.toContain("docs/preview-environment.md");
+    expect(fix).not.toContain("scripts/preview-env.ts");
   });
 
   it("dedups pagination-safely and never opens PRs", () => {
