@@ -444,24 +444,87 @@ function manifestText(r: ReadinessReader, fs: string[]): string {
   );
 }
 
-function libraryCheck(r: ReadinessReader, re: RegExp, extra?: (fs: string[]) => boolean): CheckResult {
-  const fs = files(r);
-  if (detectToolchains(r).length === 0) return "n/a";
-  return yn(re.test(manifestText(r, fs)) || (extra?.(fs) ?? false));
+// ---------- observability providers ----------
+//
+// Two evidence levels. Single-purpose tools (Sentry, Bugsnag, Rollbar, Loki clients, ...) count
+// from a dependency alone. Multi-purpose vendors (Datadog, PostHog, New Relic, OTel) count only
+// with a usage marker for the category: Datadog tracing/metrics via its APM or DogStatsD client,
+// Datadog logging via DD_LOGS_INJECTION, a logs transport or `logs_enabled` in datadog.yaml,
+// PostHog only for error tracking and only with exception-capture config or calls.
+
+/** Config files that carry usage markers; lockfiles and CI are deliberately not read. */
+const OBS_CONFIG_FILE =
+  /^(datadog\.ya?ml|\.env[\w.-]*|docker-compose[\w.-]*\.ya?ml|compose(\.[\w-]+)?\.ya?ml|Dockerfile[\w.-]*|[\w.-]+\.(alloy|river)|(promtail|loki|tempo|mimir|alloy|pyroscope)[\w.-]*\.(ya?ml|alloy|river)|newrelic\.(ya?ml|js|ini|cfg))$/;
+
+interface ObsContext {
+  fs: string[];
+  /** Dependency manifests (and .env examples). */
+  manifest: string;
+  /** Manifests plus non-test source and observability config files. */
+  usage: string;
 }
 
+function usageText(r: ReadinessReader, fs: string[], manifest: string): string {
+  const usageFiles = fs.filter(
+    (f) => (isSource(f) && !isTestFile(r, f)) || OBS_CONFIG_FILE.test(base(f)),
+  );
+  return `${manifest}\n${text(r, usageFiles)}`;
+}
+
+/** Pass on a dependency match, a file-name match, or a usage-marker predicate (lazily read). */
+function observabilityCheck(
+  r: ReadinessReader,
+  depRe: RegExp,
+  evidence: (c: ObsContext) => boolean,
+  extra?: (fs: string[]) => boolean,
+): CheckResult {
+  const fs = files(r);
+  if (detectToolchains(r).length === 0) return "n/a";
+  const manifest = manifestText(r, fs);
+  if (depRe.test(manifest) || (extra?.(fs) ?? false)) return "pass";
+  return yn(evidence({ fs, manifest, usage: usageText(r, fs, manifest) }));
+}
+
+const readsMatching = (r: ReadinessReader, fs: string[], file: RegExp, content: RegExp): boolean =>
+  fs.some((f) => file.test(base(f)) && content.test(r.read(f) ?? ""));
+
+const DATADOG_ANY = /dd-trace|ddtrace|dd-java-agent|dogstatsd|@datadog\/|datadog/i;
+const DATADOG_LOGS =
+  /\bDD_LOGS_INJECTION\b|\b(datadog-winston|winston-datadog|pino-datadog(-transport)?|datadog-transport|serilog\.sinks\.datadog\w*|datadog-logback|DatadogLogHandler)\b/i;
+const GRAFANA_LOGS =
+  /\b(pino-loki|winston-loki|python-logging-loki|logging-loki|logrus-loki|loki-logback-appender|loki4j|promtail|otlploggrpc|otlploghttp|opentelemetry-appender[\w-]*)\b|grafana\/(loki|promtail|alloy)|@opentelemetry\/(sdk-logs|api-logs|exporter-logs-otlp-[\w-]+)|opentelemetry\.sdk\._logs|go\.opentelemetry\.io\/otel\/(sdk\/)?log\b|OTEL_LOGS_EXPORTER\s*[=:]\s*["']?(?!none\b)\w/i;
+const NEWRELIC_LOGS =
+  /newrelic[\w/-]*enricher|newrelic[-_]logg?ing|NEW_RELIC_APPLICATION_LOGGING_FORWARDING_ENABLED\s*[=:]\s*["']?true/i;
+
 export const detectStructuredLogging: Detector = (r) =>
-  libraryCheck(
+  observabilityCheck(
     r,
     /\b(pino|winston|bunyan|roarr|zap|zerolog|logrus|structlog|loguru|python-json-logger|semantic_logger|lograge|ougai|logstash-logback-encoder|log4j-layout-template-json|tracing-subscriber|slog)\b/i,
+    ({ fs, usage }) =>
+      DATADOG_LOGS.test(usage) ||
+      GRAFANA_LOGS.test(usage) ||
+      NEWRELIC_LOGS.test(usage) ||
+      readsMatching(r, fs, /^datadog\.ya?ml$/, /^\s*logs_enabled:\s*true\b/m) ||
+      readsMatching(r, fs, /\.(alloy|river)$/, /\bloki\.(write|source)/),
     // Go's stdlib slog is imported, not declared in go.mod.
-    (fs) => fs.some((f) => f.endsWith(".go") && /"log\/slog"/.test(r.read(f) ?? "")),
+    (fs) =>
+      fs.some((f) => f.endsWith(".go") && /"log\/slog"/.test(r.read(f) ?? "")) ||
+      hasBase(fs, /^(loki|promtail)[\w.-]*\.ya?ml$/),
   );
 
+const POSTHOG_EXCEPTIONS =
+  /\b(captureException|capture_exception|capture_exceptions|enableExceptionAutocapture|enable_exception_autocapture|exception_autocapture|exceptionAutocapture)\b/;
+const DATADOG_ERRORS = /\bdatadogRum\.addError\b|\bDD_ERROR_TRACKING\w*|\bset_exc_info\b|\bset_traceback\b|setTag\(\s*["']error["']/;
+const NEWRELIC_ERRORS = /\b(noticeError|notice_error|NoticeError)\b/;
+
 export const detectErrorTrackingConfigured: Detector = (r) =>
-  libraryCheck(
+  observabilityCheck(
     r,
     /\b(@sentry\/[\w-]+|sentry[-_]sdk|sentry-go|sentry|sentry-ruby|sentry-rails|io\.sentry|bugsnag|rollbar|honeybadger|airbrake|raygun)\b/i,
+    ({ manifest, usage }) =>
+      (DATADOG_ANY.test(manifest) && DATADOG_ERRORS.test(usage)) ||
+      (/posthog/i.test(manifest) && POSTHOG_EXCEPTIONS.test(usage)) ||
+      (/\bnewrelic\b|new_relic|@newrelic\//i.test(manifest) && NEWRELIC_ERRORS.test(usage)),
     (fs) => hasBase(fs, /^(sentry\.properties|sentry\.[\w.]*config\.[cm]?[jt]s|\.sentryclirc)$/),
   );
 
@@ -511,11 +574,21 @@ export const detectLargeFilesWithinLimit: Detector = (r) => {
   return yn(large / total <= MAX_RATIO);
 };
 
+const GRAFANA_TRACING_METRICS =
+  /pyroscope|grafana-agent|grafana\/(tempo|mimir|alloy)|(tempo|mimir)-distributed|\bgrafana-(tempo|mimir)\b/i;
+
 export const detectTracingMetricsInstrumented: Detector = (r) =>
-  libraryCheck(
+  observabilityCheck(
     r,
-    /\b(opentelemetry[\w./@-]*|@opentelemetry\/[\w-]+|otel|prom-client|prometheus[\w_-]*|client_golang|dd-trace|ddtrace|datadog|micrometer[\w-]*|statsd|newrelic|new_relic|honeycomb|elastic-apm)\b/i,
-    (fs) => hasBase(fs, /^(otel[\w-]*collector[\w-]*|otel-config|prometheus)\.ya?ml$/),
+    // dd-trace/ddtrace and DogStatsD only: @datadog/browser-* (RUM, browser logs) is not tracing,
+    // and New Relic's logging enrichers are logging-only.
+    /\b(opentelemetry[\w./@-]*|@opentelemetry\/[\w-]+|otel|prom-client|prometheus[\w_-]*|client_golang|dd-trace|ddtrace|dd-java-agent|dogstatsd|datadog-metrics|datadog-lambda|micrometer[\w-]*|statsd|newrelic(?![\w/-]*enricher|[-_]logg)|new_relic|honeycomb|elastic-apm)\b/i,
+    ({ fs, usage }) =>
+      GRAFANA_TRACING_METRICS.test(usage) ||
+      (readsMatching(r, fs, /\.(alloy|river)$/, /\b(prometheus\.remote_write|otelcol\.exporter|pyroscope\.write)/)),
+    (fs) =>
+      hasBase(fs, /^(otel[\w-]*collector[\w-]*|otel-config|prometheus)\.ya?ml$/) ||
+      hasBase(fs, /^(tempo|mimir|pyroscope)[\w.-]*\.ya?ml$/),
   );
 
 // A deploy definition: a rollout resource or a progressive-delivery tool. The bare word
@@ -673,12 +746,12 @@ const REASONS: Readonly<Record<string, Readonly<Record<Verdict, string>>>> = {
     "n/a": "CVE scan check does not apply",
   },
   "structured-logging": {
-    pass: "structured logging library found",
-    fail: "no structured logging library found in dependency manifests",
+    pass: "structured logging library or provider logs configuration found",
+    fail: "no structured logging library or provider logs configuration found",
     "n/a": "no recognised toolchain, so the logging check does not apply",
   },
   "error-tracking-configured": {
-    pass: "error tracking SDK or config found",
+    pass: "error tracking SDK, config or provider usage found",
     fail: "no error tracking SDK or config found",
     "n/a": "no recognised toolchain, so the error-tracking check does not apply",
   },
@@ -693,7 +766,7 @@ const REASONS: Readonly<Record<string, Readonly<Record<Verdict, string>>>> = {
     "n/a": "no source files to measure",
   },
   "tracing-metrics-instrumented": {
-    pass: "tracing or metrics library found",
+    pass: "tracing or metrics library or provider configuration found",
     fail: "no tracing or metrics library found",
     "n/a": "no recognised toolchain, so the tracing/metrics check does not apply",
   },

@@ -3,7 +3,7 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
-import { READINESS_CATALOGUE } from "./readiness-catalogue.ts";
+import { type CheckResult, READINESS_CATALOGUE } from "./readiness-catalogue.ts";
 import {
   DETECTORS,
   detectToolchains,
@@ -543,5 +543,70 @@ describe("pre-commit hooks meet the standard", () => {
         }),
       }),
     ).toBe("fail");
+  });
+});
+
+// ---------- observability providers (usage evidence for multi-purpose vendors) ----------
+
+const pkgWith = (deps: Record<string, string>): string =>
+  JSON.stringify({ name: "x", dependencies: deps });
+
+const OBSERVABILITY: Record<string, { tree: Tree; logging: CheckResult; errors: CheckResult; tracing: CheckResult }> = {
+  "dd-apm-only": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"dd-trace\": \"5\"}}", "src/a.ts": "import tracer from \"dd-trace\";\ntracer.init();\n"}, logging: "fail", errors: "fail", tracing: "pass" },
+  "dd-browser-rum-only": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"@datadog/browser-rum\": \"5\"}}", "src/a.ts": "import { datadogRum } from \"@datadog/browser-rum\";\ndatadogRum.init({});\n"}, logging: "fail", errors: "fail", tracing: "fail" },
+  "dd-logs-injection": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"dd-trace\": \"5\"}}", ".env.example": "DD_LOGS_INJECTION=true\n"}, logging: "pass", errors: "fail", tracing: "pass" },
+  "dd-logs-transport": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"datadog-winston\": \"1\"}}"}, logging: "pass", errors: "fail", tracing: "fail" },
+  "dd-agent-logs-enabled": { tree: {"package.json": "{\"name\":\"x\"}", "datadog.yaml": "logs_enabled: true\n"}, logging: "pass", errors: "fail", tracing: "fail" },
+  "dd-error-tagging": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"dd-trace\": \"5\"}}", "src/a.ts": "span.setTag(\"error\", err);\n"}, logging: "fail", errors: "pass", tracing: "pass" },
+  "dd-rum-add-error": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"@datadog/browser-rum\": \"5\"}}", "src/a.ts": "datadogRum.addError(e);\n"}, logging: "fail", errors: "pass", tracing: "fail" },
+  "posthog-analytics-only": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"posthog-node\": \"4\"}}", "src/a.ts": "posthog.capture({ event: \"signup\" });\n"}, logging: "fail", errors: "fail", tracing: "fail" },
+  "posthog-capture-exception": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"posthog-node\": \"4\"}}", "src/a.ts": "posthog.captureException(err);\n"}, logging: "fail", errors: "pass", tracing: "fail" },
+  "posthog-exception-autocapture": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"posthog-js\": \"1\"}}", "src/a.ts": "posthog.init(\"k\", { capture_exceptions: true });\n"}, logging: "fail", errors: "pass", tracing: "fail" },
+  "grafana-loki-client": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"pino-loki\": \"2\"}}"}, logging: "pass", errors: "fail", tracing: "fail" },
+  "grafana-promtail-config": { tree: {"package.json": "{\"name\":\"x\"}", "promtail-config.yaml": "clients: []\n"}, logging: "pass", errors: "fail", tracing: "fail" },
+  "grafana-otel-logs-exporter": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"@opentelemetry/sdk-logs\": \"1\"}}"}, logging: "pass", errors: "fail", tracing: "pass" },
+  "grafana-alloy-loki-write": { tree: {"package.json": "{\"name\":\"x\"}", "config.alloy": "loki.write \"default\" {}\n"}, logging: "pass", errors: "fail", tracing: "fail" },
+  "grafana-alloy-metrics": { tree: {"package.json": "{\"name\":\"x\"}", "config.alloy": "prometheus.remote_write \"m\" {}\n"}, logging: "fail", errors: "fail", tracing: "pass" },
+  "grafana-tempo-config": { tree: {"package.json": "{\"name\":\"x\"}", "tempo.yaml": "server: {}\n"}, logging: "fail", errors: "fail", tracing: "pass" },
+  "grafana-pyroscope-dependency": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"@pyroscope/nodejs\": \"0\"}}"}, logging: "fail", errors: "fail", tracing: "pass" },
+  "newrelic-apm-only": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"newrelic\": \"11\"}}"}, logging: "fail", errors: "fail", tracing: "pass" },
+  "newrelic-notice-error": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"newrelic\": \"11\"}}", "src/a.ts": "newrelic.noticeError(err);\n"}, logging: "fail", errors: "pass", tracing: "pass" },
+  "newrelic-logs-enricher": { tree: {"package.json": "{\"name\": \"x\", \"dependencies\": {\"@newrelic/winston-enricher\": \"4\"}}"}, logging: "pass", errors: "fail", tracing: "fail" },
+};
+
+describe("observability providers per category", () => {
+  for (const [name, c] of Object.entries(OBSERVABILITY)) {
+    test(name, () => {
+      expect(run("structured-logging", c.tree)).toBe(c.logging);
+      expect(run("error-tracking-configured", c.tree)).toBe(c.errors);
+      expect(run("tracing-metrics-instrumented", c.tree)).toBe(c.tracing);
+    });
+  }
+
+  test("PostHog never counts for logging, tracing or metrics, even with exception capture", () => {
+    for (const name of ["posthog-capture-exception", "posthog-exception-autocapture"]) {
+      const tree = OBSERVABILITY[name]?.tree ?? {};
+      expect(run("structured-logging", tree)).toBe("fail");
+      expect(run("tracing-metrics-instrumented", tree)).toBe("fail");
+    }
+  });
+
+  test("a usage marker in a test file does not count", () => {
+    expect(
+      run("error-tracking-configured", {
+        "package.json": pkgWith({ "posthog-node": "4" }),
+        "src/a.test.ts": "posthog.captureException(err);\n",
+      }),
+    ).toBe("fail");
+  });
+
+  test("single-purpose error trackers count from the dependency alone", () => {
+    for (const dep of ["@sentry/node", "rollbar", "@bugsnag/js"]) {
+      expect(run("error-tracking-configured", { "package.json": pkgWith({ [dep]: "1" }) })).toBe("pass");
+    }
+  });
+
+  test("no toolchain stays n/a", () => {
+    expect(run("structured-logging", { "datadog.yaml": "logs_enabled: true\n" })).toBe("n/a");
   });
 });
