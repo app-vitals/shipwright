@@ -5,7 +5,7 @@
  *
  * Routes (mounted at /block-episodes):
  *   GET /          ?repo=&reasonCode=&resolver=&subjectKind=&subjectId=&state=open|closed&from=&to=&limit=&cursor=
- *   GET /summary   ?repo=&from=&to= — grouped by reason code and by resolver
+ *   GET /summary   ?repo=&repo=&from=&to= (repo repeatable) — grouped by reason code and by resolver
  */
 
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
@@ -52,7 +52,7 @@ const summaryRoute = createRoute({
   tags: ["Block Episodes"],
   summary: "Summarise block episodes by reason code and by resolver",
   description:
-    "Over episodes started in the `from`/`to` window (optionally one `repo`), returns `{ byReasonCode, byResolver }`. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list.",
+    "Over episodes started in the `from`/`to` window (optionally narrowed to one or more `repo` params; repeat `repo` for several, merged into one set of groups), returns `{ byReasonCode, byResolver }`. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list.",
   request: { query: BlockEpisodeSummaryQuerySchema },
   responses: {
     200: {
@@ -131,7 +131,7 @@ export function createBlockEpisodesRoutes(
     const q = c.req.query();
     const summary = await service.summary(
       {
-        repo: q.repo || undefined,
+        repos: (c.req.queries("repo") ?? []).filter((r) => r !== ""),
         from: parseDate("from", q.from),
         to: parseDate("to", q.to),
       },

@@ -5166,16 +5166,26 @@
           "Block Episodes"
         ],
         "summary": "Summarise block episodes by reason code and by resolver",
-        "description": "Over episodes started in the `from`/`to` window (optionally one `repo`), returns `{ byReasonCode, byResolver }`. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list.",
+        "description": "Over episodes started in the `from`/`to` window (optionally narrowed to one or more `repo` params; repeat `repo` for several, merged into one set of groups), returns `{ byReasonCode, byResolver }`. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list.",
         "parameters": [
           {
             "schema": {
-              "type": "string",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ],
               "example": "org/repo",
-              "description": "Only episodes for this repo."
+              "description": "Only episodes for these repos. Repeat the param for several; groups are merged across them. Repos outside the caller's scope are ignored."
             },
             "required": false,
-            "description": "Only episodes for this repo.",
+            "description": "Only episodes for these repos. Repeat the param for several; groups are merged across them. Repos outside the caller's scope are ignored.",
             "name": "repo",
             "in": "query"
           },

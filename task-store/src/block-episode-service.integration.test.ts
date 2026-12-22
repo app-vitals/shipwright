@@ -360,6 +360,36 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
     });
   });
 
+  it("summary merges several repos and respects the caller's repo scope", async () => {
+    await seed({
+      subjectId: "o1",
+      reasonText: "gate: z",
+      mins: 5,
+      repo: "org/s",
+    });
+    await seed({
+      subjectId: "o2",
+      reasonText: "gate: z",
+      mins: 5,
+      repo: "org/t",
+    });
+    const gate = (s: Awaited<ReturnType<typeof svc.summary>>) =>
+      s.byReasonCode.find((g) => g.key === "gate")?.episodes;
+    expect(gate(await svc.summary({ repos: ["org/s", "org/t"] }, scope))).toBe(
+      2,
+    );
+    expect(
+      gate(await svc.summary({ repo: "org/s", repos: ["org/t"] }, scope)),
+    ).toBe(2);
+    const scoped = { ...scope, repos: ["org/s"] };
+    expect(gate(await svc.summary({ repos: ["org/s", "org/t"] }, scoped))).toBe(
+      1,
+    );
+    expect(
+      (await svc.summary({ repos: ["org/t"] }, scoped)).byReasonCode,
+    ).toEqual([]);
+  });
+
   it("summary by resolver reports either and unknown as their own buckets", async () => {
     const s = await svc.summary({ repo: "org/r" }, scope);
     const keys = s.byResolver.map((g) => g.key).sort();
