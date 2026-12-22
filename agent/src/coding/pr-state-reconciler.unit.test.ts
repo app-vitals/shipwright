@@ -19,7 +19,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Clock, FixedClock } from "@app-vitals/agent-runtime/clock";
 import type { PrReviewData, ReviewNode, ReviewThread } from "./check-patch.ts";
-import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import {
   __resetPrOpenTasksCursorForTests,
   buildProductionDeps,
@@ -863,7 +862,6 @@ interface MakeReviewStateDepsOptions {
   reviewResults?: Record<string, PrReviewData | Error>;
   pageLimit?: number;
   clock?: Clock;
-  claimTtlMs?: number;
   /** Defaults to `() => repos` so every existing test keeps passing unchanged. */
   getScopedRepos?: () => string[];
 }
@@ -875,7 +873,6 @@ function makeReviewStateDeps({
   reviewResults = {},
   pageLimit = 50,
   clock = FixedClock(new Date("2026-07-15T12:00:00.000Z")),
-  claimTtlMs,
   getScopedRepos = () => repos,
 }: MakeReviewStateDepsOptions = {}): {
   deps: PrReviewStateReconcilerDeps;
@@ -896,7 +893,6 @@ function makeReviewStateDeps({
     getScopedRepos,
     pageLimit,
     clock,
-    ...(claimTtlMs !== undefined ? { claimTtlMs } : {}),
     listPendingReviewRecords: async (
       repo: string,
       limit: number,
@@ -953,6 +949,8 @@ function makeReviewStateRecord(
     claimedBy: null,
     claimedAt: null,
     heartbeatAt: null,
+    claimState: "none",
+    claimExpiresAt: null,
     ...overrides,
   };
 }
@@ -1239,12 +1237,33 @@ describe("reconcileReviewState", () => {
       id: "pr-claimed",
       prNumber: 8,
       claimedBy: "some-agent",
-      // 5 minutes ago — well within the default 65-minute TTL.
+      // 5 minutes ago — server classifies it "fresh".
       heartbeatAt: "2026-07-15T11:55:00.000Z",
+      claimState: "fresh",
+      claimExpiresAt: "2026-07-15T13:00:00.000Z",
     });
     const { deps, patchCalls, fetchCalls } = makeReviewStateDeps({
       pendingRecords: { "acme/example-repo": [record] },
       clock,
+    });
+
+    await reconcileReviewState(deps);
+
+    expect(patchCalls).toHaveLength(0);
+    expect(fetchCalls).toHaveLength(0);
+  });
+
+  test("claimState aging still counts as actively claimed — skipped", async () => {
+    const record = makeReviewStateRecord({
+      id: "pr-aging-claim",
+      prNumber: 12,
+      claimedBy: "some-agent",
+      heartbeatAt: "2026-07-15T11:00:00.000Z",
+      claimState: "aging",
+      claimExpiresAt: "2026-07-15T12:05:00.000Z",
+    });
+    const { deps, patchCalls, fetchCalls } = makeReviewStateDeps({
+      pendingRecords: { "acme/example-repo": [record] },
     });
 
     await reconcileReviewState(deps);
@@ -1259,8 +1278,10 @@ describe("reconcileReviewState", () => {
       id: "pr-stale-claim",
       prNumber: 9,
       claimedBy: "some-agent",
-      // 70 minutes ago — beyond the default 65-minute TTL.
+      // 70 minutes ago — server classifies it "stale".
       heartbeatAt: "2026-07-15T10:50:00.000Z",
+      claimState: "stale",
+      claimExpiresAt: "2026-07-15T11:55:00.000Z",
     });
     const reviewData = makeReviewData({
       headRefOid: "head-sha",
@@ -1294,6 +1315,8 @@ describe("reconcileReviewState", () => {
       claimedBy: null,
       claimedAt: "2026-07-15T11:55:00.000Z",
       heartbeatAt: null,
+      claimState: "fresh",
+      claimExpiresAt: "2026-07-15T13:00:00.000Z",
     });
     const reviewData = makeReviewData({
       headRefOid: "head-sha",
@@ -1326,6 +1349,8 @@ describe("reconcileReviewState", () => {
       claimedBy: "some-agent",
       claimedAt: "2026-07-15T11:55:00.000Z",
       heartbeatAt: null,
+      claimState: "fresh",
+      claimExpiresAt: "2026-07-15T13:00:00.000Z",
     });
     const { deps, patchCalls, fetchCalls } = makeReviewStateDeps({
       pendingRecords: { "acme/example-repo": [record] },
@@ -1648,8 +1673,10 @@ describe("reconcileReviewState — posted-scan pass (CHU-2.4)", () => {
       id: "pr-posted-claimed",
       prNumber: 1818,
       claimedBy: "some-agent",
-      // 5 minutes ago — well within the default 65-minute TTL.
+      // 5 minutes ago — server classifies it "fresh".
       heartbeatAt: "2026-07-15T11:55:00.000Z",
+      claimState: "fresh",
+      claimExpiresAt: "2026-07-15T13:00:00.000Z",
     });
     const { deps, patchCalls, fetchCalls } = makeReviewStateDeps({
       postedRecords: { "acme/example-repo": [record] },
@@ -1825,53 +1852,6 @@ describe("reconcileReviewState — posted-scan pass (CHU-2.4)", () => {
     expect(patchCalls).toHaveLength(1);
     expect(patchCalls[0].id).toBe("pr-posted-repoA");
     expect(patchCalls[0].fields).toEqual({ reviewState: "pending" });
-  });
-});
-
-// ─── buildReviewStateProductionDeps ─────────────────────────────────────────────
-
-describe("buildReviewStateProductionDeps", () => {
-  const savedEnv = {
-    SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS:
-      process.env.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS,
-  };
-
-  beforeEach(() => {
-    delete process.env.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS;
-  });
-
-  afterEach(() => {
-    if (savedEnv.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS === undefined) {
-      delete process.env.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS;
-    } else {
-      process.env.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS =
-        savedEnv.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS;
-    }
-  });
-
-  test("claimTtlMs falls back to the default when the env var is unset", () => {
-    const deps = buildReviewStateProductionDeps({
-      ghGraphql: <T>() => Promise.resolve({}) as Promise<T>,
-      getScopedRepos: () => [],
-      // A nonexistent workspace path is fine — resolveAllRepos() just
-      // returns [] when workspace/repos/ doesn't exist, and this suite only
-      // cares about the claimTtlMs field.
-      workspacePath: "/nonexistent/workspace-for-unit-test",
-    });
-
-    expect(deps.claimTtlMs).toBe(DEFAULT_CLAIM_TTL_MS);
-  });
-
-  test("claimTtlMs reads SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS when set, matching stale-claim-reaper.ts", () => {
-    process.env.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS = "60000";
-
-    const deps = buildReviewStateProductionDeps({
-      ghGraphql: <T>() => Promise.resolve({}) as Promise<T>,
-      getScopedRepos: () => [],
-      workspacePath: "/nonexistent/workspace-for-unit-test",
-    });
-
-    expect(deps.claimTtlMs).toBe(60_000);
   });
 });
 
@@ -3464,7 +3444,9 @@ describe("reconcileReviewState — per-pass summary logging (RCO-1.5)", () => {
       id: "pr-pending-claimed",
       prNumber: 2,
       claimedBy: "some-agent",
-      heartbeatAt: "2026-07-15T11:55:00.000Z", // fresh — within TTL
+      heartbeatAt: "2026-07-15T11:55:00.000Z",
+      claimState: "fresh",
+      claimExpiresAt: "2026-07-15T13:00:00.000Z",
     });
     const erroredRecord = makeReviewStateRecord({
       id: "pr-pending-erroring",
@@ -3525,7 +3507,9 @@ describe("reconcileReviewState — per-pass summary logging (RCO-1.5)", () => {
       id: "pr-posted-claimed",
       prNumber: 1818,
       claimedBy: "some-agent",
-      heartbeatAt: "2026-07-15T11:55:00.000Z", // fresh — within TTL
+      heartbeatAt: "2026-07-15T11:55:00.000Z",
+      claimState: "fresh",
+      claimExpiresAt: "2026-07-15T13:00:00.000Z",
     });
     const erroredRecord = makeReviewStateRecord({
       id: "pr-posted-erroring",

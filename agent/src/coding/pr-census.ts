@@ -568,7 +568,7 @@ export function buildProductionDeps(opts: {
 
   // Read once at deps-construction time, matching this codebase's other
   // env-var-read-once-at-buildProductionDeps-time conventions (e.g.
-  // pr-state-reconciler.ts's claimTtlMs on buildReviewStateProductionDeps).
+  // pr-state-reconciler.ts's buildReviewStateProductionDeps).
   const enabledRaw = (process.env.SHIPWRIGHT_AGENT_PR_CENSUS_ENABLED ?? "")
     .trim()
     .toLowerCase();

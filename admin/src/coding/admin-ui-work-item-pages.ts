@@ -19,7 +19,6 @@ import {
   renderVerificationChecksCard,
   type VerificationCheckItem,
 } from "./admin-ui-verification-cards.ts";
-import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import {
   applyCursorState,
   type CursorPagination,
@@ -102,6 +101,10 @@ export interface PrListItem {
   mergedAt?: string | null;
   claimedAt?: string | null;
   heartbeatAt?: string | null;
+  /** Server-computed claim freshness (task-store claim-state.ts). */
+  claimState?: "fresh" | "aging" | "stale" | "none";
+  /** ISO time the claim goes stale; null when `claimState` is "none". */
+  claimExpiresAt?: string | null;
   createdAt?: string | null;
   updatedAt?: string | null;
   blocked?: boolean | null;
@@ -154,6 +157,8 @@ export interface TaskItem {
   blockedAt?: string | null;
   claimedAt?: string | null;
   heartbeatAt?: string | null;
+  claimState?: "fresh" | "aging" | "stale" | "none";
+  claimExpiresAt?: string | null;
   agentHint?: string | null;
   mergeCommit?: string | null;
   createdAt?: string | null;
@@ -2428,34 +2433,6 @@ export function renderSessionDetailPage(
 
 // ─── PRs page ────────────────────────────────────────────────────────────────
 
-/**
- * Classifies claim/heartbeat recency for the shared `.heartbeat-dot`
- * indicator (AXR-2.1, AXR-1.1's admin-ui-styles.ts). Uses `heartbeatAt` when
- * present, else falls back to `claimedAt`; returns `null` when neither is
- * set (the PR was never claimed) so the caller can render no dot at all.
- *
- * Thresholds are a display nicety, not exact stale-claim-reaper semantics:
- * "stale" mirrors task-store/src/claim-ttl.ts's `DEFAULT_CLAIM_TTL_MS` (the reaper's
- * own TTL), and "aging" is half that.
- *
- * `now` is always caller-injected (never read internally) so render output
- * stays deterministic in tests.
- */
-export function heartbeatFreshness(
-  claimedAt: string | null | undefined,
-  heartbeatAt: string | null | undefined,
-  now: Date,
-): "fresh" | "aging" | "stale" | null {
-  const ts = heartbeatAt ?? claimedAt;
-  if (!ts) return null;
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return null;
-  const ageMs = now.getTime() - d.getTime();
-  if (ageMs >= DEFAULT_CLAIM_TTL_MS) return "stale";
-  if (ageMs >= DEFAULT_CLAIM_TTL_MS / 2) return "aging";
-  return "fresh";
-}
-
 export function renderPrsPage(
   prs: PrListItem[],
   filters: {
@@ -2478,7 +2455,9 @@ export function renderPrsPage(
   timezone = "America/Los_Angeles",
   suggestions?: { repos?: string[]; orgs?: string[] },
   linkedTasksByPr: Record<string, TaskItem[]> = {},
-  now: Date = new Date(),
+  // Retained for call-site compatibility; claim freshness now comes from the
+  // server's `claimState`, so the page no longer needs a clock.
+  _now: Date = new Date(),
   opts?: {
     /** account-consistency-2.3: pre-rendered admin account selector. */
     /** The admin's selected account, carried on links and filter forms. */
@@ -2527,11 +2506,10 @@ export function renderPrsPage(
       ? `<tr><td colspan="${accountNames ? 10 : 9}" class="empty-state">No PRs found.</td></tr>`
       : prs
           .map((pr) => {
-            const freshness = heartbeatFreshness(
-              pr.claimedAt,
-              pr.heartbeatAt,
-              now,
-            );
+            // Server-provided claimState (task-store claim-state.ts) drives the
+            // shared `.heartbeat-dot`; "none" (or absent) renders no dot.
+            const freshness =
+              pr.claimState && pr.claimState !== "none" ? pr.claimState : null;
             const heartbeatDotHtml = freshness
               ? `<span class="heartbeat-dot ${freshness}" title="${freshness}"></span> `
               : "";
