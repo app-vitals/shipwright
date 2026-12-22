@@ -1,14 +1,14 @@
 ---
 name: error-resolve
-description: "Read error PatrolFindings and each linked task's current status from the task store (required --repo), and resolve the corresponding Sentry issue once its gating task has reached deployed/done. Never resolves on merged, released or pr_open. Flags: --repo org/repo (required), --cron ID, --dry-run (print what would resolve without calling Sentry or writing the store)."
+description: "Read error PatrolFindings and each linked task's current status from the task store (required --repo), and resolve the corresponding issue in the error-tracking provider (Sentry by default) once its gating task has reached deployed/done. Never resolves on merged, released or pr_open. Flags: --repo org/repo (required), --cron ID, --dry-run (print what would resolve without calling the provider or writing the store)."
 ---
 
 # Error Resolve
 
 Read the repo's error `PatrolFinding`s that `/error-fix` linked to a task (`taskId`), look up
-each linked task's **current** status in the task store, and call Sentry's issue-resolve
-endpoint only for issues whose gating task has reached `deployed` or `done`. This skill makes
-**no code changes** and queues no tasks; it mutates Sentry issue state and, after a successful
+each linked task's **current** status in the task store, and call the provider's `resolveIssue`
+(see `scripts/error-patrol/provider.ts`) only for issues whose gating task has reached `deployed` or `done`. This skill makes
+**no code changes** and queues no tasks; it mutates provider issue state and, after a successful
 resolve, the finding's status in the store. It reads and writes no repo path and no local state
 file.
 
@@ -22,7 +22,7 @@ file.
   Error: --repo is required.
   ```
 - `--cron ID` — the system-cron id (default `error-patrol`), used as `CRON_ID`.
-- `--dry-run` — check readiness and print what would resolve; no Sentry call, no store write.
+- `--dry-run` — check readiness and print what would resolve; no provider call, no store write.
 
 ---
 
@@ -31,11 +31,12 @@ file.
 1. `SHIPWRIGHT_TASK_STORE_URL` and `SHIPWRIGHT_TASK_STORE_TOKEN` must be set; otherwise print
    `error-resolve requires SHIPWRIGHT_TASK_STORE_URL and SHIPWRIGHT_TASK_STORE_TOKEN to be set.
    Invoke /shipwright:task-store for setup instructions. Skipping resolve.` and stop.
-2. `SENTRY_ORG` and `SENTRY_AUTH_TOKEN` must be set; otherwise print
-   `error-resolve requires SENTRY_ORG and SENTRY_AUTH_TOKEN to be set in the environment.
+2. The error-tracking provider's credentials must be set (the provider is selected from them;
+   for Sentry see "Sentry provider" below); otherwise print
+   `error-resolve requires error-tracking provider credentials to be set in the environment.
    Skipping resolve.` and stop.
-3. Never print `$SENTRY_AUTH_TOKEN` or `$SHIPWRIGHT_TASK_STORE_TOKEN`, never write either to a
-   file, and never echo the literal `$SENTRY_ORG`.
+3. Never print a provider token or `$SHIPWRIGHT_TASK_STORE_TOKEN`, never write either to a
+   file, and never echo the literal organization value.
 
 ---
 
@@ -46,7 +47,7 @@ curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   "$SHIPWRIGHT_TASK_STORE_URL/patrol-findings?cronId=$CRON_ID&repo={url-encoded-repo}&status=open&limit=200" | jq '.findings'
 ```
 
-Page with `nextCursor` until exhausted. Keep findings whose `taskId` is non-null; the Sentry
+Page with `nextCursor` until exhausted. Keep findings whose `taskId` is non-null; the provider
 issue id is the finding's `fingerprint`. If none, print `No linked error findings for {repo}.
 Nothing to resolve.` and stop cleanly.
 
@@ -62,7 +63,7 @@ companion task of an issue that also has a primary never gates resolution.
 
 ## Step 3: Read the Task Status from the Store
 
-**Always a live lookup, before any Sentry action.** The finding stores only the task id.
+**Always a live lookup, before any provider action.** The finding stores only the task id.
 
 ```bash
 curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
@@ -81,7 +82,7 @@ curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
 An issue resolves only when its gating task is `deployed` or `done`. `deployed` and `done` are the only resolving statuses.
 `merged`, `released` and `pr_open` never resolve: `released` means a library was published, and a published library does not change a running service until a consumer deploys it. Every other status is also not ready.
 Every non-ready issue is
-left untouched: no Sentry call and no store write.
+left untouched: no provider call and no store write.
 
 **Cluster members.** A ready gating task resolves **every** issue in its
 `metadata.errorPatrol.memberIssueIds` (the confirmed cluster, including the survivor's own
@@ -95,28 +96,23 @@ a new issue; `/error-fix` hints it back to the survivor if the survivor is still
 
 ## Step 5: Dry-Run Output (if --dry-run)
 
-Print and stop; no Sentry call, no store write:
+Print and stop; no provider call, no store write:
 
 ```
 ERROR RESOLVE — DRY RUN ({repo})
-Would resolve {N}: <sentry_issue_id> — task {task_id} status={deployed|done}
-Not yet ready {N}: <sentry_issue_id> — task {task_id} status={status}
-Missing/cancelled {N}: <sentry_issue_id> — task {task_id} ({missing|cancelled})
+Would resolve {N}: <issue_id> — task {task_id} status={deployed|done}
+Not yet ready {N}: <issue_id> — task {task_id} status={status}
+Missing/cancelled {N}: <issue_id> — task {task_id} ({missing|cancelled})
 ```
 
 ---
 
-## Step 6: Resolve in Sentry
+## Step 6: Resolve in the Provider
 
 For each ready issue (for a cluster survivor, each id in its member list, one call per id):
 
-```bash
-curl -sS -X PUT -H "Authorization: Bearer $SENTRY_AUTH_TOKEN" -H "Content-Type: application/json" \
-  -d '{"status": "resolved"}' \
-  "${SENTRY_BASE_URL:-https://sentry.io}/api/0/organizations/$SENTRY_ORG/issues/{issue_id}/"
-```
-
-Success requires a 2xx **and** a response body whose `status` is `"resolved"`. Otherwise record
+Call the provider's `resolveIssue(issueId)`. Success means the provider confirmed the issue is
+resolved (for Sentry, see "Sentry provider" below). Otherwise record
 the failure (issue id, HTTP status) and leave that finding untouched for a retry; continue with
 the rest.
 
@@ -138,19 +134,31 @@ A member with no finding in the store (never recorded, or already resolved) need
 Then record one run with `cron-run-recorder.ts record --cron "$CRON_ID" --repo "$REPO" --commit
 "$(git rev-parse HEAD)" --result "$RESULT"` where `$RESULT` (a temp file outside the repo) is
 `{"outcome":"ok"|"no_op","metrics":{"resolved":N,"not_ready":N,"missing":N,"lookup_failed":N,"sentry_failed":N}}`.
-If the store write fails after a successful Sentry resolve, log it and do not try to unresolve
-in Sentry; a later run's redundant resolve is harmless.
+If the store write fails after a successful provider resolve, log it and do not try to unresolve
+in the provider; a later run's redundant resolve is harmless.
 
 ---
 
 ## Step 8: Print Summary
 
 ```
-ERROR RESOLVE — {repo}: {R} resolved, {N} not yet ready, {M} missing/cancelled, {L} lookup failed, {F} Sentry call failed
-{One line per resolved issue: <sentry_issue_id> — task {task_id} reached {deployed|done}}
+ERROR RESOLVE — {repo}: {R} resolved, {N} not yet ready, {M} missing/cancelled, {L} lookup failed, {F} provider call failed
+{One line per resolved issue: <issue_id> — task {task_id} reached {deployed|done}}
 ```
 
 Stop after printing.
+
+---
+
+## Sentry provider (default)
+
+Sentry-specific details, implemented in `scripts/error-patrol/sentry.ts`:
+
+- **Credentials:** `SENTRY_ORG` and `SENTRY_AUTH_TOKEN` must be set; `SENTRY_BASE_URL` is
+  optional and defaults to `https://sentry.io` (self-hosted or regional hosts).
+- **Step 6 resolve:** `PUT {SENTRY_BASE_URL}/api/0/organizations/$SENTRY_ORG/issues/{issue_id}/`
+  with `Authorization: Bearer $SENTRY_AUTH_TOKEN` and body `{"status": "resolved"}`. Success
+  requires a 2xx **and** a response body whose `status` is `"resolved"`.
 
 ---
 
@@ -159,21 +167,21 @@ Stop after printing.
 - **Missing env vars**: Step 0 — print and stop, touch nothing.
 - **No linked findings**: Step 1 — clean stop.
 - **Task 404/cancelled/lookup failure**: Step 3 — not ready, run continues.
-- **Sentry call fails**: Step 6 — finding untouched, retried next run.
-- **Store write fails after a resolve**: Step 7 — log, never reverse the Sentry resolve.
+- **Provider call fails**: Step 6 — finding untouched, retried next run.
+- **Store write fails after a resolve**: Step 7 — log, never reverse the provider resolve.
 
 ---
 
 ## Constraints (Do Not Violate)
 
 - **`--repo` is required** — no fallback to the current directory.
-- **Always a live task-store lookup** for the gating task before any Sentry action.
+- **Always a live task-store lookup** for the gating task before any provider action.
 - **A cluster resolves all its members** (`memberIssueIds`), and only at `deployed`/`done`.
 - **Only `deployed`/`done` resolves.** `merged`, `released` and `pr_open` — and every other
   status — never do.
-- **Never write the store before the Sentry call succeeds.**
+- **Never write the store before the provider call succeeds.**
 - **Store only** — no repo path and no local state file is read or written.
-- **Never log or persist `$SENTRY_AUTH_TOKEN` or `$SHIPWRIGHT_TASK_STORE_TOKEN`.**
+- **Never log or persist a provider token (for Sentry, `$SENTRY_AUTH_TOKEN`) or `$SHIPWRIGHT_TASK_STORE_TOKEN`.**
 - **No code changes, no task queueing.**
 - **`--dry-run` mutates nothing.**
 - **One failure doesn't abort the run.**
