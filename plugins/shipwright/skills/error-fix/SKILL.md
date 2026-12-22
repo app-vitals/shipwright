@@ -298,6 +298,15 @@ Sentry-specific details, implemented in `scripts/error-patrol/sentry.ts`:
 
 ---
 
+## Datadog provider
+
+Used when `DD_API_KEY` and `DD_APP_KEY` are set and the Sentry credentials are not (optional
+`DD_SITE`, default `datadoghq.com`; the Application Key needs `error_tracking_read`). Step 2
+runs `GET /api/v2/error-tracking/issues/{id}` through the provider; see `/error-scan` for setup
+and service mapping.
+
+---
+
 ## Error Handling
 
 - **Store read fails** (Step 1 or Step 3 dedup): log and stop. Never queue without a dedup pass.
@@ -318,6 +327,6 @@ Sentry-specific details, implemented in `scripts/error-patrol/sentry.ts`:
 - **No numeric/count backstop** — counts never force a route.
 - **Dedup before queueing** — never skip Step 3 outside `--dry-run`.
 - **Companion-task reasoning stays local to this file**, not in `references/principles.md`.
-- **Never log or persist a provider token (for Sentry, `$SENTRY_AUTH_TOKEN`).**
+- **Never log or persist a provider token (for Sentry, `$SENTRY_AUTH_TOKEN`; for Datadog, `$DD_API_KEY` or `$DD_APP_KEY`).**
 - **Queue only** — never opens PRs and never leaves the base branch.
 - **`--dry-run` mutates nothing.**

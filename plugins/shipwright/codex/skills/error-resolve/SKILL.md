@@ -163,6 +163,15 @@ Sentry-specific details, implemented in `scripts/error-patrol/sentry.ts`:
 
 ---
 
+## Datadog provider
+
+Used when `DD_API_KEY` and `DD_APP_KEY` are set and the Sentry credentials are not (optional
+`DD_SITE`, default `datadoghq.com`). Step 6 resolves via
+`PUT /api/v2/error-tracking/issues/{id}/state`, which needs an Application Key with the
+`error_tracking_write` scope; see `/error-scan` for setup.
+
+---
+
 ## Error Handling
 
 - **Missing env vars**: Step 0 — print and stop, touch nothing.
@@ -182,7 +191,7 @@ Sentry-specific details, implemented in `scripts/error-patrol/sentry.ts`:
   status — never do.
 - **Never write the store before the provider call succeeds.**
 - **Store only** — no repo path and no local state file is read or written.
-- **Never log or persist a provider token (for Sentry, `$SENTRY_AUTH_TOKEN`) or `$SHIPWRIGHT_TASK_STORE_TOKEN`.**
+- **Never log or persist a provider token (for Sentry, `$SENTRY_AUTH_TOKEN`; for Datadog, `$DD_API_KEY` or `$DD_APP_KEY`) or `$SHIPWRIGHT_TASK_STORE_TOKEN`.**
 - **No code changes, no task queueing.**
 - **`--dry-run` mutates nothing.**
 - **One failure doesn't abort the run.**
