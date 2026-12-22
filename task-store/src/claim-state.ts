@@ -1,7 +1,7 @@
 /**
  * task-store/src/claim-state.ts
  * Pure, server-computed claim freshness for Task and PullRequest reads
- * (service-layer-consolidation 26.1). Replaces the copies of this rule in
+ * (service-layer-consolidation 26.1). Replaced the copies of this rule in
  * admin (`heartbeatFreshness`) and the agent (`isActivelyClaimed`).
  */
 

@@ -1,32 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import {
   claimState,
   resolveClaimTtlMs,
   withClaimState,
 } from "./claim-state.ts";
+import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 
 const TTL = DEFAULT_CLAIM_TTL_MS;
 const NOW = new Date("2026-06-01T12:00:00.000Z");
 const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
-
-/**
- * Replica of admin's heartbeatFreshness (admin/src/coding/claim-ttl.ts) —
- * task-store cannot import admin, so the thresholds are restated here and the
- * fixture below asserts the two agree.
- */
-function adminHeartbeatFreshness(
-  claimedAt: string | null,
-  heartbeatAt: string | null,
-  now: Date,
-): "fresh" | "aging" | "stale" | null {
-  const ts = heartbeatAt ?? claimedAt;
-  if (!ts) return null;
-  const ageMs = now.getTime() - new Date(ts).getTime();
-  if (ageMs >= TTL) return "stale";
-  if (ageMs >= TTL / 2) return "aging";
-  return "fresh";
-}
 
 describe("resolveClaimTtlMs", () => {
   test("defaults to DEFAULT_CLAIM_TTL_MS", () => {
@@ -50,25 +32,21 @@ describe("claimState", () => {
   ];
 
   for (const [label, age, expected] of ages) {
-    test(`age ${label} -> ${expected}, agrees with admin heartbeatFreshness`, () => {
+    test(`age ${label} -> ${expected}`, () => {
       const ts = ago(age);
       const got = claimState(null, ts, NOW, TTL);
       expect(got.claimState).toBe(expected);
-      expect(got.claimState as string | null).toBe(
-        adminHeartbeatFreshness(null, ts, NOW),
-      );
       expect(got.claimExpiresAt).toBe(
         new Date(new Date(ts).getTime() + TTL).toISOString(),
       );
     });
   }
 
-  test("no timestamp -> none / null expiry (admin: null)", () => {
+  test("no timestamp -> none / null expiry", () => {
     expect(claimState(null, null, NOW, TTL)).toEqual({
       claimState: "none",
       claimExpiresAt: null,
     });
-    expect(adminHeartbeatFreshness(null, null, NOW)).toBeNull();
     expect(claimState(undefined, undefined, NOW, TTL).claimState).toBe("none");
   });
 
@@ -79,7 +57,7 @@ describe("claimState", () => {
     expect(claimState(ago(TTL * 2), null, NOW, TTL).claimState).toBe("stale");
   });
 
-  test("age == TTL is stale (admin) even though agent isActivelyClaimed keeps it active", () => {
+  test("age == TTL is stale", () => {
     expect(claimState(null, ago(TTL), NOW, TTL).claimState).toBe("stale");
   });
 
