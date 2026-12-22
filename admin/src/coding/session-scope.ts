@@ -226,38 +226,3 @@ function intersects(a: string[], b: string[]): boolean {
   const set = new Set(b);
   return a.some((value) => set.has(value));
 }
-
-// ─── Task visibility ────────────────────────────────────────────────────────
-
-/**
- * Decide whether a single task is visible under the given scope (MPV-1.2):
- * always under the "all" scope, otherwise iff the task's assignee is one of
- * the scope's agent ids OR its repo is one of the scope's repos. An empty
- * scope sees nothing. Same rule as the task-store's `scopeAgentIds`/`scopeRepos`
- * list filter, so the detail check agrees with the list.
- */
-export function isTaskVisible(
-  task: { assignee?: string | null; repo?: string | null },
-  scope: VisibilityScope,
-): boolean {
-  if (scope.agentIds === "all") return true;
-  return (
-    (!!task.assignee && scope.agentIds.includes(task.assignee)) ||
-    (!!task.repo && scope.repos.includes(task.repo))
-  );
-}
-
-// ─── PR visibility ──────────────────────────────────────────────────────────
-
-/**
- * Decide whether a single PR is visible under the given scope (MPV-1.3):
- * always under the "all" scope, otherwise iff the PR's repo is one of the
- * scope's repos (the task-store PR scope rule). An empty scope sees nothing.
- */
-export function isPrVisible(
-  pr: { repo?: string | null },
-  scope: VisibilityScope,
-): boolean {
-  if (scope.agentIds === "all") return true;
-  return !!pr.repo && scope.repos.includes(pr.repo);
-}

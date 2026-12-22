@@ -17,8 +17,11 @@ export function uiTaskStoreFetchers(f: Fetchers) {
   return {
     fetchTaskStoreTasks: <T>(params: URLSearchParams, accountId?: string) =>
       f.fetchTaskStoreTasks<T>(params, s(accountId)),
-    fetchTaskStoreTask: <T>(id: string, accountId?: string) =>
-      f.fetchTaskStoreTask<T>(id, s(accountId)),
+    fetchTaskStoreTask: <T>(
+      id: string,
+      accountId?: string,
+      readScope?: { agentIds: string[]; repos: string[] },
+    ) => f.fetchTaskStoreTask<T>(id, s(accountId), readScope),
     releaseTask: (id: string, accountId?: string) =>
       f.releaseTask(id, s(accountId)),
     createTask: (body: Record<string, unknown>, accountId?: string) =>
@@ -32,8 +35,11 @@ export function uiTaskStoreFetchers(f: Fetchers) {
       f.fetchDistinctTaskValues(s(accountId)),
     fetchTaskStorePrs: <T>(params: URLSearchParams, accountId?: string) =>
       f.fetchTaskStorePrs<T>(params, s(accountId)),
-    fetchTaskStorePrById: <T>(id: string, accountId?: string) =>
-      f.fetchTaskStorePrById<T>(id, s(accountId)),
+    fetchTaskStorePrById: <T>(
+      id: string,
+      accountId?: string,
+      repos?: string[],
+    ) => f.fetchTaskStorePrById<T>(id, s(accountId), repos),
     fetchVerificationChecks: <T>(params: URLSearchParams, accountId?: string) =>
       f.fetchVerificationChecks<T>(params, s(accountId)),
     fetchTaskStoreSessions: <T>(params: URLSearchParams, accountId?: string) =>
