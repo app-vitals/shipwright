@@ -3341,6 +3341,39 @@
             ],
             "description": "`template`: written and tracked by the agent's template. `custom` (every other row, and a disabled tombstone of a deleted template row): never changed by the template. Editing a template row makes it custom."
           },
+          "backendStatus": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "state": {
+                "$ref": "#/components/schemas/McpServerBackendState"
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Tool names the server advertises, before the allowlist filter. Empty unless `connected` or `zero_tools`.",
+                "example": [
+                  "read_file",
+                  "search"
+                ]
+              },
+              "reportedAt": {
+                "type": "string",
+                "format": "date-time",
+                "example": "2026-01-01T00:00:00.000Z"
+              }
+            },
+            "required": [
+              "state",
+              "tools",
+              "reportedAt"
+            ],
+            "description": "The agent's MCP proxy's last report for this server (state and advertised tool names); null when there is none, including for a disabled server. Never carries a setting or credential."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -3368,6 +3401,16 @@
           "createdAt",
           "updatedAt"
         ]
+      },
+      "McpServerBackendState": {
+        "type": "string",
+        "enum": [
+          "connected",
+          "zero_tools",
+          "failed",
+          "needs_reconnect"
+        ],
+        "description": "`connected`: exposes at least one allowlisted tool. `zero_tools`: connected, but no advertised tool is allowlisted (a blank allowlist exposes none). `failed`: connecting or listing tools failed. `needs_reconnect`: the server answered 401 and re-resolving did not help."
       },
       "AgentMcpServerWrapper": {
         "type": "object",
@@ -3605,6 +3648,63 @@
           "rateLimitPerMin"
         ],
         "description": "Built-in entries only: the non-secret settings."
+      },
+      "McpServerStatusReportResult": {
+        "type": "object",
+        "properties": {
+          "updated": {
+            "type": "integer",
+            "description": "How many of the agent's servers the report matched.",
+            "example": 1
+          }
+        },
+        "required": [
+          "updated"
+        ]
+      },
+      "PutMcpServerStatusBody": {
+        "type": "object",
+        "properties": {
+          "servers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "example": "files"
+                },
+                "state": {
+                  "$ref": "#/components/schemas/McpServerBackendState"
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "maxItems": 1000,
+                  "description": "Advertised tool names, before the allowlist filter. Malformed names are dropped, the list is capped at 500.",
+                  "example": [
+                    "read_file"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "state",
+                "tools"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 1000
+          }
+        },
+        "required": [
+          "servers"
+        ],
+        "additionalProperties": false
       },
       "UpdateAgentMcpServerBody": {
         "type": "object",
@@ -11355,6 +11455,84 @@
           },
           "503": {
             "description": "MCP servers not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/mcp-servers/status": {
+      "put": {
+        "summary": "Report MCP server backend status (runtime only)",
+        "description": "Runtime-only report from the agent's MCP proxy: each server's state (`connected`, `zero_tools`, `failed`, `needs_reconnect`) and, when connected, the tool names it advertises before the allowlist filter. Servers are matched by name; unknown names are ignored, and every other server of the agent loses its status. Read back as `backendStatus` on GET /agents/{id}/mcp-servers. Carries names only, never a setting or credential. Accepted only for the agent's own runtime-kind token: tools-kind tokens, other agents' tokens, admin keys and sessions get 403.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutMcpServerStatusBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Status stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpServerStatusReportResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the agent's runtime-kind token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid state or server name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "MCP server status not configured",
             "content": {
               "application/json": {
                 "schema": {
