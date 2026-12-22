@@ -23,11 +23,7 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import {
-  principalFromContext,
-  resolveAccountScope,
-  resolveWriteAccountId,
-} from "../account-scope.ts";
+import { principalFromContext, resolveAccountScope } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import type {
   CoverageSnapshotScope,
@@ -143,13 +139,13 @@ export function createCoverageSnapshotsRoutes(
     // validation, not a silent coercion, rejects them with a 400.
     const num = (v: unknown) => (v === undefined || v === null ? undefined : v);
 
-    // Agent tokens are pinned to their account; admins pick one (body, then
-    // ?accountId=) — none is a 422, never the default account.
-    const accountId = resolveWriteAccountId(c, body.accountId);
+    // The service resolves the write account from the principal; the body's
+    // accountId is only an admin override.
+    const accountOverride = str(body.accountId) || undefined;
 
     const { snapshot, created } = await service.record(
       {
-        accountId,
+        accountId: accountOverride,
         repo: str(body.repo),
         branch: str(body.branch),
         commitSha: str(body.commitSha),

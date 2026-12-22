@@ -99,6 +99,29 @@ export function resolveWriteAccountId(
 }
 
 /**
+ * Context-free core of resolveWriteAccountId, driven by the Principal: an
+ * agent principal stamps its own account (the NO_ACCESS sentinel is a 403);
+ * an admin principal stamps the explicit `override` (a body `accountId`),
+ * else the account its `?accountId=` narrowed it to, else a 422
+ * (accountRequiredError) — never the default account. The override is
+ * ignored for agents.
+ */
+export function resolveWriteAccount(
+  principal: Principal,
+  override?: unknown,
+): string {
+  if (principal.agentId !== null) {
+    if (principal.accountId === NO_ACCESS_ACCOUNT_ID) {
+      throw new ForbiddenError("account scope unavailable");
+    }
+    return principal.accountId as string;
+  }
+  if (typeof override === "string" && override) return override;
+  if (principal.accountId) return principal.accountId;
+  throw accountRequiredError();
+}
+
+/**
  * multi-account-3.2: the account an admin-created task, plan or planning
  * document is written to.
  *

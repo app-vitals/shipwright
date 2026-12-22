@@ -8,6 +8,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { createStandaloneAccountLookup } from "../account-lookup.ts";
+import { resolveCreateAccount, resolveWriteAccount } from "../account-scope.ts";
 import { createTaskStoreApp } from "../app.ts";
 import type { ScopeResolver } from "../auth.ts";
 import type {
@@ -33,6 +34,18 @@ function build() {
   const calls: Calls = { register: [], list: [], patch: [] };
   let listDocuments: unknown[] = [];
   const documentService: DocumentServiceLike = {
+    // Mirrors DocumentService.create: resolve the account, then register.
+    async create(input, scope, options) {
+      const accountId = input.repo
+        ? await resolveCreateAccount(
+            scope.accountId,
+            undefined,
+            [input.repo, ...(input.repos ?? [])],
+            options?.accountLookup,
+          )
+        : resolveWriteAccount(scope);
+      return this.register(input, accountId, scope);
+    },
     async register(input, accountId, scope) {
       calls.register.push([input, accountId, scope]);
       if (scope.repos !== null && !scope.repos.includes(input.repo)) {

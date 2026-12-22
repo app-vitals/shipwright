@@ -228,6 +228,9 @@ const stubSessionService: SessionServiceLike = {
 };
 
 const stubDocumentService: DocumentServiceLike = {
+  async create() {
+    return {} as never;
+  },
   async register() {
     return {} as never;
   },
