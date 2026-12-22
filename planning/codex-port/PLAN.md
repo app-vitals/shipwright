@@ -664,8 +664,8 @@ on the lookup's bump branches.
 | codex-port-18.2 | app-vitals/agent | feat: report plugin runtime and installed plugin versions in /health and admin | 16.2, 17.2 | 6 | 4 | sonnet |
 | codex-port-18.3 | app-vitals/agent | feat: make the admin Runtime card data-driven for both runtimes | none | 6 | 4 | sonnet |
 | codex-port-19.1 | app-vitals/agent | docs: add the Codex plugin lifecycle docs | 16.2, 17.2, 18.1, 18.2, 18.3 | 3 | 2 | haiku |
-| codex-port-19.2 | app-vitals/specialists | chore: adopt agent base image release | 15.1, 16.2, 17.2, 18.2, 18.3 (`@released`) | 1 | 1 | haiku |
-| codex-port-19.3 | app-vitals/shipwright | chore: adopt agent platform release | 15.1, 16.2, 17.2, 18.2, 18.3 (`@released`) | 2 | 2 | haiku |
+| codex-port-19.2 | app-vitals/specialists | chore: adopt agent base image release | 15.1, 16.2, 17.2, 18.1, 18.2, 18.3 (`@released`) | 1 | 1 | haiku |
+| codex-port-19.3 | app-vitals/shipwright | chore: adopt agent platform release | 15.1, 16.2, 17.2, 18.1, 18.2, 18.3 (`@released`) | 2 | 2 | haiku |
 
 Priority is medium on every task. No tasks share a branch.
 
@@ -679,7 +679,7 @@ Priority is medium on every task. No tasks share a branch.
   ├─ codex-port-17.1 ────────┴─ 17.2 ── 18.2 (needs 16.2, 17.2)
   └─ codex-port-18.3
   16.2 + 17.2 + 18.1 + 18.2 + 18.3 → 19.1                                   (docs)
-  15.1 + 16.2 + 17.2 + 18.2 + 18.3 (@released) → 19.2, 19.3                 (gate-pairing bumps)
+  15.1 + 16.2 + 17.2 + 18.1 + 18.2 + 18.3 (@released) → 19.2, 19.3                 (gate-pairing bumps)
 ```
 
 All twelve tasks are safe to deploy standalone: yes.
@@ -785,7 +785,8 @@ touch the agent contract paths (`lib`, `admin/src`, `runtime`), so the two pendi
 | codex-port-20.3 | app-vitals/agent | feat: add runtime-aware run error wording and revoke instructions | none | 4 | 3 | sonnet |
 
 Updated in place (pending): `codex-port-19.1` (docs scope and dependencies), `codex-port-19.2` and
-`codex-port-19.3` (add `20.1`, `20.2`, `20.3` as `@released` dependencies).
+`codex-port-19.3` (add `20.1`, `20.2`, `20.3` as `@released` dependencies; Pass 7 review also added `18.1`
+`@released`, since it changes the cron preCheck lookup and the context stamp).
 
 Priority is medium on every new task. No tasks share a branch.
 
