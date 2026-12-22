@@ -97,7 +97,7 @@ describe("blocked_overview", () => {
     });
     expect(r.env.truncated).toBeUndefined();
     const call1 = urls.find((u) => u.pathname === "/blocked-summary");
-    expect(call1?.searchParams.get("repo")).toBe("org/r");
+    expect(call1?.searchParams.getAll("repo")).toEqual(["org/r"]);
     expect(call1?.searchParams.get("session")).toBe("s1");
     expect(call1?.searchParams.get("limit")).toBe("1000");
   });
@@ -133,87 +133,17 @@ describe("blocked_overview", () => {
     expect(r.env.notes.join(" ")).toContain("totals and groupings cover all");
   });
 
-  it("calls once per repo and merges the groupings", async () => {
-    const { call, urls } = await setup((url) => {
-      if (url.pathname === "/blocked-summary") {
-        const repo = url.searchParams.get("repo") ?? "";
-        return blockedSummary({
-          totals: { tasks: 1, prs: 0 },
-          byReasonCode: [
-            group(
-              "main_red",
-              1,
-              repo === "org/b" ? 1 : 0,
-              repo === "org/a"
-                ? "2026-12-05T00:00:00Z"
-                : "2026-12-02T00:00:00Z",
-            ),
-          ],
-          bySession: [
-            group("s1", 1, repo === "org/b" ? 1 : 0, "2026-12-02T00:00:00Z"),
-          ],
-          byRepo: [group(repo, 1, 0, "2026-12-02T00:00:00Z")],
-          items: [item("task", `t-${repo}`, "2026-12-02T00:00:00Z", { repo })],
-        });
-      }
-      return episodeSummary;
-    });
-    const r = await call({ repo: ["org/a", "org/b"] });
-    const d = r.env.data;
-    expect(
-      urls
-        .filter((u) => u.pathname === "/blocked-summary")
-        .map((u) => u.searchParams.get("repo")),
-    ).toEqual(["org/a", "org/b"]);
-    expect(d.totals).toEqual({ tasks: 2, prs: 0 });
-    expect(d.byReasonCode).toEqual([
-      expect.objectContaining({
-        key: "main_red",
-        count: 3,
-        tasks: 2,
-        prs: 1,
-        oldestBlockedAt: "2026-12-02T00:00:00Z",
-      }),
-    ]);
-    expect(d.bySession).toEqual([
-      expect.objectContaining({ key: "s1", count: 3, tasks: 2, prs: 1 }),
-    ]);
-    expect(d.byRepo.map((g: { key: string }) => g.key)).toEqual([
-      "org/a",
-      "org/b",
-    ]);
-    expect(d.tasks).toHaveLength(2);
-  });
-
-  it("orders merged groups and items oldest block first across repos", async () => {
-    const { call } = await setup((url) => {
-      if (url.pathname === "/blocked-summary") {
-        const repo = url.searchParams.get("repo") ?? "";
-        const a = repo === "org/a";
-        const at = a ? "2026-12-05T00:00:00Z" : "2026-12-01T00:00:00Z";
-        const code = a ? "needs_decision" : "main_red";
-        return blockedSummary({
-          totals: { tasks: 1, prs: 0 },
-          byReasonCode: [group(code, 1, 0, at)],
-          bySession: [group(a ? "s-a" : "s-b", 1, 0, at)],
-          byRepo: [group(repo, 1, 0, at)],
-          items: [
-            item("task", `t-${repo}`, at, { repo, blockedReasonCode: code }),
-          ],
-        });
-      }
-      return episodeSummary;
-    });
-    const r = await call({ repo: ["org/a", "org/b"] });
+  it("calls /blocked-summary once with every repo and passes the groupings through", async () => {
+    const { call, urls } = await setup(upstream(blockedSummary()));
+    const r = await call({ repo: ["org/a", "org/b"], owner: "a@b.co" });
     expect(r.isError).toBe(false);
-    const d = r.env.data;
-    const keys = (gs: { key: string }[]) => gs.map((g) => g.key);
-    expect(keys(d.byReasonCode)).toEqual(["main_red", "needs_decision"]);
-    expect(keys(d.bySession)).toEqual(["s-b", "s-a"]);
-    expect(keys(d.byRepo)).toEqual(["org/b", "org/a"]);
-    expect(d.tasks.map((t: { id: string }) => t.id)).toEqual([
-      "t-org/b",
-      "t-org/a",
+    const calls = urls.filter((u) => u.pathname === "/blocked-summary");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].searchParams.getAll("repo")).toEqual(["org/a", "org/b"]);
+    expect(calls[0].searchParams.get("owner")).toBe("a@b.co");
+    expect(r.env.data.totals).toEqual({ tasks: 1, prs: 1 });
+    expect(r.env.data.byRepo.map((g: { key: string }) => g.key)).toEqual([
+      "org/r",
     ]);
   });
 
@@ -277,28 +207,10 @@ describe("blocked_overview", () => {
     for (const u of calls) expect(u.searchParams.get("accountId")).toBe("a1");
   });
 
-  it("notes that owner is not applied", async () => {
-    const { call, urls } = await setup(upstream(blockedSummary()));
+  it("no longer notes that owner is not applied", async () => {
+    const { call } = await setup(upstream(blockedSummary()));
     const r = await call({ owner: "a@b.co" });
     expect(r.isError).toBe(false);
-    expect(r.env.notes.join(" ")).toContain("`owner` is not applied");
-    expect(urls.every((u) => !u.searchParams.has("owner"))).toBe(true);
-
-    const none = await call({});
-    expect(none.env.notes.join(" ")).not.toContain("`owner` is not applied");
-  });
-
-  it("describes the owner field as accepted but not applied", async () => {
-    const { client } = await setup(upstream(blockedSummary()));
-    const { tools } = await client.listTools();
-    const tool = tools.find((t) => t.name === "blocked_overview");
-    expect(tool).toBeDefined();
-    const props = tool?.inputSchema.properties as Record<
-      string,
-      { description?: string }
-    >;
-    const owner = props.owner;
-    expect(owner.description).toContain("not applied");
-    expect(owner.description).not.toContain("Applies to tasks");
+    expect(r.env.notes.join(" ")).not.toContain("is not applied");
   });
 });

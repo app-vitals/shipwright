@@ -56,7 +56,7 @@ const task = (id: string, extra: Record<string, unknown> = {}) => ({
 });
 
 describe("tasks_list", () => {
-  it("returns a session's blocked tasks and follows nextCursor across pages", async () => {
+  it("returns one upstream page and passes nextCursor through", async () => {
     const { call, taskCalls } = await setup((url) => {
       const cursor = url.searchParams.get("cursor");
       if (!cursor) {
@@ -66,17 +66,23 @@ describe("tasks_list", () => {
     });
     const r = await call("tasks_list", { session: "s1", state: "blocked" });
     expect(r.isError).toBe(false);
-    expect(r.env.data.map((t) => t.id)).toEqual(["a", "b"]);
+    expect(r.env.data.map((t) => t.id)).toEqual(["a"]);
     expect(r.env.data[0].secretInternal).toBeUndefined();
-    expect(r.env.nextCursor).toBeNull();
+    expect(r.env.nextCursor).toBe("c2");
     const calls = taskCalls();
-    expect(calls).toHaveLength(2);
-    for (const c of calls) {
-      expect(c.searchParams.get("session")).toBe("s1");
-      expect(c.searchParams.get("state")).toBe("blocked");
-    }
-    expect(calls[1].searchParams.get("cursor")).toBe("c2");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].searchParams.get("session")).toBe("s1");
+    expect(calls[0].searchParams.get("state")).toBe("blocked");
     expect(r.env.filters).toMatchObject({ session: "s1", state: "blocked" });
+
+    const next = await call("tasks_list", {
+      session: "s1",
+      state: "blocked",
+      cursor: "c2",
+    });
+    expect(next.env.data.map((t) => t.id)).toEqual(["b"]);
+    expect(next.env.nextCursor).toBeNull();
+    expect(taskCalls()[1].searchParams.get("cursor")).toBe("c2");
   });
 
   it("forwards blockedReasonCode upstream and passes the total through", async () => {
@@ -118,40 +124,7 @@ describe("tasks_list", () => {
     expect(r.env.total).toBe(1);
   });
 
-  it("caps matches at limit with a truncated note", async () => {
-    const { call } = await setup(() => ({
-      tasks: [1, 2, 3, 4].map((n) =>
-        task(`t${n}`, { blockedReasonCode: "main_red" }),
-      ),
-      total: 4,
-      nextCursor: null,
-    }));
-    const r = await call("tasks_list", {
-      blockedReasonCode: "main_red",
-      limit: 2,
-    });
-    expect(r.env.data.map((t) => t.id)).toEqual(["t1", "t2"]);
-    expect(r.env.truncated).toBe(true);
-    expect(r.env.notes.join(" ")).toContain("showing the first 2");
-  });
-
-  it("stops at the page cap and hands back a resumable cursor", async () => {
-    const { call, taskCalls } = await setup((url) => ({
-      tasks: [task("x", { status: "blocked" })],
-      nextCursor: `p${taskCallsLen(url)}`,
-    }));
-    function taskCallsLen(url: URL) {
-      return url.searchParams.get("cursor") ?? "start";
-    }
-    const r = await call("tasks_list", { state: "ready" });
-    expect(taskCalls()).toHaveLength(10);
-    expect(r.env.data).toHaveLength(10);
-    expect(r.env.truncated).toBe(true);
-    expect(r.env.nextCursor).not.toBeNull();
-    expect(r.env.notes.join(" ")).toContain("Stopped after 10 pages");
-  });
-
-  it("stops a plain paged listing once a page fills limit and hands back the cursor", async () => {
+  it("does not follow the cursor even when the page is short of limit", async () => {
     const { call, taskCalls } = await setup((url) => {
       const cursor = url.searchParams.get("cursor");
       return cursor
