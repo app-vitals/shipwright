@@ -704,3 +704,110 @@ All twelve tasks are safe to deploy standalone: yes.
   `13.1`, `13.4` and `14.1` are `deployed` with non-null `releasedAt`.
 - Gate-pairing consumer tasks queued upfront (Pass 6 showed the gate asks for them when contract paths change),
   on the lookup's bump branches `chore/agent-base-tag` and `chore/platform-release`.
+
+## Pass 8 — 2026-12-22 — specs 5 (addendum: runtime-aware provisioning, required env and error copy)
+
+Spec: [`SPEC-0005.md`](./SPEC-0005.md). Pass 7 planned the admin Runtime card after the owner noticed it showed only
+Codex fields. A survey of every other place in `app-vitals/agent` that checks for, requires, warns about, reports
+or provisions Claude credentials found gaps the Pass 7 tasks do not cover. This pass adds three tasks and updates
+three pending Pass 7 tasks in place. Home repo `app-vitals/shipwright`; target repos `app-vitals/shipwright`,
+`app-vitals/agent` and `app-vitals/specialists`. P5 and P6 shift again (P5 is Pass 9, P6 is Pass 10).
+
+### Survey findings (all in `app-vitals/agent`)
+
+| Place | Location | Gap |
+|-------|----------|-----|
+| Missing-required-env warning | `lib/specialist-type.ts:28` (`requiredEnv: ["CLAUDE_CODE_OAUTH_TOKEN"]`), computed at `admin/src/agents.ts:551`, banner at `admin/src/admin-ui-pages.ts:2430-2434`, list count at `:3168`, API field `missingRequiredEnv` (`agents-api.ts:645`) | Claude-only. A Codex agent shows it forever; it also demands the OAuth token even when an Anthropic API key is set, and likely misfires for federated agents (not confirmed). |
+| Create-agent form | `admin-ui-pages.ts:753-770` (`claudeCredentialFields`), handler `admin-ui.ts:2462-2599` | Claude credentials only; no runtime choice or Codex key at creation. |
+| Create API and initial env | `agents-api.ts:3786, 3810`, `agents.ts:896, 1601-1605` | Accepts only `claudeCodeOauthToken` and `anthropicApiKey`. |
+| Prerequisites copy | `admin-ui-pages.ts:817` | "A Claude API key or OAuth token". |
+| Helm install notes | `charts/agent-platform/templates/_notes.tpl:118` | Tells the operator to set a Claude credential, no runtime. |
+| Slack run error copy | `runtime/slack.ts:599-628` | "Anthropic API hiccup", "Auth failure with Anthropic", "Claude returned an error". A `RunErrorClassifier` hook exists (`slack.ts:578`), but no Codex classifier is wired at the runner construction in `boot.ts`. |
+| Deletion checklist | `admin/src/agent-deletion-checklist.ts:59-61` | Revoke instructions for the Anthropic key and OAuth token, none for `CODEX_API_KEY`. |
+| Docs | `configuration-agent.md`, `admin-service.md`, `agent-api.md`, `self-serve.md`, `admin-console-glossary.md` | Describe Claude credentials only. |
+
+Checked and fine: `runtime/config.ts` reads the credentials as optional, `lib/child-env.ts` and
+`lib/secret-env-vars.ts` already scope `CODEX_API_KEY` (Pass 5), and the federation guard
+(`admin/src/anthropic-credential-guard.ts`, `agents.ts:1190`) only concerns Anthropic credentials.
+
+### Design
+
+**Provisioning (20.1).** The create-agent form gets a runtime selector (default `claude`) and shows the selected
+runtime's credential fields from the per-runtime field table that task 18.3 introduces in
+`agent-runtime-fields.ts`. The create API accepts `runtime` and `codexApiKey` as additive optional fields and writes
+`SHIPWRIGHT_AGENT_RUNTIME`, `CODEX_MODEL` and `CODEX_API_KEY` as initial env rows next to the existing Claude ones.
+The prerequisites list and the Helm notes become runtime-neutral. Under Anthropic federation the Claude fields stay
+hidden and rejected exactly as today.
+
+**Required env per runtime (20.2).** `requiredEnv` stays as the Claude default so nothing breaks, and the specialty
+type gains an optional per-runtime map whose entries are a key or an any-of group (so a Claude agent is satisfied
+by `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`, a Codex agent by `CODEX_API_KEY`).
+`computeMissingRequiredEnv` reads the agent's runtime env row and uses that runtime's list, and an agent that uses
+Anthropic workload identity federation is never reported missing a Claude credential. The API shape
+(`missingRequiredEnv: string[]`) is unchanged, with an any-of group reported as "A or B". One behavior change for
+Claude: an agent with only an Anthropic API key no longer shows the warning (today a false positive); the PR calls
+it out.
+
+**Error and revoke copy (20.3).** A Codex `RunErrorClassifier` (rate limit, overload, server error, auth failure
+naming `CODEX_API_KEY`, the OpenAI status page) is wired where `boot.ts` builds both runners, chosen by the active
+runtime, with a neutral fallback ("The agent runtime returned an error"). Claude's wording stays the default for
+Claude runs. The deletion checklist gets a `CODEX_API_KEY` instruction (revoke it in the OpenAI platform API keys
+page).
+
+**Updates to pending Pass 7 tasks.** `19.1` (docs) also covers `configuration-agent.md`, `admin-service.md`,
+`agent-api.md`, `self-serve.md` and `admin-console-glossary.md` and depends on the three new tasks. `19.2` and
+`19.3` (gate-pairing bumps) gain the three new tasks as `@released` dependencies.
+
+#### Test reasoning
+
+- Provisioning: unit tests for the create input to initial env mapping (both runtimes, federation), smoke tests for
+  the rendered create form and the create endpoint for each runtime, a chart notes content test.
+- Required env: a unit matrix (runtime x credentials present x federation) over `computeMissingRequiredEnv`, and a
+  smoke test for the banner and the list count under each runtime.
+- Error copy: unit tests per status for the Codex classifier and the fallback, the existing Slack tests unchanged
+  for Claude, and a unit test for the checklist entry.
+
+### Breaking Change Scan
+
+All three tasks are additive: `requiredEnv` keeps its meaning and gains an optional sibling, the create API gains
+optional fields, the `missingRequiredEnv` API shape is unchanged, and the Slack classifier hook already exists.
+The one behavior change is the removal of a false-positive warning for Claude agents that use an API key. Consumers
+of the changed surfaces: `lib/specialist-type.ts` is read by `admin/src/agents.ts` and the specialty registry only
+(`specialists` and `vitals-os` do not read `requiredEnv`). Safe to deploy standalone: yes, each task. The new tasks
+touch the agent contract paths (`lib`, `admin/src`, `runtime`), so the two pending bump tasks wait for them.
+
+### Tasks
+
+| Task | Repo | Title | Depends on | Hours | Complexity | Model |
+|------|------|-------|-----------|-------|-----------|-------|
+| codex-port-20.1 | app-vitals/agent | feat: make agent provisioning runtime-aware | 18.3 | 6 | 4 | sonnet |
+| codex-port-20.2 | app-vitals/agent | feat: make the required-env check per runtime | none | 5 | 3 | sonnet |
+| codex-port-20.3 | app-vitals/agent | feat: add runtime-aware run error wording and revoke instructions | none | 4 | 3 | sonnet |
+
+Updated in place (pending): `codex-port-19.1` (docs scope and dependencies), `codex-port-19.2` and
+`codex-port-19.3` (add `20.1`, `20.2`, `20.3` as `@released` dependencies).
+
+Priority is medium on every new task. No tasks share a branch.
+
+### Dependency Map
+
+```
+codex-port-18.3 → 20.1
+codex-port-20.2, 20.3 (no deps)
+20.1 + 20.2 + 20.3 → 19.1 (docs), and (@released) → 19.2, 19.3 (bumps)
+```
+
+All three tasks are safe to deploy standalone: yes.
+
+### Decision Log
+
+- Addendum pass, not folded into Pass 7 tasks: the Pass 7 tasks are scoped and independently reviewable; the
+  survey gaps are separate surfaces (provisioning, required env, error copy). Only the three close-out tasks are
+  updated in place.
+- Required env uses any-of groups and the agent's runtime row; the Claude API-key-only false positive is fixed as
+  part of it and flagged in the PR.
+- Federated agents are never reported missing a Claude credential (the guard already forbids setting one).
+- Codex error wording is selected by the active runtime through the existing classifier hook; Claude's stays the
+  default.
+- `@released` edges on `19.2`/`19.3` keep their evidence from Pass 7 (recent `app-vitals/agent` tasks `8.1`, `8.2`,
+  `13.1`, `13.4`, `14.1` are `deployed` with non-null `releasedAt`).
