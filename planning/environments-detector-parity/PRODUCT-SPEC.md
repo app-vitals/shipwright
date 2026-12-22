@@ -31,9 +31,13 @@ Reproduced on small fixtures (scan finding vs scorer result):
 1. A check cannot pass in one place and fail in the other. The scan reuses the scorer's
    detectors for the five shared checks (preview-environment, structured-logging,
    error-tracking, tracing-metrics, staged-canary).
-2. Where the scorer returns `n/a` (no recognised toolchain) the scan still files a finding, so
-   gaps in unrecognised repos are not hidden. Agreement means: the scan files a finding exactly
-   when the scorer's result is not `pass`.
+2. For the five shared checks, where the scorer returns `n/a` (no recognised toolchain) the
+   scan still files a finding, so gaps in unrecognised repos are not hidden. Agreement means:
+   for those five checks the scan files a finding exactly when the scorer's result is not
+   `pass`. The two checks the scan keeps its own gating for are unchanged: `lockfile` files only
+   when the scorer returns `fail` (`=== "fail"`, so `n/a` files nothing, e.g. Maven-only repos),
+   and `tool-versions` files only when the scorer returns `fail` and the repo has at least one
+   manifest (`fail && manifests.length > 0`).
 3. The agreement test covers all seven environments checks with fixtures for each case above,
    including a Go `canary` build tag as a regression fixture.
 4. Findings and the tasks created from them state why the check matters, exactly what passes it

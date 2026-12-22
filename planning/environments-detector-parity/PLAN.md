@@ -13,9 +13,11 @@
 `TRACE_RE`, `CANARY_RE`, `BRINGUP_*`, `RUNNER_FILE_RE`, `TEST_CMD_RE`). The scan keeps its own
 finding titles, routes, priorities and `paths`.
 
-**Verdict rule.** A finding is filed when the scorer's result is not `pass` (`fail` or `n/a`).
-`n/a` (no recognised toolchain) still files a finding so gaps in unrecognised repos are not
-hidden. Existing behaviour is kept for `tool-versions` (needs at least one manifest).
+**Verdict rule.** For the five shared checks, a finding is filed when the scorer's result is
+not `pass` (`fail` or `n/a`); `n/a` (no recognised toolchain) still files a finding so gaps in
+unrecognised repos are not hidden. Existing behaviour is kept for the other two: `lockfile`
+files only on `=== "fail"` (`n/a` files nothing), and `tool-versions` files only on
+`fail && manifests.length > 0`.
 
 **Behaviour changes that follow (accepted, scorer wins):** `dev:up`/`bootstrap`-style entry
 points and generic `test` CI steps stop satisfying preview-environment; a bare `canary` word and
