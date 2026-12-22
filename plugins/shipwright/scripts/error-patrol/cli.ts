@@ -3,7 +3,7 @@
  * error-scan helper: `bun cli.ts --repo org/repo --map MAP.json --prior PRIOR.json`
  * prints the recorder result JSON ({outcome, metrics, machineState, findings}).
  * MAP.json = ProjectRepoMap; PRIOR.json = the `findings` array from
- * `cron-run-recorder.ts prior`. Reads SENTRY_ORG / SENTRY_AUTH_TOKEN (and optional SENTRY_BASE_URL) from env.
+ * `cron-run-recorder.ts prior`. Reads SENTRY_ORG / SENTRY_AUTH_TOKEN (optional SENTRY_BASE_URL) or DD_API_KEY / DD_APP_KEY (optional DD_SITE) from env.
  */
 import { readFileSync } from "node:fs";
 import { SKIP_MESSAGE, selectProvider } from "./provider.ts";
@@ -20,7 +20,7 @@ if (import.meta.main) {
   const priorPath = arg(process.argv, "prior");
   if (!repo || !mapPath) {
     console.error(
-      "Usage: cli.ts --repo org/repo --map MAP.json [--prior PRIOR.json] (needs SENTRY_ORG, SENTRY_AUTH_TOKEN; optional SENTRY_BASE_URL)",
+      "Usage: cli.ts --repo org/repo --map MAP.json [--prior PRIOR.json] (needs SENTRY_ORG + SENTRY_AUTH_TOKEN, or DD_API_KEY + DD_APP_KEY)",
     );
     process.exit(2);
   }
