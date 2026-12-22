@@ -721,6 +721,16 @@ interface TaskListPostFilters {
 }
 
 /** Filters accepted by TaskService.list. */
+/**
+ * Admin-only multi-agent visibility scope shared by the list and the single
+ * read: a task matches iff its `assignee` is in `agentIds` OR its `repo` is in
+ * `repos`. An empty scope matches nothing.
+ */
+export interface TaskReadScope {
+  agentIds: string[];
+  repos: string[];
+}
+
 export interface TaskListFilters {
   /**
    * One status, or a list matching any of them (`where.status = { in }`).
@@ -821,7 +831,7 @@ export interface TaskListFilters {
    * mirroring the principal's agent scope). An empty scope matches nothing. ANDed with every
    * other filter; combines with the agent-scope/repo-org ORs under `where.AND`.
    */
-  scope?: { agentIds: string[]; repos: string[] };
+  scope?: TaskReadScope;
   /** ACM-7.6 admin narrowing: only tasks whose repo is in this set (empty = none). ANDed with every other filter. */
   repoIn?: string[];
 }
@@ -887,7 +897,11 @@ export interface TaskServiceLike {
    * Account-scoped, ownership-checked read. Throws NotFoundError (missing or
    * out-of-account) / ForbiddenError (not owned) per assertCanAccessTask.
    */
-  get(principal: Principal, id: string): Promise<TaskWithBlockedBy>;
+  get(
+    principal: Principal,
+    id: string,
+    scope?: TaskReadScope,
+  ): Promise<TaskWithBlockedBy>;
   create(
     principal: Principal,
     data: Prisma.TaskCreateInput,
@@ -1835,8 +1849,29 @@ export class TaskService implements TaskServiceLike {
    * its existence isn't revealed; a task in scope but not owned is a
    * ForbiddenError. SYSTEM_PRINCIPAL is unrestricted.
    */
-  async get(principal: Principal, id: string): Promise<TaskWithBlockedBy> {
+  async get(
+    principal: Principal,
+    id: string,
+    scope?: TaskReadScope,
+  ): Promise<TaskWithBlockedBy> {
+    // Same admin-only rule as the list's scope, enforced here for every caller.
+    if (scope !== undefined && !isAdmin(principal)) {
+      throw new BadRequestError(
+        "scopeAgentIds/scopeRepos are admin-token only",
+      );
+    }
     const task = await this.loadAccessible(principal, id);
+    // Out of scope reads as the same not-found as a missing task. An empty
+    // scope matches nothing (mirrors the list's `OR: []`).
+    if (
+      scope !== undefined &&
+      !(
+        (task.assignee !== null && scope.agentIds.includes(task.assignee)) ||
+        (task.repo !== null && scope.repos.includes(task.repo))
+      )
+    ) {
+      throw new NotFoundError("task not found");
+    }
     // Scope the dependency lookup to only the IDs this task depends on —
     // avoids a full-table scan when GET /tasks/:id is called frequently.
     const allTasks = task.dependencies?.length

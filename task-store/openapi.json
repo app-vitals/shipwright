@@ -842,7 +842,7 @@
           "tasks"
         ],
         "summary": "Get a task by ID",
-        "description": "Fetches a single task by its ID. Returns `404` if the task doesn't exist or belongs to another account (never `403`, so existence isn't revealed); `403` if it's in the caller's account but outside the agent token's ownership/repo scope.",
+        "description": "Fetches a single task by its ID. Returns `404` if the task doesn't exist or belongs to another account (never `403`, so existence isn't revealed); `403` if it's in the caller's account but outside the agent token's ownership/repo scope. Admin tokens may pass `scopeAgentIds`/`scopeRepos` (same semantics as the list): a task outside that scope is the same `404` as a missing one. Agent tokens sending them get a `400`.",
         "parameters": [
           {
             "schema": {
@@ -852,6 +852,28 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "agent-a,agent-b",
+              "description": "Admin tokens only: comma-separated agent ids. With `scopeRepos`, the task is returned only when its `assignee` is in these ids OR its `repo` is in `scopeRepos` (same rule as the list; assignee only, not claimedBy); otherwise the same `404` as a missing task. The scope is active when either param is present; an empty scope matches nothing. Agent tokens get a 400."
+            },
+            "required": false,
+            "description": "Admin tokens only: comma-separated agent ids. With `scopeRepos`, the task is returned only when its `assignee` is in these ids OR its `repo` is in `scopeRepos` (same rule as the list; assignee only, not claimedBy); otherwise the same `404` as a missing task. The scope is active when either param is present; an empty scope matches nothing. Agent tokens get a 400.",
+            "name": "scopeAgentIds",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "org/a,org/b",
+              "description": "Admin tokens only: comma-separated repos (`org/repo`). See `scopeAgentIds`."
+            },
+            "required": false,
+            "description": "Admin tokens only: comma-separated repos (`org/repo`). See `scopeAgentIds`.",
+            "name": "scopeRepos",
+            "in": "query"
           }
         ],
         "responses": {
@@ -861,6 +883,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request — an agent token sent scopeAgentIds/scopeRepos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -2651,7 +2683,7 @@
           "PRs"
         ],
         "summary": "Fetch a single pull request",
-        "description": "Fetches a single PR record by its ID. Returns `404` if not found or out of the token's repo scope. Agent tokens with `repos: []` have zero access. Also returns the derived outcome fields `mainGreen`, `held`, `strictPerfect` and `coverageLinesDelta` (the only read that computes the coverage delta, from the merge commit's snapshot and the latest earlier snapshot on the same branch). `?expand=` (comma-separated `task`, `ci`, `passes`, `events`) joins those onto the response under `expanded`, scoped exactly like the base read; without it the response is unchanged.",
+        "description": "Fetches a single PR record by its ID. Returns `404` if not found or out of the token's repo scope. Admin tokens may pass `scopeRepos` (comma-separated): a PR whose repo is outside it is the same `404`, an empty value matches nothing, and agent tokens sending it get a `400`. Agent tokens with `repos: []` have zero access. Also returns the derived outcome fields `mainGreen`, `held`, `strictPerfect` and `coverageLinesDelta` (the only read that computes the coverage delta, from the merge commit's snapshot and the latest earlier snapshot on the same branch). `?expand=` (comma-separated `task`, `ci`, `passes`, `events`) joins those onto the response under `expanded`, scoped exactly like the base read; without it the response is unchanged.",
         "parameters": [
           {
             "schema": {
@@ -2661,6 +2693,17 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "org/a,org/b",
+              "description": "Admin tokens only: comma-separated repos. The PR is returned only when its repo is in this set; otherwise the same `404` as a missing PR. An empty value matches nothing. Agent tokens get a 400 — they cannot widen their own visibility. Absent is unrestricted."
+            },
+            "required": false,
+            "description": "Admin tokens only: comma-separated repos. The PR is returned only when its repo is in this set; otherwise the same `404` as a missing PR. An empty value matches nothing. Agent tokens get a 400 — they cannot widen their own visibility. Absent is unrestricted.",
+            "name": "scopeRepos",
+            "in": "query"
           },
           {
             "schema": {
@@ -2686,7 +2729,7 @@
             }
           },
           "400": {
-            "description": "Bad request — `expand` holds an unknown value",
+            "description": "Bad request — `expand` holds an unknown value, or an agent token sent `scopeRepos`",
             "content": {
               "application/json": {
                 "schema": {
