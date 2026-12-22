@@ -183,12 +183,12 @@ describe("scanRouteSource fixtures: accountId stamping or resolution in a route"
   const kinds = (src: string) => scanRouteSource(src).map((v) => v.kind);
 
   it("flags a resolver call, a local accountId binding, and assignment/delete on a record", () => {
-    expect(kinds(`const x = resolveWriteAccountId(c, body.accountId);`)).toEqual(
-      ["account-id"],
-    );
-    expect(kinds(`svc.list(p, { accountId: resolveAccountScope(c) });`)).toEqual(
-      ["account-id"],
-    );
+    expect(
+      kinds(`const x = resolveWriteAccountId(c, body.accountId);`),
+    ).toEqual(["account-id"]);
+    expect(
+      kinds(`svc.list(p, { accountId: resolveAccountScope(c) });`),
+    ).toEqual(["account-id"]);
     expect(kinds(`const accountId = lookup(repo);`)).toEqual(["account-id"]);
     expect(kinds(`for (const t of tasks) t.accountId = id;`)).toEqual([
       "account-id",
@@ -200,9 +200,9 @@ describe("scanRouteSource fixtures: accountId stamping or resolution in a route"
     expect(kinds(`if (c.get("accountId") !== null) f();`)).toEqual([
       "account-id",
     ]);
-    expect(kinds(`svc.get(p, { accountId: c.req.query("accountId") });`)).toEqual(
-      ["account-id"],
-    );
+    expect(
+      kinds(`svc.get(p, { accountId: c.req.query("accountId") });`),
+    ).toEqual(["account-id"]);
   });
 
   it("reports one violation per line, with its line number", () => {
@@ -303,10 +303,12 @@ describe("scanRequestPathSource fixtures: SYSTEM_PRINCIPAL in request-path code"
 
   it("allowed files (reapers, access-policy) pass; any other file fails", () => {
     const v = scanRequestPathSource(`svc.reap(SYSTEM_PRINCIPAL);`);
-    expect(unallowedRequestPathViolations("stale-claim-reaper.ts", v).length).toBe(
+    expect(
+      unallowedRequestPathViolations("stale-claim-reaper.ts", v).length,
+    ).toBe(0);
+    expect(unallowedRequestPathViolations("access-policy.ts", v).length).toBe(
       0,
     );
-    expect(unallowedRequestPathViolations("access-policy.ts", v).length).toBe(0);
     expect(unallowedRequestPathViolations("task-service.ts", v).length).toBe(1);
     expect(unallowedRequestPathViolations("routes/tasks.ts", v).length).toBe(1);
   });

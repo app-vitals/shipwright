@@ -196,7 +196,9 @@ describe("scanRepeatedUpstreamSource fixtures: repeated upstream calls", () => {
       kinds(`for (let i = 0; i < n; i++) await ctx.metrics.get("/x");`),
     ).toEqual(["upstream-in-loop"]);
     expect(
-      kinds(`for (const id of ids) {\n  await ctx.taskStore.get("/tasks/" + id);\n}`),
+      kinds(
+        `for (const id of ids) {\n  await ctx.taskStore.get("/tasks/" + id);\n}`,
+      ),
     ).toEqual(["upstream-in-loop"]);
   });
 
@@ -207,22 +209,26 @@ describe("scanRepeatedUpstreamSource fixtures: repeated upstream calls", () => {
       ),
     ).toEqual(["upstream-in-loop"]);
     expect(
-      kinds(`rows.forEach(async (r) => { await reader.get("/x", { id: r.id }); });`),
+      kinds(
+        `rows.forEach(async (r) => { await reader.get("/x", { id: r.id }); });`,
+      ),
     ).toEqual(["upstream-in-loop"]);
   });
 
   it("flags a helper that calls upstream when it is called per item, including a helper of a helper", () => {
     const helper = `async function lookup(ctx, id) {\n  return ctx.taskStore.get("/tasks/" + id);\n}\n`;
     expect(
-      kinds(`${helper}const out = await Promise.all(ids.map((id) => lookup(ctx, id)));`),
+      kinds(
+        `${helper}const out = await Promise.all(ids.map((id) => lookup(ctx, id)));`,
+      ),
     ).toEqual(["upstream-helper-in-loop"]);
     expect(
       kinds(`${helper}for (const id of ids) {\n  await lookup(ctx, id);\n}`),
     ).toEqual(["upstream-helper-in-loop"]);
     const outer = `${helper}const wrap = async (ctx, id) => { return lookup(ctx, id); };\n`;
-    expect(kinds(`${outer}for (const id of ids) await wrap(ctx, id);`)).toEqual([
-      "upstream-helper-in-loop",
-    ]);
+    expect(kinds(`${outer}for (const id of ids) await wrap(ctx, id);`)).toEqual(
+      ["upstream-helper-in-loop"],
+    );
   });
 
   it("does not flag a single read, a helper called once, or a loop that never reaches upstream", () => {
