@@ -16,29 +16,44 @@ export function arg(argv: string[], name: string): string | undefined {
   return i >= 0 ? argv[i + 1] : undefined;
 }
 
-if (import.meta.main && ["detail", "resolve", "services"].includes(process.argv[2] ?? "")) {
-  const cmd = process.argv[2];
-  const issue = arg(process.argv, "issue");
-  if (cmd !== "services" && !issue) {
-    console.error(`Usage: cli.ts ${cmd} --issue ID`);
-    process.exit(2);
-  }
-  const provider = selectProvider(process.env);
-  if (!provider) {
-    console.error(SKIP_MESSAGE);
-    process.exit(2);
-  }
+export const SUBCOMMANDS = ["detail", "resolve", "services"];
+
+export interface SubcommandResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+/** Runs a detail/resolve/services subcommand; pure aside from the injected fetch. */
+export async function runSubcommand(
+  argv: string[],
+  env: Record<string, string | undefined>,
+  fetchFn: typeof fetch = fetch,
+): Promise<SubcommandResult> {
+  const cmd = argv[2];
+  const issue = arg(argv, "issue");
+  if (cmd !== "services" && !issue)
+    return { code: 2, stdout: "", stderr: `Usage: cli.ts ${cmd} --issue ID` };
+  const provider = selectProvider(env, fetchFn);
+  if (!provider) return { code: 2, stdout: "", stderr: SKIP_MESSAGE };
   try {
     if (cmd === "detail" && issue)
-      console.log(JSON.stringify(await provider.getIssueDetail(issue)));
-    else if (cmd === "resolve" && issue) {
+      return { code: 0, stdout: JSON.stringify(await provider.getIssueDetail(issue)), stderr: "" };
+    if (cmd === "resolve" && issue) {
       await provider.resolveIssue(issue);
-      console.log(JSON.stringify({ resolved: true, issue }));
-    } else console.log(JSON.stringify(await provider.listServiceMappingInput()));
+      return { code: 0, stdout: JSON.stringify({ resolved: true, issue }), stderr: "" };
+    }
+    return { code: 0, stdout: JSON.stringify(await provider.listServiceMappingInput()), stderr: "" };
   } catch (e) {
-    console.error(e instanceof Error ? e.message : String(e));
-    process.exit(1);
+    return { code: 1, stdout: "", stderr: e instanceof Error ? e.message : String(e) };
   }
+}
+
+if (import.meta.main && SUBCOMMANDS.includes(process.argv[2] ?? "")) {
+  const r = await runSubcommand(process.argv, process.env);
+  if (r.stdout) console.log(r.stdout);
+  if (r.stderr) console.error(r.stderr);
+  process.exit(r.code);
 } else if (import.meta.main) {
   const repo = arg(process.argv, "repo");
   const mapPath = arg(process.argv, "map");
