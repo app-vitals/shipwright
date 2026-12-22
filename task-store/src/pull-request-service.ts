@@ -179,6 +179,33 @@ function prAnchorWhere(
   };
 }
 
+/**
+ * Where clause for the quality-PR anchor (metrics `qualityPrAnchor`) falling in
+ * the inclusive [verdictFrom, verdictTo] range: `verdictEvaluatedAt` for a PR
+ * closed without merge, `mergedAt` for any other verdict, and no anchor (so
+ * excluded) when there is no verdict. A null column never matches a range.
+ */
+function verdictAnchorWhere(
+  verdictFrom: string | undefined,
+  verdictTo: string | undefined,
+): Prisma.PullRequestWhereInput {
+  const from = verdictFrom ? parseTimestamp("verdictFrom", verdictFrom) : null;
+  const to = verdictTo ? parseTimestamp("verdictTo", verdictTo) : null;
+  const variants = isoStringRangeVariants(from, to);
+  return {
+    OR: [
+      {
+        verdictOutcome: "closed_without_merge",
+        OR: variants.map((v) => ({ verdictEvaluatedAt: v })),
+      },
+      {
+        verdictOutcome: { in: ["perfect", "missed", "blank"] },
+        OR: variants.map((v) => ({ mergedAt: v })),
+      },
+    ],
+  };
+}
+
 /** PR columns an enforce-mode gate call can change; each gets an event row. */
 const GATE_PR_FIELDS = ["reviewState", ...GATE_PR_BLOCK_FIELDS] as const;
 
@@ -465,6 +492,14 @@ export interface PullRequestListFilters {
   anchorFrom?: string;
   /** Window anchor upper bound (inclusive): anchor <= this ISO timestamp. */
   anchorTo?: string;
+  /**
+   * Quality-PR anchor lower bound (inclusive), matching the metrics
+   * `qualityPrAnchor`: `mergedAt` for a merged verdict, `verdictEvaluatedAt`
+   * for closed-without-merge; PRs with no verdict are excluded.
+   */
+  verdictFrom?: string;
+  /** Quality-PR anchor upper bound (inclusive). See `verdictFrom`. */
+  verdictTo?: string;
   /**
    * PrOrigin values to match (OR'd together, i.e. `{ origin: { in: [...] } }`)
    * — POM-1.1's `GET /prs?origin=shipwright,ci` filter. Omitting it preserves
@@ -1372,6 +1407,11 @@ export class PullRequestService implements PullRequestServiceLike {
       scopeClauses.push({ accountId: principal.accountId });
     if (filters.anchorFrom || filters.anchorTo) {
       scopeClauses.push(prAnchorWhere(filters.anchorFrom, filters.anchorTo));
+    }
+    if (filters.verdictFrom || filters.verdictTo) {
+      scopeClauses.push(
+        verdictAnchorWhere(filters.verdictFrom, filters.verdictTo),
+      );
     }
     if (filters.session !== undefined) {
       scopeClauses.push(await this.sessionWhere(principal, filters));

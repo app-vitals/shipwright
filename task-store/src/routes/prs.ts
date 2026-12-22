@@ -921,6 +921,8 @@ export function createPrsRoutes(
       updatedBefore: c.req.query("updatedBefore"),
       anchorFrom: c.req.query("anchorFrom"),
       anchorTo: c.req.query("anchorTo"),
+      verdictFrom: c.req.query("verdictFrom"),
+      verdictTo: c.req.query("verdictTo"),
       withLinkedDefects: true,
       withOutcomeFields: true,
     });

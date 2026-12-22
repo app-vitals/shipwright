@@ -2214,6 +2214,16 @@ export const PrListQuerySchema = z
       description:
         "Only return PRs whose window anchor (`mergedAt ?? createdAt`) is <= this ISO timestamp (inclusive). An unparseable value is a 400.",
     }),
+    verdictFrom: z.string().optional().openapi({
+      example: "2026-11-01T00:00:00.000Z",
+      description:
+        "Only return PRs whose quality anchor is >= this ISO timestamp (inclusive). The quality anchor is `verdictEvaluatedAt` for a PR closed without merge and `mergedAt` for any other verdict; PRs with no verdict (or no usable anchor time) are excluded. An unparseable value is a 400.",
+    }),
+    verdictTo: z.string().optional().openapi({
+      example: "2026-11-08T00:00:00.000Z",
+      description:
+        "Only return PRs whose quality anchor (see `verdictFrom`) is <= this ISO timestamp (inclusive). An unparseable value is a 400.",
+    }),
     origin: z.string().optional().openapi({
       example: "shipwright,ci",
       description:
