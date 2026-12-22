@@ -244,4 +244,133 @@ describeOrSkip("PullRequestService.list new filters (integration)", () => {
     expect(r.total).toBe(6);
     expect(ids(r)).toEqual(["lf-1", "lf-2", "lf-3", "lf-4", "lf-5", "lf-6"]);
   });
+
+  describe("verdictFrom / verdictTo (quality-PR anchor)", () => {
+    const FROM = "2026-03-01T00:00:00.000Z";
+    const TO = "2026-03-08T00:00:00.000Z";
+    const at = (iso: string) => ({ mergedAt: iso });
+
+    async function seed() {
+      await prisma.pullRequest.deleteMany();
+      // merged verdicts anchor on mergedAt
+      await pr("va-m-before", REPO_A, 11, {
+        verdictOutcome: "perfect",
+        ...at("2026-02-28T23:59:59.999Z"),
+      });
+      await pr("va-m-from", REPO_A, 12, {
+        verdictOutcome: "perfect",
+        ...at(FROM),
+      });
+      await pr("va-m-mid", REPO_A, 13, {
+        verdictOutcome: "missed",
+        ...at("2026-03-04T00:00:00.000Z"),
+      });
+      await pr("va-m-to", REPO_A, 14, {
+        verdictOutcome: "blank",
+        ...at(TO),
+      });
+      await pr("va-m-after", REPO_A, 15, {
+        verdictOutcome: "perfect",
+        ...at("2026-03-08T00:00:00.001Z"),
+      });
+      // closed without merge anchors on verdictEvaluatedAt, not mergedAt
+      await pr("va-c-before", REPO_A, 21, {
+        verdictOutcome: "closed_without_merge",
+        verdictEvaluatedAt: "2026-02-28T23:59:59.999Z",
+      });
+      await pr("va-c-from", REPO_A, 22, {
+        verdictOutcome: "closed_without_merge",
+        verdictEvaluatedAt: FROM,
+      });
+      await pr("va-c-to", REPO_A, 23, {
+        verdictOutcome: "closed_without_merge",
+        verdictEvaluatedAt: TO,
+      });
+      await pr("va-c-after", REPO_A, 24, {
+        verdictOutcome: "closed_without_merge",
+        verdictEvaluatedAt: "2026-03-08T00:00:00.001Z",
+      });
+      await pr("va-c-ignores-merged", REPO_A, 25, {
+        verdictOutcome: "closed_without_merge",
+        verdictEvaluatedAt: "2026-04-01T00:00:00.000Z",
+        ...at("2026-03-04T00:00:00.000Z"),
+      });
+      // no verdict: no anchor, never in a window even with an in-range time
+      await pr("va-n-merged", REPO_A, 31, at("2026-03-04T00:00:00.000Z"));
+      await pr("va-n-evaluated", REPO_A, 32, {
+        verdictEvaluatedAt: "2026-03-04T00:00:00.000Z",
+      });
+      // verdict but no usable anchor time
+      await pr("va-m-no-time", REPO_A, 33, { verdictOutcome: "perfect" });
+      await pr("va-c-no-time", REPO_A, 34, {
+        verdictOutcome: "closed_without_merge",
+        ...at("2026-03-04T00:00:00.000Z"),
+      });
+    }
+
+    it("places exactly the PRs qualityPrAnchor would, inclusive at both bounds", async () => {
+      await seed();
+      const r = await service.list(SYSTEM_PRINCIPAL, {
+        verdictFrom: FROM,
+        verdictTo: TO,
+      });
+      expect(ids(r).sort()).toEqual(
+        ["va-m-from", "va-m-mid", "va-m-to", "va-c-from", "va-c-to"].sort(),
+      );
+      expect(r.total).toBe(5);
+    });
+
+    it("accepts a GitHub second-precision mergedAt at the upper bound", async () => {
+      await seed();
+      await pr("va-m-sec", REPO_A, 16, {
+        verdictOutcome: "perfect",
+        mergedAt: "2026-03-08T00:00:00Z",
+      });
+      const r = await service.list(SYSTEM_PRINCIPAL, {
+        verdictFrom: FROM,
+        verdictTo: TO,
+      });
+      expect(ids(r)).toContain("va-m-sec");
+    });
+
+    it("bounds each side on its own", async () => {
+      await seed();
+      const from = await service.list(SYSTEM_PRINCIPAL, { verdictFrom: TO });
+      expect(ids(from).sort()).toEqual(
+        [
+          "va-m-to",
+          "va-m-after",
+          "va-c-to",
+          "va-c-after",
+          "va-c-ignores-merged",
+        ].sort(),
+      );
+      const to = await service.list(SYSTEM_PRINCIPAL, { verdictTo: FROM });
+      expect(ids(to).sort()).toEqual(
+        ["va-m-before", "va-m-from", "va-c-before", "va-c-from"].sort(),
+      );
+    });
+
+    it("composes with other filters", async () => {
+      await seed();
+      const r = await service.list(SYSTEM_PRINCIPAL, {
+        verdictFrom: FROM,
+        verdictTo: TO,
+        verdict: "missed",
+      });
+      expect(ids(r)).toEqual(["va-m-mid"]);
+    });
+
+    it("rejects an unparseable bound", async () => {
+      await expect(
+        service.list(SYSTEM_PRINCIPAL, { verdictFrom: "nope" }),
+      ).rejects.toThrow(/verdictFrom/);
+    });
+
+    it("without the params returns every PR as before", async () => {
+      await seed();
+      const r = await service.list(SYSTEM_PRINCIPAL, {});
+      expect(r.total).toBe(14);
+    });
+  });
 });

@@ -421,6 +421,29 @@ describe("createPrsRoutes — OpenAPIHono migration (TSM-1.3)", () => {
     expect(receivedFilters?.anchorTo).toBeUndefined();
   });
 
+  it("GET /?verdictFrom&verdictTo pass through to prService.list(); absent they are undefined", async () => {
+    let receivedFilters: PullRequestListFilters | undefined;
+    const app = createPrsRoutes(
+      fakePrService({
+        store: new Map(),
+        onList: (filters) => {
+          receivedFilters = filters;
+        },
+      }),
+    );
+
+    const res = await app.request(
+      "/?verdictFrom=2026-07-01T00:00:00.000Z&verdictTo=2026-07-07T00:00:00.000Z",
+    );
+    expect(res.status).toBe(200);
+    expect(receivedFilters?.verdictFrom).toBe("2026-07-01T00:00:00.000Z");
+    expect(receivedFilters?.verdictTo).toBe("2026-07-07T00:00:00.000Z");
+
+    await app.request("/");
+    expect(receivedFilters?.verdictFrom).toBeUndefined();
+    expect(receivedFilters?.verdictTo).toBeUndefined();
+  });
+
   it("GET / with no updatedSince param passes updatedSince: undefined through to prService.list() (existing behavior)", async () => {
     const store = new Map<string, PullRequest>();
     store.set("pr-1", makePr({ id: "pr-1" }));
