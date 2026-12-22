@@ -1028,6 +1028,30 @@ The full list with each reason is in the platform reference, [admin-service.md](
 
 **Learn more:** [Row source](#template-row-source), [Following / Detached](#template-following-detached) and [Managed by Helm values](#template-managed-by) for the labels, and [Agent detail](#agent-detail-overview) for the template card.
 
+<h4 id="template-following-detached">Following / Detached</h4>
+
+Following means a cron still tracks its template, so template changes flow into it. Detached means you edited it locally and it no longer updates from the template.
+
+Resetting a detached cron to its template makes it follow again and discards your local edits.
+
+On the agent's template card, **Stop following template** detaches the whole agent and **Follow template again** re-attaches it. Both are secondary to **Sync with template**, which works on a detached agent too and leaves it detached. **Reset to template** asks for confirmation first because it discards local edits.
+
+<h4 id="template-row-source">Row source</h4>
+
+Where a row on the agent page comes from. **Built-in**: a default of the agent's specialist, such as the system crons. **Template**: inherited from an account template, which wins over the Built-in default of the same name. **Custom**: set on this agent and overrides the template. **disabled**: removed from this agent and not re-added by the template. **from image**: baked into the agent image.
+
+On Settings > Templates, the page is grouped under the same section names as the agent page. The specialist's Built-in defaults appear as read-only rows; **Override** opens the add form prefilled so you can set your own account version, after which the default shows **Overridden**.
+
+**Sync with template** shows a preview first, per kind: rows to add, update, adopt and remove, settings to apply, adopt or leave customized, customized rows left alone, and conflicts. Nothing is written until you confirm. It never changes Custom rows or rows you deleted on purpose.
+
+Only an image update changes a from image row.
+
+<h4 id="template-managed-by">Managed by Helm values</h4>
+
+An item with the **from Helm values** badge is set by `admin.templateSeed` in the deployment's Helm values. Edits made to it in the console are overwritten on the next admin restart.
+
+Items without the badge are not affected.
+
 <h3 id="admin-allowlist">Admin allowlist</h3>
 
 The list of email addresses allowed to sign in as full admins of the console.
