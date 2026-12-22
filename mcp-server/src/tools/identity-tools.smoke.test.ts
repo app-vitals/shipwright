@@ -67,6 +67,7 @@ describe("whoami", () => {
     expect(r.isError).toBe(false);
     const d = r.body.data;
     expect(d.email).toBeNull();
+    expect(d.isAdmin).toBeNull();
     expect(
       r.body.notes.some((n: string) =>
         n.includes("not filtered to the calling user"),
@@ -96,6 +97,7 @@ describe("whoami", () => {
     const call = await setup({ identity: { kind: "service" } });
     const r = await call("whoami");
     expect(r.body.data.email).toBeNull();
+    expect(r.body.data.isAdmin).toBeNull();
     expect(
       r.body.notes.some((n: string) => n.includes("service credential")),
     ).toBe(true);
@@ -105,6 +107,7 @@ describe("whoami", () => {
     const call = await setup({});
     const r = await call("whoami");
     expect(r.body.data.email).toBeNull();
+    expect(r.body.data.isAdmin).toBeNull();
     expect(
       r.body.notes.some((n: string) => n.includes("not a signed-in user")),
     ).toBe(true);
