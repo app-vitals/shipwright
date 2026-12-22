@@ -93,6 +93,49 @@ describe("scanToolSource fixtures: compliant source passes", () => {
   });
 });
 
+describe("scanToolSource fixtures: every covered form is flagged", () => {
+  it("flags .find, .findLast, .findIndex, .some and .every callbacks", () => {
+    for (const m of ["find", "findLast", "findIndex", "some", "every"]) {
+      expect(
+        scanToolSource(`rows.${m}((r) => r.repo === args.repo);`).length,
+      ).toBe(1);
+    }
+  });
+
+  it("flags .reduce comparing a member of the row (second parameter)", () => {
+    const v = scanToolSource(
+      `rows.reduce((acc, r) => (r.repo === args.repo ? acc + 1 : acc), 0);`,
+    );
+    expect(v.length).toBe(1);
+  });
+
+  it("flags function-expression callbacks", () => {
+    expect(
+      scanToolSource(`rows.filter(function (r) { return r.a === b; });`).length,
+    ).toBe(1);
+  });
+
+  it("flags for...of loops comparing a member of the row, braced or not", () => {
+    expect(
+      scanToolSource(
+        `for (const r of rows) {\n  if (r.repo !== args.repo) continue;\n  out.push(r);\n}\n`,
+      ).length,
+    ).toBe(1);
+    expect(
+      scanToolSource(`for (const r of rows) if (r.repo === x) out.push(r);`)
+        .length,
+    ).toBe(1);
+  });
+
+  it("does not flag loops, finds or reduces that never compare a row member", () => {
+    expect(
+      scanToolSource(
+        `for (const r of rows) out.push(r.id);\nrows.reduce((n, r) => n + Number(r.count), 0);\nrows.find(isRow);\nrows.some((r) => r.ok);\n`,
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("MCP tools obey the layering rule (real tree)", () => {
   const files = readdirSync(TOOLS_DIR).filter(
     (f) => f.endsWith(".ts") && !f.endsWith(".test.ts"),

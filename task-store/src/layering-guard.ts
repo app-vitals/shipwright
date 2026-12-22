@@ -26,14 +26,39 @@ export interface RouteViolation {
   kind: RouteViolationKind;
   line: number;
   detail: string;
+  /** Trimmed source text of the offending line (what an allowlist entry matches). */
+  snippet: string;
+}
+
+export interface ForbiddenErrorAllowance {
+  file: string;
+  /** Substring of the offending line, so only that occurrence is permitted. */
+  snippet: string;
+  reason: string;
 }
 
 /**
- * Route files that may throw `ForbiddenError` directly, with the reviewed
- * reason. Entries should shrink as the checks migrate into services; a stale
- * entry (file no longer throws) fails the guard so the list cannot rot.
+ * Individual `new ForbiddenError` occurrences a route file may keep, each with
+ * the reviewed reason. Per occurrence, not per file: a new throw in the same
+ * file still fails. Empty since the last access rule moved into a service; a
+ * stale entry fails the guard so the list cannot rot.
  */
-export const FORBIDDEN_ERROR_ALLOWLIST: Readonly<Record<string, string>> = {};
+export const FORBIDDEN_ERROR_ALLOWLIST: readonly ForbiddenErrorAllowance[] = [];
+
+/** Violations of `file` not covered by a per-occurrence allowance. */
+export function unallowedViolations(
+  file: string,
+  violations: readonly RouteViolation[],
+  allowlist: readonly ForbiddenErrorAllowance[] = FORBIDDEN_ERROR_ALLOWLIST,
+): RouteViolation[] {
+  return violations.filter(
+    (v) =>
+      !(
+        v.kind === "forbidden-error" &&
+        allowlist.some((a) => a.file === file && v.snippet.includes(a.snippet))
+      ),
+  );
+}
 
 const CLIENT_MODULE = /(^|\/)prisma-client(\.ts|\.js)?$|^@prisma\/client(\/|$)/;
 
@@ -75,6 +100,12 @@ function stripComments(src: string): string {
     }
   }
   return out;
+}
+
+function lineTextAt(src: string, index: number): string {
+  const start = src.lastIndexOf("\n", index) + 1;
+  const end = src.indexOf("\n", index);
+  return src.slice(start, end < 0 ? undefined : end).trim();
 }
 
 function lineOf(src: string, index: number): number {
@@ -122,12 +153,14 @@ export function scanRouteSource(source: string): RouteViolation[] {
         kind: "prisma-client-import",
         line: lineOf(src, m.index),
         detail: `value import from "${spec}"`,
+        snippet: lineTextAt(src, m.index),
       });
     } else if (values.includes("PrismaClient")) {
       out.push({
         kind: "prisma-client-import",
         line: lineOf(src, m.index),
         detail: `value import of PrismaClient from "${spec}"`,
+        snippet: lineTextAt(src, m.index),
       });
     }
   }
@@ -139,6 +172,7 @@ export function scanRouteSource(source: string): RouteViolation[] {
         kind: "prisma-client-import",
         line: lineOf(src, m.index),
         detail: `dynamic import of "${m[2]}"`,
+        snippet: lineTextAt(src, m.index),
       });
     }
   }
@@ -149,6 +183,7 @@ export function scanRouteSource(source: string): RouteViolation[] {
       kind: "forbidden-error",
       line: lineOf(src, m.index),
       detail: "constructs ForbiddenError in a route",
+      snippet: lineTextAt(src, m.index),
     });
   }
 
