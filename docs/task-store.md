@@ -286,6 +286,8 @@ Every task read (`GET /tasks`, `GET /tasks/:id`, the ready/blocked views) also c
 
 `?hasPr=true|false` keeps only tasks whose `pr` is set (`true`) or unset (`false`). It is additive, ANDs with every other filter (including `state=ready|blocked`), and leaves responses unchanged when omitted; any other value is a `400`.
 
+**Claim freshness on reads.** `GET /tasks` and `GET /tasks/:id` (and `GET /prs`, `GET /prs/:id`) return two derived, unstored fields: `claimState` (`fresh`, `aging`, `stale` or `none`) and `claimExpiresAt` (ISO timestamp, or `null` when `none`). Both come from `heartbeatAt ?? claimedAt` and the store's claim TTL (`SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS`, default 65 minutes): `fresh` below half the TTL, `aging` from half the TTL up to the TTL, `stale` once the age reaches the TTL (an age exactly equal to the TTL is `stale`), `none` with no claim timestamp. `claimExpiresAt` is that timestamp plus the TTL. They are additive; with `?fields=` they are returned only when named. The pure function is `claimState()` in `task-store/src/claim-state.ts`.
+
 `?column=planning|ideas|queued|in_progress|blocked` returns exactly the tasks `bucketTaskColumn` (`task-store/src/task-state.ts`) places in that column (an unknown value is a `400`). Closed tasks are in no column; `blocked` covers `status=blocked`, `hitl`, unmet dependencies and tasks whose joined `PullRequest` (same `repo` + PR number) is `blocked`. It composes with `limit`/`cursor`, and `total` is the exact size of the column. Dependency- and PR-blocked sets are resolved up front and fed to the query as id / (repo, pr) lists.
 
 ### Cursor paging on the other list endpoints

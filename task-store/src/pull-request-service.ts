@@ -48,7 +48,7 @@ import {
   isFailure,
   type WorkflowResult,
 } from "./ci-verdict.ts";
-import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
+import { resolveClaimTtlMs } from "./claim-state.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import {
   CLOSING_MESSAGE_EVENT_FIELD,
@@ -2341,9 +2341,7 @@ export class PullRequestService implements PullRequestServiceLike {
     const nowIso = now.toISOString();
     // Cutoff for "fresh" heartbeat — mirrors the reaper's own default
     // (DEFAULT_CLAIM_TTL_MS in task-store/src/claim-ttl.ts).
-    const cutoffMs = Number(
-      process.env.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS ?? DEFAULT_CLAIM_TTL_MS,
-    );
+    const cutoffMs = resolveClaimTtlMs();
     const cutoff = new Date(now.getTime() - cutoffMs).toISOString();
 
     return this.transact(async (tx) => {

@@ -290,10 +290,10 @@
             "schema": {
               "type": "string",
               "example": "status,repo",
-              "description": "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `state`, `owner`, `ownerId`, `ownerType`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`."
+              "description": "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `state`, `owner`, `ownerId`, `ownerType`, `claimState`, `claimExpiresAt`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`."
             },
             "required": false,
-            "description": "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `state`, `owner`, `ownerId`, `ownerType`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`.",
+            "description": "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `state`, `owner`, `ownerId`, `ownerType`, `claimState`, `claimExpiresAt`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`.",
             "name": "fields",
             "in": "query"
           },
@@ -8387,6 +8387,25 @@
             ],
             "example": "2026-01-06T12:00:00.000Z"
           },
+          "claimState": {
+            "type": "string",
+            "enum": [
+              "fresh",
+              "aging",
+              "stale",
+              "none"
+            ],
+            "example": "fresh",
+            "description": "Derived on read, not stored: freshness of the claim from `heartbeatAt ?? claimedAt` against the store's claim TTL (`SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS`, default 65 minutes). `fresh` below half the TTL, `aging` from half the TTL up to the TTL, `stale` at or beyond the TTL (age equal to the TTL is stale), `none` when there is no claim timestamp. Returned by GET list and GET by id; under `?fields=` only when named."
+          },
+          "claimExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2026-01-06T13:05:00.000Z",
+            "description": "Derived on read, not stored: ISO 8601 time the claim goes stale, `(heartbeatAt ?? claimedAt) + the claim TTL`. Null when `claimState` is `none`."
+          },
           "simplifyTotal": {
             "type": [
               "integer",
@@ -9689,6 +9708,25 @@
               "null"
             ],
             "example": "2026-01-06T12:00:00.000Z"
+          },
+          "claimState": {
+            "type": "string",
+            "enum": [
+              "fresh",
+              "aging",
+              "stale",
+              "none"
+            ],
+            "example": "fresh",
+            "description": "Derived on read, not stored: freshness of the claim from `heartbeatAt ?? claimedAt` against the store's claim TTL (`SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS`, default 65 minutes). `fresh` below half the TTL, `aging` from half the TTL up to the TTL, `stale` at or beyond the TTL (age equal to the TTL is stale), `none` when there is no claim timestamp. Returned by GET list and GET by id; under `?fields=` only when named."
+          },
+          "claimExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2026-01-06T13:05:00.000Z",
+            "description": "Derived on read, not stored: ISO 8601 time the claim goes stale, `(heartbeatAt ?? claimedAt) + the claim TTL`. Null when `claimState` is `none`."
           },
           "phase": {
             "type": [
@@ -11034,6 +11072,25 @@
                   "null"
                 ],
                 "example": "2026-01-06T12:00:00.000Z"
+              },
+              "claimState": {
+                "type": "string",
+                "enum": [
+                  "fresh",
+                  "aging",
+                  "stale",
+                  "none"
+                ],
+                "example": "fresh",
+                "description": "Derived on read, not stored: freshness of the claim from `heartbeatAt ?? claimedAt` against the store's claim TTL (`SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS`, default 65 minutes). `fresh` below half the TTL, `aging` from half the TTL up to the TTL, `stale` at or beyond the TTL (age equal to the TTL is stale), `none` when there is no claim timestamp. Returned by GET list and GET by id; under `?fields=` only when named."
+              },
+              "claimExpiresAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "2026-01-06T13:05:00.000Z",
+                "description": "Derived on read, not stored: ISO 8601 time the claim goes stale, `(heartbeatAt ?? claimedAt) + the claim TTL`. Null when `claimState` is `none`."
               },
               "simplifyTotal": {
                 "type": [

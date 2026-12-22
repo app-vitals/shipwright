@@ -40,7 +40,7 @@
  */
 
 import { isUnbundledBranch, type UnbundledLookup } from "./branches-config.ts";
-import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
+import { resolveClaimTtlMs } from "./claim-state.ts";
 import { isFlaggedEdgeSatisfied, parseDependency } from "./dependency.ts";
 import { CLOSED_STATUSES } from "./statuses.ts";
 
@@ -84,9 +84,7 @@ export interface ReadyTaskLike {
 function hasFreshClaim(task: ReadyTaskLike, nowMs: number): boolean {
   const effectiveTimestamp = task.heartbeatAt ?? task.claimedAt;
   if (!effectiveTimestamp) return false;
-  const ttlMs = Number(
-    process.env.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS ?? DEFAULT_CLAIM_TTL_MS,
-  );
+  const ttlMs = resolveClaimTtlMs();
   return nowMs - new Date(effectiveTimestamp).getTime() < ttlMs;
 }
 
