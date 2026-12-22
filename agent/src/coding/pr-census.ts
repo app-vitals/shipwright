@@ -45,7 +45,7 @@
  * continue-on-error shape as `pr-state-reconciler.ts`'s per-repo passes.
  *
  * Wired into agent/src/index.ts's existing PR-state-reconciler setInterval
- * tick as a fifth independent try/catch pass — NOT a new timer/process. See
+ * tick as a fourth independent try/catch pass — NOT a new timer/process. See
  * that file's Step 5b doc comment for the full multi-pass rationale.
  *
  * Out of scope, deliberately not built here: full historical backfill (a
