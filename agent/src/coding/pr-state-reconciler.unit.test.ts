@@ -1272,6 +1272,24 @@ describe("reconcileReviewState", () => {
     expect(fetchCalls).toHaveLength(0);
   });
 
+  test("claimedBy set with claimState absent counts as actively claimed — skipped", async () => {
+    const record = makeReviewStateRecord({
+      id: "pr-missing-claim-state",
+      prNumber: 13,
+      claimedBy: "some-agent",
+      heartbeatAt: "2026-07-15T11:55:00.000Z",
+      claimState: undefined,
+    });
+    const { deps, patchCalls, fetchCalls } = makeReviewStateDeps({
+      pendingRecords: { "acme/example-repo": [record] },
+    });
+
+    await reconcileReviewState(deps);
+
+    expect(patchCalls).toHaveLength(0);
+    expect(fetchCalls).toHaveLength(0);
+  });
+
   test("claimed record with stale heartbeat beyond TTL is still reconciled", async () => {
     const clock = FixedClock(new Date("2026-07-15T12:00:00.000Z"));
     const record = makeReviewStateRecord({

@@ -495,8 +495,12 @@ export interface PrReviewStateRecord {
   claimedBy: string | null;
   claimedAt: string | null;
   heartbeatAt: string | null;
-  /** Server-computed claim freshness (task-store claim-state.ts). */
-  claimState: "fresh" | "aging" | "stale" | "none";
+  /**
+   * Server-computed claim freshness (task-store claim-state.ts). Optional in
+   * the task-store contract (omitted under a `?fields=` projection that does
+   * not name it, or by an older store); see isActivelyClaimed for handling.
+   */
+  claimState?: "fresh" | "aging" | "stale" | "none";
   /** ISO time the claim goes stale; null when `claimState` is "none". */
   claimExpiresAt: string | null;
 }
@@ -1726,12 +1730,16 @@ export async function reconcilePrState(
  * A record is "actively claimed" (skip it — never overwrite a live claim's
  * reviewState) when `claimedBy` is set AND the task-store's server-computed
  * `claimState` is `fresh` or `aging`. `stale` and `none` are not active.
+ * When `claimedBy` is set but `claimState` is absent (task-store version skew
+ * or a `?fields=` projection that omits it), the record is treated as
+ * actively claimed — fail closed rather than overwrite a possibly-live claim.
  *
  * Boundary note: the server treats claim age === TTL as `stale`; this
  * function's predecessor treated it as still active (single-ms difference).
  */
 function isActivelyClaimed(record: PrReviewStateRecord): boolean {
   if (!record.claimedBy) return false;
+  if (record.claimState === undefined) return true;
   return record.claimState === "fresh" || record.claimState === "aging";
 }
 
