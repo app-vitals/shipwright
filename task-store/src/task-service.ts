@@ -1024,10 +1024,11 @@ export const TASK_ID_UNAVAILABLE = "task id unavailable";
 
 /**
  * Task.id is a global primary key (Phase 1 limitation), so a create can
- * collide with a task in another account. For an account-scoped principal any
+ * collide with a task in another account. For an account-scoped (agent) principal any
  * ConflictError is replaced with one fixed body so the response never reveals
- * whether, or in which account, the id exists. Unscoped principals keep the
- * detailed message.
+ * whether, or in which account, the id exists. Admin principals keep the
+ * detailed message, including an admin narrowed by `?accountId=` (keyed on
+ * agentId, not accountId, to match the pre-service route behavior).
  */
 export async function withGenericIdConflict<T>(
   principal: Principal,
@@ -1036,7 +1037,7 @@ export async function withGenericIdConflict<T>(
   try {
     return await fn();
   } catch (err) {
-    if (err instanceof ConflictError && principal.accountId !== null) {
+    if (err instanceof ConflictError && principal.agentId !== null) {
       throw new ConflictError(TASK_ID_UNAVAILABLE);
     }
     throw err;

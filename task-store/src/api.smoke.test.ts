@@ -1715,6 +1715,32 @@ describe("task-store API (smoke) — account scope (SSP-6.5)", () => {
     }
   });
 
+  it("admin id collisions keep the detailed 409, even when narrowed by ?accountId=", async () => {
+    const { service } = recordingTaskService({
+      createThrows: new ConflictError("task 'X' already exists"),
+      bulkThrows: new ConflictError("task 'X' already exists — rolled back"),
+    });
+    const { app, token } = scopedApp(service, false);
+    const headers = { ...auth(token), "content-type": "application/json" };
+    const task = { id: "X", title: "t", status: "pending", repo: "org/repo" };
+    for (const [path, body, error] of [
+      ["/tasks?accountId=acct-a", task, "task 'X' already exists"],
+      [
+        "/tasks/bulk?accountId=acct-a",
+        [task],
+        "task 'X' already exists — rolled back",
+      ],
+    ] as const) {
+      const res = await app.request(path, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error });
+    }
+  });
+
   /**
    * TaskService.update enforces the agent-only rules (no accountId writes,
    * assignee pinning) from the principal it is handed, so the route must
