@@ -363,7 +363,7 @@ inputs are:
 ### Dispatch
 
 Dispatch via the `spawn_agent` tool (this skill instructs you to spawn the agent, so the tool accepts the call; begin its `message` with the qualified `$shipwright:<name>` mention of the agent type, with no mention for `general-purpose`, and accept a leading `$` on a configured type; set `model` to a slug, where a tier name is looked up in the Model tiers section of AGENTS.md and a slug passes through; for parallel fan-out make several `spawn_agent` calls in one turn) with `agent-type: PRD_SUBAGENT_TYPE` and
-``wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result)` — this command is always invoked directly by a human in an
+`wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result) — this command is always invoked directly by a human in an
 interactive session (never by `loop-orchestrator.ts`; prd has no `check-prd.ts` candidate
 provider, see the Shipwright plugin's Design Constitution), so the foreground
 dispatch lets the subagent run its own live, turn-by-turn Q&A directly with that same human

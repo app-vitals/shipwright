@@ -590,7 +590,7 @@ specifies — no more, no less:
 ### Dispatch
 
 Dispatch via the `spawn_agent` tool (this skill instructs you to spawn the agent, so the tool accepts the call; begin its `message` with the qualified `$shipwright:<name>` mention of the agent type, with no mention for `general-purpose`, and accept a leading `$` on a configured type; set `model` to a slug, where a tier name is looked up in the Model tiers section of AGENTS.md and a slug passes through; for parallel fan-out make several `spawn_agent` calls in one turn) with `agent-type: PLAN_SESSION_SUBAGENT_TYPE` and
-``wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result)`, passing a single prompt block that:
+`wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result), passing a single prompt block that:
 
 1. Points the subagent at `plugins/shipwright/references/methodology-contracts/plan-session.md`
    as the contract it must satisfy.
@@ -779,7 +779,7 @@ itself satisfies that precondition, so the gate is re-established here rather th
   breakdown to the human first, staged per the Chat Message Rules — a 3-line design summary,
   then the numbered task list (id, title, deps; HITL-flagged tasks marked), not the task table
   or Dependency Map, which stay in `planMarkdown` — then ask for approval explicitly, ask last. A subagent
-  dispatched with ``wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result)` has no channel back to the user, so it cannot run
+  dispatched with `wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result) has no channel back to the user, so it cannot run
   the contract's interactive "keeps iterating with the human" loop itself; this command owns
   that loop on its behalf. On feedback, re-dispatch the same `PLAN_SESSION_SUBAGENT_TYPE` with
   the identical inputs plus the human's feedback appended to the prompt, re-run Schema

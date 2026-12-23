@@ -36,7 +36,7 @@ Treat `description` as the command, not a spec. Run it verbatim, without paraphr
 flags or substituting arguments:
 
 - **Single command** (`$shipwright:error-scan --repo org/repo`): invoke it via the `$<skill>` mention
-  (or an Agent dispatch with ``wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result)` if it is not a skill).
+  (or an Agent dispatch with `wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result) if it is not a skill).
 - **Chained commands** (one per line or separated by `&&`/`then`, e.g. error-patrol's
   `/error-scan`, `/error-fix`, `/error-resolve` sequence): run them in the written order, each to
   completion before the next. A failed command stops the chain; later commands do not run.
