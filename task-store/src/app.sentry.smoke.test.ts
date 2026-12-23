@@ -20,7 +20,12 @@ import { callerLabel } from "@app-vitals/agent-lib/request-context";
 import type { ErrorCapturingClient } from "@app-vitals/agent-lib/sentry";
 import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
-import { ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  WebhookDeliveryError,
+} from "./errors.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskServiceLike } from "./task-service.ts";
 import type { TokenServiceLike } from "./token-service.ts";
@@ -328,6 +333,23 @@ describe("onError — expected 4xx counter", () => {
       },
     ]);
     expect(client.capturedErrors.length).toBe(0);
+  });
+
+  it("does not count a 5xx ApiError as a client error", async () => {
+    const { client, counts } = fakeMetricsClient();
+    const app = createTaskStoreApp({
+      taskService: throwingWith(new WebhookDeliveryError("x")),
+      tokenService: fakeTokenService(),
+      sessionService: fakeSessionService(),
+      sentryClient: client,
+    });
+
+    const res = await app.request("/tasks/abc", {
+      headers: { Authorization: `Bearer ${VALID_TOKEN}` },
+    });
+
+    expect(res.status).toBe(502);
+    expect(counts).toEqual([]);
   });
 
   it("does not count or throw when sentryClient is undefined", async () => {
