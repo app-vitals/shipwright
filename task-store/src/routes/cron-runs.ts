@@ -25,11 +25,7 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import {
-  principalFromContext,
-  resolveAccountScope,
-  resolveWriteAccountId,
-} from "../account-scope.ts";
+import { principalFromContext, resolveAccountScope } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { BadRequestError, NotFoundError } from "../errors.ts";
 import {
@@ -169,15 +165,15 @@ export function createCronRunsRoutes(
     const body = await readJson(c);
     const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
-    // Agent tokens are pinned to their account; admins pick one (body, then
-    // ?accountId=) — none is a 422, never the default account.
-    const accountId = resolveWriteAccountId(c, body.accountId);
+    // The service resolves the write account from the principal; the body's
+    // accountId is only an admin override.
+    const accountOverride = str(body.accountId) || undefined;
 
     // metrics / machineState pass through untouched so the service's
     // validation, not a silent coercion, rejects bad shapes with a 400.
     const run = await service.record(
       {
-        accountId,
+        accountId: accountOverride,
         cronId: str(body.cronId),
         repo: str(body.repo),
         taskId: str(body.taskId) || undefined,

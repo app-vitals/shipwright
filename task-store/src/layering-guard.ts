@@ -67,42 +67,6 @@ export interface AccountIdAllowance {
  */
 export const ACCOUNT_ID_ALLOWLIST: readonly AccountIdAllowance[] = [
   {
-    file: "readiness-snapshots.ts",
-    snippet: "const accountId = resolveWriteAccountId(c, body.accountId)",
-    reason:
-      "POST names the write account itself (agent token's, else body/query, else 422); the account rule belongs in ReadinessSnapshotService.",
-  },
-  {
-    file: "coverage-snapshots.ts",
-    snippet: "const accountId = resolveWriteAccountId(c, body.accountId)",
-    reason:
-      "POST names the write account itself; the account rule belongs in CoverageSnapshotService.",
-  },
-  {
-    file: "cron-runs.ts",
-    snippet: "const accountId = resolveWriteAccountId(c, body.accountId)",
-    reason:
-      "POST names the write account itself; the account rule belongs in RepoCronRunService.",
-  },
-  {
-    file: "patrol-findings.ts",
-    snippet: "const accountId = resolveWriteAccountId(c, body.accountId)",
-    reason:
-      "POST names the write account itself; the account rule belongs in PatrolFindingService.",
-  },
-  {
-    file: "documents.ts",
-    snippet: "const accountId = input.repo",
-    reason:
-      "POST /documents resolves the write account from the repo lookup, falling back to the caller's; the rule belongs in DocumentService.",
-  },
-  {
-    file: "documents.ts",
-    snippet: ": resolveWriteAccountId(c);",
-    reason:
-      "Fallback branch of the same POST /documents account resolution as above.",
-  },
-  {
     file: "sessions.ts",
     snippet: "accountId: resolveAccountScope(c)",
     reason:
