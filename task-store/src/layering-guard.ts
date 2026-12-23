@@ -68,12 +68,6 @@ export interface AccountIdAllowance {
 export const ACCOUNT_ID_ALLOWLIST: readonly AccountIdAllowance[] = [
   {
     file: "tasks.ts",
-    snippet: "for (const task of tasks) task.accountId = accountId;",
-    reason:
-      "Bulk create stamps the resolved accountId on each task body in the route; TaskService.bulk should stamp it from the Principal.",
-  },
-  {
-    file: "tasks.ts",
     snippet: 'c.get("accountId") !== null',
     reason:
       "Create-conflict handling branches on the caller's account in the route; the service should raise the right error for the Principal.",
