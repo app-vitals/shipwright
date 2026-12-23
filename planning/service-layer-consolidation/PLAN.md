@@ -361,8 +361,8 @@ Behavior-preserving or additive. Safe to deploy standalone: yes for every task. 
 
 All 82 tasks of Passes 1-6 are deployed or merged. A final verification audit of `origin/main` plus a metrics duplication check (read-only subagent reports, not confirmed line by line) found Pass 6 mostly delivered with these leftovers:
 
-- The task-store layering guard's `ACCOUNT_ID_ALLOWLIST` still carries 28 entries, mostly `resolveWriteAccountId` in the readiness-snapshots, coverage-snapshots, cron-runs, patrol-findings, documents, PR and system-cron routes, plus the sessions list scope pass-through (`routes/sessions.ts`). Same fix as 28.1, applied to those routes.
-- `stampAccountId` in `routes/tasks.ts` is dead in production (used only by a plugin integration test), and `delete body.accountId` lines remain.
+- The task-store layering guard's `ACCOUNT_ID_ALLOWLIST` still carries 26 entries (6 in `routes/tasks.ts`, covered by 36.3), mostly `resolveWriteAccountId` in the readiness-snapshots, coverage-snapshots, cron-runs, patrol-findings, documents, PR and system-cron routes, plus the sessions list scope pass-through (`routes/sessions.ts`). Same fix as 28.1, applied to those routes.
+- The six `routes/tasks.ts` allowlist entries are the dead `stampAccountId` (`routes/tasks.ts:440`), the two `delete` lines (1318, 1343), the create-conflict check on `c.get("accountId")` (460) and the two `c.req.query("accountId")` pass-throughs (1321, 1350). The conflict check and pass-throughs move into `TaskService` via the Principal, like 28.1.
 - 31.1 missed `agent/src/coding/pr-cron-labels.ts`, which pages `/tasks?repo=` and filters `pr != null` though `hasPr` exists.
 - 21.6 did not fully land: `admin-ui-sessions-list.ts` still fetches 500 sessions and filters by agent in memory, capping `total` at 500; `/sessions` needs an agent-name filter.
 - Two admin `isAdmin` checks duplicate existing policy helpers (`scopeCanConfigureAgent`, `resolveRoleViewScope`); one `CodingPrincipal` sentence in `docs/architecture.md` is stale.
@@ -390,7 +390,7 @@ Behavior-preserving or additive. Safe to deploy standalone: yes for every task.
 |---|---|---|---|---|---|---|
 | 36.1 | refactor: write-account resolution into the snapshot, run, finding and document services | API | 6 | 4 | sonnet | — |
 | 36.2 | refactor: write-account and scope resolution into the PR, system-cron and session services | API | 6 | 4 | sonnet | 36.1 |
-| 36.3 | refactor: remove the dead account stamper and leftover deletes | API | 3 | 2 | haiku | 36.2 |
+| 36.3 | refactor: remove the dead account stamper, leftover deletes and remaining tasks.ts account handling | API | 4 | 3 | sonnet | 36.2 |
 | 37.1 | refactor: pr-cron-labels uses hasPr | Shared | 2 | 2 | haiku | — |
 | 37.2 | feat: agent-name filter on /sessions and drop the 500-row admin path | API | 5 | 4 | sonnet | 36.2 |
 | 37.3 | refactor: replace admin isAdmin duplicates and fix the stale docs sentence | API | 3 | 2 | haiku | 37.2 |
