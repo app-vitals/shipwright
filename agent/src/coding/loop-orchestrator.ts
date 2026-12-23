@@ -91,8 +91,6 @@ import {
 import type { CronRunReporter } from "@app-vitals/agent-runtime/cron-run-reporter";
 import { parseMarkers } from "@app-vitals/agent-runtime/markers";
 import type { RunTelemetry } from "@app-vitals/agent-runtime/run-telemetry";
-import type { RateLimitMetricsClient } from "./gh-auth-guard.ts";
-import { computeQuotaResumeAt, isClaudeQuotaError } from "./claude-quota.ts";
 import {
   buildProductionDeps as buildCommandDeps,
   getCommandCandidates,
@@ -129,6 +127,7 @@ import {
   getReviewCandidates,
 } from "./check-review.ts";
 import { startClaimHeartbeat } from "./claim-heartbeat.ts";
+import { computeQuotaResumeAt, isClaudeQuotaError } from "./claude-quota.ts";
 import {
   type ClosingMessageRecorder,
   createClosingMessageRecorder,
@@ -142,6 +141,7 @@ import {
   type GateAgentConfig,
   type GateRecorder,
 } from "./dispatch-gate-recorder.ts";
+import type { RateLimitMetricsClient } from "./gh-auth-guard.ts";
 import {
   type CronJobLike,
   LOOP_PHASE_JOB_NAMES,
@@ -710,15 +710,15 @@ function buildPlanCommandArgs(task: WorkTaskCandidate): string | null {
  */
 const SPIN_DETECTION_THRESHOLD = 3;
 
+/** ErrorCapturingClient plus the optional metrics surface used for quota episodes. */
+export type QuotaSentryClient = ErrorCapturingClient &
+  Pick<RateLimitMetricsClient, "metrics">;
+
 /**
  * PHS-3.3: skip-reason recorded when dispatch()'s runner throws (crash,
  * timeout, stream-incomplete). Distinct from every command-tagged
  * [skip-reason:...] and the "command:no-work" fallback.
  */
-/** ErrorCapturingClient plus the optional metrics surface used for quota episodes. */
-export type QuotaSentryClient = ErrorCapturingClient &
-  Pick<RateLimitMetricsClient, "metrics">;
-
 export const DISPATCH_ERROR_SKIP_REASON = "dispatch:runner-error";
 
 /**
