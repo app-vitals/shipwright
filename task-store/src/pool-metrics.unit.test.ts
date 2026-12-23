@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, jest, spyOn } from "bun:test";
 import { EventEmitter } from "node:events";
 import { routeContextMiddleware } from "@app-vitals/agent-lib/pool-observability";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
+import { matchedRoutes } from "hono/route";
 import { enablePoolMetrics, type PoolMetricsClient } from "./pool-metrics.ts";
 
 function fakeSentry() {
@@ -94,7 +95,10 @@ describe("enablePoolMetrics", () => {
     const pool = fakePool();
     enablePoolMetrics(pool, client);
     const app = new Hono();
-    app.use("*", routeContextMiddleware());
+    app.use(
+      "*",
+      routeContextMiddleware((c) => matchedRoutes(c as unknown as Context)),
+    );
     app.get("/x/:id", async (c) => {
       await pool.connect();
       return c.text("ok");
@@ -195,7 +199,10 @@ describe("pool sampler and slow-acquire warnings", () => {
     let t = 0;
     const m = enablePoolMetrics(pool, client, () => (t += 1500), { env: {} });
     const app = new Hono();
-    app.use("*", routeContextMiddleware());
+    app.use(
+      "*",
+      routeContextMiddleware((c) => matchedRoutes(c as unknown as Context)),
+    );
     app.get("/slow/:id", async (c) => {
       await pool.connect();
       return c.text("ok");
@@ -223,7 +230,10 @@ describe("pool sampler and slow-acquire warnings", () => {
     let t = 0;
     const m = enablePoolMetrics(pool, client, () => (t += 1500), { env: {} });
     const app = new Hono();
-    app.use("*", routeContextMiddleware());
+    app.use(
+      "*",
+      routeContextMiddleware((c) => matchedRoutes(c as unknown as Context)),
+    );
     app.get("/waiter/:id", async (c) => {
       await new Promise((resolve) => pool.connect(() => resolve(undefined)));
       return c.text("ok");
