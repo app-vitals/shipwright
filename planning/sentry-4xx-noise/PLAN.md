@@ -19,7 +19,7 @@ So no code path visible on main sends an ApiError 4xx to Sentry. Any 4xx issues 
 ### Design
 
 - **No `status` alias work:** already on main (#3239); no `shouldHandleError` override, no `beforeSend`, no agent-lib release.
-- **Keep visible (1.1):** in task-store `onError`'s ApiError branch emit `Sentry.metrics.count("api_client_error", 1, { attributes: { route, status, error_class } })` via the existing optional `deps.sentryClient` (no-op when Sentry is unset). SDK is 10.73 (>=10.25 for metrics). 403 is counted, never alerted. This also gives evidence on whether 4xx volume is real after #3239.
+- **Keep visible (1.1):** in task-store `onError`'s ApiError branch emit `Sentry.metrics.count("api_client_error", 1, { attributes: { route, status, error_class } })` via a new task-store-local optional dep on `TaskStoreDeps` (e.g. `sentryMetrics?: { count(name, value, opts) }`, defined in `app.ts`; no-op when Sentry is unset). `deps.sentryClient` is typed `ErrorCapturingClient` from agent-lib, which has no `metrics` member, so it is not reused or widened there (no agent-lib release). The fakes in `app.sentry.smoke.test.ts` gain a metrics double. SDK is 10.73 (>=10.25 for metrics). 403 is counted, never alerted. This also gives evidence on whether 4xx volume is real after #3239.
 - **Alert (2.1):** human step in the Sentry UI on sustained 409 rate.
 - Not standardized: a shared beforeSend or shared ApiError package (separate refactor, not needed).
 
