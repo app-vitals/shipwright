@@ -77,7 +77,7 @@ describe("dispatch fragments", () => {
       "subagent_type",
     );
     expect(read(join(FRAGMENTS, "claude", "foreground-flag.md"))).toBe(
-      "run_in_background: false",
+      "`run_in_background: false`",
     );
   });
 });
@@ -126,13 +126,16 @@ describe("Codex dispatching skills", () => {
     "codex/skills/prd/SKILL.md",
     "codex/skills/plan-session/SKILL.md",
   ];
-  it.each(FILES)("%s uses spawn_agent/wait_agent and no Claude wording", (f) => {
-    const text = read(join(PLUGIN, f));
-    expect(text).toContain("`spawn_agent`");
-    expect(text).not.toMatch(
-      /Agent tool|subagent_type|run_in_background|Agent call/,
-    );
-  });
+  it.each(FILES)(
+    "%s uses spawn_agent/wait_agent and no Claude wording",
+    (f) => {
+      const text = read(join(PLUGIN, f));
+      expect(text).toContain("`spawn_agent`");
+      expect(text).not.toMatch(
+        /Agent tool|subagent_type|run_in_background|Agent call/,
+      );
+    },
+  );
   it.each(FILES.filter((f) => !f.includes("multi-reviewer")))(
     "%s waits on the spawned agents and passes model",
     (f) => {
@@ -144,5 +147,49 @@ describe("Codex dispatching skills", () => {
   it("review keeps the reviewer-failed skip-reason marker", () => {
     const text = read(join(PLUGIN, "codex/skills/review/SKILL.md"));
     expect(text).toContain("[skip-reason:review:reviewer-failed:");
+  });
+});
+
+describe("Codex renderings of the five dispatching skills", () => {
+  const SKILLS = ["plan-session", "review", "dev-task", "patch", "prd"];
+  const markdownUnder = (dir: string): string[] =>
+    existsSync(dir)
+      ? readdirSync(dir, { recursive: true, withFileTypes: true })
+          .filter((e) => e.isFile() && e.name.endsWith(".md"))
+          .map((e) => join(e.parentPath, e.name))
+      : [];
+  const files = SKILLS.flatMap((s) => [
+    ...markdownUnder(join(PLUGIN, "codex/skills", s)),
+    ...markdownUnder(join(PLUGIN, "codex/references", s)),
+    join(PLUGIN, "codex/references/methodology-contracts", `${s}.md`),
+  ]).filter((f) => existsSync(f));
+
+  it("covers every skill", () => {
+    expect(files.length).toBeGreaterThanOrEqual(SKILLS.length);
+  });
+
+  it("every file that mentions spawn_agent also mentions wait_agent", () => {
+    const spawners = files.filter((f) => read(f).includes("spawn_agent"));
+    expect(spawners.length).toBeGreaterThan(0);
+    for (const f of spawners) {
+      const text = read(f);
+      // multi-reviewer.md is the fan-out detail; its wait is in the same file.
+      expect({ f, waits: text.includes("wait_agent") }).toEqual({
+        f,
+        waits: true,
+      });
+    }
+  });
+
+  it("none contains a Claude-only dispatch string or a stray double backtick", () => {
+    for (const f of files) {
+      const text = read(f);
+      expect({
+        f,
+        hit: text.match(
+          /Agent tool|subagent_type|run_in_background|Agent call|(?<!`)``(?!`)\w/,
+        )?.[0],
+      }).toEqual({ f, hit: undefined });
+    }
   });
 });

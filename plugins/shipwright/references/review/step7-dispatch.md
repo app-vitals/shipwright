@@ -65,7 +65,7 @@ keeps its current model rule.
 ## Malformed or failed response (RVM-1.2)
 
 If the subagent returns malformed JSON, retry once with a reminder of the schema. Treat an outright failure of the Agent tool
-dispatch itself (it errors, or `REVIEW_SUBAGENT_TYPE` names an invalid/nonexistent `subagent_type` from a
+dispatch itself (dispatched with `run_in_background: false`; it errors, or `REVIEW_SUBAGENT_TYPE` names an invalid/nonexistent `subagent_type` from a
 misconfigured override) identically. The retry re-dispatches the exact same `REVIEW_SUBAGENT_TYPE` (same model) that failed.
 
 If the retry still fails, the review fails: any reviewer (configured or built-in) still failing after its one retry

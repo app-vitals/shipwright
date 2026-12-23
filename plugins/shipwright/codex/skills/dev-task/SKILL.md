@@ -55,7 +55,7 @@ Once the worktree exists, if the task has a `session` and `task.source` is a
 ## Step 5: Dispatch Implementation Subagent
 
 Build the brief (title, description, acceptance criteria, layer, TDD-required, toolchain, AGENTS.md),
-heartbeat, then dispatch via the `spawn_agent` tool (this skill instructs you to spawn the agent, so the tool accepts the call; begin its `message` with the qualified `$shipwright:<name>` mention of the agent type, with no mention for `general-purpose`, and accept a leading `$` on a configured type; set `model` to a slug, where a tier name is looked up in the Model tiers section of AGENTS.md and a slug passes through; for parallel fan-out make several `spawn_agent` calls in one turn) with ``wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result)`, `model: task.model ?? 'sonnet'`,
+heartbeat, then dispatch via the `spawn_agent` tool (this skill instructs you to spawn the agent, so the tool accepts the call; begin its `message` with the qualified `$shipwright:<name>` mention of the agent type, with no mention for `general-purpose`, and accept a leading `$` on a configured type; set `model` to a slug, where a tier name is looked up in the Model tiers section of AGENTS.md and a slug passes through; for parallel fan-out make several `spawn_agent` calls in one turn) with `wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result), `model: task.model ?? 'sonnet'`,
 `agent-type` from the `dev-task` phase-methodology config (default `general-purpose`). The
 subagent follows red-green-refactor, runs validation, records verification outcomes, commits, and
 reports `STATUS: DONE | DONE_WITH_CONCERNS | NEEDS_CONTEXT | BLOCKED`. Handle status, retry and
@@ -74,7 +74,7 @@ review `git diff main...HEAD`, fix DRY/dead code/naming/complexity/consistency, 
 
 ## Step 6.5: Spec Compliance Check
 
-Dispatch the `shipwright:spec-compliance-reviewer` subagent (`model: 'haiku'`, ``wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result)`) given only the
+Dispatch the `shipwright:spec-compliance-reviewer` subagent (`model: 'haiku'`, `wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result)) given only the
 acceptance criteria and `git diff main...HEAD`; it returns MET/PARTIAL/NOT MET per criterion. Fix any
 non-MET and re-dispatch until all MET.
 
@@ -100,7 +100,7 @@ When the agent has injected services, also run the `environment-integration` che
 
 ## Step 8.5: Auto-Refresh Docs
 
-Dispatch `shipwright:docs-refresher` (``wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result)`) for the branch against `main`; it
+Dispatch `shipwright:docs-refresher` (`wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result)) for the branch against `main`; it
 commits `docs: refresh` if anything is stale and emits `AUTO_DOCS_METRICS`. No parseable block →
 record `agent_error` and continue. Do not push from here.
 

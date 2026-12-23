@@ -142,7 +142,7 @@ receives identical inputs and must return the same output shape, and a single-en
 the ordinary single-reviewer path. Everything else is owned by the caller, not by the
 reviewers:
 
-- **Fan-out** — the caller dispatches all reviewers in one parallel Agent call. A reviewer
+- **Fan-out** — the caller dispatches all reviewers in one parallel {% include parallel-dispatch %}, each with {% include foreground-flag %}. A reviewer
   that fails is retried once; if it still fails, the whole review fails (claim released, nothing posted).
 - **Merge** — the caller dedupes findings across reviewers (same file, lines within 3, similar
   title), keeping the highest severity and the highest confidence, and records an agreement

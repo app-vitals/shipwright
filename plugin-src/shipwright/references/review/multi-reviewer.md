@@ -17,7 +17,7 @@ has more than one entry.
 Dispatch every reviewer in ONE parallel {% include parallel-dispatch %}: a single message containing one {% include agent-tool %} use per entry in
 `REVIEWERS`, each with `{% include subagent-type %}` set to that entry, that entry's resolved `model` (the entry's model{% include reviewer-entry-model-tier %}, else `TASK_MODEL` raised to `'sonnet'` when it is `haiku`, else
 `'sonnet'`; see step7-dispatch.md),
-`{% include foreground-flag %}`, and the identical prompt block and contract inputs. The fan-out is still synchronous and
+{% include foreground-flag %}, and the identical prompt block and contract inputs. The fan-out is still synchronous and
 blocking; there is no wakeup or poll step. Each response is parsed independently.
 
 ## Per-reviewer failure
@@ -70,7 +70,7 @@ reviewer's response.
 
 Runs only when `REVIEWERS` had more than one entry AND more than one surviving response was merged; after the Merge and
 BEFORE any policy threshold. The verifier is a fixed built-in: dispatch `{% include agent-finding-verifier %}` — never read from
-config, no `phaseMethodology` key — with `model: TASK_MODEL ?? 'sonnet'` (unchanged: the verifier does not use per-reviewer models) and `{% include foreground-flag %}`, passing the `diffPath`, `filesPath` and `claudeMdPath` (paths only, never the pasted diff) and the same `siblingReposPath` (when set) and `repoVisibility` as the reviewers, the linked task's description and acceptance criteria as `taskText` (the same text the reviewers got as `acceptanceCriteria`; omit it when the PR maps to no task, and the verifier then returns `no_task`), and the merged `findings[]` each tagged with its `index`. It returns
+config, no `phaseMethodology` key — with `model: TASK_MODEL ?? 'sonnet'` (unchanged: the verifier does not use per-reviewer models) and {% include foreground-flag %}, passing the `diffPath`, `filesPath` and `claudeMdPath` (paths only, never the pasted diff) and the same `siblingReposPath` (when set) and `repoVisibility` as the reviewers, the linked task's description and acceptance criteria as `taskText` (the same text the reviewers got as `acceptanceCriteria`; omit it when the PR maps to no task, and the verifier then returns `no_task`), and the merged `findings[]` each tagged with its `index`. It returns
 `{"verdicts": [{"index", "substantiated", "evidence", "criteriaCoverage"}]}`. `criteriaCoverage` (`named`, `not_named` or `no_task`) is a judgment of whether the task text named the finding's concern; it never changes `substantiated` or what is dropped.
 
 - Drop every merged finding whose verdict is `substantiated: false`, and remove it from the `agreement` side map and from the
