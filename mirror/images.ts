@@ -22,6 +22,20 @@ export function destinationFor(entry: MirrorEntry): string {
   return `${MIRROR_PREFIX}/${path}:${entry.tag}`;
 }
 
+/** Same repository as destinationFor but addressed by digest, so no tag is created or moved. */
+export function digestDestinationFor(entry: MirrorEntry): string {
+  return `${destinationFor(entry).replace(/:[^:/]+$/, "")}@${entry.digest}`;
+}
+
+/**
+ * Entries in `head` whose (source, tag) is new or whose digest differs from
+ * `base`. PR mode copies only these, so unchanged entries are never touched.
+ */
+export function changedEntries(base: MirrorEntry[], head: MirrorEntry[]): MirrorEntry[] {
+  const baseDigests = new Map(base.map((e) => [destinationFor(e), e.digest]));
+  return head.filter((e) => baseDigests.get(destinationFor(e)) !== e.digest);
+}
+
 export function parseManifest(raw: unknown): MirrorEntry[] {
   const images = (raw as { images?: unknown } | null)?.images;
   if (!Array.isArray(images) || images.length === 0) {
@@ -84,6 +98,8 @@ export async function syncAll(
     sleep?: (ms: number) => Promise<void>;
     log?: (msg: string) => void;
     error?: (msg: string) => void;
+    /** Copy to `repo@digest` instead of `repo:tag`, leaving the live tag untouched. */
+    digestOnly?: boolean;
   } = {},
 ): Promise<string[]> {
   const log = opts.log ?? console.log;
@@ -91,7 +107,7 @@ export async function syncAll(
   const retry = { sleep: opts.sleep };
   const failures: string[] = [];
   for (const entry of entries) {
-    const dest = destinationFor(entry);
+    const dest = opts.digestOnly ? digestDestinationFor(entry) : destinationFor(entry);
     try {
       await copyWithRetry(() => crane("copy", `${entry.source}@${entry.digest}`, dest), retry);
       let got = "";

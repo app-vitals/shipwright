@@ -4,6 +4,8 @@ import { join } from "node:path";
 import {
   MIRROR_PREFIX,
   backoffMs,
+  changedEntries,
+  digestDestinationFor,
   copyWithRetry,
   destinationFor,
   isRetryable,
@@ -160,5 +162,29 @@ describe("retry", () => {
       }),
     ).rejects.toThrow();
     expect(n).toBe(3);
+  });
+});
+
+describe("PR mode", () => {
+  const D2 = `sha256:${"b".repeat(64)}`;
+  const other = { source: "docker.io/oven/bun", tag: "1", digest: D };
+  test("digestDestinationFor addresses by digest with no tag", () => {
+    expect(digestDestinationFor(entry)).toBe(`${MIRROR_PREFIX}/library/node@${D}`);
+  });
+  test("changedEntries returns only new or digest-changed entries", () => {
+    const head = [{ ...entry, digest: D2 }, other, { ...other, tag: "2" }];
+    expect(changedEntries([entry, other], head)).toEqual([{ ...entry, digest: D2 }, { ...other, tag: "2" }]);
+    expect(changedEntries([entry, other], [entry, other])).toEqual([]);
+  });
+  test("syncAll digestOnly copies to repo@digest and never writes a tag", async () => {
+    const calls: string[][] = [];
+    const crane = async (...args: string[]) => {
+      calls.push(args);
+      return { ok: true, output: args[0] === "digest" ? D : "" };
+    };
+    const failures = await syncAll([entry], crane, { digestOnly: true, log: () => {} });
+    expect(failures).toEqual([]);
+    expect(calls[0]).toEqual(["copy", `${entry.source}@${D}`, `${MIRROR_PREFIX}/library/node@${D}`]);
+    for (const c of calls) expect(c.join(" ")).not.toContain(":26-trixie-slim");
   });
 });
