@@ -4,7 +4,7 @@ The interface any subagent plugged into the "plan-session" pipeline phase's deco
 step must satisfy — whether that's the built-in behavior (Steps 2 through 5.5 of
 `plugins/shipwright/skills/plan-session/SKILL.md`) or a custom, operator-supplied subagent
 swapped in via a per-agent, per-phase `AgentPhaseMethodology` override (`phase ->
-subagentType or null`, phase value `"plan-session"`). The `shipwright:plan-session` command
+subagentType or null`, phase value `"plan-session"`). The `$shipwright:plan-session` command
 is the caller: it owns Step 1 (loading AGENTS.md, scanning for existing/duplicate tasks in
 this session, scanning open cross-session tasks, and — under `--autonomous` — materializing
 `planning/{session}/PRODUCT-SPEC.md` (spec 1) from the originating PRD task's `description`) and Step 6
@@ -32,7 +32,7 @@ this doc only specifies the wire shape, not decomposition policy.
   `SPEC-NNNN.md`), `path` is its `planning/{session}/` path, and `content` is its full verbatim
   text (Step 1's primary input). Under `--autonomous`, the entry's `content` is the text the
   caller already materialized from the originating PRD task's `description` (with the submitter's
-  `Commit as PRODUCT-SPEC.md and run shipwright:plan-session.` instruction line stripped) —
+  `Commit as PRODUCT-SPEC.md and run $shipwright:plan-session.` instruction line stripped) —
   the subagent receives the same materialized spec either way and does not re-derive it. The
   single `specContent` input no longer exists.
 - **`homeRepo`** — `org/repo`, the session's home repo (where `planning/{session}/` lives and
@@ -194,7 +194,7 @@ subagent internally explores the codebase, scores complexity, decides bundle gro
 applies HITL judgment; those are the concrete implementation's concern (see
 `skills/plan-session/SKILL.md` Steps 2 through 5.5 for the reference implementation's full
 heuristics). It also says nothing about what the caller does with the output afterwards: the
-`shipwright:plan-session` wrapper continues to own writing `planning/{session}/PLAN.md` to
+`$shipwright:plan-session` wrapper continues to own writing `planning/{session}/PLAN.md` to
 disk, writing `tasks[]` through `POST /sessions/{session}/plan`, transitioning the originating PRD task to `done` on
 success (or `blocked` on a `hardContradiction`), and opening the docs-only plan PR — the
 subagent does not touch the task store, the filesystem, or GitHub directly.

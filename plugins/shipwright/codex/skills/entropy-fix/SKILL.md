@@ -9,7 +9,7 @@ Read the findings `/entropy-scan` left for one repo and queue focused tasks for 
 violations. Each task covers one rule — no bundled concerns. Every rule group is **routed**
 one of three ways — auto, review or plan — per the finding-routing contract in
 [docs/task-store.md](../../../../docs/task-store.md) ("Finding routing" and "System-cron
-contract"; task shapes also in the `shipwright:task-store` skill). Findings are never turned
+contract"; task shapes also in the `$shipwright:task-store` skill). Findings are never turned
 into direct PRs; they always become task-store tasks. Records exactly one run for the whole
 `entropy-patrol` task, with separate auto/review/plan counts.
 
@@ -18,7 +18,7 @@ chains the two for you).
 
 > **Task store setup:** This skill pushes findings to the Shipwright task store. If
 > `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke
-> `shipwright:task-store` for setup instructions.
+> `$shipwright:task-store` for setup instructions.
 
 ---
 
@@ -28,7 +28,7 @@ chains the two for you).
 reading anything, scanning `repos/`, or touching the task store:
 
 ```
-Usage: shipwright:entropy-fix --repo org/repo [--dry-run] [--rule {id}]
+Usage: $shipwright:entropy-fix --repo org/repo [--dry-run] [--rule {id}]
 ```
 
 Other flags:
@@ -213,7 +213,7 @@ numeric backstop: no file-count or line-count threshold ever forces a route.
   problem statement plus the findings. Criteria: the fix is multi-PR (spans more than one PR's
   worth of change, e.g. many modules or layers) or architectural (no service boundary exists
   yet to move the logic into, or it needs a new module or design decision). A human runs it
-  through `shipwright:prd` or `shipwright:plan-session`, which produces agent-executable
+  through `$shipwright:prd` or `$shipwright:plan-session`, which produces agent-executable
   tasks; the autonomous plan phase skips it because it is `hitl: true`.
 
 **Built-in tooling baseline findings** (`category: "tooling"`, rule ids `tooling_*`, produced
@@ -423,7 +423,7 @@ Deferred (referenced by existing task):
   {file}:{symbol} — referenced by task {task-id}
 
 Auto tasks run via the normal dev loop. Review tasks wait for a human to answer and unblock.
-Plan tasks wait for shipwright:prd or shipwright:plan-session.
+Plan tasks wait for $shipwright:prd or $shipwright:plan-session.
 ```
 
 Then record the run (Step 7). The summary above is the final output.

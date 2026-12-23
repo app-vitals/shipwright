@@ -63,5 +63,5 @@ not allow deleting or dismissing a COMMENTED review via the API, so a retry leav
 ## Staged path
 
 `auto_post_reviews: false` stages instead of posting: the PATCH persists the verdict (`approved` for APPROVE, `posted` for
-COMMENT) so `shipwright:review-staged`'s APPROVE-first sort works, and clears the claim fields to `null` (mirroring
+COMMENT) so `$shipwright:review-staged`'s APPROVE-first sort works, and clears the claim fields to `null` (mirroring
 `pull-request-service.ts`'s `patch()`). Step 11b is skipped.

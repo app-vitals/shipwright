@@ -1,9 +1,9 @@
 # PRD Methodology Contract
 
 The interface any subagent plugged into the "prd" phase must satisfy — whether that's the
-bundled `shipwright:prd` command or a custom, operator-supplied subagent swapped in via a
+bundled `$shipwright:prd` command or a custom, operator-supplied subagent swapped in via a
 per-agent, per-phase `AgentPhaseMethodology` override (`phase -> subagentType or null`). The
-`shipwright:prd` command is the caller: it invokes whichever subagent is configured for the
+`$shipwright:prd` command is the caller: it invokes whichever subagent is configured for the
 prd phase, and consumes the output shape below regardless of which concrete agent produced it.
 A drop-in replacement for the built-in PRD handler must accept exactly the inputs below and
 produce exactly this output shape — the caller has no other integration point and does no
@@ -20,7 +20,7 @@ flow.
 The prd phase does not have a single bounded input payload the way review, patch, merge, and
 plan-session do. Instead, it is a continuous interactive multi-turn session:
 
-- **Session folder name** (`{session}`) — passed to `shipwright:prd {session}` by the human
+- **Session folder name** (`{session}`) — passed to `$shipwright:prd {session}` by the human
   invoking the command.
 - **`specPath`** — the output path the caller resolved: `planning/{session}/SPEC-{NNNN}.md`
   (a legacy `PRODUCT-SPEC.md` is spec 1 and keeps its name; the next spec is `SPEC-0002.md`).
@@ -47,7 +47,7 @@ a header line giving session, repos and spec number — never the owner.
 
 **Shape**: Must conform to the template structure defined in
 `plugins/shipwright/references/product-spec-template.md`. The file is the bridge between
-`shipwright:prd` and `shipwright:plan-session` — it is the input that plan-session consumes
+`$shipwright:prd` and `$shipwright:plan-session` — it is the input that plan-session consumes
 directly via its `specContent` parameter.
 
 **Required sections** (per the template):
@@ -92,7 +92,7 @@ directly via its `specContent` parameter.
   choice was made, or (if a default was chosen on the subagent's recommendation) noting that
   it can be revisited before plan-session.
 
-**Downstream integration**: `shipwright:plan-session` reads the spec at `specPath`
+**Downstream integration**: `$shipwright:plan-session` reads the spec at `specPath`
 directly — it is the sole downstream consumer of prd's output. The plan-session command will
 fail or produce poor task breakdowns if the spec is missing required sections, contains
 unresolved questions, or lacks specific acceptance criteria.
@@ -115,7 +115,7 @@ structure and quality bar. It says nothing about:
 1. **No task-store writes.** Unlike plan-session (`POST /tasks/bulk`), review, patch, and
    merge (which all write/update task-store PR records), the prd subagent never touches the
    task store. Its only durable output is the spec file on disk; document registration and
-   the docs PR are done by the calling `shipwright:prd` command after the file is validated. There is no queue
+   the docs PR are done by the calling `$shipwright:prd` command after the file is validated. There is no queue
    state, no PR tracking record, no completion marker in an external service.
 
 2. **Not loop-dispatched.** Per the Shipwright plugin's Design Constitution
@@ -123,7 +123,7 @@ structure and quality bar. It says nothing about:
    `shipwright-loop` cron's `loop-orchestrator.ts` dispatches exactly five pipeline phases
    via candidate providers: `check-dev-task.ts`, `check-plan.ts` (for plan-session),
    `check-review.ts`, `check-patch.ts`, and `check-merge.ts`. There is no `check-prd.ts` —
-   prd is invoked only directly by a human running `shipwright:prd {folder-name}`. By
+   prd is invoked only directly by a human running `$shipwright:prd {folder-name}`. By
    contrast, plan-session IS both human-invocable and loop-dispatched under `--autonomous`;
    prd has no such dual mode.
 
@@ -131,4 +131,4 @@ structure and quality bar. It says nothing about:
 supports `"prd"` as one of six valid phase values, but no dispatcher in `agent/` or `plugins/`
 currently wires prd's config yet for subagent selection. This contract is written for forward
 compatibility — describing the shape a swapped-in subagent would need to satisfy once the
-wiring is added (PRM-1.2). Today, `shipwright:prd` always uses the bundled command.
+wiring is added (PRM-1.2). Today, `$shipwright:prd` always uses the bundled command.

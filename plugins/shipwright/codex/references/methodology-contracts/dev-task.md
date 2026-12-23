@@ -4,7 +4,7 @@ The interface any subagent plugged into the "dev-task" pipeline phase's **Step-5
 must satisfy — whether that's the built-in behavior (Step 5 of
 `plugins/shipwright/skills/dev-task/SKILL.md`) or a custom, operator-supplied subagent swapped in
 via a per-agent, per-phase `AgentPhaseMethodology` override (`phase -> subagentType or null`,
-phase value `"dev-task"`). The `shipwright:dev-task` command is the caller: it owns task
+phase value `"dev-task"`). The `$shipwright:dev-task` command is the caller: it owns task
 fetch/claim (Steps 1-2), building the implementation brief (Step 3), worktree setup and
 toolchain detection (Step 4, Step 0/0b), dispatching whichever subagent is configured for the dev-task
 phase's implementation step (Step 5) with the inputs below, and everything that runs after —
@@ -89,7 +89,7 @@ BLOCKER:  {if BLOCKED}
 - **`blocker`** — free text, present when `status` is `BLOCKED`. **BLOCKED is the
   escalate-to-HITL decision** — but the subagent itself does not perform the actual escalation
   mechanics. It does not PATCH the task record `blocked`, and it does not decide which model
-  tier to retry at. The caller (`shipwright:dev-task`) is the one that runs the
+  tier to retry at. The caller (`$shipwright:dev-task`) is the one that runs the
   model-escalation ladder (`implementation-dispatch.md` "Status handling": haiku → sonnet → opus, re-dispatching once per tier with
   the same prompt plus the blocker context appended) and, only after that ladder is exhausted,
   PATCHes the task `blocked` with `blockedReason: "implementation_blocked_after_model_escalation"`

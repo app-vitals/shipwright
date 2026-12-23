@@ -9,7 +9,7 @@ collision-vulnerable tasks from entering the queue.
 > **Important distinction from plan-session:** This is a **single-pass, autonomous check**
 > — no human feedback loop, no iteration, no waiting for response. When a check fails or
 > returns inconclusive, findings route to HITL as a flagged, queued item for later human
-> review, not as an interactive prompt awaiting a live answer. The `shipwright:plan-session`
+> review, not as an interactive prompt awaiting a live answer. The `$shipwright:plan-session`
 > flow is interactive by design (iterating on human feedback); pre-filing-verification is
 > not. This checklist runs at 4am cron time with no human present.
 
@@ -189,7 +189,7 @@ findings and prevent collision-vulnerable tasks from entering the queue in the f
 later via the skill's output summary or ledger. A human can then review the logs,
 re-run the scan if needed, and decide whether to re-queue the finding.
 
-**Contrast with `shipwright:plan-session`:** plan-session is an **interactive design-approval
+**Contrast with `$shipwright:plan-session`:** plan-session is an **interactive design-approval
 loop** that iterates on human feedback. A planner proposes an architecture, a human reviews
 it, the planner refines based on feedback, and the cycle repeats until both are satisfied.
 Pre-filing verification performs no such iteration — it makes a single, definitive check,

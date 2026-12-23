@@ -36,7 +36,7 @@ information and re-claim the PR on the next tick (evidence: commit `345521154`).
 The PFL-2.1 writes persist judgments already made; they do not change `priorQualifyingReviews` or any decision. Entries
 with `resolved: false` are not posted. PFL-5.2 exists because a PR whose only review is a clean self-approve never gets a
 later pass, so PFL-2.1 would never ledger it and `isResolvedByLedger` would stay false forever. It fires only on the
-direct-post path (`shipwright:review-staged` does not populate `SUBMITTED_AT`).
+direct-post path (`$shipwright:review-staged` does not populate `SUBMITTED_AT`).
 
 ## Prior qualifying reviews (PVD-1.2)
 

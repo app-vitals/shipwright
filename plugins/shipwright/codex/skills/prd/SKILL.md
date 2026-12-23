@@ -7,7 +7,7 @@ description: Interactive PRD session — asks qualifying questions, researches c
 
 Run an interactive requirements session for `planning/{session}/`. Ask qualifying questions one at a time to fully understand what you're building, then produce a structured numbered spec (`SPEC-{NNNN}.md`, or the legacy `PRODUCT-SPEC.md` as spec 1) that `/plan-session` can consume directly.
 
-**Form:** `shipwright:prd {session} [--repos a,b] [--owner email] [--initiative id]`
+**Form:** `$shipwright:prd {session} [--repos a,b] [--owner email] [--initiative id]`
 
 **Argument parsing:** `the arguments the user gave` is the session token, optionally followed by `--repos a,b`, `--owner email` and `--initiative {task-id}`. **`{session}` is defined once, as the first whitespace-separated token of `the arguments the user gave`** — it is the only part of `the arguments the user gave` used as a slug (folder, branch, URL, titles, script and API calls); the remaining tokens are flags and never part of a path. **`--repos a,b`** (optional) lists the `org/repo` values the spec covers; the home repo is always included. **`--owner email`** (optional) overrides the owner (see step 2c). **`--initiative {task-id}`** (optional) is the id of an `initiative` or `idea` task in the task store that this PRD fulfils; it is sent as `originTaskId` in step 4a, which closes it and links the spec.
 
@@ -108,7 +108,7 @@ fi
 
    **Existing content.** The document rows decide which specs exist; file *content* is read from the docs worktree from step 2b2 (spec files, `PLAN.md`, any prior spec you reference) at `$DOCS_WT/planning/{session}/…` — it is on the open docs branch and already holds the latest passes, wherever the previous pass ran.
 
-   **Home repo.** The home repo is the repo this command runs in (`{repo}` from step 2b). If the session exists and its `homeRepo` (or a document's `repo`) differs from `{repo}`, **stop** and print `Session {session} already lives in {home repo} — its documents are at planning/{session}/ in that repo. Run shipwright:prd {session} there.` Write nothing.
+   **Home repo.** The home repo is the repo this command runs in (`{repo}` from step 2b). If the session exists and its `homeRepo` (or a document's `repo`) differs from `{repo}`, **stop** and print `Session {session} already lives in {home repo} — its documents are at planning/{session}/ in that repo. Run $shipwright:prd {session} there.` Write nothing.
 
    **Next spec number.** Take the highest spec number across the session's document rows and the spec files found in `$DOCS_WT/planning/{session}/` (`PRODUCT-SPEC.md` counts as spec 1 — the legacy file is spec 1 and keeps its name; `SPEC-{NNNN}.md` counts as `NNNN`). The new spec is that number plus one, zero-padded to four digits: `SPEC-{NNNN}.md`. A session with no specs gets spec 1; a session whose only spec is a legacy `PRODUCT-SPEC.md` gets `SPEC-0002.md` — never rename or overwrite the legacy file. `{SPEC_FILE}` is the new file name.
 

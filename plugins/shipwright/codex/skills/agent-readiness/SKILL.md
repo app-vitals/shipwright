@@ -11,7 +11,7 @@ All of it is done by `scripts/agent-readiness-scorer.ts`. **No model judgment** 
 your job is to run the script and relay its output.
 
 Run by the `agent-readiness` system cron, one task per repo, as
-`shipwright:agent-readiness --repo {repo}`. It is exempt from two points of the system-cron
+`$shipwright:agent-readiness --repo {repo}`. It is exempt from two points of the system-cron
 contract (fix tasks and the repo doc; its run still carries metrics); see "System-cron contract" in
 [docs/task-store.md](../../../../docs/task-store.md).
 
@@ -21,7 +21,7 @@ contract (fix tasks and the repo doc; its run still carries metrics); see "Syste
 cloning, scoring or doing any other work:
 
 ```
-Usage: shipwright:agent-readiness --repo org/repo
+Usage: $shipwright:agent-readiness --repo org/repo
 ```
 
 ## Step 1: Resolve a read-only checkout

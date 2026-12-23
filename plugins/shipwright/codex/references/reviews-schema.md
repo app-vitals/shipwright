@@ -111,7 +111,7 @@ curl -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   last review" without re-fetching history. Compare against `gh pr view --json headRefOid`.
 
 - **`staged` flag**: when `auto_post_reviews` is false (opt-out from the default), reviews are staged.
-  Set `staged: true` on Step 11 (before posting). Explicit `shipwright:review {org}/{repo}#{pr}`
+  Set `staged: true` on Step 11 (before posting). Explicit `$shipwright:review {org}/{repo}#{pr}`
   invocation posts a staged review (owner confirmation).
 
 - **Workflow phases**: `review.md` is explicit-target-only — it always operates on the one

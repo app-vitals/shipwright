@@ -19,7 +19,7 @@ before recording), so there is no unmapped group here and no guessed repo.
   provider is selected from them; for Sentry see "Sentry provider" below.
 
 > **Task store setup:** If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is
-> missing, invoke `shipwright:task-store` for setup instructions.
+> missing, invoke `$shipwright:task-store` for setup instructions.
 
 ---
 
@@ -159,7 +159,7 @@ or severity threshold ever forces a route (counts only order the queue).
 |---|---|---|
 | **auto** | A clear single root cause with an obvious fix: the trace points to one function/module and the fix is a straightforward change (null check, missing `await`, wrong type, off-by-one, one unhandled edge case), contained to one service | `kind: dev`, `status: pending`, `hitl: false` |
 | **review** | The cause is ambiguous, there is no clear reproduction path, several plausible fixes exist, a product decision is needed ("reject or normalize this input?"), or verification could not be confirmed by a literal check. State the specific question in `blockedReason` | `kind: dev`, `status: blocked`, `blockedReason: "needs-review: <question>"`, `hitl: false`; a human answers and calls `POST /tasks/{id}/unblock` |
-| **plan** | The fix is bigger than one task: the trace spans several services or repos, or it needs a design decision first | `kind: prd`, `status: blocked`, `blockedReason: "needs-plan: <why>"`, `hitl: false`, no branch; a human takes it through `shipwright:prd` or `shipwright:plan-session` and unblocks or cancels it |
+| **plan** | The fix is bigger than one task: the trace spans several services or repos, or it needs a design decision first | `kind: prd`, `status: blocked`, `blockedReason: "needs-plan: <why>"`, `hitl: false`, no branch; a human takes it through `$shipwright:prd` or `$shipwright:plan-session` and unblocks or cancels it |
 
 Default toward `review` (or `plan` if large) when unsure — never toward `auto`. This skill
 never marks a task as human-only: error-tracking issues involve no credential rotation, and a plan task waits
@@ -278,7 +278,7 @@ The companion description names the gap, the call site, fix guidance and, when r
 ```
 ERROR FIX — {repo}: {A} auto, {R} review, {P} plan; {S} skipped
 {If any skipped: one line each — "Skipped (already active)" or "Skipped (provider fetch failed)": {shortId}}
-Auto tasks run via the loop; review tasks wait for a human unblock; plan tasks wait for shipwright:prd | shipwright:plan-session.
+Auto tasks run via the loop; review tasks wait for a human unblock; plan tasks wait for $shipwright:prd | $shipwright:plan-session.
 ```
 
 Stop after printing.

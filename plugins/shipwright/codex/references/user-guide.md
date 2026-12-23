@@ -158,7 +158,7 @@ Work through these in order:
 3. **Find the exact item.** Cron Logs rows show a **Phase** (which of the five phases ran) and
    an **Item** badge (the exact Task/PR dispatched). Filter/scan by Item rather than trying to
    line up timestamps.
-4. **Ask the agent to investigate.** For a specific PR/task id, use `shipwright:investigate-stuck` — it checks the work
+4. **Ask the agent to investigate.** For a specific PR/task id, use `$shipwright:investigate-stuck` — it checks the work
    queue, task-store and live GitHub state, then reads the underlying session transcripts and explains
    what happened in plain language. For a cron by name + approximate time, use
    `agent-platform:investigate-cron`. No raw log access needed.
@@ -177,12 +177,12 @@ Full guide: [`cron-jobs.mdx`](../../../site/src/content/docs/cron-jobs.mdx), sec
 
 Two entry points, meant to be used in sequence:
 
-1. **`shipwright:prd`** — an interactive PRD session. Asks qualifying questions, researches
-   context in the target repo, and produces a `PRODUCT-SPEC.md`. (`shipwright:brainstorm` is
+1. **`$shipwright:prd`** — an interactive PRD session. Asks qualifying questions, researches
+   context in the target repo, and produces a `PRODUCT-SPEC.md`. (`$shipwright:brainstorm` is
    a deprecated alias that forwards here.)
-2. **`shipwright:plan-session`** — an engineering planning pass. Reads the product spec,
+2. **`$shipwright:plan-session`** — an engineering planning pass. Reads the product spec,
    explores the codebase, flags complexity, and writes a real task queue directly into the
-   task store (`shipwright:plan-sesh` is an alias). This is what actually populates
+   task store (`$shipwright:plan-sesh` is an alias). This is what actually populates
    `?ready=true` work for `dev-task` to pick up.
 
 You can also file a single task directly via the task-store API (`POST /tasks`) if you don't
@@ -236,7 +236,7 @@ crons — each fully self-contained, doing its own discovery with no dependency 
 |---|---|---|
 | `learn-dream` | off | Weekly (Sunday 03:00). Mines the last 14 days of session transcripts for durable learnings and queues each as a task-store task, not a review file. |
 
-Docs freshness and test-readiness are no longer agent crons: the admin system-cron scheduler queues one `shipwright:research-docs --auto --repo {repo}` or `shipwright:test-readiness --repo {repo} --full --publish` task per repo, and both skills require `--repo`.
+Docs freshness and test-readiness are no longer agent crons: the admin system-cron scheduler queues one `$shipwright:research-docs --auto --repo {repo}` or `$shipwright:test-readiness --repo {repo} --full --publish` task per repo, and both skills require `--repo`.
 
 `shipwright-site-docs-freshness` (page-scoped staleness checks for this repo's own marketing site) isn't in this list — its precheck is scoped to `site/`, so it doesn't belong in the generic manifest every agent gets. It's available to wire per-agent as a [custom cron](../../../docs/extending.md#custom-cron-jobs-for-scheduled-automation); see [`docs/site-docs-freshness.md`](../../../docs/site-docs-freshness.md) for the schedule/prompt/preCheck shape.
 
