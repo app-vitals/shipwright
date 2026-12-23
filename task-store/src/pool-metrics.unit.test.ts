@@ -209,6 +209,41 @@ describe("pool sampler and slow-acquire warnings", () => {
     m.stop();
   });
 
+  it("attributes a queued acquire to the waiting route, not the releasing one", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const { client, dists } = fakeSentry();
+    // Mimics pg-pool when full: connect(cb) queues, and a later release from
+    // another request fires the callback inside that request's async context.
+    const queue: ((...a: unknown[]) => unknown)[] = [];
+    const pool = Object.assign(new EventEmitter(), {
+      connect: ((cb: (...a: unknown[]) => unknown) => {
+        queue.push(cb);
+      }) as (...a: unknown[]) => unknown,
+    });
+    let t = 0;
+    const m = enablePoolMetrics(pool, client, () => (t += 1500), { env: {} });
+    const app = new Hono();
+    app.use("*", routeContextMiddleware());
+    app.get("/waiter/:id", async (c) => {
+      await new Promise((resolve) => pool.connect(() => resolve(undefined)));
+      return c.text("ok");
+    });
+    app.post("/releaser/:id", (c) => {
+      queue.shift()?.(undefined, { release() {} }, () => {});
+      return c.text("ok");
+    });
+    const waiting = app.request("/waiter/1");
+    while (queue.length === 0) await new Promise((r) => setTimeout(r, 0));
+    await app.request("/releaser/1", { method: "POST" });
+    await waiting;
+    expect(dists).toHaveLength(1);
+    expect(dists[0]?.attributes).toMatchObject({ route: "GET /waiter/:id" });
+    expect(warn).toHaveBeenCalledTimes(1);
+    const rec = JSON.parse(warn.mock.calls[0]?.[0] as string);
+    expect(rec.route).toBe("GET /waiter/:id");
+    m.stop();
+  });
+
   it("warns for slow failed acquires and not for fast ones", async () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     const { client } = fakeSentry();

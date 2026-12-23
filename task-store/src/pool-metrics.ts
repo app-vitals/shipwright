@@ -123,11 +123,9 @@ export function enablePoolMetrics(
   pool.on("remove", onRemove);
 
   const originalConnect = pool.connect;
-  const record = (startedAt: number, connectsBefore: number) => {
+  const record = (startedAt: number, connectsBefore: number, route: string) => {
     const ms = now() - startedAt;
     lastAcquireMs = ms;
-    const rc = currentRouteContext();
-    const route = rc ? `${rc.method} ${rc.route}` : "unknown";
     metrics.distribution("pg_acquire_ms", ms, {
       unit: "millisecond",
       attributes: {
@@ -151,6 +149,11 @@ export function enablePoolMetrics(
   pool.connect = function (this: unknown, ...args: unknown[]) {
     const startedAt = now();
     const connectsBefore = connectEvents;
+    // Resolve the route at call time: when the pool is full, pg-pool fires a
+    // queued callback from _pulseQueue() in the releasing request's async
+    // context, so a lookup at settle time would name the wrong route.
+    const rc = currentRouteContext();
+    const route = rc ? `${rc.method} ${rc.route}` : "unknown";
     // Callback-style connect: pg-pool's Pool.query (used by the pg adapter for
     // ordinary queries) calls this.connect(cb). Record before the callback.
     if (typeof args[0] === "function") {
@@ -159,7 +162,7 @@ export function enablePoolMetrics(
       args[0] = function (this: unknown, ...cbArgs: unknown[]) {
         if (!recorded) {
           recorded = true;
-          record(startedAt, connectsBefore);
+          record(startedAt, connectsBefore, route);
         }
         return cb.apply(this, cbArgs);
       };
@@ -168,11 +171,11 @@ export function enablePoolMetrics(
     const result = originalConnect.apply(this, args);
     return Promise.resolve(result).then(
       (client) => {
-        record(startedAt, connectsBefore);
+        record(startedAt, connectsBefore, route);
         return client;
       },
       (err) => {
-        record(startedAt, connectsBefore);
+        record(startedAt, connectsBefore, route);
         throw err;
       },
     );
