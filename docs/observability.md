@@ -36,8 +36,10 @@ The task-store instruments its `pg` pool to diagnose pool starvation (Sentry SEN
 - **Connection holds** — a connection held longer than `SHIPWRIGHT_TASK_STORE_POOL_HOLD_THRESHOLD_MS` (default 2000) logs `pg connection held past threshold` with the route, duration, and pool stats.
 - **Pool monitor** — every `SHIPWRIGHT_TASK_STORE_POOL_MONITOR_INTERVAL_MS` (default 30000) the pool is checked and `pg pool has waiting clients` is logged when `waiting > 0`. It is stopped on graceful shutdown.
 - **Sentry** — when an unhandled error is a pool timeout (Prisma `P2028`, `Unable to start a transaction`, or a pg connection timeout), the captured event carries a `pg_pool` context (total/idle/waiting/max and route) and `route` / `server_name` tags. Other errors are captured unchanged.
+- **Pool metrics** (`task-store/src/pool-metrics.ts`) — when Sentry is configured (`SENTRY_DSN`), the pool emits `pg_pool_total`, `pg_pool_idle` and `pg_pool_waiting` gauges every `SHIPWRIGHT_TASK_STORE_POOL_SAMPLE_INTERVAL_MS`, a `pg_acquire_ms` distribution per acquire (tagged with route and whether the acquire dialed a new client), and `pg_pool_connect` / `pg_pool_remove` counters. The `pg_pool` Sentry context also carries the last acquire latency and remove count.
+- **Slow acquires** — an acquire slower than `SHIPWRIGHT_TASK_STORE_POOL_SLOW_ACQUIRE_MS` logs a `pg_pool_slow_acquire` JSON warning with the route, acquire time, threshold and pool stats. Like the metrics above, this is only active when Sentry is configured.
 
-Both thresholds are documented in [`docs/configuration-agent.md`](./configuration-agent.md#metrics--admin--chat--task-store-services). The helpers live in `@app-vitals/agent-lib/pool-observability`.
+The hold and monitor thresholds are documented in [`docs/configuration-agent.md`](./configuration-agent.md#metrics--admin--chat--task-store-services), as are the sample interval and slow-acquire threshold. The helpers live in `@app-vitals/agent-lib/pool-observability`; the task-store metrics module is `task-store/src/pool-metrics.ts`.
 
 ### Pool starvation diagnostics (admin)
 
