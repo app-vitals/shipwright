@@ -15,7 +15,7 @@ has more than one entry.
 ## Parallel dispatch
 
 Dispatch every reviewer in ONE parallel Agent call: a single message containing one Agent tool use per entry in
-`REVIEWERS`, each with `subagent_type` set to that entry, that entry's resolved `model` (the entry's model, else `TASK_MODEL` raised to `'sonnet'` when it is `haiku`, else
+`REVIEWERS`, each with `subagent_type` set to that entry, that entry's resolved `model` (the entry's model if it is `haiku`, `sonnet` or `opus`, else `TASK_MODEL` raised to `'sonnet'` when it is `haiku`, else
 `'sonnet'`; see step7-dispatch.md),
 `run_in_background: false`, and the identical prompt block and contract inputs. The fan-out is still synchronous and
 blocking; there is no wakeup or poll step. Each response is parsed independently.

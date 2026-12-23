@@ -84,6 +84,26 @@ describe("admin UI — authenticated pages", () => {
     expect(reads).toEqual([AGENT_ID]);
   });
 
+  it("authenticated GET /admin/agents/:id phase methodology help mentions Codex slugs and the $ prefix", async () => {
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        agentPhaseMethodologyService: {
+          listAll: async () => [],
+          upsert: async () => ({}) as never,
+        },
+      }),
+    );
+    const res = await app.request(`/admin/agents/${AGENT_ID}/policy`, {
+      headers: { Cookie: `admin_session=${cookie}` },
+    });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain(
+      "haiku, sonnet, opus or a Codex slug such as gpt-5.5",
+    );
+    expect(html).toContain("a leading $ on the type is ignored");
+  });
+
   it("authenticated GET /admin/agents/:id omits the GitHub Installations card when there is no snapshot", async () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({

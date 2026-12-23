@@ -11,7 +11,7 @@
  * Uses fully injected ghJson/task-store-HTTP doubles and an injected Clock
  * (FixedClock) — no real fetch, no gh CLI, no global.fetch/global.*
  * overrides — per this repo's unit-test isolation contract. Modeled on
- * claim-invariant-reconciler.unit.test.ts / worktree-reaper.unit.test.ts's
+ * worktree-reaper.unit.test.ts's
  * structure.
  */
 

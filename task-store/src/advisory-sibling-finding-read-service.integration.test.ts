@@ -209,6 +209,10 @@ describeOrSkip("AdvisorySiblingFindingReadService (integration)", () => {
       (await service.list(OF_A, f)).findings.map((x) => x.id);
     expect(await ids({ repo: REPO_2 })).toEqual([f2.id]);
     expect(await ids({ since: at(5).toISOString() })).toEqual([f2.id, f3.id]);
+    expect(await ids({ until: at(10).toISOString() })).toEqual([f1.id, f2.id]);
+    expect(
+      await ids({ since: at(5).toISOString(), until: at(10).toISOString() }),
+    ).toEqual([f2.id]);
     expect(await ids({ siblingRepo: "org/other" })).toEqual([f2.id, f3.id]);
     expect(await ids({ siblingRepo: "org/sib" })).toEqual([f1.id, f2.id]);
     expect(await ids({ verification: "dropped" })).toEqual([f3.id]);

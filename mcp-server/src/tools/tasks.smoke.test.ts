@@ -288,20 +288,14 @@ describe("task_get", () => {
     }
     if (p === "/tasks/missing") return 404;
     if (p === "/tasks/t1/events") {
-      return url.searchParams.get("cursor")
-        ? {
-            events: [
-              { at: "2026-11-03", field: "status", newValue: "blocked" },
-            ],
-            nextCursor: null,
-          }
-        : {
-            events: [
-              { at: "2026-11-01", field: "status", newValue: "pending" },
-              { at: "2026-11-02", field: "status", newValue: "in_progress" },
-            ],
-            nextCursor: "e2",
-          };
+      return {
+        events: [
+          { at: "2026-11-01", field: "status", newValue: "pending" },
+          { at: "2026-11-02", field: "status", newValue: "in_progress" },
+          { at: "2026-11-03", field: "status", newValue: "blocked" },
+        ],
+        nextCursor: null,
+      };
     }
     if (p === "/block-episodes") {
       // Emulates the upstream subject filter; newest first.
@@ -335,6 +329,8 @@ describe("task_get", () => {
     const { call, urls } = await setup(fixture);
     const r = await call("task_get", { id: "t1" });
     expect(r.isError).toBe(false);
+    // Both cursors are null, so neither list is truncated.
+    expect(r.env.truncated).toBeUndefined();
     const d = r.env.data as unknown as {
       task: Record<string, unknown>;
       events: { at: string }[];
@@ -366,28 +362,51 @@ describe("task_get", () => {
     expect(eps?.searchParams.has("from")).toBe(false);
   });
 
-  it("notes that later events are missing when the events cap is hit", async () => {
-    let page = 0;
+  it("makes a fixed number of upstream calls, each with a server limit", async () => {
+    const { call, urls } = await setup(fixture);
+    await call("task_get", { id: "t1" });
+    const paths = urls.map((u) => u.pathname).sort();
+    expect(paths).toEqual([
+      "/block-episodes",
+      "/prs",
+      "/tasks/t1",
+      "/tasks/t1/events",
+    ]);
+    for (const path of ["/tasks/t1/events", "/block-episodes"]) {
+      const u = urls.find((x) => x.pathname === path);
+      expect(u?.searchParams.get("limit")).toBe("500");
+      expect(u?.searchParams.has("cursor")).toBe(false);
+    }
+  });
+
+  it("flags truncation, without following pages, when the server has more events", async () => {
     const { call, urls } = await setup((url) =>
       url.pathname === "/tasks/t1/events"
-        ? {
-            events: [{ at: `2026-11-${++page}`, field: "status" }],
-            nextCursor: `e${page}`,
-          }
+        ? { events: [{ at: "2026-11-01", field: "status" }], nextCursor: "e1" }
         : fixture(url),
     );
     const r = await call("task_get", { id: "t1" });
     expect(r.isError).toBe(false);
-    const d = r.env.data as unknown as { events: { at: string }[] };
-    expect(d.events).toHaveLength(10);
-    expect(d.events[0].at).toBe("2026-11-1");
+    expect(r.env.truncated).toBe(true);
     expect(urls.filter((u) => u.pathname === "/tasks/t1/events")).toHaveLength(
-      10,
+      1,
     );
-    const notes = r.env.notes.join(" ");
-    expect(notes).toContain("Events stopped after 10 pages (10 events");
-    expect(notes).toContain("later ones follow in the task store");
-    expect(notes).not.toContain("older ones");
+  });
+
+  it("flags truncation, without following pages, when the server has more episodes", async () => {
+    const { call, urls } = await setup((url) => {
+      if (url.pathname === "/block-episodes") {
+        const page = fixture(url) as Record<string, unknown>;
+        return { ...page, nextCursor: "b2" };
+      }
+      return fixture(url);
+    });
+    const r = await call("task_get", { id: "t1" });
+    expect(r.isError).toBe(false);
+    expect(r.env.truncated).toBe(true);
+    expect(urls.filter((u) => u.pathname === "/block-episodes")).toHaveLength(
+      1,
+    );
   });
 
   it("returns a clear error for an unknown task", async () => {

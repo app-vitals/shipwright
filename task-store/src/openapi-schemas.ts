@@ -1405,6 +1405,20 @@ export const TaskIdParamSchema = z.object({
   id: z.string().openapi({ example: "clx1234567890" }),
 });
 
+/** Query params for GET /tasks/:id */
+export const TaskGetQuerySchema = z.object({
+  scopeAgentIds: z.string().optional().openapi({
+    example: "agent-a,agent-b",
+    description:
+      "Admin tokens only: comma-separated agent ids. With `scopeRepos`, the task is returned only when its `assignee` is in these ids OR its `repo` is in `scopeRepos` (same rule as the list; assignee only, not claimedBy); otherwise the same `404` as a missing task. The scope is active when either param is present; an empty scope matches nothing. Agent tokens get a 400.",
+  }),
+  scopeRepos: z.string().optional().openapi({
+    example: "org/a,org/b",
+    description:
+      "Admin tokens only: comma-separated repos (`org/repo`). See `scopeAgentIds`.",
+  }),
+});
+
 /** Query params for GET /tasks */
 export const TaskListQuerySchema = z.object({
   status: z.string().optional().openapi({
@@ -2213,6 +2227,16 @@ export const PrListQuerySchema = z
       example: "2026-11-08T00:00:00.000Z",
       description:
         "Only return PRs whose window anchor (`mergedAt ?? createdAt`) is <= this ISO timestamp (inclusive). An unparseable value is a 400.",
+    }),
+    verdictFrom: z.string().optional().openapi({
+      example: "2026-11-01T00:00:00.000Z",
+      description:
+        "Only return PRs whose quality anchor is >= this ISO timestamp (inclusive). The quality anchor is `verdictEvaluatedAt` for a PR closed without merge and `mergedAt` for any other verdict; PRs with no verdict (or no usable anchor time) are excluded. An unparseable value is a 400.",
+    }),
+    verdictTo: z.string().optional().openapi({
+      example: "2026-11-08T00:00:00.000Z",
+      description:
+        "Only return PRs whose quality anchor (see `verdictFrom`) is <= this ISO timestamp (inclusive). An unparseable value is a 400.",
     }),
     origin: z.string().optional().openapi({
       example: "shipwright,ci",
@@ -3029,6 +3053,11 @@ export const CiCheckResultListResponseSchema = z
 /** Query params for GET /prs/:id */
 export const PrGetQuerySchema = z
   .object({
+    scopeRepos: z.string().optional().openapi({
+      example: "org/a,org/b",
+      description:
+        "Admin tokens only: comma-separated repos. The PR is returned only when its repo is in this set; otherwise the same `404` as a missing PR. An empty value matches nothing. Agent tokens get a 400 — they cannot widen their own visibility. Absent is unrestricted.",
+    }),
     expand: z.string().optional().openapi({
       example: "task,ci,passes,events",
       description:
@@ -3549,6 +3578,14 @@ export const CoverageSnapshotListQuerySchema = z
 /** Query params for GET /coverage-snapshots/latest */
 export const CoverageSnapshotLatestQuerySchema = z
   .object({
+    repo: z
+      .union([z.string(), z.array(z.string())])
+      .optional()
+      .openapi({
+        example: "org/repo",
+        description:
+          "Only these repos. Repeat the param for several. Repos outside the caller's scope are ignored. Omitted = every visible repo.",
+      }),
     accountId: z.string().optional().openapi({
       example: "acct_123",
       description: "Admin tokens only: narrow to one account.",
@@ -4697,7 +4734,17 @@ export const BlockEpisodeListQuerySchema = z
 
 /** Query params for GET /block-episodes/summary */
 export const BlockEpisodeSummaryQuerySchema = z
-  .object(blockEpisodeWindowQuery)
+  .object({
+    ...blockEpisodeWindowQuery,
+    repo: z
+      .union([z.string(), z.array(z.string())])
+      .optional()
+      .openapi({
+        example: "org/repo",
+        description:
+          "Only episodes for these repos. Repeat the param for several; groups are merged across them. Repos outside the caller's scope are ignored.",
+      }),
+  })
   .openapi("BlockEpisodeSummaryQuery");
 
 export const BlockEpisodeSchema = z
@@ -4901,6 +4948,11 @@ export const AdvisorySiblingFindingListQuerySchema = z
     since: z.string().optional().openapi({
       example: "2026-12-01T00:00:00.000Z",
       description: "ISO timestamp; only findings created at or after it.",
+    }),
+    until: z.string().optional().openapi({
+      example: "2026-12-08T00:00:00.000Z",
+      description:
+        "ISO timestamp; only findings created before it (exclusive). Pairs with `since` (inclusive) as a half-open window.",
     }),
     siblingRepo: z.string().optional().openapi({
       example: "org/sibling",

@@ -287,8 +287,38 @@ describe("HttpTaskStoreClient coverage snapshots (CVT-3.1)", () => {
     );
     expect(got).toHaveLength(2);
     const latest = await client.listLatestCoverage({ repo: "org/b" });
+    expect(calls[1]).toBe(
+      "http://store/coverage-snapshots/latest?repo=org%2Fb",
+    );
+    // Rows are returned as the store served them: scoping is server-side.
+    expect(latest.map((s) => s.commitSha)).toEqual(["1", "2"]);
+  });
+
+  test("listLatestCoverage repeats repo for a list and sends none when unscoped", async () => {
+    const calls: string[] = [];
+    const client = new HttpTaskStoreClient(
+      "http://store/",
+      "tok",
+      async (input) => {
+        calls.push(input);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => ({
+            snapshots: [snap("org/a", "1"), snap("org/b", "2")],
+          }),
+        };
+      },
+    );
+    await client.listLatestCoverage({ repo: ["org/a", "org/b"] });
+    expect(calls[0]).toBe(
+      "http://store/coverage-snapshots/latest?repo=org%2Fa&repo=org%2Fb",
+    );
+    await client.listLatestCoverage({});
     expect(calls[1]).toBe("http://store/coverage-snapshots/latest");
-    expect(latest.map((s) => s.commitSha)).toEqual(["2"]);
+    expect(await client.listLatestCoverage({ repo: [] })).toEqual([]);
+    expect(calls).toHaveLength(2);
   });
 
   test("listCoverageHistory without limit pages past the server cap", async () => {
@@ -359,6 +389,18 @@ describe("HttpTaskStoreClient system-cron reads (SCM-8.3)", () => {
     ).toHaveLength(1);
     expect(new URL(calls[0]).searchParams.get("updatedSince")).toBe(
       "2026-11-01T00:00:00.000Z",
+    );
+    expect(new URL(calls[0]).searchParams.has("updatedBefore")).toBe(false);
+  });
+
+  test("listPrsUpdatedSince sends an optional upper bound as updatedBefore", async () => {
+    const { fetch, calls } = pagingFetch("prs", [{ id: "p" }] as PrRecord[]);
+    const client = new HttpTaskStoreClient("http://store", "tok", fetch);
+    await client.listPrsUpdatedSince("2026-11-01T00:00:00.000Z", {
+      until: "2026-12-01T00:00:00.000Z",
+    });
+    expect(new URL(calls[0]).searchParams.get("updatedBefore")).toBe(
+      "2026-12-01T00:00:00.000Z",
     );
   });
 });
@@ -517,7 +559,9 @@ describe("HttpTaskStoreClient readiness summary (RDY-5.1)", () => {
     expect(new URL(urls[1] as string).searchParams.get("cursor")).toBe("c2");
   });
 
-  test("listAdvisorySiblingFindings pages the route and stops at the first finding at or after `to`", async () => {
+  // Retired: "...stops at the first finding at or after `to`" tested the local
+  // `until` guard; the route applies `until` (exclusive) itself.
+  test("listAdvisorySiblingFindings pages the route, sends until, and keeps what the store serves", async () => {
     const urls: string[] = [];
     const page = {
       findings: [
@@ -525,7 +569,7 @@ describe("HttpTaskStoreClient readiness summary (RDY-5.1)", () => {
         { id: "b", createdAt: "2026-06-02T00:00:00.000Z" },
         { id: "c", createdAt: "2026-06-03T00:00:00.000Z" },
       ],
-      nextCursor: "more",
+      nextCursor: null,
     };
     const client = new HttpTaskStoreClient(
       "http://store",
@@ -544,11 +588,12 @@ describe("HttpTaskStoreClient readiness summary (RDY-5.1)", () => {
       from: "2026-06-01T00:00:00.000Z",
       to: "2026-06-02T00:00:00.000Z",
     });
-    expect(found.map((f) => f.id)).toEqual(["a"]);
+    expect(found.map((f) => f.id)).toEqual(["a", "b", "c"]);
     expect(urls).toHaveLength(1);
     const url = new URL(urls[0] as string);
     expect(url.pathname).toBe("/review-findings/advisory-siblings");
     expect(url.searchParams.get("since")).toBe("2026-06-01T00:00:00.000Z");
+    expect(url.searchParams.get("until")).toBe("2026-06-02T00:00:00.000Z");
   });
 
   test("listAdvisorySiblingFindings sends repo, range start and account on every page", async () => {
@@ -589,6 +634,7 @@ describe("HttpTaskStoreClient readiness summary (RDY-5.1)", () => {
     expect(Object.fromEntries(first.searchParams)).toEqual({
       repo: "o/r",
       since: "2026-06-01T00:00:00.000Z",
+      until: "2026-06-02T00:00:00.000Z",
       accountId: "acc1",
       limit: "500",
     });
@@ -596,6 +642,7 @@ describe("HttpTaskStoreClient readiness summary (RDY-5.1)", () => {
       {
         repo: "o/r",
         since: "2026-06-01T00:00:00.000Z",
+        until: "2026-06-02T00:00:00.000Z",
         accountId: "acc1",
         limit: "500",
         cursor: "c2",

@@ -15,7 +15,7 @@
  * keeps its state. The saved session (keyed dev-task:{taskId}) lives in the
  * agent's own session store and is untouched, so the next dispatch resumes it.
  *
- * Shape mirrors claim-invariant-reconciler.ts: injected deps, a pure core,
+ * Shape mirrors the other coding passes: injected deps, a pure core,
  * per-item error isolation, and a buildProductionDeps() factory. Fail-soft:
  * errors are logged, and `runOnceBounded` gives up after a timeout so the
  * first dispatch is never held up for long.

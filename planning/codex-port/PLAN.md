@@ -812,3 +812,130 @@ All three tasks are safe to deploy standalone: yes.
   default.
 - `@released` edges on `19.2`/`19.3` keep their evidence from Pass 7 (recent `app-vitals/agent` tasks `8.1`, `8.2`,
   `13.1`, `13.4`, `14.1` are `deployed` with non-null `releasedAt`).
+
+## Pass 9 — 2026-12-22 — specs 6 (roadmap phase P5: Codex invocation and subagent dispatch)
+
+Spec: [`SPEC-0006.md`](./SPEC-0006.md). Home repo `app-vitals/shipwright`; target repos `app-vitals/shipwright`,
+`app-vitals/agent` and `app-vitals/specialists`. Pass 8 was the credential-surface addendum for P4, so P5 is Pass 9
+and P6 is Pass 10.
+
+### Design
+
+**Invocation form (milestone 21).** The Codex `cmd` token in `lib/plugin-gen/targets/codex.ts` renders
+`$plugin:name` (it renders `plugin:name` today, without the `$`), so the Codex rendering of skill prose names the
+form Codex expands. A new optional `RuntimeAdapter.formatInvocation(prompt)` hook is applied inside the adapter's
+`buildArgs`, the single choke point every runtime prompt passes through (cron rows, the loop's own prompts, Slack,
+chat, resumes, preCheck output). The Claude adapter is the identity. The Codex adapter rewrites `/plugin:skill`
+tokens to `$plugin:skill` wherever they start a word, leaves paths, URLs, fenced code, `[Cron job: id]` headers and
+`[preclaim:id:sha]` tokens alone, and leaves an existing `$` form alone. Stored prompts stay canonical, so no
+database rewrite and a runtime change needs no reseed.
+
+**Wiring and fixes (milestone 22).** The Codex runner is registered in `createDispatchingRunner` at both
+construction sites in `boot.ts` (main and chat runner). The Codex `waiting-and-polling` fragment is corrected:
+`codex exec` ends when the parent's turn ends and drops any spawned subagent unless the model calls `wait_agent`
+(tested), so the fragment tells the model to wait on all targets with a generous `timeout_ms`, re-wait on timeout,
+and never end the turn with live subagents. The generated `AGENTS.md` gets a "Model tiers" section from a static
+table (haiku `gpt-6-luna`, sonnet `gpt-6.2-sol`, opus `gpt-6.3-astra`) kept in one module. Run telemetry maps
+Codex `collab_tool_call` items (`spawn_agent`, `wait`) to the neutral dispatch block the gate already counts,
+taking the dispatch type from the first `$plugin:skill` mention in the spawn prompt (`general-purpose` when there is
+none), once per spawn.
+
+**Real-model smoke (milestone 23).** The Codex smoke script gains a dispatch scenario: a toy skill that spawns two
+subagents with a `$toy:child` mention and waits. A HITL task runs it with a real key and commits the fixtures.
+
+**Adoption (milestone 24).** The two gate-pairing bump tasks, on the lookup's bump branches.
+
+**Codex content (milestone 25).** The Codex dispatch fragments in `plugin-src/fragments/codex/` are rewritten for the
+real tools: dispatch is `spawn_agent` with a `message` that begins with the qualified `$shipwright:<type>` mention
+(a `general-purpose` type has no mention), `model` set to a slug (a tier name is looked up in the Model tiers
+section, a slug passes through), parallel fan-out as several `spawn_agent` calls in one turn followed by a single
+`wait_agent` on all targets, the child's final message as the result, an explicit "spawn only because this skill
+says so" (the tool refuses otherwise), and the same skip-reason markers as Claude on failure. `type@model` config
+strings are parsed as on Claude. The phase methodology config validation accepts Codex slugs next to the tier
+names. The `dev-command` skill gets a Codex fragment that runs task description commands in the `$` form. The Codex
+rendering of the five dispatching skills is reviewed end to end against the real tool names.
+
+#### Test reasoning
+
+- Adapter hook: unit tests over leading, header-prefixed, later-line, mid-sentence and multiple tokens, plus
+  untouched paths, URLs, fenced code, `[preclaim:...]`, an existing `$` form, and the Claude identity. The
+  adapter-contract suite covers both adapters.
+- Wiring: an integration test through the boot wiring with a fake spawner for each runtime and a live runtime flip.
+- Telemetry: unit tests over event shapes captured from the real CLI (spawn, wait, a failed spawn, a spawn with no
+  mention), then re-asserted against the real fixtures from the HITL smoke.
+- Content: tests that the rewritten Codex fragments name `spawn_agent` and `wait_agent`, that no dispatching skill's
+  Codex rendering contains Claude-only wording, and that the forbidden-string check stays at zero.
+
+### Breaking Change Scan
+
+The adapter interface gains an optional method and the `cmd` token's Codex output changes. Consumers:
+
+| Consumer | Location | Effect |
+|----------|----------|--------|
+| `RuntimeAdapter` implementers | `agent/runtime/claude-adapter.ts`, `codex.ts`, the contract suite | optional method; Claude is the identity |
+| Codex `cmd` token output | `agent/lib/plugin-gen/targets/codex.ts:140`, `codex.unit.test.ts`; the Codex renderings of `agent-platform` and the workspace templates; `shipwright/plugins/shipwright/codex/**` | `plugin:name` becomes `$plugin:name`; the renderings are regenerated and the drift gates pass |
+| Stored cron prompts and the loop's commands | `shipwright/admin/src/coding/coding-specialty-defaults.ts`, `agent/admin/src/agent-cron-jobs.ts`, `agent/src/coding/loop-orchestrator.ts` | unchanged; they stay canonical and the adapter translates |
+| Phase methodology validation | `shipwright/admin/src/coding/agent-phase-methodology.ts` | accepts more values; nothing is rejected that was accepted |
+| Dispatch gate | `agent/src/coding/dispatch-gate*.ts`, `runtime/run-telemetry.ts` | Codex runs now produce dispatch rows; Claude rows unchanged |
+
+`specialists` and `vitals-os` do not use these. Safe to deploy standalone: yes, each task. The adapter, wiring,
+telemetry and `lib` tasks touch the agent contract paths, so the gate-pairing bumps are queued upfront.
+
+### Tasks
+
+| Task | Repo | Title | Depends on | Hours | Complexity | Model |
+|------|------|-------|-----------|-------|-----------|-------|
+| codex-port-21.1 | app-vitals/agent | feat: render $plugin:name for the codex cmd token in plugin-gen | none | 3 | 2 | haiku |
+| codex-port-21.2 | app-vitals/agent | feat: translate /plugin:skill invocations in the Codex adapter | none | 5 | 3 | sonnet |
+| codex-port-22.1 | app-vitals/agent | fix: wire the Codex runner into the dispatching runner at boot | none | 4 | 3 | sonnet |
+| codex-port-22.2 | app-vitals/agent | fix: correct the Codex waiting fragment to require wait_agent | none | 2 | 2 | haiku |
+| codex-port-22.3 | app-vitals/agent | feat: add the model tiers table to the assembled Codex AGENTS.md | none | 4 | 3 | sonnet |
+| codex-port-22.4 | app-vitals/agent | feat: report Codex subagent spawns as dispatches in run telemetry | none | 6 | 4 | sonnet |
+| codex-port-23.1 | app-vitals/agent | test: add a dispatch scenario to the Codex smoke script | 22.4 | 4 | 3 | sonnet |
+| codex-port-23.2 | app-vitals/agent | chore: run the dispatch smoke with a real key and commit fixtures (HITL) | 23.1, 22.1, 22.3 | 2 | 2 | haiku |
+| codex-port-24.1 | app-vitals/specialists | chore: adopt agent base image release | 21.1, 21.2, 22.1, 22.2, 22.3, 22.4 (`@released`) | 1 | 1 | haiku |
+| codex-port-24.2 | app-vitals/shipwright | chore: adopt agent platform release | 21.1, 21.2, 22.1, 22.2, 22.3, 22.4 (`@released`) | 2 | 2 | haiku |
+| codex-port-25.1 | app-vitals/shipwright | feat: rewrite the Codex dispatch fragments for the real Codex tools | 24.2 | 7 | 5 | opus |
+| codex-port-25.2 | app-vitals/shipwright | feat: accept Codex model slugs in the phase methodology config | none | 3 | 2 | haiku |
+| codex-port-25.3 | app-vitals/shipwright | feat: make dev-command run task description commands in the Codex form | 24.2 | 3 | 2 | haiku |
+| codex-port-25.4 | app-vitals/shipwright | chore: review the Codex rendering of every skill that includes the agent-tool fragment (plan-session, review, dev-task, patch, prd, research and learn-dream) | 25.1, 25.3 | 5 | 3 | sonnet |
+| codex-port-25.5 | app-vitals/shipwright | docs: document the Codex invocation form and dispatch | 25.1, 25.2, 25.3 | 3 | 2 | haiku |
+
+Priority is medium on every task. No tasks share a branch.
+
+### Dependency Map
+
+```
+[START]
+  ├─ codex-port-21.1, 21.2, 22.1, 22.2, 22.3   (no deps)
+  ├─ codex-port-22.4 → 23.1 ─┐
+  │                          ├─ 23.2 (HITL, also needs 22.1, 22.3)
+  └─ 22.1, 22.3 ─────────────┘
+  21.1 + 21.2 + 22.1 + 22.2 + 22.3 + 22.4 (@released) → 24.1 (specialists), 24.2 (shipwright, chore/platform-release)
+  24.2 → 25.1, 25.3        25.2 (no deps)
+  25.1 + 25.3 → 25.4 (review)       25.1 + 25.2 + 25.3 → 25.5 (docs)
+```
+
+All fifteen tasks are safe to deploy standalone: yes.
+
+### Not carried
+
+- Routing tasks to agents by runtime: tasks stay runtime-neutral and each agent runs its own phases.
+- Model aliases, floating to the latest model, admin tier fields and boot-time catalog validation: later.
+- Abstracting the model names beyond Claude's tiers: later.
+- `scripts/hitl.ts` (stays Claude-only), TOML custom agents (dropped), the loop's `pluginCommandExists` (it checks the
+  canonical form against the source skills and needs no change), and the qualified-name text in `stated-reasons.md`,
+  the unblock skill and the dispatch gate (Codex skills are also `shipwright:<name>`).
+
+### Decision Log
+
+- Skills only for subagents; TOML custom agents dropped (owner), because the spawn tool takes a per-call `model`
+  and a role would only add naming and an install step.
+- Canonical `/shipwright:` stored, translated to `$` in the adapter (tested: `$` expands anywhere, `/` never does).
+- Codex config uses full slugs, no aliases or floating (owner); a tier table is acceptable and maintenance is later
+  work (owner). Task tiers stay runtime-neutral, so no cross-agent routing is needed.
+- Subagent dispatch stays in this pass (it was in the roadmap and the pipeline skills need it); routing is out.
+- The existing Codex waiting fragment is corrected; it contradicted the tested behavior.
+- Gate-pairing bumps queued upfront; `@released` evidence verified: `app-vitals/agent` tasks `16.1`, `17.2`, `20.1`,
+  `20.3` are `deployed` with non-null `releasedAt`. `24.2` carries the `@released` edges, so it takes the lookup's
+  bump branch `chore/platform-release`; the shipwright work tasks depend on it with plain edges.

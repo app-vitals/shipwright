@@ -34,6 +34,8 @@ export interface AdvisorySiblingFilter {
   repo?: string;
   /** ISO timestamp; only findings created at or after it. */
   since?: string;
+  /** ISO timestamp; only findings created before it (exclusive). */
+  until?: string;
   /** Only findings whose `siblingsRelied` contains this repo. */
   siblingRepo?: string;
   verification?: ReviewFindingVerificationValue;
@@ -87,6 +89,9 @@ export function parseAdvisorySiblingQuery(
   if (q.since && Number.isNaN(new Date(q.since).getTime())) {
     throw new BadRequestError("since must be a valid ISO timestamp");
   }
+  if (q.until && Number.isNaN(new Date(q.until).getTime())) {
+    throw new BadRequestError("until must be a valid ISO timestamp");
+  }
   if (
     q.verification &&
     !(REVIEW_FINDING_VERIFICATIONS as readonly string[]).includes(
@@ -100,6 +105,7 @@ export function parseAdvisorySiblingQuery(
   return {
     repo: q.repo || undefined,
     since: q.since || undefined,
+    until: q.until || undefined,
     siblingRepo: q.siblingRepo || undefined,
     verification: (q.verification || undefined) as
       | ReviewFindingVerificationValue
@@ -138,6 +144,10 @@ export class AdvisorySiblingFindingReadService
     if (since && Number.isNaN(since.getTime())) {
       throw new BadRequestError("since must be a valid ISO timestamp");
     }
+    const until = filter.until ? new Date(filter.until) : undefined;
+    if (until && Number.isNaN(until.getTime())) {
+      throw new BadRequestError("until must be a valid ISO timestamp");
+    }
     if (scope.repos !== null) {
       if (scope.repos.length === 0) return EMPTY;
       if (filter.repo && !scope.repos.includes(filter.repo)) return EMPTY;
@@ -147,7 +157,14 @@ export class AdvisorySiblingFindingReadService
       ...(scope.accountId !== null ? { accountId: scope.accountId } : {}),
       ...(scope.repos !== null ? { repo: { in: scope.repos } } : {}),
       ...(filter.repo ? { repo: filter.repo } : {}),
-      ...(since ? { createdAt: { gte: since } } : {}),
+      ...(since || until
+        ? {
+            createdAt: {
+              ...(since ? { gte: since } : {}),
+              ...(until ? { lt: until } : {}),
+            },
+          }
+        : {}),
       ...(filter.siblingRepo
         ? { siblingsRelied: { has: filter.siblingRepo } }
         : {}),

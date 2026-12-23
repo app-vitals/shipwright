@@ -1869,6 +1869,33 @@ describe("createTaskStatusQuery", () => {
 // createBundleCompleteQuery
 // ---------------------------------------------------------------------------
 
+// Emulates the task-store's `/tasks` filters (branch, repo, any-of status, pr)
+// so the query's own request shape decides which tasks come back.
+function serverFilteredFetch(
+  all: Array<{
+    id: string;
+    repo?: string;
+    branch?: string;
+    status: string;
+    pr?: number | null;
+  }>,
+  seen?: { params?: URLSearchParams },
+): typeof fetch {
+  return (async (u: string) => {
+    const p = new URL(String(u)).searchParams;
+    if (seen) seen.params = p;
+    const statuses = p.get("status")?.split(",");
+    const tasks = all.filter(
+      (t) =>
+        (!p.get("branch") || t.branch === p.get("branch")) &&
+        (!p.get("repo") || t.repo === p.get("repo")) &&
+        (!statuses || statuses.includes(t.status)) &&
+        (!p.get("pr") || t.pr === Number(p.get("pr"))),
+    );
+    return { ok: true, json: async () => ({ tasks }) } as Response;
+  }) as unknown as typeof fetch;
+}
+
 describe("createBundleCompleteQuery", () => {
   let savedEnv: { url?: string; token?: string };
 
@@ -1907,6 +1934,18 @@ describe("createBundleCompleteQuery", () => {
     const params = new URL(url).searchParams;
     expect(params.get("branch")).toBe("feat/x");
     expect(params.get("repo")).toBe("org/repo");
+    // In-flight statuses are filtered server-side; no pr without a bundle opt-out.
+    expect(params.get("status")).toBe("pending,in_progress,blocked");
+    expect(params.has("pr")).toBe(false);
+  });
+
+  test("an unbundled branch sends pr so the server selects the owning task", async () => {
+    const seen: { params?: URLSearchParams } = {};
+    await createBundleCompleteQuery({
+      fetchFn: serverFilteredFetch([], seen),
+      isUnbundled: () => true,
+    })("feat/x", "org/repo", 7);
+    expect(seen.params?.get("pr")).toBe("7");
   });
 
   test("a blocked sibling in another repo does not hold the PR; a same-repo one does", async () => {
@@ -1915,13 +1954,7 @@ describe("createBundleCompleteQuery", () => {
       { id: "B", repo: "org/repo", branch: "feat/x", status: "pr_open" },
       { id: "C", repo: "org/repo", branch: "feat/y", status: "blocked" },
     ];
-    const fakeFetch = (async (u: string) => {
-      const p = new URL(String(u)).searchParams;
-      const tasks = all.filter(
-        (t) => t.branch === p.get("branch") && t.repo === p.get("repo"),
-      );
-      return { ok: true, json: async () => ({ tasks }) } as Response;
-    }) as unknown as typeof fetch;
+    const fakeFetch = serverFilteredFetch(all);
     const query = createBundleCompleteQuery({ fetchFn: fakeFetch });
     expect(await query("feat/x", "org/repo")).toBe(true);
     expect(await query("feat/x", "org/other")).toBe(false);
@@ -1945,11 +1978,8 @@ describe("createBundleCompleteQuery", () => {
         pr: null,
       },
     ];
-    const fakeFetch = (async () =>
-      ({
-        ok: true,
-        json: async () => ({ tasks }),
-      }) as Response) as unknown as typeof fetch;
+    const fakeFetch = (async (u: string) =>
+      serverFilteredFetch(tasks)(u)) as unknown as typeof fetch;
 
     test("without the config, siblings still hold the PR (gate unchanged)", async () => {
       const query = createBundleCompleteQuery({
@@ -2007,16 +2037,13 @@ describe("createBundleCompleteQuery", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "branches.json"), '{"unbundled":["feat/listed"]}');
     const fakeFetch = (async (u: string) => {
-      const branch = new URL(String(u)).searchParams.get("branch");
-      return {
-        ok: true,
-        json: async () => ({
-          tasks: [
-            { id: "A", branch, status: "pr_open", pr: 7 },
-            { id: "B", branch, status: "pending", pr: null },
-          ],
-        }),
-      } as Response;
+      const p = new URL(String(u)).searchParams;
+      const branch = p.get("branch") ?? "";
+      const repo = p.get("repo") ?? "";
+      return serverFilteredFetch([
+        { id: "A", repo, branch, status: "pr_open", pr: 7 },
+        { id: "B", repo, branch, status: "pending", pr: null },
+      ])(u);
     }) as unknown as typeof fetch;
     const query = createBundleCompleteQuery({
       fetchFn: fakeFetch,
@@ -2044,17 +2071,27 @@ describe("createBundleCompleteQuery", () => {
   });
 
   test("returns true when all tasks on the branch are complete (pr_open/merged/approved)", async () => {
-    const fakeFetch = (async () =>
-      ({
-        ok: true,
-        json: async () => ({
-          tasks: [
-            { id: "T-1", title: "First", status: "pr_open" },
-            { id: "T-2", title: "Second", status: "merged" },
-            { id: "T-3", title: "Third", status: "approved" },
-          ],
-        }),
-      }) as Response) as unknown as typeof fetch;
+    // The server drops non-in-flight tasks via the status filter.
+    const fakeFetch = serverFilteredFetch([
+      {
+        id: "T-1",
+        branch: "feat/example-branch",
+        repo: "org/repo",
+        status: "pr_open",
+      },
+      {
+        id: "T-2",
+        branch: "feat/example-branch",
+        repo: "org/repo",
+        status: "merged",
+      },
+      {
+        id: "T-3",
+        branch: "feat/example-branch",
+        repo: "org/repo",
+        status: "approved",
+      },
+    ]);
 
     const query = createBundleCompleteQuery({ fetchFn: fakeFetch });
     const result = await query("feat/example-branch", "org/repo");
