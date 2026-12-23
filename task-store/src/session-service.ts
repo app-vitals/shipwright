@@ -120,8 +120,12 @@ export interface SessionListFilters {
   state?: "waiting" | "active" | "closed" | "empty" | "archived" | "all";
   /** Order results. Defaults to "lastActivityAt" desc (nulls last). "createdAt" is newest-created first. */
   sort?: "waitingSince" | "lastActivityAt" | "createdAt";
-  /** Caller filter: only sessions whose rollup.agentIds includes this agent. */
-  agentId?: string;
+  /**
+   * Caller filter: only sessions whose rollup.agentIds includes this agent, or
+   * any of these agents when an array is given (any-of). Applied before
+   * `total` and paging, so both stay correct.
+   */
+  agentId?: string | string[];
   /** Caller filter: only sessions whose rollup.repos includes any of these repos. */
   repo?: string | string[];
   /** Caller filter: only sessions with a repo whose `org/repo` org segment matches any of these orgs. */
@@ -723,8 +727,12 @@ export class SessionService implements SessionServiceLike {
     }
 
     if (filters.agentId !== undefined) {
-      const agentId = filters.agentId;
-      items = items.filter((item) => item.agentIds.includes(agentId));
+      const agentIdList = Array.isArray(filters.agentId)
+        ? filters.agentId
+        : [filters.agentId];
+      items = items.filter((item) =>
+        item.agentIds.some((id) => agentIdList.includes(id)),
+      );
     }
 
     if (filters.repo !== undefined) {
