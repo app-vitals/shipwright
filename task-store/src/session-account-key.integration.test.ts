@@ -62,12 +62,15 @@ describeOrSkip("Session accountId stamping (integration)", () => {
   });
 
   it("create() stamps the Session row with the task's accountId", async () => {
-    await taskService.create(TEST_PRINCIPAL, {
-      title: "acct-a task",
-      status: "pending",
-      session: SLUG,
-      accountId: ACCOUNT_A,
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "acct-a task",
+        status: "pending",
+        session: SLUG,
+      },
+      { accountOverride: ACCOUNT_A },
+    );
 
     const row = await prisma.session.findUnique({
       where: { accountId_slug: { accountId: ACCOUNT_A, slug: SLUG } },
@@ -77,22 +80,33 @@ describeOrSkip("Session accountId stamping (integration)", () => {
   });
 
   it("bulk() stamps each Session row with its own task's accountId", async () => {
-    await taskService.bulk(TEST_PRINCIPAL, [
-      {
-        id: "bulk-a",
-        title: "a",
-        status: "pending",
-        session: "bulk-a-slug",
-        accountId: ACCOUNT_A,
-      },
-      {
-        id: "bulk-b",
-        title: "b",
-        status: "pending",
-        session: "bulk-b-slug",
-        accountId: ACCOUNT_B,
-      },
-    ]);
+    // One account per bulk call: the service ignores an accountId on the input.
+    await taskService.bulk(
+      TEST_PRINCIPAL,
+      [
+        {
+          id: "bulk-a",
+          title: "a",
+          status: "pending",
+          session: "bulk-a-slug",
+        },
+      ],
+      undefined,
+      { accountOverride: ACCOUNT_A },
+    );
+    await taskService.bulk(
+      TEST_PRINCIPAL,
+      [
+        {
+          id: "bulk-b",
+          title: "b",
+          status: "pending",
+          session: "bulk-b-slug",
+        },
+      ],
+      undefined,
+      { accountOverride: ACCOUNT_B },
+    );
 
     const rows = await prisma.session.findMany({ orderBy: { slug: "asc" } });
     expect(rows.map((r) => [r.slug, r.accountId])).toEqual([
@@ -102,18 +116,24 @@ describeOrSkip("Session accountId stamping (integration)", () => {
   });
 
   it("the same slug under two accountIds yields two Session rows", async () => {
-    await taskService.create(TEST_PRINCIPAL, {
-      title: "acct-a task",
-      status: "pending",
-      session: SLUG,
-      accountId: ACCOUNT_A,
-    });
-    await taskService.create(TEST_PRINCIPAL, {
-      title: "acct-b task",
-      status: "pending",
-      session: SLUG,
-      accountId: ACCOUNT_B,
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "acct-a task",
+        status: "pending",
+        session: SLUG,
+      },
+      { accountOverride: ACCOUNT_A },
+    );
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "acct-b task",
+        status: "pending",
+        session: SLUG,
+      },
+      { accountOverride: ACCOUNT_B },
+    );
 
     const rows = await prisma.session.findMany({
       where: { slug: SLUG },
@@ -157,30 +177,42 @@ describeOrSkip("Session [accountId, slug] isolation (integration)", () => {
   });
 
   async function seedBothAccounts(): Promise<void> {
-    await taskService.create(TEST_PRINCIPAL, {
-      title: "a-1",
-      status: "pending",
-      session: SLUG,
-      accountId: ACCOUNT_A,
-      assignee: "agent-a",
-      repo: "org/a",
-    });
-    await taskService.create(TEST_PRINCIPAL, {
-      title: "b-1",
-      status: "pending",
-      session: SLUG,
-      accountId: ACCOUNT_B,
-      assignee: "agent-b",
-      repo: "org/b",
-    });
-    await taskService.create(TEST_PRINCIPAL, {
-      title: "b-2",
-      status: "done",
-      session: SLUG,
-      accountId: ACCOUNT_B,
-      assignee: "agent-b",
-      repo: "org/b",
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "a-1",
+        status: "pending",
+        session: SLUG,
+
+        assignee: "agent-a",
+        repo: "org/a",
+      },
+      { accountOverride: ACCOUNT_A },
+    );
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "b-1",
+        status: "pending",
+        session: SLUG,
+
+        assignee: "agent-b",
+        repo: "org/b",
+      },
+      { accountOverride: ACCOUNT_B },
+    );
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "b-2",
+        status: "done",
+        session: SLUG,
+
+        assignee: "agent-b",
+        repo: "org/b",
+      },
+      { accountOverride: ACCOUNT_B },
+    );
   }
 
   it("(AC1) two accounts using the same slug get two separate Session rows", async () => {
@@ -218,12 +250,15 @@ describeOrSkip("Session [accountId, slug] isolation (integration)", () => {
       data: { archivedAt: new Date(), archivedBy: "reaper" },
     });
 
-    await taskService.create(TEST_PRINCIPAL, {
-      title: "a-2",
-      status: "pending",
-      session: SLUG,
-      accountId: ACCOUNT_A,
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "a-2",
+        status: "pending",
+        session: SLUG,
+      },
+      { accountOverride: ACCOUNT_A },
+    );
 
     const a = await prisma.session.findUniqueOrThrow({
       where: { accountId_slug: { accountId: ACCOUNT_A, slug: SLUG } },
@@ -236,12 +271,15 @@ describeOrSkip("Session [accountId, slug] isolation (integration)", () => {
   });
 
   it("update() for an account with no row under that slug rejects with NotFoundError", async () => {
-    await taskService.create(TEST_PRINCIPAL, {
-      title: "a-1",
-      status: "pending",
-      session: SLUG,
-      accountId: ACCOUNT_A,
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "a-1",
+        status: "pending",
+        session: SLUG,
+      },
+      { accountOverride: ACCOUNT_A },
+    );
 
     await expect(
       sessionService.update(SLUG, { homeRepo: "org/x" }, "admin", ACCOUNT_B),

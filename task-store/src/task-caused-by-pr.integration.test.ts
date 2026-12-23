@@ -43,14 +43,15 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
     await prisma.$disconnect();
   });
 
-  const mk = (id: string, extra: Record<string, unknown> = {}) =>
-    tasks.create(TEST_PRINCIPAL, {
-      id,
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: id,
-      status: "pending",
-      ...extra,
-    } as never);
+  const mk = (
+    id: string,
+    { accountId = DEFAULT_ACCOUNT_ID, ...extra }: Record<string, unknown> = {},
+  ) =>
+    tasks.create(
+      TEST_PRINCIPAL,
+      { id, title: id, status: "pending", ...extra } as never,
+      { accountOverride: accountId as string },
+    );
 
   async function pr(
     prNumber = 12,
@@ -199,15 +200,20 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
   });
 
   it("bulk create stores causedByPr", async () => {
-    await tasks.bulk(TEST_PRINCIPAL, [
-      {
-        id: "b1",
-        accountId: DEFAULT_ACCOUNT_ID,
-        title: "b1",
-        status: "pending",
-        causedByPr: "org/repo#12",
-      } as never,
-    ]);
+    await tasks.bulk(
+      TEST_PRINCIPAL,
+      [
+        {
+          id: "b1",
+
+          title: "b1",
+          status: "pending",
+          causedByPr: "org/repo#12",
+        } as never,
+      ],
+      undefined,
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     expect(
       (await prisma.task.findUniqueOrThrow({ where: { id: "b1" } })).causedByPr,
     ).toBe("org/repo#12");
