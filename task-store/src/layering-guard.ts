@@ -63,38 +63,23 @@ export interface AccountIdAllowance {
  * stamps the account. These are the places where a route still names the
  * account itself; each is one occurrence, so a new one in the same file fails.
  * Moving the account rule into the service retires the entry (a stale entry
- * fails the guard).
+ * fails the guard). The remaining entries are edge parsing of the admin
+ * `?accountId=` override into TaskService's named `accountOverride` argument;
+ * the guard stays strict on `query("accountId")` rather than learning that
+ * name, so each new read of the query param is a reviewed decision.
  */
 export const ACCOUNT_ID_ALLOWLIST: readonly AccountIdAllowance[] = [
   {
     file: "tasks.ts",
-    snippet: 'c.get("accountId") !== null',
+    snippet: 'accountOverride: c.req.query("accountId"),',
     reason:
-      "Create-conflict handling branches on the caller's account in the route; the service should raise the right error for the Principal.",
+      "Edge parsing of the admin ?accountId= override into the service's named accountOverride argument (single create). The service decides whether it applies: it ignores it for scoped principals and never reads accountId off the input.",
   },
   {
     file: "tasks.ts",
-    snippet: "delete body.accountId;",
+    snippet: 'accountOverride: c.req.query("accountId"),',
     reason:
-      "Route strips a client-supplied accountId so the service can stamp it; the service should ignore the field instead.",
-  },
-  {
-    file: "tasks.ts",
-    snippet: 'accountId: c.req.query("accountId"),',
-    reason:
-      "Create passes the raw ?accountId= to the service (first of two call sites: single create and bulk).",
-  },
-  {
-    file: "tasks.ts",
-    snippet: "for (const task of tasks) delete task.accountId;",
-    reason:
-      "Bulk create strips client-supplied accountId from each task in the route; the service should ignore the field.",
-  },
-  {
-    file: "tasks.ts",
-    snippet: 'accountId: c.req.query("accountId"),',
-    reason:
-      "Create passes the raw ?accountId= to the service (second of two call sites).",
+      "Edge parsing of the admin ?accountId= override into the service's named accountOverride argument (bulk create). Same rule as single create.",
   },
 ];
 

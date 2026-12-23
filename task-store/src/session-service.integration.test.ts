@@ -64,12 +64,15 @@ describeOrSkip(
     // ─── create() ────────────────────────────────────────────────────────────
 
     it("create() with session: 'x' creates a Session row with slug 'x'", async () => {
-      const task = await service.create(TEST_PRINCIPAL, {
-        accountId: DEFAULT_ACCOUNT_ID,
-        title: "task with session",
-        status: "pending",
-        session: "x",
-      });
+      const task = await service.create(
+        TEST_PRINCIPAL,
+        {
+          title: "task with session",
+          status: "pending",
+          session: "x",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
       expect(task.session).toBe("x");
 
       const row = await prisma.session.findUnique({
@@ -92,12 +95,15 @@ describeOrSkip(
         },
       });
 
-      await service.create(TEST_PRINCIPAL, {
-        accountId: DEFAULT_ACCOUNT_ID,
-        title: "first task",
-        status: "pending",
-        session: "x",
-      });
+      await service.create(
+        TEST_PRINCIPAL,
+        {
+          title: "first task",
+          status: "pending",
+          session: "x",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
       const afterFirst = await prisma.session.findUnique({
         where: { accountId_slug: { accountId: DEFAULT_ACCOUNT_ID, slug: "x" } },
       });
@@ -106,12 +112,15 @@ describeOrSkip(
 
       // A second write to the same session must not change createdAt or wipe
       // the title.
-      await service.create(TEST_PRINCIPAL, {
-        accountId: DEFAULT_ACCOUNT_ID,
-        title: "second task",
-        status: "pending",
-        session: "x",
-      });
+      await service.create(
+        TEST_PRINCIPAL,
+        {
+          title: "second task",
+          status: "pending",
+          session: "x",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
       const afterSecond = await prisma.session.findUnique({
         where: { accountId_slug: { accountId: DEFAULT_ACCOUNT_ID, slug: "x" } },
       });
@@ -134,12 +143,15 @@ describeOrSkip(
         },
       });
 
-      await service.create(TEST_PRINCIPAL, {
-        accountId: DEFAULT_ACCOUNT_ID,
-        title: "revives the session",
-        status: "pending",
-        session: "archived-session",
-      });
+      await service.create(
+        TEST_PRINCIPAL,
+        {
+          title: "revives the session",
+          status: "pending",
+          session: "archived-session",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
 
       const row = await prisma.session.findUnique({
         where: {
@@ -157,26 +169,28 @@ describeOrSkip(
     // ─── bulk() ───────────────────────────────────────────────────────────────
 
     it("bulk() with session: 'x' on one or more tasks upserts the Session row", async () => {
-      const result = await service.bulk(TEST_PRINCIPAL, [
-        {
-          accountId: DEFAULT_ACCOUNT_ID,
-          title: "bulk task 1",
-          status: "pending",
-          session: "bulk-x",
-        },
-        {
-          accountId: DEFAULT_ACCOUNT_ID,
-          title: "bulk task 2",
-          status: "pending",
-          session: "bulk-x",
-        },
-        {
-          accountId: DEFAULT_ACCOUNT_ID,
-          title: "bulk task 3",
-          status: "pending",
-          session: "bulk-y",
-        },
-      ]);
+      const result = await service.bulk(
+        TEST_PRINCIPAL,
+        [
+          {
+            title: "bulk task 1",
+            status: "pending",
+            session: "bulk-x",
+          },
+          {
+            title: "bulk task 2",
+            status: "pending",
+            session: "bulk-x",
+          },
+          {
+            title: "bulk task 3",
+            status: "pending",
+            session: "bulk-y",
+          },
+        ],
+        undefined,
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
       expect(result.inserted).toBe(3);
       expect(result.skipped).toEqual([]);
 
@@ -209,14 +223,18 @@ describeOrSkip(
         },
       });
 
-      const result = await service.bulk(TEST_PRINCIPAL, [
-        {
-          accountId: DEFAULT_ACCOUNT_ID,
-          title: "bulk revive",
-          status: "pending",
-          session: "bulk-archived",
-        },
-      ]);
+      const result = await service.bulk(
+        TEST_PRINCIPAL,
+        [
+          {
+            title: "bulk revive",
+            status: "pending",
+            session: "bulk-archived",
+          },
+        ],
+        undefined,
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
       expect(result.inserted).toBe(1);
 
       const row = await prisma.session.findUnique({
@@ -231,30 +249,36 @@ describeOrSkip(
     });
 
     it("bulk()'s P2002 collision rolls back the entire batch, including already-processed session upserts", async () => {
-      const existing = await service.create(TEST_PRINCIPAL, {
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "dup-id",
-        title: "existing task",
-        status: "pending",
-      });
+      const existing = await service.create(
+        TEST_PRINCIPAL,
+        {
+          id: "dup-id",
+          title: "existing task",
+          status: "pending",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
       expect(existing.id).toBe("dup-id");
 
       await expect(
-        service.bulk(TEST_PRINCIPAL, [
-          {
-            accountId: DEFAULT_ACCOUNT_ID,
-            title: "fine task",
-            status: "pending",
-            session: "bulk-ok",
-          },
-          {
-            accountId: DEFAULT_ACCOUNT_ID,
-            id: "dup-id",
-            title: "colliding task",
-            status: "pending",
-            session: "should-not-exist",
-          },
-        ]),
+        service.bulk(
+          TEST_PRINCIPAL,
+          [
+            {
+              title: "fine task",
+              status: "pending",
+              session: "bulk-ok",
+            },
+            {
+              id: "dup-id",
+              title: "colliding task",
+              status: "pending",
+              session: "should-not-exist",
+            },
+          ],
+          undefined,
+          { accountOverride: DEFAULT_ACCOUNT_ID },
+        ),
       ).rejects.toBeInstanceOf(ConflictError);
 
       // The colliding task's session upsert must not have run.
@@ -291,23 +315,25 @@ describeOrSkip(
       };
       const dispatchingService = new TaskService(prisma, undefined, dispatcher);
 
-      const result = await dispatchingService.bulk(TEST_PRINCIPAL, [
-        {
-          accountId: DEFAULT_ACCOUNT_ID,
-          title: "batch task 1",
-          status: "pending",
-        },
-        {
-          accountId: DEFAULT_ACCOUNT_ID,
-          title: "batch task 2",
-          status: "pending",
-        },
-        {
-          accountId: DEFAULT_ACCOUNT_ID,
-          title: "batch task 3",
-          status: "pending",
-        },
-      ]);
+      const result = await dispatchingService.bulk(
+        TEST_PRINCIPAL,
+        [
+          {
+            title: "batch task 1",
+            status: "pending",
+          },
+          {
+            title: "batch task 2",
+            status: "pending",
+          },
+          {
+            title: "batch task 3",
+            status: "pending",
+          },
+        ],
+        undefined,
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
 
       expect(result.inserted).toBe(3);
       expect(result.skipped).toEqual([]);
@@ -324,32 +350,37 @@ describeOrSkip(
     });
 
     it("bulk(): a mid-batch P2002 collision rolls back every row in the batch (proven via direct Postgres query, not just the rejected promise)", async () => {
-      await service.create(TEST_PRINCIPAL, {
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "mid-batch-dup",
-        title: "seeded",
-        status: "pending",
-      });
+      await service.create(
+        TEST_PRINCIPAL,
+        {
+          id: "mid-batch-dup",
+          title: "seeded",
+          status: "pending",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
 
       await expect(
-        service.bulk(TEST_PRINCIPAL, [
-          {
-            accountId: DEFAULT_ACCOUNT_ID,
-            title: "before-collision",
-            status: "pending",
-          },
-          {
-            accountId: DEFAULT_ACCOUNT_ID,
-            id: "mid-batch-dup",
-            title: "colliding",
-            status: "pending",
-          },
-          {
-            accountId: DEFAULT_ACCOUNT_ID,
-            title: "after-collision",
-            status: "pending",
-          },
-        ]),
+        service.bulk(
+          TEST_PRINCIPAL,
+          [
+            {
+              title: "before-collision",
+              status: "pending",
+            },
+            {
+              id: "mid-batch-dup",
+              title: "colliding",
+              status: "pending",
+            },
+            {
+              title: "after-collision",
+              status: "pending",
+            },
+          ],
+          undefined,
+          { accountOverride: DEFAULT_ACCOUNT_ID },
+        ),
       ).rejects.toBeInstanceOf(ConflictError);
 
       const before = await prisma.task.findFirst({
@@ -374,23 +405,25 @@ describeOrSkip(
       );
 
       await expect(
-        failingService.bulk(TEST_PRINCIPAL, [
-          {
-            accountId: DEFAULT_ACCOUNT_ID,
-            title: "webhook-fail-1",
-            status: "pending",
-          },
-          {
-            accountId: DEFAULT_ACCOUNT_ID,
-            title: "webhook-fail-2",
-            status: "pending",
-          },
-          {
-            accountId: DEFAULT_ACCOUNT_ID,
-            title: "webhook-fail-3",
-            status: "pending",
-          },
-        ]),
+        failingService.bulk(
+          TEST_PRINCIPAL,
+          [
+            {
+              title: "webhook-fail-1",
+              status: "pending",
+            },
+            {
+              title: "webhook-fail-2",
+              status: "pending",
+            },
+            {
+              title: "webhook-fail-3",
+              status: "pending",
+            },
+          ],
+          undefined,
+          { accountOverride: DEFAULT_ACCOUNT_ID },
+        ),
       ).rejects.toBeInstanceOf(WebhookDeliveryError);
 
       const rows = await prisma.task.findMany({
@@ -415,18 +448,24 @@ describeOrSkip(
       // `INSERT ... ON CONFLICT (slug) DO UPDATE` via Prisma's native
       // session.upsert(), which has no such race window.
       const results = await Promise.allSettled([
-        service.create(TEST_PRINCIPAL, {
-          accountId: DEFAULT_ACCOUNT_ID,
-          title: "racer a",
-          status: "pending",
-          session: "fresh-race-slug",
-        }),
-        service.create(TEST_PRINCIPAL, {
-          accountId: DEFAULT_ACCOUNT_ID,
-          title: "racer b",
-          status: "pending",
-          session: "fresh-race-slug",
-        }),
+        service.create(
+          TEST_PRINCIPAL,
+          {
+            title: "racer a",
+            status: "pending",
+            session: "fresh-race-slug",
+          },
+          { accountOverride: DEFAULT_ACCOUNT_ID },
+        ),
+        service.create(
+          TEST_PRINCIPAL,
+          {
+            title: "racer b",
+            status: "pending",
+            session: "fresh-race-slug",
+          },
+          { accountOverride: DEFAULT_ACCOUNT_ID },
+        ),
       ]);
 
       const rejected = results.filter((r) => r.status === "rejected");
@@ -446,62 +485,73 @@ describeOrSkip(
     // ─── no-op for blank session ───────────────────────────────────────────────
 
     it("create() with session: null creates no Session row", async () => {
-      const task = await service.create(TEST_PRINCIPAL, {
-        accountId: DEFAULT_ACCOUNT_ID,
-        title: "no session",
-        status: "pending",
-        session: null,
-      });
+      const task = await service.create(
+        TEST_PRINCIPAL,
+        {
+          title: "no session",
+          status: "pending",
+          session: null,
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
       expect(task.session).toBeNull();
       const count = await prisma.session.count();
       expect(count).toBe(0);
     });
 
     it("create() with session: '' creates no Session row", async () => {
-      const task = await service.create(TEST_PRINCIPAL, {
-        accountId: DEFAULT_ACCOUNT_ID,
-        title: "empty session",
-        status: "pending",
-        session: "",
-      });
+      const task = await service.create(
+        TEST_PRINCIPAL,
+        {
+          title: "empty session",
+          status: "pending",
+          session: "",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
       expect(task.session).toBe("");
       const count = await prisma.session.count();
       expect(count).toBe(0);
     });
 
     it("create() with session: '   ' (whitespace-only) creates no Session row", async () => {
-      const task = await service.create(TEST_PRINCIPAL, {
-        accountId: DEFAULT_ACCOUNT_ID,
-        title: "whitespace session",
-        status: "pending",
-        session: "   ",
-      });
+      const task = await service.create(
+        TEST_PRINCIPAL,
+        {
+          title: "whitespace session",
+          status: "pending",
+          session: "   ",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
       expect(task.session).toBe("   ");
       const count = await prisma.session.count();
       expect(count).toBe(0);
     });
 
     it("bulk() with session: null/''/'   ' creates no Session rows and tasks still insert", async () => {
-      const result = await service.bulk(TEST_PRINCIPAL, [
-        {
-          accountId: DEFAULT_ACCOUNT_ID,
-          title: "bulk null",
-          status: "pending",
-          session: null,
-        },
-        {
-          accountId: DEFAULT_ACCOUNT_ID,
-          title: "bulk empty",
-          status: "pending",
-          session: "",
-        },
-        {
-          accountId: DEFAULT_ACCOUNT_ID,
-          title: "bulk whitespace",
-          status: "pending",
-          session: "   ",
-        },
-      ]);
+      const result = await service.bulk(
+        TEST_PRINCIPAL,
+        [
+          {
+            title: "bulk null",
+            status: "pending",
+            session: null,
+          },
+          {
+            title: "bulk empty",
+            status: "pending",
+            session: "",
+          },
+          {
+            title: "bulk whitespace",
+            status: "pending",
+            session: "   ",
+          },
+        ],
+        undefined,
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
       expect(result.inserted).toBe(3);
       expect(result.skipped).toEqual([]);
       const count = await prisma.session.count();
@@ -538,26 +588,32 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
 
   it("list({ repoScope }) returns a session only when every task repo is in the set (ACM-7.6)", async () => {
     const mk = (id: string, session: string, repo: string) =>
-      taskService.create(TEST_PRINCIPAL, {
-        accountId: DEFAULT_ACCOUNT_ID,
-        id,
-        title: id,
-        status: "pending",
-        session,
-        repo,
-      });
+      taskService.create(
+        TEST_PRINCIPAL,
+        {
+          id,
+          title: id,
+          status: "pending",
+          session,
+          repo,
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
     await mk("rs-a1", "rs-inside", "org/a");
     await mk("rs-a2", "rs-inside", "org/b");
     await mk("rs-b1", "rs-mixed", "org/a");
     await mk("rs-b2", "rs-mixed", "org/z");
     await mk("rs-c1", "rs-outside", "org/z");
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      id: "rs-d1",
-      title: "no repo",
-      status: "pending",
-      session: "rs-norepo",
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        id: "rs-d1",
+        title: "no repo",
+        status: "pending",
+        session: "rs-norepo",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
 
     const slugsFor = async (repoScope?: string[]) =>
       (
@@ -582,24 +638,33 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
   });
 
   it("list() with no filters excludes closed and archived sessions by default", async () => {
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "active task",
-      status: "pending",
-      session: "active-session",
-    });
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "closed task",
-      status: "done",
-      session: "closed-session",
-    });
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "archived task",
-      status: "pending",
-      session: "archived-session",
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "active task",
+        status: "pending",
+        session: "active-session",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "closed task",
+        status: "done",
+        session: "closed-session",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "archived task",
+        status: "pending",
+        session: "archived-session",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     await prisma.session.update({
       where: {
         accountId_slug: {
@@ -618,18 +683,24 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
   });
 
   it("list({state:'archived'}) returns only archived sessions", async () => {
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "active task",
-      status: "pending",
-      session: "active-session",
-    });
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "archived task",
-      status: "pending",
-      session: "archived-session",
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "active task",
+        status: "pending",
+        session: "active-session",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "archived task",
+        status: "pending",
+        session: "archived-session",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     await prisma.session.update({
       where: {
         accountId_slug: {
@@ -649,12 +720,15 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
   });
 
   it("list({state:'closed'}) returns closed sessions even when archived", async () => {
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "closed archived task",
-      status: "done",
-      session: "closed-archived-session",
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "closed archived task",
+        status: "done",
+        session: "closed-archived-session",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     await prisma.session.update({
       where: {
         accountId_slug: {
@@ -674,33 +748,45 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
   });
 
   it("list({sort:'waitingSince'}) places the oldest waiting session first, non-waiting after", async () => {
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "older blocked task",
-      status: "blocked",
-      session: "wait-older",
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "older blocked task",
+        status: "blocked",
+        session: "wait-older",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     // Real wall-clock gap so `updatedAt` (and thus waitingSince) differs.
     await new Promise((resolve) => setTimeout(resolve, 20));
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "newer blocked task",
-      status: "blocked",
-      session: "wait-newer",
-    });
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "active task",
-      status: "pending",
-      session: "not-waiting-older",
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "newer blocked task",
+        status: "blocked",
+        session: "wait-newer",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "active task",
+        status: "pending",
+        session: "not-waiting-older",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     await new Promise((resolve) => setTimeout(resolve, 20));
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "more recently active task",
-      status: "pending",
-      session: "not-waiting-newer",
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "more recently active task",
+        status: "pending",
+        session: "not-waiting-newer",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
 
     const result = await sessionService.list(
       {
@@ -725,12 +811,15 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
 
   it("list({sort:'createdAt'}) orders sessions by Session.createdAt desc, independent of activity", async () => {
     for (const session of ["ca-oldest", "ca-newest", "ca-middle"]) {
-      await taskService.create(TEST_PRINCIPAL, {
-        accountId: DEFAULT_ACCOUNT_ID,
-        title: session,
-        status: "pending",
-        session,
-      });
+      await taskService.create(
+        TEST_PRINCIPAL,
+        {
+          title: session,
+          status: "pending",
+          session,
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
     // Activity order is oldest < newest < middle; pin createdAt to a
@@ -762,20 +851,26 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
   });
 
   it("list({repo}) only returns sessions whose rollup.repos includes any of the given repo(s)", async () => {
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "in target repo",
-      status: "pending",
-      session: "repo-match",
-      repo: "org/target-repo",
-    });
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "in other repo",
-      status: "pending",
-      session: "repo-no-match",
-      repo: "org/other-repo",
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "in target repo",
+        status: "pending",
+        session: "repo-match",
+        repo: "org/target-repo",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "in other repo",
+        status: "pending",
+        session: "repo-no-match",
+        repo: "org/other-repo",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
 
     const result = await sessionService.list(
       {
@@ -797,13 +892,16 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
         ["ag-b-1", "agent-b"],
         ["ag-c-1", "agent-c"],
       ] as const) {
-        await taskService.create(TEST_PRINCIPAL, {
-          accountId: DEFAULT_ACCOUNT_ID,
-          title: `task in ${session}`,
-          status: "pending",
-          session,
-          assignee,
-        });
+        await taskService.create(
+          TEST_PRINCIPAL,
+          {
+            title: `task in ${session}`,
+            status: "pending",
+            session,
+            assignee,
+          },
+          { accountOverride: DEFAULT_ACCOUNT_ID },
+        );
       }
     });
 
@@ -866,20 +964,26 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
   });
 
   it("list({org}) only returns sessions whose rollup.repos org-prefix matches the given org", async () => {
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "in target org",
-      status: "pending",
-      session: "org-match",
-      repo: "target-org/some-repo",
-    });
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "in other org",
-      status: "pending",
-      session: "org-no-match",
-      repo: "other-org/some-repo",
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "in target org",
+        status: "pending",
+        session: "org-match",
+        repo: "target-org/some-repo",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "in other org",
+        status: "pending",
+        session: "org-no-match",
+        repo: "other-org/some-repo",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
 
     const result = await sessionService.list(
       {
@@ -894,27 +998,36 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
   });
 
   it("list({org: [...]}) matches sessions in any of the given orgs (OR semantics)", async () => {
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "in org a",
-      status: "pending",
-      session: "org-a-match",
-      repo: "org-a/repo-1",
-    });
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "in org b",
-      status: "pending",
-      session: "org-b-match",
-      repo: "org-b/repo-1",
-    });
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "in org c",
-      status: "pending",
-      session: "org-c-no-match",
-      repo: "org-c/repo-1",
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "in org a",
+        status: "pending",
+        session: "org-a-match",
+        repo: "org-a/repo-1",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "in org b",
+        status: "pending",
+        session: "org-b-match",
+        repo: "org-b/repo-1",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "in org c",
+        status: "pending",
+        session: "org-c-no-match",
+        repo: "org-c/repo-1",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
 
     const result = await sessionService.list(
       {
@@ -930,13 +1043,16 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
   });
 
   it("list({org}) with no matching org returns no sessions for that filter", async () => {
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "in some org",
-      status: "pending",
-      session: "some-org-session",
-      repo: "some-org/some-repo",
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "in some org",
+        status: "pending",
+        session: "some-org-session",
+        repo: "some-org/some-repo",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
 
     const result = await sessionService.list(
       {
@@ -954,20 +1070,26 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
     // so the state filter alone can't distinguish them — only the org filter
     // can, which is the point: this proves org narrows a same-state result
     // set rather than merely reflecting the state filter's own work.
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "waiting task in target org",
-      status: "blocked",
-      session: "org-and-state-match",
-      repo: "target-org/repo-1",
-    });
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "waiting task in other org",
-      status: "blocked",
-      session: "org-mismatch-state-match",
-      repo: "other-org/repo-1",
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "waiting task in target org",
+        status: "blocked",
+        session: "org-and-state-match",
+        repo: "target-org/repo-1",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "waiting task in other org",
+        status: "blocked",
+        session: "org-mismatch-state-match",
+        repo: "other-org/repo-1",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
 
     const result = await sessionService.list(
       {
@@ -982,27 +1104,36 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
   });
 
   it("list({agentScope}) only returns sessions with a task assigned to the agent or in its repo scope", async () => {
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "assigned to agent",
-      status: "pending",
-      session: "scoped-by-assignee",
-      assignee: "agent-1",
-    });
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "in scoped repo",
-      status: "pending",
-      session: "scoped-by-repo",
-      repo: "org/scoped-repo",
-    });
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "unrelated",
-      status: "pending",
-      session: "scoped-hidden",
-      repo: "org/other-repo",
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "assigned to agent",
+        status: "pending",
+        session: "scoped-by-assignee",
+        assignee: "agent-1",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "in scoped repo",
+        status: "pending",
+        session: "scoped-by-repo",
+        repo: "org/scoped-repo",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "unrelated",
+        status: "pending",
+        session: "scoped-hidden",
+        repo: "org/other-repo",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
 
     const result = await sessionService.list(
       {
@@ -1027,13 +1158,16 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
   });
 
   it("get() returns null when agentScope has no qualifying task in an existing session", async () => {
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "unrelated",
-      status: "pending",
-      session: "not-mine",
-      repo: "org/other-repo",
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "unrelated",
+        status: "pending",
+        session: "not-mine",
+        repo: "org/other-repo",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
 
     const result = await sessionService.get(
       "not-mine",
@@ -1047,12 +1181,15 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
   });
 
   it("(SSP-6.7 regression) list()/get() without an account resolve default-account sessions exactly as before", async () => {
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "default task",
-      status: "pending",
-      session: "legacy-session",
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "default task",
+        status: "pending",
+        session: "legacy-session",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
 
     const listed = await sessionService.list({}, SYSTEM_PRINCIPAL);
     expect(listed.sessions.map((s) => [s.accountId, s.slug])).toEqual([
@@ -1076,12 +1213,15 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
   });
 
   it("get() returns the flattened session+rollup shape for a visible session", async () => {
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "a task",
-      status: "pending",
-      session: "flat-session",
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "a task",
+        status: "pending",
+        session: "flat-session",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
 
     const result = await sessionService.get(
       "flat-session",
@@ -1102,15 +1242,18 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
       id: string,
       extra: { hours?: number; layer?: string; status?: "pending" | "done" },
     ) =>
-      taskService.create(TEST_PRINCIPAL, {
-        accountId: DEFAULT_ACCOUNT_ID,
-        id,
-        title: id,
-        status: extra.status ?? "pending",
-        session: "totals-session",
-        hours: extra.hours,
-        layer: extra.layer,
-      });
+      taskService.create(
+        TEST_PRINCIPAL,
+        {
+          id,
+          title: id,
+          status: extra.status ?? "pending",
+          session: "totals-session",
+          hours: extra.hours,
+          layer: extra.layer,
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
     await mk("tot-1", { hours: 1.5, layer: "api" });
     await mk("tot-2", { layer: "api" });
     await mk("tot-3", { hours: 2, layer: "ui", status: "done" });
@@ -1160,12 +1303,15 @@ describeOrSkip("SessionService.update() (integration)", () => {
   });
 
   it("update() omitting every field leaves title and archive fields untouched", async () => {
-    await taskService.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "a task",
-      status: "pending",
-      session: "untouched-fields",
-    });
+    await taskService.create(
+      TEST_PRINCIPAL,
+      {
+        title: "a task",
+        status: "pending",
+        session: "untouched-fields",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     await prisma.session.update({
       where: {
         accountId_slug: {
@@ -1250,22 +1396,28 @@ describeOrSkip(
     }
 
     async function seed(depStatus: "done" | "pending"): Promise<void> {
-      await taskService.create(TEST_PRINCIPAL, {
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "rcd-dep",
-        title: "dep in session A",
-        status: depStatus,
-        session: "rcd-a",
-      });
-      await taskService.create(TEST_PRINCIPAL, {
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "rcd-gated",
-        title: "hitl task in session B",
-        status: "pending",
-        hitl: true,
-        dependencies: ["rcd-dep"],
-        session: "rcd-b",
-      });
+      await taskService.create(
+        TEST_PRINCIPAL,
+        {
+          id: "rcd-dep",
+          title: "dep in session A",
+          status: depStatus,
+          session: "rcd-a",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
+      await taskService.create(
+        TEST_PRINCIPAL,
+        {
+          id: "rcd-gated",
+          title: "hitl task in session B",
+          status: "pending",
+          hitl: true,
+          dependencies: ["rcd-dep"],
+          session: "rcd-b",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
     }
 
     it("get() reports a hitl task waiting when its cross-session dependency is closed", async () => {
@@ -1317,15 +1469,18 @@ describeOrSkip(
     });
 
     it("a dependency id that does not exist stays unmet", async () => {
-      await taskService.create(TEST_PRINCIPAL, {
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "rcd-orphan",
-        title: "gated on a missing task",
-        status: "pending",
-        hitl: true,
-        dependencies: ["no-such-task"],
-        session: "rcd-b",
-      });
+      await taskService.create(
+        TEST_PRINCIPAL,
+        {
+          id: "rcd-orphan",
+          title: "gated on a missing task",
+          status: "pending",
+          hitl: true,
+          dependencies: ["no-such-task"],
+          session: "rcd-b",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
       const got = await sessionService.get(
         "rcd-b",
         undefined,
@@ -1335,22 +1490,28 @@ describeOrSkip(
     });
 
     it("does not resolve a dependency from another account", async () => {
-      await taskService.create(TEST_PRINCIPAL, {
-        id: "rcd-other-acct-dep",
-        title: "closed dep in account B",
-        status: "done",
-        session: "rcd-a",
-        accountId: "acct-b",
-      });
-      await taskService.create(TEST_PRINCIPAL, {
-        id: "rcd-acct-a-gated",
-        title: "hitl task in account A",
-        status: "pending",
-        hitl: true,
-        dependencies: ["rcd-other-acct-dep"],
-        session: "rcd-b",
-        accountId: "acct-a",
-      });
+      await taskService.create(
+        TEST_PRINCIPAL,
+        {
+          id: "rcd-other-acct-dep",
+          title: "closed dep in account B",
+          status: "done",
+          session: "rcd-a",
+        },
+        { accountOverride: "acct-b" },
+      );
+      await taskService.create(
+        TEST_PRINCIPAL,
+        {
+          id: "rcd-acct-a-gated",
+          title: "hitl task in account A",
+          status: "pending",
+          hitl: true,
+          dependencies: ["rcd-other-acct-dep"],
+          session: "rcd-b",
+        },
+        { accountOverride: "acct-a" },
+      );
 
       const got = await sessionService.get("rcd-b", undefined, "acct-a");
       expect(got?.waitingTasks).toEqual([]);
@@ -1367,25 +1528,31 @@ describeOrSkip(
 
     it("list() fetches out-of-session dependencies with one batched query", async () => {
       // The dep belongs to no session, so it is not among the loaded tasks.
-      await taskService.create(TEST_PRINCIPAL, {
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "rcd-loose-dep",
-        title: "dep with no session",
-        status: "done",
-      });
+      await taskService.create(
+        TEST_PRINCIPAL,
+        {
+          id: "rcd-loose-dep",
+          title: "dep with no session",
+          status: "done",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
       for (const [id, session] of [
         ["rcd-gated-1", "rcd-b"],
         ["rcd-gated-2", "rcd-c"],
       ] as const) {
-        await taskService.create(TEST_PRINCIPAL, {
-          accountId: DEFAULT_ACCOUNT_ID,
-          id,
-          title: `hitl task in ${session}`,
-          status: "pending",
-          hitl: true,
-          dependencies: ["rcd-loose-dep"],
-          session,
-        });
+        await taskService.create(
+          TEST_PRINCIPAL,
+          {
+            id,
+            title: `hitl task in ${session}`,
+            status: "pending",
+            hitl: true,
+            dependencies: ["rcd-loose-dep"],
+            session,
+          },
+          { accountOverride: DEFAULT_ACCOUNT_ID },
+        );
       }
       const { service, calls } = countingService();
       const result = await service.list({ state: "all" }, SYSTEM_PRINCIPAL);
@@ -1399,13 +1566,16 @@ describeOrSkip(
     });
 
     it("skips the external query when there are no cross-session dependencies", async () => {
-      await taskService.create(TEST_PRINCIPAL, {
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "rcd-solo",
-        title: "no deps",
-        status: "pending",
-        session: "rcd-a",
-      });
+      await taskService.create(
+        TEST_PRINCIPAL,
+        {
+          id: "rcd-solo",
+          title: "no deps",
+          status: "pending",
+          session: "rcd-a",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
       const { service, calls } = countingService();
       await service.list({ state: "all" }, SYSTEM_PRINCIPAL);
       expect(calls()).toBe(1);

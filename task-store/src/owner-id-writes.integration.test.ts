@@ -41,16 +41,20 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
 
   it("TaskService.create ignores owner fields and stores none on the row", async () => {
     const svc = new TaskService(prisma);
-    await svc.create(TEST_PRINCIPAL, {
-      id: "t-own",
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "owned",
-      status: "pending",
-      repo: "a/b",
-      owner: "dev@example.com",
-      ownerId: "mem_1",
-      ownerType: "user",
-    } as never);
+    await svc.create(
+      TEST_PRINCIPAL,
+      {
+        id: "t-own",
+
+        title: "owned",
+        status: "pending",
+        repo: "a/b",
+        owner: "dev@example.com",
+        ownerId: "mem_1",
+        ownerType: "user",
+      } as never,
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     const row = await prisma.task.findUniqueOrThrow({ where: { id: "t-own" } });
     for (const dropped of ["owner", "ownerId", "ownerType"]) {
       expect(row).not.toHaveProperty(dropped);

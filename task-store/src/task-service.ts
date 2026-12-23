@@ -856,10 +856,24 @@ interface GetTaskEventsResult {
   nextCursor?: string | null;
 }
 
+/**
+ * A create/bulk input. `accountId` is optional and always IGNORED by
+ * TaskService.create()/bulk(): the account comes from the Principal (scoped)
+ * or `TaskCreateOptions.accountOverride` / the account lookup (unscoped).
+ */
+export type TaskCreateData = Omit<Prisma.TaskCreateInput, "accountId"> & {
+  accountId?: string;
+};
+
 /** Data a create/bulk caller passes for account resolution. */
 export interface TaskCreateOptions {
-  /** Admin's explicit `?accountId=` override; ignored for scoped principals. */
-  accountId?: string;
+  /**
+   * Admin's explicit `?accountId=` override (edge-parsed from the query
+   * string, or an internal caller's already-resolved account); ignored for
+   * scoped principals. The only way an unscoped principal names an account:
+   * an `accountId` carried on the create input itself is always ignored.
+   */
+  accountOverride?: string;
   /** Resolves an unscoped create's account by repo when no override is given. */
   accountLookup?: AccountLookup;
 }
@@ -904,12 +918,12 @@ export interface TaskServiceLike {
   ): Promise<TaskWithBlockedBy>;
   create(
     principal: Principal,
-    data: Prisma.TaskCreateInput,
+    data: TaskCreateData,
     options?: TaskCreateOptions,
   ): Promise<Task>;
   bulk(
     principal: Principal,
-    tasks: Prisma.TaskCreateInput[],
+    tasks: TaskCreateData[],
     tx?: BulkTxClient,
     options?: TaskCreateOptions,
   ): Promise<{ inserted: number; updated: number; skipped: string[] }>;
@@ -1005,27 +1019,51 @@ interface ReapedTaskRow {
   startedAt: Task["startedAt"];
 }
 
+/** Generic id-collision message for account-scoped callers (SSP-6.5). */
+export const TASK_ID_UNAVAILABLE = "task id unavailable";
+
 /**
- * For an unscoped principal, resolves the one account for the inputs that
- * carry none (internal callers pre-stamp theirs; routes strip client values)
- * and stamps it on copies. Scoped principals pass through unchanged —
- * scopeTaskCreates stamps their own account.
+ * Task.id is a global primary key (Phase 1 limitation), so a create can
+ * collide with a task in another account. For an account-scoped principal any
+ * ConflictError is replaced with one fixed body so the response never reveals
+ * whether, or in which account, the id exists. Unscoped principals keep the
+ * detailed message.
+ */
+export async function withGenericIdConflict<T>(
+  principal: Principal,
+  fn: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof ConflictError && principal.accountId !== null) {
+      throw new ConflictError(TASK_ID_UNAVAILABLE);
+    }
+    throw err;
+  }
+}
+
+/**
+ * For an unscoped principal, resolves the ONE account for the whole call
+ * (`options.accountOverride`, else the account lookup by repo) and stamps it
+ * on copies, discarding any `accountId` the input carries. Scoped principals
+ * pass through unchanged — scopeTaskCreates stamps their own account.
  */
 export async function stampCreateAccounts(
   principal: Principal,
-  inputs: Prisma.TaskCreateInput[],
+  inputs: TaskCreateData[],
   options: TaskCreateOptions,
 ): Promise<Prisma.TaskCreateInput[]> {
-  if (principal.accountId !== null) return inputs;
-  const unstamped = inputs.filter((t) => !t.accountId);
-  if (unstamped.length === 0) return inputs;
+  // Scoped: scopeTaskCreates stamps the principal's own account right after.
+  if (principal.accountId !== null) return inputs as Prisma.TaskCreateInput[];
+  if (inputs.length === 0) return [];
   const accountId = await resolveCreateAccount(
     null,
-    options.accountId,
-    unstamped.map((t) => (t as { repo?: unknown }).repo),
+    options.accountOverride,
+    inputs.map((t) => (t as { repo?: unknown }).repo),
     options.accountLookup,
   );
-  return inputs.map((t) => (t.accountId ? t : { ...t, accountId }));
+  return inputs.map((t) => ({ ...t, accountId }));
 }
 
 export class TaskService implements TaskServiceLike {
@@ -1891,23 +1929,26 @@ export class TaskService implements TaskServiceLike {
    * The repo must be inside the principal's scope (400), a no-access agent
    * cannot create (403), and an account-scoped principal's account is
    * stamped over whatever the body carries. An unrestricted principal's
-   * account is the `options.accountId` override, else resolved by repo via
+   * account is the `options.accountOverride`, else resolved by repo via
    * the account lookup (422 when unclear, 503 on a failed lookup) — never
-   * taken from the client body.
+   * taken from the input. An account-scoped principal's ConflictError is
+   * masked as a generic "task id unavailable".
    */
   async create(
     principal: Principal,
-    input: Prisma.TaskCreateInput,
+    input: TaskCreateData,
     options: TaskCreateOptions = {},
   ): Promise<Task> {
-    const [stamped] = await stampCreateAccounts(principal, [input], options);
-    const [scoped] = scopeTaskCreates(principal, [
-      stamped as Prisma.TaskCreateInput,
-    ]);
-    return withSessionOwner(
-      this.prisma,
-      await this.createRow(scoped as Prisma.TaskCreateInput),
-    );
+    return withGenericIdConflict(principal, async () => {
+      const [stamped] = await stampCreateAccounts(principal, [input], options);
+      const [scoped] = scopeTaskCreates(principal, [
+        stamped as Prisma.TaskCreateInput,
+      ]);
+      return withSessionOwner(
+        this.prisma,
+        await this.createRow(scoped as Prisma.TaskCreateInput),
+      );
+    });
   }
 
   async update(
@@ -2429,9 +2470,24 @@ export class TaskService implements TaskServiceLike {
    */
   async bulk(
     principal: Principal,
-    inputs: Prisma.TaskCreateInput[],
+    inputs: TaskCreateData[],
     tx?: BulkTxClient,
     options: TaskCreateOptions = {},
+  ): Promise<{ inserted: number; updated: number; skipped: string[] }> {
+    // With a caller-owned `tx` the caller (e.g. the plan write) owns error
+    // shaping, so the scoped-principal id-conflict masking applies only to
+    // bulk()'s own transaction.
+    if (tx) return this.bulkRows(principal, inputs, tx, options);
+    return withGenericIdConflict(principal, () =>
+      this.bulkRows(principal, inputs, undefined, options),
+    );
+  }
+
+  private async bulkRows(
+    principal: Principal,
+    inputs: TaskCreateData[],
+    tx: BulkTxClient | undefined,
+    options: TaskCreateOptions,
   ): Promise<{ inserted: number; updated: number; skipped: string[] }> {
     const tasks = scopeTaskCreates(
       principal,

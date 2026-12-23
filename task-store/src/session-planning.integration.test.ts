@@ -118,13 +118,16 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
       "default",
       ADMIN,
     );
-    await tasks.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "t",
-      status: "pending",
-      session: "s1",
-      repo: "org/task-repo",
-    });
+    await tasks.create(
+      TEST_PRINCIPAL,
+      {
+        title: "t",
+        status: "pending",
+        session: "s1",
+        repo: "org/task-repo",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     const scope = {
       agentId: "agent-x",
       repos: ["org/task-repo", "org/target"],
@@ -148,13 +151,16 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
   });
 
   it("repos derive from tasks only (document repos are reported on documents), and repo/org filters apply to them", async () => {
-    await tasks.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "t",
-      status: "pending",
-      session: "s1",
-      repo: "org/task-repo",
-    });
+    await tasks.create(
+      TEST_PRINCIPAL,
+      {
+        title: "t",
+        status: "pending",
+        session: "s1",
+        repo: "org/task-repo",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     await registerSpec("s1", "org/home", ["org/target"]);
 
     const got = await sessions.get("s1", undefined, DEFAULT_ACCOUNT_ID);
@@ -181,12 +187,15 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
   it("owner (email) filter resolves to the principal and returns only that owner's sessions", async () => {
     await registerSpec("mine", "org/home", [], OWNER);
     await registerSpec("theirs", "org/home", [], "b@example.com");
-    await tasks.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "t",
-      status: "pending",
-      session: "nobody",
-    });
+    await tasks.create(
+      TEST_PRINCIPAL,
+      {
+        title: "t",
+        status: "pending",
+        session: "nobody",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
 
     const res = await sessions.list(
       { owner: OWNER, state: "all" },
@@ -236,13 +245,16 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
   });
 
   it("update persists owner and homeRepo and can clear owner/homeRepo", async () => {
-    await tasks.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "t",
-      status: "pending",
-      session: "s1",
-      repo: "org/a",
-    });
+    await tasks.create(
+      TEST_PRINCIPAL,
+      {
+        title: "t",
+        status: "pending",
+        session: "s1",
+        repo: "org/a",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     const updated = await sessions.update(
       "s1",
       { owner: OWNER, homeRepo: "org/home" },
@@ -265,13 +277,16 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
   });
 
   it("sessions with no documents keep their previous shape (empty documents)", async () => {
-    await tasks.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "t",
-      status: "pending",
-      session: "s1",
-      repo: "org/r",
-    });
+    await tasks.create(
+      TEST_PRINCIPAL,
+      {
+        title: "t",
+        status: "pending",
+        session: "s1",
+        repo: "org/r",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     const got = await sessions.get("s1", undefined, DEFAULT_ACCOUNT_ID);
     expect(got?.repos).toEqual(["org/r"]);
     expect(got?.documents).toEqual([]);

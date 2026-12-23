@@ -65,10 +65,9 @@ describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
     });
     const planned = planTasks(findings, REPO, active, { now: () => NOW });
     if (planned.length) {
-      await service.bulk(
-        TEST_PRINCIPAL,
-        planned.map((t) => ({ ...t, accountId: ACCOUNT_ID })),
-      );
+      await service.bulk(TEST_PRINCIPAL, planned, undefined, {
+        accountOverride: ACCOUNT_ID,
+      });
     }
     return planned;
   }

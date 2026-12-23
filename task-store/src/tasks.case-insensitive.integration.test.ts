@@ -134,22 +134,29 @@ describeOrSkip("task id case-insensitivity (integration)", () => {
 
   it("service.bulk and service.create throw ConflictError naming the existing id", async () => {
     await expect(
-      service.bulk(TEST_PRINCIPAL, [
+      service.bulk(
+        TEST_PRINCIPAL,
+        [
+          {
+            id: "swi-10",
+            title: "dup",
+            status: "pending",
+          },
+        ],
+        undefined,
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      ),
+    ).rejects.toThrow(/SWI-10/);
+    await expect(
+      service.create(
+        TEST_PRINCIPAL,
         {
-          accountId: DEFAULT_ACCOUNT_ID,
-          id: "swi-10",
+          id: "Swi-10",
           title: "dup",
           status: "pending",
         },
-      ]),
-    ).rejects.toThrow(/SWI-10/);
-    await expect(
-      service.create(TEST_PRINCIPAL, {
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "Swi-10",
-        title: "dup",
-        status: "pending",
-      }),
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      ),
     ).rejects.toBeInstanceOf(ConflictError);
   });
 

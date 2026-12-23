@@ -73,14 +73,18 @@ describeOrSkip("create-as-blocked (integration, PCR-1.3)", () => {
   });
 
   it("create() does not stamp blockedAt for non-blocked tasks", async () => {
-    const task = await service.create(TEST_PRINCIPAL, {
-      id: "PCR-T3",
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "t3",
-      repo: "app-vitals/shipwright",
-      branch: "feat/t3",
-      status: "pending",
-    });
+    const task = await service.create(
+      TEST_PRINCIPAL,
+      {
+        id: "PCR-T3",
+
+        title: "t3",
+        repo: "app-vitals/shipwright",
+        branch: "feat/t3",
+        status: "pending",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     expect(task.blockedAt).toBeNull();
   });
 
