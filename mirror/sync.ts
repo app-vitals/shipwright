@@ -3,10 +3,11 @@
  * manifest-list digest, then verifies the destination digest. Never deletes tags.
  * Auth: crane uses the docker config written by `crane auth login` in the
  * workflow (GITHUB_TOKEN); no Docker Hub credentials are used.
+ * Set MIRROR_PR_HEAD_MANIFEST for PR mode (see mirror-images.yml).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseManifest, syncAll } from "./images";
+import { parseManifest, syncAll, syncPlan } from "./images";
 
 async function crane(...args: string[]): Promise<{ ok: boolean; output: string }> {
   const p = Bun.spawn(["crane", ...args], { stdout: "pipe", stderr: "pipe" });
@@ -14,9 +15,20 @@ async function crane(...args: string[]): Promise<{ ok: boolean; output: string }
   return { ok: (await p.exited) === 0, output: `${out}${err}` };
 }
 
+function load(path: string) {
+  return parseManifest(JSON.parse(readFileSync(path, "utf8")));
+}
+
 async function main(): Promise<void> {
-  const entries = parseManifest(JSON.parse(readFileSync(join(import.meta.dir, "images.json"), "utf8")));
-  const failures = await syncAll(entries, crane);
+  // PR mode (MIRROR_PR_HEAD_MANIFEST set): copy only entries whose digest differs
+  // from the checked-out base manifest, by digest, never moving a live tag.
+  const headManifest = process.env.MIRROR_PR_HEAD_MANIFEST;
+  const { entries, digestOnly } = syncPlan(
+    load(join(import.meta.dir, "images.json")),
+    headManifest ? load(headManifest) : undefined,
+  );
+  if (digestOnly) console.log(`PR mode: ${entries.length} changed entr${entries.length === 1 ? "y" : "ies"}`);
+  const failures = await syncAll(entries, crane, { digestOnly });
   if (failures.length) {
     console.error(`${failures.length} image(s) failed to mirror`);
     process.exit(1);
