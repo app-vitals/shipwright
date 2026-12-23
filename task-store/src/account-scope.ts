@@ -122,6 +122,21 @@ export function resolveWriteAccount(
 }
 
 /**
+ * Context-free core of resolveAccountScope, driven by the Principal: a
+ * scoped principal (an agent, whose NO_ACCESS sentinel "" matches no rows, or
+ * an admin narrowed by `?accountId=`) is pinned to its own account; an
+ * unrestricted admin may pass an explicit `override`, else sees every
+ * account (null).
+ */
+export function resolveReadAccount(
+  principal: Principal,
+  override?: string | null,
+): string | null {
+  if (principal.accountId !== null) return principal.accountId;
+  return override ? override : null;
+}
+
+/**
  * multi-account-3.2: the account an admin-created task, plan or planning
  * document is written to.
  *

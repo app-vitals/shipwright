@@ -341,7 +341,7 @@ function fakePrService(
     async claim(
       principal: Principal,
       input: ClaimInput,
-      resolveAccountId: () => string,
+      accountOverride?: string,
     ): Promise<{ status: 200 | 201; record: PullRequest }> {
       const {
         repo,
@@ -356,7 +356,7 @@ function fakePrService(
         authorIsBot,
         hasAutomatedLabel,
         hasShipwrightLabel,
-      } = resolveClaimInput(principal, input, resolveAccountId);
+      } = resolveClaimInput(principal, input, accountOverride);
       opts.claimCalls?.push({
         repo,
         prNumber,

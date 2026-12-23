@@ -56,7 +56,6 @@ import {
 import type { AccountLookup } from "../account-lookup.ts";
 import {
   principalFromContext,
-  resolveAccountScope,
   resolveSessionAccountId,
 } from "../account-scope.ts";
 import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
@@ -415,7 +414,6 @@ export function createSessionsRoutes(
       q: c.req.query("q"),
       owner: c.req.query("owner"),
       ownerId: c.req.query("ownerId"),
-      accountId: resolveAccountScope(c),
       repoScope: adminReposNarrowing(c),
       cursor,
       limit:
@@ -425,7 +423,7 @@ export function createSessionsRoutes(
       ...(agentScope ? { agentScope } : {}),
     };
 
-    const result = await sessionService.list(filters);
+    const result = await sessionService.list(filters, principalFromContext(c));
     return c.json({ ...result, nextCursor: result.nextCursor ?? null }, 200);
   });
 
@@ -558,7 +556,6 @@ export function createSessionsRoutes(
       },
       principal,
       {
-        accountId: c.req.query("accountId"),
         accountLookup: opts.accountLookup,
       },
     );

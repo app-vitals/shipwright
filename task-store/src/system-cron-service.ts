@@ -55,6 +55,7 @@ import {
   isAdmin,
   type Principal,
 } from "./access-policy.ts";
+import { resolveReadAccount, resolveWriteAccount } from "./account-scope.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import {
@@ -251,42 +252,46 @@ export interface SystemCronServiceLike {
   assertCanWrite(principal: Principal): void;
   list(
     principal: Principal,
-    filters: { accountId: string | null; enabled?: boolean },
+    filters: { accountId?: string | null; enabled?: boolean },
   ): Promise<ResolvedSystemCron[]>;
   create(
     principal: Principal,
     data: CreateSystemCronInput,
-    accountId: string,
+    accountOverride?: string,
   ): Promise<ResolvedSystemCron>;
   update(
     principal: Principal,
     id: string,
     patch: UpdateSystemCronInput,
-    accountId: string,
+    accountOverride?: string,
   ): Promise<ResolvedSystemCron>;
   setEnabled(
     principal: Principal,
     id: string,
     enabled: boolean,
-    accountId: string,
+    accountOverride?: string,
   ): Promise<ResolvedSystemCron>;
-  delete(principal: Principal, id: string, accountId: string): Promise<void>;
+  delete(
+    principal: Principal,
+    id: string,
+    accountOverride?: string,
+  ): Promise<void>;
   fire(
     principal: Principal,
     id: string,
     input: FireSystemCronInput,
-    accountId: string,
+    accountOverride?: string,
   ): Promise<FireSystemCronResult>;
   lastTrigger(
     principal: Principal,
     id: string,
-    accountId: string,
+    accountOverride?: string,
   ): Promise<{ scheduledFor: string | null }>;
   recentTriggers(
     principal: Principal,
     id: string,
     limit: number,
-    accountId: string,
+    accountOverride?: string,
     cursor?: string,
   ): Promise<{ triggers: RecentTrigger[]; nextCursor?: string | null }>;
 }
@@ -606,17 +611,20 @@ export class SystemCronService implements SystemCronServiceLike {
    */
   async list(
     principal: Principal,
-    filters: { accountId: string | null; enabled?: boolean },
+    filters: { accountId?: string | null; enabled?: boolean },
   ): Promise<ResolvedSystemCron[]> {
     const agentRepos = repoScopeOf(principal);
-    if (filters.accountId === "") return [];
+    // A scoped principal (agent, or an admin narrowed by ?accountId=) is
+    // pinned to its account; `filters.accountId` is only an admin override.
+    const scope = resolveReadAccount(principal, filters.accountId);
+    if (scope === "") return [];
     const rows = await this.prisma.systemCronDefinition.findMany({
-      where: filters.accountId !== null ? { accountId: filters.accountId } : {},
+      where: scope !== null ? { accountId: scope } : {},
       orderBy: [{ id: "asc" }, { accountId: "asc" }],
     });
     const accounts =
-      filters.accountId !== null
-        ? [filters.accountId]
+      scope !== null
+        ? [scope]
         : [...new Set(rows.map((r) => r.accountId))].sort();
     const resolved = accounts
       .flatMap((accountId) => resolveAccountSystemCrons(accountId, rows))
@@ -645,9 +653,10 @@ export class SystemCronService implements SystemCronServiceLike {
   async create(
     principal: Principal,
     data: CreateSystemCronInput,
-    accountId: string,
+    accountOverride?: string,
   ): Promise<ResolvedSystemCron> {
     assertCronAdmin(principal);
+    const accountId = resolveWriteAccount(principal, accountOverride);
     const id = typeof data.id === "string" ? data.id : "";
     const idValid = isValidCronId(id);
     if (idValid && builtInSystemCron(id)) {
@@ -707,9 +716,10 @@ export class SystemCronService implements SystemCronServiceLike {
     principal: Principal,
     id: string,
     patch: UpdateSystemCronInput,
-    accountId: string,
+    accountOverride?: string,
   ): Promise<ResolvedSystemCron> {
     assertCronAdmin(principal);
+    const accountId = resolveWriteAccount(principal, accountOverride);
     assertPatchAllowed(id, patch);
     const existing = await this.findScoped(id, accountId);
     const data: Prisma.SystemCronDefinitionUpdateInput = {};
@@ -761,9 +771,10 @@ export class SystemCronService implements SystemCronServiceLike {
     principal: Principal,
     id: string,
     enabled: boolean,
-    accountId: string,
+    accountOverride?: string,
   ): Promise<ResolvedSystemCron> {
     assertCronAdmin(principal);
+    const accountId = resolveWriteAccount(principal, accountOverride);
     let def = await this.findScoped(id, accountId);
     // A built-in with no stored row gets one (disabled, scope all) so the
     // account's choice is recorded either way.
@@ -790,9 +801,10 @@ export class SystemCronService implements SystemCronServiceLike {
   async delete(
     principal: Principal,
     id: string,
-    accountId: string,
+    accountOverride?: string,
   ): Promise<void> {
     assertCronAdmin(principal);
+    const accountId = resolveWriteAccount(principal, accountOverride);
     if (builtInSystemCron(id)) {
       throw new ConflictError(
         `system cron '${id}' is a built-in and cannot be deleted; disable it instead`,
@@ -813,9 +825,10 @@ export class SystemCronService implements SystemCronServiceLike {
     principal: Principal,
     id: string,
     input: FireSystemCronInput,
-    accountId: string,
+    accountOverride?: string,
   ): Promise<FireSystemCronResult> {
     assertCronAdmin(principal);
+    const accountId = resolveWriteAccount(principal, accountOverride);
     const scheduledFor = parseScheduledFor(input.scheduledFor);
     if (scheduledFor === null) {
       throw new BadRequestError(
@@ -938,8 +951,9 @@ export class SystemCronService implements SystemCronServiceLike {
   async lastTrigger(
     principal: Principal,
     id: string,
-    accountId: string,
+    accountOverride?: string,
   ): Promise<{ scheduledFor: string | null }> {
+    const accountId = resolveWriteAccount(principal, accountOverride);
     await this.findScoped(id, accountId, repoScopeOf(principal));
     const latest = await this.prisma.systemCronTrigger.aggregate({
       where: { accountId, cronId: id },
@@ -956,9 +970,10 @@ export class SystemCronService implements SystemCronServiceLike {
     principal: Principal,
     id: string,
     limit: number,
-    accountId: string,
+    accountOverride?: string,
     cursor?: string,
   ): Promise<{ triggers: RecentTrigger[]; nextCursor?: string | null }> {
+    const accountId = resolveWriteAccount(principal, accountOverride);
     await this.findScoped(id, accountId, repoScopeOf(principal));
     // (accountId, cronId, scheduledFor) is unique, so (scheduledFor, id) is a
     // total order consistent with the newest-first listing. The cursor

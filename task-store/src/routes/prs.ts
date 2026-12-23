@@ -52,10 +52,7 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import {
-  principalFromContext,
-  resolveWriteAccountId,
-} from "../account-scope.ts";
+import { principalFromContext } from "../account-scope.ts";
 import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
 import { resolveClaimTtlMs, withClaimState } from "../claim-state.ts";
 import { withCommitsAfterOpen } from "../commits-after-open.ts";
@@ -1004,28 +1001,23 @@ export function createPrsRoutes(
     const resolvedPrCreatedAt =
       typeof prCreatedAt === "string" && prCreatedAt ? prCreatedAt : undefined;
 
-    // Scope validation and claimedBy pinning live in the service; the
-    // account resolves lazily so its 403/422 still follows them.
-    const { status, record } = await prService.claim(
-      c.get("principal"),
-      {
-        repo,
-        prNumber,
-        commitSha,
-        claimedBy,
-        phase: resolvedPhase,
-        prCreatedAt: resolvedPrCreatedAt,
-        authorLogin: stringOrNull(authorLogin),
-        headRef: stringOrNull(headRef),
-        title: stringOrNull(title),
-        authorIsBot: boolOrUndefined(authorIsBot),
-        hasAutomatedLabel: boolOrUndefined(hasAutomatedLabel),
-        hasShipwrightLabel: boolOrUndefined(hasShipwrightLabel),
-      },
-      // SSP-6.3: key/stamp the PR by the caller's account (agent token:
-      // resolved account; admin token: ?accountId=, else a 422).
-      () => resolveWriteAccountId(c),
-    );
+    // Scope validation, claimedBy pinning and the stamped account (agent
+    // token: its own; admin token: ?accountId=, else a 422) live in the
+    // service.
+    const { status, record } = await prService.claim(principalFromContext(c), {
+      repo,
+      prNumber,
+      commitSha,
+      claimedBy,
+      phase: resolvedPhase,
+      prCreatedAt: resolvedPrCreatedAt,
+      authorLogin: stringOrNull(authorLogin),
+      headRef: stringOrNull(headRef),
+      title: stringOrNull(title),
+      authorIsBot: boolOrUndefined(authorIsBot),
+      hasAutomatedLabel: boolOrUndefined(hasAutomatedLabel),
+      hasShipwrightLabel: boolOrUndefined(hasShipwrightLabel),
+    });
 
     return c.json(record, status);
   });
@@ -1058,7 +1050,7 @@ export function createPrsRoutes(
   // ─── Census (batch upsert) — must be before /:id to avoid param capture ───
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(censusRoute, async (c): Promise<any> => {
-    const principal = c.get("principal");
+    const principal = principalFromContext(c);
     // readJson() deliberately collapses an array body to {} (it's built for
     // object-shaped PATCH bodies) — read the raw JSON directly here, mirroring
     // routes/tasks.ts's bulkRoute handler for the same array-body shape.
@@ -1116,27 +1108,19 @@ export function createPrsRoutes(
       },
     );
 
-    const prs = await prService.census(
-      principal,
-      entries,
-      resolveWriteAccountId(c),
-    );
+    const prs = await prService.census(principal, entries);
     return c.json({ prs }, 200);
   });
 
   // ─── Census cursor — must be before /:id to avoid param capture ───────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(censusCursorRoute, async (c): Promise<any> => {
-    const principal = c.get("principal");
+    const principal = principalFromContext(c);
     const repo = c.req.query("repo");
     if (typeof repo !== "string" || !repo) {
       throw new BadRequestError("repo is required");
     }
-    const cursor = await prService.getCensusCursor(
-      principal,
-      repo,
-      resolveWriteAccountId(c),
-    );
+    const cursor = await prService.getCensusCursor(principal, repo);
     return c.json({ cursor }, 200);
   });
 
