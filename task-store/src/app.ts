@@ -69,6 +69,7 @@ import {
 } from "./errors.ts";
 import type { GateEventReadServiceLike } from "./gate-event-read-service.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
+import type { PoolMetrics } from "./pool-metrics.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
 import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts";
@@ -496,6 +497,8 @@ export interface TaskStoreDeps {
    * carry pool stats (`pg_pool` context) plus `route` / `server_name` tags.
    */
   pool?: PoolLike;
+  /** Optional pool metrics; adds last acquire latency / remove count to `pg_pool`. */
+  poolMetrics?: Pick<PoolMetrics, "stats">;
 }
 
 /**
@@ -543,7 +546,11 @@ function captureUnhandled(deps: TaskStoreDeps, err: unknown): void {
   // The callback runs synchronously up to its first await, so the capture
   // happens before onError returns.
   void client.withScope(async (scope) => {
-    scope.setContext?.("pg_pool", poolErrorContext(pool));
+    const { lastAcquireMs, removeCount } = deps.poolMetrics?.stats() ?? {};
+    scope.setContext?.("pg_pool", {
+      ...poolErrorContext(pool),
+      ...(deps.poolMetrics ? { lastAcquireMs, removeCount } : {}),
+    });
     if (route) scope.setTag("route", `${route.method} ${route.route}`);
     scope.setTag("server_name", hostname());
     client.captureException(err);
