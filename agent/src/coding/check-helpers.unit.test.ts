@@ -3038,6 +3038,26 @@ describe("clearStaleSkipBlock", () => {
 });
 
 describe("createTaskStoreClient read retry on connection errors", () => {
+  let savedEnv: { url?: string; token?: string };
+
+  beforeEach(() => {
+    savedEnv = {
+      url: process.env.SHIPWRIGHT_TASK_STORE_URL,
+      token: process.env.SHIPWRIGHT_TASK_STORE_TOKEN,
+    };
+    process.env.SHIPWRIGHT_TASK_STORE_URL = "https://task-store.example.com";
+    process.env.SHIPWRIGHT_TASK_STORE_TOKEN = "test-token";
+  });
+
+  afterEach(() => {
+    if (savedEnv.url !== undefined)
+      process.env.SHIPWRIGHT_TASK_STORE_URL = savedEnv.url;
+    else delete process.env.SHIPWRIGHT_TASK_STORE_URL;
+    if (savedEnv.token !== undefined)
+      process.env.SHIPWRIGHT_TASK_STORE_TOKEN = savedEnv.token;
+    else delete process.env.SHIPWRIGHT_TASK_STORE_TOKEN;
+  });
+
   const okTasks = () =>
     new Response(JSON.stringify({ tasks: [] }), { status: 200 });
   const refused = () =>
