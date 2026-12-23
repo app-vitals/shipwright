@@ -46,6 +46,7 @@ describe("ci.yml mirror-sync job", () => {
   });
   it("runs before change detection, the root of every other job", () => {
     expect([ci.jobs.changes.needs].flat()).toContain("mirror-sync");
+    expect(ci.jobs.changes.if).toBe("always() && needs.mirror-sync.result != 'cancelled'");
   });
   it("does not skip the e2e jobs when mirror-sync is skipped", () => {
     // A skipped ancestor fails the implicit success(), so these need always()
