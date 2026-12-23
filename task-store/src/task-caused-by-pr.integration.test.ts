@@ -43,17 +43,14 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
     await prisma.$disconnect();
   });
 
-  const mk = (id: string, extra: Record<string, unknown> = {}) =>
+  const mk = (
+    id: string,
+    { accountId = DEFAULT_ACCOUNT_ID, ...extra }: Record<string, unknown> = {},
+  ) =>
     tasks.create(
       TEST_PRINCIPAL,
-      {
-        id,
-
-        title: id,
-        status: "pending",
-        ...extra,
-      } as never,
-      { accountOverride: DEFAULT_ACCOUNT_ID },
+      { id, title: id, status: "pending", ...extra } as never,
+      { accountOverride: accountId as string },
     );
 
   async function pr(

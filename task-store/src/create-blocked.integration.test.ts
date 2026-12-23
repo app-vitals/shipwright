@@ -38,7 +38,6 @@ describeOrSkip("create-as-blocked (integration, PCR-1.3)", () => {
 
   const base = (id: string) => ({
     id,
-    accountId: DEFAULT_ACCOUNT_ID,
     title: id,
     status: "blocked" as const,
     blockedReason: "needs review",
@@ -51,7 +50,9 @@ describeOrSkip("create-as-blocked (integration, PCR-1.3)", () => {
   }
 
   it("create() stamps blockedAt, hides from ready, and unblock restores it", async () => {
-    const task = await service.create(TEST_PRINCIPAL, base("PCR-T1"));
+    const task = await service.create(TEST_PRINCIPAL, base("PCR-T1"), {
+      accountOverride: DEFAULT_ACCOUNT_ID,
+    });
     expect(task.status).toBe("blocked");
     expect(task.blockedReason).toBe("needs review");
     expect(task.blockedAt).toBe(NOW.toISOString());
@@ -65,10 +66,11 @@ describeOrSkip("create-as-blocked (integration, PCR-1.3)", () => {
   });
 
   it("create() keeps a caller-supplied blockedAt", async () => {
-    const task = await service.create(TEST_PRINCIPAL, {
-      ...base("PCR-T2"),
-      blockedAt: "2026-01-01T00:00:00.000Z",
-    });
+    const task = await service.create(
+      TEST_PRINCIPAL,
+      { ...base("PCR-T2"), blockedAt: "2026-01-01T00:00:00.000Z" },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     expect(task.blockedAt).toBe("2026-01-01T00:00:00.000Z");
   });
 
@@ -89,10 +91,15 @@ describeOrSkip("create-as-blocked (integration, PCR-1.3)", () => {
   });
 
   it("bulk() stamps blockedAt, hides from ready, and unblock restores it", async () => {
-    await service.bulk(TEST_PRINCIPAL, [
-      base("PCR-B1"),
-      { ...base("PCR-B2"), blockedAt: "2026-01-01T00:00:00.000Z" },
-    ]);
+    await service.bulk(
+      TEST_PRINCIPAL,
+      [
+        base("PCR-B1"),
+        { ...base("PCR-B2"), blockedAt: "2026-01-01T00:00:00.000Z" },
+      ],
+      undefined,
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     const b1 = await prisma.task.findUniqueOrThrow({ where: { id: "PCR-B1" } });
     const b2 = await prisma.task.findUniqueOrThrow({ where: { id: "PCR-B2" } });
     expect(b1.blockedAt).toBe(NOW.toISOString());
