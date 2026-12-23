@@ -149,12 +149,22 @@ export function enablePoolMetrics(
   };
 
   pool.connect = function (this: unknown, ...args: unknown[]) {
-    // Callback-style connect is not used by the pg adapter; leave it untouched.
-    if (typeof args[0] === "function") {
-      return originalConnect.apply(this, args);
-    }
     const startedAt = now();
     const connectsBefore = connectEvents;
+    // Callback-style connect: pg-pool's Pool.query (used by the pg adapter for
+    // ordinary queries) calls this.connect(cb). Record before the callback.
+    if (typeof args[0] === "function") {
+      const cb = args[0] as (...cbArgs: unknown[]) => unknown;
+      let recorded = false;
+      args[0] = function (this: unknown, ...cbArgs: unknown[]) {
+        if (!recorded) {
+          recorded = true;
+          record(startedAt, connectsBefore);
+        }
+        return cb.apply(this, cbArgs);
+      };
+      return originalConnect.apply(this, args);
+    }
     const result = originalConnect.apply(this, args);
     return Promise.resolve(result).then(
       (client) => {

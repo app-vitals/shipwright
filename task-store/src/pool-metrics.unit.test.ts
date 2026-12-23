@@ -27,16 +27,53 @@ function fakePool(opts: { dial?: boolean; fail?: boolean } = {}) {
   const ee = new EventEmitter();
   const pool = Object.assign(ee, {
     // biome-ignore lint/suspicious/noExplicitAny: test fake
-    connect: (async (..._a: any[]) => {
-      if (opts.dial) ee.emit("connect");
-      if (opts.fail) throw new Error("timeout");
-      return { release() {} };
+    connect: ((...a: any[]) => {
+      const cb = a[0];
+      if (typeof cb === "function") {
+        if (opts.dial) ee.emit("connect");
+        const client = { release() {} };
+        if (opts.fail) cb(new Error("timeout"), undefined, () => {});
+        else cb(undefined, client, () => {});
+        return undefined;
+      }
+      return (async () => {
+        if (opts.dial) ee.emit("connect");
+        if (opts.fail) throw new Error("timeout");
+        return { release() {} };
+      })();
     }) as (...a: unknown[]) => unknown,
   });
   return pool as typeof pool & { off: EventEmitter["off"] };
 }
 
 describe("enablePoolMetrics", () => {
+  it("times callback-style connect (Pool.query path) once, before the callback", () => {
+    const { client, dists } = fakeSentry();
+    const pool = fakePool({ dial: true });
+    let t = 0;
+    enablePoolMetrics(pool, client, () => (t += 5));
+    const seen: unknown[] = [];
+    pool.connect(function (this: unknown, err: unknown) {
+      seen.push(err, dists.length);
+    });
+    expect(seen).toEqual([undefined, 1]);
+    expect(dists).toHaveLength(1);
+    expect(dists[0]?.value).toBe(5);
+    expect(dists[0]?.attributes).toMatchObject({ new_connection: true });
+  });
+
+  it("records callback-style connect errors and still invokes the callback", () => {
+    const { client, dists } = fakeSentry();
+    const pool = fakePool({ fail: true });
+    enablePoolMetrics(pool, client);
+    let got: unknown;
+    pool.connect((err: unknown) => {
+      got = err;
+    });
+    expect((got as Error).message).toBe("timeout");
+    expect(dists).toHaveLength(1);
+  });
+
   it("times acquires and flags new connections", async () => {
     const { client, dists } = fakeSentry();
     const pool = fakePool({ dial: true });
