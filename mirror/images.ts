@@ -36,6 +36,18 @@ export function changedEntries(base: MirrorEntry[], head: MirrorEntry[]): Mirror
   return head.filter((e) => baseDigests.get(destinationFor(e)) !== e.digest);
 }
 
+/**
+ * What sync.ts copies. Without a PR head manifest: every base entry, to its live
+ * tag. With one (PR mode): only head entries that are new or changed against
+ * base, by digest, so no live tag moves.
+ */
+export function syncPlan(
+  base: MirrorEntry[],
+  head?: MirrorEntry[],
+): { entries: MirrorEntry[]; digestOnly: boolean } {
+  return head ? { entries: changedEntries(base, head), digestOnly: true } : { entries: base, digestOnly: false };
+}
+
 export function parseManifest(raw: unknown): MirrorEntry[] {
   const images = (raw as { images?: unknown } | null)?.images;
   if (!Array.isArray(images) || images.length === 0) {

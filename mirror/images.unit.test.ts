@@ -11,6 +11,7 @@ import {
   isRetryable,
   parseManifest,
   syncAll,
+  syncPlan,
 } from "./images";
 
 const D = `sha256:${"a".repeat(64)}`;
@@ -175,6 +176,16 @@ describe("PR mode", () => {
     const head = [{ ...entry, digest: D2 }, other, { ...other, tag: "2" }];
     expect(changedEntries([entry, other], head)).toEqual([{ ...entry, digest: D2 }, { ...other, tag: "2" }]);
     expect(changedEntries([entry, other], [entry, other])).toEqual([]);
+  });
+  test("syncPlan without a head manifest copies every base entry to its live tag", () => {
+    expect(syncPlan([entry, other])).toEqual({ entries: [entry, other], digestOnly: false });
+  });
+  test("syncPlan with a head manifest copies only head's changed entries, by digest", () => {
+    const bumped = { ...entry, digest: D2 };
+    expect(syncPlan([entry, other], [bumped, other])).toEqual({ entries: [bumped], digestOnly: true });
+    // Base and head are not interchangeable: the head digest is what gets copied.
+    expect(syncPlan([bumped, other], [entry, other]).entries).toEqual([entry]);
+    expect(syncPlan([entry, other], [entry, other])).toEqual({ entries: [], digestOnly: true });
   });
   test("syncAll digestOnly copies to repo@digest and never writes a tag", async () => {
     const calls: string[][] = [];

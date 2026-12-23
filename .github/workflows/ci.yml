@@ -457,6 +457,9 @@ jobs:
     timeout-minutes: 20
     runs-on: ubuntu-latest
     needs: ci
+    # always() because a skipped mirror-sync (every non-bot run) is an ancestor
+    # and would otherwise skip this job; it still runs only when ci passed.
+    if: always() && needs.ci.result == 'success'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -487,6 +490,9 @@ jobs:
     timeout-minutes: 20
     runs-on: ubuntu-latest
     needs: ci
+    # always() because a skipped mirror-sync (every non-bot run) is an ancestor
+    # and would otherwise skip this job; it still runs only when ci passed.
+    if: always() && needs.ci.result == 'success'
     # Real-services role specs (admin/e2e/real) run the real admin and task
     # store against two temporary databases on this Postgres. No secrets, no
     # cluster, no outbound calls: K8s provisioning, Google sign-in and
