@@ -84,6 +84,26 @@ describe("admin UI — authenticated pages", () => {
     expect(reads).toEqual([AGENT_ID]);
   });
 
+  it("authenticated GET /admin/agents/:id phase methodology help mentions Codex slugs and the $ prefix", async () => {
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        agentPhaseMethodologyService: {
+          listAll: async () => [],
+          upsert: async () => ({}) as never,
+        },
+      }),
+    );
+    const res = await app.request(`/admin/agents/${AGENT_ID}/policy`, {
+      headers: { Cookie: `admin_session=${cookie}` },
+    });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain(
+      "haiku, sonnet, opus or a Codex slug such as gpt-5.5",
+    );
+    expect(html).toContain("a leading $ on the type is ignored");
+  });
+
   it("authenticated GET /admin/agents/:id omits the GitHub Installations card when there is no snapshot", async () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
@@ -922,12 +942,14 @@ describe("POST /admin/agents/:id/phase-methodology/:phase — access", () => {
     email: string,
     isAdmin: boolean,
     scope: CallerScope,
+    resolver: (email: string, isAdmin: boolean) => Promise<CallerScope> = async () =>
+      scope,
   ): Promise<{ status: number; upserted: string[] }> {
     const upserted: string[] = [];
     const base = makeCodingMockDeps();
     const app = createCodingTestApp(
       makeCodingMockDeps({
-        callerScopeResolver: async () => scope,
+        callerScopeResolver: resolver,
         agentService: {
           ...base.agentService,
           getDetail: async (id: string) => {
@@ -1020,6 +1042,25 @@ describe("POST /admin/agents/:id/phase-methodology/:phase — access", () => {
 
   it("a platform admin succeeds", async () => {
     const result = await postAs("admin@example.com", true, { kind: "all" });
+    expect(result.status).toBe(302);
+    expect(result.upserted).toEqual(["review"]);
+  });
+
+  it("a platform admin succeeds when the resolver depends on isAdmin being forwarded", async () => {
+    const nonManager: CallerScope = {
+      kind: "scoped",
+      accountId: "acct-other",
+      agentIds: [],
+      role: "member",
+    };
+    const resolver = async (_email: string, isAdmin: boolean) =>
+      isAdmin ? ({ kind: "all" } as CallerScope) : nonManager;
+    const result = await postAs(
+      "admin@example.com",
+      true,
+      nonManager,
+      resolver,
+    );
     expect(result.status).toBe(302);
     expect(result.upserted).toEqual(["review"]);
   });

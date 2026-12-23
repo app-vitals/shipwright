@@ -69,6 +69,7 @@ import {
 } from "./errors.ts";
 import type { GateEventReadServiceLike } from "./gate-event-read-service.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
+import type { PoolMetrics } from "./pool-metrics.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
 import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts";
@@ -202,6 +203,9 @@ const noopVerificationCheckService: VerificationCheckServiceLike = {
 
 /** Disabled DocumentService used when the feature is not wired up in a test context. */
 const unwiredDocumentService: DocumentServiceLike = {
+  async create() {
+    throw new Error("documentService not wired");
+  },
   async register() {
     throw new Error("documents are not configured");
   },
@@ -479,7 +483,7 @@ export interface TaskStoreDeps {
    * capture call. Production wiring in main.ts passes the real `Sentry` from
    * `@sentry/bun` only when SENTRY_DSN is set.
    */
-  sentryClient?: ErrorCapturingClient;
+  sentryClient?: SentryClientWithMetrics;
   /**
    * Optional DB-aware readiness check backing GET /health/ready. Production
    * wiring in main.ts passes a closure over the real `prisma` instance
@@ -493,6 +497,37 @@ export interface TaskStoreDeps {
    * carry pool stats (`pg_pool` context) plus `route` / `server_name` tags.
    */
   pool?: PoolLike;
+  /** Optional pool metrics; adds last acquire latency / remove count to `pg_pool`. */
+  poolMetrics?: Pick<PoolMetrics, "stats">;
+}
+
+/**
+ * ErrorCapturingClient plus the optional `metrics.count` the real Sentry SDK
+ * exposes. Optional so fakes without it (and Sentry-less runs) stay valid.
+ */
+type SentryClientWithMetrics = ErrorCapturingClient & {
+  metrics?: {
+    count: (
+      name: string,
+      value: number,
+      options?: { attributes?: Record<string, string | number> },
+    ) => void;
+  };
+};
+
+/**
+ * Counts an expected 4xx ApiError so it stays visible without being an error
+ * event. No-op when Sentry is not initialized.
+ */
+function countClientError(deps: TaskStoreDeps, err: ApiError): void {
+  const route = currentRouteContext();
+  deps.sentryClient?.metrics?.count("api_client_error", 1, {
+    attributes: {
+      route: route ? `${route.method} ${route.route}` : "unknown",
+      status: err.statusCode,
+      error_class: err.constructor.name,
+    },
+  });
 }
 
 /**
@@ -511,7 +546,11 @@ function captureUnhandled(deps: TaskStoreDeps, err: unknown): void {
   // The callback runs synchronously up to its first await, so the capture
   // happens before onError returns.
   void client.withScope(async (scope) => {
-    scope.setContext?.("pg_pool", poolErrorContext(pool));
+    const { lastAcquireMs, removeCount } = deps.poolMetrics?.stats() ?? {};
+    scope.setContext?.("pg_pool", {
+      ...poolErrorContext(pool),
+      ...(deps.poolMetrics ? { lastAcquireMs, removeCount } : {}),
+    });
     if (route) scope.setTag("route", `${route.method} ${route.route}`);
     scope.setTag("server_name", hostname());
     client.captureException(err);
@@ -542,6 +581,7 @@ export function createTaskStoreApp(
   // Map typed errors to responses; everything else is a 500.
   app.onError((err, c) => {
     if (err instanceof ApiError) {
+      if (err.statusCode < 500) countClientError(deps, err);
       const details =
         err instanceof ConflictError ||
         err instanceof AccountChoiceRequiredError

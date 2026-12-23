@@ -89,14 +89,17 @@ describeOrSkip("GET /sessions/{slug} (integration)", () => {
     status: "pending" | "done" | "cancelled" | "in_progress",
     extra: { repo?: string; pr?: number } = {},
   ) {
-    await tasks.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      id,
-      title: id,
-      status,
-      session: SLUG,
-      ...extra,
-    });
+    await tasks.create(
+      TEST_PRINCIPAL,
+      {
+        id,
+        title: id,
+        status,
+        session: SLUG,
+        ...extra,
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
   }
 
   async function pr(

@@ -106,10 +106,13 @@ describeOrSkip("TaskService write scope (integration)", () => {
     });
 
     it("an unrestricted principal keeps the account the caller resolved; ?accountId= narrowing wins", async () => {
-      const resolved = await service.create(TEST_PRINCIPAL, {
-        ...input("c-admin"),
-        accountId: "acct-resolved",
-      });
+      const resolved = await service.create(
+        TEST_PRINCIPAL,
+        {
+          ...input("c-admin"),
+        },
+        { accountOverride: "acct-resolved" },
+      );
       expect(resolved.accountId).toBe("acct-resolved");
       const narrowed = await service.create(
         testPrincipal({ accountId: "acct-narrow" }),

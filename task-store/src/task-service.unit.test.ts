@@ -2984,11 +2984,14 @@ describe("TaskService task.write transaction timeout (TSW-1.2)", () => {
       name: "create",
       seed: makeTask(),
       run: (s) =>
-        s.create(TEST_PRINCIPAL, {
-          accountId: DEFAULT_ACCOUNT_ID,
-          title: "t",
-          status: "pending",
-        }),
+        s.create(
+          TEST_PRINCIPAL,
+          {
+            title: "t",
+            status: "pending",
+          },
+          { accountOverride: DEFAULT_ACCOUNT_ID },
+        ),
     },
     {
       name: "update",

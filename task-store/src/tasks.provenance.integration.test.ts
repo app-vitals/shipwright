@@ -65,35 +65,44 @@ describeOrSkip("task provenance (integration)", () => {
         },
       ],
     });
-    await service.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      id: "p-a",
-      title: "A",
-      status: "pending",
-      repo: null,
-      session: "sess-a",
-      originKind: "skill",
-      originRef: "plan-session",
-      planDocumentId: "doc-plan",
-      specDocumentId: "doc-spec",
-    });
-    await service.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      id: "p-b",
-      title: "B",
-      status: "pending",
-      repo: null,
-      session: "sess-b",
-      originKind: "cron",
-      originRef: "Docs freshness",
-    });
-    await service.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      id: "p-c",
-      title: "C",
-      status: "blocked",
-      repo: null,
-    });
+    await service.create(
+      TEST_PRINCIPAL,
+      {
+        id: "p-a",
+        title: "A",
+        status: "pending",
+        repo: null,
+        session: "sess-a",
+        originKind: "skill",
+        originRef: "plan-session",
+        planDocumentId: "doc-plan",
+        specDocumentId: "doc-spec",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
+    await service.create(
+      TEST_PRINCIPAL,
+      {
+        id: "p-b",
+        title: "B",
+        status: "pending",
+        repo: null,
+        session: "sess-b",
+        originKind: "cron",
+        originRef: "Docs freshness",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
+    await service.create(
+      TEST_PRINCIPAL,
+      {
+        id: "p-c",
+        title: "C",
+        status: "blocked",
+        repo: null,
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
   }
 
   it("persists and returns the provenance fields; legacy rows stay null", async () => {
@@ -133,33 +142,42 @@ describeOrSkip("task provenance (integration)", () => {
   });
 
   it("list filters on originRef (exact) and combines with originKind", async () => {
-    await service.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      id: "r-a",
-      title: "A",
-      status: "pending",
-      repo: null,
-      originKind: "cron",
-      originRef: "test-readiness",
-    });
-    await service.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      id: "r-b",
-      title: "B",
-      status: "pending",
-      repo: null,
-      originKind: "cron",
-      originRef: "docs-freshness",
-    });
-    await service.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      id: "r-c",
-      title: "C",
-      status: "pending",
-      repo: null,
-      originKind: "skill",
-      originRef: "test-readiness",
-    });
+    await service.create(
+      TEST_PRINCIPAL,
+      {
+        id: "r-a",
+        title: "A",
+        status: "pending",
+        repo: null,
+        originKind: "cron",
+        originRef: "test-readiness",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
+    await service.create(
+      TEST_PRINCIPAL,
+      {
+        id: "r-b",
+        title: "B",
+        status: "pending",
+        repo: null,
+        originKind: "cron",
+        originRef: "docs-freshness",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
+    await service.create(
+      TEST_PRINCIPAL,
+      {
+        id: "r-c",
+        title: "C",
+        status: "pending",
+        repo: null,
+        originKind: "skill",
+        originRef: "test-readiness",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     const ids = async (f: Parameters<TaskService["list"]>[1]) =>
       (await service.list(TEST_PRINCIPAL, f)).tasks.map((t) => t.id).sort();
     expect(
@@ -175,14 +193,18 @@ describeOrSkip("task provenance (integration)", () => {
       ["c-mid", "2026-01-10T00:00:00.000Z"],
       ["c-new", "2026-01-20T00:00:00.000Z"],
     ] as const) {
-      await service.create(TEST_PRINCIPAL, {
-        id,
-        accountId: DEFAULT_ACCOUNT_ID,
-        title: id,
-        status: "pending",
-        repo: null,
-        createdAt: new Date(createdAt),
-      } as Parameters<TaskService["create"]>[1]);
+      await service.create(
+        TEST_PRINCIPAL,
+        {
+          id,
+
+          title: id,
+          status: "pending",
+          repo: null,
+          createdAt: new Date(createdAt),
+        } as Parameters<TaskService["create"]>[1],
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
     }
     const ids = async (f: Parameters<TaskService["list"]>[1]) =>
       (await service.list(TEST_PRINCIPAL, f)).tasks.map((t) => t.id).sort();
@@ -208,15 +230,19 @@ describeOrSkip("task provenance (integration)", () => {
       createdAt: string,
       extra: Record<string, string> = {},
     ) =>
-      service.create(TEST_PRINCIPAL, {
-        id,
-        accountId: DEFAULT_ACCOUNT_ID,
-        title: id,
-        status: "pending",
-        repo: null,
-        createdAt: new Date(createdAt),
-        ...extra,
-      } as Parameters<TaskService["create"]>[1]);
+      service.create(
+        TEST_PRINCIPAL,
+        {
+          id,
+
+          title: id,
+          status: "pending",
+          repo: null,
+          createdAt: new Date(createdAt),
+          ...extra,
+        } as Parameters<TaskService["create"]>[1],
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
     // Anchor of each is in Jan 10..Jan 20; the shadowed earlier/later columns
     // sit outside the window to prove coalescing precedence.
     await mk("a-completed", "2026-01-01T00:00:00.000Z", {

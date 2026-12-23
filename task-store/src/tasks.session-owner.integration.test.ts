@@ -285,17 +285,21 @@ describeOrSkip("session-derived task owners (integration)", () => {
     await prisma.session.create({
       data: { accountId: DEFAULT_ACCOUNT_ID, slug: "w", ownerId: "mem_w" },
     });
-    const created = await service.create(TEST_PRINCIPAL, {
-      id: "w-1",
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "w",
-      status: "pending",
-      repo: null,
-      session: "w",
-      owner: "old-plugin@example.com",
-      ownerId: "ignored",
-      ownerType: "agent",
-    } as never);
+    const created = await service.create(
+      TEST_PRINCIPAL,
+      {
+        id: "w-1",
+
+        title: "w",
+        status: "pending",
+        repo: null,
+        session: "w",
+        owner: "old-plugin@example.com",
+        ownerId: "ignored",
+        ownerType: "agent",
+      } as never,
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     expect(created).toMatchObject({ ownerId: "mem_w" });
     const updated = await service.update(SYSTEM_PRINCIPAL, "w-1", {
       owner: "x@example.com",
@@ -306,17 +310,22 @@ describeOrSkip("session-derived task owners (integration)", () => {
     for (const dropped of ["owner", "ownerId", "ownerType"]) {
       expect(row).not.toHaveProperty(dropped);
     }
-    await service.bulk(TEST_PRINCIPAL, [
-      {
-        id: "w-2",
-        accountId: DEFAULT_ACCOUNT_ID,
-        title: "w2",
-        status: "pending",
-        repo: null,
-        session: "w",
-        owner: "bulk@example.com",
-      } as never,
-    ]);
+    await service.bulk(
+      TEST_PRINCIPAL,
+      [
+        {
+          id: "w-2",
+
+          title: "w2",
+          status: "pending",
+          repo: null,
+          session: "w",
+          owner: "bulk@example.com",
+        } as never,
+      ],
+      undefined,
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     const bulkRow = await prisma.task.findUniqueOrThrow({
       where: { id: "w-2" },
     });
@@ -397,27 +406,38 @@ describeOrSkip("session list ownerLookup (integration)", () => {
 
   it("reports ok / unavailable only when an owner filter is sent", async () => {
     const svc = new SessionService(prisma, undefined, undefined, lookup);
-    const ok = await svc.list({ owner: "a@example.com", state: "all" });
+    const ok = await svc.list(
+      { owner: "a@example.com", state: "all" },
+      SYSTEM_PRINCIPAL,
+    );
     expect(ok.ownerLookup).toBe("ok");
     expect(ok.sessions.map((s) => s.slug)).toEqual(["mine"]);
 
-    const missing = await svc.list({
-      owner: "nobody@example.com",
-      state: "all",
-    });
+    const missing = await svc.list(
+      {
+        owner: "nobody@example.com",
+        state: "all",
+      },
+      SYSTEM_PRINCIPAL,
+    );
     expect(missing.ownerLookup).toBe("unavailable");
     expect(missing.sessions).toEqual([]);
 
     const noLookup = new SessionService(prisma);
     expect(
       (
-        await noLookup.list({
-          owner: "a@example.com",
-          state: "all",
-        })
+        await noLookup.list(
+          {
+            owner: "a@example.com",
+            state: "all",
+          },
+          SYSTEM_PRINCIPAL,
+        )
       ).ownerLookup,
     ).toBe("unavailable");
 
-    expect(await svc.list({ state: "all" })).not.toHaveProperty("ownerLookup");
+    expect(
+      await svc.list({ state: "all" }, SYSTEM_PRINCIPAL),
+    ).not.toHaveProperty("ownerLookup");
   });
 });

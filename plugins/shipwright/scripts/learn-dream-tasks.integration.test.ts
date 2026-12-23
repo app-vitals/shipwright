@@ -4,8 +4,8 @@
  */
 import { describe, expect, it } from "bun:test";
 import { scopeTaskCreates } from "../../../task-store/src/access-policy.ts";
+import { validateBulkTasks } from "../../../task-store/src/routes/tasks.ts";
 import { testPrincipal } from "../../../task-store/src/test-principal.ts";
-import { stampAccountId, validateBulkTasks } from "../../../task-store/src/routes/tasks.ts";
 import {
   buildLearnDreamTasks,
   type LearnDreamCandidate,
@@ -37,11 +37,11 @@ describe("learn-dream tasks pass the task-store bulk validator", () => {
     expect(tasks).toHaveLength(3);
     const copy = tasks.map((t) => ({ ...t })) as Record<string, unknown>[];
     expect(() => validateBulkTasks(copy)).not.toThrow();
-    expect(() =>
-      scopeTaskCreates(testPrincipal({ repos: ["acme/widgets"] }), copy),
-    ).not.toThrow();
-    stampAccountId(copy, "acct");
-    for (const t of copy) {
+    const scoped = scopeTaskCreates(
+      testPrincipal({ repos: ["acme/widgets"], accountId: "acct" }),
+      copy,
+    );
+    for (const t of scoped) {
       expect(t.accountId).toBe("acct");
       expect(typeof t.branch === "string" && t.branch.length > 0).toBe(true);
     }

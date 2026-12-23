@@ -423,6 +423,24 @@ type FetchFn = (
   init?: RequestInit,
 ) => Promise<Response>;
 
+/** Backoff before retry 1 and 2 → 3 attempts total. */
+const READ_RETRY_BACKOFF_MS = [1000, 3000];
+
+/** True for connection-level failures (ECONNREFUSED/ECONNRESET), by code or message. */
+function isConnectionError(err: unknown): boolean {
+  const re = /ECONNREFUSED|ECONNRESET/;
+  for (let e: unknown = err, i = 0; e && i < 4; i++) {
+    const o = e as { code?: unknown; message?: unknown; cause?: unknown };
+    if (
+      (typeof o.code === "string" && re.test(o.code)) ||
+      (typeof o.message === "string" && re.test(o.message))
+    )
+      return true;
+    e = o.cause;
+  }
+  return false;
+}
+
 /**
  * Max chars of a non-ok response body scanned when redacting. Deliberately
  * larger than the emitted snippet so a secret straddling the emit cut is still
@@ -511,7 +529,11 @@ export function scrubSecrets(text: string): string {
  * Accepts an optional `fetchFn` for dependency injection in tests; defaults to
  * global fetch when not provided (identical behavior to the plugin version).
  */
-export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
+export function createTaskStoreClient(opts?: {
+  fetchFn?: FetchFn;
+  /** Injectable sleep for the read-retry backoff (tests pass a fake). */
+  sleepFn?: (ms: number) => Promise<void>;
+}): {
   query(params: URLSearchParams): Promise<Task[]>;
   /**
    * DTW-1.3 — fetches one task by id (GET /tasks/{id}) so a caller can read
@@ -548,6 +570,8 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
    * any non-ok status; the orchestrator swallows and logs it.
    */
   releasePr(id: string): Promise<void>;
+  /** Releases a claimed task record (POST /tasks/{id}/release). Throws on non-ok. */
+  releaseTask(id: string): Promise<void>;
   update(id: string, fields: Record<string, unknown>): Promise<Task>;
   claim(id: string): Promise<boolean>;
   claimPr(params: {
@@ -619,6 +643,22 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
     process.exit(1);
   }
   const doFetch: FetchFn = opts?.fetchFn ?? fetch;
+  const sleep =
+    opts?.sleepFn ??
+    ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  // Reads only: retry connection-level failures (task-store restarting during
+  // a rollout). HTTP responses of any status are returned, never retried.
+  const readFetch: FetchFn = async (url, init) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await doFetch(url, init);
+      } catch (err) {
+        if (attempt >= READ_RETRY_BACKOFF_MS.length || !isConnectionError(err))
+          throw err;
+        await sleep(READ_RETRY_BACKOFF_MS[attempt] as number);
+      }
+    }
+  };
 
   // Fire-and-forget POST, unlike claim/claimPr/update: a task-store error
   // here must not abort or delay the caller (SKT-2.1's recordSkip/resetSkip),
@@ -648,7 +688,7 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
 
   return {
     async query(params: URLSearchParams): Promise<Task[]> {
-      const res = await doFetch(`${baseUrl}/tasks?${params}`, { headers });
+      const res = await readFetch(`${baseUrl}/tasks?${params}`, { headers });
       if (!res.ok) {
         // Attach a redacted, truncated response body snippet so a 500 (e.g.
         // task-store DB unreachable) is diagnosable from the thrown error
@@ -681,7 +721,7 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
       );
     },
     async getTask(id: string): Promise<Task | null> {
-      const res = await doFetch(`${baseUrl}/tasks/${id}`, { headers });
+      const res = await readFetch(`${baseUrl}/tasks/${id}`, { headers });
       // A 404 means the task genuinely no longer exists — the caller treats
       // that as "not in_progress anymore", not as an error worth throwing.
       if (res.status === 404) return null;
@@ -704,7 +744,7 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
         );
     },
     async getPr(id: string): Promise<unknown | null> {
-      const res = await doFetch(`${baseUrl}/prs/${id}`, { headers });
+      const res = await readFetch(`${baseUrl}/prs/${id}`, { headers });
       // A 404 means the PR genuinely no longer exists — the caller treats
       // that as "not in_progress anymore", not as an error worth throwing.
       if (res.status === 404) return null;
@@ -759,6 +799,15 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
       });
       if (!res.ok)
         throw new Error(`task-store POST /prs/${id}/release → ${res.status}`);
+    },
+    async releaseTask(id: string): Promise<void> {
+      const res = await doFetch(`${baseUrl}/tasks/${id}/release`, {
+        method: "POST",
+        headers,
+        body: "{}",
+      });
+      if (!res.ok)
+        throw new Error(`task-store POST /tasks/${id}/release → ${res.status}`);
     },
     async update(id: string, fields: Record<string, unknown>): Promise<Task> {
       const res = await doFetch(`${baseUrl}/tasks/${id}`, {

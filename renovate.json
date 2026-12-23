@@ -52,10 +52,22 @@
       "enabled": false
     },
     {
+      "description": "agent/package.json playwright must equal the version @app-vitals/agent-runtime pins, or CI's browser install and launchBrowser() use different builds; it moves with the agent-runtime bump",
+      "matchPackageNames": ["playwright"],
+      "matchFileNames": ["agent/package.json"],
+      "enabled": false
+    },
+    {
       "description": "bitnami/postgresql:latest in mirror/images.json must stay at the digest pinned in charts/shipwright/values.yaml (asserted by mirror/images.unit.test.ts); re-pin the chart and the mirror together by hand, so Renovate must not bump the mirror entry alone",
       "matchDatasources": ["docker"],
       "matchFileNames": ["mirror/images.json"],
       "matchPackageNames": ["docker.io/bitnami/postgresql"],
+      "enabled": false
+    },
+    {
+      "description": "effect is only a transitive dep of @prisma/config, which pins effect 3.x and breaks under v4 (task-store postinstall fails); skip majors until Prisma supports effect 4",
+      "matchPackageNames": ["effect"],
+      "matchUpdateTypes": ["major"],
       "enabled": false
     },
     {

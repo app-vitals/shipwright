@@ -12,10 +12,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { type Principal, SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import type { AccountLookup } from "./account-lookup.ts";
-import { AccountChoiceRequiredError } from "./errors.ts";
+import { AccountChoiceRequiredError, ConflictError } from "./errors.ts";
 import type { Prisma } from "./index.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
-import { TaskService } from "./task-service.ts";
+import { TASK_ID_UNAVAILABLE, TaskService } from "./task-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -78,7 +78,7 @@ describeOrSkip("TaskService create/bulk account stamping", () => {
 
   it("uses the admin override for create and bulk", async () => {
     const t = await service.create(SYSTEM_PRINCIPAL, base("stamp-3", "org/a"), {
-      accountId: ACCT_B,
+      accountOverride: ACCT_B,
       accountLookup: lookup,
     });
     expect(t.accountId).toBe(ACCT_B);
@@ -86,7 +86,7 @@ describeOrSkip("TaskService create/bulk account stamping", () => {
       SYSTEM_PRINCIPAL,
       [base("stamp-4", "org/a")],
       undefined,
-      { accountId: ACCT_B },
+      { accountOverride: ACCT_B },
     );
     expect(
       (await prisma.task.findUnique({ where: { id: "stamp-4" } }))?.accountId,
@@ -113,5 +113,68 @@ describeOrSkip("TaskService create/bulk account stamping", () => {
       service.create(SYSTEM_PRINCIPAL, base("stamp-8", "org/a")),
     ).rejects.toBeInstanceOf(AccountChoiceRequiredError);
     expect(await prisma.task.count()).toBe(0);
+  });
+
+  it("ignores a client-supplied accountId for an unscoped principal (create and bulk)", async () => {
+    const t = await service.create(
+      SYSTEM_PRINCIPAL,
+      { ...base("ign-1", "org/a"), accountId: ACCT_B },
+      { accountLookup: lookup },
+    );
+    expect(t.accountId).toBe(ACCT_A);
+    await service.bulk(
+      SYSTEM_PRINCIPAL,
+      [{ ...base("ign-2", "org/a"), accountId: ACCT_B }],
+      undefined,
+      { accountLookup: lookup },
+    );
+    expect(
+      (await prisma.task.findUnique({ where: { id: "ign-2" } }))?.accountId,
+    ).toBe(ACCT_A);
+    // Without an override or lookup the input's accountId is not a fallback.
+    await expect(
+      service.create(SYSTEM_PRINCIPAL, {
+        ...base("ign-3", "org/a"),
+        accountId: ACCT_B,
+      }),
+    ).rejects.toBeInstanceOf(AccountChoiceRequiredError);
+  });
+
+  it("ignores the accountOverride for a scoped principal", async () => {
+    const t = await service.create(agent, base("ign-4", "org/a"), {
+      accountOverride: ACCT_B,
+    });
+    expect(t.accountId).toBe(ACCT_A);
+  });
+
+  it("masks an id conflict for a scoped principal but not an unscoped one", async () => {
+    await service.create(SYSTEM_PRINCIPAL, base("dup-1", "org/b"), {
+      accountOverride: ACCT_B,
+    });
+    // Scoped: generic body, no hint that the id exists in another account.
+    for (const attempt of [
+      () => service.create(agent, base("dup-1", "org/a")),
+      () => service.bulk(agent, [base("dup-1", "org/a")]),
+    ]) {
+      const err = await attempt().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ConflictError);
+      expect((err as Error).message).toBe(TASK_ID_UNAVAILABLE);
+    }
+    // Unscoped: the detailed message survives.
+    for (const attempt of [
+      () =>
+        service.create(SYSTEM_PRINCIPAL, base("dup-1", "org/b"), {
+          accountOverride: ACCT_B,
+        }),
+      () =>
+        service.bulk(SYSTEM_PRINCIPAL, [base("dup-1", "org/b")], undefined, {
+          accountOverride: ACCT_B,
+        }),
+    ]) {
+      const err = await attempt().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ConflictError);
+      expect((err as Error).message).toContain("dup-1");
+      expect((err as Error).message).not.toBe(TASK_ID_UNAVAILABLE);
+    }
   });
 });

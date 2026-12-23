@@ -123,15 +123,13 @@ export function aggregatePerfectPrs(
   },
 ): PerfectPrResult {
   const groupBy = opts.groupBy ?? "week";
-  const from = Date.parse(opts.from);
-  const to = Date.parse(opts.to);
+  // The task store already filtered `prs` to the [from, to] anchor range
+  // (`verdictFrom`/`verdictTo`); the anchor is only used here for bucketing.
   const inRange: { pr: QualityPrRecord; anchor: string }[] = [];
   for (const pr of prs) {
     if (pr.origin !== "shipwright") continue;
     const anchor = qualityPrAnchor(pr);
     if (!anchor) continue;
-    const t = Date.parse(anchor);
-    if (Number.isNaN(t) || t < from || t > to) continue;
     inRange.push({ pr, anchor });
   }
 
@@ -290,18 +288,15 @@ export function groupPerfectPrs(
  */
 export function missedPerfectPrs(
   prs: readonly PerfectPrDetailRecord[],
-  opts: { from: string; to: string },
   limit: number,
 ): { missedPrs: MissedPr[]; missedTotal: number } {
-  const from = Date.parse(opts.from);
-  const to = Date.parse(opts.to);
   const missed: { pr: PerfectPrDetailRecord; at: number }[] = [];
   for (const pr of prs) {
     if (pr.origin !== "shipwright" || pr.verdictOutcome !== "missed") continue;
     const anchor = qualityPrAnchor(pr);
     if (!anchor) continue;
     const at = Date.parse(anchor);
-    if (Number.isNaN(at) || at < from || at > to) continue;
+    if (Number.isNaN(at)) continue;
     missed.push({ pr, at });
   }
   missed.sort((a, b) => b.at - a.at || b.pr.prNumber - a.pr.prNumber);

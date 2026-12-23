@@ -30,11 +30,12 @@ import { ownedGet } from "./fake-owned-get.ts";
 import { withServiceList } from "./fake-service-list.ts";
 import type { Task } from "./index.ts";
 import type { SessionServiceLike } from "./session-service.ts";
-import type {
-  TaskListFilters,
-  TaskListResult,
-  TaskServiceLike,
-  TaskWithBlockedBy,
+import {
+  type TaskListFilters,
+  type TaskListResult,
+  type TaskServiceLike,
+  type TaskWithBlockedBy,
+  withGenericIdConflict,
 } from "./task-service.ts";
 import { stampAndScopeAll } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
@@ -1534,13 +1535,22 @@ describe("task-store API (smoke) — account scope (SSP-6.5)", () => {
         return base.get(principal, id);
       },
       async create(principal, data, options) {
-        if (opts.createThrows) throw opts.createThrows;
+        // The real service masks a scoped principal's id conflict itself.
+        const createThrows = opts.createThrows;
+        if (createThrows)
+          return withGenericIdConflict(principal, async () => {
+            throw createThrows;
+          });
         const [stamped] = await stampAndScopeAll(principal, [data], options);
         calls.created.push(stamped as Record<string, unknown>);
         return base.create(principal, data, options);
       },
       async bulk(principal, tasks, tx, options) {
-        if (opts.bulkThrows) throw opts.bulkThrows;
+        const bulkThrows = opts.bulkThrows;
+        if (bulkThrows)
+          return withGenericIdConflict(principal, async () => {
+            throw bulkThrows;
+          });
         for (const t of await stampAndScopeAll(principal, tasks, options))
           calls.created.push(t as Record<string, unknown>);
         return base.bulk(principal, tasks, tx, options);
@@ -1702,6 +1712,32 @@ describe("task-store API (smoke) — account scope (SSP-6.5)", () => {
       });
       expect(res.status).toBe(409);
       expect(await res.json()).toEqual({ error: "task id unavailable" });
+    }
+  });
+
+  it("admin id collisions keep the detailed 409, even when narrowed by ?accountId=", async () => {
+    const { service } = recordingTaskService({
+      createThrows: new ConflictError("task 'X' already exists"),
+      bulkThrows: new ConflictError("task 'X' already exists — rolled back"),
+    });
+    const { app, token } = scopedApp(service, false);
+    const headers = { ...auth(token), "content-type": "application/json" };
+    const task = { id: "X", title: "t", status: "pending", repo: "org/repo" };
+    for (const [path, body, error] of [
+      ["/tasks?accountId=acct-a", task, "task 'X' already exists"],
+      [
+        "/tasks/bulk?accountId=acct-a",
+        [task],
+        "task 'X' already exists — rolled back",
+      ],
+    ] as const) {
+      const res = await app.request(path, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error });
     }
   });
 

@@ -18,6 +18,7 @@ import { describe, expect, it } from "bun:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import type { Principal } from "../access-policy.ts";
 import { createStandaloneAccountLookup } from "../account-lookup.ts";
+import { resolveReadAccount } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
 import {
@@ -71,7 +72,17 @@ function visible(
 function fakeSessionService(records: FakeSessionRecord[]): SessionServiceLike {
   const locks = new Map<string, PlanningLock>();
   return {
-    async list(filters: SessionListFilters = {}): Promise<SessionListResult> {
+    async list(
+      callerFilters: SessionListFilters = {},
+      principal?: Principal,
+    ): Promise<SessionListResult> {
+      // Mirrors SessionService.list: the account scope comes from the principal.
+      const filters = principal
+        ? {
+            ...callerFilters,
+            accountId: resolveReadAccount(principal, callerFilters.accountId),
+          }
+        : callerFilters;
       let items = records.filter((r) => visible(r, filters.agentScope));
       if (filters.repoScope !== undefined) {
         const allowed = new Set(filters.repoScope);
@@ -112,8 +123,12 @@ function fakeSessionService(records: FakeSessionRecord[]): SessionServiceLike {
       }
 
       if (filters.agentId !== undefined) {
-        const agentId = filters.agentId;
-        items = items.filter((r) => r.agentIds.includes(agentId));
+        const agentIdList = Array.isArray(filters.agentId)
+          ? filters.agentId
+          : [filters.agentId];
+        items = items.filter((r) =>
+          r.agentIds.some((id) => agentIdList.includes(id)),
+        );
       }
 
       if (filters.repo !== undefined) {
@@ -521,6 +536,45 @@ describe("GET /sessions (smoke)", () => {
     expect(body.sessions.map((s) => s.slug).sort()).toEqual(
       ["waiting-old", "active-1", "closed-1", "archived-1"].sort(),
     );
+  });
+
+  it("?agentId repeated or comma-separated matches any-of, with total/paging over the filtered set", async () => {
+    const parent = makeAdminParent(makeApp());
+    const one = (await (
+      await parent.request("/?state=all&agentId=agent-1")
+    ).json()) as SessionListResult;
+    const nine = (await (
+      await parent.request("/?state=all&agentId=agent-9")
+    ).json()) as SessionListResult;
+    const expected = [...one.sessions, ...nine.sessions]
+      .map((s) => s.slug)
+      .sort();
+    for (const qs of [
+      "agentId=agent-1&agentId=agent-9",
+      "agentId=agent-1,agent-9",
+    ]) {
+      const res = await parent.request(`/?state=all&${qs}`);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as SessionListResult;
+      expect(body.sessions.map((s) => s.slug).sort()).toEqual(expected);
+      expect(body.total).toBe(expected.length);
+    }
+    const paged = (await (
+      await parent.request(
+        "/?state=all&agentId=agent-1&agentId=agent-9&limit=2",
+      )
+    ).json()) as SessionListResult;
+    expect(paged.sessions).toHaveLength(2);
+    expect(paged.total).toBe(expected.length);
+  });
+
+  it("a blank ?agentId= still matches nothing (unchanged)", async () => {
+    const parent = makeAdminParent(makeApp());
+    const body = (await (
+      await parent.request("/?state=all&agentId=")
+    ).json()) as SessionListResult;
+    expect(body.sessions).toEqual([]);
+    expect(body.total).toBe(0);
   });
 
   it("admin ?repos= restricts to sessions wholly inside the set (ACM-7.6)", async () => {

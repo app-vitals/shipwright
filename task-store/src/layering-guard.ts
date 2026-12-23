@@ -63,164 +63,23 @@ export interface AccountIdAllowance {
  * stamps the account. These are the places where a route still names the
  * account itself; each is one occurrence, so a new one in the same file fails.
  * Moving the account rule into the service retires the entry (a stale entry
- * fails the guard).
+ * fails the guard). The remaining entries are edge parsing of the admin
+ * `?accountId=` override into TaskService's named `accountOverride` argument;
+ * the guard stays strict on `query("accountId")` rather than learning that
+ * name, so each new read of the query param is a reviewed decision.
  */
 export const ACCOUNT_ID_ALLOWLIST: readonly AccountIdAllowance[] = [
   {
-    file: "readiness-snapshots.ts",
-    snippet: "const accountId = resolveWriteAccountId(c, body.accountId)",
+    file: "tasks.ts",
+    snippet: 'accountOverride: c.req.query("accountId"),',
     reason:
-      "POST names the write account itself (agent token's, else body/query, else 422); the account rule belongs in ReadinessSnapshotService.",
-  },
-  {
-    file: "coverage-snapshots.ts",
-    snippet: "const accountId = resolveWriteAccountId(c, body.accountId)",
-    reason:
-      "POST names the write account itself; the account rule belongs in CoverageSnapshotService.",
-  },
-  {
-    file: "cron-runs.ts",
-    snippet: "const accountId = resolveWriteAccountId(c, body.accountId)",
-    reason:
-      "POST names the write account itself; the account rule belongs in RepoCronRunService.",
-  },
-  {
-    file: "patrol-findings.ts",
-    snippet: "const accountId = resolveWriteAccountId(c, body.accountId)",
-    reason:
-      "POST names the write account itself; the account rule belongs in PatrolFindingService.",
-  },
-  {
-    file: "documents.ts",
-    snippet: "const accountId = input.repo",
-    reason:
-      "POST /documents resolves the write account from the repo lookup, falling back to the caller's; the rule belongs in DocumentService.",
-  },
-  {
-    file: "documents.ts",
-    snippet: ": resolveWriteAccountId(c);",
-    reason:
-      "Fallback branch of the same POST /documents account resolution as above.",
-  },
-  {
-    file: "sessions.ts",
-    snippet: "accountId: resolveAccountScope(c)",
-    reason:
-      "GET /sessions list resolves the read scope in the route; it belongs in SessionService via the Principal.",
-  },
-  {
-    file: "sessions.ts",
-    snippet: 'accountId: c.req.query("accountId")',
-    reason:
-      "Single-session routes pass the raw ?accountId= to the service's account disambiguation; the route should hand over the Principal only.",
-  },
-  {
-    file: "prs.ts",
-    snippet: "() => resolveWriteAccountId(c),",
-    reason:
-      "PR write route resolves the account before calling PullRequestService; the account rule belongs in the service.",
-  },
-  {
-    file: "prs.ts",
-    snippet: "resolveWriteAccountId(c),",
-    reason:
-      "PR write route resolves the account before calling PullRequestService (first of two such call sites).",
-  },
-  {
-    file: "prs.ts",
-    snippet: "resolveWriteAccountId(c),",
-    reason:
-      "PR write route resolves the account before calling PullRequestService (second of two such call sites).",
-  },
-  {
-    file: "system-crons.ts",
-    snippet: "accountId: resolveAccountScope(c)",
-    reason:
-      "GET /system-crons resolves the read scope in the route; it belongs in SystemCronService via the Principal.",
-  },
-  {
-    file: "system-crons.ts",
-    snippet: "const accountId = resolveWriteAccountId(c);",
-    reason:
-      "Create resolves the write account in the route; the account rule belongs in SystemCronService.",
-  },
-  {
-    file: "system-crons.ts",
-    snippet: "const accountId = resolveWriteAccountId(c);",
-    reason:
-      "Delete resolves the write account in the route; the account rule belongs in SystemCronService.",
-  },
-  {
-    file: "system-crons.ts",
-    snippet: "resolveWriteAccountId(c),",
-    reason:
-      "Per-cron route (update/enable/disable/fire/last-trigger/triggers) passes the resolved account into SystemCronService instead of the Principal alone.",
-  },
-  {
-    file: "system-crons.ts",
-    snippet: "resolveWriteAccountId(c),",
-    reason:
-      "Per-cron route (update/enable/disable/fire/last-trigger/triggers) passes the resolved account into SystemCronService instead of the Principal alone.",
-  },
-  {
-    file: "system-crons.ts",
-    snippet: "resolveWriteAccountId(c),",
-    reason:
-      "Per-cron route (update/enable/disable/fire/last-trigger/triggers) passes the resolved account into SystemCronService instead of the Principal alone.",
-  },
-  {
-    file: "system-crons.ts",
-    snippet: "resolveWriteAccountId(c),",
-    reason:
-      "Per-cron route (update/enable/disable/fire/last-trigger/triggers) passes the resolved account into SystemCronService instead of the Principal alone.",
-  },
-  {
-    file: "system-crons.ts",
-    snippet: "resolveWriteAccountId(c),",
-    reason:
-      "Per-cron route (update/enable/disable/fire/last-trigger/triggers) passes the resolved account into SystemCronService instead of the Principal alone.",
-  },
-  {
-    file: "system-crons.ts",
-    snippet: "resolveWriteAccountId(c),",
-    reason:
-      "Per-cron route (update/enable/disable/fire/last-trigger/triggers) passes the resolved account into SystemCronService instead of the Principal alone.",
+      "Edge parsing of the admin ?accountId= override into the service's named accountOverride argument (single create). The service decides whether it applies: it ignores it for scoped principals and never reads accountId off the input.",
   },
   {
     file: "tasks.ts",
-    snippet: "for (const task of tasks) task.accountId = accountId;",
+    snippet: 'accountOverride: c.req.query("accountId"),',
     reason:
-      "Bulk create stamps the resolved accountId on each task body in the route; TaskService.bulk should stamp it from the Principal.",
-  },
-  {
-    file: "tasks.ts",
-    snippet: 'c.get("accountId") !== null',
-    reason:
-      "Create-conflict handling branches on the caller's account in the route; the service should raise the right error for the Principal.",
-  },
-  {
-    file: "tasks.ts",
-    snippet: "delete body.accountId;",
-    reason:
-      "Route strips a client-supplied accountId so the service can stamp it; the service should ignore the field instead.",
-  },
-  {
-    file: "tasks.ts",
-    snippet: 'accountId: c.req.query("accountId"),',
-    reason:
-      "Create passes the raw ?accountId= to the service (first of two call sites: single create and bulk).",
-  },
-  {
-    file: "tasks.ts",
-    snippet: "for (const task of tasks) delete task.accountId;",
-    reason:
-      "Bulk create strips client-supplied accountId from each task in the route; the service should ignore the field.",
-  },
-  {
-    file: "tasks.ts",
-    snippet: 'accountId: c.req.query("accountId"),',
-    reason:
-      "Create passes the raw ?accountId= to the service (second of two call sites).",
+      "Edge parsing of the admin ?accountId= override into the service's named accountOverride argument (bulk create). Same rule as single create.",
   },
 ];
 

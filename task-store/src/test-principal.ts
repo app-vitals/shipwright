@@ -11,7 +11,11 @@ import {
   scopeTaskCreates,
 } from "./access-policy.ts";
 import type { Prisma } from "./index.ts";
-import { stampCreateAccounts, type TaskCreateOptions } from "./task-service.ts";
+import {
+  stampCreateAccounts,
+  type TaskCreateData,
+  type TaskCreateOptions,
+} from "./task-service.ts";
 
 /** The unrestricted principal (admin token / internal caller). */
 export const TEST_PRINCIPAL: Principal = SYSTEM_PRINCIPAL;
@@ -46,7 +50,7 @@ export async function stampAndScopeAll<T>(
 ): Promise<T[]> {
   const stamped = await stampCreateAccounts(
     principal,
-    inputs as Prisma.TaskCreateInput[],
+    inputs as TaskCreateData[],
     options,
   );
   return scopeTaskCreates(principal, stamped as { repo?: unknown }[]) as T[];

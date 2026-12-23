@@ -125,13 +125,16 @@ describe("task priority default", () => {
 
   it("TaskService.create() defaults a null priority to medium", async () => {
     const { service, rows } = makeApp();
-    await service.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      id: "p-2",
-      title: "T",
-      status: "pending",
-      priority: null,
-    });
+    await service.create(
+      TEST_PRINCIPAL,
+      {
+        id: "p-2",
+        title: "T",
+        status: "pending",
+        priority: null,
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     expect(rows.get("p-2")?.priority).toBe("medium");
   });
 

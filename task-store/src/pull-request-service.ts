@@ -32,7 +32,7 @@ import {
   isAdmin,
   type Principal,
 } from "./access-policy.ts";
-import { isAccountScoped } from "./account-scope.ts";
+import { isAccountScoped, resolveWriteAccount } from "./account-scope.ts";
 import {
   fireTransition,
   type TransitionCallback,
@@ -185,7 +185,7 @@ function prAnchorWhere(
  * closed without merge, `mergedAt` for any other verdict, and no anchor (so
  * excluded) when there is no verdict. A null column never matches a range.
  */
-function verdictAnchorWhere(
+export function verdictAnchorWhere(
   verdictFrom: string | undefined,
   verdictTo: string | undefined,
 ): Prisma.PullRequestWhereInput {
@@ -840,12 +840,13 @@ export interface PullRequestServiceLike {
    * Claim (upsert) a PR for review/patch/merge. Owns the repo-format and
    * repo-scope checks (400) and the claim-pinning rule: an agent principal's
    * `claimedBy` is its own id, an unrestricted principal supplies it. The
-   * account resolves lazily so its 403/422 still follows those checks.
+   * stamped account resolves from the principal (an admin's `accountOverride`
+   * wins over its `?accountId=`; a 403/422 follows those checks).
    */
   claim(
     principal: Principal,
     input: ClaimInput,
-    resolveAccountId: () => string,
+    accountOverride?: string,
   ): Promise<{ status: 200 | 201; record: PullRequest }>;
   /** NotFoundError("pr not found") when missing or out of the principal's scope. */
   heartbeat(principal: Principal, id: string): Promise<PullRequest>;
@@ -935,12 +936,13 @@ export interface PullRequestServiceLike {
    * fields; new rows get phase=null, reviewState='pending', staged=false.
    * The five commit-count fields (CPP-1.1) are written unconditionally
    * whenever supplied, same as authorLogin/headRef/title. Every entry is
-   * keyed/stamped with `accountId`.
+   * keyed/stamped with the principal's write account (`accountOverride` is
+   * an admin's explicit account).
    */
   census(
     principal: Principal,
     entries: CensusEntryInput[],
-    accountId: string,
+    accountOverride?: string,
   ): Promise<PullRequest[]>;
   /**
    * Max `mergedAt` (ISO string) among rows scoped to `repo` whose `origin`
@@ -952,7 +954,7 @@ export interface PullRequestServiceLike {
   getCensusCursor(
     principal: Principal,
     repo: string,
-    accountId: string,
+    accountOverride?: string,
   ): Promise<string | null>;
 }
 
@@ -981,14 +983,14 @@ export interface ClaimNextInput {
 /**
  * The claim() access rules: repo format then scope (400 for both), agent
  * principals' `claimedBy` pinned to their own id (unrestricted principals
- * supply it), and the account resolved last so its 403/422 follows them.
+ * supply it), and the account (resolveWriteAccount) resolved last so its 403/422 follows them.
  * Exported so in-memory fakes of PullRequestServiceLike enforce the same
  * rules as the real service.
  */
 export function resolveClaimInput(
   principal: Principal,
   input: ClaimInput,
-  resolveAccountId: () => string,
+  accountOverride?: string,
 ): Omit<ClaimInput, "claimedBy"> & { claimedBy: string; accountId: string } {
   if (!isOrgRepo(input.repo)) {
     throw new BadRequestError(
@@ -1006,7 +1008,11 @@ export function resolveClaimInput(
     }
     claimedBy = input.claimedBy;
   }
-  return { ...input, claimedBy, accountId: resolveAccountId() };
+  return {
+    ...input,
+    claimedBy,
+    accountId: resolveWriteAccount(principal, accountOverride),
+  };
 }
 
 /**
@@ -1993,7 +1999,7 @@ export class PullRequestService implements PullRequestServiceLike {
   async claim(
     principal: Principal,
     input: ClaimInput,
-    resolveAccountId: () => string,
+    accountOverride?: string,
   ): Promise<{ status: 200 | 201; record: PullRequest }> {
     const {
       repo,
@@ -2009,7 +2015,7 @@ export class PullRequestService implements PullRequestServiceLike {
       hasAutomatedLabel,
       hasShipwrightLabel,
       accountId,
-    } = resolveClaimInput(principal, input, resolveAccountId);
+    } = resolveClaimInput(principal, input, accountOverride);
     const now = this.clock.now().toISOString();
 
     const result = await this.transact(async (tx) => {
@@ -3181,8 +3187,9 @@ export class PullRequestService implements PullRequestServiceLike {
   async census(
     principal: Principal,
     entries: CensusEntryInput[],
-    accountId: string,
+    accountOverride?: string,
   ): Promise<PullRequest[]> {
+    const accountId = resolveWriteAccount(principal, accountOverride);
     assertCanCensus(principal, entries);
     if (entries.length > MAX_CENSUS_ENTRIES) {
       throw new BadRequestError(
@@ -3201,8 +3208,9 @@ export class PullRequestService implements PullRequestServiceLike {
   async getCensusCursor(
     principal: Principal,
     repo: string,
-    accountId: string,
+    accountOverride?: string,
   ): Promise<string | null> {
+    const accountId = resolveWriteAccount(principal, accountOverride);
     assertCanReadCensusCursor(principal, repo);
     const row = await this.prisma.pullRequest.findFirst({
       where: {

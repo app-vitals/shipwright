@@ -179,6 +179,17 @@ describe("codex renderings name real Codex paths and behavior", () => {
     }
   });
 
+  test("codex review passes a gpt- entry model through instead of the Claude tier fallback", () => {
+    const step7 = read("codex/references/review/step7-dispatch.md");
+    expect(step7).toContain(
+      "A Codex slug such as `gpt-5.5` is passed through as the model.",
+    );
+    expect(step7).not.toContain("never pass it to the Agent tool");
+    expect(read("codex/references/review/multi-reviewer.md")).toContain(
+      "(the entry's model, else",
+    );
+  });
+
   test("dream skills read Codex rollouts from the sessions tree", () => {
     for (const rel of [
       "codex/skills/learn-dream/SKILL.md",

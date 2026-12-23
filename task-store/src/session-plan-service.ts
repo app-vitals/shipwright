@@ -439,6 +439,7 @@ export class SessionPlanService implements SessionPlanServiceLike {
             principal,
             stamped,
             tx as BulkTxClient,
+            { accountOverride: accountId },
           ));
         }
 

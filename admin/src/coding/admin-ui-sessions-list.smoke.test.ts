@@ -689,114 +689,110 @@ describe("GET /admin/sessions — org filter forwarding", () => {
   });
 });
 
-// ─── SLF-1.1: agent-name filter resolves to ids, not forwarded as agentId ───
+// ─── Agent-name filter resolves to ids, sent server-side as any-of agentId ───
 //
 // The Agent filter's <input> + datalist suggest agent *names*
-// (agentService.listOptions()), but the task-store's GET /sessions only
-// matches real agent *ids* (rollup.agentIds). Forwarding the typed name
-// straight through as `agentId` always returned zero sessions. The fix
-// resolves the name to matching ids via agentService.searchByName() first
-// (a sessions-only helper, filterSessionsByAgentName in
-// admin-ui-sessions-list.ts) and filters sessions client-side by agentIds membership.
+// (agentService.listOptions()), but GET /sessions only matches real agent
+// *ids*. The route resolves the name to matching ids via
+// agentService.searchByName() and forwards them as repeatable `agentId`
+// params, so the task-store filters, totals and pages (no widened fetch, no
+// local cursor).
 
-describe("GET /admin/sessions — agent name filter (SLF-1.1)", () => {
-  it("?agent=<name> returns only sessions whose agentIds resolve via searchByName, and never forwards the raw name as agentId", async () => {
-    const sessions = [
-      makeSession({
-        slug: "s-alpha",
-        title: "Alpha session",
-        agentIds: ["agent-alpha"],
-      }),
-      makeSession({
-        slug: "s-beta",
-        title: "Beta session",
-        agentIds: ["agent-beta"],
-      }),
-      makeSession({ slug: "s-none", title: "No agent session", agentIds: [] }),
-    ];
-    let capturedAgentId: string | null | undefined;
-    const app = buildApp({
-      agentService: makeAgentService([
-        { id: "agent-alpha", name: "Agent Alpha" },
-        { id: "agent-beta", name: "Agent Beta" },
-      ]),
-      fetchTaskStoreSessions: async (params) => {
-        capturedAgentId = params.get("agentId");
-        return { sessions, total: sessions.length, limit: 500 };
-      },
-    });
-    const res = await app.request("/admin/sessions?agent=Alpha");
-    expect(res.status).toBe(200);
-    const html = await res.text();
-    expect(html).toContain("Alpha session");
-    expect(html).not.toContain("Beta session");
-    expect(html).not.toContain("No agent session");
-    // The route must never forward the raw typed name as agentId — the
-    // task-store only understands real agent ids, not display names.
-    expect(capturedAgentId).toBeNull();
-  });
-
-  it("multiple fuzzy-matching agents are combined with OR semantics", async () => {
-    const sessions = [
-      makeSession({
-        slug: "s-alpha",
-        title: "Alpha session",
-        agentIds: ["agent-alpha"],
-      }),
-      makeSession({
-        slug: "s-beta",
-        title: "Beta session",
-        agentIds: ["agent-beta"],
-      }),
-      makeSession({
-        slug: "s-gamma",
-        title: "Gamma session",
-        agentIds: ["agent-gamma"],
-      }),
-    ];
+describe("GET /admin/sessions — agent name filter (server-side)", () => {
+  it("?agent=<name> forwards the matching ids as agentId params, never the raw name", async () => {
+    const seen: URLSearchParams[] = [];
     const app = buildApp({
       agentService: makeAgentService([
         { id: "agent-alpha", name: "Test Alpha" },
         { id: "agent-beta", name: "Test Beta" },
         { id: "agent-gamma", name: "Gamma Only" },
       ]),
-      fetchTaskStoreSessions: async () => ({
-        sessions,
-        total: sessions.length,
-        limit: 500,
-      }),
+      fetchTaskStoreSessions: async (params) => {
+        seen.push(params);
+        return {
+          sessions: [
+            makeSession({
+              slug: "s-alpha",
+              title: "Alpha session",
+              agentIds: ["agent-alpha"],
+            }),
+          ],
+          total: 1,
+          limit: 50,
+        };
+      },
     });
     const res = await app.request("/admin/sessions?agent=Test");
     expect(res.status).toBe(200);
-    const html = await res.text();
-    expect(html).toContain("Alpha session");
-    expect(html).toContain("Beta session");
-    expect(html).not.toContain("Gamma session");
+    expect(await res.text()).toContain("Alpha session");
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.getAll("agentId").sort()).toEqual([
+      "agent-alpha",
+      "agent-beta",
+    ]);
   });
 
-  it("an agent-name filter with zero matches returns an empty session list, not a full/unfiltered list or a 500", async () => {
-    const sessions = [
-      makeSession({
-        slug: "s-alpha",
-        title: "Alpha session",
-        agentIds: ["agent-alpha"],
+  it("renders the server's rows and total as-is (no local re-filtering or cap)", async () => {
+    const app = buildApp({
+      agentService: makeAgentService([{ id: "agent-a", name: "Agent A" }]),
+      fetchTaskStoreSessions: async () => ({
+        sessions: [makeSession({ slug: "s-1", title: "Only row" })],
+        total: 1234,
+        limit: 50,
+        nextCursor: "c-next",
       }),
-    ];
+    });
+    const html = await (
+      await app.request("/admin/sessions?agent=Agent")
+    ).text();
+    expect(html).toContain("Only row");
+    expect(html).toContain("1 shown of 1234");
+    expect(html).toContain("cursor=c-next");
+  });
+
+  it("an agent-name filter with zero matches shows an empty list without fetching or widening", async () => {
+    let fetched = 0;
     const app = buildApp({
       agentService: makeAgentService([
         { id: "agent-alpha", name: "Agent Alpha" },
       ]),
-      fetchTaskStoreSessions: async () => ({
-        sessions,
-        total: sessions.length,
-        limit: 500,
-      }),
+      fetchTaskStoreSessions: async () => {
+        fetched++;
+        return { sessions: [], total: 0, limit: 50 };
+      },
     });
     const res = await app.request("/admin/sessions?agent=no-such-agent-name");
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).not.toContain("Alpha session");
+    expect(fetched).toBe(0);
     expect(html).toContain("No sessions.");
+  });
+
+  it("forwards limit and cursor unchanged (no 500-row widening) when the agent filter is active", async () => {
+    const seen: URLSearchParams[] = [];
+    const app = buildApp({
+      agentService: makeAgentService([
+        { id: "agent-match", name: "Match Agent" },
+      ]),
+      fetchTaskStoreSessions: async (params) => {
+        seen.push(params);
+        return {
+          sessions: [makeSession({ slug: "s-2", title: "Match session 2" })],
+          total: 5,
+          limit: 2,
+          nextCursor: "c-next",
+        };
+      },
+    });
+    const html = await (
+      await app.request("/admin/sessions?agent=Match&limit=2&cursor=c2&prev=c1")
+    ).text();
+    expect(seen[0]?.get("limit")).toBe("2");
+    expect(seen[0]?.get("cursor")).toBe("c2");
+    expect(seen[0]?.getAll("agentId")).toEqual(["agent-match"]);
+    expect(html).toContain("1 shown of 5");
+    expect(html).toContain("← Prev");
+    expect(html).toContain("cursor=c-next&prev=c1.c2");
   });
 
   it("pages by cursor: forwards cursor (never offset) and renders first/middle/last Prev/Next", async () => {
@@ -831,48 +827,6 @@ describe("GET /admin/sessions — agent name filter (SLF-1.1)", () => {
     expect(last).not.toContain("Next →");
 
     for (const p of seen) expect(p.has("offset")).toBe(false);
-  });
-
-  it("keeps Prev/Next cursor paging correct when the agent filter is active", async () => {
-    const sessions = Array.from({ length: 5 }, (_, i) =>
-      makeSession({
-        slug: `s-${i}`,
-        title: `Match session ${i}`,
-        state: "active",
-        agentIds: ["agent-match"],
-      }),
-    );
-    const app = buildApp({
-      agentService: makeAgentService([
-        { id: "agent-match", name: "Match Agent" },
-      ]),
-      fetchTaskStoreSessions: async (params) => {
-        // The route must widen to a large page (mirroring the Tasks page's
-        // 500) rather than forwarding the caller's own small limit and the
-        // local index cursor, since filtering happens client-side after this
-        // fetch.
-        expect(params.get("limit")).toBe("500");
-        expect(params.get("cursor")).toBeNull();
-        expect(params.get("offset")).toBeNull();
-        return { sessions, total: sessions.length, limit: 500 };
-      },
-    });
-    const res = await app.request(
-      "/admin/sessions?agent=Match&limit=2&cursor=2",
-    );
-    expect(res.status).toBe(200);
-    const html = await res.text();
-    expect(html).toContain("Match session 2");
-    expect(html).toContain("Match session 3");
-    expect(html).not.toContain("Match session 0");
-    expect(html).not.toContain("Match session 1");
-    expect(html).not.toContain("Match session 4");
-    // 5 total matches, 2nd page of a 2-per-page window: Prev back to the
-    // first page (no cursor) and Next to index 4 with the stack carrying 2.
-    expect(html).toContain("2 shown of 5");
-    expect(html).toContain("← Prev");
-    expect(html).toContain("cursor=4&prev=2");
-    expect(html).not.toContain("offset=");
   });
 });
 

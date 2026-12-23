@@ -4,11 +4,14 @@ import { join } from "node:path";
 import {
   MIRROR_PREFIX,
   backoffMs,
+  changedEntries,
+  digestDestinationFor,
   copyWithRetry,
   destinationFor,
   isRetryable,
   parseManifest,
   syncAll,
+  syncPlan,
 } from "./images";
 
 const D = `sha256:${"a".repeat(64)}`;
@@ -160,5 +163,39 @@ describe("retry", () => {
       }),
     ).rejects.toThrow();
     expect(n).toBe(3);
+  });
+});
+
+describe("PR mode", () => {
+  const D2 = `sha256:${"b".repeat(64)}`;
+  const other = { source: "docker.io/oven/bun", tag: "1", digest: D };
+  test("digestDestinationFor addresses by digest with no tag", () => {
+    expect(digestDestinationFor(entry)).toBe(`${MIRROR_PREFIX}/library/node@${D}`);
+  });
+  test("changedEntries returns only new or digest-changed entries", () => {
+    const head = [{ ...entry, digest: D2 }, other, { ...other, tag: "2" }];
+    expect(changedEntries([entry, other], head)).toEqual([{ ...entry, digest: D2 }, { ...other, tag: "2" }]);
+    expect(changedEntries([entry, other], [entry, other])).toEqual([]);
+  });
+  test("syncPlan without a head manifest copies every base entry to its live tag", () => {
+    expect(syncPlan([entry, other])).toEqual({ entries: [entry, other], digestOnly: false });
+  });
+  test("syncPlan with a head manifest copies only head's changed entries, by digest", () => {
+    const bumped = { ...entry, digest: D2 };
+    expect(syncPlan([entry, other], [bumped, other])).toEqual({ entries: [bumped], digestOnly: true });
+    // Base and head are not interchangeable: the head digest is what gets copied.
+    expect(syncPlan([bumped, other], [entry, other]).entries).toEqual([entry]);
+    expect(syncPlan([entry, other], [entry, other])).toEqual({ entries: [], digestOnly: true });
+  });
+  test("syncAll digestOnly copies to repo@digest and never writes a tag", async () => {
+    const calls: string[][] = [];
+    const crane = async (...args: string[]) => {
+      calls.push(args);
+      return { ok: true, output: args[0] === "digest" ? D : "" };
+    };
+    const failures = await syncAll([entry], crane, { digestOnly: true, log: () => {} });
+    expect(failures).toEqual([]);
+    expect(calls[0]).toEqual(["copy", `${entry.source}@${D}`, `${MIRROR_PREFIX}/library/node@${D}`]);
+    for (const c of calls) expect(c.join(" ")).not.toContain(":26-trixie-slim");
   });
 });

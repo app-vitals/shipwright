@@ -24,12 +24,7 @@ import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { AccountLookup } from "../account-lookup.ts";
-import {
-  principalFromContext,
-  resolveAccountScope,
-  resolveCreateAccountId,
-  resolveWriteAccountId,
-} from "../account-scope.ts";
+import { principalFromContext, resolveAccountScope } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import type {
   DocumentListFilters,
@@ -204,21 +199,9 @@ export function createDocumentsRoutes(
       }
       input.repos = body.repos as string[];
     }
-    // multi-account-3.2: an admin document without ?accountId= goes to the
-    // one account its home and target repos resolve to. A missing repo is
-    // left for the service's 400 rather than asking for an account.
-    const accountId = input.repo
-      ? await resolveCreateAccountId(
-          c,
-          [input.repo, ...(input.repos ?? [])],
-          opts.accountLookup,
-        )
-      : resolveWriteAccountId(c);
-    const doc = await service.register(
-      input,
-      accountId,
-      principalFromContext(c),
-    );
+    const doc = await service.create(input, principalFromContext(c), {
+      accountLookup: opts.accountLookup,
+    });
     return c.json(doc, 200);
   });
 

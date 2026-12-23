@@ -106,12 +106,12 @@ function fakePrService(
     async claim(
       principal: Principal,
       input: ClaimInput,
-      resolveAccountId: () => string,
+      accountOverride?: string,
     ): Promise<{ status: 200 | 201; record: PullRequest }> {
       const { repo, prNumber, commitSha, claimedBy } = resolveClaimInput(
         principal,
         input,
-        resolveAccountId,
+        accountOverride,
       );
       if (opts.claimResult !== undefined) {
         if (opts.claimResult instanceof Error) throw opts.claimResult;

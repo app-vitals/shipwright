@@ -27,8 +27,25 @@ jobs:
   # base ref, unexpected event shape) defaults `app=true`, running the full
   # suite. Silently skipping real tests on an error would be worse than
   # running them unnecessarily.
+  # Mirrors digests bumped by the dependency bot (digest only, live tags
+  # untouched) before any image-pulling job starts. Skipped for every other
+  # author, fork PR and push, so those never get packages: write.
+  mirror-sync:
+    name: Mirror bumped images
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'renovate[bot]'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/mirror-images.yml
+
   changes:
     name: Detect changed paths
+    needs: mirror-sync
+    # A skipped mirror-sync is the normal case; a failed one is reported by the CI gate.
+    if: always() && needs.mirror-sync.result != 'cancelled'
     timeout-minutes: 10
     runs-on: ubuntu-latest
     outputs:
@@ -440,6 +457,9 @@ jobs:
     timeout-minutes: 20
     runs-on: ubuntu-latest
     needs: ci
+    # always() because a skipped mirror-sync (every non-bot run) is an ancestor
+    # and would otherwise skip this job; it still runs only when ci passed.
+    if: always() && needs.ci.result == 'success'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -470,6 +490,9 @@ jobs:
     timeout-minutes: 20
     runs-on: ubuntu-latest
     needs: ci
+    # always() because a skipped mirror-sync (every non-bot run) is an ancestor
+    # and would otherwise skip this job; it still runs only when ci passed.
+    if: always() && needs.ci.result == 'success'
     # Real-services role specs (admin/e2e/real) run the real admin and task
     # store against two temporary databases on this Postgres. No secrets, no
     # cluster, no outbound calls: K8s provisioning, Google sign-in and
@@ -734,6 +757,7 @@ jobs:
     timeout-minutes: 5
     runs-on: ubuntu-latest
     needs:
+      - mirror-sync
       - changes
       - helm
       - ci

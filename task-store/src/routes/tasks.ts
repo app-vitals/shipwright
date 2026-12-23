@@ -81,7 +81,7 @@ import { principalFromContext, resolveAccountScope } from "../account-scope.ts";
 import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
 import { resolveClaimTtlMs, withClaimState } from "../claim-state.ts";
 import { validateDependencyEntry } from "../dependency.ts";
-import { BadRequestError, ConflictError } from "../errors.ts";
+import { BadRequestError } from "../errors.ts";
 import { gateInputError } from "../gate.ts";
 import type { Prisma, TaskKind } from "../index.ts";
 import {
@@ -426,41 +426,6 @@ export function validateBulkTasks(tasks: Record<string, unknown>[]): void {
     validateRepoFormat(task.repo);
     normalizePrField(task);
     assertTaskFieldTypes(task);
-  }
-}
-
-/**
- * Stamp the resolved account on every task of a validated plan batch
- * (POST /sessions/{slug}/plan; POST /tasks* stamp in TaskService).
- */
-export function stampAccountId(
-  tasks: Record<string, unknown>[],
-  accountId: string,
-): void {
-  for (const task of tasks) task.accountId = accountId;
-}
-
-/** Generic id-collision message for account-scoped callers (SSP-6.5). */
-const TASK_ID_UNAVAILABLE = "task id unavailable";
-
-/**
- * Task.id is a global primary key (Phase 1 limitation), so a create can
- * collide with a task in another account. For account-scoped (agent) tokens,
- * any ConflictError is replaced with one fixed body so the response never
- * reveals whether — or in which account — the id exists. Admin tokens keep
- * the detailed message.
- */
-async function withGenericIdConflict<T>(
-  c: Context<TaskStoreAuthEnv>,
-  fn: () => Promise<T>,
-): Promise<T> {
-  try {
-    return await fn();
-  } catch (err) {
-    if (err instanceof ConflictError && c.get("accountId") !== null) {
-      throw new ConflictError(TASK_ID_UNAVAILABLE);
-    }
-    throw err;
   }
 }
 
@@ -1314,13 +1279,13 @@ export function createTasksRoutes(
     validateRepoFormat(body.repo);
     normalizePrField(body);
     assertTaskFieldTypes(body);
-    // A client-supplied accountId is never trusted; the service stamps it.
-    delete body.accountId;
-    const created = await withGenericIdConflict(c, () =>
-      taskService.create(principal, body as Prisma.TaskCreateInput, {
-        accountId: c.req.query("accountId"),
+    const created = await taskService.create(
+      principal,
+      body as Prisma.TaskCreateInput,
+      {
+        accountOverride: c.req.query("accountId"),
         accountLookup: opts.accountLookup,
-      }),
+      },
     );
     return c.json(created, 201);
   });
@@ -1340,17 +1305,14 @@ export function createTasksRoutes(
     }
     const tasks = body as Record<string, unknown>[];
     validateBulkTasks(tasks);
-    for (const task of tasks) delete task.accountId;
-    const result = await withGenericIdConflict(c, () =>
-      taskService.bulk(
-        principal,
-        tasks as unknown as Prisma.TaskCreateInput[],
-        undefined,
-        {
-          accountId: c.req.query("accountId"),
-          accountLookup: opts.accountLookup,
-        },
-      ),
+    const result = await taskService.bulk(
+      principal,
+      tasks as unknown as Prisma.TaskCreateInput[],
+      undefined,
+      {
+        accountOverride: c.req.query("accountId"),
+        accountLookup: opts.accountLookup,
+      },
     );
     return c.json(result, 200);
   });

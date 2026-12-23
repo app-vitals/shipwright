@@ -1669,7 +1669,7 @@ describeOrSkip("SystemCronService agent repo scope (integration)", () => {
   const agent = (repos: string[]): Principal => ({
     agentId: "agent-x",
     repos,
-    accountId: null,
+    accountId: "acct-scr",
   });
 
   it("list narrows to the agent's repos and omits empty intersections", async () => {

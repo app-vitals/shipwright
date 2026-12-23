@@ -33,6 +33,7 @@ import { EditedAfterPlanningService } from "./edited-after-planning-service.ts";
 import { GateEventReadService } from "./gate-event-read-service.ts";
 import { createPrincipalLookup } from "./owner-sync.ts";
 import { PatrolFindingService } from "./patrol-finding-service.ts";
+import { enablePoolMetrics } from "./pool-metrics.ts";
 import {
   createPrismaClientWithPool,
   enablePoolObservability,
@@ -198,6 +199,11 @@ async function startServer(): Promise<void> {
   // Observability only (Sentry VITALS-OS-5T): logs long connection holds and
   // waiting clients; stopped on graceful shutdown below.
   const stopPoolObservability = enablePoolObservability(pool);
+  // No-op unless Sentry is configured; also feeds the pg_pool error context.
+  const poolMetrics = enablePoolMetrics(
+    pool,
+    process.env.SENTRY_DSN ? Sentry : undefined,
+  );
 
   // Build the outbound event dispatcher when a webhook URL is configured.
   // createWebhookDispatcher itself returns a no-op when the URL is unset, so
@@ -413,6 +419,7 @@ async function startServer(): Promise<void> {
     standaloneAccountId: accountConfig.accountId,
     sentryClient: process.env.SENTRY_DSN ? Sentry : undefined,
     pool,
+    poolMetrics,
     // Once a shutdown signal has been received, fail readiness immediately
     // (no DB round-trip) so Kubernetes pulls this pod from Service endpoints
     // as early as possible — see @app-vitals/agent-lib/graceful-shutdown.
@@ -473,7 +480,13 @@ async function startServer(): Promise<void> {
 
   const shutdown = registerGracefulShutdown({
     server,
-    cleanup: [async () => stopPoolObservability(), () => prisma.$disconnect()],
+    cleanup: [
+      async () => {
+        poolMetrics.stop();
+        stopPoolObservability();
+      },
+      () => prisma.$disconnect(),
+    ],
     serviceName: "task-store",
   });
   isShuttingDown = shutdown.isShuttingDown;

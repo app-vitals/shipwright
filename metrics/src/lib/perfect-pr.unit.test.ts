@@ -100,13 +100,9 @@ describe("aggregatePerfectPrs", () => {
     expect(r.parts.ci).toMatchObject({ pass: 2, miss: 1, unknown: 0 });
   });
 
-  test("non-Shipwright origin and out-of-range PRs are excluded", () => {
+  test("non-Shipwright origin PRs are excluded; range filtering is the task store's job", () => {
     const r = aggregatePerfectPrs(
-      [
-        pr({ id: "a" }),
-        pr({ id: "b", origin: "human" }),
-        pr({ id: "c", mergedAt: "2026-01-01T00:00:00Z" }),
-      ] as never,
+      [pr({ id: "a" }), pr({ id: "b", origin: "human" })] as never,
       { ...win, weekOf },
     );
     expect(r.headline.perfect).toBe(1);

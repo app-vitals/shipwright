@@ -1,3 +1,4 @@
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { TEST_PRINCIPAL } from "./test-principal.ts";
 /**
@@ -78,7 +79,10 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
     expect(got?.slug).toBe("s1");
     expect(got?.documents.map((d) => d.number)).toEqual([1]);
 
-    const listed = await sessions.list({ agentScope: scope, state: "all" });
+    const listed = await sessions.list(
+      { agentScope: scope, state: "all" },
+      SYSTEM_PRINCIPAL,
+    );
     expect(listed.sessions.map((s) => s.slug)).toEqual(["s1"]);
   });
 
@@ -95,7 +99,10 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
     const scope = { agentId: "agent-x", repos: ["org/other"] };
 
     expect(await sessions.get("s1", scope, DEFAULT_ACCOUNT_ID)).toBeNull();
-    const listed = await sessions.list({ agentScope: scope, state: "all" });
+    const listed = await sessions.list(
+      { agentScope: scope, state: "all" },
+      SYSTEM_PRINCIPAL,
+    );
     expect(listed.sessions).toEqual([]);
   });
 
@@ -111,13 +118,16 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
       "default",
       ADMIN,
     );
-    await tasks.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "t",
-      status: "pending",
-      session: "s1",
-      repo: "org/task-repo",
-    });
+    await tasks.create(
+      TEST_PRINCIPAL,
+      {
+        title: "t",
+        status: "pending",
+        session: "s1",
+        repo: "org/task-repo",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     const scope = {
       agentId: "agent-x",
       repos: ["org/task-repo", "org/target"],
@@ -141,46 +151,67 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
   });
 
   it("repos derive from tasks only (document repos are reported on documents), and repo/org filters apply to them", async () => {
-    await tasks.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "t",
-      status: "pending",
-      session: "s1",
-      repo: "org/task-repo",
-    });
+    await tasks.create(
+      TEST_PRINCIPAL,
+      {
+        title: "t",
+        status: "pending",
+        session: "s1",
+        repo: "org/task-repo",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     await registerSpec("s1", "org/home", ["org/target"]);
 
     const got = await sessions.get("s1", undefined, DEFAULT_ACCOUNT_ID);
     expect(got?.repos).toEqual(["org/task-repo"]);
     expect(got?.documents.map((d) => d.repo)).toEqual(["org/home"]);
 
-    const byRepo = await sessions.list({ repo: "org/task-repo", state: "all" });
+    const byRepo = await sessions.list(
+      { repo: "org/task-repo", state: "all" },
+      SYSTEM_PRINCIPAL,
+    );
     expect(byRepo.sessions.map((s) => s.slug)).toEqual(["s1"]);
-    const byOrg = await sessions.list({ org: "nope", state: "all" });
+    const byOrg = await sessions.list(
+      { org: "nope", state: "all" },
+      SYSTEM_PRINCIPAL,
+    );
     expect(byOrg.sessions).toEqual([]);
-    const miss = await sessions.list({ repo: "org/nope", state: "all" });
+    const miss = await sessions.list(
+      { repo: "org/nope", state: "all" },
+      SYSTEM_PRINCIPAL,
+    );
     expect(miss.sessions).toEqual([]);
   });
 
   it("owner (email) filter resolves to the principal and returns only that owner's sessions", async () => {
     await registerSpec("mine", "org/home", [], OWNER);
     await registerSpec("theirs", "org/home", [], "b@example.com");
-    await tasks.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "t",
-      status: "pending",
-      session: "nobody",
-    });
+    await tasks.create(
+      TEST_PRINCIPAL,
+      {
+        title: "t",
+        status: "pending",
+        session: "nobody",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
 
-    const res = await sessions.list({ owner: OWNER, state: "all" });
+    const res = await sessions.list(
+      { owner: OWNER, state: "all" },
+      SYSTEM_PRINCIPAL,
+    );
     expect(res.sessions.map((s) => s.slug)).toEqual(["mine"]);
     expect(res.sessions[0].ownerId).toBe("mem_a");
     // ACM-5.2: the email is not stored, so the response field is null.
     expect(res.sessions[0].owner).toBeNull();
-    const none = await sessions.list({
-      owner: "nobody@elsewhere.com",
-      state: "all",
-    });
+    const none = await sessions.list(
+      {
+        owner: "nobody@elsewhere.com",
+        state: "all",
+      },
+      SYSTEM_PRINCIPAL,
+    );
     expect(none.total).toBe(0);
     expect(res.sessions[0].homeRepo).toBe("org/home");
   });
@@ -201,20 +232,29 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
       DEFAULT_ACCOUNT_ID,
     );
 
-    const res = await sessions.list({ ownerId: "mem_1", state: "all" });
+    const res = await sessions.list(
+      { ownerId: "mem_1", state: "all" },
+      SYSTEM_PRINCIPAL,
+    );
     expect(res.sessions.map((s) => s.slug)).toEqual(["mine"]);
     expect(res.sessions[0].ownerId).toBe("mem_1");
-    expect((await sessions.list({ ownerId: "x", state: "all" })).total).toBe(0);
+    expect(
+      (await sessions.list({ ownerId: "x", state: "all" }, SYSTEM_PRINCIPAL))
+        .total,
+    ).toBe(0);
   });
 
   it("update persists owner and homeRepo and can clear owner/homeRepo", async () => {
-    await tasks.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "t",
-      status: "pending",
-      session: "s1",
-      repo: "org/a",
-    });
+    await tasks.create(
+      TEST_PRINCIPAL,
+      {
+        title: "t",
+        status: "pending",
+        session: "s1",
+        repo: "org/a",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     const updated = await sessions.update(
       "s1",
       { owner: OWNER, homeRepo: "org/home" },
@@ -237,13 +277,16 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
   });
 
   it("sessions with no documents keep their previous shape (empty documents)", async () => {
-    await tasks.create(TEST_PRINCIPAL, {
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "t",
-      status: "pending",
-      session: "s1",
-      repo: "org/r",
-    });
+    await tasks.create(
+      TEST_PRINCIPAL,
+      {
+        title: "t",
+        status: "pending",
+        session: "s1",
+        repo: "org/r",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     const got = await sessions.get("s1", undefined, DEFAULT_ACCOUNT_ID);
     expect(got?.repos).toEqual(["org/r"]);
     expect(got?.documents).toEqual([]);

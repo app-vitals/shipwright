@@ -1135,7 +1135,7 @@ describeOrSkip(
         service.claim(
           repoAgent,
           { repo: OUT_REPO, prNumber: 5, commitSha: "sha" },
-          () => DEFAULT_ACCOUNT_ID,
+          DEFAULT_ACCOUNT_ID,
         ),
       );
       expect(err.statusCode).toBe(400);
