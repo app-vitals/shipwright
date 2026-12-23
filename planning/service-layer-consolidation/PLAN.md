@@ -354,3 +354,75 @@ Behavior-preserving or additive. Safe to deploy standalone: yes for every task. 
 - Dan decided: task-store owns the verdict anchor (filter only); item 3 (admin visibility) is included; the copies task is included, comments untouched; the reconciler cleanup task is included; metrics aggregates stay deferred with the triggers above.
 - 34.1 must check the claim read-then-PATCH race in `reconcileRecord` and record the answer in the PR.
 - Task ids continue at milestone 27 (Pass 5 ended at 26).
+
+## Pass 7 — 2026-12-22 — no spec (verbal description)
+
+### Context
+
+All 82 tasks of Passes 1-6 are deployed or merged. A final verification audit of `origin/main` plus a metrics duplication check (read-only subagent reports, not confirmed line by line) found Pass 6 mostly delivered with these leftovers:
+
+- The task-store layering guard's `ACCOUNT_ID_ALLOWLIST` still carries 26 entries (6 in `routes/tasks.ts`, covered by 36.3), mostly `resolveWriteAccountId` in the readiness-snapshots, coverage-snapshots, cron-runs, patrol-findings, documents, PR and system-cron routes, plus the sessions list scope pass-through (`routes/sessions.ts`). Same fix as 28.1, applied to those routes.
+- The six `routes/tasks.ts` allowlist entries are the dead `stampAccountId` (`routes/tasks.ts:440`), the two `delete` lines (1318, 1343), the create-conflict check on `c.get("accountId")` (460) and the two `c.req.query("accountId")` pass-throughs (1321, 1350). The conflict check and pass-throughs move into `TaskService` via the Principal, like 28.1.
+- 31.1 missed `agent/src/coding/pr-cron-labels.ts`, which pages `/tasks?repo=` and filters `pr != null` though `hasPr` exists.
+- 21.6 did not fully land: `admin-ui-sessions-list.ts` still fetches 500 sessions and filters by agent in memory, capping `total` at 500; `/sessions` needs an agent-name filter.
+- Two admin `isAdmin` checks duplicate existing policy helpers (`scopeCanConfigureAgent`, `resolveRoleViewScope`); one `CodingPrincipal` sentence in `docs/architecture.md` is stale.
+- Metrics: the local verdict re-filter in `metrics/src/lib/perfect-pr.ts` is redundant now that task-store owns the filter, no test runs the SQL anchor and `qualityPrAnchor` on the same rows, `DASHBOARD_TZ` is declared twice, and the LA-midnight-to-UTC helper exists three times (the metrics and MCP copies try the PST/PDT offsets in opposite order; whether they ever disagree is untested).
+
+Metrics server-side aggregates stay deferred (no figure is computed two ways or twice).
+
+### Design
+
+Same rule as earlier passes. Services own account resolution and scope; routes parse and call. Consumers use server filters. Everything is behavior-preserving or additive.
+
+**Tests.** Integration on services for each moved rule; smoke tests unchanged; new parity tests for the anchor and the reporting-day helper.
+
+### Sequencing
+
+36.1, 36.2 and 36.3 are chained (shared routes and the guard allowlist file). 37.2 follows 36.2 (sessions route); 37.3 follows 37.2 (shared admin files).
+
+### Breaking Change Safety
+
+Behavior-preserving or additive. Safe to deploy standalone: yes for every task.
+
+### Tasks
+
+| ID | Title | Layer | Hours | Cx | Model | Deps |
+|---|---|---|---|---|---|---|
+| 36.1 | refactor: write-account resolution into the snapshot, run, finding and document services | API | 6 | 4 | sonnet | — |
+| 36.2 | refactor: write-account and scope resolution into the PR, system-cron and session services | API | 6 | 4 | sonnet | 36.1 |
+| 36.3 | refactor: remove the dead account stamper, leftover deletes and remaining tasks.ts account handling | API | 4 | 3 | sonnet | 36.2 |
+| 37.1 | refactor: pr-cron-labels uses hasPr | Shared | 2 | 2 | haiku | — |
+| 37.2 | feat: agent-name filter on /sessions and drop the 500-row admin path | API | 5 | 4 | sonnet | 36.2 |
+| 37.3 | refactor: replace admin isAdmin duplicates and fix the stale docs sentence | API | 3 | 2 | haiku | 37.2 |
+| 38.1 | refactor: delete the local verdict re-filter, add anchor and reporting-day parity tests | API | 5 | 3 | sonnet | — |
+
+### Decision Log
+
+- Dan approved all seven items as drafted after the final audit; metrics aggregates remain deferred with the triggers recorded in Pass 6.
+- 38.1: the reporting-day helpers are made one only if the parity test shows a mismatch; otherwise the test stays as the guard.
+- Task ids continue at milestone 36 (Pass 6 ended at 35).
+
+## Pass 8 — 2026-12-23 — no spec (verbal description)
+
+### Context
+
+All 89 tasks of Passes 1-7 are deployed. A check of the remaining layering-guard allowlists found five `ACCOUNT_ID_ALLOWLIST` entries left, all in `routes/tasks.ts` on the create and bulk paths. PR #6817 (36.3) left them because `TaskService` does not yet cover them and removing them would change behavior: the route picks the create-conflict error from `c.get("accountId")`, strips a client-supplied `accountId` before calling the service (single create and bulk), and passes the raw `?accountId=` to the service at two call sites. 28.1 delivered most of the stamping move but not these.
+
+### Design
+
+One task. `TaskService.create` and `bulk` ignore a client-supplied `accountId` themselves (the account comes from the `Principal` and the explicit admin override), the service raises the right create-conflict error for the Principal, and the route stops branching on the account. The raw `?accountId=` pass-through becomes an explicitly named `accountOverride` argument and stays as two reviewed, commented allowlist entries (edge parsing of an admin override). Behavior-preserving for HTTP callers; direct service callers that supply `accountId` for unscoped principals must be found and updated.
+
+### Sequencing / Breaking Change Safety
+
+Single task, no dependencies. Safe to deploy standalone: yes, provided direct service callers are updated in the same PR.
+
+### Tasks
+
+| ID | Title | Layer | Hours | Cx | Model | Deps |
+|---|---|---|---|---|---|---|
+| 39.1 | refactor: finish moving create and bulk account handling into TaskService | API | 5 | 3 | sonnet | — |
+
+### Decision Log
+
+- Dan chose to queue this as a final one-task pass rather than accept the five entries as documented exceptions.
+- Task id continues at milestone 39 (Pass 7 ended at 38).
