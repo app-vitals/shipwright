@@ -20,10 +20,18 @@ import type {
 } from "@app-vitals/agent-runtime/claude";
 import { cleanupMergedWorktreesRef } from "@app-vitals/agent-runtime/cleanup-merged-worktrees-ref";
 import { NoopCronRunReporter } from "@app-vitals/agent-runtime/cron-run-reporter";
-import { ghGraphql, ghJson, ghRun } from "@app-vitals/agent-runtime/gh-helpers";
+import {
+  ghGraphql,
+  ghJson,
+  ghRun,
+  ownerOfRepo,
+} from "@app-vitals/agent-runtime/gh-helpers";
 import { allowSelfReviewRef } from "./allow-self-review-ref.ts";
 import { createAgentConfigFetcher } from "./dispatch-gate-recorder.ts";
-import { withGhAuthGuard } from "./gh-auth-guard.ts";
+import {
+  type RateLimitMetricsClient,
+  withGhAuthGuard,
+} from "./gh-auth-guard.ts";
 import {
   type CronJobLike,
   classifyCronJobsForScheduling,
@@ -82,6 +90,8 @@ export function createCodingExtension(
     createOrchestrator?: Parameters<
       typeof createLoopOrchestratorGetter
     >[0]["createOrchestrator"];
+    /** Test seam: override the rate-limit backoff deps (clock, jitter, reset lookup). */
+    rateLimit?: Partial<Parameters<typeof withGhAuthGuard>[1]>;
   } = {},
 ): AgentExtension<AgentConfigResponse> {
   const { config, runner, sessions, cronRunReporter, contextStamp } = ctx;
@@ -212,13 +222,41 @@ export function createCodingExtension(
   // than crashing startup.
   // A gh 401 warns (rate-limited) and skips the tick rather than reaching
   // reportCronFailure/Sentry; the guard owns the rate-limit state per process.
+  // A GitHub rate-limit error backs the loop off until the GraphQL reset (see
+  // gh-auth-guard.ts); the guard records that as one skipped cron run.
+  const firstScopedOwner = (): string | undefined => {
+    const repo = agentReposRef.get()[0];
+    if (!repo) return undefined;
+    try {
+      return ownerOfRepo(repo);
+    } catch {
+      return undefined;
+    }
+  };
+  // `gh api rate_limit` is exempt from the rate limit; reset is epoch seconds.
+  const lookupGraphqlReset = async (): Promise<number | undefined> => {
+    const owner = firstScopedOwner();
+    if (!owner) return undefined;
+    const res = await ghJson<{ resources?: { graphql?: { reset?: number } } }>(
+      ["api", "rate_limit"],
+      owner,
+    );
+    const reset = res.resources?.graphql?.reset;
+    return typeof reset === "number" ? reset * 1000 : undefined;
+  };
   let currentTick: () => Promise<void> = async () => {};
   const guardedTick = withGhAuthGuard(() => currentTick(), {
     agentName: config.shipwright.agentId ?? "unknown",
+    agentId: config.shipwright.agentId ?? "unknown",
+    getRateLimitReset: lookupGraphqlReset,
+    getOwner: firstScopedOwner,
+    cronRunReporter: cronRunReporter ?? undefined,
+    sentryClient: ctx.sentryClient as RateLimitMetricsClient | undefined,
+    ...seams.rateLimit,
   });
-  const guardLoopTick = (tick: () => Promise<void>) => {
+  const guardLoopTick = (tick: () => Promise<void>, loopCronId: string) => {
     currentTick = tick;
-    return guardedTick();
+    return guardedTick(loopCronId);
   };
 
   const getLoopOrchestrator = createLoopOrchestratorGetter({
@@ -293,11 +331,15 @@ export function createCodingExtension(
     },
     classifyCronJobs: classifyCronJobsForScheduling,
     async dispatchLoop(loopCronId) {
-      // Once per process, bounded and fail-soft: orphaned claims from a
-      // replaced pod are freed before the first dispatch can see them.
-      await releaseStartupClaimsOnce();
-      const orchestrator = await getLoopOrchestrator(loopCronId);
-      await guardLoopTick(() => orchestrator(loopJobsRef.get()));
+      // Everything that can touch GitHub or the task-store runs inside the
+      // guarded tick, so a rate-limit backoff skips it all.
+      await guardLoopTick(async () => {
+        // Once per process, bounded and fail-soft: orphaned claims from a
+        // replaced pod are freed before the first dispatch can see them.
+        await releaseStartupClaimsOnce();
+        const orchestrator = await getLoopOrchestrator(loopCronId);
+        await orchestrator(loopJobsRef.get());
+      }, loopCronId);
     },
   };
 }
