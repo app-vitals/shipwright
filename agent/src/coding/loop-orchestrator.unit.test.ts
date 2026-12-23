@@ -6589,3 +6589,288 @@ describe("worktree cleanup after dispatch", () => {
     expect(cleaned).toEqual([]);
   });
 });
+
+describe("Claude weekly-quota backoff", () => {
+  const QUOTA_MSG =
+    "claude exited 1: api_error_status=429 You've hit your weekly limit · resets 8pm (UTC)";
+  const quotaErr = (msg = QUOTA_MSG, status: number | undefined = 429) =>
+    new ClaudeRunError(msg, status, "r", "sess-q");
+
+  function setup(
+    opts: {
+      err?: Error;
+      random?: () => number;
+      startIso?: string;
+      candidates?: WorkTaskCandidate[];
+      releaseTask?: (id: string) => Promise<void>;
+      withSentry?: boolean;
+    } = {},
+  ) {
+    let current = new Date(opts.startIso ?? "2026-07-10T15:00:00Z");
+    const clock = { now: () => current };
+    const advanceTo = (iso: string) => {
+      current = new Date(iso);
+    };
+    const advanceMs = (ms: number) => {
+      current = new Date(current.getTime() + ms);
+    };
+    const consumed = new Set<string>();
+    const calls: string[] = [];
+    const dispatched: string[] = [];
+    const released: string[] = [];
+    const counts: Array<{ name: string; value: number; options: unknown }> = [];
+    const captured: unknown[] = [];
+    const rec = makeRecordingReporter();
+    const skipTracker = makeRecordingSkipTracker();
+    let failing = true;
+    const runner = async (): Promise<ClaudeRunResult> => {
+      dispatched.push("run");
+      if (failing) throw opts.err ?? quotaErr();
+      return { result: "ok", sessionId: "s", cost: 0 } as ClaudeRunResult;
+    };
+    const base = makeDeps({
+      devTaskCandidates: opts.candidates ?? [
+        task("Q-1", "2026-01-01T00:00:00Z"),
+        task("Q-2", "2026-01-02T00:00:00Z"),
+      ],
+      runner,
+      reporter: rec.reporter,
+      consumed,
+      calls,
+      claimTask: async (id: string) => {
+        consumed.add(id);
+        return true;
+      },
+      recordSkip: skipTracker.recordSkip,
+    });
+    const deps: LoopOrchestratorDeps = {
+      ...base,
+      clock,
+      random: opts.random ?? (() => 0),
+      releaseTask:
+        opts.releaseTask ??
+        (async (id: string) => {
+          released.push(id);
+        }),
+      sentryClient: {
+        captureException: (e: unknown) => {
+          captured.push(e);
+        },
+        metrics: {
+          count: (name: string, value: number, options?: unknown) => {
+            counts.push({ name, value, options });
+          },
+        },
+      } as unknown as LoopOrchestratorDeps["sentryClient"],
+      agentId: "agent-me",
+    };
+    return {
+      loop: createLoopOrchestrator(deps),
+      advanceTo,
+      advanceMs,
+      calls,
+      dispatched,
+      released,
+      counts,
+      captured,
+      rec,
+      skipTracker,
+      succeed: () => {
+        failing = false;
+      },
+      consumed,
+    };
+  }
+
+  async function warnings(fn: () => Promise<void>): Promise<string[]> {
+    const orig = console.warn;
+    const out: string[] = [];
+    console.warn = (...a: unknown[]) => {
+      out.push(a.join(" "));
+    };
+    try {
+      await fn();
+    } finally {
+      console.warn = orig;
+    }
+    return out;
+  }
+
+  test("quota failure backs off until parsed reset, then resumes", async () => {
+    const s = setup();
+    await warnings(() => s.loop(ALL_PHASES_ON));
+    // Stops draining after the quota failure: second task not dispatched.
+    expect(s.dispatched.length).toBe(1);
+    const callsAfterFirst = s.calls.length;
+
+    s.advanceTo("2026-07-10T19:59:00Z");
+    await s.loop(ALL_PHASES_ON);
+    expect(s.calls.length).toBe(callsAfterFirst);
+    expect(s.dispatched.length).toBe(1);
+
+    s.advanceTo("2026-07-10T20:00:00Z");
+    s.succeed();
+    await s.loop(ALL_PHASES_ON);
+    expect(s.calls.length).toBeGreaterThan(callsAfterFirst);
+    expect(s.dispatched.length).toBeGreaterThan(1);
+  });
+
+  test("skip log line is distinct from empty-queue backoff", async () => {
+    const s = setup();
+    await warnings(() => s.loop(ALL_PHASES_ON));
+    const logs: string[] = [];
+    const orig = console.log;
+    console.log = (...a: unknown[]) => {
+      logs.push(a.join(" "));
+    };
+    try {
+      await s.loop(ALL_PHASES_ON);
+    } finally {
+      console.log = orig;
+    }
+    expect(logs.some((l) => l.includes("Claude quota backoff active"))).toBe(
+      true,
+    );
+    expect(logs.some((l) => l.includes("empty-queue backoff"))).toBe(false);
+  });
+
+  test("jitter is added within 0-60s", async () => {
+    const lo = setup({ random: () => 0 });
+    await warnings(() => lo.loop(ALL_PHASES_ON));
+    expect(lo.rec.skips[0]?.skipReason).toBe(
+      "claude:quota-exhausted until 2026-07-10T20:00:00.000Z",
+    );
+    const hi = setup({ random: () => 0.999999 });
+    await warnings(() => hi.loop(ALL_PHASES_ON));
+    const until = Date.parse(
+      hi.rec.skips[0]?.skipReason.split("until ")[1] ?? "",
+    );
+    expect(until).toBeGreaterThan(Date.parse("2026-07-10T20:00:00Z"));
+    expect(until).toBeLessThan(Date.parse("2026-07-10T20:01:00Z"));
+  });
+
+  test("unparseable reset falls back to 60 minutes", async () => {
+    const s = setup({
+      err: quotaErr(
+        "claude exited 1: api_error_status=429 You've hit your limit",
+      ),
+    });
+    await warnings(() => s.loop(ALL_PHASES_ON));
+    expect(s.rec.skips[0]?.skipReason).toBe(
+      "claude:quota-exhausted until 2026-07-10T16:00:00.000Z",
+    );
+  });
+
+  test("reset more than 24h away falls back to 60 minutes", async () => {
+    const s = setup({
+      err: quotaErr(
+        "claude exited 1: api_error_status=429 You've hit your limit resets 8pm (America/Los_Angeles)",
+      ),
+    });
+    await warnings(() => s.loop(ALL_PHASES_ON));
+    expect(s.rec.skips[0]?.skipReason).toBe(
+      "claude:quota-exhausted until 2026-07-10T16:00:00.000Z",
+    );
+  });
+
+  test("releases the failed task claim best-effort and swallows release errors", async () => {
+    const ok = setup();
+    await warnings(() => ok.loop(ALL_PHASES_ON));
+    expect(ok.released).toEqual(["Q-1"]);
+
+    const bad = setup({
+      releaseTask: async () => {
+        throw new Error("503");
+      },
+    });
+    await warnings(() => bad.loop(ALL_PHASES_ON));
+    expect(bad.rec.skips.length).toBe(1);
+  });
+
+  test("releases a failed PR claim through releasePr", async () => {
+    const consumed = new Set<string>();
+    const releasedPrs: string[] = [];
+    const rec = makeRecordingReporter();
+    const candidates = [pr("acme/x#9", "2026-01-01T00:00:00Z", "patch")];
+    const deps: LoopOrchestratorDeps = {
+      ...makeDeps({
+        patchCandidates: candidates,
+        consumed,
+        reporter: rec.reporter,
+        runner: async () => {
+          throw quotaErr();
+        },
+        claimPr: async (c: WorkPrCandidate) => {
+          consumed.add(c.id);
+          return { id: "pr-rec-1", commitSha: c.commitSha };
+        },
+        releasePr: async (id: string) => {
+          releasedPrs.push(id);
+        },
+      }),
+      sentryClient: undefined,
+    };
+    await warnings(() =>
+      createLoopOrchestrator(deps)([job("shipwright-patch", true)]),
+    );
+    expect(releasedPrs).toEqual(["pr-rec-1"]);
+  });
+
+  test("reports once per episode: one warn, one metric, one skipped run, no Sentry exception", async () => {
+    const s = setup();
+    const warns = await warnings(() => s.loop(ALL_PHASES_ON));
+    expect(
+      warns.filter((w) => w.includes("claude quota exhausted")).length,
+    ).toBe(1);
+    expect(s.counts).toEqual([
+      {
+        name: "claude_quota_exhausted",
+        value: 1,
+        options: { attributes: { agent_id: "agent-me" } },
+      },
+    ]);
+    expect(s.rec.skips.length).toBe(1);
+    expect(s.rec.skips[0]?.cronId).toBe("shipwright-loop");
+    expect(s.captured.length).toBe(0);
+    // failed run is still recorded, and the skip streak still advances
+    expect(s.rec.completes[0]?.outcome).toBe("failed");
+    expect(s.skipTracker.recordCalls[0]?.reason).toBe(
+      DISPATCH_ERROR_SKIP_REASON,
+    );
+
+    // Ticks inside the window do not re-report.
+    await s.loop(ALL_PHASES_ON);
+    expect(s.counts.length).toBe(1);
+    expect(s.rec.skips.length).toBe(1);
+
+    // After the window, a new quota failure is a new episode.
+    s.advanceTo("2026-07-11T02:00:00Z");
+    await warnings(() => s.loop(ALL_PHASES_ON));
+    expect(s.counts.length).toBe(2);
+    expect(s.rec.skips.length).toBe(2);
+  });
+
+  test("works without a sentry client", async () => {
+    const s = setup();
+    await warnings(() => s.loop(ALL_PHASES_ON));
+    expect(s.rec.skips.length).toBe(1);
+  });
+
+  test("non-quota ClaudeRunErrors and other 429s are unchanged", async () => {
+    for (const err of [
+      quotaErr("claude exited 1: boom", 500),
+      quotaErr("claude exited 1: api_error_status=429 overloaded", 429),
+    ]) {
+      const s = setup({ err });
+      await warnings(() => s.loop(ALL_PHASES_ON));
+      expect(s.counts.length).toBe(0);
+      expect(s.rec.skips.length).toBe(0);
+      expect(s.released.length).toBe(0);
+      // no backoff: next tick still collects candidates and dispatches
+      const before = s.dispatched.length;
+      await warnings(() => s.loop(ALL_PHASES_ON));
+      expect(s.dispatched.length).toBeGreaterThanOrEqual(before);
+      expect(s.dispatched.length).toBe(2);
+    }
+  });
+});

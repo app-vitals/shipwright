@@ -901,6 +901,41 @@ describe("createTaskStoreClient query()", () => {
     );
   });
 
+  // ─── releaseTask() ────────────────────────────────────────────────────────
+
+  test("releaseTask() POSTs to /tasks/:id/release with a valid empty JSON body", async () => {
+    let capturedUrl: string | undefined;
+    let capturedInit: RequestInit | undefined;
+    const fakeFetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(url);
+      capturedInit = init;
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    }) as unknown as typeof fetch;
+
+    const client = createTaskStoreClient({ fetchFn: fakeFetch });
+    await client.releaseTask("clx1234567890");
+
+    expect(capturedUrl).toBe(
+      "https://task-store.example.com/tasks/clx1234567890/release",
+    );
+    expect(capturedInit?.method).toBe("POST");
+    expect(capturedInit?.body).toBe("{}");
+  });
+
+  test("releaseTask() throws on a non-ok status", async () => {
+    const fakeFetch = (async () =>
+      ({
+        ok: false,
+        status: 409,
+        json: async () => ({}),
+      }) as Response) as unknown as typeof fetch;
+
+    const client = createTaskStoreClient({ fetchFn: fakeFetch });
+    await expect(client.releaseTask("clx1234567890")).rejects.toThrow(
+      "task-store POST /tasks/clx1234567890/release → 409",
+    );
+  });
+
   test("claim() POSTs to /tasks/:id/claim", async () => {
     let capturedUrl: string | undefined;
     let capturedInit: RequestInit | undefined;

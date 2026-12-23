@@ -570,6 +570,8 @@ export function createTaskStoreClient(opts?: {
    * any non-ok status; the orchestrator swallows and logs it.
    */
   releasePr(id: string): Promise<void>;
+  /** Releases a claimed task record (POST /tasks/{id}/release). Throws on non-ok. */
+  releaseTask(id: string): Promise<void>;
   update(id: string, fields: Record<string, unknown>): Promise<Task>;
   claim(id: string): Promise<boolean>;
   claimPr(params: {
@@ -797,6 +799,15 @@ export function createTaskStoreClient(opts?: {
       });
       if (!res.ok)
         throw new Error(`task-store POST /prs/${id}/release → ${res.status}`);
+    },
+    async releaseTask(id: string): Promise<void> {
+      const res = await doFetch(`${baseUrl}/tasks/${id}/release`, {
+        method: "POST",
+        headers,
+        body: "{}",
+      });
+      if (!res.ok)
+        throw new Error(`task-store POST /tasks/${id}/release → ${res.status}`);
     },
     async update(id: string, fields: Record<string, unknown>): Promise<Task> {
       const res = await doFetch(`${baseUrl}/tasks/${id}`, {
