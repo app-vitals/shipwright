@@ -3036,3 +3036,81 @@ describe("clearStaleSkipBlock", () => {
     expect(r.calls).toEqual([]);
   });
 });
+
+describe("createTaskStoreClient read retry on connection errors", () => {
+  const okTasks = () =>
+    new Response(JSON.stringify({ tasks: [] }), { status: 200 });
+  const refused = () =>
+    Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:1"), {
+      code: "ECONNREFUSED",
+    });
+
+  test("retries ECONNREFUSED with backoff and succeeds on a later attempt", async () => {
+    let calls = 0;
+    const sleeps: number[] = [];
+    const client = createTaskStoreClient({
+      fetchFn: async () => {
+        if (++calls < 3) throw refused();
+        return okTasks();
+      },
+      sleepFn: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+    expect(await client.query(new URLSearchParams())).toEqual([]);
+    expect(calls).toBe(3);
+    expect(sleeps).toEqual([1000, 3000]);
+  });
+
+  test("rethrows the original error after 3 attempts", async () => {
+    let calls = 0;
+    const err = Object.assign(new Error("read ECONNRESET"), {
+      code: "ECONNRESET",
+    });
+    const client = createTaskStoreClient({
+      fetchFn: async () => {
+        calls++;
+        throw err;
+      },
+      sleepFn: async () => {},
+    });
+    await expect(client.getTask("t1")).rejects.toBe(err);
+    expect(calls).toBe(3);
+  });
+
+  test("does not retry an HTTP 500 or a non-connection error", async () => {
+    let calls = 0;
+    const c1 = createTaskStoreClient({
+      fetchFn: async () => {
+        calls++;
+        return new Response("boom", { status: 500 });
+      },
+      sleepFn: async () => {},
+    });
+    await expect(c1.query(new URLSearchParams())).rejects.toThrow("500");
+    expect(calls).toBe(1);
+    calls = 0;
+    const c2 = createTaskStoreClient({
+      fetchFn: async () => {
+        calls++;
+        throw new Error("other failure");
+      },
+      sleepFn: async () => {},
+    });
+    await expect(c2.getPr("p1")).rejects.toThrow("other failure");
+    expect(calls).toBe(1);
+  });
+
+  test("does not retry writes (heartbeat)", async () => {
+    let calls = 0;
+    const client = createTaskStoreClient({
+      fetchFn: async () => {
+        calls++;
+        throw refused();
+      },
+      sleepFn: async () => {},
+    });
+    await expect(client.heartbeatTask("t1")).rejects.toThrow("ECONNREFUSED");
+    expect(calls).toBe(1);
+  });
+});
