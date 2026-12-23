@@ -48,11 +48,7 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import {
-  principalFromContext,
-  resolveAccountScope,
-  resolveWriteAccountId,
-} from "../account-scope.ts";
+import { principalFromContext } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import {
   CreateSystemCronBodySchema,
@@ -381,7 +377,6 @@ export function createSystemCronsRoutes(
   app.openapi(listRoute, async (c): Promise<any> => {
     const enabledRaw = c.req.query("enabled");
     const systemCrons = await service.list(principalFromContext(c), {
-      accountId: resolveAccountScope(c),
       enabled:
         enabledRaw === "true"
           ? true
@@ -396,24 +391,19 @@ export function createSystemCronsRoutes(
   app.openapi(createDefRoute, async (c): Promise<any> => {
     const body = await readJson(c);
     if (body.timezone !== undefined) validateTimezone(body.timezone);
-    const def = await service.create(
-      principalFromContext(c),
-      {
-        ...(pickKeys(body, ["id", ...PATCHABLE]) as CreateSystemCronInput),
-        ...pickScope(body),
-        ...(typeof body.enabled === "boolean" ? { enabled: body.enabled } : {}),
-      },
-      resolveWriteAccountId(c),
-    );
+    const def = await service.create(principalFromContext(c), {
+      ...(pickKeys(body, ["id", ...PATCHABLE]) as CreateSystemCronInput),
+      ...pickScope(body),
+      ...(typeof body.enabled === "boolean" ? { enabled: body.enabled } : {}),
+    });
     return c.json(def, 201);
   });
 
   // biome-ignore lint/suspicious/noExplicitAny: see above
   app.openapi(patchRoute, async (c): Promise<any> => {
-    const accountId = resolveWriteAccountId(c);
     const body = await readJson(c);
-    assertPatchAllowed(c.req.param("id"), body);
-    if (body.timezone !== undefined) validateTimezone(body.timezone);
+    // The service resolves the account, then enforces the built-in field and
+    // timezone rules, so an unresolvable account is a 403/422 first.
     const def = await service.update(
       principalFromContext(c),
       c.req.param("id"),
@@ -421,18 +411,13 @@ export function createSystemCronsRoutes(
         ...(pickKeys(body, PATCHABLE) as UpdateSystemCronInput),
         ...pickScope(body),
       },
-      accountId,
     );
     return c.json(def, 200);
   });
 
   // biome-ignore lint/suspicious/noExplicitAny: see above
   app.openapi(deleteRoute, async (c): Promise<any> => {
-    await service.delete(
-      principalFromContext(c),
-      c.req.param("id"),
-      resolveWriteAccountId(c),
-    );
+    await service.delete(principalFromContext(c), c.req.param("id"));
     return c.body(null, 204);
   });
 
@@ -442,7 +427,6 @@ export function createSystemCronsRoutes(
       principalFromContext(c),
       c.req.param("id"),
       true,
-      resolveWriteAccountId(c),
     );
     return c.json(def, 200);
   });
@@ -453,20 +437,17 @@ export function createSystemCronsRoutes(
       principalFromContext(c),
       c.req.param("id"),
       false,
-      resolveWriteAccountId(c),
     );
     return c.json(def, 200);
   });
 
   // biome-ignore lint/suspicious/noExplicitAny: see above
   app.openapi(fireRoute, async (c): Promise<any> => {
-    const accountId = resolveWriteAccountId(c);
     const body = await readJson(c);
     const result = await service.fire(
       principalFromContext(c),
       c.req.param("id"),
       { scheduledFor: body.scheduledFor, repos: body.repos },
-      accountId,
     );
     return c.json(result, result.claimed ? 201 : 200);
   });
@@ -476,7 +457,6 @@ export function createSystemCronsRoutes(
     const result = await service.lastTrigger(
       principalFromContext(c),
       c.req.param("id"),
-      resolveWriteAccountId(c),
     );
     return c.json(result, 200);
   });
@@ -488,7 +468,7 @@ export function createSystemCronsRoutes(
       principalFromContext(c),
       c.req.param("id"),
       limit,
-      resolveWriteAccountId(c),
+      undefined,
       cursor,
     );
     return c.json({ ...result, nextCursor: result.nextCursor ?? null }, 200);

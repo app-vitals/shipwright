@@ -34,6 +34,7 @@ import {
   isAdmin,
   type Principal,
 } from "./access-policy.ts";
+import { resolveReadAccount } from "./account-scope.ts";
 import type { Clock } from "./clock.ts";
 import { SystemClock } from "./clock.ts";
 import { dependencyIds } from "./dependency.ts";
@@ -295,7 +296,10 @@ export function planningLockFreeTo(
 
 /** The subset of SessionService the routes depend on. */
 export interface SessionServiceLike {
-  list(filters?: SessionListFilters): Promise<SessionListResult>;
+  list(
+    filters: SessionListFilters,
+    principal: Principal,
+  ): Promise<SessionListResult>;
   get(
     slug: string,
     agentScope: { agentId: string; repos: string[] } | undefined,
@@ -576,7 +580,17 @@ export class SessionService implements SessionServiceLike {
    * with zero tasks is never visible under a scoped token. `agentId`/`repo`/
    * `org` are separate, caller-supplied narrowing filters applied afterward.
    */
-  async list(rawFilters: SessionListFilters = {}): Promise<SessionListResult> {
+  async list(
+    callerFilters: SessionListFilters,
+    principal: Principal,
+  ): Promise<SessionListResult> {
+    // The account scope comes from the principal (agent: pinned; admin: its
+    // ?accountId= narrowing, else every account); `callerFilters.accountId`
+    // is only an unrestricted admin's explicit override.
+    const rawFilters: SessionListFilters = {
+      ...callerFilters,
+      accountId: resolveReadAccount(principal, callerFilters.accountId),
+    };
     const { filters, ownerLookup } = await resolveOwnerFilterWithStatus(
       rawFilters,
       this.lookupPrincipal,

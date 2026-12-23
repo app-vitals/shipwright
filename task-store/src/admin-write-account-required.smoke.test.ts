@@ -59,20 +59,29 @@ function makeApp(opts: { accountsForSlug?: string[] } = {}) {
     async claim(
       principal: Principal,
       input: ClaimInput,
-      resolveAccountId: () => string,
+      accountOverride?: string,
     ) {
-      record(resolveClaimInput(principal, input, resolveAccountId).accountId);
+      record(resolveClaimInput(principal, input, accountOverride).accountId);
       return { status: 201, record: { id: "pr-1" } };
     },
-    async census(_principal: Principal, _entries: unknown, accountId: string) {
-      record(accountId);
+    async census(
+      principal: Principal,
+      _entries: unknown,
+      accountOverride?: string,
+    ) {
+      record(resolveWriteAccount(principal, accountOverride));
       return [];
     },
   } as unknown as PullRequestServiceLike;
 
   const systemCronService = {
     assertCanWrite() {},
-    async create(_principal: unknown, data: { id: string }, accountId: string) {
+    async create(
+      principal: Principal,
+      data: { id: string },
+      accountOverride?: string,
+    ) {
+      const accountId = resolveWriteAccount(principal, accountOverride);
       record(accountId);
       return { id: data.id, accountId };
     },

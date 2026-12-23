@@ -18,6 +18,7 @@ import { describe, expect, it } from "bun:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import type { Principal } from "../access-policy.ts";
 import { createStandaloneAccountLookup } from "../account-lookup.ts";
+import { resolveReadAccount } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
 import {
@@ -71,7 +72,17 @@ function visible(
 function fakeSessionService(records: FakeSessionRecord[]): SessionServiceLike {
   const locks = new Map<string, PlanningLock>();
   return {
-    async list(filters: SessionListFilters = {}): Promise<SessionListResult> {
+    async list(
+      callerFilters: SessionListFilters = {},
+      principal?: Principal,
+    ): Promise<SessionListResult> {
+      // Mirrors SessionService.list: the account scope comes from the principal.
+      const filters = principal
+        ? {
+            ...callerFilters,
+            accountId: resolveReadAccount(principal, callerFilters.accountId),
+          }
+        : callerFilters;
       let items = records.filter((r) => visible(r, filters.agentScope));
       if (filters.repoScope !== undefined) {
         const allowed = new Set(filters.repoScope);

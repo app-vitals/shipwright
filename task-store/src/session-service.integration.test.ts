@@ -23,6 +23,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { ConflictError, WebhookDeliveryError } from "./errors.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
@@ -559,7 +560,9 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
     });
 
     const slugsFor = async (repoScope?: string[]) =>
-      (await sessionService.list({ state: "all", repoScope })).sessions
+      (
+        await sessionService.list({ state: "all", repoScope }, SYSTEM_PRINCIPAL)
+      ).sessions
         .map((s) => s.slug)
         .sort();
 
@@ -607,7 +610,7 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
       data: { archivedAt: new Date() },
     });
 
-    const result = await sessionService.list();
+    const result = await sessionService.list({}, SYSTEM_PRINCIPAL);
     const slugs = result.sessions.map((s) => s.slug);
     expect(slugs).toContain("active-session");
     expect(slugs).not.toContain("closed-session");
@@ -637,7 +640,10 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
       data: { archivedAt: new Date() },
     });
 
-    const result = await sessionService.list({ state: "archived" });
+    const result = await sessionService.list(
+      { state: "archived" },
+      SYSTEM_PRINCIPAL,
+    );
     const slugs = result.sessions.map((s) => s.slug);
     expect(slugs).toEqual(["archived-session"]);
   });
@@ -659,7 +665,10 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
       data: { archivedAt: new Date() },
     });
 
-    const result = await sessionService.list({ state: "closed" });
+    const result = await sessionService.list(
+      { state: "closed" },
+      SYSTEM_PRINCIPAL,
+    );
     const slugs = result.sessions.map((s) => s.slug);
     expect(slugs).toEqual(["closed-archived-session"]);
   });
@@ -693,10 +702,13 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
       session: "not-waiting-newer",
     });
 
-    const result = await sessionService.list({
-      state: "all",
-      sort: "waitingSince",
-    });
+    const result = await sessionService.list(
+      {
+        state: "all",
+        sort: "waitingSince",
+      },
+      SYSTEM_PRINCIPAL,
+    );
     const slugs = result.sessions.map((s) => s.slug);
     const waitOlderIdx = slugs.indexOf("wait-older");
     const waitNewerIdx = slugs.indexOf("wait-newer");
@@ -735,10 +747,13 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
       });
     }
 
-    const result = await sessionService.list({
-      state: "all",
-      sort: "createdAt",
-    });
+    const result = await sessionService.list(
+      {
+        state: "all",
+        sort: "createdAt",
+      },
+      SYSTEM_PRINCIPAL,
+    );
     expect(result.sessions.map((s) => s.slug)).toEqual([
       "ca-newest",
       "ca-middle",
@@ -762,10 +777,13 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
       repo: "org/other-repo",
     });
 
-    const result = await sessionService.list({
-      state: "all",
-      repo: "org/target-repo",
-    });
+    const result = await sessionService.list(
+      {
+        state: "all",
+        repo: "org/target-repo",
+      },
+      SYSTEM_PRINCIPAL,
+    );
     const slugs = result.sessions.map((s) => s.slug);
     expect(slugs).toContain("repo-match");
     expect(slugs).not.toContain("repo-no-match");
@@ -787,10 +805,13 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
       repo: "other-org/some-repo",
     });
 
-    const result = await sessionService.list({
-      state: "all",
-      org: "target-org",
-    });
+    const result = await sessionService.list(
+      {
+        state: "all",
+        org: "target-org",
+      },
+      SYSTEM_PRINCIPAL,
+    );
     const slugs = result.sessions.map((s) => s.slug);
     expect(slugs).toContain("org-match");
     expect(slugs).not.toContain("org-no-match");
@@ -819,10 +840,13 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
       repo: "org-c/repo-1",
     });
 
-    const result = await sessionService.list({
-      state: "all",
-      org: ["org-a", "org-b"],
-    });
+    const result = await sessionService.list(
+      {
+        state: "all",
+        org: ["org-a", "org-b"],
+      },
+      SYSTEM_PRINCIPAL,
+    );
     const slugs = result.sessions.map((s) => s.slug);
     expect(slugs).toContain("org-a-match");
     expect(slugs).toContain("org-b-match");
@@ -838,10 +862,13 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
       repo: "some-org/some-repo",
     });
 
-    const result = await sessionService.list({
-      state: "all",
-      org: "nonexistent-org",
-    });
+    const result = await sessionService.list(
+      {
+        state: "all",
+        org: "nonexistent-org",
+      },
+      SYSTEM_PRINCIPAL,
+    );
     const slugs = result.sessions.map((s) => s.slug);
     expect(slugs).not.toContain("some-org-session");
   });
@@ -866,10 +893,13 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
       repo: "other-org/repo-1",
     });
 
-    const result = await sessionService.list({
-      state: "waiting",
-      org: "target-org",
-    });
+    const result = await sessionService.list(
+      {
+        state: "waiting",
+        org: "target-org",
+      },
+      SYSTEM_PRINCIPAL,
+    );
     const slugs = result.sessions.map((s) => s.slug);
     expect(slugs).toContain("org-and-state-match");
     expect(slugs).not.toContain("org-mismatch-state-match");
@@ -898,10 +928,13 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
       repo: "org/other-repo",
     });
 
-    const result = await sessionService.list({
-      state: "all",
-      agentScope: { agentId: "agent-1", repos: ["org/scoped-repo"] },
-    });
+    const result = await sessionService.list(
+      {
+        state: "all",
+        agentScope: { agentId: "agent-1", repos: ["org/scoped-repo"] },
+      },
+      SYSTEM_PRINCIPAL,
+    );
     const slugs = result.sessions.map((s) => s.slug);
     expect(slugs).toContain("scoped-by-assignee");
     expect(slugs).toContain("scoped-by-repo");
@@ -945,7 +978,7 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
       session: "legacy-session",
     });
 
-    const listed = await sessionService.list();
+    const listed = await sessionService.list({}, SYSTEM_PRINCIPAL);
     expect(listed.sessions.map((s) => [s.accountId, s.slug])).toEqual([
       [DEFAULT_ACCOUNT_ID, "legacy-session"],
     ]);
@@ -1014,7 +1047,10 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
     );
     expect(got?.totalHours).toBe(3.5);
     expect(got?.distinctLayers).toBe(2);
-    const listed = await sessionService.list({ state: "all" });
+    const listed = await sessionService.list(
+      { state: "all" },
+      SYSTEM_PRINCIPAL,
+    );
     const item = listed.sessions.find((s) => s.slug === "totals-session");
     expect(item?.totalHours).toBe(3.5);
     expect(item?.distinctLayers).toBe(2);
@@ -1173,7 +1209,10 @@ describeOrSkip(
 
     it("list() reports a hitl task waiting when its cross-session dependency is closed", async () => {
       await seed("done");
-      const result = await sessionService.list({ state: "all" });
+      const result = await sessionService.list(
+        { state: "all" },
+        SYSTEM_PRINCIPAL,
+      );
       const b = result.sessions.find((s) => s.slug === "rcd-b");
       expect(b?.state).toBe("waiting");
       expect(b?.waitingTasks).toEqual([
@@ -1192,7 +1231,10 @@ describeOrSkip(
       expect(got?.waitingTasks).toEqual([]);
       expect(got?.state).toBe("active");
 
-      const listed = await sessionService.list({ state: "all" });
+      const listed = await sessionService.list(
+        { state: "all" },
+        SYSTEM_PRINCIPAL,
+      );
       const b = listed.sessions.find((s) => s.slug === "rcd-b");
       expect(b?.waitingTasks).toEqual([]);
       expect(b?.state).toBe("active");
@@ -1237,7 +1279,10 @@ describeOrSkip(
       const got = await sessionService.get("rcd-b", undefined, "acct-a");
       expect(got?.waitingTasks).toEqual([]);
 
-      const listed = await sessionService.list({ state: "all" });
+      const listed = await sessionService.list(
+        { state: "all" },
+        SYSTEM_PRINCIPAL,
+      );
       const a = listed.sessions.find(
         (s) => s.accountId === "acct-a" && s.slug === "rcd-b",
       );
@@ -1267,7 +1312,7 @@ describeOrSkip(
         });
       }
       const { service, calls } = countingService();
-      const result = await service.list({ state: "all" });
+      const result = await service.list({ state: "all" }, SYSTEM_PRINCIPAL);
       // One findMany for session tasks + one for all external dependencies.
       expect(calls()).toBe(2);
       for (const slug of ["rcd-b", "rcd-c"]) {
@@ -1286,7 +1331,7 @@ describeOrSkip(
         session: "rcd-a",
       });
       const { service, calls } = countingService();
-      await service.list({ state: "all" });
+      await service.list({ state: "all" }, SYSTEM_PRINCIPAL);
       expect(calls()).toBe(1);
     });
   },
@@ -1361,7 +1406,10 @@ describeOrSkip(
 
     it("list() derives prState and planned for each embedded document", async () => {
       await seed();
-      const { sessions } = await sessionService.list({ state: "all" });
+      const { sessions } = await sessionService.list(
+        { state: "all" },
+        SYSTEM_PRINCIPAL,
+      );
       const docs = sessions.find((s) => s.slug === "derived")?.documents ?? [];
       expect(docs.map((d) => [d.number, d.prState, d.planned])).toEqual([
         [1, "merged", true],

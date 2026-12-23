@@ -397,27 +397,38 @@ describeOrSkip("session list ownerLookup (integration)", () => {
 
   it("reports ok / unavailable only when an owner filter is sent", async () => {
     const svc = new SessionService(prisma, undefined, undefined, lookup);
-    const ok = await svc.list({ owner: "a@example.com", state: "all" });
+    const ok = await svc.list(
+      { owner: "a@example.com", state: "all" },
+      SYSTEM_PRINCIPAL,
+    );
     expect(ok.ownerLookup).toBe("ok");
     expect(ok.sessions.map((s) => s.slug)).toEqual(["mine"]);
 
-    const missing = await svc.list({
-      owner: "nobody@example.com",
-      state: "all",
-    });
+    const missing = await svc.list(
+      {
+        owner: "nobody@example.com",
+        state: "all",
+      },
+      SYSTEM_PRINCIPAL,
+    );
     expect(missing.ownerLookup).toBe("unavailable");
     expect(missing.sessions).toEqual([]);
 
     const noLookup = new SessionService(prisma);
     expect(
       (
-        await noLookup.list({
-          owner: "a@example.com",
-          state: "all",
-        })
+        await noLookup.list(
+          {
+            owner: "a@example.com",
+            state: "all",
+          },
+          SYSTEM_PRINCIPAL,
+        )
       ).ownerLookup,
     ).toBe("unavailable");
 
-    expect(await svc.list({ state: "all" })).not.toHaveProperty("ownerLookup");
+    expect(
+      await svc.list({ state: "all" }, SYSTEM_PRINCIPAL),
+    ).not.toHaveProperty("ownerLookup");
   });
 });
