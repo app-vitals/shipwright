@@ -234,6 +234,8 @@ describe("Codex invocation form is documented", () => {
   const files = [
     "README.md",
     "docs/quickstart.md",
+    "docs/configuration-agent.md",
+    "docs/agent-ops.md",
     "agent/workspace/SPECIALTY.md.template",
     "site/src/content/docs/commands-reference.mdx",
     "site/src/content/docs/agent-skills.mdx",
