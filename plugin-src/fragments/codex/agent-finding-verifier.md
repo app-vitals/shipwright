@@ -1,1 +1,1 @@
-finding-verifier
+shipwright:finding-verifier
