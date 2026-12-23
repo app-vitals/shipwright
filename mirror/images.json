@@ -3,7 +3,7 @@
     { "source": "docker.io/oven/bun", "tag": "1.4.5-slim", "digest": "sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643" },
     { "source": "docker.io/oven/bun", "tag": "1.4.0", "digest": "sha256:5ff609364c049b54eb0ff560ec96319729a972078ef2c755d758f0c6ef89c2d6" },
     { "source": "docker.io/oven/bun", "tag": "1-slim", "digest": "sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643" },
-    { "source": "docker.io/library/node", "tag": "26-trixie-slim", "digest": "sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818" },
+    { "source": "docker.io/library/node", "tag": "26-trixie-slim", "digest": "sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e" },
     { "source": "docker.io/library/postgres", "tag": "18", "digest": "sha256:768da55bc59463b98ff61568830df30af8bd092a37cd58b96de65ce3ceb8b2a1" },
     { "source": "docker.io/library/python", "tag": "3.12-slim", "digest": "sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016" },
     { "source": "docker.io/library/busybox", "tag": "1.36", "digest": "sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662" },
