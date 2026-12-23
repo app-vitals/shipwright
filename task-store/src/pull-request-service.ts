@@ -185,7 +185,7 @@ function prAnchorWhere(
  * closed without merge, `mergedAt` for any other verdict, and no anchor (so
  * excluded) when there is no verdict. A null column never matches a range.
  */
-function verdictAnchorWhere(
+export function verdictAnchorWhere(
   verdictFrom: string | undefined,
   verdictTo: string | undefined,
 ): Prisma.PullRequestWhereInput {
