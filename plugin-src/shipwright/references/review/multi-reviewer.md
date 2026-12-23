@@ -14,7 +14,7 @@ has more than one entry.
 
 ## Parallel dispatch
 
-Dispatch every reviewer in ONE parallel Agent call: a single message containing one {% include agent-tool %} use per entry in
+Dispatch every reviewer in ONE parallel {% include parallel-dispatch %}: a single message containing one {% include agent-tool %} use per entry in
 `REVIEWERS`, each with `{% include subagent-type %}` set to that entry, that entry's resolved `model` (the entry's model{% include reviewer-entry-model-tier %}, else `TASK_MODEL` raised to `'sonnet'` when it is `haiku`, else
 `'sonnet'`; see step7-dispatch.md),
 `{% include foreground-flag %}`, and the identical prompt block and contract inputs. The fan-out is still synchronous and

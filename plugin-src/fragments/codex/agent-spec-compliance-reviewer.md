@@ -1,1 +1,1 @@
-spec-compliance-reviewer
+shipwright:spec-compliance-reviewer

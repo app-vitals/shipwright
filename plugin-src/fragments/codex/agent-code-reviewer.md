@@ -1,1 +1,1 @@
-code-reviewer
+shipwright:code-reviewer

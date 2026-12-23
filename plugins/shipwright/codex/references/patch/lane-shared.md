@@ -106,8 +106,8 @@ curl -s -o /dev/null -X POST \
   "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/heartbeat"
 ```
 
-Dispatch a `PATCH_SUBAGENT_TYPE` subagent via the native subagent spawn (Step 2.2; built-in `general-purpose` by
-default), passing `model: PATCH_MODEL` (Step 2.1) and `wait for the result`, with the lane's
+Dispatch a `PATCH_SUBAGENT_TYPE` subagent via the `spawn_agent` tool (this skill instructs you to spawn the agent, so the tool accepts the call; begin its `message` with the qualified `$shipwright:<name>` mention of the agent type, with no mention for `general-purpose`, and accept a leading `$` on a configured type; set `model` to a slug, where a tier name is looked up in the Model tiers section of AGENTS.md and a slug passes through; for parallel fan-out make several `spawn_agent` calls in one turn) (Step 2.2; built-in `general-purpose` by
+default), passing `model: PATCH_MODEL` (Step 2.1) and ``wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result)`, with the lane's
 prompt from its lane file. Every lane prompt embeds the two shared blocks below verbatim. Sed-style or
 inline fixing in place of the dispatch counts as skipping the step — there is no size exemption.
 

@@ -212,7 +212,7 @@ unchanged, exactly as they do today** — same codebase exploration, same design
 task breakdown, same HITL scan. An empty value never means "dispatch something else"; it
 means "run the built-in decomposition."
 
-**There is no built-in `skill` fallback name here.** Unlike `review.md`, whose
+**There is no built-in `agent-type` fallback name here.** Unlike `review.md`, whose
 built-in default (`shipwright:code-reviewer`) is itself a dispatchable subagent, this
 command's built-in decomposition is not itself a dispatchable subagent — Steps 2 through 5.5
 are a multi-step flow the main agent thread runs inline in this session (reading code,
@@ -589,8 +589,8 @@ specifies — no more, no less:
 
 ### Dispatch
 
-Dispatch via the native subagent spawn with `skill: PLAN_SESSION_SUBAGENT_TYPE` and
-`wait for the result`, passing a single prompt block that:
+Dispatch via the `spawn_agent` tool (this skill instructs you to spawn the agent, so the tool accepts the call; begin its `message` with the qualified `$shipwright:<name>` mention of the agent type, with no mention for `general-purpose`, and accept a leading `$` on a configured type; set `model` to a slug, where a tier name is looked up in the Model tiers section of AGENTS.md and a slug passes through; for parallel fan-out make several `spawn_agent` calls in one turn) with `agent-type: PLAN_SESSION_SUBAGENT_TYPE` and
+``wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result)`, passing a single prompt block that:
 
 1. Points the subagent at `plugins/shipwright/references/methodology-contracts/plan-session.md`
    as the contract it must satisfy.
@@ -603,8 +603,8 @@ Parse the response as that JSON object before doing anything with it.
 #### Malformed or Failed Response
 
 If the subagent returns malformed JSON, retry once with a reminder of the output schema. Treat
-an outright failure of the dispatch itself (the native subagent spawn errors, or
-`PLAN_SESSION_SUBAGENT_TYPE` names an invalid/nonexistent `skill` from a misconfigured
+an outright failure of the dispatch itself (the `spawn_agent` tool (this skill instructs you to spawn the agent, so the tool accepts the call; begin its `message` with the qualified `$shipwright:<name>` mention of the agent type, with no mention for `general-purpose`, and accept a leading `$` on a configured type; set `model` to a slug, where a tier name is looked up in the Model tiers section of AGENTS.md and a slug passes through; for parallel fan-out make several `spawn_agent` calls in one turn) errors, or
+`PLAN_SESSION_SUBAGENT_TYPE` names an invalid/nonexistent `agent-type` from a misconfigured
 override) identically to a malformed response for this retry — the retry re-dispatches the exact
 same `PLAN_SESSION_SUBAGENT_TYPE`.
 
@@ -618,10 +618,10 @@ inline as a substitute for the configured methodology, and do not re-dispatch a 
   curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" \
-    -d '{"status": "blocked", "blockedReason": "plan_session_methodology_dispatch_failed: {skill} failed after retry"}' | jq .
+    -d '{"status": "blocked", "blockedReason": "plan_session_methodology_dispatch_failed: {agent-type} failed after retry"}' | jq .
   ```
-  Print `⚠ Task {task-id} blocked — configured plan-session methodology {skill} failed after retry (plan_session_methodology_dispatch_failed).` and stop.
-- **Interactive** — print a clear abort message naming the failed `{skill}` and stop.
+  Print `⚠ Task {task-id} blocked — configured plan-session methodology {agent-type} failed after retry (plan_session_methodology_dispatch_failed).` and stop.
+- **Interactive** — print a clear abort message naming the failed `{agent-type}` and stop.
   No tasks are written; nothing is POSTed.
 
 #### Hard Contradiction
@@ -641,7 +641,7 @@ resolve. `tasks[]`/`planMarkdown` are empty or omitted in that case — do not s
   `--autonomous`, so a non-null value here is the configured subagent violating its own
   contract. There is no human-iteration loop to hand it to (the built-in Step 4/5 interactive
   loop lives in the steps this dispatch replaced) and no `{task-id}` to PATCH. Print a clear
-  error naming `{skill}` and the returned text, and stop before Step 6.
+  error naming `{agent-type}` and the returned text, and stop before Step 6.
 
 #### Schema Validation
 
@@ -747,7 +747,7 @@ vacuously so). Do not POST anything and do not write `PLAN.md`. Print one line p
 the task id and which check(s) it failed, or `planMarkdown` / `tasks` for the top-level checks:
 
 ```
-⚠ Configured methodology {skill} returned schema-invalid output — nothing written.
+⚠ Configured methodology {agent-type} returned schema-invalid output — nothing written.
 planMarkdown — failed: {check}
 tasks — failed: {check}
 {TASK-ID} — failed: {check(s)}
@@ -779,7 +779,7 @@ itself satisfies that precondition, so the gate is re-established here rather th
   breakdown to the human first, staged per the Chat Message Rules — a 3-line design summary,
   then the numbered task list (id, title, deps; HITL-flagged tasks marked), not the task table
   or Dependency Map, which stay in `planMarkdown` — then ask for approval explicitly, ask last. A subagent
-  dispatched with `wait for the result` has no channel back to the user, so it cannot run
+  dispatched with ``wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result)` has no channel back to the user, so it cannot run
   the contract's interactive "keeps iterating with the human" loop itself; this command owns
   that loop on its behalf. On feedback, re-dispatch the same `PLAN_SESSION_SUBAGENT_TYPE` with
   the identical inputs plus the human's feedback appended to the prompt, re-run Schema

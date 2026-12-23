@@ -20,7 +20,9 @@ const read = (path: string) => readFileSync(path, "utf8");
 const DISPATCH_FRAGMENTS = [
   "agent-tool",
   "foreground-flag",
+  "parallel-dispatch",
   "run-in-background",
+  "skill-tool",
   "subagent-type",
 ];
 const AGENTS = readdirSync(join(PLUGIN, "agents"))
@@ -38,7 +40,9 @@ describe("dispatch fragments", () => {
       expect(read(join(FRAGMENTS, "claude", `agent-${agent}.md`))).toBe(
         `shipwright:${agent}`,
       );
-      expect(read(join(FRAGMENTS, "codex", `agent-${agent}.md`))).toBe(agent);
+      expect(read(join(FRAGMENTS, "codex", `agent-${agent}.md`))).toBe(
+        `shipwright:${agent}`,
+      );
     }
   });
 
@@ -49,6 +53,22 @@ describe("dispatch fragments", () => {
         /Agent tool|subagent_type|run_in_background|Claude/,
       );
     }
+  });
+
+  it("codex dispatch fragments name the real Codex tools and rules", () => {
+    const tool = read(join(FRAGMENTS, "codex", "agent-tool.md"));
+    expect(tool).toContain("`spawn_agent`");
+    expect(tool).toContain("`$shipwright:<name>`");
+    expect(tool).toContain("`general-purpose`");
+    expect(tool).toContain("`model`");
+    expect(tool).toContain("Model tiers section of AGENTS.md");
+    expect(tool).toContain("this skill instructs you to spawn");
+    expect(read(join(FRAGMENTS, "codex", "foreground-flag.md"))).toMatch(
+      /`wait_agent`.*re-wait on a timeout until every agent is final.*final message/,
+    );
+    expect(read(join(FRAGMENTS, "codex", "parallel-dispatch.md"))).toContain(
+      "`spawn_agent`",
+    );
   });
 
   it("claude dispatch fragments keep the Agent-tool wording", () => {
@@ -77,9 +97,11 @@ describe("agents as Codex skills", () => {
 
   it("the Codex dispatch text names the skills to follow", () => {
     const devTask = read(join(PLUGIN, "codex/skills/dev-task/SKILL.md"));
-    expect(devTask).toContain("`spec-compliance-reviewer`");
-    expect(devTask).toContain("`docs-refresher`");
-    expect(devTask).not.toContain("shipwright:");
+    expect(devTask).toContain("`shipwright:spec-compliance-reviewer`");
+    expect(devTask).toContain("`shipwright:docs-refresher`");
+    expect(devTask).toContain("`spawn_agent`");
+    expect(devTask).toContain("`wait_agent`");
+    expect(devTask).toContain("`model: task.model ?? 'sonnet'`");
     expect(read(join(PLUGIN, "skills/dev-task/SKILL.md"))).toContain(
       "`shipwright:spec-compliance-reviewer`",
     );
@@ -87,11 +109,40 @@ describe("agents as Codex skills", () => {
 
   it("review names the code-reviewer one way per rendering", () => {
     const codex = read(join(PLUGIN, "codex/skills/review/SKILL.md"));
-    expect(codex).toContain('// "code-reviewer"');
-    expect(codex).toContain(":-code-reviewer}");
-    expect(codex).not.toContain("shipwright:code-reviewer");
+    expect(codex).toContain('// "shipwright:code-reviewer"');
+    expect(codex).toContain(":-shipwright:code-reviewer}");
     const claude = read(join(PLUGIN, "skills/review/SKILL.md"));
     expect(claude).toContain('// "shipwright:code-reviewer"');
     expect(claude).toContain(":-shipwright:code-reviewer}");
+  });
+});
+
+describe("Codex dispatching skills", () => {
+  const FILES = [
+    "codex/skills/review/SKILL.md",
+    "codex/references/review/multi-reviewer.md",
+    "codex/skills/dev-task/SKILL.md",
+    "codex/skills/patch/SKILL.md",
+    "codex/skills/prd/SKILL.md",
+    "codex/skills/plan-session/SKILL.md",
+  ];
+  it.each(FILES)("%s uses spawn_agent/wait_agent and no Claude wording", (f) => {
+    const text = read(join(PLUGIN, f));
+    expect(text).toContain("`spawn_agent`");
+    expect(text).not.toMatch(
+      /Agent tool|subagent_type|run_in_background|Agent call/,
+    );
+  });
+  it.each(FILES.filter((f) => !f.includes("multi-reviewer")))(
+    "%s waits on the spawned agents and passes model",
+    (f) => {
+      const text = read(join(PLUGIN, f));
+      expect(text).toContain("`wait_agent`");
+      expect(text).toContain("model");
+    },
+  );
+  it("review keeps the reviewer-failed skip-reason marker", () => {
+    const text = read(join(PLUGIN, "codex/skills/review/SKILL.md"));
+    expect(text).toContain("[skip-reason:review:reviewer-failed:");
   });
 });

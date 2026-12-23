@@ -64,7 +64,7 @@ gh run view "$RUN_ID" --log --failed --repo {org}/{repo} 2>&1 | tail -200
 
 Re-set up the worktree ([lane-shared.md](lane-shared.md) section 1), then dispatch **exactly one** bonus
 CI-fix subagent with the Step 6c template from [lane-ci.md](lane-ci.md), substituting these logs for
-`CI FAILURE OUTPUT`; `model: PATCH_MODEL`, `wait for the result`. Do not re-poll or retry after it
+`CI FAILURE OUTPUT`; `model: PATCH_MODEL`, ``wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result)`. Do not re-poll or retry after it
 reports back, whatever the outcome — a single bonus attempt, not a new fix loop.
 
 - **DONE / DONE_WITH_CONCERNS with a push**: log the fix, go to Step 7.

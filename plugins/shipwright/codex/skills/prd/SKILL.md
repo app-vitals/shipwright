@@ -50,7 +50,7 @@ exactly as they do today** — same toolchain detection, same discovery question
 research, same drafting. An empty value never means "dispatch something else"; it means "run
 the built-in interactive session."
 
-**There is no built-in `skill` fallback name here.** Unlike `review.md`, whose
+**There is no built-in `agent-type` fallback name here.** Unlike `review.md`, whose
 built-in default (`shipwright:code-reviewer`) is itself a dispatchable subagent, prd's
 built-in process (toolchain detection, discovery questions, research, drafting) is
 not itself a dispatchable subagent — it's the main thread's own inline conversation with the
@@ -362,8 +362,8 @@ inputs are:
 
 ### Dispatch
 
-Dispatch via the native subagent spawn with `skill: PRD_SUBAGENT_TYPE` and
-`wait for the result` — this command is always invoked directly by a human in an
+Dispatch via the `spawn_agent` tool (this skill instructs you to spawn the agent, so the tool accepts the call; begin its `message` with the qualified `$shipwright:<name>` mention of the agent type, with no mention for `general-purpose`, and accept a leading `$` on a configured type; set `model` to a slug, where a tier name is looked up in the Model tiers section of AGENTS.md and a slug passes through; for parallel fan-out make several `spawn_agent` calls in one turn) with `agent-type: PRD_SUBAGENT_TYPE` and
+``wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result)` — this command is always invoked directly by a human in an
 interactive session (never by `loop-orchestrator.ts`; prd has no `check-prd.ts` candidate
 provider, see the Shipwright plugin's Design Constitution), so the foreground
 dispatch lets the subagent run its own live, turn-by-turn Q&A directly with that same human
@@ -407,8 +407,8 @@ per the contract's Scope section):
 
 ### Malformed or Failed Response (PRM-1.2)
 
-If the native subagent spawn dispatch itself fails (errors, or `PRD_SUBAGENT_TYPE` names an
-invalid/nonexistent `skill` from a misconfigured override), or Structural Validation
+If the `spawn_agent` tool (this skill instructs you to spawn the agent, so the tool accepts the call; begin its `message` with the qualified `$shipwright:<name>` mention of the agent type, with no mention for `general-purpose`, and accept a leading `$` on a configured type; set `model` to a slug, where a tier name is looked up in the Model tiers section of AGENTS.md and a slug passes through; for parallel fan-out make several `spawn_agent` calls in one turn) dispatch itself fails (errors, or `PRD_SUBAGENT_TYPE` names an
+invalid/nonexistent `agent-type` from a misconfigured override), or Structural Validation
 above fails, retry once with the same `PRD_SUBAGENT_TYPE` and the same prompt.
 
 If the retry also fails Structural Validation (or fails to dispatch at all), **fall back to
