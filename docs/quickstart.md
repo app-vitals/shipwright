@@ -89,6 +89,8 @@ When that finishes, run the install:
 
 `/plugin install` opens a scope chooser (user, project, local); pick **user** scope so the plugin is available in every repo.
 
+**Using Codex instead?** Run `codex plugin marketplace add app-vitals/shipwright` then `codex plugin add shipwright@shipwright`, and invoke skills with the `$shipwright:<name>` form (for example `$shipwright:plan-session`) wherever this guide shows `/shipwright:<name>`. See the README's "Install in Codex".
+
 ## Step 3 — Plan the spec (inside Claude Code)
 
 The first thing you type in Claude Code is the slash command:

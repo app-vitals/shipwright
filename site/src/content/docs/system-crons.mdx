@@ -481,3 +481,7 @@ Checks that no new or regressed production error has gone untriaged for two days
 <h3 id="error-patrol-level-5">Level 5</h3>
 
 Checks that the error-patrol cron is switched on for the repo and keeps running, so error triage maintains itself.
+
+## Codex agents
+
+Cron prompts are stored in the canonical `/shipwright:<name>` form and translated to `$shipwright:<name>` at run time when the agent's `SHIPWRIGHT_AGENT_RUNTIME` is `codex`, so the same cron rows work on either runtime. In the per-phase methodology config, the `subagentType` model may be a tier name (`haiku`, `sonnet`, `opus`) or a Codex slug such as `gpt-5.5` (validated in `admin/src/coding/agent-phase-methodology.ts`); a leading `$` on the type is accepted.

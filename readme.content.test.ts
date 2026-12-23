@@ -228,3 +228,31 @@ describe("README.md Codex install", () => {
     expect(content).toContain("codex plugin add shipwright@shipwright");
   });
 });
+
+describe("Codex invocation form is documented", () => {
+  const read = (p: string) => readFileSync(join(repoRoot, p), "utf8");
+  const files = [
+    "README.md",
+    "docs/quickstart.md",
+    "agent/workspace/SPECIALTY.md.template",
+    "site/src/content/docs/commands-reference.mdx",
+    "site/src/content/docs/agent-skills.mdx",
+    "site/src/content/docs/system-crons.mdx",
+    "site/src/content/docs/cron-jobs.mdx",
+    "site/src/content/docs/the-plugin.mdx",
+  ];
+  it.each(files)("%s documents the $shipwright: form", (f) => {
+    expect(read(f)).toContain("$shipwright:");
+  });
+  it("README documents translation, wait_agent and the model tiers table", () => {
+    const c = read("README.md");
+    expect(c).toContain("wait_agent");
+    expect(c).toMatch(/Model tiers/);
+    expect(c).toMatch(/stay in the canonical/);
+  });
+  it("agent-skills documents the wait_agent rule", () => {
+    expect(read("site/src/content/docs/agent-skills.mdx")).toContain(
+      "wait_agent",
+    );
+  });
+});

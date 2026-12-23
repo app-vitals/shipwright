@@ -432,6 +432,10 @@ Use this table when a cron produces no output or shows an unexpected outcome. Ar
 | A cron never appears in Cron Logs at all (no recent runs, no `silent`, no `skipped`) | Check the enabled/disabled badge on the cron's row in the agent's **Cron Jobs** card in the admin console. | If the badge shows **disabled**, the cron doesn't run at all — `node-cron` never scheduled it in the first place. Re-enable it if you want it to fire. |
 | A pipeline cron (`shipwright-plan`, `shipwright-dev-task`, `shipwright-review`, `shipwright-patch`, or `shipwright-merge`) shows as **enabled** but has no runs in Cron Logs | Check whether `shipwright-loop` itself is enabled in the agent's **Cron Jobs** card (see "Loop-driven vs standalone crons" section above). | A reconciled pipeline cron is a child of `shipwright-loop` and never gets its own independent schedule. Its `enabled` toggle only takes effect once `shipwright-loop` reads it and dispatches that phase directly. If `shipwright-loop` is disabled, the pipeline cron will not fire on its own — there's no standalone tick. Re-enable `shipwright-loop` to restore pipeline dispatch. |
 
+## Codex agents
+
+Cron prompts are stored in the canonical `/shipwright:<name>` form and translated to `$shipwright:<name>` at run time when the agent's `SHIPWRIGHT_AGENT_RUNTIME` is `codex`, so the same cron rows work on either runtime. In the per-phase methodology config, the `subagentType` model may be a tier name (`haiku`, `sonnet`, `opus`) or a Codex slug such as `gpt-5.5` (validated in `admin/src/coding/agent-phase-methodology.ts`); a leading `$` on the type is accepted.
+
 ## Next steps
 
 For the mechanics of the loop that drives the four pipeline crons — candidate selection, dispatch
