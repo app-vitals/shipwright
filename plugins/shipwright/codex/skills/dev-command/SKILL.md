@@ -42,7 +42,7 @@ flags or substituting arguments:
   completion before the next. A failed command stops the chain; later commands do not run.
 
 Heartbeat (`POST /tasks/{id}/heartbeat`) between chained commands. Always foreground: the process
-exits when this turn ends, so a background dispatch is never awaited.
+exits when this turn ends, so a background dispatch is never awaited. A command in the description is written as `/plugin:name args`; invoke each one as `$plugin:name args`, the same plugin and name with its arguments unchanged (`/shipwright:error-scan --repo org/repo` runs as `$shipwright:error-scan --repo org/repo`). The task store text is read inside this turn, so nothing translates it for you.
 
 ## Non-retryable failures
 

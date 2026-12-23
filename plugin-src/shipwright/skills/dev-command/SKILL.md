@@ -43,7 +43,7 @@ flags or substituting arguments:
   completion before the next. A failed command stops the chain; later commands do not run.
 
 Heartbeat (`POST /tasks/{id}/heartbeat`) between chained commands. Always foreground: the process
-exits when this turn ends, so a background dispatch is never awaited.
+exits when this turn ends, so a background dispatch is never awaited.{% include command-invocation-form %}
 
 ## Non-retryable failures
 
