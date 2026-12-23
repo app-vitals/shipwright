@@ -1222,10 +1222,14 @@ export const SessionListQuerySchema = z
         description:
           "'waitingSince': waiting sessions first (oldest waitingSince first), then non-waiting sessions by lastActivityAt desc. 'createdAt': all sessions by createdAt desc (newest first). Default (or 'lastActivityAt'): all sessions by lastActivityAt desc, nulls last.",
       }),
-    agentId: z.string().optional().openapi({
-      example: "agent-id-123",
-      description: "Only sessions whose rollup.agentIds includes this agent.",
-    }),
+    agentId: z
+      .union([z.string(), z.array(z.string())])
+      .optional()
+      .openapi({
+        example: "agent-id-123",
+        description:
+          "Only sessions whose rollup.agentIds includes this agent. Repeatable and comma-separated (`?agentId=a&agentId=b` or `?agentId=a,b`): any-of, so a session matches when it has at least one of the given agents. Applied before `total` and paging, so both reflect the filtered set. A single value behaves as before.",
+      }),
     repo: z
       .union([z.string(), z.array(z.string())])
       .optional()

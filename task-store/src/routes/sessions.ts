@@ -24,7 +24,7 @@
  * picks the account from its repos (multi-account-3.2, account-lookup.ts).
  *
  * Routes:
- *   GET   /sessions        list (?state, ?sort, ?agentId, ?repo, ?org, ?q, ?owner, ?ownerId, ?limit, ?cursor, ?accountId)
+ *   GET   /sessions        list (?state, ?sort, ?agentId (repeatable, any-of), ?repo, ?org, ?q, ?owner, ?ownerId, ?limit, ?cursor, ?accountId)
  *                          returns { sessions, total, limit, nextCursor }
  *   GET   /sessions/:slug  fetch one (404 when missing or out of agent scope)
  *   POST   /sessions/:slug/lock    acquire the planning lock (PLU-2.4; 409 when held)
@@ -396,6 +396,8 @@ export function createSessionsRoutes(
   const app = new OpenAPIHono<TaskStoreAuthEnv>();
 
   // ─── List ──────────────────────────────────────────────────────────────────
+  const agentIdFilter = (raw: string[] | undefined): string[] | undefined =>
+    raw === undefined ? undefined : raw.flatMap((v) => v.split(","));
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma-shaped types; JSON serialization handles Date→string correctly at runtime
   app.openapi(listRoute, async (c): Promise<any> => {
     // PLU-1.1: a filter we don't recognise must 400, never silently widen.
@@ -408,7 +410,9 @@ export function createSessionsRoutes(
     const filters: SessionListFilters = {
       state: c.req.query("state") as SessionListFilters["state"],
       sort: c.req.query("sort") as SessionListFilters["sort"],
-      agentId: c.req.query("agentId"),
+      // ?agentId= is repeatable and each value may be comma-separated
+      // (any-of), like GET /tasks. A lone value behaves exactly as before.
+      agentId: agentIdFilter(c.req.queries("agentId")),
       repo: c.req.queries("repo"),
       org: c.req.queries("org"),
       q: c.req.query("q"),

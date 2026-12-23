@@ -789,6 +789,82 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
     expect(slugs).not.toContain("repo-no-match");
   });
 
+  describe("list({agentId}) (any-of, server-side totals and paging)", () => {
+    beforeEach(async () => {
+      for (const [session, assignee] of [
+        ["ag-a-1", "agent-a"],
+        ["ag-a-2", "agent-a"],
+        ["ag-b-1", "agent-b"],
+        ["ag-c-1", "agent-c"],
+      ] as const) {
+        await taskService.create(TEST_PRINCIPAL, {
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: `task in ${session}`,
+          status: "pending",
+          session,
+          assignee,
+        });
+      }
+    });
+
+    it("a single id (string) matches only that agent's sessions", async () => {
+      const result = await sessionService.list(
+        { state: "all", agentId: "agent-a" },
+        SYSTEM_PRINCIPAL,
+      );
+      expect(result.sessions.map((s) => s.slug).sort()).toEqual([
+        "ag-a-1",
+        "ag-a-2",
+      ]);
+      expect(result.total).toBe(2);
+    });
+
+    it("several ids match any-of and total counts the filtered set", async () => {
+      const result = await sessionService.list(
+        { state: "all", agentId: ["agent-a", "agent-b"] },
+        SYSTEM_PRINCIPAL,
+      );
+      expect(result.sessions.map((s) => s.slug).sort()).toEqual([
+        "ag-a-1",
+        "ag-a-2",
+        "ag-b-1",
+      ]);
+      expect(result.total).toBe(3);
+    });
+
+    it("pages the filtered set with a cursor and a stable total", async () => {
+      const filters = {
+        state: "all" as const,
+        agentId: ["agent-a", "agent-b"],
+        sort: "createdAt" as const,
+        limit: 2,
+      };
+      const first = await sessionService.list(filters, SYSTEM_PRINCIPAL);
+      expect(first.sessions).toHaveLength(2);
+      expect(first.total).toBe(3);
+      expect(first.nextCursor).toBeTruthy();
+      const second = await sessionService.list(
+        { ...filters, cursor: first.nextCursor ?? undefined },
+        SYSTEM_PRINCIPAL,
+      );
+      expect(second.sessions).toHaveLength(1);
+      expect(second.total).toBe(3);
+      expect(second.nextCursor).toBeNull();
+      const all = [...first.sessions, ...second.sessions].map((s) => s.slug);
+      expect(new Set(all).size).toBe(3);
+      expect(all).not.toContain("ag-c-1");
+    });
+
+    it("an id matching no session returns nothing", async () => {
+      const result = await sessionService.list(
+        { state: "all", agentId: ["nobody"] },
+        SYSTEM_PRINCIPAL,
+      );
+      expect(result.sessions).toEqual([]);
+      expect(result.total).toBe(0);
+    });
+  });
+
   it("list({org}) only returns sessions whose rollup.repos org-prefix matches the given org", async () => {
     await taskService.create(TEST_PRINCIPAL, {
       accountId: DEFAULT_ACCOUNT_ID,
