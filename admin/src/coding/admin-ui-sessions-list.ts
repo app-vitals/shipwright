@@ -59,7 +59,7 @@ import {
   isSessionVisible,
   type VisibilityScope,
 } from "./session-scope.ts";
-import type { RoleViewScope } from "./view-scope.ts";
+import { type RoleViewScope, resolveRoleViewScope } from "./view-scope.ts";
 
 const SESSIONS_LIST_PATH = "/admin/sessions";
 
@@ -70,48 +70,6 @@ const SESSIONS_LIST_PATH = "/admin/sessions";
  * row's own fields flattened together with its computed session-rollup
  * fields (agentIds/repos/counts/state/etc.), as returned by GET /sessions.
  */
-/**
- * Sessions-only agent-name filter. GET /sessions filters by one agent id, not
- * a set, so a display name that resolves to several agents is narrowed here:
- * one widened fetch (500 rows), filtered on `agentIds`, re-sliced with a local
- * start-index cursor. Without a name it is a plain passthrough.
- */
-async function filterSessionsByAgentName(options: {
-  agentName: string | undefined;
-  searchByName: (name: string) => Promise<Array<{ id: string }>>;
-  limit: number;
-  cursor?: string;
-  fetchPage: (
-    limit: number,
-    cursor?: string,
-  ) => Promise<{
-    items: Session[];
-    total: number;
-    nextCursor?: string | null;
-  }>;
-}): Promise<{ items: Session[]; total: number; nextCursor: string | null }> {
-  const { agentName, searchByName, limit, cursor, fetchPage } = options;
-  if (!agentName) {
-    const page = await fetchPage(limit, cursor);
-    return {
-      items: page.items,
-      total: page.total,
-      nextCursor: page.nextCursor ?? null,
-    };
-  }
-  const ids = new Set((await searchByName(agentName)).map((a) => a.id));
-  const { items: fetched } = await fetchPage(500);
-  const filtered = fetched.filter((s) => s.agentIds.some((id) => ids.has(id)));
-  const start =
-    cursor && /^\d+$/.test(cursor) ? Number.parseInt(cursor, 10) : 0;
-  const end = start + limit;
-  return {
-    items: filtered.slice(start, end),
-    total: filtered.length,
-    nextCursor: end < filtered.length ? String(end) : null,
-  };
-}
-
 export interface Session {
   slug: string;
   title?: string | null;
@@ -675,11 +633,17 @@ export function registerSessionsListRoutes(
     // owners/members are pinned, and a mismatched `?account=` is a 403.
     let selectedAccountId: string | null = null;
     let accountChoices: SelectableAccount[] = [];
-    const viewScope: RoleViewScope = isAdmin
-      ? { kind: "all" }
-      : pinnedAccountId
-        ? { kind: "account", accountId: pinnedAccountId, agentIds: [] }
-        : { kind: "none" };
+    const viewScope: RoleViewScope = await resolveRoleViewScope(
+      isAdmin,
+      userEmail,
+      {
+        callerScopeResolver:
+          deps.callerScopeResolver ??
+          memberOnlyCallerScopeResolver(deps.agentMemberService),
+        listAgentRepos: async (ids) =>
+          (await deps.agentService.listByIds(ids)).map((a) => a.repos ?? []),
+      },
+    );
     if (isAdmin && deps.listAccounts) {
       try {
         accountChoices = await deps.listAccounts();
@@ -780,14 +744,19 @@ export function registerSessionsListRoutes(
     } else {
       try {
         // `agentId` (from the `agent` query param) is the agent's display
-        // *name* (the datalist suggests names), while GET /sessions ?agentId=
-        // takes a single real agent id. A name can match several agents and
-        // the route has no any-of filter, so sessions alone keep a
-        // client-side narrowing step (see filterSessionsByAgentName).
-        const fetchSessionsPage = async (
-          fetchLimit: number,
-          fetchCursor?: string,
-        ) => {
+        // *name* (the datalist suggests names). It can match several
+        // agents, so it is resolved to ids and sent as a repeatable
+        // any-of `agentId`, letting the task-store filter, total and page.
+        let agentIdsFilter: string[] | null = null;
+        if (agentId) {
+          agentIdsFilter = (await deps.agentService.searchByName(agentId)).map(
+            (a) => a.id,
+          );
+        }
+        const fetchSessionsPage = async () => {
+          // A name matching no agent has no sessions; never fall through to
+          // an unfiltered fetch.
+          if (agentIdsFilter && agentIdsFilter.length === 0) return null;
           const params = new URLSearchParams();
           // state=all/archived (never the default-omitted filter) —
           // the three main sections are bucketed client-side from the
@@ -795,32 +764,27 @@ export function registerSessionsListRoutes(
           // render from one request.
           params.set("state", archived ? "archived" : "all");
           params.set("sort", sort);
+          for (const id of agentIdsFilter ?? []) params.append("agentId", id);
           for (const r of repo) params.append("repo", r);
           for (const o of org) params.append("org", o);
           if (q) params.set("q", q);
           if (scope.repoOnly) params.set("repos", scope.repos.join(","));
           if (ownerView.mode !== "all") params.set("ownerId", ownerView.owner);
-          params.set("limit", String(fetchLimit));
-          if (fetchCursor) params.set("cursor", fetchCursor);
-          const fetched = await fetchTaskStoreSessions(params, accountId);
-          return {
-            items: fetched.sessions,
-            total: fetched.total,
-            nextCursor: fetched.nextCursor,
-          };
+          params.set("limit", String(limit));
+          if (cursorState.cursor) params.set("cursor", cursorState.cursor);
+          return fetchTaskStoreSessions(params, accountId);
         };
-        const [result, distinct] = await Promise.all([
-          filterSessionsByAgentName({
-            agentName: agentId,
-            searchByName: (name) => deps.agentService.searchByName(name),
-            limit,
-            cursor: cursorState.cursor,
-            fetchPage: fetchSessionsPage,
-          }),
+        const [fetched, distinct] = await Promise.all([
+          fetchSessionsPage(),
           deps.fetchDistinctTaskValues
             ? deps.fetchDistinctTaskValues(accountId).catch(() => null)
             : Promise.resolve(null),
         ]);
+        const result = {
+          items: fetched?.sessions ?? [],
+          total: fetched?.total ?? 0,
+          nextCursor: fetched?.nextCursor ?? null,
+        };
         sessions = result.items;
         total = result.total;
         nextCursor = result.nextCursor;

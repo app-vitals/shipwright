@@ -429,17 +429,6 @@ export function validateBulkTasks(tasks: Record<string, unknown>[]): void {
   }
 }
 
-/**
- * Stamp the resolved account on every task of a validated plan batch
- * (POST /sessions/{slug}/plan; POST /tasks* stamp in TaskService).
- */
-export function stampAccountId(
-  tasks: Record<string, unknown>[],
-  accountId: string,
-): void {
-  for (const task of tasks) task.accountId = accountId;
-}
-
 /** Generic id-collision message for account-scoped callers (SSP-6.5). */
 const TASK_ID_UNAVAILABLE = "task id unavailable";
 

@@ -3688,12 +3688,22 @@
           },
           {
             "schema": {
-              "type": "string",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ],
               "example": "agent-id-123",
-              "description": "Only sessions whose rollup.agentIds includes this agent."
+              "description": "Only sessions whose rollup.agentIds includes this agent. Repeatable and comma-separated (`?agentId=a&agentId=b` or `?agentId=a,b`): any-of, so a session matches when it has at least one of the given agents. Applied before `total` and paging, so both reflect the filtered set. A single value behaves as before."
             },
             "required": false,
-            "description": "Only sessions whose rollup.agentIds includes this agent.",
+            "description": "Only sessions whose rollup.agentIds includes this agent. Repeatable and comma-separated (`?agentId=a&agentId=b` or `?agentId=a,b`): any-of, so a session matches when it has at least one of the given agents. Applied before `total` and paging, so both reflect the filtered set. A single value behaves as before.",
             "name": "agentId",
             "in": "query"
           },

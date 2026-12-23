@@ -34,6 +34,7 @@ import {
   isAdmin,
   type Principal,
 } from "./access-policy.ts";
+import { resolveReadAccount } from "./account-scope.ts";
 import type { Clock } from "./clock.ts";
 import { SystemClock } from "./clock.ts";
 import { dependencyIds } from "./dependency.ts";
@@ -119,8 +120,12 @@ export interface SessionListFilters {
   state?: "waiting" | "active" | "closed" | "empty" | "archived" | "all";
   /** Order results. Defaults to "lastActivityAt" desc (nulls last). "createdAt" is newest-created first. */
   sort?: "waitingSince" | "lastActivityAt" | "createdAt";
-  /** Caller filter: only sessions whose rollup.agentIds includes this agent. */
-  agentId?: string;
+  /**
+   * Caller filter: only sessions whose rollup.agentIds includes this agent, or
+   * any of these agents when an array is given (any-of). Applied before
+   * `total` and paging, so both stay correct.
+   */
+  agentId?: string | string[];
   /** Caller filter: only sessions whose rollup.repos includes any of these repos. */
   repo?: string | string[];
   /** Caller filter: only sessions with a repo whose `org/repo` org segment matches any of these orgs. */
@@ -295,7 +300,10 @@ export function planningLockFreeTo(
 
 /** The subset of SessionService the routes depend on. */
 export interface SessionServiceLike {
-  list(filters?: SessionListFilters): Promise<SessionListResult>;
+  list(
+    filters: SessionListFilters,
+    principal: Principal,
+  ): Promise<SessionListResult>;
   get(
     slug: string,
     agentScope: { agentId: string; repos: string[] } | undefined,
@@ -576,7 +584,17 @@ export class SessionService implements SessionServiceLike {
    * with zero tasks is never visible under a scoped token. `agentId`/`repo`/
    * `org` are separate, caller-supplied narrowing filters applied afterward.
    */
-  async list(rawFilters: SessionListFilters = {}): Promise<SessionListResult> {
+  async list(
+    callerFilters: SessionListFilters,
+    principal: Principal,
+  ): Promise<SessionListResult> {
+    // The account scope comes from the principal (agent: pinned; admin: its
+    // ?accountId= narrowing, else every account); `callerFilters.accountId`
+    // is only an unrestricted admin's explicit override.
+    const rawFilters: SessionListFilters = {
+      ...callerFilters,
+      accountId: resolveReadAccount(principal, callerFilters.accountId),
+    };
     const { filters, ownerLookup } = await resolveOwnerFilterWithStatus(
       rawFilters,
       this.lookupPrincipal,
@@ -709,8 +727,12 @@ export class SessionService implements SessionServiceLike {
     }
 
     if (filters.agentId !== undefined) {
-      const agentId = filters.agentId;
-      items = items.filter((item) => item.agentIds.includes(agentId));
+      const agentIdList = Array.isArray(filters.agentId)
+        ? filters.agentId
+        : [filters.agentId];
+      items = items.filter((item) =>
+        item.agentIds.some((id) => agentIdList.includes(id)),
+      );
     }
 
     if (filters.repo !== undefined) {

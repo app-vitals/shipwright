@@ -492,7 +492,7 @@ describeOrSkip("cursor walks on list services (integration)", () => {
     }
     const service = new SessionService(prisma);
     const rows = await walk(async (cursor) => {
-      const r = await service.list({ limit: LIMIT, cursor });
+      const r = await service.list({ limit: LIMIT, cursor }, SYSTEM_PRINCIPAL);
       expect(r.total).toBe(N);
       return { items: r.sessions, nextCursor: r.nextCursor };
     });
@@ -535,7 +535,7 @@ describeOrSkip("cursor walks on list services (integration)", () => {
       new PullRequestService(prisma).list(SYSTEM_PRINCIPAL, { cursor: "!!" }),
     ).rejects.toThrow(BadRequestError);
     await expect(
-      new SessionService(prisma).list({ cursor: "!!" }),
+      new SessionService(prisma).list({ cursor: "!!" }, SYSTEM_PRINCIPAL),
     ).rejects.toThrow(BadRequestError);
     await expect(
       new CoverageSnapshotService(prisma).list(

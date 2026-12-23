@@ -202,6 +202,9 @@ const noopVerificationCheckService: VerificationCheckServiceLike = {
 
 /** Disabled DocumentService used when the feature is not wired up in a test context. */
 const unwiredDocumentService: DocumentServiceLike = {
+  async create() {
+    throw new Error("documentService not wired");
+  },
   async register() {
     throw new Error("documents are not configured");
   },

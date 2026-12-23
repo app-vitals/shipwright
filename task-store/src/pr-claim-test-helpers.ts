@@ -40,7 +40,7 @@ export function claimPr(
       hasAutomatedLabel,
       hasShipwrightLabel,
     },
-    () => accountId,
+    accountId,
   );
 }
 

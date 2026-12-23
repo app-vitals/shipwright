@@ -554,9 +554,8 @@ export function createCodingAdminUIApp(
     userEmail: string,
     isAdmin: boolean,
   ): Promise<boolean> {
-    if (isAdmin) return true;
     const [scope, agent] = await Promise.all([
-      callerScopeResolver(userEmail, false),
+      callerScopeResolver(userEmail, isAdmin),
       agentService.getDetail(agentId),
     ]);
     return scopeCanConfigureAgent(scope, agentId, agent?.accountId);

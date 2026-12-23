@@ -66,7 +66,7 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
   describe("claim", () => {
     it("rejects an out-of-scope repo with 400 and writes nothing", async () => {
       const err = await service
-        .claim(agent, claimInput(OUT_OF_SCOPE), () => ACCOUNT)
+        .claim(agent, claimInput(OUT_OF_SCOPE), ACCOUNT)
         .catch((e) => e);
       expect(err).toBeInstanceOf(BadRequestError);
       expect(err.message).toBe(
@@ -77,7 +77,7 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
 
     it("rejects a malformed repo with 400", async () => {
       const err = await service
-        .claim(SYSTEM_PRINCIPAL, claimInput("not-a-repo"), () => ACCOUNT)
+        .claim(SYSTEM_PRINCIPAL, claimInput("not-a-repo"), ACCOUNT)
         .catch((e) => e);
       expect(err).toBeInstanceOf(BadRequestError);
       expect(err.message).toBe("repo 'not-a-repo' must be in org/repo format");
@@ -87,7 +87,7 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
       const { status, record } = await service.claim(
         agent,
         claimInput(IN_SCOPE, { claimedBy: "someone-else" }),
-        () => ACCOUNT,
+        ACCOUNT,
       );
       expect(status).toBe(201);
       expect(record.claimedBy).toBe("agent-1");
@@ -95,7 +95,7 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
 
     it("requires claimedBy from the system principal and uses it", async () => {
       const err = await service
-        .claim(SYSTEM_PRINCIPAL, claimInput(IN_SCOPE), () => ACCOUNT)
+        .claim(SYSTEM_PRINCIPAL, claimInput(IN_SCOPE), ACCOUNT)
         .catch((e) => e);
       expect(err).toBeInstanceOf(BadRequestError);
       expect(err.message).toBe("claimedBy is required");
@@ -103,7 +103,7 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
       const { record } = await service.claim(
         SYSTEM_PRINCIPAL,
         claimInput(IN_SCOPE, { claimedBy: "admin-chosen" }),
-        () => ACCOUNT,
+        ACCOUNT,
       );
       expect(record.claimedBy).toBe("admin-chosen");
     });
@@ -112,24 +112,23 @@ describeOrSkip("PullRequestService scope and claim rules (integration)", () => {
       const { status } = await service.claim(
         SYSTEM_PRINCIPAL,
         claimInput(OUT_OF_SCOPE, { claimedBy: "admin" }),
-        () => ACCOUNT,
+        ACCOUNT,
       );
       expect(status).toBe(201);
     });
 
     it("resolves the account only after scope and claimedBy checks pass", async () => {
-      let resolved = false;
-      const resolve = () => {
-        resolved = true;
-        return ACCOUNT;
-      };
-      await service
-        .claim(agent, claimInput(OUT_OF_SCOPE), resolve)
-        .catch(() => {});
-      await service
-        .claim(SYSTEM_PRINCIPAL, claimInput(IN_SCOPE), resolve)
-        .catch(() => {});
-      expect(resolved).toBe(false);
+      // No account resolves for either caller, yet the scope (400) and
+      // claimedBy (400) errors win over the account 403/422.
+      const noAccessAgent = { ...agent, accountId: "" };
+      const scopeErr = await service
+        .claim(noAccessAgent, claimInput(OUT_OF_SCOPE))
+        .catch((e) => e);
+      expect(scopeErr).toBeInstanceOf(BadRequestError);
+      const claimedByErr = await service
+        .claim(SYSTEM_PRINCIPAL, claimInput(IN_SCOPE))
+        .catch((e) => e);
+      expect(claimedByErr).toBeInstanceOf(BadRequestError);
     });
   });
 

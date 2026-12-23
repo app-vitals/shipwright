@@ -17,7 +17,7 @@ import type {
   AccountRepoLookupResult,
 } from "./account-lookup.ts";
 import { resolveAccountLookupFromEnv } from "./account-lookup.ts";
-import { resolveCreateAccount } from "./account-scope.ts";
+import { resolveCreateAccount, resolveWriteAccount } from "./account-scope.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
 import type { Task } from "./index.ts";
@@ -97,7 +97,20 @@ function makeApp(accountLookup: AccountLookup | undefined) {
     },
   } as unknown as TaskServiceLike;
   const documentService = {
-    async register(_input: unknown, accountId: string) {
+    // Mirrors DocumentService.create: resolve the account, then register.
+    async create(
+      input: { repo: string; repos?: string[] },
+      scope: Principal,
+      options?: { accountLookup?: AccountLookup },
+    ) {
+      const accountId = input.repo
+        ? await resolveCreateAccount(
+            scope.accountId,
+            undefined,
+            [input.repo, ...(input.repos ?? [])],
+            options?.accountLookup,
+          )
+        : resolveWriteAccount(scope);
       captured.docAccounts.push(accountId);
       return { id: "doc-1", accountId };
     },

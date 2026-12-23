@@ -337,8 +337,8 @@ interface TaskListResponseJson {
 
 /**
  * Production deps, mirroring pr-census.ts's `buildProductionDeps`: task-store
- * over HTTP (env-var URL/token, paginated, filtered client-side to tasks with
- * a PR) plus injected `gh` helpers.
+ * over HTTP (env-var URL/token, paginated, server-filtered via
+ * `hasPr=true`) plus injected `gh` helpers.
  */
 export function buildProductionDeps(opts: {
   ghJson: <T>(args: string[], owner: string) => Promise<T>;
@@ -366,6 +366,7 @@ export function buildProductionDeps(opts: {
       do {
         const params = new URLSearchParams({
           repo,
+          hasPr: "true",
           limit: String(TASK_PAGE_LIMIT),
           ...(cursor !== null ? { cursor } : {}),
         });
@@ -384,7 +385,7 @@ export function buildProductionDeps(opts: {
           cursor = data.nextCursor ?? null;
         }
       } while (cursor !== null);
-      return tasks.filter((t) => t.pr !== null && t.pr !== undefined);
+      return tasks;
     },
     createLabel: (repo, name, description, color) =>
       opts.ghRun(

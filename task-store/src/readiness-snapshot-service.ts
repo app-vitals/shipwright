@@ -12,6 +12,7 @@
 
 import { z } from "zod";
 import type { Principal } from "./access-policy.ts";
+import { resolveWriteAccount } from "./account-scope.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { BadRequestError, ForbiddenError } from "./errors.ts";
 import type { PrismaClient, ReadinessSnapshot } from "./index.ts";
@@ -25,8 +26,12 @@ export type ReadinessSnapshotScope = Principal;
 const ChecksSchema = z.array(ReadinessCheckResultSchema);
 
 export interface RecordReadinessSnapshotInput {
-  /** Account the row is stamped with (resolved by the route). */
-  accountId: string;
+  /**
+   * Admin-token account override (the request body's `accountId`). The
+   * service resolves the stamped account from the principal: an agent's own,
+   * else this, else the principal's `?accountId=`, else a 422.
+   */
+  accountId?: string;
   repo: string;
   commitSha: string;
   level: number;
@@ -91,6 +96,8 @@ export class ReadinessSnapshotService implements ReadinessSnapshotServiceLike {
     data: RecordReadinessSnapshotInput,
     scope: ReadinessSnapshotScope,
   ): Promise<RecordReadinessSnapshotResult> {
+    // Resolved first so an unresolvable account is a 403/422 before any 400.
+    const accountId = resolveWriteAccount(scope, data.accountId);
     if (!data.repo || !isOrgRepo(data.repo)) {
       throw new BadRequestError("repo must be in 'owner/repo' form");
     }
@@ -140,7 +147,7 @@ export class ReadinessSnapshotService implements ReadinessSnapshotServiceLike {
       measuredAt,
     };
     const key = {
-      accountId: data.accountId,
+      accountId,
       repo: data.repo,
       commitSha: data.commitSha,
     };

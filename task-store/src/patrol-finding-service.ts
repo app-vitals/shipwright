@@ -15,6 +15,7 @@
  */
 
 import type { Principal } from "./access-policy.ts";
+import { resolveWriteAccount } from "./account-scope.ts";
 import { BadRequestError, ForbiddenError } from "./errors.ts";
 import type { PatrolFinding, PrismaClient } from "./index.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
@@ -50,8 +51,12 @@ export interface PatrolFindingInput {
 }
 
 export interface UpsertPatrolFindingsInput {
-  /** Account the rows are stamped with (resolved by the route). */
-  accountId: string;
+  /**
+   * Admin-token account override (the request body's `accountId`). The
+   * service resolves the stamped account from the principal: an agent's own,
+   * else this, else the principal's `?accountId=`, else a 422.
+   */
+  accountId?: string;
   cronId: string;
   repo: string;
   /** ISO timestamp of the scan observing these findings (default: now). */
@@ -121,6 +126,8 @@ export class PatrolFindingService implements PatrolFindingServiceLike {
     data: UpsertPatrolFindingsInput,
     scope: PatrolFindingScope,
   ): Promise<PatrolFinding[]> {
+    // Resolved first so an unresolvable account is a 403/422 before any 400.
+    const accountId = resolveWriteAccount(scope, data.accountId);
     if (!data.cronId) throw new BadRequestError("cronId is required");
     if (!data.repo || !isOrgRepo(data.repo)) {
       throw new BadRequestError("repo must be in 'owner/repo' form");
@@ -169,7 +176,7 @@ export class PatrolFindingService implements PatrolFindingServiceLike {
 
     const existing = await this.prisma.patrolFinding.findMany({
       where: {
-        accountId: data.accountId,
+        accountId,
         cronId: data.cronId,
         repo: data.repo,
         fingerprint: { in: data.findings.map((f) => f.fingerprint) },
@@ -186,7 +193,7 @@ export class PatrolFindingService implements PatrolFindingServiceLike {
           ops.push(
             this.prisma.patrolFinding.create({
               data: {
-                accountId: data.accountId,
+                accountId,
                 cronId: data.cronId,
                 repo: data.repo,
                 fingerprint: f.fingerprint,
