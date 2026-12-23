@@ -482,7 +482,7 @@ export interface TaskStoreDeps {
    * capture call. Production wiring in main.ts passes the real `Sentry` from
    * `@sentry/bun` only when SENTRY_DSN is set.
    */
-  sentryClient?: ErrorCapturingClient;
+  sentryClient?: SentryClientWithMetrics;
   /**
    * Optional DB-aware readiness check backing GET /health/ready. Production
    * wiring in main.ts passes a closure over the real `prisma` instance
@@ -496,6 +496,35 @@ export interface TaskStoreDeps {
    * carry pool stats (`pg_pool` context) plus `route` / `server_name` tags.
    */
   pool?: PoolLike;
+}
+
+/**
+ * ErrorCapturingClient plus the optional `metrics.count` the real Sentry SDK
+ * exposes. Optional so fakes without it (and Sentry-less runs) stay valid.
+ */
+type SentryClientWithMetrics = ErrorCapturingClient & {
+  metrics?: {
+    count: (
+      name: string,
+      value: number,
+      options?: { attributes?: Record<string, string | number> },
+    ) => void;
+  };
+};
+
+/**
+ * Counts an expected 4xx ApiError so it stays visible without being an error
+ * event. No-op when Sentry is not initialized.
+ */
+function countClientError(deps: TaskStoreDeps, err: ApiError): void {
+  const route = currentRouteContext();
+  deps.sentryClient?.metrics?.count("api_client_error", 1, {
+    attributes: {
+      route: route ? `${route.method} ${route.route}` : "unknown",
+      status: err.statusCode,
+      error_class: err.constructor.name,
+    },
+  });
 }
 
 /**
@@ -545,6 +574,7 @@ export function createTaskStoreApp(
   // Map typed errors to responses; everything else is a 500.
   app.onError((err, c) => {
     if (err instanceof ApiError) {
+      if (err.statusCode < 500) countClientError(deps, err);
       const details =
         err instanceof ConflictError ||
         err instanceof AccountChoiceRequiredError

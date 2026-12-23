@@ -20,7 +20,7 @@ import { callerLabel } from "@app-vitals/agent-lib/request-context";
 import type { ErrorCapturingClient } from "@app-vitals/agent-lib/sentry";
 import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
-import { NotFoundError } from "./errors.ts";
+import { ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskServiceLike } from "./task-service.ts";
 import type { TokenServiceLike } from "./token-service.ts";
@@ -259,5 +259,86 @@ describe("onError — caller label logging (AOB-3.3)", () => {
     } finally {
       consoleErrorSpy.mockRestore();
     }
+  });
+});
+
+type CountCall = {
+  name: string;
+  value: number;
+  attributes?: Record<string, string | number>;
+};
+
+function fakeMetricsClient() {
+  const counts: CountCall[] = [];
+  const client = {
+    ...fakeErrorCapturingClient(),
+    metrics: {
+      count: (
+        name: string,
+        value: number,
+        options?: { attributes?: Record<string, string | number> },
+      ) => {
+        counts.push({ name, value, attributes: options?.attributes });
+      },
+    },
+  };
+  return { client, counts };
+}
+
+function throwingWith(err: Error): TaskServiceLike {
+  return new Proxy(
+    {},
+    {
+      get() {
+        return async () => {
+          throw err;
+        };
+      },
+    },
+  ) as TaskServiceLike;
+}
+
+describe("onError — expected 4xx counter", () => {
+  it.each([
+    [new ConflictError("dup"), 409, "ConflictError"],
+    [new ForbiddenError("nope"), 403, "ForbiddenError"],
+  ])("counts api_client_error for %p", async (err, status, errorClass) => {
+    const { client, counts } = fakeMetricsClient();
+    const app = createTaskStoreApp({
+      taskService: throwingWith(err),
+      tokenService: fakeTokenService(),
+      sessionService: fakeSessionService(),
+      sentryClient: client,
+    });
+
+    const res = await app.request("/tasks/abc", {
+      headers: { Authorization: `Bearer ${VALID_TOKEN}` },
+    });
+
+    expect(res.status).toBe(status);
+    expect(counts).toEqual([
+      {
+        name: "api_client_error",
+        value: 1,
+        attributes: {
+          route: "GET /tasks/:id",
+          status,
+          error_class: errorClass,
+        },
+      },
+    ]);
+    expect(client.capturedErrors.length).toBe(0);
+  });
+
+  it("does not count or throw when sentryClient is undefined", async () => {
+    const app = createTaskStoreApp({
+      taskService: apiErrorTaskService(),
+      tokenService: fakeTokenService(),
+      sessionService: fakeSessionService(),
+    });
+    const res = await app.request("/tasks/abc", {
+      headers: { Authorization: `Bearer ${VALID_TOKEN}` },
+    });
+    expect(res.status).toBe(404);
   });
 });
