@@ -1,0 +1,4 @@
+# Python packages site/scripts/reel-narrate.py needs (Python 3.10 to 3.13).
+#   python3 -m venv .venv && .venv/bin/pip install -r site/scripts/reel-requirements.txt
+kokoro-onnx==0.6.1
+soundfile==0.14.0

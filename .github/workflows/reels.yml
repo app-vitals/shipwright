@@ -1,0 +1,226 @@
+name: Reels
+
+# Rebuilds narrated reels on a pull request, so nobody has to build one by hand.
+#
+# A reel is built from site/reels/<name>.sizzle.json into
+# site/public/reels/<name>.sizzle.html plus its audio clips, and the built reel
+# carries a stamp of the source and voice it came from (site/reels/README.md).
+# scripts/reels.unit.test.ts fails while a stamp is out of date. This workflow
+# rebuilds every reel whose stamp is out of date and commits the result to the
+# pull request's branch, which re-runs CI.
+#
+# Two jobs, so that nothing from the pull request runs next to a write token:
+#   build   runs the pull request's build script with read-only access and
+#           hands the rebuilt reels over as an artifact.
+#   commit  runs no code from the pull request: it copies the rebuilt reels
+#           into place, checks they are only a reel page and its audio clips,
+#           and pushes one commit.
+#
+# Pull requests from forks are skipped (they get no secrets); a maintainer
+# rebuilds those reels locally. Content test: reels-workflow.content.test.ts
+# (repo root).
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - "site/reels/**"
+      - "site/scripts/build-reel.ts"
+      - "site/scripts/reel-voice.ts"
+      - "site/scripts/reel-narrate.py"
+      - "site/scripts/reel-requirements.txt"
+      - ".github/workflows/reels.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reels-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build stale reels
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      rebuilt: ${{ steps.pack.outputs.rebuilt }}
+    steps:
+      - name: Checkout the pull request head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.5"
+
+      # The deck builder lives in the sizzle plugin, pinned here by commit.
+      # Its repository is private, so its name comes from a secret (and is
+      # masked in this public log). The token is used for this checkout only
+      # and is not left on disk.
+      - name: Checkout the sizzle plugin
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ secrets.SIZZLE_REPOSITORY }}
+          ref: b213e63f43bd07059bb04823258d71b6f3106256
+          token: ${{ secrets.DISPATCH_TOKEN }}
+          path: .sizzle-src
+          sparse-checkout: plugins/sizzle
+          persist-credentials: false
+
+      - name: Install the narration tools
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg
+          fi
+          python3 -m venv "$RUNNER_TEMP/reel-venv"
+          "$RUNNER_TEMP/reel-venv/bin/pip" install --quiet -r site/scripts/reel-requirements.txt
+
+      - name: Build stale reels
+        working-directory: site
+        env:
+          SIZZLE_PLUGIN_DIR: ${{ github.workspace }}/.sizzle-src/plugins/sizzle
+          REEL_PYTHON: ${{ runner.temp }}/reel-venv/bin/python
+          REEL_VOICE_DIR: ${{ runner.temp }}/reel-voice
+        run: bun scripts/build-reel.ts --stale
+
+      # A rebuilt reel always has a changed page (its stamp moved), so the
+      # changed pages name the reels to hand over.
+      - name: Pack the rebuilt reels
+        id: pack
+        run: |
+          git status --porcelain -- site/public/reels \
+            | sed -nE 's#^.. site/public/reels/([a-z0-9-]+)\.sizzle\.html$#\1#p' \
+            > "$RUNNER_TEMP/rebuilt.txt"
+          if [ ! -s "$RUNNER_TEMP/rebuilt.txt" ]; then
+            echo "rebuilt=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Every reel is built from its current source; nothing to commit."
+            exit 0
+          fi
+          paths=()
+          while IFS= read -r name; do
+            paths+=("$name.sizzle.html" "$name")
+          done < "$RUNNER_TEMP/rebuilt.txt"
+          tar -czf "$RUNNER_TEMP/reels.tgz" -C site/public/reels "${paths[@]}"
+          echo "rebuilt=true" >> "$GITHUB_OUTPUT"
+          echo "::notice::Rebuilt: $(paste -sd' ' "$RUNNER_TEMP/rebuilt.txt")"
+
+      - name: Upload the rebuilt reels
+        if: steps.pack.outputs.rebuilt == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rebuilt-reels
+          path: |
+            ${{ runner.temp }}/rebuilt.txt
+            ${{ runner.temp }}/reels.tgz
+          retention-days: 1
+
+      # A change to the build itself rebuilds no reel when every stamp is
+      # current, so build one anyway to prove the change still works on a
+      # clean Linux runner. The result is thrown away.
+      - name: Smoke-build one reel when the build changed
+        if: steps.pack.outputs.rebuilt == 'false'
+        working-directory: site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SIZZLE_PLUGIN_DIR: ${{ github.workspace }}/.sizzle-src/plugins/sizzle
+          REEL_PYTHON: ${{ runner.temp }}/reel-venv/bin/python
+          REEL_VOICE_DIR: ${{ runner.temp }}/reel-voice
+        run: |
+          if ! gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --name-only \
+            | grep -qE '^(site/scripts/(build-reel\.ts|reel-)|site/reels/voice\.json$|\.github/workflows/reels\.yml$)'; then
+            echo "The build did not change; skipping."
+            exit 0
+          fi
+          first=$(basename "$(ls reels/*.sizzle.json | head -n 1)" .sizzle.json)
+          bun scripts/build-reel.ts "$first"
+
+  commit:
+    name: commit rebuilt reels
+    needs: build
+    if: needs.build.outputs.rebuilt == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    env:
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+      BUILT_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      # DISPATCH_TOKEN (not GITHUB_TOKEN) for the push: a push made with
+      # GITHUB_TOKEN does not trigger the pull request's CI, and the rebuilt
+      # reels must be checked. Same reason as bump-agent.yml.
+      - name: Checkout the pull request branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          token: ${{ secrets.DISPATCH_TOKEN }}
+
+      # The reels were built from BUILT_SHA. If the branch has moved since, a
+      # newer run is building from the newer commit; leave it to that run.
+      - name: Stop when the branch has moved on
+        id: head
+        run: |
+          if [ "$(git rev-parse HEAD)" = "$BUILT_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::The branch moved past $BUILT_SHA; a newer run rebuilds its reels."
+          fi
+
+      - name: Download the rebuilt reels
+        if: steps.head.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name rebuilt-reels --dir "$RUNNER_TEMP/rebuilt"
+
+      # The artifact was made by pull request code, so trust nothing in it but
+      # the shape checked here: for a reel that has a deck source, one page
+      # and a folder holding only numbered audio clips.
+      - name: Replace the rebuilt reels
+        if: steps.head.outputs.current == 'true'
+        run: |
+          src="$RUNNER_TEMP/unpacked"
+          mkdir "$src"
+          tar -xzf "$RUNNER_TEMP/rebuilt/reels.tgz" -C "$src" --no-same-owner
+          while IFS= read -r name; do
+            if ! [[ "$name" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || [ ! -f "site/reels/$name.sizzle.json" ]; then
+              echo "ERROR: '$name' is not a reel with a deck source" >&2
+              exit 1
+            fi
+            page="$src/$name.sizzle.html"
+            if [ ! -f "$page" ] || [ -L "$page" ] || [ ! -d "$src/$name" ] || [ -L "$src/$name" ]; then
+              echo "ERROR: $name is missing its page or its audio folder" >&2
+              exit 1
+            fi
+            if find "$src/$name" -mindepth 1 ! \( -type f -name '[0-9][0-9].m4a' \) | grep -q .; then
+              echo "ERROR: $name's audio folder holds something other than numbered .m4a clips" >&2
+              exit 1
+            fi
+            rm -rf "site/public/reels/$name"
+            mkdir "site/public/reels/$name"
+            cp "$src/$name"/*.m4a "site/public/reels/$name/"
+            cp "$page" "site/public/reels/$name.sizzle.html"
+            git add -A -- "site/public/reels/$name" "site/public/reels/$name.sizzle.html"
+          done < "$RUNNER_TEMP/rebuilt/rebuilt.txt"
+
+      - name: Commit and push
+        if: steps.head.outputs.current == 'true'
+        run: |
+          if git diff --cached --quiet; then
+            echo "Nothing changed."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -m "docs(site): rebuild reels from their sources"
+          git push origin "HEAD:refs/heads/$BRANCH"
