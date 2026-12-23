@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, jest, spyOn } from "bun:test";
 import { EventEmitter } from "node:events";
 import { routeContextMiddleware } from "@app-vitals/agent-lib/pool-observability";
 import { Hono } from "hono";
@@ -7,6 +7,7 @@ import { enablePoolMetrics, type PoolMetricsClient } from "./pool-metrics.ts";
 function fakeSentry() {
   const dists: { name: string; value: number; attributes?: unknown }[] = [];
   const counts: Record<string, number> = {};
+  const gauges: { name: string; value: number }[] = [];
   const client: PoolMetricsClient = {
     metrics: {
       distribution: (name, value, o) =>
@@ -14,9 +15,12 @@ function fakeSentry() {
       count: (name, v = 1) => {
         counts[name] = (counts[name] ?? 0) + v;
       },
+      gauge: (name, value) => {
+        gauges.push({ name, value });
+      },
     },
   };
-  return { client, dists, counts };
+  return { client, dists, counts, gauges };
 }
 
 function fakePool(opts: { dial?: boolean; fail?: boolean } = {}) {
@@ -108,5 +112,130 @@ describe("enablePoolMetrics", () => {
       expect(m.stats()).toEqual({ lastAcquireMs: null, removeCount: 0 });
       m.stop();
     }
+  });
+});
+
+describe("pool sampler and slow-acquire warnings", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  function samplerPool() {
+    return Object.assign(fakePool(), {
+      totalCount: 4,
+      idleCount: 1,
+      waitingCount: 2,
+    });
+  }
+
+  it("emits gauges per interval and stop halts them", () => {
+    jest.useFakeTimers();
+    const { client, gauges } = fakeSentry();
+    const pool = samplerPool();
+    const m = enablePoolMetrics(pool, client, undefined, { env: {} });
+    jest.advanceTimersByTime(14_999);
+    expect(gauges).toHaveLength(0);
+    jest.advanceTimersByTime(1);
+    expect(gauges).toEqual([
+      { name: "pg_pool_total", value: 4 },
+      { name: "pg_pool_idle", value: 1 },
+      { name: "pg_pool_waiting", value: 2 },
+    ]);
+    pool.waitingCount = 0;
+    jest.advanceTimersByTime(15_000);
+    expect(gauges).toHaveLength(6);
+    expect(gauges[5]).toEqual({ name: "pg_pool_waiting", value: 0 });
+    m.stop();
+    jest.advanceTimersByTime(60_000);
+    expect(gauges).toHaveLength(6);
+  });
+
+  it("warns once for a slow acquire with route and snapshot", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const { client } = fakeSentry();
+    const pool = samplerPool();
+    let t = 0;
+    const m = enablePoolMetrics(pool, client, () => (t += 1500), { env: {} });
+    const app = new Hono();
+    app.use("*", routeContextMiddleware());
+    app.get("/slow/:id", async (c) => {
+      await pool.connect();
+      return c.text("ok");
+    });
+    await app.request("/slow/1");
+    expect(warn).toHaveBeenCalledTimes(1);
+    const rec = JSON.parse(warn.mock.calls[0]?.[0] as string);
+    expect(rec.route).toBe("GET /slow/:id");
+    expect(rec.acquireMs).toBe(1500);
+    expect(rec.pool).toEqual({ total: 4, idle: 1, waiting: 2 });
+    m.stop();
+  });
+
+  it("warns for slow failed acquires and not for fast ones", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const { client } = fakeSentry();
+    const failing = fakePool({ fail: true });
+    let t = 0;
+    const m1 = enablePoolMetrics(failing, client, () => (t += 2000), {
+      env: {},
+    });
+    await expect(failing.connect()).rejects.toThrow("timeout");
+    expect(warn).toHaveBeenCalledTimes(1);
+    m1.stop();
+
+    warn.mockClear();
+    const fast = fakePool();
+    const m2 = enablePoolMetrics(fast, client, () => (t += 1000), { env: {} });
+    await fast.connect(); // exactly at threshold: not slower
+    expect(warn).not.toHaveBeenCalled();
+    m2.stop();
+  });
+
+  it("honors env overrides and ignores invalid values", async () => {
+    jest.useFakeTimers();
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const { client, gauges } = fakeSentry();
+    const pool = samplerPool();
+    let t = 0;
+    const m = enablePoolMetrics(pool, client, () => (t += 300), {
+      env: {
+        SHIPWRIGHT_TASK_STORE_POOL_SAMPLE_INTERVAL_MS: "1000",
+        SHIPWRIGHT_TASK_STORE_POOL_SLOW_ACQUIRE_MS: "200",
+      },
+    });
+    jest.advanceTimersByTime(1000);
+    expect(gauges).toHaveLength(3);
+    await pool.connect();
+    expect(warn).toHaveBeenCalledTimes(1);
+    m.stop();
+
+    for (const bad of ["abc", "0", "-5", "Infinity", ""]) {
+      warn.mockClear();
+      gauges.length = 0;
+      const p = samplerPool();
+      const mm = enablePoolMetrics(p, client, () => (t += 1500), {
+        env: {
+          SHIPWRIGHT_TASK_STORE_POOL_SAMPLE_INTERVAL_MS: bad,
+          SHIPWRIGHT_TASK_STORE_POOL_SLOW_ACQUIRE_MS: bad,
+        },
+      });
+      jest.advanceTimersByTime(14_999);
+      expect(gauges).toHaveLength(0);
+      jest.advanceTimersByTime(1);
+      expect(gauges).toHaveLength(3);
+      await p.connect();
+      expect(warn).toHaveBeenCalledTimes(1); // default 1000ms threshold
+      mm.stop();
+    }
+  });
+
+  it("starts no timer and does not wrap on the no-op path", () => {
+    jest.useFakeTimers();
+    const pool = samplerPool();
+    const original = pool.connect;
+    enablePoolMetrics(pool, undefined, undefined, { env: {} });
+    expect(pool.connect).toBe(original);
+    expect(jest.getTimerCount()).toBe(0);
   });
 });

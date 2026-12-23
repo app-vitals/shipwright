@@ -22,6 +22,7 @@ export interface PoolMetricsClient {
       },
     ) => void;
     count: (name: string, value?: number) => void;
+    gauge: (name: string, value: number) => void;
   };
 }
 
@@ -31,6 +32,26 @@ export interface MetricsPool {
   connect: (...args: any[]) => any;
   on: (event: "connect" | "remove", listener: () => void) => unknown;
   off: (event: "connect" | "remove", listener: () => void) => unknown;
+  totalCount?: number;
+  idleCount?: number;
+  waitingCount?: number;
+}
+
+export interface PoolMetricsOptions {
+  /** Gauge sampling interval; env override applies when unset. */
+  sampleIntervalMs?: number;
+  /** Acquires slower than this log a warning; env override applies when unset. */
+  slowAcquireMs?: number;
+  env?: Record<string, string | undefined>;
+}
+
+export const DEFAULT_SAMPLE_INTERVAL_MS = 15_000;
+export const DEFAULT_SLOW_ACQUIRE_MS = 1000;
+
+function positiveNumber(raw: string | number | undefined): number | undefined {
+  if (raw === undefined || raw === "") return undefined;
+  const n = typeof raw === "number" ? raw : Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
 export interface PoolMetricsStats {
@@ -55,9 +76,34 @@ export function enablePoolMetrics(
   pool: MetricsPool,
   sentryClient?: PoolMetricsClient,
   now: () => number = () => performance.now(),
+  options: PoolMetricsOptions = {},
 ): PoolMetrics {
   const metrics = sentryClient?.metrics;
   if (!metrics) return NOOP_METRICS;
+
+  const env = options.env ?? process.env;
+  const intervalMs =
+    positiveNumber(options.sampleIntervalMs) ??
+    positiveNumber(env.SHIPWRIGHT_TASK_STORE_POOL_SAMPLE_INTERVAL_MS) ??
+    DEFAULT_SAMPLE_INTERVAL_MS;
+  const slowMs =
+    positiveNumber(options.slowAcquireMs) ??
+    positiveNumber(env.SHIPWRIGHT_TASK_STORE_POOL_SLOW_ACQUIRE_MS) ??
+    DEFAULT_SLOW_ACQUIRE_MS;
+
+  const snapshot = () => ({
+    total: pool.totalCount ?? 0,
+    idle: pool.idleCount ?? 0,
+    waiting: pool.waitingCount ?? 0,
+  });
+  const sample = () => {
+    const s = snapshot();
+    metrics.gauge("pg_pool_total", s.total);
+    metrics.gauge("pg_pool_idle", s.idle);
+    metrics.gauge("pg_pool_waiting", s.waiting);
+  };
+  const timer = setInterval(sample, intervalMs);
+  timer.unref?.();
 
   let lastAcquireMs: number | null = null;
   let removeCount = 0;
@@ -80,14 +126,26 @@ export function enablePoolMetrics(
   const record = (startedAt: number, connectsBefore: number) => {
     const ms = now() - startedAt;
     lastAcquireMs = ms;
-    const route = currentRouteContext();
+    const rc = currentRouteContext();
+    const route = rc ? `${rc.method} ${rc.route}` : "unknown";
     metrics.distribution("pg_acquire_ms", ms, {
       unit: "millisecond",
       attributes: {
-        route: route ? `${route.method} ${route.route}` : "unknown",
+        route,
         new_connection: connectEvents > connectsBefore,
       },
     });
+    if (ms > slowMs) {
+      console.warn(
+        JSON.stringify({
+          event: "pg_pool_slow_acquire",
+          route,
+          acquireMs: Math.round(ms),
+          thresholdMs: slowMs,
+          pool: snapshot(),
+        }),
+      );
+    }
   };
 
   pool.connect = function (this: unknown, ...args: unknown[]) {
@@ -113,6 +171,7 @@ export function enablePoolMetrics(
   return {
     stats: () => ({ lastAcquireMs, removeCount }),
     stop: () => {
+      clearInterval(timer);
       pool.connect = originalConnect;
       pool.off("connect", onConnect);
       pool.off("remove", onRemove);
