@@ -939,3 +939,52 @@ All fifteen tasks are safe to deploy standalone: yes.
 - Gate-pairing bumps queued upfront; `@released` evidence verified: `app-vitals/agent` tasks `16.1`, `17.2`, `20.1`,
   `20.3` are `deployed` with non-null `releasedAt`. `24.2` carries the `@released` edges, so it takes the lookup's
   bump branch `chore/platform-release`; the shipwright work tasks depend on it with plain edges.
+
+## Pass 10 — 2026-12-23 — specs 7 (addendum: bake the Codex marketplace manifest into the agent image)
+
+Spec: [`SPEC-0007.md`](./SPEC-0007.md). Home repo and only target `app-vitals/shipwright`. Source: the review of
+#6793, which flagged the gap after platform 14.16.0 made the Codex runtime reachable.
+
+### Design
+
+`agent/Dockerfile` copies `.claude-plugin/` in two places (stamp stage line 40, runtime stage line 58) and sets
+`SHIPWRIGHT_REPO_ROOT=/app`. Add `COPY .agents/ ./.agents/` to the stamp stage and
+`COPY --from=stamp --chown=1000:1000 /app/.agents ./.agents` next to the runtime-stage `.claude-plugin` copy.
+`plugins/` is already copied whole, so `plugins/shipwright/.codex-plugin/` is in the image.
+
+`scripts/sync-version.ts` stamps only the Claude manifests. The task reads it and, if the Codex plugin manifest is
+not stamped, adds it to the stamped set with a unit test; if it is already covered, it records that in the PR.
+
+#### Test reasoning
+
+Content layer. `agent-platform-image.content.test.ts` already asserts the `.claude-plugin` copies in one `needle`
+list; the new `.agents` needles join it. Any stamping change gets a unit test in the existing `sync-version` test.
+
+### Breaking Change Scan
+
+Additive only: a new `COPY` and (at most) one more stamped file. No consumer changes.
+
+### Tasks
+
+| Task | Repo | Title | Depends on | Hours | Complexity | Model |
+|---|---|---|---|---|---|---|
+| codex-port-26.1 | app-vitals/shipwright | fix: bake the Codex marketplace manifest into the agent image | none | 2 | 2 | haiku |
+
+Priority is medium. No bundle. Safe to deploy standalone: yes.
+
+### Dependency Map
+
+```
+[START]
+  └─ codex-port-26.1 (no deps)
+```
+
+### Not carried
+
+- A real Codex-runtime image smoke: needs a key; `codex-port-23.2` covers it.
+
+### Decision Log
+
+- Own spec (SPEC-0007) rather than an untracked task, so the task links to a spec and the review finding is kept.
+- One task, not two: the Dockerfile copy and the stamping check share a test file and a PR.
+- Branch `fix/codex-port-26-1-bake-codex-manifest`; the PR #6793 branch `chore/platform-release` is the conductor's.
