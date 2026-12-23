@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { GhAuthError } from "@app-vitals/agent-runtime/gh-helpers";
 import {
+  createGraphqlResetLookup,
   GH_AUTH_WARN_INTERVAL_MS,
   RATE_LIMIT_FALLBACK_MS,
   RATE_LIMIT_JITTER_MAX_MS,
@@ -296,5 +297,48 @@ describe("withGhAuthGuard rate-limit backoff", () => {
     expect(s.warns).toHaveLength(1);
     expect(s.warns[0]).toStartWith("[gh-auth]");
     expect(s.counts).toHaveLength(0);
+  });
+});
+
+describe("createGraphqlResetLookup", () => {
+  const fixture = {
+    resources: {
+      core: { limit: 5000, remaining: 0, reset: 1700009999 },
+      graphql: { limit: 5000, remaining: 0, reset: 1700000000 },
+    },
+  };
+
+  test("returns graphql.reset in epoch ms, using the first scoped owner", async () => {
+    const calls: Array<{ args: string[]; owner: string }> = [];
+    const lookup = createGraphqlResetLookup({
+      ghJson: (async (args: string[], owner: string) => {
+        calls.push({ args, owner });
+        return fixture;
+      }) as never,
+      getOwner: () => "acme",
+    });
+    expect(await lookup()).toBe(1700000000000);
+    expect(calls).toEqual([{ args: ["api", "rate_limit"], owner: "acme" }]);
+  });
+
+  test("returns undefined without calling gh when no repo is scoped", async () => {
+    let called = false;
+    const lookup = createGraphqlResetLookup({
+      ghJson: (async () => {
+        called = true;
+        return fixture;
+      }) as never,
+      getOwner: () => undefined,
+    });
+    expect(await lookup()).toBeUndefined();
+    expect(called).toBe(false);
+  });
+
+  test("returns undefined when graphql.reset is missing", async () => {
+    const lookup = createGraphqlResetLookup({
+      ghJson: (async () => ({ resources: { core: { reset: 5 } } })) as never,
+      getOwner: () => "acme",
+    });
+    expect(await lookup()).toBeUndefined();
   });
 });

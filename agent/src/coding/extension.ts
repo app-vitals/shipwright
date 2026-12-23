@@ -29,6 +29,7 @@ import {
 import { allowSelfReviewRef } from "./allow-self-review-ref.ts";
 import { createAgentConfigFetcher } from "./dispatch-gate-recorder.ts";
 import {
+  createGraphqlResetLookup,
   type RateLimitMetricsClient,
   withGhAuthGuard,
 } from "./gh-auth-guard.ts";
@@ -233,17 +234,10 @@ export function createCodingExtension(
       return undefined;
     }
   };
-  // `gh api rate_limit` is exempt from the rate limit; reset is epoch seconds.
-  const lookupGraphqlReset = async (): Promise<number | undefined> => {
-    const owner = firstScopedOwner();
-    if (!owner) return undefined;
-    const res = await ghJson<{ resources?: { graphql?: { reset?: number } } }>(
-      ["api", "rate_limit"],
-      owner,
-    );
-    const reset = res.resources?.graphql?.reset;
-    return typeof reset === "number" ? reset * 1000 : undefined;
-  };
+  const lookupGraphqlReset = createGraphqlResetLookup({
+    ghJson,
+    getOwner: firstScopedOwner,
+  });
   let currentTick: () => Promise<void> = async () => {};
   const guardedTick = withGhAuthGuard(() => currentTick(), {
     agentName: config.shipwright.agentId ?? "unknown",

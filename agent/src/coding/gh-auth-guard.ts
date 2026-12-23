@@ -10,6 +10,25 @@ export const RATE_LIMIT_MAX_BACKOFF_MS = 60 * 60 * 1000;
 /** Random 0..this is added so agents sharing one GitHub user do not resume together. */
 export const RATE_LIMIT_JITTER_MAX_MS = 60 * 1000;
 
+/**
+ * Builds the real GraphQL rate-limit reset lookup. `gh api rate_limit` is
+ * exempt from the rate limit; `reset` is epoch seconds, returned as epoch ms.
+ */
+export function createGraphqlResetLookup(deps: {
+  ghJson: <T>(args: string[], owner: string) => Promise<T>;
+  getOwner: () => string | undefined;
+}): () => Promise<number | undefined> {
+  return async () => {
+    const owner = deps.getOwner();
+    if (!owner) return undefined;
+    const res = await deps.ghJson<{
+      resources?: { graphql?: { reset?: number } };
+    }>(["api", "rate_limit"], owner);
+    const reset = res.resources?.graphql?.reset;
+    return typeof reset === "number" ? reset * 1000 : undefined;
+  };
+}
+
 const RATE_LIMIT_RE = /API rate limit (already )?exceeded/i;
 
 /** The slice of CronRunReporter the guard needs to record a skipped run. */
