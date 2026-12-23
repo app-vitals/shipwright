@@ -401,3 +401,28 @@ Behavior-preserving or additive. Safe to deploy standalone: yes for every task.
 - Dan approved all seven items as drafted after the final audit; metrics aggregates remain deferred with the triggers recorded in Pass 6.
 - 38.1: the reporting-day helpers are made one only if the parity test shows a mismatch; otherwise the test stays as the guard.
 - Task ids continue at milestone 36 (Pass 6 ended at 35).
+
+## Pass 8 — 2026-12-23 — no spec (verbal description)
+
+### Context
+
+All 89 tasks of Passes 1-7 are deployed. A check of the remaining layering-guard allowlists found five `ACCOUNT_ID_ALLOWLIST` entries left, all in `routes/tasks.ts` on the create and bulk paths. PR #6817 (36.3) left them because `TaskService` does not yet cover them and removing them would change behavior: the route picks the create-conflict error from `c.get("accountId")`, strips a client-supplied `accountId` before calling the service (single create and bulk), and passes the raw `?accountId=` to the service at two call sites. 28.1 delivered most of the stamping move but not these.
+
+### Design
+
+One task. `TaskService.create` and `bulk` ignore a client-supplied `accountId` themselves (the account comes from the `Principal` and the explicit admin override), the service raises the right create-conflict error for the Principal, and the route stops branching on the account. The raw `?accountId=` pass-through becomes an explicitly named `accountOverride` argument and stays as two reviewed, commented allowlist entries (edge parsing of an admin override). Behavior-preserving for HTTP callers; direct service callers that supply `accountId` for unscoped principals must be found and updated.
+
+### Sequencing / Breaking Change Safety
+
+Single task, no dependencies. Safe to deploy standalone: yes, provided direct service callers are updated in the same PR.
+
+### Tasks
+
+| ID | Title | Layer | Hours | Cx | Model | Deps |
+|---|---|---|---|---|---|---|
+| 39.1 | refactor: finish moving create and bulk account handling into TaskService | API | 5 | 3 | sonnet | — |
+
+### Decision Log
+
+- Dan chose to queue this as a final one-task pass rather than accept the five entries as documented exceptions.
+- Task id continues at milestone 39 (Pass 7 ended at 38).
