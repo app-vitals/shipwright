@@ -59,7 +59,7 @@ import {
   isSessionVisible,
   type VisibilityScope,
 } from "./session-scope.ts";
-import type { RoleViewScope } from "./view-scope.ts";
+import { type RoleViewScope, resolveRoleViewScope } from "./view-scope.ts";
 
 const SESSIONS_LIST_PATH = "/admin/sessions";
 
@@ -633,11 +633,17 @@ export function registerSessionsListRoutes(
     // owners/members are pinned, and a mismatched `?account=` is a 403.
     let selectedAccountId: string | null = null;
     let accountChoices: SelectableAccount[] = [];
-    const viewScope: RoleViewScope = isAdmin
-      ? { kind: "all" }
-      : pinnedAccountId
-        ? { kind: "account", accountId: pinnedAccountId, agentIds: [] }
-        : { kind: "none" };
+    const viewScope: RoleViewScope = await resolveRoleViewScope(
+      isAdmin,
+      userEmail,
+      {
+        callerScopeResolver:
+          deps.callerScopeResolver ??
+          memberOnlyCallerScopeResolver(deps.agentMemberService),
+        listAgentRepos: async (ids) =>
+          (await deps.agentService.listByIds(ids)).map((a) => a.repos ?? []),
+      },
+    );
     if (isAdmin && deps.listAccounts) {
       try {
         accountChoices = await deps.listAccounts();

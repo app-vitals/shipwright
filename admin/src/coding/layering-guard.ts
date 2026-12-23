@@ -71,13 +71,6 @@ export interface HandlerAllowance {
 export const HANDLER_ALLOWLIST: readonly HandlerAllowance[] = [
   {
     file: "admin-ui-coding.ts",
-    kind: "role-gate",
-    snippet: "if (isAdmin) return true;",
-    reason:
-      "assertCanManageAgent short-circuits for an admin; the agent-management rule has no shared policy module yet, so the admin branch lives with the check.",
-  },
-  {
-    file: "admin-ui-coding.ts",
     kind: "access-rule",
     snippet:
       "accessibleAgents.filter((a) => a.accountId === selectedAccountId)",
@@ -128,13 +121,6 @@ export const HANDLER_ALLOWLIST: readonly HandlerAllowance[] = [
     snippet: 'callerScope.role === "member"',
     reason:
       "Distinguishes a member (repo-pinned) from an owner when pinning the account for the session list; no shared role-view policy module covers this resolver yet.",
-  },
-  {
-    file: "admin-ui-sessions-list.ts",
-    kind: "role-gate",
-    snippet: "const viewScope: RoleViewScope = isAdmin",
-    reason:
-      "Builds the RoleViewScope from the admin flag for the list page; the same mapping resolveRoleViewScope performs elsewhere.",
   },
   {
     file: "admin-ui-sessions-list.ts",

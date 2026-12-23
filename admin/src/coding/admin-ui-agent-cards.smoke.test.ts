@@ -942,12 +942,14 @@ describe("POST /admin/agents/:id/phase-methodology/:phase — access", () => {
     email: string,
     isAdmin: boolean,
     scope: CallerScope,
+    resolver: (email: string, isAdmin: boolean) => Promise<CallerScope> = async () =>
+      scope,
   ): Promise<{ status: number; upserted: string[] }> {
     const upserted: string[] = [];
     const base = makeCodingMockDeps();
     const app = createCodingTestApp(
       makeCodingMockDeps({
-        callerScopeResolver: async () => scope,
+        callerScopeResolver: resolver,
         agentService: {
           ...base.agentService,
           getDetail: async (id: string) => {
@@ -1040,6 +1042,25 @@ describe("POST /admin/agents/:id/phase-methodology/:phase — access", () => {
 
   it("a platform admin succeeds", async () => {
     const result = await postAs("admin@example.com", true, { kind: "all" });
+    expect(result.status).toBe(302);
+    expect(result.upserted).toEqual(["review"]);
+  });
+
+  it("a platform admin succeeds when the resolver depends on isAdmin being forwarded", async () => {
+    const nonManager: CallerScope = {
+      kind: "scoped",
+      accountId: "acct-other",
+      agentIds: [],
+      role: "member",
+    };
+    const resolver = async (_email: string, isAdmin: boolean) =>
+      isAdmin ? ({ kind: "all" } as CallerScope) : nonManager;
+    const result = await postAs(
+      "admin@example.com",
+      true,
+      nonManager,
+      resolver,
+    );
     expect(result.status).toBe(302);
     expect(result.upserted).toEqual(["review"]);
   });
