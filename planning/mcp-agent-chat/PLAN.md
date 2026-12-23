@@ -22,40 +22,41 @@ Spec: `planning/mcp-agent-chat/PRODUCT-SPEC.md` (spec 1). Repos: app-vitals/ship
 | Task | Repo | Title | Depends on | HITL | Cx/Model |
 |---|---|---|---|---|---|
 | 1.1 | agent | feat: chat lastActivityAt, activity ordering, search and cursor paging | — |  | 4/sonnet |
-| 1.2 | agent | fix: claim next queued chat message across threads with concurrent pickup | — |  | 5/opus |
+| 1.2 | agent | fix: claim next queued chat message across threads with concurrent pickup | 1.1 |  | 5/opus |
 | 1.3 | agent | feat: record message author, origin and reply link, and prefix the sender in chat prompts | 1.1, 1.2 |  | 5/opus |
 | 1.4 | agent | feat: idempotent sends, atomic start-thread-and-send and message size cap in chat service | 1.3 |  | 4/sonnet |
-| 1.5 | agent | feat: derive and require thread titles | 1.1 |  | 3/sonnet |
+| 1.5 | agent | feat: derive and require thread titles | 1.1, 1.4 |  | 3/sonnet |
 | 2.1 | agent | refactor: move chat access rules into one shared module and close two gaps | — |  | 4/sonnet |
 | 2.2 | agent | feat: chat-only key scope and admin chat API acting for a named person | 2.1, 1.1, 1.2, 1.3, 1.4, 1.5 |  | 5/opus |
 | 2.3 | agent | feat: console chat page paging, server search, newest-first messages and per-message status | 2.1, 1.1, 1.3 |  | 5/opus |
 | 3.1 | agent | feat: attach workspace files named in chat replies | 1.2, 1.3 |  | 4/sonnet |
-| 3.2 | agent | feat: archive and optional purge of idle chat threads, off by default | 1.1, 1.2, 1.5, 2.3 |  | 5/opus |
+| 3.2 | agent | feat: archive and optional purge of idle chat threads, off by default, with an archived option on the admin chat API thread list | 1.1, 1.2, 1.4, 1.5, 2.2, 2.3 |  | 5/opus |
 | 3.3 | agent | feat: platform chart settings for chat retention, poll concurrency and chat key wiring | 1.2, 2.2, 3.2 |  | 3/sonnet |
 | 4.1 | shipwright | feat: separate write path for chat tools in the MCP server | 2.2@released |  | 5/opus |
-| 4.2 | shipwright | feat: MCP chat tools for listing, reading, sending, waiting, cancelling and renaming | 4.1, 2.2@released |  | 5/opus |
+| 4.2 | shipwright | feat: MCP chat tools for listing (including archived threads), reading, sending, waiting, cancelling and renaming | 4.1, 2.2@released, 3.2@released |  | 5/opus |
 | 4.3 | shipwright | feat: chat grant on MCP sign-in limited to approved clients | 4.2 |  | 5/opus |
 | 4.4 | shipwright | feat: chart values, network policy, docs and contract test for MCP chat | 4.2, 4.3, 2.2@released, 3.3@released |  | 4/sonnet |
 | 4.5 | shipwright | feat: send one inline file with chat_send | 4.2, 3.1@released |  | 3/sonnet |
 | 4.6 | shipwright | feat: optional chat-only sign-in for account owners and members | 4.3, 4.4 |  | 5/opus |
-| 5.1 | shipwright | chore: provision chat key and enable MCP chat in the deployment | 4.4 | ⚠ HITL | 1/haiku |
-One PR per feature per repo (no bundles). Features split across repos or parts: F5 -> 2.1 + 2.2, F10 -> 4.3 + 4.6, F12 -> 3.1 + 4.5, F13 -> 3.3 + 4.4, F4 chat half 1.4 (rate limit lives in 2.2), F6 title rule for API starts lives in 2.2. Dependencies carrying `@released` are verified: 216 of 500 recent `app-vitals/agent` tasks have a non-null `releasedAt`. Same-file work (message-service, chat-poller, admin-ui) is serialised by dependency edges to avoid conflicts and migration-number collisions (1.1 -> 1.3 -> 1.4; check `ls chat/prisma/migrations` before numbering).
+| 5.1 | shipwright | chore: provision chat key and enable MCP chat in the deployment | 4.4, 4.6 | ⚠ HITL | 1/haiku |
+
+One PR per feature per repo (no bundles). Features split across repos or parts: F5 -> 2.1 + 2.2, F10 -> 4.3 + 4.6, F12 -> 3.1 + 4.5, F13 -> 3.3 + 4.4, F11 -> 3.2 (service, console, admin API archived option) + 4.2 (`chat_threads_list` archived option), F4 chat half 1.4 (rate limit lives in 2.2), F6 title rule for API starts lives in 2.2. Dependencies carrying `@released` are verified: 216 of 500 recent `app-vitals/agent` tasks have a non-null `releasedAt`. Same-file work (message-service, chat-poller, admin-ui) is serialised by dependency edges to avoid conflicts and migration-number collisions (message-service: 1.1 -> 1.2 -> 1.3 -> 1.4 -> 1.5; chat migrations: 1.1 -> 1.3 -> 1.4 -> 1.5 -> 3.2; check `ls chat/prisma/migrations` before numbering).
 
 ### Dependency map
 
 ```
 [START]
  ├─ 1.1 activity lists ──┬─ 1.3 authorship (also needs 1.2) ── 1.4 safe sends
- ├─ 1.2 claim-next ──────┘
- ├─ 1.5 titles (needs 1.1)
+ ├─ 1.2 claim-next (needs 1.1) ─┘
+ ├─ 1.5 titles (needs 1.1, 1.4)
  └─ 2.1 access module ── 2.2 admin chat API (needs 1.1-1.5) ──┐
                          2.3 console page (needs 2.1,1.1,1.3)  │
- 3.1 reply files (1.2,1.3)   3.2 retention (1.1,1.2,1.5,2.3)   │
+ 3.1 reply files (1.2,1.3)   3.2 retention + archived list option (1.1,1.2,1.4,1.5,2.2,2.3) │
  3.3 platform chart (1.2,2.2,3.2)                              │
  [platform release, conductor-owned]                           │
- 4.1 write path (2.2@released) ── 4.2 chat tools (4.1, 2.2@released)
+ 4.1 write path (2.2@released) ── 4.2 chat tools (4.1, 2.2@released, 3.2@released)
       4.3 chat grant (4.2) ── 4.4 chart/docs/contract (4.2,4.3,2.2@released,3.3@released)
-      4.5 inline file (4.2, 3.1@released)   4.6 member sign-in (4.3,4.4) ── 5.1 HITL (4.4)
+      4.5 inline file (4.2, 3.1@released)   4.6 member sign-in (4.3,4.4) ── 5.1 HITL (4.4,4.6)
 ```
 
 ### Breaking-change safety
