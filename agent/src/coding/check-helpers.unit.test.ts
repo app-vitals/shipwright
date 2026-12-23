@@ -3121,6 +3121,53 @@ describe("createTaskStoreClient read retry on connection errors", () => {
     expect(calls).toBe(1);
   });
 
+  test("retries when the connection code is only on err.cause (undici fetch failed)", async () => {
+    let calls = 0;
+    const client = createTaskStoreClient({
+      fetchFn: async () => {
+        if (++calls < 3)
+          throw new TypeError("fetch failed", {
+            cause: { code: "ECONNREFUSED" },
+          });
+        return okTasks();
+      },
+      sleepFn: async () => {},
+    });
+    expect(await client.query(new URLSearchParams())).toEqual([]);
+    expect(calls).toBe(3);
+  });
+
+  test("retries when the connection error appears only in the message", async () => {
+    let calls = 0;
+    const client = createTaskStoreClient({
+      fetchFn: async () => {
+        if (++calls < 2) throw new Error("socket hang up: read ECONNRESET");
+        return okTasks();
+      },
+      sleepFn: async () => {},
+    });
+    expect(await client.query(new URLSearchParams())).toEqual([]);
+    expect(calls).toBe(2);
+  });
+
+  test("getPr retries ECONNRESET and returns the PR body", async () => {
+    let calls = 0;
+    const client = createTaskStoreClient({
+      fetchFn: async () => {
+        if (++calls < 2)
+          throw Object.assign(new Error("read ECONNRESET"), {
+            code: "ECONNRESET",
+          });
+        return new Response(JSON.stringify({ id: "p1", state: "open" }), {
+          status: 200,
+        });
+      },
+      sleepFn: async () => {},
+    });
+    expect(await client.getPr("p1")).toEqual({ id: "p1", state: "open" });
+    expect(calls).toBe(2);
+  });
+
   test("does not retry writes (heartbeat)", async () => {
     let calls = 0;
     const client = createTaskStoreClient({
