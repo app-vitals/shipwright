@@ -103,3 +103,77 @@ describe("createCodingExtension dispatchLoop start-up claim release", () => {
     expect(calls).toEqual([]);
   });
 });
+
+describe("createCodingExtension dispatchLoop GitHub rate-limit backoff", () => {
+  test("records one skipped run and makes no calls until the reset", async () => {
+    calls = [];
+    process.env.SHIPWRIGHT_TASK_STORE_URL = `http://localhost:${server.port}`;
+    process.env.SHIPWRIGHT_TASK_STORE_TOKEN = "test-token";
+    let dispatches = 0;
+    let t = 5_000_000;
+    const created: unknown[][] = [];
+    const skipped: unknown[][] = [];
+    const counts: unknown[][] = [];
+    const warns: string[] = [];
+    const ext = createCodingExtension(
+      {
+        config: { shipwright: { agentId: "agent-a" } },
+        cronRunReporter: {
+          createRun: async (...a: unknown[]) => {
+            created.push(a);
+            return "run-9";
+          },
+          skipRun: async (...a: unknown[]) => {
+            skipped.push(a);
+          },
+        },
+        sentryClient: {
+          captureException: () => {
+            throw new Error("must not capture an exception");
+          },
+          metrics: { count: (...a: unknown[]) => counts.push(a) },
+        },
+      } as unknown as AgentExtensionContext,
+      {
+        createOrchestrator: (async () => async () => {
+          dispatches++;
+          throw new Error("GraphQL: API rate limit already exceeded for user");
+        }) as never,
+        rateLimit: {
+          now: () => t,
+          random: () => 0,
+          warn: (m) => warns.push(m),
+          getRateLimitReset: async () => t + 120_000,
+        },
+      },
+    );
+    await ext.dispatchLoop?.("loop-cron");
+    expect(dispatches).toBe(1);
+    expect(created).toHaveLength(1);
+    expect(created[0]?.[0]).toBe("loop-cron");
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0]?.[1]).toBe("run-9");
+    expect(skipped[0]?.[3]).toBe(
+      `gh:rate-limited until ${new Date(t + 120_000).toISOString()}`,
+    );
+    expect(counts).toEqual([
+      [
+        "gh_rate_limited",
+        1,
+        { attributes: { agent_id: "agent-a", owner: "unknown" } },
+      ],
+    ]);
+    expect(warns).toHaveLength(1);
+
+    const callsAfterFirst = calls.length;
+    await ext.dispatchLoop?.("loop-cron");
+    await ext.dispatchLoop?.("loop-cron");
+    expect(dispatches).toBe(1);
+    expect(calls).toHaveLength(callsAfterFirst);
+    expect(created).toHaveLength(1);
+
+    t += 120_000;
+    await ext.dispatchLoop?.("loop-cron");
+    expect(dispatches).toBe(2);
+  });
+});
