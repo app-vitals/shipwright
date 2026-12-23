@@ -55,6 +55,18 @@ body {
   font-size: 13px; color: var(--text-muted);
 }
 .deck-bar strong { color: var(--heading); font-weight: 600; }
+.deck-bar .bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Brand lockup: logo and/or name, added by build_deck.py when a brand is found. */
+.brand-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.brand-lockup img { display: block; width: auto; }
+.deck-bar .brand-lockup { font-size: 14px; }
+.deck-bar .brand-lockup + strong { padding-left: 14px; border-left: 1px solid var(--border); }
+.start .brand-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+.start .attribution { font-size: 12px; color: var(--text-muted); }
+.start .attribution a { color: inherit; }
+@media (max-width: 520px) { .deck-bar .brand-lockup span { display: none; } }
+.slide h2, .start h1, .big, .stat-card .value { font-family: var(--font-display); }
 .stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
 .slide { display: none; max-width: 920px; margin: 0 auto; }
 .slide.active { display: block; animation: slide-in .25s ease-out; }
@@ -88,7 +100,7 @@ body {
 /* ── Captions + controls ────────────────────────────────────── */
 .caption {
   max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
-  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+  font-size: 14px; color: var(--text); max-height: 5.2em; overflow-y: auto;
 }
 .caption[hidden] { display: none; }
 .controls {
@@ -111,7 +123,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn.detail { border-color: var(--accent); color: var(--accent); }
 .btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
 .btn[hidden] { display: none; }
@@ -139,14 +152,14 @@ kbd {
 .callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
 .callout.red    { background: var(--red-soft);    border-color: var(--red); }
 .callout.green  { background: var(--green-soft);  border-color: var(--green); }
-.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.blue   { background: var(--info-soft); border-color: var(--info); }
 .callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
 .callout .callout-title {
   font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
 }
 .callout.red    .callout-title { color: var(--red); }
 .callout.green  .callout-title { color: var(--green); }
-.callout.blue   .callout-title { color: var(--accent); }
+.callout.blue   .callout-title { color: var(--info); }
 .callout.yellow .callout-title { color: var(--yellow); }
 
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -155,7 +168,7 @@ kbd {
 .stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
 .stat-card.bad  .value { color: var(--red); }
 .stat-card.good .value { color: var(--green); }
-.stat-card.info .value { color: var(--accent); }
+.stat-card.info .value { color: var(--info); }
 .stat-card.warn .value { color: var(--yellow); }
 
 .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
@@ -184,7 +197,7 @@ code {
 }
 pre code { background: none; border: none; padding: 0; font-size: inherit; }
 .comment { color: var(--text-muted); }
-.keyword { color: var(--accent); }
+.keyword { color: var(--info); }
 .string  { color: var(--green); }
 .number  { color: var(--yellow); }
 
@@ -284,6 +297,7 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block; }
   .narration { display: block; color: var(--text-muted); font-size: 14px; }
 </style></noscript>
+<meta name="reel-source" content="4c8eb001d7ad71ff14f96811feb06efb73267fad5a13c0d640d3963d71a0c828" />
 </head>
 <body>
 <div class="deck">
@@ -305,7 +319,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Output</div><div class="arch-name">One squash commit on main</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="14.74">The merge phase closes the loop. When a pull request has been approved and every check is passing, this phase merges it, updates the task queue, and keeps an eye on the main branch for the next few minutes. It is the smallest phase, and the one teams switch on last.</p>
+<p class="narration" data-part="main" data-seconds="15.25">The merge phase closes the loop. When a pull request has been approved and every check is passing, this phase merges it, updates the task queue, and keeps an eye on the main branch for the next few minutes. It is the smallest phase, and the one teams switch on last.</p>
 <audio data-part="main" preload="none" src="shipwright-merge/01.m4a"></audio>
 </section>
 <section class="slide" id="what-qualifies" data-number="2" aria-label="Six things must all be true">
@@ -331,9 +345,9 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout yellow"><div class="callout-title">Branch protection still wins</div>If the repo requires a real approval, a self-review does not satisfy it and the merge is refused by GitHub.</div>
 </div>
-<p class="narration" data-part="detail" data-seconds="21.27">Here is what approved means. A normal approval on GitHub always counts, whether it came from a person or from a second agent. The agent&#x27;s own clean review counts only if you have switched self-review on. Even then, your repository&#x27;s rules have the last word. If the branch requires an approval from someone else, GitHub refuses the merge and the agent reports that instead of forcing it.</p>
+<p class="narration" data-part="detail" data-seconds="22.51">Here is what approved means. A normal approval on GitHub always counts, whether it came from a person or from a second agent. The agent&#x27;s own clean review counts only if you have switched self-review on. Even then, your repository&#x27;s rules have the last word. If the branch requires an approval from someone else, GitHub refuses the merge and the agent reports that instead of forcing it.</p>
 <audio data-part="detail" preload="none" src="shipwright-merge/02.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="18.51">The loop only offers a pull request to this phase when six conditions hold together. The agent wrote it. It is approved. Every check on the newest commit passed. It has no conflicts. Nothing on it is waiting for a person. And if several tasks share the branch, all of them are done. Miss any one and the pull request simply waits.</p>
+<p class="narration" data-part="main" data-seconds="18.99">The loop only offers a pull request to this phase when six conditions hold together. The agent wrote it. It is approved. Every check on the newest commit passed. It has no conflicts. Nothing on it is waiting for a person. And if several tasks share the branch, all of them are done. Miss any one and the pull request simply waits.</p>
 <audio data-part="main" preload="none" src="shipwright-merge/03.m4a"></audio>
 </section>
 <section class="slide" id="preflight" data-number="3" aria-label="It checks again at the last moment">
@@ -348,7 +362,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">Asked of GitHub directly</div>The pre-flight reads live state, not what the agent remembers from a minute ago.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="18.51">Being selected is not enough. Just before merging, the phase asks GitHub again. Is the pull request still approved. Is every check still green on the commit that is there right now. Someone may have pushed in the meantime. Only when both answers are yes does it claim the pull request, so that no second run can merge it at the same time.</p>
+<p class="narration" data-part="main" data-seconds="19.52">Being selected is not enough. Just before merging, the phase asks GitHub again. Is the pull request still approved. Is every check still green on the commit that is there right now. Someone may have pushed in the meantime. Only when both answers are yes does it claim the pull request, so that no second run can merge it at the same time.</p>
 <audio data-part="main" preload="none" src="shipwright-merge/04.m4a"></audio>
 </section>
 <section class="slide" id="the-merge" data-number="4" aria-label="One squash merge, by the rules">
@@ -365,7 +379,7 @@ tr:last-child td { border-bottom: none; }
   </div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="18.51">The merge itself is a plain squash merge, done through GitHub in the ordinary way. The agent has no special powers here. Whatever your branch rules require, they still apply. When the merge goes through, every task carried by that pull request is marked merged in the queue. And that is where the phase ends. Deploying is not its job.</p>
+<p class="narration" data-part="main" data-seconds="19.46">The merge itself is a plain squash merge, done through GitHub in the ordinary way. The agent has no special powers here. Whatever your branch rules require, they still apply. When the merge goes through, every task carried by that pull request is marked merged in the queue. And that is where the phase ends. Deploying is not its job.</p>
 <audio data-part="main" preload="none" src="shipwright-merge/05.m4a"></audio>
 </section>
 <section class="slide" id="watch" data-number="5" aria-label="Then it watches the main branch">
@@ -389,9 +403,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="24.09">Here is how a red pipeline after the merge is handled. If the failure looks like the build machinery rather than the code, such as a runner that never started, the failed jobs are run once more. If that also fails, or the failure is real, every task that was just merged is marked blocked with the run to look at, so a person sees it straight away. Nothing is reverted automatically. And if the pipeline is simply slow, the tasks stay merged.</p>
+<p class="narration" data-part="detail" data-seconds="24.70">Here is how a red pipeline after the merge is handled. If the failure looks like the build machinery rather than the code, such as a runner that never started, the failed jobs are run once more. If that also fails, or the failure is real, every task that was just merged is marked blocked with the run to look at, so a person sees it straight away. Nothing is reverted automatically. And if the pipeline is simply slow, the tasks stay merged.</p>
 <audio data-part="detail" preload="none" src="shipwright-merge/06.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="15.84">A change that was green on its branch can still break the main branch. So after merging, the phase watches the pipeline on the new commit for up to ten minutes. If it passes, there is nothing more to do. If it fails, the phase works out what kind of failure it is before raising an alarm.</p>
+<p class="narration" data-part="main" data-seconds="16.41">A change that was green on its branch can still break the main branch. So after merging, the phase watches the pipeline on the new commit for up to ten minutes. If it passes, there is nothing more to do. If it fails, the phase works out what kind of failure it is before raising an alarm.</p>
 <audio data-part="main" preload="none" src="shipwright-merge/07.m4a"></audio>
 </section>
 <section class="slide" id="outcomes" data-number="6" aria-label="Three ways a run can end">
@@ -407,7 +421,7 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout blue"><div class="callout-title">A pre-flight miss is not a failure</div>If approval or CI changed at the last moment, the run stops quietly and the PR is offered again when it qualifies.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.96">A merge run ends in one of three ways. The pull request lands. Or nothing qualified, so nothing happened. Or something was refused, either by GitHub at the moment of merging or by the pipeline afterwards, and the reason is written down for a person. A pull request that merely stopped qualifying is not an error. It comes back when it is ready.</p>
+<p class="narration" data-part="main" data-seconds="20.14">A merge run ends in one of three ways. The pull request lands. Or nothing qualified, so nothing happened. Or something was refused, either by GitHub at the moment of merging or by the pipeline afterwards, and the reason is written down for a person. A pull request that merely stopped qualifying is not an error. It comes back when it is ready.</p>
 <audio data-part="main" preload="none" src="shipwright-merge/08.m4a"></audio>
 </section>
 <section class="slide" id="extend" data-number="7" aria-label="How to shape it">
@@ -435,9 +449,9 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Why teams choose this</div>The approval comes from a different identity, so it satisfies a required-review rule.</div>
 </div>
-<p class="narration" data-part="detail" data-seconds="21.49">Here is the usual way to make merging automatic without weakening your rules. Run two agents with two different GitHub identities. One writes, patches and merges. The other only reviews. Because the approval comes from someone other than the author, GitHub treats it as a real review, and a rule that requires one is met. Self-review is simpler, but it cannot satisfy that kind of rule.</p>
+<p class="narration" data-part="detail" data-seconds="22.57">Here is the usual way to make merging automatic without weakening your rules. Run two agents with two different GitHub identities. One writes, patches and merges. The other only reviews. Because the approval comes from someone other than the author, GitHub treats it as a real review, and a rule that requires one is met. Self-review is simpler, but it cannot satisfy that kind of rule.</p>
 <audio data-part="detail" preload="none" src="shipwright-merge/09.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="19.74">This phase has no agent to swap, because it makes no judgment calls. You shape it through your repository. Branch rules decide who must approve. Required checks decide what must pass. A second agent, or the self-review setting, decides whether a person is in the path at all. And whatever should happen after a merge belongs in your own pipeline.</p>
+<p class="narration" data-part="main" data-seconds="20.48">This phase has no agent to swap, because it makes no judgment calls. You shape it through your repository. Branch rules decide who must approve. Required checks decide what must pass. A second agent, or the self-review setting, decides whether a person is in the path at all. And whatever should happen after a merge belongs in your own pipeline.</p>
 <audio data-part="main" preload="none" src="shipwright-merge/10.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="8" aria-label="Switch it on last">
@@ -450,7 +464,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Merge adds no new judgment. It lands what your rules already allow, then tells you if main goes red.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="20.01">Merge ships switched off, and it should be the last phase you enable. First make sure a green pipeline really means the change is safe. Decide who approves. Let review and patch run for a while. Then turn merge on. From that point, a task can go from the queue to the main branch with nobody touching it, inside the rules you set.</p>
+<p class="narration" data-part="main" data-seconds="18.62">Merge ships switched off, and it should be the last phase you enable. First make sure a green pipeline really means the change is safe. Decide who approves. Let review and patch run for a while. Then turn merge on. From that point, a task can go from the queue to the main branch with nobody touching it, inside the rules you set.</p>
 <audio data-part="main" preload="none" src="shipwright-merge/11.m4a"></audio>
 </section>
   </main>
@@ -474,12 +488,14 @@ tr:last-child td { border-bottom: none; }
 
 <div class="start" id="start">
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  
   <div class="meta">8 slides &middot; about 2 minutes</div>
   <h1>The merge phase</h1>
   <p class="subtitle">How a Shipwright agent lands an approved pull request, and what it checks before and after.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+  
 </div>
 
 <script>

@@ -55,6 +55,18 @@ body {
   font-size: 13px; color: var(--text-muted);
 }
 .deck-bar strong { color: var(--heading); font-weight: 600; }
+.deck-bar .bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Brand lockup: logo and/or name, added by build_deck.py when a brand is found. */
+.brand-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.brand-lockup img { display: block; width: auto; }
+.deck-bar .brand-lockup { font-size: 14px; }
+.deck-bar .brand-lockup + strong { padding-left: 14px; border-left: 1px solid var(--border); }
+.start .brand-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+.start .attribution { font-size: 12px; color: var(--text-muted); }
+.start .attribution a { color: inherit; }
+@media (max-width: 520px) { .deck-bar .brand-lockup span { display: none; } }
+.slide h2, .start h1, .big, .stat-card .value { font-family: var(--font-display); }
 .stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
 .slide { display: none; max-width: 920px; margin: 0 auto; }
 .slide.active { display: block; animation: slide-in .25s ease-out; }
@@ -88,7 +100,7 @@ body {
 /* ── Captions + controls ────────────────────────────────────── */
 .caption {
   max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
-  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+  font-size: 14px; color: var(--text); max-height: 5.2em; overflow-y: auto;
 }
 .caption[hidden] { display: none; }
 .controls {
@@ -111,7 +123,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn.detail { border-color: var(--accent); color: var(--accent); }
 .btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
 .btn[hidden] { display: none; }
@@ -139,14 +152,14 @@ kbd {
 .callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
 .callout.red    { background: var(--red-soft);    border-color: var(--red); }
 .callout.green  { background: var(--green-soft);  border-color: var(--green); }
-.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.blue   { background: var(--info-soft); border-color: var(--info); }
 .callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
 .callout .callout-title {
   font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
 }
 .callout.red    .callout-title { color: var(--red); }
 .callout.green  .callout-title { color: var(--green); }
-.callout.blue   .callout-title { color: var(--accent); }
+.callout.blue   .callout-title { color: var(--info); }
 .callout.yellow .callout-title { color: var(--yellow); }
 
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -155,7 +168,7 @@ kbd {
 .stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
 .stat-card.bad  .value { color: var(--red); }
 .stat-card.good .value { color: var(--green); }
-.stat-card.info .value { color: var(--accent); }
+.stat-card.info .value { color: var(--info); }
 .stat-card.warn .value { color: var(--yellow); }
 
 .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
@@ -184,7 +197,7 @@ code {
 }
 pre code { background: none; border: none; padding: 0; font-size: inherit; }
 .comment { color: var(--text-muted); }
-.keyword { color: var(--accent); }
+.keyword { color: var(--info); }
 .string  { color: var(--green); }
 .number  { color: var(--yellow); }
 
@@ -284,6 +297,7 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block; }
   .narration { display: block; color: var(--text-muted); font-size: 14px; }
 </style></noscript>
+<meta name="reel-source" content="4dce1513431ca3d7fcc66ba089ae25be4d36e0fcab4e879c4f88112ad041eacf" />
 </head>
 <body>
 <div class="deck">
@@ -305,7 +319,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Output</div><div class="arch-name">An open PR, CI green</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="13.59">Dev-task is the part of Shipwright that writes the code. It takes one task from the queue and does not stop until there is a pull request with passing checks, or a clear reason why not. Everything else in the loop exists to feed it work or to finish what it started.</p>
+<p class="narration" data-part="main" data-seconds="15.13">Dev-task is the part of Shipwright that writes the code. It takes one task from the queue and does not stop until there is a pull request with passing checks, or a clear reason why not. Everything else in the loop exists to feed it work or to finish what it started.</p>
 <audio data-part="main" preload="none" src="shipwright-dev-task/01.m4a"></audio>
 </section>
 <section class="slide" id="where-it-sits" data-number="2" aria-label="One of five phases, switched on its own">
@@ -332,9 +346,9 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">4</div><div class="phase-content"><h4>Claim, dispatch, repeat</h4><p>The item is claimed, the phase runs, and the loop goes again until nothing is left.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="detail" data-seconds="21.67">Here is how a task reaches dev-task. The phase has no timer of its own. Once a minute the loop reads the switches, gathers ready tasks and ready pull requests, and picks the single oldest item across all of them. It claims that item so no other agent can take it, runs the matching phase with that exact task, and then looks again. It keeps going until the queue is empty.</p>
+<p class="narration" data-part="detail" data-seconds="22.17">Here is how a task reaches dev-task. The phase has no timer of its own. Once a minute the loop reads the switches, gathers ready tasks and ready pull requests, and picks the single oldest item across all of them. It claims that item so no other agent can take it, runs the matching phase with that exact task, and then looks again. It keeps going until the queue is empty.</p>
 <audio data-part="detail" preload="none" src="shipwright-dev-task/02.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="17.66">The loop has five phases, and each has its own switch on the agent&#x27;s cron jobs card. Turn dev-task off and the agent stops starting new tasks, while pull requests that are already open still get reviewed and patched. One thing catches people out. A phase does nothing until the loop itself is switched on.</p>
+<p class="narration" data-part="main" data-seconds="18.07">The loop has five phases, and each has its own switch on the agent&#x27;s cron jobs card. Turn dev-task off and the agent stops starting new tasks, while pull requests that are already open still get reviewed and patched. One thing catches people out. A phase does nothing until the loop itself is switched on.</p>
 <audio data-part="main" preload="none" src="shipwright-dev-task/03.m4a"></audio>
 </section>
 <section class="slide" id="what-is-ready" data-number="3" aria-label="What counts as a ready task">
@@ -347,7 +361,7 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">4</div><div class="phase-content"><h4>It names a branch</h4><p>The branch is where the work happens. No branch, no build.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="15.48">Dev-task never goes looking for work. It is handed one task, and that task has to be ready. Ready means it is waiting, everything it depends on is finished, and it is not held for a person. If a task you expected is not being built, one of these four is almost always the reason.</p>
+<p class="narration" data-part="main" data-seconds="16.75">Dev-task never goes looking for work. It is handed one task, and that task has to be ready. Ready means it is waiting, everything it depends on is finished, and it is not held for a person. If a task you expected is not being built, one of these four is almost always the reason.</p>
 <audio data-part="main" preload="none" src="shipwright-dev-task/04.m4a"></audio>
 </section>
 <section class="slide" id="build" data-number="4" aria-label="Build: test first, in an isolated copy">
@@ -374,9 +388,9 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout blue"><div class="callout-title">When the agent reports blocked</div>The model is upgraded one step and the task is tried again: haiku, then sonnet, then opus.</div>
 </div>
-<p class="narration" data-part="detail" data-seconds="24.67">Here is what the implementation agent is given. It gets the task&#x27;s title, description and acceptance criteria, your repository&#x27;s own instructions file, and the test and lint commands that were detected for the project. It reports back one of four results. If it says it is blocked, the phase tries again with a stronger model, one step at a time. Only when the strongest model is still stuck does the task get marked blocked for a person.</p>
+<p class="narration" data-part="detail" data-seconds="24.53">Here is what the implementation agent is given. It gets the task&#x27;s title, description and acceptance criteria, your repository&#x27;s own instructions file, and the test and lint commands that were detected for the project. It reports back one of four results. If it says it is blocked, the phase tries again with a stronger model, one step at a time. Only when the strongest model is still stuck does the task get marked blocked for a person.</p>
 <audio data-part="detail" preload="none" src="shipwright-dev-task/05.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="17.11">The run starts by claiming the task and making a private copy of the repository on the task&#x27;s branch, so nothing else is disturbed. Then it hands a brief to a separate implementation agent. That agent writes a failing test first, then the smallest code that makes it pass, then tidies up and commits.</p>
+<p class="narration" data-part="main" data-seconds="17.60">The run starts by claiming the task and making a private copy of the repository on the task&#x27;s branch, so nothing else is disturbed. Then it hands a brief to a separate implementation agent. That agent writes a failing test first, then the smallest code that makes it pass, then tidies up and commits.</p>
 <audio data-part="main" preload="none" src="shipwright-dev-task/06.m4a"></audio>
 </section>
 <section class="slide" id="prove" data-number="5" aria-label="Prove: four checks before anyone sees it">
@@ -389,7 +403,7 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">4</div><div class="phase-content"><h4>Pre-ship checks and docs</h4><p>Install, lint, typecheck, tests and coverage, then a docs refresh.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="22.32">Writing the code is less than half the phase. Next comes a cleanup pass over the change. Then a second agent, which has not seen how the code was written, checks it against each acceptance criterion. If any criterion is not fully met, the task is blocked rather than shipped. Last, the usual checks run locally and the docs are refreshed. None of these steps is skipped for a small change.</p>
+<p class="narration" data-part="main" data-seconds="21.82">Writing the code is less than half the phase. Next comes a cleanup pass over the change. Then a second agent, which has not seen how the code was written, checks it against each acceptance criterion. If any criterion is not fully met, the task is blocked rather than shipped. Last, the usual checks run locally and the docs are refreshed. None of these steps is skipped for a small change.</p>
 <audio data-part="main" preload="none" src="shipwright-dev-task/07.m4a"></audio>
 </section>
 <section class="slide" id="ship" data-number="6" aria-label="Ship: a pull request, then CI decides">
@@ -402,7 +416,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">CI is the arbiter</div>A local check that fails or times out is recorded, not hidden, and never stops the push.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.46">Then it pushes and opens a pull request, or reuses the one already open for that branch. It watches your real pipeline. If a check fails, a fresh agent tries a fix, up to six times. When the pipeline is green the task moves to pull request open, and the review phase or a person takes over from there.</p>
+<p class="narration" data-part="main" data-seconds="18.65">Then it pushes and opens a pull request, or reuses the one already open for that branch. It watches your real pipeline. If a check fails, a fresh agent tries a fix, up to six times. When the pipeline is green the task moves to pull request open, and the review phase or a person takes over from there.</p>
 <audio data-part="main" preload="none" src="shipwright-dev-task/08.m4a"></audio>
 </section>
 <section class="slide" id="outcomes" data-number="7" aria-label="Three ways a run can end">
@@ -428,9 +442,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="19.65">Here are the three reasons you are most likely to see. The first means the work did not satisfy a criterion, which often points to a criterion that is vague or too large. The second means your pipeline kept failing after six fixes. The third means even the strongest model could not build it, and the task usually needs to be split or given more context.</p>
+<p class="narration" data-part="detail" data-seconds="21.18">Here are the three reasons you are most likely to see. The first means the work did not satisfy a criterion, which often points to a criterion that is vague or too large. The second means your pipeline kept failing after six fixes. The third means even the strongest model could not build it, and the task usually needs to be split or given more context.</p>
 <audio data-part="detail" preload="none" src="shipwright-dev-task/09.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="14.60">A run ends one of three ways. Most of the time there is a pull request. When nothing is ready, nothing happens at all, and that silence is normal. When the phase cannot finish, it does not leave the task half done. It marks the task blocked and writes down why.</p>
+<p class="narration" data-part="main" data-seconds="15.21">A run ends one of three ways. Most of the time there is a pull request. When nothing is ready, nothing happens at all, and that silence is normal. When the phase cannot finish, it does not leave the task half done. It marks the task blocked and writes down why.</p>
 <audio data-part="main" preload="none" src="shipwright-dev-task/10.m4a"></audio>
 </section>
 <section class="slide" id="extend" data-number="8" aria-label="Four ways to shape it without forking">
@@ -460,9 +474,9 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">The contract</div>Your subagent receives the same brief and must report <code>DONE</code>, <code>DONE_WITH_CONCERNS</code>, <code>NEEDS_CONTEXT</code> or <code>BLOCKED</code>.</div>
 </div>
-<p class="narration" data-part="detail" data-seconds="24.97">Here is how the swap works. On the agent&#x27;s page there is a phase methodology card. Name a subagent there, from any plugin the agent has installed, and dev-task hands the implementation step to it instead of the built-in one. Your subagent gets the same brief and must answer in the same four words. Only that one step can be swapped. The checks that follow always run. And if your subagent fails to answer, the phase falls back to the built-in one.</p>
+<p class="narration" data-part="detail" data-seconds="25.41">Here is how the swap works. On the agent&#x27;s page there is a phase methodology card. Name a subagent there, from any plugin the agent has installed, and dev-task hands the implementation step to it instead of the built-in one. Your subagent gets the same brief and must answer in the same four words. Only that one step can be swapped. The checks that follow always run. And if your subagent fails to answer, the phase falls back to the built-in one.</p>
 <audio data-part="detail" preload="none" src="shipwright-dev-task/11.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="17.37">You can shape this phase in four places, and none of them needs a fork. Your repository&#x27;s instructions file steers how the code is written. A principles file in the repository replaces the default cleanup rules. Each task can name the model that builds it. And for the deepest change, you can swap the implementation agent itself.</p>
+<p class="narration" data-part="main" data-seconds="19.90">You can shape this phase in four places, and none of them needs a fork. Your repository&#x27;s instructions file steers how the code is written. A principles file in the repository replaces the default cleanup rules. Each task can name the model that builds it. And for the deepest change, you can swap the implementation agent itself.</p>
 <audio data-part="main" preload="none" src="shipwright-dev-task/12.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="Start with this phase alone">
@@ -475,7 +489,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Dev-task is safe to run first: its only output is a pull request you can read.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.13">If you are turning a new agent on, start here. Switch on the loop and dev-task, and leave the rest off. The agent will open pull requests and your team reviews them as usual. The worst outcome is a pull request you close. Add review and patch once you trust what it builds, and merge last.</p>
+<p class="narration" data-part="main" data-seconds="16.51">If you are turning a new agent on, start here. Switch on the loop and dev-task, and leave the rest off. The agent will open pull requests and your team reviews them as usual. The worst outcome is a pull request you close. Add review and patch once you trust what it builds, and merge last.</p>
 <audio data-part="main" preload="none" src="shipwright-dev-task/13.m4a"></audio>
 </section>
   </main>
@@ -499,12 +513,14 @@ tr:last-child td { border-bottom: none; }
 
 <div class="start" id="start">
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>The dev-task phase</h1>
   <p class="subtitle">How a Shipwright agent turns one ready task into a pull request, and how to shape it.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+  
 </div>
 
 <script>

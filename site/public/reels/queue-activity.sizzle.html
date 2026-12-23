@@ -55,6 +55,18 @@ body {
   font-size: 13px; color: var(--text-muted);
 }
 .deck-bar strong { color: var(--heading); font-weight: 600; }
+.deck-bar .bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Brand lockup: logo and/or name, added by build_deck.py when a brand is found. */
+.brand-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.brand-lockup img { display: block; width: auto; }
+.deck-bar .brand-lockup { font-size: 14px; }
+.deck-bar .brand-lockup + strong { padding-left: 14px; border-left: 1px solid var(--border); }
+.start .brand-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+.start .attribution { font-size: 12px; color: var(--text-muted); }
+.start .attribution a { color: inherit; }
+@media (max-width: 520px) { .deck-bar .brand-lockup span { display: none; } }
+.slide h2, .start h1, .big, .stat-card .value { font-family: var(--font-display); }
 .stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
 .slide { display: none; max-width: 920px; margin: 0 auto; }
 .slide.active { display: block; animation: slide-in .25s ease-out; }
@@ -88,7 +100,7 @@ body {
 /* ── Captions + controls ────────────────────────────────────── */
 .caption {
   max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
-  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+  font-size: 14px; color: var(--text); max-height: 5.2em; overflow-y: auto;
 }
 .caption[hidden] { display: none; }
 .controls {
@@ -111,7 +123,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn.detail { border-color: var(--accent); color: var(--accent); }
 .btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
 .btn[hidden] { display: none; }
@@ -139,14 +152,14 @@ kbd {
 .callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
 .callout.red    { background: var(--red-soft);    border-color: var(--red); }
 .callout.green  { background: var(--green-soft);  border-color: var(--green); }
-.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.blue   { background: var(--info-soft); border-color: var(--info); }
 .callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
 .callout .callout-title {
   font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
 }
 .callout.red    .callout-title { color: var(--red); }
 .callout.green  .callout-title { color: var(--green); }
-.callout.blue   .callout-title { color: var(--accent); }
+.callout.blue   .callout-title { color: var(--info); }
 .callout.yellow .callout-title { color: var(--yellow); }
 
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -155,7 +168,7 @@ kbd {
 .stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
 .stat-card.bad  .value { color: var(--red); }
 .stat-card.good .value { color: var(--green); }
-.stat-card.info .value { color: var(--accent); }
+.stat-card.info .value { color: var(--info); }
 .stat-card.warn .value { color: var(--yellow); }
 
 .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
@@ -184,7 +197,7 @@ code {
 }
 pre code { background: none; border: none; padding: 0; font-size: inherit; }
 .comment { color: var(--text-muted); }
-.keyword { color: var(--accent); }
+.keyword { color: var(--info); }
 .string  { color: var(--green); }
 .number  { color: var(--yellow); }
 
@@ -284,6 +297,7 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block; }
   .narration { display: block; color: var(--text-muted); font-size: 14px; }
 </style></noscript>
+<meta name="reel-source" content="c846ed2cfc6dee09b946d71b94426779c34f4a935df8463e8fad0c936c3db9c7" />
 </head>
 <body>
 <div class="deck">
@@ -305,7 +319,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">You do next</div><div class="arch-name">Open the task or pull request</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.00">Queue and Activity answers two questions about an agent. What work does it have waiting, and what did its scheduled jobs just do. The agent&#x27;s loop reports its queue, every run it starts leaves a record, and this page puts the two side by side. From here you step into a task or a pull request.</p>
+<p class="narration" data-part="main" data-seconds="17.47">Queue and Activity answers two questions about an agent. What work does it have waiting, and what did its scheduled jobs just do. The agent&#x27;s loop reports its queue, every run it starts leaves a record, and this page puts the two side by side. From here you step into a task or a pull request.</p>
 <audio data-part="main" preload="none" src="queue-activity/01.m4a"></audio>
 </section>
 <section class="slide" id="tour" data-number="2" aria-label="The page, top to bottom">
@@ -331,9 +345,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="23.88">Here is how the All agents view differs. Choose All agents in the selector and the page merges every agent you can see. An item that several agents reported appears once, and the Queued by column names each of them. For a pull request, Eligible agents names the agents that list its repository and have the loop switched on. Past becomes a single table with the agent in front, and the cron filter is not offered there.</p>
+<p class="narration" data-part="detail" data-seconds="24.85">Here is how the All agents view differs. Choose All agents in the selector and the page merges every agent you can see. An item that several agents reported appears once, and the Queued by column names each of them. For a pull request, Eligible agents names the agents that list its repository and have the loop switched on. Past becomes a single table with the agent in front, and the cron filter is not offered there.</p>
 <audio data-part="detail" preload="none" src="queue-activity/02.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="18.00">The page reads from top to bottom in the order you need it. The title row lets you switch agents. Upcoming is the work that is waiting. Past opens with two filters, then the runs themselves, twenty to a page. On one agent&#x27;s page the loop&#x27;s runs come first, and every other job is folded away beneath them.</p>
+<p class="narration" data-part="main" data-seconds="18.45">The page reads from top to bottom in the order you need it. The title row lets you switch agents. Upcoming is the work that is waiting. Past opens with two filters, then the runs themselves, twenty to a page. On one agent&#x27;s page the loop&#x27;s runs come first, and every other job is folded away beneath them.</p>
 <audio data-part="main" preload="none" src="queue-activity/03.m4a"></audio>
 </section>
 <section class="slide" id="reading-upcoming" data-number="3" aria-label="Upcoming: the order work is taken in">
@@ -350,7 +364,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="22.97">Upcoming is one queue, not one for each phase. Tasks and pull requests are ranked together by how long they have waited, and the loop takes the oldest. The loop starts the top item right after reporting the list, unless it is already claimed. So during a run, row one is usually the item in progress. The phase badge tells you which step that item is waiting for, from building a task to merging a pull request.</p>
+<p class="narration" data-part="main" data-seconds="23.04">Upcoming is one queue, not one for each phase. Tasks and pull requests are ranked together by how long they have waited, and the loop takes the oldest. The loop starts the top item right after reporting the list, unless it is already claimed. So during a run, row one is usually the item in progress. The phase badge tells you which step that item is waiting for, from building a task to merging a pull request.</p>
 <audio data-part="main" preload="none" src="queue-activity/04.m4a"></audio>
 </section>
 <section class="slide" id="last-computed" data-number="4" aria-label="Last computed: how fresh the list is">
@@ -374,9 +388,9 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">During a run</div>The list is not recomputed until the run in progress ends.</div>
 </div>
-<p class="narration" data-part="detail" data-seconds="22.17">Here is where the list comes from. On each pass the loop asks every enabled phase for work that is ready, ranks it all oldest first, and sends the first fifty items to the admin service, which keeps only the newest report for each agent. Then the loop starts the top item. While that run is going the list is not recomputed, so during a long build the Last computed time can be as old as the run itself.</p>
+<p class="narration" data-part="detail" data-seconds="23.66">Here is where the list comes from. On each pass the loop asks every enabled phase for work that is ready, ranks it all oldest first, and sends the first fifty items to the admin service, which keeps only the newest report for each agent. Then the loop starts the top item. While that run is going the list is not recomputed, so during a long build the Last computed time can be as old as the run itself.</p>
 <audio data-part="detail" preload="none" src="queue-activity/05.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="21.71">The page shows the list the agent last sent, and the agent&#x27;s loop is what sends it. On every pass that looks for work, the loop ranks what is ready and reports the result, even when the list is empty. After three empty passes in a row it pauses for five minutes before looking again. Each report replaces the one before. So the time beside Last computed tells you how far to trust everything beneath it.</p>
+<p class="narration" data-part="main" data-seconds="23.30">The page shows the list the agent last sent, and the agent&#x27;s loop is what sends it. On every pass that looks for work, the loop ranks what is ready and reports the result, even when the list is empty. After three empty passes in a row it pauses for five minutes before looking again. Each report replaces the one before. So the time beside Last computed tells you how far to trust everything beneath it.</p>
 <audio data-part="main" preload="none" src="queue-activity/06.m4a"></audio>
 </section>
 <section class="slide" id="reading-past" data-number="5" aria-label="Past: how each run ended">
@@ -406,9 +420,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="24.06">Here is the rest of a run&#x27;s row. Duration is exact once a run has ended. Before that, once the run has reported progress, it is measured to the last heartbeat and marked with a tilde. Until its first report it shows a dash. Tokens and Model show what the run used and what each model cost. Phase and Item name the step and the task or pull request it worked on, and Session lets you find the conversation behind it.</p>
+<p class="narration" data-part="detail" data-seconds="23.89">Here is the rest of a run&#x27;s row. Duration is exact once a run has ended. Before that, once the run has reported progress, it is measured to the last heartbeat and marked with a tilde. Until its first report it shows a dash. Tokens and Model show what the run used and what each model cost. Phase and Item name the step and the task or pull request it worked on, and Session lets you find the conversation behind it.</p>
 <audio data-part="detail" preload="none" src="queue-activity/07.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="23.42">Past is the record of the agent&#x27;s scheduled job runs, newest first. The badge is the result. Completed means the job ran to the end. Failed means it hit an error, and the Detail column carries the message. Skipped means there was nothing to do, and those rows stay hidden until you ask for them. A loop check that finds no work records no run, so it leaves no row. Unknown means no result has been recorded yet.</p>
+<p class="narration" data-part="main" data-seconds="24.09">Past is the record of the agent&#x27;s scheduled job runs, newest first. The badge is the result. Completed means the job ran to the end. Failed means it hit an error, and the Detail column carries the message. Skipped means there was nothing to do, and those rows stay hidden until you ask for them. A loop check that finds no work records no run, so it leaves no row. Unknown means no result has been recorded yet.</p>
 <audio data-part="main" preload="none" src="queue-activity/08.m4a"></audio>
 </section>
 <section class="slide" id="acting" data-number="6" aria-label="What you can do from here">
@@ -426,7 +440,7 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout blue"><div class="callout-title">Read-only</div>Nothing on this page changes an agent or its work.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.40">This page is for looking and for finding your way. Nothing on it changes an agent. The selector changes whose data you see. The two filters narrow Past and leave Upcoming alone. Every item is a link, to the task in the console or the pull request on GitHub, and a cron name narrows the page to that one job.</p>
+<p class="narration" data-part="main" data-seconds="18.69">This page is for looking and for finding your way. Nothing on it changes an agent. The selector changes whose data you see. The two filters narrow Past and leave Upcoming alone. Every item is a link, to the task in the console or the pull request on GitHub, and a cron name narrows the page to that one job.</p>
 <audio data-part="main" preload="none" src="queue-activity/09.m4a"></audio>
 </section>
 <section class="slide" id="looks-off" data-number="7" aria-label="When something looks off">
@@ -442,7 +456,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="22.11">A few patterns are worth knowing. A message in place of the Upcoming table means the loop has not reported yet, usually because it is still switched off. An old Last computed time is expected during a long run, and so is one a few minutes old on an agent with nothing to do. And when the main run table looks empty, check the groups folded beneath it and the skipped outcome before deciding that nothing ran.</p>
+<p class="narration" data-part="main" data-seconds="23.32">A few patterns are worth knowing. A message in place of the Upcoming table means the loop has not reported yet, usually because it is still switched off. An old Last computed time is expected during a long run, and so is one a few minutes old on an agent with nothing to do. And when the main run table looks empty, check the groups folded beneath it and the skipped outcome before deciding that nothing ran.</p>
 <audio data-part="main" preload="none" src="queue-activity/10.m4a"></audio>
 </section>
 <section class="slide" id="shaping" data-number="8" aria-label="Shaping what the page shows">
@@ -459,7 +473,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="21.21">The layout is fixed, and you shape what it shows from three places. The filters and the page address choose which runs you see. The phase switches on the agent&#x27;s cron jobs card decide which kinds of work can enter the queue at all. Planning work also needs a setting in the agent&#x27;s environment that allows autonomous planning. And the same queue is available to scripts through the admin service.</p>
+<p class="narration" data-part="main" data-seconds="22.10">The layout is fixed, and you shape what it shows from three places. The filters and the page address choose which runs you see. The phase switches on the agent&#x27;s cron jobs card decide which kinds of work can enter the queue at all. Planning work also needs a setting in the agent&#x27;s environment that allows autonomous planning. And the same queue is available to scripts through the admin service.</p>
 <audio data-part="main" preload="none" src="queue-activity/11.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="Where to look first">
@@ -472,7 +486,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Upcoming is what the agent reported it will do. Past is what it did. Last computed tells you how current the first one is.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.06">Start with Last computed, so you know the list is current. Then read row one of Upcoming. During a run that is usually the item being worked on, and row two is usually what follows. Then scan Past for the newest failed run and read its detail. Those three looks tell you whether the agent is moving, what it is about to do, and what needs you.</p>
+<p class="narration" data-part="main" data-seconds="19.50">Start with Last computed, so you know the list is current. Then read row one of Upcoming. During a run that is usually the item being worked on, and row two is usually what follows. Then scan Past for the newest failed run and read its detail. Those three looks tell you whether the agent is moving, what it is about to do, and what needs you.</p>
 <audio data-part="main" preload="none" src="queue-activity/12.m4a"></audio>
 </section>
   </main>
@@ -496,12 +510,14 @@ tr:last-child td { border-bottom: none; }
 
 <div class="start" id="start">
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>Queue and Activity</h1>
   <p class="subtitle">How to read the work queue a Shipwright agent last reported, and what its scheduled jobs just did.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+  
 </div>
 
 <script>

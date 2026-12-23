@@ -55,6 +55,18 @@ body {
   font-size: 13px; color: var(--text-muted);
 }
 .deck-bar strong { color: var(--heading); font-weight: 600; }
+.deck-bar .bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Brand lockup: logo and/or name, added by build_deck.py when a brand is found. */
+.brand-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.brand-lockup img { display: block; width: auto; }
+.deck-bar .brand-lockup { font-size: 14px; }
+.deck-bar .brand-lockup + strong { padding-left: 14px; border-left: 1px solid var(--border); }
+.start .brand-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+.start .attribution { font-size: 12px; color: var(--text-muted); }
+.start .attribution a { color: inherit; }
+@media (max-width: 520px) { .deck-bar .brand-lockup span { display: none; } }
+.slide h2, .start h1, .big, .stat-card .value { font-family: var(--font-display); }
 .stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
 .slide { display: none; max-width: 920px; margin: 0 auto; }
 .slide.active { display: block; animation: slide-in .25s ease-out; }
@@ -88,7 +100,7 @@ body {
 /* ── Captions + controls ────────────────────────────────────── */
 .caption {
   max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
-  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+  font-size: 14px; color: var(--text); max-height: 5.2em; overflow-y: auto;
 }
 .caption[hidden] { display: none; }
 .controls {
@@ -111,7 +123,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn.detail { border-color: var(--accent); color: var(--accent); }
 .btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
 .btn[hidden] { display: none; }
@@ -139,14 +152,14 @@ kbd {
 .callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
 .callout.red    { background: var(--red-soft);    border-color: var(--red); }
 .callout.green  { background: var(--green-soft);  border-color: var(--green); }
-.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.blue   { background: var(--info-soft); border-color: var(--info); }
 .callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
 .callout .callout-title {
   font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
 }
 .callout.red    .callout-title { color: var(--red); }
 .callout.green  .callout-title { color: var(--green); }
-.callout.blue   .callout-title { color: var(--accent); }
+.callout.blue   .callout-title { color: var(--info); }
 .callout.yellow .callout-title { color: var(--yellow); }
 
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -155,7 +168,7 @@ kbd {
 .stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
 .stat-card.bad  .value { color: var(--red); }
 .stat-card.good .value { color: var(--green); }
-.stat-card.info .value { color: var(--accent); }
+.stat-card.info .value { color: var(--info); }
 .stat-card.warn .value { color: var(--yellow); }
 
 .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
@@ -184,7 +197,7 @@ code {
 }
 pre code { background: none; border: none; padding: 0; font-size: inherit; }
 .comment { color: var(--text-muted); }
-.keyword { color: var(--accent); }
+.keyword { color: var(--info); }
 .string  { color: var(--green); }
 .number  { color: var(--yellow); }
 
@@ -284,6 +297,7 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block; }
   .narration { display: block; color: var(--text-muted); font-size: 14px; }
 </style></noscript>
+<meta name="reel-source" content="b2d2817af1bbecb633cca3b8b16efe461a04d81a6451b8b2abb2adb542691d8a" />
 </head>
 <body>
 <div class="deck">
@@ -305,7 +319,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Output</div><div class="arch-name">Approve, or a few comments</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="15.25">The review phase is the agent acting as a reviewer. It takes one open pull request, reads the change in the context of the whole codebase, and posts a review. It only reviews. It never edits the code and it never merges. Fixing what it finds is the job of the patch phase.</p>
+<p class="narration" data-part="main" data-seconds="16.88">The review phase is the agent acting as a reviewer. It takes one open pull request, reads the change in the context of the whole codebase, and posts a review. It only reviews. It never edits the code and it never merges. Fixing what it finds is the job of the patch phase.</p>
 <audio data-part="main" preload="none" src="shipwright-review/01.m4a"></audio>
 </section>
 <section class="slide" id="what-gets-picked" data-number="2" aria-label="Which pull requests it reviews">
@@ -328,9 +342,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="19.55">Here is how duplicate reviews are prevented. First, the agent claims the pull request at its exact commit in the task store, and only one claim can succeed. Second, before doing any work, it asks GitHub directly whether a finished review already exists at that commit, from anyone. Push a new commit and the pull request becomes eligible again.</p>
+<p class="narration" data-part="detail" data-seconds="20.74">Here is how duplicate reviews are prevented. First, the agent claims the pull request at its exact commit in the task store, and only one claim can succeed. Second, before doing any work, it asks GitHub directly whether a finished review already exists at that commit, from anyone. Push a new commit and the pull request becomes eligible again.</p>
 <audio data-part="detail" preload="none" src="shipwright-review/02.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="18.43">The loop offers a pull request to review when its newest commit has not been reviewed. It does not matter who opened it. Two settings narrow that down. An author allowlist limits whose pull requests are reviewed. And by default the agent will not review a pull request it wrote itself, so its own work waits for a person or another agent.</p>
+<p class="narration" data-part="main" data-seconds="19.75">The loop offers a pull request to review when its newest commit has not been reviewed. It does not matter who opened it. Two settings narrow that down. An author allowlist limits whose pull requests are reviewed. And by default the agent will not review a pull request it wrote itself, so its own work waits for a person or another agent.</p>
 <audio data-part="main" preload="none" src="shipwright-review/03.m4a"></audio>
 </section>
 <section class="slide" id="context" data-number="3" aria-label="It reads more than the diff">
@@ -347,7 +361,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="19.65">Before it reads a single file, the phase builds a picture of the pull request. What is this change for. Is the pipeline passing. What did earlier reviewers say, and is any of it still open. It also sorts the change by kind, such as interface changes, database changes and breaking changes, because that decides where to look hardest.</p>
+<p class="narration" data-part="main" data-seconds="19.71">Before it reads a single file, the phase builds a picture of the pull request. What is this change for. Is the pipeline passing. What did earlier reviewers say, and is any of it still open. It also sorts the change by kind, such as interface changes, database changes and breaking changes, because that decides where to look hardest.</p>
 <audio data-part="main" preload="none" src="shipwright-review/04.m4a"></audio>
 </section>
 <section class="slide" id="deep-review" data-number="4" aria-label="The deep review, and its rules">
@@ -364,7 +378,7 @@ tr:last-child td { border-bottom: none; }
   </div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.89">The reading itself is done by a separate reviewer agent, working in a checkout of the branch. It is held to a few rules. Check the real code before raising anything. Ignore problems that were already there before this change. Never argue with the conventions your repository has written down. And treat a change that breaks existing callers as serious.</p>
+<p class="narration" data-part="main" data-seconds="20.46">The reading itself is done by a separate reviewer agent, working in a checkout of the branch. It is held to a few rules. Check the real code before raising anything. Ignore problems that were already there before this change. Never argue with the conventions your repository has written down. And treat a change that breaks existing callers as serious.</p>
 <audio data-part="main" preload="none" src="shipwright-review/05.m4a"></audio>
 </section>
 <section class="slide" id="scoring" data-number="5" aria-label="Only confident findings survive">
@@ -384,7 +398,7 @@ tr:last-child td { border-bottom: none; }
   <div class="stat-card info"><div class="value">5</div><div class="label">Findings per review, at most</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="18.65">Every finding comes back with a confidence score. Two settings then cut the list down. Anything under the minimum confidence is dropped, and the rest is trimmed to a maximum count, weakest first. With the defaults, a review carries at most five findings, all of them likely to matter. That is deliberate. A short review gets read.</p>
+<p class="narration" data-part="main" data-seconds="19.52">Every finding comes back with a confidence score. Two settings then cut the list down. Anything under the minimum confidence is dropped, and the rest is trimmed to a maximum count, weakest first. With the defaults, a review carries at most five findings, all of them likely to matter. That is deliberate. A short review gets read.</p>
 <audio data-part="main" preload="none" src="shipwright-review/06.m4a"></audio>
 </section>
 <section class="slide" id="verdict" data-number="6" aria-label="Two verdicts, decided by rule">
@@ -411,9 +425,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="23.94">Here is what happens when the author and the reviewer are the same agent. GitHub will not accept an approval from a pull request&#x27;s own author. So when self-review is switched on and the result is clean, the agent posts a comment that states the verdict in words. The other phases read that line. Most teams leave self-review off and pair two agents instead, one that writes and one that reviews.</p>
+<p class="narration" data-part="detail" data-seconds="22.23">Here is what happens when the author and the reviewer are the same agent. GitHub will not accept an approval from a pull request&#x27;s own author. So when self-review is switched on and the result is clean, the agent posts a comment that states the verdict in words. The other phases read that line. Most teams leave self-review off and pair two agents instead, one that writes and one that reviews.</p>
 <audio data-part="detail" preload="none" src="shipwright-review/07.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="17.42">The verdict is not left to the reviewer&#x27;s mood. A small script decides it from three facts. Approve means clean: nothing serious in this pass, and nothing from an earlier review left unanswered. Anything else is a comment. The agent never uses request changes, so a person can always overrule it.</p>
+<p class="narration" data-part="main" data-seconds="17.79">The verdict is not left to the reviewer&#x27;s mood. A small script decides it from three facts. Approve means clean: nothing serious in this pass, and nothing from an earlier review left unanswered. Anything else is a comment. The agent never uses request changes, so a person can always overrule it.</p>
 <audio data-part="main" preload="none" src="shipwright-review/08.m4a"></audio>
 </section>
 <section class="slide" id="post-or-stage" data-number="7" aria-label="Post it, or hold it for you">
@@ -437,7 +451,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="16.92">The last step depends on one setting. By default the review is posted to GitHub at once, with the verdict at the top and one comment on each line that needs attention. Switch auto-post off and the agent still does the whole review, but holds it. You read it first, and it goes out only when you say so.</p>
+<p class="narration" data-part="main" data-seconds="17.41">The last step depends on one setting. By default the review is posted to GitHub at once, with the verdict at the top and one comment on each line that needs attention. Switch auto-post off and the agent still does the whole review, but holds it. You read it first, and it goes out only when you say so.</p>
 <audio data-part="main" preload="none" src="shipwright-review/09.m4a"></audio>
 </section>
 <section class="slide" id="extend" data-number="8" aria-label="How to tune the reviewer">
@@ -465,9 +479,9 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">Then the usual thresholds</div>Minimum confidence and the findings limit apply once, to the merged list.</div>
 </div>
-<p class="narration" data-part="detail" data-seconds="24.40">Here is the multiple reviewer option. For the review phase only, the methodology setting accepts a list of up to five reviewer agents, for example the built-in one plus a security specialist from your own plugin. Each reviews independently. Their findings are merged into one list. Then a built-in verifier checks each finding against the change and drops any it cannot back up. Your thresholds apply after that, to the merged list.</p>
+<p class="narration" data-part="detail" data-seconds="24.41">Here is the multiple reviewer option. For the review phase only, the methodology setting accepts a list of up to five reviewer agents, for example the built-in one plus a security specialist from your own plugin. Each reviews independently. Their findings are merged into one list. Then a built-in verifier checks each finding against the change and drops any it cannot back up. Your thresholds apply after that, to the merged list.</p>
 <audio data-part="detail" preload="none" src="shipwright-review/10.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="16.71">There are five places to tune this phase. Two numbers control how much it says. One switch holds reviews for your approval. An allowlist limits whose work it looks at. Your repository&#x27;s own files tell it what your team considers correct. And if you want a different reviewer altogether, you can swap the reviewer agent.</p>
+<p class="narration" data-part="main" data-seconds="18.82">There are five places to tune this phase. Two numbers control how much it says. One switch holds reviews for your approval. An allowlist limits whose work it looks at. Your repository&#x27;s own files tell it what your team considers correct. And if you want a different reviewer altogether, you can swap the reviewer agent.</p>
 <audio data-part="main" preload="none" src="shipwright-review/11.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="A safe way to switch it on">
@@ -480,7 +494,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Review is advisory: at most five confident findings and a verdict a person can always overrule.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="15.76">To try this phase with no risk, switch it on with auto-post off and read what it would have said. When the reviews look right, let it post. Then add the patch phase so findings get fixed without waiting for you. Nothing here can merge or block a pull request. It only informs.</p>
+<p class="narration" data-part="main" data-seconds="16.06">To try this phase with no risk, switch it on with auto-post off and read what it would have said. When the reviews look right, let it post. Then add the patch phase so findings get fixed without waiting for you. Nothing here can merge or block a pull request. It only informs.</p>
 <audio data-part="main" preload="none" src="shipwright-review/12.m4a"></audio>
 </section>
   </main>
@@ -504,12 +518,14 @@ tr:last-child td { border-bottom: none; }
 
 <div class="start" id="start">
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>The review phase</h1>
   <p class="subtitle">How a Shipwright agent reviews a pull request, what it will and will not say, and how to tune it.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+  
 </div>
 
 <script>

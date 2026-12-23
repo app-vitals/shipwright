@@ -55,6 +55,18 @@ body {
   font-size: 13px; color: var(--text-muted);
 }
 .deck-bar strong { color: var(--heading); font-weight: 600; }
+.deck-bar .bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Brand lockup: logo and/or name, added by build_deck.py when a brand is found. */
+.brand-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.brand-lockup img { display: block; width: auto; }
+.deck-bar .brand-lockup { font-size: 14px; }
+.deck-bar .brand-lockup + strong { padding-left: 14px; border-left: 1px solid var(--border); }
+.start .brand-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+.start .attribution { font-size: 12px; color: var(--text-muted); }
+.start .attribution a { color: inherit; }
+@media (max-width: 520px) { .deck-bar .brand-lockup span { display: none; } }
+.slide h2, .start h1, .big, .stat-card .value { font-family: var(--font-display); }
 .stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
 .slide { display: none; max-width: 920px; margin: 0 auto; }
 .slide.active { display: block; animation: slide-in .25s ease-out; }
@@ -88,7 +100,7 @@ body {
 /* ── Captions + controls ────────────────────────────────────── */
 .caption {
   max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
-  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+  font-size: 14px; color: var(--text); max-height: 5.2em; overflow-y: auto;
 }
 .caption[hidden] { display: none; }
 .controls {
@@ -111,7 +123,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn.detail { border-color: var(--accent); color: var(--accent); }
 .btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
 .btn[hidden] { display: none; }
@@ -139,14 +152,14 @@ kbd {
 .callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
 .callout.red    { background: var(--red-soft);    border-color: var(--red); }
 .callout.green  { background: var(--green-soft);  border-color: var(--green); }
-.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.blue   { background: var(--info-soft); border-color: var(--info); }
 .callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
 .callout .callout-title {
   font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
 }
 .callout.red    .callout-title { color: var(--red); }
 .callout.green  .callout-title { color: var(--green); }
-.callout.blue   .callout-title { color: var(--accent); }
+.callout.blue   .callout-title { color: var(--info); }
 .callout.yellow .callout-title { color: var(--yellow); }
 
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -155,7 +168,7 @@ kbd {
 .stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
 .stat-card.bad  .value { color: var(--red); }
 .stat-card.good .value { color: var(--green); }
-.stat-card.info .value { color: var(--accent); }
+.stat-card.info .value { color: var(--info); }
 .stat-card.warn .value { color: var(--yellow); }
 
 .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
@@ -184,7 +197,7 @@ code {
 }
 pre code { background: none; border: none; padding: 0; font-size: inherit; }
 .comment { color: var(--text-muted); }
-.keyword { color: var(--accent); }
+.keyword { color: var(--info); }
 .string  { color: var(--green); }
 .number  { color: var(--yellow); }
 
@@ -284,6 +297,7 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block; }
   .narration { display: block; color: var(--text-muted); font-size: 14px; }
 </style></noscript>
+<meta name="reel-source" content="b1990e37a8bc88f2bf96b37c7cff44f66b6f049c4095dc2f00a7e23fcc9c41e5" />
 </head>
 <body>
 <div class="deck">
@@ -305,7 +319,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Output</div><div class="arch-name">A docs pull request, plus tasks</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.57">Code moves every day, and the docs that describe it need to move with it. Docs freshness does that for you. For each repository, it looks at what changed in the source since its last run, finds the docs that mention those changes, and refreshes the parts that no longer hold. The result arrives as a pull request.</p>
+<p class="narration" data-part="main" data-seconds="18.90">Code moves every day, and the docs that describe it need to move with it. Docs freshness does that for you. For each repository, it looks at what changed in the source since its last run, finds the docs that mention those changes, and refreshes the parts that no longer hold. The result arrives as a pull request.</p>
 <audio data-part="main" preload="none" src="docs-freshness/01.m4a"></audio>
 </section>
 <section class="slide" id="where-it-sits" data-number="2" aria-label="A platform cron that queues work for an agent">
@@ -330,9 +344,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="23.55">Here is what the switch does exactly. The scheduler reads only the crons that are enabled. Turn this one on and the first run is the next scheduled time, never a backlog. Turn it off and nothing more is queued for any repository. Turn it on again and the times it missed while off are not replayed. Times missed because the scheduler was down, or because the lookup app gave it no repository list, only the latest one fires.</p>
+<p class="narration" data-part="detail" data-seconds="24.21">Here is what the switch does exactly. The scheduler reads only the crons that are enabled. Turn this one on and the first run is the next scheduled time, never a backlog. Turn it off and nothing more is queued for any repository. Turn it on again and the times it missed while off are not replayed. Times missed because the scheduler was down, or because the lookup app gave it no repository list, only the latest one fires.</p>
 <audio data-part="detail" preload="none" src="docs-freshness/02.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="20.82">This is a system cron, so it belongs to the platform and not to any one agent. When its time comes, a scheduler asks the platform&#x27;s GitHub lookup app which repositories are in scope, and queues one ordinary task for each. An agent working on that repository picks it up. So three things must be working: this cron, the lookup app, and that agent&#x27;s loop.</p>
+<p class="narration" data-part="main" data-seconds="20.78">This is a system cron, so it belongs to the platform and not to any one agent. When its time comes, a scheduler asks the platform&#x27;s GitHub lookup app which repositories are in scope, and queues one ordinary task for each. An agent working on that repository picks it up. So three things must be working: this cron, the lookup app, and that agent&#x27;s loop.</p>
 <audio data-part="main" preload="none" src="docs-freshness/03.m4a"></audio>
 </section>
 <section class="slide" id="what-it-picks-up" data-number="3" aria-label="When a doc gets rewritten">
@@ -344,7 +358,7 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">3</div><div class="phase-content"><h4>A reference no longer resolves</h4><p>A path, endpoint, symbol, script or environment variable is gone.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="11.27">A doc is rewritten when three things line up. Source files changed since the last run that finished cleanly. A doc in the docs folder names one of those files or symbols. And something that doc points at is no longer there.</p>
+<p class="narration" data-part="main" data-seconds="13.40">A doc is rewritten when three things line up. Source files changed since the last run that finished cleanly. A doc in the docs folder names one of those files or symbols. And something that doc points at is no longer there.</p>
 <audio data-part="main" preload="none" src="docs-freshness/04.m4a"></audio>
 </section>
 <section class="slide" id="the-range" data-number="4" aria-label="It remembers where it stopped">
@@ -359,7 +373,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">No local state</div>The starting commit lives in the task store, per repo. Nothing is kept on the agent's disk.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.70">Each run begins by asking the task store for this repository&#x27;s last recorded run, and takes the commit from it. Everything after that commit is the range to check. A run that failed is never used as the starting point, so its range is covered again next time. Changes to the docs themselves do not count as source changes.</p>
+<p class="narration" data-part="main" data-seconds="19.50">Each run begins by asking the task store for this repository&#x27;s last recorded run, and takes the commit from it. Everything after that commit is the range to check. A run that failed is never used as the starting point, so its range is covered again next time. Changes to the docs themselves do not count as source changes.</p>
 <audio data-part="main" preload="none" src="docs-freshness/05.m4a"></audio>
 </section>
 <section class="slide" id="staleness" data-number="5" aria-label="What counts as stale">
@@ -389,9 +403,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="27.75">Here is how a broken reference is repaired. It is traced to the heading above it, and only that section is edited. Depending on what happened in the code, the section is updated, a table row is removed, the section is rewritten for the replacement, or it is deleted. Heading order and hand written explanation stay as they are, and so do diagrams and examples that do not reference removed code. A measured number, such as a coverage figure, is replaced by a pointer to where the number lives.</p>
+<p class="narration" data-part="detail" data-seconds="27.16">Here is how a broken reference is repaired. It is traced to the heading above it, and only that section is edited. Depending on what happened in the code, the section is updated, a table row is removed, the section is rewritten for the replacement, or it is deleted. Heading order and hand written explanation stay as they are, and so do diagrams and examples that do not reference removed code. A measured number, such as a coverage figure, is replaced by a pointer to where the number lives.</p>
 <audio data-part="detail" preload="none" src="docs-freshness/06.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="23.44">Staleness here means something checkable. The run pulls every concrete reference out of a candidate doc and verifies each one against the code. Explanations, diagrams and external links are not graded. One doc has a second rule. The testing doc is a digest of the test system design, so it is also stale when that design is newer. When that is its only sign of staleness, it is written again in full.</p>
+<p class="narration" data-part="main" data-seconds="23.55">Staleness here means something checkable. The run pulls every concrete reference out of a candidate doc and verifies each one against the code. Explanations, diagrams and external links are not graded. One doc has a second rule. The testing doc is a digest of the test system design, so it is also stale when that design is newer. When that is its only sign of staleness, it is written again in full.</p>
 <audio data-part="main" preload="none" src="docs-freshness/07.m4a"></audio>
 </section>
 <section class="slide" id="tasks-not-edits" data-number="6" aria-label="What it queues instead of editing">
@@ -419,9 +433,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="23.58">Here are the four checks run on each doc the cron just rewrote. Does a table copy something that has its own source of truth, such as an interface specification. Does a number disagree with the sentence that paraphrases it. Is a convention stated with no named mechanism behind it. And is there a measured figure that the next commit will make out of date. Each hit becomes a blocked task holding a specific question, and a person releases it.</p>
+<p class="narration" data-part="detail" data-seconds="24.73">Here are the four checks run on each doc the cron just rewrote. Does a table copy something that has its own source of truth, such as an interface specification. Does a number disagree with the sentence that paraphrases it. Is a convention stated with no named mechanism behind it. And is there a measured figure that the next commit will make out of date. Each hit becomes a blocked task holding a specific question, and a person releases it.</p>
 <audio data-part="detail" preload="none" src="docs-freshness/08.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="17.64">The cron edits docs that already exist, and only where they have gone stale. Everything beyond that becomes a task. A missing doc is queued for an agent to write. A doubtful passage, or a doc that has grown too long to split without judgment, is queued as a question for a person. The cron never writes a new doc itself.</p>
+<p class="narration" data-part="main" data-seconds="19.11">The cron edits docs that already exist, and only where they have gone stale. Everything beyond that becomes a task. A missing doc is queued for an agent to write. A doubtful passage, or a doc that has grown too long to split without judgment, is queued as a question for a person. The cron never writes a new doc itself.</p>
 <audio data-part="main" preload="none" src="docs-freshness/09.m4a"></audio>
 </section>
 <section class="slide" id="outcomes" data-number="7" aria-label="What you see after a run">
@@ -437,7 +451,7 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout blue"><div class="callout-title">Material changes only</div>A pull request is opened only when a doc really changed. A timestamp-only change or a pure reorder is discarded.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="20.82">Every run leaves exactly one record, whatever happened. The cron&#x27;s card shows the newest one for each repository, under run history by repository. The recent runs list beside it shows only when the cron fired and how many tasks it queued. One case leaves no record at all. A repository with no docs folder is skipped, and the cron will not create one.</p>
+<p class="narration" data-part="main" data-seconds="21.46">Every run leaves exactly one record, whatever happened. The cron&#x27;s card shows the newest one for each repository, under run history by repository. The recent runs list beside it shows only when the cron fired and how many tasks it queued. One case leaves no record at all. A repository with no docs folder is skipped, and the cron will not create one.</p>
 <audio data-part="main" preload="none" src="docs-freshness/10.m4a"></audio>
 </section>
 <section class="slide" id="extend" data-number="8" aria-label="How to shape it">
@@ -454,7 +468,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="20.64">The cron&#x27;s card gives you two controls beyond the switch. Scope decides which repositories are checked. The templates decide what the queued task says. The schedule itself is changed through the task store. And the command behind the cron is yours to run directly, either unattended for one repository, or with a person present, where it also offers to write the docs that are missing.</p>
+<p class="narration" data-part="main" data-seconds="21.74">The cron&#x27;s card gives you two controls beyond the switch. Scope decides which repositories are checked. The templates decide what the queued task says. The schedule itself is changed through the task store. And the command behind the cron is yours to run directly, either unattended for one repository, or with a person present, where it also offers to write the docs that are missing.</p>
 <audio data-part="main" preload="none" src="docs-freshness/11.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="When to switch it on">
@@ -467,7 +481,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Docs freshness refreshes what has gone stale, and queues everything else as a task.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="18.82">To start, check that the repository has a docs folder, since that is what the cron maintains. Then enable the cron and choose its scope. The first run checks every doc. After that, each run looks only at what changed since the one before, so a pull request appears only when the code has moved away from what the docs say.</p>
+<p class="narration" data-part="main" data-seconds="19.11">To start, check that the repository has a docs folder, since that is what the cron maintains. Then enable the cron and choose its scope. The first run checks every doc. After that, each run looks only at what changed since the one before, so a pull request appears only when the code has moved away from what the docs say.</p>
 <audio data-part="main" preload="none" src="docs-freshness/12.m4a"></audio>
 </section>
   </main>
@@ -491,12 +505,14 @@ tr:last-child td { border-bottom: none; }
 
 <div class="start" id="start">
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>Docs freshness</h1>
   <p class="subtitle">How Shipwright keeps a repository&#x27;s docs in step with its code, one small pull request at a time.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+  
 </div>
 
 <script>

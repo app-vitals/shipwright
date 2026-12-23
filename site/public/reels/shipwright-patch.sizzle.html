@@ -55,6 +55,18 @@ body {
   font-size: 13px; color: var(--text-muted);
 }
 .deck-bar strong { color: var(--heading); font-weight: 600; }
+.deck-bar .bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Brand lockup: logo and/or name, added by build_deck.py when a brand is found. */
+.brand-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.brand-lockup img { display: block; width: auto; }
+.deck-bar .brand-lockup { font-size: 14px; }
+.deck-bar .brand-lockup + strong { padding-left: 14px; border-left: 1px solid var(--border); }
+.start .brand-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+.start .attribution { font-size: 12px; color: var(--text-muted); }
+.start .attribution a { color: inherit; }
+@media (max-width: 520px) { .deck-bar .brand-lockup span { display: none; } }
+.slide h2, .start h1, .big, .stat-card .value { font-family: var(--font-display); }
 .stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
 .slide { display: none; max-width: 920px; margin: 0 auto; }
 .slide.active { display: block; animation: slide-in .25s ease-out; }
@@ -88,7 +100,7 @@ body {
 /* ── Captions + controls ────────────────────────────────────── */
 .caption {
   max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
-  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+  font-size: 14px; color: var(--text); max-height: 5.2em; overflow-y: auto;
 }
 .caption[hidden] { display: none; }
 .controls {
@@ -111,7 +123,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn.detail { border-color: var(--accent); color: var(--accent); }
 .btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
 .btn[hidden] { display: none; }
@@ -139,14 +152,14 @@ kbd {
 .callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
 .callout.red    { background: var(--red-soft);    border-color: var(--red); }
 .callout.green  { background: var(--green-soft);  border-color: var(--green); }
-.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.blue   { background: var(--info-soft); border-color: var(--info); }
 .callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
 .callout .callout-title {
   font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
 }
 .callout.red    .callout-title { color: var(--red); }
 .callout.green  .callout-title { color: var(--green); }
-.callout.blue   .callout-title { color: var(--accent); }
+.callout.blue   .callout-title { color: var(--info); }
 .callout.yellow .callout-title { color: var(--yellow); }
 
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -155,7 +168,7 @@ kbd {
 .stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
 .stat-card.bad  .value { color: var(--red); }
 .stat-card.good .value { color: var(--green); }
-.stat-card.info .value { color: var(--accent); }
+.stat-card.info .value { color: var(--info); }
 .stat-card.warn .value { color: var(--yellow); }
 
 .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
@@ -184,7 +197,7 @@ code {
 }
 pre code { background: none; border: none; padding: 0; font-size: inherit; }
 .comment { color: var(--text-muted); }
-.keyword { color: var(--accent); }
+.keyword { color: var(--info); }
 .string  { color: var(--green); }
 .number  { color: var(--yellow); }
 
@@ -284,6 +297,7 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block; }
   .narration { display: block; color: var(--text-muted); font-size: 14px; }
 </style></noscript>
+<meta name="reel-source" content="4fe74088e772f3917271febc300e9c8e49dbffd1207b95fd7ac1a9656350139f" />
 </head>
 <body>
 <div class="deck">
@@ -303,7 +317,7 @@ tr:last-child td { border-bottom: none; }
   <div class="stat-card bad"><div class="value">Failing CI</div><div class="label">A check is red or was cancelled</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="18.16">Between opening a pull request and merging it, there is usually some follow-up. The branch needs bringing up to date, a reviewer leaves a note, or a check needs attention. The patch phase is the part of the agent that handles all three. It takes one pull request, works out what it needs, makes the change on the branch, and pushes.</p>
+<p class="narration" data-part="main" data-seconds="18.07">Between opening a pull request and merging it, there is usually some follow-up. The branch needs bringing up to date, a reviewer leaves a note, or a check needs attention. The patch phase is the part of the agent that handles all three. It takes one pull request, works out what it needs, makes the change on the branch, and pushes.</p>
 <audio data-part="main" preload="none" src="shipwright-patch/01.m4a"></audio>
 </section>
 <section class="slide" id="whose-prs" data-number="2" aria-label="It only touches pull requests it is allowed to">
@@ -320,7 +334,7 @@ tr:last-child td { border-bottom: none; }
   </div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="16.10">Patch pushes commits, so it is strict about where. By default it only works on pull requests the agent opened itself. If you want it to fix other people&#x27;s branches, such as dependency update bots or a second agent, you add those authors to an allowlist. Nobody else&#x27;s branch is ever touched.</p>
+<p class="narration" data-part="main" data-seconds="17.77">Patch pushes commits, so it is strict about where. By default it only works on pull requests the agent opened itself. If you want it to fix other people&#x27;s branches, such as dependency update bots or a second agent, you add those authors to an allowlist. Nobody else&#x27;s branch is ever touched.</p>
 <audio data-part="main" preload="none" src="shipwright-patch/02.m4a"></audio>
 </section>
 <section class="slide" id="triage" data-number="3" aria-label="First it sorts the problem">
@@ -344,9 +358,9 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">4</div><div class="phase-content"><h4>Record the patch, clean up</h4><p>The new commit is logged against the PR.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="detail" data-seconds="22.46">Here is the shape all three lanes share. Each one makes a clean copy of the branch and claims the pull request, so two patch runs cannot collide. The fix itself is always handed to a separate agent. Because a patch is a reaction to something going wrong, that agent runs on a model one step stronger than the one that built the task. The result is recorded against the pull request, and the copy is removed.</p>
+<p class="narration" data-part="detail" data-seconds="23.55">Here is the shape all three lanes share. Each one makes a clean copy of the branch and claims the pull request, so two patch runs cannot collide. The fix itself is always handed to a separate agent. Because a patch is a reaction to something going wrong, that agent runs on a model one step stronger than the one that built the task. The result is recorded against the pull request, and the copy is removed.</p>
 <audio data-part="detail" preload="none" src="shipwright-patch/03.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="18.67">The phase starts by asking three questions. Does the branch conflict with the base. Is there review feedback nobody has answered. Is the pipeline failing. Each yes puts the pull request in a lane, and the lanes run in a fixed order. Conflicts come first, because there is no point fixing tests on a branch that cannot merge.</p>
+<p class="narration" data-part="main" data-seconds="19.22">The phase starts by asking three questions. Does the branch conflict with the base. Is there review feedback nobody has answered. Is the pipeline failing. Each yes puts the pull request in a lane, and the lanes run in a fixed order. Conflicts come first, because there is no point fixing tests on a branch that cannot merge.</p>
 <audio data-part="main" preload="none" src="shipwright-patch/04.m4a"></audio>
 </section>
 <section class="slide" id="findings" data-number="4" aria-label="Review findings: fix it or say why not">
@@ -372,9 +386,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="22.33">Here are two situations where patch deliberately does nothing. If a finding asks it to change the files that configure the agent&#x27;s own behaviour, it stops and asks a person, because an agent should not rewrite its own instructions on a reviewer&#x27;s say so. And if a reviewer raises the same point a second time after it was already answered, that is a disagreement. Rather than argue in circles, the agent escalates it.</p>
+<p class="narration" data-part="detail" data-seconds="24.13">Here are two situations where patch deliberately does nothing. If a finding asks it to change the files that configure the agent&#x27;s own behaviour, it stops and asks a person, because an agent should not rewrite its own instructions on a reviewer&#x27;s say so. And if a reviewer raises the same point a second time after it was already answered, that is a disagreement. Rather than argue in circles, the agent escalates it.</p>
 <audio data-part="detail" preload="none" src="shipwright-patch/05.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="17.41">Patch does not treat a reviewer as always right. For each finding it decides to accept it, to fix the same concern a different way, or to reject it. A rejection is never silent. The agent posts a comment on the pull request explaining why, and the decision is recorded so the same point is not argued twice.</p>
+<p class="narration" data-part="main" data-seconds="19.18">Patch does not treat a reviewer as always right. For each finding it decides to accept it, to fix the same concern a different way, or to reject it. A rejection is never silent. The agent posts a comment on the pull request explaining why, and the decision is recorded so the same point is not argued twice.</p>
 <audio data-part="main" preload="none" src="shipwright-patch/06.m4a"></audio>
 </section>
 <section class="slide" id="ci" data-number="5" aria-label="Failing CI: is this ours to fix?">
@@ -391,7 +405,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="21.17">A red check does not always mean the pull request is wrong. So before it changes any code, patch asks whose failure this is. A cancelled run is simply run again. If the main branch is broken too, or the cause lies outside the repository, or the test is flaky, the agent says so and stops. Only a failure this change caused gets a code fix.</p>
+<p class="narration" data-part="main" data-seconds="20.67">A red check does not always mean the pull request is wrong. So before it changes any code, patch asks whose failure this is. A cancelled run is simply run again. If the main branch is broken too, or the cause lies outside the repository, or the test is flaky, the agent says so and stops. Only a failure this change caused gets a code fix.</p>
 <audio data-part="main" preload="none" src="shipwright-patch/07.m4a"></audio>
 </section>
 <section class="slide" id="verify" data-number="6" aria-label="It checks its own work">
@@ -404,7 +418,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">Then the loop takes over</div>A new commit makes the PR eligible for review again, so review and patch alternate until it is clean.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="16.94">After pushing, patch watches the pipeline for about five minutes. If it is still red, it gets exactly one more attempt with the fresh logs, and then it stops. The pull request now has a new commit, which sends it back to the review phase. Review and patch take turns like that until the pull request is clean.</p>
+<p class="narration" data-part="main" data-seconds="17.98">After pushing, patch watches the pipeline for about five minutes. If it is still red, it gets exactly one more attempt with the fresh logs, and then it stops. The pull request now has a new commit, which sends it back to the review phase. Review and patch take turns like that until the pull request is clean.</p>
 <audio data-part="main" preload="none" src="shipwright-patch/08.m4a"></audio>
 </section>
 <section class="slide" id="outcomes" data-number="7" aria-label="Three ways a run can end">
@@ -419,7 +433,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="16.57">Most runs end with a commit pushed. Some end with nothing to do, and those are silent. The third ending matters most. When patch cannot or should not fix something, it marks the pull request blocked, writes down the reason, and leaves a comment. It will not be picked up again until a person clears it.</p>
+<p class="narration" data-part="main" data-seconds="17.24">Most runs end with a commit pushed. Some end with nothing to do, and those are silent. The third ending matters most. When patch cannot or should not fix something, it marks the pull request blocked, writes down the reason, and leaves a comment. It will not be picked up again until a person clears it.</p>
 <audio data-part="main" preload="none" src="shipwright-patch/09.m4a"></audio>
 </section>
 <section class="slide" id="extend" data-number="8" aria-label="How to shape it">
@@ -448,9 +462,9 @@ tr:last-child td { border-bottom: none; }
   </div>
 </div>
 </div>
-<p class="narration" data-part="detail" data-seconds="25.20">Here is what a swap covers. Name a subagent for the patch phase on the agent&#x27;s phase methodology card, and that agent does the fixing in all three lanes. It receives the same inputs and must report in the same way. Everything around it stays put: deciding which pull requests are in scope, sorting the problem, the guards that hand work to a person, and the check on the pipeline afterwards. If your agent does not answer properly, the built-in one is used.</p>
+<p class="narration" data-part="detail" data-seconds="25.41">Here is what a swap covers. Name a subagent for the patch phase on the agent&#x27;s phase methodology card, and that agent does the fixing in all three lanes. It receives the same inputs and must report in the same way. Everything around it stays put: deciding which pull requests are in scope, sorting the problem, the guards that hand work to a person, and the check on the pipeline afterwards. If your agent does not answer properly, the built-in one is used.</p>
 <audio data-part="detail" preload="none" src="shipwright-patch/10.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="16.18">Four things shape this phase. The allowlist decides whose pull requests it may push to. Your repository&#x27;s instructions decide how fixes are written. The model set on the task decides how strong the fixer is. And phase methodology lets you replace the fixer with an agent of your own.</p>
+<p class="narration" data-part="main" data-seconds="17.62">Four things shape this phase. The allowlist decides whose pull requests it may push to. Your repository&#x27;s instructions decide how fixes are written. The model set on the task decides how strong the fixer is. And phase methodology lets you replace the fixer with an agent of your own.</p>
 <audio data-part="main" preload="none" src="shipwright-patch/11.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="When to switch it on">
@@ -463,7 +477,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Patch fixes what it caused, explains what it will not change, and stops for a person when the problem is not its to solve.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="18.99">Patch is useful from the first day. With only the build phase on, it keeps the agent&#x27;s own pull requests mergeable and green while your team reviews. Add the review phase and the two work as a pair. Either way the rule is the same. It fixes what it broke, it explains what it will not change, and it stops when the problem belongs to someone else.</p>
+<p class="narration" data-part="main" data-seconds="19.52">Patch is useful from the first day. With only the build phase on, it keeps the agent&#x27;s own pull requests mergeable and green while your team reviews. Add the review phase and the two work as a pair. Either way the rule is the same. It fixes what it broke, it explains what it will not change, and it stops when the problem belongs to someone else.</p>
 <audio data-part="main" preload="none" src="shipwright-patch/12.m4a"></audio>
 </section>
   </main>
@@ -487,12 +501,14 @@ tr:last-child td { border-bottom: none; }
 
 <div class="start" id="start">
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>The patch phase</h1>
   <p class="subtitle">How a Shipwright agent gets a pull request unstuck: conflicts, review findings and failing CI.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+  
 </div>
 
 <script>

@@ -55,6 +55,18 @@ body {
   font-size: 13px; color: var(--text-muted);
 }
 .deck-bar strong { color: var(--heading); font-weight: 600; }
+.deck-bar .bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Brand lockup: logo and/or name, added by build_deck.py when a brand is found. */
+.brand-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.brand-lockup img { display: block; width: auto; }
+.deck-bar .brand-lockup { font-size: 14px; }
+.deck-bar .brand-lockup + strong { padding-left: 14px; border-left: 1px solid var(--border); }
+.start .brand-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+.start .attribution { font-size: 12px; color: var(--text-muted); }
+.start .attribution a { color: inherit; }
+@media (max-width: 520px) { .deck-bar .brand-lockup span { display: none; } }
+.slide h2, .start h1, .big, .stat-card .value { font-family: var(--font-display); }
 .stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
 .slide { display: none; max-width: 920px; margin: 0 auto; }
 .slide.active { display: block; animation: slide-in .25s ease-out; }
@@ -88,7 +100,7 @@ body {
 /* ── Captions + controls ────────────────────────────────────── */
 .caption {
   max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
-  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+  font-size: 14px; color: var(--text); max-height: 5.2em; overflow-y: auto;
 }
 .caption[hidden] { display: none; }
 .controls {
@@ -111,7 +123,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn.detail { border-color: var(--accent); color: var(--accent); }
 .btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
 .btn[hidden] { display: none; }
@@ -139,14 +152,14 @@ kbd {
 .callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
 .callout.red    { background: var(--red-soft);    border-color: var(--red); }
 .callout.green  { background: var(--green-soft);  border-color: var(--green); }
-.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.blue   { background: var(--info-soft); border-color: var(--info); }
 .callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
 .callout .callout-title {
   font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
 }
 .callout.red    .callout-title { color: var(--red); }
 .callout.green  .callout-title { color: var(--green); }
-.callout.blue   .callout-title { color: var(--accent); }
+.callout.blue   .callout-title { color: var(--info); }
 .callout.yellow .callout-title { color: var(--yellow); }
 
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -155,7 +168,7 @@ kbd {
 .stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
 .stat-card.bad  .value { color: var(--red); }
 .stat-card.good .value { color: var(--green); }
-.stat-card.info .value { color: var(--accent); }
+.stat-card.info .value { color: var(--info); }
 .stat-card.warn .value { color: var(--yellow); }
 
 .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
@@ -184,7 +197,7 @@ code {
 }
 pre code { background: none; border: none; padding: 0; font-size: inherit; }
 .comment { color: var(--text-muted); }
-.keyword { color: var(--accent); }
+.keyword { color: var(--info); }
 .string  { color: var(--green); }
 .number  { color: var(--yellow); }
 
@@ -284,6 +297,7 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block; }
   .narration { display: block; color: var(--text-muted); font-size: 14px; }
 </style></noscript>
+<meta name="reel-source" content="fc1846687683a8cf2f549fd78c0dc9cde878c9be83172597173393ec227e30a2" />
 </head>
 <body>
 <div class="deck">
@@ -305,7 +319,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Output</div><div class="arch-name">A report and fix tasks</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.05">Every team has rules about how its code should look. Entropy patrol is the cron that checks a repository against those rules on a schedule. It writes what it finds into a short report, and for the rules that are worth a pull request it queues a task. It never edits your code itself. Each fix lands later, through the normal loop or a plan a person writes.</p>
+<p class="narration" data-part="main" data-seconds="20.61">Every team has rules about how its code should look. Entropy patrol is the cron that checks a repository against those rules on a schedule. It writes what it finds into a short report, and for the rules that are worth a pull request it queues a task. It never edits your code itself. Each fix lands later, through the normal loop or a plan a person writes.</p>
 <audio data-part="main" preload="none" src="entropy-patrol/01.m4a"></audio>
 </section>
 <section class="slide" id="where-it-sits" data-number="2" aria-label="One task per repo, once a week">
@@ -318,7 +332,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">What else must be on</div>The GitHub lookup App, so the scheduler can list repos, and an agent whose scope includes the repo, to run the task.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.50">This is a system cron, so it belongs to the platform and runs per repository. It ships disabled. When you enable it, the scheduler queues one ordinary task for each repository in scope every Monday morning. An agent that works on that repository picks the task up through its normal loop. While the switch is off, nothing is scanned and nothing is queued.</p>
+<p class="narration" data-part="main" data-seconds="20.91">This is a system cron, so it belongs to the platform and runs per repository. It ships disabled. When you enable it, the scheduler queues one ordinary task for each repository in scope every Monday morning. An agent that works on that repository picks the task up through its normal loop. While the switch is off, nothing is scanned and nothing is queued.</p>
 <audio data-part="main" preload="none" src="entropy-patrol/02.m4a"></audio>
 </section>
 <section class="slide" id="what-it-checks" data-number="3" aria-label="What it checks">
@@ -344,9 +358,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="28.93">Here is what the defaults cover. Twelve principles carry a detection instruction, in five categories, and security is always scanned first. The last row is the tooling baseline. It asks whether the repository has a linter, a formatter, a type checker and pre-commit hooks. It asks whether continuous integration runs the lint and the type check. And it asks whether a stricter type checking mode is available to turn on. A repository with its own principles file uses that file in full, in place of the defaults.</p>
+<p class="narration" data-part="detail" data-seconds="31.59">Here is what the defaults cover. Twelve principles carry a detection instruction, in five categories, and security is always scanned first. The last row is the tooling baseline. It asks whether the repository has a linter, a formatter, a type checker and pre-commit hooks. It asks whether continuous integration runs the lint and the type check. And it asks whether a stricter type checking mode is available to turn on. A repository with its own principles file uses that file in full, in place of the defaults.</p>
 <audio data-part="detail" preload="none" src="entropy-patrol/03.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="17.88">The scan has two sources of rules. The first is the principles file. A principle is only scanned when it carries a detection instruction. The rest are guidance for reviewers and planners. The second is a fixed baseline of tooling checks that needs no setup. Anything a person has already suppressed is removed before the report is written.</p>
+<p class="narration" data-part="main" data-seconds="19.82">The scan has two sources of rules. The first is the principles file. A principle is only scanned when it carries a detection instruction. The rest are guidance for reviewers and planners. The second is a fixed baseline of tooling checks that needs no setup. Anything a person has already suppressed is removed before the report is written.</p>
 <audio data-part="main" preload="none" src="entropy-patrol/04.m4a"></audio>
 </section>
 <section class="slide" id="the-scan" data-number="4" aria-label="Step one: scan and report">
@@ -361,7 +375,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">Docs pull request</div>Opened only when the report materially changed. A reorder alone opens nothing.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="20.70">The task runs two commands in order. The first is the scan. It works in its own worktree and reads files only. Its one output in the repository is a single report of open items, highest priority first. If the report has not changed, nothing is committed. If it has, the scan opens a docs pull request, or updates the one already open.</p>
+<p class="narration" data-part="main" data-seconds="21.23">The task runs two commands in order. The first is the scan. It works in its own worktree and reads files only. Its one output in the repository is a single report of open items, highest priority first. If the report has not changed, nothing is committed. If it has, the scan opens a docs pull request, or updates the one already open.</p>
 <audio data-part="main" preload="none" src="entropy-patrol/05.m4a"></audio>
 </section>
 <section class="slide" id="the-filter" data-number="5" aria-label="Step two: decide what becomes a task">
@@ -374,7 +388,7 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">4</div><div class="phase-content"><h4>Queue up to 10</h4><p>Highest severity first.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.70">The second command reads the findings and decides which ones become work. Each principle says whether it is worth a pull request. Findings are confirmed against the code as it is now, then grouped, so one rule becomes one focused task. A rule that already has a task waiting is left alone, which means running twice never queues the same work twice.</p>
+<p class="narration" data-part="main" data-seconds="20.80">The second command reads the findings and decides which ones become work. Each principle says whether it is worth a pull request. Findings are confirmed against the code as it is now, then grouped, so one rule becomes one focused task. A rule that already has a task waiting is left alone, which means running twice never queues the same work twice.</p>
 <audio data-part="main" preload="none" src="entropy-patrol/06.m4a"></audio>
 </section>
 <section class="slide" id="three-routes" data-number="6" aria-label="Three routes for a fix">
@@ -402,9 +416,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="20.32">Here is where the route comes from. Each principle carries a field that says whether a person must be involved. Never means the fix is unambiguous, such as removing a dead export. Always means a person acts first. A committed secret is the clear case, because the credential must be rotated before the code is cleaned up. Per finding leaves it to the agent&#x27;s judgment of that group.</p>
+<p class="narration" data-part="detail" data-seconds="22.38">Here is where the route comes from. Each principle carries a field that says whether a person must be involved. Never means the fix is unambiguous, such as removing a dead export. Always means a person acts first. A committed secret is the clear case, because the credential must be rotated before the code is cleaned up. Per finding leaves it to the agent&#x27;s judgment of that group.</p>
 <audio data-part="detail" preload="none" src="entropy-patrol/07.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="22.49">Every task takes one of three routes, so a person is asked only where judgment is needed. Obvious fixes go straight to the agents. A fix that turns on one decision is created blocked, with the exact question in it. Work that spans several pull requests becomes a planning task. In every case this cron only queues the task. The fix itself lands later, through the normal loop or a human plan.</p>
+<p class="narration" data-part="main" data-seconds="23.15">Every task takes one of three routes, so a person is asked only where judgment is needed. Obvious fixes go straight to the agents. A fix that turns on one decision is created blocked, with the exact question in it. Work that spans several pull requests becomes a planning task. In every case this cron only queues the task. The fix itself lands later, through the normal loop or a human plan.</p>
 <audio data-part="main" preload="none" src="entropy-patrol/08.m4a"></audio>
 </section>
 <section class="slide" id="outcomes" data-number="7" aria-label="What you see after a run">
@@ -420,7 +434,7 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout green"><div class="callout-title">What the run record holds</div>Finding counts by severity and tasks per route are stored with the run, not in the repo.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="22.01">The second command records each run once for the repository. A run that stops before that step, such as a scan skipped over a merge conflict, can leave no record. The record holds the numbers: how many findings at each severity, how many were suppressed, and how many tasks went down each route. The report in the repository stays free of counts and history, so it only changes when the open items change.</p>
+<p class="narration" data-part="main" data-seconds="23.21">The second command records each run once for the repository. A run that stops before that step, such as a scan skipped over a merge conflict, can leave no record. The record holds the numbers: how many findings at each severity, how many were suppressed, and how many tasks went down each route. The report in the repository stays free of counts and history, so it only changes when the open items change.</p>
 <audio data-part="main" preload="none" src="entropy-patrol/09.m4a"></audio>
 </section>
 <section class="slide" id="extend" data-number="8" aria-label="How to shape it">
@@ -460,9 +474,9 @@ suppressions:
     addedBy: dan
     date: 2026-01-03</code></pre>
 </div>
-<p class="narration" data-part="detail" data-seconds="23.77">Here is what the two files look like. A principle is a heading with an identifier, a domain, a severity and a sentence of prose. Add a detection instruction and the patrol scans for it. The last two fields decide whether it queues a task and which route it takes. A suppression names a file and a symbol, never a line number, so it keeps matching as the file is edited. An accepted risk must also carry an expiry date.</p>
+<p class="narration" data-part="detail" data-seconds="24.26">Here is what the two files look like. A principle is a heading with an identifier, a domain, a severity and a sentence of prose. Add a detection instruction and the patrol scans for it. The last two fields decide whether it queues a task and which route it takes. A suppression names a file and a symbol, never a line number, so it keeps matching as the file is edited. An accepted risk must also carry an expiry date.</p>
 <audio data-part="detail" preload="none" src="entropy-patrol/10.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="23.01">Most of the shaping happens in the repository being scanned, so it is versioned with the code. Add a copy of the default principles to the repository, edit it, and merge it. Each scan starts from the main branch, so once your file is there it replaces the defaults in full. Mark a rule as worth a pull request, or not. Record a finding you have decided to accept. And choose which repositories the cron covers from the admin console.</p>
+<p class="narration" data-part="main" data-seconds="25.05">Most of the shaping happens in the repository being scanned, so it is versioned with the code. Add a copy of the default principles to the repository, edit it, and merge it. Each scan starts from the main branch, so once your file is there it replaces the defaults in full. Mark a rule as worth a pull request, or not. Record a finding you have decided to accept. And choose which repositories the cron covers from the admin console.</p>
 <audio data-part="main" preload="none" src="entropy-patrol/11.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="When to switch it on">
@@ -475,7 +489,7 @@ suppressions:
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Entropy patrol reads your rules, reports what is open, and queues one focused task per rule.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="18.48">A good way to start is a dry run on one repository, which shows what would be found without opening or queueing anything. Adjust the principles until the findings match what your team cares about. Then enable the cron for the repositories you choose. From there, each week brings a small set of focused tasks, and the report shows what is still open.</p>
+<p class="narration" data-part="main" data-seconds="20.35">A good way to start is a dry run on one repository, which shows what would be found without opening or queueing anything. Adjust the principles until the findings match what your team cares about. Then enable the cron for the repositories you choose. From there, each week brings a small set of focused tasks, and the report shows what is still open.</p>
 <audio data-part="main" preload="none" src="entropy-patrol/12.m4a"></audio>
 </section>
   </main>
@@ -499,12 +513,14 @@ suppressions:
 
 <div class="start" id="start">
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>Entropy patrol</h1>
   <p class="subtitle">How Shipwright checks a repo against its own rules each week, and turns what it finds into focused tasks.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+  
 </div>
 
 <script>

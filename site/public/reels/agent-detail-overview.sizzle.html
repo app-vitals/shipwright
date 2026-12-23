@@ -55,6 +55,18 @@ body {
   font-size: 13px; color: var(--text-muted);
 }
 .deck-bar strong { color: var(--heading); font-weight: 600; }
+.deck-bar .bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Brand lockup: logo and/or name, added by build_deck.py when a brand is found. */
+.brand-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.brand-lockup img { display: block; width: auto; }
+.deck-bar .brand-lockup { font-size: 14px; }
+.deck-bar .brand-lockup + strong { padding-left: 14px; border-left: 1px solid var(--border); }
+.start .brand-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+.start .attribution { font-size: 12px; color: var(--text-muted); }
+.start .attribution a { color: inherit; }
+@media (max-width: 520px) { .deck-bar .brand-lockup span { display: none; } }
+.slide h2, .start h1, .big, .stat-card .value { font-family: var(--font-display); }
 .stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
 .slide { display: none; max-width: 920px; margin: 0 auto; }
 .slide.active { display: block; animation: slide-in .25s ease-out; }
@@ -88,7 +100,7 @@ body {
 /* ── Captions + controls ────────────────────────────────────── */
 .caption {
   max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
-  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+  font-size: 14px; color: var(--text); max-height: 5.2em; overflow-y: auto;
 }
 .caption[hidden] { display: none; }
 .controls {
@@ -111,7 +123,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn.detail { border-color: var(--accent); color: var(--accent); }
 .btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
 .btn[hidden] { display: none; }
@@ -139,14 +152,14 @@ kbd {
 .callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
 .callout.red    { background: var(--red-soft);    border-color: var(--red); }
 .callout.green  { background: var(--green-soft);  border-color: var(--green); }
-.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.blue   { background: var(--info-soft); border-color: var(--info); }
 .callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
 .callout .callout-title {
   font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
 }
 .callout.red    .callout-title { color: var(--red); }
 .callout.green  .callout-title { color: var(--green); }
-.callout.blue   .callout-title { color: var(--accent); }
+.callout.blue   .callout-title { color: var(--info); }
 .callout.yellow .callout-title { color: var(--yellow); }
 
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -155,7 +168,7 @@ kbd {
 .stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
 .stat-card.bad  .value { color: var(--red); }
 .stat-card.good .value { color: var(--green); }
-.stat-card.info .value { color: var(--accent); }
+.stat-card.info .value { color: var(--info); }
 .stat-card.warn .value { color: var(--yellow); }
 
 .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
@@ -184,7 +197,7 @@ code {
 }
 pre code { background: none; border: none; padding: 0; font-size: inherit; }
 .comment { color: var(--text-muted); }
-.keyword { color: var(--accent); }
+.keyword { color: var(--info); }
 .string  { color: var(--green); }
 .number  { color: var(--yellow); }
 
@@ -284,6 +297,7 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block; }
   .narration { display: block; color: var(--text-muted); font-size: 14px; }
 </style></noscript>
+<meta name="reel-source" content="cd91b7cb6f0d53e03012f9ca87fe4a3e99cc860fb080288275c1fde410c9b945" />
 </head>
 <body>
 <div class="deck">
@@ -305,7 +319,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Next</div><div class="arch-name">Change a setting, or open a cron's Logs</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="16.51">Every agent has one page that holds everything about it. You reach it from the agents list by choosing an agent. It answers two questions. How is this agent set up, and is it healthy. From here you change its schedule, its repositories and who may use it, or follow a cron through to its logs.</p>
+<p class="narration" data-part="main" data-seconds="17.62">Every agent has one page that holds everything about it. You reach it from the agents list by choosing an agent. It answers two questions. How is this agent set up, and is it healthy. From here you change its schedule, its repositories and who may use it, or follow a cron through to its logs.</p>
 <audio data-part="main" preload="none" src="agent-detail-overview/01.m4a"></audio>
 </section>
 <section class="slide" id="the-tour" data-number="2" aria-label="Five sections in the sidebar">
@@ -319,7 +333,7 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">5</div><div class="phase-content"><h4>Extensions</h4><p>Tools, Plugins, Marketplaces, MCP Servers.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.49">The page is split into five sections, listed in a sidebar, and you see one at a time. General is the landing view and tells you how the agent is doing. Automation is its schedule. Configuration is what it works on and how. Access is who and what it acts as. Extensions is what it is able to use.</p>
+<p class="narration" data-part="main" data-seconds="18.16">The page is split into five sections, listed in a sidebar, and you see one at a time. General is the landing view and tells you how the agent is doing. Automation is its schedule. Configuration is what it works on and how. Access is who and what it acts as. Extensions is what it is able to use.</p>
 <audio data-part="main" preload="none" src="agent-detail-overview/02.m4a"></audio>
 </section>
 <section class="slide" id="four-counts" data-number="3" aria-label="General: four counts at a glance">
@@ -333,7 +347,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">The one to watch</div>The <strong>missing env vars</strong> tile is highlighted whenever it is above zero.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.81">The strip of four numbers on General is the quickest read of an agent. Three of them are plain sizes: how much is scheduled, how many people, how many repositories. The second one is a to-do. An agent&#x27;s type can require certain environment variables, and this tile counts the ones still not set. Aim for zero.</p>
+<p class="narration" data-part="main" data-seconds="18.13">The strip of four numbers on General is the quickest read of an agent. Three of them are plain sizes: how much is scheduled, how many people, how many repositories. The second one is a to-do. An agent&#x27;s type can require certain environment variables, and this tile counts the ones still not set. Aim for zero.</p>
 <audio data-part="main" preload="none" src="agent-detail-overview/03.m4a"></audio>
 </section>
 <section class="slide" id="cron-rows" data-number="4" aria-label="Automation: reading a cron row">
@@ -360,9 +374,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="36.79">Here is how the card is organised. There are two tables with the same columns. System crons are created by the platform and kept in step with it, so you can switch one on or off but not edit or delete it. The loop&#x27;s phases are listed beneath the loop&#x27;s own row, each with its own switch. The loop records the runs of its phases on its own row, so a phase reads never under last run unless a run is recorded against the phase itself. Custom crons are every other job. You add them yourself, with a schedule, a prompt and an optional channel, or the agent template supplies them, marked with a template badge. Those you can edit and delete.</p>
+<p class="narration" data-part="detail" data-seconds="37.33">Here is how the card is organised. There are two tables with the same columns. System crons are created by the platform and kept in step with it, so you can switch one on or off but not edit or delete it. The loop&#x27;s phases are listed beneath the loop&#x27;s own row, each with its own switch. The loop records the runs of its phases on its own row, so a phase reads never under last run unless a run is recorded against the phase itself. Custom crons are every other job. You add them yourself, with a schedule, a prompt and an optional channel, or the agent template supplies them, marked with a template badge. Those you can edit and delete.</p>
 <audio data-part="detail" preload="none" src="agent-detail-overview/04.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="22.58">Automation holds one card, Cron Jobs, and each row is one scheduled job. Two columns carry the meaning. Status says whether the job is switched on. Last run says when it last started, how that run ended and how often it has run today, where today begins at midnight, universal time. A skipped run is normal. A job&#x27;s pre-check can find nothing to do and skip the run.</p>
+<p class="narration" data-part="main" data-seconds="22.36">Automation holds one card, Cron Jobs, and each row is one scheduled job. Two columns carry the meaning. Status says whether the job is switched on. Last run says when it last started, how that run ended and how often it has run today, where today begins at midnight, universal time. A skipped run is normal. A job&#x27;s pre-check can find nothing to do and skip the run.</p>
 <audio data-part="main" preload="none" src="agent-detail-overview/05.m4a"></audio>
 </section>
 <section class="slide" id="health-cards" data-number="5" aria-label="General: two health cards">
@@ -389,9 +403,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="28.37">Here is where the two cards get their data. The verification card is worked out each time the page loads. It looks at the agent&#x27;s twenty most recent cron runs, takes up to ten distinct tasks and pull requests from them, and reads their checks from the task store, only within the agent&#x27;s own account. The installations card shows a snapshot the agent reported about itself. The admin service does not ask GitHub. So the card is as fresh as the report time printed on it, and it warns you once that is more than ninety minutes old.</p>
+<p class="narration" data-part="detail" data-seconds="31.20">Here is where the two cards get their data. The verification card is worked out each time the page loads. It looks at the agent&#x27;s twenty most recent cron runs, takes up to ten distinct tasks and pull requests from them, and reads their checks from the task store, only within the agent&#x27;s own account. The installations card shows a snapshot the agent reported about itself. The admin service does not ask GitHub. So the card is as fresh as the report time printed on it, and it warns you once that is more than ninety minutes old.</p>
 <audio data-part="detail" preload="none" src="agent-detail-overview/06.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="18.39">Above the four counts sit two cards about the agent&#x27;s coding work. The first sums up the lint, typecheck and test results the agent recorded on its recent work. The one below it lists where its GitHub App is installed and whether each installation is usable. Together they tell you how its checks are going and which repositories it can work on.</p>
+<p class="narration" data-part="main" data-seconds="20.14">Above the four counts sit two cards about the agent&#x27;s coding work. The first sums up the lint, typecheck and test results the agent recorded on its recent work. The one below it lists where its GitHub App is installed and whether each installation is usable. Together they tell you how its checks are going and which repositories it can work on.</p>
 <audio data-part="main" preload="none" src="agent-detail-overview/07.m4a"></audio>
 </section>
 <section class="slide" id="acting" data-number="6" aria-label="What you can change, and what it does">
@@ -420,9 +434,9 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout yellow"><div class="callout-title">Delete agent</div>In the Danger Zone on General. It asks you to confirm and cannot be undone.</div>
 </div>
-<p class="narration" data-part="detail" data-seconds="29.39">Here is who may do what. Platform admins can change everything. The owner of the account the agent belongs to manages the agent too, apart from a few GitHub controls that only platform admins are shown. A member of the agent can open all five sections, but the page is drawn for them without any form or button that changes something, and without the Members, Slack and GitHub cards. The Danger Zone is hidden from them too. That is where an agent is deleted, which removes its settings and stops it for good.</p>
+<p class="narration" data-part="detail" data-seconds="31.06">Here is who may do what. Platform admins can change everything. The owner of the account the agent belongs to manages the agent too, apart from a few GitHub controls that only platform admins are shown. A member of the agent can open all five sections, but the page is drawn for them without any form or button that changes something, and without the Members, Slack and GitHub cards. The Danger Zone is hidden from them too. That is where an agent is deleted, which removes its settings and stops it for good.</p>
 <audio data-part="detail" preload="none" src="agent-detail-overview/08.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="15.20">Almost every card has its own small form, and each one saves on its own. You never save the whole page. After a change you land back on the section that owns the card. The actions in this table are the ones you will use most. Copy a new token straight away, because it is displayed only once.</p>
+<p class="narration" data-part="main" data-seconds="17.71">Almost every card has its own small form, and each one saves on its own. You never save the whole page. After a change you land back on the section that owns the card. The actions in this table are the ones you will use most. Copy a new token straight away, because it is displayed only once.</p>
 <audio data-part="main" preload="none" src="agent-detail-overview/09.m4a"></audio>
 </section>
 <section class="slide" id="looks-off" data-number="7" aria-label="When something looks off">
@@ -438,7 +452,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="18.04">Four signs are worth knowing. A highlighted count on General points at a variable to add. A stale warning says the agent has gone quiet, so check that it is up. An error badge on a cron is your cue to open its logs, which list that cron&#x27;s runs. And a page with no controls means you are viewing, not managing.</p>
+<p class="narration" data-part="main" data-seconds="18.69">Four signs are worth knowing. A highlighted count on General points at a variable to add. A stale warning says the agent has gone quiet, so check that it is up. An error badge on a cron is your cue to open its logs, which list that cron&#x27;s runs. And a page with no controls means you are viewing, not managing.</p>
 <audio data-part="main" preload="none" src="agent-detail-overview/10.m4a"></audio>
 </section>
 <section class="slide" id="shaping" data-number="8" aria-label="Shaping the page">
@@ -454,7 +468,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="24.01">The layout is fixed, but four things change what appears. Each section has its own address, so you can link a teammate straight to the cron list. A template fills in rows for every agent in its account and specialty scope that has not been detached from it, marked with a template badge until you override one. The verification card needs the admin service to be connected to the task store. And an extension can add cards of its own.</p>
+<p class="narration" data-part="main" data-seconds="24.19">The layout is fixed, but four things change what appears. Each section has its own address, so you can link a teammate straight to the cron list. A template fills in rows for every agent in its account and specialty scope that has not been detached from it, marked with a template badge until you override one. The verification card needs the admin service to be connected to the task store. And an extension can add cards of its own.</p>
 <audio data-part="main" preload="none" src="agent-detail-overview/11.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="Where to start">
@@ -467,7 +481,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>General tells you how the agent is doing. The other four sections are where you change it.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="16.94">When you open an agent for the first time, read General before anything else. Clear the missing variables. Then go to Automation and look down the status and last run columns, since that is where an agent&#x27;s work shows up. Once those two look right, the remaining sections are settings you visit when you need them.</p>
+<p class="narration" data-part="main" data-seconds="17.41">When you open an agent for the first time, read General before anything else. Clear the missing variables. Then go to Automation and look down the status and last run columns, since that is where an agent&#x27;s work shows up. Once those two look right, the remaining sections are settings you visit when you need them.</p>
 <audio data-part="main" preload="none" src="agent-detail-overview/12.m4a"></audio>
 </section>
   </main>
@@ -491,12 +505,14 @@ tr:last-child td { border-bottom: none; }
 
 <div class="start" id="start">
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>The agent detail page</h1>
   <p class="subtitle">One agent, five sections: what each one shows, how to read it, and what you can change.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+  
 </div>
 
 <script>

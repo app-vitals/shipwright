@@ -55,6 +55,18 @@ body {
   font-size: 13px; color: var(--text-muted);
 }
 .deck-bar strong { color: var(--heading); font-weight: 600; }
+.deck-bar .bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Brand lockup: logo and/or name, added by build_deck.py when a brand is found. */
+.brand-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.brand-lockup img { display: block; width: auto; }
+.deck-bar .brand-lockup { font-size: 14px; }
+.deck-bar .brand-lockup + strong { padding-left: 14px; border-left: 1px solid var(--border); }
+.start .brand-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+.start .attribution { font-size: 12px; color: var(--text-muted); }
+.start .attribution a { color: inherit; }
+@media (max-width: 520px) { .deck-bar .brand-lockup span { display: none; } }
+.slide h2, .start h1, .big, .stat-card .value { font-family: var(--font-display); }
 .stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
 .slide { display: none; max-width: 920px; margin: 0 auto; }
 .slide.active { display: block; animation: slide-in .25s ease-out; }
@@ -88,7 +100,7 @@ body {
 /* ── Captions + controls ────────────────────────────────────── */
 .caption {
   max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
-  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+  font-size: 14px; color: var(--text); max-height: 5.2em; overflow-y: auto;
 }
 .caption[hidden] { display: none; }
 .controls {
@@ -111,7 +123,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn.detail { border-color: var(--accent); color: var(--accent); }
 .btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
 .btn[hidden] { display: none; }
@@ -139,14 +152,14 @@ kbd {
 .callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
 .callout.red    { background: var(--red-soft);    border-color: var(--red); }
 .callout.green  { background: var(--green-soft);  border-color: var(--green); }
-.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.blue   { background: var(--info-soft); border-color: var(--info); }
 .callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
 .callout .callout-title {
   font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
 }
 .callout.red    .callout-title { color: var(--red); }
 .callout.green  .callout-title { color: var(--green); }
-.callout.blue   .callout-title { color: var(--accent); }
+.callout.blue   .callout-title { color: var(--info); }
 .callout.yellow .callout-title { color: var(--yellow); }
 
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -155,7 +168,7 @@ kbd {
 .stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
 .stat-card.bad  .value { color: var(--red); }
 .stat-card.good .value { color: var(--green); }
-.stat-card.info .value { color: var(--accent); }
+.stat-card.info .value { color: var(--info); }
 .stat-card.warn .value { color: var(--yellow); }
 
 .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
@@ -184,7 +197,7 @@ code {
 }
 pre code { background: none; border: none; padding: 0; font-size: inherit; }
 .comment { color: var(--text-muted); }
-.keyword { color: var(--accent); }
+.keyword { color: var(--info); }
 .string  { color: var(--green); }
 .number  { color: var(--yellow); }
 
@@ -284,6 +297,7 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block; }
   .narration { display: block; color: var(--text-muted); font-size: 14px; }
 </style></noscript>
+<meta name="reel-source" content="aeec442bebb3bd3b87a117480958de541d59a9e56bfb5735a966aa6623321362" />
 </head>
 <body>
 <div class="deck">
@@ -305,7 +319,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">What you do next</div><div class="arch-name">Open, release or clear the way</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="15.42">Everything a Shipwright agent builds starts as a task. Plans create them, scheduled jobs create them, and people add them by hand. The Tasks page is where you see all of that work in one place. You open it to answer two questions. What is moving, and what is waiting on me.</p>
+<p class="narration" data-part="main" data-seconds="16.28">Everything a Shipwright agent builds starts as a task. Plans create them, scheduled jobs create them, and people add them by hand. The Tasks page is where you see all of that work in one place. You open it to answer two questions. What is moving, and what is waiting on me.</p>
 <audio data-part="main" preload="none" src="tasks-overview/01.m4a"></audio>
 </section>
 <section class="slide" id="a-tour" data-number="2" aria-label="The page, top to bottom">
@@ -319,7 +333,7 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">5</div><div class="phase-content"><h4>The columns</h4><p>One card per task, grouped by where the task stands.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="16.20">The page opens on the board. Reading down, you get the header, then a switch between your own tasks and everyone&#x27;s. Next comes a short form for adding work, and a row of filters. Below all that are the columns, which is where you will spend your time. A button in the header swaps the columns for a table.</p>
+<p class="narration" data-part="main" data-seconds="17.15">The page opens on the board. Reading down, you get the header, then a switch between your own tasks and everyone&#x27;s. Next comes a short form for adding work, and a row of filters. Below all that are the columns, which is where you will spend your time. A button in the header swaps the columns for a table.</p>
 <audio data-part="main" preload="none" src="tasks-overview/02.m4a"></audio>
 </section>
 <section class="slide" id="the-columns" data-number="3" aria-label="Four columns, and a fifth on request">
@@ -346,9 +360,9 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">5</div><div class="phase-content"><h4>Pending and unclaimed?</h4><p>Queued.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="detail" data-seconds="18.92">Here is the order the board uses to place a task. The first rule that matches wins. Closed work is removed. Initiatives and ideas go to their own columns. After that, anything holding the task back sends it to the blocked column, even if an agent is working on it. Only then does the board ask whether the task is under way, or pending with no claim.</p>
+<p class="narration" data-part="detail" data-seconds="21.01">Here is the order the board uses to place a task. The first rule that matches wins. Closed work is removed. Initiatives and ideas go to their own columns. After that, anything holding the task back sends it to the blocked column, even if an agent is working on it. Only then does the board ask whether the task is under way, or pending with no claim.</p>
 <audio data-part="detail" preload="none" src="tasks-overview/03.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="14.44">Each column is one stage of the work, moving left to right from planning to blocked. A task is only ever in one of them. The number beside a column name is the full size of that column, even when only the first cards are loaded. When a task closes, it leaves the board.</p>
+<p class="narration" data-part="main" data-seconds="16.17">Each column is one stage of the work, moving left to right from planning to blocked. A task is only ever in one of them. The number beside a column name is the full size of that column, even when only the first cards are loaded. When a task closes, it leaves the board.</p>
 <audio data-part="main" preload="none" src="tasks-overview/04.m4a"></audio>
 </section>
 <section class="slide" id="a-card" data-number="4" aria-label="What a card tells you">
@@ -365,7 +379,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="17.00">A card carries the task&#x27;s title, its status, and a line of context: the repository, the agent, the session, the pull request and how old the task is. The badges underneath are the part to read first. They say why a task is not moving, and whether the next step belongs to an agent or to you.</p>
+<p class="narration" data-part="main" data-seconds="17.75">A card carries the task&#x27;s title, its status, and a line of context: the repository, the agent, the session, the pull request and how old the task is. The badges underneath are the part to read first. They say why a task is not moving, and whether the next step belongs to an agent or to you.</p>
 <audio data-part="main" preload="none" src="tasks-overview/05.m4a"></audio>
 </section>
 <section class="slide" id="board-or-table" data-number="5" aria-label="The board for now, the table for everything">
@@ -393,9 +407,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="25.13">Here is what sits under the tabs. A task has one of ten statuses. Five are open and five are closed. The in progress tab gathers the three statuses where an agent or a pull request is active. The closed tab gathers the five final ones, from merged through to cancelled. The status filter picks exactly one status instead of a group. On the board that filter lists the open statuses only, because a closed task has no column to appear in.</p>
+<p class="narration" data-part="detail" data-seconds="25.88">Here is what sits under the tabs. A task has one of ten statuses. Five are open and five are closed. The in progress tab gathers the three statuses where an agent or a pull request is active. The closed tab gathers the five final ones, from merged through to cancelled. The status filter picks exactly one status instead of a group. On the board that filter lists the open statuses only, because a closed task has no column to appear in.</p>
 <audio data-part="detail" preload="none" src="tasks-overview/06.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="15.71">The two views answer different questions. The board is about today, so it leaves finished work out. The table is the full record. It adds a tab for closed tasks, and columns for where a task came from and who owns it. When you are looking for something that already shipped, go to the table.</p>
+<p class="narration" data-part="main" data-seconds="15.96">The two views answer different questions. The board is about today, so it leaves finished work out. The table is the full record. It adds a tab for closed tasks, and columns for where a task came from and who owns it. When you are looking for something that already shipped, go to the table.</p>
 <audio data-part="main" preload="none" src="tasks-overview/07.m4a"></audio>
 </section>
 <section class="slide" id="acting-on-it" data-number="6" aria-label="What you can do from here">
@@ -412,7 +426,7 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout blue"><div class="callout-title">Who can act</div>Full admins and account owners. Agent members read only.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="16.35">Most visits are for reading, but four actions live here. Opening a card shows the task without leaving the board. Release takes a task back from an agent so another one can pick it up. Quick add captures an initiative or an idea in one line. And promote moves an idea forward when you decide it is worth planning.</p>
+<p class="narration" data-part="main" data-seconds="18.24">Most visits are for reading, but four actions live here. Opening a card shows the task without leaving the board. Release takes a task back from an agent so another one can pick it up. Quick add captures an initiative or an idea in one line. And promote moves an idea forward when you decide it is worth planning.</p>
 <audio data-part="main" preload="none" src="tasks-overview/08.m4a"></audio>
 </section>
 <section class="slide" id="looks-off" data-number="7" aria-label="When something looks off">
@@ -428,7 +442,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="16.17">A few things are worth recognising on sight. The usual surprise is a missing task, and the cause is nearly always a filter or the fact that the board hides closed work. A card that never changes deserves a closer look at its detail page. The two banners are the page telling you its own limits.</p>
+<p class="narration" data-part="main" data-seconds="17.54">A few things are worth recognising on sight. The usual surprise is a missing task, and the cause is nearly always a filter or the fact that the board hides closed work. A card that never changes deserves a closer look at its detail page. The two banners are the page telling you its own limits.</p>
 <audio data-part="main" preload="none" src="tasks-overview/09.m4a"></audio>
 </section>
 <section class="slide" id="shaping-it" data-number="8" aria-label="Shaping what the page shows">
@@ -458,9 +472,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="19.52">Here is why a view is easy to share. Every filter is written into the page address, so the address is the view. Set the filters you want, then bookmark the page or send the link to a colleague. They will see the same slice of work, limited to what their own role lets them read. The page does not refresh itself, so reload it to see the latest state.</p>
+<p class="narration" data-part="detail" data-seconds="19.50">Here is why a view is easy to share. Every filter is written into the page address, so the address is the view. Set the filters you want, then bookmark the page or send the link to a colleague. They will see the same slice of work, limited to what their own role lets them read. The page does not refresh itself, so reload it to see the latest state.</p>
 <audio data-part="detail" preload="none" src="tasks-overview/10.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="21.43">The page is shaped by its filters, and each one narrows the same list. Start with the owner switch and the repository filters, because they cut the most. The last row is different. One setting names a single repository, and the console then serves a read-only table of its most recently created tasks, fifty at most and never ideas, to anyone, with no sign-in.</p>
+<p class="narration" data-part="main" data-seconds="21.59">The page is shaped by its filters, and each one narrows the same list. Start with the owner switch and the repository filters, because they cut the most. The last row is different. One setting names a single repository, and the console then serves a read-only table of its most recently created tasks, fifty at most and never ideas, to anyone, with no sign-in.</p>
 <audio data-part="main" preload="none" src="tasks-overview/11.m4a"></audio>
 </section>
 <section class="slide" id="where-to-start" data-number="9" aria-label="Where to look first">
@@ -473,7 +487,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Read the board from the right: clear what waits on you, and the agents keep the other columns moving.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="21.22">If you only have a minute, read the board from the right. The blocked column is where work is held, by a person, by another task, or by a blocked pull request, so start there. Some of those cards clear on their own when the other task finishes. Then glance at what is in progress, and at what is queued behind it. Clear what waits on you, and the agents take care of the other columns.</p>
+<p class="narration" data-part="main" data-seconds="20.71">If you only have a minute, read the board from the right. The blocked column is where work is held, by a person, by another task, or by a blocked pull request, so start there. Some of those cards clear on their own when the other task finishes. Then glance at what is in progress, and at what is queued behind it. Clear what waits on you, and the agents take care of the other columns.</p>
 <audio data-part="main" preload="none" src="tasks-overview/12.m4a"></audio>
 </section>
   </main>
@@ -497,12 +511,14 @@ tr:last-child td { border-bottom: none; }
 
 <div class="start" id="start">
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>The Tasks page</h1>
   <p class="subtitle">How to read the board, the table and a task&#x27;s detail in the Shipwright admin console.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+  
 </div>
 
 <script>

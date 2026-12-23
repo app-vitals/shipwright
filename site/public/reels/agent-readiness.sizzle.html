@@ -55,6 +55,18 @@ body {
   font-size: 13px; color: var(--text-muted);
 }
 .deck-bar strong { color: var(--heading); font-weight: 600; }
+.deck-bar .bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Brand lockup: logo and/or name, added by build_deck.py when a brand is found. */
+.brand-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.brand-lockup img { display: block; width: auto; }
+.deck-bar .brand-lockup { font-size: 14px; }
+.deck-bar .brand-lockup + strong { padding-left: 14px; border-left: 1px solid var(--border); }
+.start .brand-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+.start .attribution { font-size: 12px; color: var(--text-muted); }
+.start .attribution a { color: inherit; }
+@media (max-width: 520px) { .deck-bar .brand-lockup span { display: none; } }
+.slide h2, .start h1, .big, .stat-card .value { font-family: var(--font-display); }
 .stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
 .slide { display: none; max-width: 920px; margin: 0 auto; }
 .slide.active { display: block; animation: slide-in .25s ease-out; }
@@ -88,7 +100,7 @@ body {
 /* ── Captions + controls ────────────────────────────────────── */
 .caption {
   max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
-  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+  font-size: 14px; color: var(--text); max-height: 5.2em; overflow-y: auto;
 }
 .caption[hidden] { display: none; }
 .controls {
@@ -111,7 +123,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn.detail { border-color: var(--accent); color: var(--accent); }
 .btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
 .btn[hidden] { display: none; }
@@ -139,14 +152,14 @@ kbd {
 .callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
 .callout.red    { background: var(--red-soft);    border-color: var(--red); }
 .callout.green  { background: var(--green-soft);  border-color: var(--green); }
-.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.blue   { background: var(--info-soft); border-color: var(--info); }
 .callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
 .callout .callout-title {
   font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
 }
 .callout.red    .callout-title { color: var(--red); }
 .callout.green  .callout-title { color: var(--green); }
-.callout.blue   .callout-title { color: var(--accent); }
+.callout.blue   .callout-title { color: var(--info); }
 .callout.yellow .callout-title { color: var(--yellow); }
 
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -155,7 +168,7 @@ kbd {
 .stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
 .stat-card.bad  .value { color: var(--red); }
 .stat-card.good .value { color: var(--green); }
-.stat-card.info .value { color: var(--accent); }
+.stat-card.info .value { color: var(--info); }
 .stat-card.warn .value { color: var(--yellow); }
 
 .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
@@ -184,7 +197,7 @@ code {
 }
 pre code { background: none; border: none; padding: 0; font-size: inherit; }
 .comment { color: var(--text-muted); }
-.keyword { color: var(--accent); }
+.keyword { color: var(--info); }
 .string  { color: var(--green); }
 .number  { color: var(--yellow); }
 
@@ -284,6 +297,7 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block; }
   .narration { display: block; color: var(--text-muted); font-size: 14px; }
 </style></noscript>
+<meta name="reel-source" content="53bd88f197d1363365ff89c8612f6052e32db003b5c673f0c5e4433f7f0d45ae" />
 </head>
 <body>
 <div class="deck">
@@ -305,7 +319,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Output</div><div class="arch-name">A level from 0 to 5</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.26">Some repositories are easy for an agent to work in, and others are still getting there. Agent readiness measures where each one stands. Once a day it runs a fixed set of checks against a repository and records a level from zero to five. You get a score you can track over time, with every open check named.</p>
+<p class="narration" data-part="main" data-seconds="18.07">Some repositories are easy for an agent to work in, and others are still getting there. Agent readiness measures where each one stands. Once a day it runs a fixed set of checks against a repository and records a level from zero to five. You get a score you can track over time, with every open check named.</p>
 <audio data-part="main" preload="none" src="agent-readiness/01.m4a"></audio>
 </section>
 <section class="slide" id="where-it-sits" data-number="2" aria-label="One scorer among eight system crons">
@@ -323,7 +337,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">Its switch</div>Ships disabled. On: every repo in scope that has an owning cron enabled for it is scored daily at 08:00 UTC. Off: scoring stops and the other crons carry on.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.93">Shipwright ships eight system crons. Seven of them each look after one part of a repository&#x27;s health. This one only measures. It ships switched off. Turn it on, and every repository in its scope that has at least one of the other seven switched on for it gets a fresh score each day. Turn it off, and scoring stops while the other seven carry on as before.</p>
+<p class="narration" data-part="main" data-seconds="20.65">Shipwright ships eight system crons. Seven of them each look after one part of a repository&#x27;s health. This one only measures. It ships switched off. Turn it on, and every repository in its scope that has at least one of the other seven switched on for it gets a fresh score each day. Turn it off, and scoring stops while the other seven carry on as before.</p>
 <audio data-part="main" preload="none" src="agent-readiness/02.m4a"></audio>
 </section>
 <section class="slide" id="what-it-picks-up" data-number="3" aria-label="Which repos get a score">
@@ -335,7 +349,7 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">3</div><div class="phase-content"><h4>An owning cron covers the repo</h4><p>At least one of the other seven is enabled for it.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="16.88">Three things have to be true before a repository is scored. The cron is enabled. The repository is in its scope, which is every repository unless you pick a list. And at least one of the other seven crons is switched on for that repository. Without one, the run is recorded as a no-op and no score is written.</p>
+<p class="narration" data-part="main" data-seconds="19.22">Three things have to be true before a repository is scored. The cron is enabled. The repository is in its scope, which is every repository unless you pick a list. And at least one of the other seven crons is switched on for that repository. Without one, the run is recorded as a no-op and no score is written.</p>
 <audio data-part="main" preload="none" src="agent-readiness/03.m4a"></audio>
 </section>
 <section class="slide" id="the-ladder" data-number="4" aria-label="Five levels, each a plain question">
@@ -367,9 +381,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="24.16">Here is who owns the checks. Every check belongs to exactly one of the seven other system crons, and that cron is the one that closes the gap. Not every cron starts at level one. Security and environments join at level two, the error patrol at level three, and the duplication patrol at level five. Below the level where a cron joins, its cells pass automatically, so a cron never holds a score down before its turn.</p>
+<p class="narration" data-part="detail" data-seconds="24.58">Here is who owns the checks. Every check belongs to exactly one of the seven other system crons, and that cron is the one that closes the gap. Not every cron starts at level one. Security and environments join at level two, the error patrol at level three, and the duplication patrol at level five. Below the level where a cron joins, its cells pass automatically, so a cron never holds a score down before its turn.</p>
 <audio data-part="detail" preload="none" src="agent-readiness/04.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="18.12">The checks are arranged as a ladder of five levels, and each level answers a plain question. The first asks whether an agent can find its way around. The last asks whether the repository keeps itself healthy. Level three, where continuous integration catches mistakes, is the floor every repository aims for.</p>
+<p class="narration" data-part="main" data-seconds="19.16">The checks are arranged as a ladder of five levels, and each level answers a plain question. The first asks whether an agent can find its way around. The last asks whether the repository keeps itself healthy. Level three, where continuous integration catches mistakes, is the floor every repository aims for.</p>
 <audio data-part="main" preload="none" src="agent-readiness/05.m4a"></audio>
 </section>
 <section class="slide" id="the-level-rule" data-number="5" aria-label="How the level is computed">
@@ -395,9 +409,9 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout blue"><div class="callout-title">When an owning cron is off for the repo</div>Only that cron's own checks on its open findings or run history are <code>n/a</code>: one or two per cron, eight across the catalogue, none for environments. Its self-maintaining check at Level 5 fails. Every other check is still scored: the clean-checkout and coverage checks read the latest test-readiness run, and fail when no run has recorded the result.</div>
 </div>
-<p class="narration" data-part="detail" data-seconds="24.98">Here is what a single check can report. Pass and fail are what they sound like. Not applicable counts as a pass, and covers a check that does not fit the repository, such as a type checker for a language without one. Unknown means the source could not be read, for example when GitHub did not answer. An unknown check keeps its last known result for seven days. After that, or when there is no earlier result, it counts as failing.</p>
+<p class="narration" data-part="detail" data-seconds="24.28">Here is what a single check can report. Pass and fail are what they sound like. Not applicable counts as a pass, and covers a check that does not fit the repository, such as a type checker for a language without one. Unknown means the source could not be read, for example when GitHub did not answer. An unknown check keeps its last known result for seven days. After that, or when there is no earlier result, it counts as failing.</p>
 <audio data-part="detail" preload="none" src="agent-readiness/06.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="16.72">The rule for the level is strict and simple. A repository sits at the highest level where every check at that level, and at every level below it, passes. There are no points and no partial credit. One open check at level one means level zero, however much else is in place.</p>
+<p class="narration" data-part="main" data-seconds="16.38">The rule for the level is strict and simple. A repository sits at the highest level where every check at that level, and at every level below it, passes. There are no points and no partial credit. One open check at level one means level zero, however much else is in place.</p>
 <audio data-part="main" preload="none" src="agent-readiness/07.m4a"></audio>
 </section>
 <section class="slide" id="one-run" data-number="6" aria-label="What one run does">
@@ -410,7 +424,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">No model judgment</div>The level is whatever the script computes. The agent relays it without adjusting it.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.33">Each run is one task for one repository. The agent brings a read-only copy of the code up to date and hands it to a scoring script. The script reads the files, the repository&#x27;s settings on GitHub, and the run history of the other crons. The agent adds no judgment of its own. It relays what the script computed.</p>
+<p class="narration" data-part="main" data-seconds="19.37">Each run is one task for one repository. The agent brings a read-only copy of the code up to date and hands it to a scoring script. The script reads the files, the repository&#x27;s settings on GitHub, and the run history of the other crons. The agent adds no judgment of its own. It relays what the script computed.</p>
 <audio data-part="main" preload="none" src="agent-readiness/08.m4a"></audio>
 </section>
 <section class="slide" id="outcomes" data-number="7" aria-label="Three ways a run can end">
@@ -426,7 +440,7 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout green"><div class="callout-title">Where to read the scores</div>"Readiness by repo" on the metrics dashboard, when you are signed in. The public, read-only dashboard leaves it out.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.41">Each run ends one of three ways, and the run history on the cron&#x27;s card shows which. The scores themselves appear on the metrics dashboard when you are signed in. There you find the share of repositories at level three or above, a trend over twelve weeks, and a row for each repository listing the checks still open and the cron that owns each one.</p>
+<p class="narration" data-part="main" data-seconds="19.63">Each run ends one of three ways, and the run history on the cron&#x27;s card shows which. The scores themselves appear on the metrics dashboard when you are signed in. There you find the share of repositories at level three or above, a trend over twelve weeks, and a row for each repository listing the checks still open and the cron that owns each one.</p>
 <audio data-part="main" preload="none" src="agent-readiness/09.m4a"></audio>
 </section>
 <section class="slide" id="shape-it" data-number="8" aria-label="How to shape it">
@@ -457,9 +471,9 @@ tr:last-child td { border-bottom: none; }
 GET /readiness-snapshots/latest?repo=org/repo
 GET /readiness/summary</code></pre>
 </div>
-<p class="narration" data-part="detail" data-seconds="24.85">Here is what each run leaves behind for other tools. The run record carries the level, the number of checks passing, failing and unknown, and a separate level for each of the seven owning crons. The repository&#x27;s level always equals the lowest of those seven. The full list of checks, each with its result, its owner and a short reason, is stored in the snapshot. The task store serves the latest snapshot for any repository on request.</p>
+<p class="narration" data-part="detail" data-seconds="25.20">Here is what each run leaves behind for other tools. The run record carries the level, the number of checks passing, failing and unknown, and a separate level for each of the seven owning crons. The repository&#x27;s level always equals the lowest of those seven. The full list of checks, each with its result, its owner and a short reason, is stored in the snapshot. The task store serves the latest snapshot for any repository on request.</p>
 <audio data-part="detail" preload="none" src="agent-readiness/10.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="18.03">The scorer has no settings of its own. What you shape is everything around it. Choose which repositories it covers, move its schedule, or ask an agent for a score on demand. To raise a level, look at which cron owns each open check and make sure that cron is running for the repository. The scorer fixes nothing itself.</p>
+<p class="narration" data-part="main" data-seconds="19.07">The scorer has no settings of its own. What you shape is everything around it. Choose which repositories it covers, move its schedule, or ask an agent for a score on demand. To raise a level, look at which cron owns each open check and make sure that cron is running for the repository. The scorer fixes nothing itself.</p>
 <audio data-part="main" preload="none" src="agent-readiness/11.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="When to switch it on">
@@ -472,7 +486,7 @@ GET /readiness/summary</code></pre>
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Agent readiness measures and records. The crons that own the checks close the gaps.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.11">Start with the crons that do the work, since a repository is scored once one of them covers it. Then switch this one on. From its next daily run you have a level for every repository it scored, and a named owner for each open check. Agent readiness measures. The owning crons close the gaps.</p>
+<p class="narration" data-part="main" data-seconds="17.43">Start with the crons that do the work, since a repository is scored once one of them covers it. Then switch this one on. From its next daily run you have a level for every repository it scored, and a named owner for each open check. Agent readiness measures. The owning crons close the gaps.</p>
 <audio data-part="main" preload="none" src="agent-readiness/12.m4a"></audio>
 </section>
   </main>
@@ -496,12 +510,14 @@ GET /readiness/summary</code></pre>
 
 <div class="start" id="start">
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>Agent readiness</h1>
   <p class="subtitle">How Shipwright scores each repo from Level 0 to 5 on how ready it is for agents, and which cron closes each gap.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+  
 </div>
 
 <script>

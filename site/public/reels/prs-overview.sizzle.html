@@ -55,6 +55,18 @@ body {
   font-size: 13px; color: var(--text-muted);
 }
 .deck-bar strong { color: var(--heading); font-weight: 600; }
+.deck-bar .bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Brand lockup: logo and/or name, added by build_deck.py when a brand is found. */
+.brand-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.brand-lockup img { display: block; width: auto; }
+.deck-bar .brand-lockup { font-size: 14px; }
+.deck-bar .brand-lockup + strong { padding-left: 14px; border-left: 1px solid var(--border); }
+.start .brand-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+.start .attribution { font-size: 12px; color: var(--text-muted); }
+.start .attribution a { color: inherit; }
+@media (max-width: 520px) { .deck-bar .brand-lockup span { display: none; } }
+.slide h2, .start h1, .big, .stat-card .value { font-family: var(--font-display); }
 .stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
 .slide { display: none; max-width: 920px; margin: 0 auto; }
 .slide.active { display: block; animation: slide-in .25s ease-out; }
@@ -88,7 +100,7 @@ body {
 /* ── Captions + controls ────────────────────────────────────── */
 .caption {
   max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
-  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+  font-size: 14px; color: var(--text); max-height: 5.2em; overflow-y: auto;
 }
 .caption[hidden] { display: none; }
 .controls {
@@ -111,7 +123,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn.detail { border-color: var(--accent); color: var(--accent); }
 .btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
 .btn[hidden] { display: none; }
@@ -139,14 +152,14 @@ kbd {
 .callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
 .callout.red    { background: var(--red-soft);    border-color: var(--red); }
 .callout.green  { background: var(--green-soft);  border-color: var(--green); }
-.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.blue   { background: var(--info-soft); border-color: var(--info); }
 .callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
 .callout .callout-title {
   font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
 }
 .callout.red    .callout-title { color: var(--red); }
 .callout.green  .callout-title { color: var(--green); }
-.callout.blue   .callout-title { color: var(--accent); }
+.callout.blue   .callout-title { color: var(--info); }
 .callout.yellow .callout-title { color: var(--yellow); }
 
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -155,7 +168,7 @@ kbd {
 .stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
 .stat-card.bad  .value { color: var(--red); }
 .stat-card.good .value { color: var(--green); }
-.stat-card.info .value { color: var(--accent); }
+.stat-card.info .value { color: var(--info); }
 .stat-card.warn .value { color: var(--yellow); }
 
 .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
@@ -184,7 +197,7 @@ code {
 }
 pre code { background: none; border: none; padding: 0; font-size: inherit; }
 .comment { color: var(--text-muted); }
-.keyword { color: var(--accent); }
+.keyword { color: var(--info); }
 .string  { color: var(--green); }
 .number  { color: var(--yellow); }
 
@@ -284,6 +297,7 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block; }
   .narration { display: block; color: var(--text-muted); font-size: 14px; }
 </style></noscript>
+<meta name="reel-source" content="883335f768d175ae0d366ef00ee3ab89141ba7e9a17b30f6009c2ac2e03cfd5e" />
 </head>
 <body>
 <div class="deck">
@@ -305,7 +319,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Next</div><div class="arch-name">GitHub, the task, the agent</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.59">Agents open, review and patch pull requests as they work. The PRs pages are where you see all of that in one place. Each row is one pull request, with where it stands in review and which agent is working on it. The pages only show. When something needs you, they point you to the place where you act.</p>
+<p class="narration" data-part="main" data-seconds="17.77">Agents open, review and patch pull requests as they work. The PRs pages are where you see all of that in one place. Each row is one pull request, with where it stands in review and which agent is working on it. The pages only show. When something needs you, they point you to the place where you act.</p>
 <audio data-part="main" preload="none" src="prs-overview/01.m4a"></audio>
 </section>
 <section class="slide" id="tour" data-number="2" aria-label="A tour, top to bottom">
@@ -319,7 +333,7 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">5</div><div class="phase-content"><h4>PR detail</h4><p>Click a row: fields, a Timeline, and Verification Checks.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="20.32">The list page reads from the top down. Three tabs choose which pull requests you are looking at. A filter card narrows them by organization or repository. Then comes the table, newest first, and a pager under it. Clicking any row opens the detail page, with the full record, a timeline of dates, and any verification checks recorded for that pull request.</p>
+<p class="narration" data-part="main" data-seconds="21.70">The list page reads from the top down. Three tabs choose which pull requests you are looking at. A filter card narrows them by organization or repository. Then comes the table, newest first, and a pager under it. Clicking any row opens the detail page, with the full record, a timeline of dates, and any verification checks recorded for that pull request.</p>
 <audio data-part="main" preload="none" src="prs-overview/02.m4a"></audio>
 </section>
 <section class="slide" id="two-states" data-number="3" aria-label="Two states, two questions">
@@ -344,9 +358,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="23.21">Here is how the two counters move. Review Cycles goes up each time a review is completed, and the review state becomes posted or approved. Patch Cycles goes up each time the agent completes a patch pass, even one that pushed nothing. When the pass brings a new commit, the review state returns to pending, so the pull request is reviewed again. Low numbers mean a short review. Higher numbers mean more back and forth.</p>
+<p class="narration" data-part="detail" data-seconds="23.70">Here is how the two counters move. Review Cycles goes up each time a review is completed, and the review state becomes posted or approved. Patch Cycles goes up each time the agent completes a patch pass, even one that pushed nothing. When the pass brings a new commit, the review state returns to pending, so the pull request is reviewed again. Low numbers mean a short review. Higher numbers mean more back and forth.</p>
 <audio data-part="detail" preload="none" src="prs-overview/03.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="22.59">Every row carries two states, and they answer different questions. State is GitHub&#x27;s view: open, merged or closed. Review State is the agents&#x27; view of the review. Pending means it is waiting for a review. In progress means one is being written. Posted means findings went up. Approved means the reviewer is satisfied. Reading the two side by side tells you what happens next.</p>
+<p class="narration" data-part="main" data-seconds="21.80">Every row carries two states, and they answer different questions. State is GitHub&#x27;s view: open, merged or closed. Review State is the agents&#x27; view of the review. Pending means it is waiting for a review. In progress means one is being written. Posted means findings went up. Approved means the reviewer is satisfied. Reading the two side by side tells you what happens next.</p>
 <audio data-part="main" preload="none" src="prs-overview/04.m4a"></audio>
 </section>
 <section class="slide" id="claims" data-number="4" aria-label="Who holds it, and how recently">
@@ -371,9 +385,9 @@ tr:last-child td { border-bottom: none; }
 </table>
 <p>The page measures from <strong>Last Heartbeat</strong>, or from <strong>Claimed</strong> when the agent has not reported yet.</p>
 </div>
-<p class="narration" data-part="detail" data-seconds="28.06">Here are the numbers behind the dot. The default claim time limit is sixty five minutes, which is the longest an agent session can run plus five minutes of headroom. The dot turns to aging at half of that and to stale at the full limit. The task store clears the claim once its own limit passes, which is the same sixty five minutes unless your deployment sets another, so the pull request can be picked up again. On the detail page, Claimed By is the current holder, while Agent ID stays set after the claim is released.</p>
+<p class="narration" data-part="detail" data-seconds="30.74">Here are the numbers behind the dot. The default claim time limit is sixty five minutes, which is the longest an agent session can run plus five minutes of headroom. The dot turns to aging at half of that and to stale at the full limit. The task store clears the claim once its own limit passes, which is the same sixty five minutes unless your deployment sets another, so the pull request can be picked up again. On the detail page, Claimed By is the current holder, while Agent ID stays set after the claim is released.</p>
 <audio data-part="detail" preload="none" src="prs-overview/05.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="19.25">Claimed By tells you which agent is working on a pull request right now. Only one agent holds a claim at a time, and it keeps reporting progress while it works. The dot beside its name shows how recent that report is. Hover over the dot to read which of the three it is. A dash in this column is normal, because a claim is released as soon as the work is done.</p>
+<p class="narration" data-part="main" data-seconds="20.78">Claimed By tells you which agent is working on a pull request right now. Only one agent holds a claim at a time, and it keeps reporting progress while it works. The dot beside its name shows how recent that report is. Hover over the dot to read which of the three it is. A dash in this column is normal, because a claim is released as soon as the work is done.</p>
 <audio data-part="main" preload="none" src="prs-overview/06.m4a"></audio>
 </section>
 <section class="slide" id="blocked" data-number="5" aria-label="What Blocked means here">
@@ -399,9 +413,9 @@ tr:last-child td { border-bottom: none; }
 </table>
 <p><strong>Skip Count</strong> on the detail page shows how close the first one is.</p>
 </div>
-<p class="narration" data-part="detail" data-seconds="20.94">Here are two ways a pull request ends up blocked without anyone deciding it. If an agent is sent to it three times in a row and finds nothing it can do, the task store blocks it. If three patch cycles in a row hit the same failing check, it is blocked as well. Both exist so an agent stops spending effort on something it cannot move. The reason text says which one happened.</p>
+<p class="narration" data-part="detail" data-seconds="21.57">Here are two ways a pull request ends up blocked without anyone deciding it. If an agent is sent to it three times in a row and finds nothing it can do, the task store blocks it. If three patch cycles in a row hit the same failing check, it is blocked as well. Both exist so an agent stops spending effort on something it cannot move. The reason text says which one happened.</p>
 <audio data-part="detail" preload="none" src="prs-overview/07.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="18.33">Blocked means the agents are holding a pull request back until something changes. The Blocked tab gathers these in one list. A badge beside the state marks a pull request that is blocked in its own right, and the reason appears when you hover. A row can also be on this tab because its linked task is blocked, and then the task is the place to look.</p>
+<p class="narration" data-part="main" data-seconds="19.48">Blocked means the agents are holding a pull request back until something changes. The Blocked tab gathers these in one list. A badge beside the state marks a pull request that is blocked in its own right, and the reason appears when you hover. A row can also be on this tab because its linked task is blocked, and then the task is the place to look.</p>
 <audio data-part="main" preload="none" src="prs-overview/08.m4a"></audio>
 </section>
 <section class="slide" id="acting" data-number="6" aria-label="What you can do from here">
@@ -419,7 +433,7 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout blue"><div class="callout-title">Read-only</div>Neither page changes a pull request.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="21.39">Everything on these pages is a way of looking, or a link out. Tabs and filters only change the view. The links take you to the task behind a pull request, to the agent holding it, or to GitHub, where you can read the review and comment. What you see depends on your role. An admin sees every account, an owner sees their own, and a member sees their agents&#x27; repositories.</p>
+<p class="narration" data-part="main" data-seconds="21.27">Everything on these pages is a way of looking, or a link out. Tabs and filters only change the view. The links take you to the task behind a pull request, to the agent holding it, or to GitHub, where you can read the review and comment. What you see depends on your role. An admin sees every account, an owner sees their own, and a member sees their agents&#x27; repositories.</p>
 <audio data-part="main" preload="none" src="prs-overview/09.m4a"></audio>
 </section>
 <section class="slide" id="looks-off" data-number="7" aria-label="When something looks off">
@@ -435,7 +449,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="22.23">Four signals are worth a second look. A stale dot means an agent has not reported within the default claim limit. Counts that keep climbing mean a review that is not converging, and the review on GitHub will show why. A blocked badge means the agents are holding it back, and its reason says whether it needs you. And a warning banner means the list itself could not be loaded, so what is shown may be empty.</p>
+<p class="narration" data-part="main" data-seconds="22.85">Four signals are worth a second look. A stale dot means an agent has not reported within the default claim limit. Counts that keep climbing mean a review that is not converging, and the review on GitHub will show why. A blocked badge means the agents are holding it back, and its reason says whether it needs you. And a warning banner means the list itself could not be loaded, so what is shown may be empty.</p>
 <audio data-part="main" preload="none" src="prs-overview/10.m4a"></audio>
 </section>
 <section class="slide" id="shaping" data-number="8" aria-label="Shaping the list">
@@ -452,7 +466,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="21.19">The list is driven entirely by its address. Every tab and filter you choose is written into the link, so a view you find useful can be bookmarked or sent to a colleague. For someone who can see the same account, it opens with the same tabs and filters, and shows the rows their role allows. The task store serves the same records over its own interface, for when you would like a script to read them.</p>
+<p class="narration" data-part="main" data-seconds="21.74">The list is driven entirely by its address. Every tab and filter you choose is written into the link, so a view you find useful can be bookmarked or sent to a colleague. For someone who can see the same account, it opens with the same tabs and filters, and shows the rows their role allows. The task store serves the same records over its own interface, for when you would like a script to read them.</p>
 <audio data-part="main" preload="none" src="prs-overview/11.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="Where to start">
@@ -465,7 +479,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>State is GitHub, Review State is the agents, and the Blocked tab is what the agents are holding back.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.29">Start on the Open tab. A glance down the review states and the claim dots tells you whether work is flowing. Then look at the Blocked tab, because that is the list the agents are holding back, waiting on a person or on another change. When a row needs you, open it, read the reason and the timeline, and follow the link to where the decision is made.</p>
+<p class="narration" data-part="main" data-seconds="19.07">Start on the Open tab. A glance down the review states and the claim dots tells you whether work is flowing. Then look at the Blocked tab, because that is the list the agents are holding back, waiting on a person or on another change. When a row needs you, open it, read the reason and the timeline, and follow the link to where the decision is made.</p>
 <audio data-part="main" preload="none" src="prs-overview/12.m4a"></audio>
 </section>
   </main>
@@ -489,12 +503,14 @@ tr:last-child td { border-bottom: none; }
 
 <div class="start" id="start">
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>The PRs pages</h1>
   <p class="subtitle">How to read the pull request list and detail pages in the Shipwright admin console.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+  
 </div>
 
 <script>
