@@ -10,10 +10,16 @@
  */
 
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { loadChatConfig } from "./config.ts";
 import { createMcpServer } from "./mcp-server.ts";
+import { chatClientFor } from "./tools/chat/chat-context.ts";
 
 async function main(): Promise<void> {
-  const server = createMcpServer();
+  // Chat tools are listed when chat is configured, but stdio has no signed-in
+  // person, so every chat call is refused.
+  const server = createMcpServer({
+    chat: chatClientFor(loadChatConfig(process.env)),
+  });
   const transport = new StdioServerTransport();
   await server.connect(transport);
 }

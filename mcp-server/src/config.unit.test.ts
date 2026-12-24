@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  CHAT_UPSTREAM_VARS,
   ConfigError,
   loadAdminAllowedEmails,
+  loadChatConfig,
   loadConfig,
   loadExtraRedirectUris,
   METRICS_UPSTREAM_VARS,
@@ -133,6 +135,62 @@ describe("loadAdminAllowedEmails", () => {
       } catch (e) {
         expect(e).toBeInstanceOf(ConfigError);
         expect((e as Error).message).toContain(V);
+      }
+    }
+  });
+});
+
+describe("loadChatConfig", () => {
+  const CHAT = {
+    SHIPWRIGHT_MCP_SERVER_ADMIN_URL: "http://admin.internal:3000",
+    SHIPWRIGHT_MCP_SERVER_CHAT_KEY: "chat-secret-key",
+  };
+
+  test("both unset (or blank) means chat is not configured", () => {
+    expect(loadChatConfig({})).toBeUndefined();
+    expect(
+      loadChatConfig({
+        SHIPWRIGHT_MCP_SERVER_ADMIN_URL: " ",
+        SHIPWRIGHT_MCP_SERVER_CHAT_KEY: "",
+      }),
+    ).toBeUndefined();
+    expect(loadConfig(FULL).chat).toBeUndefined();
+  });
+
+  test("both set: admin URL and chat key, also through loadConfig", () => {
+    const expected = {
+      baseUrl: CHAT.SHIPWRIGHT_MCP_SERVER_ADMIN_URL,
+      token: "chat-secret-key",
+    };
+    expect(loadChatConfig(CHAT)).toEqual(expected);
+    expect(loadConfig({ ...FULL, ...CHAT }).chat).toEqual(expected);
+  });
+
+  for (const name of CHAT_UPSTREAM_VARS) {
+    test(`only one set is an error naming ${name}, never a value`, () => {
+      const env = { ...FULL, ...CHAT, [name]: undefined };
+      expect(() => loadChatConfig(env)).toThrow(ConfigError);
+      expect(() => loadConfig(env)).toThrow(name);
+      try {
+        loadChatConfig(env);
+      } catch (e) {
+        expect((e as Error).message).not.toContain("chat-secret-key");
+        expect((e as Error).message).not.toContain("admin.internal");
+      }
+    });
+  }
+
+  test("rejects a non-http admin URL without echoing it", () => {
+    for (const bad of ["not a url?k=hunter2", "ftp://hunter2.example"]) {
+      try {
+        loadChatConfig({ ...CHAT, SHIPWRIGHT_MCP_SERVER_ADMIN_URL: bad });
+        throw new Error("expected throw");
+      } catch (e) {
+        expect(e).toBeInstanceOf(ConfigError);
+        expect((e as Error).message).toContain(
+          "SHIPWRIGHT_MCP_SERVER_ADMIN_URL",
+        );
+        expect((e as Error).message).not.toContain("hunter2");
       }
     }
   });

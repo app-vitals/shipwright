@@ -11,13 +11,23 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   POST_FILTER_ALLOWLIST,
   REPEATED_UPSTREAM_ALLOWLIST,
   scanRepeatedUpstreamSource,
   scanToolSource,
+  scanToolTree,
+  toolSourceFiles,
 } from "./layering-guard.ts";
 
 const TOOLS_DIR = join(import.meta.dir, "tools");
@@ -277,7 +287,7 @@ function applyRepeatedAllowlist(
 describe("repeated-upstream allowlist is consumed per occurrence", () => {
   const read = (n: number) =>
     `for (const s of S${n}) await ctx.taskStore.get("/x", { state: s, limit: 1 });\n`;
-  const entry = { file: "a.ts", snippet: 'state: s, limit: 1' };
+  const entry = { file: "a.ts", snippet: "state: s, limit: 1" };
 
   it("excuses one violation with one entry", () => {
     const r = applyRepeatedAllowlist("a.ts", read(1), [entry]);
@@ -317,11 +327,64 @@ describe("MCP tools make no repeated upstream calls (real tree)", () => {
       expect(a.reason.length).toBeGreaterThan(20);
       expect(files).toContain(a.file);
     }
-    for (const file of new Set(REPEATED_UPSTREAM_ALLOWLIST.map((a) => a.file))) {
+    for (const file of new Set(
+      REPEATED_UPSTREAM_ALLOWLIST.map((a) => a.file),
+    )) {
       const src = readFileSync(join(TOOLS_DIR, file), "utf8");
       expect(
         applyRepeatedAllowlist(file, src, REPEATED_UPSTREAM_ALLOWLIST).stale,
       ).toEqual([]);
     }
+  });
+});
+
+describe("chat tool files are covered by the guard", () => {
+  const tmp = () => mkdtempSync(join(tmpdir(), "layering-guard-"));
+
+  it("toolSourceFiles walks subfolders, so chat tool files are scanned", () => {
+    const files = toolSourceFiles(TOOLS_DIR);
+    expect(files).toContain("chat/chat-registry.ts");
+    expect(files).toContain("chat/chat-tool-module.ts");
+    expect(files).toContain("registry.ts");
+    expect(files.some((f) => f.endsWith(".test.ts"))).toBe(false);
+  });
+
+  it("fails on a post-filter added to a chat tool file", () => {
+    const dir = tmp();
+    try {
+      mkdirSync(join(dir, "chat"));
+      writeFileSync(
+        join(dir, "chat", "chat-threads.ts"),
+        `export const handler = async (args, ctx) => {\n  const body = await ctx.chat.listThreads(ctx.person, args.agentId);\n  return body.threads.filter((t) => t.state === args.state);\n};\n`,
+      );
+      writeFileSync(join(dir, "chat", "chat-threads.unit.test.ts"), "x");
+      const found = scanToolTree(dir, POST_FILTER_ALLOWLIST);
+      expect(found.map((v) => v.file)).toEqual(["chat/chat-threads.ts"]);
+      expect(found[0]?.line).toBe(3);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("flags a chat client call repeated per row", () => {
+    expect(
+      scanRepeatedUpstreamSource(
+        `for (const t of ids) await ctx.chat.getThread(ctx.person, a, t);`,
+      ).map((v) => v.kind),
+    ).toEqual(["upstream-in-loop"]);
+  });
+
+  it("the real chat tool files pass both checks", () => {
+    for (const file of toolSourceFiles(TOOLS_DIR).filter((f) =>
+      f.startsWith("chat/"),
+    )) {
+      const src = readFileSync(join(TOOLS_DIR, file), "utf8");
+      expect(scanToolSource(src)).toEqual([]);
+      expect(
+        applyRepeatedAllowlist(file, src, REPEATED_UPSTREAM_ALLOWLIST)
+          .unexpected,
+      ).toEqual([]);
+    }
+    expect(scanToolTree(TOOLS_DIR, POST_FILTER_ALLOWLIST)).toEqual([]);
   });
 });

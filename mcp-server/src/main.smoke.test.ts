@@ -111,6 +111,19 @@ describe("mcp-server main.ts upstream start check", () => {
     expect(stderr).not.toContain(M_KEY);
   }, 10_000);
 
+  it("exits 78 when chat is only partly configured, naming the missing variable", async () => {
+    const CHAT_KEY = "chat-secret-key-main";
+    const { exitCode, stderr } = await run({
+      SHIPWRIGHT_TASK_STORE_URL: "http://127.0.0.1:1",
+      SHIPWRIGHT_TASK_STORE_TOKEN: TS_TOKEN,
+      SHIPWRIGHT_MCP_SERVER_ADMIN_URL: undefined,
+      SHIPWRIGHT_MCP_SERVER_CHAT_KEY: CHAT_KEY,
+    });
+    expect(exitCode).toBe(78);
+    expect(stderr).toContain("SHIPWRIGHT_MCP_SERVER_ADMIN_URL");
+    expect(stderr).not.toContain(CHAT_KEY);
+  }, 10_000);
+
   it("exits 1 when an upstream is unreachable", async () => {
     // Bind then release a port so nothing is listening on it.
     const probe = Bun.serve({ port: 0, fetch: () => new Response() });

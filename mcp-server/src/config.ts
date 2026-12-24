@@ -9,6 +9,7 @@
  * supply it yet (chart values land with readonly-mcp-server 9.1), so requiring
  * it would crash-loop every mcpServer.enabled=true install. Both unset means
  * metrics is not configured; exactly one set is a ConfigError naming the other.
+ * The chat pair (admin URL + chat key) follows the same both-or-neither rule.
  */
 
 export const REQUIRED_UPSTREAM_VARS = [
@@ -21,6 +22,15 @@ export const METRICS_UPSTREAM_VARS = [
   "SHIPWRIGHT_METRICS_API_KEY",
 ] as const;
 
+/**
+ * Admin chat API (the MCP server's chat tools): both set or neither. Neither
+ * means chat is off and no chat tool is listed; exactly one is a ConfigError.
+ */
+export const CHAT_UPSTREAM_VARS = [
+  "SHIPWRIGHT_MCP_SERVER_ADMIN_URL",
+  "SHIPWRIGHT_MCP_SERVER_CHAT_KEY",
+] as const;
+
 export interface UpstreamEndpoint {
   baseUrl: string;
   token: string;
@@ -30,6 +40,8 @@ export interface UpstreamConfig {
   taskStore: UpstreamEndpoint;
   /** Undefined when neither metrics variable is set. */
   metrics?: UpstreamEndpoint;
+  /** Admin URL + chat key; undefined when chat is not configured. */
+  chat?: UpstreamEndpoint;
 }
 
 export class ConfigError extends Error {
@@ -65,6 +77,8 @@ export function loadConfig(
     }
   }
 
+  const chat = loadChatConfig(env);
+
   return {
     taskStore: {
       baseUrl: get("SHIPWRIGHT_TASK_STORE_URL") as string,
@@ -76,7 +90,35 @@ export function loadConfig(
         token: get("SHIPWRIGHT_METRICS_API_KEY") as string,
       },
     }),
+    ...(chat && { chat }),
   };
+}
+
+/**
+ * Chat config: undefined when both chat variables are unset or blank; a
+ * ConfigError naming the missing one when only one is set, or naming the URL
+ * variable when it is not an absolute http(s) URL. Never echoes a value.
+ */
+export function loadChatConfig(
+  env: Record<string, string | undefined>,
+): UpstreamEndpoint | undefined {
+  const [urlVar, keyVar] = CHAT_UPSTREAM_VARS;
+  const baseUrl = env[urlVar]?.trim() || undefined;
+  const token = env[keyVar]?.trim() || undefined;
+  if (!baseUrl && !token) return undefined;
+  if (!baseUrl || !token) {
+    const missing = baseUrl ? keyVar : urlVar;
+    throw new ConfigError(
+      `Chat is partly configured: ${missing} must be set (set both ${urlVar} and ${keyVar}, or neither to turn chat off).`,
+    );
+  }
+  const ok =
+    URL.canParse(baseUrl) &&
+    ["http:", "https:"].includes(new URL(baseUrl).protocol);
+  if (!ok) {
+    throw new ConfigError(`${urlVar} must be a valid absolute http(s) URL.`);
+  }
+  return { baseUrl, token };
 }
 
 export const EXTRA_REDIRECT_URIS_VAR =

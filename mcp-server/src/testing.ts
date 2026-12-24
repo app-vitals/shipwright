@@ -1,5 +1,6 @@
 /** Shared helpers for MCP smoke tests. */
 import type { ToolContext } from "./tools/registry.ts";
+import { ChatClient } from "./upstream/chat-client.ts";
 import { MetricsReader, TaskStoreReader } from "./upstream/upstream-reader.ts";
 
 export const MCP_HEADERS = {
@@ -35,4 +36,39 @@ export function rpc(
     headers: { ...MCP_HEADERS, ...extraHeaders },
     body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
   });
+}
+
+export interface RecordedChatCall {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body?: unknown;
+}
+
+/** A chat client against a fake admin (http://admin.test) that records every request. */
+export function fakeChatClient(
+  respond: (call: RecordedChatCall) => Response = () =>
+    Response.json({ ok: true }),
+): { chat: ChatClient; calls: RecordedChatCall[] } {
+  const calls: RecordedChatCall[] = [];
+  const fetchImpl = (async (url: string, init: RequestInit = {}) => {
+    const call: RecordedChatCall = {
+      url: String(url),
+      method: init.method ?? "GET",
+      headers: { ...(init.headers as Record<string, string>) },
+      ...(init.body !== undefined
+        ? { body: JSON.parse(String(init.body)) }
+        : {}),
+    };
+    calls.push(call);
+    return respond(call);
+  }) as unknown as typeof fetch;
+  return {
+    chat: new ChatClient({
+      baseUrl: "http://admin.test",
+      key: "chat-key",
+      fetchImpl,
+    }),
+    calls,
+  };
 }
