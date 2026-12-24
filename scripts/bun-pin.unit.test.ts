@@ -51,6 +51,24 @@ describe("single bun pin", () => {
     expect(new Set(workflowVersions.map((v) => v.version)).size).toBe(1);
   });
 
+  test("every setup-bun use sets a bun-version (none float on latest)", () => {
+    const perFile = ymlFiles.map((f) => {
+      const text = read(f);
+      return {
+        file: f,
+        uses: [...text.matchAll(/uses:\s*oven-sh\/setup-bun@/g)].length,
+        pins: [...text.matchAll(/^\s*bun-version:/gm)].length,
+      };
+    });
+    expect(perFile.some((p) => p.uses > 0)).toBe(true);
+    for (const p of perFile) {
+      expect({ file: p.file, pins: p.pins }).toEqual({
+        file: p.file,
+        pins: p.uses,
+      });
+    }
+  });
+
   test("every Dockerfile bun stage uses the same mirrored slim tag and digest", () => {
     expect(imageRefs.length).toBeGreaterThan(0);
     expect(new Set(imageRefs.map((r) => `${r.tag}@${r.digest}`)).size).toBe(1);
