@@ -11,7 +11,7 @@ makes **no code changes** to the scanned code — it reads and reports only. Use
 to act on the findings.
 
 Run by the admin's `entropy-patrol` system cron, one task per repo, as
-`shipwright:entropy-scan --repo {repo}` then `shipwright:entropy-fix --repo {repo}`
+`$shipwright:entropy-scan --repo {repo}` then `$shipwright:entropy-fix --repo {repo}`
 (the system-cron contract: [docs/task-store.md](../../../../docs/task-store.md), "System-cron contract").
 
 ---
@@ -22,7 +22,7 @@ Run by the admin's `entropy-patrol` system cron, one task per repo, as
 scanning `repos/`, resolving a repo from the current directory, or doing any other work:
 
 ```
-Usage: shipwright:entropy-scan --repo org/repo [--init] [--summary] [--trend] [--dry-run]
+Usage: $shipwright:entropy-scan --repo org/repo [--init] [--summary] [--trend] [--dry-run]
 ```
 
 Other flags:
@@ -42,7 +42,7 @@ The local directory is `repos/{dirname}`, which need not equal the `org/repo` st
 never scans `repos/` as a list and never falls back to another repo or to the current directory.
 
 Run everything below in a worktree, never in `repos/{dirname}` itself, so nothing is written to
-the clone root. Follow the same docs-PR flow as `shipwright:test-readiness` (its Step 1 and
+the clone root. Follow the same docs-PR flow as `$shipwright:test-readiness` (its Step 1 and
 Step 3.5), with the branch prefix `docs/entropy-patrol-`:
 
 **Open-PR supersession check (first).** An earlier day's entropy docs PR may still be open;
@@ -307,7 +307,7 @@ is not `materiallyChanged`.
 - **Not `materiallyChanged`:** leave `docs/patrols/entropy.md` untouched, commit nothing, open
   no PR.
 - **`materiallyChanged`, and not `--dry-run`:** copy the candidate over `docs/patrols/entropy.md`
-  and open (or update) the docs PR, exactly as `shipwright:test-readiness` Step 3.5 does:
+  and open (or update) the docs PR, exactly as `$shipwright:test-readiness` Step 3.5 does:
   ```bash
   git add docs/patrols/entropy.md
   git commit -m "docs: entropy patrol ({YYYYMMDD})"

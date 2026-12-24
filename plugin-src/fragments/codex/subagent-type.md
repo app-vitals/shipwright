@@ -1,1 +1,1 @@
-skill
+agent-type

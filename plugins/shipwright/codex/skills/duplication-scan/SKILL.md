@@ -36,7 +36,7 @@ or not in `org/repo` form, print this usage error and stop without scanning:
 
 ```
 --repo is required.
-Usage: shipwright:duplication-scan --repo org/repo [--summary] [--dry-run]
+Usage: $shipwright:duplication-scan --repo org/repo [--summary] [--dry-run]
 ```
 
 Work in a worktree of that repo (never edit the `repos/` checkout directly) and run
@@ -335,7 +335,7 @@ If `materiallyChanged` is false (including a timestamp-only change or a pure
 reorder), **write nothing and open no PR** — the unchanged file opens no PR. When it
 is true, commit the file on a docs branch (`docs/duplication-patrol-{YYYYMMDD}`)
 in the repo's worktree and open a docs PR (first run `gh label create shipwright --description "Opened by a Shipwright agent" --color 4F8EF7 --force`, then `gh label create cron:duplication-patrol --description "Opened by a Shipwright agent" --color 8B5CF6 --force`, then `gh pr create ... --label shipwright --label cron:duplication-patrol`), using the same docs-PR
-path as `shipwright:test-readiness` (reuse an existing open docs PR for the patrol
+path as `$shipwright:test-readiness` (reuse an existing open docs PR for the patrol
 rather than opening a second one). The file is skipped under `--summary`.
 
 ### 8b. Record the run and upsert the findings

@@ -52,7 +52,7 @@ Store both durations (or a note that the typical duration was unavailable) as
 
 ## Step 6c: CI-fix prompt
 
-After the heartbeat, dispatch `PATCH_SUBAGENT_TYPE` (`model: PATCH_MODEL`, `wait for the result`).
+After the heartbeat, dispatch `PATCH_SUBAGENT_TYPE` (`model: PATCH_MODEL`, `wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result)).
 Paste the shared VALIDATE, TEST COVERAGE and PRE-PUSH GATE blocks from [lane-shared.md](lane-shared.md)
 where marked. Step 6.5b's bonus dispatch reuses this exact template with fresh logs.
 

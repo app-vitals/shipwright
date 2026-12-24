@@ -3,7 +3,7 @@
 The interface any subagent plugged into the "patch" pipeline phase's classification/fix-strategy
 step must satisfy — whether that's the built-in behavior (Steps 3 through 6 of
 `plugins/shipwright/skills/patch/SKILL.md`) or a custom, operator-supplied subagent. The
-`shipwright:patch` command is the caller: it owns resolving the target PR and re-validating it's
+`$shipwright:patch` command is the caller: it owns resolving the target PR and re-validating it's
 still in scope (Steps 1-2), classifying the PR into Lists A/C/D — unresolved review findings,
 merge conflicts, and failing CI, respectively (Step 3) — worktree setup and toolchain detection
 (Steps 4a/5a/6a), model-tier resolution (Step 2.1), the pre-work claim lock on the PR record, and
@@ -107,7 +107,7 @@ BLOCKER: (if BLOCKED)
   mechanics. It does not PATCH the task or PR record `blocked`, does not post the PR comment
   explaining the escalation, and does not release its own claim on the PR record. It only reports
   BLOCKED with a `blocker` explanation of what could not be completed and why. The caller (
-  `shipwright:patch`) is the one that runs `references/escalation-pattern.md`'s shared
+  `$shipwright:patch`) is the one that runs `references/escalation-pattern.md`'s shared
   PATCH/comment/release sequence in response to a BLOCKED report — the same "caller performs the
   actual side effect, subagent only reports a verdict" pattern the merge-phase contract uses for
   its own task-store status transitions.

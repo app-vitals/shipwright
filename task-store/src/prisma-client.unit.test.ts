@@ -19,6 +19,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import {
   CONNECT_TIMEOUT_MS,
   createTaskStorePool,
+  PG_DEFAULT_IDLE_TIMEOUT_MS,
   readPoolObservabilityConfig,
   toPoolConfig,
 } from "./prisma-client.ts";
@@ -137,6 +138,74 @@ describe("toPoolConfig SHIPWRIGHT_TASK_STORE_POOL_MAX", () => {
   );
 });
 
+/**
+ * `pg`'s default `idleTimeoutMillis` is 10s: a client idle longer than that is
+ * closed, and the next checkout redials (TLS handshake included). Under bursty
+ * load that redial churn can exceed Prisma's 2000ms maxWait, so the task store
+ * raises the default and exposes an env override.
+ */
+describe("toPoolConfig SHIPWRIGHT_TASK_STORE_POOL_IDLE_TIMEOUT_MS", () => {
+  const env = (v: string) => ({
+    SHIPWRIGHT_TASK_STORE_POOL_IDLE_TIMEOUT_MS: v,
+  });
+
+  test("defaults idleTimeoutMillis to PG_DEFAULT_IDLE_TIMEOUT_MS (60s) when unset", () => {
+    expect(PG_DEFAULT_IDLE_TIMEOUT_MS).toBe(60_000);
+    expect(toPoolConfig(BASE_URL, {}).idleTimeoutMillis).toBe(60_000);
+  });
+
+  test("env var overrides the default", () => {
+    expect(toPoolConfig(BASE_URL, env("120000")).idleTimeoutMillis).toBe(
+      120_000,
+    );
+  });
+
+  test("empty env var is treated as unset without a warning", () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(toPoolConfig(BASE_URL, env("")).idleTimeoutMillis).toBe(60_000);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test.each(["abc", "0", "-3", "2.5", "Infinity"])(
+    "invalid value %p is ignored with a warning and falls back to the default",
+    (bad) => {
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const config = toPoolConfig(BASE_URL, env(bad));
+        expect(config.idleTimeoutMillis).toBe(60_000);
+        expect(warn).toHaveBeenCalledTimes(1);
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
+
+  test("URL params cannot override the idle timeout", () => {
+    const config = toPoolConfig(
+      `${BASE_URL}?idleTimeoutMillis=1&connection_limit=3`,
+      {},
+    );
+    expect(config.idleTimeoutMillis).toBe(60_000);
+  });
+
+  test("logs the effective idle timeout alongside the pool max", async () => {
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const pool = createTaskStorePool(BASE_URL);
+      await pool.end();
+      expect(log).toHaveBeenCalledWith(
+        "[task-store] pg pool idle timeout: 60000ms",
+      );
+    } finally {
+      log.mockRestore();
+    }
+  });
+});
+
 describe("createTaskStorePool", () => {
   // Port 1 is never a Postgres: the pool is never connected, so this is inert.
   const UNUSED_URL =
@@ -170,7 +239,10 @@ describe("createTaskStorePool", () => {
       const pool = createTaskStorePool(`${BASE_URL}?connection_limit=7`);
       await pool.end();
       const lines = log.mock.calls.map((c) => String(c[0]));
-      expect(lines).toEqual(["[task-store] pg pool max: 7"]);
+      expect(lines).toEqual([
+        "[task-store] pg pool max: 7",
+        "[task-store] pg pool idle timeout: 60000ms",
+      ]);
       expect(lines.join(" ")).not.toContain("pass");
     } finally {
       log.mockRestore();

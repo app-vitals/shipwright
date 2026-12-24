@@ -1,1 +1,1 @@
-researcher
+shipwright:researcher

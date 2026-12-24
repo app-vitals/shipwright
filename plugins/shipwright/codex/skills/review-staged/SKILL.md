@@ -8,10 +8,10 @@ description: Walk through staged PR reviews from the task store conversationally
 Conversational walkthrough of staged reviews. The owner sees one PR at a time
 and steers each with a number (or verb). No reviews are posted without an explicit "post it".
 
-This skill assumes `shipwright:review` has already staged the reviews into the
+This skill assumes `$shipwright:review` has already staged the reviews into the
 task store (`staged: true`) and written review files to `state/reviews/PR_REVIEW_{pr}.md`
 and `state/reviews/pr_review_{pr}.json`. It does **not** review new PRs and does
-**not** merge anything — merging is handled exclusively by `shipwright:merge`.
+**not** merge anything — merging is handled exclusively by `$shipwright:merge`.
 
 ---
 
@@ -36,7 +36,7 @@ APPROVE verdict; `reviewState: "posted"` as a COMMENT verdict. `reviewState: "in
 also maps to COMMENT — backwards compatibility for records staged before the verdict-persist
 fix (those records had their verdict omitted from the staging PATCH).
 
-If no staged records exist across all repos: print `No staged reviews. Run shipwright:review to stage some.` and stop.
+If no staged records exist across all repos: print `No staged reviews. Run $shipwright:review to stage some.` and stop.
 
 Resolve the current GitHub identity once per repo (pass the staged PR's `{org}/{repo}`; a multi-org agent has a different bot per org) and remember it for the rest of the run. This is the
 canonical login (`app/` prefix and `[bot]` suffix stripped, lowercased) from the shared
@@ -90,10 +90,10 @@ gh pr view {prNumber} --repo {org}/{repo} \
   `Skipping #{pr} — savepoint/WIP commit on branch ({sha}: "{message}").`
 - **Open CHANGES_REQUESTED from a teammate** — flag and skip with:
   `Skipping #{pr} — @{login} requested changes on {date} and there are no commits since.`
-  (Use the same teammate-comment logic from `shipwright:review` Step 3: not a bot,
+  (Use the same teammate-comment logic from `$shipwright:review` Step 3: not a bot,
   not `CURRENT_USER`, no commits pushed after the review.)
 - **Stale staged review** — if `record.reviewedCommitSha` differs from the current `headRefOid`,
-  skip with: `Skipping #{pr} — new commits since review was staged. Re-run shipwright:review {org}/{repo}#{pr}.`
+  skip with: `Skipping #{pr} — new commits since review was staged. Re-run $shipwright:review {org}/{repo}#{pr}.`
 
 When a PR is skipped for any reason, leave its task store record untouched
 (`staged: true` stays set). CHANGES_REQUESTED state is re-derived from GitHub on every run.
@@ -157,7 +157,7 @@ Match the owner's response — a number or its verb (`1`/`post it`, `2`/`skip`,
      -d '{"staged": false}' >/dev/null
    ```
 
-3. Run `shipwright:review` Step 11b with `PR_RECORD_ID = {record.id}` and
+3. Run `$shipwright:review` Step 11b with `PR_RECORD_ID = {record.id}` and
    `{verdict}` = `APPROVE` if `record.reviewState == "approved"` else `COMMENT` — it marks
    the record complete and reasserts `agentId`/`reviewState`. Posting-then-completing a
    review is identical whether it happened immediately or was staged first; no need for
@@ -231,9 +231,9 @@ Done. {posted}/{N} posted, {skipped}/{N} skipped.
 ## Notes
 
 - This skill never auto-posts. Every post requires an explicit "post it" from the owner.
-- This skill never merges. Merging is handled exclusively by `shipwright:merge`.
+- This skill never merges. Merging is handled exclusively by `$shipwright:merge`.
 - This skill never re-reviews. If the head SHA has moved (current `headRefOid` differs from
-  `record.reviewedCommitSha`), it skips and points to `shipwright:review {org}/{repo}#{pr}`.
+  `record.reviewedCommitSha`), it skips and points to `$shipwright:review {org}/{repo}#{pr}`.
 - Use `gh` CLI for all GitHub interactions. Respect the active `GH_TOKEN` / `gh auth` context.
 - The task store is the source of truth for staged state. No `state/reviews.json` reads or
   writes occur in this skill.

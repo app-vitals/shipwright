@@ -1,6 +1,6 @@
 # Stated reasons for required steps not done
 
-Shared by `shipwright:dev-task`, `shipwright:review` and `shipwright:patch`.
+Shared by `$shipwright:dev-task`, `$shipwright:review` and `$shipwright:patch`.
 
 When the run ends and a required step was not done, say why. End your final
 message with one tagged line per required step you did not do, in this exact form:

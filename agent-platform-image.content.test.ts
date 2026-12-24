@@ -49,6 +49,8 @@ describe("platform-based shipwright-agent image (AGR-4.3b)", () => {
       "agent/src/coding ./agent/src/coding",
       "/app/plugins ./plugins",
       "/app/.claude-plugin ./.claude-plugin",
+      "COPY .agents/ ./.agents/",
+      "/app/.agents ./.agents",
       "agent/workspace ./agent/workspace",
       'import "./agent/src/index.ts";',
     ]) {

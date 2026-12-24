@@ -4,7 +4,7 @@ The interface any subagent plugged into the "dev-task" pipeline phase's **Step-5
 must satisfy — whether that's the built-in behavior (Step 5 of
 `plugins/shipwright/skills/dev-task/SKILL.md`) or a custom, operator-supplied subagent swapped in
 via a per-agent, per-phase `AgentPhaseMethodology` override (`phase -> subagentType or null`,
-phase value `"dev-task"`). The `shipwright:dev-task` command is the caller: it owns task
+phase value `"dev-task"`). The `$shipwright:dev-task` command is the caller: it owns task
 fetch/claim (Steps 1-2), building the implementation brief (Step 3), worktree setup and
 toolchain detection (Step 4, Step 0/0b), dispatching whichever subagent is configured for the dev-task
 phase's implementation step (Step 5) with the inputs below, and everything that runs after —
@@ -26,7 +26,7 @@ and does no phase-specific adaptation.
 
 `plugins/shipwright/skills/dev-task/SKILL.md`'s Step 5 (detailed in `references/dev-task/implementation-dispatch.md`) is the **reference
 implementation** this contract was extracted from — TDD red-green-refactor enforcement,
-spawning the `researcher` agent for discovery, the model-escalation ladder on a
+spawning the `shipwright:researcher` agent for discovery, the model-escalation ladder on a
 BLOCKED report (haiku → sonnet → opus), and the claim-heartbeat renewal that brackets the
 dispatch. Consult it for the full built-in implementation and escalation logic; this doc only
 specifies the wire shape, not implementation policy.
@@ -89,7 +89,7 @@ BLOCKER:  {if BLOCKED}
 - **`blocker`** — free text, present when `status` is `BLOCKED`. **BLOCKED is the
   escalate-to-HITL decision** — but the subagent itself does not perform the actual escalation
   mechanics. It does not PATCH the task record `blocked`, and it does not decide which model
-  tier to retry at. The caller (`shipwright:dev-task`) is the one that runs the
+  tier to retry at. The caller (`$shipwright:dev-task`) is the one that runs the
   model-escalation ladder (`implementation-dispatch.md` "Status handling": haiku → sonnet → opus, re-dispatching once per tier with
   the same prompt plus the blocker context appended) and, only after that ladder is exhausted,
   PATCHes the task `blocked` with `blockedReason: "implementation_blocked_after_model_escalation"`
@@ -115,7 +115,7 @@ skips or replaces them:
 - **Step 6.5 (Spec Compliance Check)** — an independent `haiku`-tier subagent verifies the
   diff against the task's acceptance criteria and triggers an auto-fix loop back through Step
   5 on any NOT MET/PARTIAL criterion.
-- **Step 8.5 (Auto-Refresh Docs)** — the `docs-refresher` agent runs against the
+- **Step 8.5 (Auto-Refresh Docs)** — the `shipwright:docs-refresher` agent runs against the
   branch's diff and commits a docs-only commit when anything is stale.
 - **Step 9b (CI Gate; `references/dev-task/push-and-ci.md`)** — the post-PR merge-conflict check and CI-fix loop (up to 6 retry
   attempts) runs against whatever GitHub Actions reports for the pushed branch, independent of

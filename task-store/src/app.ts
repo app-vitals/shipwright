@@ -45,8 +45,9 @@ import {
   type ErrorCapturingClient,
 } from "@app-vitals/agent-lib/sentry";
 import { sentry } from "@sentry/hono/bun";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { matchedRoutes } from "hono/route";
 import { assertAdminForbidden } from "./access-policy.ts";
 import type { AccountLookup } from "./account-lookup.ts";
 import type { AdherenceFactReadServiceLike } from "./adherence-fact-read-service.ts";
@@ -69,6 +70,7 @@ import {
 } from "./errors.ts";
 import type { GateEventReadServiceLike } from "./gate-event-read-service.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
+import type { PoolMetrics } from "./pool-metrics.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
 import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts";
@@ -496,6 +498,8 @@ export interface TaskStoreDeps {
    * carry pool stats (`pg_pool` context) plus `route` / `server_name` tags.
    */
   pool?: PoolLike;
+  /** Optional pool metrics; adds last acquire latency / remove count to `pg_pool`. */
+  poolMetrics?: Pick<PoolMetrics, "stats">;
 }
 
 /**
@@ -543,7 +547,11 @@ function captureUnhandled(deps: TaskStoreDeps, err: unknown): void {
   // The callback runs synchronously up to its first await, so the capture
   // happens before onError returns.
   void client.withScope(async (scope) => {
-    scope.setContext?.("pg_pool", poolErrorContext(pool));
+    const { lastAcquireMs, removeCount } = deps.poolMetrics?.stats() ?? {};
+    scope.setContext?.("pg_pool", {
+      ...poolErrorContext(pool),
+      ...(deps.poolMetrics ? { lastAcquireMs, removeCount } : {}),
+    });
     if (route) scope.setTag("route", `${route.method} ${route.route}`);
     scope.setTag("server_name", hostname());
     client.captureException(err);
@@ -569,7 +577,10 @@ export function createTaskStoreApp(
 
   // Records method + matched route per request (AsyncLocalStorage) so pool
   // holds and pool-timeout errors can be attributed to a route.
-  app.use("*", routeContextMiddleware());
+  app.use(
+    "*",
+    routeContextMiddleware((c) => matchedRoutes(c as unknown as Context)),
+  );
 
   // Map typed errors to responses; everything else is a 500.
   app.onError((err, c) => {

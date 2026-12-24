@@ -70,7 +70,7 @@ unchanged whichever type ran.
 
 ## Unparseable or failed dispatch (PTM-1.2)
 
-If the Agent dispatch errors (including an invalid `skill` from a misconfigured override) or
+If the Agent dispatch errors (including an invalid `agent-type` from a misconfigured override) or
 the response has no parseable `STATUS:` line, retry once with the same `PATCH_SUBAGENT_TYPE` and the
 same prompt. If the retry also fails:
 

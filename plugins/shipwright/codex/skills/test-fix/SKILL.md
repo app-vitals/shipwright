@@ -21,7 +21,7 @@ This is the **Phase 5** replacement for the former GitHub-issue publish skill.
 
 > **Task store setup:** This skill pushes tasks to the Shipwright task store. If
 > `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke
-> `shipwright:task-store` for setup instructions.
+> `$shipwright:task-store` for setup instructions.
 
 ---
 
@@ -29,7 +29,7 @@ This is the **Phase 5** replacement for the former GitHub-issue publish skill.
 
 Before starting, check for flags:
 
-- `--origin-cron <id>` — internal arg, passed by `shipwright:test-readiness` phase 5 (e.g.
+- `--origin-cron <id>` — internal arg, passed by `$shipwright:test-readiness` phase 5 (e.g.
   `--origin-cron test-readiness`). When present, Step 5 stamps `originKind: "cron"` and
   `originRef: <id>` on every task instead of the standalone skill origin, and turns on the
   new-approach hold (Step 4.6). Not for manual use. Standalone runs (no `--origin-cron`) never hold.
@@ -40,7 +40,7 @@ Before starting, check for flags:
 > `--queue` flag — every regular run queues tasks. `--dry-run` shows a preview and stops
 > without touching the task store.
 >
-> When run by `shipwright:test-readiness`, that skill owns the single run record; this skill only
+> When run by `$shipwright:test-readiness`, that skill owns the single run record; this skill only
 > reports its counts as run metrics (see "Run metrics" below).
 
 ---
@@ -332,7 +332,7 @@ even where agents may approve and merge.
 
 Record each held row as `{T-NNN} — {outcome} — waiting on: {layer or approach, or the held T-NNN}`.
 These are printed in Step 7.2, counted in `held` (see "Run metrics"), and returned to
-`shipwright:test-readiness` for the PR body. With `--dry-run` the held list is part of the Step 6
+`$shipwright:test-readiness` for the PR body. With `--dry-run` the held list is part of the Step 6
 preview.
 
 ---
@@ -422,8 +422,8 @@ count-based backstop ever forces a route). The route sets `kind`, `status`, `blo
 |---|---|
 | **auto** (default) | `kind: "dev"`, `status: "pending"`, `hitl: false`. Agents execute it. |
 | **review** | `kind: "dev"`, `status: "blocked"`, `blockedReason: "needs-review: <the specific question>"`, `hitl: false` — never `hitl: true`. A human answers (optionally editing the description) and calls `POST /tasks/{id}/unblock`; the task then enters `?ready=true` and agents execute it. |
-| **plan** | `kind: "prd"`, `status: "pending"`, `hitl: true`, description = a draft problem statement plus the row's findings. A human runs it through `shipwright:prd` or `shipwright:plan-session`. |
-| **human-only** (branch-protection settings task only) | `kind: "dev"`, `status: "pending"`, `hitl: true`, no coding, description has `## Human steps`. A human runs it via `shipwright:hitl`. |
+| **plan** | `kind: "prd"`, `status: "pending"`, `hitl: true`, description = a draft problem statement plus the row's findings. A human runs it through `$shipwright:prd` or `$shipwright:plan-session`. |
+| **human-only** (branch-protection settings task only) | `kind: "dev"`, `status: "pending"`, `hitl: true`, no coding, description has `## Human steps`. A human runs it via `$shipwright:hitl`. |
 
 **Human-only branch-protection settings task.** A row that changes branch protection settings
 (the paired task from `repo-config/SKILL.md`'s pairing rule, emitted only when a repo
@@ -637,9 +637,9 @@ Waiting (held until the proposal is on the default branch):
 Suppressed (resolved per test-readiness-decisions.md):
   {T-NNN} — {entry name}
 
-Run shipwright:dev-task to execute auto tasks. Review tasks wait for a human to answer and
-unblock them (POST /tasks/{id}/unblock); plan tasks go through shipwright:prd or
-shipwright:plan-session.
+Run $shipwright:dev-task to execute auto tasks. Review tasks wait for a human to answer and
+unblock them (POST /tasks/{id}/unblock); plan tasks go through $shipwright:prd or
+$shipwright:plan-session.
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ```
 
@@ -650,7 +650,7 @@ Stop after printing — this is the sole final output for the regular flow.
 ## Run metrics
 
 This skill writes no counts into any repo file. It reports these numbers in its final output as
-a `metrics` object, and `shipwright:test-readiness` merges them into the run record it posts
+a `metrics` object, and `$shipwright:test-readiness` merges them into the run record it posts
 through the shared recorder (see "System-cron contract" in
 [docs/task-store.md](../../../../docs/task-store.md)):
 

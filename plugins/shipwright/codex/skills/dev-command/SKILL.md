@@ -35,14 +35,14 @@ task-lifecycle.md.
 Treat `description` as the command, not a spec. Run it verbatim, without paraphrasing, adding
 flags or substituting arguments:
 
-- **Single command** (`shipwright:error-scan --repo org/repo`): invoke it via the Skill tool
-  (or an Agent dispatch with `wait for the result` if it is not a skill).
+- **Single command** (`$shipwright:error-scan --repo org/repo`): invoke it via the `$<skill>` mention
+  (or an Agent dispatch with `wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result) if it is not a skill).
 - **Chained commands** (one per line or separated by `&&`/`then`, e.g. error-patrol's
   `/error-scan`, `/error-fix`, `/error-resolve` sequence): run them in the written order, each to
   completion before the next. A failed command stops the chain; later commands do not run.
 
 Heartbeat (`POST /tasks/{id}/heartbeat`) between chained commands. Always foreground: the process
-exits when this turn ends, so a background dispatch is never awaited.
+exits when this turn ends, so a background dispatch is never awaited. A command in the description is written as `/plugin:name args`; invoke each one as `$plugin:name args`, the same plugin and name with its arguments unchanged (`/shipwright:error-scan --repo org/repo` runs as `$shipwright:error-scan --repo org/repo`). The task store text is read inside this turn, so nothing translates it for you.
 
 ## Non-retryable failures
 

@@ -10,7 +10,7 @@ worktree through a subagent and push. Mechanics live in `plugins/shipwright/refe
 and cuts are listed in [dropped-details.md](../../references/patch/dropped-details.md). Each step ends with a **Proof:** line, the
 observable signal that it ran (`plugins/shipwright/references/required-steps/patch.json`). No size exemption: an inline or sed-style fix
 counts as skipping the subagent. Guards stay here; when one fires, apply its stop rule and Read the linked reference for exact strings.
-**This command runs autonomously. Do not pause for user input.** Task store env unset → invoke `shipwright:task-store` for setup.
+**This command runs autonomously. Do not pause for user input.** Task store env unset → invoke `$shipwright:task-store` for setup.
 
 ## Step 0: Require Explicit Target
 
@@ -67,8 +67,8 @@ releases the claim (`POST /prs/{id}/release`) before moving on.
 3. **Claim** — Pre-Claim Fast Path: re-fetch live `headRefOid`; equal to `PRECLAIM_COMMIT_SHA` → `PR_RECORD_ID = PRECLAIM_RECORD_ID`, no
    claim call; else `POST /prs/claim` with `phase: "patch"` (+ `authorLogin`/`headRef`/`title`). `409` → print
    `⏸ PR #{pr} is already claimed by another patch run — skipping.` and skip the lane.
-4. **Dispatch** — renew `POST /prs/{id}/heartbeat`, then dispatch `PATCH_SUBAGENT_TYPE` via the native subagent spawn with `model: PATCH_MODEL` and
-   `wait for the result`, using the lane's prompt. Never apply the fix inline instead. The prompt's [C] also runs the fail-soft `environment-integration` check.
+4. **Dispatch** — renew `POST /prs/{id}/heartbeat`, then dispatch `PATCH_SUBAGENT_TYPE` via the `spawn_agent` tool (this skill instructs you to spawn the agent, so the tool accepts the call; begin its `message` with the qualified `$shipwright:<name>` mention of the agent type, with no mention for `general-purpose`, and accept a leading `$` on a configured type; set `model` to a slug, where a tier name is looked up in the Model tiers section of AGENTS.md and a slug passes through; for parallel fan-out make several `spawn_agent` calls in one turn) with `model: PATCH_MODEL` and
+   `wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result), using the lane's prompt. Never apply the fix inline instead. The prompt's [C] also runs the fail-soft `environment-integration` check.
 5. **Status** — no parseable `STATUS:` → retry once, then built-in fallback or BLOCKED (model-resolution.md). DONE → upsert.
    DONE_WITH_CONCERNS → upsert if pushed (lane 5 always upserts). BLOCKED → escalate via
    [escalation-pattern.md](../../references/escalation-pattern.md) with the lane's `{blockedReason}`/`{comment_body}`/slug; skip upsert.

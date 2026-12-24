@@ -6,7 +6,7 @@ status (4c) and upsert (4c.5) follow [lane-shared.md](lane-shared.md) with
 
 ## Step 4b: conflict-resolution prompt
 
-After the heartbeat, dispatch `PATCH_SUBAGENT_TYPE` (`model: PATCH_MODEL`, `wait for the result`)
+After the heartbeat, dispatch `PATCH_SUBAGENT_TYPE` (`model: PATCH_MODEL`, `wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result))
 with this prompt. Paste the shared VALIDATE and PRE-PUSH GATE blocks from
 [lane-shared.md](lane-shared.md) verbatim where marked. `{base}` is the PR's `baseRefName`.
 

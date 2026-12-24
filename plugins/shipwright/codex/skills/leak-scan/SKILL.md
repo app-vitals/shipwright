@@ -78,7 +78,7 @@ one leak-and-rotate cycle.
 **`hitl: true`**, and `metadata.leakPatrol`. The description names the env var and sessions (never
 the value) and has a **Human steps** section pointing at `rotate-leaked-key <task-id>`, which
 reads the agent and env var from the task, prompts for the new value without echo, updates only
-that key and releases the task. Humans run it through `shipwright:hitl`.
+that key and releases the task. Humans run it through `$shipwright:hitl`.
 
 ## Step 2: Print Summary
 

@@ -1,7 +1,7 @@
 # review: classification categories and the review file
 
 Mechanics for `skills/review/SKILL.md` Step 6 (classification) and Step 9 (`$WORKSPACE_ROOT/state/reviews/PR_REVIEW_{pr}.md`,
-consumed by `shipwright:review-staged`).
+consumed by `$shipwright:review-staged`).
 
 ## Step 6 categories
 
@@ -76,7 +76,7 @@ included, otherwise. Do not reuse the Critical, Important or Suggestions heading
 
 | Reviewer | Model | Returned | Posted | Withheld | Dropped by verifier |
 |----------|-------|----------|--------|----------|---------------------|
-| {skill} | {model} | {n} | {n} | {n} | {n} |
+| {agent-type} | {model} | {n} | {n} | {n} | {n} |
 
 ## Critical Issues ({count})
 

@@ -5,9 +5,9 @@ description: Engineer planning pass — reads the product spec, explores the cod
 
 # Plan Session: the arguments the user gave
 
-> **Task store setup:** This command appends planned tasks to the Shipwright task store. If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke `shipwright:task-store` for setup instructions.
+> **Task store setup:** This command appends planned tasks to the Shipwright task store. If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke `$shipwright:task-store` for setup instructions.
 
-**Form:** `shipwright:plan-session {session} [--repos a,b] [--owner email] [--initiative id] [--account id]`. The two-argument form `{repo} {session}` (used by the autonomous dispatcher) keeps working: for a new session that repo is home and sole target; for an existing session the stored home repo wins and the named repo is added as a target.
+**Form:** `$shipwright:plan-session {session} [--repos a,b] [--owner email] [--initiative id] [--account id]`. The two-argument form `{repo} {session}` (used by the autonomous dispatcher) keeps working: for a new session that repo is home and sole target; for an existing session the stored home repo wins and the named repo is added as a target.
 
 Parse `the arguments the user gave` to extract:
 - **repo** (two-argument form only): the first positional argument when two are given
@@ -25,7 +25,7 @@ Parse `the arguments the user gave` to extract:
 do not print the auto-detect warning, do not wait for confirmation. A `session` slug is required
 and cannot be inferred, so there is nothing to plan. This matches the no-target behavior of the
 other loop-driven pipeline commands (`dev-task`, `review`, `patch`, `merge`) and is what makes a
-standalone `shipwright-plan` cron (whose stored prompt is a bare `shipwright:plan-session` with
+standalone `shipwright-plan` cron (whose stored prompt is a bare `$shipwright:plan-session` with
 no target, dispatched only when `shipwright-loop` is disabled) silently inert rather than kicking
 off an untargeted planning session against whatever repo the working directory happens to be.
 The single-argument auto-detect-and-confirm flow below applies only when a `session` slug **is**
@@ -73,7 +73,7 @@ Runs before any file is written. Use `$SHIPWRIGHT_TASK_STORE_URL` and `Authoriza
 
 **0.1a Account.** Agent tokens never need it: the store always writes to the agent's own account. With an admin token the store picks the account: `?accountId=` when sent, else the deployment's only account, else the one account every repo of the write resolves to; otherwise it answers `422` (or `503` when its account lookup failed) with `error`, `reason` and `accountIds` and writes nothing. Take the account named by `--account` or the user, else the 0.1 response's `accountId` for an existing session, else none, and set `{account-query}` to `?accountId={account}` (empty when none) on the lock, any spec `POST /documents` and the plan POST. A `422` on the 0.1 read itself means several accounts hold the slug. On any `422` or `503` show the `error`, ask which of `accountIds` to use (or for an account id when the list is empty), set `{account-query}` and retry; under `--autonomous` block the originating task with `plan_session_account_unclear` instead of asking, and write nothing.
 
-**0.2 Home repo, specs and target repos.** For an existing session its stored `homeRepo` wins; in the two-argument form the named repo is added as a target. For a new session the named (or auto-detected and confirmed) repo is home and, in the two-argument form, sole target. `{home}` below is the resolved home repo. The specs to plan are the `documents` with `kind: "spec"` and `planned: false`; read each one's content from git at its `path` in the home repo. With no unplanned specs and a human is present, ask what to add (point to `shipwright:prd` for a full spec, or collect a short description as in Step 1); under `--autonomous` the spec arrives through Step 1's materialization. Target repos are the union of the unplanned specs' `repos` and `--repos`, plus `{home}`; each task's `repo` must be one of them. A repo outside the token's scope is rejected by the plan POST itself (`403`) — there is no separate scope check.
+**0.2 Home repo, specs and target repos.** For an existing session its stored `homeRepo` wins; in the two-argument form the named repo is added as a target. For a new session the named (or auto-detected and confirmed) repo is home and, in the two-argument form, sole target. `{home}` below is the resolved home repo. The specs to plan are the `documents` with `kind: "spec"` and `planned: false`; read each one's content from git at its `path` in the home repo. With no unplanned specs and a human is present, ask what to add (point to `$shipwright:prd` for a full spec, or collect a short description as in Step 1); under `--autonomous` the spec arrives through Step 1's materialization. Target repos are the union of the unplanned specs' `repos` and `--repos`, plus `{home}`; each task's `repo` must be one of them. A repo outside the token's scope is rejected by the plan POST itself (`403`) — there is no separate scope check.
 
 **0.2a Session slug.** For a **new** session (the read in 0.1 returned 404), validate `session` against `^[a-z][a-z0-9-]{0,63}$` before anything else runs — in particular before the Step 0.5 lock is acquired. An invalid slug is never truncated or rewritten: stop, write nothing, and ask for a different name (`⚠ Session slug '{session}' must match ^[a-z][a-z0-9-]{0,63}$ (lowercase, starts with a letter, at most 64 characters). Choose a different name and re-run.`). Under `--autonomous` block the originating task with `plan_session_invalid_session_slug` instead of asking. Existing sessions are grandfathered and skip this check.
 
@@ -166,7 +166,7 @@ When `--autonomous {task-id}` was passed, the spec arrives through the originati
    curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
      "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" | jq -r '.description // ""'
    ```
-   Submitters (e.g. an external `submit-prd` gateway) prefix the spec with the instruction line `Commit as PRODUCT-SPEC.md and run shipwright:plan-session.` — strip that line and any blank lines that follow it. Write what remains as **the session's next spec file** in the docs worktree (Step 6c stages only what is already in `$DOCS_WT`): `$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` when the session has no spec yet (spec 1), otherwise `$DOCS_WT/planning/{session}/SPEC-{NNNN}.md` where `NNNN` is the highest existing spec number plus one, zero-padded (create the directory if needed; never overwrite an existing spec). Register it with `POST $SHIPWRIGHT_TASK_STORE_URL/documents{account-query}` and `{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}` (no `originTaskId` here) plus the run stamp from `bun run "../../../scripts/stamp.ts" --autonomous` (merge its `pluginVersion`, `model` and `ranBy` into the body; if the script fails, register without it), where `{spec path}` is the repo-relative `planning/{session}/…` path (no `$DOCS_WT` prefix, like the plan document's `path`); it is spec number `{N}` of this pass's `specs`. `originTaskId` is deliberately not sent here: the store would close the open `prd` task (`done`) at registration, before any plan exists, and a later failure (crash, timeout, failed validation, failed plan POST) would leave it `done` with a spec and no plan, which the loop never retries. The task stays `pending` until Step 6b's `closes` closes it in the same transaction as the plan; Step 6b then re-registers this spec with `originTaskId` to link `specDocumentId` (see the end of Step 6b), so keep `{N}`, `{spec path}` and this body for that call. When Step 6b writes the tasks file, every task must name this spec in `specNumber` (the `number` registered here) so the store links each task to the right spec. From here on it is the primary input for Steps 2–5, exactly as if `/prd` had written it.
+   Submitters (e.g. an external `submit-prd` gateway) prefix the spec with the instruction line `Commit as PRODUCT-SPEC.md and run $shipwright:plan-session.` — strip that line and any blank lines that follow it. Write what remains as **the session's next spec file** in the docs worktree (Step 6c stages only what is already in `$DOCS_WT`): `$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` when the session has no spec yet (spec 1), otherwise `$DOCS_WT/planning/{session}/SPEC-{NNNN}.md` where `NNNN` is the highest existing spec number plus one, zero-padded (create the directory if needed; never overwrite an existing spec). Register it with `POST $SHIPWRIGHT_TASK_STORE_URL/documents{account-query}` and `{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}` (no `originTaskId` here) plus the run stamp from `bun run "../../../scripts/stamp.ts" --autonomous` (merge its `pluginVersion`, `model` and `ranBy` into the body; if the script fails, register without it), where `{spec path}` is the repo-relative `planning/{session}/…` path (no `$DOCS_WT` prefix, like the plan document's `path`); it is spec number `{N}` of this pass's `specs`. `originTaskId` is deliberately not sent here: the store would close the open `prd` task (`done`) at registration, before any plan exists, and a later failure (crash, timeout, failed validation, failed plan POST) would leave it `done` with a spec and no plan, which the loop never retries. The task stays `pending` until Step 6b's `closes` closes it in the same transaction as the plan; Step 6b then re-registers this spec with `originTaskId` to link `specDocumentId` (see the end of Step 6b), so keep `{N}`, `{spec path}` and this body for that call. When Step 6b writes the tasks file, every task must name this spec in `specNumber` (the `number` registered here) so the store links each task to the right spec. From here on it is the primary input for Steps 2–5, exactly as if `/prd` had written it.
 
    **Owner.** Per Step 0.4 under `--autonomous`: the session's existing owner, else blank. Do not inherit from the originating task; a missing owner never blocks the run.
 3. If the description is missing, or blank after stripping, there is nothing to plan and no human to ask. Block the task and stop:
@@ -212,7 +212,7 @@ unchanged, exactly as they do today** — same codebase exploration, same design
 task breakdown, same HITL scan. An empty value never means "dispatch something else"; it
 means "run the built-in decomposition."
 
-**There is no built-in `skill` fallback name here.** Unlike `review.md`, whose
+**There is no built-in `agent-type` fallback name here.** Unlike `review.md`, whose
 built-in default (`shipwright:code-reviewer`) is itself a dispatchable subagent, this
 command's built-in decomposition is not itself a dispatchable subagent — Steps 2 through 5.5
 are a multi-step flow the main agent thread runs inline in this session (reading code,
@@ -589,8 +589,8 @@ specifies — no more, no less:
 
 ### Dispatch
 
-Dispatch via the native subagent spawn with `skill: PLAN_SESSION_SUBAGENT_TYPE` and
-`wait for the result`, passing a single prompt block that:
+Dispatch via the `spawn_agent` tool (this skill instructs you to spawn the agent, so the tool accepts the call; begin its `message` with the qualified `$shipwright:<name>` mention of the agent type, with no mention for `general-purpose`, and accept a leading `$` on a configured type; set `model` to a slug, where a tier name is looked up in the Model tiers section of AGENTS.md and a slug passes through; for parallel fan-out make several `spawn_agent` calls in one turn) with `agent-type: PLAN_SESSION_SUBAGENT_TYPE` and
+`wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result), passing a single prompt block that:
 
 1. Points the subagent at `plugins/shipwright/references/methodology-contracts/plan-session.md`
    as the contract it must satisfy.
@@ -603,8 +603,8 @@ Parse the response as that JSON object before doing anything with it.
 #### Malformed or Failed Response
 
 If the subagent returns malformed JSON, retry once with a reminder of the output schema. Treat
-an outright failure of the dispatch itself (the native subagent spawn errors, or
-`PLAN_SESSION_SUBAGENT_TYPE` names an invalid/nonexistent `skill` from a misconfigured
+an outright failure of the dispatch itself (the `spawn_agent` tool (this skill instructs you to spawn the agent, so the tool accepts the call; begin its `message` with the qualified `$shipwright:<name>` mention of the agent type, with no mention for `general-purpose`, and accept a leading `$` on a configured type; set `model` to a slug, where a tier name is looked up in the Model tiers section of AGENTS.md and a slug passes through; for parallel fan-out make several `spawn_agent` calls in one turn) errors, or
+`PLAN_SESSION_SUBAGENT_TYPE` names an invalid/nonexistent `agent-type` from a misconfigured
 override) identically to a malformed response for this retry — the retry re-dispatches the exact
 same `PLAN_SESSION_SUBAGENT_TYPE`.
 
@@ -618,10 +618,10 @@ inline as a substitute for the configured methodology, and do not re-dispatch a 
   curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" \
-    -d '{"status": "blocked", "blockedReason": "plan_session_methodology_dispatch_failed: {skill} failed after retry"}' | jq .
+    -d '{"status": "blocked", "blockedReason": "plan_session_methodology_dispatch_failed: {agent-type} failed after retry"}' | jq .
   ```
-  Print `⚠ Task {task-id} blocked — configured plan-session methodology {skill} failed after retry (plan_session_methodology_dispatch_failed).` and stop.
-- **Interactive** — print a clear abort message naming the failed `{skill}` and stop.
+  Print `⚠ Task {task-id} blocked — configured plan-session methodology {agent-type} failed after retry (plan_session_methodology_dispatch_failed).` and stop.
+- **Interactive** — print a clear abort message naming the failed `{agent-type}` and stop.
   No tasks are written; nothing is POSTed.
 
 #### Hard Contradiction
@@ -641,7 +641,7 @@ resolve. `tasks[]`/`planMarkdown` are empty or omitted in that case — do not s
   `--autonomous`, so a non-null value here is the configured subagent violating its own
   contract. There is no human-iteration loop to hand it to (the built-in Step 4/5 interactive
   loop lives in the steps this dispatch replaced) and no `{task-id}` to PATCH. Print a clear
-  error naming `{skill}` and the returned text, and stop before Step 6.
+  error naming `{agent-type}` and the returned text, and stop before Step 6.
 
 #### Schema Validation
 
@@ -717,7 +717,7 @@ failure — a top-level failure is not attributable to any task id.
     it never cross-checks against the description, and `task-store/src/ready.ts` excludes a task
     from the autonomous-ready set only on `task.hitl === true` — so a Type-A task returned with
     `hitl` omitted or wrongly `false` is silently queued as autonomous work for `dev-task`, and
-    one returned `true` with no `## Human steps` section reaches `shipwright:hitl` with no
+    one returned `true` with no `## Human steps` section reaches `$shipwright:hitl` with no
     instructions to execute. Step 6b writes this flag through exactly as received on this path
     and does not re-run Step 5.5's detection over a dispatched breakdown, so this check is the
     only place it is caught.
@@ -747,7 +747,7 @@ vacuously so). Do not POST anything and do not write `PLAN.md`. Print one line p
 the task id and which check(s) it failed, or `planMarkdown` / `tasks` for the top-level checks:
 
 ```
-⚠ Configured methodology {skill} returned schema-invalid output — nothing written.
+⚠ Configured methodology {agent-type} returned schema-invalid output — nothing written.
 planMarkdown — failed: {check}
 tasks — failed: {check}
 {TASK-ID} — failed: {check(s)}
@@ -779,7 +779,7 @@ itself satisfies that precondition, so the gate is re-established here rather th
   breakdown to the human first, staged per the Chat Message Rules — a 3-line design summary,
   then the numbered task list (id, title, deps; HITL-flagged tasks marked), not the task table
   or Dependency Map, which stay in `planMarkdown` — then ask for approval explicitly, ask last. A subagent
-  dispatched with `wait for the result` has no channel back to the user, so it cannot run
+  dispatched with `wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result) has no channel back to the user, so it cannot run
   the contract's interactive "keeps iterating with the human" loop itself; this command owns
   that loop on its behalf. On feedback, re-dispatch the same `PLAN_SESSION_SUBAGENT_TYPE` with
   the identical inputs plus the human's feedback appended to the prompt, re-run Schema
@@ -939,7 +939,7 @@ Confirm with a condensed block — 3-4 lines plus links (Chat Message Rules). Do
 QUEUED — {session}: {count} tasks ({N} ready, {M} blocked)
 Ready first: {ids of tasks with no deps}
 {if SHIPWRIGHT_AGENT_ID is set:} The execution cron will pick up ready tasks automatically.
-{if SHIPWRIGHT_AGENT_ID is unset:} Run shipwright:dev-task {first ready task id} to start.
+{if SHIPWRIGHT_AGENT_ID is unset:} Run $shipwright:dev-task {first ready task id} to start.
 Plan: planning/{session}/PLAN.md
 Plan viz: {url}   ← omit this line if the render step was skipped
 Plan PR: {url}    ← omit this line if Step 6c opened no PR

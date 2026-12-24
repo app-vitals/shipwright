@@ -45,7 +45,7 @@ Set `REPO` to the `--repo` value. `cd` into the repo's local clone before Step 3
    `[ -n "$SENTRY_AUTH_TOKEN" ] && echo yes || echo no`. If no provider can be selected, print
    the script's skip message (`SKIP_MESSAGE` in `provider.ts`) and stop. Record nothing.
 2. Confirm `SHIPWRIGHT_TASK_STORE_URL` and `SHIPWRIGHT_TASK_STORE_TOKEN` are set; otherwise
-   invoke `shipwright:task-store` for setup and stop.
+   invoke `$shipwright:task-store` for setup and stop.
 3. Never print a provider token, never write it to any file, and never echo the literal
    organization value into persistent output — reference credentials by env var name.
 

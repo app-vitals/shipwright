@@ -16,7 +16,7 @@ history of every `shipwright-loop` phase against it. Generic cron-run analysis
 structure) is owned by `agent-platform:investigate-cron` — this skill delegates
 to it rather than duplicating it.
 
-**Usage:** `shipwright:investigate-stuck <org/repo#N|taskId>`
+**Usage:** `$shipwright:investigate-stuck <org/repo#N|taskId>`
 
 Arguments:
 
@@ -24,8 +24,8 @@ Arguments:
   id (e.g. `IC-1.1`).
 
 **Examples:**
-- `shipwright:investigate-stuck acme/x#123`
-- `shipwright:investigate-stuck IC-1.1`
+- `$shipwright:investigate-stuck acme/x#123`
+- `$shipwright:investigate-stuck IC-1.1`
 
 Out of scope: this skill is only the item-scoped ground-truth and dispatch-history
 flow. It is not a general why-is-it-stuck engine (no fleet-wide scans, no
@@ -37,7 +37,7 @@ remediation). To investigate a cron by name and time, use
 ## Step 0: Bind the item
 
 ```bash
-# shipwright:investigate-stuck <org/repo#N|taskId>
+# $shipwright:investigate-stuck <org/repo#N|taskId>
 ITEM_ARG="$1"   # e.g. "acme/x#123" or "IC-1.1"
 ```
 

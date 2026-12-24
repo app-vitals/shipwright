@@ -26,7 +26,7 @@ Running web-only research for: the arguments the user gave
 
 ## Step 2: Launch Research Agent
 
-Spawn the `researcher` agent via the native subagent spawn with `wait for the result`. Pass a prompt that includes:
+Spawn the `researcher` agent via the `spawn_agent` tool (this skill instructs you to spawn the agent, so the tool accepts the call; begin its `message` with the qualified `$shipwright:<name>` mention of the agent type, with no mention for `general-purpose`, and accept a leading `$` on a configured type; set `model` to a slug, where a tier name is looked up in the Model tiers section of AGENTS.md and a slug passes through; for parallel fan-out make several `spawn_agent` calls in one turn) with `wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result). Pass a prompt that includes:
 
 1. **The task:** `the arguments the user gave`
 2. **The docs directory path** (if found)

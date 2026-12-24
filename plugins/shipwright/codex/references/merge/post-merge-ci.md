@@ -126,7 +126,7 @@ BLOCK_REASON="Post-merge CI failed (infra, rerun exhausted) — run ID: {id} —
 BLOCK_REASON="Post-merge CI failed (infra, rerun exhausted) — run ID: {id} — scan ran and failed (infra signature, not a clean scan result)"
 ```
 (Assign only the one that applies; the first line is the default for real failures.) Every
-variant keeps the `Post-merge CI failed` substring that `shipwright:unblock` matches on.
+variant keeps the `Post-merge CI failed` substring that `$shipwright:unblock` matches on.
 
 Block every task on `TASK_IDS` (not just the primary — bundle-mates were merged together and
 fail together). Only do so when Step 3b actually marked them merged: in merge-only mode
