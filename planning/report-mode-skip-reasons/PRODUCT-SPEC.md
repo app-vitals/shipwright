@@ -11,8 +11,8 @@
 In report mode the dispatch gate records that a run skipped a required step and never
 blocks, retries or enforces anything. The maintainer wants to know why each skip happened,
 with report mode staying exactly that passive. Runs already state a reason for most skips;
-the adherence summary, trend and comparison do not read those reasons for dev-task, patch
-and merge, so they report almost every skip as having no reason. This spec is reporting
+the adherence summary, trend and comparison do not read those reasons for dev-task and
+patch, so they report almost every skip as having no reason. This spec is reporting
 only: it makes the counts read what is already recorded and closes two small recording
 holes in the loop. It changes nothing about how agents follow steps.
 
@@ -23,17 +23,17 @@ reason. Over one week (2026-12-18 to 2026-12-24, UTC days) the dev-task trend co
 skipped readings of steps 5 (implementation dispatch) and 6.5 (spec compliance check) and
 only 9 with a reason, all of them from a task block.
 
-The reasons exist. The dev-task, review, patch and merge skills ask every run, in every
+The reasons exist. The dev-task, review and patch skills ask every run, in every
 gate mode, to end with one `[missed-step:<id>] <reason>` line per required step it did not
 do, and the loop stores those lines (on the task's gate record for dev-task, on the PR gate
-record for review, on the closing-message event for patch and merge). The per-run
+record for review, on the closing-message event for patch). The per-run
 skipped-steps list reads them: on a two-day sample of production runs it showed 56 skipped
 readings of steps 5 and 6.5, 52 of them with a self-reported reason. The summary for the
 same runs counted none.
 
 The cause is on the read side. The summary, trend and comparison use one bulk read of
 task-store facts (`GET /adherence-facts`) that carries PR gate events only. Task gate
-events and closing-message events are not in it, so a dev-task, patch or merge skip whose
+events and closing-message events are not in it, so a dev-task or patch skip whose
 only reason is the run's own line counts under `skippedNoReason`. The code and
 `docs/metrics.md` both record this as a known gap.
 
@@ -67,7 +67,7 @@ Three smaller reporting problems sit behind it:
 ### Feature 1: Summary reads count the reasons runs already state
 
 **Priority**: High
-**Description**: The summary, trend and comparison count a dev-task, patch or merge skip as
+**Description**: The summary, trend and comparison count a dev-task or patch skip as
 "with reason" when the run stated one, the same way the per-run list already does. No
 backfill is needed: the reasons are already stored, so past weeks fill in as soon as this
 ships.
@@ -83,7 +83,7 @@ ships.
 - `GET /adherence-facts` returns, with each task row and each PR row, the closing-message
   events' `runId`, `statedReasons` and `stepsRan`, without the message text.
 - The admin bulk path uses those events when it stamps skip reasons: task gate events for
-  dev-task, PR closing-message events for patch and merge. Review keeps reading PR gate
+  dev-task, PR closing-message events for patch. Review keeps reading PR gate
   events as today.
 - Reason priority per skipped step is unchanged (`skippedStepReason`): verification check,
   docs skip reason, self-reported, "no reason given" for a gate miss with no line, task
@@ -109,7 +109,7 @@ ships.
 - [ ] `docs/metrics.md` and the adherence-summary route description no longer say that dev-task and patch reasons are not read
 
 **Technical Considerations**: `stampSkipReasons` and `skippedStepReason` already do the
-mapping; only `skipEvents` returns nothing for dev-task, patch and merge on the bulk path.
+mapping; only `skipEvents` returns nothing for dev-task and patch on the bulk path.
 `gateEventsByPr` keys events by `repo#number`; task events need a key by task id.
 `matchGateEvent` and `matchClosingEvent` already match by run id. The facts read pages
 tasks then PRs and joins checks and PR gate events per page; task events join the same way
@@ -246,7 +246,7 @@ only the wiring is missing there.
 ## Scope
 
 **In Scope**:
-- Counting already-recorded self-reported reasons for dev-task, patch and merge in the
+- Counting already-recorded self-reported reasons for dev-task and patch in the
   summary, trend, comparison, Quality tab and MCP adherence tools.
 - Storing stated reasons on the closing-message event for dev-task and review.
 - Splitting the "no reason" count into "gave none" and "nothing recorded".
@@ -292,7 +292,7 @@ Feature 1's facts and Feature 2's fallback, so it comes last.
   follow-up question after the run. — Rationale: the instruction already exists in every
   gate mode, and on the sample about nine in ten skips of steps 5 and 6.5 already carry a
   line; a follow-up question would be a second dispatch, which the maintainer ruled out.
-- **Which commands**: dev-task, patch and merge get the read fix; dev-task and review get
+- **Which commands**: dev-task and patch get the read fix (merge steps are all self-reported and can never read skipped); dev-task and review get
   the closing-message storage; all get the reported-steps read. — Rationale: review's
   reviewer-dispatch reasons are already counted from PR gate events.
 - **Where the events travel**: on the existing joined facts read, not a new route. —
