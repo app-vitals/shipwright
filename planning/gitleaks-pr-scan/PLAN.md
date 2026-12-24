@@ -15,18 +15,18 @@ The range needs history: the checkout must use `fetch-depth: 0` (or fetch the ba
 ### Constraints that make each task less obvious than it looks
 
 - **1.2 (this repo):** `ci.yml` change detection currently sets `app=true` for every PR (the bot-commit allowlist is empty), so the `ci` job runs on docs-only PRs today; the risk is only latent, if that allowlist is ever populated. The requirement that matters: whichever job runs the scan must be listed in the `gate` job's `needs` and must never be skippable, because `gate` treats `skipped` as green. Prefer a dedicated job without a `changes`-output `if:`, added to `gate.needs`. The `changes` job already checks out with `fetch-depth: 0`.
-- **1.1:** the repo's aggregate `CI` job lists its required jobs in `needs`. A new `secret-scan` job must be added to that list so it gates merge; otherwise it runs but blocks nothing.
-- **1.3:** the repo has no `package.json`, so there is no `prepare` script that enables hooks automatically. The hook lands in `.githooks/pre-commit` and enabling it (`git config core.hooksPath .githooks`) is a documented opt-in step. CI already covers PRs, so this is a local convenience.
+- **1.1 (repo B):** the repo's aggregate `CI` job lists its required jobs in `needs`. A new `secret-scan` job must be added to that list so it gates merge; otherwise it runs but blocks nothing.
+- **1.3 (repo C):** the repo has no `package.json`, so there is no `prepare` script that enables hooks automatically. The hook lands in `.githooks/pre-commit` and enabling it (`git config core.hooksPath .githooks`) is a documented opt-in step. CI already covers PRs, so this is a local convenience.
 
 ## Tasks
 
 | Task | Repo | Depends on | Model |
 |---|---|---|---|
-| gitleaks-pr-scan-1.1 | app-vitals/factorymode | — | sonnet |
+| gitleaks-pr-scan-1.1 | non-shipwright repo B (named in task text) | — | sonnet |
 | gitleaks-pr-scan-1.2 | app-vitals/shipwright | — | sonnet |
-| gitleaks-pr-scan-1.3 | app-vitals/marketplace | — | haiku |
+| gitleaks-pr-scan-1.3 | non-shipwright repo C (named in task text) | — | haiku |
 
-The three are independent, one PR each; no dependency edges. Breaking change scan: none (additive CI checks and a local hook). Safe to deploy standalone: yes for each.
+Repos B and C are generic labels; the mapping to actual repos lives in the task text of 1.1 and 1.3. The three are independent, one PR each; no dependency edges. Breaking change scan: none (additive CI checks and a local hook). Safe to deploy standalone: yes for each.
 
 New checks will scan only new commits. Existing history findings are already handled by the allowlists/ignores merged this week, so the new scans should start green. A task that finds otherwise stops and reports instead of widening the ignore list.
 
