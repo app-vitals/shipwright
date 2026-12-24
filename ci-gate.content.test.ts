@@ -142,6 +142,7 @@ describe("ci.yml cve-gate job", () => {
 
 describe("ci.yml secret-scan job", () => {
   const job = wf.jobs["secret-scan"] as Job & {
+    env: Record<string, unknown>;
     steps: { run?: string; with?: Record<string, unknown> }[];
   };
   const run = job.steps.map((s) => s.run ?? "").join("\n");
@@ -169,6 +170,19 @@ describe("ci.yml secret-scan job", () => {
   it("passes the range to gitleaks git via --log-opts", () => {
     expect(run).toContain("./gitleaks git");
     expect(run).toContain('--log-opts="$range"');
+  });
+
+  it("pins gitleaks 8.30.1 with a sha256 verified before use", () => {
+    expect(String(job.env.GITLEAKS_VERSION)).toBe("8.30.1");
+    expect(String(job.env.GITLEAKS_SHA256)).toMatch(/^[0-9a-f]{64}$/);
+    expect(run).toContain("sha256sum -c");
+    expect(run.indexOf("sha256sum -c")).toBeLessThan(
+      run.indexOf("./gitleaks git"),
+    );
+  });
+
+  it("does not fall back to a HEAD-only scan", () => {
+    expect(run).not.toContain("--no-git");
   });
 
   it("is required by the CI gate", () => {
