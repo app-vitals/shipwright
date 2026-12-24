@@ -1,7 +1,7 @@
 /**
  * sync-version.ts
  *
- * Writes a semver version string into the four package.json files in this
+ * Writes a semver version string into the package.json and plugin manifest files in this
  * monorepo and into version.txt.
  *
  * Usage (CLI): bun run scripts/sync-version.ts <version>
@@ -15,11 +15,15 @@ const PACKAGE_JSON_PATHS = [
   "package.json",
   "plugins/shipwright/package.json",
   "plugins/shipwright/.claude-plugin/plugin.json",
+  "plugins/shipwright/.codex-plugin/plugin.json",
   "metrics/package.json",
   "agent/package.json",
 ] as const;
 
-const PLUGIN_MANIFEST_SUFFIX = ".claude-plugin/plugin.json";
+const PLUGIN_MANIFEST_SUFFIXES = [
+  ".claude-plugin/plugin.json",
+  ".codex-plugin/plugin.json",
+];
 const VERSION_TXT_PATH = "version.txt";
 const MARKETPLACE_JSON_PATH = ".claude-plugin/marketplace.json";
 
@@ -65,7 +69,7 @@ function writeMarketplaceJson(path: string, version: string): void {
 }
 
 /**
- * Syncs `version` into all 5 package.json/plugin.json files, version.txt, and
+ * Syncs `version` into all 6 package.json/plugin.json files, version.txt, and
  * .claude-plugin/marketplace.json.
  *
  * @param version - A valid semver string (e.g. "1.2.3" or "1.0.0-alpha.1")
@@ -104,7 +108,7 @@ export function checkVersionSync(cwd?: string): void {
     const actual = pkg.version as string | undefined;
     // The plugin manifest is committed versionless (external installs are
     // versioned by commit SHA); only the build-time stamp adds a version.
-    if (actual === undefined && rel.endsWith(PLUGIN_MANIFEST_SUFFIX)) continue;
+    if (actual === undefined && PLUGIN_MANIFEST_SUFFIXES.some((s) => rel.endsWith(s))) continue;
     if (actual !== expected) {
       mismatches.push(`  ${rel}: expected ${expected}, got ${actual}`);
     }

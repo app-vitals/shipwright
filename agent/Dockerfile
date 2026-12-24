@@ -38,6 +38,7 @@ COPY metrics/package.json ./metrics/
 COPY agent/package.json ./agent/
 COPY plugins/ ./plugins/
 COPY .claude-plugin/ ./.claude-plugin/
+COPY .agents/ ./.agents/
 COPY scripts/sync-version.ts ./scripts/sync-version.ts
 RUN bun run scripts/sync-version.ts "${AGENT_VERSION}"
 
@@ -56,6 +57,7 @@ COPY --chown=1000:1000 agent/scripts ./agent/scripts
 # imports plugins/shipwright/scripts/* by relative path from agent/src/coding.
 COPY --from=stamp --chown=1000:1000 /app/plugins ./plugins
 COPY --from=stamp --chown=1000:1000 /app/.claude-plugin ./.claude-plugin
+COPY --from=stamp --chown=1000:1000 /app/.agents ./.agents
 # Coding-owned workspace templates. The platform owns the rest of
 # /app/runtime/workspace; copy only these two so its own templates stay intact.
 COPY --chown=1000:1000 agent/workspace/CLAUDE.md.template ./runtime/workspace/CLAUDE.md.template
