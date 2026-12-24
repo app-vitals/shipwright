@@ -194,7 +194,7 @@ list.
 
 **Requirements**:
 - The bulk path computes stored proof from the same facts as Feature 1: the run's gate
-  record for dev-task and review, the run's closing-message event for patch (and for
+  record for dev-task and review, the run's closing-message event for patch and merge (and for
   dev-task and review as the fallback from Feature 2).
 - A self-reported step reads followed when a recorded line names it and unmeasured
   otherwise. It never reads skipped and never makes a run non-adherent, as today.
@@ -206,6 +206,7 @@ list.
 - [ ] A dev-task run whose gate record carries `stepsRan` for step 7 counts under `followed` for step 7 in the summary and trend
 - [ ] The same run without the line counts under `unmeasured` for step 7, never `skipped`
 - [ ] A patch run whose closing-message event carries `stepsRan` for step 5a.7 counts under `followed` for that step
+- [ ] A merge run whose closing-message event carries `stepsRan` for step 2b counts under `followed` for that step
 - [ ] A review run whose PR gate record carries `stepsRan` for step 9.5 counts under `followed` for that step
 - [ ] On a fixture with `stepsRan` added, `runs`, `adherentRuns` and `rate` are identical to the same fixture without them
 - [ ] The summary's counts for self-reported steps equal the per-run list's for the same single-run items (unit test over one fixture)
