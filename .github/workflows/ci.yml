@@ -157,12 +157,13 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          # Pinned, not floating "1.x": Bun 1.4.0 changed `process.env.KEY =
+          # Pinned, not floating "1.x" (every workflow uses this same exact
+          # pin; scripts/bun-pin.unit.test.ts enforces it): Bun 1.4.0 changed `process.env.KEY =
           # undefined` to coerce to the string "undefined" instead of
           # deleting the key. Every "falls back when unset" test in this repo
           # (the sentry init tests and friends) now uses `delete
           # process.env.KEY` instead, which behaves the same across versions.
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: Install go-task
         uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
@@ -270,12 +271,42 @@ jobs:
           path: coverage/lcov.info
           if-no-files-found: warn
 
-      - name: Secret scan
+  # Scans the commits a PR or push adds, not just the HEAD tree, so a secret added
+  # and removed within one PR is still caught. Deliberately has no `changes` gate:
+  # it must run on every pull_request and push (docs-only included) and is listed
+  # in the `CI` gate's needs, the required status check on main.
+  secret-scan:
+    name: secret scan
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan commit range
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
         run: |
-          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v8.27.2/gitleaks_8.27.2_linux_x64.tar.gz" -o gitleaks.tar.gz
-          echo "141c3b2dede46d8b3a53b47116da756bd223decc0374797559a6b50ecba5590c  gitleaks.tar.gz" | sha256sum -c
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o gitleaks.tar.gz
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c
           tar -xz -f gitleaks.tar.gz gitleaks
-          ./gitleaks detect --source . --no-git --redact
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            range="${PR_BASE_SHA}..${PR_HEAD_SHA}"
+          elif [ -z "$PUSH_BEFORE_SHA" ] || [ "$PUSH_BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            range="-1 ${PUSH_SHA}"
+          else
+            range="${PUSH_BEFORE_SHA}..${PUSH_SHA}"
+          fi
+          echo "Scanning range: $range"
+          ./gitleaks git --redact --no-banner --config .gitleaks.toml --log-opts="$range" .
 
   site:
     name: site build / brand-lint / smoke
@@ -290,7 +321,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.x"
+          bun-version: "1.5.0"
 
       - name: Install site dependencies
         run: cd site && bun install
@@ -328,7 +359,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -406,7 +437,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.x"
+          bun-version: "1.5.0"
 
       # Base-image contract guard (ARD-2.1): builds a derived image FROM the
       # image above the way downstream repos do and asserts the
@@ -467,7 +498,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.x"
+          bun-version: "1.5.0"
 
       - name: Install go-task
         uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
@@ -521,7 +552,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.x"
+          bun-version: "1.5.0"
 
       - name: Install go-task
         uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
@@ -587,7 +618,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.x"
+          bun-version: "1.5.0"
 
       # cve-gate.ts imports suppressions.ts, which needs js-yaml from the
       # lockfile (an unresolved import would exit 1 and read as a finding).
@@ -769,6 +800,7 @@ jobs:
       - e2e
       - admin-e2e
       - cve-gate
+      - secret-scan
     if: always()
     steps:
       - name: Require every job to be success or skipped

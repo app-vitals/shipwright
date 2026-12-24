@@ -11,14 +11,14 @@ routed auto / review / plan per the finding-routing contract in
 contract"). Records exactly one `environments` run for the task. Findings never become direct PRs.
 
 > If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke
-> `shipwright:task-store` for setup.
+> `$shipwright:task-store` for setup.
 
 ## Setup: Parse Arguments
 
 `--repo org/repo` is **required**. If missing, print this and stop without touching the task store:
 
 ```
-Usage: shipwright:environments-fix --repo org/repo [--dry-run]
+Usage: $shipwright:environments-fix --repo org/repo [--dry-run]
 ```
 
 `--dry-run` prints what would be queued; it neither queries nor writes the task store and records no run.

@@ -117,3 +117,7 @@
 | `SHIPWRIGHT_HITL_POLL_INTERVAL` | `number` | `60` | Polling interval in seconds for the HITL runner's task fetch loop. When no ready tasks are found, the runner waits this many seconds before retrying. |
 | `SHIPWRIGHT_HITL_LOG_FILE` | `string` | `~/.shipwright/hitl.log` | Path to a file for logging HITL runner console output. The runner tees all console output (including `console.log` from in-process modules like check-review.ts) to this file with ISO timestamps, without affecting terminal output. The parent directory is created if it does not exist. |
 
+
+## Codex runtime
+
+When the agent runs on Codex, stored prompts (cron rows, loop prompts, Slack messages) stay in the canonical `/shipwright:<name>` form and the Codex adapter translates them to the `$shipwright:<name>` form at run time, so no reseed is needed. Subagent skills must call `wait_agent` on every spawned agent, because `codex exec` drops live subagents when the turn ends. Phase-config models may be tier names or Codex slugs (e.g. `gpt-5.5`); tier names resolve through the "Model tiers" table in the agent's generated `AGENTS.md`.

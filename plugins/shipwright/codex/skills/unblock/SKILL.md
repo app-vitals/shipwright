@@ -19,7 +19,7 @@ decision before acting on it — do not batch-act or assume a default choice.**
 
 > **Task store setup:** This command reads and updates tasks/PRs in the Shipwright task
 > store. If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke
-> `shipwright:task-store` for setup instructions.
+> `$shipwright:task-store` for setup instructions.
 
 ---
 

@@ -824,6 +824,20 @@
           "anthropicApiKey": {
             "type": "string"
           },
+          "agentRuntime": {
+            "type": "string",
+            "enum": [
+              "claude",
+              "codex"
+            ],
+            "example": "codex"
+          },
+          "codexApiKey": {
+            "type": "string"
+          },
+          "codexModel": {
+            "type": "string"
+          },
           "accountId": {
             "type": "string",
             "minLength": 1,
@@ -8484,7 +8498,7 @@
     "/agents/{id}": {
       "get": {
         "summary": "Get an agent",
-        "description": "Admin or a `platform.read` / `platform.ops` key. Returns the full agent record including `selfHosted`, `repos`, `reviewAuthorAllowlist`, `patchAuthorAllowlist`, `restrictSlackToMembers`, `specialty`, `accountId`, and `missingRequiredEnv` — required env keys declared by the agent's type with no corresponding AgentEnv row yet (informational only).",
+        "description": "Admin or a `platform.read` / `platform.ops` key. Returns the full agent record including `selfHosted`, `repos`, `reviewAuthorAllowlist`, `patchAuthorAllowlist`, `restrictSlackToMembers`, `specialty`, `accountId`, and `missingRequiredEnv` — required env entries declared by the agent's type with no corresponding AgentEnv row yet (informational only); each entry is either an env key or an `A or B` any-of group (e.g. `CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY`) satisfied when any listed key is set.",
         "parameters": [
           {
             "schema": {
@@ -9120,7 +9134,7 @@
     "/agents/{id}/envs": {
       "post": {
         "summary": "Replace all env vars",
-        "description": "Bulk-replaces all env vars for the agent atomically. Values are stored encrypted (AES-256-GCM).",
+        "description": "Bulk-replaces all env vars for the agent atomically. Values are stored encrypted (AES-256-GCM). Runtime env keys: `SHIPWRIGHT_AGENT_RUNTIME` selects the runtime (`claude`, `codex`). Per runtime: `claude`: `ANTHROPIC_MODEL`, `ANTHROPIC_FALLBACK_MODEL`, `ANTHROPIC_EFFORT_LEVEL`, `ANTHROPIC_API_KEY` (secret), `CLAUDE_CODE_OAUTH_TOKEN` (secret); `codex`: `CODEX_MODEL`, `CODEX_API_KEY` (secret).",
         "parameters": [
           {
             "schema": {
@@ -9193,7 +9207,7 @@
       },
       "patch": {
         "summary": "Update specific env vars",
-        "description": "Updates only the specified keys, leaving other existing env vars untouched.",
+        "description": "Updates only the specified keys, leaving other existing env vars untouched. Runtime env keys: `SHIPWRIGHT_AGENT_RUNTIME` selects the runtime (`claude`, `codex`). Per runtime: `claude`: `ANTHROPIC_MODEL`, `ANTHROPIC_FALLBACK_MODEL`, `ANTHROPIC_EFFORT_LEVEL`, `ANTHROPIC_API_KEY` (secret), `CLAUDE_CODE_OAUTH_TOKEN` (secret); `codex`: `CODEX_MODEL`, `CODEX_API_KEY` (secret).",
         "parameters": [
           {
             "schema": {
@@ -10588,7 +10602,7 @@
     "/agents/{id}/plugins": {
       "post": {
         "summary": "Install a plugin",
-        "description": "Adds a Claude Code marketplace plugin for the agent.",
+        "description": "Adds a marketplace plugin for the agent. The same plugin rows are installed by whichever runtime (Claude Code or Codex) the agent runs.",
         "parameters": [
           {
             "schema": {

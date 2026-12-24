@@ -2,11 +2,11 @@
 
 Read this when `REVIEW_SUBAGENT_TYPE` contains a comma (`skills/review/SKILL.md` Step 7). The spine keeps the four
 must-run rules: dispatch all reviewers in one parallel call, merge before any Step 8 threshold, verify with
-`finding-verifier` when more than one response survives, and verifier failure is non-fatal.
+`shipwright:finding-verifier` when more than one response survives, and verifier failure is non-fatal.
 
 ## List parsing
 
-`REVIEW_SUBAGENT_TYPE` may hold a comma-separated list of `skill` names (the API accepts up to 5 entries for the
+`REVIEW_SUBAGENT_TYPE` may hold a comma-separated list of `agent-type` names (the API accepts up to 5 entries for the
 review phase). Split it on commas into `REVIEWERS`, trim whitespace around each entry, and ignore empty entries. If
 `REVIEWERS` has exactly one entry (including a list that resolves to one entry after trimming, such as
 `"shipwright:code-reviewer,"`), follow the single-reviewer path unchanged — everything below applies only when `REVIEWERS`
@@ -14,18 +14,18 @@ has more than one entry.
 
 ## Parallel dispatch
 
-Dispatch every reviewer in ONE parallel Agent call: a single message containing one native subagent spawn use per entry in
-`REVIEWERS`, each with `skill` set to that entry, that entry's resolved `model` (the entry's model, else `TASK_MODEL` raised to `'sonnet'` when it is `haiku`, else
+Dispatch every reviewer in ONE parallel fan-out of `spawn_agent` calls in one turn: a single message containing one `spawn_agent` tool (this skill instructs you to spawn the agent, so the tool accepts the call; begin its `message` with the qualified `$shipwright:<name>` mention of the agent type, with no mention for `general-purpose`, and accept a leading `$` on a configured type; set `model` to a slug, where a tier name is looked up in the Model tiers section of AGENTS.md and a slug passes through; for parallel fan-out make several `spawn_agent` calls in one turn) use per entry in
+`REVIEWERS`, each with `agent-type` set to that entry, that entry's resolved `model` (the entry's model, else `TASK_MODEL` raised to `'sonnet'` when it is `haiku`, else
 `'sonnet'`; see step7-dispatch.md),
-`wait for the result`, and the identical prompt block and contract inputs. The fan-out is still synchronous and
+`wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result), and the identical prompt block and contract inputs. The fan-out is still synchronous and
 blocking; there is no wakeup or poll step. Each response is parsed independently.
 
 ## Per-reviewer failure
 
 A reviewer whose response is malformed, or whose dispatch itself fails, is retried once by re-dispatching the same
-`skill` and model with a reminder of the schema. If the retry also fails, that reviewer fails the whole review: print one
+`agent-type` and model with a reminder of the schema. If the retry also fails, that reviewer fails the whole review: print one
 line naming it, release the claim (`POST "$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/release"`), emit
-`[skip-reason:review:reviewer-failed:{skill}:{pr}]` (bare subagent type, no model suffix) immediately before `[silent]`, and stop (no file, post or
+`[skip-reason:review:reviewer-failed:{agent-type}:{pr}]` (bare subagent type, no model suffix) immediately before `[silent]`, and stop (no file, post or
 PATCH, no later steps). Survivors are not merged and no built-in reviewer is substituted.
 
 ## Merge (MPS-2.2)
@@ -44,7 +44,7 @@ merge. Merge BEFORE applying any policy threshold.
   main-thread side map keyed by the merged finding. It is NOT added to the finding object; use it only to break ties when
   Step 8 applies the `max_findings` cap (higher `agreement` kept first among equal severity and `confidence`).
 - **Source types.** In a second main-thread `sources` side map keyed by the merged finding, record the source subagent
-  types: the `skill` of every reviewer that reported a member of the group, in configured order. On merge keep the
+  types: the `agent-type` of every reviewer that reported a member of the group, in configured order. On merge keep the
   union of the subagent types of all group members (never only the winning member's). Like `agreement`, it is not added to
   the finding object, so the review contract output shape is unchanged.
 - **Sibling repos relied on.** In a third main-thread side map keyed by the merged finding, keep the UNION of the
@@ -69,8 +69,8 @@ reviewer's response.
 ## Verify (MPS-2.3)
 
 Runs only when `REVIEWERS` had more than one entry AND more than one surviving response was merged; after the Merge and
-BEFORE any policy threshold. The verifier is a fixed built-in: dispatch `finding-verifier` — never read from
-config, no `phaseMethodology` key — with `model: TASK_MODEL ?? 'sonnet'` (unchanged: the verifier does not use per-reviewer models) and `wait for the result`, passing the `diffPath`, `filesPath` and `claudeMdPath` (paths only, never the pasted diff) and the same `siblingReposPath` (when set) and `repoVisibility` as the reviewers, the linked task's description and acceptance criteria as `taskText` (the same text the reviewers got as `acceptanceCriteria`; omit it when the PR maps to no task, and the verifier then returns `no_task`), and the merged `findings[]` each tagged with its `index`. It returns
+BEFORE any policy threshold. The verifier is a fixed built-in: dispatch `shipwright:finding-verifier` — never read from
+config, no `phaseMethodology` key — with `model: TASK_MODEL ?? 'sonnet'` (unchanged: the verifier does not use per-reviewer models) and `wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result), passing the `diffPath`, `filesPath` and `claudeMdPath` (paths only, never the pasted diff) and the same `siblingReposPath` (when set) and `repoVisibility` as the reviewers, the linked task's description and acceptance criteria as `taskText` (the same text the reviewers got as `acceptanceCriteria`; omit it when the PR maps to no task, and the verifier then returns `no_task`), and the merged `findings[]` each tagged with its `index`. It returns
 `{"verdicts": [{"index", "substantiated", "evidence", "criteriaCoverage"}]}`. `criteriaCoverage` (`named`, `not_named` or `no_task`) is a judgment of whether the task text named the finding's concern; it never changes `substantiated` or what is dropped.
 
 - Drop every merged finding whose verdict is `substantiated: false`, and remove it from the `agreement` side map and from the

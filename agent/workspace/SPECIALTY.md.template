@@ -37,3 +37,5 @@ Review state is tracked in the task store's `PullRequest` record (`staged` +
 `commitSha` fields). Review artifacts (PR_REVIEW files and review JSON) live in
 `state/reviews/`. See `/shipwright:review` for the full flow.
 
+
+**Codex runtime:** when this agent runs on Codex (`SHIPWRIGHT_AGENT_RUNTIME=codex`), the `/shipwright:<name>` forms above are translated to `$shipwright:<name>` automatically; stored prompts stay canonical. Subagents are spawned with `spawn_agent` and must be awaited with `wait_agent` before the turn ends. Model tiers (`haiku`, `sonnet`, `opus`) resolve through the Model tiers table in `AGENTS.md`.

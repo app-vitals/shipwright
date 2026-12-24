@@ -25,7 +25,7 @@ status skeleton (5c), and upsert (5c.5) follow [lane-shared.md](lane-shared.md) 
 
 ## Step 5b: fix prompt
 
-After the heartbeat, dispatch `PATCH_SUBAGENT_TYPE` (`model: PATCH_MODEL`, `wait for the result`).
+After the heartbeat, dispatch `PATCH_SUBAGENT_TYPE` (`model: PATCH_MODEL`, `wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result)).
 Include the DEPENDENCY-RISK REMEDIATION PROTOCOL block only when
 [dependency-risk.md](dependency-risk.md) left `DEPENDENCY_RISK_FINDING` set with recommendation
 `review` or `hold`; a cleared finding reads the same as one never derived — omit the block, even when
@@ -176,7 +176,7 @@ INSTRUCTIONS — follow in order:
 
     This only works for review-body-level findings, though — `hasUnaddressedFindings()`
     short-circuits to `true` whenever any unresolved **inline** thread exists, regardless
-    of this comment. Since most real findings arrive as inline threads (`shipwright:review`
+    of this comment. Since most real findings arrive as inline threads (`$shipwright:review`
     maps any `file:line` finding to an inline comment), also resolve the inline threads for
     the REJECTed findings now, right after posting the rebuttal comment:
     ```bash

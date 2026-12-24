@@ -142,6 +142,8 @@ What differs from the Claude Code rendering:
 - Skills, and the agents (rendered as skills), are generated into `plugins/shipwright/codex/` with Codex-native wording; the Claude Code files are untouched.
 - Invoke a skill by mentioning it by name (for example `$shipwright:dev-task <task-id>`) or pick it from `/skills`, instead of `/shipwright:dev-task`. Skills that must only run on an explicit request set `allow_implicit_invocation: false`.
 - Claude-only constructs (slash-command forms, the Agent tool, `${CLAUDE_PLUGIN_ROOT}`) are replaced per target, and a hard check fails CI if any leak into the Codex output.
+- Stored prompts (cron rows, loop prompts, Slack messages) stay in the canonical `/shipwright:<name>` form; the Codex adapter translates `/plugin:skill` tokens to `$plugin:skill` at run time, so switching `SHIPWRIGHT_AGENT_RUNTIME` needs no reseed.
+- Subagent dispatch uses `spawn_agent`, and the skill must call `wait_agent` on every spawned agent because `codex exec` drops live subagents when the turn ends. Task and phase-config models may be tier names or Codex slugs (e.g. `gpt-5.5`); tier names resolve through the "Model tiers" table in the agent's generated `AGENTS.md` (haiku `gpt-6-luna`, sonnet `gpt-6.2-sol`, opus `gpt-6.3-astra`).
 
 Contributors: see [plugins/shipwright/CLAUDE.md](plugins/shipwright/CLAUDE.md) for the edit-source-then-generate workflow.
 

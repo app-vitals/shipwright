@@ -52,7 +52,7 @@ Store both durations (or a note that the typical duration was unavailable) as
 
 ## Step 6c: CI-fix prompt
 
-After the heartbeat, dispatch `PATCH_SUBAGENT_TYPE` (`model: PATCH_MODEL`, `{% include foreground-flag %}`).
+After the heartbeat, dispatch `PATCH_SUBAGENT_TYPE` (`model: PATCH_MODEL`, {% include foreground-flag %}).
 Paste the shared VALIDATE, TEST COVERAGE and PRE-PUSH GATE blocks from [lane-shared.md](lane-shared.md)
 where marked. Step 6.5b's bonus dispatch reuses this exact template with fresh logs.
 

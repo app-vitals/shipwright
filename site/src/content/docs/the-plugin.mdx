@@ -128,6 +128,10 @@ from context, and adapts. It never hard-codes paths, frameworks, or CI providers
 - **No server, no database** — all plugin execution happens inside the Claude Code process.
 - **Local-first** — works offline against any local git repository. No cloud account required.
 
+## Codex
+
+The plugin is also built for Codex (`codex plugin marketplace add app-vitals/shipwright`, then `codex plugin add shipwright@shipwright`). Skills and agents (as skills) are generated into `plugins/shipwright/codex/`. Invoke with the `$shipwright:<name>` form, for example `$shipwright:dev-task <task-id>`. Stored prompts stay in the `/shipwright:<name>` form and the Codex adapter translates them. Subagent dispatch uses `spawn_agent` plus `wait_agent`, and model tiers resolve through the Model tiers table in `AGENTS.md`; see [Agent Skills](/docs/agent-skills#codex-dispatch).
+
 ## Next steps
 
 With the plugin installed, you can run the full local stack — including the metrics dashboard and

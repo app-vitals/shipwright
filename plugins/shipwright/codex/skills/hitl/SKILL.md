@@ -12,7 +12,7 @@ mark the task `done` when the human confirms completion.
 
 **This skill runs interactively. Pause and assist the human through each step.**
 
-> **Task store setup:** This command reads and updates tasks in the Shipwright task store. If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke `shipwright:task-store` for setup instructions. For local HITL use, create an admin token with the Agent ID field left blank.
+> **Task store setup:** This command reads and updates tasks in the Shipwright task store. If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke `$shipwright:task-store` for setup instructions. For local HITL use, create an admin token with the Agent ID field left blank.
 
 ---
 
@@ -26,8 +26,8 @@ TASK_ID="the arguments the user gave"
 
 If `the arguments the user gave` is empty, print and stop:
 ```
-Usage: shipwright:hitl {task-id}
-Example: shipwright:hitl HIT-3.1
+Usage: $shipwright:hitl {task-id}
+Example: $shipwright:hitl HIT-3.1
 ```
 
 ---
@@ -158,7 +158,7 @@ If `TASK_PR` is empty (purely standalone infra work), proceed normally with both
 tasks). Extract `{rule}`.
 
 - If `TASK_DESC` has **no `Rule:` line** at all (this HITL task did not originate from
-  `shipwright:security-fix`), **skip this sub-step entirely** and proceed straight to
+  `$shipwright:security-fix`), **skip this sub-step entirely** and proceed straight to
   marking the task done, unchanged from today.
 - If `{rule}` is **not** `gitleaks-secret` or `hardcoded-credential`, skip this sub-step
   entirely and proceed straight to marking the task done.

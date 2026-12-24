@@ -7,7 +7,7 @@ Mechanics for `skills/dev-task/SKILL.md`. Auth header on all calls: `Authorizati
 
 ## PRD-shaped guard
 Block when ANY holds: id matches `^prd-`; description opens with
-`Commit as PRODUCT-SPEC.md and run shipwright:plan-session`; `branch == "main"` with empty `acceptanceCriteria`.
+`Commit as PRODUCT-SPEC.md and run $shipwright:plan-session`; `branch == "main"` with empty `acceptanceCriteria`.
 `PATCH /tasks/{id}` `{"status":"blocked","blockedReason":"misrouted_needs_plan_session_not_dev_task"}`; stop.
 
 ## Dependency check (pending only)

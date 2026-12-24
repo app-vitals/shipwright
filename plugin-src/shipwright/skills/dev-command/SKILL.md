@@ -37,13 +37,13 @@ Treat `description` as the command, not a spec. Run it verbatim, without paraphr
 flags or substituting arguments:
 
 - **Single command** (`{% cmd shipwright:error-scan %} --repo org/repo`): invoke it via the {% include skill-tool %}
-  (or an Agent dispatch with `{% include foreground-flag %}` if it is not a skill).
+  (or an Agent dispatch with {% include foreground-flag %} if it is not a skill).
 - **Chained commands** (one per line or separated by `&&`/`then`, e.g. error-patrol's
   `/error-scan`, `/error-fix`, `/error-resolve` sequence): run them in the written order, each to
   completion before the next. A failed command stops the chain; later commands do not run.
 
 Heartbeat (`POST /tasks/{id}/heartbeat`) between chained commands. Always foreground: the process
-exits when this turn ends, so a background dispatch is never awaited.
+exits when this turn ends, so a background dispatch is never awaited.{% include command-invocation-form %}
 
 ## Non-retryable failures
 

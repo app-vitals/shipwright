@@ -107,7 +107,7 @@ curl -s -o /dev/null -X POST \
 ```
 
 Dispatch a `PATCH_SUBAGENT_TYPE` subagent via the {% include agent-tool %} (Step 2.2; built-in `general-purpose` by
-default), passing `model: PATCH_MODEL` (Step 2.1) and `{% include foreground-flag %}`, with the lane's
+default), passing `model: PATCH_MODEL` (Step 2.1) and {% include foreground-flag %}, with the lane's
 prompt from its lane file. Every lane prompt embeds the two shared blocks below verbatim. Sed-style or
 inline fixing in place of the dispatch counts as skipping the step — there is no size exemption.
 

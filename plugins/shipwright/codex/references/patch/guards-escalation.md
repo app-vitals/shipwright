@@ -79,9 +79,9 @@ wrong finding and its thread closed.
 Scan the unresolved `reviewThreads.nodes[]` comment bodies and the qualifying COMMENTED/CHANGES_REQUESTED
 review bodies for that exact sentence (whitespace-normalized). Skip a review body whose ref
 `{review.commit.oid}@{review.submittedAt}` has a `resolved` entry in Step 3a's `PR_FINDINGS_JSON`:
-`shipwright:unblock` writes that entry when a person has handled it, since a review body has no thread
+`$shipwright:unblock` writes that entry when a person has handled it, since a review body has no thread
 to resolve. Do not call `GET /prs/:id/review-passes`
-or read any review pass: the original is for a human, through `shipwright:unblock`.
+or read any review pass: the original is for a human, through `$shipwright:unblock`.
 
 **No match** → print `5a.6c withheld-finding check: no match` and continue to 5a.7; the findings lane
 runs exactly as before.
@@ -96,7 +96,7 @@ rebuttal, a resolve mutation or the ledger. Then branch on what is left:
   stay unresolved, and the hand-off print names only them.
   If 5a.7 escalates (`SAME_FINDING`) or 5b reports BLOCKED (`blocked-5c`) instead, that escalation is the
   only one for this cycle: one block and one claim release, never a second set for `WITHHELD_ITEMS`. Append
-  `; finding withheld for privacy` to that block's `blockedReason` so `shipwright:unblock` runs its
+  `; finding withheld for privacy` to that block's `blockedReason` so `$shipwright:unblock` runs its
   withheld flow (it selects on that substring). Its
   hook step leaves the `WITHHELD_ITEMS` threads unresolved, and before its claim release post the
   withheld `{comment_body}` below (with the post-once check) and add the `WITHHELD_ITEMS` thread ids and
@@ -116,8 +116,8 @@ Escalate:
   post and the temp file; the block, the claim release and the hand-off print below are unchanged.
 - **Hook step**: none. Leave the threads unresolved so the finding stays visible to the person. The
   person resolves each withheld thread once it is handled; until then a retry matches it again and
-  blocks again, so `shipwright:unblock` tells them to resolve the threads before retrying. For a
-  matched review body, `shipwright:unblock` writes the `resolved` ledger entry on retry instead.
+  blocks again, so `$shipwright:unblock` tells them to resolve the threads before retrying. For a
+  matched review body, `$shipwright:unblock` writes the `resolved` ledger entry on retry instead.
 
 Neither string may quote, summarize or hint at the original; neither names a finding that was worked.
 After releasing the claim, print the line below. When other findings were worked, replace the second line

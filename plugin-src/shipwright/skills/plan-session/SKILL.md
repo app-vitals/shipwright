@@ -606,7 +606,7 @@ specifies — no more, no less:
 ### Dispatch
 
 Dispatch via the {% include agent-tool %} with `{% include subagent-type %}: PLAN_SESSION_SUBAGENT_TYPE` and
-`{% include foreground-flag %}`, passing a single prompt block that:
+{% include foreground-flag %}, passing a single prompt block that:
 
 1. Points the subagent at `plugins/shipwright/references/methodology-contracts/plan-session.md`
    as the contract it must satisfy.
@@ -795,7 +795,7 @@ itself satisfies that precondition, so the gate is re-established here rather th
   breakdown to the human first, staged per the Chat Message Rules — a 3-line design summary,
   then the numbered task list (id, title, deps; HITL-flagged tasks marked), not the task table
   or Dependency Map, which stay in `planMarkdown` — then ask for approval explicitly, ask last. A subagent
-  dispatched with `{% include foreground-flag %}` has no channel back to the user, so it cannot run
+  dispatched with {% include foreground-flag %} has no channel back to the user, so it cannot run
   the contract's interactive "keeps iterating with the human" loop itself; this command owns
   that loop on its behalf. On feedback, re-dispatch the same `PLAN_SESSION_SUBAGENT_TYPE` with
   the identical inputs plus the human's feedback appended to the prompt, re-run Schema

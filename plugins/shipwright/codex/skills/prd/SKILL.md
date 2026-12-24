@@ -7,7 +7,7 @@ description: Interactive PRD session — asks qualifying questions, researches c
 
 Run an interactive requirements session for `planning/{session}/`. Ask qualifying questions one at a time to fully understand what you're building, then produce a structured numbered spec (`SPEC-{NNNN}.md`, or the legacy `PRODUCT-SPEC.md` as spec 1) that `/plan-session` can consume directly.
 
-**Form:** `shipwright:prd {session} [--repos a,b] [--owner email] [--initiative id]`
+**Form:** `$shipwright:prd {session} [--repos a,b] [--owner email] [--initiative id]`
 
 **Argument parsing:** `the arguments the user gave` is the session token, optionally followed by `--repos a,b`, `--owner email` and `--initiative {task-id}`. **`{session}` is defined once, as the first whitespace-separated token of `the arguments the user gave`** — it is the only part of `the arguments the user gave` used as a slug (folder, branch, URL, titles, script and API calls); the remaining tokens are flags and never part of a path. **`--repos a,b`** (optional) lists the `org/repo` values the spec covers; the home repo is always included. **`--owner email`** (optional) overrides the owner (see step 2c). **`--initiative {task-id}`** (optional) is the id of an `initiative` or `idea` task in the task store that this PRD fulfils; it is sent as `originTaskId` in step 4a, which closes it and links the spec.
 
@@ -50,7 +50,7 @@ exactly as they do today** — same toolchain detection, same discovery question
 research, same drafting. An empty value never means "dispatch something else"; it means "run
 the built-in interactive session."
 
-**There is no built-in `skill` fallback name here.** Unlike `review.md`, whose
+**There is no built-in `agent-type` fallback name here.** Unlike `review.md`, whose
 built-in default (`shipwright:code-reviewer`) is itself a dispatchable subagent, prd's
 built-in process (toolchain detection, discovery questions, research, drafting) is
 not itself a dispatchable subagent — it's the main thread's own inline conversation with the
@@ -108,7 +108,7 @@ fi
 
    **Existing content.** The document rows decide which specs exist; file *content* is read from the docs worktree from step 2b2 (spec files, `PLAN.md`, any prior spec you reference) at `$DOCS_WT/planning/{session}/…` — it is on the open docs branch and already holds the latest passes, wherever the previous pass ran.
 
-   **Home repo.** The home repo is the repo this command runs in (`{repo}` from step 2b). If the session exists and its `homeRepo` (or a document's `repo`) differs from `{repo}`, **stop** and print `Session {session} already lives in {home repo} — its documents are at planning/{session}/ in that repo. Run shipwright:prd {session} there.` Write nothing.
+   **Home repo.** The home repo is the repo this command runs in (`{repo}` from step 2b). If the session exists and its `homeRepo` (or a document's `repo`) differs from `{repo}`, **stop** and print `Session {session} already lives in {home repo} — its documents are at planning/{session}/ in that repo. Run $shipwright:prd {session} there.` Write nothing.
 
    **Next spec number.** Take the highest spec number across the session's document rows and the spec files found in `$DOCS_WT/planning/{session}/` (`PRODUCT-SPEC.md` counts as spec 1 — the legacy file is spec 1 and keeps its name; `SPEC-{NNNN}.md` counts as `NNNN`). The new spec is that number plus one, zero-padded to four digits: `SPEC-{NNNN}.md`. A session with no specs gets spec 1; a session whose only spec is a legacy `PRODUCT-SPEC.md` gets `SPEC-0002.md` — never rename or overwrite the legacy file. `{SPEC_FILE}` is the new file name.
 
@@ -362,8 +362,8 @@ inputs are:
 
 ### Dispatch
 
-Dispatch via the native subagent spawn with `skill: PRD_SUBAGENT_TYPE` and
-`wait for the result` — this command is always invoked directly by a human in an
+Dispatch via the `spawn_agent` tool (this skill instructs you to spawn the agent, so the tool accepts the call; begin its `message` with the qualified `$shipwright:<name>` mention of the agent type, with no mention for `general-purpose`, and accept a leading `$` on a configured type; set `model` to a slug, where a tier name is looked up in the Model tiers section of AGENTS.md and a slug passes through; for parallel fan-out make several `spawn_agent` calls in one turn) with `agent-type: PRD_SUBAGENT_TYPE` and
+`wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result) — this command is always invoked directly by a human in an
 interactive session (never by `loop-orchestrator.ts`; prd has no `check-prd.ts` candidate
 provider, see the Shipwright plugin's Design Constitution), so the foreground
 dispatch lets the subagent run its own live, turn-by-turn Q&A directly with that same human
@@ -407,8 +407,8 @@ per the contract's Scope section):
 
 ### Malformed or Failed Response (PRM-1.2)
 
-If the native subagent spawn dispatch itself fails (errors, or `PRD_SUBAGENT_TYPE` names an
-invalid/nonexistent `skill` from a misconfigured override), or Structural Validation
+If the `spawn_agent` tool (this skill instructs you to spawn the agent, so the tool accepts the call; begin its `message` with the qualified `$shipwright:<name>` mention of the agent type, with no mention for `general-purpose`, and accept a leading `$` on a configured type; set `model` to a slug, where a tier name is looked up in the Model tiers section of AGENTS.md and a slug passes through; for parallel fan-out make several `spawn_agent` calls in one turn) dispatch itself fails (errors, or `PRD_SUBAGENT_TYPE` names an
+invalid/nonexistent `agent-type` from a misconfigured override), or Structural Validation
 above fails, retry once with the same `PRD_SUBAGENT_TYPE` and the same prompt.
 
 If the retry also fails Structural Validation (or fails to dispatch at all), **fall back to

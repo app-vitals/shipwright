@@ -14,7 +14,7 @@ import { BadRequestError } from "../errors.ts";
 
 /** Anything exposing Hono's `req.queries()` (a Hono `Context` qualifies). */
 interface QueryContext {
-  req: { queries(): Record<string, string[]> };
+  req: { queries(): Record<string, string[] | undefined> };
 }
 
 /** The parameter names a zod object query schema declares. */
@@ -26,7 +26,7 @@ export function allowedQueryParams(
 
 /** Request parameter names not declared by `schema`, deduplicated and sorted. */
 export function unknownQueryParams(
-  queries: Record<string, string[]>,
+  queries: Record<string, string[] | undefined>,
   schema: z.ZodObject<z.ZodRawShape>,
 ): string[] {
   const allowed = new Set(allowedQueryParams(schema));

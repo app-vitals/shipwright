@@ -1,1 +1,1 @@
-Skill tool
+`$<skill>` mention

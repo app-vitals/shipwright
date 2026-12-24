@@ -6,7 +6,7 @@ status (4c) and upsert (4c.5) follow [lane-shared.md](lane-shared.md) with
 
 ## Step 4b: conflict-resolution prompt
 
-After the heartbeat, dispatch `PATCH_SUBAGENT_TYPE` (`model: PATCH_MODEL`, `{% include foreground-flag %}`)
+After the heartbeat, dispatch `PATCH_SUBAGENT_TYPE` (`model: PATCH_MODEL`, {% include foreground-flag %})
 with this prompt. Paste the shared VALIDATE and PRE-PUSH GATE blocks from
 [lane-shared.md](lane-shared.md) verbatim where marked. `{base}` is the PR's `baseRefName`.
 

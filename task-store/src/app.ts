@@ -45,8 +45,9 @@ import {
   type ErrorCapturingClient,
 } from "@app-vitals/agent-lib/sentry";
 import { sentry } from "@sentry/hono/bun";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { matchedRoutes } from "hono/route";
 import { assertAdminForbidden } from "./access-policy.ts";
 import type { AccountLookup } from "./account-lookup.ts";
 import type { AdherenceFactReadServiceLike } from "./adherence-fact-read-service.ts";
@@ -576,7 +577,10 @@ export function createTaskStoreApp(
 
   // Records method + matched route per request (AsyncLocalStorage) so pool
   // holds and pool-timeout errors can be attributed to a route.
-  app.use("*", routeContextMiddleware());
+  app.use(
+    "*",
+    routeContextMiddleware((c) => matchedRoutes(c as unknown as Context)),
+  );
 
   // Map typed errors to responses; everything else is a 500.
   app.onError((err, c) => {

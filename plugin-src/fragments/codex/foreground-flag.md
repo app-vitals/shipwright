@@ -1,1 +1,1 @@
-wait for the result
+`wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result)

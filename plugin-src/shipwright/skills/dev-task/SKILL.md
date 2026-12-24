@@ -56,7 +56,7 @@ Once the worktree exists, if the task has a `session` and `task.source` is a
 ## Step 5: Dispatch Implementation Subagent
 
 Build the brief (title, description, acceptance criteria, layer, TDD-required, toolchain, {% context_file %}),
-heartbeat, then dispatch via the {% include agent-tool %} with `{% include foreground-flag %}`, `model: task.model ?? 'sonnet'`,
+heartbeat, then dispatch via the {% include agent-tool %} with {% include foreground-flag %}, `model: task.model ?? 'sonnet'`,
 `{% include subagent-type %}` from the `dev-task` phase-methodology config (default `general-purpose`). The
 subagent follows red-green-refactor, runs validation, records verification outcomes, commits, and
 reports `STATUS: DONE | DONE_WITH_CONCERNS | NEEDS_CONTEXT | BLOCKED`. Handle status, retry and
@@ -75,7 +75,7 @@ review `git diff main...HEAD`, fix DRY/dead code/naming/complexity/consistency, 
 
 ## Step 6.5: Spec Compliance Check
 
-Dispatch the `{% include agent-spec-compliance-reviewer %}` subagent (`model: 'haiku'`, `{% include foreground-flag %}`) given only the
+Dispatch the `{% include agent-spec-compliance-reviewer %}` subagent (`model: 'haiku'`, {% include foreground-flag %}) given only the
 acceptance criteria and `git diff main...HEAD`; it returns MET/PARTIAL/NOT MET per criterion. Fix any
 non-MET and re-dispatch until all MET.
 
@@ -101,7 +101,7 @@ When the agent has injected services, also run the `environment-integration` che
 
 ## Step 8.5: Auto-Refresh Docs
 
-Dispatch `{% include agent-docs-refresher %}` (`{% include foreground-flag %}`) for the branch against `main`; it
+Dispatch `{% include agent-docs-refresher %}` ({% include foreground-flag %}) for the branch against `main`; it
 commits `docs: refresh` if anything is stale and emits `AUTO_DOCS_METRICS`. No parseable block →
 record `agent_error` and continue. Do not push from here.
 

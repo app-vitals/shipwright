@@ -103,3 +103,7 @@ The loop checks that each `review` and `dev-task` run made its required subagent
 | `OKTA_ISSUER` | admin UI (OIDC) | Okta OIDC issuer URL (e.g. `https://your-org.okta.com/oauth2/default`). Required to enable the `/admin/auth/okta` login flow — when unset, those routes redirect to the login page with `error=server_error` and Google login is unaffected. The login page shows only the configured providers; with neither Google nor Okta configured it shows a misconfiguration notice and no buttons. |
 | `OKTA_CLIENT_ID` | admin UI (OIDC) | Okta OIDC client ID. Required for the admin UI Okta login flow. |
 | `OKTA_CLIENT_SECRET` | admin UI (OIDC) | Okta OIDC client secret. Required for the admin UI Okta login flow. |
+
+## Codex runtime
+
+When the agent runs on Codex, stored prompts (cron rows, loop prompts, Slack messages) stay in the canonical `/shipwright:<name>` form and the Codex adapter translates them to the `$shipwright:<name>` form at run time, so no reseed is needed. Subagent skills must call `wait_agent` on every spawned agent, because `codex exec` drops live subagents when the turn ends. Phase-config models may be tier names or Codex slugs (e.g. `gpt-5.5`); tier names resolve through the "Model tiers" table in the agent's generated `AGENTS.md`.

@@ -57,7 +57,7 @@ If no matching review is found (or `allow_self_review` is false), release any pr
   No APPROVE review found on GitHub for this PR.
   Options:
     1. Have a human approve the PR on GitHub, or
-    2. Run shipwright:review on the PR — once an APPROVE review is posted, re-run shipwright:merge.
+    2. Run $shipwright:review on the PR — once an APPROVE review is posted, re-run $shipwright:merge.
 ```
 
 ### 2b. Verify All Checks Are Green

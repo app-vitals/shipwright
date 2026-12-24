@@ -1,9 +1,9 @@
 # Review Methodology Contract
 
 The interface any subagent plugged into the "review" pipeline phase must satisfy — whether
-that's the bundled `code-reviewer` agent or a custom, operator-supplied subagent
+that's the bundled `shipwright:code-reviewer` agent or a custom, operator-supplied subagent
 swapped in via a per-agent, per-phase `AgentPhaseMethodology` override (`phase ->
-subagentType or null`). The `shipwright:review` command is the caller: it gathers the inputs
+subagentType or null`). The `$shipwright:review` command is the caller: it gathers the inputs
 below, dispatches whichever subagent is configured for the review phase, and parses the
 output shape below regardless of which concrete agent produced it. A drop-in replacement for
 the built-in reviewer must accept exactly these inputs and return exactly this output shape —
@@ -142,7 +142,7 @@ receives identical inputs and must return the same output shape, and a single-en
 the ordinary single-reviewer path. Everything else is owned by the caller, not by the
 reviewers:
 
-- **Fan-out** — the caller dispatches all reviewers in one parallel Agent call. A reviewer
+- **Fan-out** — the caller dispatches all reviewers in one parallel fan-out of `spawn_agent` calls in one turn, each with `wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result). A reviewer
   that fails is retried once; if it still fails, the whole review fails (claim released, nothing posted).
 - **Merge** — the caller dedupes findings across reviewers (same file, lines within 3, similar
   title), keeping the highest severity and the highest confidence, and records an agreement
@@ -153,7 +153,7 @@ reviewers:
   `model` when it names one (an explicit `haiku` is honored), otherwise `TASK_MODEL` raised to `sonnet` when it is
   `haiku`, otherwise `sonnet`. The contract itself does not depend on the model.
 - **Verifier** — when more than one reviewer's response was merged, the caller runs the fixed
-  built-in `finding-verifier`, which can only drop findings it cannot substantiate
+  built-in `shipwright:finding-verifier`, which can only drop findings it cannot substantiate
   against the diff. It is not configurable (no phase key) and its failure is non-fatal.
 
 - **Attribution** — the caller tracks which reviewers reported each finding and adds a roster

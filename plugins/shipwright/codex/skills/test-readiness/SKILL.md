@@ -21,12 +21,12 @@ It follows the system-cron contract in [docs/task-store.md](../../../../docs/tas
 one task per repo, one run record per run (every count and metric lives there, via the shared
 recorder in Step 5), artifacts that carry only detail (inventory rows, blueprint, migration
 buckets, roadmap tasks — no refresh logs or count lines), a docs PR only on material change,
-and follow-on tasks routed auto / review / plan by `shipwright:test-fix`.
+and follow-on tasks routed auto / review / plan by `$shipwright:test-fix`.
 
 ## When invoked
 
 By a task the admin system-cron scheduler queues for each repo, whose prompt is
-`shipwright:test-readiness --repo {repo} --full --publish`. The flags below
+`$shipwright:test-readiness --repo {repo} --full --publish`. The flags below
 decide what actually happens.
 
 ## Arguments
@@ -37,7 +37,7 @@ run is staleness-gated with phase 5 in dry-run.
 | Flag | Effect |
 |------|--------|
 | `--full` | Skip the staleness check entirely and run all phases 1→5 regardless of artifact freshness. Without it, the staleness gate decides the starting phase; when everything is fresh, phases 1-4 are skipped and only phase 5 runs. |
-| `--publish` | The queue-for-real switch. Run phase 5 as a **real publish** — forward real-queue mode to `shipwright:test-fix` so it writes task-store tasks unattended (no confirmation gate — test-fix never has one, matching entropy-fix/error-fix). Without it, phase 5 runs `--dry-run` (preview only, no task-store writes). |
+| `--publish` | The queue-for-real switch. Run phase 5 as a **real publish** — forward real-queue mode to `$shipwright:test-fix` so it writes task-store tasks unattended (no confirmation gate — test-fix never has one, matching entropy-fix/error-fix). Without it, phase 5 runs `--dry-run` (preview only, no task-store writes). |
 | `--repo org/repo` | **Required.** The one repo to process. Naming a repo explicitly is the opt-in, so the `docs/test-readiness/` opt-in check does not apply. Finds the clone under `repos/` or clones it. The staleness gate still applies (unless `--full`), so a fresh repo skips phases 1-4 (phase 5 still checks for waiting rows). A missing `--repo` is a usage error (see Step 1). |
 | `--dry-run` | Explicit preview: phase 5 runs `--dry-run`. This is the default when `--publish` is absent. |
 
@@ -75,7 +75,7 @@ in that repo's own worktree + branch, Step 4 (Report) prints the summary, and St
 the following and stop without scanning `repos/` or doing any work:
 
 ```
-Usage: shipwright:test-readiness --repo org/repo [--full] [--publish] [--dry-run]
+Usage: $shipwright:test-readiness --repo org/repo [--full] [--publish] [--dry-run]
 ```
 
 Find the repo's clone by matching each `repos/*/`'s `git remote get-url origin`
@@ -211,11 +211,11 @@ Do not exit early here. Without `--publish` that phase 5 is still a dry run.
 ### Step 3: Run phases sequentially
 
 From the starting phase through phase 5, in the current repo's worktree:
-- Phase 1: `shipwright:test-inventory`
-- Phase 2: `shipwright:test-design`
-- Phase 3: `shipwright:test-migration`
-- Phase 4: `shipwright:test-roadmap`
-- Phase 5: `shipwright:test-fix --origin-cron test-readiness` — add no further
+- Phase 1: `$shipwright:test-inventory`
+- Phase 2: `$shipwright:test-design`
+- Phase 3: `$shipwright:test-migration`
+- Phase 4: `$shipwright:test-roadmap`
+- Phase 5: `$shipwright:test-fix --origin-cron test-readiness` — add no further
   flag (real queue) when this skill was invoked with `--publish`; otherwise add
   `--dry-run` (preview only, no task-store writes). `test-readiness` is the
   system-cron definition id, hard-coded here (the scheduler passes nothing), so
@@ -235,7 +235,7 @@ apply, so a later run never files a row twice.
 Each phase reports its `metrics` object (see its "Run metrics" section); keep them, they
 become the run record's metrics in Step 5 — nothing from them is written into the artifacts.
 
-Run each skill using the Skill tool. If any phase fails for this repo, report
+Run each skill using the `$<skill>` mention. If any phase fails for this repo, report
 the failure for that repo and stop running further phases **for that repo
 only** — do not run subsequent phases for it, as each depends on the previous
 artifact. Record the failed phase number, name and its error output, then
