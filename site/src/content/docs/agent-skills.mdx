@@ -325,6 +325,10 @@ through staged reviews", or "what's staged".
 `/shipwright:review` but not a same-named wrapper of it; no matching
 `/shipwright:review-staged` command.
 
+## Codex dispatch
+
+Skills that dispatch subagents (`plan-session`, `review`, `dev-task`, `patch`, `prd`, `research`, `dev-command`) are rendered for Codex from the fragments in `plugin-src/fragments/codex/`. Dispatch uses `spawn_agent`, with a `message` that begins with the qualified `$shipwright:<agent>` mention (a `general-purpose` type has no mention). `model` is a Codex slug; a tier name (`haiku`, `sonnet`, `opus`) is looked up in the **Model tiers** section of the assembled `AGENTS.md`, and a slug passes through. **The `wait_agent` rule:** `codex exec` drops any spawned subagent when the parent's turn ends, so the skill must call `wait_agent` on every spawned agent (one call on all targets for a fan-out), re-wait on a timeout, and never end the turn with a live subagent. The child's final message is its result. The generated output lives in `plugins/shipwright/codex/`; `plugins/shipwright/codex-dispatch.content.test.ts` guards the wording.
+
 ## Next steps
 
 See [Commands Reference](/docs/commands-reference) for the full catalog of slash commands these

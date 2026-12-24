@@ -85,6 +85,10 @@ cross-session learning capture.
 |---------|--------------|
 | `/shipwright:hitl` | Execute a human-in-the-loop task — loads task context from the task store, assists with hands-on infra execution (terraform, helm, kubectl, gcloud — no tool restrictions), and marks the task done on exit. |
 
+## Codex form
+
+On a Codex agent the same commands are invoked with a `$` mention, not a slash: `$shipwright:dev-task <task-id>` instead of `/shipwright:dev-task <task-id>`. Stored prompts (cron rows, the loop's own prompts, Slack and chat messages) stay canonical in the `/shipwright:<name>` form; the Codex adapter rewrites `/plugin:skill` tokens to `$plugin:skill` when it builds the run, leaving paths, URLs, fenced code and `[Cron job: id]` headers alone. Switching `SHIPWRIGHT_AGENT_RUNTIME` therefore needs no reseed of stored prompts. See [Install in Codex](https://github.com/app-vitals/shipwright#install-in-codex).
+
 ## Next steps
 
 Continue to [Agent Skills](/docs/agent-skills) for the autonomous behaviors these commands
