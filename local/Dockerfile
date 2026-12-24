@@ -28,7 +28,7 @@ ARG CHAT_IMAGE
 ARG AGENT_IMAGE
 
 # ─── services: one source build for admin, metrics and task-store ─────────────
-FROM ghcr.io/app-vitals/mirror/oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS services
+FROM ghcr.io/app-vitals/mirror/oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS services
 ARG SOURCE_DIR=.
 WORKDIR /srv/shipwright
 COPY ${SOURCE_DIR}/ ./

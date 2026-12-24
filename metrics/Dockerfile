@@ -20,7 +20,7 @@
 #   SHIPWRIGHT_ENV_FILE        — dotenv file loaded at startup (default: ~/.shipwright/.env)
 
 # ─── Stage 1: dependencies ────────────────────────────────────────────────────
-FROM ghcr.io/app-vitals/mirror/oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS deps
+FROM ghcr.io/app-vitals/mirror/oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS deps
 
 WORKDIR /app
 
@@ -38,7 +38,7 @@ COPY patches/ ./patches/
 RUN bun install --frozen-lockfile
 
 # ─── Stage 2: production image ────────────────────────────────────────────────
-FROM ghcr.io/app-vitals/mirror/oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS production
+FROM ghcr.io/app-vitals/mirror/oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS production
 
 # Install system dependencies (ca-certificates only — stateless service, no toolchain needed)
 RUN apt-get update && apt-get upgrade -y \
