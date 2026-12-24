@@ -157,12 +157,13 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          # Pinned, not floating "1.x": Bun 1.4.0 changed `process.env.KEY =
+          # Pinned, not floating "1.x" (every workflow uses this same exact
+          # pin; scripts/bun-pin.unit.test.ts enforces it): Bun 1.4.0 changed `process.env.KEY =
           # undefined` to coerce to the string "undefined" instead of
           # deleting the key. Every "falls back when unset" test in this repo
           # (the sentry init tests and friends) now uses `delete
           # process.env.KEY` instead, which behaves the same across versions.
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: Install go-task
         uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
@@ -320,7 +321,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.x"
+          bun-version: "1.5.0"
 
       - name: Install site dependencies
         run: cd site && bun install
@@ -358,7 +359,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -436,7 +437,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.x"
+          bun-version: "1.5.0"
 
       # Base-image contract guard (ARD-2.1): builds a derived image FROM the
       # image above the way downstream repos do and asserts the
@@ -497,7 +498,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.x"
+          bun-version: "1.5.0"
 
       - name: Install go-task
         uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
@@ -551,7 +552,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.x"
+          bun-version: "1.5.0"
 
       - name: Install go-task
         uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
@@ -617,7 +618,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.x"
+          bun-version: "1.5.0"
 
       # cve-gate.ts imports suppressions.ts, which needs js-yaml from the
       # lockfile (an unresolved import would exit 1 and read as a finding).
