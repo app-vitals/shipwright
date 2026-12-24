@@ -143,7 +143,12 @@ describe("ci.yml cve-gate job", () => {
 describe("ci.yml secret-scan job", () => {
   const job = wf.jobs["secret-scan"] as Job & {
     env: Record<string, unknown>;
-    steps: { run?: string; with?: Record<string, unknown> }[];
+    steps: {
+      name?: string;
+      run?: string;
+      env?: Record<string, unknown>;
+      with?: Record<string, unknown>;
+    }[];
   };
   const run = job.steps.map((s) => s.run ?? "").join("\n");
 
@@ -156,6 +161,19 @@ describe("ci.yml secret-scan job", () => {
   it("checks out full history so commit ranges resolve", () => {
     const checkout = job.steps.find((s) => s.with && "fetch-depth" in s.with);
     expect(checkout?.with?.["fetch-depth"]).toBe(0);
+  });
+
+  it("wires the scan step env from the right event payload fields", () => {
+    // The range tests below supply their own env, so a base/head swap here
+    // would still pass them while scanning nothing.
+    const step = job.steps.find((s) => s.name === "Scan commit range");
+    expect(step?.env).toEqual({
+      EVENT_NAME: "${{ github.event_name }}",
+      PR_BASE_SHA: "${{ github.event.pull_request.base.sha }}",
+      PR_HEAD_SHA: "${{ github.event.pull_request.head.sha }}",
+      PUSH_BEFORE_SHA: "${{ github.event.before }}",
+      PUSH_SHA: "${{ github.sha }}",
+    });
   });
 
   it("scans the PR range, the first-push commit, and the push range", () => {
