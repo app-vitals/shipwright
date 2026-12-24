@@ -9,9 +9,13 @@ name: Reels
 # rebuilds every reel whose stamp is out of date and commits the result to the
 # pull request's branch, which re-runs CI.
 #
-# Two jobs, so that nothing from the pull request runs next to a write token:
-#   build   runs the pull request's build script with read-only access and
-#           hands the rebuilt reels over as an artifact.
+# Three jobs, so that nothing from the pull request runs next to a token that
+# can read the private plugin or write to the repository:
+#   plugin  fetches the pinned sizzle plugin with the private-repo token. It
+#           checks out and runs nothing from the pull request.
+#   build   runs the pull request's build script with read-only access and no
+#           secrets, using the plugin handed over as an artifact, and hands the
+#           rebuilt reels over as an artifact.
 #   commit  runs no code from the pull request: it copies the rebuilt reels
 #           into place, checks they are only a reel page and its audio clips,
 #           and pushes one commit.
@@ -39,8 +43,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The only job that holds the private-repo token. It runs no code from the
+  # pull request (no checkout of it, no install, no build).
+  plugin:
+    name: fetch the sizzle plugin
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # The deck builder lives in the sizzle plugin, pinned here by commit.
+      # Its repository is private, so its name comes from a secret (and is
+      # masked in this public log). The token is used for this checkout only
+      # and is not left on disk.
+      - name: Checkout the sizzle plugin
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ secrets.SIZZLE_REPOSITORY }}
+          ref: b213e63f43bd07059bb04823258d71b6f3106256
+          token: ${{ secrets.DISPATCH_TOKEN }}
+          path: .sizzle-src
+          sparse-checkout: plugins/sizzle
+          persist-credentials: false
+
+      - name: Upload the sizzle plugin
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sizzle-plugin
+          path: .sizzle-src/plugins/sizzle
+          retention-days: 1
+
   build:
     name: build stale reels
+    needs: plugin
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -60,19 +96,12 @@ jobs:
         with:
           bun-version: "1.4.5"
 
-      # The deck builder lives in the sizzle plugin, pinned here by commit.
-      # Its repository is private, so its name comes from a secret (and is
-      # masked in this public log). The token is used for this checkout only
-      # and is not left on disk.
-      - name: Checkout the sizzle plugin
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The deck builder lives in the sizzle plugin, fetched by the plugin job.
+      - name: Download the sizzle plugin
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          repository: ${{ secrets.SIZZLE_REPOSITORY }}
-          ref: b213e63f43bd07059bb04823258d71b6f3106256
-          token: ${{ secrets.DISPATCH_TOKEN }}
-          path: .sizzle-src
-          sparse-checkout: plugins/sizzle
-          persist-credentials: false
+          name: sizzle-plugin
+          path: .sizzle-src/plugins/sizzle
 
       - name: Install the narration tools
         run: |
@@ -135,8 +164,10 @@ jobs:
           REEL_PYTHON: ${{ runner.temp }}/reel-venv/bin/python
           REEL_VOICE_DIR: ${{ runner.temp }}/reel-voice
         run: |
-          if ! gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --name-only \
-            | grep -qE '^(site/scripts/(build-reel\.ts|reel-)|site/reels/voice\.json$|\.github/workflows/reels\.yml$)'; then
+          # Capture first: a failed `gh` must fail the step, not read as "no
+          # change" through a pipe.
+          changed=$(gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --name-only)
+          if ! grep -qE '^(site/scripts/(build-reel\.ts|reel-)|site/reels/voice\.json$|\.github/workflows/reels\.yml$)' <<<"$changed"; then
             echo "The build did not change; skipping."
             exit 0
           fi

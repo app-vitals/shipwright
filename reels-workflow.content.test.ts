@@ -3,8 +3,9 @@
  * a pull request and commits them to its branch.
  *
  * The workflow runs the pull request's own build script, so the guards keep
- * that code away from the token that can push: the build job has read-only
- * access and leaves no credentials on disk, and the job that pushes checks out
+ * that code away from the tokens: the build job has read-only access, no
+ * secrets, and leaves no credentials on disk (the private plugin is fetched by a
+ * separate job that runs no pull request code), and the job that pushes checks out
  * no pull request code to run, only copies in files it has checked.
  *
  * Lives at the repo root (not under .github/) because `bun test` never walks
@@ -27,6 +28,7 @@ type Job = {
   if?: string;
   needs?: string;
   permissions?: Record<string, string>;
+  env?: Record<string, string>;
   "timeout-minutes"?: number;
   steps: Step[];
 };
@@ -43,6 +45,7 @@ const text = readFileSync(
 const wf = Bun.YAML.parse(text) as Workflow;
 const build = wf.jobs.build as Job;
 const commit = wf.jobs.commit as Job;
+const plugin = wf.jobs.plugin as Job;
 const step = (job: Job, name: RegExp): Step => {
   const found = job.steps.find((s) => name.test(s.name ?? ""));
   if (!found) throw new Error(`no step found: ${name}`);
@@ -70,7 +73,7 @@ describe("reels workflow", () => {
 
   it("grants read-only access everywhere and bounds every job", () => {
     expect(wf.permissions).toEqual({ contents: "read" });
-    for (const job of [build, commit]) {
+    for (const job of [plugin, build, commit]) {
       expect(Object.values(job.permissions ?? {})).not.toContain("write");
       expect(job["timeout-minutes"]).toBeGreaterThan(0);
     }
@@ -85,7 +88,7 @@ describe("reels workflow", () => {
   });
 
   it("pins every action to a commit", () => {
-    const uses = [...build.steps, ...commit.steps].flatMap((s) =>
+    const uses = [...plugin.steps, ...build.steps, ...commit.steps].flatMap((s) =>
       s.uses ? [s.uses] : [],
     );
     expect(uses.length).toBeGreaterThan(0);
@@ -96,19 +99,30 @@ describe("reels workflow", () => {
     const checkouts = build.steps.filter((s) =>
       s.uses?.startsWith("actions/checkout@"),
     );
-    expect(checkouts.length).toBe(2);
+    expect(checkouts.length).toBe(1);
     for (const checkout of checkouts) {
       expect(checkout.with?.["persist-credentials"]).toBe(false);
     }
-    // The only secret in the job is the token for the pinned plugin checkout.
-    const withSecrets = build.steps.filter(usesSecret);
-    expect(withSecrets.map((s) => s.name)).toEqual([
-      "Checkout the sizzle plugin",
-    ]);
-    expect(String(withSecrets[0]?.with?.ref)).toMatch(/^[0-9a-f]{40}$/);
+    // The build job runs pull request code, so it holds no secret at all.
+    expect(build.steps.filter(usesSecret)).toEqual([]);
+    expect(build.needs).toBe("plugin");
     expect(step(build, /Build stale reels/).run).toBe(
       "bun scripts/build-reel.ts --stale",
     );
+  });
+
+  it("the plugin job holds the private-repo token and runs no pull request code", () => {
+    const withSecrets = plugin.steps.filter(usesSecret);
+    expect(withSecrets.map((s) => s.name)).toEqual([
+      "Checkout the sizzle plugin",
+    ]);
+    const checkout = withSecrets[0] as Step;
+    expect(String(checkout.with?.ref)).toMatch(/^[0-9a-f]{40}$/);
+    expect(checkout.with?.["persist-credentials"]).toBe(false);
+    expect(checkout.with?.repository).toBe("${{ secrets.SIZZLE_REPOSITORY }}");
+    for (const s of plugin.steps) expect(s.run).toBeUndefined();
+    expect(Object.values(plugin.permissions ?? {})).not.toContain("write");
+    expect(plugin["timeout-minutes"]).toBeGreaterThan(0);
   });
 
   it("the job that pushes runs no code from the pull request", () => {
@@ -140,6 +154,11 @@ describe("reels workflow", () => {
     for (const s of commit.steps.slice(2)) {
       expect(s.if).toBe("steps.head.outputs.current == 'true'");
     }
+    const stop = step(commit, /Stop when the branch has moved on/);
+    expect(stop.run).toContain('[ "$(git rev-parse HEAD)" = "$BUILT_SHA" ]');
+    expect(commit.env?.BUILT_SHA).toBe(
+      "${{ github.event.pull_request.head.sha }}",
+    );
     expect(step(commit, /Commit and push/).run).toContain(
       'git push origin "HEAD:refs/heads/$BRANCH"',
     );
