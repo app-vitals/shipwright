@@ -3,10 +3,12 @@
  * a pull request and commits them to its branch.
  *
  * The workflow runs the pull request's own build script, so the guards keep
- * that code away from the tokens: the build job has read-only access, no
- * secrets, and leaves no credentials on disk (the private plugin is fetched by a
- * separate job that runs no pull request code), and the job that pushes checks out
- * no pull request code to run, only copies in files it has checked.
+ * that code away from the tokens: the build job has read-only access, its only
+ * secret is a token that can read the private plugin's repository and nothing
+ * else, it leaves no credentials on disk, and it never uploads the plugin (run
+ * artifacts on a public repository are downloadable by anyone signed in). The
+ * job that pushes checks out no pull request code to run, only copies in files
+ * it has checked.
  *
  * Lives at the repo root (not under .github/) because `bun test` never walks
  * dot-directories.
@@ -45,7 +47,6 @@ const text = readFileSync(
 const wf = Bun.YAML.parse(text) as Workflow;
 const build = wf.jobs.build as Job;
 const commit = wf.jobs.commit as Job;
-const plugin = wf.jobs.plugin as Job;
 const step = (job: Job, name: RegExp): Step => {
   const found = job.steps.find((s) => name.test(s.name ?? ""));
   if (!found) throw new Error(`no step found: ${name}`);
@@ -73,7 +74,7 @@ describe("reels workflow", () => {
 
   it("grants read-only access everywhere and bounds every job", () => {
     expect(wf.permissions).toEqual({ contents: "read" });
-    for (const job of [plugin, build, commit]) {
+    for (const job of [build, commit]) {
       expect(Object.values(job.permissions ?? {})).not.toContain("write");
       expect(job["timeout-minutes"]).toBeGreaterThan(0);
     }
@@ -88,41 +89,88 @@ describe("reels workflow", () => {
   });
 
   it("pins every action to a commit", () => {
-    const uses = [...plugin.steps, ...build.steps, ...commit.steps].flatMap((s) =>
+    const uses = [...build.steps, ...commit.steps].flatMap((s) =>
       s.uses ? [s.uses] : [],
     );
     expect(uses.length).toBeGreaterThan(0);
     for (const ref of uses) expect(ref).toMatch(/@[0-9a-f]{40}$/);
   });
 
+  it("has no job besides build and commit", () => {
+    expect(Object.keys(wf.jobs)).toEqual(["build", "commit"]);
+  });
+
   it("the build job leaves no credentials on disk for pull request code", () => {
     const checkouts = build.steps.filter((s) =>
       s.uses?.startsWith("actions/checkout@"),
     );
-    expect(checkouts.length).toBe(1);
+    expect(checkouts.map((s) => s.name)).toEqual([
+      "Checkout the pull request head",
+      "Checkout the sizzle plugin",
+    ]);
     for (const checkout of checkouts) {
       expect(checkout.with?.["persist-credentials"]).toBe(false);
     }
-    // The build job runs pull request code, so it holds no secret at all.
-    expect(build.steps.filter(usesSecret)).toEqual([]);
-    expect(build.needs).toBe("plugin");
+    expect(build.needs).toBeUndefined();
     expect(step(build, /Build stale reels/).run).toBe(
       "bun scripts/build-reel.ts --stale",
     );
   });
 
-  it("the plugin job holds the private-repo token and runs no pull request code", () => {
-    const withSecrets = plugin.steps.filter(usesSecret);
+  it("the build job's only secret is the read-only plugin token, used before any pull request code runs", () => {
+    const withSecrets = build.steps.filter(usesSecret);
     expect(withSecrets.map((s) => s.name)).toEqual([
       "Checkout the sizzle plugin",
     ]);
     const checkout = withSecrets[0] as Step;
-    expect(String(checkout.with?.ref)).toMatch(/^[0-9a-f]{40}$/);
-    expect(checkout.with?.["persist-credentials"]).toBe(false);
+    expect(checkout.with?.token).toBe("${{ secrets.SIZZLE_READ_TOKEN }}");
     expect(checkout.with?.repository).toBe("${{ secrets.SIZZLE_REPOSITORY }}");
-    for (const s of plugin.steps) expect(s.run).toBeUndefined();
-    expect(Object.values(plugin.permissions ?? {})).not.toContain("write");
-    expect(plugin["timeout-minutes"]).toBeGreaterThan(0);
+    expect(String(checkout.with?.ref)).toMatch(/^[0-9a-f]{40}$/);
+    // The write-capable token never reaches the job that runs pull request code.
+    expect(JSON.stringify(build)).not.toContain("DISPATCH_TOKEN");
+    // Nothing from the pull request runs before the plugin checkout.
+    const at = build.steps.indexOf(checkout);
+    for (const s of build.steps.slice(0, at)) expect(s.run).toBeUndefined();
+  });
+
+  it("never uploads the private plugin as an artifact", () => {
+    const uploads = [...build.steps, ...commit.steps].filter((s) =>
+      s.uses?.startsWith("actions/upload-artifact@"),
+    );
+    expect(uploads.map((s) => s.with?.name)).toEqual(["rebuilt-reels"]);
+    for (const upload of uploads) {
+      expect(String(upload.with?.path)).not.toContain("sizzle");
+    }
+    expect(text).not.toContain("actions/download-artifact@");
+  });
+
+  it("installs only the hashed narration packages", () => {
+    const install = step(build, /Install the narration tools/).run ?? "";
+    expect(install).toContain(
+      'pip" install --quiet --require-hashes -r site/scripts/reel-requirements.txt',
+    );
+    const reqs = readFileSync(
+      join(resolve(import.meta.dir), "site/scripts/reel-requirements.txt"),
+      "utf8",
+    );
+    const pins = reqs.split("\n").filter((l) => /^[A-Za-z0-9]/.test(l));
+    expect(pins.length).toBeGreaterThan(2);
+    for (const pin of pins) expect(pin).toMatch(/^[A-Za-z0-9._-]+==[^\s;]+/);
+    // Every pinned package is followed by at least one sha256 hash.
+    const blocks = reqs.split(/\n(?=[A-Za-z0-9])/).slice(1);
+    for (const block of blocks.filter((b) => /^[A-Za-z0-9]/.test(b))) {
+      expect(block).toMatch(/--hash=sha256:[0-9a-f]{64}/);
+    }
+  });
+
+  it("the smoke build lists every changed file and fails when the listing fails", () => {
+    const smoke = step(build, /Smoke-build one reel/).run ?? "";
+    expect(smoke).toContain("set -o pipefail");
+    expect(smoke).toContain(
+      `changed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[].filename')`,
+    );
+    // `gh pr diff` stops with HTTP 406 above 300 files.
+    expect(smoke).not.toMatch(/^[^#]*gh pr diff/m);
   });
 
   it("the job that pushes runs no code from the pull request", () => {

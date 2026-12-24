@@ -1,0 +1,5 @@
+# Direct Python packages site/scripts/reel-narrate.py needs (Python 3.10 to 3.13).
+# reel-requirements.txt is compiled from this file with every package pinned
+# and hashed; regenerate it after editing here (command at its top).
+kokoro-onnx==0.6.1
+soundfile==0.14.0

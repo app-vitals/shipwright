@@ -30,7 +30,7 @@ The build runs on Linux and macOS and needs `ffmpeg`, plus Python 3.10 to 3.13 w
 narration packages:
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r site/scripts/reel-requirements.txt
+python3 -m venv .venv && .venv/bin/pip install --require-hashes -r site/scripts/reel-requirements.txt
 export REEL_PYTHON=$PWD/.venv/bin/python
 ```
 
