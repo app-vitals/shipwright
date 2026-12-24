@@ -139,3 +139,41 @@ describe("ci.yml cve-gate job", () => {
     }
   });
 });
+
+describe("ci.yml secret-scan job", () => {
+  const job = wf.jobs["secret-scan"] as Job & {
+    steps: { run?: string; with?: Record<string, unknown> }[];
+  };
+  const run = job.steps.map((s) => s.run ?? "").join("\n");
+
+  it("runs ungated on every event (no if, no needs)", () => {
+    expect(job).toBeDefined();
+    expect(job.if).toBeUndefined();
+    expect(job.needs).toBeUndefined();
+  });
+
+  it("checks out full history so commit ranges resolve", () => {
+    const checkout = job.steps.find((s) => s.with && "fetch-depth" in s.with);
+    expect(checkout?.with?.["fetch-depth"]).toBe(0);
+  });
+
+  it("scans the PR range, the first-push commit, and the push range", () => {
+    expect(run).toContain('range="${PR_BASE_SHA}..${PR_HEAD_SHA}"');
+    expect(run).toContain(
+      '"$PUSH_BEFORE_SHA" = "0000000000000000000000000000000000000000"',
+    );
+    expect(run).toContain('range="-1 ${PUSH_SHA}"');
+    expect(run).toContain('range="${PUSH_BEFORE_SHA}..${PUSH_SHA}"');
+  });
+
+  it("passes the range to gitleaks git via --log-opts", () => {
+    expect(run).toContain("./gitleaks git");
+    expect(run).toContain('--log-opts="$range"');
+  });
+
+  it("is required by the CI gate", () => {
+    expect([wf.jobs[gateId as string].needs ?? []].flat()).toContain(
+      "secret-scan",
+    );
+  });
+});
