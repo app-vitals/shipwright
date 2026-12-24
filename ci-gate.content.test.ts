@@ -167,6 +167,75 @@ describe("ci.yml secret-scan job", () => {
     expect(run).toContain('range="${PUSH_BEFORE_SHA}..${PUSH_SHA}"');
   });
 
+  describe("selects the right range per event (runs the step's branch logic)", () => {
+    // Execute only the range-selection slice of the step: from the `if [` that
+    // starts it through the `echo "Scanning range:"` line. The download,
+    // checksum, and gitleaks invocation are cut, so this stays hermetic.
+    const lines = run.split("\n");
+    const start = lines.findIndex((l) => l.trim().startsWith("if ["));
+    const end = lines.findIndex((l) => l.includes('echo "Scanning range:'));
+    const slice = lines.slice(start, end + 1).join("\n");
+
+    const scanRange = (env: Record<string, string>) => {
+      const proc = Bun.spawnSync(["bash", "-c", slice], {
+        env: {
+          PATH: process.env.PATH ?? "",
+          EVENT_NAME: "",
+          PR_BASE_SHA: "",
+          PR_HEAD_SHA: "",
+          PUSH_BEFORE_SHA: "",
+          PUSH_SHA: "",
+          ...env,
+        },
+      });
+      expect(proc.exitCode).toBe(0);
+      return proc.stdout.toString().trim();
+    };
+
+    it("finds the selection slice", () => {
+      expect(start).toBeGreaterThanOrEqual(0);
+      expect(end).toBeGreaterThan(start);
+    });
+
+    it("pull_request scans base..head", () => {
+      expect(
+        scanRange({
+          EVENT_NAME: "pull_request",
+          PR_BASE_SHA: "aaa111",
+          PR_HEAD_SHA: "bbb222",
+          PUSH_BEFORE_SHA: "ccc333",
+          PUSH_SHA: "ddd444",
+        }),
+      ).toBe("Scanning range: aaa111..bbb222");
+    });
+
+    it("push scans before..sha, never an empty `..` range", () => {
+      const out = scanRange({
+        EVENT_NAME: "push",
+        PUSH_BEFORE_SHA: "ccc333",
+        PUSH_SHA: "ddd444",
+      });
+      expect(out).toBe("Scanning range: ccc333..ddd444");
+      expect(out).not.toBe("Scanning range: ..");
+    });
+
+    it("push with an all-zero before sha scans only the pushed commit", () => {
+      expect(
+        scanRange({
+          EVENT_NAME: "push",
+          PUSH_BEFORE_SHA: "0000000000000000000000000000000000000000",
+          PUSH_SHA: "ddd444",
+        }),
+      ).toBe("Scanning range: -1 ddd444");
+    });
+
+    it("push with an empty before sha scans only the pushed commit", () => {
+      expect(scanRange({ EVENT_NAME: "push", PUSH_SHA: "ddd444" })).toBe(
+        "Scanning range: -1 ddd444",
+      );
+    });
+  });
+
   it("passes the range to gitleaks git via --log-opts", () => {
     expect(run).toContain("./gitleaks git");
     expect(run).toContain('--log-opts="$range"');
