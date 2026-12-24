@@ -11,6 +11,7 @@ import {
 } from "./oauth/metadata.ts";
 import { createRegistrationHandler } from "./oauth/register.ts";
 import { createTokenHandler } from "./oauth/token.ts";
+import { chatRegistry } from "./tools/chat/chat-registry.ts";
 import { registry } from "./tools/registry.ts";
 
 export interface CreateAppOptions extends CreateMcpServerOptions {
@@ -139,7 +140,10 @@ export function createApp(options: CreateAppOptions): Hono {
   // presenting a token — unnecessary reconnaissance surface for a service that
   // otherwise requires auth for everything past /health.
   app.get("/mcp/tools", (c) => {
-    const tools = serverOptions.tools ?? registry;
+    const tools = [
+      ...(serverOptions.tools ?? registry),
+      ...(serverOptions.chat ? (serverOptions.chatTools ?? chatRegistry) : []),
+    ];
     return c.json({
       tools: tools.map((t) => ({
         name: t.name,

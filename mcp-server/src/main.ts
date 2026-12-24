@@ -32,6 +32,7 @@ import {
 } from "./config.ts";
 import { createApp } from "./index.ts";
 import { runStartCheck } from "./start-check.ts";
+import { chatClientFor } from "./tools/chat/chat-context.ts";
 
 const DEFAULT_PORT = 3010;
 
@@ -51,10 +52,12 @@ try {
 // SHIPWRIGHT_METRICS_URL/API_KEY optional as a pair until the chart supplies
 // them): fail fast (exit 78) naming any missing variable, then do one GET
 // against each configured upstream (exit 1 on failure). A write-capable
-// task-store token only logs a warning. Values are never logged (see config.ts
-// / start-check.ts).
+// task-store token only logs a warning. Chat (SHIPWRIGHT_MCP_SERVER_ADMIN_URL
+// + SHIPWRIGHT_MCP_SERVER_CHAT_KEY) is both-or-neither: only one set exits 78.
+// Values are never logged (see config.ts / start-check.ts).
+let upstreams: ReturnType<typeof loadConfig>;
 try {
-  const upstreams = loadConfig(process.env);
+  upstreams = loadConfig(process.env);
   await runStartCheck(upstreams, {
     info: (m) => console.log(`[mcp-server] ${m}`),
     warn: (m) => console.warn(`[mcp-server] WARNING: ${m}`),
@@ -90,8 +93,10 @@ const app = createApp({
     ...auth.oauth,
     extraRedirectUris,
     adminAllowedEmails,
-    metricsUrl: loadConfig(process.env).metrics?.baseUrl,
+    metricsUrl: upstreams.metrics?.baseUrl,
   },
+  // Chat tools are served only when chat is configured.
+  chat: chatClientFor(upstreams.chat),
 });
 const server = Bun.serve({ port, fetch: app.fetch });
 console.log(`[mcp-server] listening on http://localhost:${server.port}`);

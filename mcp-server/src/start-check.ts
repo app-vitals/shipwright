@@ -83,6 +83,13 @@ export async function runStartCheck(
   }
   log.info("task-store reachable");
 
+  // No chat request is made at start: every chat API call names a person.
+  log.info(
+    config.chat
+      ? "admin chat API configured; chat tools enabled"
+      : "SHIPWRIGHT_MCP_SERVER_ADMIN_URL and SHIPWRIGHT_MCP_SERVER_CHAT_KEY are not set; chat tools disabled",
+  );
+
   if (!config.metrics) {
     log.warn(
       "SHIPWRIGHT_METRICS_URL and SHIPWRIGHT_METRICS_API_KEY are not set; metrics upstream not configured, skipping its check.",

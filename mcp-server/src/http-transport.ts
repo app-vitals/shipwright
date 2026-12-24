@@ -42,10 +42,18 @@ export function mountMcpHttpTransport(
     // its lazy getters (the prototype chain keeps them lazy).
     const withIdentity = (): ToolContext =>
       Object.create(
-        typeof context === "function" ? context() : (context ?? contextFromEnv()),
+        typeof context === "function"
+          ? context()
+          : (context ?? contextFromEnv()),
         { identity: { value: identity, enumerable: true } },
       );
-    const server = createMcpServer({ ...options, context: withIdentity });
+    // Chat tools act for the request's identity only; a static `identity`
+    // option can never stand in for the caller.
+    const server = createMcpServer({
+      ...options,
+      identity,
+      context: withIdentity,
+    });
     await server.connect(transport);
     try {
       return await transport.handleRequest(c.req.raw);

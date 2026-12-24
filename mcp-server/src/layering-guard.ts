@@ -17,7 +17,15 @@
  * member) and callbacks that never touch a member comparison are not flagged.
  * Legit local filtering (the upstream cannot express it) goes on
  * POST_FILTER_ALLOWLIST with a reason.
+ *
+ * The tree walk (toolSourceFiles / scanToolTree) covers every subfolder of
+ * tools/, so the chat tool files in tools/chat/ are held to the same rule;
+ * chat client calls (`chat.x(...)`) count as upstream calls for the
+ * repeated-upstream check.
  */
+
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 export interface ToolViolation {
   line: number;
@@ -333,7 +341,7 @@ export const REPEATED_UPSTREAM_ALLOWLIST: readonly RepeatedUpstreamAllowance[] =
   ];
 
 const UPSTREAM_CALL =
-  /\b(?:taskStore|metrics)\s*\.\s*\w+\s*\(|\breader\s*\.\s*get\s*\(/g;
+  /\b(?:taskStore|metrics|chat)\s*\.\s*\w+\s*\(|\breader\s*\.\s*get\s*\(/g;
 
 /** Array methods whose callback runs once per element. */
 const ITERATING_METHODS = [
@@ -542,4 +550,39 @@ export function scanRepeatedUpstreamSource(
     }
   }
   return out.sort((a, b) => a.line - b.line);
+}
+
+/**
+ * Tool source files under `toolsDir`, including every subfolder (so
+ * tools/chat/ is covered), as `/`-separated paths relative to it. Test files
+ * are skipped.
+ */
+export function toolSourceFiles(toolsDir: string, prefix = ""): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(join(toolsDir, prefix), {
+    withFileTypes: true,
+  })) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) out.push(...toolSourceFiles(toolsDir, rel));
+    else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts"))
+      out.push(rel);
+  }
+  return out.sort();
+}
+
+/** Post-filter violations in every tool file under `toolsDir` not excused by the allowlist. */
+export function scanToolTree(
+  toolsDir: string,
+  allowlist: readonly PostFilterAllowance[],
+): (ToolViolation & { file: string })[] {
+  return toolSourceFiles(toolsDir).flatMap((file) =>
+    scanToolSource(readFileSync(join(toolsDir, file), "utf8"))
+      .filter(
+        (v) =>
+          !allowlist.some(
+            (a) => a.file === file && v.snippet.includes(a.snippet),
+          ),
+      )
+      .map((v) => ({ file, ...v })),
+  );
 }

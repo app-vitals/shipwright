@@ -104,6 +104,31 @@ describe("runStartCheck", () => {
     expect(l.lines.some((x) => x.level === "warn")).toBe(false);
   });
 
+  test("chat: logs whether chat tools are enabled, never sends a chat request or the key", async () => {
+    const { config, requests } = fake({ tokenReadOnly: true });
+    const off = logger();
+    await runStartCheck(config, off.log);
+    expect(off.lines).toContainEqual({
+      level: "info",
+      msg: "SHIPWRIGHT_MCP_SERVER_ADMIN_URL and SHIPWRIGHT_MCP_SERVER_CHAT_KEY are not set; chat tools disabled",
+    });
+    const on = logger();
+    const before = requests.length;
+    await runStartCheck(
+      {
+        ...config,
+        chat: { baseUrl: "http://127.0.0.1:1", token: "chat-key-x" },
+      },
+      on.log,
+    );
+    expect(on.lines).toContainEqual({
+      level: "info",
+      msg: "admin chat API configured; chat tools enabled",
+    });
+    expect(requests.length - before).toBe(2);
+    expect(JSON.stringify(on.lines)).not.toContain("chat-key-x");
+  });
+
   test("token not in the /tokens listing warns about the risk and does not throw", async () => {
     const { config } = fake({ tokenListed: false });
     const l = logger();
