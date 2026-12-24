@@ -109,6 +109,7 @@ describe("release.yml service matrix", () => {
       "agent/**",
       "plugins/**",
       ".claude-plugin/**",
+      ".agents/**",
       "package.json",
       "bun.lock",
       ".github/workflows/release.yml",
