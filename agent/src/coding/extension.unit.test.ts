@@ -41,3 +41,42 @@ describe("createCodingExtension periodicPasses", () => {
     );
   });
 });
+
+describe("createCodingExtension dispatchLoop tick offset", () => {
+  const ctx = {
+    config: { shipwright: { agentId: "" } },
+  } as unknown as AgentExtensionContext;
+
+  test("waits the offset before invoking the orchestrator tick", async () => {
+    const events: string[] = [];
+    const ext = createCodingExtension(ctx, {
+      createOrchestrator: (async () => async () => {
+        events.push("tick");
+      }) as never,
+      tickOffset: {
+        offsetMs: 7_000,
+        sleep: async (ms) => {
+          events.push(`sleep:${ms}`);
+        },
+      },
+    });
+    await ext.dispatchLoop?.("loop-cron");
+    expect(events).toEqual(["sleep:7000", "tick"]);
+  });
+
+  test("does not sleep when the offset is 0 (missing agent id)", async () => {
+    const events: string[] = [];
+    const ext = createCodingExtension(ctx, {
+      createOrchestrator: (async () => async () => {
+        events.push("tick");
+      }) as never,
+      tickOffset: {
+        sleep: async (ms) => {
+          events.push(`sleep:${ms}`);
+        },
+      },
+    });
+    await ext.dispatchLoop?.("loop-cron");
+    expect(events).toEqual(["tick"]);
+  });
+});
