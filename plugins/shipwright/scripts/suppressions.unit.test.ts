@@ -496,3 +496,57 @@ suppressions:
     expect(filterFindings(e, [f], NOW).kept).toHaveLength(1);
   });
 });
+
+describe("duplication rule", () => {
+  const DUP = `
+suppressions:
+  - rule: duplication
+    match: { pattern: No abstraction layer over Claude Code }
+    status: false_positive
+    reason: Direct coupling is by design
+    addedBy: dan
+    date: 2026-01-05
+  - rule: duplication
+    match: { pattern: Parallel retry loops }
+    status: accepted_risk
+    reason: Converge after the rewrite
+    addedBy: dan
+    date: 2026-01-05
+    expires: 2026-03-01
+`;
+
+  test("parses and matches on pattern", () => {
+    const entries = parseSuppressions(DUP);
+    expect(entries).toHaveLength(2);
+    const now = clockAt("2026-02-01T00:00:00Z");
+    expect(
+      findSuppression(
+        entries,
+        {
+          rule: "duplication",
+          pattern: "No abstraction layer over Claude Code",
+        },
+        now,
+      ),
+    ).toBeDefined();
+    expect(
+      findSuppression(entries, { rule: "duplication", pattern: "other" }, now),
+    ).toBeUndefined();
+  });
+
+  test("expired accepted_risk duplication entry resurfaces", () => {
+    const entries = parseSuppressions(DUP);
+    const finding = { rule: "duplication", pattern: "Parallel retry loops" };
+    expect(
+      findSuppression(entries, finding, clockAt("2026-04-01T00:00:00Z")),
+    ).toBeUndefined();
+  });
+
+  test("requires match.pattern and rejects other keys", () => {
+    expect(
+      errorsOf(
+        "suppressions:\n  - rule: duplication\n    match: { file: a.ts }\n    status: false_positive\n    reason: r\n    addedBy: d\n    date: 2026-01-01\n",
+      ).join("\n"),
+    ).toContain("match.pattern is required");
+  });
+});

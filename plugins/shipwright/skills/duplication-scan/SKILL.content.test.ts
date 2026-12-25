@@ -1,10 +1,10 @@
 /**
  * duplication-scan content tests — DRU-1.1
  *
- * Verifies Step 1 ("Load the Decisions Registry (Suppressions)") cites the
+ * Verifies Step 1 ("Load the Suppressions (Accepted Duplication Debt)") cites the
  * shared decisions-registry pattern reference doc
  * (references/decisions-registry.md), the generic description of the schema
- * duplication-decisions.md and test-readiness-decisions.md both follow.
+ * the duplication suppressions and test-readiness-decisions.md both follow.
  *
  * Content-assertion only: existsSync/readFileSync, no I/O beyond local file
  * reads.
@@ -50,7 +50,9 @@ describe("duplication-scan — shipwright label on docs PR", () => {
     expect(c).toContain("8B5CF6");
     expect(c).toContain("--label cron:duplication-patrol");
     expect(c).not.toContain("cron:<id>");
-    expect(c.indexOf("gh label create cron:duplication-patrol")).toBeLessThan(c.indexOf("gh pr create"));
+    expect(c.indexOf("gh label create cron:duplication-patrol")).toBeLessThan(
+      c.indexOf("gh pr create"),
+    );
   });
 });
 

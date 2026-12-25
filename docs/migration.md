@@ -4,6 +4,27 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Breaking: duplication decisions move into `.shipwright/suppressions.yml` _(patrol-standards-enforcement-5.5)_
+
+**Version**: next (patrol-standards-enforcement-5.5)
+
+**Who this affects**: every repo the duplication patrol scans that has a
+`docs/duplication-decisions.md` file (the location the 1.505.0 note above asked for).
+
+- `/shipwright:duplication-scan` and `/shipwright:duplication-fix` no longer read
+  `docs/duplication-decisions.md`. An entry left there is ignored, so its pattern is proposed again.
+- **Upgrade step**: in every scanned repo, move each entry into `.shipwright/suppressions.yml` as a
+  `rule: duplication` entry with match key `pattern` (the pattern's short name). Put the decision,
+  rationale and revisit condition in `reason`; use `status: false_positive` for a permanent
+  decision, or `status: accepted_risk` with an `expires` date for one with a revisit date. Then
+  delete `docs/duplication-decisions.md`. Validate with
+  `bun plugins/shipwright/scripts/suppressions.ts .shipwright/suppressions.yml`.
+- **Upgrade the plugin before adding `rule: duplication` entries.** An older plugin rejects the
+  unknown rule and treats the whole file as invalid, so security-scan applies none of its
+  suppressions until the plugin is upgraded.
+
+---
+
 ## Upgrade: deploy the task-store before the admin for `excludeKind` and ready/blocked `agentId` _(service-layer-consolidation-21.6)_
 
 **Version**: next

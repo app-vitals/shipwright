@@ -55,32 +55,31 @@ Flags:
 
 ---
 
-## Step 1: Load the Decisions Registry (Suppressions)
+## Step 1: Load the Suppressions (Accepted Duplication Debt)
 
-See `references/decisions-registry.md` for the shared decisions-registry pattern this
-mirrors — the generic entry schema, ownership, and consumption contract that
-`docs/duplication-decisions.md` is one concrete instance of.
+Accepted duplication debt is recorded as `rule: duplication` entries in the scanned
+repo's `.shipwright/suppressions.yml`. See `references/suppressions-schema.md` for the
+file schema and `references/decisions-registry.md` for the shared registry pattern.
 
-1. Check for `docs/duplication-decisions.md` in the project root. This is the only
-   registry path: never read or write a decisions file under `.codex/shipwright/`.
-2. **If it does not exist**, treat this as "no suppressions configured" — the same
-   graceful no-op `entropy-scan` uses for a missing `.codex/shipwright/principles.md`
-   override. Print: "No duplication-decisions.md found — no suppressions configured."
-   and continue to Step 2 with an empty suppression list. This is expected on every
-   run until a sibling task adds that file — it is not an error.
-3. **If it exists**, load it and parse its entries. The exact field format is defined
-   by whatever process authors that file (a human or a future skill) — read it
-   generically: each entry describes (at minimum) a **pattern description** (what
-   duplication was accepted as intentional debt) and, optionally, a **revisit
-   condition** (a statement of when the acceptance should be reconsidered — e.g. a
-   date, an occurrence threshold, or a triggering event). Do not assume a specific
-   heading structure beyond "one entry per accepted pattern, with a description and
-   an optional revisit condition" — parse defensively and skip entries you can't
-   confidently interpret rather than failing the whole load.
-4. Build an in-memory suppression list: one entry per parsed accepted-debt pattern,
-   holding at least its description and revisit condition (if any).
+1. Check for `.shipwright/suppressions.yml` in the project root. This is the only
+   registry path: never read or write a decisions file under `.codex/shipwright/`, and
+   never read a `docs/` decisions file.
+2. **If it does not exist**, treat this as "no suppressions configured" and continue
+   to Step 2 with an empty suppression list. Print: "No .shipwright/suppressions.yml
+   found — no suppressions configured." This is not an error.
+3. **If it exists**, validate it with
+   `bun "../../../scripts/suppressions.ts" .shipwright/suppressions.yml`
+   (non-zero exit: print the error, treat as an empty list, and note it in the
+   summary; never abort the scan), then read it and keep only entries whose `rule` is
+   `duplication`. Entries for other rules belong to other scans; ignore them.
+4. Build an in-memory suppression list: for each `duplication` entry, its
+   `match.pattern` (the pattern name), `reason` (rationale, and any revisit condition
+   in prose) and `expires` (if any). An `accepted_risk` entry whose `expires` day
+   (UTC) has passed is **expired** and no longer suppresses; a `false_positive` entry
+   never expires, but if its `reason` states a revisit condition that has now been
+   met, treat it as no longer suppressing.
 5. Print the count of loaded suppressions, e.g. "Loaded 3 accepted-debt entries from
-   duplication-decisions.md."
+   .shipwright/suppressions.yml."
 
 This suppression list is consulted twice later: once loosely during the survey (Step
 3, to avoid wasting effort re-describing a pattern already accepted as debt) and once
@@ -457,8 +456,8 @@ DUPLICATION SCAN COMPLETE — {org/repo}
   override."
 - **The decisions registry is authoritative and always re-checked live.** Never
   cache a past suppression decision — re-evaluate it every run against the current
-  `docs/duplication-decisions.md`.
-- **Missing decisions file is not an error.** Scan normally with an empty
+  `.shipwright/suppressions.yml`.
+- **Missing suppressions file is not an error.** Scan normally with an empty
   suppression list.
 - **Never silently drop a prior finding.** A candidate not observed in this run's
   survey stays in the store unchanged.

@@ -6,7 +6,7 @@
  * required behavior:
  *   - Reads PatrolFinding rows from the store, acts only on ready_to_propose entries
  *     (never `tracking`)
- *   - Cross-checks docs/duplication-decisions.md before queueing
+ *   - Cross-checks .shipwright/suppressions.yml before queueing
  *   - Dedupes against pending/in-progress task-store tasks using the exact same
  *     query/filter mechanism entropy-fix already uses
  *   - Queued task titles carry a "Duplication:" prefix so the dedup filter can
@@ -16,7 +16,7 @@
  *   - hitl classification is a per-finding judgment call, not a blanket value
  *
  * Content-assertion only: existsSync/readFileSync, no I/O beyond local file
- * reads (mirrors duplication-decisions.content.test.ts / entropy-fix's own
+ * reads (mirrors entropy-fix's own
  * content coverage in plugin-absorption.content.test.ts).
  */
 import { describe, expect, it } from "bun:test";
@@ -66,13 +66,14 @@ describe("duplication-fix — reads PatrolFinding rows, ready_to_propose only", 
   });
 });
 
-// ── Cross-checks duplication-decisions.md before queueing ─────────────────
+// ── Cross-checks suppressions.yml before queueing ─────────────────
 
-describe("duplication-fix — cross-checks duplication-decisions.md", () => {
-  it("mentions docs/duplication-decisions.md", () => {
-    expect(readSkill()).toContain(
-      "docs/duplication-decisions.md",
-    );
+describe("duplication-fix — cross-checks suppressions.yml", () => {
+  it("reads rule: duplication entries from .shipwright/suppressions.yml only", () => {
+    const s = readSkill();
+    expect(s).toContain(".shipwright/suppressions.yml");
+    expect(s).toContain("rule: duplication");
+    expect(s).not.toContain("duplication-decisions");
   });
 
   it("documents cross-checking it before queueing (not just reading it once)", () => {

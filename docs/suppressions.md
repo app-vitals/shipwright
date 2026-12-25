@@ -29,6 +29,7 @@ An entry matches a finding when the `rule` is equal and every match-key field is
 | `grype` | `cve` + `package` | advisory id case-insensitive and alias-aware (CVE, GHSA or GO id), package exact | `grype-cve`, and `image-cve` (published-image CVEs reuse the `grype` key; one candidate per CVE + package + image) |
 | `posture` | `path` | exact | `posture-*` |
 | `entropy` | `file` + `symbol` | exact, no wildcards | every entropy principle |
+| `duplication` | `pattern` | judgment match by the duplication skills | `duplication-scan` candidates |
 
 Entropy findings that report no named symbol use a fixed per-principle `symbol` convention, documented in [`entropy-scan/references/suppressions.md`](../plugins/shipwright/skills/entropy-scan/references/suppressions.md). `rule_id` is not part of the key, so one entry suppresses every principle that reports the same `file` + `symbol`.
 
@@ -62,7 +63,7 @@ bun "$CLAUDE_PLUGIN_ROOT/scripts/suppressions.ts" --filter .shipwright/suppressi
 
 It prints `{kept, suppressed, expired}`. If the file is invalid the script exits non-zero; the skill prints the error, treats it as "no suppressions applied" and carries on. A bad suppressions file never aborts a scan or fix run.
 
-`duplication-scan` does **not** use this file. It has its own decisions registry (see [Duplication](./duplication.md)).
+`duplication-scan` and `duplication-fix` read this file too, for `rule: duplication` entries (match key `pattern`) that record accepted duplication debt; see [Duplication](./duplication.md).
 
 ## Expired entries resurface
 

@@ -70,12 +70,12 @@ run, the class threshold is met **and** it is not suppressed:
 | `rule` | authorization and scope, validation, classification, filtering and paging, client and auth construction | `>= 2` | `>= 1` |
 | `utility` | everything else (retry, formatting, parsing, ...) | `>= 3` | `>= 2` |
 
-Plus: not currently suppressed by `docs/duplication-decisions.md` (or a matching
-suppression's revisit condition has been met).
+Plus: not currently suppressed by a `rule: duplication` entry in
+`.shipwright/suppressions.yml` (or a matching suppression's revisit condition has been met).
 
 All conditions are re-evaluated fresh on every run — a candidate is never
 "permanently" promoted or suppressed independent of the current ledger and
-decisions-registry state.
+suppressions-file state.
 
 ---
 

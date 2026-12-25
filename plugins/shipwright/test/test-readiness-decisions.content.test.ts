@@ -8,7 +8,7 @@
  * accepting indirect Playwright e2e coverage over a bun:test unit file.
  *
  * Content-assertion only: existsSync/readFileSync, no I/O beyond local file
- * reads (mirrors duplication-decisions.content.test.ts).
+ * reads (mirrors the duplication content tests).
  */
 import { describe, expect, it } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
@@ -17,7 +17,12 @@ import { join, resolve } from "node:path";
 // plugins/shipwright/test/ → repo root
 const repoRoot = resolve(import.meta.dir, "..", "..", "..");
 
-const registryPath = join(repoRoot, ".claude", "shipwright", "test-readiness-decisions.md");
+const registryPath = join(
+  repoRoot,
+  ".claude",
+  "shipwright",
+  "test-readiness-decisions.md",
+);
 
 function readRegistry(): string {
   return readFileSync(registryPath, "utf8");
@@ -66,7 +71,12 @@ describe("test-readiness-decisions.md — top-of-file doc-comment", () => {
 // ── Documented entry format ──────────────────────────────────────────────────
 
 describe("test-readiness-decisions.md — documented entry format", () => {
-  const requiredFields = ["**Item:**", "**Decision:**", "**Rationale:**", "**Revisit:**"];
+  const requiredFields = [
+    "**Item:**",
+    "**Decision:**",
+    "**Rationale:**",
+    "**Revisit:**",
+  ];
 
   for (const field of requiredFields) {
     it(`documents the ${field} field`, () => {

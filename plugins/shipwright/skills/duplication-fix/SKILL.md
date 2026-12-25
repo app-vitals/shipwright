@@ -97,45 +97,43 @@ Flags:
 
 ---
 
-## Step 3: Cross-Check duplication-decisions.md (Once More Before Queueing)
+## Step 3: Cross-Check Suppressions (Once More Before Queueing)
 
-Even though `duplication-scan` already checks the decisions registry before
-promoting a candidate to `ready_to_propose` (its Step 7), the registry can change
+Even though `duplication-scan` already checks the suppressions before promoting a
+candidate to `ready_to_propose` (its Step 7), `.shipwright/suppressions.yml` can change
 between when the finding was promoted and when this skill runs — a human may have
 reviewed a prior `duplication-fix` PR and added a new accepted-debt entry since.
 Never trust the stored promotion decision as still current; re-check live.
 
-See `references/decisions-registry.md` for the shared decisions-registry pattern this
-mirrors.
+See `references/suppressions-schema.md` for the file schema and
+`references/decisions-registry.md` for the shared registry pattern.
 
-1. Check for `docs/duplication-decisions.md` in the project root. This is the only
-   registry path: never read or write a decisions file under `.claude/shipwright/`.
+1. Check for `.shipwright/suppressions.yml` in the project root. This is the only
+   registry path: never read or write a decisions file under `.claude/shipwright/`, and
+   never read a `docs/` decisions file.
 2. **If it does not exist**, treat this as "no suppressions configured" — the same
-   graceful no-op `duplication-scan` uses. Print: "No duplication-decisions.md
+   graceful no-op `duplication-scan` uses. Print: "No .shipwright/suppressions.yml
    found — no suppressions configured." and continue to Step 4 with an empty
    suppression list. This is expected and not an error.
-3. **If it exists**, load and parse it the same generic, defensive way
-   `duplication-scan`'s Step 1 does: read each `###` entry for its **Pattern**,
-   **Decision**, **Rationale**, and **Revisit** fields where present, but do not
-   hardcode assumptions about the registry's exact heading/field layout beyond
-   those four fields — skip any entry you can't confidently interpret rather than
-   failing the whole load.
+3. **If it exists**, validate and load it the same way `duplication-scan`'s Step 1
+   does (`bun "${CLAUDE_PLUGIN_ROOT}/scripts/suppressions.ts" .shipwright/suppressions.yml`,
+   then keep only `rule: duplication` entries with their `match.pattern`, `reason`
+   and `expires`). On an invalid file, print the error and continue with an empty list.
 4. For each `ready_to_propose` entry from Step 2, compare its pattern description
-   against every suppression entry's **Pattern** field. If a suppression clearly
-   matches:
-   - If the suppression's **Revisit** condition has been met (a stated date has
-     passed, a stated occurrence/churn threshold has now been exceeded, or a stated
-     triggering event has occurred), the candidate is no longer suppressed —
-     continue queueing it normally.
+   against every suppression entry's `match.pattern` and `reason`. If a suppression
+   clearly matches:
+   - If the entry is expired (`accepted_risk` past its `expires` day, UTC) or its
+     `reason` states a revisit condition that has been met, the candidate is no
+     longer suppressed — continue queueing it normally.
    - Otherwise, **skip this candidate** — do not queue a task for it. Print:
-     `Skipping {fingerprint} — accepted as debt per duplication-decisions.md ("{pattern name}")`.
+     `Skipping {fingerprint} — accepted as debt per .shipwright/suppressions.yml ("{pattern name}")`.
 5. This is a judgment-based match, not exact string equality — read both
    descriptions and decide whether they describe the same duplication, the same
    comparison style Step 3 of `duplication-scan` uses when surveying.
-6. For each entry that survives the decisions-registry check above, also run it
+6. For each entry that survives the suppressions check above, also run it
    through the pre-filing verification checklist —
    `references/pre-filing-verification.md` (relative to the plugin root) — before it
-   proceeds any further. The registry check above only re-verifies suppression
+   proceeds any further. The suppressions check above only re-verifies suppression
    status; it says nothing about whether the occurrence list itself is still
    accurate, since the finding is a snapshot that may already be stale by the time
    this skill runs. Treat `references/pre-filing-verification.md` as canonical for
@@ -435,7 +433,7 @@ DUPLICATION FIX — QUEUED — {org/repo}
 
   QUEUED     {N} tasks   ({A} auto, {R} review, {P} plan)
   SKIPPED    {N} candidates (already active)
-  SUPPRESSED {N} candidates (accepted as debt per duplication-decisions.md)
+  SUPPRESSED {N} candidates (accepted as debt per .shipwright/suppressions.yml)
 
 Tasks queued:
   duplication-{fingerprint-or-slug}-{repo-slug}-{YYYY-Www} — {pattern description}  [route: {auto|review|plan}]
@@ -447,7 +445,7 @@ Skipped (already active):
 
 {If any suppressed:}
 Suppressed (accepted as debt):
-  {fingerprint} — {duplication-decisions.md entry name}
+  {fingerprint} — {suppressions.yml entry pattern}
 
 Auto tasks run through the normal dev loop; review tasks wait for a human to unblock
 them; plan tasks wait for a human to run /shipwright:prd or /shipwright:plan-session.
@@ -486,7 +484,7 @@ Stop after printing — this is the sole final output.
   the task store already supports for any other task — `id`, `title`, `source`,
   `repo`, `branch`, `layer`, `kind`, `status`, `blockedReason`, `hitl`,
   `description`, `originKind`, `originRef`. This skill introduces no new fields.
-- **Cross-check duplication-decisions.md live, every run** — never trust that a
+- **Cross-check .shipwright/suppressions.yml live, every run** — never trust that a
   `ready_to_propose` finding is still un-suppressed; a human may have
   added a new accepted-debt entry since the finding was promoted (Step 3).
 - **This skill does not re-run duplication-scan.** It only reads the findings the
