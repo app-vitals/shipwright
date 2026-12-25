@@ -179,6 +179,27 @@ detector:
     expect(found["shipwright/default-deny-routes"]).toBeUndefined();
   });
 
+  it("honours the logging and least-privilege allowlists from a repo override", () => {
+    const { json } = run(
+      fixture({
+        ...SECURITY_FILES,
+        ".shipwright/patterns/logs.yml": `id: logs
+extends: shipwright/no-secrets-in-logs
+detector:
+  allow: [token]
+`,
+        ".shipwright/patterns/grants.yml": `id: grants
+extends: shipwright/least-privilege-tokens
+detector:
+  allow: ["^permissions: write-all$"]
+`,
+      }),
+    );
+    const found = securityHits(json);
+    expect(found.logs).toEqual([]);
+    expect(found.grants).toEqual([]);
+  });
+
   it("reports the linked principles through pattern-findings", () => {
     const { json } = run(fixture(SECURITY_FILES));
     const out = mapPatternFindings(json);
