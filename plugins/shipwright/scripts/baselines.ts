@@ -26,9 +26,9 @@ export interface BaselineFile {
   entries: Violation[];
 }
 
-export interface Classification {
-  new: Violation[];
-  known: Violation[];
+export interface Classification<T extends Violation = Violation> {
+  new: T[];
+  known: T[];
   stale: Violation[];
 }
 
@@ -82,16 +82,16 @@ export function serializeBaseline(entries: Violation[]): string {
  * identical violations need two baseline entries; surplus ones are new, and
  * surplus entries are stale.
  */
-export function classify(
-  violations: Violation[],
+export function classify<T extends Violation>(
+  violations: T[],
   baseline: Violation[],
-): Classification {
+): Classification<T> {
   const remaining = new Map<string, Violation[]>();
   for (const b of baseline) {
     const k = key(b);
     remaining.set(k, [...(remaining.get(k) ?? []), b]);
   }
-  const result: Classification = { new: [], known: [], stale: [] };
+  const result: Classification<T> = { new: [], known: [], stale: [] };
   for (const v of violations) {
     const bucket = remaining.get(key(v));
     if (bucket?.length) {
@@ -103,14 +103,16 @@ export function classify(
   }
   for (const bucket of remaining.values()) result.stale.push(...bucket);
   return {
-    new: normalize(result.new),
-    known: normalize(result.known),
+    // new/known keep extra fields (line, patternId); stale come from baseline
+    // entries, so they stay `{file, snippet}`.
+    new: [...result.new].sort(compare),
+    known: [...result.known].sort(compare),
     stale: normalize(result.stale),
   };
 }
 
 /** True when the run must fail: any new violation or any stale entry. */
-export const failed = (c: Classification) =>
+export const failed = (c: Classification<Violation>) =>
   c.new.length > 0 || c.stale.length > 0;
 
 /**

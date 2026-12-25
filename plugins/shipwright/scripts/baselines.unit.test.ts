@@ -68,6 +68,25 @@ describe("classify", () => {
   });
 });
 
+describe("classify extra fields", () => {
+  test("new and known keep line/patternId; stale stays {file, snippet}", () => {
+    const withExtra = (file: string, snippet: string, line: number) => ({
+      file,
+      snippet,
+      line,
+      patternId: "p1",
+    });
+    const c = classify(
+      [withExtra("b.ts", "n", 7), withExtra("a.ts", "k", 3)],
+      [v("a.ts", "k"), { file: "z.ts", snippet: "s", line: 1 } as Violation],
+    );
+    expect(c.new).toEqual([withExtra("b.ts", "n", 7)]);
+    expect(c.new[0]?.line).toBe(7);
+    expect(c.known).toEqual([withExtra("a.ts", "k", 3)]);
+    expect(c.stale).toEqual([v("z.ts", "s")]);
+  });
+});
+
 describe("serialization", () => {
   test("sorted, stable and without line numbers", () => {
     const out = serializeBaseline([
@@ -76,6 +95,7 @@ describe("serialization", () => {
       v("a.ts", "x"),
     ]);
     expect(out).not.toContain("line");
+    expect(JSON.parse(out).version).toBe(1);
     expect(JSON.parse(out).entries).toEqual([
       v("a.ts", "x"),
       v("a.ts", "z"),
