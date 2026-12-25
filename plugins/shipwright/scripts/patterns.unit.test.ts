@@ -49,6 +49,20 @@ describe("loadPatterns", () => {
     const set = loadPatterns(setup({ "a.yml": BASE }, {}));
     expect(set.patterns).toHaveLength(1);
     expect(set.patterns[0].baseline).toBe(
+      ".shipwright/patterns/baselines/shipwright/no-raw-sql.json",
+    );
+  });
+
+  test("default and same-named repo pattern get distinct baseline paths", () => {
+    const repo = `id: no-raw-sql\nkind: enforce\ndescription: d\ndetector: {type: forbidden-pattern}\npaths: ["**"]\n`;
+    const set = loadPatterns(setup({ "a.yml": BASE }, { "r.yml": repo }));
+    const byId = Object.fromEntries(
+      set.patterns.map((p) => [p.id, p.baseline]),
+    );
+    expect(byId["shipwright/no-raw-sql"]).toBe(
+      ".shipwright/patterns/baselines/shipwright/no-raw-sql.json",
+    );
+    expect(byId["no-raw-sql"]).toBe(
       ".shipwright/patterns/baselines/no-raw-sql.json",
     );
   });

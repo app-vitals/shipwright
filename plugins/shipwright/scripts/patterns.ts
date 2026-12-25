@@ -11,7 +11,7 @@
  */
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import * as yaml from "js-yaml";
 
 export const PATTERNS_DIR = ".shipwright/patterns";
@@ -186,7 +186,10 @@ function finalize(p: PatternFile): Pattern {
   return {
     severity: "medium",
     route: "review",
-    baseline: `${BASELINES_DIR}/${basename(String(q.id))}.json`,
+    // Full id keeps the namespace (baselines/shipwright/<id>.json) so a default
+    // and a same-named repo pattern never share a file. ID_RE restricts ids to
+    // [a-z0-9-] segments with at most one "/", so the path cannot escape.
+    baseline: `${BASELINES_DIR}/${String(q.id)}.json`,
     ...rest,
   } as Pattern;
 }

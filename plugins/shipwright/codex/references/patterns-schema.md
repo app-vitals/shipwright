@@ -12,7 +12,7 @@ markdown frontmatter convention.
 
 - Plugin defaults: ids namespaced `shipwright/<id>`, shipped as opinionated, overridable examples.
 - Repo patterns: `.shipwright/patterns/*.yml`, one pattern per file, un-namespaced ids.
-- Baselines: `.shipwright/patterns/baselines/<id>.json`.
+- Baselines: `.shipwright/patterns/baselines/<id>.json`, using the full id, so a default lands at `baselines/shipwright/<id>.json` and never shares a file with a same-named repo pattern.
 
 ## Fields
 
@@ -27,7 +27,7 @@ markdown frontmatter convention.
 | `severity` | no | `low` \| `medium` \| `high` \| `critical` | Default `medium`. |
 | `route` | no | `auto` \| `review` \| `hitl` | Fix route. Default `review`. |
 | `principle` | no | string | Id of an entry in the principles this pattern implements. |
-| `baseline` | no | string | Default `.shipwright/patterns/baselines/<id>.json`. |
+| `baseline` | no | string | Default `.shipwright/patterns/baselines/<id>.json` (full id, namespace included). |
 | `extends` | no | `shipwright/<id>` | Start from a default and tighten it (see below). |
 | `disabled` | no | string | Reason. Turns the file into a disable of a default id. |
 
