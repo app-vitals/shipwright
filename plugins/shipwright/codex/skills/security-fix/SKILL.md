@@ -68,6 +68,9 @@ exception.
 | `zizmor-lint` | true | never | auto | false | Mostly mechanical — SHA-pin unpinned GitHub Actions; for other zizmor findings in the group that aren't simple pinning fixes, fix if straightforward, else note as a follow-up in the PR body. |
 | `secret-weak-compare` | true | never | auto | false | Mechanical — swap a non-constant-time comparison for `crypto.timingSafeEqual` or equivalent. |
 | `authz-missing-check` | true | per-finding | auto, review or plan | false | Security-sensitive judgment call, not a credential issue — some routes are intentionally public. Per Step 4. |
+| `access-control-undeclared-route` | true | per-finding | review or plan | false | Contract-driven access-control review (catalog class `access-control-gap`): a route neither covered by the declared auth model nor listed in `auth.public_routes`. Model-judged, so never `auto`. Fix options come from the catalog: `add-missing-check` (review), `declare-public` with a reason in the contract (review — intent must be confirmed), or `central-middleware` (plan, when the fix spans many routes). |
+| `access-control-sweep-missing` | true | per-finding | review or plan | false | A route module not covered by any of the contract's `auth.sweep_tests`. Fix by adding the module to the sweep test (review), or by adopting a sweep test where none exists (plan). |
+| `access-control-custom-rule` | true | per-finding | review or plan | false | A violation of a contract `customRulePrompts` rule, found by free-text review. Always `review` (state the rule in `blockedReason`); `plan` only when the fix crosses boundaries. |
 | `posture-security-md-missing` | true | never | auto | false | Mechanical — add a `SECURITY.md` from a standard template (reporting process + supported versions), or add the missing sections to an existing one. The template must include `## Security model` (trust boundaries, authentication, where secrets live, allowed egress, threat assumptions) and `## Not vulnerabilities` (explicit non-bugs, pointing at `.shipwright/suppressions.yml`). Describe boundaries only: never write internal hostnames or credential locations into `SECURITY.md`, especially in public repos. |
 | `posture-cve-scan-missing` | true | never | auto | false | Mechanical — queue one task per repo to add `.github/workflows/dependency-scan.yml` from `references/dependency-scan-workflow-template.md` (relative to the plugin root); the task's fix guidance points the implementer at that template reference. |
 | `posture-cve-scan-stale` | false | n/a | none | false | Not filed — a stale scan means an existing workflow stopped succeeding, which needs diagnosis rather than a single mechanical fix. Left for manual triage. |
@@ -140,7 +143,8 @@ Decide the route per group using the Step 2 table:
   fix that.
 - **auto** → the rule is `HITL: never`, or an `authz-missing-check` group with a **single,
   obvious, canonical fix shape** and existing precedent in the same repo.
-- **review** → `authz-missing-check` (or any group failing pre-filing verification) where
+- **review** → `authz-missing-check`, `access-control-undeclared-route`,
+  `access-control-sweep-missing`, `access-control-custom-rule` (or any group failing pre-filing verification) where
   multiple plausible fixes exist, intent is unclear (public vs authenticated), there is no
   precedent, or you are unsure. State the specific question in `blockedReason`
   (`needs-review: <question>`).
