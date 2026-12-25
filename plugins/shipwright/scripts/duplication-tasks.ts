@@ -85,19 +85,17 @@ const list = (v: unknown) =>
   Array.isArray(v) && v.length > 0 && v.every((x) => text(x));
 
 function validate(c: DuplicationCandidate): void {
+  const hasBatches =
+    Array.isArray(c.coexist) && c.coexist.length > 0 && c.coexist.every(list);
+  // The plan route may omit batches, but any it passes must be well formed.
+  const needsBatches = c.route !== "plan" || Boolean(c.coexist?.length);
   const bad = [
     !/[a-z0-9]/i.test(c.fingerprint ?? "") && "fingerprint",
     !text(c.description) && "description",
     !list(c.files) && "files",
     !text(c.proposedShape) && "proposedShape",
     !ROUTES.includes(c.route) && "route",
-    (c.route !== "plan" || c.coexist?.length) &&
-      !(
-        Array.isArray(c.coexist) &&
-        c.coexist.length &&
-        c.coexist.every(list)
-      ) &&
-      "coexist",
+    needsBatches && !hasBatches && "coexist",
   ].filter(Boolean);
   if (bad.length)
     throw new Error(
