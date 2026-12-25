@@ -231,5 +231,5 @@ export function assessContract(repoDir: string): ContractAssessment {
 
 /** `bun security-contract-gaps.ts <repoDir>` — print the assessment as JSON. */
 if (import.meta.main) {
-  console.log(JSON.stringify(assessContract(process.argv[2] ?? "."), null, 2));
+  console.log(JSON.stringify(assessContract(process.argv[2] || "."), null, 2));
 }

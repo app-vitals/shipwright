@@ -64,6 +64,38 @@ describe("assessContract", () => {
     ]);
   });
 
+  it("reports both keys and both skipped checks for a bare version: 1 contract", () => {
+    const a = assessContract(
+      repo({ ".shipwright/security.yml": "version: 1\n" }),
+    );
+    expect(a.status).toBe("valid");
+    expect(a.findings).toHaveLength(1);
+    expect(a.findings[0].rule).toBe(RULE_INCOMPLETE);
+    expect(a.findings[0].missingKeys?.map((m) => m.key)).toEqual([
+      "auth.public_routes",
+      "auth.route_sources",
+    ]);
+    expect(a.skippedChecks).toEqual([
+      "authz-missing-check (public-route exemptions)",
+      "authz-missing-check (route enumeration)",
+    ]);
+  });
+
+  it("reports only route_sources when public_routes is declared", () => {
+    const a = assessContract(
+      repo({
+        ".shipwright/security.yml":
+          "version: 1\nauth:\n  public_routes:\n    - path: /health\n      reason: liveness probe\n",
+      }),
+    );
+    expect(a.findings[0].missingKeys?.map((m) => m.key)).toEqual([
+      "auth.route_sources",
+    ]);
+    expect(a.skippedChecks).toEqual([
+      "authz-missing-check (route enumeration)",
+    ]);
+  });
+
   it("emits no finding for a complete contract", () => {
     const a = assessContract(
       repo({

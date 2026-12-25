@@ -394,6 +394,18 @@ These are judgment-based Read/Grep passes — no binaries. Keep this tier lightw
 Read for common anti-patterns that Tier 1's tools do not catch, and record each finding in the
 same finding-record shape (Step 6).
 
+**Security contract (run first).** Before any check below, run the contract assessor from the
+repo root (the Step 2 working directory; read-only):
+```bash
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/security-contract-gaps.ts" "$PWD"
+```
+It prints JSON (`status`, `usingDefaults`, `findings`, `skippedChecks`, `errors`). Keep it for
+Step 5 item 6. When `status` is `valid`, run the checks below with the contract's declarations
+and skip every check named in `skippedChecks`; otherwise run **every** check with best-practice
+defaults from `references/security-class-catalog.yml` (routes require authentication unless
+declared public; cookies carry `Secure`, `HttpOnly` and `SameSite`; secret handling is not
+lenient on decrypt failure). Never abort on contract content.
+
 1. **authn/authz (authorization) anti-patterns.** Look for sensitive routes/handlers missing
    an authorization check, role/permission checks that are commented out or trivially bypassed,
    and weak/timing-unsafe comparison of secrets or tokens (e.g. `==` / `===` on a secret
@@ -470,16 +482,8 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
      Note which applied. If the listing fails or Step 3.7 was skipped as unreadable, record an
      **inconclusive** posture note instead — never a confirmed finding when you couldn't check.
 
-6. **Security contract.** Run the contract assessor against the scan root (read-only; the
-   starter it proposes is text for the finding and is never written to the repo):
-   ```bash
-   bun "${CLAUDE_PLUGIN_ROOT}/scripts/security-contract-gaps.ts" "$SCAN_ROOT"
-   ```
-   It prints JSON (`status`, `usingDefaults`, `findings`, `skippedChecks`, `errors`). Run Step 4
-   with the contract's declarations when `status` is `valid`; otherwise run **every** check with
-   best-practice defaults from `references/security-class-catalog.yml` (routes require
-   authentication unless declared public; cookies carry `Secure`, `HttpOnly` and `SameSite`;
-   secret handling is not lenient on decrypt failure). Never abort on contract content.
+6. **Security contract.** The assessor already ran at the top of Step 4 (read-only; the starter
+   it proposes is text for the finding and is never written to the repo). Use its output here.
    - **`posture-security-contract-missing`** (low): no `.shipwright/security.yml`, **or** the file
      is invalid (list the validation `errors` in the description and treat it as no contract).
      Record **one** finding per repo per run whose detail contains the proposed starter contract
