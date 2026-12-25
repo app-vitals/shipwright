@@ -578,3 +578,44 @@ describe("account on record writes", () => {
     }
   });
 });
+
+describe("record CLI — partition coverage (PSE-5.1)", () => {
+  test("posts partitions_total / partitions_covered_recent metrics and partition_coverage machineState unchanged", async () => {
+    const d = mkdtempSync(join(tmpdir(), "rec-part-"));
+    try {
+      const f = join(d, "result.json");
+      const machineState = {
+        partition: "a",
+        partition_coverage: {
+          a: "2026-12-25T00:00:00.000Z",
+          b: "2026-12-18T00:00:00.000Z",
+        },
+      };
+      writeFileSync(
+        f,
+        JSON.stringify({
+          outcome: "ok",
+          metrics: { partitions_total: 3, partitions_covered_recent: 2 },
+          machineState,
+        }),
+      );
+      const store = fakeStore({});
+      const { deps } = makeDeps(store);
+      expect(
+        await main(
+          ["record", "--cron", "duplication-patrol", "--repo", REPO, "--commit", "abc123", "--result", f],
+          deps,
+        ),
+      ).toBe(0);
+      const posts = runPosts(store);
+      expect(posts).toHaveLength(1);
+      expect(posts[0].body?.metrics).toEqual({
+        partitions_total: 3,
+        partitions_covered_recent: 2,
+      });
+      expect(posts[0].body?.machineState).toEqual(machineState);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+});

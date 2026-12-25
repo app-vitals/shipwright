@@ -53,3 +53,21 @@ describe("duplication-scan — shipwright label on docs PR", () => {
     expect(c.indexOf("gh label create cron:duplication-patrol")).toBeLessThan(c.indexOf("gh pr create"));
   });
 });
+
+describe("duplication-scan — partitioned survey (PSE-5.1)", () => {
+  it("surveys one least-recently-covered partition per run", () => {
+    const c = readSkill();
+    expect(c).toContain("Pick one partition");
+    expect(c).toContain("partition_coverage");
+    expect(c).toContain("oldest timestamp");
+  });
+  it("records partition coverage metrics and machineState", () => {
+    const c = readSkill();
+    expect(c).toContain("partitions_total");
+    expect(c).toContain("partitions_covered_recent");
+    expect(c).toContain('"machineState": {...}');
+  });
+  it("keeps the 150-line docs cap", () => {
+    expect(readSkill()).toContain("capped at 150");
+  });
+});

@@ -132,11 +132,21 @@ step of this skill reads or writes that file again.
 This is explicitly **not** an AST/token clone scan. Do not run or emulate jscpd,
 SonarQube CPD, or a diff-based similarity tool. Instead:
 
-1. Read broadly across the codebase's source directories (the plugin's own
-   `plugins/shipwright/`, and — when scanning a target project rather than this repo
-   itself — its own source layout). Favor breadth over exhaustive depth: sample
-   representative files across each service/package rather than reading every file
-   in full.
+0. **Pick one partition.** A run surveys exactly one partition, not the whole repo.
+   A partition is one service or package: each top-level directory under the
+   repo's source layout that holds its own code (a workspace member, a service
+   directory, `plugins/shipwright/`). A repo with no such split is a single
+   partition named `.`. List the partitions, then read
+   `latest.machineState.partition_coverage` from Step 2 — a map of
+   `{partition: ISO timestamp of the last run that covered it}`. Choose the
+   partition with no entry, else the oldest timestamp (ties: alphabetical). Print
+   `Partition this run: {name}`. Partitions that no longer exist are dropped from
+   the map.
+1. Read broadly across **the chosen partition's** source files (when scanning a target project rather than this repo
+   itself, its own layout). Favor breadth over exhaustive depth: sample
+   representative files across the partition rather than reading every file
+   in full. Candidates may cite files outside the partition only when they
+   duplicate code inside it.
 2. Group what you read by **purpose**, not by literal text — e.g. "things that retry
    a flaky operation with backoff," "things that validate an env var is set and
    parseable," "things that paginate a REST API via a cursor header." A candidate
@@ -349,7 +359,7 @@ bun ../../../scripts/cron-run-recorder.ts record \
   --legacy-shape consolidation-ledger
 ```
 
-The result file is `{ "outcome": "ok" | "no_op", "metrics": {...}, "findings": [...] }`:
+The result file is `{ "outcome": "ok" | "no_op", "metrics": {...}, "machineState": {...}, "findings": [...] }`:
 
 - `findings`: one `{ fingerprint, status, detail }` per candidate **observed this
   run** (new or matched), with `status` `tracking` or `ready_to_propose` and
@@ -360,7 +370,12 @@ The result file is `{ "outcome": "ok" | "no_op", "metrics": {...}, "findings": [
   miss is not evidence of resolution, so never delete or decay them). When Step 2
   returned `imported`, the recorder posts those legacy findings first.
 - `metrics`: numeric counts for this run — `new`, `matched`, `promoted`,
-  `ready_to_propose`, `tracking`, `suppressed`, `docs_pr` (1 if a docs PR was opened).
+  `ready_to_propose`, `tracking`, `suppressed`, `docs_pr` (1 if a docs PR was opened),
+  `partitions_total` (partitions in the repo) and `partitions_covered_recent`
+  (partitions whose last coverage, including this run, is within the last 28 days).
+- `machineState`: `{ "partition": "{name covered this run}", "partition_coverage": { "{partition}": "{ISO time last covered}" } }` —
+  the prior map from Step 3 with this run's partition set to the run's start time.
+  A run recorded as `failed` does not update the map.
 - `outcome`: `no_op` when nothing was observed and nothing changed, else `ok`.
 
 The recorder posts **exactly one run** per invocation. If the scan itself fails
@@ -379,6 +394,7 @@ Always print a summary to stdout after the scan:
 DUPLICATION SCAN COMPLETE — {org/repo}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+  Partition covered this run:        {name}   ({covered_recent}/{total} covered recently)
   New candidates tracked this run:   {N}
   Candidates promoted this run:      {N}   (ready_to_propose)
   Total tracked, not yet ready:      {N}   (status: tracking, in the store)
