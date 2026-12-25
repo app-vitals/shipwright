@@ -190,6 +190,7 @@ export function parseSecurityContract(text: string): SecurityContract {
   if (doc.auth !== undefined) checkAuth(doc.auth, errors);
   if (doc.custom_rules !== undefined)
     checkCustomRules(doc.custom_rules, errors);
+  checkStringList(doc, "precision_opt_in", "", errors);
   checkOptionalString(doc, "notes", "", errors);
 
   if (errors.length > 0) throw new SecurityContractError(errors);

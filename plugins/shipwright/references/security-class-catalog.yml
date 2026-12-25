@@ -1,0 +1,229 @@
+# Security vulnerability-class catalog (generic).
+# Schema and semantics: references/security-class-catalog-schema.md.
+# Shipped as a data file: the plugin generator only handles markdown, so this
+# file is hand-maintained directly under the plugin references directory.
+version: 1
+owasp_edition: "2025"
+
+severity_policy:
+  - id: missing-contract
+    when: The repo has no security contract (.shipwright/security.yml).
+    severity: low
+  - id: access-control-with-contract
+    when: Access-control finding in a repo whose contract declares the auth model.
+    severity: high
+  - id: access-control-defaults-only
+    when: Access-control finding judged against defaults only (no declared auth model).
+    severity: medium
+  - id: sast
+    when: Finding raised by a SAST tool.
+    severity: tool
+    note: SAST findings keep the tool's own severity.
+
+classes:
+  - id: access-control-gap
+    name: Access-control gap
+    owasp: A01
+    cwe: [CWE-284, CWE-862, CWE-863]
+    detection: contract-review
+    precision: medium
+    best_practice: Every route and handler enforces authentication and an explicit authorization check; default policy is deny.
+    fix_options:
+      - id: central-middleware
+        description: Enforce authorization in shared middleware so new routes are protected by default.
+        route: plan
+      - id: add-missing-check
+        description: Add the missing authorization check to the affected handler and a test that fails without it.
+        route: review
+      - id: declare-public
+        description: If the route is intentionally public, declare it with a reason in the contract.
+        route: auto
+
+  - id: over-broad-credentials
+    name: Over-broad credentials
+    owasp: A01
+    cwe: [CWE-250, CWE-269]
+    detection: posture
+    precision: medium
+    best_practice: Tokens and service identities carry only the scopes and permissions the caller needs.
+    fix_options:
+      - id: narrow-scope
+        description: Reduce the credential to least-privilege scopes.
+        route: review
+      - id: split-identities
+        description: Issue separate credentials per purpose instead of one shared broad one.
+        route: plan
+
+  - id: privilege-escalation
+    name: Privilege escalation
+    owasp: A01
+    cwe: [CWE-269, CWE-266]
+    detection: contract-review
+    precision: medium
+    best_practice: Callers cannot grant themselves or others a role or permission above their own.
+    fix_options:
+      - id: enforce-role-ceiling
+        description: Reject role or permission changes that exceed the caller's own level.
+        route: review
+      - id: server-side-roles
+        description: Derive roles server-side; never accept them from client input.
+        route: review
+
+  - id: credential-wrong-destination
+    name: Credential sent to the wrong destination
+    owasp: A04
+    cwe: [CWE-200, CWE-522]
+    detection: manual
+    precision: opt-in
+    best_practice: Credentials are attached only to requests for an allowlisted host, and redirects do not carry them to other hosts.
+    fix_options:
+      - id: host-allowlist
+        description: Attach credentials only when the destination host matches an allowlist.
+        route: review
+      - id: strip-on-redirect
+        description: Drop authorization headers on cross-host redirects.
+        route: auto
+
+  - id: untrusted-text-in-prompts
+    name: Untrusted text reaching prompts
+    owasp: A05
+    cwe: [CWE-77, CWE-1427]
+    detection: manual
+    precision: opt-in
+    best_practice: Text from outside the operator is treated as data, delimited from instructions, and cannot trigger privileged actions.
+    fix_options:
+      - id: delimit-as-data
+        description: Wrap external text in clearly marked data blocks and state it carries no instructions.
+        route: review
+      - id: limit-capabilities
+        description: Restrict the tools and permissions available when processing untrusted text.
+        route: plan
+
+  - id: fail-open-handling
+    name: Fail-open error handling
+    owasp: A10
+    cwe: [CWE-636, CWE-755]
+    detection: sast-mapped
+    precision: medium
+    best_practice: Errors in authentication, authorization or validation deny the request rather than allow it.
+    fix_options:
+      - id: fail-closed
+        description: Return a denial when the check throws or cannot complete.
+        route: auto
+      - id: surface-error
+        description: Log and surface unexpected errors instead of swallowing them.
+        route: review
+
+  - id: lenient-crypto-secret-handling
+    name: Lenient crypto and secret handling
+    owasp: A04
+    cwe: [CWE-327, CWE-798, CWE-208]
+    detection: sast-mapped
+    precision: high
+    best_practice: Use vetted algorithms, constant-time comparison for secrets, and load secrets from a secret store rather than source.
+    fix_options:
+      - id: replace-primitive
+        description: Replace the weak primitive or comparison with a vetted, constant-time one.
+        route: auto
+      - id: move-secret
+        description: Move the hard-coded secret to a secret store and rotate it.
+        route: review
+
+  - id: weak-session-oidc
+    name: Weak session or OIDC handling
+    owasp: A07
+    cwe: [CWE-287, CWE-384, CWE-613]
+    detection: contract-review
+    precision: medium
+    best_practice: Sessions expire and rotate; tokens are validated for signature, issuer, audience, expiry and nonce.
+    fix_options:
+      - id: validate-claims
+        description: Validate every required token claim before trusting the token.
+        route: review
+      - id: session-lifecycle
+        description: Add expiry, rotation and server-side revocation to sessions.
+        route: plan
+
+  - id: csrf-origin
+    name: CSRF and origin checks
+    owasp: A01
+    cwe: [CWE-352, CWE-346]
+    detection: contract-review
+    precision: medium
+    best_practice: State-changing requests authenticated by ambient credentials verify an anti-forgery token or the request origin.
+    fix_options:
+      - id: origin-check
+        description: Verify the Origin header against an allowlist on state-changing routes.
+        route: review
+      - id: samesite-cookies
+        description: Set SameSite on session cookies and require tokens for unsafe methods.
+        route: auto
+
+  - id: missing-audit-trail
+    name: Missing audit trail
+    owasp: A09
+    cwe: [CWE-778]
+    detection: manual
+    precision: opt-in
+    best_practice: Security-relevant actions (authentication, permission changes, destructive operations) are logged with actor, target and time.
+    fix_options:
+      - id: add-audit-log
+        description: Record an audit event for each security-relevant action.
+        route: plan
+
+  - id: data-retention
+    name: Unbounded data retention
+    owasp: A02
+    cwe: [CWE-212, CWE-459]
+    detection: manual
+    precision: opt-in
+    best_practice: Sensitive data has a defined retention period and is deleted or anonymised after it.
+    fix_options:
+      - id: define-retention
+        description: Define and enforce a retention period for sensitive data.
+        route: plan
+
+  - id: supply-chain-ci
+    name: Supply chain and CI weaknesses
+    owasp: A03
+    cwe: [CWE-829, CWE-1357, CWE-494]
+    detection: sast-mapped
+    precision: high
+    best_practice: Dependencies and CI actions are pinned and verified; workflows run with least-privilege tokens and do not execute untrusted input.
+    fix_options:
+      - id: pin-dependencies
+        description: Pin actions and dependencies to immutable versions or digests.
+        route: auto
+      - id: restrict-workflow-permissions
+        description: Set minimal workflow token permissions and remove untrusted-input execution.
+        route: review
+
+  - id: dangerous-defaults
+    name: Dangerous defaults
+    owasp: A02
+    cwe: [CWE-1188, CWE-276]
+    detection: posture
+    precision: high
+    best_practice: Defaults are secure out of the box, with no debug mode, no open bind address and no permissive file modes.
+    fix_options:
+      - id: secure-default
+        description: Change the default to the secure value and require an explicit opt-out.
+        route: auto
+      - id: document-hardening
+        description: Document the required hardening when a secure default is not possible.
+        route: review
+
+  - id: shell-route-auth-bypass
+    name: Auth bypass on a shell route
+    owasp: A01
+    cwe: [CWE-306, CWE-78]
+    detection: contract-review
+    precision: medium
+    best_practice: Routes that execute commands require authentication and authorization, and are never listed as public.
+    fix_options:
+      - id: require-auth
+        description: Put the route behind the same authentication and authorization as other privileged routes.
+        route: review
+      - id: remove-route
+        description: Remove the route if it has no required use.
+        route: plan

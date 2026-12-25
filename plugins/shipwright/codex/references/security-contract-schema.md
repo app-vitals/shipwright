@@ -20,6 +20,8 @@ auth:
     - "src/routes/**/*.ts"
   sweep_tests:
     - "test/auth-sweep.test.ts"
+precision_opt_in:
+  - csrf-origin
 custom_rules:
   - id: no-raw-sql
     description: Queries go through the query builder, never string concatenation
@@ -39,6 +41,7 @@ notes: Free-text context for reviewers.
 | `auth.route_sources` | no | list of strings | Globs of files that define routes. |
 | `auth.sweep_tests` | no | list of strings | Globs of tests that sweep every route for auth. |
 | `custom_rules` | no | list | Each entry needs `id` and `description`; `severity` is an optional string. |
+| `precision_opt_in` | no | list of strings | Class ids from the security class catalog to record even though their precision tier is below the default (`high`). |
 | `notes` | no | string | Free text. |
 
 ### Reserved sections
