@@ -174,6 +174,36 @@ describe("SKILL.md — Tier 2 LLM-driven checks", () => {
   });
 });
 
+describe("SKILL.md — Step 4 security contract assessor (run first)", () => {
+  const step4 = () => {
+    const start = content.indexOf("## Step 4");
+    const end = content.indexOf("## Step 5:", start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    return content.slice(start, end);
+  };
+
+  it("runs security-contract-gaps.ts against PWD and keeps skippedChecks", () => {
+    const section = step4();
+    expect(section).toContain("security-contract-gaps.ts");
+    expect(section).toContain('"$PWD"');
+    expect(section).toContain("skippedChecks");
+  });
+
+  it("does not reference the unset SCAN_ROOT", () => {
+    expect(step4()).not.toContain("$SCAN_ROOT");
+  });
+
+  it("runs the assessor before check 1", () => {
+    const section = step4();
+    const assessor = section.indexOf("security-contract-gaps.ts");
+    const check1 = section.indexOf("1. **authn/authz");
+    expect(assessor).toBeGreaterThanOrEqual(0);
+    expect(check1).toBeGreaterThanOrEqual(0);
+    expect(assessor).toBeLessThan(check1);
+  });
+});
+
 describe("SKILL.md — Tier 3 posture checks", () => {
   it("checks for SECURITY.md presence", () => {
     expect(content).toContain("SECURITY.md");
@@ -585,10 +615,7 @@ describe("SKILL.md — capped final summary (CSM-2.7)", () => {
 
 describe("SKILL.md — Step 3.6 image-scan artifact (image-cve)", () => {
   const section = () =>
-    content.slice(
-      content.indexOf("### 3.6 "),
-      content.indexOf("## Step 4:"),
-    );
+    content.slice(content.indexOf("### 3.6 "), content.indexOf("## Step 4:"));
 
   it("has a Step 3.6 between Step 3.5a and Step 4", () => {
     const start = content.indexOf("### 3.6 ");
@@ -705,8 +732,12 @@ describe("SKILL.md — Step 3.7 dependency-scan artifact (osv-cve)", () => {
     content.slice(content.indexOf("### 3.7 "), content.indexOf("## Step 4:"));
 
   it("sits between Step 3.6 and Step 4", () => {
-    expect(content.indexOf("### 3.7 ")).toBeGreaterThan(content.indexOf("### 3.6 "));
-    expect(content.indexOf("### 3.7 ")).toBeLessThan(content.indexOf("## Step 4:"));
+    expect(content.indexOf("### 3.7 ")).toBeGreaterThan(
+      content.indexOf("### 3.6 "),
+    );
+    expect(content.indexOf("### 3.7 ")).toBeLessThan(
+      content.indexOf("## Step 4:"),
+    );
   });
 
   it("reads the dependency-scan-report artifact of the latest successful run", () => {
@@ -734,11 +765,18 @@ describe("SKILL.md — Step 3.7 dependency-scan artifact (osv-cve)", () => {
   it("treats a repo with no dependency-scan.yml as a counted skip that keeps existing osv-cve findings", () => {
     const s = section();
     expect(s).not.toContain("Skip this step quietly");
-    expect(s).toContain("is **skipped, not empty**: count it in `tools_skipped`");
+    expect(s).toContain(
+      "is **skipped, not empty**: count it in `tools_skipped`",
+    );
     expect(s).toContain("`dependency-scan artifact: no workflow`");
     expect(s).toContain("keep every existing\n   `osv-cve` finding");
-    const step7 = content.slice(content.indexOf("## Step 7"), content.indexOf("## Step 8"));
-    expect(step7).toContain("including when the repo has no `dependency-scan.yml`");
+    const step7 = content.slice(
+      content.indexOf("## Step 7"),
+      content.indexOf("## Step 8"),
+    );
+    expect(step7).toContain(
+      "including when the repo has no `dependency-scan.yml`",
+    );
   });
 
   it("no longer lists osv-report.json as a transient file the skill writes itself", () => {
@@ -783,7 +821,10 @@ describe("SKILL.md — dependency-scan posture rules", () => {
   });
 
   it("lists both rules in the Step 6 enum", () => {
-    const step6 = content.slice(content.indexOf("## Step 6:"), content.indexOf("## Step 7:"));
+    const step6 = content.slice(
+      content.indexOf("## Step 6:"),
+      content.indexOf("## Step 7:"),
+    );
     expect(step6).toContain("posture-cve-scan-missing");
     expect(step6).toContain("posture-cve-scan-stale");
   });
@@ -791,11 +832,53 @@ describe("SKILL.md — dependency-scan posture rules", () => {
 
 describe("SKILL.md — suppressions apply to artifact-sourced osv-cve", () => {
   const step55 = () =>
-    content.slice(content.indexOf("## Step 5.5:"), content.indexOf("## Step 6:"));
+    content.slice(
+      content.indexOf("## Step 5.5:"),
+      content.indexOf("## Step 6:"),
+    );
 
   it("names Step 3.7 as a candidate source with the osv cve + package keys", () => {
     expect(step55()).toContain("Step 3.7");
     expect(step55()).toContain("| `osv-cve` | `osv` | `cve`, `package` |");
-    expect(step55()).toContain("one `osv` suppression covers every lockfile entry");
+    expect(step55()).toContain(
+      "one `osv` suppression covers every lockfile entry",
+    );
+  });
+});
+
+describe("SKILL.md — security contract findings", () => {
+  const RULES = [
+    "posture-security-contract-missing",
+    "posture-security-contract-incomplete",
+  ];
+  const recordShape = () => {
+    const i = content.indexOf("## Step 6: Finding-Record Shape");
+    return content.slice(i, content.indexOf("## Step 7", i));
+  };
+  const summary = () =>
+    content.slice(content.indexOf("## Step 9: Print Summary"));
+
+  for (const rule of RULES) {
+    it(`lists ${rule} in the Step 5 rules and the Step 6 record shape`, () => {
+      const step5 = content.slice(
+        content.indexOf("## Step 5:"),
+        content.indexOf("## Step 5.5"),
+      );
+      expect(step5).toContain(rule);
+      expect(recordShape()).toContain(rule);
+    });
+  }
+
+  it("keeps posture-security-md-missing unchanged", () => {
+    expect(recordShape()).toContain("posture-security-md-missing");
+  });
+
+  it("states the starter is never written to the repo and invalid is treated as no contract", () => {
+    expect(content).toMatch(/never written to the repo/);
+    expect(content).toMatch(/invalid[\s\S]{0,200}treat it as no contract/);
+  });
+
+  it("lists skipped contract checks in the Step 9 summary", () => {
+    expect(summary()).toMatch(/skipped checks/);
   });
 });
