@@ -50,12 +50,31 @@ function uploadsNamedSarifArtifact(lines: string[]): boolean {
 }
 
 /**
+ * True when some line invokes a recognised tool: a `uses:`/`run:` line or a
+ * run-block continuation, never another YAML key (`name:`, `path:`,
+ * `sarif_file:`), and never an `upload-sarif` step, which ships any tool's
+ * SARIF (Trivy, Grype) and says nothing about SAST.
+ */
+function runsRecognisedTool(lines: string[]): boolean {
+  const key = /^\s*(?:-\s+)?([\w-]+):/;
+  return lines.some((raw) => {
+    const line = raw.toLowerCase();
+    const k = key.exec(line)?.[1];
+    if (k && k !== "uses" && k !== "run") return false;
+    if (line.includes("upload-sarif")) return false;
+    return RECOGNISED_SAST_TOOLS.some((t) =>
+      new RegExp(`(?<![\\w.-])${t}(?![\\w.])`).test(line),
+    );
+  });
+}
+
+/**
  * Decide from CI workflow text (all workflow files concatenated is fine)
  * whether CI runs a recognised SAST tool AND uploads a named SARIF artifact.
  */
 export function detectSastInCi(workflowText: string): boolean {
   const text = stripComments(workflowText);
-  const lower = text.toLowerCase();
-  if (!RECOGNISED_SAST_TOOLS.some((t) => lower.includes(t))) return false;
-  return uploadsNamedSarifArtifact(text.split("\n"));
+  const lines = text.split("\n");
+  if (!runsRecognisedTool(lines)) return false;
+  return uploadsNamedSarifArtifact(lines);
 }

@@ -146,6 +146,52 @@ describe("ingestSarif", () => {
     expect(r.findings[0].mapped).toBe(true);
   });
 
+  it("lets a contract override beat a matching CWE tag", () => {
+    const r = ingestSarif(semgrep(["CWE-798"]), {
+      catalog,
+      contract: {
+        version: 1,
+        sast_class_overrides: { "custom.rule-x": "supply-chain-ci" },
+      },
+    });
+    expect(r.findings[0].classId).toBe("supply-chain-ci");
+  });
+
+  it.each([
+    ["7.0", "high"],
+    ["6.9", "medium"],
+    ["4.0", "medium"],
+    ["3.9", "low"],
+  ])("maps security-severity %s to %s", (score, expected) => {
+    const sarif = JSON.stringify({
+      version: "2.1.0",
+      runs: [
+        {
+          tool: {
+            driver: {
+              name: "CodeQL",
+              rules: [
+                {
+                  id: "js/hardcoded-credentials",
+                  properties: {
+                    tags: ["external/cwe/cwe-798"],
+                    "security-severity": score,
+                  },
+                },
+              ],
+            },
+          },
+          results: [
+            { ruleId: "js/hardcoded-credentials", message: { text: "m" } },
+          ],
+        },
+      ],
+    });
+    expect(ingestSarif(sarif, { catalog }).findings[0].severity).toBe(
+      expected as "high" | "medium" | "low",
+    );
+  });
+
   it("treats unparseable or non-SARIF input as skipped", () => {
     expect(ingestSarif("{not json", { catalog }).status).toBe("skipped");
     expect(ingestSarif("{}", { catalog }).status).toBe("skipped");

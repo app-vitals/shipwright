@@ -64,6 +64,19 @@ describe("detectSastInCi", () => {
     expect(detectSastInCi(text)).toBe(false);
   });
 
+  it("fails for a Trivy job that only uploads SARIF via codeql-action/upload-sarif", () => {
+    const text = wf(`      - run: trivy fs --format sarif -o trivy.sarif .
+      - uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy.sarif
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trivy-sarif
+          path: trivy.sarif
+`);
+    expect(detectSastInCi(text)).toBe(false);
+  });
+
   it("ignores tool names that appear only in comments", () => {
     const text = wf(`      # TODO: add semgrep
       - uses: actions/upload-artifact@v4
