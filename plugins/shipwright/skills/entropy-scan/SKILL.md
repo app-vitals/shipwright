@@ -307,6 +307,9 @@ never committed:
 `patternMetrics` is Step 2.5's `metrics` object (omit it when no pattern ran); `/entropy-fix`
 copies it into the run record's `metrics`.
 
+A pattern finding also carries `route`, `baseline` and `locations`: copy them from Step 2.5's
+output into the handoff unchanged, because `/entropy-fix` builds the fix task from them.
+
 **4.2 The docs file.** The run writes **exactly one file under `docs/patrols/`**:
 `docs/patrols/entropy.md`. It is readable detail for anyone working in the repo: current open
 items only, highest priority (severity, then PR-worthy) first, one bullet per item with a short
