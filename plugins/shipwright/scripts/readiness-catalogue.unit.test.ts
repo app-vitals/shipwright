@@ -28,7 +28,7 @@ describe("READINESS_CATALOGUE shape", () => {
     expect(READINESS_CATALOGUE_VERSION).toBe(3);
   });
 
-  test("has 44 checks, with per-level counts 5/9/12/8/8", () => {
+  test("has 44 checks, with per-level counts 5/9/14/8/8", () => {
     expect(READINESS_CATALOGUE).toHaveLength(44);
     const counts = [1, 2, 3, 4, 5].map(
       (n) => READINESS_CATALOGUE.filter((c) => c.level === n).length,
