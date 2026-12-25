@@ -47,6 +47,13 @@ describe("classify", () => {
     expect(c.stale).toHaveLength(1);
   });
 
+  test("a different snippet in a baselined file is new, not known", () => {
+    const c = classify([v("a.ts", "y")], [v("a.ts", "x")]);
+    expect(c.new).toEqual([v("a.ts", "y")]);
+    expect(c.stale).toEqual([v("a.ts", "x")]);
+    expect(c.known).toEqual([]);
+  });
+
   test("identical violations are matched as a multiset", () => {
     const c = classify([v("a.ts", "x"), v("a.ts", "x")], [v("a.ts", "x")]);
     expect(c.known).toHaveLength(1);
