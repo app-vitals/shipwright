@@ -11,17 +11,17 @@
 
 | Bucket | Test count | Infra count | Effort |
 |---|---|---|---|
-| Reuse as-is | 930 (of 930 test files) | 8 | — |
+| Reuse as-is | 939 (of 939 test files) | 8 | — |
 | Promote / deepen | 0 | 0 | — |
 | Rebuild | 0 | 0 | — |
 | Delete (redundant) | 0 | 0 | — |
 | Net-new | 0 | 3 (all deferred / optional) | small each |
 
-**Test files discovered (ground truth from `git ls-files`):** 372 unit + 209
-integration + 171 smoke + 125 content + 1 `*.behavior.test.ts` + 2 unsuffixed
-(`error-patrol/cluster.test.ts`, `error-patrol/cli.test.ts`) = **880 `bun test`-scanned files**, plus 6 `*.canary.test.ts`
+**Test files discovered (ground truth from `git ls-files`):** 377 unit + 209
+integration + 175 smoke + 125 content + 1 `*.behavior.test.ts` + 2 unsuffixed
+(`error-patrol/cluster.test.ts`, `error-patrol/cli.test.ts`) = **889 `bun test`-scanned files**, plus 6 `*.canary.test.ts`
 (preview suite, excluded from the default walk) and 44 Playwright files (`site/tests/*.spec.ts` and
-`*.e2e.ts` in `admin/e2e/`, `metrics/e2e/` and `preview/e2e/`) = **930 test files** (the
+`*.e2e.ts` in `admin/e2e/`, `metrics/e2e/` and `preview/e2e/`) = **939 test files** (the
 hidden-directory content test, run via `find-hidden-dir-tests.ts`, is counted in the content total),
 plus 4 bash assertion suites (`.github/workflows/test-*.sh`) and 1 Python suite
 (`whisper/test_ci_run.py`) outside the Bun runner.
@@ -102,7 +102,7 @@ in full where unchanged.
 | `agent/` | 38 (src + scripts + `contract/`) | unit / integration / smoke | Work selection, `check-*` candidate providers, loop orchestrator, reconcilers, PR census/backfill, worktree cleanup (real-git integration plus injected-deps unit), claim heartbeat, import-boundary and boot-order guards, CLI scripts, base-image contract smoke | `agent/src/coding/extension.ts` is exercised through `index.boot-order.unit.test.ts` and the real-boot smoke test. |
 | `admin/` | 75 | unit / integration / smoke / e2e | Coding extension composition, `agents-api-coding`, work-queue snapshots and merge, phase-methodology overrides, sessions (admin actions, documents), account selector, account cookie and account filters, system-cron scheduler/pages, task-store fetchers, reconcile-open-work, composed-surface and platform-pin guards, Playwright page journeys | `admin-ui-coding.ts` and `openapi-schemas-coding.ts` are covered via the `admin-ui-*.smoke.test.ts` files and `admin-spec.smoke.test.ts`. |
 | `task-store/` | 167 | unit / integration / smoke | Task/PR/token/session/document/system-cron/coverage/cron-run/patrol-finding/readiness-snapshot/readiness-summary services and routes, ready/blocked-by rules, task priority normalization and aging rank (unit, migration integration, ready/sessions/default-priority smoke), claim reaper, diffs, cursor codec, `fields` projection, webhook dispatcher, OpenAPI smoke | Real-Postgres integration suites skip without `DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST`; CI sets it. |
-| `mcp-server/` | 34 | unit / integration / smoke | MCP wire protocol, bearer auth, OAuth (authorize / register / metadata / redirect allow list / PKCE / resume cookie), read-only tools (adherence, blocked overview, review findings), Streamable HTTP transport, entrypoints | `serve.ts` is covered through `main.smoke.test.ts` / `http-transport.smoke.test.ts`. |
+| `mcp-server/` | 44 | unit / integration / smoke | MCP wire protocol, bearer auth, OAuth (authorize / register / metadata / redirect allow list / PKCE / resume cookie), read-only tools (adherence, blocked overview, review findings), admin chat client and chat tools, real-socket HTTP server boot, Streamable HTTP transport, entrypoints | `serve.ts` is covered through `main.smoke.test.ts` / `http-transport.smoke.test.ts`. |
 | `scripts/` (root) | 55 | unit / integration / smoke | Coverage gate and tool dispatch, config-docs checker, dev supervisors, HITL bootstrap, command runner, local-image resolver, preview env/gate/hold, platform bump/guard/defer/retry/pin, env-file runner, version sync, seed scripts, hidden-dir finder, doctor, quickstart, local-store, downstream-compat | `generate-task-store-spec.ts` is guarded by the CI generated-artifact drift step rather than a dedicated test. |
 | `plugins/shipwright/scripts/` | 51 | unit / integration | Cron prechecks, review/merge decision helpers, readiness model/detectors/scorer, environments and entropy baseline, cron-run recorder, error-patrol, suppressions, coverage parsers and summary, run-record suite metrics assembler, admin-route contract guard | `coverage/exclusions.ts` is covered through `coverage-summary.unit.test.ts`. |
 | `plugins/shipwright/{commands,agents,skills,references,assets,test}/` + plugin root | 89 | content / unit / integration | Prompt-content assertions for 34 commands, 27 skills, 5 agents, references and methodology contracts; rubric wiring; CLAUDE.md guards | Layer is correct (no I/O boundary). |
