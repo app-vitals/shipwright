@@ -336,6 +336,31 @@ For every candidate (new or matched) after Step 6's updates, evaluate promotion:
    `"tracking"` — the decisions registry is authoritative and always re-checked
    fresh each run, never cached from a prior promotion decision.
 
+### 7b. Draft a `proposed_pattern` for each promoted candidate
+
+For every candidate promoted in this step (status newly or still `ready_to_propose`),
+draft a `proposed_pattern` object for the finding `detail`: a pattern file that
+would enforce the canonical home, in the schema of `references/patterns-schema.md`
+(`id`, `kind`, `description`, `canonical_home`, `detector` with its `type` and
+options, `paths`; a `single-home` detector with the `symbol` or `shape` fits most
+rule-class candidates). Derive `canonical_home` from the candidate's own
+`canonical_home`. When that home is a directory, set `detector.home` to a glob
+covering it (e.g. `src/lib/http/**`) — the default home is `canonical_home` as an
+exact glob and would not match files under it. **Never write it to the repo** — it lives only in the finding
+`detail`; the add-pattern task in `duplication-fix` is what commits a file.
+
+Validate each draft with the pattern loader before recording it:
+
+```bash
+bun {% plugin_root %}/scripts/validate-proposed-pattern.ts {proposal.json}
+```
+
+It prints `{ valid, errors }` and exits 1 when invalid. An **invalid proposal is
+dropped**: omit `proposed_pattern` from that finding's `detail`, record the
+validation errors in `detail.notes` (one line, prefixed `proposed_pattern dropped:`),
+and leave the candidate `ready_to_propose` — a bad draft never blocks promotion
+and never reaches the docs file.
+
 ---
 
 ## Step 8: Write the Docs File, Then Record the Run and Upsert Findings
@@ -345,7 +370,7 @@ Skip all of this under `--dry-run` (print what would be written instead).
 ### 8a. Write `docs/patrols/duplication.md` (readable only)
 
 Build the file from the patterns that are open after Step 7 — the `ready_to_propose`
-findings only. Tracking-but-not-yet-stable patterns stay in the store and never appear
+findings only (`proposed_pattern` drafts stay in the finding `detail` and are never rendered here). Tracking-but-not-yet-stable patterns stay in the store and never appear
 in the file. The file is a human-readable list: per pattern a short title, why the
 instances look like the same responsibility, the involved file paths, and the proposed
 canonical shape. It carries **no** fingerprints, counters, sightings tables, run
@@ -385,7 +410,7 @@ The result file is `{ "outcome": "ok" | "no_op", "metrics": {...}, "machineState
 
 - `findings`: one `{ fingerprint, status, detail }` per candidate **observed this
   run** (new or matched), with `status` `tracking` or `ready_to_propose` and
-  `detail` = `{ class, responsibility, canonical_home, description, files, notes, consecutive_stable_runs, occurrence_count, proposed_shape }`.
+  `detail` = `{ class, responsibility, canonical_home, description, files, notes, consecutive_stable_runs, occurrence_count, proposed_shape, proposed_pattern }` (`proposed_pattern` only on `ready_to_propose` findings, only when valid — Step 7b).
   The store upserts them: new fingerprints get `occurrenceCount` 1, continued ones
   `+1`, `lastSeen` updates, and a `history` entry is appended. Prior findings not
   observed this run are simply not sent — they stay in the store unchanged (a single

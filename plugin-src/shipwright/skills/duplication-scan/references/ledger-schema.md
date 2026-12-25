@@ -20,9 +20,21 @@ first run (its candidates are filtered to that repo).
   "notes": "Both compute the same exponential-with-jitter delay before retrying a failed call",
   "occurrence_count": 3,
   "consecutive_stable_runs": 2,
-  "proposed_shape": "One shared retryWithBackoff(fn, opts) in src/lib/http"
+  "proposed_shape": "One shared retryWithBackoff(fn, opts) in src/lib/http",
+  "proposed_pattern": {
+    "id": "single-retry-helper",
+    "kind": "enforce",
+    "description": "Retry with backoff lives only in src/lib/http",
+    "canonical_home": "src/lib/http",
+    "detector": { "type": "single-home", "symbol": "retryWithBackoff", "home": "src/lib/http/**" },
+    "paths": ["src/**"]
+  }
 }
 ```
+
+`proposed_pattern` is optional: set only on a promoted (`ready_to_propose`) finding
+whose draft validates with `scripts/validate-proposed-pattern.ts` (the patterns
+loader). It is a draft only; the scan never writes it to the repo.
 
 `class` is `rule` or `utility`; `responsibility` and `canonical_home` form the
 fingerprint. Legacy-keyed findings lack all three fields and are read as `utility`.

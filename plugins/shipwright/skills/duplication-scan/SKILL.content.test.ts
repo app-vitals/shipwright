@@ -77,9 +77,15 @@ describe("duplication-scan — partitioned survey (PSE-5.1)", () => {
     expect(end).toBeGreaterThan(start);
     const bullet = c.slice(start, end);
     expect(bullet).toContain('"partition": "{name covered this run}"');
-    expect(bullet).toContain('"partition_coverage": { "{partition}": "{ISO time last covered}" }');
-    expect(bullet).toContain("the prior map from Step 3 with this run's partition set to the run's start time");
-    expect(bullet).toContain("A run recorded as `failed` does not update the map");
+    expect(bullet).toContain(
+      '"partition_coverage": { "{partition}": "{ISO time last covered}" }',
+    );
+    expect(bullet).toContain(
+      "the prior map from Step 3 with this run's partition set to the run's start time",
+    );
+    expect(bullet).toContain(
+      "A run recorded as `failed` does not update the map",
+    );
   });
   it("keeps the 150-line docs cap", () => {
     expect(readSkill()).toContain("capped at 150");
@@ -88,7 +94,10 @@ describe("duplication-scan — partitioned survey (PSE-5.1)", () => {
 
 describe("duplication-scan — canonical-home lens and rule-class promotion (PSE-5.2)", () => {
   const ledger = () =>
-    readFileSync(join(import.meta.dir, "references", "ledger-schema.md"), "utf8");
+    readFileSync(
+      join(import.meta.dir, "references", "ledger-schema.md"),
+      "utf8",
+    );
 
   it("adds a canonical-home lens for rule-like responsibilities", () => {
     const c = readSkill();
@@ -100,8 +109,12 @@ describe("duplication-scan — canonical-home lens and rule-class promotion (PSE
 
   it("states rule 2/1 and utility 3/2 promotion in the skill and the ledger reference", () => {
     const skill = readSkill();
-    expect(skill).toMatch(/`rule` class: `occurrence_count >= 2` and\s+`consecutive_stable_runs >= 1`/);
-    expect(skill).toMatch(/`utility` class: `occurrence_count >= 3` and\s+`consecutive_stable_runs >= 2`/);
+    expect(skill).toMatch(
+      /`rule` class: `occurrence_count >= 2` and\s+`consecutive_stable_runs >= 1`/,
+    );
+    expect(skill).toMatch(
+      /`utility` class: `occurrence_count >= 3` and\s+`consecutive_stable_runs >= 2`/,
+    );
     const l = ledger();
     expect(l).toMatch(/\| `rule` \|.*\| `>= 2` \| `>= 1` \|/);
     expect(l).toMatch(/\| `utility` \|.*\| `>= 3` \| `>= 2` \|/);
@@ -112,12 +125,32 @@ describe("duplication-scan — canonical-home lens and rule-class promotion (PSE
       'sha256(normalized_responsibility + "|" + normalized_canonical_home)',
     );
     expect(readSkill()).not.toMatch(/sha256\([^)]*files/);
-    expect(ledger()).toContain("sha256(normalize(responsibility) + \"|\" + normalize(canonical_home))");
+    expect(ledger()).toContain(
+      'sha256(normalize(responsibility) + "|" + normalize(canonical_home))',
+    );
     expect(ledger()).toContain("not** part of the key");
   });
 
   it("leaves existing findings in place, noted as legacy-keyed", () => {
     expect(readSkill()).toContain("legacy-keyed");
     expect(ledger()).toContain("Legacy-keyed findings");
+  });
+});
+
+describe("duplication-scan — proposed_pattern on promotion", () => {
+  const c = () => readFileSync(join(import.meta.dir, "SKILL.md"), "utf-8");
+
+  it("drafts a proposed_pattern and validates it with the loader-backed script", () => {
+    expect(c()).toContain("proposed_pattern");
+    expect(c()).toContain("scripts/validate-proposed-pattern.ts");
+  });
+
+  it("drops invalid proposals with a note and never writes the draft to the repo", () => {
+    expect(c()).toContain("proposed_pattern dropped:");
+    expect(c()).toContain("Never write it to the repo");
+  });
+
+  it("keeps the docs file limited to ready_to_propose findings", () => {
+    expect(c()).toContain("`ready_to_propose`\nfindings only");
   });
 });
