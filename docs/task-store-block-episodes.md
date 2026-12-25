@@ -31,6 +31,7 @@ A code is an open string. The seeded table maps raw `blockedReason` text to a co
 | `requirements_not_met` | human | contains `requirements_not_met` |
 | `pr_creation_failed` | either | contains `pr_creation_failed` |
 | `ci_max_retries_exhausted` | human | contains `ci_max_retries_exhausted` |
+| `pattern_violations` | either | contains `pattern_violations` |
 | `merge_conflict` | either | contains `merge-conflict` |
 | `review_disagreement` | human | contains `second-round disagreement` |
 | `structurally_unfixable` | human | contains `structurally unfixable` |

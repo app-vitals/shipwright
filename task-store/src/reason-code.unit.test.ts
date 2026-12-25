@@ -8,8 +8,8 @@ import {
 } from "./reason-code";
 
 describe("deriveReasonCode", () => {
-  it("has 20 pattern rows and 12 generic codes", () => {
-    expect(SEEDED_REASON_CODES.length).toBe(21);
+  it("has 22 pattern rows and 12 generic codes", () => {
+    expect(SEEDED_REASON_CODES.length).toBe(22);
     expect(Object.keys(GENERIC_REASON_CODES).length).toBe(12);
   });
 
