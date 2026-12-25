@@ -15,12 +15,19 @@ export interface StartHttpServerOptions {
   port: number;
   /** The chat client's maximum wait; the idle timeout is set above it. */
   maxWaitSeconds: number;
+  /** Starts the socket; defaults to Bun.serve (a test seam). */
+  serve?: (options: {
+    port: number;
+    fetch: (request: Request) => Response | Promise<Response>;
+    idleTimeout: number;
+  }) => ReturnType<typeof Bun.serve>;
 }
 
 export function startHttpServer(
   options: StartHttpServerOptions,
 ): ReturnType<typeof Bun.serve> {
-  return Bun.serve({
+  const serve = options.serve ?? ((o) => Bun.serve(o));
+  return serve({
     port: options.port,
     fetch: options.fetch,
     idleTimeout: idleTimeoutSeconds(options.maxWaitSeconds),

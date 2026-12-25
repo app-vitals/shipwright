@@ -193,6 +193,9 @@ export function fakeChatAdmin(options: FakeChatAdminOptions) {
     const [, agentId, , threadId, , messageId, tail] = parts;
     const key = `${email}\0${body.clientRequestId}`;
     const route = `${call.method} ${parts.length}${tail ? ` ${tail}` : ""}`;
+    // Pages: the first page points on with "c1"; a page asked for by cursor is the last.
+    const firstPageCursor = () =>
+      new URL(call.url).searchParams.has("cursor") ? null : "c1";
     switch (route) {
       case "GET 1":
         return Response.json({
@@ -209,7 +212,7 @@ export function fakeChatAdmin(options: FakeChatAdminOptions) {
       case "GET 3":
         return Response.json({
           threads: [...threads.values()].map(threadBody),
-          nextCursor: null,
+          nextCursor: firstPageCursor(),
         });
       case "POST 3": {
         const seen = byRequestId.get(key);
@@ -254,7 +257,7 @@ export function fakeChatAdmin(options: FakeChatAdminOptions) {
         return Response.json({
           thread: threadBody(t),
           messages: list,
-          nextCursor: null,
+          nextCursor: firstPageCursor(),
         });
       }
       case "PATCH 4": {

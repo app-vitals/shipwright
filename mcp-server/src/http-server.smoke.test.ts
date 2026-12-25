@@ -1,15 +1,13 @@
 /**
- * Real-socket smoke test for http-server.ts: a chat_send that waits 40
- * seconds over the real Streamable HTTP transport completes and is not cut by
- * the server's idle timeout (Bun's default closes a silent connection after
- * about 10 seconds). A real Bun.serve() boot is needed because the idle
- * timeout only exists on a real socket. Note: Bun 1.5 on loopback was seen
- * not to apply the idle timeout to a POST whose body was sent, so this test
- * guards the end-to-end wait rather than proving the default would cut it;
- * config.unit.test.ts pins the idle timeout above the maximum wait.
+ * Smoke test for http-server.ts. The server passes an idle timeout above the
+ * longest chat wait to the socket (checked through an injected serve, so no
+ * test waits tens of real seconds; config.unit.test.ts pins the timeout above
+ * the maximum wait). A real Bun.serve() boot then carries a short chat_send
+ * wait over the real Streamable HTTP transport end to end.
  */
 
 import { afterAll, describe, expect, it } from "bun:test";
+import { idleTimeoutSeconds } from "./config.ts";
 import { startHttpServer } from "./http-server.ts";
 import { createApp } from "./index.ts";
 import { deriveSigningKey, signAccessToken } from "./oauth/index.ts";
@@ -22,20 +20,41 @@ const KEY = deriveSigningKey({
 });
 
 const admin = fakeChatAdmin({ now: Date.now, replyAfterMs: null });
+const app = createApp({
+  oauth: { publicUrl: PUBLIC, signingKey: KEY },
+  tools: [],
+  chat: admin.chat,
+  chatTools: chatRegistry,
+});
 const server = startHttpServer({
   port: 0,
   maxWaitSeconds: 45,
-  fetch: createApp({
-    oauth: { publicUrl: PUBLIC, signingKey: KEY },
-    tools: [],
-    chat: admin.chat,
-    chatTools: chatRegistry,
-  }).fetch,
+  fetch: app.fetch,
 });
 afterAll(() => server.stop(true));
 
+describe("idle timeout", () => {
+  it("the socket's idle timeout is set above the maximum chat wait", () => {
+    const seen: { port: number; idleTimeout: number }[] = [];
+    const fake = {} as ReturnType<typeof Bun.serve>;
+    const started = startHttpServer({
+      port: 4321,
+      maxWaitSeconds: 45,
+      fetch: app.fetch,
+      serve: (o) => {
+        seen.push({ port: o.port, idleTimeout: o.idleTimeout });
+        expect(o.fetch).toBe(app.fetch);
+        return fake;
+      },
+    });
+    expect(started).toBe(fake);
+    expect(seen).toEqual([{ port: 4321, idleTimeout: idleTimeoutSeconds(45) }]);
+    expect(seen[0]?.idleTimeout).toBeGreaterThan(45);
+  });
+});
+
 describe("real HTTP boot", () => {
-  it("a 40-second chat wait completes and is not cut by the server", async () => {
+  it("a chat wait over the real transport completes", async () => {
     const token = signAccessToken(KEY, {
       sub: "user-1",
       email: "a@example.com",
@@ -56,8 +75,8 @@ describe("real HTTP boot", () => {
             agentId: "agent-1",
             title: "Release status",
             text: "Is the release blocked?",
-            clientRequestId: "req-40s",
-            wait: 40,
+            clientRequestId: "req-wait",
+            wait: 2,
           },
         },
       }),
@@ -70,6 +89,6 @@ describe("real HTTP boot", () => {
     expect(body.result.isError).toBeUndefined();
     const out = JSON.parse(body.result.content[0]?.text ?? "{}");
     expect(out).toMatchObject({ state: "working", reply: null });
-    expect(elapsed).toBeGreaterThanOrEqual(40_000);
-  }, 70_000);
+    expect(elapsed).toBeGreaterThanOrEqual(2_000);
+  }, 8_000);
 });

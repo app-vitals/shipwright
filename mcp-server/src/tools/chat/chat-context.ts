@@ -6,7 +6,10 @@
  */
 
 import type { UpstreamEndpoint } from "../../config.ts";
-import { ChatClient } from "../../upstream/chat-client.ts";
+import {
+  ChatClient,
+  type ChatClientConfig,
+} from "../../upstream/chat-client.ts";
 
 const clients = new Map<string, ChatClient>();
 
@@ -15,16 +18,22 @@ export interface ChatClientOptions {
   maxWaitSeconds?: number;
 }
 
-/** The chat client for this endpoint, or undefined when chat is not configured. */
+/**
+ * The chat client for this endpoint, or undefined when chat is not configured.
+ * `create` builds a client on a cache miss (a test seam for a fake fetch,
+ * clock and sleep); it defaults to the real ChatClient.
+ */
 export function chatClientFor(
   endpoint: UpstreamEndpoint | undefined,
   options: ChatClientOptions = {},
+  create: (config: ChatClientConfig) => ChatClient = (config) =>
+    new ChatClient(config),
 ): ChatClient | undefined {
   if (!endpoint) return undefined;
   const key = `${endpoint.baseUrl}\0${endpoint.token}\0${options.maxWaitSeconds ?? ""}`;
   let client = clients.get(key);
   if (!client) {
-    client = new ChatClient({
+    client = create({
       baseUrl: endpoint.baseUrl,
       key: endpoint.token,
       ...(options.maxWaitSeconds !== undefined

@@ -262,6 +262,34 @@ describe("reading and managing threads", () => {
     ]);
   });
 
+  it("chat_threads_list and chat_thread_get pass cursor upstream and nextCursor back", async () => {
+    const { admin, call } = setup({ replyAfterMs: null });
+    const sent = (await call("chat_send", { ...NEW_THREAD, wait: 0 })).json();
+    const lastQuery = () =>
+      Object.fromEntries(new URL(admin.calls.at(-1)?.url ?? "").searchParams);
+
+    const first = (
+      await call("chat_threads_list", { agentId: "agent-1" })
+    ).json();
+    expect(lastQuery()).toEqual({});
+    expect(first.nextCursor).toBe("c1");
+    const next = (
+      await call("chat_threads_list", { agentId: "agent-1", cursor: "c1" })
+    ).json();
+    expect(lastQuery()).toEqual({ cursor: "c1" });
+    expect(next.nextCursor).toBeNull();
+
+    const ref = { agentId: "agent-1", threadId: sent.threadId };
+    const firstMessages = (await call("chat_thread_get", ref)).json();
+    expect(lastQuery()).toEqual({});
+    expect(firstMessages.nextCursor).toBe("c1");
+    const older = (
+      await call("chat_thread_get", { ...ref, cursor: "c1" })
+    ).json();
+    expect(lastQuery()).toEqual({ cursor: "c1" });
+    expect(older.nextCursor).toBeNull();
+  });
+
   it("chat_thread_rename and chat_cancel reach their routes", async () => {
     const { admin, call } = setup({ replyAfterMs: null });
     const sent = (await call("chat_send", { ...NEW_THREAD, wait: 0 })).json();
