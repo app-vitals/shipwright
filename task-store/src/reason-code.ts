@@ -138,6 +138,13 @@ export const SEEDED_REASON_CODES: readonly SeededReasonCode[] = [
     inUnblock: true,
   },
   {
+    code: "pattern_violations",
+    resolver: "either",
+    substring: "pattern_violations",
+    sample: "pattern_violations",
+    inUnblock: true,
+  },
+  {
     code: "merge_conflict",
     resolver: "either",
     substring: "merge-conflict",

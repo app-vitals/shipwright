@@ -63,6 +63,10 @@ reports `STATUS: DONE | DONE_WITH_CONCERNS | NEEDS_CONTEXT | BLOCKED`. Handle st
 model escalation per [implementation-dispatch.md](../../references/dev-task/implementation-dispatch.md).
 Heartbeat again afterwards.
 
+**Pattern pre-flight (before dispatch):** load the repo's patterns, keep those whose `paths` match the files the task will
+touch, and state each one's `id` and canonical home in the working notes and the brief. Mechanics:
+[pattern-enforcement.md](../../references/dev-task/pattern-enforcement.md).
+
 **Proof:** an Agent dispatch.
 
 ## Step 6: Simplify
@@ -96,6 +100,9 @@ synchronously with a 600000 ms Bash timeout — never via a scheduled wakeup. Re
 `/verification-checks`. Failures, timeouts, and skips never block Step 9; CI is the arbiter.
 Mechanics: [pre-ship-checks.md](../../references/dev-task/pre-ship-checks.md).
 When the agent has injected services, also run the `environment-integration` check against a task-scoped database (see the reference).
+Also run the **pattern post-check** (`pattern-check.ts`): fix and re-run until it reports no new violations. The PR is blocked on new
+violations: still failing after the fixes → PATCH `status: blocked`, `blockedReason: pattern_violations`, stop before Step 9
+([pattern-enforcement.md](../../references/dev-task/pattern-enforcement.md)).
 
 **Proof:** lint/test commands run; print the `PRE-SHIP CHECKS` block.
 
