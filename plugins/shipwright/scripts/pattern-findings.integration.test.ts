@@ -41,7 +41,7 @@ describe("pattern-findings mapping", () => {
     const repo = fixture({
       ".shipwright/patterns/no-eval.yml": pattern(
         "no-eval",
-        "severity: critical\nprinciple: dead_code\n",
+        "severity: critical\nprinciple: dead_code\nroute: auto\n",
       ),
       ".shipwright/patterns/clean.yml": pattern("clean").replace(
         'pattern: "eval',
@@ -61,11 +61,24 @@ describe("pattern-findings mapping", () => {
     expect(f.severity).toBe("high");
     expect(f.counts).toEqual({ new: 2, known: 1, stale: 0 });
     expect(f.symbol).toBe("no-eval");
+    expect(f.route).toBe("auto");
+  });
+
+  it("defaults the route to review when the pattern declares none", () => {
+    const repo = fixture({
+      ".shipwright/patterns/no-eval.yml": pattern("no-eval"),
+      "src/a.ts": "eval(a);\n",
+    });
+    const out = mapPatternFindings(check(repo));
+    expect(out.findings[0].route).toBe("review");
   });
 
   it("reports linked principles so their LLM detection is skipped", () => {
     const repo = fixture({
-      ".shipwright/patterns/no-eval.yml": pattern("no-eval", "principle: dead_code\n"),
+      ".shipwright/patterns/no-eval.yml": pattern(
+        "no-eval",
+        "principle: dead_code\n",
+      ),
       "src/a.ts": "const x = 1;\n",
     });
     const out = mapPatternFindings(check(repo));
@@ -83,7 +96,14 @@ describe("pattern-findings mapping", () => {
       }),
     });
     const out = mapPatternFindings(check(repo));
-    expect(out.metrics.patternBaselines).toEqual({ "no-eval": 1 });
-    expect(out.metrics.patternBaselineTotal).toBe(1);
+    expect(out.metrics).toEqual({
+      "patternBaseline.no-eval": 1,
+      patternBaselineTotal: 1,
+    });
+    // Run-record metrics must all be finite numbers (task-store validateMetrics).
+    for (const v of Object.values(out.metrics)) {
+      expect(typeof v).toBe("number");
+      expect(Number.isFinite(v)).toBe(true);
+    }
   });
 });

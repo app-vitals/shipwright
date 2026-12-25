@@ -80,7 +80,7 @@ Load the same principles file that the scan used, filtered the same way:
 
 1. Read the `findings` array of the handoff file (Step 1). Every finding in it is open: the
    scan re-derives the full set each run, so there is no checked-off state.
-2. Filter to only findings whose entry has `**PR-worthy:** true` in the principles file; keep every `tooling_*` baseline finding (all are PR-worthy; see Step 6.1).
+2. Filter to only findings whose entry has `**PR-worthy:** true` in the principles file; keep every `tooling_*` baseline finding (all are PR-worthy; see Step 6.1) and every `pattern:*` finding (all are PR-worthy; see Step 6.1).
 3. If `--rule` flag was passed, further filter to only that rule's findings. If no findings match that rule ID, print: "No unchecked findings for rule `{rule_id}`. Nothing to queue." and stop.
 4. Group findings by `rule_id`. One task will be queued per group.
 5. Sort groups: high-severity rules first, then medium, then low.
@@ -236,6 +236,15 @@ The `tooling_pre_commit` fix task prescribes one pre-commit standard, and stays 
 
 Dedup (6.2) applies unchanged, so re-running on an unchanged repo queues no duplicates. The
 shared `scripts/entropy-baseline.ts` (`planBaselineTasks`) builds these task objects.
+
+**Pattern findings** (rule ids `pattern:{id}`, produced by `/entropy-scan` Step 2.5 for
+patterns in `.shipwright/patterns/` and the plugin defaults) are not in principles.md either, so
+they skip the `**PR-worthy:**` / `**HITL:**` lookup and the Step 6.3 cross-check, and use the
+`route` the scan stamped on each finding: `auto` → **auto**, `review` (the default) →
+**review** (ask whether to fix the listed violations now), `hitl` → **plan**. One task per
+pattern. In task ids and branches write the rule id as `pattern-{id}` (git branch names cannot
+contain `:`), and treat `pattern-{id}` as `pattern:{id}` in the 6.2 dedup set. Fix guidance is
+the finding's `description` plus the pattern file.
 
 Use judgment for `per-finding` groups (you are the {% include claude-name %} agent running this skill), grounded
 in the principle's prose; no default lean — judge each group on its own facts, at runtime.
@@ -446,8 +455,9 @@ result file from the handoff and the routing outcome:
 `outcome` is `ok` when anything was queued or the scan found open items, `no_op` when the scan
 found nothing and nothing was queued, and `failed` when the run errored (include `"error": 1`
 in metrics). `auto`, `review` and `plan` are separate counts of tasks queued per route.
-When the handoff has `patternMetrics`, copy its `patternBaselines` (baseline size per pattern id)
-and `patternBaselineTotal` into `metrics` unchanged so readiness can trend them.
+When the handoff has `patternMetrics`, copy every key into `metrics` unchanged (each
+`patternBaseline.{id}` baseline size and `patternBaselineTotal`, all plain numbers) so readiness
+can trend them. Never nest an object in `metrics`: the run-record API rejects non-numbers.
 Then:
 
 ```bash

@@ -175,7 +175,7 @@ Patterns (`references/patterns-schema.md`) are deterministic, baselined rules de
 `.shipwright/patterns/` plus the plugin defaults. Run them before Step 3:
 
 ```bash
-bun "{% plugin_root %}/scripts/pattern-check.ts" --repo . --defaults "{% plugin_root %}/references/patterns" --metrics > /tmp/pattern-check.json
+bun "{% plugin_root %}/scripts/pattern-check.ts" --repo . --defaults "{% plugin_root %}/scripts/../references/patterns" --metrics > /tmp/pattern-check.json
 bun "{% plugin_root %}/scripts/pattern-findings.ts" /tmp/pattern-check.json
 ```
 
@@ -186,14 +186,17 @@ pattern findings. `pattern-findings` prints `{findings, linkedPrinciples, metric
 - **One finding per pattern** with new, known or stale entries: new plus known baseline entries
   count, `severity` comes from the pattern (`critical` reports as `high`), `ruleId` is
   `pattern:{id}`, `symbol` is the pattern id, and `route` is the pattern's route. Merge them into
-  the Step 3 findings.
+  the Step 3 findings; `/entropy-fix` routes them by that stamped `route`.
 - **Linked principles.** Every principle id in `linkedPrinciples` (a pattern's `principle`
   field, for a pattern that applies to this repo) is **not** scanned by Step 3: skip its
   natural-language Detection entirely, so the runner is the only source of its findings and
   nothing is reported twice. A principle with no linked pattern keeps its Detection unchanged.
-- **Metrics.** Keep `metrics.patternBaselines` (baseline size per pattern id) and
-  `metrics.patternBaselineTotal`; Step 4.1 writes them to the handoff so the run record can
-  trend them.
+- **Metrics.** Keep `metrics`: flat numbers only, one `patternBaseline.{id}` key (baseline size)
+  per pattern plus `patternBaselineTotal`. Step 4.1 writes them to the handoff so the run record
+  can trend them.
+
+The defaults path goes through `scripts/..` on purpose: the `.yml` defaults live only in the
+plugin's top-level `references/patterns/`, so every rendering must resolve to that directory.
 
 ---
 
@@ -291,7 +294,7 @@ never committed:
   "commitSha": "<git rev-parse HEAD>",
   "generatedAt": "<UTC ISO-8601>",
   "suppressed": 0,
-  "patternMetrics": {"patternBaselines": {"no-raw-sql": 4}, "patternBaselineTotal": 4},
+  "patternMetrics": {"patternBaseline.no-raw-sql": 4, "patternBaselineTotal": 4},
   "expired": [{"file": "...", "symbol": "...", "expires": "YYYY-MM-DD"}],
   "findings": [
     {"ruleId": "dead_exports", "severity": "high|medium|low", "category": "dead_code",

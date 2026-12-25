@@ -13,7 +13,9 @@
  *                    and `symbol` is the pattern id (the suppression match key)
  *   linkedPrinciples principle ids named by a declared pattern's `principle` field; the scan
  *                    skips natural-language Detection for these so nothing is reported twice
- *   metrics          per-pattern baseline sizes plus totals, for the run record
+ *   metrics          flat numeric run-record metrics: `patternBaseline.<id>` (baseline size
+ *                    per pattern) and `patternBaselineTotal`; run-record metrics must all be
+ *                    numbers, so no nested objects
  */
 
 import { readFileSync } from "node:fs";
@@ -61,6 +63,16 @@ const SEVERITY = {
   low: "low",
 } as const;
 
+/** Flat numeric metrics: one `patternBaseline.<id>` key per pattern plus the total. */
+export function patternMetrics(out: CheckOutput): Record<string, number> {
+  const metrics: Record<string, number> = {};
+  for (const m of out.metrics?.patterns ?? []) {
+    metrics[`patternBaseline.${m.id}`] = m.baselineSize;
+  }
+  metrics.patternBaselineTotal = out.metrics?.totals.baselineSize ?? 0;
+  return metrics;
+}
+
 export function mapPatternFindings(out: CheckOutput) {
   const findings: PatternFinding[] = [];
   const linked = new Set<string>();
@@ -75,7 +87,8 @@ export function mapPatternFindings(out: CheckOutput) {
     if (!first) continue;
     findings.push({
       ruleId: `pattern:${p.id}`,
-      severity: SEVERITY[(p.severity ?? "medium") as keyof typeof SEVERITY] ?? "medium",
+      severity:
+        SEVERITY[(p.severity ?? "medium") as keyof typeof SEVERITY] ?? "medium",
       category: "inconsistent_patterns",
       file: first.file,
       line: (first as Hit).line ?? 0,
@@ -90,12 +103,7 @@ export function mapPatternFindings(out: CheckOutput) {
   return {
     findings,
     linkedPrinciples: [...linked].sort(),
-    metrics: {
-      patternBaselines: Object.fromEntries(
-        (out.metrics?.patterns ?? []).map((m) => [m.id, m.baselineSize]),
-      ),
-      patternBaselineTotal: out.metrics?.totals.baselineSize ?? 0,
-    },
+    metrics: patternMetrics(out),
   };
 }
 

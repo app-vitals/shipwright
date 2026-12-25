@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const SKILL_MD_PATH = join(import.meta.dir, "SKILL.md");
@@ -282,8 +282,30 @@ describe("SKILL.md — patterns run, linked principles skip LLM detection", () =
     expect(content).toContain("`pattern:{id}`");
   });
 
-  it("hands per-pattern baseline sizes to the run record", () => {
-    expect(content).toContain("patternBaselines");
+  it("hands flat numeric per-pattern baseline sizes to the run record", () => {
+    expect(content).toContain("`patternBaseline.{id}`");
+    expect(content).toContain('"patternBaseline.no-raw-sql": 4');
     expect(content).toContain("patternMetrics");
+    expect(content).not.toContain("patternBaselines");
+  });
+
+  it("points --defaults at a directory that holds the default patterns in every rendering", () => {
+    const pluginRoot = join(import.meta.dir, "..", "..");
+    const renderings = [
+      { file: SKILL_MD_PATH, root: pluginRoot },
+      {
+        file: join(pluginRoot, "codex", "skills", "entropy-scan", "SKILL.md"),
+        root: join(pluginRoot, "codex", "skills", "entropy-scan"),
+      },
+    ];
+    for (const r of renderings) {
+      const text = readFileSync(r.file, "utf-8");
+      const m = /--defaults "([^"]+)"/.exec(text);
+      expect(m).not.toBeNull();
+      const raw = (m as RegExpExecArray)[1];
+      const dir = join(r.root, raw.replace(/^\$\{CLAUDE_PLUGIN_ROOT\}/, ""));
+      expect(existsSync(dir)).toBe(true);
+      expect(readdirSync(dir).some((f) => f.endsWith(".yml"))).toBe(true);
+    }
   });
 });
