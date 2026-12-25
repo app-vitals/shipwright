@@ -53,3 +53,33 @@ describe("duplication-scan — shipwright label on docs PR", () => {
     expect(c.indexOf("gh label create cron:duplication-patrol")).toBeLessThan(c.indexOf("gh pr create"));
   });
 });
+
+describe("duplication-scan — partitioned survey (PSE-5.1)", () => {
+  it("surveys one least-recently-covered partition per run", () => {
+    const c = readSkill();
+    expect(c).toContain("Pick one partition");
+    expect(c).toContain("partition_coverage");
+    expect(c).toContain("oldest timestamp");
+  });
+  it("records partition coverage metrics and machineState", () => {
+    const c = readSkill();
+    expect(c).toContain("partitions_total");
+    expect(c).toContain("partitions_covered_recent");
+    expect(c).toContain('"machineState": {...}');
+  });
+  it("result-file machineState bullet writes partition and coverage map back", () => {
+    const c = readSkill();
+    const start = c.indexOf("- `machineState`: `{");
+    expect(start).toBeGreaterThan(-1);
+    const end = c.indexOf("\n- `outcome`:", start);
+    expect(end).toBeGreaterThan(start);
+    const bullet = c.slice(start, end);
+    expect(bullet).toContain('"partition": "{name covered this run}"');
+    expect(bullet).toContain('"partition_coverage": { "{partition}": "{ISO time last covered}" }');
+    expect(bullet).toContain("the prior map from Step 3 with this run's partition set to the run's start time");
+    expect(bullet).toContain("A run recorded as `failed` does not update the map");
+  });
+  it("keeps the 150-line docs cap", () => {
+    expect(readSkill()).toContain("capped at 150");
+  });
+});
