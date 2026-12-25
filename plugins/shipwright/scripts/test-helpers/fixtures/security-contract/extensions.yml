@@ -1,0 +1,16 @@
+version: 1
+trust_boundaries:
+  - name: edge
+    inside: [api]
+secret_handling:
+  store: vault
+audit_trail: { sink: log }
+owner_section:
+  anything: [1, 2]
+auth:
+  model: session
+  owner_note: kept
+custom_rules:
+  - id: r1
+    description: d
+    team: platform
