@@ -54,7 +54,7 @@
     "@redocly/openapi-core": {
       "js-yaml": "4.3.3"
     },
-    "mysql2": "^3.23.1",
+    "mysql2": "^3.25.0",
     "tar": "^8.0.0",
     "deepmerge-ts": "^8.0.2",
     "effect": "^3.22.5"
