@@ -7,8 +7,8 @@
  *   - finds the route-source files (contract `auth.route_sources`, else discovered),
  *   - lists candidate route declarations per file (a best-effort hint for the
  *     model, not a verdict),
- *   - decides the sweep-coverage findings, public-route reason gaps, custom
- *     access-control rule prompts, severity and fix options,
+ *   - decides the sweep-coverage findings, custom access-control rule
+ *     prompts, severity and fix options,
  *   - verifies a claimed finding against the file before it is recorded.
  * The model reads each route file against the contract and decides which
  * candidates are `access-control-undeclared-route`; every claim then goes
@@ -28,7 +28,6 @@ import {
 
 export const RULE_UNDECLARED = "access-control-undeclared-route";
 export const RULE_SWEEP_MISSING = "access-control-sweep-missing";
-export const RULE_PUBLIC_NO_REASON = "access-control-public-route-no-reason";
 export const RULE_CUSTOM = "access-control-custom-rule";
 /** Legacy id kept for existing findings and suppressions; see SKILL.md Step 4. */
 export const LEGACY_RULE = "authz-missing-check";
@@ -313,10 +312,7 @@ export function customRulePrompts(
  * Assemble the access-control review for a repo. Severity is high only when the
  * contract declares the auth model, otherwise medium (catalog severity policy).
  */
-export function reviewAccessControl(
-  repoDir: string,
-  catalogPath = CATALOG_PATH,
-): AccessControlReview {
+export function reviewAccessControl(repoDir: string): AccessControlReview {
   const load = loadSecurityContract(repoDir);
   const contract =
     load.status === "valid" ? (load.contract as SecurityContract) : null;
@@ -329,7 +325,6 @@ export function reviewAccessControl(
   };
   const defaultsOnly = !(typeof auth.model === "string" && auth.model.trim());
   const severity: "high" | "medium" = defaultsOnly ? "medium" : "high";
-  const options = accessControlFixOptions(catalogPath);
   const files = listFiles(repoDir);
   const { sources, routeFiles } = resolveRouteFiles(
     repoDir,
@@ -353,22 +348,6 @@ export function reviewAccessControl(
 
   const publicRoutes = auth.public_routes ?? [];
   const findings: AccessControlFinding[] = [];
-
-  for (const r of publicRoutes) {
-    if (typeof r.reason !== "string" || !r.reason.trim()) {
-      findings.push({
-        rule: RULE_PUBLIC_NO_REASON,
-        class: CLASS_ID,
-        severity,
-        file: ".shipwright/security.yml",
-        route: r.path,
-        evidence: `auth.public_routes entry ${r.path} has no reason`,
-        fixOptions: options.filter((o) => o.id === "declare-public"),
-        recommended: "declare-public",
-        routedAs: "review",
-      });
-    }
-  }
 
   let sweepAdoptionProposal: FixOption | null = null;
   const sweepGlobs = auth.sweep_tests ?? [];

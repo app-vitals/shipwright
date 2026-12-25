@@ -474,7 +474,6 @@ lenient on decrypt failure). Never abort on contract content.
      Exit 0 means the file is a route source, the route is declared there and it is not public. A claim
      that exits non-zero is dropped, never recorded. Read the surrounding handler and middleware to
      confirm the check is genuinely absent; never flag on a bare keyword match.
-   - **`access-control-public-route-no-reason`**: a declared public route with no reason (helper `findings`).
    - **`access-control-sweep-missing`**: when the contract lists `auth.sweep_tests`, each route module with
      no sweep test beside it (helper `findings`). When none are listed, record no finding and offer
      `sweepAdoptionProposal` as a fix option on the other access-control findings.
@@ -662,7 +661,7 @@ Group the findings by rule: one record per rule per repo per ISO week. Each reco
   "fingerprint": "security-{rule}-{repo-slug}-{YYYY-Www}",
   "status": "open",
   "detail": {
-    "rule": "<gitleaks-secret | osv-cve | grype-cve | image-cve | zizmor-lint | authz-missing-check | access-control-undeclared-route | access-control-public-route-no-reason | access-control-sweep-missing | access-control-custom-rule | secret-weak-compare | hardcoded-credential | posture-security-md-missing | posture-security-contract-missing | posture-security-contract-incomplete | posture-image-scan-missing | posture-image-scan-stale | posture-image-scan-grype-pin | posture-cve-scan-missing | posture-cve-scan-stale | sast-finding | posture-sast-scan-missing | posture-sast-scan-stale | ...>",
+    "rule": "<gitleaks-secret | osv-cve | grype-cve | image-cve | zizmor-lint | authz-missing-check | access-control-undeclared-route | access-control-sweep-missing | access-control-custom-rule | secret-weak-compare | hardcoded-credential | posture-security-md-missing | posture-security-contract-missing | posture-security-contract-incomplete | posture-image-scan-missing | posture-image-scan-stale | posture-image-scan-grype-pin | posture-cve-scan-missing | posture-cve-scan-stale | sast-finding | posture-sast-scan-missing | posture-sast-scan-stale | ...>",
     "tier": "1 | 2 | 3",
     "severity": "critical | high | medium | low",
     "count": 0,

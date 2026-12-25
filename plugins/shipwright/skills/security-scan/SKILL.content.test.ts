@@ -167,7 +167,6 @@ describe("SKILL.md — Tier 2 LLM-driven checks", () => {
     for (const id of [
       "access-control-undeclared-route",
       "access-control-sweep-missing",
-      "access-control-public-route-no-reason",
       "access-control-custom-rule",
     ])
       expect(section).toContain(id);

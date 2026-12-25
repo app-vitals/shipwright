@@ -8,7 +8,6 @@ import {
   extractRouteCandidates,
   isDeclaredPublic,
   normaliseRoutePath,
-  RULE_PUBLIC_NO_REASON,
   RULE_SWEEP_MISSING,
   RULE_UNDECLARED,
   reviewAccessControl,
@@ -134,6 +133,24 @@ describe("sweep coverage", () => {
     ).toEqual([]);
   });
 
+  it("treats a sweep test in the same directory as covering only that directory's modules", () => {
+    const d = repo({
+      "src/routes/a.ts": ROUTES,
+      "src/other/b.ts": ROUTES,
+      "src/routes/auth-sweep.test.ts": "// enumerates every route\n",
+      ".shipwright/security.yml": contract(
+        '  sweep_tests:\n    - "src/**/auth-sweep.test.ts"\n',
+      ).replace('"src/routes/**/*.ts"', '"src/**/*.ts"'),
+    });
+    const r = reviewAccessControl(d);
+    expect(r.routeFiles).toEqual(["src/other/b.ts", "src/routes/a.ts"]);
+    expect(
+      r.findings
+        .filter((x) => x.rule === RULE_SWEEP_MISSING)
+        .map((x) => x.file),
+    ).toEqual(["src/other/b.ts"]);
+  });
+
   it("proposes adopting a sweep test when the contract lists none", () => {
     const d = repo({
       "src/routes/items.ts": ROUTES,
@@ -176,12 +193,27 @@ describe("custom rules and public routes", () => {
     expect(f.fixOptions.length).toBeGreaterThan(0);
   });
 
-  it("flags a public route entry with a blank reason", () => {
-    const d = repo({ "src/routes/items.ts": ROUTES });
-    // Schema validation rejects blank reasons, so exercise the helper directly.
-    expect(isDeclaredPublic("/health/", [{ path: "/health" }])).toBe(true);
-    expect(RULE_PUBLIC_NO_REASON).toBe("access-control-public-route-no-reason");
-    expect(reviewAccessControl(d).findings).toEqual([]);
+  it("leaves a blank public-route reason to the invalid-contract finding", () => {
+    const d = repo({
+      "src/routes/items.ts": ROUTES,
+      ".shipwright/security.yml": contract(
+        "",
+        '  public_routes:\n    - path: /status\n      reason: "  "\n',
+      ),
+    });
+    const r = reviewAccessControl(d);
+    // Schema validation rejects the blank reason, so the contract is treated as absent.
+    expect(r.contractStatus).toBe("invalid");
+    expect(r.publicRoutes).toEqual([]);
+    expect(r.findings).toEqual([]);
+    const a = assessContract(d);
+    expect(a.status).toBe("invalid");
+    expect(a.findings.map((f) => f.rule)).toEqual([
+      "posture-security-contract-missing",
+    ]);
+    expect(a.findings[0]?.description).toContain(
+      "auth.public_routes[0].reason",
+    );
   });
 });
 
@@ -264,5 +296,6 @@ describe("route helpers", () => {
     expect(normaliseRoutePath("/u/{id}/")).toBe(normaliseRoutePath("/u/:uid"));
     expect(isDeclaredPublic("/docs/a/b", [{ path: "/docs/**" }])).toBe(true);
     expect(isDeclaredPublic("/private", [{ path: "/docs/**" }])).toBe(false);
+    expect(isDeclaredPublic("/health/", [{ path: "/health" }])).toBe(true);
   });
 });
