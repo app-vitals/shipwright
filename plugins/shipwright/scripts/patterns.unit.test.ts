@@ -94,6 +94,23 @@ describe("loadPatterns", () => {
     );
   });
 
+  test("repo pattern without severity or route gets medium/review defaults", () => {
+    const repo = `id: mine\nkind: enforce\ndescription: d\ndetector:\n  type: forbidden-pattern\n  pattern: x\npaths: ["src/**"]\n`;
+    const p = loadPatterns(setup({}, { "m.yml": repo })).patterns[0];
+    expect(p.severity).toBe("medium");
+    expect(p.route).toBe("review");
+  });
+
+  test("disable alongside other fields is rejected", () => {
+    const o = setup(
+      { "a.yml": BASE },
+      { "d.yml": "id: shipwright/no-raw-sql\ndisabled: x\nseverity: low\n" },
+    );
+    expect(errorsOf(o).join("\n")).toMatch(
+      /d\.yml: severity: not allowed alongside disabled/,
+    );
+  });
+
   test("disabling an unknown default is rejected", () => {
     const o = setup({}, { "d.yml": "id: shipwright/nope\ndisabled: x\n" });
     expect(errorsOf(o).join("\n")).toMatch(
