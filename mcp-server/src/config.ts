@@ -172,7 +172,29 @@ export const EXTRA_REDIRECT_URIS_VAR =
 export function loadExtraRedirectUris(
   env: Record<string, string | undefined>,
 ): string[] {
-  const raw = env[EXTRA_REDIRECT_URIS_VAR]?.trim();
+  return loadRedirectUriList(env, EXTRA_REDIRECT_URIS_VAR);
+}
+
+export const CHAT_REDIRECT_URIS_VAR =
+  "SHIPWRIGHT_MCP_SERVER_CHAT_REDIRECT_URIS";
+
+/**
+ * Optional comma-separated redirect URIs that may receive the chat grant,
+ * beyond Claude's hosted callback and loopback (same rules as the extra list).
+ * An address on the extra-redirect list alone never receives the grant; to
+ * register at all it must also be on the extra list.
+ */
+export function loadChatRedirectUris(
+  env: Record<string, string | undefined>,
+): string[] {
+  return loadRedirectUriList(env, CHAT_REDIRECT_URIS_VAR);
+}
+
+function loadRedirectUriList(
+  env: Record<string, string | undefined>,
+  name: string,
+): string[] {
+  const raw = env[name]?.trim();
   if (!raw) return [];
   const uris = raw
     .split(",")
@@ -188,7 +210,7 @@ export function loadExtraRedirectUris(
       !uri.includes("#");
     if (!ok) {
       throw new ConfigError(
-        `${EXTRA_REDIRECT_URIS_VAR} must be a comma-separated list of absolute https URLs without credentials or fragments.`,
+        `${name} must be a comma-separated list of absolute https URLs without credentials or fragments.`,
       );
     }
   }

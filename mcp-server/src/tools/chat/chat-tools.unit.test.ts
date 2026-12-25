@@ -11,18 +11,21 @@ import { chatFixtureTools } from "./chat-fixture-tools.ts";
 import snapshot from "./chat-registry.snapshot.json" with { type: "json" };
 import { chatRegistry } from "./chat-registry.ts";
 import {
+  CHAT_NEEDS_GRANT,
+  CHAT_NEEDS_PERSON,
+  type ChatToolContext,
+  type ChatToolModule,
+  chatPersonFor,
+  chatRefusalFor,
+  defineChatTool,
+} from "./chat-tool-module.ts";
+import {
   AGENT_TEXT_NOTE,
   chatSend,
   chatThreadsList,
   chatWait,
   THREAD_CONTEXT_NOTE,
 } from "./chat-tools.ts";
-import {
-  type ChatToolContext,
-  type ChatToolModule,
-  chatPersonFor,
-  defineChatTool,
-} from "./chat-tool-module.ts";
 
 // ── Type-level separation (checked by `tsc --noEmit`) ─────────────────────
 type HasKey<T, K extends PropertyKey> = K extends keyof T ? true : false;
@@ -77,16 +80,37 @@ describe("context separation", () => {
 });
 
 describe("chatPersonFor", () => {
-  it("maps a signed-in user to a person", () => {
-    expect(chatPersonFor({ kind: "user", email: "a@example.com" })).toEqual({
+  it("maps a signed-in user with the chat grant to a person", () => {
+    expect(
+      chatPersonFor({ kind: "user", email: "a@example.com", chat: true }),
+    ).toEqual({
       email: "a@example.com",
     });
+  });
+
+  it("refuses a signed-in user without the chat grant (pre-change tokens)", () => {
+    expect(
+      chatPersonFor({ kind: "user", email: "a@example.com" }),
+    ).toBeUndefined();
+    expect(
+      chatPersonFor({ kind: "user", email: "a@example.com", chat: false }),
+    ).toBeUndefined();
+    expect(chatRefusalFor({ kind: "user", email: "a@example.com" })).toBe(
+      CHAT_NEEDS_GRANT,
+    );
+    expect(chatRefusalFor({ kind: "service" })).toBe(CHAT_NEEDS_PERSON);
+    expect(chatRefusalFor(undefined)).toBe(CHAT_NEEDS_PERSON);
+    expect(
+      chatRefusalFor({ kind: "user", email: "a@example.com", chat: true }),
+    ).toBeUndefined();
   });
 
   it("refuses the service identity and a missing identity (stdio)", () => {
     expect(chatPersonFor({ kind: "service" })).toBeUndefined();
     expect(chatPersonFor(undefined)).toBeUndefined();
-    expect(chatPersonFor({ kind: "user", email: " " })).toBeUndefined();
+    expect(
+      chatPersonFor({ kind: "user", email: " ", chat: true }),
+    ).toBeUndefined();
   });
 });
 

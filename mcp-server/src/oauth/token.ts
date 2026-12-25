@@ -5,9 +5,12 @@
  *   authorization_code  verify the signed 60-second code, bind it to the
  *                       request's client_id and redirect_uri, verify PKCE S256,
  *                       re-check the redirect URI, burn the code, issue a
- *                       1-hour access token and a 30-day refresh token.
+ *                       1-hour access token and a 30-day refresh token. The
+ *                       chat grant is kept only when the code carries it and
+ *                       the redirect URI is still chat-approved.
  *   refresh_token       verify the refresh token and re-check its email against
- *                       the admin allow list, then issue a new pair.
+ *                       the admin allow list, then issue a new pair carrying
+ *                       the same chat grant (or its absence).
  *
  * No upstream calls. The allow list is never logged or returned. Logs carry
  * the user id only; never an email, token or code.
@@ -31,7 +34,10 @@ import {
   verifyRefreshToken,
 } from "./index.ts";
 import { resourceUrl } from "./metadata.ts";
-import { createRedirectAllowlist } from "./redirect-allowlist.ts";
+import {
+  createChatRedirectAllowlist,
+  createRedirectAllowlist,
+} from "./redirect-allowlist.ts";
 
 const MAX_BODY_BYTES = 16 * 1024;
 const FORM = "application/x-www-form-urlencoded";
@@ -41,6 +47,8 @@ export interface TokenOptions {
   /** Public origin of this server; the audience is its /mcp URL. */
   publicUrl: string;
   extraRedirectUris?: readonly string[];
+  /** Extra redirect URIs approved for the chat grant. */
+  chatRedirectUris?: readonly string[];
   /** Admin allow list; compared case-insensitively. Never logged. */
   adminAllowedEmails: readonly string[];
   now?: () => number;
@@ -107,6 +115,7 @@ export function createTokenHandler(options: TokenOptions) {
   const clock = { now };
   const audience = resourceUrl(options.publicUrl);
   const isAllowed = createRedirectAllowlist(options.extraRedirectUris);
+  const isChatApproved = createChatRedirectAllowlist(options.chatRedirectUris);
   const allowed = new Set(
     options.adminAllowedEmails.map((e) => e.trim().toLowerCase()),
   );
@@ -116,13 +125,14 @@ export function createTokenHandler(options: TokenOptions) {
   const issue = (
     c: Context,
     grant: string,
-    u: { userId: string; email: string; admin: boolean },
+    u: { userId: string; email: string; admin: boolean; chat?: boolean },
   ) => {
     const claims = {
       aud: audience,
       sub: u.userId,
       email: u.email,
       admin: u.admin,
+      chat: u.chat === true,
     };
     log(`oauth token issued grant=${grant} user=${u.userId}`);
     return respond(c, 200, {
@@ -199,7 +209,10 @@ export function createTokenHandler(options: TokenOptions) {
       if (!used.consume(codeStr, AUTH_CODE_TTL_SECONDS * 1000)) {
         return invalidGrant();
       }
-      return issue(c, "authorization_code", code);
+      return issue(c, "authorization_code", {
+        ...code,
+        chat: code.chat === true && isChatApproved(redirectUri),
+      });
     }
 
     if (grantType === "refresh_token") {

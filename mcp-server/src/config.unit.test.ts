@@ -5,9 +5,10 @@ import {
   ConfigError,
   DEFAULT_CHAT_MAX_WAIT_SECONDS,
   idleTimeoutSeconds,
-  loadChatMaxWaitSeconds,
   loadAdminAllowedEmails,
   loadChatConfig,
+  loadChatMaxWaitSeconds,
+  loadChatRedirectUris,
   loadConfig,
   loadExtraRedirectUris,
   METRICS_UPSTREAM_VARS,
@@ -114,6 +115,42 @@ describe("loadExtraRedirectUris", () => {
     ]) {
       try {
         loadExtraRedirectUris({ [V]: bad });
+        throw new Error("expected throw");
+      } catch (e) {
+        expect(e).toBeInstanceOf(ConfigError);
+        expect((e as Error).message).toContain(V);
+        expect((e as Error).message).not.toContain(bad);
+      }
+    }
+  });
+});
+
+describe("loadChatRedirectUris", () => {
+  const V = "SHIPWRIGHT_MCP_SERVER_CHAT_REDIRECT_URIS";
+  test("unset or blank is empty; list is split and trimmed", () => {
+    expect(loadChatRedirectUris({})).toEqual([]);
+    expect(loadChatRedirectUris({ [V]: " " })).toEqual([]);
+    expect(
+      loadChatRedirectUris({
+        [V]: "https://a.example/cb ,https://b.example/cb",
+      }),
+    ).toEqual(["https://a.example/cb", "https://b.example/cb"]);
+  });
+  test("is independent of the extra-redirect setting", () => {
+    expect(
+      loadChatRedirectUris({
+        SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS: "https://a.example/cb",
+      }),
+    ).toEqual([]);
+  });
+  test("rejects invalid entries naming only the variable", () => {
+    for (const bad of [
+      "http://a.example/cb",
+      "https://u:p@a.example/cb",
+      "x",
+    ]) {
+      try {
+        loadChatRedirectUris({ [V]: bad });
         throw new Error("expected throw");
       } catch (e) {
         expect(e).toBeInstanceOf(ConfigError);

@@ -28,6 +28,7 @@ import {
   ConfigError,
   loadAdminAllowedEmails,
   loadChatMaxWaitSeconds,
+  loadChatRedirectUris,
   loadConfig,
   loadExtraRedirectUris,
 } from "./config.ts";
@@ -77,14 +78,19 @@ try {
 const port = Number(process.env.PORT ?? DEFAULT_PORT);
 
 // OAuth client registration is enabled with OAuth (public URL + signing key);
-// a set-but-invalid extra redirect list, or a missing/empty admin allow list
+// a set-but-invalid extra or chat redirect list
+// (SHIPWRIGHT_MCP_SERVER_CHAT_REDIRECT_URIS: extra URIs that may receive the
+// chat grant beyond the hosted callback and loopback), or a missing/empty
+// admin allow list
 // (SHIPWRIGHT_ADMIN_ALLOWED_EMAILS, checked on token refresh), fails startup
 // (exit 78). The allow list is never logged.
 let extraRedirectUris: string[] = [];
+let chatRedirectUris: string[] = [];
 let adminAllowedEmails: string[] = [];
 try {
   if (auth.oauth) {
     extraRedirectUris = loadExtraRedirectUris(process.env);
+    chatRedirectUris = loadChatRedirectUris(process.env);
     adminAllowedEmails = loadAdminAllowedEmails(process.env);
   }
 } catch (err) {
@@ -98,6 +104,7 @@ const app = createApp({
   oauth: auth.oauth && {
     ...auth.oauth,
     extraRedirectUris,
+    chatRedirectUris,
     adminAllowedEmails,
     metricsUrl: upstreams.metrics?.baseUrl,
   },

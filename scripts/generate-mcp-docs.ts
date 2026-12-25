@@ -90,7 +90,8 @@ for how the server is wired.
 ## Questions you can ask
 
 Each question maps to the tools that answer it. Rows 1 to 8 use read-only tools; row 9 uses the
-chat tools, which are listed only when chat is configured and act for the signed-in person.
+chat tools, which are listed only when chat is configured and the connection holds the chat grant,
+and act for the signed-in person.
 
 | # | Question | Tools |
 |---|----------|-------|
@@ -146,8 +147,13 @@ ${hints ? `- **Hints:** ${hints}\n` : ""}- **Inputs:** ${renderInputs(tool)}
   const chatIntro = `# Chat tools
 
 Served only when chat is configured (\`SHIPWRIGHT_MCP_SERVER_ADMIN_URL\` and
-\`SHIPWRIGHT_MCP_SERVER_CHAT_KEY\`) and only to a signed-in person: the service token and the
-stdio transport are refused. They call the admin chat API as that person; access, state, search
+\`SHIPWRIGHT_MCP_SERVER_CHAT_KEY\`) and only to a signed-in person whose connection holds the
+chat grant: the service token, the stdio transport and a token without the grant are refused and
+list no chat tools. The grant is issued at sign-in only when the consent page said the connection
+can send messages to agents as the person and they allowed it, and only to a client whose redirect
+address is chat-approved (Claude's hosted callback, loopback, or
+\`SHIPWRIGHT_MCP_SERVER_CHAT_REDIRECT_URIS\`). Connections made before the grant existed have none:
+reconnect once to gain it. They call the admin chat API as that person; access, state, search
 and ordering all come from it. Waits are capped by
 \`SHIPWRIGHT_MCP_SERVER_CHAT_MAX_WAIT_SECONDS\` (default 45).
 

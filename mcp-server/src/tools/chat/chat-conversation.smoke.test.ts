@@ -16,7 +16,7 @@ import {
 } from "../../testing.ts";
 import { chatRegistry } from "./chat-registry.ts";
 
-const USER = { kind: "user", email: "a@example.com" } as const;
+const USER = { kind: "user", email: "a@example.com", chat: true } as const;
 
 function setup(options: Partial<FakeChatAdminOptions> = {}, time = fakeTime()) {
   const admin = fakeChatAdmin({

@@ -123,6 +123,7 @@ export function createMcpAuthMiddleware(
           userId: claims.userId,
           email: claims.email,
           admin: claims.admin,
+          chat: claims.chat,
         };
       } catch {
         // fall through to invalid_token
