@@ -251,6 +251,7 @@ suppression rule per `references/suppressions-schema.md`:
 | `osv-cve` | `osv` | `cve` + `package` |
 | `grype-cve` | `grype` | `cve` + `package` |
 | `posture-*` | `posture` | `path` |
+| `access-control-*`, `sast-finding` | `contract` | `class` + `path` |
 | entropy-fix trailer (has `Domain:`) | `entropy` | `file` + `symbol` |
 
 - No `Rule:` line, an unmapped rule (including `gitleaks-secret` / `hardcoded-credential`, which Step 6a
