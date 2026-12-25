@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -580,6 +580,20 @@ describe("account on record writes", () => {
 });
 
 describe("record CLI — partition coverage (PSE-5.1)", () => {
+  // Pin the account env so the write path doesn't depend on the ambient
+  // environment (CI sets neither SHIPWRIGHT_AGENT_ID nor SHIPWRIGHT_ACCOUNT_ID).
+  const saved = { ...process.env };
+  beforeEach(() => {
+    delete process.env.SHIPWRIGHT_AGENT_ID;
+    process.env.SHIPWRIGHT_ACCOUNT_ID = "acct-part";
+  });
+  afterEach(() => {
+    for (const k of ["SHIPWRIGHT_AGENT_ID", "SHIPWRIGHT_ACCOUNT_ID"]) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+
   test("posts partitions_total / partitions_covered_recent metrics and partition_coverage machineState unchanged", async () => {
     const d = mkdtempSync(join(tmpdir(), "rec-part-"));
     try {
