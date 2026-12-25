@@ -4,6 +4,27 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Breaking: duplication decisions move into `.shipwright/suppressions.yml` _(patrol-standards-enforcement-5.5)_
+
+**Version**: next (patrol-standards-enforcement-5.5)
+
+**Who this affects**: every repo the duplication patrol scans that has a
+`docs/duplication-decisions.md` file (the location the 1.505.0 note above asked for).
+
+- `/shipwright:duplication-scan` and `/shipwright:duplication-fix` no longer read
+  `docs/duplication-decisions.md`. An entry left there is ignored, so its pattern is proposed again.
+- **Upgrade step**: in every scanned repo, move each entry into `.shipwright/suppressions.yml` as a
+  `rule: duplication` entry with match key `pattern` (the pattern's short name). Put the decision,
+  rationale and revisit condition in `reason`; use `status: false_positive` for a permanent
+  decision, or `status: accepted_risk` with an `expires` date for one with a revisit date. Then
+  delete `docs/duplication-decisions.md`. Validate with
+  `bun plugins/shipwright/scripts/suppressions.ts .shipwright/suppressions.yml`.
+- **Upgrade the plugin before adding `rule: duplication` entries.** An older plugin rejects the
+  unknown rule and treats the whole file as invalid, so security-scan applies none of its
+  suppressions until the plugin is upgraded.
+
+---
+
 ## Upgrade: deploy the task-store before the admin for `excludeKind` and ready/blocked `agentId` _(service-layer-consolidation-21.6)_
 
 **Version**: next
@@ -195,11 +216,9 @@ anyone invoking its commands by name.
   before the upgrade that names an old command must be re-queued.
 - The per-repo patrol doc is now `docs/patrols/duplication.md`, and queued task ids and branches
   use the `duplication-` prefix.
-- The decisions registry moves out of `.claude/` into `.shipwright/suppressions.yml`, as
-  `rule: duplication` entries (match key `pattern`; the old rationale and revisit condition go in
-  `reason`, or in `expires` for a date). Both skills read only that file and never read the old
-  `.claude/shipwright/consolidation-decisions.md` or a `docs/` decisions file. In every repo the
-  patrol scans, move that file's entries into `.shipwright/suppressions.yml`.
+- The decisions registry moves out of `.claude/` to `docs/duplication-decisions.md`. Both skills
+  read and write only that path and never read the old `.claude/shipwright/consolidation-decisions.md`.
+  In every repo the patrol scans, move that file's entries to `docs/duplication-decisions.md`.
 - **No data is backfilled.** A one-time task-store migration
   (`20261202000000_retire_consolidation_patrol`) deletes the old cron definition and every row keyed
   on the old id: claimed trigger slots, recorded runs and tracked findings. Pattern tracking

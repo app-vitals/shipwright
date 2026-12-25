@@ -18,6 +18,7 @@
 import { describe, expect, it } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { parseSuppressions } from "../scripts/suppressions.ts";
 
 // plugins/shipwright/test/ → repo root
 const repoRoot = resolve(import.meta.dir, "..", "..", "..");
@@ -360,5 +361,28 @@ describe("duplication-fix — per-repo, three-way routing (PCR-3.2)", () => {
     expect(s).toMatch(/auto.*review.*plan/s);
     expect(s).toContain("originKind");
     expect(s).toContain('"cron"');
+  });
+});
+
+describe("repo .shipwright/suppressions.yml — migrated duplication decision", () => {
+  const entries = () =>
+    parseSuppressions(
+      readFileSync(join(repoRoot, ".shipwright", "suppressions.yml"), "utf8"),
+    );
+
+  it("parses and keeps the no-abstraction-layer decision as a permanent duplication entry", () => {
+    const entry = entries().find(
+      (e) =>
+        e.rule === "duplication" &&
+        e.match.pattern === "No abstraction layer over Claude Code",
+    );
+    expect(entry).toBeDefined();
+    expect(entry?.status).toBe("false_positive");
+    expect(entry?.expires).toBeUndefined();
+    const reason = entry?.reason.toLowerCase() ?? "";
+    expect(reason).toContain("abstraction layer");
+    expect(reason).toContain("upgrad");
+    expect(reason).toMatch(/revisit when/);
+    expect(reason).toMatch(/second (agent )?(harness|provider|llm)/);
   });
 });
