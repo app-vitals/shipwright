@@ -185,8 +185,21 @@ describe("required-parameter", () => {
       "function d(id: string, cb: (principal?: P) => void) {}",
       "type H = (principal?: P) => void;",
       "function ok(principal: P) {}",
+      "interface I { cb: (principal?: P) => void; }",
+      "type T = { cb: (principal?: P) => void };",
+      "let h: (principal?: P) => void;",
+      "class C { cb: (principal?: P) => void; }",
     ].join("\n");
     expect(scan(src)).toEqual([]);
+  });
+
+  test("still flags object-literal arrow properties and class methods", () => {
+    const src = [
+      "const o = { foo: (principal?: P) => { return 1; } };", // 1
+      "f({ a: { b: (principal?: P) => 1 } });", // 2
+      "class C { m(principal?: P) {} }", // 3
+    ].join("\n");
+    expect(scan(src)).toEqual([1, 2, 3]);
   });
 
   test("a regex with a lone quote does not blank following code", () => {
@@ -196,6 +209,7 @@ describe("required-parameter", () => {
     ].join("\n");
     expect(scan(src)).toEqual([2]);
     expect(scan("const s = 'it\nfunction a(principal?: P) {}")).toEqual([2]);
+    expect(scan("const re = /'/; function a(principal?: P) {}")).toEqual([1]);
   });
 
   test("respects pattern paths", () => {

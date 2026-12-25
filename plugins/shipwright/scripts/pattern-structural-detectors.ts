@@ -257,6 +257,18 @@ function isDeclarationTail(code: string, close: number): boolean {
   return /^\s*(?::[^;{}=]*?)?\s*(?:\{|=>)/.test(tail.replace(/=>\s*$/, "=>"));
 }
 
+const OBJECT = "{object";
+
+/** Classify the `{` at `at`: OBJECT for an object literal, else "{" (block/type/class). */
+function braceKind(code: string, at: number, stack: string[]): string {
+  const before = code.slice(Math.max(0, at - 200), at);
+  if (/\btype\s+[\w$]+\s*(?:<[^=]*?>)?\s*=\s*$/.test(before)) return "{";
+  if (/(?:[=(,[?]|\breturn)\s*$/.test(before)) return OBJECT;
+  // A nested `key: {` inherits object-ness from its enclosing literal.
+  if (/:\s*$/.test(before) && stack[stack.length - 1] === OBJECT) return OBJECT;
+  return "{";
+}
+
 const PARAM_RE =
   /^\s*(?:(?:public|private|protected|readonly|override)\s+)*(?:\.\.\.)?([A-Za-z_$][\w$]*)\s*(\?)?\s*(?::([^=]*))?(=)?/;
 
@@ -283,13 +295,16 @@ export function detectRequiredParameter(
       const nameAt = (m.index ?? 0) + m[0].indexOf(name);
       for (; scanned < nameAt; scanned++) {
         const ch = code[scanned] as string;
-        if ("([{".includes(ch)) stack.push(ch);
+        if (ch === "{") stack.push(braceKind(code, scanned, stack));
+        else if ("([".includes(ch)) stack.push(ch);
         else if (")]}".includes(ch)) stack.pop();
       }
       if (NOT_FUNCTIONS.has(name) || !matchesAny(globs, name)) continue;
       const sep = /[:=]\s*(?:async\s*)?(?:<[^()]*?>\s*)?\($/.test(m[0]);
-      // `ident: (` inside a parameter list and `type X = (` are function types.
-      if (sep && m[0].includes(":") && stack[stack.length - 1] === "(") continue;
+      // `ident: (` is a declaration only as an object-literal property; in a
+      // parameter list, interface, type literal, class body or `let x:`
+      // annotation it is a function type. `type X = (` is one too.
+      if (sep && m[0].includes(":") && stack[stack.length - 1] !== OBJECT) continue;
       if (sep && /\btype\s+$/.test(code.slice(0, nameAt))) continue;
       const open = (m.index ?? 0) + m[0].length - 1;
       const close = matchParen(code, open);
