@@ -45,10 +45,17 @@ under `match` is rejected), so entries survive unrelated edits to the file.
 
 | Rule | Match key fields | Comparison |
 |---|---|---|
-| `osv` | `cve` + `package` | CVE id case-insensitive, package exact |
-| `grype` | `cve` + `package` | CVE id case-insensitive, package exact |
+| `osv` | `cve` + `package` | advisory id case-insensitive and alias-aware, package exact |
+| `grype` | `cve` + `package` | advisory id case-insensitive and alias-aware, package exact |
 | `entropy` | `file` + `symbol` | exact |
 | `posture` | `path` | exact |
+
+`cve` accepts any advisory id (`CVE-*`, `GHSA-*`, `GO-*`). Matching is alias-aware for
+`osv` and `grype`: a finding carries its `cve` plus an optional `aliases` list, and an entry
+matches when its `cve` equals (case-insensitive) the finding's `cve` or any alias. So an entry
+keyed on a CVE id hides the same advisory when the scanner reports it as a GHSA or GO id, and
+the reverse. A finding without `aliases` matches on its single id. Aliases never relax
+`package`, which stays exact.
 
 A finding matches an entry when the `rule` is equal and every key field is equal. Any
 other finding fields (including `line`) are ignored.

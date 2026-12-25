@@ -389,3 +389,110 @@ describe("filterFindings", () => {
     expect(r.expired[0].match.cve).toBe("CVE-2024-1234");
   });
 });
+
+describe("alias-aware matching", () => {
+  const NOW = clockAt("2026-02-01T00:00:00Z");
+  const entry = (cve: string, extra = "", pkg = "mysql2") =>
+    parseSuppressions(`
+suppressions:
+  - rule: grype
+    match: { cve: ${cve}, package: ${pkg} }
+    status: false_positive
+    reason: Not reachable
+    addedBy: dan
+    date: 2026-01-01
+${extra}`);
+  const finding = (over: Record<string, unknown>) => ({
+    rule: "grype",
+    package: "mysql2",
+    ...over,
+  });
+
+  test("CVE entry matches a GHSA finding that lists the CVE as alias", () => {
+    const f = finding({
+      cve: "GHSA-f763-mv98-7rv9",
+      aliases: ["CVE-2026-139877"],
+    });
+    expect(findSuppression(entry("CVE-2026-139877"), f, NOW)).toBeDefined();
+  });
+
+  test("GHSA entry matches a CVE finding that lists the GHSA as alias", () => {
+    const f = finding({
+      cve: "CVE-2026-139877",
+      aliases: ["GHSA-f763-mv98-7rv9"],
+    });
+    expect(findSuppression(entry("GHSA-f763-mv98-7rv9"), f, NOW)).toBeDefined();
+  });
+
+  test("GO id entry matches via alias", () => {
+    const f = finding({ cve: "CVE-2026-1", aliases: ["GO-2026-0001"] });
+    expect(findSuppression(entry("GO-2026-0001"), f, NOW)).toBeDefined();
+  });
+
+  test("alias comparison is case-insensitive", () => {
+    const f = finding({ cve: "x", aliases: ["ghsa-f763-mv98-7rv9"] });
+    expect(findSuppression(entry("GHSA-F763-MV98-7RV9"), f, NOW)).toBeDefined();
+  });
+
+  test("lower-case entry id matches an upper-case alias", () => {
+    const f = finding({
+      cve: "CVE-2026-139877",
+      aliases: ["GHSA-F763-MV98-7RV9"],
+    });
+    expect(findSuppression(entry("ghsa-f763-mv98-7rv9"), f, NOW)).toBeDefined();
+  });
+
+  test("osv rule is alias-aware too", () => {
+    const e = parseSuppressions(`
+suppressions:
+  - rule: osv
+    match: { cve: CVE-2026-5, package: lodash }
+    status: false_positive
+    reason: r
+    addedBy: dan
+    date: 2026-01-01
+`);
+    const f = {
+      rule: "osv",
+      package: "lodash",
+      cve: "GHSA-a",
+      aliases: ["CVE-2026-5"],
+    };
+    expect(findSuppression(e, f, NOW)).toBeDefined();
+  });
+
+  test("same advisory but different package does not match", () => {
+    const f = finding({
+      package: "other",
+      cve: "GHSA-f763-mv98-7rv9",
+      aliases: ["CVE-2026-139877"],
+    });
+    expect(findSuppression(entry("CVE-2026-139877"), f, NOW)).toBeUndefined();
+  });
+
+  test("finding without aliases behaves as before", () => {
+    const e = entry("CVE-2026-139877");
+    expect(
+      findSuppression(e, finding({ cve: "CVE-2026-139877" }), NOW),
+    ).toBeDefined();
+    expect(
+      findSuppression(e, finding({ cve: "GHSA-f763-mv98-7rv9" }), NOW),
+    ).toBeUndefined();
+  });
+
+  test("expired entry with a matching alias does not suppress", () => {
+    const e = parseSuppressions(`
+suppressions:
+  - rule: grype
+    match: { cve: CVE-2026-139877, package: mysql2 }
+    status: accepted_risk
+    reason: r
+    addedBy: dan
+    date: 2026-01-01
+    expires: 2026-01-15
+`);
+    const f = finding({ cve: "GHSA-x", aliases: ["CVE-2026-139877"] });
+    expect(findSuppression(e, f, NOW)).toBeUndefined();
+    expect(filterFindings(e, [f], NOW).kept).toHaveLength(1);
+  });
+});
