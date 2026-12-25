@@ -70,6 +70,16 @@ matched as raw text, so a `forbidden-pattern` hit in a shell, YAML or Markdown c
 | `forbidden-pattern` | `pattern`: regex source; `flags`: optional regex flags | A match in the text of a file under `paths`, comment-stripped for JS/TS (one violation per line) |
 | `forbidden-path` | none | A file matching `paths` exists (snippet is the path) |
 
+## Structural detectors
+
+Source-text detectors in `scripts/pattern-structural-detectors.ts`; no language server needed.
+Comments and string contents are ignored.
+
+| `detector.type` | Options | Flags |
+|---|---|---|
+| `single-home` | `symbol` or `shape` (a regex source; exactly one), `home` (glob or list; defaults to `canonical_home`) | A declaration (`function`, `class`, `interface`, `enum`, `type`, `const`/`let`/`var`) of the symbol, or a match of the shape, in a file under `paths` outside the home. Imports and re-exports are not definitions. |
+| `required-parameter` | `function` (name glob or list), `parameter` (name), `require_present` (optional, default false) | A matching function, method or arrow function whose `parameter` is optional (`?`), defaulted (`=`) or typed with `\| undefined` / `\| null`. With `require_present`, also a function that lacks the parameter. |
+
 ## Baselines
 
 A baseline (`baseline` path) lists the known violations of one pattern as JSON, matched by file
