@@ -83,8 +83,13 @@ function severityOf(rule: Obj | undefined, level: unknown): Severity {
     if (score >= 4) return "medium";
     return "low";
   }
-  if (level === "error") return "high";
-  if (level === "warning") return "medium";
+  // SARIF 2.1.0 §3.27.10: an absent result level falls back to the rule's
+  // defaultConfiguration.level, then "warning".
+  const ruleCfg =
+    rule && isObj(rule.defaultConfiguration) ? rule.defaultConfiguration : {};
+  const effective = level ?? ruleCfg.level ?? "warning";
+  if (effective === "error") return "high";
+  if (effective === "warning") return "medium";
   return "low";
 }
 

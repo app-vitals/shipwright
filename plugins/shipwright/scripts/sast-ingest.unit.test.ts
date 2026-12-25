@@ -220,6 +220,56 @@ describe("ingestSarif", () => {
     );
   });
 
+  const levelSarif = (
+    rule: Record<string, unknown>,
+    result: Record<string, unknown>,
+  ) =>
+    JSON.stringify({
+      version: "2.1.0",
+      runs: [
+        {
+          tool: {
+            driver: {
+              name: "CodeQL",
+              rules: [
+                {
+                  id: "js/hardcoded-credentials",
+                  properties: { tags: ["external/cwe/cwe-798"] },
+                  ...rule,
+                },
+              ],
+            },
+          },
+          results: [
+            {
+              ruleId: "js/hardcoded-credentials",
+              message: { text: "m" },
+              ...result,
+            },
+          ],
+        },
+      ],
+    });
+
+  it("defaults a missing level to warning (medium) per SARIF", () => {
+    expect(
+      ingestSarif(levelSarif({}, {}), { catalog }).findings[0].severity,
+    ).toBe("medium");
+  });
+
+  it("falls back to the rule's defaultConfiguration.level", () => {
+    const sarif = levelSarif({ defaultConfiguration: { level: "error" } }, {});
+    expect(ingestSarif(sarif, { catalog }).findings[0].severity).toBe("high");
+  });
+
+  it("lets an explicit result level win over the rule default", () => {
+    const sarif = levelSarif(
+      { defaultConfiguration: { level: "error" } },
+      { level: "note" },
+    );
+    expect(ingestSarif(sarif, { catalog }).findings[0].severity).toBe("low");
+  });
+
   it("treats unparseable or non-SARIF input as skipped", () => {
     expect(ingestSarif("{not json", { catalog }).status).toBe("skipped");
     expect(ingestSarif("{}", { catalog }).status).toBe("skipped");
