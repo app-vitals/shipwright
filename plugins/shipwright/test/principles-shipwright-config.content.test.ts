@@ -41,13 +41,13 @@ describe("principles consumers read .shipwright/principles.yml first", () => {
     it(`${rel} runs the loader CLI and prints its Deprecated: notice`, () => {
       const c = read(rel);
       expect(c).toContain(
-        'scripts/principles.ts" --default "${CLAUDE_PLUGIN_ROOT}/references/principles.md" --legacy-dir ".claude/shipwright" "$PWD"',
+        'scripts/principles.ts" --legacy-dir ".claude/shipwright" "$PWD"',
       );
       expect(c).toContain("Deprecated:");
     });
     it(`codex ${rel} passes the Codex default and legacy dir to the loader`, () => {
       expect(read(`codex/${rel}`)).toContain(
-        'scripts/principles.ts" --default "../../../codex/references/principles.md" --legacy-dir ".codex/shipwright" "$PWD"',
+        'scripts/principles.ts" --legacy-dir ".codex/shipwright" "$PWD"',
       );
     });
   }
@@ -58,10 +58,10 @@ describe("security-scan loads .shipwright/security-principles.yml", () => {
   it("runs the loader with the security name and prints notices", () => {
     expect(c).toContain("## Step 2.5: Load Security Principles");
     expect(c).toContain(
-      'scripts/principles.ts" --name security-principles --default "${CLAUDE_PLUGIN_ROOT}/references/principles.md" --legacy-dir ".claude/shipwright" "$PWD"',
+      'scripts/principles.ts" --name security-principles --legacy-dir ".claude/shipwright" "$PWD"',
     );
     expect(read("codex/skills/security-scan/SKILL.md")).toContain(
-      '--name security-principles --default "../../../codex/references/principles.md" --legacy-dir ".codex/shipwright" "$PWD"',
+      '--name security-principles --legacy-dir ".codex/shipwright" "$PWD"',
     );
     expect(c).toContain(".claude/shipwright/security-principles.md");
     expect(c).toContain("`Deprecated:` line");

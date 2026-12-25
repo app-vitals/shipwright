@@ -39,7 +39,7 @@ These apply in addition to generic review. Rules 6, 7, and 8 cite domain entries
 project's principles source: check for a project-level override at
 `.shipwright/principles.yml` in the repo root first (merged by id over the plugin default; a disabled
 principle does not apply); else the deprecated `.claude/shipwright/principles.md` in full; else
-`references/principles.md` (relative to the plugin root). See `references/principles-pattern.md` "Resolution".
+`references/principles.yml` (relative to the plugin root). See `references/principles-pattern.md` "Resolution".
 
 1. **Breaking API changes — flag as critical.** Assume rolling deployments where clients and servers don't deploy atomically. What counts as breaking, and how to enumerate consumers, is defined in `references/breaking-changes.md` (relative to the plugin root). Always flag these at confidence ≥ 90 regardless of test coverage.
 

@@ -19,6 +19,7 @@ import {
   parseMarkdownDecisions,
   parseMarkdownPrinciples,
   parseYamlDecisions,
+  readDefaultPrinciples,
   resolveConfig,
 } from "./principles";
 
@@ -266,8 +267,8 @@ describe("loadPrinciples", () => {
   });
 });
 
-describe("the real plugin default (references/principles.md)", () => {
-  const ps = parseMarkdownPrinciples(readFileSync(PLUGIN_DEFAULT, "utf8"));
+describe("the real plugin default (references/principles.yml)", () => {
+  const ps = readDefaultPrinciples(PLUGIN_DEFAULT);
   test("parses every principle and skips the <id> schema template", () => {
     expect(ps.length).toBeGreaterThan(10);
     expect(ps.map((p) => p.id)).not.toContain("<id>");
@@ -301,6 +302,24 @@ describe("the real plugin default (references/principles.md)", () => {
     // Judgment-only entries carry neither field.
     expect(byId("error_handling")?.pr_worthy).toBeUndefined();
     expect(byId("error_handling")?.hitl).toBeUndefined();
+  });
+  test("a deprecated markdown default path is still read", () => {
+    const root = repo({});
+    const md = join(root, "default.md");
+    writeFileSync(md, DEFAULT_MD);
+    expect(readDefaultPrinciples(md).map((p) => p.id)).toEqual(
+      parseMarkdownPrinciples(DEFAULT_MD).map((p) => p.id),
+    );
+  });
+  test("a YAML default rejects a disabled entry and malformed YAML", () => {
+    const root = repo({});
+    const bad = join(root, "d.yml");
+    writeFileSync(bad, "principles:\n  - id: x\n    disabled: nope\n");
+    expect(() => readDefaultPrinciples(bad)).toThrow(
+      /not allowed in a default/,
+    );
+    writeFileSync(bad, "principles: [");
+    expect(() => readDefaultPrinciples(bad)).toThrow(/malformed YAML/);
   });
   test("a wrapped Detection keeps its continuation lines", () => {
     const d = ps.find((p) => p.id === "dead_exports")?.detection ?? "";

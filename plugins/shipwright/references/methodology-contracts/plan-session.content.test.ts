@@ -80,7 +80,7 @@ describe("plan-session.md — inputs", () => {
 
   it("documents the optional principles input", () => {
     expect(content).toContain("principles");
-    expect(content).toContain("principles.md");
+    expect(content).toContain("principles.yml");
   });
 
   it("documents the autonomous mode input and its ambiguity bar", () => {

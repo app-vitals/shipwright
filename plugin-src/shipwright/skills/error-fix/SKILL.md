@@ -326,7 +326,7 @@ and service mapping.
 - **Three routes, no `hitl: true`** — every task is auto, review or plan per Step 4; `hitl` is always false.
 - **No numeric/count backstop** — counts never force a route.
 - **Dedup before queueing** — never skip Step 3 outside `--dry-run`.
-- **Companion-task reasoning stays local to this file**, not in `references/principles.md`.
+- **Companion-task reasoning stays local to this file**, not in `references/principles.yml`.
 - **Never log or persist a provider token (for Sentry, `$SENTRY_AUTH_TOKEN`; for Datadog, `$DD_API_KEY` or `$DD_APP_KEY`).**
 - **Queue only** — never opens PRs and never leaves the base branch.
 - **`--dry-run` mutates nothing.**

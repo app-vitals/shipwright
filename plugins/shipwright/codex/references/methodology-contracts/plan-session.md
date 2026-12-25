@@ -55,7 +55,7 @@ this doc only specifies the wire shape, not decomposition policy.
   and must not guess a project-specific set instead.
 - **`principles`** (optional) — the verbatim contents of the loaded principles file: a
   project-level `.shipwright/principles.yml` (merged by id; legacy `.codex/shipwright/principles.md` as a deprecated fallback) when present, otherwise the
-  default `plugins/shipwright/references/principles.md`. Its `architecture`, `testing`, and
+  default `plugins/shipwright/references/principles.yml`. Its `architecture`, `testing`, and
   `security` domain entries inform task scope and acceptance criteria (e.g. respecting
   `architecture_layering` when splitting a task across layers, citing a relevant
   `security_*` entry in a security-specific acceptance criterion).

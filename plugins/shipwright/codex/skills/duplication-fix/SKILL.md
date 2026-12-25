@@ -492,7 +492,7 @@ Stop after printing — this is the sole final output.
 - **No graduation/promotion to entropy-scan.** Entropy patrol (`entropy-scan`/
   `entropy-fix`) and duplication patrol (`duplication-scan`/`duplication-fix`)
   stay fully decoupled by explicit decision — this skill never writes an
-  entropy-scan rule, principles.md entry, or any cross-system reference. If a
+  entropy-scan rule, principles.yml entry, or any cross-system reference. If a
   duplication pattern seems worth graduating into a named entropy rule someday,
   that requires a separate, deliberate decision outside this skill's scope.
 - **No cascade** — only queue what is in the store's current `ready_to_propose`
