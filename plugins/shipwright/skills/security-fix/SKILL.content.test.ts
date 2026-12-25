@@ -541,6 +541,12 @@ describe("SKILL.md — contract-driven rules are routed and scanned", () => {
     expect(content).toContain("`access-control-gap` for `access-control-*`");
   });
 
+  it("contract suppression hint is accepted_risk with expires, never false_positive", () => {
+    expect(content).toContain(
+      "`status: accepted_risk` with `expires`; `false_positive` is rejected for this file-wide key",
+    );
+  });
+
   it("re-checks contract findings against contract suppressions", () => {
     expect(content).toContain('{rule: "contract", class, path}');
   });

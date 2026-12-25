@@ -297,7 +297,8 @@ For contract-driven findings (`access-control-*`, `sast-finding`, `posture-secur
 `posture-sast-scan-missing`), the task description must also carry, per finding: the **evidence**
 (file and route or rule id), and every catalog **fix option** with its route and a **Recommended**
 marker on the one to take. For `access-control-*` and `sast-finding` only, also carry the catalog
-**class** id and add a `contract` suppression hint (`rule: contract`, `match: {class, path}`) for
+**class** id and add a `contract` suppression hint (`rule: contract`, `match: {class, path}`,
+`status: accepted_risk` with `expires`; `false_positive` is rejected for this file-wide key) for
 findings a human may accept as risk. `posture-security-contract-*` and `posture-sast-scan-missing`
 have no catalog class and are matched under `rule: posture`, so their hint is `rule: posture`,
 `match: {path}` — never `rule: contract`, which would never match and refile the finding each scan.

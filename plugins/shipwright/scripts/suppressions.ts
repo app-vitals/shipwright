@@ -197,6 +197,13 @@ export function parseSuppressions(text: string): Suppression[] {
         `${at}: expires is required for accepted_risk (suggested: ${date ? defaultExpiry(date) : "date + 90 days"})`,
       );
     }
+    // A contract key ({class, path}) is file-wide across subtypes, so it must
+    // be time-bound: false_positive (never expires) is not allowed.
+    if (rule === "contract" && status === "false_positive") {
+      errors.push(
+        `${at}: rule "contract" entries must be accepted_risk with expires; the class + path key covers every finding of that class in the file`,
+      );
+    }
     if (status === "false_positive" && e.expires != null) {
       errors.push(`${at}: false_positive entries never expire; remove expires`);
     }

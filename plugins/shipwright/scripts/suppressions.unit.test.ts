@@ -585,16 +585,31 @@ suppressions:
     expect(findSuppression(entries, finding, clock)).toBeUndefined();
   });
 
+  test("rejects false_positive: the class + path key is file-wide", () => {
+    expect(() =>
+      parseSuppressions(`
+suppressions:
+  - rule: contract
+    match: { class: access-control-gap, path: src/routes/reports.ts }
+    status: false_positive
+    reason: x
+    addedBy: a
+    date: 2026-01-01
+`),
+    ).toThrow(/rule "contract" entries must be accepted_risk with expires/);
+  });
+
   test("requires class and path, rejects line", () => {
     expect(() =>
       parseSuppressions(`
 suppressions:
   - rule: contract
     match: { class: access-control-gap, line: 3 }
-    status: false_positive
+    status: accepted_risk
     reason: x
     addedBy: a
     date: 2026-01-01
+    expires: 2026-04-01
 `),
     ).toThrow(/match\.path is required/);
   });
