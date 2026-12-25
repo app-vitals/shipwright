@@ -122,13 +122,19 @@ export function check(o: Options) {
   const found = new Map<string, Found[]>();
   for (const p of enforced) found.set(p.id, detect(o.repo, p));
 
+  const init: { created: string[]; skipped: string[] } = {
+    created: [],
+    skipped: [],
+  };
   if (o.init) {
-    const existing = enforced.filter((p) => existsSync(basePath(p)));
-    if (existing.length)
-      throw new UsageError(
-        `baseline already exists; init only creates the first one: ${existing.map(basePath).join(", ")}`,
-      );
-    for (const p of enforced) initBaseline(basePath(p), found.get(p.id) ?? []);
+    for (const p of enforced) {
+      if (existsSync(basePath(p))) {
+        init.skipped.push(p.id);
+        continue;
+      }
+      initBaseline(basePath(p), found.get(p.id) ?? []);
+      init.created.push(p.id);
+    }
   }
 
   const results = enforced.map((p) => {
@@ -168,6 +174,7 @@ export function check(o: Options) {
     patterns: results.map(({ baselineSize: _b, ...r }) => r),
     totals,
     disabled,
+    ...(o.init ? { init } : {}),
   };
   if (o.metrics)
     out.metrics = {

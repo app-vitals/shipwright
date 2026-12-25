@@ -148,7 +148,8 @@ paths: ["src/**/*.ts"]
         { file: "src/gone.ts", snippet: "eval(9);" },
       ]),
     });
-    const { json } = run(["--repo", repo, "--metrics"]);
+    const { code, json } = run(["--repo", repo, "--metrics"]);
+    expect(code).toBe(1); // stale-only: new 0, known 1, stale 1
     expect(json.metrics.patterns).toEqual([
       { id: "no-eval", baselineSize: 2, new: 0, known: 1, stale: 1 },
     ]);
@@ -179,7 +180,7 @@ paths: ["src/**/*.ts"]
     expect(file.entries).toEqual([{ file: "src/a.ts", snippet: "eval(1);" }]);
   });
 
-  it("--init-baseline creates the baseline and refuses to overwrite", () => {
+  it("--init-baseline creates missing baselines and skips existing ones", () => {
     const repo = fixture({
       ".shipwright/patterns/no-eval.yml": PATTERN,
       "src/a.ts": "eval(1);\n",
@@ -187,8 +188,34 @@ paths: ["src/**/*.ts"]
     const first = run(["--repo", repo, "--init-baseline"]);
     expect(first.code).toBe(0);
     expect(first.json.totals).toEqual({ new: 0, known: 1, stale: 0 });
+    expect(first.json.init).toEqual({ created: ["no-eval"], skipped: [] });
     const second = run(["--repo", repo, "--init-baseline"]);
-    expect(second.code).toBe(2);
-    expect(second.json.errors[0]).toContain("already exists");
+    expect(second.code).toBe(0);
+    expect(second.json.init).toEqual({ created: [], skipped: ["no-eval"] });
+  });
+
+  it("--init-baseline inits a new pattern without touching a baselined one", () => {
+    const repo = fixture({
+      ".shipwright/patterns/no-eval.yml": PATTERN,
+      ".shipwright/patterns/no-fn.yml": PATTERN.replace(
+        "id: no-eval",
+        "id: no-fn",
+      ).replace("eval", "Function"),
+      "src/a.ts": "eval(1);\nFunction(2);\n",
+      [BASELINE]: baseline([]),
+    });
+    const { code, json } = run(["--repo", repo, "--init-baseline"]);
+    expect(json.init).toEqual({ created: ["no-fn"], skipped: ["no-eval"] });
+    expect(JSON.parse(readFileSync(join(repo, BASELINE), "utf8")).entries).toEqual(
+      [],
+    );
+    const fn = JSON.parse(
+      readFileSync(
+        join(repo, ".shipwright/patterns/baselines/no-fn.json"),
+        "utf8",
+      ),
+    );
+    expect(fn.entries).toHaveLength(1);
+    expect(code).toBe(1); // no-eval's eval(1) is still new
   });
 });

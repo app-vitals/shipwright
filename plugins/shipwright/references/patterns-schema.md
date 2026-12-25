@@ -92,8 +92,8 @@ plus snippet, never by line number:
 Entries are sorted by file then snippet. A run reports each violation as **new** (not in the
 baseline: fail), **known** (baselined: pass) or **stale** (a baseline entry with no matching
 violation: fail until removed). Baselines only shrink: `--update-baseline` removes stale entries and
-never adds one; the separate `--init-baseline` creates the first baseline for a pattern and refuses
-to overwrite an existing one. Logic: `scripts/baselines.ts`.
+never adds one; the separate `--init-baseline` creates a baseline for each enforced pattern that has none and skips
+patterns already baselined (reported as `init.created` / `init.skipped`). Logic: `scripts/baselines.ts`.
 
 ## CLI
 
