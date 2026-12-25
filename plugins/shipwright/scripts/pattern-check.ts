@@ -133,8 +133,9 @@ export function check(o: Options) {
 
   const results = enforced.map((p) => {
     const violations = found.get(p.id) ?? [];
-    const baselineSize = readBaseline(basePath(p)).length;
-    const c = classify(violations, readBaseline(basePath(p)));
+    const baseline = readBaseline(basePath(p));
+    const baselineSize = baseline.length;
+    const c = classify(violations, baseline);
     let stale = c.stale;
     let removed: BaselineViolation[] | undefined;
     if (o.update) {
