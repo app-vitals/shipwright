@@ -45,4 +45,18 @@ describe("review pattern lens", () => {
   it("is non-fatal", () => {
     expect(norm(LENS)).toContain("never a skipped, delayed or failed review");
   });
+
+  it("reads patterns, baselines and SECURITY.md from the base branch and flags PR edits to them", () => {
+    const t = norm(LENS);
+    expect(t).toContain('git checkout "origin/$base" -- .shipwright/patterns');
+    expect(t).toContain('git show "origin/$base:SECURITY.md"');
+    expect(t).toContain("never from the PR head");
+    expect(t).toContain("is itself a finding");
+  });
+
+  it("filters open duplication candidates by status", () => {
+    const t = norm(LENS);
+    expect(t).toContain("&status=open&limit=200");
+    expect(t).toContain("&status=ready_to_propose");
+  });
 });

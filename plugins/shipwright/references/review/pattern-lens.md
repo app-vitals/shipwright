@@ -11,6 +11,11 @@ reviewer inputs, and the verdict is unaffected (an otherwise clean PR still appr
 
 ## Prepare (Step 5.9, from the worktree root, after Step 5.8)
 
+0. **Trust base, not head.** The PR must not choose its own rules. Before step 1, replace the pattern config and baselines with the base
+   branch's: `rm -rf .shipwright/patterns && git checkout "origin/$base" -- .shipwright/patterns 2>/dev/null || true` (`$base` from Step 1; a
+   base with no such directory leaves none). Read `SECURITY.md` only via `git show "origin/$base:SECURITY.md"`, never from the PR head. A PR
+   that adds, edits or deletes `.shipwright/patterns/**` (patterns or baselines) or `SECURITY.md` is itself a finding (a PR may not exempt
+   itself from a standard; a baseline entry added in the PR does not silence its violation): cite the changed `file:line`.
 1. **Violations.** `DEFAULTS=""; [ -d "${CLAUDE_PLUGIN_ROOT}/patterns" ] && DEFAULTS="--defaults ${CLAUDE_PLUGIN_ROOT}/patterns"; PATTERN_CHECK=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/pattern-check.ts" --repo . $DEFAULTS 2>/dev/null)`
    (`--defaults` only when the plugin ships a defaults directory).
    Exit `0` or `1` both carry a JSON document; exit `2` or unparseable output → empty lens (print the error line, continue).
@@ -19,10 +24,10 @@ reviewer inputs, and the verdict is unaffected (an otherwise clean PR still appr
    to violations it introduces.
 2. **Patterns.** Read the merged pattern set (ids, `description`, `canonical_home`, `kind`) for `exemplar` and `enforce` patterns whose
    `paths` cover a changed file. These define "already has a canonical home".
-3. **Open duplication candidates.** `curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" "$SHIPWRIGHT_TASK_STORE_URL/patrol-findings?cronId=duplication-patrol&repo={url-encoded-org/repo}&limit=200"`;
+3. **Open duplication candidates.** `curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" "$SHIPWRIGHT_TASK_STORE_URL/patrol-findings?cronId=duplication-patrol&repo={url-encoded-org/repo}&status=open&limit=200"` and again with `&status=ready_to_propose` (both count as open);
    keep entries whose files overlap the changed files. Failure → none.
 4. **Security model.** When a changed file is security-sensitive (auth, tokens, scope, secrets, egress, workflows, Dockerfiles), Read the
-   `## Security model` and `## Not vulnerabilities` sections of the root `SECURITY.md`. Behaviour that section lists as by design is not a finding.
+   `## Security model` and `## Not vulnerabilities` sections of the root `SECURITY.md` as of the base branch (`git show "origin/$base:SECURITY.md"`). Behaviour that section lists as by design is not a finding.
 
 ## Reviewer inputs (Step 7)
 
