@@ -73,6 +73,22 @@ describe("loadPatterns", () => {
     expect(set.patterns[0].baseline).toBe("custom/b.json");
   });
 
+  test("accepts optional principle and canonical_home and passes them through", () => {
+    const repo = `id: mine\nkind: exemplar\ndescription: d\ndetector: {type: single-home}\npaths: ["**"]\nprinciple: no-raw-sql\ncanonical_home: src/db.ts\n`;
+    const set = loadPatterns(setup({}, { "mine.yml": repo }));
+    expect(set.patterns[0].principle).toBe("no-raw-sql");
+    expect(set.patterns[0].canonical_home).toBe("src/db.ts");
+  });
+
+  test.each(["principle", "canonical_home"])(
+    "empty %s is rejected",
+    (field) => {
+      const repo = `id: m\nkind: exemplar\ndescription: d\ndetector: {type: single-home}\npaths: ["**"]\n${field}: ""\n`;
+      const e = errorsOf(setup({}, { "m.yml": repo })).join("\n");
+      expect(e).toContain(`m.yml: ${field}: must be a non-empty string`);
+    },
+  );
+
   test("adds repo patterns alongside defaults", () => {
     const repo = `id: mine\nkind: exemplar\ndescription: d\ndetector: {type: single-home}\npaths: ["**"]\n`;
     const set = loadPatterns(setup({ "a.yml": BASE }, { "mine.yml": repo }));
