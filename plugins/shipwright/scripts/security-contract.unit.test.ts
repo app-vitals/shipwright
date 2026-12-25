@@ -40,6 +40,20 @@ function repoWith(files: Record<string, string>): string {
   return dir;
 }
 
+describe("precision_opt_in", () => {
+  test("accepts a list of class ids", () => {
+    const c = parseSecurityContract(
+      "version: 1\nprecision_opt_in:\n  - csrf-origin\n",
+    );
+    expect(c.precision_opt_in).toEqual(["csrf-origin"]);
+  });
+  test("rejects a non-list value", () => {
+    expect(errorsOf("version: 1\nprecision_opt_in: csrf-origin\n")).toEqual([
+      "precision_opt_in: must be a list of strings",
+    ]);
+  });
+});
+
 describe("parseSecurityContract", () => {
   test("valid v1 file parses", () => {
     const c = parseSecurityContract(fixture("valid.yml"));
