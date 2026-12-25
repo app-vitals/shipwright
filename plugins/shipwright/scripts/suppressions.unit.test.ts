@@ -550,3 +550,67 @@ suppressions:
     ).toContain("match.pattern is required");
   });
 });
+
+describe("contract rule", () => {
+  const entries = parseSuppressions(`
+suppressions:
+  - rule: contract
+    match: { class: access-control-gap, path: src/routes/reports.ts }
+    status: accepted_risk
+    reason: Internal-only route
+    addedBy: dave
+    date: 2026-01-01
+    expires: 2026-04-01
+`);
+  const finding = {
+    rule: "contract",
+    class: "access-control-gap",
+    path: "src/routes/reports.ts",
+    line: 12,
+  };
+
+  test("matches on class + path and suppresses while active", () => {
+    const clock = { now: () => new Date("2026-02-01T00:00:00Z") };
+    expect(findSuppression(entries, finding, clock)).toBeDefined();
+    expect(
+      findSuppression(entries, { ...finding, class: "other" }, clock),
+    ).toBeUndefined();
+    expect(
+      findSuppression(entries, { ...finding, path: "src/other.ts" }, clock),
+    ).toBeUndefined();
+  });
+
+  test("expired entry does not suppress", () => {
+    const clock = { now: () => new Date("2026-04-02T00:00:00Z") };
+    expect(findSuppression(entries, finding, clock)).toBeUndefined();
+  });
+
+  test("rejects false_positive: the class + path key is file-wide", () => {
+    expect(() =>
+      parseSuppressions(`
+suppressions:
+  - rule: contract
+    match: { class: access-control-gap, path: src/routes/reports.ts }
+    status: false_positive
+    reason: x
+    addedBy: a
+    date: 2026-01-01
+`),
+    ).toThrow(/rule "contract" entries must be accepted_risk with expires/);
+  });
+
+  test("requires class and path, rejects line", () => {
+    expect(() =>
+      parseSuppressions(`
+suppressions:
+  - rule: contract
+    match: { class: access-control-gap, line: 3 }
+    status: accepted_risk
+    reason: x
+    addedBy: a
+    date: 2026-01-01
+    expires: 2026-04-01
+`),
+    ).toThrow(/match\.path is required/);
+  });
+});
