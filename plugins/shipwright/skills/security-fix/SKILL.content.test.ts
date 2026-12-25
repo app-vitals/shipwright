@@ -489,6 +489,17 @@ describe("SKILL.md — contract-driven rules are routed and scanned", () => {
     );
   });
 
+  it("routes a sast-finding auto only when its catalog option is marked mechanical, otherwise review", () => {
+    const row = content
+      .split("\n")
+      .find((l) => l.startsWith("| `sast-finding` |"));
+    expect(row).toBeDefined();
+    expect(row).toContain(
+      "`auto` only when that option is marked mechanical in `references/security-class-catalog.yml`",
+    );
+    expect(row).toContain("otherwise `review`");
+  });
+
   it("queued contract-driven tasks carry class, evidence and options with a recommendation", () => {
     expect(content).toContain("catalog\n**class** id");
     expect(content).toContain("**evidence**");
