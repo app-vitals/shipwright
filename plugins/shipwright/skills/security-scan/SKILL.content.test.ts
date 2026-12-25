@@ -897,6 +897,12 @@ describe("SKILL.md — SAST artifact ingestion (Step 3.8)", () => {
     expect(section()).toContain("SARIF");
   });
 
+  it("pins the SAST run listing to the default branch", () => {
+    expect(section()).toMatch(
+      /gh run list[^\n]*--workflow "\$SAST_WORKFLOW" --branch "\$DEFAULT_BRANCH"/,
+    );
+  });
+
   it("states failure is a skip that resolves nothing", () => {
     expect(section()).toMatch(/Failure is a skip, never a crash/);
     expect(section()).toMatch(/must \*\*not\*\* resolve/);

@@ -114,6 +114,32 @@ describe("ingestSarif", () => {
     expect(kept.droppedBelowTier).toBe(0);
   });
 
+  it("maps by CWE before OWASP when a rule carries both tag kinds", () => {
+    const r = ingestSarif(semgrep(["CWE-798", "OWASP-A10:2025 - X"]), {
+      catalog,
+    });
+    expect(r.droppedBelowTier).toBe(0);
+    expect(r.findings[0].classId).toBe("lenient-crypto-secret-handling");
+  });
+
+  it("drops opt-in classes even at tier medium unless the contract opts in", () => {
+    const dropped = ingestSarif(semgrep(["CWE-778"]), {
+      catalog,
+      tier: "medium",
+    });
+    expect(dropped.findings).toEqual([]);
+    expect(dropped.droppedBelowTier).toBe(1);
+    const kept = ingestSarif(semgrep(["CWE-778"]), {
+      catalog,
+      tier: "medium",
+      contract: { version: 1, precision_opt_in: ["missing-audit-trail"] },
+    });
+    expect(kept.findings.map((f) => f.classId)).toEqual([
+      "missing-audit-trail",
+    ]);
+    expect(kept.droppedBelowTier).toBe(0);
+  });
+
   it("maps a Semgrep result by CWE tag text", () => {
     const r = ingestSarif(
       semgrep(["CWE-327: Use of a Broken or Risky Cryptographic Algorithm"]),

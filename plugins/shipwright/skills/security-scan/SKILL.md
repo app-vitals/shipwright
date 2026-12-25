@@ -712,7 +712,7 @@ and a hint. The full detail stays in the store's PatrolFindings — never repeat
 
 ```
 SECURITY SCAN COMPLETE — {org/repo} ({YYYY-Www}): {N} new, {M} regressed (suppressed: {N})
-Tools run: {N} / 6 incl. image-scan, dependency-scan and sast artifacts (skipped: {list})
+Tools run: {N} / 7 incl. image-scan, dependency-scan and sast artifacts (skipped: {list})
 {If new/regressed: "Next: /security-fix --repo {org/repo} to route findings."}  {If zero: "✓ No new or regressed findings."}
 {If expired suppressions: "Expired suppressions: {N}."}
 {If a contract check was skipped: "Contract: {missing | incomplete | invalid}; skipped checks: {list}."}
