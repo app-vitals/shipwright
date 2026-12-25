@@ -469,6 +469,26 @@ describe("SKILL.md — contract-driven rules are routed and scanned", () => {
     }
   });
 
+  it("pins the exact columns of the new posture and SAST routing rows", () => {
+    const rowOf = (id: string) =>
+      content.split("\n").find((l) => l.startsWith(`| \`${id}\` |`));
+    expect(rowOf("posture-sast-scan-stale")).toContain(
+      "| false | n/a | none | false |",
+    );
+    expect(rowOf("posture-sast-scan-missing")).toContain(
+      "| true | never | review | false |",
+    );
+    expect(rowOf("posture-security-contract-missing")).toContain(
+      "| true | never | review | false |",
+    );
+    expect(rowOf("posture-security-contract-incomplete")).toContain(
+      "| true | never | review | false |",
+    );
+    expect(rowOf("sast-finding")).toContain(
+      "| true | per-finding | auto, review or plan | false |",
+    );
+  });
+
   it("queued contract-driven tasks carry class, evidence and options with a recommendation", () => {
     expect(content).toContain("catalog\n**class** id");
     expect(content).toContain("**evidence**");

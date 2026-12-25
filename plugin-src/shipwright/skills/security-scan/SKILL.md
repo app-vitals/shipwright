@@ -604,7 +604,8 @@ the **scanned repo** (schema: `references/suppressions-schema.md`). This is in a
 not a replacement for, the tool-native handling that already ran: `.gitleaksignore`
 (gitleaks) and `.github/zizmor.yml` (Step 3.5a) are unchanged.
 
-1. **Build the candidate list.** For each finding from grype, the image-scan artifact (Step 3.6), the dependency-scan artifact (Step 3.7) and the Tier 3
+1. **Build the candidate list.** For each finding from grype, the image-scan artifact (Step 3.6), the dependency-scan artifact (Step 3.7), the Tier 2
+   access-control findings (Step 4), the Step 3.8 SAST results and the Tier 3
    posture checks, emit one object with the suppression `rule` and its match-key fields
    (never a line number):
 
@@ -631,7 +632,7 @@ not a replacement for, the tool-native handling that already ran: `.gitleaksigno
    scan and published images. Each deduped image-cve entry (one per CVE + package + image) is its own candidate,
    so suppressing one package never hides the same CVE in another package.
 
-   Findings from rules with no suppression schema (gitleaks, zizmor, authn/authz,
+   Findings from rules with no suppression schema (gitleaks, zizmor,
    hardcoded-credential) are not candidates and pass through unchanged.
 2. **Filter.** Write the candidates to a temp JSON array and run the shared script from the
    repo being scanned:
