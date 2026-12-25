@@ -882,3 +882,21 @@ describe("SKILL.md — security contract findings", () => {
     expect(summary()).toMatch(/skipped checks/);
   });
 });
+
+describe("SKILL.md — SECURITY.md section checks", () => {
+  it("requires the Security model and Not vulnerabilities sections", () => {
+    const step5 = content
+      .slice(content.indexOf("## Step 5:"), content.indexOf("## Step 5.5:"))
+      .replace(/\s+/g, " ");
+    const verify = step5.indexOf("If present, also verify");
+    expect(verify).toBeGreaterThan(-1);
+    const clause = step5.slice(verify);
+    const sec = clause.indexOf("`## Security model` heading");
+    const notVuln = clause.indexOf("`## Not vulnerabilities` heading");
+    const missing = clause.indexOf("if either is missing, record the same finding");
+    expect(sec).toBeGreaterThan(-1);
+    expect(notVuln).toBeGreaterThan(sec);
+    expect(missing).toBeGreaterThan(notVuln);
+    expect(clause.indexOf("`rule: posture-security-md-missing`", missing)).toBeGreaterThan(-1);
+  });
+});

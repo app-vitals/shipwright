@@ -426,7 +426,10 @@ Record each Tier 2 finding with `rule` values like `authz-missing-check`,
 Presence/configuration checks, each recorded as a finding when **absent/misconfigured**:
 
 1. **`SECURITY.md` present.** Check for `SECURITY.md` at the repo root (or `.github/SECURITY.md`).
-   If absent, record a finding (`rule: posture-security-md-missing`).
+   If absent, record a finding (`rule: posture-security-md-missing`). If present, also verify
+   it contains both a `## Security model` heading and a `## Not vulnerabilities` heading
+   (case-insensitive match); if either is missing, record the same finding
+   (`rule: posture-security-md-missing`) naming the missing section(s) in its detail.
 2. **SBOM present.** Confirm Tier 1's syft step produced `sbom.cyclonedx.json`. If syft was
    skipped (fallback) or produced no SBOM, record a finding (`rule: posture-sbom-missing`),
    noting whether the cause was a syft download failure.

@@ -394,3 +394,11 @@ describe("security-fix — queued tasks carry priority low", () => {
     expect(skill).toContain('"priority": "low"');
   });
 });
+
+describe("SKILL.md — SECURITY.md template sections", () => {
+  it("template includes both sections and the public-repo warning", () => {
+    expect(content).toContain("## Security model");
+    expect(content).toContain("## Not vulnerabilities");
+    expect(content).toContain("never write internal hostnames or credential locations");
+  });
+});
