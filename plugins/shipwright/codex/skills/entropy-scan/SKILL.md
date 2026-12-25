@@ -27,7 +27,7 @@ Usage: $shipwright:entropy-scan --repo org/repo [--init] [--summary] [--trend] [
 
 Other flags:
 
-- `--init` — copy the default principles file to the repo and exit (no scan)
+- `--init` — write a starter `.shipwright/principles.yml` to the repo and exit (no scan)
 - `--summary` — print category counts to stdout; skip writing `docs/patrols/entropy.md` and the handoff file
 - `--trend` — print a trend summary from this repo's recorded `entropy-patrol` runs (`GET /cron-runs`); skip the scan entirely
 - `--dry-run` — run the full scan and print the summary, but write no docs PR, no commit and no run record: no run is recorded and no PR is opened (the handoff file for `/entropy-fix --dry-run` is still written, locally only)
@@ -125,12 +125,10 @@ SUPPRESSED  {first} → {last}
 
 If the `--init` flag was passed:
 
-1. Check if `.codex/shipwright/principles.md` already exists in the repo worktree.
-   - If it exists, print: "Config already exists at `.codex/shipwright/principles.md`. Edit it to customize principles for this project." and stop.
-2. If it does not exist, create the directory and copy the default principles file:
-   - Source: `references/principles.md` (relative to the plugin root — the plugin's own shared principles file)
-   - Destination: `.codex/shipwright/principles.md` in the repo worktree
-3. Print: "Created `.codex/shipwright/principles.md`. Edit it to customize principles for this project. Re-run `/entropy-scan` to start scanning."
+1. Check whether `.shipwright/principles.yml` or the deprecated `.codex/shipwright/principles.md` already exists in the repo worktree.
+   - If either exists, print: "Config already exists at `<that path>`. Edit it to customize principles for this project." and stop. If only the legacy file exists, also print: "Deprecated: `.codex/shipwright/principles.md` is read as a fallback. Move it to `.shipwright/principles.yml`."
+2. If neither exists, create `.shipwright/` and write `.shipwright/principles.yml` in the repo worktree: an empty `principles:` list plus a comment showing how to override a principle by id, disable one with a reason, or add one (shape: `references/principles-pattern.md`, "Resolution"). Never write under `.codex/shipwright` — agents cannot write there.
+3. Print: "Created `.shipwright/principles.yml`. Edit it to customize principles for this project. Re-run `/entropy-scan` to start scanning."
 4. Stop — do not run the scan.
 
 ---
@@ -161,11 +159,11 @@ If the recorder errors, log it and continue with no prior state.
 
 ## Step 2: Load Principles
 
-1. Check for a project-level override: `.codex/shipwright/principles.md` in the project root.
-2. If it exists, load it. Print: "Using project config: `.codex/shipwright/principles.md`"
-3. If it does not exist, load the plugin default: `references/principles.md` (relative to the plugin root). Print: "No project config found. Using default principles. Run `/entropy-scan --init` to customize."
-4. If neither file exists, print: "No principles found. Run `/entropy-scan --init` to get started." and skip to Step 3.2 — the built-in baseline still runs with no principles.
-5. Parse the markdown. Each `###` heading starting a rule entry; read its `**Domain:**`, `**Severity:**`, prose statement, and (if present) `**Detection:**`, `**PR-worthy:**`, and `**HITL:**` fields. `todo_max_age_days` defaults to 90 (no per-project override in this format — a project's `.codex/shipwright/principles.md` override can adjust the `stale_todo` entry's own Detection text if a different threshold is needed).
+1. Resolve per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` first, merged by id over the plugin default (a principle with `disabled:` is not scanned); else the deprecated `.codex/shipwright/principles.md`, used in full; else the plugin default `references/principles.md`. `scripts/principles.ts` (`loadPrinciples`) implements this.
+2. Print the source used: "Using project config: `.shipwright/principles.yml` (merged over defaults)", or for the legacy file "Deprecated: `.codex/shipwright/principles.md` is read as a fallback. Move it to `.shipwright/principles.yml`.", or "No project config found. Using default principles. Run `/entropy-scan --init` to customize."
+3. If no source exists, print: "No principles found. Run `/entropy-scan --init` to get started." and skip to Step 3.2 — the built-in baseline still runs with no principles.
+4. Print each disabled principle with its reason.
+5. Parse the entries (the default and legacy files are markdown: each `###` heading starting a rule entry; read its `**Domain:**`, `**Severity:**`, prose statement, and (if present) `**Detection:**`, `**PR-worthy:**`, and `**HITL:**` fields. `todo_max_age_days` defaults to 90 (no per-project field — override the `stale_todo` entry's `detection` in `.shipwright/principles.yml` if a different threshold is needed).
 6. **Filter to only entries containing a `**Detection:**` field** — these are the entropy-scannable rules; everything else is judgment-only (read by `review`/`plan-session`/`dev-task`, never mechanically scanned). Map each scannable entry's `**Domain:**` to a report category: `security` → `security`, `dead_code` → `dead_code`, `todo_debt` → `todo_debt`, `architecture` → `inconsistent_patterns`, `docs` → `documentation_gaps`. Print the count of scannable entries.
 
 ---
@@ -369,7 +367,7 @@ bun run "../../../scripts/cron-run-recorder.ts" record --cron entropy-patrol --r
 - **No local state.** Prior state comes from `/cron-runs/latest`; the legacy `state/` ledger is touched only by the Step 1.5 one-time import, through the recorder.
 - **No task creation.** `entropy-scan` never creates tasks — routing findings into task-store tasks belongs to `/entropy-fix`.
 - **No network calls for detection.** All detection is local file inspection (the recorder and `gh` calls above are bookkeeping only).
-- **Respect the project override.** If a project's `.codex/shipwright/principles.md` omits an entry present in the plugin default, treat it as not scanned — not even "just to check."
+- **Respect the project override.** If a project's `.shipwright/principles.yml` disables an entry (or a legacy `.codex/shipwright/principles.md` omits one) present in the plugin default, treat it as not scanned — not even "just to check."
 - **Never report a finding suppressed in `.shipwright/suppressions.yml`.** Step 3.5 drops matching findings before the docs file, handoff and summary — they must not appear in `docs/patrols/entropy.md` or the run record's counts (`findings`, `high`, `medium`, `low`). Expired entries are not suppressions: list them in the handoff and let their findings through.
 - **One scan, one picture.** Each run fully rewrites the docs file's content; resolved items drop out and previous results are not preserved in the repo (run history is in the task store).
 - **Trend comes from the run records.** `--trend` reads `GET /cron-runs` for this repo; there is no local quality log, under `.entropy-patrol/` or `state/`.

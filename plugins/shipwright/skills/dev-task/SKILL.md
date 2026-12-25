@@ -67,7 +67,7 @@ Heartbeat again afterwards.
 
 ## Step 6: Simplify
 
-Load principles (`.claude/shipwright/principles.md`, else `${CLAUDE_PLUGIN_ROOT}/references/principles.md`),
+Load principles (`.shipwright/principles.yml` merged by id over `${CLAUDE_PLUGIN_ROOT}/references/principles.md`; else the deprecated `.claude/shipwright/principles.md`, printing its deprecation notice; per `references/principles-pattern.md` "Resolution"),
 review `git diff main...HEAD`, fix DRY/dead code/naming/complexity/consistency, tally the counts
 (`simplify_*`), re-run typecheck.
 

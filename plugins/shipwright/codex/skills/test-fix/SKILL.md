@@ -261,7 +261,7 @@ review routing in Step 5.2. A registry decision can resolve a row that would
 otherwise be filed as a perfectly ordinary autonomous task just as easily as it can resolve an
 ambiguous one; the check is unconditional, upstream of the routing in Step 5.2.
 
-1. Check for `.codex/shipwright/test-readiness-decisions.md` in the project root.
+1. Resolve the decisions file in the project root exactly as `test-inventory/SKILL.md` Step 0 does: `.shipwright/test-readiness-decisions.yml` first, else the deprecated `.codex/shipwright/test-readiness-decisions.md` (print its deprecation notice).
 2. **If it does not exist**, treat this as "no decisions configured" — the same graceful no-op
    `duplication-fix`'s Step 3 uses for a missing `.shipwright/suppressions.yml`. Print: "No
    test-readiness-decisions.md found — no decisions configured." and continue to Step 5 with

@@ -334,9 +334,9 @@ Break the approved design into tasks. Each task should be independently shippabl
 
 Before writing tasks, load the principles file:
 
-1. Check for a project-level override: `.codex/shipwright/principles.md` in the project root.
-2. If it exists, load it and print: "Using project config: `.codex/shipwright/principles.md`"
-3. If it does not exist, load the default: `plugins/shipwright/references/principles.md` and print: "No project config found. Using default principles."
+1. Check for a project-level override, per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` merged by id over the default, else the deprecated `.codex/shipwright/principles.md` in full (print its deprecation notice), else `plugins/shipwright/references/principles.md`.
+2. Print which source was used: "Using project config: `.shipwright/principles.yml`" or "No project config found. Using default principles."
+3. Disabled principles are not applied.
 
 Let its `architecture`, `testing`, and `security` domain entries inform each task's scope and acceptance criteria (e.g. respecting `architecture_layering` when splitting a task across layers, citing a relevant `security_*` principle entry when writing security-specific acceptance criteria, or citing the relevant `t*` testing entry when writing the test decision bullet below).
 
@@ -582,8 +582,7 @@ specifies — no more, no less:
   pass its layer definitions; omit the field when the file is absent (a compliant subagent then
   falls back to the four built-in defaults itself).
 - **`principles`** — normally loaded at the top of the (now-skipped) Step 5, so load it here the
-  same way: check `.codex/shipwright/principles.md` in the project root first and pass its
-  verbatim contents if present, otherwise pass `plugins/shipwright/references/principles.md`.
+  same way: resolve the principles as in Step 5 (`.shipwright/principles.yml` merged over the default, then the deprecated `.codex/shipwright/principles.md`, then `plugins/shipwright/references/principles.md`) and pass the resolved text.
 - **`autonomous`** — `{taskId: "{task-id}"}` when this command was invoked with
   `--autonomous {task-id}`; omit the field entirely otherwise.
 

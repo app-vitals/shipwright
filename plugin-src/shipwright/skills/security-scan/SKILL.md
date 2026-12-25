@@ -44,7 +44,7 @@ The three tiers are:
 
 - `--repo org/repo` — **required** (see Step 2; a usage error is printed without it)
 - `--cron ID` — the system-cron id for the recorded run (default `security-patrol`)
-- `--init` — copy the default security-scan principles file to the project and exit (no scan)
+- `--init` — write a starter `.shipwright/security-principles.yml` to the project and exit (no scan)
 - `--summary` — print counts only
 - `--dry-run` — run the full scan and diff but record nothing; print what would be recorded
 
@@ -54,12 +54,10 @@ The three tiers are:
 
 If the `--init` flag was passed:
 
-1. Check if `{% config_dir %}/security-principles.md` already exists in the project root.
-   - If it exists, print: "Config already exists at `{% config_dir %}/security-principles.md`. Edit it to customize security checks for this project." and stop.
-2. If it does not exist, create the directory and copy the default principles file:
-   - Source: `references/principles.md` (relative to the plugin root — the plugin's own shared security principles file)
-   - Destination: `{% config_dir %}/security-principles.md` in the project root
-3. Print: "Created `{% config_dir %}/security-principles.md`. Edit it to customize security checks for this project. Re-run `/security-scan` to start scanning."
+1. Check whether `.shipwright/security-principles.yml` or the deprecated `{% config_dir %}/security-principles.md` already exists in the project root.
+   - If either exists, print: "Config already exists at `<that path>`. Edit it to customize security checks for this project." and stop. If only the legacy file exists, also print: "Deprecated: `{% config_dir %}/security-principles.md` is read as a fallback. Move it to `.shipwright/security-principles.yml`."
+2. If neither exists, create `.shipwright/` and write `.shipwright/security-principles.yml` in the project root: an empty `principles:` list plus a comment showing how to override a principle by id, disable one with a reason, or add one (shape: `references/principles-pattern.md`, "Resolution"). Never write under `{% config_dir %}` — agents cannot write there.
+3. Print: "Created `.shipwright/security-principles.yml`. Edit it to customize security checks for this project. Re-run `/security-scan` to start scanning."
 4. Stop — do not run the scan.
 
 See `references/principles-pattern.md` (relative to the plugin root) for the canonical

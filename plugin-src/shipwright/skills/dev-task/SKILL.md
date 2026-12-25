@@ -67,7 +67,7 @@ Heartbeat again afterwards.
 
 ## Step 6: Simplify
 
-Load principles (`{% config_dir %}/principles.md`, else `{% plugin_root %}/references/principles.md`),
+Load principles (`.shipwright/principles.yml` merged by id over `{% plugin_root %}/references/principles.md`; else the deprecated `{% config_dir %}/principles.md`, printing its deprecation notice; per `references/principles-pattern.md` "Resolution"),
 review `git diff main...HEAD`, fix DRY/dead code/naming/complexity/consistency, tally the counts
 (`simplify_*`), re-run typecheck.
 

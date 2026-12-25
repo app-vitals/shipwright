@@ -21,7 +21,7 @@ See `references/decisions-registry.md` for the shared decisions-registry pattern
 mirrors — the generic entry schema, ownership, and consumption contract that
 `.codex/shipwright/test-readiness-decisions.md` is one concrete instance of.
 
-1. Check for `.codex/shipwright/test-readiness-decisions.md` in the target repo root.
+1. Resolve the decisions file in the target repo root: `.shipwright/test-readiness-decisions.yml` first, else the deprecated `.codex/shipwright/test-readiness-decisions.md` (print: "Deprecated: `.codex/shipwright/test-readiness-decisions.md` is read as a fallback. Move it to `.shipwright/test-readiness-decisions.yml`."). When both exist the new file wins. There is no plugin default.
 2. **If it does not exist**, treat this as "no decisions configured" — the same graceful
    no-op `duplication-scan` uses for a missing `.shipwright/suppressions.yml`
    (see `duplication-scan/SKILL.md`'s Step 1). Print: "No test-readiness-decisions.md found —

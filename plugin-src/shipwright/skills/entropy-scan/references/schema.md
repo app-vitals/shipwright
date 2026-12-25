@@ -1,8 +1,9 @@
 # Principles Schema Reference
 
 This document describes the markdown format for Shipwright principles entries
-(`references/principles.md`, and its project-level override at
-`{% config_dir %}/principles.md`).
+(`references/principles.md`, and the deprecated project-level override at
+`{% config_dir %}/principles.md`). The preferred override is `.shipwright/principles.yml`, merged by id
+(see `references/principles-pattern.md`, "Resolution").
 
 ## File structure
 
@@ -149,8 +150,7 @@ boolean on each queued task.
 
 ## Removing an entry
 
-There is no `disabled` flag in this format. Omit an entry entirely from your project's
-`{% config_dir %}/principles.md` override to stop it from running — it will not appear
+There is no `disabled` flag in this markdown format. In `.shipwright/principles.yml` use `disabled: <reason>` on the id; in a legacy `{% config_dir %}/principles.md` omit the entry entirely to stop it from running — it will not appear
 anywhere in the entropy report ("No Violations" included).
 
 ---

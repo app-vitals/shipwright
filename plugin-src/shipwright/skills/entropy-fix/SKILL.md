@@ -69,12 +69,9 @@ handoff's `repo` differs from `--repo`, stop with an error.
 
 Load the same principles file that the scan used, filtered the same way:
 
-1. Check `{% config_dir %}/principles.md` in the repo worktree. If it exists, load it.
-2. Otherwise, load the plugin default: `references/principles.md` (relative to the plugin root).
-3. Filter to only entries containing a `**Detection:**` field — the same entropy-scannable set `/entropy-scan` used.
-4. Build a map of `rule_id → entry` for quick lookup. Retain each entry's `**Severity:**`,
-   `**PR-worthy:**`, and `**HITL:**` fields — the `**HITL:**` value (`always` / `never` /
-   `per-finding`) is the authoritative input to the Step 6.1 routing. Do not
+1. Resolve principles per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` merged by id over the plugin default, else the deprecated `{% config_dir %}/principles.md` in full (print the deprecation notice), else the plugin default `references/principles.md`.
+2. Disabled principles are not routed.
+3. Read each entry's `**PR-worthy:**` and `**HITL:**` fields (`pr_worthy` / `hitl` in YAML); do not
    hardcode a duplicate classification table here; principles.md is the single source of truth.
 
 ---
