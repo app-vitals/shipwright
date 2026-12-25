@@ -121,6 +121,47 @@ export function loadChatConfig(
   return { baseUrl, token };
 }
 
+export const CHAT_MAX_WAIT_VAR = "SHIPWRIGHT_MCP_SERVER_CHAT_MAX_WAIT_SECONDS";
+export const DEFAULT_CHAT_MAX_WAIT_SECONDS = 45;
+/** Highest allowed maximum wait: the idle timeout must stay under Bun's 255 s cap. */
+export const CHAT_MAX_WAIT_CEILING_SECONDS = 180;
+/** Idle-timeout headroom over the wait: one last poll plus the response. */
+const IDLE_TIMEOUT_HEADROOM_SECONDS = 30;
+/** Bun.serve's own ceiling for idleTimeout. */
+const BUN_MAX_IDLE_TIMEOUT_SECONDS = 255;
+
+/**
+ * Longest wait a chat tool may hold a tool call open for a reply, in whole
+ * seconds: default 45, 1 to 180. Anything else is a ConfigError naming the
+ * variable. An operator lowers it to fit the edge timeout and the client's own
+ * tool-call limit.
+ */
+export function loadChatMaxWaitSeconds(
+  env: Record<string, string | undefined>,
+): number {
+  const raw = env[CHAT_MAX_WAIT_VAR]?.trim();
+  if (!raw) return DEFAULT_CHAT_MAX_WAIT_SECONDS;
+  const n = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+  if (!Number.isInteger(n) || n < 1 || n > CHAT_MAX_WAIT_CEILING_SECONDS) {
+    throw new ConfigError(
+      `${CHAT_MAX_WAIT_VAR} must be a whole number of seconds from 1 to ${CHAT_MAX_WAIT_CEILING_SECONDS}.`,
+    );
+  }
+  return n;
+}
+
+/**
+ * HTTP idle timeout for the server, in seconds: above the longest chat wait,
+ * because the stateless transport sends nothing until a tool finishes and
+ * Bun's default (10 s) would cut a waiting call.
+ */
+export function idleTimeoutSeconds(maxWaitSeconds: number): number {
+  return Math.min(
+    BUN_MAX_IDLE_TIMEOUT_SECONDS,
+    Math.max(0, Math.ceil(maxWaitSeconds)) + IDLE_TIMEOUT_HEADROOM_SECONDS,
+  );
+}
+
 export const EXTRA_REDIRECT_URIS_VAR =
   "SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS";
 

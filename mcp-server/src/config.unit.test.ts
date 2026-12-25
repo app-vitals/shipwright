@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
+  CHAT_MAX_WAIT_VAR,
   CHAT_UPSTREAM_VARS,
   ConfigError,
+  DEFAULT_CHAT_MAX_WAIT_SECONDS,
+  idleTimeoutSeconds,
+  loadChatMaxWaitSeconds,
   loadAdminAllowedEmails,
   loadChatConfig,
   loadConfig,
@@ -193,5 +197,41 @@ describe("loadChatConfig", () => {
         expect((e as Error).message).not.toContain("hunter2");
       }
     }
+  });
+});
+
+describe("loadChatMaxWaitSeconds", () => {
+  test("defaults to 45 seconds when unset or blank", () => {
+    expect(DEFAULT_CHAT_MAX_WAIT_SECONDS).toBe(45);
+    expect(loadChatMaxWaitSeconds({})).toBe(45);
+    expect(loadChatMaxWaitSeconds({ [CHAT_MAX_WAIT_VAR]: " " })).toBe(45);
+  });
+
+  test("reads a whole number of seconds from 1 to 180", () => {
+    expect(loadChatMaxWaitSeconds({ [CHAT_MAX_WAIT_VAR]: "1" })).toBe(1);
+    expect(loadChatMaxWaitSeconds({ [CHAT_MAX_WAIT_VAR]: "30" })).toBe(30);
+    expect(loadChatMaxWaitSeconds({ [CHAT_MAX_WAIT_VAR]: "180" })).toBe(180);
+  });
+
+  test("anything else is a ConfigError naming the variable only", () => {
+    for (const bad of ["0", "-5", "181", "1.5", "abc"]) {
+      try {
+        loadChatMaxWaitSeconds({ [CHAT_MAX_WAIT_VAR]: bad });
+        throw new Error("expected throw");
+      } catch (e) {
+        expect(e).toBeInstanceOf(ConfigError);
+        expect((e as Error).message).toContain(CHAT_MAX_WAIT_VAR);
+      }
+    }
+  });
+});
+
+describe("idleTimeoutSeconds", () => {
+  test("sits above the maximum wait and within Bun's 255 s cap", () => {
+    expect(idleTimeoutSeconds(45)).toBeGreaterThan(45);
+    expect(idleTimeoutSeconds(40)).toBeGreaterThan(40);
+    expect(idleTimeoutSeconds(180)).toBeGreaterThan(180);
+    expect(idleTimeoutSeconds(180)).toBeLessThanOrEqual(255);
+    expect(idleTimeoutSeconds(1000)).toBe(255);
   });
 });
