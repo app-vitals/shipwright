@@ -282,7 +282,10 @@ export function detectRequiredParameter(
   if (typeof param !== "string" || param === "")
     throw new Error(`${p.id}: detector.parameter: required parameter name`);
   const requirePresent = p.detector.require_present === true;
-  const nameRe = /(?:^|[^\w$.])([A-Za-z_$][\w$]*)\s*(?:<[^()]*?>)?\s*(?:[:=]\s*(?:async\s*)?(?:<[^()]*?>\s*)?)?\(/g;
+  // `name(`, `name = [async] [function [id]] (`, `name: Type = …(` (typed
+  // const/property), or `name: (` (group 2; object property or function type).
+  const nameRe =
+    /(?:^|[^\w$.])([A-Za-z_$][\w$]*)\s*(?:<[^()]*?>)?\s*(?:(?::[^=;(){}]*?)?=\s*(?:async\s*)?(?:function\b\s*\*?\s*(?:[A-Za-z_$][\w$]*\s*)?)?(?:<[^()]*?>\s*)?|(:)\s*(?:async\s*)?(?:<[^()]*?>\s*)?)?\(/g;
   const out: Violation[] = [];
   for (const f of files) {
     if (!matchesAny(p.paths, f.path)) continue;
@@ -304,7 +307,7 @@ export function detectRequiredParameter(
       // `ident: (` is a declaration only as an object-literal property; in a
       // parameter list, interface, type literal, class body or `let x:`
       // annotation it is a function type. `type X = (` is one too.
-      if (sep && m[0].includes(":") && stack[stack.length - 1] !== OBJECT) continue;
+      if (m[2] && stack[stack.length - 1] !== OBJECT) continue;
       if (sep && /\btype\s+$/.test(code.slice(0, nameAt))) continue;
       const open = (m.index ?? 0) + m[0].length - 1;
       const close = matchParen(code, open);

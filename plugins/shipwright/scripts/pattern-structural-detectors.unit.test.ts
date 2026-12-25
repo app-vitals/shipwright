@@ -164,6 +164,17 @@ describe("required-parameter", () => {
     expect(scan(src, { function: ["list*", "help*"] })).toEqual([1, 2]);
   });
 
+  test("names typed arrow consts and function expressions by their binding", () => {
+    const src = [
+      "const listTasks: Handler<Req> = async (principal?: P) => {};", // 1
+      "const listTasks = function (principal?: P) {};", // 2
+      "const listAll = async function named(principal?: P) {};", // 3
+      "const helper: H = (principal?: P) => {};",
+      "const listOk: Handler<Req> = async (principal: P) => {};",
+    ].join("\n");
+    expect(scan(src, { function: "list*" })).toEqual([1, 2, 3]);
+  });
+
   test("handles multi-line signatures and generics", () => {
     const src = [
       "export async function get<T extends object>(",
