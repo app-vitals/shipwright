@@ -513,6 +513,14 @@ type SentryClientWithMetrics = ErrorCapturingClient & {
       value: number,
       options?: { attributes?: Record<string, string | number> },
     ) => void;
+    distribution?: (
+      name: string,
+      value: number,
+      options?: {
+        unit?: string;
+        attributes?: Record<string, string | number>;
+      },
+    ) => void;
   };
 };
 
@@ -581,6 +589,36 @@ export function createTaskStoreApp(
     "*",
     routeContextMiddleware((c) => matchedRoutes(c as unknown as Context)),
   );
+
+  // Per-route request duration, so a stall can be attributed to a route.
+  // Unmatched paths use a fixed placeholder to keep attribute cardinality low.
+  app.use("*", async (c, next) => {
+    const distribution = deps.sentryClient?.metrics?.distribution;
+    if (!distribution) return next();
+    const startedAt = performance.now();
+    try {
+      await next();
+    } finally {
+      const ms = performance.now() - startedAt;
+      const matched = matchedRoutes(c as unknown as Context).filter(
+        (r) => r.path !== "/*" && r.path !== "*",
+      );
+      const route = matched.at(-1)?.path ?? "unmatched";
+      const statusClass = `${Math.floor(c.res.status / 100)}xx`;
+      try {
+        deps.sentryClient?.metrics?.distribution?.("http_request_ms", ms, {
+          unit: "millisecond",
+          attributes: {
+            route,
+            method: c.req.method,
+            status_class: statusClass,
+          },
+        });
+      } catch {
+        // metrics must never affect the response
+      }
+    }
+  });
 
   // Map typed errors to responses; everything else is a 500.
   app.onError((err, c) => {
