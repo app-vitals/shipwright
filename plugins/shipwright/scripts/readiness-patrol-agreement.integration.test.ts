@@ -6,6 +6,8 @@ import { dirReader } from "./agent-readiness-scorer.ts";
 import { scanBaseline } from "./entropy-baseline.ts";
 import { dirIO, scanRepo } from "./environments-scan.ts";
 import { runDetectors } from "./readiness-detectors.ts";
+import { detectSastInCi } from "./sast-detect.ts";
+import { assessContract, RULE_MISSING } from "./security-contract-gaps.ts";
 
 const dirs: string[] = [];
 function fixture(files: Record<string, string>): string {
@@ -26,7 +28,37 @@ const HOOK = "bun run lint\ngitleaks protect --staged";
 const CI_FULL =
   "jobs:\n  a:\n    steps:\n      - run: bun run lint\n      - run: bun run typecheck\n";
 
+// Keeps the unrelated lockfile / tool-version patrol assertions satisfied.
+const PINNED = {
+  "package.json": PKG,
+  "bun.lock": "",
+  ".tool-versions": "bun 1.3",
+};
+const SARIF_UPLOAD =
+  "      - uses: actions/upload-artifact@v4\n        with:\n          name: sast-report\n          path: results.sarif\n";
+const SAST_PREFIX = "jobs:\n  a:\n    steps:\n";
+
 const FIXTURES: Record<string, Record<string, string>> = {
+  "contract-valid": { ...PINNED, ".shipwright/security.yml": "version: 1\n" },
+  "contract-invalid": {
+    ...PINNED,
+    ".shipwright/security.yml": "notes: no version\n",
+  },
+  "contract-absent-prose-only": { ...PINNED, "SECURITY.md": "# policy\n" },
+  "sast-tool-and-named-sarif": {
+    ...PINNED,
+    ".github/workflows/sast.yml": `${SAST_PREFIX}      - run: semgrep --sarif -o results.sarif\n${SARIF_UPLOAD}`,
+  },
+  "sast-tool-without-sarif-artifact": {
+    ...PINNED,
+    ".github/workflows/sast.yml": `${SAST_PREFIX}      - run: semgrep ci\n`,
+  },
+  "sast-tool-in-one-file-sarif-in-another": {
+    ...PINNED,
+    ".github/workflows/sast.yml": `${SAST_PREFIX}      - run: semgrep ci\n`,
+    ".github/workflows/scan.yml": `${SAST_PREFIX}      - run: grype img\n${SARIF_UPLOAD}`,
+  },
+  "sast-none": { ...PINNED },
   bare: { "package.json": PKG, "tsconfig.json": "{}" },
   configured: {
     "package.json": PKG,
@@ -203,6 +235,13 @@ const FIXTURES: Record<string, Record<string, string>> = {
 
 /** Fixtures whose scorer result for a check is pinned, so a fixture cannot drift off its intent. */
 const EXPECTED: Record<string, Record<string, "pass" | "fail" | "n/a">> = {
+  "contract-valid": { "security-contract-present": "pass" },
+  "contract-invalid": { "security-contract-present": "fail" },
+  "contract-absent-prose-only": { "security-contract-present": "fail" },
+  "sast-tool-and-named-sarif": { "sast-scan-ci": "pass" },
+  "sast-tool-without-sarif-artifact": { "sast-scan-ci": "fail" },
+  "sast-tool-in-one-file-sarif-in-another": { "sast-scan-ci": "fail" },
+  "sast-none": { "sast-scan-ci": "fail" },
   "go-vet-canary-build-tag": { "staged-canary-deploy": "fail" },
   "compose-with-generic-test-step": { "preview-environment": "fail" },
   "compose-with-smoke-step": { "preview-environment": "pass" },
@@ -359,6 +398,16 @@ describe("scorer and patrols agree on shared checks", () => {
           scored[checkId] !== "pass",
         );
       }
+      // The security patrol's contract and SAST posture rules are the same
+      // predicates the two readiness checks use.
+      expect(
+        assessContract(dir).findings.some((f) => f.rule === RULE_MISSING),
+      ).toBe(scored["security-contract-present"] === "fail");
+      const workflows = dirReader(dir)
+        .listFiles()
+        .filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f))
+        .map((f) => dirReader(dir).read(f) ?? "");
+      expect(detectSastInCi(workflows)).toBe(scored["sast-scan-ci"] === "pass");
       // Entropy flags CI only when lint or type check is absent; the scorer's
       // combined check fails in exactly those cases.
       expect(entropy.includes("tooling_ci_lint_typecheck")).toBe(

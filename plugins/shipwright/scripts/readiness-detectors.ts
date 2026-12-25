@@ -28,6 +28,8 @@ import {
   LARGE_FILE_LINES,
   LARGE_FILE_MAX_PERCENT,
 } from "./readiness-catalogue.ts";
+import { detectSastInCi } from "./sast-detect.ts";
+import { loadSecurityContractWith } from "./security-contract.ts";
 
 /** Read-only view of a repo checkout. Paths are repo-relative, POSIX-style. */
 export interface ReadinessReader {
@@ -432,6 +434,25 @@ export const detectDependencyAutomation: Detector = (r) => {
 /** A CI workflow runs a recognised dependency scanner (allowed-to-fail and non-required steps count). */
 export const detectCveScanCi: Detector = (r) => yn(DEP_SCAN_CI.test(ciText(r)));
 
+/** A valid `.shipwright/security.yml` exists (the patrol's `posture-security-contract-missing` loader; invalid counts as missing). */
+export const detectSecurityContractPresent: Detector = (r) => {
+  const listed = new Set(files(r));
+  const read = (p: string): string | null =>
+    listed.has(p) ? (r.read(p) ?? null) : null;
+  return yn(loadSecurityContractWith(read).status === "valid");
+};
+
+/** One CI workflow file runs a recognised SAST tool and uploads a named SARIF artifact (the patrol's shared predicate). */
+export const detectSastScanCi: Detector = (r) =>
+  yn(
+    detectSastInCi(
+      ciFiles(files(r))
+        .filter((f) => f.startsWith(".github/workflows/"))
+        .sort()
+        .map((f) => r.read(f) ?? ""),
+    ),
+  );
+
 /** Dependency/manifest text across toolchains, for library-presence checks. */
 function manifestText(r: ReadinessReader, fs: string[]): string {
   return text(
@@ -650,6 +671,8 @@ export const DETECTORS: Readonly<Record<string, Detector>> = {
   "secret-scanning-ci": detectSecretScanningCi,
   "dependency-automation": detectDependencyAutomation,
   "cve-scan-ci": detectCveScanCi,
+  "security-contract-present": detectSecurityContractPresent,
+  "sast-scan-ci": detectSastScanCi,
   "structured-logging": detectStructuredLogging,
   "error-tracking-configured": detectErrorTrackingConfigured,
   "preview-environment": detectPreviewEnvironment,
@@ -747,6 +770,16 @@ const REASONS: Readonly<Record<string, Readonly<Record<Verdict, string>>>> = {
     pass: "dependency vulnerability scan found in CI",
     fail: "no dependency vulnerability scanner found in any CI workflow",
     "n/a": "CVE scan check does not apply",
+  },
+  "security-contract-present": {
+    pass: "a valid .shipwright/security.yml security contract found",
+    fail: "no valid .shipwright/security.yml security contract (missing or invalid)",
+    "n/a": "security-contract check does not apply",
+  },
+  "sast-scan-ci": {
+    pass: "a CI workflow runs a recognised SAST tool and uploads a named SARIF artifact",
+    fail: "no single CI workflow both runs a recognised SAST tool and uploads a named SARIF artifact",
+    "n/a": "SAST scan check does not apply",
   },
   "structured-logging": {
     pass: "structured logging library or provider logs configuration found",
