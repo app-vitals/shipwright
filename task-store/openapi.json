@@ -14514,6 +14514,11 @@
             "type": "integer",
             "example": 0
           },
+          "rescorePendingCount": {
+            "type": "integer",
+            "example": 0,
+            "description": "Repos whose latest snapshot is from an older catalogue version (a subset of `staleCount`)."
+          },
           "levelDistribution": {
             "type": "object",
             "additionalProperties": {
@@ -14548,6 +14553,7 @@
           "percentAtOrAboveFloor",
           "repoCount",
           "staleCount",
+          "rescorePendingCount",
           "levelDistribution",
           "repos",
           "trend"
@@ -14579,7 +14585,19 @@
           },
           "stale": {
             "type": "boolean",
-            "description": "True when the latest snapshot is more than 7 days old or was recorded under catalogue version 1; stale repos are excluded from the percentage, `repoCount`, `levelDistribution` and the trend."
+            "description": "True when the latest snapshot is more than 7 days old or was recorded under an older catalogue version; stale repos are excluded from the percentage, `repoCount` and `levelDistribution`."
+          },
+          "catalogueVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": 3,
+            "description": "Catalogue version the latest snapshot was scored under; null when unrecorded."
+          },
+          "rescorePending": {
+            "type": "boolean",
+            "description": "True when the latest snapshot is from an older catalogue version and the repo awaits a re-score; it is not counted at any level."
           },
           "cronLevels": {
             "type": [
@@ -14623,6 +14641,8 @@
           "failingChecks",
           "scoredAt",
           "stale",
+          "catalogueVersion",
+          "rescorePending",
           "cronLevels",
           "levelChange",
           "anyOwnerRunning",
@@ -14766,13 +14786,30 @@
           "repoCount": {
             "type": "integer",
             "example": 3
+          },
+          "catalogueVersions": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "example": [
+              2,
+              3
+            ],
+            "description": "Distinct catalogue versions among the snapshots in the bucket, ascending."
+          },
+          "catalogueChange": {
+            "type": "boolean",
+            "description": "True when the bucket includes a snapshot from an older catalogue version; its level is not comparable with the current catalogue."
           }
         },
         "required": [
           "weekStart",
           "weekEnd",
           "percentAtOrAboveFloor",
-          "repoCount"
+          "repoCount",
+          "catalogueVersions",
+          "catalogueChange"
         ]
       },
       "ReadinessCatalogueResponse": {

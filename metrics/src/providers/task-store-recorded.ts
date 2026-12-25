@@ -81,6 +81,7 @@ const EMPTY_READINESS: ReadinessSummaryRecord = {
   percentAtOrAboveFloor: null,
   repoCount: 0,
   staleCount: 0,
+  rescorePendingCount: 0,
   levelDistribution: { "0": 0, "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 },
   repos: [],
   trend: [],

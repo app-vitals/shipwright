@@ -40,6 +40,7 @@ const SUMMARY = {
   percentAtOrAboveFloor: 50,
   repoCount: 2,
   staleCount: 0,
+  rescorePendingCount: 0,
   levelDistribution: { "0": 0, "1": 0, "2": 1, "3": 0, "4": 1, "5": 0 },
   repos: [
     {
@@ -48,6 +49,8 @@ const SUMMARY = {
       failingChecks: [],
       scoredAt: "2026-06-19T00:00:00.000Z",
       stale: false,
+      catalogueVersion: 3,
+      rescorePending: false,
       cronLevels: { "docs-freshness": 4, "entropy-patrol": 4 },
       levelChange: 1,
       anyOwnerRunning: true,
@@ -87,6 +90,8 @@ const SUMMARY = {
       ],
       scoredAt: "2026-06-19T00:00:00.000Z",
       stale: false,
+      catalogueVersion: 3,
+      rescorePending: false,
       cronLevels: null,
       levelChange: -1,
       anyOwnerRunning: true,
@@ -110,6 +115,8 @@ const SUMMARY = {
       weekEnd: "2026-06-20T12:00:00.000Z",
       percentAtOrAboveFloor: 50,
       repoCount: 2,
+      catalogueVersions: [3],
+      catalogueChange: false,
     },
   ],
 };

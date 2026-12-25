@@ -3873,7 +3873,16 @@ export const ReadinessSummaryRepoSchema = z
       .openapi({ example: "2026-11-28T06:00:00.000Z" }),
     stale: z.boolean().openapi({
       description:
-        "True when the latest snapshot is more than 7 days old or was recorded under catalogue version 1; stale repos are excluded from the percentage, `repoCount`, `levelDistribution` and the trend.",
+        "True when the latest snapshot is more than 7 days old or was recorded under an older catalogue version; stale repos are excluded from the percentage, `repoCount` and `levelDistribution`.",
+    }),
+    catalogueVersion: z.number().int().nullable().openapi({
+      example: 3,
+      description:
+        "Catalogue version the latest snapshot was scored under; null when unrecorded.",
+    }),
+    rescorePending: z.boolean().openapi({
+      description:
+        "True when the latest snapshot is from an older catalogue version and the repo awaits a re-score; it is not counted at any level.",
     }),
     cronLevels: z
       .record(z.string(), z.number().int().min(0).max(5))
@@ -3915,6 +3924,15 @@ export const ReadinessSummaryTrendPointSchema = z
         "Share of repos at Level 3+ using each repo's latest snapshot in the week; null when no repo was scored that week.",
     }),
     repoCount: z.number().int().openapi({ example: 3 }),
+    catalogueVersions: z.array(z.number().int()).openapi({
+      example: [2, 3],
+      description:
+        "Distinct catalogue versions among the snapshots in the bucket, ascending.",
+    }),
+    catalogueChange: z.boolean().openapi({
+      description:
+        "True when the bucket includes a snapshot from an older catalogue version; its level is not comparable with the current catalogue.",
+    }),
   })
   .openapi("ReadinessSummaryTrendPoint");
 
@@ -3934,6 +3952,11 @@ export const ReadinessSummaryResponseSchema = z
       description: "Non-stale repos counted in the percentage.",
     }),
     staleCount: z.number().int().openapi({ example: 0 }),
+    rescorePendingCount: z.number().int().openapi({
+      example: 0,
+      description:
+        "Repos whose latest snapshot is from an older catalogue version (a subset of `staleCount`).",
+    }),
     levelDistribution: z.record(z.string(), z.number().int()).openapi({
       example: { "0": 0, "1": 1, "2": 0, "3": 2, "4": 1, "5": 0 },
       description:

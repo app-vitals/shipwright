@@ -315,8 +315,10 @@ describe("GET /readiness/summary (smoke)", () => {
       repos: {
         repo: string;
         stale: boolean;
+        rescorePending: boolean;
         cronLevels: Record<string, number> | null;
       }[];
+      rescorePendingCount: number;
     };
     const byRepo = Object.fromEntries(body.repos.map((r) => [r.repo, r]));
     expect(byRepo["org/v2"]?.cronLevels).toEqual(
@@ -324,6 +326,9 @@ describe("GET /readiness/summary (smoke)", () => {
     );
     expect(byRepo["org/v1"]?.stale).toBe(true);
     expect(byRepo["org/v1"]?.cronLevels).toBeNull();
+    expect(byRepo["org/v1"]?.rescorePending).toBe(true);
+    expect(byRepo["org/v2"]?.rescorePending).toBe(false);
+    expect(body.rescorePendingCount).toBe(1);
     expect(body.repoCount).toBe(1);
     expect(body.staleCount).toBe(1);
     expect(body.levelDistribution["5"]).toBe(0);

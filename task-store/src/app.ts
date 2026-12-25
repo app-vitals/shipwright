@@ -384,6 +384,7 @@ const noopReadinessSummaryService: ReadinessSummaryServiceLike = {
       percentAtOrAboveFloor: null,
       repoCount: 0,
       staleCount: 0,
+      rescorePendingCount: 0,
       levelDistribution,
       repos: [],
       trend: [],

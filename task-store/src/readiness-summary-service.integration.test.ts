@@ -40,7 +40,12 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
     repo: string,
     level: number,
     ageMs: number,
-    over: { commitSha?: string; checks?: unknown; accountId?: string } = {},
+    over: {
+      commitSha?: string;
+      checks?: unknown;
+      accountId?: string;
+      catalogueVersion?: string;
+    } = {},
   ) =>
     snapshots.record(
       {
@@ -51,7 +56,8 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
         passing: 1,
         failing: 0,
         checks: over.checks ?? [],
-        catalogueVersion: String(READINESS_CATALOGUE_VERSION),
+        catalogueVersion:
+          over.catalogueVersion ?? String(READINESS_CATALOGUE_VERSION),
         measuredAt: ago(ageMs),
       },
       SYSTEM_PRINCIPAL,
@@ -175,6 +181,52 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
       percentAtOrAboveFloor: null,
       repoCount: 0,
     });
+  });
+
+  it("keeps older-catalogue snapshots in the trend, flagged with their version", async () => {
+    const older = String(READINESS_CATALOGUE_VERSION - 1);
+    // Two weeks back: a v(N-1) snapshot. This week: re-scored under the current catalogue.
+    await record("org/a", 4, 10 * DAY, { catalogueVersion: older });
+    await record("org/a", 4, 1 * DAY);
+    await record("org/b", 2, 2 * DAY);
+
+    const { trend } = await service.summary(ALL);
+    expect(trend[10]).toMatchObject({
+      percentAtOrAboveFloor: 100,
+      repoCount: 1,
+      catalogueVersions: [READINESS_CATALOGUE_VERSION - 1],
+      catalogueChange: true,
+    });
+    expect(trend[11]).toMatchObject({
+      repoCount: 2,
+      catalogueVersions: [READINESS_CATALOGUE_VERSION],
+      catalogueChange: false,
+    });
+  });
+
+  it("a repo whose latest snapshot is older-catalogue is rescorePending and not counted at a level", async () => {
+    const older = String(READINESS_CATALOGUE_VERSION - 1);
+    await record("org/old", 5, DAY, { catalogueVersion: older });
+    await record("org/new", 3, DAY);
+
+    const s = await service.summary(ALL);
+    const old = s.repos.find((r) => r.repo === "org/old");
+    const fresh = s.repos.find((r) => r.repo === "org/new");
+    expect(old).toMatchObject({
+      stale: true,
+      rescorePending: true,
+      catalogueVersion: READINESS_CATALOGUE_VERSION - 1,
+      cronLevels: null,
+    });
+    expect(fresh).toMatchObject({
+      stale: false,
+      rescorePending: false,
+      catalogueVersion: READINESS_CATALOGUE_VERSION,
+    });
+    expect(s.rescorePendingCount).toBe(1);
+    expect(s.repoCount).toBe(1);
+    expect(s.levelDistribution["5"]).toBe(0);
+    expect(s.percentAtOrAboveFloor).toBe(100);
   });
 
   it("ownerRunning is false for a disabled cron or one not scoped to the repo", async () => {

@@ -14,10 +14,13 @@
  *   - trend = 12 trailing 7-day buckets ending at "now" (oldest first). Each
  *     bucket takes every repo's latest snapshot measured inside it; repos with
  *     no snapshot in the bucket are not counted that week.
- *   - A snapshot recorded under catalogue version 1 is stale whatever its age:
- *     it is excluded from levels, the percentage, repoCount and the trend.
- *     computeLevel treats a missing result as failing, so a version-1 check
- *     list must never be re-read against the version-2 catalogue.
+ *   - A snapshot recorded under an older catalogue version is stale whatever
+ *     its age: it is excluded from levels, the percentage and repoCount, and
+ *     the repo is flagged `rescorePending` until it is re-scored. computeLevel
+ *     treats a missing result as failing, so an old check list must never be
+ *     re-read against the current catalogue. Older-version snapshots stay in
+ *     the trend series, flagged by `catalogueVersions` / `catalogueChange` on
+ *     the bucket, so history does not blank at a catalogue bump.
  *   - cronLevels (per repo) = computeCronLevels over the snapshot's effective
  *     check results; null for a stale repo.
  *   - A failing check is one whose effective result is fail: an `unknown`
@@ -112,6 +115,10 @@ export interface ReadinessSummaryRepo {
   failingChecks: ReadinessSummaryFailingCheck[];
   scoredAt: string;
   stale: boolean;
+  /** Catalogue version the latest snapshot was scored under; null when unrecorded. */
+  catalogueVersion: number | null;
+  /** True when the latest snapshot is from an older catalogue and awaits a re-score. */
+  rescorePending: boolean;
   /** Level (0-5) per system cron id; null when the repo is stale. */
   cronLevels: Record<string, number> | null;
   /** Level now minus the level on the newest run finished at or before the window start; null when none or stale. */
@@ -129,6 +136,10 @@ export interface ReadinessSummaryTrendPoint {
   weekEnd: string;
   percentAtOrAboveFloor: number | null;
   repoCount: number;
+  /** Distinct catalogue versions among the bucket's snapshots, ascending. */
+  catalogueVersions: number[];
+  /** True when the bucket holds an older-version snapshot (levels not comparable with the current catalogue). */
+  catalogueChange: boolean;
 }
 
 export interface ReadinessSummary {
@@ -137,6 +148,8 @@ export interface ReadinessSummary {
   percentAtOrAboveFloor: number | null;
   repoCount: number;
   staleCount: number;
+  /** Repos whose latest snapshot is from an older catalogue (a subset of stale). */
+  rescorePendingCount: number;
   levelDistribution: Record<"0" | "1" | "2" | "3" | "4" | "5", number>;
   repos: ReadinessSummaryRepo[];
   trend: ReadinessSummaryTrendPoint[];
@@ -152,6 +165,11 @@ export interface ReadinessSummaryServiceLike {
 /** A snapshot from an older catalogue version cannot be scored against this one. */
 export function isOldCatalogue(version: string | null | undefined): boolean {
   return Number.parseInt(version ?? "", 10) < READINESS_CATALOGUE_VERSION;
+}
+
+function parseVersion(version: string | null | undefined): number | null {
+  const n = Number.parseInt(version ?? "", 10);
+  return Number.isFinite(n) ? n : null;
 }
 
 const titleById = new Map(READINESS_CATALOGUE.map((c) => [c.id, c.title]));
@@ -290,10 +308,12 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
     let fresh = 0;
     let atFloor = 0;
     let staleCount = 0;
+    let rescorePendingCount = 0;
     const repos: ReadinessSummaryRepo[] = latest.map((s) => {
+      const rescorePending = isOldCatalogue(s.catalogueVersion);
       const stale =
-        nowMs - s.measuredAt.getTime() > READINESS_STALE_MS ||
-        isOldCatalogue(s.catalogueVersion);
+        nowMs - s.measuredAt.getTime() > READINESS_STALE_MS || rescorePending;
+      if (rescorePending) rescorePendingCount += 1;
       if (stale) {
         staleCount += 1;
       } else {
@@ -368,6 +388,8 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
         })),
         scoredAt: s.measuredAt.toISOString(),
         stale,
+        catalogueVersion: parseVersion(s.catalogueVersion),
+        rescorePending,
       };
     });
 
@@ -376,9 +398,11 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
     for (let i = 0; i < READINESS_TREND_WEEKS; i++) {
       const from = trendStartMs + i * WEEK_MS;
       const to = from + WEEK_MS;
-      const newestPerRepo = new Map<string, { level: number; at: number }>();
+      const newestPerRepo = new Map<
+        string,
+        { level: number; at: number; version: number | null }
+      >();
       for (const row of window) {
-        if (isOldCatalogue(row.catalogueVersion)) continue;
         const at = row.measuredAt.getTime();
         // The final bucket also includes `now` itself.
         if (at < from || at >= to + (i === READINESS_TREND_WEEKS - 1 ? 1 : 0)) {
@@ -386,7 +410,11 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
         }
         const prev = newestPerRepo.get(row.repo);
         if (!prev || at > prev.at) {
-          newestPerRepo.set(row.repo, { level: row.level, at });
+          newestPerRepo.set(row.repo, {
+            level: row.level,
+            at,
+            version: parseVersion(row.catalogueVersion),
+          });
         }
       }
       const levels = [...newestPerRepo.values()];
@@ -398,6 +426,14 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
           levels.length,
         ),
         repoCount: levels.length,
+        catalogueVersions: [
+          ...new Set(
+            levels.flatMap((l) => (l.version === null ? [] : [l.version])),
+          ),
+        ].sort((a, b) => a - b),
+        catalogueChange: levels.some((l) =>
+          isOldCatalogue(l.version === null ? null : String(l.version)),
+        ),
       });
     }
 
@@ -406,6 +442,7 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
       percentAtOrAboveFloor: pct(atFloor, fresh),
       repoCount: fresh,
       staleCount,
+      rescorePendingCount,
       levelDistribution: {
         "0": levelDistribution[0] ?? 0,
         "1": levelDistribution[1] ?? 0,
