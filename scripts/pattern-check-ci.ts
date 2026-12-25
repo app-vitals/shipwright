@@ -8,7 +8,6 @@
  *   - each new violation becomes a GitHub error annotation with file and line
  *   - each stale baseline entry becomes an error annotation (file, no line)
  *   - load or baseline errors become one error annotation each
- *   - a short markdown summary is appended to $GITHUB_STEP_SUMMARY when set
  *
  * Violation snippets come from the pull request's code, so every value that
  * reaches the log is escaped as a workflow command argument. Only lines that
@@ -17,25 +16,23 @@
  *
  *   bun scripts/pattern-check-ci.ts --repo . --defaults plugins/shipwright/references/patterns
  *
- * Read-only: --update-baseline and --init-baseline are refused.
  * Exit codes: 0 no new or stale violations; 1 new or stale violations;
  * 2 usage, pattern load or baseline error.
  */
 
-import { appendFileSync } from "node:fs";
 import {
   check,
   parseArgs,
 } from "../plugins/shipwright/scripts/pattern-check.ts";
 import { PatternError } from "../plugins/shipwright/scripts/patterns.ts";
 
-export interface CheckedViolation {
+interface CheckedViolation {
   file: string;
   line: number;
   snippet: string;
 }
 
-export interface PatternResult {
+interface PatternResult {
   id: string;
   new: CheckedViolation[];
   known: CheckedViolation[];
@@ -69,13 +66,6 @@ function errorCommand(props: [string, string][], message: string): string {
 
 function clip(s: string): string {
   return s.length > MAX_SNIPPET ? `${s.slice(0, MAX_SNIPPET - 3)}...` : s;
-}
-
-/** Collapse to one line and make text safe inside a markdown code span or table cell. */
-function mdText(s: string): string {
-  return clip(s.replace(/\s+/g, " ").trim())
-    .replace(/`/g, "'")
-    .replace(/\|/g, "/");
 }
 
 /** Annotations for new violations and stale baseline entries. */
@@ -119,97 +109,19 @@ export function totalsLine(out: CheckOutput): string {
   return `pattern-check: ${out.patternsDeclared} pattern(s), ${t.new} new, ${t.known} known, ${t.stale} stale`;
 }
 
-/** Markdown for $GITHUB_STEP_SUMMARY. `out` is null when the check could not run. */
-export function summaryMarkdown(
-  out: CheckOutput | null,
-  errors: string[] = [],
-): string {
-  if (!out) {
-    return [
-      "## Pattern check",
-      "",
-      "Pattern check could not run.",
-      "",
-      ...errors.map((e) => `- ${mdText(e)}`),
-      "",
-    ].join("\n");
-  }
-  const failed = out.totals.new > 0 || out.totals.stale > 0;
-  const lines = [
-    "## Pattern check",
-    "",
-    failed
-      ? "Pattern check failed: new or stale violations."
-      : "Pattern check passed: no new or stale violations.",
-    "",
-    "| Pattern | New | Known | Stale |",
-    "| --- | ---: | ---: | ---: |",
-    ...out.patterns.map(
-      (p) =>
-        `| ${mdText(p.id)} | ${p.new.length} | ${p.known.length} | ${p.stale.length} |`,
-    ),
-  ];
-  const news = out.patterns.flatMap((p) =>
-    p.new.map(
-      (v) =>
-        `- \`${mdText(`${v.file}:${v.line}`)}\` (${mdText(p.id)}): \`${mdText(v.snippet)}\``,
-    ),
-  );
-  if (news.length) lines.push("", "### New violations", "", ...news);
-  const stale = out.patterns.flatMap((p) =>
-    p.stale.map(
-      (s) =>
-        `- \`${mdText(s.file)}\` (${mdText(p.id)}): baseline entry no longer matches; run pattern-check with --update-baseline and commit`,
-    ),
-  );
-  if (stale.length) lines.push("", "### Stale baseline entries", "", ...stale);
-  lines.push("");
-  return lines.join("\n");
-}
-
-/** The wrapper never rewrites baselines. */
-export function assertReadOnly(o: { update: boolean; init: boolean }): void {
-  if (o.update || o.init)
-    throw new Error(
-      "pattern-check-ci is read-only: --update-baseline and --init-baseline are not allowed",
-    );
-}
-
-function writeSummary(md: string): void {
-  const path = process.env.GITHUB_STEP_SUMMARY;
-  if (!path) return;
-  try {
-    appendFileSync(path, `${md}\n`);
-  } catch {
-    console.log("pattern-check: could not write the step summary");
-  }
-}
-
 function main(argv: string[]): number {
-  let out: CheckOutput | null = null;
-  let failed = false;
-  const errors: string[] = [];
   try {
-    const opts = parseArgs(argv);
-    assertReadOnly(opts);
-    const r = check(opts);
-    out = r.out as unknown as CheckOutput;
-    failed = r.failed;
-  } catch (e) {
-    const list = e instanceof PatternError ? e.errors : [];
-    errors.push(
-      ...(list.length ? list : [(e as Error).message || "unknown error"]),
-    );
-  }
-  if (out) {
+    const r = check(parseArgs(argv));
+    const out = r.out as unknown as CheckOutput;
     for (const l of reportLines(out)) console.log(l);
-    if (!failed) console.log(totalsLine(out));
-  } else {
+    console.log(totalsLine(out));
+    return r.failed ? 1 : 0;
+  } catch (e) {
+    const errors =
+      e instanceof PatternError ? e.errors : [(e as Error).message];
     for (const l of errorLines(errors)) console.log(l);
+    return 2;
   }
-  writeSummary(summaryMarkdown(out, errors));
-  if (!out) return 2;
-  return failed ? 1 : 0;
 }
 
 if (import.meta.main) process.exit(main(process.argv.slice(2)));

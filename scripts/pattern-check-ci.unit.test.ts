@@ -1,12 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import {
-  assertReadOnly,
   type CheckOutput,
   errorLines,
   escapeData,
   escapeProperty,
   reportLines,
-  summaryMarkdown,
   totalsLine,
 } from "./pattern-check-ci.ts";
 
@@ -162,62 +160,6 @@ describe("totalsLine", () => {
   it("prints one line of counts", () => {
     expect(totalsLine(clean)).toBe(
       "pattern-check: 2 pattern(s), 0 new, 1 known, 0 stale",
-    );
-  });
-});
-
-describe("summaryMarkdown", () => {
-  it("says the check passed on a clean run", () => {
-    const md = summaryMarkdown(clean);
-    expect(md).toContain("Pattern check passed");
-    expect(md).toContain("| alpha |");
-  });
-
-  it("lists new violations in a code span and flags the failure", () => {
-    const md = summaryMarkdown(withNew);
-    expect(md).toContain("Pattern check failed");
-    expect(md).toContain("`admin/src/zz_seed.ts:3`");
-    expect(md).toContain("`export function bucketTaskColumn() {}`");
-  });
-
-  it("strips backticks and newlines from snippets", () => {
-    const tricky: CheckOutput = {
-      patternsDeclared: 1,
-      patterns: [
-        {
-          id: "p",
-          new: [{ file: "x.ts", line: 1, snippet: "a `b`\n| c" }],
-          known: [],
-          stale: [],
-        },
-      ],
-      totals: { new: 1, known: 0, stale: 0 },
-    };
-    const md = summaryMarkdown(tricky);
-    const row = md.split("\n").find((l) => l.includes("x.ts:1")) ?? "";
-    expect(row).not.toContain("`b`");
-    expect(row).not.toContain("\n");
-    expect(row).toContain("'b'");
-  });
-
-  it("reports load errors when there is no output", () => {
-    const md = summaryMarkdown(null, ["bad pattern A"]);
-    expect(md).toContain("Pattern check could not run");
-    expect(md).toContain("bad pattern A");
-  });
-});
-
-describe("assertReadOnly", () => {
-  it("accepts the default read-only options", () => {
-    expect(() => assertReadOnly({ update: false, init: false })).not.toThrow();
-  });
-
-  it("refuses flags that would rewrite baselines", () => {
-    expect(() => assertReadOnly({ update: true, init: false })).toThrow(
-      /read-only/,
-    );
-    expect(() => assertReadOnly({ update: false, init: true })).toThrow(
-      /read-only/,
     );
   });
 });
