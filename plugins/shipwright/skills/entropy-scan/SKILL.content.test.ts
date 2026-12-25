@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const SKILL_MD_PATH = join(import.meta.dir, "SKILL.md");
@@ -259,5 +259,53 @@ describe("SKILL.md — built-in tooling baseline (RDY-3.1)", () => {
     expect(content.indexOf("## Step 3.2")).toBeLessThan(
       content.indexOf("## Step 3.5"),
     );
+  });
+});
+
+describe("SKILL.md — patterns run, linked principles skip LLM detection", () => {
+  it("runs pattern-check and maps findings before the principle scan", () => {
+    expect(content).toContain("scripts/pattern-check.ts");
+    expect(content).toContain("scripts/pattern-findings.ts");
+    expect(content.indexOf("## Step 2.5")).toBeLessThan(
+      content.indexOf("## Step 3: Run the Scan"),
+    );
+  });
+
+  it("skips natural-language Detection for linked principles only", () => {
+    expect(content).toContain("linkedPrinciples");
+    expect(content).toContain("skip its\n  natural-language Detection");
+    expect(content).toContain("keeps its Detection unchanged");
+  });
+
+  it("records one finding per pattern with severity from the pattern", () => {
+    expect(content).toContain("One finding per pattern");
+    expect(content).toContain("`pattern:{id}`");
+  });
+
+  it("hands flat numeric per-pattern baseline sizes to the run record", () => {
+    expect(content).toContain("`patternBaseline.{id}`");
+    expect(content).toContain('"patternBaseline.no-raw-sql": 4');
+    expect(content).toContain("patternMetrics");
+    expect(content).not.toContain("patternBaselines");
+  });
+
+  it("points --defaults at a directory that holds the default patterns in every rendering", () => {
+    const pluginRoot = join(import.meta.dir, "..", "..");
+    const renderings = [
+      { file: SKILL_MD_PATH, root: pluginRoot },
+      {
+        file: join(pluginRoot, "codex", "skills", "entropy-scan", "SKILL.md"),
+        root: join(pluginRoot, "codex", "skills", "entropy-scan"),
+      },
+    ];
+    for (const r of renderings) {
+      const text = readFileSync(r.file, "utf-8");
+      const m = /--defaults "([^"]+)"/.exec(text);
+      expect(m).not.toBeNull();
+      const raw = (m as RegExpExecArray)[1];
+      const dir = join(r.root, raw.replace(/^\$\{CLAUDE_PLUGIN_ROOT\}/, ""));
+      expect(existsSync(dir)).toBe(true);
+      expect(readdirSync(dir).some((f) => f.endsWith(".yml"))).toBe(true);
+    }
   });
 });

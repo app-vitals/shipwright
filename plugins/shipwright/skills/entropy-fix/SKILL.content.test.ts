@@ -244,3 +244,48 @@ describe("entropy-fix — queued tasks carry priority low", () => {
     expect(skill).toContain('"priority": "low"');
   });
 });
+
+describe("entropy-fix SKILL.md — pattern findings and baseline metrics", () => {
+  const skill = readFileSync(join(import.meta.dir, "SKILL.md"), "utf8");
+  const step7 = skill.slice(skill.indexOf("## Step 7: Record the run"));
+
+  it("Step 7 copies the flat pattern baseline metrics into the run record", () => {
+    expect(step7).toContain("`patternMetrics`");
+    expect(step7).toContain("`patternBaseline.{id}`");
+    expect(step7).toContain("`patternBaselineTotal`");
+    expect(step7).toContain("Never nest an object in `metrics`");
+    expect(skill).not.toContain("patternBaselines");
+  });
+
+  it("Step 3 keeps pattern findings instead of dropping them", () => {
+    const step3 = skill.slice(
+      skill.indexOf("## Step 3: Filter and Group Findings"),
+      skill.indexOf("## Step 3.5"),
+    );
+    expect(step3).toContain("every `pattern:*` finding");
+  });
+
+  it("Step 6.1 routes pattern findings by their stamped route", () => {
+    const step61 = skill.slice(
+      skill.indexOf("### 6.1 Route each finding group"),
+      skill.indexOf("### 6.2 Dedup Check"),
+    );
+    expect(step61).toContain("**Pattern findings**");
+    expect(step61).toContain("`auto` → **auto**");
+    expect(step61).toContain("`review` (the default) →\n**review**");
+    expect(step61).toContain("`hitl` → **plan**");
+    expect(step61).toContain("`pattern-{id}`");
+  });
+
+  it("Step 6.1 maps namespaced pattern ids to slash-free task ids and dedup keys", () => {
+    const step61 = skill.slice(
+      skill.indexOf("### 6.1 Route each finding group"),
+      skill.indexOf("### 6.2 Dedup Check"),
+    );
+    expect(step61).toContain("every `/` in the id\nalso replaced by `-`");
+    expect(step61).toContain(
+      "`pattern:shipwright/layering`\nbecomes `pattern-shipwright-layering`",
+    );
+    expect(step61).toContain("In the 6.2 dedup set, map each rule group's id the same");
+  });
+});

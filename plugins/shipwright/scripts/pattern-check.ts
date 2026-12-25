@@ -21,7 +21,7 @@
  *   {
  *     patternsDeclared: number,        // enforce patterns declared (incl. not applicable); 0 is explicit
  *     patterns: [{
- *       id, severity, route, baseline,
+ *       id, severity, route, principle?, baseline,
  *       new:   [{patternId, file, line, snippet}],
  *       known: [{patternId, file, line, snippet}],
  *       stale: [{file, snippet}],      // baseline entries with no violation
@@ -174,6 +174,7 @@ export function check(o: Options) {
       id: p.id,
       severity: p.severity,
       route: p.route,
+      ...(p.principle ? { principle: p.principle } : {}),
       baseline: p.baseline,
       new: c.new,
       known: c.known,

@@ -168,9 +168,40 @@ If the recorder errors, log it and continue with no prior state.
 
 ---
 
+## Step 2.5: Run Patterns
+
+Patterns (`references/patterns-schema.md`) are deterministic, baselined rules declared in
+`.shipwright/patterns/` plus the plugin defaults. Run them before Step 3:
+
+```bash
+bun "../../../scripts/pattern-check.ts" --repo . --defaults "../../../scripts/../references/patterns" --metrics > /tmp/pattern-check.json
+bun "../../../scripts/pattern-findings.ts" /tmp/pattern-check.json
+```
+
+`pattern-check` exits 1 when a pattern has new or stale violations; that is a result, not a
+failure. Exit 2 (load error) prints `errors`: note it in the summary and carry on with no
+pattern findings. `pattern-findings` prints `{findings, linkedPrinciples, metrics}`:
+
+- **One finding per pattern** with new, known or stale entries: new plus known baseline entries
+  count, `severity` comes from the pattern (`critical` reports as `high`), `ruleId` is
+  `pattern:{id}`, `symbol` is the pattern id, and `route` is the pattern's route. Merge them into
+  the Step 3 findings; `/entropy-fix` routes them by that stamped `route`.
+- **Linked principles.** Every principle id in `linkedPrinciples` (a pattern's `principle`
+  field, for a pattern that applies to this repo) is **not** scanned by Step 3: skip its
+  natural-language Detection entirely, so the runner is the only source of its findings and
+  nothing is reported twice. A principle with no linked pattern keeps its Detection unchanged.
+- **Metrics.** Keep `metrics`: flat numbers only, one `patternBaseline.{id}` key (baseline size)
+  per pattern plus `patternBaselineTotal`. Step 4.1 writes them to the handoff so the run record
+  can trend them.
+
+The defaults path goes through `scripts/..` on purpose: the `.yml` defaults live only in the
+plugin's top-level `references/patterns/`, so every rendering must resolve to that directory.
+
+---
+
 ## Step 3: Run the Scan
 
-For each active rule (in order: security first, then high → medium → low severity within each category), run the detection described in the rule's `detection_hint`. Use Read, Grep, and Glob tools to gather evidence.
+For each active rule that Step 2.5 did not link to a pattern (in order: security first, then high → medium → low severity within each category), run the detection described in the rule's `detection_hint`. Use Read, Grep, and Glob tools to gather evidence.
 
 **Important:**
 - Work category by category, not rule by rule — this reduces redundant file reads
@@ -262,6 +293,7 @@ never committed:
   "commitSha": "<git rev-parse HEAD>",
   "generatedAt": "<UTC ISO-8601>",
   "suppressed": 0,
+  "patternMetrics": {"patternBaseline.no-raw-sql": 4, "patternBaselineTotal": 4},
   "expired": [{"file": "...", "symbol": "...", "expires": "YYYY-MM-DD"}],
   "findings": [
     {"ruleId": "dead_exports", "severity": "high|medium|low", "category": "dead_code",
@@ -270,6 +302,9 @@ never committed:
   ]
 }
 ```
+
+`patternMetrics` is Step 2.5's `metrics` object (omit it when no pattern ran); `/entropy-fix`
+copies it into the run record's `metrics`.
 
 **4.2 The docs file.** The run writes **exactly one file under `docs/patrols/`**:
 `docs/patrols/entropy.md`. It is readable detail for anyone working in the repo: current open
