@@ -180,6 +180,21 @@ paths: ["src/**/*.ts"]
     expect(file.entries).toEqual([{ file: "src/a.ts", snippet: "eval(1);" }]);
   });
 
+  it("--update-baseline exits 0 once a stale-only baseline is cleaned", () => {
+    const repo = fixture({
+      ".shipwright/patterns/no-eval.yml": PATTERN,
+      "src/a.ts": "eval(1);\n",
+      [BASELINE]: baseline([
+        { file: "src/a.ts", snippet: "eval(1);" },
+        { file: "src/gone.ts", snippet: "eval(9);" },
+      ]),
+    });
+    const { code, json } = run(["--repo", repo, "--update-baseline"]);
+    expect(code).toBe(0);
+    expect(json.patterns[0].stale).toEqual([]);
+    expect(json.totals).toEqual({ new: 0, known: 1, stale: 0 });
+  });
+
   it("--init-baseline creates missing baselines and skips existing ones", () => {
     const repo = fixture({
       ".shipwright/patterns/no-eval.yml": PATTERN,
