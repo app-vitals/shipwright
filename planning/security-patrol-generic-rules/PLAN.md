@@ -34,8 +34,8 @@ Approach: new pure scripts and data files in the plugin, following the `suppress
 | security-patrol-generic-rules-1.1 | app-vitals/shipwright | — | sonnet |
 | security-patrol-generic-rules-2.1 | app-vitals/shipwright | 1.1 | sonnet |
 | security-patrol-generic-rules-2.2 | app-vitals/shipwright | 1.1, 2.1 | sonnet |
-| security-patrol-generic-rules-2.3 | app-vitals/shipwright | 1.1, 2.1 | sonnet |
-| security-patrol-generic-rules-3.1 | app-vitals/shipwright | 1.1, 2.1, 2.2 | sonnet |
+| security-patrol-generic-rules-2.3 | app-vitals/shipwright | 1.1, 2.1, 2.2 | sonnet |
+| security-patrol-generic-rules-3.1 | app-vitals/shipwright | 1.1, 2.1, 2.2, 2.3 | sonnet |
 | security-patrol-generic-rules-3.2 | app-vitals/shipwright | 2.2, 2.3, 3.1, suppression-alias-match-1.1 | sonnet |
 | security-patrol-generic-rules-3.3 | app-vitals/shipwright | 2.1, 2.2, 2.3 | sonnet |
 | security-patrol-generic-rules-3.4 | app-vitals/shipwright | 3.3 | sonnet |
@@ -48,7 +48,7 @@ Approach: new pure scripts and data files in the plugin, following the `suppress
   └─ 1.1 contract schema, loader, validator
         └─ 2.1 class catalog + severity policy
               ├─ 2.2 missing / incomplete contract findings
-              │     └─ 3.1 access-control review (also needs 1.1, 2.1)
+              │     └─ 3.1 access-control review (also needs 1.1, 2.1, 2.2, 2.3)
               ├─ 2.3 SAST SARIF ingestion + shared predicate
               └─ (2.2, 2.3, 3.1, suppression-alias-match-1.1) → 3.2 routing + suppression type
               └─ (2.1, 2.2, 2.3) → 3.3 readiness checks + catalogue v3
@@ -65,7 +65,7 @@ All edges are plain (merged). No `@released`/`@deployed` gate: shipwright tasks 
 
 ## Risks
 
-- Tasks 2.2, 2.3, 3.1 and 3.2 all edit `security-scan/SKILL.md` (and 3.1/3.2 also `security-fix/SKILL.md`). They touch different steps, but expect rebase conflicts; the patch phase resolves them.
+- Tasks 2.2, 2.3, 3.1 and 3.2 all edit `security-scan/SKILL.md` (and 2.2, 3.1, 3.2 also `security-fix/SKILL.md`). They touch different steps, but to avoid rebase conflicts they are serialised as a chain 2.2 → 2.3 → 3.1 → 3.2 via dependency edges. Cost: 2.3 waits on 2.2, lengthening the critical path; 3.3 (readiness files only) still runs in parallel with 3.1/3.2.
 - Route enumeration for the access-control review cannot be fully mechanical across frameworks (task 3.1): the model reads the route-source files against the contract, and each claimed finding is verified against the file before it is recorded.
 - Contract and catalog text must stay generic: no project-specific identifiers (a denylist content test in 2.1 enforces it).
 
