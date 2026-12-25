@@ -276,4 +276,16 @@ describe("entropy-fix SKILL.md — pattern findings and baseline metrics", () =>
     expect(step61).toContain("`hitl` → **plan**");
     expect(step61).toContain("`pattern-{id}`");
   });
+
+  it("Step 6.1 maps namespaced pattern ids to slash-free task ids and dedup keys", () => {
+    const step61 = skill.slice(
+      skill.indexOf("### 6.1 Route each finding group"),
+      skill.indexOf("### 6.2 Dedup Check"),
+    );
+    expect(step61).toContain("every `/` in the id\nalso replaced by `-`");
+    expect(step61).toContain(
+      "`pattern:shipwright/layering`\nbecomes `pattern-shipwright-layering`",
+    );
+    expect(step61).toContain("In the 6.2 dedup set, map each rule group's id the same");
+  });
 });

@@ -242,9 +242,12 @@ patterns in `.shipwright/patterns/` and the plugin defaults) are not in principl
 they skip the `**PR-worthy:**` / `**HITL:**` lookup and the Step 6.3 cross-check, and use the
 `route` the scan stamped on each finding: `auto` → **auto**, `review` (the default) →
 **review** (ask whether to fix the listed violations now), `hitl` → **plan**. One task per
-pattern. In task ids and branches write the rule id as `pattern-{id}` (git branch names cannot
-contain `:`), and treat `pattern-{id}` as `pattern:{id}` in the 6.2 dedup set. Fix guidance is
-the finding's `description` plus the pattern file.
+pattern. In task ids and branches write the rule id as `pattern-{id}` with every `/` in the id
+also replaced by `-` (git branch names cannot contain `:`, and the task store's
+`/tasks/:id/claim` route cannot match an id containing `/`), so `pattern:shipwright/layering`
+becomes `pattern-shipwright-layering`. In the 6.2 dedup set, map each rule group's id the same
+way before comparing it with the ids parsed from active tasks. Fix guidance is the finding's
+`description` plus the pattern file.
 
 Use judgment for `per-finding` groups (you are the {% include claude-name %} agent running this skill), grounded
 in the principle's prose; no default lean — judge each group on its own facts, at runtime.
