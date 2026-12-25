@@ -212,6 +212,18 @@ describe("loadPatterns", () => {
     );
   });
 
+  test.each([
+    ["[]", "applies_when: must be a non-empty list of globs"],
+    ['"src/**"', "applies_when: must be a non-empty list of globs"],
+    ['[""]', "applies_when[0]: must be a non-empty string"],
+    ['["src/**", 1]', "applies_when[1]: must be a non-empty string"],
+  ])("applies_when %s is rejected", (appliesWhen, msg) => {
+    const repo = `id: m\nkind: enforce\ndescription: d\ndetector: {type: forbidden-pattern}\npaths: ["src/**"]\napplies_when: ${appliesWhen}\n`;
+    expect(errorsOf(setup({}, { "m.yml": repo })).join("\n")).toContain(
+      `m.yml: ${msg}`,
+    );
+  });
+
   test.each(["../escape", "Bad_Id"])("id %s is rejected", (id) => {
     const repo = `id: ${id}\nkind: enforce\ndescription: d\ndetector: {type: forbidden-pattern}\npaths: ["src/**"]\n`;
     expect(errorsOf(setup({}, { "m.yml": repo })).join("\n")).toContain(
