@@ -10,7 +10,7 @@ markdown frontmatter convention.
 
 ## Locations
 
-- Plugin defaults: ids namespaced `shipwright/<id>`, shipped as opinionated, overridable examples.
+- Plugin defaults: ids namespaced `shipwright/<id>`, shipped as opinionated, overridable examples in `references/patterns/*.yml` (pass that directory as `--defaults`). Each carries `applies_when` so it is inert on a repo without that layout. Shipped: `layering`, `authz-in-service`, `client-factory`, `no-client-side-filtering`, `required-scope-argument`, `config-format`. Override with `extends` or disable with a reason.
 - Repo patterns: `.shipwright/patterns/*.yml`, one pattern per file, un-namespaced ids.
 - Baselines: `.shipwright/patterns/baselines/<id>.json`, using the full id, so a default lands at `baselines/shipwright/<id>.json` and never shares a file with a same-named repo pattern.
 
@@ -24,6 +24,7 @@ markdown frontmatter convention.
 | `canonical_home` | no | string | Path or module where the rule's single implementation lives. |
 | `detector` | yes* | mapping | `type` (required) plus detector-specific options, passed through untouched. |
 | `paths` | yes* | list of globs | Files the pattern applies to. |
+| `applies_when` | no | list of globs | Guard: when no file in the repo matches any glob the pattern is inert, skipped and reported under `notApplicable` (not a violation, not a failure). Every plugin default sets it. |
 | `severity` | no | `low` \| `medium` \| `high` \| `critical` | Default `medium`. |
 | `route` | no | `auto` \| `review` \| `hitl` | Fix route. Default `review`. |
 | `principle` | no | string | Id of an entry in the principles this pattern implements. |

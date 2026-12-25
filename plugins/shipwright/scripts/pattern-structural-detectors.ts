@@ -101,11 +101,7 @@ function blank(src: string): string {
     } else if (c === '"' || c === "'" || c === "`") {
       out += c;
       i++;
-      while (
-        i < src.length &&
-        src[i] !== c &&
-        (c === "`" || src[i] !== "\n")
-      ) {
+      while (i < src.length && src[i] !== c && (c === "`" || src[i] !== "\n")) {
         if (src[i] === "\\") {
           out += " ";
           i++;
@@ -181,7 +177,11 @@ export function detectSingleHome(
   const shape = p.detector.shape;
   if (typeof symbol === "string" && symbol !== "" && shape === undefined) {
     // ok
-  } else if (typeof shape === "string" && shape !== "" && symbol === undefined) {
+  } else if (
+    typeof shape === "string" &&
+    shape !== "" &&
+    symbol === undefined
+  ) {
     // ok
   } else {
     throw new Error(
@@ -318,7 +318,9 @@ export function detectRequiredParameter(
         if (!pm || pm[1] !== param) continue;
         found = true;
         const [, , optional, type, defaulted] = pm;
-        const nullable = type !== undefined && /\|\s*(?:undefined|null)\b|\b(?:undefined|null)\s*\|/.test(type);
+        const nullable =
+          type !== undefined &&
+          /\|\s*(?:undefined|null)\b|\b(?:undefined|null)\s*\|/.test(type);
         if (!optional && !defaulted && !nullable) continue;
         const at = offset + text.indexOf(param);
         const { line, snippet } = locate(f.content, at);

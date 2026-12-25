@@ -1,0 +1,13 @@
+id: shipwright/no-client-side-filtering
+kind: enforce
+description: >-
+  Tools and clients do not re-filter or re-page rows the API already returned.
+  Push the filter or page into the API query; `.filter(...)` or `.slice(...)`
+  over a response's rows hides a missing server-side parameter.
+detector:
+  type: forbidden-pattern
+  pattern: '\.(?:items|rows|results|records|tasks)\.(?:filter|slice)\s*\('
+paths: ["**/tools/**/*.ts", "**/clients/**/*.ts"]
+applies_when: ["**/tools/**/*.ts", "**/clients/**/*.ts"]
+severity: medium
+route: review

@@ -1,0 +1,11 @@
+id: shipwright/config-format
+kind: enforce
+description: >-
+  Structured Shipwright config under .shipwright/ is .json or .yml; markdown
+  there is a violation. Markdown is for prose, which belongs in docs/.
+detector:
+  type: forbidden-path
+paths: [".shipwright/**/*.md"]
+applies_when: [".shipwright/**"]
+severity: low
+route: auto

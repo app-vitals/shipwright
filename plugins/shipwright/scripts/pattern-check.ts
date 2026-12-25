@@ -19,7 +19,7 @@
  *
  * Stdout is always one JSON document:
  *   {
- *     patternsDeclared: number,        // enforce patterns checked; 0 is explicit
+ *     patternsDeclared: number,        // enforce patterns declared (incl. not applicable); 0 is explicit
  *     patterns: [{
  *       id, severity, route, baseline,
  *       new:   [{patternId, file, line, snippet}],
@@ -28,6 +28,7 @@
  *       removed?: [{file, snippet}],   // only with --update-baseline
  *       counts: {new, known, stale}
  *     }],
+ *     notApplicable: string[],         // ids skipped: no file matches `applies_when`
  *     totals: {new, known, stale},
  *     init?: {                         // only with --init-baseline
  *       created: string[],             // ids of patterns given a new baseline
@@ -59,6 +60,7 @@ import {
 } from "./baselines.ts";
 import {
   DETECTOR_TYPES,
+  listFiles,
   loadSourceFiles,
   runDetector,
 } from "./pattern-detectors.ts";
@@ -115,12 +117,27 @@ function detect(root: string, p: Pattern): Found[] {
   throw new Error(`${p.id}: unknown detector type ${type}`);
 }
 
+/** True when the pattern has no `applies_when` guard or a repo file matches one. */
+function applicable(files: string[], p: Pattern): boolean {
+  const globs = p.applies_when;
+  if (!globs) return true;
+  const matchers = globs.map((g) => new Bun.Glob(g));
+  return files.some((f) => matchers.some((m) => m.match(f)));
+}
+
 export function check(o: Options) {
   const { patterns, disabled } = loadPatterns({
     repoRoot: o.repo,
     defaultsDir: o.defaults,
   });
-  const enforced = patterns.filter((p) => p.kind === "enforce");
+  const declared = patterns.filter((p) => p.kind === "enforce");
+  const repoFiles = declared.some((p) => p.applies_when)
+    ? listFiles(o.repo)
+    : [];
+  const enforced = declared.filter((p) => applicable(repoFiles, p));
+  const notApplicable = declared
+    .filter((p) => !enforced.includes(p))
+    .map((p) => p.id);
   const basePath = (p: Pattern) =>
     isAbsolute(p.baseline) ? p.baseline : join(o.repo, p.baseline);
 
@@ -175,7 +192,8 @@ export function check(o: Options) {
     stale: sum((r) => r.counts.stale),
   };
   const out: Record<string, unknown> = {
-    patternsDeclared: enforced.length,
+    patternsDeclared: declared.length,
+    notApplicable,
     patterns: results.map(({ baselineSize: _b, ...r }) => r),
     totals,
     disabled,
