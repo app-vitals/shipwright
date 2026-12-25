@@ -99,6 +99,46 @@ describe("parseSecurityContract", () => {
     );
   });
 
+  test("blank or missing required strings name the key path", () => {
+    const errs = errorsOf(
+      [
+        "version: 1",
+        "auth:",
+        "  public_routes:",
+        '    - path: /status',
+        '      reason: "  "',
+        "    - reason: Open probe",
+        "custom_rules:",
+        '  - id: ""',
+        "    description: Keep inputs bounded",
+        "",
+      ].join("\n"),
+    );
+    expect(errs).toEqual([
+      "auth.public_routes[0].reason: required and must be a non-empty string",
+      "auth.public_routes[1].path: required and must be a non-empty string",
+      "custom_rules[0].id: required and must be a non-empty string",
+    ]);
+  });
+
+  test("auth that is not a mapping is rejected", () => {
+    expect(errorsOf("version: 1\nauth: bearer\n")).toEqual([
+      "auth: must be a mapping",
+    ]);
+  });
+
+  test("public route entries that are not mappings are rejected", () => {
+    expect(errorsOf("version: 1\nauth:\n  public_routes: [x]\n")).toEqual([
+      "auth.public_routes[0]: must be a mapping",
+    ]);
+  });
+
+  test("public_routes that is not a list is rejected", () => {
+    expect(errorsOf("version: 1\nauth:\n  public_routes: /status\n")).toEqual([
+      "auth.public_routes: must be a list",
+    ]);
+  });
+
   test("malformed YAML is a parse error", () => {
     const errs = errorsOf(fixture("malformed.yml"));
     expect(errs).toHaveLength(1);
