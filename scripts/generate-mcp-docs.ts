@@ -2,10 +2,12 @@
  * scripts/generate-mcp-docs.ts
  * Generate the MCP tool reference from the hand-written tool registry.
  *
- * Reads `registry` from `mcp-server/src/tools/registry.ts` and renders one
- * Markdown section per tool: name, description, inputs, returned row fields
- * and an example question. Output is sorted by name and only written when the
- * content changed, so a clean checkout produces no diff.
+ * Reads `registry` from `mcp-server/src/tools/registry.ts` and the chat tools
+ * from `mcp-server/src/tools/chat/chat-registry.ts`, and renders one Markdown
+ * section per tool: name, description, inputs, returned row fields and an
+ * example question (chat tools also state their read/write hints). Each list
+ * is sorted by name and the file is only written when the content changed, so
+ * a clean checkout produces no diff.
  *
  * Output: `docs/mcp-tools.md`. Regenerate with:
  *   bun run generate:mcp-docs
@@ -14,6 +16,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { chatRegistry } from "../mcp-server/src/tools/chat/chat-registry.ts";
+import type { ChatToolModule } from "../mcp-server/src/tools/chat/chat-tool-module.ts";
 import {
   inputJsonSchema,
   registry,
@@ -31,7 +35,7 @@ interface JsonSchemaProp {
 }
 
 /** Render a tool's inputs as a Markdown list, or "None". */
-function renderInputs(tool: ToolModule): string {
+function renderInputs(tool: ToolModule | ChatToolModule): string {
   const schema = inputJsonSchema(tool) as {
     properties?: Record<string, JsonSchemaProp>;
     required?: string[];
@@ -63,8 +67,14 @@ function renderInputs(tool: ToolModule): string {
  * Render the full MCP tools reference as Markdown. Pure: no file I/O.
  * Tools are sorted by name so regeneration is diff-stable.
  */
-export function renderMcpToolsDoc(tools: readonly ToolModule[]): string {
+export function renderMcpToolsDoc(
+  tools: readonly ToolModule[],
+  chatTools: readonly ChatToolModule[] = [],
+): string {
   const sorted = [...tools].sort((a, b) => a.name.localeCompare(b.name));
+  const sortedChat = [...chatTools].sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
 
   const header = `<!-- GENERATED FILE — do not edit by hand. -->
 <!-- Produced by scripts/generate-mcp-docs.ts from mcp-server/src/tools/registry.ts. -->
@@ -73,12 +83,14 @@ export function renderMcpToolsDoc(tools: readonly ToolModule[]): string {
 # MCP Server Tool Reference
 
 Read-only tools served by \`@shipwright/mcp-server\`, taken from the tool registry
-(\`mcp-server/src/tools/registry.ts\`). See [architecture.md](./architecture.md#mcp-server)
+(\`mcp-server/src/tools/registry.ts\`), followed by the chat tools
+(\`mcp-server/src/tools/chat/chat-registry.ts\`). See [architecture.md](./architecture.md#mcp-server)
 for how the server is wired.
 
 ## Questions you can ask
 
-Each question maps to the tools that answer it. Every tool is read-only.
+Each question maps to the tools that answer it. Rows 1 to 8 use read-only tools; row 9 uses the
+chat tools, which are listed only when chat is configured and act for the signed-in person.
 
 | # | Question | Tools |
 |---|----------|-------|
@@ -90,6 +102,7 @@ Each question maps to the tools that answer it. Every tool is read-only.
 | 6 | If it went down, why (steps, repos, agents, versions, reasons)? | \`adherence_explain\`, \`adherence_skipped\`, \`adherence_run\` |
 | 7 | What is the Perfect PR rate, its trend, and which PRs missed and where? | \`perfect_pr\`, \`prs_list\`, \`pr_get\` |
 | 8 | Review findings by severity and category over time | \`review_findings\` |
+| 9 | Ask an agent something, read its reply, or pick up an earlier conversation | \`chat_agents_list\`, \`chat_send\`, \`chat_wait\`, \`chat_threads_list\`, \`chat_thread_get\` |
 
 ## Adding the connector
 
@@ -110,9 +123,10 @@ stripping the prefix (the server does its own bearer and OAuth checks):
 
 `;
 
-  if (sorted.length === 0) return `${header}_No tools available._\n`;
+  if (sorted.length === 0 && sortedChat.length === 0)
+    return `${header}_No tools available._\n`;
 
-  const sections = sorted.map((tool) => {
+  const section = (tool: ToolModule | ChatToolModule, hints?: string) => {
     const rowFields = tool.rowFields?.length
       ? tool.rowFields.map((f) => `\`${f}\``).join(", ")
       : "Not documented";
@@ -120,18 +134,38 @@ stripping the prefix (the server does its own bearer and OAuth checks):
 
 ${tool.description}
 
-- **Inputs:** ${renderInputs(tool)}
+${hints ? `- **Hints:** ${hints}\n` : ""}- **Inputs:** ${renderInputs(tool)}
 - **Row fields:** ${rowFields}
 - **Example question:** ${tool.exampleQuestion ?? "Not documented"}
 `;
-  });
+  };
 
-  return `${header}${sections.join("\n")}`;
+  const sections = sorted.map((tool) => section(tool));
+  if (sortedChat.length === 0) return `${header}${sections.join("\n")}`;
+
+  const chatIntro = `# Chat tools
+
+Served only when chat is configured (\`SHIPWRIGHT_MCP_SERVER_ADMIN_URL\` and
+\`SHIPWRIGHT_MCP_SERVER_CHAT_KEY\`) and only to a signed-in person: the service token and the
+stdio transport are refused. They call the admin chat API as that person; access, state, search
+and ordering all come from it. Waits are capped by
+\`SHIPWRIGHT_MCP_SERVER_CHAT_MAX_WAIT_SECONDS\` (default 45).
+
+`;
+  const chatSections = sortedChat.map((tool) =>
+    section(
+      tool,
+      tool.readOnlyHint
+        ? "read-only"
+        : `write (destructive: ${tool.destructiveHint ? "yes" : "no"}, idempotent: ${tool.idempotentHint ? "yes" : "no"})`,
+    ),
+  );
+  return `${header}${[...sections, chatIntro + chatSections.join("\n")].join("\n")}`;
 }
 
 /** Write the doc only when its content changed. Returns whether it wrote. */
 function generateMcpDocs(): boolean {
-  const next = renderMcpToolsDoc(registry);
+  const next = renderMcpToolsDoc(registry, chatRegistry);
   if (existsSync(outPath) && readFileSync(outPath, "utf8") === next)
     return false;
   writeFileSync(outPath, next);
@@ -141,6 +175,6 @@ function generateMcpDocs(): boolean {
 if (import.meta.main) {
   const wrote = generateMcpDocs();
   console.log(
-    `${wrote ? "Wrote" : "Unchanged:"} ${registry.length} MCP tools ${outPath}`,
+    `${wrote ? "Wrote" : "Unchanged:"} ${registry.length + chatRegistry.length} MCP tools ${outPath}`,
   );
 }
