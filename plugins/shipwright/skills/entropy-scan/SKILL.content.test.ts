@@ -261,3 +261,29 @@ describe("SKILL.md — built-in tooling baseline (RDY-3.1)", () => {
     );
   });
 });
+
+describe("SKILL.md — patterns run, linked principles skip LLM detection", () => {
+  it("runs pattern-check and maps findings before the principle scan", () => {
+    expect(content).toContain("scripts/pattern-check.ts");
+    expect(content).toContain("scripts/pattern-findings.ts");
+    expect(content.indexOf("## Step 2.5")).toBeLessThan(
+      content.indexOf("## Step 3: Run the Scan"),
+    );
+  });
+
+  it("skips natural-language Detection for linked principles only", () => {
+    expect(content).toContain("linkedPrinciples");
+    expect(content).toContain("skip its\n  natural-language Detection");
+    expect(content).toContain("keeps its Detection unchanged");
+  });
+
+  it("records one finding per pattern with severity from the pattern", () => {
+    expect(content).toContain("One finding per pattern");
+    expect(content).toContain("`pattern:{id}`");
+  });
+
+  it("hands per-pattern baseline sizes to the run record", () => {
+    expect(content).toContain("patternBaselines");
+    expect(content).toContain("patternMetrics");
+  });
+});

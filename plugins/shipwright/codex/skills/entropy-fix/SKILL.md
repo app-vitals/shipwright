@@ -445,6 +445,8 @@ result file from the handoff and the routing outcome:
 `outcome` is `ok` when anything was queued or the scan found open items, `no_op` when the scan
 found nothing and nothing was queued, and `failed` when the run errored (include `"error": 1`
 in metrics). `auto`, `review` and `plan` are separate counts of tasks queued per route.
+When the handoff has `patternMetrics`, copy its `patternBaselines` (baseline size per pattern id)
+and `patternBaselineTotal` into `metrics` unchanged so readiness can trend them.
 Then:
 
 ```bash
