@@ -52,6 +52,8 @@ describe("review pattern lens", () => {
     expect(t).toContain('git show "origin/$base:SECURITY.md"');
     expect(t).toContain("never from the PR head");
     expect(t).toContain("is itself a finding");
+    expect(t).toContain("git ls-tree origin/$base .shipwright/patterns");
+    expect(t).toContain("even when the lens is otherwise skipped");
   });
 
   it("filters open duplication candidates by status", () => {

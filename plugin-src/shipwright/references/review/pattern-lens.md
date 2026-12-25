@@ -5,9 +5,12 @@ prepare is an empty lens, never a skipped, delayed or failed review. Schema: [pa
 
 ## Applies when
 
-The PR head worktree has pattern files (`.shipwright/patterns/*.yml`) or the plugin defaults (when shipped) declare an `enforce` pattern whose
-`paths` match a changed file. Neither → the lens is silent: print `5.9 pattern lens: skipped (no covered code)`, add nothing to the
-reviewer inputs, and the verdict is unaffected (an otherwise clean PR still approves).
+Evaluated after Step 0 (trust base), never against the PR head: the base branch has pattern files
+(`git ls-tree origin/$base .shipwright/patterns`) or the plugin defaults (when shipped) declare an `enforce` pattern whose `paths` match a
+changed file. Neither → the lens is silent: print `5.9 pattern lens: skipped (no covered code)`, add nothing to the reviewer inputs, and
+the verdict is unaffected (an otherwise clean PR still approves). The self-exemption finding in Step 0 is the exception: it is raised
+whenever the diff touches `.shipwright/patterns/**` or `SECURITY.md`, even when the lens is otherwise skipped, so a PR cannot skip the
+lens by deleting or narrowing its own patterns.
 
 ## Prepare (Step 5.9, from the worktree root, after Step 5.8)
 
@@ -15,7 +18,8 @@ reviewer inputs, and the verdict is unaffected (an otherwise clean PR still appr
    branch's: `rm -rf .shipwright/patterns && git checkout "origin/$base" -- .shipwright/patterns 2>/dev/null || true` (`$base` from Step 1; a
    base with no such directory leaves none). Read `SECURITY.md` only via `git show "origin/$base:SECURITY.md"`, never from the PR head. A PR
    that adds, edits or deletes `.shipwright/patterns/**` (patterns or baselines) or `SECURITY.md` is itself a finding (a PR may not exempt
-   itself from a standard; a baseline entry added in the PR does not silence its violation): cite the changed `file:line`.
+   itself from a standard; a baseline entry added in the PR does not silence its violation): cite the changed `file:line`. Raise it
+   always, whether or not the lens applies.
 1. **Violations.** `DEFAULTS=""; [ -d "{% plugin_root %}/patterns" ] && DEFAULTS="--defaults {% plugin_root %}/patterns"; PATTERN_CHECK=$(bun run "{% plugin_root %}/scripts/pattern-check.ts" --repo . $DEFAULTS 2>/dev/null)`
    (`--defaults` only when the plugin ships a defaults directory).
    Exit `0` or `1` both carry a JSON document; exit `2` or unparseable output → empty lens (print the error line, continue).
