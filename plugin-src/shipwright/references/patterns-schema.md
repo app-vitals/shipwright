@@ -79,3 +79,18 @@ Comments and string contents are ignored.
 |---|---|---|
 | `single-home` | `symbol` or `shape` (a regex source; exactly one), `home` (glob or list; defaults to `canonical_home`) | A declaration (`function`, `class`, `interface`, `enum`, `type`, `const`/`let`/`var`) of the symbol, or a match of the shape, in a file under `paths` outside the home. Imports and re-exports are not definitions. |
 | `required-parameter` | `function` (name glob or list), `parameter` (name), `require_present` (optional, default false) | A matching function, method or arrow function whose `parameter` is optional (`?`), defaulted (`=`) or typed with `\| undefined` / `\| null`. With `require_present`, also a function that lacks the parameter. |
+
+## Baselines
+
+A baseline (`baseline` path) lists the known violations of one pattern as JSON, matched by file
+plus snippet, never by line number:
+
+```json
+{ "version": 1, "entries": [{ "file": "src/a.ts", "snippet": "db.$queryRaw(sql)" }] }
+```
+
+Entries are sorted by file then snippet. A run reports each violation as **new** (not in the
+baseline: fail), **known** (baselined: pass) or **stale** (a baseline entry with no matching
+violation: fail until removed). Baselines only shrink: `--update-baseline` removes stale entries and
+never adds one; the separate `--init-baseline` creates the first baseline for a pattern and refuses
+to overwrite an existing one. Logic: `scripts/baselines.ts`.
