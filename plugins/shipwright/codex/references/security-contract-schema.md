@@ -22,6 +22,8 @@ auth:
     - "test/auth-sweep.test.ts"
 precision_opt_in:
   - csrf-origin
+sast_class_overrides:
+  custom.rule-x: supply-chain-ci
 custom_rules:
   - id: no-raw-sql
     description: Queries go through the query builder, never string concatenation
@@ -42,6 +44,7 @@ notes: Free-text context for reviewers.
 | `auth.sweep_tests` | no | list of strings | Globs of tests that sweep every route for auth. |
 | `custom_rules` | no | list | Each entry needs `id` and `description`; `severity` is an optional string. |
 | `precision_opt_in` | no | list of strings | Class ids from the security class catalog to record even though their precision tier is below the default (`high`). |
+| `sast_class_overrides` | no | mapping | SAST rule id (the tool's own) to a catalog class id; wins over CWE/OWASP tag mapping when `sast-ingest` classifies results. |
 | `notes` | no | string | Free text. |
 
 ### Reserved sections

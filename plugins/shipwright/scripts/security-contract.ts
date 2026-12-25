@@ -164,6 +164,19 @@ function checkCustomRules(rules: unknown, errors: string[]): void {
   });
 }
 
+function checkSastOverrides(v: unknown, errors: string[]): void {
+  if (v === undefined) return;
+  if (!isMapping(v)) {
+    errors.push(
+      "sast_class_overrides: must be a mapping of rule id to class id",
+    );
+    return;
+  }
+  for (const [rule, cls] of Object.entries(v))
+    if (!isNonBlank(cls))
+      errors.push(`sast_class_overrides.${rule}: must be a non-empty class id`);
+}
+
 /**
  * Parse and validate contract YAML. Throws SecurityContractError listing every
  * structural problem. The returned object is the parsed document, unknown keys
@@ -191,6 +204,7 @@ export function parseSecurityContract(text: string): SecurityContract {
   if (doc.custom_rules !== undefined)
     checkCustomRules(doc.custom_rules, errors);
   checkStringList(doc, "precision_opt_in", "", errors);
+  checkSastOverrides(doc.sast_class_overrides, errors);
   checkOptionalString(doc, "notes", "", errors);
 
   if (errors.length > 0) throw new SecurityContractError(errors);

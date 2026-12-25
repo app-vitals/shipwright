@@ -1,0 +1,82 @@
+import { describe, expect, it } from "bun:test";
+import { detectSastInCi, RECOGNISED_SAST_TOOLS } from "./sast-detect";
+
+const wf = (steps: string) => `name: scan
+on: [push]
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+${steps}`;
+
+describe("detectSastInCi", () => {
+  it("passes when a recognised tool runs and a named SARIF artifact is uploaded", () => {
+    const text = wf(`      - uses: actions/checkout@v4
+      - run: semgrep scan --sarif --output semgrep.sarif
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sast-report
+          path: semgrep.sarif
+`);
+    expect(detectSastInCi(text)).toBe(true);
+  });
+
+  it("passes for a CodeQL action with a named artifact (name-first step)", () => {
+    const text = wf(`      - uses: github/codeql-action/analyze@v3
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: codeql-sarif
+          path: results/*.sarif
+`);
+    expect(detectSastInCi(text)).toBe(true);
+  });
+
+  it("fails when a tool runs but no SARIF artifact is uploaded", () => {
+    const text = wf(`      - uses: github/codeql-action/analyze@v3
+`);
+    expect(detectSastInCi(text)).toBe(false);
+  });
+
+  it("fails when the artifact upload is unnamed or not SARIF", () => {
+    const unnamed = wf(`      - run: semgrep scan --sarif -o a.sarif
+      - uses: actions/upload-artifact@v4
+        with:
+          path: a.sarif
+`);
+    const notSarif = wf(`      - run: semgrep scan
+      - uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: build.log
+`);
+    expect(detectSastInCi(unnamed)).toBe(false);
+    expect(detectSastInCi(notSarif)).toBe(false);
+  });
+
+  it("fails when there is no recognised tool", () => {
+    const text = wf(`      - run: echo hi > r.sarif
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sast-report
+          path: r.sarif
+`);
+    expect(detectSastInCi(text)).toBe(false);
+  });
+
+  it("ignores tool names that appear only in comments", () => {
+    const text = wf(`      # TODO: add semgrep
+      - uses: actions/upload-artifact@v4
+        with:
+          name: x
+          path: a.sarif
+`);
+    expect(detectSastInCi(text)).toBe(false);
+  });
+
+  it("fails on empty text and exposes the tool list", () => {
+    expect(detectSastInCi("")).toBe(false);
+    expect(RECOGNISED_SAST_TOOLS).toContain("codeql");
+    expect(RECOGNISED_SAST_TOOLS).toContain("semgrep");
+  });
+});
