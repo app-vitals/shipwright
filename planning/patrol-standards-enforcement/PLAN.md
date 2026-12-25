@@ -41,7 +41,7 @@ Research (secondary sources, not all checked against originals): architectural f
 ### Sequencing
 
 1. Milestone 1 (engine) first; 5.1, 5.5, 8.1 (needs 1.1) and 9.2 have little or no dependency and can start early.
-2. 2.x seeds and baselines the repo; the PR gate (3.1) lands only after 2.2 so main is green.
+2. 2.x seeds and baselines the repo; the PR gate (3.1) lands only after 2.2 so main is green. Tasks that remove a baselined violation (5.5, 8.2, 8.3, any fix) shrink the baseline in the same PR.
 3. 4.x, 5.2 to 5.4 and 6.x follow the engine. 10.1 docs and doc-contract tests last.
 4. vitals-os is a later pilot pass, not part of this one.
 
@@ -50,7 +50,9 @@ Research (secondary sources, not all checked against originals): architectural f
 - The `.claude/shipwright/*.md` override paths stay readable as a deprecated fallback (8.1) before anything is removed; no repo has created one today. Converting the plugin default principles (8.3) keeps a markdown read path.
 - The duplication fingerprint change (5.2) leaves the two existing tracking findings in place as legacy-keyed.
 - Folding `docs/duplication-decisions.md` (5.5) migrates entries before deleting the file.
-- The new CI step (3.1) lands after baselines exist (2.2), so main stays green. Safe to deploy standalone: yes for every task.
+- The new CI step (3.1) lands after baselines exist (2.2), so main stays green.
+- Same-PR shrink rule: any task that removes or moves a baselined violation shrinks that baseline in the same PR, because stale entries fail the gate. This covers 5.5 (deletes `docs/duplication-decisions.md`), 8.2 and 8.3 (move or convert config that `shipwright/config-format` may baseline), which have no dependency on 2.2/3.1: if they land before 2.2 there is nothing to shrink, and if after, the PR edits the baseline. A PR branched before 2.2 or 3.1 merged rebases and re-checks before merge.
+- Safe to deploy standalone: yes for every task, given the same-PR shrink rule.
 
 ### Tasks
 
