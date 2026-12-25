@@ -344,7 +344,9 @@ would enforce the canonical home, in the schema of `references/patterns-schema.m
 (`id`, `kind`, `description`, `canonical_home`, `detector` with its `type` and
 options, `paths`; a `single-home` detector with the `symbol` or `shape` fits most
 rule-class candidates). Derive `canonical_home` from the candidate's own
-`canonical_home`. **Never write it to the repo** — it lives only in the finding
+`canonical_home`. When that home is a directory, set `detector.home` to a glob
+covering it (e.g. `src/lib/http/**`) — the default home is `canonical_home` as an
+exact glob and would not match files under it. **Never write it to the repo** — it lives only in the finding
 `detail`; the add-pattern task in `duplication-fix` is what commits a file.
 
 Validate each draft with the pattern loader before recording it:

@@ -26,7 +26,7 @@ first run (its candidates are filtered to that repo).
     "kind": "enforce",
     "description": "Retry with backoff lives only in src/lib/http",
     "canonical_home": "src/lib/http",
-    "detector": { "type": "single-home", "symbol": "retryWithBackoff" },
+    "detector": { "type": "single-home", "symbol": "retryWithBackoff", "home": "src/lib/http/**" },
     "paths": ["src/**"]
   }
 }
