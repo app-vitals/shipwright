@@ -79,6 +79,7 @@ function setup(agentId: string) {
         dispatches++;
         callsAtFirstDispatch ??= [...calls];
       }) as never,
+      tickOffset: { offsetMs: 0 },
     },
   );
   return {
@@ -139,6 +140,7 @@ describe("createCodingExtension dispatchLoop GitHub rate-limit backoff", () => {
           dispatches++;
           throw new Error("GraphQL: API rate limit already exceeded for user");
         }) as never,
+        tickOffset: { offsetMs: 0 },
         rateLimit: {
           now: () => t,
           random: () => 0,
