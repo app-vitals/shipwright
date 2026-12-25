@@ -1201,3 +1201,29 @@ describe("already-satisfied check (Step 1)", () => {
     expect(section).not.toMatch(/shipwright|app-vitals/i);
   });
 });
+
+describe("dev-task — pattern pre-flight and post-check (patrol-standards-enforcement-3.3)", () => {
+  const skill = () => readFileSync(DEV_TASK_MD_PATH, "utf-8");
+  const reference = () =>
+    readFileSync(join(REFERENCES_DIR, "pattern-enforcement.md"), "utf-8");
+
+  it("SKILL.md describes the pre-flight with canonical homes before dispatch", () => {
+    expect(skill()).toContain("Pattern pre-flight");
+    expect(skill()).toContain("canonical home");
+    expect(skill()).toContain("pattern-enforcement.md");
+  });
+
+  it("SKILL.md describes the post-check and blocks the PR on new violations", () => {
+    expect(skill()).toContain("pattern post-check");
+    expect(skill()).toContain("pattern_violations");
+    expect(skill()).toContain("blocked on new");
+  });
+
+  it("reference runs pattern-check and never baselines away new violations", () => {
+    const r = reference();
+    expect(r).toContain("pattern-check.ts");
+    expect(r).toContain("totals.new");
+    expect(r).toContain("canonical_home");
+    expect(r).toContain("baselines only shrink");
+  });
+});
