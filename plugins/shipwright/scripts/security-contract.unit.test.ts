@@ -66,7 +66,7 @@ describe("parseSecurityContract", () => {
   test("reserved sections and unknown keys round-trip unchanged", () => {
     const text = fixture("extensions.yml");
     const c = parseSecurityContract(text);
-    expect(c).toEqual(yaml.load(text) as Record<string, unknown>);
+    expect(JSON.stringify(c)).toBe(JSON.stringify(yaml.load(text)));
     for (const k of RESERVED_SECTIONS) expect(c[k]).toBeDefined();
     expect(c.owner_section).toEqual({ anything: [1, 2] });
     expect(c.auth?.owner_note).toBe("kept");
