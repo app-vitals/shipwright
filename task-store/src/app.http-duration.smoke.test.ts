@@ -68,9 +68,8 @@ describe("http_request_ms", () => {
     await app.request("/tasks/abc", { headers: AUTH });
     expect(dists).toHaveLength(1);
     expect(dists[0]?.attributes).toMatchObject({ method: "GET" });
-    expect(
-      String((dists[0]?.attributes as { route: string }).route),
-    ).not.toContain("abc");
+    const attrs = dists[0]?.attributes as { route: string };
+    expect(attrs.route).not.toContain("abc");
   });
 
   it("changes nothing when sentryClient is unset", async () => {
