@@ -358,7 +358,8 @@ add-the-workflow task merges; Step 5's `posture-cve-scan-missing` queues that ta
    (`affected[].ranges[].events[].fixed`) becomes one entry
    `{file: <lockfile path>, line: 0, description: "<CVE id> (<alias>, ...) <package>@<version> (fixed in <fixed version>)"}`,
    e.g. `CVE-2026-139877 (GHSA-f763-mv98-7rv9) mysql2@3.24.4 (fixed in 3.25.0)`; the parenthesised
-   list holds the report's other `aliases[]` and is omitted when there are none.
+   list holds the vulnerability's `id` plus its `aliases[]`, minus the chosen CVE id (so
+   `{id: GHSA-x, aliases: [CVE-y]}` yields `CVE-y (GHSA-x) ...`), and is omitted when that leaves none.
    Unfixable and lower-severity vulnerabilities are not recorded. The CVE id is the `CVE-*` entry of
    the vulnerability's `aliases` (fall back to its `id` when none), so every entry carries a
    real CVE and package for Step 5.5's `cve` + `package` match; the other aliases ride along in
@@ -493,9 +494,10 @@ not a replacement for, the tool-native handling that already ran: `.gitleaksigno
    `osv-cve` entries (Step 3.7) use the `osv` rule and `cve` + `package`
    keys, so one `osv` suppression covers every lockfile entry for that CVE and package.
 
-   **Aliases.** Put the advisory's full alias list in each candidate's `aliases` array (osv
-   report `aliases[]`; grype `relatedVulnerabilities[]` ids; for `image-cve` the same related
-   ids). For `osv` and `grype` an entry's `cve` matches the candidate's `cve` or any alias
+   **Aliases.** Put the advisory's other ids in each candidate's `aliases` array: osv
+   `{id} ∪ aliases[]` minus the candidate's `cve` (the `id` is usually the GHSA or GO id, so
+   never drop it); grype `relatedVulnerabilities[].id` minus `cve`; for `image-cve` the same
+   related ids. For `osv` and `grype` an entry's `cve` matches the candidate's `cve` or any alias
    (case-insensitive), so an entry keyed on a CVE id also hides the same advisory reported
    as a GHSA or GO id, and vice versa. `package` stays an exact compare.
 

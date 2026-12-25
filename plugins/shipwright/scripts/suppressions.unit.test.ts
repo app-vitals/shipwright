@@ -434,6 +434,14 @@ ${extra}`);
     expect(findSuppression(entry("GHSA-F763-MV98-7RV9"), f, NOW)).toBeDefined();
   });
 
+  test("lower-case entry id matches an upper-case alias", () => {
+    const f = finding({
+      cve: "CVE-2026-139877",
+      aliases: ["GHSA-F763-MV98-7RV9"],
+    });
+    expect(findSuppression(entry("ghsa-f763-mv98-7rv9"), f, NOW)).toBeDefined();
+  });
+
   test("osv rule is alias-aware too", () => {
     const e = parseSuppressions(`
 suppressions:
