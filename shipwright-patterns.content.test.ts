@@ -86,6 +86,9 @@ describe("shipwright's own patterns", () => {
       "admin/src/board.ts": "export function bucketTaskColumn() {}\n",
       "agent/src/state.ts": "export const classifyTaskState = () => 0;\n",
       "metrics/src/jobs.ts": "const c = new HttpTaskStoreClient(url);\n",
+      "admin/src/provision.ts":
+        "const c = new HttpTaskStoreProvisioningClient(url, token);\n",
+      "mcp-server/src/reader.ts": "const r = new TaskStoreReader(config);\n",
     });
     const { code, out } = run(repo);
     expect(code).toBe(1);
@@ -102,7 +105,11 @@ describe("shipwright's own patterns", () => {
       "read-service-scope-required": ["task-store/src/widget-read-service.ts"],
       "task-column-bucket-single-home": ["admin/src/board.ts"],
       "task-state-classify-single-home": ["agent/src/state.ts"],
-      "task-store-client-factory": ["metrics/src/jobs.ts"],
+      "task-store-client-factory": [
+        "admin/src/provision.ts",
+        "mcp-server/src/reader.ts",
+        "metrics/src/jobs.ts",
+      ],
     });
     expect(Object.keys(found).sort()).toEqual(REPO_IDS);
   });

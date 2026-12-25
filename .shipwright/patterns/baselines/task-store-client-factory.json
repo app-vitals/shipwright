@@ -2,6 +2,78 @@
   "version": 1,
   "entries": [
     {
+      "file": "admin/src/coding/coding-admin-extension.ts",
+      "snippet": "? new HttpTaskStoreProvisioningClient(url, adminToken)"
+    },
+    {
+      "file": "admin/src/coding/coding-task-store-provisioning-client.integration.test.ts",
+      "snippet": "const client = new HttpTaskStoreProvisioningClient("
+    },
+    {
+      "file": "admin/src/coding/coding-task-store-provisioning-client.integration.test.ts",
+      "snippet": "const client = new HttpTaskStoreProvisioningClient("
+    },
+    {
+      "file": "admin/src/coding/coding-task-store-provisioning-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreProvisioningClient(\"http://store\", \"adm\", {"
+    },
+    {
+      "file": "mcp-server/src/start-check.ts",
+      "snippet": "const taskStore = new TaskStoreReader({ ...config.taskStore, fetchImpl });"
+    },
+    {
+      "file": "mcp-server/src/testing.ts",
+      "snippet": "taskStore: new TaskStoreReader({"
+    },
+    {
+      "file": "mcp-server/src/tools/context.ts",
+      "snippet": "(c) => new TaskStoreReader(c),"
+    },
+    {
+      "file": "mcp-server/src/tools/registry.unit.test.ts",
+      "snippet": "taskStore: new TaskStoreReader({"
+    },
+    {
+      "file": "mcp-server/src/upstream/upstream-reader.unit.test.ts",
+      "snippet": "const reader = new TaskStoreReader({"
+    },
+    {
+      "file": "mcp-server/src/upstream/upstream-reader.unit.test.ts",
+      "snippet": "const reader = new TaskStoreReader({"
+    },
+    {
+      "file": "mcp-server/src/upstream/upstream-reader.unit.test.ts",
+      "snippet": "const reader = new TaskStoreReader({"
+    },
+    {
+      "file": "mcp-server/src/upstream/upstream-reader.unit.test.ts",
+      "snippet": "const reader = new TaskStoreReader({"
+    },
+    {
+      "file": "mcp-server/src/upstream/upstream-reader.unit.test.ts",
+      "snippet": "const reader = new TaskStoreReader({"
+    },
+    {
+      "file": "mcp-server/src/upstream/upstream-reader.unit.test.ts",
+      "snippet": "const reader = new TaskStoreReader({"
+    },
+    {
+      "file": "mcp-server/src/upstream/upstream-reader.unit.test.ts",
+      "snippet": "const reader = new TaskStoreReader({"
+    },
+    {
+      "file": "mcp-server/src/upstream/upstream-reader.unit.test.ts",
+      "snippet": "const reader = new TaskStoreReader({"
+    },
+    {
+      "file": "mcp-server/src/upstream/upstream-reader.unit.test.ts",
+      "snippet": "const reader = new TaskStoreReader({"
+    },
+    {
+      "file": "mcp-server/src/upstream/upstream-reader.unit.test.ts",
+      "snippet": "const reader = new TaskStoreReader({ baseUrl: BASE, token: TOKEN });"
+    },
+    {
       "file": "metrics/src/api.account-data.smoke.test.ts",
       "snippet": "new HttpTaskStoreClient(standIn.url, standIn.token),"
     },
