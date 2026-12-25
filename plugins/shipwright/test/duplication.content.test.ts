@@ -4,7 +4,7 @@
  * Verifies docs/duplication.md documents the duplication-patrol system
  * end to end: what duplication-scan and duplication-fix do, the ledger
  * format (fingerprint, occurrence_count, consecutive_stable_runs, status),
- * the docs/duplication-decisions.md registry format and how
+ * the duplication suppressions registry format and how
  * to add/revise an entry, and the duplication-patrol system cron
  * (schedule, disabled-by-default, how to enable and scope it, and that
  * pattern tracking restarted from zero after the rename).
@@ -116,10 +116,10 @@ describe("duplication.md — ledger format", () => {
 
 describe("duplication.md — decisions registry", () => {
   const registryFields = [
-    "**Pattern:**",
-    "**Decision:**",
-    "**Rationale:**",
-    "**Revisit:**",
+    "rule: duplication",
+    "match: { pattern:",
+    "reason:",
+    "expires",
   ];
 
   for (const field of registryFields) {
@@ -128,10 +128,9 @@ describe("duplication.md — decisions registry", () => {
     });
   }
 
-  it("mentions docs/duplication-decisions.md", () => {
-    expect(readDuplicationDoc()).toContain(
-      "docs/duplication-decisions.md",
-    );
+  it("mentions .shipwright/suppressions.yml and not the retired file", () => {
+    expect(readDuplicationDoc()).toContain(".shipwright/suppressions.yml");
+    expect(readDuplicationDoc()).not.toContain("duplication-decisions.md");
   });
 
   it("explains how to add an entry", () => {
@@ -202,11 +201,11 @@ describe("root CLAUDE.md", () => {
   it("duplication.md entry is in the Reference section (after observability)", () => {
     const claude = readClaude();
     const refStart = claude.indexOf("## Reference");
-    const duplicationLineIdx = claude.indexOf(
-      "docs/duplication.md",
+    const duplicationLineIdx = claude.indexOf("docs/duplication.md", refStart);
+    const observabilityLineIdx = claude.indexOf(
+      "docs/observability.md",
       refStart,
     );
-    const observabilityLineIdx = claude.indexOf("docs/observability.md", refStart);
 
     expect(refStart).toBeGreaterThanOrEqual(0);
     expect(duplicationLineIdx).toBeGreaterThanOrEqual(0);
@@ -300,9 +299,11 @@ describe("decisions registry path (RDY-6.1)", () => {
     ["duplication-scan", scanSkill],
     ["duplication-fix", fixSkill],
   ] as const) {
-    it(`${name} reads only docs/duplication-decisions.md, never .claude/shipwright/`, () => {
+    it(`${name} reads only .shipwright/suppressions.yml, never .claude/shipwright/`, () => {
       const s = read();
-      expect(s).toContain("docs/duplication-decisions.md");
+      expect(s).toContain(".shipwright/suppressions.yml");
+      expect(s).toContain("rule: duplication");
+      expect(s).not.toContain("duplication-decisions");
       expect(s).not.toMatch(/\.claude\/shipwright\/[\w-]*decisions\.md/);
     });
   }

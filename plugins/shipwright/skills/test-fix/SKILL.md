@@ -253,7 +253,7 @@ Even though a matching decision may already have shaped an earlier `test-invento
 classification, the registry can change between when `test-readiness-plan.md` was generated
 and when this skill runs — a human may have reviewed a prior ambiguous item and added a new
 decision entry since. Never trust the plan's row as still current on this point; re-check live.
-This mirrors `duplication-fix/SKILL.md`'s Step 3 ("Cross-Check duplication-decisions.md
+This mirrors `duplication-fix/SKILL.md`'s Step 3 ("Cross-Check Suppressions
 (Once More Before Queueing)") exactly, applied to this skill's registry instead. See
 `references/decisions-registry.md` for the shared decisions-registry pattern this mirrors.
 
@@ -264,7 +264,7 @@ ambiguous one; the check is unconditional, upstream of the routing in Step 5.2.
 
 1. Check for `.claude/shipwright/test-readiness-decisions.md` in the project root.
 2. **If it does not exist**, treat this as "no decisions configured" — the same graceful no-op
-   `duplication-fix`'s Step 3 uses for a missing `duplication-decisions.md`. Print: "No
+   `duplication-fix`'s Step 3 uses for a missing `.shipwright/suppressions.yml`. Print: "No
    test-readiness-decisions.md found — no decisions configured." and continue to Step 5 with
    every surviving row unaffected. This is expected and not an error.
 3. **If it exists**, load and parse it the same generic, defensive way described in

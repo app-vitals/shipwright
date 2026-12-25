@@ -7,7 +7,7 @@
 Code duplication is normal — patterns emerge independently across a large codebase as the team solves similar problems in different contexts. Some duplication is justified (a pattern genuinely fits two different use cases better than one abstraction), but some is accidental and worth converging. The **duplication-patrol** subsystem helps surface candidates for that latter category through a three-layer system:
 
 1. **Detection layer** — `duplication-scan` surveys the codebase for emerging, unnamed duplicate/near-duplicate logic using semantic judgment (not a clone-detection tool like jscpd or SonarQube CPD — it catches *shape and responsibility*, not text similarity). It is report-only: no code changes.
-2. **Decision layer** — a human-edited registry (`docs/duplication-decisions.md`) records specific findings that were looked at and deliberately accepted as debt, so the system stops re-flagging them.
+2. **Decision layer** — a human-edited registry (`rule: duplication` entries in `.shipwright/suppressions.yml`) records specific findings that were looked at and deliberately accepted as debt, so the system stops re-flagging them.
 3. **Action layer** — `duplication-fix` queues task-store tasks for promising candidates, using a strangler-fig execution plan (Build → Coexist → Eliminate) to safely extract and converge duplicates.
 
 The system is driven by the `duplication-patrol` system cron (a built-in, disabled in every account until an operator enables and scopes it).
@@ -82,52 +82,44 @@ A candidate's `status` becomes `"ready_to_propose"` only when **all three** of t
 
 1. `occurrence_count >= 3` — observed in at least three runs.
 2. `consecutive_stable_runs >= 2` — the last two runs judged the shape consistent.
-3. Not currently suppressed by `docs/duplication-decisions.md` (or the suppression's revisit condition has been met).
+3. Not currently suppressed by a `rule: duplication` entry in `.shipwright/suppressions.yml` (or the suppression has expired or its revisit condition has been met).
 
 All three conditions are always re-validated; nothing is permanently promoted or suppressed independent of current ledger and decisions-registry state.
 
-## The decisions registry: `docs/duplication-decisions.md`
+## Accepted duplication debt: `.shipwright/suppressions.yml`
 
-The decisions registry is a **repo-tracked, human-edited** file at `docs/duplication-decisions.md`. Both skills read only this path, never a file under `.claude/shipwright/`. It records specific `duplication-scan` findings that were looked at and deliberately accepted as debt, so the system stops re-flagging them.
+Accepted duplication debt is recorded as `rule: duplication` entries in the repo's `.shipwright/suppressions.yml`, the same file the other scans use (see [Suppressions](./suppressions.md)). Both skills read only this file, never a file under `.claude/shipwright/` or `docs/`. It records specific `duplication-scan` findings that were looked at and deliberately accepted as debt, so the system stops re-flagging them.
 
 ### Who edits it and when
 
-Humans only — not agents. Entries are added:
+Humans only, not agents. Entries are added:
 - During review of a `duplication-fix` PR when a proposed convergence is rejected as not worth doing right now.
 - Proactively, when the team already knows a pattern is duplicated by design and wants to pre-empt the scan flagging it.
 
-Missing file is a graceful no-op ("no suppressions configured"), the same tier as a missing `principles.md` override.
+A missing file is a graceful no-op ("no suppressions configured").
 
 ### Entry format
 
-Each decision is one `###` heading with four fields in fixed order:
-
-```markdown
-### <short pattern name>
-
-**Pattern:** <what duplication this covers — specific enough that
-  duplication-scan's fingerprint can be matched against this entry>
-**Decision:** <accept as debt | reject convergence | other explicit call>
-**Rationale:** <why this is justified complexity, not accidental duplication>
-**Revisit:** <condition under which this decision should be reconsidered —
-  occurrence-count threshold, churn signal, triggering event, or date>
+```yaml
+suppressions:
+  - rule: duplication
+    match: { pattern: <short, concrete pattern name> }
+    status: false_positive          # or accepted_risk with expires
+    reason: >-
+      <what is duplicated, the decision, why it is justified, and any revisit condition>
+    addedBy: <who>
+    date: 2026-01-01
 ```
 
-Keep **Pattern** concrete enough to match against a real fingerprint. A future reader (human or `duplication-scan` itself) should be able to tell whether a newly-surveyed candidate is "the same thing" as this entry.
+`match.pattern` is the match key; keep it concrete enough that a future reader (or `duplication-scan` itself) can tell whether a newly surveyed candidate is the same thing. The skills compare by judgment against `pattern` and `reason`, not string equality. Use `accepted_risk` with `expires` when the revisit condition is a date: the entry stops suppressing after that day and the pattern can resurface. Use `false_positive` (never expires) otherwise, and state the revisit trigger in `reason`; the skills treat a stated, met condition as lifting the suppression.
 
-### How to add an entry
+### How to add or revise an entry
 
-1. Create a new `###` heading with a short pattern name.
-2. Fill in the four fields in the order above, with concrete descriptions.
-3. Commit and push as a normal PR or direct commit (this is repo state, not generated).
+1. Add or edit the `rule: duplication` entry in `.shipwright/suppressions.yml`.
+2. Validate with `bun plugins/shipwright/scripts/suppressions.ts .shipwright/suppressions.yml`.
+3. Commit and push as a normal PR (this is repo state, not generated).
 
-### How to revise an entry
-
-1. Locate the existing `###` block for the pattern.
-2. Edit any of the four fields (e.g., update `**Revisit:**` after reconsidering, or change `**Decision:**` if the judgment has evolved).
-3. Commit and push.
-
-The registry is always re-checked live by `duplication-scan` before promotion, never cached across runs.
+The suppressions are always re-checked live by `duplication-scan` before promotion, never cached across runs.
 
 ## The cron: `duplication-patrol`
 
@@ -135,7 +127,7 @@ The registry is always re-checked live by `duplication-scan` before promotion, n
 
 ## Renamed from the consolidation patrol (RDY-6.1)
 
-This patrol used to be the consolidation patrol. The cron id, the two skills and their commands, the decisions file (now `docs/duplication-decisions.md`, out of `.claude/`), the per-repo patrol doc (`docs/patrols/duplication.md`) and the task id prefix (`duplication-`) all changed in one release, with no forwarding stubs for the old names. See [`docs/migration.md`](./migration.md) for the full list.
+This patrol used to be the consolidation patrol. The cron id, the two skills and their commands, the decisions registry (now `.shipwright/suppressions.yml`, out of `.claude/`), the per-repo patrol doc (`docs/patrols/duplication.md`) and the task id prefix (`duplication-`) all changed in one release, with no forwarding stubs for the old names. See [`docs/migration.md`](./migration.md) for the full list.
 
 - **Pattern tracking restarts from zero.** No data is backfilled: a one-time task-store migration deleted the old definition and its triggers, runs and findings, so every candidate starts again at `occurrence_count` 1 and needs three fresh runs before it is `ready_to_propose`.
 - **Enable and scope the new cron.** `duplication-patrol` is disabled by default in every account, even where the old cron was enabled. An operator must enable it and set its repo scope on the admin system-crons page.
@@ -146,7 +138,7 @@ This patrol used to be the consolidation patrol. The cron id, the two skills and
 - [`plugins/shipwright/skills/duplication-scan/SKILL.md`](../plugins/shipwright/skills/duplication-scan/SKILL.md) — the scan skill
 - [`plugins/shipwright/skills/duplication-fix/SKILL.md`](../plugins/shipwright/skills/duplication-fix/SKILL.md) — the fix skill
 - [`plugins/shipwright/skills/duplication-scan/references/ledger-schema.md`](../plugins/shipwright/skills/duplication-scan/references/ledger-schema.md) — the finding `detail` schema and the legacy shape the one-time import reads
-- [`docs/duplication-decisions.md`](./duplication-decisions.md) — the decisions registry
+- [`docs/suppressions.md`](./suppressions.md) — the suppressions file that holds accepted duplication debt
 - [`plugins/shipwright/references/decisions-registry.md`](../plugins/shipwright/references/decisions-registry.md) — the shared decisions-registry pattern this registry is one instance of (also consumed by test-inventory/test-fix)
 - [`plugins/shipwright/scripts/cron-run-recorder.ts`](../plugins/shipwright/scripts/cron-run-recorder.ts) — the run recorder and legacy import
 - [`plugins/shipwright/scripts/check-patrol-docs.ts`](../plugins/shipwright/scripts/check-patrol-docs.ts) — validates `docs/patrols/duplication.md`

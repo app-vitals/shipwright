@@ -14,7 +14,12 @@ import { SystemClock } from "./clock.ts";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-export type SuppressionRule = "osv" | "grype" | "entropy" | "posture";
+export type SuppressionRule =
+  | "osv"
+  | "grype"
+  | "entropy"
+  | "posture"
+  | "duplication";
 export type SuppressionStatus = "false_positive" | "accepted_risk";
 
 export const DEFAULT_ACCEPTED_RISK_DAYS = 90;
@@ -25,6 +30,7 @@ export const MATCH_KEYS: Record<SuppressionRule, readonly string[]> = {
   grype: ["cve", "package"],
   entropy: ["file", "symbol"],
   posture: ["path"],
+  duplication: ["pattern"],
 };
 
 export interface Suppression {
@@ -49,6 +55,8 @@ export interface Finding {
   file?: string;
   symbol?: string;
   path?: string;
+  /** Short name of an accepted duplication pattern (rule `duplication`). */
+  pattern?: string;
   line?: number;
 }
 

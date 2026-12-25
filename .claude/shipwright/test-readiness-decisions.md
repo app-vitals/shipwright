@@ -11,7 +11,7 @@ test-readiness HITL decision (when an "Ambiguous item" — a case where the righ
 test layer or coverage approach isn't clear-cut — is resolved one way or another)
 or proactively (when the team already knows a coverage gap is intentional and
 wants to pre-empt future cycles re-flagging it). This file lives at the same
-tier as the duplication patrol's `docs/duplication-decisions.md` and
+tier as the duplication patrol's `.shipwright/suppressions.yml` and
 `.claude/shipwright/principles.md` — repo-local, human-owned, intended to be
 loaded by the skills but never written by them (see the consumption note below
 for the current not-yet-wired-in status).
@@ -19,7 +19,7 @@ for the current not-yet-wired-in status).
 **How `test-inventory` and `test-fix` will consume it:** this consumption step is
 **not yet implemented** — tracked as a follow-up. The intended mechanism (mirroring
 `duplication-scan`'s "Step 1: Load the Decisions Registry" for
-`duplication-decisions.md`) is: each skill would check for this file at the
+`duplication` suppressions) is: each skill would check for this file at the
 start of its ambiguous-item handling. If it's missing, that would be a graceful
 no-op — "no durable decisions recorded" — the same tier as a missing
 `principles.md` override. If it exists, the skills would load and parse entries

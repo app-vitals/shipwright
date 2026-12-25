@@ -9,7 +9,7 @@ repo** at `.shipwright/suppressions.yml`. Parsing, matching and expiry are imple
 
 ```yaml
 suppressions:
-  - rule: osv                      # osv | grype | entropy | posture
+  - rule: osv                      # osv | grype | entropy | posture | duplication
     match: { cve: CVE-2024-1234, package: lodash }
     status: accepted_risk          # false_positive | accepted_risk
     reason: Not reachable from our code paths
@@ -30,7 +30,7 @@ An empty file or an empty `suppressions` list is valid.
 
 | Field | Required | Notes |
 |---|---|---|
-| `rule` | yes | One of `osv`, `grype`, `entropy`, `posture`. |
+| `rule` | yes | One of `osv`, `grype`, `entropy`, `posture`, `duplication`. |
 | `match` | yes | Stable match key; fields depend on `rule` (below). |
 | `status` | yes | `false_positive` or `accepted_risk`. |
 | `reason` | yes | Non-blank justification. |
@@ -49,6 +49,7 @@ under `match` is rejected), so entries survive unrelated edits to the file.
 | `grype` | `cve` + `package` | advisory id case-insensitive and alias-aware, package exact |
 | `entropy` | `file` + `symbol` | exact |
 | `posture` | `path` | exact |
+| `duplication` | `pattern` | judgment by the duplication skills (see below); exact in `findSuppression` |
 
 `cve` accepts any advisory id (`CVE-*`, `GHSA-*`, `GO-*`). Matching is alias-aware for
 `osv` and `grype`: a finding carries its `cve` plus an optional `aliases` list, and an entry
@@ -56,6 +57,13 @@ matches when its `cve` equals (case-insensitive) the finding's `cve` or any alia
 keyed on a CVE id hides the same advisory when the scanner reports it as a GHSA or GO id, and
 the reverse. A finding without `aliases` matches on its single id. Aliases never relax
 `package`, which stays exact.
+
+`duplication` entries are the registry of accepted duplication debt (replacing the old
+`docs/` decisions file). `match.pattern` is a short, concrete pattern name; `reason` carries the
+rationale and, for `false_positive` entries, any revisit condition in prose. Use `accepted_risk`
+with `expires` when the revisit is a date. `duplication-scan` and `duplication-fix` compare a
+candidate's description against each active entry's `pattern` and `reason` by judgment (the
+fingerprint is not stable enough for string equality), skipping expired entries.
 
 A finding matches an entry when the `rule` is equal and every key field is equal. Any
 other finding fields (including `line`) are ignored.

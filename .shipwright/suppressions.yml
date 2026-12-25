@@ -35,3 +35,11 @@ suppressions:
     addedBy: dmcaulay
     date: 2026-12-25
     expires: 2027-03-25
+  # Migrated from the retired duplication decisions file.
+  - rule: duplication
+    match: { pattern: No abstraction layer over Claude Code }
+    status: false_positive
+    reason: >-
+      Shipwright's plugin, agent and services couple directly to Claude Code's APIs and conventions (command/skill definitions, session-driving logic, config surfaces) instead of going through a shared internal abstraction, so the scattered Claude-Code-specific glue is not duplication to converge. Decision - do not build an abstraction layer over Claude Code; Shipwright is built directly on it by design. Rationale - direct coupling keeps upgrading to new Claude Code features easy, and an abstraction with exactly one implementation behind it adds indirection without flexibility. Revisit when Shipwright must support a second agent harness or LLM provider, since a real second implementation would then justify a shared interface.
+    addedBy: dmcaulay
+    date: 2026-12-25

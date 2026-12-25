@@ -61,7 +61,7 @@ run:
 
 1. `occurrence_count >= 3`
 2. `consecutive_stable_runs >= 2`
-3. It is not currently suppressed by `docs/duplication-decisions.md`
+3. It is not currently suppressed by a `rule: duplication` entry in `.shipwright/suppressions.yml`
    (or a matching suppression's revisit condition has been met)
 
 All three conditions are re-evaluated fresh on every run — a candidate is never

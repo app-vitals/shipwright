@@ -195,9 +195,11 @@ anyone invoking its commands by name.
   before the upgrade that names an old command must be re-queued.
 - The per-repo patrol doc is now `docs/patrols/duplication.md`, and queued task ids and branches
   use the `duplication-` prefix.
-- The decisions registry moves out of `.claude/` to `docs/duplication-decisions.md`. Both skills
-  read and write only that path and never read the old `.claude/shipwright/consolidation-decisions.md`.
-  In every repo the patrol scans, move that file's entries to `docs/duplication-decisions.md`.
+- The decisions registry moves out of `.claude/` into `.shipwright/suppressions.yml`, as
+  `rule: duplication` entries (match key `pattern`; the old rationale and revisit condition go in
+  `reason`, or in `expires` for a date). Both skills read only that file and never read the old
+  `.claude/shipwright/consolidation-decisions.md` or a `docs/` decisions file. In every repo the
+  patrol scans, move that file's entries into `.shipwright/suppressions.yml`.
 - **No data is backfilled.** A one-time task-store migration
   (`20261202000000_retire_consolidation_patrol`) deletes the old cron definition and every row keyed
   on the old id: claimed trigger slots, recorded runs and tracked findings. Pattern tracking

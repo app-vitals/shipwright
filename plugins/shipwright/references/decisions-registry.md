@@ -84,10 +84,11 @@ This pattern currently has two concrete instances in this plugin. Each instance'
 entry-format documentation, ownership detail, and worked examples live with the instance
 itself — this doc only describes the shared shape, not either instance's complete detail.
 
-- **`docs/duplication-decisions.md`** — consumed by `duplication-scan`
-  (Step 1: loads it as a suppression list) and `duplication-fix` (Step 3: cross-checks it
-  once more before queueing). Full documentation: `docs/duplication.md`'s "## The
-  decisions registry" section.
+- **`rule: duplication` entries in `.shipwright/suppressions.yml`** — consumed by
+  `duplication-scan` (Step 1: loads them as a suppression list) and `duplication-fix`
+  (Step 3: cross-checks them once more before queueing). Schema:
+  `references/suppressions-schema.md`; workflow: `docs/duplication.md`'s "## Accepted
+  duplication debt" section.
 - **`.claude/shipwright/test-readiness-decisions.md`** — consumed by `test-inventory`
   (Step 0: loads it as a decisions list) and `test-fix` (Step 4.5: cross-checks it once more
   before filing any task). Full documentation: the file's own top-of-file doc-comment.
