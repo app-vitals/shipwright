@@ -89,6 +89,44 @@ describe("enableEventLoopLag", () => {
     s2.stop();
   });
 
+  it("uses a valid warn-threshold env override", () => {
+    jest.useFakeTimers();
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const f = fake();
+    const s = enableEventLoopLag(f.client, now, {
+      intervalMs: 1000,
+      env: { SHIPWRIGHT_TASK_STORE_EVENT_LOOP_LAG_WARN_MS: "50" },
+    });
+    t = 1100; // 100ms drift, over the 50ms env threshold
+    jest.advanceTimersByTime(1000);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(warn.mock.calls[0]?.[0]))).toEqual({
+      event: "event_loop_lag",
+      lagMs: 100,
+      thresholdMs: 50,
+    });
+    s.stop();
+  });
+
+  it("falls back to the default warn threshold for an invalid env value", () => {
+    jest.useFakeTimers();
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const f = fake();
+    const s = enableEventLoopLag(f.client, now, {
+      intervalMs: 1000,
+      env: { SHIPWRIGHT_TASK_STORE_EVENT_LOOP_LAG_WARN_MS: "nope" },
+    });
+    t = 1600; // 600ms drift, over the 500ms default
+    jest.advanceTimersByTime(1000);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(warn.mock.calls[0]?.[0]))).toEqual({
+      event: "event_loop_lag",
+      lagMs: 600,
+      thresholdMs: 500,
+    });
+    s.stop();
+  });
+
   it("is a no-op without a Sentry client or metrics", () => {
     jest.useFakeTimers();
     expect(() => enableEventLoopLag(undefined).stop()).not.toThrow();

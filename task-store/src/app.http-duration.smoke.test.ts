@@ -3,6 +3,7 @@
  */
 import { describe, expect, it } from "bun:test";
 import { createTaskStoreApp } from "./app.ts";
+import { NotFoundError } from "./errors.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskServiceLike } from "./task-service.ts";
 import type { TokenServiceLike } from "./token-service.ts";
@@ -18,9 +19,18 @@ const tokenService = {
 function build(withSentry: boolean) {
   const dists: { name: string; value: number; attributes?: unknown }[] = [];
   const app = createTaskStoreApp({
+    // `get` throws like the real service on a missing id, so the 404 is set
+    // by onError (after the handler), not by the handler itself.
     taskService: new Proxy(
       {},
-      { get: () => async () => null },
+      {
+        get: (_t, prop) =>
+          prop === "get"
+            ? async () => {
+                throw new NotFoundError("Task not found");
+              }
+            : async () => null,
+      },
     ) as TaskServiceLike,
     tokenService,
     sessionService: {} as SessionServiceLike,
@@ -65,11 +75,14 @@ describe("http_request_ms", () => {
 
   it("records the 404 class for a matched route (id param not in the route label)", async () => {
     const { app, dists } = build(true);
-    await app.request("/tasks/abc", { headers: AUTH });
+    const res = await app.request("/tasks/abc", { headers: AUTH });
+    expect(res.status).toBe(404);
     expect(dists).toHaveLength(1);
-    expect(dists[0]?.attributes).toMatchObject({ method: "GET" });
-    const attrs = dists[0]?.attributes as { route: string };
-    expect(attrs.route).not.toContain("abc");
+    expect(dists[0]?.attributes).toEqual({
+      route: "/tasks/:id",
+      method: "GET",
+      status_class: "4xx",
+    });
   });
 
   it("changes nothing when sentryClient is unset", async () => {
