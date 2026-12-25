@@ -67,6 +67,12 @@ describe("loadPatterns", () => {
     );
   });
 
+  test("a custom baseline overrides the default path", () => {
+    const repo = `id: mine\nkind: enforce\ndescription: d\ndetector: {type: forbidden-pattern}\npaths: ["**"]\nbaseline: custom/b.json\n`;
+    const set = loadPatterns(setup({}, { "mine.yml": repo }));
+    expect(set.patterns[0].baseline).toBe("custom/b.json");
+  });
+
   test("adds repo patterns alongside defaults", () => {
     const repo = `id: mine\nkind: exemplar\ndescription: d\ndetector: {type: single-home}\npaths: ["**"]\n`;
     const set = loadPatterns(setup({ "a.yml": BASE }, { "mine.yml": repo }));
