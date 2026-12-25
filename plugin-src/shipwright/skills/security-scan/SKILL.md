@@ -394,8 +394,10 @@ output as a named artifact. This step reads that artifact; no scanner binary is 
 `detectSastInCi` in `scripts/sast-detect.ts` (the recognised-tool list is there and nowhere
 else); this step and Step 5's `posture-sast-scan-missing` both use it.
 
-1. **Find the workflow and its latest successful run.** Concatenate the repo's
-   `.github/workflows/*.y*ml` text and pass it to `detectSastInCi`. When it returns false, skip this
+1. **Find the workflow and its latest successful run.** Pass the repo's `.github/workflows/*.y*ml`
+   text to `detectSastInCi` one file at a time: join the files with a line holding only `---`
+   between each pair, so the tool and the named SARIF upload must sit in the same workflow file
+   (a CodeQL workflow plus a separate Trivy SARIF upload is not SAST). When it returns false, skip this
    step quietly (Step 5 handles the posture side). Otherwise take the workflow file that uploads
    the SARIF artifact and its artifact `name:`:
    Pin the listing to the default branch: a diff-aware PR-branch run covers only changed files, so
@@ -534,8 +536,9 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
      key a check needs. Name each missing key and the check it limits (for example
      `auth.public_routes` limits `authz-missing-check`). Skip only the dependent checks, and list
      each skipped check in the Step 9 summary.
-7. **SAST posture.** Uses the same shared predicate as Step 3.8, never a second pattern: concatenate
-   the repo's `.github/workflows/*.y*ml` text and run
+7. **SAST posture.** Uses the same shared predicate as Step 3.8, never a second pattern: write the
+   repo's `.github/workflows/*.y*ml` text to `$WORKFLOW_TEXT_FILE` with a line holding only `---`
+   between each file (the predicate checks each file on its own) and run
    ```bash
    bun -e 'const {detectSastInCi} = await import(`${process.argv[1]}/scripts/sast-detect.ts`);
      console.log(detectSastInCi(await Bun.stdin.text()))' "{% plugin_root %}" < "$WORKFLOW_TEXT_FILE"

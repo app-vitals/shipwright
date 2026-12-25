@@ -68,13 +68,26 @@ function runsRecognisedTool(lines: string[]): boolean {
   });
 }
 
-/**
- * Decide from CI workflow text (all workflow files concatenated is fine)
- * whether CI runs a recognised SAST tool AND uploads a named SARIF artifact.
- */
-export function detectSastInCi(workflowText: string): boolean {
-  const text = stripComments(workflowText);
-  const lines = text.split("\n");
+/** Line that separates one workflow file's text from the next. */
+export const WORKFLOW_SEPARATOR = "---";
+
+/** True when one workflow file both runs a tool and uploads a named SARIF artifact. */
+function workflowRunsSast(workflowText: string): boolean {
+  const lines = stripComments(workflowText).split("\n");
   if (!runsRecognisedTool(lines)) return false;
   return uploadsNamedSarifArtifact(lines);
+}
+
+/**
+ * Decide whether CI runs a recognised SAST tool AND uploads a named SARIF
+ * artifact from the same workflow file. Pass one string per workflow file, or
+ * one string with each file's text joined by a line holding only `---`
+ * (`WORKFLOW_SEPARATOR`). True when ANY single workflow satisfies both checks,
+ * so a CodeQL workflow plus a separate Trivy SARIF upload is not SAST.
+ */
+export function detectSastInCi(workflowText: string | string[]): boolean {
+  const files = Array.isArray(workflowText)
+    ? workflowText
+    : workflowText.split(/^---[ \t]*$/m);
+  return files.some(workflowRunsSast);
 }
