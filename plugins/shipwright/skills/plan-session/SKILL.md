@@ -350,7 +350,7 @@ Break the approved design into tasks. Each task should be independently shippabl
 
 Before writing tasks, load the principles file:
 
-1. Check for a project-level override, per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` merged by id over the default, else the deprecated `.claude/shipwright/principles.md` in full (print its deprecation notice), else `plugins/shipwright/references/principles.md`.
+1. Check for a project-level override, per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` merged by id over the default, else the deprecated `.claude/shipwright/principles.md` in full (print its deprecation notice), else `plugins/shipwright/references/principles.md`. Run the loader from the repo worktree: `bun "${CLAUDE_PLUGIN_ROOT}/scripts/principles.ts" "$PWD"` (JSON: `source`, `notices`, `principles`, `disabled`). Print each `notices` entry (its `Deprecated:` line); if it exits non-zero, print its stderr and stop.
 2. Print which source was used: "Using project config: `.shipwright/principles.yml`" or "No project config found. Using default principles."
 3. Disabled principles are not applied.
 

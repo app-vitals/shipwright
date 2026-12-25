@@ -69,7 +69,7 @@ handoff's `repo` differs from `--repo`, stop with an error.
 
 Load the same principles file that the scan used, filtered the same way:
 
-1. Resolve principles per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` merged by id over the plugin default, else the deprecated `{% config_dir %}/principles.md` in full (print the deprecation notice), else the plugin default `references/principles.md`.
+1. Resolve principles per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` merged by id over the plugin default, else the deprecated `{% config_dir %}/principles.md` in full (print the deprecation notice), else the plugin default `references/principles.md`. Run the loader from the repo worktree: `bun "{% plugin_root %}/scripts/principles.ts" "$PWD"` (JSON: `source`, `notices`, `principles`, `disabled`). Print each `notices` entry (its `Deprecated:` line); if it exits non-zero, print its stderr and stop.
 2. Disabled principles are not routed.
 3. Read each entry's `**PR-worthy:**` and `**HITL:**` fields (`pr_worthy` / `hitl` in YAML); do not
    hardcode a duplicate classification table here; principles.md is the single source of truth.

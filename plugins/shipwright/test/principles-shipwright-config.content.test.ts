@@ -25,13 +25,41 @@ describe("principles consumers read .shipwright/principles.yml first", () => {
       expect(read(rel)).toContain(".shipwright/principles.yml");
     });
   }
-  for (const rel of principlesConsumers.filter(
-    (r) => !r.includes("step7") && !r.includes("dev-task"),
-  )) {
-    it(`${rel} keeps the legacy markdown as a fallback`, () => {
-      expect(read(rel)).toContain("principles.md");
+  for (const rel of principlesConsumers.filter((r) => !r.includes("step7"))) {
+    it(`${rel} keeps .claude/shipwright/principles.md as a deprecated fallback`, () => {
+      const c = read(rel);
+      expect(c).toContain(".claude/shipwright/principles.md");
+      expect(c).toMatch(/deprecated `?\.claude\/shipwright\/principles\.md/);
     });
   }
+  for (const rel of [
+    "skills/entropy-scan/SKILL.md",
+    "skills/entropy-fix/SKILL.md",
+    "skills/plan-session/SKILL.md",
+    "skills/dev-task/SKILL.md",
+  ]) {
+    it(`${rel} runs the loader CLI and prints its Deprecated: notice`, () => {
+      const c = read(rel);
+      expect(c).toContain('scripts/principles.ts" "$PWD"');
+      expect(c).toContain("Deprecated:");
+    });
+  }
+});
+
+describe("security-scan loads .shipwright/security-principles.yml", () => {
+  const c = read("skills/security-scan/SKILL.md");
+  it("runs the loader with the security name and prints notices", () => {
+    expect(c).toContain("## Step 2.5: Load Security Principles");
+    expect(c).toContain(
+      'scripts/principles.ts" --name security-principles "$PWD"',
+    );
+    expect(c).toContain(".claude/shipwright/security-principles.md");
+    expect(c).toContain("`Deprecated:` line");
+  });
+  it("disabled principles switch off the checks they drive", () => {
+    expect(c).toContain("`hardcoded_secrets` skips Step 4 item 2");
+    expect(c).toContain("`authn_authz_boundary` skips Step 4 item 1");
+  });
 });
 
 describe("--init writes under .shipwright/", () => {
@@ -55,7 +83,9 @@ describe("decisions consumers", () => {
     it(`${rel} resolves .shipwright/test-readiness-decisions.yml first`, () => {
       const c = read(rel);
       expect(c).toContain(".shipwright/test-readiness-decisions.yml");
-      expect(c).toContain("test-readiness-decisions.md");
+      expect(c).toContain(".claude/shipwright/test-readiness-decisions.md");
+      expect(c).toContain('scripts/principles.ts" --decisions');
+      expect(c).toContain("`decisions:` list");
     });
   }
 });
@@ -67,6 +97,11 @@ describe("principles-pattern.md documents precedence and merge by id", () => {
     expect(c.indexOf(".shipwright/<name>.yml")).toBeLessThan(
       c.indexOf("(legacy, deprecated)"),
     );
+  });
+  it("documents the loader CLI and the decisions YAML shape", () => {
+    expect(c).toContain("#### Loader CLI");
+    expect(c).toContain("#### Decisions YAML shape");
+    expect(c).toContain("decisions:\n  - name:");
   });
   it("documents disabling by id with a reason", () => {
     expect(c).toContain("disabled: <reason>");

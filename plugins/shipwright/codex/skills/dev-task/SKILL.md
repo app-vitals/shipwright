@@ -66,7 +66,7 @@ Heartbeat again afterwards.
 
 ## Step 6: Simplify
 
-Load principles (`.shipwright/principles.yml` merged by id over `../../../codex/references/principles.md`; else the deprecated `.codex/shipwright/principles.md`, printing its deprecation notice; per `references/principles-pattern.md` "Resolution"),
+Load principles with `bun "../../../scripts/principles.ts" "$PWD"` (`.shipwright/principles.yml` merged by id over `../../../codex/references/principles.md`; else the deprecated `.codex/shipwright/principles.md`, printing its `Deprecated:` notice from `notices`; per `references/principles-pattern.md` "Resolution"; on a non-zero exit print its stderr and fix or report the config),
 review `git diff main...HEAD`, fix DRY/dead code/naming/complexity/consistency, tally the counts
 (`simplify_*`), re-run typecheck.
 

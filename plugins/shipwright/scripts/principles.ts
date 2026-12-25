@@ -10,10 +10,18 @@
  * disables that principle; any other entry overrides the same id field by field
  * or, for a new id, adds a principle. Unlisted principles are inherited.
  * Self-contained (js-yaml + node:fs/path only).
+ *
+ * CLI (prints JSON; exit 1 with the errors on invalid config):
+ *   bun principles.ts [--name <name>] [--default <path>] [root]
+ *     -> { source, path, notices, principles, disabled }
+ *     `--name` defaults to `principles`; `--default` to the plugin's
+ *     `references/principles.md`.
+ *   bun principles.ts --decisions [root]
+ *     -> { source, path, notices, decisions, skipped }
  */
 
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import * as yaml from "js-yaml";
 
 export const CONFIG_DIR = ".shipwright";
@@ -283,3 +291,152 @@ export function loadPrinciples(
   if (errors.length) throw new PrinciplesError(errors);
   return { ...r, ...mergeById(readDefault(), entries, file) };
 }
+
+export interface Decision {
+  name: string;
+  item: string;
+  decision: string;
+  rationale?: string;
+  revisit?: string;
+}
+
+const DECISION_FIELDS = ["name", "item", "decision", "rationale", "revisit"];
+
+/**
+ * Parse `.shipwright/test-readiness-decisions.yml`: a `decisions:` list of
+ * `{ name, item, decision, rationale?, revisit? }`. Defensive per the
+ * decisions-registry contract: an entry that can't be interpreted is skipped
+ * (and named in `skipped`) rather than failing the load. A file that is not
+ * YAML or has no `decisions:` list is an error.
+ */
+export function parseYamlDecisions(
+  text: string,
+  file: string,
+): { decisions: Decision[]; skipped: string[] } {
+  let raw: unknown;
+  try {
+    raw = yaml.load(text);
+  } catch (e) {
+    throw new PrinciplesError([
+      `${file}: (root): malformed YAML: ${(e as Error).message}`,
+    ]);
+  }
+  if (!isMapping(raw) || !Array.isArray(raw.decisions))
+    throw new PrinciplesError([`${file}: decisions: required list`]);
+  const decisions: Decision[] = [];
+  const skipped: string[] = [];
+  raw.decisions.forEach((e, i) => {
+    const at = `${file}: decisions[${i}]`;
+    if (!isMapping(e)) {
+      skipped.push(`${at}: must be a mapping`);
+      return;
+    }
+    const bad = ["name", "item", "decision"].find((k) => !isNonBlank(e[k]));
+    if (bad) {
+      skipped.push(`${at}.${bad}: required`);
+      return;
+    }
+    const d: Decision = {
+      name: e.name as string,
+      item: e.item as string,
+      decision: e.decision as string,
+    };
+    for (const k of ["rationale", "revisit"] as const)
+      if (isNonBlank(e[k])) d[k] = e[k];
+    const unknown = Object.keys(e).filter((k) => !DECISION_FIELDS.includes(k));
+    if (unknown.length)
+      skipped.push(`${at}.${unknown[0]}: unknown field (ignored)`);
+    decisions.push(d);
+  });
+  return { decisions, skipped };
+}
+
+/**
+ * Parse legacy `###` markdown decisions (**Item:** or **Pattern:**,
+ * **Decision:**, **Rationale:**, **Revisit:**). A field wraps until a blank
+ * line or the next field. Fenced code (the format template) is ignored, and an
+ * entry with no Item or Decision is skipped.
+ */
+export function parseMarkdownDecisions(text: string): Decision[] {
+  const out: Decision[] = [];
+  const unfenced = text.replace(/^```[\s\S]*?^```/gm, "");
+  for (const block of unfenced.split(/^### /m).slice(1)) {
+    const [head, ...lines] = block.split("\n");
+    const fields: Record<string, string> = {};
+    let cur: string | null = null;
+    for (const line of lines) {
+      const f = line.match(
+        /^\*\*(Item|Pattern|Decision|Rationale|Revisit):\*\*\s*(.*)$/,
+      );
+      if (f) {
+        cur = f[1];
+        fields[cur] = f[2].trim();
+      } else if (cur && line.trim() !== "" && !/^(---|##)/.test(line)) {
+        fields[cur] += ` ${line.trim()}`;
+      } else cur = null;
+    }
+    const item = fields.Item ?? fields.Pattern;
+    if (!item || !fields.Decision) continue;
+    const d: Decision = {
+      name: head.replace(/`/g, "").trim(),
+      item,
+      decision: fields.Decision,
+    };
+    if (fields.Rationale) d.rationale = fields.Rationale;
+    if (fields.Revisit) d.revisit = fields.Revisit;
+    out.push(d);
+  }
+  return out;
+}
+
+/** Load the test-readiness decisions registry (new yml, else legacy md, else none). */
+export function loadDecisions(
+  root: string,
+): Resolved & { decisions: Decision[]; skipped: string[] } {
+  const r = resolveConfig(root, "test-readiness-decisions");
+  if (r.source === "none") return { ...r, decisions: [], skipped: [] };
+  const text = readFileSync(join(root, r.path as string), "utf8");
+  if (r.source === "legacy")
+    return { ...r, decisions: parseMarkdownDecisions(text), skipped: [] };
+  return { ...r, ...parseYamlDecisions(text, r.path as string) };
+}
+
+export const PLUGIN_DEFAULT = resolve(
+  import.meta.dir,
+  "..",
+  "references",
+  "principles.md",
+);
+
+/** CLI body; returns the process exit code. */
+export function main(
+  argv: string[],
+  out: (s: string) => void = console.log,
+  errOut: (s: string) => void = console.error,
+): number {
+  const args = [...argv];
+  const take = (flag: string): string | undefined => {
+    const i = args.indexOf(flag);
+    if (i === -1) return undefined;
+    const v = args[i + 1];
+    args.splice(i, 2);
+    return v;
+  };
+  const decisions = args.includes("--decisions");
+  if (decisions) args.splice(args.indexOf("--decisions"), 1);
+  const name = take("--name") ?? "principles";
+  const defaultPath = take("--default") ?? PLUGIN_DEFAULT;
+  const root = args[0] ?? ".";
+  try {
+    const result = decisions
+      ? loadDecisions(root)
+      : loadPrinciples(root, { name, defaultPath });
+    out(JSON.stringify(result));
+    return 0;
+  } catch (e) {
+    errOut((e as Error).message);
+    return 1;
+  }
+}
+
+if (import.meta.main) process.exit(main(process.argv.slice(2)));

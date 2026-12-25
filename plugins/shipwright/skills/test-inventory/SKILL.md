@@ -29,7 +29,14 @@ mirrors — the generic entry schema, ownership, and consumption contract that
    no decisions configured." and continue to Step 1 with an empty decisions list. This is
    expected on a repo that hasn't recorded any resolved ambiguous items yet — it is not an
    error.
-3. **If it exists**, load it and parse its entries the same generic, defensive way
+3. **If it exists**, load it with `bun "${CLAUDE_PLUGIN_ROOT}/scripts/principles.ts" --decisions <repo-root>`.
+   It prints `{ source, path, notices, decisions, skipped }`; print each `notices` entry and each
+   `skipped` entry. For `.shipwright/test-readiness-decisions.yml` the entries are the
+   `decisions:` list (`name`, `item`, `decision`, `rationale`, `revisit`; shape:
+   `references/principles-pattern.md`, "Decisions YAML shape"); a non-zero exit on that file (not
+   YAML, or no `decisions:` list) means print its stderr and continue with an empty decisions list. For the legacy markdown file the
+   loader parses each `###` entry; if it exits non-zero or returns no entries for a markdown file
+   that has some, parse its entries the same generic, defensive way
    `duplication-scan`'s Step 1 parses its suppressions: read each `###` entry for
    its **Item**, **Decision**, **Rationale**, and **Revisit** fields where present, but do not
    hardcode assumptions about the registry's exact heading/field layout beyond those four

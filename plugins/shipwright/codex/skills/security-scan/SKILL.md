@@ -91,6 +91,33 @@ produces an identical ID, and the second repo's run silently no-ops.
 
 ---
 
+## Step 2.5: Load Security Principles
+
+Resolve the project's security principles per `references/principles-pattern.md` ("Resolution"),
+from the repo root (read-only):
+
+```bash
+bun "../../../scripts/principles.ts" --name security-principles "$PWD"
+```
+
+It prints JSON (`source`, `path`, `notices`, `principles`, `disabled`): `.shipwright/security-principles.yml`
+merged by id over the plugin default, else the deprecated `.codex/shipwright/security-principles.md` in
+full, else the plugin default `references/principles.md`.
+
+1. Print every `notices` entry (the `Deprecated:` line when the legacy file is read or ignored) and the
+   source used.
+2. If it exits non-zero, print its stderr (each error names the file and field) and stop: do not scan
+   with a half-applied config. Record nothing.
+3. Keep the `security`-domain entries of `principles`. Their `statement` and `detection` text is the
+   project's guidance for the Tier 2 judgment checks (Step 4), and an overridden `severity` replaces
+   the default severity of the findings that check records.
+4. A disabled principle switches off the check it drives: `hardcoded_secrets` skips Step 4 item 2
+   (`hardcoded-credential`), and `authn_authz_boundary` skips Step 4 item 1 (the access-control
+   review). List each disabled id with its reason in the Step 9 summary. Tier 1 tools and Tier 3
+   posture checks are not principle-driven and always run.
+
+---
+
 
 ## Step 3: Tier 1 — Real Binary Tools (pinned + sha256-verified)
 

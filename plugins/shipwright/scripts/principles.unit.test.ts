@@ -1,12 +1,24 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  DOMAINS,
+  loadDecisions,
   loadPrinciples,
+  main,
   mergeById,
+  PLUGIN_DEFAULT,
   PrinciplesError,
+  parseMarkdownDecisions,
   parseMarkdownPrinciples,
+  parseYamlDecisions,
   resolveConfig,
 } from "./principles";
 
@@ -186,5 +198,184 @@ describe("loadPrinciples", () => {
     expect(() => loadPrinciples(root, { defaultPath: def() })).toThrow(
       /malformed YAML/,
     );
+  });
+});
+
+describe("the real plugin default (references/principles.md)", () => {
+  const ps = parseMarkdownPrinciples(readFileSync(PLUGIN_DEFAULT, "utf8"));
+  test("parses every principle and skips the <id> schema template", () => {
+    expect(ps.length).toBeGreaterThan(10);
+    expect(ps.map((p) => p.id)).not.toContain("<id>");
+    expect(new Set(ps.map((p) => p.id)).size).toBe(ps.length);
+  });
+  test("every domain and severity is valid", () => {
+    for (const p of ps) {
+      expect(DOMAINS).toContain(p.domain);
+      expect(["low", "medium", "high"]).toContain(p.severity);
+      expect(p.statement).not.toBe("");
+    }
+  });
+  test("a wrapped Detection keeps its continuation lines", () => {
+    const d = ps.find((p) => p.id === "dead_exports")?.detection ?? "";
+    expect(d).toStartWith("For each TypeScript/JavaScript source file");
+    expect(d).toContain("(`export function`, `export const`");
+    expect(d).toEndWith("Report: file path, export name, export type.");
+  });
+});
+
+describe("decisions", () => {
+  test("yaml: reads entries, skips uninterpretable ones without failing", () => {
+    const r = parseYamlDecisions(
+      [
+        "decisions:",
+        "  - name: a",
+        "    item: lib/x.ts flagged",
+        "    decision: accept",
+        "    revisit: a 4th call site",
+        "  - name: b",
+        "    decision: no item",
+        "  - just a string",
+      ].join("\n"),
+      "d.yml",
+    );
+    expect(r.decisions).toEqual([
+      {
+        name: "a",
+        item: "lib/x.ts flagged",
+        decision: "accept",
+        revisit: "a 4th call site",
+      },
+    ]);
+    expect(r.skipped).toEqual([
+      "d.yml: decisions[1].item: required",
+      "d.yml: decisions[2]: must be a mapping",
+    ]);
+  });
+  test("yaml without a decisions list, or malformed, is an error", () => {
+    expect(() => parseYamlDecisions("principles: []", "d.yml")).toThrow(
+      /d\.yml: decisions: required list/,
+    );
+    expect(() => parseYamlDecisions("decisions: [", "d.yml")).toThrow(
+      /malformed YAML/,
+    );
+  });
+  test("markdown: wrapped fields, fenced template ignored", () => {
+    const md = [
+      "```",
+      "### <template>",
+      "**Item:** <x>",
+      "**Decision:** <y>",
+      "```",
+      "",
+      "### `one`",
+      "",
+      "**Item:** first line",
+      "  continued",
+      "**Decision:** accept",
+      "**Revisit:** never",
+      "",
+      "### incomplete",
+      "**Item:** no decision",
+    ].join("\n");
+    expect(parseMarkdownDecisions(md)).toEqual([
+      {
+        name: "one",
+        item: "first line continued",
+        decision: "accept",
+        revisit: "never",
+      },
+    ]);
+  });
+  test("loadDecisions prefers the yml and falls back to legacy md", () => {
+    const yml = "decisions:\n  - name: n\n    item: i\n    decision: d\n";
+    const md = "### m\n**Item:** i\n**Decision:** d\n";
+    const both = loadDecisions(
+      repo({
+        ".shipwright/test-readiness-decisions.yml": yml,
+        ".claude/shipwright/test-readiness-decisions.md": md,
+      }),
+    );
+    expect(both.source).toBe("shipwright");
+    expect(both.decisions.map((d) => d.name)).toEqual(["n"]);
+    const legacy = loadDecisions(
+      repo({ ".claude/shipwright/test-readiness-decisions.md": md }),
+    );
+    expect(legacy.source).toBe("legacy");
+    expect(legacy.notices[0]).toMatch(/^Deprecated:/);
+    expect(legacy.decisions.map((d) => d.name)).toEqual(["m"]);
+    expect(loadDecisions(repo({}))).toMatchObject({
+      source: "none",
+      decisions: [],
+    });
+  });
+});
+
+describe("CLI main", () => {
+  const run = (argv: string[]) => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = main(
+      argv,
+      (s) => out.push(s),
+      (s) => err.push(s),
+    );
+    return { code, out: out.join("\n"), err: err.join("\n") };
+  };
+  test("prints the merged principles as JSON", () => {
+    const root = repo({
+      ".shipwright/principles.yml":
+        "principles:\n  - id: judgment_only\n    disabled: no\n",
+    });
+    const r = run(["--default", def(), root]);
+    expect(r.code).toBe(0);
+    const j = JSON.parse(r.out);
+    expect(j.source).toBe("shipwright");
+    expect(j.principles.map((p: { id: string }) => p.id)).toEqual([
+      "missing_tests",
+    ]);
+    expect(j.disabled).toEqual([{ id: "judgment_only", reason: "no" }]);
+  });
+  test("--name selects the security file and the plugin default is used", () => {
+    const root = repo({
+      ".shipwright/security-principles.yml":
+        "principles:\n  - id: hardcoded_secrets\n    disabled: covered by gitleaks\n",
+    });
+    const r = run(["--name", "security-principles", root]);
+    expect(r.code).toBe(0);
+    const j = JSON.parse(r.out);
+    expect(j.path).toBe(".shipwright/security-principles.yml");
+    expect(j.disabled[0].id).toBe("hardcoded_secrets");
+    expect(j.principles.length).toBeGreaterThan(10);
+  });
+  test("invalid config exits 1 with errors naming file and field", () => {
+    const root = repo({
+      ".shipwright/principles.yml": "principles:\n  - id: a\n    bogus: 1\n",
+    });
+    const r = run(["--default", def(), root]);
+    expect(r.code).toBe(1);
+    expect(r.out).toBe("");
+    expect(r.err).toContain(".shipwright/principles.yml: principles[0].bogus");
+  });
+  test("--decisions prints the decisions registry", () => {
+    const root = repo({
+      ".shipwright/test-readiness-decisions.yml":
+        "decisions:\n  - name: n\n    item: i\n    decision: d\n",
+    });
+    const r = run(["--decisions", root]);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out).decisions).toEqual([
+      { name: "n", item: "i", decision: "d" },
+    ]);
+  });
+  test("runs as a script", () => {
+    const p = Bun.spawnSync([
+      process.execPath,
+      join(import.meta.dir, "principles.ts"),
+      "--default",
+      def(),
+      repo({}),
+    ]);
+    expect(p.exitCode).toBe(0);
+    expect(JSON.parse(p.stdout.toString()).source).toBe("default");
   });
 });

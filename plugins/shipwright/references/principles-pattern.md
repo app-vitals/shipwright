@@ -114,6 +114,38 @@ Fields: `id`, `disabled`, `domain`, `severity`, `statement`, `detection`, `pr_wo
 (values as in Schema above). Unknown fields, duplicate ids, and disabling an unknown id are errors
 that name the file and field.
 
+#### Loader CLI
+
+Consumers run the loader rather than re-implementing the merge:
+
+```bash
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/principles.ts" [--name <name>] [--default <path>] <repo-root>
+```
+
+It prints JSON `{ source, path, notices, principles, disabled }` (`source` is `shipwright`, `legacy`,
+`default` or `none`; `notices` holds the `Deprecated:` lines to print). `--name` defaults to
+`principles`; `--default` to the plugin's `references/principles.md`. Invalid config exits 1 with
+the errors (each naming the file and field) on stderr.
+
+#### Decisions YAML shape
+
+`.shipwright/test-readiness-decisions.yml` is not a principles file; it holds a `decisions:` list
+(the decisions-registry entry schema, `references/decisions-registry.md`):
+
+```yaml
+decisions:
+  - name: html-escape indirect e2e coverage     # short name, required
+    item: site/src/lib/html-escape.ts flagged as needing a unit test   # required
+    decision: Accept indirect e2e coverage       # required
+    rationale: site/ has no unit-test convention # optional
+    revisit: A 4th call site is added            # optional
+```
+
+Load it with `bun "${CLAUDE_PLUGIN_ROOT}/scripts/principles.ts" --decisions <repo-root>`, which prints
+`{ source, path, notices, decisions, skipped }` for the new file or the legacy markdown alike. An
+entry missing `name`, `item` or `decision` is skipped and named in `skipped` rather than failing the
+load; a file that is not YAML or has no `decisions:` list exits 1.
+
 ---
 
 ## Init flow
@@ -143,7 +175,7 @@ three-step shape:
    distinct name (as `security-scan` does with `security-principles.md`) when the
    new skill's customization needs diverge from those consumers'.
 2. Implement the three-step `--init` flow above.
-3. Implement a load step per Resolution above, and treat a missing default as the
+3. Implement a load step per Resolution above by running the loader CLI, and treat a missing default as the
    "nothing configured yet" case.
 4. Cite this document as the canonical description of the pattern in the new
    skill's own docs, rather than re-describing the schema/override/init
