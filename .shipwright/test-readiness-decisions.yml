@@ -1,0 +1,69 @@
+# Repo-local, human-owned registry of resolved test-readiness "Ambiguous item"
+# decisions. Loaded by test-inventory (Step 0) and test-fix (Step 4.5) so an
+# item already resolved is not re-flagged. Agents never write this file.
+# Fields: name, item, decision (required); rationale, revisit (optional).
+# Revisit: reconsider when the stated condition is met.
+decisions:
+  - name: site/src/lib/html-escape.ts — indirect e2e coverage accepted
+    item: >-
+      test-t-073-shipwright flagged site/src/lib/html-escape.ts as an ambiguous
+      item during test-readiness review: the file has no direct bun:test unit
+      coverage, and it wasn't obvious whether that is a real gap or acceptable
+      given site/'s test conventions.
+    decision: >-
+      Accept indirect Playwright e2e coverage instead of adding a bun:test unit
+      file. html-escape.ts is exercised end-to-end by compare.spec.ts,
+      self-hosted.spec.ts and vs-devin.spec.ts, which already cover all 3 call
+      sites (site/src/pages/compare.astro, site/src/pages/self-hosted.astro,
+      site/src/pages/vs/devin.astro).
+    rationale: >-
+      site/ has no unit-test convention: bunfig.toml excludes site/** from the
+      root bun test scan, and the only test layer for site/ is Playwright
+      *.spec.ts e2e. All 3 call sites are already covered by a matching spec
+      file, so a bun:test unit file would add a second, inconsistent test layer
+      without covering anything the e2e suite does not already exercise.
+    revisit: >-
+      Revisit if a 4th call site of html-escape.ts is added without a matching
+      *.spec.ts covering it, or if site/ adopts a bun:test unit convention
+      (at which point unit coverage becomes consistent and worth adding).
+
+  - name: scripts/hitl.ts bootstrap sequence — planner/executor split, unit layer not integration
+    item: >-
+      test-t-080-shipwright (T-080) flagged the HITL dev-loop bootstrap's full
+      clone→seed→boot→poll sequence in scripts/hitl.ts as an ambiguous item
+      under rule (d), ambiguous fix approach. The orchestration functions
+      (runPreflight, provisionWorkspace, startServices, runLoop) called
+      Bun.spawnSync/Bun.spawn directly with no injected exec seam, no existing
+      test faked the boot of long-running services (task-store + admin), and
+      the row's scope crossed the task-store/admin/agent package boundaries
+      with no shared fixture convention. The task prescribed Layer: integration
+      and a scripts/hitl.integration.test.ts.
+    decision: >-
+      Split scripts/hitl.ts into pure planners plus a thin injected executor,
+      and cover the sequence at the unit layer in
+      scripts/hitl.bootstrap.unit.test.ts, not as an integration test. The
+      prescribed integration layer and filename are deliberately not used.
+    rationale: >-
+      The repo already solved this shape in scripts/dev-tmux.ts:
+      buildStackCommands() is a pure builder returning an ordered command list
+      and runStack(panes, exec) drives an injected ExecFn, covered at the unit
+      layer by scripts/dev-tmux.unit.test.ts. hitl.ts was already half-built
+      this way (computeProvisionPlan, computeMissingClones). Extending that
+      pattern (buildHitlConfig, buildPreflightSteps, buildServiceSpecs,
+      runSteps) covers sequencing, argv, cwd and cross-wired service env
+      without a new fixture convention. The task's acceptance criteria are
+      self-contradictory: they demand the sequence be proven correct
+      end-to-end and that no real long-running task-store/admin processes are
+      spawned; anything satisfying the second clause proves the plan, not the
+      boot, so the honest layer is unit. Booting the services for real would
+      need Postgres, exceed the integration speed budget, and, for a local dev
+      entrypoint referenced only by Taskfile.yml's `task hitl` and absent from
+      agent/Dockerfile and the Helm chart, buy no proportional confidence.
+    revisit: >-
+      Revisit if scripts/hitl.ts starts shipping in a deployed artifact (agent
+      image or Helm chart), if the bootstrap grows a step whose failure mode is
+      genuinely I/O-shaped rather than sequencing-shaped (e.g. port-binding or
+      migration-ordering bugs seen in practice), or if the repo adopts a shared
+      multi-service integration fixture that makes a real boot cheap. Also,
+      T-080's criticality: high looks miscalibrated for a dev-only script;
+      re-tier it before re-planning if the row resurfaces.
