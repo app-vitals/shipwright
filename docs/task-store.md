@@ -342,6 +342,8 @@ Patrol and system-cron fix skills route every finding one of three ways, so a hu
 
 A review task is created directly in `blocked` (see "Create-as-blocked" above), so it is never briefly ready.
 
+**Pattern findings.** `entropy-fix` takes the route from the pattern's `route` field: `auto` → auto, `review` (the default) → review, `hitl` → plan. Each task's acceptance criteria require removing the fixed entries from the pattern's baseline in the same PR.
+
 ### System-cron contract
 
 Every system cron (docs-freshness, test-readiness, entropy, environments, security, duplication, error, agent-readiness) meets these seven points, and any future cron is held to them. Plan-session treats them as acceptance criteria for a new cron task. Patrol and cron skills link here rather than restating them.
