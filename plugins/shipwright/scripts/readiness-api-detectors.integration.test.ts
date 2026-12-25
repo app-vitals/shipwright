@@ -85,6 +85,9 @@ function depsFor(
               .filter((x) => x.outcome !== "failed")
               .at(-1) ?? null,
       newestRun: async (c, r) => runsFor(c, r).at(-1) ?? null,
+      recentRuns: broken
+        ? boom
+        : async (c, r, limit) => runsFor(c, r).reverse().slice(0, limit),
       listCronTasks: async (c, r) =>
         d.tasks.filter(
           (t) =>

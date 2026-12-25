@@ -2,7 +2,7 @@
 
 Shipwright scores each repo from Level 1 to Level 5 on how ready it is for agents to deliver changes autonomously. Level 3 is the floor every repo aims for.
 
-The model is open and versioned (catalogue version 3). The source of truth is [`plugins/shipwright/scripts/readiness-catalogue.ts`](../plugins/shipwright/scripts/readiness-catalogue.ts); a content test keeps this page in sync with it.
+The model is open and versioned (catalogue version 4). The source of truth is [`plugins/shipwright/scripts/readiness-catalogue.ts`](../plugins/shipwright/scripts/readiness-catalogue.ts); a content test keeps this page in sync with it.
 
 ## How a level is computed
 
@@ -25,11 +25,13 @@ Level 3 remains the floor every repo aims for. Each cron also has its own level,
 
 ## Checks
 
-Catalogue version 3 lists 44 checks: 5, 9, 14, 8 and 8 at Levels 1 to 5. A check whose detector has not shipped yet returns `n/a` with the reason "detector not yet available", so adding a check never lowers a level.
+Catalogue version 4 lists 46 checks: 5, 9, 14, 9 and 9 at Levels 1 to 5. A check whose detector has not shipped yet returns `n/a` with the reason "detector not yet available", so adding a check never lowers a level.
 
 `dependency-automation` passes only when an update bot is configured (a Dependabot or Renovate config). `cve-scan-ci` passes when a CI workflow runs a recognised dependency vulnerability scanner (for example npm audit, cargo audit, osv-scanner, Snyk or Grype), whether or not the step is allowed to fail and whether or not it is a required status check. Trivy is not recognised, because the security patrol excludes it. A scanner alone no longer satisfies `dependency-automation`.
 
 `security-contract-present` passes when `.shipwright/security.yml` exists and validates, through the same loader the security patrol uses, so it agrees with the patrol rule `posture-security-contract-missing` (an invalid file counts as missing). `sast-scan-ci` passes when a single CI workflow file both runs a recognised SAST tool (CodeQL, Semgrep, gosec, Bandit or Brakeman) and uploads a named SARIF artifact, through the same predicate the security patrol uses, so it agrees with `posture-sast-scan-missing`. A workflow that runs a tool but uploads no named SARIF artifact fails, as does a SARIF upload from a different tool in another file.
+
+`pattern-baselines-shrinking` reads the `patternBaselineTotal` metric from recent `entropy-patrol` runs, ignoring failed ones. It fails when the newest total is above the lowest total among the last 5 runs that recorded one, so a flat or shrinking baseline passes, as does a single recorded total. It also fails when no successful run is recorded or the newest one recorded no total. `patrol-coverage` reads the latest successful `duplication-patrol` run (its `partitions_total` metric and `partition_coverage` state) and fails unless every partition was covered within the 90 days before scoring, so a patrol that stops running goes stale. It also fails when no run, partition count or coverage map is recorded. The window is 90 days because the weekly patrol surveys one partition per run. Both checks are `n/a` when their cron is off.
 
 The seven `<cron>-self-maintaining` checks apply one rule per cron: the cron is enabled and in scope for the repo, its newest run of any outcome (including failed) did not fail, and it has no open finding and no open cron-origin task for the repo older than 30 days. Each failure mode has its own reason: disabled, outside scope, newest run failed, stale finding, stale task.
 
@@ -85,6 +87,7 @@ The seven `<cron>-self-maintaining` checks apply one rule per cron: the cron is 
 | 4 | `coverage-at-gate-target` | Coverage at the gate's target | test-readiness |
 | 4 | `no-high-entropy-findings` | No high-severity entropy findings open | entropy-patrol |
 | 4 | `large-files-within-limit` | Source files over 500 lines ≤ 5% | entropy-patrol |
+| 4 | `pattern-baselines-shrinking` | Pattern baselines not growing across recent entropy runs | entropy-patrol |
 | 4 | `no-high-security-finding-stale` | No high security finding open over 30 days | security-patrol |
 | 4 | `staged-canary-deploy` | Staged or canary deploy | environments |
 | 4 | `no-untriaged-error-2d` | No new or regressed error untriaged over 2 days | error-patrol |
@@ -100,6 +103,7 @@ The seven `<cron>-self-maintaining` checks apply one rule per cron: the cron is 
 | 5 | `environments-self-maintaining` | Self-maintaining: environments | environments |
 | 5 | `error-patrol-self-maintaining` | Self-maintaining: error-patrol | error-patrol |
 | 5 | `no-stale-duplication-pattern` | No duplication pattern ready for over 30 days | duplication-patrol |
+| 5 | `patrol-coverage` | Every duplication partition covered within 90 days | duplication-patrol |
 | 5 | `duplication-patrol-self-maintaining` | Self-maintaining: duplication-patrol | duplication-patrol |
 
 ### Joins at
@@ -118,11 +122,11 @@ The seven `<cron>-self-maintaining` checks apply one rule per cron: the cron is 
 
 - **docs-freshness** — README, agent instructions, documented commands, docs freshness
 - **test-readiness** — unit, CI test and smoke/e2e layers, speed budget, coverage
-- **entropy-patrol** — linter, formatter, type checker, pre-commit, CI lint/type, code-health findings
+- **entropy-patrol** — linter, formatter, type checker, pre-commit, CI lint/type, code-health findings, pattern baseline trend
 - **security-patrol** — branch protection, CODEOWNERS, secret and CVE scanning, dependency automation, security findings
 - **environments** — lockfile, pinned tool versions, logging, preview environment, observability, staged/canary deploy
 - **error-patrol** — new or regressed errors left untriaged
-- **duplication-patrol** — long-ready duplication patterns
+- **duplication-patrol** — long-ready duplication patterns, partition coverage
 
 ## README badge
 
