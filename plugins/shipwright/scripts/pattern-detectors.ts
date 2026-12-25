@@ -7,9 +7,11 @@
  * Baseline matching uses file plus snippet, never the line number.
  * Option semantics: references/patterns-schema.md.
  *
- * Comments are blanked before text matching (same rule as
+ * In JS/TS files comments are blanked before text matching (same rule as
  * task-store/src/layering-guard.ts) so prose can neither trip nor hide a
- * violation. Self-contained so it runs from the plugin cache install.
+ * violation; other files are matched raw, since JS comment and quote rules
+ * misread `https://` or an apostrophe in shell, YAML or Markdown.
+ * Self-contained so it runs from the plugin cache install.
  */
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -78,6 +80,11 @@ export function stripComments(src: string): string {
   return out;
 }
 
+const JS_EXT = /\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
+
+/** True when JS comment/quote rules apply to `path`. */
+export const isJsLike = (path: string): boolean => JS_EXT.test(path);
+
 const matchesAny = (globs: string[], path: string): boolean =>
   globs.some((g) => new Bun.Glob(g).match(path));
 
@@ -125,7 +132,10 @@ function locate(original: string, index: number) {
   };
 }
 
-/** `forbidden-pattern`: `detector.pattern` (regex source) matched in comment-stripped text. */
+/**
+ * `forbidden-pattern`: `detector.pattern` (regex source) matched in
+ * comment-stripped text for JS/TS files, raw text otherwise.
+ */
 export function detectForbiddenPattern(
   p: DetectorPattern,
   files: SourceFile[],
@@ -138,7 +148,7 @@ export function detectForbiddenPattern(
   const out: Violation[] = [];
   for (const f of files) {
     if (!matchesAny(p.paths, f.path)) continue;
-    const code = stripComments(f.content);
+    const code = isJsLike(f.path) ? stripComments(f.content) : f.content;
     const seen = new Set<number>();
     for (const m of code.matchAll(re)) {
       const { line, snippet } = locate(f.content, m.index ?? 0);

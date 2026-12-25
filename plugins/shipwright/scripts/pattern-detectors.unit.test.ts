@@ -62,6 +62,31 @@ describe("forbidden-pattern", () => {
       "src/b.ts:1",
     ]);
   });
+  test("flags: g/y are stripped, i is honored", () => {
+    const content = "x\nDB.$QUERYRAW(q);\n$queryRaw();";
+    const ci = pat("ci", { pattern: "\\$queryraw", flags: "giy" }, ["**"]);
+    // y (sticky) left in would anchor at lastIndex and miss line 2.
+    expect(
+      detectForbiddenPattern(ci, [{ path: "a.ts", content }]).map(
+        (x) => x.line,
+      ),
+    ).toEqual([2, 3]);
+    const cs = pat("cs", { pattern: "\\$queryraw" }, ["**"]);
+    expect(detectForbiddenPattern(cs, [{ path: "a.ts", content }])).toEqual([]);
+  });
+  test("non-JS files are matched raw: https:// and apostrophes do not hide hits", () => {
+    const q = pat("curl", { pattern: "insecure" }, ["**"]);
+    const v = detectForbiddenPattern(q, [
+      { path: "run.sh", content: "curl https://h --insecure\n" },
+      { path: "doc.md", content: "it's fine\nuse insecure mode\n" },
+      { path: "ci.yml", content: "# insecure in a yaml comment\n" },
+    ]);
+    expect(v.map((x) => `${x.file}:${x.line}`)).toEqual([
+      "ci.yml:1",
+      "doc.md:2",
+      "run.sh:1",
+    ]);
+  });
   test("missing pattern throws", () => {
     expect(() => detectForbiddenPattern(pat("a", {}, ["**"]), [])).toThrow(
       /detector.pattern/,
@@ -87,14 +112,16 @@ describe("import-boundary", () => {
       'import { PrismaClient } from "@prisma/client";',
     );
   });
-  test("relative imports match on the resolved path", () => {
-    const v = detectImportBoundary(p, [
-      {
-        path: "routes/a.ts",
-        content: 'import { db } from "../src/prisma-client.ts";',
-      },
-    ]);
-    expect(v).toHaveLength(1);
+  test("relative imports match on the path resolved against the importer", () => {
+    const q = pat("rel", { from: ["src/prisma-client*"] }, ["routes/**"]);
+    const content = 'import { db } from "../src/prisma-client.ts";';
+    expect(
+      detectImportBoundary(q, [{ path: "routes/a.ts", content }]),
+    ).toHaveLength(1);
+    // Same specifier one level deeper resolves to routes/src/..., no match.
+    expect(
+      detectImportBoundary(q, [{ path: "routes/sub/a.ts", content }]),
+    ).toEqual([]);
   });
   test("multi-line import reports the module line", () => {
     const content = 'import {\n  A,\n  B,\n} from "@prisma/client";';
