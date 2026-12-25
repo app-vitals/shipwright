@@ -97,7 +97,7 @@ function walk(
   for (const name of names.sort()) {
     if (SKIP_DIRS.has(name) || name.startsWith(".")) continue;
     const full = join(dir, name);
-    let st;
+    let st: ReturnType<typeof statSync>;
     try {
       st = statSync(full);
     } catch {
