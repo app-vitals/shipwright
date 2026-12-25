@@ -174,6 +174,36 @@ describe("SKILL.md — Tier 2 LLM-driven checks", () => {
   });
 });
 
+describe("SKILL.md — Step 4 security contract assessor (run first)", () => {
+  const step4 = () => {
+    const start = content.indexOf("## Step 4");
+    const end = content.indexOf("## Step 5:", start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    return content.slice(start, end);
+  };
+
+  it("runs security-contract-gaps.ts against PWD and keeps skippedChecks", () => {
+    const section = step4();
+    expect(section).toContain("security-contract-gaps.ts");
+    expect(section).toContain('"$PWD"');
+    expect(section).toContain("skippedChecks");
+  });
+
+  it("does not reference the unset SCAN_ROOT", () => {
+    expect(step4()).not.toContain("$SCAN_ROOT");
+  });
+
+  it("runs the assessor before check 1", () => {
+    const section = step4();
+    const assessor = section.indexOf("security-contract-gaps.ts");
+    const check1 = section.indexOf("1. **authn/authz");
+    expect(assessor).toBeGreaterThanOrEqual(0);
+    expect(check1).toBeGreaterThanOrEqual(0);
+    expect(assessor).toBeLessThan(check1);
+  });
+});
+
 describe("SKILL.md — Tier 3 posture checks", () => {
   it("checks for SECURITY.md presence", () => {
     expect(content).toContain("SECURITY.md");
