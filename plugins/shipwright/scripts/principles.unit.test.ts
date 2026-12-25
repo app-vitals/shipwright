@@ -179,6 +179,16 @@ describe("loadPrinciples", () => {
     ]);
     expect(s.disabled[0].reason).toBe("not for us");
   });
+  test("accepts a rationale field on an override", () => {
+    const root = repo({
+      ".shipwright/principles.yml":
+        "principles:\n  - id: missing_tests\n    rationale: why\n",
+    });
+    const s = loadPrinciples(root, { defaultPath: def() });
+    expect(s.principles.find((p) => p.id === "missing_tests")?.rationale).toBe(
+      "why",
+    );
+  });
   test("legacy md is used in its entirety (no merge)", () => {
     const md =
       "### `only_one`\n\n**Domain:** docs\n**Severity:** low\n\nKeep docs.\n";
@@ -235,6 +245,11 @@ describe("loadPrinciples", () => {
         "blank disabled reason",
         'principles:\n  - id: missing_tests\n    disabled: ""\n',
         /principles\.yml: principles\[0\]\.disabled: must be a non-empty reason/,
+      ],
+      [
+        "blank rationale",
+        'principles:\n  - id: missing_tests\n    rationale: "  "\n',
+        /principles\.yml: principles\[0\]\.rationale: must be a non-empty string/,
       ],
       [
         "bad hitl",
