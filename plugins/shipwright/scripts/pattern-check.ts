@@ -13,8 +13,9 @@
  *   --metrics           add a `metrics` key to the JSON (see below)
  *   --update-baseline   remove stale baseline entries (never adds); the result
  *                       lists them under `removed` and they no longer fail
- *   --init-baseline     create the first baseline per pattern from current
- *                       violations; refuses (exit 2) if any baseline exists
+ *   --init-baseline     create a baseline for each enforced pattern that has
+ *                       none, from current violations; patterns already
+ *                       baselined are skipped and reported under `init`
  *
  * Stdout is always one JSON document:
  *   {
@@ -28,6 +29,10 @@
  *       counts: {new, known, stale}
  *     }],
  *     totals: {new, known, stale},
+ *     init?: {                         // only with --init-baseline
+ *       created: string[],             // ids of patterns given a new baseline
+ *       skipped: string[]              // ids of patterns that already had one
+ *     },
  *     disabled: [{id, reason, file}],
  *     metrics?: {                      // only with --metrics, for the cron run record
  *       patterns: [{id, baselineSize, new, known, stale}],
