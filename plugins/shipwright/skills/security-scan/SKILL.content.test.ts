@@ -986,10 +986,49 @@ describe("SKILL.md — SECURITY.md section checks", () => {
     const clause = step5.slice(verify);
     const sec = clause.indexOf("`## Security model` heading");
     const notVuln = clause.indexOf("`## Not vulnerabilities` heading");
-    const missing = clause.indexOf("if either is missing, record the same finding");
+    const missing = clause.indexOf(
+      "if either is missing, record the same finding",
+    );
     expect(sec).toBeGreaterThan(-1);
     expect(notVuln).toBeGreaterThan(sec);
     expect(missing).toBeGreaterThan(notVuln);
-    expect(clause.indexOf("`rule: posture-security-md-missing`", missing)).toBeGreaterThan(-1);
+    expect(
+      clause.indexOf("`rule: posture-security-md-missing`", missing),
+    ).toBeGreaterThan(-1);
+  });
+});
+
+describe("SKILL.md — Step 5.5 contract suppression mapping", () => {
+  const step55 = () =>
+    content.slice(
+      content.indexOf("## Step 5.5:"),
+      content.indexOf("## Step 6"),
+    );
+
+  it("maps access-control-* and sast-finding to the contract rule keyed on class and path", () => {
+    const row = step55()
+      .split("\n")
+      .find((l) => l.includes("`access-control-*`"));
+    expect(row).toBeDefined();
+    expect(row).toContain("`sast-finding`");
+    expect(row).toContain("| `contract` |");
+    expect(row).toContain("`class`");
+    expect(row).toContain("`path`");
+  });
+
+  it("makes Tier 2 access-control and SAST findings candidates, not pass-through", () => {
+    const s = step55();
+    const candidates = s.slice(
+      s.indexOf("Build the candidate list"),
+      s.indexOf("| Scanner rule"),
+    );
+    expect(candidates).toContain("access-control");
+    expect(candidates).toContain("Step 3.8");
+    const passThrough = s.slice(
+      s.indexOf("Findings from rules with no suppression schema"),
+    );
+    expect(
+      passThrough.slice(0, passThrough.indexOf("2. **Filter")),
+    ).not.toContain("authn/authz");
   });
 });

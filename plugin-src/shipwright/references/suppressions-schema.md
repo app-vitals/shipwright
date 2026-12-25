@@ -9,7 +9,7 @@ repo** at `.shipwright/suppressions.yml`. Parsing, matching and expiry are imple
 
 ```yaml
 suppressions:
-  - rule: osv                      # osv | grype | entropy | posture | duplication
+  - rule: osv                      # osv | grype | entropy | posture | duplication | contract
     match: { cve: CVE-2024-1234, package: lodash }
     status: accepted_risk          # false_positive | accepted_risk
     reason: Not reachable from our code paths
@@ -30,7 +30,7 @@ An empty file or an empty `suppressions` list is valid.
 
 | Field | Required | Notes |
 |---|---|---|
-| `rule` | yes | One of `osv`, `grype`, `entropy`, `posture`, `duplication`. |
+| `rule` | yes | One of `osv`, `grype`, `entropy`, `posture`, `duplication`, `contract`. |
 | `match` | yes | Stable match key; fields depend on `rule` (below). |
 | `status` | yes | `false_positive` or `accepted_risk`. |
 | `reason` | yes | Non-blank justification. |
@@ -49,6 +49,7 @@ under `match` is rejected), so entries survive unrelated edits to the file.
 | `grype` | `cve` + `package` | advisory id case-insensitive and alias-aware, package exact |
 | `entropy` | `file` + `symbol` | exact |
 | `posture` | `path` | exact |
+| `contract` | `class` + `path` | exact |
 | `duplication` | `pattern` | judgment by the duplication skills (see below); exact in `findSuppression` |
 
 `cve` accepts any advisory id (`CVE-*`, `GHSA-*`, `GO-*`). Matching is alias-aware for
@@ -57,6 +58,25 @@ matches when its `cve` equals (case-insensitive) the finding's `cve` or any alia
 keyed on a CVE id hides the same advisory when the scanner reports it as a GHSA or GO id, and
 the reverse. A finding without `aliases` matches on its single id. Aliases never relax
 `package`, which stays exact.
+
+`contract` entries record an accepted risk or false positive for a contract-driven finding
+(`access-control-*` and `sast-finding` records). `match.class` is the catalog class id
+(for example `access-control-gap`) and `match.path` is the route-source file or scanned path the
+finding names, never a line number. One entry covers every finding of that class in that file,
+including later, different findings (every `access-control-*` subtype shares `access-control-gap`,
+and `sast-unmapped` covers every unmapped SAST result). So `contract` entries **must** be
+`status: accepted_risk` with `expires`; `false_positive` is rejected for this rule, so a file-wide
+entry always comes back for review instead of hiding new findings forever.
+
+```yaml
+  - rule: contract
+    match: { class: access-control-gap, path: src/routes/reports.ts }
+    status: accepted_risk
+    reason: Internal-only route behind the network boundary
+    addedBy: dave
+    date: 2026-01-01
+    expires: 2026-04-01
+```
 
 `duplication` entries are the registry of accepted duplication debt (replacing the old
 `docs/` decisions file). `match.pattern` is a short, concrete pattern name; `reason` carries the

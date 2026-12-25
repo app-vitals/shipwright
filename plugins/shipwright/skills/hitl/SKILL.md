@@ -252,6 +252,7 @@ suppression rule per `references/suppressions-schema.md`:
 | `osv-cve` | `osv` | `cve` + `package` |
 | `grype-cve` | `grype` | `cve` + `package` |
 | `posture-*` | `posture` | `path` |
+| `access-control-*`, `sast-finding` | `contract` | `class` + `path` |
 | entropy-fix trailer (has `Domain:`) | `entropy` | `file` + `symbol` |
 
 - No `Rule:` line, an unmapped rule (including `gitleaks-secret` / `hardcoded-credential`, which Step 6a
@@ -259,7 +260,9 @@ suppression rule per `references/suppressions-schema.md`:
   still deciding): **skip this sub-step entirely** and proceed to 6c unchanged.
 
 **Ask the human** which disposition applies: `false_positive` (scanner error; never expires) or
-`accepted_risk` (real but tolerated), and for which findings listed in `TASK_DESC`. The human's close-out
+`accepted_risk` (real but tolerated), and for which findings listed in `TASK_DESC`. For the `contract` rule
+only `accepted_risk` (with `expires`) is valid: its `class` + `path` key covers the whole file, so record a
+false positive there as `accepted_risk` too. The human's close-out
 note (or a short prompt) supplies the required `reason`.
 
 **Draft the entry** from the finding and close-out note, using a stable match key with **no line numbers**:
