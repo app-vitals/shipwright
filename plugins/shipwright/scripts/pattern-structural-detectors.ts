@@ -43,6 +43,35 @@ export const STRUCTURAL_DETECTOR_TYPES = [
   "required-parameter",
 ] as const;
 
+/** True when a `/` after `out` is in operand position (starts a regex literal). */
+function regexAllowed(out: string): boolean {
+  const t = out.trimEnd();
+  if (t === "") return true;
+  const last = t[t.length - 1] as string;
+  if ("(,=:[!&|?{};+-*%<>~^".includes(last)) return true;
+  return /(?:^|[^\w$.])(?:return|typeof|case|in|of|void|delete|throw|yield|await)$/.test(
+    t,
+  );
+}
+
+/** Index just past the regex literal starting at `start`, or -1 if none on this line. */
+function regexEnd(src: string, start: number): number {
+  let inClass = false;
+  for (let i = start + 1; i < src.length; i++) {
+    const c = src[i];
+    if (c === "\n") return -1;
+    if (c === "\\") i++;
+    else if (c === "[") inClass = true;
+    else if (c === "]") inClass = false;
+    else if (c === "/" && !inClass) {
+      let j = i + 1;
+      while (/[a-z]/i.test(src[j] ?? "")) j++;
+      return j;
+    }
+  }
+  return -1;
+}
+
 /** Blank comments and string/template contents, preserving length and newlines. */
 function blank(src: string): string {
   let out = "";
@@ -63,10 +92,20 @@ function blank(src: string): string {
       }
       out += "  ";
       i += 2;
+    } else if (c === "/" && regexAllowed(out) && regexEnd(src, i) > 0) {
+      const end = regexEnd(src, i);
+      out += "/";
+      for (let j = i + 1; j < end - 1; j++) out += " ";
+      out += "/";
+      i = end;
     } else if (c === '"' || c === "'" || c === "`") {
       out += c;
       i++;
-      while (i < src.length && src[i] !== c) {
+      while (
+        i < src.length &&
+        src[i] !== c &&
+        (c === "`" || src[i] !== "\n")
+      ) {
         if (src[i] === "\\") {
           out += " ";
           i++;
@@ -237,9 +276,21 @@ export function detectRequiredParameter(
     if (!matchesAny(p.paths, f.path)) continue;
     const code = blank(f.content);
     const seen = new Set<number>();
+    const stack: string[] = [];
+    let scanned = 0;
     for (const m of code.matchAll(nameRe)) {
       const name = m[1] as string;
+      const nameAt = (m.index ?? 0) + m[0].indexOf(name);
+      for (; scanned < nameAt; scanned++) {
+        const ch = code[scanned] as string;
+        if ("([{".includes(ch)) stack.push(ch);
+        else if (")]}".includes(ch)) stack.pop();
+      }
       if (NOT_FUNCTIONS.has(name) || !matchesAny(globs, name)) continue;
+      const sep = /[:=]\s*(?:async\s*)?(?:<[^()]*?>\s*)?\($/.test(m[0]);
+      // `ident: (` inside a parameter list and `type X = (` are function types.
+      if (sep && m[0].includes(":") && stack[stack.length - 1] === "(") continue;
+      if (sep && /\btype\s+$/.test(code.slice(0, nameAt))) continue;
       const open = (m.index ?? 0) + m[0].length - 1;
       const close = matchParen(code, open);
       if (close < 0 || !isDeclarationTail(code, close)) continue;

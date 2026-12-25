@@ -180,6 +180,24 @@ describe("required-parameter", () => {
     expect(scan(src, { require_present: true })).toEqual([1]);
   });
 
+  test("ignores function-type annotations", () => {
+    const src = [
+      "function d(id: string, cb: (principal?: P) => void) {}",
+      "type H = (principal?: P) => void;",
+      "function ok(principal: P) {}",
+    ].join("\n");
+    expect(scan(src)).toEqual([]);
+  });
+
+  test("a regex with a lone quote does not blank following code", () => {
+    const src = [
+      "const re = /[\"]/g;",
+      "function a(principal?: P) {}", // 2
+    ].join("\n");
+    expect(scan(src)).toEqual([2]);
+    expect(scan("const s = 'it\nfunction a(principal?: P) {}")).toEqual([2]);
+  });
+
   test("respects pattern paths", () => {
     expect(
       detectRequiredParameter(p, [f("lib/x.ts", "function a(principal?: P) {}")]),
