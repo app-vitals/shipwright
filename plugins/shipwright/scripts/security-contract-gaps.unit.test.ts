@@ -56,11 +56,11 @@ describe("assessContract", () => {
     expect(f.missingKeys).toEqual([
       {
         key: "auth.public_routes",
-        limits: "authz-missing-check (public-route exemptions)",
+        limits: "access-control review (public-route exemptions)",
       },
     ]);
     expect(a.skippedChecks).toEqual([
-      "authz-missing-check (public-route exemptions)",
+      "access-control review (public-route exemptions)",
     ]);
   });
 
@@ -76,8 +76,8 @@ describe("assessContract", () => {
       "auth.route_sources",
     ]);
     expect(a.skippedChecks).toEqual([
-      "authz-missing-check (public-route exemptions)",
-      "authz-missing-check (route enumeration)",
+      "access-control review (public-route exemptions)",
+      "access-control review (route enumeration)",
     ]);
   });
 
@@ -92,7 +92,7 @@ describe("assessContract", () => {
       "auth.route_sources",
     ]);
     expect(a.skippedChecks).toEqual([
-      "authz-missing-check (route enumeration)",
+      "access-control review (route enumeration)",
     ]);
   });
 

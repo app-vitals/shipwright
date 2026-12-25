@@ -219,6 +219,7 @@ describe("SKILL.md — Step 4 security contract assessor (run first)", () => {
     expect(section).toContain("security-contract-gaps.ts");
     expect(section).toContain('"$PWD"');
     expect(section).toContain("skippedChecks");
+    expect(section).toContain("limited input, not the whole review");
   });
 
   it("does not reference the unset SCAN_ROOT", () => {

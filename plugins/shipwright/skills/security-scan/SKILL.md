@@ -445,7 +445,10 @@ bun "${CLAUDE_PLUGIN_ROOT}/scripts/security-contract-gaps.ts" "$PWD"
 ```
 It prints JSON (`status`, `usingDefaults`, `findings`, `skippedChecks`, `errors`). Keep it for
 Step 5 item 6. When `status` is `valid`, run the checks below with the contract's declarations
-and skip every check named in `skippedChecks`; otherwise run **every** check with best-practice
+and skip every check named in `skippedChecks`. The `access-control review (...)` entries name a
+limited input, not the whole review: still run item 1, using discovered route files when
+`auth.route_sources` is absent and exempting no route when `auth.public_routes` is absent, and list
+those entries in the Step 9 summary. Otherwise run **every** check with best-practice
 defaults from `references/security-class-catalog.yml` (routes require authentication unless
 declared public; cookies carry `Secure`, `HttpOnly` and `SameSite`; secret handling is not
 lenient on decrypt failure). Never abort on contract content.

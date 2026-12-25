@@ -250,10 +250,53 @@ export function isDeclaredPublic(
   });
 }
 
+const SPECIFIER = /[`'"]([^`'"\n]+)[`'"]/g;
+
+function stripSourceExt(p: string): string {
+  return p.replace(SOURCE_EXT, "");
+}
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * True when sweep file `sweep` (text `text`) names route module `mod` by path:
+ * a quoted specifier that resolves to the module (relative to the sweep file, or
+ * repo-relative; extension optional; a directory names its `index` module), the
+ * repo-relative path written unquoted, or a dotted module path
+ * (`app.handlers.accounts`). Never by basename alone, so
+ * same-named modules in different directories stay distinct.
+ */
+export function sweepNamesModule(
+  sweep: string,
+  text: string,
+  mod: string,
+): boolean {
+  const modNoExt = stripSourceExt(mod);
+  const targets = new Set([mod, modNoExt]);
+  if (posix.basename(modNoExt) === "index") targets.add(posix.dirname(mod));
+  SPECIFIER.lastIndex = 0;
+  for (let m = SPECIFIER.exec(text); m; m = SPECIFIER.exec(text)) {
+    const spec = (m[1] as string).trim();
+    if (!spec) continue;
+    const resolved = spec.startsWith(".")
+      ? posix.normalize(posix.join(posix.dirname(sweep), spec))
+      : posix.normalize(spec.replace(/^\/+/, ""));
+    const clean = resolved.replace(/\/+$/, "");
+    if (targets.has(clean) || targets.has(stripSourceExt(clean))) return true;
+  }
+  // Repo-relative path written unquoted (a comment, a table), path-bounded.
+  if (new RegExp(`(?<![\\w./-])${escapeRe(modNoExt)}(?![\\w/-])`).test(text))
+    return true;
+  const dotted = modNoExt.split("/").join(".");
+  return new RegExp(`(?<![\\w.])${escapeRe(dotted)}(?![\\w])`).test(text);
+}
+
 /**
  * Route modules with no sweep test beside them. A module is covered when a file
  * matching a `sweep_tests` glob sits in the same directory, or its text names the
- * module (relative path or basename without extension).
+ * module by path (see `sweepNamesModule`).
  */
 export function modulesWithoutSweep(
   repoDir: string,
@@ -275,15 +318,11 @@ export function modulesWithoutSweep(
   }
   return routeFiles.filter((mod) => {
     const dir = posix.dirname(mod);
-    const base = posix.basename(mod).replace(/\.[^.]+$/, "");
-    return !sweepFiles.some((s) => {
-      if (posix.dirname(s) === dir) return true;
-      const t = sweepText.get(s) ?? "";
-      return (
-        t.includes(mod) ||
-        new RegExp(`\\b${base.replace(/\W/g, "\\W")}\\b`).test(t)
-      );
-    });
+    return !sweepFiles.some(
+      (s) =>
+        posix.dirname(s) === dir ||
+        sweepNamesModule(s, sweepText.get(s) ?? "", mod),
+    );
   });
 }
 

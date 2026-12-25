@@ -151,6 +151,22 @@ describe("sweep coverage", () => {
     ).toEqual(["src/other/b.ts"]);
   });
 
+  it("keeps same-named modules distinct: one import covers only the module it names", () => {
+    const d = repo({
+      "src/routes/accounts/index.ts": ROUTES,
+      "src/routes/billing/index.ts": ROUTES,
+      "src/routes/billing/route.ts": ROUTES,
+      "test/auth-sweep.test.ts":
+        "import '../src/routes/accounts';\n// every route is enumerated\n",
+      ".shipwright/security.yml": contract(sweep),
+    });
+    expect(
+      reviewAccessControl(d)
+        .findings.filter((x) => x.rule === RULE_SWEEP_MISSING)
+        .map((x) => x.file),
+    ).toEqual(["src/routes/billing/index.ts", "src/routes/billing/route.ts"]);
+  });
+
   it("proposes adopting a sweep test when the contract lists none", () => {
     const d = repo({
       "src/routes/items.ts": ROUTES,
@@ -277,6 +293,34 @@ auth:
         route: "/accounts",
       }).ok,
     ).toBe(true);
+  });
+});
+
+describe("--verify CLI", () => {
+  const SCRIPT = join(import.meta.dir, "security-access-control.ts");
+  const verify = (d: string, ...args: string[]) =>
+    Bun.spawnSync(["bun", SCRIPT, "--verify", d, ...args], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+  it("exits 0 for a verified claim and 1 for a rejected one", () => {
+    const d = repo({
+      "src/routes/items.ts": ROUTES,
+      ".shipwright/security.yml": contract(
+        "",
+        "  public_routes:\n    - path: /health\n      reason: Liveness probe, no data\n",
+      ),
+    });
+    const ok = verify(d, "src/routes/items.ts", "/status", "3");
+    expect(ok.exitCode).toBe(0);
+    expect(JSON.parse(ok.stdout.toString()).ok).toBe(true);
+
+    const wrongLine = verify(d, "src/routes/items.ts", "/status", "99");
+    expect(wrongLine.exitCode).toBe(1);
+    expect(JSON.parse(wrongLine.stdout.toString()).ok).toBe(false);
+
+    expect(verify(d, "src/other.ts", "/status").exitCode).toBe(1);
   });
 });
 
