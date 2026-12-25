@@ -60,7 +60,7 @@ principles:
     statement: |
       Exported functions and classes with no JSDoc comment. Report-only — a human decides
       which exported symbols genuinely warrant documentation.
-    detection: 'For each exported function, class, or interface in TypeScript source files, check if there is a JSDoc comment (`/** ... */`) immediately preceding it. Flag exports with no JSDoc. Skip very short utility functions (< 5 lines body) and test files. Prioritize: public API modules, functions with complex signatures (3+ params), and functions that have caused bugs before (check CLAUDE.md or AGENTS.md or commit messages for hints).'
+    detection: 'For each exported function, class, or interface in TypeScript source files, check if there is a JSDoc comment (`/** ... */`) immediately preceding it. Flag exports with no JSDoc. Skip very short utility functions (< 5 lines body) and test files. Prioritize: public API modules, functions with complex signatures (3+ params), and functions that have caused bugs before (check AGENTS.md or commit messages for hints).'
     pr_worthy: false
     hitl: never
   - id: missing_readme_section
@@ -212,7 +212,7 @@ principles:
       calls a service, a service calls the data layer; a handler must not reach past the service
       into the data layer directly. The principle concerns the *relationship* between layers,
       not literal naming — it applies whether a repo calls them handler/service/data or
-      controller/service/repository, and each repo's own `CLAUDE.md or AGENTS.md` should declare its concrete
+      controller/service/repository, and each repo's own `AGENTS.md` should declare its concrete
       layer names.
 
       Classification is **per-finding** with no default lean: a violation whose fix is a trivial

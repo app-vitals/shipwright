@@ -1,14 +1,26 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import {
   DEFAULT_MANIFEST_PATH,
   parseManifest,
 } from "@app-vitals/agent-lib/plugin-gen";
 import {
+  assetProblems,
   checkAll,
   expectedAssets,
   isHandMaintained,
+  orphanAssets,
+  renderCodexAsset,
 } from "./generate-plugin.ts";
 
 const root = join(import.meta.dir, "..");
@@ -69,19 +81,94 @@ describe("plugin-src manifest", () => {
     expect(checkAll()).toEqual([]);
   });
 
-  test("non-markdown sources are copied verbatim to the claude and codex trees", () => {
+  test("non-markdown sources are copied verbatim to claude and rendered for codex", () => {
     const assets = expectedAssets();
     const src = readFileSync(
       join(root, "plugin-src/shipwright/references/principles.yml"),
       "utf8",
     );
-    for (const path of [
-      "plugins/shipwright/references/principles.yml",
-      "plugins/shipwright/codex/references/principles.yml",
-    ]) {
-      expect(assets.get(path)).toBe(src);
-      expect(readFileSync(join(root, path), "utf8")).toBe(src);
+    const cases: Array<[string, string]> = [
+      ["plugins/shipwright/references/principles.yml", src],
+      [
+        "plugins/shipwright/codex/references/principles.yml",
+        renderCodexAsset(src),
+      ],
+    ];
+    for (const [path, content] of cases) {
+      expect(assets.get(path)).toBe(content);
+      expect(readFileSync(join(root, path), "utf8")).toBe(content);
     }
+  });
+
+  test("the codex principles.yml names AGENTS.md, not CLAUDE.md", () => {
+    const codex = readFileSync(
+      join(root, "plugins/shipwright/codex/references/principles.yml"),
+      "utf8",
+    );
+    expect(codex).not.toContain("CLAUDE.md");
+    expect(codex).toContain("AGENTS.md");
+  });
+});
+
+describe("codex assets", () => {
+  const withTree = (files: Record<string, string>, fn: (base: string) => void) => {
+    const base = mkdtempSync(join(tmpdir(), "generate-plugin-"));
+    try {
+      for (const [rel, content] of Object.entries(files)) {
+        mkdirSync(dirname(join(base, rel)), { recursive: true });
+        writeFileSync(join(base, rel), content);
+      }
+      fn(base);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  };
+
+  test("a forbidden string the rewrites miss fails the check", () => {
+    withTree(
+      { "plugin-src/shipwright/references/demo.yml": "see .claude/settings\n" },
+      (base) => {
+        expect(assetProblems([".claude/"], base)).toEqual([
+          'plugins/shipwright/codex/references/demo.yml contains Codex-forbidden string ".claude/"; add a rewrite to CODEX_ASSET_REWRITES in scripts/generate-plugin.ts or reword the source.',
+        ]);
+      },
+    );
+  });
+
+  test("a rewritten forbidden string passes the check", () => {
+    withTree(
+      {
+        "plugin-src/shipwright/references/demo.yml":
+          "read CLAUDE.md or AGENTS.md\n",
+      },
+      (base) => {
+        expect(assetProblems(["CLAUDE.md"], base)).toEqual([]);
+        expect(
+          expectedAssets(base).get("plugins/shipwright/codex/references/demo.yml"),
+        ).toBe("read AGENTS.md\n");
+      },
+    );
+  });
+
+  test("a codex asset with no source is an orphan", () => {
+    withTree(
+      {
+        "plugin-src/shipwright/references/kept.yml": "a: 1\n",
+        "plugins/shipwright/codex/references/kept.yml": "a: 1\n",
+        "plugins/shipwright/codex/references/stale.yml": "b: 2\n",
+        "plugins/shipwright/codex/skills/demo/agents/openai.yaml": "x: 1\n",
+        "plugins/shipwright/codex/skills/demo/SKILL.md": "# demo\n",
+        "plugins/shipwright/references/hand.json": "{}\n",
+      },
+      (base) => {
+        expect(orphanAssets(base)).toEqual([
+          "plugins/shipwright/codex/references/stale.yml",
+        ]);
+        expect(assetProblems([], base)).toEqual([
+          "plugins/shipwright/codex/references/stale.yml has no source under plugin-src/shipwright; run `bun run generate:plugin`.",
+        ]);
+      },
+    );
   });
 });
 
