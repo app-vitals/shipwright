@@ -159,7 +159,7 @@ describe("principles.yml — removed rule IDs absent", () => {
 // ── Entropy-scannable entries ────────────────────────────────────────────────
 
 describe("principles.yml — scannable entries", () => {
-  const cases: Array<[string, boolean, string]> = [
+  const cases: Array<[string, boolean, Principle["hitl"]]> = [
     ["architecture_layering", true, "per-finding"],
     ["webhook_signature_verification", true, "always"],
     ["workflow_job_timeout", true, "never"],
@@ -177,15 +177,18 @@ describe("principles.yml — scannable entries", () => {
 // ── Per-entry required fields (spot-check one per domain) ─────────────────────
 
 describe("principles.yml — required per-entry fields", () => {
-  const domainSamples: Array<{ id: string; domain: string; severity: string }> =
-    [
-      { id: "dead_exports", domain: "dead_code", severity: "medium" },
-      { id: "stale_todo", domain: "todo_debt", severity: "high" },
-      { id: "undocumented_exports", domain: "docs", severity: "low" },
-      { id: "hardcoded_secrets", domain: "security", severity: "high" },
-      { id: "architecture_layering", domain: "architecture", severity: "high" },
-      { id: "t1_no_global_mocking", domain: "testing", severity: "high" },
-    ];
+  const domainSamples: Array<{
+    id: string;
+    domain: Principle["domain"];
+    severity: Principle["severity"];
+  }> = [
+    { id: "dead_exports", domain: "dead_code", severity: "medium" },
+    { id: "stale_todo", domain: "todo_debt", severity: "high" },
+    { id: "undocumented_exports", domain: "docs", severity: "low" },
+    { id: "hardcoded_secrets", domain: "security", severity: "high" },
+    { id: "architecture_layering", domain: "architecture", severity: "high" },
+    { id: "t1_no_global_mocking", domain: "testing", severity: "high" },
+  ];
 
   for (const { id, domain, severity } of domainSamples) {
     it(`\`${id}\` has domain, severity, and a statement`, () => {
