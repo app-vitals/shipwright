@@ -107,14 +107,15 @@ describe("readiness", () => {
     level: number,
     scoredAt: string,
     stale = false,
+    rescorePending = false,
   ) => ({
     repo: name,
     level,
     failingChecks: [],
     scoredAt,
     stale,
-    catalogueVersion: 3,
-    rescorePending: false,
+    catalogueVersion: rescorePending ? 2 : 3,
+    rescorePending,
     cronLevels: null,
     levelChange: 1,
     anyOwnerRunning: true,
@@ -169,6 +170,18 @@ describe("readiness", () => {
       "2": 1,
       "4": 1,
     });
+  });
+
+  test("all accounts: rescorePendingCount is recounted from the merged rows", async () => {
+    const s = summary([
+      repo("org/a", 1, "2026-06-08T00:00:00.000Z", true, true),
+      repo("org/a", 2, "2026-06-09T00:00:00.000Z", true, true),
+      repo("org/b", 2, "2026-06-09T00:00:00.000Z", true, false),
+    ]);
+    s.rescorePendingCount = 2;
+    const merged = await provider([], s).readiness(accountOnly(null));
+    expect(merged.repos).toHaveLength(2);
+    expect(merged.rescorePendingCount).toBe(1);
   });
 
   test("a summary with no duplicate repo is returned as is", async () => {
