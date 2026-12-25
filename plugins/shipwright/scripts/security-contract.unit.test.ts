@@ -119,7 +119,7 @@ describe("parseSecurityContract", () => {
         "version: 1",
         "auth:",
         "  public_routes:",
-        '    - path: /status',
+        "    - path: /status",
         '      reason: "  "',
         "    - reason: Open probe",
         "custom_rules:",
@@ -248,5 +248,23 @@ describe("schema reference", () => {
   ];
   test.each(keys)("documents %s", (k) => {
     expect(doc).toContain(`\`${k}\``);
+  });
+});
+
+describe("sast_class_overrides", () => {
+  test("accepts a mapping of rule id to class id", () => {
+    const c = parseSecurityContract(
+      "version: 1\nsast_class_overrides:\n  tool.rule: supply-chain-ci\n",
+    );
+    expect(c.sast_class_overrides).toEqual({ "tool.rule": "supply-chain-ci" });
+  });
+
+  test("rejects a non-mapping or blank class id", () => {
+    expect(() =>
+      parseSecurityContract("version: 1\nsast_class_overrides: [a]\n"),
+    ).toThrow(/sast_class_overrides/);
+    expect(() =>
+      parseSecurityContract('version: 1\nsast_class_overrides:\n  r: ""\n'),
+    ).toThrow(/sast_class_overrides\.r/);
   });
 });

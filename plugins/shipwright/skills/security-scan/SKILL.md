@@ -386,6 +386,50 @@ add-the-workflow task merges; Step 5's `posture-cve-scan-missing` queues that ta
 > confidence beyond what osv-cve already reports; absence of a matching grype-cve finding
 > means nothing about a real CVE's presence, since grype is undercounting, not disagreeing.
 
+### 3.8 SAST artifact — static-analysis results (`sast-finding`)
+
+A repo's CI may run a recognised SAST tool (CodeQL, Semgrep, ...) and upload its SARIF 2.1.0
+output as a named artifact. This step reads that artifact; no scanner binary is downloaded. The
+"recognised tool and named SARIF artifact" decision lives only in the shared pure function
+`detectSastInCi` in `scripts/sast-detect.ts` (the recognised-tool list is there and nowhere
+else); this step and Step 5's `posture-sast-scan-missing` both use it.
+
+1. **Find the workflow and its latest successful run.** Pass the repo's `.github/workflows/*.y*ml`
+   text to `detectSastInCi` one file at a time: join the files with a line holding only `---`
+   between each pair, so the tool and the named SARIF upload must sit in the same workflow file
+   (a CodeQL workflow plus a separate Trivy SARIF upload is not SAST). When it returns false, skip this
+   step quietly (Step 5 handles the posture side). Otherwise take the workflow file that uploads
+   the SARIF artifact and its artifact `name:`:
+   Pin the listing to the default branch: a diff-aware PR-branch run covers only changed files, so
+   ingesting it would let Step 7 resolve open `sast-finding` records for code it never scanned.
+   ```bash
+   DEFAULT_BRANCH=$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)
+   gh run list --repo "$REPO" --workflow "$SAST_WORKFLOW" --branch "$DEFAULT_BRANCH" \
+     --status success --limit 1 --json databaseId,createdAt,conclusion
+   ```
+2. **Download the artifact into a temp dir** — never in the repo:
+   ```bash
+   SAST_DIR="$TOOLS_DIR/sast-report"
+   gh run download "$RUN_ID" --repo "$REPO" --name "$SAST_ARTIFACT" --dir "$SAST_DIR"
+   ```
+3. **Ingest.** Run `bun "${CLAUDE_PLUGIN_ROOT}/scripts/sast-ingest.ts" "$SAST_DIR" "$SCAN_ROOT"`. It
+   prints `{status, reason?, findings[], droppedBelowTier}`. Each SARIF result is mapped to a catalog
+   class (`references/security-class-catalog.yml`) by its rule's CWE tags, then by OWASP tags
+   against `sast-mapped` classes. A contract `sast_class_overrides` entry (tool rule id to class id)
+   wins over tag mapping. An unmapped result falls back to the generic class `sast-unmapped`
+   and keeps the tool's own rule id. Severity is the tool's own (`security-severity` score, else
+   SARIF `level`); the scan never rescales it. A result whose class is below the default
+   precision tier (`medium` and `opt-in` classes) is dropped unless the contract lists the class
+   under `precision_opt_in`.
+4. **Record** the entries as rule `sast-finding` (tier 1) via Step 6, each
+   `{file, line, description: "<tool rule id>: <message> [<class id>]"}`. Diff/resolve is Step 7.
+5. **Failure is a skip, never a crash.** If `gh run list` or `gh run download` fails (token lacks
+   `actions: read`, 403/404, no successful run yet, artifact expired or missing, unparseable SARIF,
+   `status: "skipped"` from the script), count it in `tools_skipped`, name it in the Step 9 skipped
+   list (`sast artifact`), set an **inconclusive** note for Step 5's SAST posture check, and
+   continue. A skipped read produces no `sast-finding` entries and must **not** resolve existing
+   ones: carry the prior `sast-finding` record forward unchanged (omit it from the Step 7 resolve set).
+
 ---
 
 ## Step 4: Tier 2 — LLM-Driven authn/authz + Hardcoded-Credential Checks
@@ -495,6 +539,22 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
      key a check needs. Name each missing key and the check it limits (for example
      `auth.public_routes` limits `authz-missing-check`). Skip only the dependent checks, and list
      each skipped check in the Step 9 summary.
+7. **SAST posture.** Uses the same shared predicate as Step 3.8, never a second pattern: write the
+   repo's `.github/workflows/*.y*ml` text to `$WORKFLOW_TEXT_FILE` with a line holding only `---`
+   between each file (the predicate checks each file on its own) and run
+   ```bash
+   bun -e 'const {detectSastInCi} = await import(`${process.argv[1]}/scripts/sast-detect.ts`);
+     console.log(detectSastInCi(await Bun.stdin.text()))' "${CLAUDE_PLUGIN_ROOT}" < "$WORKFLOW_TEXT_FILE"
+   ```
+   - **`posture-sast-scan-missing`**: the predicate returns false, so CI either runs no recognised
+     SAST tool or runs one without uploading a named SARIF artifact. A repo that runs a tool but
+     uploads no named SARIF artifact gets the same verdict as the readiness `sast-scan-ci` detector,
+     which calls the same function.
+   - **`posture-sast-scan-stale`**: the predicate passes but the artifact workflow's latest successful
+     run is older than **14 days**, there is no completed successful run, or the latest completed run
+     failed. Use `gh run list --repo "$REPO" --workflow "$SAST_WORKFLOW" --branch "$DEFAULT_BRANCH" --limit 5 --json databaseId,createdAt,conclusion,status`.
+     If the listing fails or Step 3.8 was skipped as unreadable, record an **inconclusive** posture
+     note instead of a confirmed finding.
    `posture-security-md-missing` (item 1) is unchanged and independent of these rules.
 
 ---
@@ -567,7 +627,7 @@ Group the findings by rule: one record per rule per repo per ISO week. Each reco
   "fingerprint": "security-{rule}-{repo-slug}-{YYYY-Www}",
   "status": "open",
   "detail": {
-    "rule": "<gitleaks-secret | osv-cve | grype-cve | image-cve | zizmor-lint | authz-missing-check | secret-weak-compare | hardcoded-credential | posture-security-md-missing | posture-security-contract-missing | posture-security-contract-incomplete | posture-image-scan-missing | posture-image-scan-stale | posture-image-scan-grype-pin | posture-cve-scan-missing | posture-cve-scan-stale | ...>",
+    "rule": "<gitleaks-secret | osv-cve | grype-cve | image-cve | zizmor-lint | authz-missing-check | secret-weak-compare | hardcoded-credential | posture-security-md-missing | posture-security-contract-missing | posture-security-contract-incomplete | posture-image-scan-missing | posture-image-scan-stale | posture-image-scan-grype-pin | posture-cve-scan-missing | posture-cve-scan-stale | sast-finding | posture-sast-scan-missing | posture-sast-scan-stale | ...>",
     "tier": "1 | 2 | 3",
     "severity": "critical | high | medium | low",
     "count": 0,
@@ -606,7 +666,7 @@ cron. Classify each Step 6 record by its `fingerprint`:
 - **Unchanged**: `open` and the count has not grown. Reflected only in summary counts.
 - **Resolved**: stored `open` but absent from this run (a finding that became suppressed
   lands here too; so does an `image-cve` record whose CVEs have all vanished from a later
-  `image-scan-report`, but not when Step 3.6 was skipped; an `osv-cve` entry seen only via the dependency-scan artifact is likewise kept when Step 3.7 was skipped, including when the repo has no `dependency-scan.yml`). Re-send it with `status: "resolved"` so the next run can detect a regression.
+  `image-scan-report`, but not when Step 3.6 was skipped; a `sast-finding` record is likewise kept when Step 3.8 was skipped; an `osv-cve` entry seen only via the dependency-scan artifact is likewise kept when Step 3.7 was skipped, including when the repo has no `dependency-scan.yml`). Re-send it with `status: "resolved"` so the next run can detect a regression.
 
 ### One-time legacy import (the only place the legacy state files are touched)
 
@@ -652,7 +712,7 @@ and a hint. The full detail stays in the store's PatrolFindings — never repeat
 
 ```
 SECURITY SCAN COMPLETE — {org/repo} ({YYYY-Www}): {N} new, {M} regressed (suppressed: {N})
-Tools run: {N} / 6 incl. image-scan and dependency-scan artifacts (skipped: {list})
+Tools run: {N} / 7 incl. image-scan, dependency-scan and sast artifacts (skipped: {list})
 {If new/regressed: "Next: /security-fix --repo {org/repo} to route findings."}  {If zero: "✓ No new or regressed findings."}
 {If expired suppressions: "Expired suppressions: {N}."}
 {If a contract check was skipped: "Contract: {missing | incomplete | invalid}; skipped checks: {list}."}
@@ -680,6 +740,8 @@ Tools run: {N} / 6 incl. image-scan and dependency-scan artifacts (skipped: {lis
   resolve existing `image-cve` findings.
 - **A failed dependency-scan artifact read never aborts the scan.** Same rules as the image-scan
   read: a skip, an inconclusive posture note, and no resolving of existing findings.
+- **A failed SAST artifact read never aborts the scan.** Same rules as the other artifact reads: a
+  skip, an inconclusive posture note, and no resolving of existing `sast-finding` findings.
 - **No tool aborts the scan.** Every Tier 1 tool has a per-tool fallback: a failed download or
   checksum skips only that tool's findings, notes the gap in the summary, and the scan
   continues.

@@ -883,6 +883,67 @@ describe("SKILL.md — security contract findings", () => {
   });
 });
 
+describe("SKILL.md — SAST artifact ingestion (Step 3.8)", () => {
+  const section = () => {
+    const i = content.indexOf("### 3.8");
+    return content.slice(i, content.indexOf("## Step 4", i));
+  };
+
+  it("documents Step 3.8 with artifact discovery and the ingest script", () => {
+    expect(content).toContain("### 3.8 SAST artifact");
+    expect(section()).toContain("gh run list");
+    expect(section()).toContain("gh run download");
+    expect(section()).toContain("sast-ingest.ts");
+    expect(section()).toContain("SARIF");
+  });
+
+  it("pins the SAST run listing to the default branch", () => {
+    expect(section()).toMatch(
+      /gh run list[^\n]*--workflow "\$SAST_WORKFLOW" --branch "\$DEFAULT_BRANCH"/,
+    );
+  });
+
+  it("states failure is a skip that resolves nothing", () => {
+    expect(section()).toMatch(/Failure is a skip, never a crash/);
+    expect(section()).toMatch(/must \*\*not\*\* resolve/);
+  });
+
+  it("documents the generic fallback, override and precision opt-in", () => {
+    expect(section()).toContain("sast-unmapped");
+    expect(section()).toContain("sast_class_overrides");
+    expect(section()).toContain("precision_opt_in");
+  });
+
+  it("lists the SAST posture rules in Step 5 and the Step 6 record shape", () => {
+    const step5 = content.slice(
+      content.indexOf("## Step 5:"),
+      content.indexOf("## Step 5.5"),
+    );
+    const shape = content.slice(
+      content.indexOf("## Step 6: Finding-Record Shape"),
+      content.indexOf("## Step 7"),
+    );
+    for (const rule of [
+      "posture-sast-scan-missing",
+      "posture-sast-scan-stale",
+    ]) {
+      expect(step5).toContain(rule);
+      expect(shape).toContain(rule);
+    }
+    expect(shape).toContain("sast-finding");
+  });
+
+  it("uses the shared detector, not a second pattern", () => {
+    expect(content).toContain("detectSastInCi");
+    expect(content).toContain("sast-detect.ts");
+  });
+
+  it("counts the SAST artifact in the Step 9 summary", () => {
+    const summary = content.slice(content.indexOf("## Step 9: Print Summary"));
+    expect(summary).toContain("sast");
+  });
+});
+
 describe("SKILL.md — SECURITY.md section checks", () => {
   it("requires the Security model and Not vulnerabilities sections", () => {
     const step5 = content
