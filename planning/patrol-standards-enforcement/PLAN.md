@@ -30,19 +30,19 @@ Research (secondary sources, not all checked against originals): architectural f
 - **Discovery:** `duplication-scan` becomes a pattern miner: partitioned per service with a coverage metric, a canonical-home lens, 2-occurrence promotion for rule-class patterns, a responsibility-keyed fingerprint, and a `proposed_pattern` on promotion. `duplication-fix` queues the add-pattern task first, then strangler-fig tasks ending at an empty baseline.
 - **Readiness:** `patterns-declared` (fails when none), `pattern-gate-in-ci`, `pattern-baselines-shrinking`, `patrol-coverage`, an adoption signal for Shipwright defaults, and `no-stale-duplication-pattern` no longer passes on silence.
 - **Config location and format:** repo-side Shipwright config moves to `.shipwright/`. Rule: structured config is `.json` or `.yml`; markdown is for prose. Principles override is `.shipwright/principles.yml`, merged by id; legacy `.claude/shipwright/*.md` stays a deprecated fallback. The plugin default principles become YAML. The rule itself ships as the default pattern `shipwright/config-format`.
-- **Security:** root `SECURITY.md` is the human and agent-readable security model (`## Security model`, `## Not vulnerabilities`); machine-readable allowlists live in security patterns; accepted risks stay in `suppressions.yml`. Default security patterns link to the existing security principles. The stale root `security-report.md` is removed.
+- **Security:** root `SECURITY.md` is the human and agent-readable security model (`## Security model`, `## Not vulnerabilities`); machine-readable allowlists live in security patterns; accepted risks stay in `suppressions.yml`. Default security patterns link to the existing security principles.
 
 **Views/UX.** None. **DB.** None. **APIs.** None (run-record metrics only).
 
 **Plugin source.** Skills, references and agents are authored in `plugin-src/shipwright/` and generated into `plugins/shipwright/` with `bun run generate:plugin`; every task touching them edits `plugin-src/`, regenerates and commits both.
 
-**Tests.** Unit tests per detector, loader and baseline; integration test for the CLI and the default pattern set; content tests for the skills and docs; the readiness-patrol-agreement test is updated alongside catalogue changes.
+**Tests.** Unit tests per detector, loader and baseline; integration test for the CLI and the default pattern set; content tests for each skill and reference land in the same task that changes it; doc-contract tests for the guide and patrol contract land with 10.1; the readiness-patrol-agreement test is updated alongside catalogue changes.
 
 ### Sequencing
 
-1. Milestone 1 (engine) first; 5.1, 5.5, 8.1 (needs 1.1), 9.2 and 9.5 have little or no dependency and can start early.
+1. Milestone 1 (engine) first; 5.1, 5.5, 8.1 (needs 1.1) and 9.2 have little or no dependency and can start early.
 2. 2.x seeds and baselines the repo; the PR gate (3.1) lands only after 2.2 so main is green.
-3. 4.x, 5.2 to 5.4 and 6.x follow the engine. 10.x docs and tests last.
+3. 4.x, 5.2 to 5.4 and 6.x follow the engine. 10.1 docs and doc-contract tests last.
 4. vitals-os is a later pilot pass, not part of this one.
 
 ### Breaking Change Safety
@@ -64,18 +64,18 @@ Research (secondary sources, not all checked against originals): architectural f
 | 2.1 | feat: opinionated default patterns shipped as examples | Shared | 6 | 3 | sonnet | 1.5 |
 | 2.2 | feat: shipwright's own patterns and baselines | Shared | 6 | 4 | sonnet | 2.1 |
 | 3.1 | ci: run pattern-check on pull requests and fail on new violations | CLI | 3 | 2 | haiku | 2.2 |
-| 3.2 | feat: review lens for patterns, open candidates and the security model | Shared | 5 | 3 | sonnet | 1.5 |
-| 3.3 | feat: dev-task pre-flight and post-check against patterns | Shared | 4 | 3 | sonnet | 1.5 |
-| 4.1 | feat: entropy-scan runs patterns and skips LLM detection for linked principles | Shared | 5 | 3 | sonnet | 2.1 |
-| 4.2 | feat: entropy-fix routes pattern violations and shrinks the baseline | Shared | 6 | 4 | sonnet | 4.1 |
-| 5.1 | refactor: partitioned duplication scan with coverage metric | Shared | 5 | 3 | sonnet | — |
-| 5.2 | feat: canonical-home lens, rule-class promotion and responsibility-keyed fingerprint | Shared | 6 | 4 | sonnet | 5.1 |
-| 5.3 | feat: duplication-scan emits a proposed pattern on promotion | Shared | 4 | 3 | sonnet | 5.2, 1.5 |
-| 5.4 | refactor: duplication-fix queues the add-pattern task first | Shared | 6 | 4 | sonnet | 5.3 |
+| 3.2 | feat: review lens for patterns, open candidates and the security model, with its content test | Shared | 5 | 3 | sonnet | 1.5 |
+| 3.3 | feat: dev-task pre-flight and post-check against patterns, with its content test | Shared | 4 | 3 | sonnet | 1.5 |
+| 4.1 | feat: entropy-scan runs patterns and skips LLM detection for linked principles, with its content test | Shared | 5 | 3 | sonnet | 2.1 |
+| 4.2 | feat: entropy-fix routes pattern violations and shrinks the baseline, with its content test | Shared | 6 | 4 | sonnet | 4.1 |
+| 5.1 | refactor: partitioned duplication scan with coverage metric, with its content test | Shared | 5 | 3 | sonnet | — |
+| 5.2 | feat: canonical-home lens, rule-class promotion and responsibility-keyed fingerprint, with its content test | Shared | 6 | 4 | sonnet | 5.1 |
+| 5.3 | feat: duplication-scan emits a proposed pattern on promotion, with its content test | Shared | 4 | 3 | sonnet | 5.2, 1.5 |
+| 5.4 | refactor: duplication-fix queues the add-pattern task first, with its content test | Shared | 6 | 4 | sonnet | 5.3 |
 | 5.5 | refactor: fold duplication-decisions into suppressions.yml | Shared | 5 | 3 | sonnet | — |
 | 6.1 | feat: readiness checks patterns-declared and pattern-gate-in-ci | API | 5 | 3 | sonnet | 3.1, 4.1 |
 | 6.2 | feat: readiness checks pattern-baselines-shrinking and patrol-coverage | API | 5 | 3 | sonnet | 4.1, 5.1 |
-| 6.3 | refactor: no-stale-duplication-pattern stops passing on silence | API | 4 | 3 | sonnet | 6.2 |
+| 6.3 | refactor: no-stale-duplication-pattern stops passing on silence, with its content test | API | 4 | 3 | sonnet | 6.2 |
 | 8.1 | refactor: loaders read .shipwright config with merge by id | Shared | 6 | 4 | sonnet | 1.1 |
 | 8.2 | chore: move test-readiness-decisions out of .claude ⚠ HITL | Shared | 1 | 1 | haiku | 8.1 |
 | 8.3 | refactor: convert the plugin default principles to YAML | Shared | 6 | 4 | sonnet | 8.1 |
@@ -83,9 +83,7 @@ Research (secondary sources, not all checked against originals): architectural f
 | 9.2 | feat: SECURITY.md security model template and posture check | Shared | 5 | 3 | sonnet | — |
 | 9.3 | docs: shipwright's SECURITY.md security model | CLI | 3 | 2 | haiku | 9.2 |
 | 9.4 | chore: CODEOWNERS for the ratchet files | CLI | 2 | 1 | haiku | 2.2 |
-| 9.5 | chore: delete the stale root security-report.md | CLI | 1 | 1 | haiku | — |
-| 10.1 | docs: patterns guide and patrol contract | CLI | 5 | 2 | sonnet | 2.2, 4.2, 5.4, 6.3, 8.1 |
-| 10.2 | test: content tests pin skills and docs to the patrol contract | Shared | 4 | 3 | sonnet | 10.1 |
+| 10.1 | docs: patterns guide and patrol contract, with doc-contract tests | CLI | 5 | 2 | sonnet | 2.2, 4.2, 5.4, 6.3, 8.1 |
 
 Task ids carry the `patrol-standards-enforcement-` prefix. Milestone 7 was folded into milestone 10, so numbering skips it. Priority is medium on every task.
 
@@ -101,10 +99,10 @@ Task ids carry the `patrol-standards-enforcement-` prefix. Milestone 7 was folde
                      ├─ 3.3
                      └─ 5.3 (also 5.2)
 5.1 ─ 5.2 ─ 5.3 ─ 5.4          5.1 + 4.1 ─ 6.2 ─ 6.3
-5.5 (none)   9.2 ─ 9.3   9.5 (none)
+5.5 (none)   9.2 ─ 9.3
 1.1 ─ 8.1 ─┬─ 8.2 (HITL)
            └─ 8.3
-10.1 (2.2, 4.2, 5.4, 6.3, 8.1) ─ 10.2
+10.1 (2.2, 4.2, 5.4, 6.3, 8.1)
 ```
 
 ### Decision Log
