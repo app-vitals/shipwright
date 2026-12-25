@@ -1,0 +1,13 @@
+id: task-column-bucket-single-home
+kind: enforce
+description: >-
+  Board-column bucketing of a task has one home: bucketTaskColumn lives in
+  task-store/src/task-state.ts, next to classifyTaskState. Do not redefine it.
+canonical_home: task-store/src/task-state.ts
+detector:
+  type: single-home
+  symbol: bucketTaskColumn
+  home: task-store/src/task-state.ts
+paths: ["task-store/src/**/*.ts", "admin/src/**/*.ts", "metrics/src/**/*.ts", "mcp-server/src/**/*.ts", "agent/src/**/*.ts"]
+severity: medium
+route: review

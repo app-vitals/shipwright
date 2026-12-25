@@ -1,0 +1,305 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "file": "metrics/src/api.account-data.smoke.test.ts",
+      "snippet": "new HttpTaskStoreClient(standIn.url, standIn.token),"
+    },
+    {
+      "file": "metrics/src/api.clean-first-review.smoke.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient("
+    },
+    {
+      "file": "metrics/src/api.two-account.smoke.test.ts",
+      "snippet": "const http = () => new HttpTaskStoreClient(standIn.url, standIn.token);"
+    },
+    {
+      "file": "metrics/src/fixtures/task-store-standin.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(standIn.url, standIn.token);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.export.integration.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", broken);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.export.integration.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.export.integration.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.export.integration.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.export.integration.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.export.integration.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.export.integration.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.fields.unit.test.ts",
+      "snippet": "await new HttpTaskStoreClient(\"http://s\", \"t\", fetch).listCronTasks({"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.fields.unit.test.ts",
+      "snippet": "await new HttpTaskStoreClient(\"http://s\", \"t\", fetch).listPrs({});"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.fields.unit.test.ts",
+      "snippet": "await new HttpTaskStoreClient(\"http://s\", \"t\", fetch).listPrsUpdatedSince("
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.fields.unit.test.ts",
+      "snippet": "await new HttpTaskStoreClient(\"http://s\", \"t\", fetch).listTasks({});"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.fields.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://s\", \"t\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.fields.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://s\", \"t\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.integration.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"secret-tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.integration.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\");"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.integration.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.integration.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.integration.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.integration.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.integration.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store/\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.plan.integration.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(standIn.url, standIn.token);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.stages.unit.test.ts",
+      "snippet": "await new HttpTaskStoreClient(\"http://s\", \"t\", fetch).listPlanTasks({"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.stages.unit.test.ts",
+      "snippet": "await new HttpTaskStoreClient(\"http://s\", \"t\", fetch).listPlanTasks({"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.stages.unit.test.ts",
+      "snippet": "await new HttpTaskStoreClient(\"http://s\", \"t\", fetch).listStageTasks({"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.stages.unit.test.ts",
+      "snippet": "await new HttpTaskStoreClient(\"http://s\", \"t\", fetch).listStageTasks({"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.stages.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://s\", \"t\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.stages.unit.test.ts",
+      "snippet": "const prs = await new HttpTaskStoreClient("
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.stages.unit.test.ts",
+      "snippet": "const prs = await new HttpTaskStoreClient("
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.stages.unit.test.ts",
+      "snippet": "const specs = await new HttpTaskStoreClient("
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "await new HttpTaskStoreClient(\"http://store\", \"tok\", prs.fetch).listPrs({"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient("
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient("
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient("
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient("
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient("
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient("
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient("
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient("
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient("
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient("
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient("
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient("
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient("
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", async () => ({"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", empty(calls));"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/lib/task-store-client.unit.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", fetch);"
+    },
+    {
+      "file": "metrics/src/providers/task-store-provider.account-scope.integration.test.ts",
+      "snippet": "new HttpTaskStoreClient(\"http://ts\", \"k\", fetchImpl),"
+    },
+    {
+      "file": "metrics/src/providers/task-store-provider.account-scope.integration.test.ts",
+      "snippet": "new HttpTaskStoreClient(standIn.url, standIn.token),"
+    },
+    {
+      "file": "metrics/src/providers/task-store-provider.clean-first-review.integration.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store.test\", \"k\", fetchImpl);"
+    },
+    {
+      "file": "metrics/src/providers/task-store-provider.repo-filter.integration.test.ts",
+      "snippet": "client: new HttpTaskStoreClient(\"http://store\", \"tok\", fetch),"
+    },
+    {
+      "file": "metrics/src/providers/task-store-provider.reviewers.integration.test.ts",
+      "snippet": "const client = new HttpTaskStoreClient(\"http://store\", \"tok\", store.fetch);"
+    },
+    {
+      "file": "metrics/src/providers/task-store-provider.system-crons.integration.test.ts",
+      "snippet": "new HttpTaskStoreClient(\"http://store\", token, store.fetch),"
+    },
+    {
+      "file": "metrics/src/server.ts",
+      "snippet": "const taskStoreClient = new HttpTaskStoreClient("
+    }
+  ]
+}

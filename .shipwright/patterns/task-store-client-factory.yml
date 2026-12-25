@@ -1,0 +1,13 @@
+id: task-store-client-factory
+kind: enforce
+description: >-
+  Task-store clients come from one factory per package: createTaskStoreClient
+  in agent/src/coding/check-helpers.ts, HttpTaskStoreClient built once in
+  metrics/src/server.ts. Do not construct a client inline elsewhere.
+canonical_home: agent/src/coding/check-helpers.ts
+detector:
+  type: forbidden-pattern
+  pattern: '\bnew\s+HttpTaskStoreClient\s*\('
+paths: ["metrics/src/**/*.ts", "admin/src/**/*.ts", "agent/src/**/*.ts", "mcp-server/src/**/*.ts"]
+severity: medium
+route: review

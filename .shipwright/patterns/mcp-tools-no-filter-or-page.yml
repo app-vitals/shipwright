@@ -1,0 +1,12 @@
+id: mcp-tools-no-filter-or-page
+extends: shipwright/no-client-side-filtering
+description: >-
+  MCP tools do not filter or page rows the task-store API already returned:
+  pass the filter or page as a query parameter. Extends
+  shipwright/no-client-side-filtering onto mcp-server/src/tools. Overlaps with
+  mcp-server/src/layering-guard.ts, which is left untouched.
+detector:
+  type: forbidden-pattern
+  pattern: '\.(?:items|rows|results|records|tasks|prs|findings)\.(?:filter|slice)\s*\('
+paths: ["mcp-server/src/tools/**/*.ts"]
+applies_when: ["mcp-server/src/tools/**/*.ts"]
