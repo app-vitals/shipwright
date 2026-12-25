@@ -150,6 +150,32 @@ describe("loadPatterns", () => {
       expect(e).toContain(`m.yml: ${f}: required`);
   });
 
+  test("a full pattern's detector must have a type", () => {
+    const repo = `id: m\nkind: enforce\ndescription: d\ndetector: {pattern: x}\npaths: ["src/**"]\n`;
+    expect(errorsOf(setup({}, { "m.yml": repo })).join("\n")).toContain(
+      "m.yml: detector.type: required",
+    );
+  });
+
+  test("an extends override's detector.type must be a non-empty string", () => {
+    const repo = `id: s\nextends: shipwright/no-raw-sql\ndetector: {type: 1}\n`;
+    expect(
+      errorsOf(setup({ "a.yml": BASE }, { "s.yml": repo })).join("\n"),
+    ).toContain("s.yml: detector.type: must be a non-empty string");
+  });
+
+  test.each([
+    ["[]", "paths: must be a non-empty list of globs"],
+    ['"src/**"', "paths: must be a non-empty list of globs"],
+    ['[""]', "paths[0]: must be a non-empty string"],
+    ['["src/**", 1]', "paths[1]: must be a non-empty string"],
+  ])("paths %s is rejected", (paths, msg) => {
+    const repo = `id: m\nkind: enforce\ndescription: d\ndetector: {type: forbidden-pattern}\npaths: ${paths}\n`;
+    expect(errorsOf(setup({}, { "m.yml": repo })).join("\n")).toContain(
+      `m.yml: ${msg}`,
+    );
+  });
+
   test("malformed YAML is reported with the file", () => {
     expect(errorsOf(setup({}, { "x.yml": "id: [\n" })).join("\n")).toMatch(
       /x\.yml: \(root\): malformed YAML/,
