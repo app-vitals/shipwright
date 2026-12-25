@@ -44,7 +44,7 @@ Stage-3 promotion remains `done` (`test-t-083-shipwright`).
 | Shell (unofficial 6th layer) | 4 `test-*.sh` bash suites (`test-chart-release.sh`, `test-library-pin.sh`, `test-check-chart-drift.sh`, `test-helm-repos.sh`) + `whisper/test_ci_run.py` | `.github/workflows/lib/*.sh`, `.github/actions/helm-repos/helm-repos.sh`, Whisper CI-run picker | None (`scripts/bump-chart.sh` now has `bump-chart.unit.test.ts`) |
 | Compile-time-only (unformalized) | 1 `*.check.ts` (`task-store/src/blocked-by-type-parity.check.ts`) | Admin/task-store `BlockedByEntry` parity | None — wired into CI's `typecheck` step; only a taxonomy question open (see Open risks) |
 
-**Total (recount via `git ls-files`): 863 `bun test`-scanned files** (367 unit + 203 integration + 169 smoke + 121 content + 1 `*.behavior.test.ts` + 2 unsuffixed `error-patrol/{cluster,cli}.test.ts`), plus 6 opt-in `preview/canary/*.canary.test.ts` suites outside the default scan, **+ 44 Playwright files = 913 test files** (the hidden-directory content test is counted in the 121 content total).
+**Total (recount via `git ls-files`): 889 `bun test`-scanned files** (377 unit + 209 integration + 175 smoke + 125 content + 1 `*.behavior.test.ts` + 2 unsuffixed `error-patrol/{cluster,cli}.test.ts`), plus 6 opt-in `preview/canary/*.canary.test.ts` suites outside the default scan, **+ 44 Playwright files = 939 test files** (the hidden-directory content test is counted in the 125 content total).
 
 **`## Features` section in `test-inventory.md`: 29 features, 100% covered (29/29).**
 
