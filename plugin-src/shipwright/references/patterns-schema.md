@@ -1,0 +1,57 @@
+# Patterns Schema
+
+Shared reference for pattern files: structured config that declares a rule a repo enforces
+(`enforce`) or a canonical implementation to copy (`exemplar`). Loader:
+`scripts/patterns.ts` (`loadPatterns`).
+
+**Format decision:** structured config is `.yml` or `.json`; markdown is for prose. A pattern is
+therefore plain YAML fields. Prose appears only inside string fields (`description`). There is no
+markdown frontmatter convention.
+
+## Locations
+
+- Plugin defaults: ids namespaced `shipwright/<id>`, shipped as opinionated, overridable examples.
+- Repo patterns: `.shipwright/patterns/*.yml`, one pattern per file, un-namespaced ids.
+- Baselines: `.shipwright/patterns/baselines/<id>.json`.
+
+## Fields
+
+| Field | Required | Type | Notes |
+|---|---|---|---|
+| `id` | yes | string | Lowercase letters, digits, dashes. Defaults use `shipwright/<id>`; repo ids must not use a namespace. |
+| `kind` | yes* | `enforce` \| `exemplar` | |
+| `description` | yes* | string | The only prose field. |
+| `canonical_home` | no | string | Path or module where the rule's single implementation lives. |
+| `detector` | yes* | mapping | `type` (required) plus detector-specific options, passed through untouched. |
+| `paths` | yes* | list of globs | Files the pattern applies to. |
+| `severity` | no | `low` \| `medium` \| `high` \| `critical` | Default `medium`. |
+| `route` | no | `auto` \| `review` \| `hitl` | Fix route. Default `review`. |
+| `principle` | no | string | Id of an entry in the principles this pattern implements. |
+| `baseline` | no | string | Default `.shipwright/patterns/baselines/<id>.json`. |
+| `extends` | no | `shipwright/<id>` | Start from a default and tighten it (see below). |
+| `disabled` | no | string | Reason. Turns the file into a disable of a default id. |
+
+\* Required unless the file uses `extends` or `disabled`.
+
+## Merge rules
+
+- The merged set is: plugin defaults, minus disabled and extended defaults, plus repo patterns.
+- `extends: shipwright/<id>`: the repo pattern takes the default's fields, replaces any field it
+  sets, and merges `detector` one level deep. It replaces the default (the default no longer runs).
+- Disable a default with a file whose `id` is the default id and `disabled: <reason>`; no other
+  fields are allowed. A blank reason, or an id with no such default, is an error.
+
+## Validation
+
+Every error names the file and the field (`<file>: <field>: <message>`), and the loader reports all
+of them at once. Unknown fields, bad enums, malformed YAML, duplicate ids and unknown `extends` or
+disable targets are rejected.
+
+## Example
+
+```yaml
+id: strict-sql
+extends: shipwright/no-raw-sql
+severity: critical
+paths: ["src/**", "scripts/**"]
+```
