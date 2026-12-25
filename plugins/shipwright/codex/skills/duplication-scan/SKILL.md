@@ -21,7 +21,7 @@ can't name in advance. Because a single pass of judgment-driven comparison is no
 and prone to one-off false positives, this skill never proposes anything from a
 single run: it persists what it finds as `PatrolFinding` rows and only
 promotes a candidate once it has recurred, with a stable shape, across multiple runs
-(Rule of Three — see Steps 6-7). Static clone-detection tools (jscpd, SonarQube CPD)
+(Rule of Three for utilities, a lower 2/1 bar for rule-like responsibilities — see Steps 6-7). Static clone-detection tools (jscpd, SonarQube CPD)
 are explicitly not used here — they only catch textual/token clones; this skill's
 job is to catch *semantic* duplication that shares no lines at all (e.g. three
 independently-written retry-with-backoff implementations).
@@ -154,7 +154,20 @@ SonarQube CPD, or a diff-based similarity tool. Instead:
    more places** — independently meaning neither implementation calls or extends the
    other; if both call a shared helper, that's not duplication, it's already
    shared.
-3. For each candidate, record:
+3. **Canonical-home lens.** For rule-like responsibilities — authorization and
+   scope, validation, classification, filtering and paging, client and auth
+   construction — name the **one canonical home** that should own the rule (the
+   existing module that already owns it, else the best-fit layer). Then flag every
+   *other* place that re-implements the rule instead of calling that home; each is
+   an occurrence, even if only one other place exists. Classify each candidate as
+   `rule` (a rule-like responsibility, as above) or `utility` (a generic helper such
+   as retry, formatting or parsing). The class decides the promotion threshold in
+   Step 7.
+4. For each candidate, record:
+   - Its **class** (`rule` | `utility`), its **responsibility** (a short stable
+     noun phrase, e.g. `scope check on task reads`) and its **canonical home**
+     (the file or module that owns, or should own, the rule; for a utility with no
+     clear owner, the directory holding most instances)
    - A one-to-two sentence **pattern description** (the responsibility being
      duplicated, written generically enough to still apply if a third instance
      appears with slightly different code)
@@ -164,12 +177,12 @@ SonarQube CPD, or a diff-based similarity tool. Instead:
      structurally or behaviorally shared, even if no lines are shared verbatim) —
      retain this note; it is persisted to the finding's `detail` and `history` in Step 8 and is
      what future runs compare against to judge shape stability
-4. Before finalizing a candidate, loosely check it against the suppression list from
+5. Before finalizing a candidate, loosely check it against the suppression list from
    Step 1 — if a suppression's pattern description clearly matches, you may skip
    spending further effort refining that candidate's description now (it will be
    filtered authoritatively in Step 7 regardless, so this is just an effort-saving
    shortcut, not the enforcement point).
-5. **Stay conservative.** This is the highest-uncertainty part of the whole skill —
+6. **Stay conservative.** This is the highest-uncertainty part of the whole skill —
    prefer fewer, higher-confidence candidates over a firehose of speculative ones.
    A weak or borderline candidate that shouldn't have been flagged pollutes the
    ledger and can falsely accumulate `occurrence_count` over unrelated runs. When in
@@ -212,14 +225,22 @@ The fingerprint is the join key between this run's candidates and the ledger's p
 entries. Getting this wrong means the stabilization counter (Step 6) never
 accumulates correctly, so keep it conservative and deterministic:
 
-1. **Normalize** the candidate's pattern description: lowercase, collapse
-   whitespace, strip trailing punctuation.
-2. **Sort** the candidate's involved file paths alphabetically.
-3. **Fingerprint** = a stable hash (e.g. SHA-256, truncated to a short hex prefix
-   for readability) of the normalized description concatenated with the sorted file
-   list, e.g. `sha256(normalized_description + "|" + sorted_files.join(","))`.
+1. **Normalize** the candidate's responsibility and canonical home: lowercase,
+   collapse whitespace, strip trailing punctuation.
+2. **Fingerprint** = a stable hash (e.g. SHA-256, truncated to a short hex prefix
+   for readability) of the responsibility plus its canonical home, e.g.
+   `sha256(normalized_responsibility + "|" + normalized_canonical_home)`. The file
+   list is **not** part of the key: a new file re-implementing the same
+   responsibility adds an occurrence to the existing finding instead of resetting
+   its history.
+3. **Legacy-keyed findings.** Findings written before this scheme were keyed on
+   description plus sorted file list. Leave them in place untouched (never rewrite,
+   re-key or delete them) and treat them as *legacy-keyed*: if this run observes the
+   same responsibility, match it to the legacy row by judgment (same responsibility
+   and same files or home) and keep updating that row under its existing fingerprint.
+   Only genuinely new candidates use the responsibility-plus-home key.
 4. For each of this run's candidates, look up its fingerprint in the ledger's
-   `candidates` map from Step 2.
+   findings from Step 2.
    - **Match found** → this is a recurrence of a tracked candidate; proceed to
      Step 6 to update its counters.
    - **No match** → this is a brand-new candidate; create a new finding with
@@ -227,15 +248,9 @@ accumulates correctly, so keep it conservative and deterministic:
      and this run's single observation as its `detail`. The store sets
      `firstSeen`/`lastSeen` and the `history` entry.
 
-**Important limitation to keep in mind:** because the fingerprint includes the
-involved file list, a candidate whose set of duplicated files changes materially
-between runs (e.g. a third occurrence appears in a new file, or one occurrence gets
-renamed/moved) will **not** match the prior fingerprint and will instead register as
-a new candidate. This is a deliberate conservative tradeoff for the first version —
-it undercounts recurrence rather than risking a false match that corrupts an
-unrelated candidate's counters. Note this explicitly when reporting so a human
-reviewing the ledger understands why a pattern might appear to "reset." Expect to
-revisit this matching strategy after a few real runs.
+Keying on responsibility and home means two unrelated patterns can collide only if
+they share both; when a candidate's home is ambiguous, pick the more specific path
+rather than a broad directory so unrelated rules stay apart.
 
 ---
 
@@ -293,8 +308,13 @@ For every candidate (new or matched) after Step 6's updates, evaluate promotion:
 
 1. A candidate is promoted to `status: "ready_to_propose"` only if **all** of the
    following hold:
-   - `occurrence_count >= 3`
-   - `consecutive_stable_runs >= 2`
+   - the class threshold is met — `rule` class: `occurrence_count >= 2` and
+     `consecutive_stable_runs >= 1`; `utility` class: `occurrence_count >= 3` and
+     `consecutive_stable_runs >= 2` (the Rule of Three, unchanged for utilities).
+     A rule re-implemented outside its canonical home is costly at two copies —
+     divergent authorization or validation is a defect, not just duplication — so
+     rules promote earlier. A legacy-keyed finding with no recorded class is
+     `utility`.
    - The candidate is **not suppressed** by the decisions registry loaded in Step 1
      — i.e. no accepted-debt entry's pattern description matches this candidate's
      description, *or* it matches but the suppression's revisit condition has been
@@ -363,7 +383,7 @@ The result file is `{ "outcome": "ok" | "no_op", "metrics": {...}, "machineState
 
 - `findings`: one `{ fingerprint, status, detail }` per candidate **observed this
   run** (new or matched), with `status` `tracking` or `ready_to_propose` and
-  `detail` = `{ description, files, notes, consecutive_stable_runs, occurrence_count, proposed_shape }`.
+  `detail` = `{ class, responsibility, canonical_home, description, files, notes, consecutive_stable_runs, occurrence_count, proposed_shape }`.
   The store upserts them: new fingerprints get `occurrenceCount` 1, continued ones
   `+1`, `lastSeen` updates, and a `history` entry is appended. Prior findings not
   observed this run are simply not sent — they stay in the store unchanged (a single
@@ -429,9 +449,10 @@ DUPLICATION SCAN COMPLETE — {org/repo}
 - **Not a clone detector.** Never substitute a token/AST similarity tool or a diff-
   based heuristic for the judgment-driven comparison in Step 3.
 - **Multiple runs before proposing, always.** Never list a pattern in
-  `docs/patrols/duplication.md` on its first observed occurrence — the
-  `occurrence_count >= 3 AND consecutive_stable_runs >= 2` gate in Step 7 is not
-  optional and does not have a "confidence override."
+  `docs/patrols/duplication.md` on its first observed occurrence — the Step 7 gate
+  (`rule`: 2 occurrences and 1 stable run; `utility`: `occurrence_count >= 3` and
+  `consecutive_stable_runs >= 2`) is not optional and does not have a "confidence
+  override."
 - **The decisions registry is authoritative and always re-checked live.** Never
   cache a past suppression decision — re-evaluate it every run against the current
   `docs/duplication-decisions.md`.

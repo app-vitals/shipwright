@@ -66,25 +66,22 @@ Each row carries the store's `status`, `firstSeen`, `lastSeen`, `occurrenceCount
 
 ### Fingerprint
 
-The fingerprint is a stable hash of the candidate's **normalized description** joined with its **sorted involved file list**:
+The fingerprint is a stable hash of the candidate's normalized **responsibility** joined with its normalized **canonical home**:
 
 ```
-fingerprint = sha256(normalize(description) + "|" + sorted(files).join(","))
+fingerprint = sha256(normalize(responsibility) + "|" + normalize(canonical_home))
 ```
 
-Where `normalize()` lowercases, collapses whitespace, and strips trailing punctuation. The hash is truncated to a short hex prefix (e.g. 12 characters) for readability.
+The involved file list is not part of the key, so a new file re-implementing the responsibility adds an occurrence to the existing finding instead of resetting its history. Findings recorded before this scheme (keyed on description plus files) are left in place as legacy-keyed and read as `utility`.
 
-**Known limitation:** because the file list is part of the fingerprint, a candidate whose involved files change materially between runs (a new occurrence appears in a different file, or a file is renamed) produces a different fingerprint and is treated as a new candidate. This is a deliberate conservative tradeoff — favoring undercounting over a looser match that could conflate two unrelated candidates.
+### Promotion rule
 
-### Promotion rule — the Rule of Three
+Each candidate has a `class` in `detail`: `rule` (authorization and scope, validation, classification, filtering and paging, client and auth construction) or `utility`. A candidate's `status` becomes `"ready_to_propose"` only when the class threshold is met and it is not suppressed (re-evaluated fresh every run):
 
-A candidate's `status` becomes `"ready_to_propose"` only when **all three** of the following are true (re-evaluated fresh every run):
+1. `rule`: `occurrence_count >= 2` and `consecutive_stable_runs >= 1`. `utility`: `occurrence_count >= 3` and `consecutive_stable_runs >= 2` (the Rule of Three).
+2. Not currently suppressed by `docs/duplication-decisions.md` (or the suppression's revisit condition has been met).
 
-1. `occurrence_count >= 3` — observed in at least three runs.
-2. `consecutive_stable_runs >= 2` — the last two runs judged the shape consistent.
-3. Not currently suppressed by `docs/duplication-decisions.md` (or the suppression's revisit condition has been met).
-
-All three conditions are always re-validated; nothing is permanently promoted or suppressed independent of current ledger and decisions-registry state.
+Nothing is permanently promoted or suppressed independent of current ledger and decisions-registry state.
 
 ## The decisions registry: `docs/duplication-decisions.md`
 
