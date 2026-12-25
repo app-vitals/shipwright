@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "file": "metrics/src/api.ts",
+      "snippet": "app.get(path, async (c) => {"
+    },
+    {
+      "file": "metrics/src/api.ts",
+      "snippet": "app.get(path, async (c) => {"
+    },
+    {
+      "file": "metrics/src/lib/api-utils.ts",
+      "snippet": "app.openapi(route, wrapped as any);"
+    }
+  ]
+}

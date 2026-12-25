@@ -1,0 +1,62 @@
+id: route-default-deny
+extends: shipwright/default-deny-routes
+description: >-
+  Routes are denied by default. Extends shipwright/default-deny-routes with
+  this repo's public routes and the routers a parent app mounts behind auth.
+  Route files are listed one by one, so a new one is flagged until its mount is
+  checked: task-store/src/routes/* are mounted in task-store/src/app.ts after
+  the bearer auth middleware; mcp-server http-transport is mounted in
+  mcp-server/src/index.ts after the MCP auth middleware; metrics export-routes
+  is registered in metrics/src/api.ts after the /metrics/* auth middleware.
+  Routes registered through registerWithAuthz (metrics) carry a policy argument
+  and are not seen by this detector.
+detector:
+  public:
+    # Default health probes.
+    - "GET /health"
+    - "GET /health/ready"
+    - "GET /healthz"
+    - "GET /livez"
+    - "GET /readyz"
+    # Public task board (admin) and public-mode dashboard (metrics).
+    - "GET /public/tasks"
+    - "GET /public/dashboard"
+    # MCP OAuth: clients hold no token yet. Consent checks the admin session
+    # cookie and a signed request inside the handler.
+    - "POST /mcp/oauth/register"
+    - "POST /mcp/oauth/token"
+    - "GET /mcp/oauth/authorize"
+    - "GET /mcp/oauth/resume"
+    - "POST /mcp/oauth/consent"
+    # OAuth discovery documents. The last is written as built from two
+    # constants in oauth/metadata.ts.
+    - "GET /.well-known/oauth-protected-resource"
+    - "GET /.well-known/oauth-authorization-server"
+    - "GET ${PRM_PATH}${MCP_PATH}"
+  mounted_behind_auth:
+    - "mcp-server/src/http-transport.ts"
+    - "metrics/src/export-routes.ts"
+    - "task-store/src/routes/adherence-facts.ts"
+    - "task-store/src/routes/advisory-sibling-findings.ts"
+    - "task-store/src/routes/block-episodes.ts"
+    - "task-store/src/routes/blocked-summary.ts"
+    - "task-store/src/routes/ci-result-reads.ts"
+    - "task-store/src/routes/coverage-snapshots.ts"
+    - "task-store/src/routes/cron-runs.ts"
+    - "task-store/src/routes/documents.ts"
+    - "task-store/src/routes/gate-events.ts"
+    - "task-store/src/routes/patrol-findings.ts"
+    - "task-store/src/routes/prs.ts"
+    - "task-store/src/routes/readiness-catalogue.ts"
+    - "task-store/src/routes/readiness-snapshots.ts"
+    - "task-store/src/routes/readiness-summary.ts"
+    - "task-store/src/routes/reason-code-field.ts"
+    - "task-store/src/routes/review-findings.ts"
+    - "task-store/src/routes/review-pass-sibling-usage.ts"
+    - "task-store/src/routes/review-pass-summary.ts"
+    - "task-store/src/routes/sessions.ts"
+    - "task-store/src/routes/system-crons.ts"
+    - "task-store/src/routes/task-summaries.ts"
+    - "task-store/src/routes/tasks.ts"
+    - "task-store/src/routes/tokens.ts"
+    - "task-store/src/routes/verification-checks.ts"

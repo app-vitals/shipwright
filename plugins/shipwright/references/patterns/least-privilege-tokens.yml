@@ -1,0 +1,32 @@
+id: shipwright/least-privilege-tokens
+kind: enforce
+description: >-
+  Tokens and roles get the minimum scope they need. Flags the mechanical
+  over-grants: workflow `write-all` permissions, wildcard scopes, IAM
+  owner/editor roles, wildcard Kubernetes verbs or IAM actions, and the
+  org-admin OAuth scope. To allow a reviewed grant, override with
+  `extends: shipwright/least-privilege-tokens` and set `detector.allow` to
+  regexes matching the lines to skip.
+detector:
+  type: forbidden-pattern
+  flags: m
+  pattern: |-
+    ^(?![ \t]*(?:#|//)).*?(?:permissions:[ \t]*["']?write-all\b|\bscopes?["']?[ \t]*[:=][ \t]*\[?[ \t]*["']\*["'](?![ \t]*\|)|\broles/(?:owner|editor)\b|\bverbs["']?[ \t]*[:=][ \t]*\[[^\]\n]*["']\*["']|\bverbs:[ \t]*\n[ \t]*-[ \t]*["']\*["']|["']Action["'][ \t]*:[ \t]*\[?[ \t]*["']\*["']|\bactions[ \t]*=[ \t]*\[[ \t]*["']\*["']|\badmin:org\b)
+  allow: []
+  exclude:
+    - "**/*.{test,spec}.*"
+    - "**/*.fixtures.*"
+    - "**/{test,tests,__tests__,test-helpers,e2e,fixtures}/**"
+    - "**/dist/**"
+paths:
+  - ".github/workflows/*.{yml,yaml}"
+  - "**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts,tf}"
+  - "**/{k8s,kubernetes,charts,terraform,infra,iam}/**/*.{yml,yaml,json}"
+applies_when:
+  - ".github/workflows/*.{yml,yaml}"
+  - "**/{routes,handlers,middleware,services}/**/*.{ts,js,mjs}"
+  - "**/{k8s,kubernetes,terraform}/**"
+  - "**/*.tf"
+severity: medium
+route: review
+principle: least_privilege_tokens
