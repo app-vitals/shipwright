@@ -799,3 +799,10 @@ describe("SKILL.md — suppressions apply to artifact-sourced osv-cve", () => {
     expect(step55()).toContain("one `osv` suppression covers every lockfile entry");
   });
 });
+
+describe("SKILL.md — SECURITY.md section checks", () => {
+  it("requires the Security model and Not vulnerabilities sections", () => {
+    expect(content).toContain("## Security model");
+    expect(content).toContain("## Not vulnerabilities");
+  });
+});
