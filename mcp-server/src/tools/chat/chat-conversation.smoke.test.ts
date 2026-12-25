@@ -332,6 +332,23 @@ describe("reading and managing threads", () => {
     expect(JSON.stringify(r).length).toBeLessThanOrEqual(100_000);
   });
 
+  it("a thread whose newest message alone is oversize returns it with its text cut", async () => {
+    const { admin, call } = setup();
+    const ref = admin.seedThread(["z".repeat(150_000)]);
+    const r = await call("chat_thread_get", ref);
+    const out = r.json();
+    const data = out.data as { text: string; textTruncated?: boolean }[];
+    expect(data).toHaveLength(1);
+    expect(data[0]?.textTruncated).toBe(true);
+    expect(data[0]?.text.length).toBeGreaterThan(0);
+    expect(out.truncated).toBe(true);
+    expect((out.notes as string[]).join(" ")).toContain(
+      "newest item's text was cut",
+    );
+    expect(out.link).toContain(`/threads/${ref.threadId}`);
+    expect(Buffer.byteLength(r.text)).toBeLessThanOrEqual(100_000);
+  });
+
   it("an oversize reply is cut with a truncated flag and the link", async () => {
     const { call } = setup({
       replyAfterMs: 0,
