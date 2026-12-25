@@ -55,3 +55,18 @@ extends: shipwright/no-raw-sql
 severity: critical
 paths: ["src/**", "scripts/**"]
 ```
+
+## Baselines
+
+A baseline (`baseline` path) lists the known violations of one pattern as JSON, matched by file
+plus snippet, never by line number:
+
+```json
+{ "version": 1, "entries": [{ "file": "src/a.ts", "snippet": "db.$queryRaw(sql)" }] }
+```
+
+Entries are sorted by file then snippet. A run reports each violation as **new** (not in the
+baseline: fail), **known** (baselined: pass) or **stale** (a baseline entry with no matching
+violation: fail until removed). Baselines only shrink: `--update-baseline` removes stale entries and
+never adds one; the separate `--init-baseline` creates the first baseline for a pattern and refuses
+to overwrite an existing one. Logic: `scripts/baselines.ts`.
