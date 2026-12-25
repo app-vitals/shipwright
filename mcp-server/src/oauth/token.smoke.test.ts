@@ -205,6 +205,58 @@ describe("POST /mcp/oauth/token authorization_code", () => {
   });
 });
 
+describe("POST /mcp/oauth/token chat grant", () => {
+  const EXTRA = "https://tools.example.com/oauth/callback";
+  const appWith = (chatRedirectUris?: string[]) =>
+    createApp({
+      oauth: {
+        publicUrl: PUBLIC,
+        signingKey: key,
+        extraRedirectUris: [EXTRA],
+        ...(chatRedirectUris ? { chatRedirectUris } : {}),
+        adminAllowedEmails: ["admin@example.test"],
+        now: () => T0,
+        log: () => {},
+      },
+    });
+  const exchange = async (
+    app: ReturnType<typeof createApp>,
+    redirect: string,
+    chat: boolean,
+  ) => {
+    const cid = signClientId(key, [redirect], { now: () => T0 });
+    const code = signAuthCode(
+      key,
+      { ...claims, clientId: cid, redirectUri: redirect, chat },
+      { now: () => T0 },
+    );
+    const res = await post(
+      app,
+      codeForm(code, { redirect_uri: redirect, client_id: cid }),
+    );
+    expect(res.status).toBe(200);
+    const b = await json(res);
+    return [
+      verifyAccessToken(key, b.access_token, AUDIENCE, { now: () => T0 }).chat,
+      verifyRefreshToken(key, b.refresh_token, AUDIENCE, { now: () => T0 })
+        .chat,
+    ];
+  };
+
+  test("a granted code for a chat-approved redirect issues granted tokens", async () => {
+    expect(await exchange(appWith(), REDIRECT, true)).toEqual([true, true]);
+  });
+
+  test("a code without the grant issues tokens without it", async () => {
+    expect(await exchange(appWith(), REDIRECT, false)).toEqual([false, false]);
+  });
+
+  test("an extra-redirect-only client never receives the grant, even from a granted code", async () => {
+    expect(await exchange(appWith(), EXTRA, true)).toEqual([false, false]);
+    expect(await exchange(appWith([EXTRA]), EXTRA, true)).toEqual([true, true]);
+  });
+});
+
 describe("POST /mcp/oauth/token refresh_token", () => {
   const refreshFor = (email: string, now: () => number) =>
     signRefreshToken(

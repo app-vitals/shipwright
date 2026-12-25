@@ -9,10 +9,12 @@
  * `readOnlyHint: true`; a chat tool is either read-only or states its
  * destructive and idempotent hints.
  *
- * Chat always acts for a signed-in person. The server builds the context only
- * after chatPersonFor() has turned the caller's identity into a person, so
- * the service token and the stdio transport are refused before any upstream
- * request.
+ * Chat always acts for a signed-in person whose token carries the chat grant
+ * (approved on the consent page). The server builds the context only after
+ * chatPersonFor() has turned the caller's identity into a person, so the
+ * service token, the stdio transport and a token without the grant (every
+ * token issued before the grant existed) are refused before any upstream
+ * request, and are listed no chat tools.
  */
 
 import type { z } from "zod";
@@ -64,13 +66,30 @@ export const CHAT_NOT_ENABLED = "Chat is not enabled on this server.";
 export const CHAT_NEEDS_PERSON =
   "Chat tools need a signed-in person: the service token and the stdio transport cannot use them.";
 
-/** The person a chat call acts for, or undefined for the service identity / stdio. */
+/** Returned for a chat tool call by a person whose token has no chat grant. */
+export const CHAT_NEEDS_GRANT =
+  "This connection has no chat grant. Reconnect and approve chat on the consent page to use chat tools.";
+
+/**
+ * The person a chat call acts for, or undefined for the service identity,
+ * stdio, or a person whose token carries no chat grant.
+ */
 export function chatPersonFor(
   identity: Identity | undefined,
 ): ChatPerson | undefined {
-  if (identity?.kind !== "user") return undefined;
+  if (identity?.kind !== "user" || identity.chat !== true) return undefined;
   const email = identity.email?.trim();
   return email ? { email } : undefined;
+}
+
+/** Why a chat call is refused for this identity, or undefined when allowed. */
+export function chatRefusalFor(
+  identity: Identity | undefined,
+): string | undefined {
+  if (chatPersonFor(identity)) return undefined;
+  return identity?.kind === "user" && identity.chat !== true
+    ? CHAT_NEEDS_GRANT
+    : CHAT_NEEDS_PERSON;
 }
 
 /** MCP tool annotations for a chat tool. */

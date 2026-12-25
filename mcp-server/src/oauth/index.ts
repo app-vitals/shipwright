@@ -5,8 +5,8 @@
  * connector authentication documentation
  *   https://claude.com/docs/connectors/building/authentication
  *   https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp
- * Recorded from those sources (web search summary; the pages themselves were
- * not fetched in full when this was written, so re-verify):
+ * Recorded from those sources (the authentication page was re-read in full
+ * on 2026-12-25 for the chat grant; re-verify before the next change):
  *   - Hosted Claude apps use one fixed callback URL:
  *       https://claude.ai/api/mcp/auth_callback
  *   - Claude Code uses a loopback (localhost) redirect URI with an ephemeral
@@ -17,6 +17,10 @@
  *     (/.well-known/oauth-authorization-server), RFC 7591 dynamic client
  *     registration (here: stateless signed client_id carrying redirect URIs),
  *     and PKCE with code_challenge_method=S256 only.
+ *   - The consent screen shows the redirect URI's hostname clearly; a refresh
+ *     token that is no longer valid answers `invalid_grant`.
+ *   - Scopes are optional (only requested when advertised); this server
+ *     advertises none, so the chat grant is a signed claim, not a scope.
  *
  * Security properties:
  *   - Signing key is HKDF-derived from SHIPWRIGHT_MCP_SERVER_SIGNING_KEY with a
@@ -26,6 +30,9 @@
  *   - Every token carries a type claim (`tt`); access, refresh, client_id and
  *     resume cookie are mutually non-substitutable. Access/refresh also bind
  *     the audience (the public MCP URL).
+ *   - Access/refresh tokens and codes carry an optional chat grant (`chat`).
+ *     A token without the claim (every token issued before the grant existed)
+ *     parses as chat: false; a non-boolean claim is rejected.
  *   - Nothing here logs; errors are fixed strings with no email or token text.
  */
 import { hkdfSync } from "node:crypto";
@@ -66,6 +73,11 @@ export interface TokenClaims {
   sub: string;
   email: string;
   admin: boolean;
+  /**
+   * Chat grant: set only when the consent page said the connection can send
+   * messages to agents as the person and they approved. Absent means none.
+   */
+  chat?: boolean;
 }
 
 export interface VerifiedTokenClaims {
@@ -73,6 +85,15 @@ export interface VerifiedTokenClaims {
   userId: string;
   email: string;
   admin: boolean;
+  /** False for every token issued without the grant, including old ones. */
+  chat: boolean;
+}
+
+/** Parse the optional chat claim: absent is no grant, non-boolean is invalid. */
+export function parseChatClaim(value: unknown): boolean {
+  if (value === undefined) return false;
+  if (typeof value !== "boolean") throw new OAuthError("invalid token");
+  return value;
 }
 
 export interface TtlOptions extends ClockOptions {
@@ -118,7 +139,13 @@ function signUserToken(
   return sign(
     key,
     tt,
-    { aud: c.aud, sub: c.sub, email: c.email, admin: c.admin },
+    {
+      aud: c.aud,
+      sub: c.sub,
+      email: c.email,
+      admin: c.admin,
+      chat: c.chat === true,
+    },
     ttl,
     opts,
   );
@@ -141,7 +168,13 @@ function verifyUserToken(
   ) {
     throw new OAuthError("invalid token");
   }
-  return { aud: p.aud, userId: p.sub, email: p.email, admin: p.admin };
+  return {
+    aud: p.aud,
+    userId: p.sub,
+    email: p.email,
+    admin: p.admin,
+    chat: parseChatClaim(p.chat),
+  };
 }
 
 export const signAccessToken = (
@@ -229,6 +262,8 @@ export interface AuthCodeClaims {
   clientId: string;
   redirectUri: string;
   codeChallenge: string;
+  /** Chat grant approved on the consent page; absent means none. */
+  chat?: boolean;
 }
 
 /** Stateless 60-second authorization code bound to PKCE challenge, client and redirect URI. */
@@ -247,6 +282,7 @@ export function signAuthCode(
       cid: c.clientId,
       ru: c.redirectUri,
       cc: c.codeChallenge,
+      chat: c.chat === true,
     },
     AUTH_CODE_TTL_SECONDS,
     opts,
@@ -277,5 +313,6 @@ export function verifyAuthCode(
     clientId: p.cid,
     redirectUri: p.ru,
     codeChallenge: p.cc,
+    chat: parseChatClaim(p.chat),
   };
 }

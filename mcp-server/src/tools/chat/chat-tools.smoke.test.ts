@@ -1,7 +1,8 @@
 /**
  * Smoke coverage for the chat write path: chat tools are listed only when chat
- * is configured, carry read/write hints, and are refused for the service
- * identity (service token, stdio) before any upstream request.
+ * is configured and the caller holds the chat grant, carry read/write hints,
+ * and are refused for the service identity (service token, stdio) and for a
+ * person without the grant before any upstream request.
  */
 
 import { describe, expect, it } from "bun:test";
@@ -19,6 +20,7 @@ import { echoTool } from "../fixture-tool.ts";
 import { defineTool } from "../tool-module.ts";
 import { chatFixtureTools } from "./chat-fixture-tools.ts";
 import {
+  CHAT_NEEDS_GRANT,
   CHAT_NEEDS_PERSON,
   CHAT_NOT_ENABLED,
   defineChatTool,
@@ -51,7 +53,8 @@ async function connect(options: CreateMcpServerOptions) {
 const text = (r: Record<string, unknown>) =>
   (r.content as { text: string }[]).map((c) => c.text).join("");
 
-const USER = { kind: "user", email: "a@example.com" } as const;
+const USER = { kind: "user", email: "a@example.com", chat: true } as const;
+const NO_GRANT = { kind: "user", email: "a@example.com" } as const;
 const SEND_ARGS = {
   agentId: "a1",
   threadId: "t1",
@@ -71,6 +74,26 @@ describe("chat tools/list", () => {
     await close();
   });
 
+  for (const [label, identity] of [
+    ["stdio (no identity)", undefined],
+    ["service identity", { kind: "service" } as const],
+    ["a person without the chat grant", NO_GRANT],
+  ] as const) {
+    it(`${label}: lists no chat tools even when chat is configured`, async () => {
+      const { chat } = fakeChatClient();
+      const { client, close } = await connect({
+        tools: [echoTool],
+        chat,
+        chatTools: chatFixtureTools,
+        context: fakeContext(readFetch),
+        ...(identity ? { identity } : {}),
+      });
+      const { tools } = await client.listTools();
+      expect(tools.map((t) => t.name)).toEqual(["fixture_echo"]);
+      await close();
+    });
+  }
+
   it("lists chat tools with read and write hints when configured", async () => {
     const { chat } = fakeChatClient();
     const { client, close } = await connect({
@@ -78,6 +101,7 @@ describe("chat tools/list", () => {
       chat,
       chatTools: chatFixtureTools,
       context: fakeContext(readFetch),
+      identity: USER,
     });
     const { tools } = await client.listTools();
     const byName = Object.fromEntries(
@@ -165,6 +189,25 @@ describe("chat tools/call (in-memory)", () => {
       await close();
     });
   }
+
+  it("a person without the chat grant is refused on every chat tool before any upstream request", async () => {
+    const { chat, calls } = fakeChatClient();
+    const { client, close } = await connect({
+      chat,
+      chatTools: chatFixtureTools,
+      identity: NO_GRANT,
+    });
+    for (const tool of chatFixtureTools) {
+      const r = await client.callTool({
+        name: tool.name,
+        arguments: (tool.exampleInput ?? {}) as Record<string, unknown>,
+      });
+      expect(r.isError).toBe(true);
+      expect(text(r)).toBe(CHAT_NEEDS_GRANT);
+    }
+    expect(calls).toEqual([]);
+    await close();
+  });
 
   it("a signed-in person reaches the admin chat API as themselves", async () => {
     const { chat, calls } = fakeChatClient();
@@ -260,11 +303,12 @@ describe("chat tools over HTTP", () => {
       result: { content: { text: string }[]; isError?: boolean };
     };
   };
-  const userToken = () =>
+  const userToken = (chat = true) =>
     signAccessToken(KEY, {
       sub: "user-1",
       email: "a@example.com",
       admin: true,
+      chat,
       aud: `${PUBLIC}/mcp`,
     });
 
@@ -313,14 +357,32 @@ describe("chat tools over HTTP", () => {
     expect(listing.tools.map((t) => t.name)).toEqual(["fixture_echo"]);
   });
 
-  it("/mcp/tools includes chat tools when chat is on", async () => {
+  it("a user token without the chat grant is refused before any upstream request", async () => {
+    const { app, calls } = build(true);
+    const body = await call(
+      app,
+      userToken(false),
+      "chat_fixture_send",
+      SEND_ARGS,
+    );
+    expect(body.result.isError).toBe(true);
+    expect(body.result.content[0]?.text).toBe(CHAT_NEEDS_GRANT);
+    expect(calls).toEqual([]);
+  });
+
+  it("/mcp/tools includes chat tools when chat is on, only for a granted caller", async () => {
     const { app } = build(true);
-    const listing = (await (
-      await app.request("/mcp/tools", {
-        headers: { authorization: `Bearer ${TOKEN}` },
-      })
-    ).json()) as { tools: { name: string }[] };
-    expect(listing.tools.map((t) => t.name)).toContain("chat_fixture_send");
+    const names = async (bearer: string) =>
+      (
+        (await (
+          await app.request("/mcp/tools", {
+            headers: { authorization: `Bearer ${bearer}` },
+          })
+        ).json()) as { tools: { name: string }[] }
+      ).tools.map((t) => t.name);
+    expect(await names(userToken())).toContain("chat_fixture_send");
+    expect(await names(userToken(false))).toEqual(["fixture_echo"]);
+    expect(await names(TOKEN)).toEqual(["fixture_echo"]);
   });
 
   it("an identity passed to createApp cannot override the caller's", async () => {
