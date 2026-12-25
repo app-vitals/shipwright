@@ -51,9 +51,9 @@ The December 2026 security audit found about 16 classes of issue across the agen
 
 **Source Map**:
 - `app-vitals/shipwright`: `plugins/shipwright/scripts/suppressions.ts` — pattern to follow
-- `app-vitals/shipwright`: `plugins/shipwright/references/suppressions-schema.md` — pattern for the schema doc
+- `app-vitals/shipwright`: `plugin-src/shipwright/references/suppressions-schema.md` — pattern for the schema doc
 - `app-vitals/shipwright`: `plugins/shipwright/scripts/security-contract.ts` — new loader/validator
-- `app-vitals/shipwright`: `plugins/shipwright/references/security-contract-schema.md` — new schema reference
+- `app-vitals/shipwright`: `plugin-src/shipwright/references/security-contract-schema.md` — new schema reference
 
 **Testing Strategy**: Layer: unit — pure parsing and validation with fixture files, no I/O beyond reading fixtures.
 
@@ -83,8 +83,8 @@ The December 2026 security audit found about 16 classes of issue across the agen
 **Technical Considerations**: security-scan Step 6's rule enum and security-fix Step 2's routing table are both closed lists; new rules need entries in both (Feature 6).
 
 **Source Map**:
-- `app-vitals/shipwright`: `plugins/shipwright/skills/security-scan/SKILL.md` — new steps and rule ids (posture checks near line 412)
-- `app-vitals/shipwright`: `plugins/shipwright/skills/security-fix/SKILL.md` — routing for the new rules
+- `app-vitals/shipwright`: `plugin-src/shipwright/skills/security-scan/SKILL.md` — new steps and rule ids (posture checks near line 412)
+- `app-vitals/shipwright`: `plugin-src/shipwright/skills/security-fix/SKILL.md` — routing for the new rules
 
 **Testing Strategy**: Layer: unit — loader logic plus content tests on skill prose; no live scan.
 
@@ -113,7 +113,7 @@ The December 2026 security audit found about 16 classes of issue across the agen
 **Technical Considerations**: Follow security-scan Steps 3.6 and 3.7 (artifact discovery via `gh run list` / `gh run download`, skip handling) for structure.
 
 **Source Map**:
-- `app-vitals/shipwright`: `plugins/shipwright/skills/security-scan/SKILL.md` — artifact steps (3.6, 3.7) to extend
+- `app-vitals/shipwright`: `plugin-src/shipwright/skills/security-scan/SKILL.md` — artifact steps (3.6, 3.7) to extend
 - `app-vitals/shipwright`: `plugins/shipwright/scripts/sast-ingest.ts` — new SARIF parser and class mapper
 
 **Testing Strategy**: Layer: unit — SARIF fixtures through the parser; artifact download paths are covered by skill content tests, not live runs.
@@ -143,8 +143,8 @@ The December 2026 security audit found about 16 classes of issue across the agen
 **Technical Considerations**: This is the single source of defaults for Features 2 and 5 and the routing source for Feature 6; keep it data, not prose, so rules and routing read it.
 
 **Source Map**:
-- `app-vitals/shipwright`: `plugins/shipwright/references/security-catalog.yml` — new catalog
-- `app-vitals/shipwright`: `plugins/shipwright/references/security-catalog-schema.md` — new schema doc
+- `app-vitals/shipwright`: `plugin-src/shipwright/references/security-catalog.yml` — new catalog
+- `app-vitals/shipwright`: `plugin-src/shipwright/references/security-catalog-schema.md` — new schema doc
 
 **Testing Strategy**: Layer: unit — schema validation and denylist test over the catalog file.
 
@@ -175,8 +175,8 @@ The December 2026 security audit found about 16 classes of issue across the agen
 **Technical Considerations**: Route enumeration cannot be perfectly mechanical across frameworks; v1 uses the model to read the route-source files against the contract, then verifies each claimed finding against the file before recording (the existing pre-filing verification pattern in security-fix).
 
 **Source Map**:
-- `app-vitals/shipwright`: `plugins/shipwright/skills/security-scan/SKILL.md` — replace the single-sentence `authz-missing-check` heuristics with this check
-- `app-vitals/shipwright`: `plugins/shipwright/skills/security-fix/SKILL.md` — routing for the new access-control rules
+- `app-vitals/shipwright`: `plugin-src/shipwright/skills/security-scan/SKILL.md` — replace the single-sentence `authz-missing-check` heuristics with this check
+- `app-vitals/shipwright`: `plugin-src/shipwright/skills/security-fix/SKILL.md` — routing for the new access-control rules
 
 **Testing Strategy**: Layer: integration — fixture repos exercised through the check's verification helpers; the model review itself is covered by content tests on the prose.
 
@@ -199,9 +199,9 @@ The December 2026 security audit found about 16 classes of issue across the agen
 - [ ] A suppression entry for a contract-driven finding matches and suppresses it; an expired entry does not
 
 **Source Map**:
-- `app-vitals/shipwright`: `plugins/shipwright/skills/security-fix/SKILL.md` — Step 2 routing table
+- `app-vitals/shipwright`: `plugin-src/shipwright/skills/security-fix/SKILL.md` — Step 2 routing table
 - `app-vitals/shipwright`: `plugins/shipwright/scripts/suppressions.ts` — new rule type and match key
-- `app-vitals/shipwright`: `plugins/shipwright/references/suppressions-schema.md` — document it
+- `app-vitals/shipwright`: `plugin-src/shipwright/references/suppressions-schema.md` — document it
 
 **Testing Strategy**: Layer: unit — suppression matching; content tests for the routing table.
 
@@ -215,9 +215,9 @@ The December 2026 security audit found about 16 classes of issue across the agen
 
 **Requirements**:
 - Severity policy (recorded in the catalog, Feature 4): the missing-contract finding is low and never affects the ladder. Access-control findings are high when the repo has a contract that declares the auth model (the finding is confident) and medium when the check relied on defaults only. SAST findings keep the tool's severity, and are recorded only for repos that publish a SARIF artifact.
-- Two new checks owned by `security-patrol`, both at level 3: `security-contract-present` (a valid `.shipwright/security.yml` exists) and `sast-scan-ci` (a CI workflow runs a recognised SAST tool, e.g. CodeQL or Semgrep, with the recognised tool list kept in one place and shared with the patrol's posture rule).
+- Two new checks owned by `security-patrol`, both at level 3: `security-contract-present` (a valid `.shipwright/security.yml` exists) and `sast-scan-ci` (a CI workflow runs a recognised SAST tool, e.g. CodeQL or Semgrep, with the pass/fail predicate, not just the recognised tool list, kept in one place and shared with the patrol's `posture-sast-scan-missing` rule, so a repo that runs CodeQL but uploads only to code scanning, with no named SARIF artifact, gets the same verdict from both; if the patrol cannot share the predicate, split out a separate "runs but no artifact" rule instead).
 - Both are checkout-based detectors in the existing detector framework, and each must agree with its patrol rule (`posture-security-contract-missing`, `posture-sast-scan-missing`); the existing patrol-agreement integration test is extended to cover them.
-- `READINESS_CATALOGUE_VERSION` moves from 2 to 3. `docs/readiness.md` and the catalogue are updated together so the content test that keeps them in sync passes. Snapshot and dashboard code that reads the catalogue version handles v3 and does not mix v2 and v3 scores in one trend without labeling the change.
+- `READINESS_CATALOGUE_VERSION` moves from 2 to 3. `docs/readiness.md` and the catalogue are updated together so the content test that keeps them in sync passes. Snapshot and dashboard code that reads the catalogue version handles v3 and does not mix v2 and v3 scores in one trend without labeling the change. Note that `isOldCatalogue` in `task-store/src/readiness-summary-service.ts` marks older-version snapshots stale and drops them from trends, so the bump makes every repo's existing snapshot stale and blanks v2 history until each repo is re-scored; this service must label or handle that explicitly, not only the dashboard.
 - Effect on existing repos is stated: repos without a contract or SAST in CI drop below level 3 until they adopt them. This is the intended signal for this second pass.
 
 **Acceptance Criteria**:
@@ -236,6 +236,7 @@ The December 2026 security audit found about 16 classes of issue across the agen
 - `app-vitals/shipwright`: `docs/readiness.md` — mirror the catalogue
 - `app-vitals/shipwright`: `readiness.content.test.ts` — sync test
 - `app-vitals/shipwright`: `metrics/src/dashboard/dashboard-page.ts` — version handling in trends
+- `app-vitals/shipwright`: `task-store/src/readiness-summary-service.ts` — `isOldCatalogue` stale marking and trend filtering on version bump
 
 **Testing Strategy**: Layer: unit for detectors, catalogue and dashboard rendering; integration for the patrol-agreement test, which exercises detectors and patrol checks against fixture checkouts.
 
