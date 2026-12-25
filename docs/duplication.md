@@ -16,10 +16,10 @@ The system is driven by the `duplication-patrol` system cron (a built-in, disabl
 
 `duplication-scan` runs a judgment-driven survey of the codebase, looking for emerging, unnamed duplicate/near-duplicate logic. It requires `--repo org/repo` (one repo per run). It loads the decisions registry as a suppression list (missing file is a graceful no-op) and the repo's prior findings from the task store to track what's been observed across runs. For each new or continued candidate, it:
 
-1. Computes a fingerprint: `sha256(normalize(description) + "|" + sorted(files).join(","))`, truncated to a short hex prefix. The fingerprint is stable across runs if the description and involved file set remain consistent.
+1. Computes a fingerprint: `sha256(normalize(responsibility) + "|" + normalize(canonical_home))`, truncated to a short hex prefix. The fingerprint is stable across runs while the responsibility and its canonical home stay the same; the file list is not part of the key.
 2. Increments `occurrence_count` if the fingerprint was seen before, or creates a new ledger entry.
 3. Increments `consecutive_stable_runs` if the shape is judged consistent with prior observations, or resets it to `0` if it diverges.
-4. Applies the **Rule of Three** promotion logic (see below) to decide whether the candidate is "ready to propose" for merging.
+4. Applies the class-based promotion logic (see below: 2 occurrences and 1 stable run for rules, the Rule of Three for utilities) to decide whether the candidate is "ready to propose" for merging.
 5. Upserts the observed candidates as `PatrolFinding` rows and records exactly one run (with metrics) through `plugins/shipwright/scripts/cron-run-recorder.ts`.
 6. Writes `docs/patrols/duplication.md`, listing only open (`ready_to_propose`) patterns — tracking candidates never appear, no matter how high their `occurrence_count`. The file is validated by `check-patrol-docs.ts` (150-line cap, no count tables, no run history) and committed through a docs PR only on material change; an unchanged file opens no PR.
 
@@ -66,25 +66,22 @@ Each row carries the store's `status`, `firstSeen`, `lastSeen`, `occurrenceCount
 
 ### Fingerprint
 
-The fingerprint is a stable hash of the candidate's **normalized description** joined with its **sorted involved file list**:
+The fingerprint is a stable hash of the candidate's normalized **responsibility** joined with its normalized **canonical home**:
 
 ```
-fingerprint = sha256(normalize(description) + "|" + sorted(files).join(","))
+fingerprint = sha256(normalize(responsibility) + "|" + normalize(canonical_home))
 ```
 
-Where `normalize()` lowercases, collapses whitespace, and strips trailing punctuation. The hash is truncated to a short hex prefix (e.g. 12 characters) for readability.
+The involved file list is not part of the key, so a new file re-implementing the responsibility adds an occurrence to the existing finding instead of resetting its history. Findings recorded before this scheme (keyed on description plus files) are left in place as legacy-keyed and read as `utility`.
 
-**Known limitation:** because the file list is part of the fingerprint, a candidate whose involved files change materially between runs (a new occurrence appears in a different file, or a file is renamed) produces a different fingerprint and is treated as a new candidate. This is a deliberate conservative tradeoff — favoring undercounting over a looser match that could conflate two unrelated candidates.
+### Promotion rule
 
-### Promotion rule — the Rule of Three
+Each candidate has a `class` in `detail`: `rule` (authorization and scope, validation, classification, filtering and paging, client and auth construction) or `utility`. A candidate's `status` becomes `"ready_to_propose"` only when the class threshold is met and it is not suppressed (re-evaluated fresh every run):
 
-A candidate's `status` becomes `"ready_to_propose"` only when **all three** of the following are true (re-evaluated fresh every run):
+1. `rule`: `occurrence_count >= 2` and `consecutive_stable_runs >= 1`. `utility`: `occurrence_count >= 3` and `consecutive_stable_runs >= 2` (the Rule of Three).
+2. Not currently suppressed by `docs/duplication-decisions.md` (or the suppression's revisit condition has been met).
 
-1. `occurrence_count >= 3` — observed in at least three runs.
-2. `consecutive_stable_runs >= 2` — the last two runs judged the shape consistent.
-3. Not currently suppressed by `docs/duplication-decisions.md` (or the suppression's revisit condition has been met).
-
-All three conditions are always re-validated; nothing is permanently promoted or suppressed independent of current ledger and decisions-registry state.
+Nothing is permanently promoted or suppressed independent of current ledger and decisions-registry state.
 
 ## The decisions registry: `docs/duplication-decisions.md`
 
@@ -137,7 +134,7 @@ The registry is always re-checked live by `duplication-scan` before promotion, n
 
 This patrol used to be the consolidation patrol. The cron id, the two skills and their commands, the decisions file (now `docs/duplication-decisions.md`, out of `.claude/`), the per-repo patrol doc (`docs/patrols/duplication.md`) and the task id prefix (`duplication-`) all changed in one release, with no forwarding stubs for the old names. See [`docs/migration.md`](./migration.md) for the full list.
 
-- **Pattern tracking restarts from zero.** No data is backfilled: a one-time task-store migration deleted the old definition and its triggers, runs and findings, so every candidate starts again at `occurrence_count` 1 and needs three fresh runs before it is `ready_to_propose`.
+- **Pattern tracking restarts from zero.** No data is backfilled: a one-time task-store migration deleted the old definition and its triggers, runs and findings, so every candidate starts again at `occurrence_count` 1 and needs fresh runs to meet its class threshold (rule: two occurrences and one stable run; utility: three occurrences and two stable runs) before it is `ready_to_propose`.
 - **Enable and scope the new cron.** `duplication-patrol` is disabled by default in every account, even where the old cron was enabled. An operator must enable it and set its repo scope on the admin system-crons page.
 - The legacy agent-local import shape (`--legacy-shape consolidation-ledger`) keeps its old name.
 

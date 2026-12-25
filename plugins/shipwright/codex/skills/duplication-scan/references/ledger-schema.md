@@ -12,6 +12,9 @@ first run (its candidates are filtered to that repo).
 
 ```json
 {
+  "class": "utility",
+  "responsibility": "retry a flaky network call with backoff",
+  "canonical_home": "src/lib/http",
   "description": "Retry a flaky network call with exponential backoff",
   "files": ["src/services/payments/retry.ts", "src/lib/http/fetchWithBackoff.ts"],
   "notes": "Both compute the same exponential-with-jitter delay before retrying a failed call",
@@ -20,6 +23,9 @@ first run (its candidates are filtered to that repo).
   "proposed_shape": "One shared retryWithBackoff(fn, opts) in src/lib/http"
 }
 ```
+
+`class` is `rule` or `utility`; `responsibility` and `canonical_home` form the
+fingerprint. Legacy-keyed findings lack all three fields and are read as `utility`.
 
 `occurrence_count` is the effective count (an imported legacy entry carries its count
 here); the store's own `occurrenceCount` starts at 1 for an imported row, so use
@@ -33,38 +39,41 @@ The retired local file was `{ "lastRun": ISO, "candidates": { "<fingerprint>": {
 
 ## Fingerprint
 
-The map key is a stable hash of the candidate's **normalized description** joined
-with its **sorted involved file list**:
+The map key is a stable hash of the candidate's normalized **responsibility** joined
+with its normalized **canonical home**:
 
 ```
-fingerprint = sha256(normalize(description) + "|" + sorted(files).join(","))
+fingerprint = sha256(normalize(responsibility) + "|" + normalize(canonical_home))
 ```
 
 Where `normalize()` lowercases, collapses whitespace, and strips trailing
-punctuation. Truncate the hash to a short hex prefix (e.g. 12 chars) for
-readability in the report and ledger keys.
+punctuation. Truncate the hash to a short hex prefix (e.g. 12 chars).
 
-**Known limitation:** because the file list is part of the fingerprint input, a
-candidate whose involved files change materially between runs (a new occurrence
-appears in a different file, or a file is renamed) produces a *different*
-fingerprint and is treated as a new candidate rather than a recurrence. This is a
-deliberate first-version tradeoff — favoring conservative undercounting over a
-looser match that could conflate two unrelated candidates. Revisit this if it
-causes real patterns to repeatedly fail to accumulate stability.
+The involved file list is deliberately **not** part of the key, so a new file that
+re-implements the responsibility adds an occurrence to the existing finding instead
+of resetting its history.
+
+**Legacy-keyed findings.** Findings recorded before this scheme were keyed on
+description plus sorted file list. They are left in place, never re-keyed or deleted,
+and noted as legacy-keyed: the scan keeps updating them under their existing
+fingerprint when it recognises the same responsibility, and reads them as `utility`.
 
 ---
 
 ## Promotion rule
 
 A candidate's `status` becomes `"ready_to_propose"` only when, as of the current
-run:
+run, the class threshold is met **and** it is not suppressed:
 
-1. `occurrence_count >= 3`
-2. `consecutive_stable_runs >= 2`
-3. It is not currently suppressed by `docs/duplication-decisions.md`
-   (or a matching suppression's revisit condition has been met)
+| Class | Responsibilities | `occurrence_count` | `consecutive_stable_runs` |
+|-------|------------------|--------------------|---------------------------|
+| `rule` | authorization and scope, validation, classification, filtering and paging, client and auth construction | `>= 2` | `>= 1` |
+| `utility` | everything else (retry, formatting, parsing, ...) | `>= 3` | `>= 2` |
 
-All three conditions are re-evaluated fresh on every run — a candidate is never
+Plus: not currently suppressed by `docs/duplication-decisions.md` (or a matching
+suppression's revisit condition has been met).
+
+All conditions are re-evaluated fresh on every run — a candidate is never
 "permanently" promoted or suppressed independent of the current ledger and
 decisions-registry state.
 

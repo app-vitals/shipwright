@@ -83,3 +83,39 @@ describe("duplication-scan — partitioned survey (PSE-5.1)", () => {
     expect(readSkill()).toContain("capped at 150");
   });
 });
+
+describe("duplication-scan — canonical-home lens and rule-class promotion (PSE-5.2)", () => {
+  const ledger = () =>
+    readFileSync(join(import.meta.dir, "references", "ledger-schema.md"), "utf8");
+
+  it("adds a canonical-home lens for rule-like responsibilities", () => {
+    const c = readSkill();
+    expect(c).toContain("Canonical-home lens");
+    expect(c).toContain("canonical home");
+    expect(c).toContain("authorization and");
+    expect(c).toContain("client and auth");
+  });
+
+  it("states rule 2/1 and utility 3/2 promotion in the skill and the ledger reference", () => {
+    const skill = readSkill();
+    expect(skill).toMatch(/`rule` class: `occurrence_count >= 2` and\s+`consecutive_stable_runs >= 1`/);
+    expect(skill).toMatch(/`utility` class: `occurrence_count >= 3` and\s+`consecutive_stable_runs >= 2`/);
+    const l = ledger();
+    expect(l).toMatch(/\| `rule` \|.*\| `>= 2` \| `>= 1` \|/);
+    expect(l).toMatch(/\| `utility` \|.*\| `>= 3` \| `>= 2` \|/);
+  });
+
+  it("keys the fingerprint on responsibility plus canonical home, not the file list", () => {
+    expect(readSkill()).toContain(
+      'sha256(normalized_responsibility + "|" + normalized_canonical_home)',
+    );
+    expect(readSkill()).not.toMatch(/sha256\([^)]*files/);
+    expect(ledger()).toContain("sha256(normalize(responsibility) + \"|\" + normalize(canonical_home))");
+    expect(ledger()).toContain("not** part of the key");
+  });
+
+  it("leaves existing findings in place, noted as legacy-keyed", () => {
+    expect(readSkill()).toContain("legacy-keyed");
+    expect(ledger()).toContain("Legacy-keyed findings");
+  });
+});
