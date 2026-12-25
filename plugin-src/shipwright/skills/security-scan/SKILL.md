@@ -450,18 +450,53 @@ defaults from `references/security-class-catalog.yml` (routes require authentica
 declared public; cookies carry `Secure`, `HttpOnly` and `SameSite`; secret handling is not
 lenient on decrypt failure). Never abort on contract content.
 
-1. **authn/authz (authorization) anti-patterns.** Look for sensitive routes/handlers missing
-   an authorization check, role/permission checks that are commented out or trivially bypassed,
-   and weak/timing-unsafe comparison of secrets or tokens (e.g. `==` / `===` on a secret
-   instead of a constant-time compare). Read the surrounding handler to confirm the check is
-   genuinely absent before recording — do not flag on a bare keyword match.
+1. **Access-control review (OWASP A01, contract-driven).** Replaces the old single
+   `authz-missing-check` heuristic. Run the review helper from the repo root (read-only):
+   ```bash
+   bun "{% plugin_root %}/scripts/security-access-control.ts" "$PWD"
+   ```
+   It prints JSON: `severity` (`high` when the contract declares `auth.model`, `medium` when only
+   defaults drove the check), `defaultPolicy`, `routeSources` (the contract's `auth.route_sources`, else
+   discovered route files), `routeFiles`, `candidates` (best-effort route declarations, a hint and
+   never a verdict), `publicRoutes`, `findings` (decided mechanically), `customRulePrompts` and
+   `sweepAdoptionProposal`. With no contract the best-practice default applies (deny unless declared
+   public) and the missing-contract finding from the assessor is also recorded.
+
+   Route enumeration cannot be fully mechanical across frameworks, so **read each route-source file
+   against the contract**: for each route, decide what authentication or authorization applies (shared
+   middleware, decorator, per-handler check) and compare it with `auth.model` and `auth.public_routes`.
+   - **`access-control-undeclared-route`**: a route that is neither covered by the declared auth model
+     nor listed in `auth.public_routes`. **Verify every claim before recording it** (the pre-filing
+     verification pattern `security-fix` uses; see `references/pre-filing-verification.md`):
+     ```bash
+     bun "{% plugin_root %}/scripts/security-access-control.ts" --verify "$PWD" "<file>" "<route>" "<line>"
+     ```
+     Exit 0 means the file is a route source, the route is declared there and it is not public. A claim
+     that exits non-zero is dropped, never recorded. Read the surrounding handler and middleware to
+     confirm the check is genuinely absent; never flag on a bare keyword match.
+   - **`access-control-public-route-no-reason`**: a declared public route with no reason (helper `findings`).
+   - **`access-control-sweep-missing`**: when the contract lists `auth.sweep_tests`, each route module with
+     no sweep test beside it (helper `findings`). When none are listed, record no finding and offer
+     `sweepAdoptionProposal` as a fix option on the other access-control findings.
+   - **`access-control-custom-rule`**: evaluate each `customRulePrompts` entry as a free-text review
+     prompt against the route sources; record each violation as a review-routed finding.
+
+   Every finding carries the catalog class (`access-control-gap`), evidence (file and route), the class's
+   `fix_options` from `references/security-class-catalog.yml` with a recommended option, and the severity
+   above. Route model-judged findings `review`; never mark one `auto` unless the catalog marks the chosen
+   fix option mechanical. Also record `secret-weak-compare`: weak or timing-unsafe comparison of secrets
+   or tokens (`==` / `===` on a secret instead of a constant-time compare).
+
+   **`authz-missing-check` compatibility.** The legacy id stays valid: existing open findings and
+   suppressions keyed on it keep working, `security-fix` still routes it, and new access-control findings
+   use the `access-control-*` ids above. Do not record new `authz-missing-check` findings.
 2. **Hardcoded credentials.** Grep for hardcoded-credential patterns gitleaks may miss:
    credentials assembled from concatenated fragments, non-standard secret variable names,
    default/example passwords left in non-test code, and connection strings with inline
    passwords. Exclude test fixtures, examples, and vendored/generated paths.
 
-Record each Tier 2 finding with `rule` values like `authz-missing-check`,
-`secret-weak-compare`, or `hardcoded-credential`.
+Record each Tier 2 finding with `rule` values like `access-control-undeclared-route`,
+`access-control-sweep-missing`, `secret-weak-compare`, or `hardcoded-credential`.
 
 ---
 
@@ -537,7 +572,7 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
      (route-source globs found and the apparent auth mechanism per route group).
    - **`posture-security-contract-incomplete`** (low, routed `review`): a valid contract lacks a
      key a check needs. Name each missing key and the check it limits (for example
-     `auth.public_routes` limits `authz-missing-check`). Skip only the dependent checks, and list
+     `auth.public_routes` limits the access-control review). Skip only the dependent checks, and list
      each skipped check in the Step 9 summary.
 7. **SAST posture.** Uses the same shared predicate as Step 3.8, never a second pattern: write the
    repo's `.github/workflows/*.y*ml` text to `$WORKFLOW_TEXT_FILE` with a line holding only `---`
@@ -627,7 +662,7 @@ Group the findings by rule: one record per rule per repo per ISO week. Each reco
   "fingerprint": "security-{rule}-{repo-slug}-{YYYY-Www}",
   "status": "open",
   "detail": {
-    "rule": "<gitleaks-secret | osv-cve | grype-cve | image-cve | zizmor-lint | authz-missing-check | secret-weak-compare | hardcoded-credential | posture-security-md-missing | posture-security-contract-missing | posture-security-contract-incomplete | posture-image-scan-missing | posture-image-scan-stale | posture-image-scan-grype-pin | posture-cve-scan-missing | posture-cve-scan-stale | sast-finding | posture-sast-scan-missing | posture-sast-scan-stale | ...>",
+    "rule": "<gitleaks-secret | osv-cve | grype-cve | image-cve | zizmor-lint | authz-missing-check | access-control-undeclared-route | access-control-public-route-no-reason | access-control-sweep-missing | access-control-custom-rule | secret-weak-compare | hardcoded-credential | posture-security-md-missing | posture-security-contract-missing | posture-security-contract-incomplete | posture-image-scan-missing | posture-image-scan-stale | posture-image-scan-grype-pin | posture-cve-scan-missing | posture-cve-scan-stale | sast-finding | posture-sast-scan-missing | posture-sast-scan-stale | ...>",
     "tier": "1 | 2 | 3",
     "severity": "critical | high | medium | low",
     "count": 0,
