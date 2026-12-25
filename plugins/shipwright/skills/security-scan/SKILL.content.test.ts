@@ -159,11 +159,42 @@ describe("SKILL.md — Trivy exclusion note", () => {
 });
 
 describe("SKILL.md — Tier 2 LLM-driven checks", () => {
-  it("mentions authn/authz pattern review", () => {
-    const hasAuthz =
-      content.toLowerCase().includes("authz") ||
-      content.toLowerCase().includes("authorization");
-    expect(hasAuthz).toBe(true);
+  it("replaces the single-sentence authz heuristic with a contract-driven access-control review", () => {
+    const start = content.indexOf("## Step 4");
+    const section = content.slice(start, content.indexOf("## Step 5:", start));
+    expect(section).not.toContain("Look for sensitive routes/handlers missing");
+    expect(section).toContain("security-access-control.ts");
+    for (const id of [
+      "access-control-undeclared-route",
+      "access-control-sweep-missing",
+      "access-control-custom-rule",
+    ])
+      expect(section).toContain(id);
+    expect(section).toContain("auth.public_routes");
+    expect(section).toContain("auth.sweep_tests");
+    expect(section).toContain("--verify");
+    expect(section).toContain("deny unless declared");
+    expect(section).toContain("access-control-gap");
+    expect(section).toContain("never mark one `auto`");
+  });
+
+  it("states severity per catalog policy and keeps authz-missing-check compatible", () => {
+    const start = content.indexOf("## Step 4");
+    const section = content.slice(start, content.indexOf("## Step 5:", start));
+    expect(section).toContain("`high` when the contract declares");
+    expect(section).toContain("`medium` when only");
+    expect(section).toContain("authz-missing-check` compatibility");
+  });
+
+  it("lists the access-control rule ids in the Step 6 record shape", () => {
+    const shape = content.slice(content.indexOf("## Step 6:"));
+    for (const id of [
+      "authz-missing-check",
+      "access-control-undeclared-route",
+      "access-control-sweep-missing",
+      "access-control-custom-rule",
+    ])
+      expect(shape).toContain(id);
   });
 
   it("mentions hardcoded credential checks", () => {
@@ -188,6 +219,7 @@ describe("SKILL.md — Step 4 security contract assessor (run first)", () => {
     expect(section).toContain("security-contract-gaps.ts");
     expect(section).toContain('"$PWD"');
     expect(section).toContain("skippedChecks");
+    expect(section).toContain("limited input, not the whole review");
   });
 
   it("does not reference the unset SCAN_ROOT", () => {
@@ -197,7 +229,7 @@ describe("SKILL.md — Step 4 security contract assessor (run first)", () => {
   it("runs the assessor before check 1", () => {
     const section = step4();
     const assessor = section.indexOf("security-contract-gaps.ts");
-    const check1 = section.indexOf("1. **authn/authz");
+    const check1 = section.indexOf("1. **Access-control review");
     expect(assessor).toBeGreaterThanOrEqual(0);
     expect(check1).toBeGreaterThanOrEqual(0);
     expect(assessor).toBeLessThan(check1);

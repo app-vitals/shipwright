@@ -25,11 +25,11 @@ export const RULE_INCOMPLETE = "posture-security-contract-incomplete";
 export const CHECK_REQUIREMENTS = [
   {
     key: "auth.public_routes",
-    check: "authz-missing-check (public-route exemptions)",
+    check: "access-control review (public-route exemptions)",
   },
   {
     key: "auth.route_sources",
-    check: "authz-missing-check (route enumeration)",
+    check: "access-control review (route enumeration)",
   },
 ] as const;
 

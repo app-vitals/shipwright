@@ -121,6 +121,19 @@ describe("SKILL.md — three routes plus the credential exception (PCR-3.3)", ()
     expect(row).toContain("auto, review or plan");
   });
 
+  it("routes the access-control rules review or plan, never auto", () => {
+    for (const rule of [
+      "access-control-undeclared-route",
+      "access-control-sweep-missing",
+      "access-control-custom-rule",
+    ]) {
+      const row = content.split("\n").find((l) => l.startsWith(`| \`${rule}\``));
+      expect(row).toBeDefined();
+      expect(row).toContain("| true | per-finding | review or plan | false |");
+    }
+    expect(content).toContain("`access-control-undeclared-route`,\n  `access-control-sweep-missing`");
+  });
+
   it("routes unconfirmable pre-filing findings to review, not auto", () => {
     expect(content).toContain("routes `review`, never `auto`");
   });
@@ -232,6 +245,9 @@ describe("SKILL.md — embedded rule classification table", () => {
     "grype-cve",
     "zizmor-lint",
     "authz-missing-check",
+    "access-control-undeclared-route",
+    "access-control-sweep-missing",
+    "access-control-custom-rule",
     "secret-weak-compare",
     "hardcoded-credential",
     "posture-security-md-missing",
