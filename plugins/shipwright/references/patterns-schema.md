@@ -92,5 +92,15 @@ plus snippet, never by line number:
 Entries are sorted by file then snippet. A run reports each violation as **new** (not in the
 baseline: fail), **known** (baselined: pass) or **stale** (a baseline entry with no matching
 violation: fail until removed). Baselines only shrink: `--update-baseline` removes stale entries and
-never adds one; the separate `--init-baseline` creates the first baseline for a pattern and refuses
-to overwrite an existing one. Logic: `scripts/baselines.ts`.
+never adds one; the separate `--init-baseline` creates a baseline for each enforced pattern that has none and skips
+patterns already baselined (reported as `init.created` / `init.skipped`). Logic: `scripts/baselines.ts`.
+
+## CLI
+
+`bun scripts/pattern-check.ts [--repo <dir>] [--defaults <dir>] [--metrics] [--update-baseline] [--init-baseline]`
+runs every enabled `enforce` pattern (exemplars are skipped) and prints one JSON document:
+`patternsDeclared` (0 with an empty `patterns` list when none are declared), per-pattern
+`new` / `known` / `stale` / `counts`, `totals` and `disabled`. `--metrics` adds a `metrics` key with
+per-pattern baseline sizes (known + stale entries in the baseline file) and totals.
+Exit codes: `0` no new or stale violations, `1` any pattern has new or stale, `2` usage or pattern
+load error (stdout is `{error, errors}`). Header of `scripts/pattern-check.ts` has the full shape.
