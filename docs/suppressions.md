@@ -25,8 +25,8 @@ An entry matches a finding when the `rule` is equal and every match-key field is
 
 | Rule | Match key | Comparison | Produced from scanner rule |
 |---|---|---|---|
-| `osv` | `cve` + `package` | CVE id case-insensitive, package exact | `osv-cve` |
-| `grype` | `cve` + `package` | CVE id case-insensitive, package exact | `grype-cve`, and `image-cve` (published-image CVEs reuse the `grype` key; one candidate per CVE + package + image) |
+| `osv` | `cve` + `package` | advisory id case-insensitive and alias-aware (CVE, GHSA or GO id), package exact | `osv-cve` |
+| `grype` | `cve` + `package` | advisory id case-insensitive and alias-aware (CVE, GHSA or GO id), package exact | `grype-cve`, and `image-cve` (published-image CVEs reuse the `grype` key; one candidate per CVE + package + image) |
 | `posture` | `path` | exact | `posture-*` |
 | `entropy` | `file` + `symbol` | exact, no wildcards | every entropy principle |
 

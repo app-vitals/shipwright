@@ -43,6 +43,8 @@ export interface Suppression {
 export interface Finding {
   rule: string;
   cve?: string;
+  /** Other ids for the same advisory (GHSA, GO, CVE). An entry's `cve` matches any of them. */
+  aliases?: string[];
   package?: string;
   file?: string;
   symbol?: string;
@@ -234,11 +236,18 @@ function keyMatches(entry: Suppression, finding: Finding): boolean {
   return MATCH_KEYS[entry.rule].every((key) => {
     const want = entry.match[key];
     const got = f[key];
-    if (typeof want !== "string" || typeof got !== "string") return false;
-    return key === "cve"
-      ? want.toUpperCase() === got.toUpperCase()
-      : want === got;
+    if (typeof want !== "string") return false;
+    if (key === "cve") return advisoryIds(finding).includes(want.toUpperCase());
+    return typeof got === "string" && want === got;
   });
+}
+
+/** Upper-cased advisory ids of a finding: its `cve` plus any `aliases`. */
+function advisoryIds(finding: Finding): string[] {
+  const ids = [finding.cve, ...(finding.aliases ?? [])];
+  return ids.flatMap((id) =>
+    typeof id === "string" ? [id.toUpperCase()] : [],
+  );
 }
 
 /**

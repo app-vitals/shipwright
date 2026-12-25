@@ -307,8 +307,9 @@ by the workflow's pinned Grype).
    `vulnerability.severity` is `High` or `Critical` **and** `vulnerability.fix.state` is
    `"fixed"` (a fix exists). Unfixed/`not-fixed`/`wont-fix`/`unknown` matches and lower
    severities are not recorded — nothing actionable. Each match becomes one entry
-   `{file: <image>, line: 0, description: "<CVE id> <package>@<version> (fixed in <fix.versions>)"}`,
-   deduped by CVE, package and image: only true repeats (the same CVE in the same package of
+   `{file: <image>, line: 0, description: "<CVE id> (<alias>, ...) <package>@<version> (fixed in <fix.versions>)"}`
+   (the parenthesised alias list is the match's related ids, e.g. GHSA ids from grype's
+   `relatedVulnerabilities[]`; omit it when there are none), deduped by CVE, package and image: only true repeats (the same CVE in the same package of
    the same image, e.g. across layers) collapse to one entry. The same CVE in two packages of
    one image (e.g. `libssl` and `libcrypto`) is two entries, and the same CVE in two images is
    two entries, so every entry carries a real package for Step 5.5's `cve` + `package`
@@ -355,10 +356,13 @@ add-the-workflow task merges; Step 5's `posture-cve-scan-missing` queues that ta
    every vulnerability in `results[].packages[]` whose severity is `High` or `Critical`
    (`groups[].max_severity` / `database_specific.severity`) **and** that has a fixed version
    (`affected[].ranges[].events[].fixed`) becomes one entry
-   `{file: <lockfile path>, line: 0, description: "<CVE id> <package>@<version> (fixed in <fixed version>)"}`.
+   `{file: <lockfile path>, line: 0, description: "<CVE id> (<alias>, ...) <package>@<version> (fixed in <fixed version>)"}`,
+   e.g. `CVE-2026-139877 (GHSA-f763-mv98-7rv9) mysql2@3.24.4 (fixed in 3.25.0)`; the parenthesised
+   list holds the report's other `aliases[]` and is omitted when there are none.
    Unfixable and lower-severity vulnerabilities are not recorded. The CVE id is the `CVE-*` entry of
    the vulnerability's `aliases` (fall back to its `id` when none), so every entry carries a
-   real CVE and package for Step 5.5's `cve` + `package` match.
+   real CVE and package for Step 5.5's `cve` + `package` match; the other aliases ride along in
+   the description so a suppression keyed on any of those ids still matches.
 4. **Record** them as rule `osv-cve` (tier 1) via Step 6. Diff/resolve is Step 7, per rule record.
 5. **Failure is a skip, never a crash.** If `gh run list` or `gh run download` fails (token lacks
    `actions: read`, 403/404, no successful run yet, artifact expired or missing
@@ -489,6 +493,12 @@ not a replacement for, the tool-native handling that already ran: `.gitleaksigno
    `osv-cve` entries (Step 3.7) use the `osv` rule and `cve` + `package`
    keys, so one `osv` suppression covers every lockfile entry for that CVE and package.
 
+   **Aliases.** Put the advisory's full alias list in each candidate's `aliases` array (osv
+   report `aliases[]`; grype `relatedVulnerabilities[]` ids; for `image-cve` the same related
+   ids). For `osv` and `grype` an entry's `cve` matches the candidate's `cve` or any alias
+   (case-insensitive), so an entry keyed on a CVE id also hides the same advisory reported
+   as a GHSA or GO id, and vice versa. `package` stays an exact compare.
+
    `image-cve` has no schema of its own; the `grype` rule (same Grype CVE + package match
    key) is reused, so one `grype` entry suppresses the CVE+package in both the filesystem
    scan and published images. Each deduped image-cve entry (one per CVE + package + image) is its own candidate,
@@ -536,6 +546,12 @@ Group the findings by rule: one record per rule per repo per ISO week. Each reco
   }
 }
 ```
+
+For CVE rules (`osv-cve`, `grype-cve`, `image-cve`) the description is
+`<CVE id> (<alias>, ...) <package>@<version> (fixed in <fixed version>)`, e.g.
+`CVE-2026-139877 (GHSA-f763-mv98-7rv9) mysql2@3.24.4 (fixed in 3.25.0)`. The task store keeps
+the ids only here, and `/security-fix` Step 3.5 parses the parenthesised aliases back out. Omit
+the parentheses when the advisory has no aliases.
 
 The `fingerprint` is **repo-namespaced** (`security-{rule}-{repo-slug}-{YYYY-Www}`) exactly as
 described in Step 2 — it is the collision-safe finding identifier and `/security-fix` reuses

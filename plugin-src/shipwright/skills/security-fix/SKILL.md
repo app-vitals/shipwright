@@ -111,7 +111,9 @@ finding against `.shipwright/suppressions.yml` in the **repo being fixed** (sche
 
 1. **Build candidates** for `osv-cve`, `grype-cve` and `posture-*` findings only, parsing the
    match key from the finding description (never a line number): `{rule: "osv"|"grype", cve,
-   package}` or `{rule: "posture", path}`. Other rules have no suppression schema and pass
+   package, aliases}` (description shape `<id> (<alias>, ...) <package>@<version> (fixed in ...)`:
+   the first id is `cve`, the parenthesised ids are `aliases`; a description without the
+   parentheses has no `aliases` and matches on its single id) or `{rule: "posture", path}`. Other rules have no suppression schema and pass
    through unchanged.
 2. **Filter** with the shared script, from the repo being fixed:
    ```bash
