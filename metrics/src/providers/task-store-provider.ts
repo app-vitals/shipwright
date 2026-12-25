@@ -370,6 +370,7 @@ function mergeReadinessRepos(
     repos,
     repoCount: fresh.length,
     staleCount: repos.length - fresh.length,
+    rescorePendingCount: repos.filter((r) => r.rescorePending).length,
     levelDistribution,
     percentAtOrAboveFloor:
       fresh.length === 0

@@ -530,7 +530,12 @@ const ReadinessRepoSchema = z
     scoredAt: z.string().openapi({ example: "2026-06-19T00:00:00.000Z" }),
     stale: z.boolean().openapi({
       description:
-        "True when the latest snapshot is more than 7 days old or was recorded under catalogue version 1.",
+        "True when the latest snapshot is more than 7 days old or was recorded under an older catalogue version.",
+    }),
+    catalogueVersion: z.number().int().nullable().openapi({ example: 3 }),
+    rescorePending: z.boolean().openapi({
+      description:
+        "True when the latest snapshot is from an older catalogue version and awaits a re-score.",
     }),
     cronLevels: z
       .record(z.string(), z.number().int().min(0).max(5))
@@ -559,6 +564,11 @@ const ReadinessTrendPointSchema = z
     weekEnd: z.string().openapi({ example: "2026-06-20T12:00:00.000Z" }),
     percentAtOrAboveFloor: z.number().nullable().openapi({ example: 50 }),
     repoCount: z.number().int().openapi({ example: 2 }),
+    catalogueVersions: z.array(z.number().int()).openapi({ example: [2, 3] }),
+    catalogueChange: z.boolean().openapi({
+      description:
+        "True when the bucket includes a snapshot from an older catalogue version.",
+    }),
   })
   .openapi("ReadinessTrendPoint");
 
@@ -585,6 +595,7 @@ export const ReadinessResultSchema = z
     }),
     repoCount: z.number().int().openapi({ example: 2 }),
     staleCount: z.number().int().openapi({ example: 0 }),
+    rescorePendingCount: z.number().int().openapi({ example: 0 }),
     levelDistribution: z.record(z.string(), z.number().int()),
     repos: z.array(ReadinessRepoSchema),
     trend: z.array(ReadinessTrendPointSchema).openapi({

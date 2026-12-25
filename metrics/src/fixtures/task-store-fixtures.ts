@@ -317,6 +317,7 @@ export function createFixtureTaskStoreProvider(
     percentAtOrAboveFloor: 50,
     repoCount: 2,
     staleCount: 1,
+    rescorePendingCount: 0,
     levelDistribution: { "0": 0, "1": 0, "2": 1, "3": 0, "4": 1, "5": 0 },
     repos: [
       {
@@ -325,6 +326,8 @@ export function createFixtureTaskStoreProvider(
         failingChecks: [],
         scoredAt: d(1),
         stale: false,
+        catalogueVersion: 3,
+        rescorePending: false,
         cronLevels: { "docs-freshness": 4, "entropy-patrol": 4 },
         levelChange: 1,
         anyOwnerRunning: true,
@@ -374,6 +377,8 @@ export function createFixtureTaskStoreProvider(
         ],
         scoredAt: d(2),
         stale: false,
+        catalogueVersion: 3,
+        rescorePending: false,
         cronLevels: { "docs-freshness": 2, "entropy-patrol": 3 },
         levelChange: -1,
         anyOwnerRunning: true,
@@ -425,6 +430,8 @@ export function createFixtureTaskStoreProvider(
         ],
         scoredAt: d(30),
         stale: true,
+        catalogueVersion: 3,
+        rescorePending: false,
         cronLevels: null,
         levelChange: null,
         anyOwnerRunning: false,
@@ -438,6 +445,8 @@ export function createFixtureTaskStoreProvider(
         weekEnd: new Date(weekEnd).toISOString(),
         percentAtOrAboveFloor: i < 4 ? null : i < 8 ? 0 : 50,
         repoCount: i < 4 ? 0 : 2,
+        catalogueVersions: i < 4 ? [] : [3],
+        catalogueChange: false,
       };
     }),
   };

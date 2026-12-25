@@ -18,7 +18,12 @@ export interface paths {
     get: {
       parameters: {
         query?: {
+          /** @description Filter by status. Comma-separated for any-of (e.g. `?status=pending,blocked`); items are trimmed and an unknown or empty value is a 400 `invalid status`. Takes precedence over `state`. Ignored by `?ready=true` / `?state=ready|blocked`. */
           status?: string;
+          /** @description Only tasks whose id starts with this prefix (case-sensitive). Composes with every other filter, including `?ready=true` / `?state=ready|blocked`. */
+          idPrefix?: string;
+          /** @description Case-insensitive substring match on the task title. Composes with every other filter, including `?ready=true` / `?state=ready|blocked`. */
+          q?: string;
           state?: "open" | "closed" | "in_progress" | "ready" | "blocked";
           source?: string;
           session?: string;
@@ -35,22 +40,31 @@ export interface paths {
           originKind?: "document" | "skill" | "cron" | "human";
           /** @description Only tasks with this origin ref (exact match). For cron tasks this is the SystemCronDefinition id. */
           originRef?: string;
+          /** @description Only tasks whose `blockedReasonCode` equals this value (exact match, open string). Works on the paginated list, on `?state=blocked` and on `?state=ready`, and composes with their other filters, including `repos`. The admin-only `scopeAgentIds`/`scopeRepos` apply to the paginated list only, not to `?state=ready|blocked`. */
+          blockedReasonCode?: string;
           claimedBy?: string;
+          /** @description Filter to tasks whose `assignee` OR `claimedBy` is any of the given agent ids. Repeatable (`?agentId=a&agentId=b`) and comma-separated values are accepted; blank values are ignored, so an absent or blank param is no filter. Narrows only (ANDs with every other filter, including `limit`/`cursor` paging, and `total` counts the filtered set). Also narrows `?state=ready|blocked`. */
+          agentId?: string | string[];
           branch?: string;
           pr?: string;
+          /** @description Page size. `?state=ready` and `?state=blocked` are unpaged unless this (or `cursor`) is sent; when sent they are paged by (createdAt, id) — ascending, or `sort=desc` for blocked — and `total` stays the full match count. */
           limit?: string;
-          /** @description Only tasks the admin board places in this column (planning, ideas, queued, in_progress, blocked) — identical to bucketTaskColumn, including dependency-blocked, hitl and PR-blocked tasks. Composes with limit/cursor; `total` is the exact column size. Paginated list only; an unknown value is a 400. */
+          /** @description Only tasks the board places in this column (planning, ideas, queued, in_progress, blocked) — identical to bucketTaskColumn, including dependency-blocked, hitl and PR-blocked tasks. Composes with limit/cursor; `total` is the exact column size. Paginated list only; an unknown value is a 400. */
           column?: "planning" | "ideas" | "queued" | "in_progress" | "blocked";
-          /** @description Opaque keyset cursor from a previous response's `nextCursor`. Returns rows after that (createdAt, id) position. A malformed cursor is a 400. Paginated list only. */
+          /** @description Opaque keyset cursor from a previous response's `nextCursor`. Returns rows after that (createdAt, id) position. A malformed cursor is a 400. Also honored by `?state=ready|blocked`, which stay unpaged unless `limit` or `cursor` is sent. */
           cursor?: string;
-          /** @description Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `owner`, `ownerId`, `ownerType`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`. */
+          /** @description Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `state`, `owner`, `ownerId`, `ownerType`, `claimState`, `claimExpiresAt`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`. */
           fields?: string;
           ready?: "true" | "false";
           /** @description Admin tokens only: narrow results to one account. Ignored for agent tokens, which are always pinned to their own account. */
           accountId?: string;
           hitl?: "true" | "false";
+          /** @description `true` returns only tasks with a `pr` set; `false` only tasks without one. Combines with every other filter as an AND; omitted, responses are unchanged. */
+          hasPr?: "true" | "false";
           /** @description Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea|command>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally. */
           kind?: "dev" | "prd" | "initiative" | "idea" | "command";
+          /** @description Exclude tasks of this TaskKind (e.g. `idea` to hide ideas). Narrows only: ANDs with every other filter, including `limit`/`cursor` paging, and `total` counts the filtered set. Ignored when `kind` is also given. Also narrows `?state=ready|blocked`. */
+          excludeKind?: "dev" | "prd" | "initiative" | "idea" | "command";
           /** @description Admin tokens only: comma-separated agent ids. With `scopeRepos`, restricts the list to tasks whose `assignee` is in these ids OR whose `repo` is in `scopeRepos` (assignee only, not claimedBy). The scope is active when either param is present; an empty scope returns no tasks. ANDs with every other filter. Agent tokens get a 400 — they cannot widen their own visibility. */
           scopeAgentIds?: string;
           /** @description Admin tokens only: comma-separated repos (`org/repo`) restricting the list (and its total) to tasks in those repos. An empty value returns no tasks; absent is unrestricted. Ignored for agent tokens (their own repo scope wins). */
@@ -64,6 +78,10 @@ export interface paths {
           createdFrom?: string;
           /** @description Only return tasks with createdAt <= this ISO timestamp (inclusive). Applies to the paginated list only, not `?state=ready|blocked`. */
           createdTo?: string;
+          /** @description Only return tasks whose window anchor (`completedAt ?? mergedAt ?? startedAt ?? createdAt`) is >= this ISO timestamp (inclusive). An unparseable value is a 400. Applies to the paginated list only, not `?state=ready|blocked`. */
+          anchorFrom?: string;
+          /** @description Only return tasks whose window anchor (`completedAt ?? mergedAt ?? startedAt ?? createdAt`) is <= this ISO timestamp (inclusive). An unparseable value is a 400. Applies to the paginated list only, not `?state=ready|blocked`. */
+          anchorTo?: string;
         };
         header?: never;
         path?: never;
@@ -437,11 +455,16 @@ export interface paths {
     };
     /**
      * Get a task by ID
-     * @description Fetches a single task by its ID. Returns `404` if the task doesn't exist or belongs to another account (never `403`, so existence isn't revealed); `403` if it's in the caller's account but outside the agent token's ownership/repo scope.
+     * @description Fetches a single task by its ID. Returns `404` if the task doesn't exist or belongs to another account (never `403`, so existence isn't revealed); `403` if it's in the caller's account but outside the agent token's ownership/repo scope. Admin tokens may pass `scopeAgentIds`/`scopeRepos` (same semantics as the list): a task outside that scope is the same `404` as a missing one. Agent tokens sending them get a `400`.
      */
     get: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description Admin tokens only: comma-separated agent ids. With `scopeRepos`, the task is returned only when its `assignee` is in these ids OR its `repo` is in `scopeRepos` (same rule as the list; assignee only, not claimedBy); otherwise the same `404` as a missing task. The scope is active when either param is present; an empty scope matches nothing. Agent tokens get a 400. */
+          scopeAgentIds?: string;
+          /** @description Admin tokens only: comma-separated repos (`org/repo`). See `scopeAgentIds`. */
+          scopeRepos?: string;
+        };
         header?: never;
         path: {
           id: string;
@@ -457,6 +480,15 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["Task"];
+          };
+        };
+        /** @description Bad request — an agent token sent scopeAgentIds/scopeRepos */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
           };
         };
         /** @description Unauthorized */
@@ -562,13 +594,13 @@ export interface paths {
         };
       };
       responses: {
-        /** @description Updated task */
+        /** @description Updated task; `ignoredFields` names any malformed reporting field that was ignored */
         200: {
           headers: {
             [name: string]: unknown;
           };
           content: {
-            "application/json": components["schemas"]["Task"];
+            "application/json": components["schemas"]["UpdatedTask"];
           };
         };
         /** @description Bad request */
@@ -1218,7 +1250,7 @@ export interface paths {
     put?: never;
     /**
      * Record a required-dispatch gate outcome for a dev-task run — report mode writes only an event; enforce mode also applies block transitions
-     * @description Records one gate outcome `{ phase, outcome, missing, mode, reason?, runId? }` for the task as a `TaskEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates state in the same transaction, with one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the task (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears a block on the task PullRequest (matched by `repo` + `pr`) only when its `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` for a `dev-task` phase sets `blocked=true`, `blockedReason` (`gate: dev-task missing <types>`) and `blockedAt` on the task PullRequest (a task with no PR yet only gets events); a second consecutive `miss` sets the task to `status: blocked` with a `blockedReason` naming the phase and missing types (a closed task keeps its status) and blocks the PR the same way. Concurrent gate calls on one task serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token's agentId, or `system` for an admin token. Returns the task.
+     * @description Records one gate outcome `{ phase, outcome, missing, mode, reason?, runId?, statedReasons?, stepsRan? }` for the task as a `TaskEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates state in the same transaction, with one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the task (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears a block on the task PullRequest (matched by `repo` + `pr`) only when its `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` for a `dev-task` phase sets `blocked=true`, `blockedReason` (`gate: dev-task missing <types>`) and `blockedAt` on the task PullRequest (a task with no PR yet only gets events); a second consecutive `miss` sets the task to `status: blocked` with a `blockedReason` naming the phase and missing types (a closed task keeps its status) and blocks the PR the same way. Concurrent gate calls on one task serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token's agentId, or `system` for an admin token. Returns the task.
      */
     post: {
       parameters: {
@@ -1245,6 +1277,87 @@ export interface paths {
           };
         };
         /** @description Bad request — unknown phase/outcome/mode, or missing types inconsistent with the outcome */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Not found */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/tasks/{id}/closing-message": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Record a run's closing message as one TaskEvent — no other state changes
+     * @description Records the final message of a dev-task, review or patch dispatch as one `TaskEvent` row with `field: "closingMessage"`, `method: "recordClosingMessage"` and `{ runId, phase?, message, statedReasons?, stepsRan? }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token's agentId, or `system` for an admin token. Returns the task unchanged.
+     */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ClosingMessageBody"];
+        };
+      };
+      responses: {
+        /** @description Task (unchanged) */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Task"];
+          };
+        };
+        /** @description Bad request — invalid body */
         400: {
           headers: {
             [name: string]: unknown;
@@ -1569,11 +1682,13 @@ export interface paths {
     };
     /**
      * List pull requests
-     * @description Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?fields=a,b` projects each record to exactly `id` plus the named fields (unknown field: 400; `limit` up to 1000 only with `fields`) — see the `fields` parameter; it composes with `?ready` and `?blocked` and leaves cursors unchanged. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is). `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all. Each unprojected record also carries the derived `mainGreen`, `held` and `strictPerfect`. Under `?fields=` only `strictPerfect` is available, and only when named (derived with the service clock; it is `true`, `false` or `null` for unknown); `mainGreen` and `held` are not returned; `coverageLinesDelta` is always `null` on a list - read `GET /prs/:id` for it.
+     * @description Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?fields=a,b` projects each record to exactly `id` plus the named fields (unknown field: 400; `limit` up to 1000 only with `fields`) — see the `fields` parameter; it composes with `?ready` and `?blocked` and leaves cursors unchanged. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is); `?blocked=false` returns exactly the complement. `?verdict=perfect|missed` keeps PRs with that `verdictOutcome` (any other value is a 400); `?session=<slug>` keeps PRs whose linked task belongs to that session (the stored `taskId`, falling back to a session task pointing at the PR by repo and PR number). `total` counts the filtered set for all three. `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all. Each unprojected record also carries the derived `mainGreen`, `held` and `strictPerfect`. Under `?fields=` only `strictPerfect` is available, and only when named (derived with the service clock; it is `true`, `false` or `null` for unknown); `mainGreen` and `held` are not returned; `coverageLinesDelta` is always `null` on a list - read `GET /prs/:id` for it.
      */
     get: {
       parameters: {
         query?: {
+          /** @description Admin tokens only: narrow the list (and its total) to one account's PRs. Ignored for agent tokens, which are pinned to their own account. */
+          accountId?: string;
           /** @description Filter by repo. Repeatable (?repo=a&repo=b) to match any of several repos. */
           repo?: string | string[];
           /** @description Admin tokens only: comma-separated repos restricting the list (and its total) to PRs in those repos. An empty value returns no PRs; absent is unrestricted. Ignored for agent tokens (their own repo scope wins). */
@@ -1592,14 +1707,28 @@ export interface paths {
           ciChecked?: "true" | "false";
           /** @description When true, return only unclaimed PRs (claimedBy IS NULL) — mirrors /tasks?ready=true. Composable with other filters (repo, state, reviewState); does not itself apply state/reviewState eligibility rules the way claim-next does. */
           ready?: "true" | "false";
-          /** @description When true, return only PRs considered blocked: pr.blocked===true OR (linked task exists AND task.status==='blocked'). Task.hitl is not consulted — post-redesign, Type A tasks (the only ones that keep hitl:true) never have a linked PR. Composable with other filters (e.g. state=open). */
+          /** @description When true, return only PRs considered blocked: pr.blocked===true OR (linked task exists AND task.status==='blocked'). When false, return exactly the complement (PRs that are not blocked by that predicate). Task.hitl is not consulted — post-redesign, Type A tasks (the only ones that keep hitl:true) never have a linked PR. Composable with other filters (e.g. state=open). */
           blocked?: "true" | "false";
+          /** @description Only PRs whose quality verdict outcome (`verdictOutcome`) is this. `total` counts the filtered set. Any other value is a 400. */
+          verdict?: "perfect" | "missed";
+          /** @description Only PRs whose linked task belongs to this session: the PR's stored `taskId` is a task of the session, or a task of the session points at the PR by repo and PR number. `total` counts the filtered set. */
+          session?: string;
           /** @description Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any PullRequest column, or the `findings` / `events` relations); the response envelope is unchanged. Stored columns are projected at the database query, and the findings/events joins are skipped unless named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor (including the `?blocked=true` offset cursor) behaves identically with or without `fields`. */
           fields?: string;
           /** @description Order results by createdAt. Default is ascending (asc), preserving current behavior for existing callers. Unrelated to claim-next's own deterministic ordering. */
           sort?: "asc" | "desc";
           /** @description Only return PRs with updatedAt >= this ISO timestamp. A conservative pre-filter, not a precise sync anchor. */
           updatedSince?: string;
+          /** @description Only return PRs with updatedAt < this ISO timestamp (exclusive). Pairs with `updatedSince` (inclusive) as a half-open window. An unparseable value is a 400. */
+          updatedBefore?: string;
+          /** @description Only return PRs whose window anchor (`mergedAt ?? createdAt`) is >= this ISO timestamp (inclusive). An unparseable value is a 400. */
+          anchorFrom?: string;
+          /** @description Only return PRs whose window anchor (`mergedAt ?? createdAt`) is <= this ISO timestamp (inclusive). An unparseable value is a 400. */
+          anchorTo?: string;
+          /** @description Only return PRs whose quality anchor is >= this ISO timestamp (inclusive). The quality anchor is `verdictEvaluatedAt` for a PR closed without merge and `mergedAt` for any other verdict; PRs with no verdict (or no usable anchor time) are excluded. An unparseable value is a 400. */
+          verdictFrom?: string;
+          /** @description Only return PRs whose quality anchor (see `verdictFrom`) is <= this ISO timestamp (inclusive). An unparseable value is a 400. */
+          verdictTo?: string;
           /** @description Comma-separated list of PrOrigin values (shipwright, ci, dependency_bot, human, unknown). Matches rows whose origin is any of the given values. */
           origin?: string;
           /** @description Opaque cursor from a previous response's `nextCursor`. Returns the next page of pull requests. A malformed cursor is a 400. */
@@ -1916,11 +2045,16 @@ export interface paths {
     };
     /**
      * Fetch a single pull request
-     * @description Fetches a single PR record by its ID. Returns `404` if not found or out of the token's repo scope. Agent tokens with `repos: []` have zero access. Also returns the derived outcome fields `mainGreen`, `held`, `strictPerfect` and `coverageLinesDelta` (the only read that computes the coverage delta, from the merge commit's snapshot and the latest earlier snapshot on the same branch).
+     * @description Fetches a single PR record by its ID. Returns `404` if not found or out of the token's repo scope. Admin tokens may pass `scopeRepos` (comma-separated): a PR whose repo is outside it is the same `404`, an empty value matches nothing, and agent tokens sending it get a `400`. Agent tokens with `repos: []` have zero access. Also returns the derived outcome fields `mainGreen`, `held`, `strictPerfect` and `coverageLinesDelta` (the only read that computes the coverage delta, from the merge commit's snapshot and the latest earlier snapshot on the same branch). `?expand=` (comma-separated `task`, `ci`, `passes`, `events`) joins those onto the response under `expanded`, scoped exactly like the base read; without it the response is unchanged.
      */
     get: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description Admin tokens only: comma-separated repos. The PR is returned only when its repo is in this set; otherwise the same `404` as a missing PR. An empty value matches nothing. Agent tokens get a 400 — they cannot widen their own visibility. Absent is unrestricted. */
+          scopeRepos?: string;
+          /** @description Comma-separated joins to return beside the PR under `expanded`: `task` (the linked task, or null), `ci` (the CI results), `passes` (the review passes, each finding carrying its derived `outcome`) and `events` (the event trail, oldest first, at most 100 rows; `expanded.eventsTruncated` is true when more exist). Any other value is a 400. Omitted or empty: the response has no `expanded` key and is unchanged. */
+          expand?: string;
+        };
         header?: never;
         path: {
           id: string;
@@ -1935,7 +2069,16 @@ export interface paths {
             [name: string]: unknown;
           };
           content: {
-            "application/json": components["schemas"]["PullRequest"];
+            "application/json": components["schemas"]["PullRequestDetail"];
+          };
+        };
+        /** @description Bad request — `expand` holds an unknown value, or an agent token sent `scopeRepos` */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
           };
         };
         /** @description Not found — the PR does not exist, or its repo is outside the token's scope (indistinguishable by design) */
@@ -2445,7 +2588,7 @@ export interface paths {
     put?: never;
     /**
      * Record a required-dispatch gate outcome for a review run — report mode writes only an event; enforce mode also applies withdraw/block transitions
-     * @description Records one gate outcome `{ phase, outcome, missing, mode, reason?, runId? }` for the PR as a `PullRequestEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates the PR in the same transaction, writing one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the PR (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears `blocked` only when the `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` sets `reviewState` to `pending` for a `review` phase, or `blocked=true` with `blockedReason` `gate: dev-task missing <types>` and `blockedAt` for a `dev-task` phase; a second consecutive `miss` sets `blocked=true` with a `blockedReason` naming the phase and missing types (no third automatic attempt). Concurrent gate calls on one PR serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token's agentId, or `system` for an admin token. Returns the PR record.
+     * @description Records one gate outcome `{ phase, outcome, missing, mode, reason?, runId?, statedReasons?, stepsRan? }` for the PR as a `PullRequestEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates the PR in the same transaction, writing one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the PR (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears `blocked` only when the `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` sets `reviewState` to `pending` for a `review` phase, or `blocked=true` with `blockedReason` `gate: dev-task missing <types>` and `blockedAt` for a `dev-task` phase; a second consecutive `miss` sets `blocked=true` with a `blockedReason` naming the phase and missing types (no third automatic attempt). Concurrent gate calls on one PR serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token's agentId, or `system` for an admin token. Returns the PR record.
      */
     post: {
       parameters: {
@@ -2472,6 +2615,69 @@ export interface paths {
           };
         };
         /** @description Bad request — unknown phase/outcome/mode, or missing types inconsistent with the outcome */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Not found — the PR does not exist, or its repo is outside the token's scope (indistinguishable by design) */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/prs/{id}/closing-message": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Record a run's closing message as one PullRequestEvent — no other state changes
+     * @description Records the final message of a review or patch dispatch as one `PullRequestEvent` row with `field: "closingMessage"`, `method: "recordClosingMessage"` and `{ runId, phase?, message, statedReasons?, stepsRan? }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token's agentId, or `system` for an admin token. Returns the PR record unchanged.
+     */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ClosingMessageBody"];
+        };
+      };
+      responses: {
+        /** @description PR record (unchanged) */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["PullRequest"];
+          };
+        };
+        /** @description Bad request — invalid body */
         400: {
           headers: {
             [name: string]: unknown;
@@ -2811,8 +3017,8 @@ export interface paths {
             | "all";
           /** @description 'waitingSince': waiting sessions first (oldest waitingSince first), then non-waiting sessions by lastActivityAt desc. 'createdAt': all sessions by createdAt desc (newest first). Default (or 'lastActivityAt'): all sessions by lastActivityAt desc, nulls last. */
           sort?: "waitingSince" | "lastActivityAt" | "createdAt";
-          /** @description Only sessions whose rollup.agentIds includes this agent. */
-          agentId?: string;
+          /** @description Only sessions whose rollup.agentIds includes this agent. Repeatable and comma-separated (`?agentId=a&agentId=b` or `?agentId=a,b`): any-of, so a session matches when it has at least one of the given agents. Applied before `total` and paging, so both reflect the filtered set. A single value behaves as before. */
+          agentId?: string | string[];
           /** @description Only sessions whose rollup.repos includes any of the given repo(s). Repeatable (?repo=a&repo=b). */
           repo?: string | string[];
           /** @description Only sessions with a repo whose `org/repo` string starts with `<org>/`. Repeatable — pass `?org=` multiple times to match any of several orgs (e.g. `?org=a&org=b`). */
@@ -2874,7 +3080,7 @@ export interface paths {
     };
     /**
      * Get a session by slug
-     * @description Returns the same flattened session+rollup shape as the list route, including `owner`, `homeRepo`, `repos` and the session's `documents`. A session with no qualifying task is also visible to an agent token when one of its documents has its home repo or a target repo in the token's scope. Returns `404` if the session doesn't exist, or if an agent token has no qualifying task in it (same visibility rule as list) — the two cases are indistinguishable to the caller by design. Sessions are keyed by `[accountId, slug]`: agent tokens resolve the slug within their own account; admin tokens address `?accountId=`, else the one account holding the slug (several: `422` listing them).
+     * @description Returns the same flattened session+rollup shape as the list route, including `owner`, `homeRepo`, `repos` and the session's `documents`, plus two single-read fields: `taskCounts` (task count per status, where `counts` only splits open/closed) and `prs` (PRs linked to the session's tasks, each with `perfectPr`, `strictPerfect` and `missedParts`, populated only for merged PRs; otherwise null, null and `[]`). A session with no qualifying task is also visible to an agent token when one of its documents has its home repo or a target repo in the token's scope. Returns `404` if the session doesn't exist, or if an agent token has no qualifying task in it (same visibility rule as list) — the two cases are indistinguishable to the caller by design. Sessions are keyed by `[accountId, slug]`: agent tokens resolve the slug within their own account; admin tokens address `?accountId=`, else the one account holding the slug (several: `422` listing them).
      */
     get: {
       parameters: {
@@ -3602,7 +3808,7 @@ export interface paths {
     };
     /**
      * List verification checks for a task, a PR, a repo+checkName pair, or a time window
-     * @description Returns `{ checks, total, limit, nextCursor }` for exactly one of four mutually-exclusive modes: `?taskId=`, `?prId=`, `?repo=`+`?checkName=` together, or `?since=` (supplying none, or more than one mode, or only half of the repo+checkName pair, is `400`). The `?taskId=`/`?prId=` modes are ordered by `at` ascending (oldest first, default `limit=50`) and `404` if the referenced task/pr doesn't exist. The `?repo=`+`?checkName=` mode (LVB-4.4) spans every task/PR that recorded that repo+check — there's no single parent to `404` on, so an unmatched pair returns `200` with an empty list — and is ordered by `at` DESCENDING (most recent first) so a caller can walk backward from the latest outcome to detect a consecutive skipped/timed_out streak. The `?since=` mode returns every check whose `at` is at or after that ISO timestamp, across all tasks and PRs, ordered by `at` ascending (oldest first); a malformed `since` is `400`. It lets a reader collect a window's checks in a few pages rather than one read per task. Agent tokens only see rows in their own account; an out-of-scope `?taskId=`/`?prId=` is `404`, and an out-of-scope `?repo=` returns an empty list; `?since=` returns only rows in the token's account and repos. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400.
+     * @description Returns `{ checks, total, limit, nextCursor }` for exactly one of four mutually-exclusive modes: `?taskId=`, `?prId=`, `?repo=`+`?checkName=` together, or `?since=` (supplying none, or more than one mode, or only half of the repo+checkName pair, is `400`). The `?taskId=`/`?prId=` modes are ordered by `at` ascending (oldest first, default `limit=50`) and `404` if the referenced task/pr doesn't exist. The `?repo=`+`?checkName=` mode (LVB-4.4) spans every task/PR that recorded that repo+check — there's no single parent to `404` on, so an unmatched pair returns `200` with an empty list — and is ordered by `at` DESCENDING (most recent first) so a caller can walk backward from the latest outcome to detect a consecutive skipped/timed_out streak. The `?since=` mode returns every check whose `at` is at or after that ISO timestamp, across all tasks and PRs, ordered by `at` ascending (oldest first); a malformed `since` is `400`. It lets a reader collect a window's checks in a few pages rather than one read per task. Agent tokens only see rows in their own account; an out-of-scope `?taskId=`/`?prId=` is `404`, and an out-of-scope `?repo=` returns an empty list; `?since=` returns only rows in the token's account and repos. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Add `?latest=true` to any mode to reduce the result to the most recent check per `checkName` (max `at`, sorted by `checkName`) — all names are returned in one response, `limit`/`cursor` are ignored and `nextCursor` is `null`; `latest` other than `true`/`false` is `400`.
      */
     get: {
       parameters: {
@@ -3616,6 +3822,8 @@ export interface paths {
           checkName?: string;
           /** @description Selects window mode: every check whose `at` is at or after this ISO timestamp, across all tasks and PRs in scope, ordered by `at` ascending (oldest first). Exclusive with the other modes; malformed is 400. */
           since?: string;
+          /** @description `true` keeps only the most recent check per `checkName` within the selected mode (max `at`, sorted by `checkName`). All names return in one response: `limit`/`cursor` are ignored and `nextCursor` is null. Omitted or `false` leaves the list unchanged. */
+          latest?: "true" | "false";
           /** @description Max records to return */
           limit?: string;
           /** @description Opaque cursor from a previous response's `nextCursor`. Returns the next page of verification checks. A malformed cursor is a 400. */
@@ -3849,11 +4057,13 @@ export interface paths {
     };
     /**
      * Latest coverage snapshot per repo
-     * @description Returns `{ snapshots }` with exactly one row per repo — the newest by `measuredAt` — across the repos visible to the caller. Agent tokens only see their own account's rows; admin tokens are unrestricted and may narrow with `?accountId=`.
+     * @description Returns `{ snapshots }` with exactly one row per repo — the newest by `measuredAt` — across the repos visible to the caller, optionally narrowed to one or more `repo` params (repeat `repo` for several; repos outside the caller's scope are ignored, so the response only ever holds visible repos). Agent tokens only see their own account's rows; admin tokens are unrestricted and may narrow with `?accountId=`.
      */
     get: {
       parameters: {
         query?: {
+          /** @description Only these repos. Repeat the param for several. Repos outside the caller's scope are ignored. Omitted = every visible repo. */
+          repo?: string | string[];
           /** @description Admin tokens only: narrow to one account. */
           accountId?: string;
         };
@@ -3891,7 +4101,7 @@ export interface paths {
     };
     /**
      * List block episodes, newest first
-     * @description Returns `{ episodes, total, limit, nextCursor }` ordered by start time descending; pass `nextCursor` back as `?cursor=` for the next page (`null` on the last; a malformed cursor is `400`). Filters: `repo`, `reasonCode`, `resolver`, `state` (`open` or `closed`), and a start-time window `from`/`to` (ISO timestamps). An open episode's `durationMs` is its elapsed time to now. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp, `state`, or `limit`.
+     * @description Returns `{ episodes, total, limit, nextCursor }` ordered by start time descending; pass `nextCursor` back as `?cursor=` for the next page (`null` on the last; a malformed cursor is `400`). Filters: `repo`, `reasonCode`, `resolver`, `subjectKind` (`task` or `pull_request`), `subjectId`, `state` (`open` or `closed`), and a start-time window `from`/`to` (ISO timestamps). An open episode's `durationMs` is its elapsed time to now. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp, `state`, `subjectKind`, or `limit`.
      */
     get: {
       parameters: {
@@ -3907,6 +4117,10 @@ export interface paths {
           reasonCode?: string;
           /** @description human | automation | either | unknown */
           resolver?: string;
+          /** @description `task` or `pull_request`; only that subject kind. */
+          subjectKind?: string;
+          /** @description Only episodes for this subject id. */
+          subjectId?: string;
           /** @description `open` or `closed`. */
           state?: string;
           /** @description Max records (default 50, max 500). */
@@ -3957,13 +4171,13 @@ export interface paths {
     };
     /**
      * Summarise block episodes by reason code and by resolver
-     * @description Over episodes started in the `from`/`to` window (optionally one `repo`), returns `{ byReasonCode, byResolver }`. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list.
+     * @description Over episodes started in the `from`/`to` window (optionally narrowed to one or more `repo` params; repeat `repo` for several, merged into one set of groups), returns `{ byReasonCode, byResolver }`. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list.
      */
     get: {
       parameters: {
         query?: {
-          /** @description Only episodes for this repo. */
-          repo?: string;
+          /** @description Only episodes for these repos. Repeat the param for several; groups are merged across them. Repos outside the caller's scope are ignored. */
+          repo?: string | string[];
           /** @description ISO timestamp; only episodes started at or after it. */
           from?: string;
           /** @description ISO timestamp; only episodes started at or before it. */
@@ -4459,7 +4673,7 @@ export interface paths {
     };
     /**
      * List review findings, oldest first, for export
-     * @description Returns `{ findings, total, limit, nextCursor }` ordered by `createdAt` then `id` ascending (default `limit=100`, at most 500). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`: a full walk returns every matching finding exactly once, and findings written during the walk appear at the end. Filters: `repo` and a `createdAt` window (`from` inclusive, `to` exclusive, ISO timestamps). `total` counts matches across all pages. A bad timestamp, `limit` or cursor is a 400. Agent tokens only see their own account's findings, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.
+     * @description Returns `{ findings, total, limit, nextCursor }` ordered by `createdAt` then `id` ascending (default `limit=100`, at most 500). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`: a full walk returns every matching finding exactly once, and findings written during the walk appear at the end. Filters: `repo` and a `createdAt` window (`from` inclusive, `to` exclusive, ISO timestamps). Optional group filters, with the same values as the summary's groups and ANDed together: `severity`, `category` (`not recorded` matches a null one), `reviewer` (a finding naming several reviewers matches each; `not recorded` matches an empty list) and `verification` (`posted`, `dropped`, `verified, not posted` or `unverified`). `total` counts matches across all pages. A bad timestamp, `limit` or cursor is a 400. Agent tokens only see their own account's findings, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.
      */
     get: {
       parameters: {
@@ -4472,6 +4686,14 @@ export interface paths {
           to?: string;
           /** @description Admin tokens only: narrow to one account. */
           accountId?: string;
+          /** @description Only findings with this severity; `not recorded` matches a null one. */
+          severity?: string;
+          /** @description Only findings with this category; `not recorded` matches a null one. */
+          category?: string;
+          /** @description Only findings that name this reviewer; `not recorded` matches an empty reviewer list. */
+          reviewer?: string;
+          /** @description Only findings in this verification group: `posted`, `dropped`, `verified, not posted` or `unverified`. */
+          verification?: string;
           /** @description Max findings per page (default 100, at most 500). */
           limit?: string;
           /** @description Opaque cursor from a previous response's `nextCursor`. Returns the next page of review findings. A malformed cursor is a 400. */
@@ -4511,6 +4733,67 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/review-findings/summary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Grouped counts of review findings
+     * @description Returns `{ groupBy, bucket, groups, total }`: counts of review findings grouped by any of `severity`, `category`, `reviewer`, `verification`, `repo` (`groupBy`, comma-separated or repeated) and optionally by `createdAt` `bucket` (`day` or `week`; a week is an ISO week in UTC and is reported as its Monday, `YYYY-MM-DD`). Each group is `{ key, bucket?, count }`. A null `severity` or `category` is the group `not recorded`. `reviewer`: a finding that names several reviewers counts once under each; an empty reviewer list is `not recorded`. `verification` is derived from the recorded `posted` and `verification` fields (it is not the list route's `outcome`), first match wins: `posted` (posted), `dropped` (dropped by the verifier), `verified, not posted` (verified but cut by the confidence floor or cap), `unverified` (the verifier did not run or failed). `total` counts distinct matching findings. Filters: `repo` and a `createdAt` window (`from` inclusive, `to` exclusive, ISO timestamps). An unknown `groupBy` or `bucket`, a bad timestamp, or neither `groupBy` nor `bucket` is a 400. Agent tokens only see their own account's findings, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.
+     */
+    get: {
+      parameters: {
+        query?: {
+          /** @description Dimensions to group by, comma-separated or repeated: `severity`, `category`, `reviewer`, `verification`, `repo`. Unknown names are a 400. At least one of `groupBy` and `bucket` is required. */
+          groupBy?: string | string[];
+          /** @description Also group by the `createdAt` day or week (UTC). A week is an ISO week and is reported as its Monday, `YYYY-MM-DD`. */
+          bucket?: "day" | "week";
+          /** @description Only findings for this repo. */
+          repo?: string;
+          /** @description ISO timestamp; only findings created at or after it. */
+          from?: string;
+          /** @description ISO timestamp; only findings created before it. */
+          to?: string;
+          /** @description Admin tokens only: narrow to one account. */
+          accountId?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Grouped review finding counts */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ReviewFindingSummaryResponse"];
+          };
+        };
+        /** @description Bad request */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/review-findings/advisory-siblings": {
     parameters: {
       query?: never;
@@ -4520,7 +4803,7 @@ export interface paths {
     };
     /**
      * List advisory sibling findings across PRs
-     * @description Returns `{ findings, total, limit, nextCursor }` for review findings marked `advisory` (they relied on a sibling repo), ordered by `createdAt` then `id` ascending (default `limit=100`, at most 500). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`. Filters: `repo`, `since` (ISO timestamp, inclusive), `siblingRepo` (the finding's `siblingsRelied` contains it) and `verification` (`verified`, `dropped` or `unverified`). Each finding carries its pass's sibling usage (`siblingMode`, `siblingsOffered`, `privateScanStatus`, `privateScanReason`, `privateScanMs`), taken from the reviewer outcomes of the same pass; those are null/empty when the pass recorded none. `originalText` is never returned: read it per PR with `GET /prs/:id/review-passes`. A bad timestamp, verification, `limit` or cursor is a 400. Agent tokens only see their own account's findings, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.
+     * @description Returns `{ findings, total, limit, nextCursor }` for review findings marked `advisory` (they relied on a sibling repo), ordered by `createdAt` then `id` ascending (default `limit=100`, at most 500). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`. Filters: `repo`, `since` (ISO timestamp, inclusive), `until` (ISO timestamp, exclusive), `siblingRepo` (the finding's `siblingsRelied` contains it) and `verification` (`verified`, `dropped` or `unverified`). Each finding carries its pass's sibling usage (`siblingMode`, `siblingsOffered`, `privateScanStatus`, `privateScanReason`, `privateScanMs`), taken from the reviewer outcomes of the same pass; those are null/empty when the pass recorded none. `originalText` is never returned: read it per PR with `GET /prs/:id/review-passes`. A bad timestamp, verification, `limit` or cursor is a 400. Agent tokens only see their own account's findings, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.
      */
     get: {
       parameters: {
@@ -4529,6 +4812,8 @@ export interface paths {
           repo?: string;
           /** @description ISO timestamp; only findings created at or after it. */
           since?: string;
+          /** @description ISO timestamp; only findings created before it (exclusive). Pairs with `since` (inclusive) as a half-open window. */
+          until?: string;
           /** @description Only findings whose `siblingsRelied` contains this repo. */
           siblingRepo?: string;
           /** @description Only findings with this verification result: `verified`, `dropped` or `unverified`. */
@@ -4553,63 +4838,6 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["AdvisorySiblingFindingListResponse"];
-          };
-        };
-        /** @description Bad request */
-        400: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-      };
-    };
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/review-passes/summary": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /**
-     * Review-pass summary by reviewer type
-     * @description Returns `{ reviewers }`, one per reviewer type, ordered by type, in one request. Each has `passes` (review passes the reviewer took part in), `returned` (merged findings naming the reviewer), `survived` (of those, not dropped by verification) and `posted` (of those, posted), counted over passes where the reviewer has an outcome row, `caughtAlone` (merged findings whose reviewer list is exactly this reviewer) and `alsoRaised` (merged findings naming this reviewer and at least one other). A finding raised by two reviewers is `alsoRaised` for both and `caughtAlone` for neither. Finding counts cover every merged finding of the pass, whatever its verification or posted state. A reviewer with no findings appears with zero `caughtAlone` and `alsoRaised`. The range is `since` (inclusive) to `until` (exclusive) on `createdAt`; `repo` narrows to one repo. A bad timestamp is a 400. Agent tokens only see their own account's passes, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.
-     */
-    get: {
-      parameters: {
-        query?: {
-          /** @description Only passes for this repo. */
-          repo?: string;
-          /** @description ISO timestamp; only rows first stored at or after it (`createdAt`). */
-          since?: string;
-          /** @description ISO timestamp; only rows first stored before it (`createdAt`). */
-          until?: string;
-          /** @description Admin tokens only: narrow to one account. */
-          accountId?: string;
-        };
-        header?: never;
-        path?: never;
-        cookie?: never;
-      };
-      requestBody?: never;
-      responses: {
-        /** @description Review-pass summary */
-        200: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["ReviewPassSummaryResponse"];
           };
         };
         /** @description Bad request */
@@ -4671,6 +4899,244 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["SiblingUsageListResponse"];
+          };
+        };
+        /** @description Bad request */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/gate-events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List PR gate events, oldest first
+     * @description Returns `{ events, limit, nextCursor }`: the gate events (`field = gate`, `method = recordGate`) recorded on PR records, each with the PR's `repo` and `prNumber`, ordered by `createdAt` then `id` ascending (default `limit=100`, at most 1000). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`: a full walk returns every matching event exactly once. Filters: `repo` and `since` (inclusive ISO timestamp on `createdAt`). A bad timestamp, `limit` or cursor is a 400. Agent tokens only see their own account's events, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Read-only; used by the admin adherence summary to judge each review against the reviewer list in force when it ran. Not part of the public MCP tool surface.
+     */
+    get: {
+      parameters: {
+        query?: {
+          /** @description Only events of PRs in this repo. */
+          repo?: string;
+          /** @description ISO timestamp; only events recorded at or after it. */
+          since?: string;
+          /** @description Admin tokens only: narrow to one account. */
+          accountId?: string;
+          /** @description Max events per page (default 100, at most 1000). */
+          limit?: string;
+          /** @description Opaque cursor from a previous response's `nextCursor`. Returns the next page of gate events. A malformed cursor is a 400. */
+          cursor?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Gate events */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["GateEventListResponse"];
+          };
+        };
+        /** @description Bad request */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/blocked-summary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Summarise blocked tasks and PRs by reason code, session and repo
+     * @description Returns `{ totals, byReasonCode, bySession, byRepo, items, limit, nextCursor }`. The totals and the three groupings (each `{ key, count, tasks, prs, oldestBlockedAt }`, oldest block first) cover every blocked item in scope: nothing is capped. `items` lists the blocked tasks and PRs, oldest block first (items with no block time last), paged by an explicit cursor: follow `nextCursor` (pass it back as `?cursor=`) until it is `null` (default `limit=100`, at most 1000). A blocked task is `status` blocked or open with a non-empty `blockedBy`. A blocked PR is blocked on its own (`blockedVia: pr`, block time from its open block episode) or only through a linked blocked task (`blockedVia: task`, the task's reason code and block time); a PR whose blocking task is already listed is counted once, under the task. A PR's session is its linked task's session; items with none group under `(no session)`, and a missing reason code under `(none)`. Filters: `repo` (repeatable: any of the repos, merged and sorted by the service), `owner` (an email address; the session owner, so a PR matches by its linked task's session and a PR with no linked task never does), `session`. An `owner` that matches no principal returns nothing. Agent tokens only see their own account's rows in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. A bad `limit` or cursor is a 400. Read-only.
+     */
+    get: {
+      parameters: {
+        query?: {
+          /** @description Only blocked tasks and PRs of this repo. Repeatable (`?repo=a/b&repo=c/d`): any of the repos, merged and sorted. */
+          repo?: string | string[];
+          /** @description Only blocked work whose session is owned by this principal (email). A PR matches by its linked task's session; a PR with no linked task never matches. No such principal: nothing. */
+          owner?: string;
+          /** @description Only blocked tasks of this session, and PRs of its tasks. */
+          session?: string;
+          /** @description Admin tokens only: narrow to one account. */
+          accountId?: string;
+          /** @description Max items per page (default 100, at most 1000). */
+          limit?: string;
+          /** @description Opaque cursor from a previous response's `nextCursor`. Returns the next page of blocked items. A malformed cursor is a 400. */
+          cursor?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Blocked summary */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["BlockedSummaryResponse"];
+          };
+        };
+        /** @description Bad request */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/adherence-facts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the joined facts the adherence report scores runs against
+     * @description Returns `{ phase, tasks, prs, limit, nextCursor }`. Each task carries its verification `checks` and each PR record its `gateEvents`, joined server-side, so one walk replaces separate task, PR, check and gate-event reads. A page holds rows of one `phase`: `tasks` pages first, then `prs` pages, each oldest first by `updatedAt` then `id` (default `limit=200`, at most 1000). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`: a full walk returns every matching row and nothing is dropped; a page may be empty while `nextCursor` is set (the step from tasks to prs). Selection: `since` (inclusive ISO timestamp on `updatedAt`); `taskIds` limits the tasks to those ids and adds the PR records they point at; `prRefs` (`org/repo#N`) adds PR records directly, for review and patch runs that have no task. With neither, every task and PR record updated since `since` is returned. A bad timestamp, `limit`, `prRefs` entry, cursor or more than 500 selectors is a 400. Agent tokens only see their own account's rows, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Read-only; used by the admin adherence report. Not part of the public MCP tool surface.
+     */
+    get: {
+      parameters: {
+        query?: {
+          /** @description ISO timestamp; only tasks and PR records updated at or after it. */
+          since?: string;
+          /** @description Comma-separated task ids (at most 500). Limits the tasks to these and adds the PR records they point at. */
+          taskIds?: string;
+          /** @description Comma-separated `org/repo#N` PR references (at most 500). Adds those PR records, for review and patch runs that have no task. */
+          prRefs?: string;
+          /** @description Admin tokens only: narrow to one account. */
+          accountId?: string;
+          /** @description Max rows per page (default 200, at most 1000). */
+          limit?: string;
+          /** @description Opaque cursor from a previous response's `nextCursor`. Returns the next page of adherence facts. A malformed cursor is a 400. */
+          cursor?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Adherence facts */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AdherenceFactsResponse"];
+          };
+        };
+        /** @description Bad request */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/review-passes/summary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Review-pass summary by reviewer type
+     * @description Returns `{ reviewers }`, one per reviewer type, ordered by type, in one request. Each has `passes` (review passes the reviewer took part in), `returned` (merged findings naming the reviewer), `survived` (of those, not dropped by verification) and `posted` (of those, posted), counted over passes where the reviewer has an outcome row, `caughtAlone` (merged findings whose reviewer list is exactly this reviewer) and `alsoRaised` (merged findings naming this reviewer and at least one other). A finding raised by two reviewers is `alsoRaised` for both and `caughtAlone` for neither. Finding counts cover every merged finding of the pass, whatever its verification or posted state. A reviewer with no findings appears with zero `caughtAlone` and `alsoRaised`. The range is `since` (inclusive) to `until` (exclusive) on `createdAt`; `repo` narrows to one repo. A bad timestamp is a 400. Agent tokens only see their own account's passes, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.
+     */
+    get: {
+      parameters: {
+        query?: {
+          /** @description Only passes for this repo. */
+          repo?: string;
+          /** @description ISO timestamp; only rows first stored at or after it (`createdAt`). */
+          since?: string;
+          /** @description ISO timestamp; only rows first stored before it (`createdAt`). */
+          until?: string;
+          /** @description Admin tokens only: narrow to one account. */
+          accountId?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Review-pass summary */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ReviewPassSummaryResponse"];
           };
         };
         /** @description Bad request */
@@ -5000,7 +5466,7 @@ export interface paths {
     };
     /**
      * List patrol findings, most recently seen first
-     * @description Returns `{ findings, total, limit, nextCursor }` ordered by `lastSeen` descending (default `limit=50`). Optional `?cronId=`, `?repo=` and `?status=` filters. Agent tokens see their own account's findings regardless of which agent wrote them, only for in-scope repos; a `?repo=` outside the token's scope is `403`. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=`; it is `null` on the last page. A malformed cursor is a 400.
+     * @description Returns `{ findings, total, limit, nextCursor }` ordered by `lastSeen` descending (default `limit=50`). Optional `?cronId=`, `?repo=`, `?status=`, `?severity=` (exact match on `detail.severity`) and `?olderThan=` (ISO timestamp; only findings first seen before it) filters, which compose. A non-ISO `olderThan` is a 400. Agent tokens see their own account's findings regardless of which agent wrote them, only for in-scope repos; a `?repo=` outside the token's scope is `403`. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=`; it is `null` on the last page. A malformed cursor is a 400.
      */
     get: {
       parameters: {
@@ -5008,6 +5474,10 @@ export interface paths {
           cronId?: string;
           repo?: string;
           status?: string;
+          /** @description Exact match on `detail.severity`. */
+          severity?: string;
+          /** @description ISO timestamp; only findings first seen before it. A non-ISO value is a 400. */
+          olderThan?: string;
           /** @description Max records to return */
           limit?: string;
           /** @description Admin tokens only: narrow to one account. */
@@ -5030,7 +5500,7 @@ export interface paths {
             "application/json": components["schemas"]["PatrolFindingListResponse"];
           };
         };
-        /** @description Bad request — malformed cursor */
+        /** @description Bad request — malformed cursor or `olderThan` */
         400: {
           headers: {
             [name: string]: unknown;
@@ -5097,7 +5567,7 @@ export interface paths {
     put?: never;
     /**
      * Create a system-cron definition — admin-only
-     * @description Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `schedule` must be a 5-field cron expression. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. An id already in that account, or a built-in id (every account already has each built-in; enable or scope it instead), is `409`; the same custom id may exist in other accounts.
+     * @description Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `name`, `schedule` (a 5-field cron expression the scheduler can evaluate), `titleTemplate` and `descriptionTemplate` are required. Every field-validation failure (bad id, missing field, invalid schedule, bad scope) is a single `422` whose `error` lists every problem in plain sentences the UI shows as-is. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. An id already in that account, or a built-in id (every account already has each built-in), is `409`; the same custom id may exist in other accounts.
      */
     post: {
       parameters: {
@@ -5142,7 +5612,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Conflict — a definition with this id already exists */
+        /** @description Conflict — a definition with this id already exists, or the id belongs to a built-in cron */
         409: {
           headers: {
             [name: string]: unknown;
@@ -5245,7 +5715,7 @@ export interface paths {
     head?: never;
     /**
      * Update a system-cron definition — admin-only
-     * @description Updates `repoScope` and `repos` on any definition (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`). Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`); scoping a built-in the account has never touched creates its stored row. Built-in ids are owned by the platform: `name`, `schedule`, `timezone`, `titleTemplate` and `descriptionTemplate` are rejected with `422` naming the field. Definitions created via POST may also update `name`, `schedule`, `titleTemplate` and `descriptionTemplate`; `timezone` is accepted only as `UTC` (else `422`). Omitted fields are untouched. Use /enable and /disable to toggle `enabled`.
+     * @description Updates `repoScope` and `repos` on any definition (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`). Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`); scoping a built-in the account has never touched creates its stored row. Built-in ids are owned by the platform: `name`, `schedule`, `timezone`, `titleTemplate` and `descriptionTemplate` are rejected with `422` naming the field. Definitions created via POST may also update `name`, `schedule`, `titleTemplate` and `descriptionTemplate`; `timezone` is accepted only as `UTC` (else `422`). Omitted fields are untouched. Field-validation failures (blank name or template, invalid schedule, bad scope) are one `422` listing every problem. Use /enable and /disable to toggle `enabled`.
      */
     patch: {
       parameters: {
@@ -5713,6 +6183,12 @@ export interface components {
        * @example false
        */
       scopeDegraded: boolean;
+      /**
+       * @description Present only when the `owner` (email) filter was sent. `ok` when the email resolved to a principal (or an explicit `ownerId` was also sent); `unavailable` when it could not be resolved (no matching principal, lookup outage or timeout, or no lookup configured) and the result is therefore empty.
+       * @example ok
+       * @enum {string}
+       */
+      ownerLookup?: "ok" | "unavailable";
     };
     Task: {
       /** @example clx1234567890 */
@@ -5814,6 +6290,12 @@ export interface components {
       /** @example true */
       hitl?: boolean | null;
       /**
+       * @description Derived, read-only; the single source for a task's state tab. closed = terminal status; blocked = status `blocked` or any `blockedBy` entry (unmet dependency or hitl wait); in_progress = in_progress/pr_open/approved with no blockers; ready = otherwise. Present on task reads; ignored on writes.
+       * @example blocked
+       * @enum {string}
+       */
+      state?: "ready" | "in_progress" | "blocked" | "closed";
+      /**
        * @description Deprecated (ACM-5.2): the owner email is no longer stored, so this is always null. A task's owner is its session's; read `ownerId`/`ownerType`. Distinct from `assignee`/`claimedBy`, which identify agents.
        * @example dev@example.com
        */
@@ -5872,6 +6354,16 @@ export interface components {
           }[]
         | null;
       /**
+       * @description Version of the Shipwright plugin that ran the dev-task hand-off. Optional; first write wins (once set, later writes are ignored). Null for tasks handed off by older plugins.
+       * @example 1.42.0
+       */
+      pluginVersion?: string | null;
+      /**
+       * @description Model that ran the dev-task hand-off (see `pluginVersion` for the first-write-wins rule). Distinct from `model`, the tier the task was planned for.
+       * @example claude-opus-5-5
+       */
+      stampModel?: string | null;
+      /**
        * @description CI gate outcome recorded at hand-off (e.g. `passed`, `failed`, `none`). Optional free string.
        * @example passed
        */
@@ -5909,6 +6401,17 @@ export interface components {
       claimedAt?: string | null;
       /** @example 2026-01-06T12:00:00.000Z */
       heartbeatAt?: string | null;
+      /**
+       * @description Derived on read, not stored: freshness of the claim from `heartbeatAt ?? claimedAt` against the store's claim TTL (`SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS`, default 65 minutes). `fresh` below half the TTL, `aging` from half the TTL up to the TTL, `stale` at or beyond the TTL (age equal to the TTL is stale), `none` when there is no claim timestamp. Returned by GET list and GET by id; under `?fields=` only when named.
+       * @example fresh
+       * @enum {string}
+       */
+      claimState?: "fresh" | "aging" | "stale" | "none";
+      /**
+       * @description Derived on read, not stored: ISO 8601 time the claim goes stale, `(heartbeatAt ?? claimedAt) + the claim TTL`. Null when `claimState` is `none`.
+       * @example 2026-01-06T13:05:00.000Z
+       */
+      claimExpiresAt?: string | null;
       /** @example 10 */
       simplifyTotal?: number | null;
       /** @example 2 */
@@ -6069,6 +6572,16 @@ export interface components {
           }[]
         | null;
       /**
+       * @description Version of the Shipwright plugin that ran the dev-task hand-off. Optional; first write wins (once set, later writes are ignored). Null for tasks handed off by older plugins.
+       * @example 1.42.0
+       */
+      pluginVersion?: string | null;
+      /**
+       * @description Model that ran the dev-task hand-off (see `pluginVersion` for the first-write-wins rule). Distinct from `model`, the tier the task was planned for.
+       * @example claude-opus-5-5
+       */
+      stampModel?: string | null;
+      /**
        * @description CI gate outcome recorded at hand-off (e.g. `passed`, `failed`, `none`). Optional free string.
        * @example passed
        */
@@ -6167,6 +6680,27 @@ export interface components {
        */
       orgs: string[];
     };
+    UpdatedTask: components["schemas"]["Task"] & {
+      /**
+       * @description Present only when a reporting field (`specComplianceResult`, `ciGateResult`, `docsSkipReason`, `pluginVersion`, `stampModel`) in the PATCH was malformed. Each named field was ignored and keeps its stored value; the rest of the PATCH was applied.
+       * @example [
+       *       {
+       *         "field": "specComplianceResult",
+       *         "reason": "specComplianceResult must be an array of { criterion: string, result: 'met' | 'partial' | 'not_met' }"
+       *       }
+       *     ]
+       */
+      ignoredFields?: {
+        /** @enum {string} */
+        field:
+          | "specComplianceResult"
+          | "ciGateResult"
+          | "docsSkipReason"
+          | "pluginVersion"
+          | "stampModel";
+        reason: string;
+      }[];
+    };
     UpdateTaskBody: {
       /**
        * @description Optional block reason code (open string, e.g. `main_red`, `gate`, or any new code). When given with a write that sets a block it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working.
@@ -6185,12 +6719,12 @@ export interface components {
        */
       priority?: "low" | "medium" | "high" | null;
       /**
-       * @description Why the dev-task docs-refresher was skipped, set at hand-off. Optional; null/omitted when it ran or was not recorded.
+       * @description Why the dev-task docs-refresher was skipped, set at hand-off. Optional string (or null); null/omitted when it ran or was not recorded. On PATCH a non-string value is ignored and named in `ignoredFields`, not a 400.
        * @example no docs affected
        */
-      docsSkipReason?: string | null;
+      docsSkipReason?: unknown;
       /**
-       * @description Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400.
+       * @description Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional array (or null). On PATCH a malformed value (not an array, or an entry without a string `criterion` and a `result` of met/partial/not_met in any case, e.g. `MET`, `NOT MET`) is ignored, not a 400: the stored value is kept and the field is named in `ignoredFields` on the response. Accepted spellings are stored as `met`, `partial`, `not_met`.
        * @example [
        *       {
        *         "criterion": "accepts the fields",
@@ -6198,18 +6732,22 @@ export interface components {
        *       }
        *     ]
        */
-      specComplianceResult?:
-        | {
-            criterion: string;
-            /** @enum {string} */
-            result: "met" | "partial" | "not_met";
-          }[]
-        | null;
+      specComplianceResult?: unknown;
       /**
-       * @description CI gate outcome recorded at hand-off (e.g. `passed`, `failed`, `none`). Optional free string.
+       * @description Version of the Shipwright plugin that ran the hand-off. Optional string (or null); first write wins. On PATCH a non-string value is ignored and named in `ignoredFields`, not a 400.
+       * @example 1.42.0
+       */
+      pluginVersion?: unknown;
+      /**
+       * @description Model that ran the hand-off (see `pluginVersion`). Optional string (or null); first write wins; a non-string value is ignored like `pluginVersion`.
+       * @example claude-opus-5-5
+       */
+      stampModel?: unknown;
+      /**
+       * @description CI gate outcome recorded at hand-off (e.g. `passed`, `failed`, `none`). Optional free string (string or null). On PATCH a non-string value is ignored and named in `ignoredFields`, not a 400.
        * @example passed
        */
-      ciGateResult?: string | null;
+      ciGateResult?: unknown;
       /**
        * @description The PR this task was filed to fix a defect from, as `org/repo#number`. Distinct from `pr`, which is the PR this task itself produces. Set by the filer, never inferred; first write wins (once set, later writes are ignored). A malformed value is a 400. Counted as `linkedDefects` on the named PR.
        * @example org/repo#12
@@ -6286,6 +6824,60 @@ export interface components {
        * @example cmrchtve8000bcf0182orcsbb
        */
       runId?: string;
+      /** @description Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the event's JSON value only (gate event, or closing-message event for patch) and never changes a gate outcome. */
+      statedReasons?: {
+        /**
+         * @description Id of the required step the reason is about.
+         * @example shipwright:code-reviewer
+         */
+        step: string;
+        /** @description Short self-reported reason, already scrubbed of secret patterns by the caller. */
+        reason: string;
+      }[];
+      /** @description Optional self-reported steps the run says it did (`[step-ran:<id>] <result>` lines). Stored in the event's JSON value only and never changes a gate outcome. */
+      stepsRan?: {
+        /**
+         * @description Id of the step the run says it did.
+         * @example 9.5
+         */
+        step: string;
+        /** @description Short self-reported result, already scrubbed of secret patterns by the caller. */
+        result: string;
+      }[];
+    };
+    ClosingMessageBody: {
+      /**
+       * @description Id of the loop run whose closing message this is.
+       * @example cmrchtve8000bcf0182orcsbb
+       */
+      runId: string;
+      /**
+       * @description Phase the run executed (dev-task, review or patch).
+       * @example dev-task
+       */
+      phase?: string;
+      /** @description The run's final message, already scrubbed of secret patterns and capped by the caller. */
+      message: string;
+      /** @description Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the event's JSON value only (gate event, or closing-message event for patch) and never changes a gate outcome. */
+      statedReasons?: {
+        /**
+         * @description Id of the required step the reason is about.
+         * @example shipwright:code-reviewer
+         */
+        step: string;
+        /** @description Short self-reported reason, already scrubbed of secret patterns by the caller. */
+        reason: string;
+      }[];
+      /** @description Optional self-reported steps the run says it did (`[step-ran:<id>] <result>` lines). Stored in the event's JSON value only and never changes a gate outcome. */
+      stepsRan?: {
+        /**
+         * @description Id of the step the run says it did.
+         * @example 9.5
+         */
+        step: string;
+        /** @description Short self-reported result, already scrubbed of secret patterns by the caller. */
+        result: string;
+      }[];
     };
     TaskEventsResponse: {
       /** @description This task's TaskEvent audit trail, ordered by `at` ascending (oldest first). */
@@ -6435,6 +7027,17 @@ export interface components {
       /** @example 2026-01-06T12:00:00.000Z */
       heartbeatAt?: string | null;
       /**
+       * @description Derived on read, not stored: freshness of the claim from `heartbeatAt ?? claimedAt` against the store's claim TTL (`SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS`, default 65 minutes). `fresh` below half the TTL, `aging` from half the TTL up to the TTL, `stale` at or beyond the TTL (age equal to the TTL is stale), `none` when there is no claim timestamp. Returned by GET list and GET by id; under `?fields=` only when named.
+       * @example fresh
+       * @enum {string}
+       */
+      claimState?: "fresh" | "aging" | "stale" | "none";
+      /**
+       * @description Derived on read, not stored: ISO 8601 time the claim goes stale, `(heartbeatAt ?? claimedAt) + the claim TTL`. Null when `claimState` is `none`.
+       * @example 2026-01-06T13:05:00.000Z
+       */
+      claimExpiresAt?: string | null;
+      /**
        * @example review
        * @enum {string|null}
        */
@@ -6445,6 +7048,16 @@ export interface components {
       readyForPatchAt?: string | null;
       /** @example null */
       readyForMergeAt?: string | null;
+      /**
+       * @description Version of the Shipwright plugin that ran the PR's first stamped patch cycle (`POST /prs/:id/patch`). First stamp wins across cycles. Null when no patch sent one.
+       * @example 1.42.0
+       */
+      patchPluginVersion?: string | null;
+      /**
+       * @description Model of that patch run (see `patchPluginVersion` for the first-write-wins rule).
+       * @example claude-opus-5-5
+       */
+      patchStampModel?: string | null;
       /**
        * @default false
        * @example false
@@ -6469,6 +7082,11 @@ export interface components {
         | "human"
         | "unknown"
         | null;
+      /**
+       * @description Id of the task that opened this PR, written once when the task moves to pr_open (first write wins). Null for PRs not opened through a task; readers fall back to repo + PR number.
+       * @example one-shot-evidence-3.1
+       */
+      taskId?: string | null;
       /** @example octocat */
       authorLogin?: string | null;
       /** @example feat/some-branch */
@@ -6853,74 +7471,287 @@ export interface components {
        */
       cursor: string | null;
     };
-    UpdatePrBody: {
-      /**
-       * @description Optional block reason code (open string). When given with a write that sets `blocked: true` it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working.
-       * @example main_red
-       */
-      reasonCode?: string | null;
-    } & {
-      [key: string]: unknown;
+    PullRequestDetail: components["schemas"]["PullRequest"] & {
+      expanded?: components["schemas"]["PrExpanded"];
     };
-    PatchPrBody: {
-      /**
-       * @description Current head commit SHA. When provided and it differs from the record's stored commitSha, reviewState resets to pending and commitSha is updated. When it matches, reviewState is left untouched (no-op patch cycle). When omitted, reviewState unconditionally resets to pending (legacy behavior).
-       * @example abc123def456
-       */
-      commitSha?: string;
-      /**
-       * @description Signature identifying the current CI failure (e.g. which check + which test). When it matches the record's stored lastCiFailureSignature, consecutiveCiFailureCount increments; when it differs (or none is stored), the count resets to 1 and the new signature is stored. Crossing CI_FAILURE_BLOCK_THRESHOLD (3) auto-sets blocked:true plus a descriptive blockedReason. When omitted (e.g. merge-conflict/review-fix patch calls unrelated to CI), both fields are left untouched.
-       * @example npm-test-failed-foo.unit.test.ts
-       */
-      ciFailureSignature?: string;
-    };
-    CreateFindingBody: {
-      /**
-       * @description Identifier for the finding (e.g. file:line or a slug).
-       * @example src/foo.ts:42
-       */
-      ref: string;
-      /**
-       * @description Triage outcome. source:'patch' may only submit 'rejected' or 'resolved' (fixed-thread evidence; never settles a finding) — server-enforced (400 on 'superseded'); source:'review' may submit any value.
-       * @example resolved
-       * @enum {string}
-       */
-      disposition: "resolved" | "superseded" | "rejected";
-      /**
-       * @description Which pipeline phase is recording this finding.
-       * @example review
-       * @enum {string}
-       */
-      source: "review" | "patch";
-      /** @example Fixed the null check in the follow-up commit. */
-      evidence: string;
-      /**
-       * @description ISO timestamp of when the finding was triaged. Defaults to the current time when omitted.
-       * @example 2026-08-17T12:00:00.000Z
-       */
-      at?: string;
-      /**
-       * @description Agent instance that triaged this finding.
-       * @example agent-abc123
-       */
-      agentId?: string;
-    };
-    PrEventsResponse: {
-      /** @description This PR's PullRequestEvent audit trail, ordered by `at` ascending (oldest first). */
-      events: components["schemas"]["PullRequestEvent"][];
-      /** @example 1 */
-      total: number;
-      /** @example 50 */
-      limit: number;
-      /**
-       * @description Opaque cursor for the next page (pass as `?cursor=`); null on the last page.
-       * @example null
-       */
-      nextCursor: string | null;
-    };
-    CiCheckResultListResponse: {
-      /** @description The PR's CI workflow results, by commit then workflow name. */
-      results: components["schemas"]["CiCheckResult"][];
+    PrExpanded: {
+      /** @description `expand=task`: the task that opened the PR (by its task id, else by repo and PR number within the PR's account); null when none. */
+      task?: {
+        /** @example clx1234567890 */
+        id: string;
+        /** @example Implement feature X */
+        title: string;
+        /**
+         * @example pending
+         * @enum {string}
+         */
+        status:
+          | "pending"
+          | "in_progress"
+          | "pr_open"
+          | "approved"
+          | "merged"
+          | "done"
+          | "deployed"
+          | "released"
+          | "blocked"
+          | "cancelled";
+        /** @example manual */
+        source?: string | null;
+        /** @example session-123 */
+        session?: string | null;
+        /** @example org/repo */
+        repo?: string | null;
+        /** @example Task description */
+        description?: string | null;
+        /**
+         * @example [
+         *       "Criterion 1",
+         *       "Criterion 2"
+         *     ]
+         */
+        acceptanceCriteria?: string[];
+        /** @example feature */
+        layer?: string | null;
+        /** @example feat/feature-x */
+        branch?: string | null;
+        /**
+         * @description Dependency task ids. An entry is `ID` (satisfied by any closed status) or `ID@released` / `ID@deployed` (satisfied when the dependency has the matching releasedAt / deployedAt timestamp at a closed status, or is done/cancelled). Any other `@` suffix (e.g. `ID@merged`, `ID@`) is rejected with 400 on create, PATCH, bulk and session plan POST, and task ids may not contain `@`.
+         * @example [
+         *       "task-1",
+         *       "task-2@released"
+         *     ]
+         */
+        dependencies?: string[];
+        /** @example 42 */
+        pr?: number | null;
+        /** @example 5.5 */
+        hours?: number | null;
+        /** @example 2026-01-02T00:00:00.000Z */
+        startedAt?: string | null;
+        /** @example 2026-01-03T00:00:00.000Z */
+        prCreatedAt?: string | null;
+        /** @example 2026-01-04T00:00:00.000Z */
+        mergedAt?: string | null;
+        /** @example null */
+        blockedAt?: string | null;
+        /** @example Waiting on dependency */
+        blockedReason?: string | null;
+        /**
+         * @description The explicit reason code written with the block, if any.
+         * @example needs_decision
+         */
+        blockedReasonCode?: string | null;
+        /** @example Some notes */
+        note?: string | null;
+        /** @example feature */
+        type?: string | null;
+        /**
+         * @description Stored as a string; writes are limited to `low | medium | high` (400 otherwise). Legacy values are normalized on `GET /tasks?ready=true`.
+         * @example high
+         */
+        priority?: string | null;
+        /** @example null */
+        cancelledAt?: string | null;
+        /** @example 2026-01-05T00:00:00.000Z */
+        completedAt?: string | null;
+        /** @example 2026-01-06T00:00:00.000Z */
+        deployedAt?: string | null;
+        /** @example null */
+        releasedAt?: string | null;
+        /** @example 2 */
+        ciFixAttempts?: number | null;
+        /** @example abc123def456 */
+        mergeCommit?: string | null;
+        /** @example https://github.com/org/repo/pull/42 */
+        prUrl?: string | null;
+        /** @example user@example.com */
+        assignee?: string | null;
+        /** @example GH-123 */
+        issue?: string | null;
+        /** @example sonnet */
+        model?: string | null;
+        /** @example 7 */
+        complexity?: number | null;
+        /** @example true */
+        hitl?: boolean | null;
+        /**
+         * @description Derived, read-only; the single source for a task's state tab. closed = terminal status; blocked = status `blocked` or any `blockedBy` entry (unmet dependency or hitl wait); in_progress = in_progress/pr_open/approved with no blockers; ready = otherwise. Present on task reads; ignored on writes.
+         * @example blocked
+         * @enum {string}
+         */
+        state?: "ready" | "in_progress" | "blocked" | "closed";
+        /**
+         * @description Deprecated (ACM-5.2): the owner email is no longer stored, so this is always null. A task's owner is its session's; read `ownerId`/`ownerType`. Distinct from `assignee`/`claimedBy`, which identify agents.
+         * @example dev@example.com
+         */
+        owner?: string | null;
+        /**
+         * @description ACM-3.1: the owner principal — AccountMember.id (ownerType user) or Agent.id (ownerType agent), filled from the task's session. Null until the session's owner is set.
+         * @example cm0member0001
+         */
+        ownerId?: string | null;
+        /**
+         * @description ACM-3.1: kind of principal `ownerId` names.
+         * @example user
+         * @enum {string|null}
+         */
+        ownerType?: "user" | "agent" | null;
+        /**
+         * @description Id of the plan document this task came from.
+         * @example doc-plan-1
+         */
+        planDocumentId?: string | null;
+        /**
+         * @description Id of the spec document this task implements.
+         * @example doc-spec-1
+         */
+        specDocumentId?: string | null;
+        /**
+         * @description Typed origin of the task: one of document, skill, cron, human. Writes and the `?originKind=` filter share this one list; any other value is 400.
+         * @example skill
+         * @enum {string|null}
+         */
+        originKind?: "document" | "skill" | "cron" | "human" | null;
+        /**
+         * @description Names the origin: a document id, skill name, cron name, etc.
+         * @example plan-session
+         */
+        originRef?: string | null;
+        /**
+         * @description Why the dev-task docs-refresher was skipped, set at hand-off. Optional; null/omitted when it ran or was not recorded.
+         * @example no docs affected
+         */
+        docsSkipReason?: string | null;
+        /**
+         * @description Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400.
+         * @example [
+         *       {
+         *         "criterion": "accepts the fields",
+         *         "result": "met"
+         *       }
+         *     ]
+         */
+        specComplianceResult?:
+          | {
+              criterion: string;
+              /** @enum {string} */
+              result: "met" | "partial" | "not_met";
+            }[]
+          | null;
+        /**
+         * @description Version of the Shipwright plugin that ran the dev-task hand-off. Optional; first write wins (once set, later writes are ignored). Null for tasks handed off by older plugins.
+         * @example 1.42.0
+         */
+        pluginVersion?: string | null;
+        /**
+         * @description Model that ran the dev-task hand-off (see `pluginVersion` for the first-write-wins rule). Distinct from `model`, the tier the task was planned for.
+         * @example claude-opus-5-5
+         */
+        stampModel?: string | null;
+        /**
+         * @description CI gate outcome recorded at hand-off (e.g. `passed`, `failed`, `none`). Optional free string.
+         * @example passed
+         */
+        ciGateResult?: string | null;
+        /**
+         * @description The PR this task was filed to fix a defect from, as `org/repo#number`. Distinct from `pr`, which is the PR this task itself produces. Set by the filer, never inferred; first write wins (once set, later writes are ignored). A malformed value is a 400. Counted as `linkedDefects` on the named PR.
+         * @example org/repo#12
+         */
+        causedByPr?: string | null;
+        /**
+         * @description What the task is: `dev` (ordinary work item, the default) `prd` (a product spec awaiting an autonomous plan session), `initiative` (rough work item the team intends to do soon), `idea` (unprioritized, hidden by default in the UI) or `command` (dispatched and closed via `/complete` or `/fail`, never `pr_open`). Only `dev` tasks are ever part of the `?ready=true` set.
+         * @default dev
+         * @example dev
+         * @enum {string}
+         */
+        kind: "dev" | "prd" | "initiative" | "idea" | "command";
+        /**
+         * @description Consecutive skip count for the current lastSkipReason streak. A skip whose reason differs from lastSkipReason resets this to 1 instead of incrementing. Auto-blocks (hitl+blockedReason) once it crosses the threshold (3).
+         * @default 0
+         * @example 0
+         */
+        skipCount: number;
+        /** @example 2026-01-02T00:00:00.000Z */
+        lastSkippedAt?: string | null;
+        /**
+         * @description The skip reason associated with the current skipCount streak. POST /tasks/:id/skip's optional `reason` field (default `"unspecified"`) is compared against this value: a match increments skipCount, a difference (including from null) resets skipCount to 1 and stores the new reason here.
+         * @example dev-task:deferred:unmet-hidden-requirement
+         */
+        lastSkipReason?: string | null;
+        /** @example agent-id-123 */
+        claimedBy?: string | null;
+        /** @example prefer-sonnet */
+        agentHint?: string | null;
+        /** @example 2026-01-02T00:00:00.000Z */
+        claimedAt?: string | null;
+        /** @example 2026-01-06T12:00:00.000Z */
+        heartbeatAt?: string | null;
+        /**
+         * @description Derived on read, not stored: freshness of the claim from `heartbeatAt ?? claimedAt` against the store's claim TTL (`SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS`, default 65 minutes). `fresh` below half the TTL, `aging` from half the TTL up to the TTL, `stale` at or beyond the TTL (age equal to the TTL is stale), `none` when there is no claim timestamp. Returned by GET list and GET by id; under `?fields=` only when named.
+         * @example fresh
+         * @enum {string}
+         */
+        claimState?: "fresh" | "aging" | "stale" | "none";
+        /**
+         * @description Derived on read, not stored: ISO 8601 time the claim goes stale, `(heartbeatAt ?? claimedAt) + the claim TTL`. Null when `claimState` is `none`.
+         * @example 2026-01-06T13:05:00.000Z
+         */
+        claimExpiresAt?: string | null;
+        /** @example 10 */
+        simplifyTotal?: number | null;
+        /** @example 2 */
+        simplifyDry?: number | null;
+        /** @example 3 */
+        simplifyDeadCode?: number | null;
+        /** @example 1 */
+        simplifyNaming?: number | null;
+        /** @example 2 */
+        simplifyComplexity?: number | null;
+        /** @example 2 */
+        simplifyConsistency?: number | null;
+        /** @example 5.5 */
+        coverageDelta?: number | null;
+        /** @example medium */
+        effortLevel?: string | null;
+        /** @example 1000 */
+        inputTokens?: number | null;
+        /** @example 500 */
+        outputTokens?: number | null;
+        /** @example 100 */
+        cacheReadTokens?: number | null;
+        /** @example 50 */
+        cacheCreationTokens?: number | null;
+        /** @example 0.02 */
+        costUsd?: number | null;
+        /**
+         * @description Free-form JSON object. On PATCH /tasks/:id it is an RFC 7396 JSON Merge Patch: objects merge recursively, null deletes a key, arrays and scalars replace; a non-object body is a 400. Convention: each writer owns one top-level key.
+         * @example {
+         *       "customKey": "customValue"
+         *     }
+         */
+        metadata?: {
+          [key: string]: unknown;
+        } | null;
+        /**
+         * Format: date-time
+         * @example 2026-01-01T00:00:00.000Z
+         */
+        createdAt: string;
+        /**
+         * Format: date-time
+         * @example 2026-01-06T12:00:00.000Z
+         */
+        updatedAt: string;
+      } | null;
+      /** @description `expand=ci`: the PR's CI results, by commit then workflow. */
+      ci?: components["schemas"]["CiCheckResult"][];
+      /** @description `expand=passes`: the review passes, oldest first, each finding with its `outcome`. */
+      passes?: components["schemas"]["ExpandedReviewPass"][];
+      /** @description `expand=events`: the PR's events, oldest first, at most 100. */
+      events?: components["schemas"]["PullRequestEvent"][];
+      /** @description With `expand=events`: true when the trail holds more than the 100 events returned. */
+      eventsTruncated?: boolean;
     };
     CiCheckResult: {
       /** @example clx0000000001 */
@@ -6981,40 +7812,8 @@ export interface components {
        */
       updatedAt: string;
     };
-    ReviewPass: {
-      /** @example clx0987654321 */
-      prRecordId: string;
-      /**
-       * @description `commit:<sha>` or `cycle:<n>`.
-       * @example commit:9fceb02d
-       */
-      passKey: string;
-      /** @example 9fceb02d */
-      commitSha: string | null;
-      /** @example null */
-      reviewCycle: number | null;
-      /** @example COMMENT */
-      verdict: string;
-      /** @example 3 */
-      totalFindings: number;
-      /**
-       * @description GitHub id of the posted review; null until set by `PUT /prs/:id/review-passes/:passKey/github-review-id`.
-       * @example 2500012345
-       */
-      githubReviewId: string | null;
-      /**
-       * Format: date-time
-       * @example 2026-12-12T12:00:00.000Z
-       */
-      createdAt: string;
-      outcomes: components["schemas"]["ReviewerOutcome"][];
-      findings: components["schemas"]["ReviewFinding"][];
-      siblingMode: string | null;
-      siblingsOffered: string[];
-      privateScanStatus: string | null;
-      privateScanReason: string | null;
-      /** @description Private-detail scan duration in milliseconds. */
-      privateScanMs: number | null;
+    ExpandedReviewPass: components["schemas"]["ReviewPass"] & {
+      findings?: components["schemas"]["ExpandedReviewPassFinding"][];
     };
     ReviewerOutcome: {
       /** @example clxoutcome123456 */
@@ -7047,17 +7846,61 @@ export interface components {
       totalFindings: number;
       /** @example 2500012345 */
       githubReviewId: string | null;
+      /** @example available */
+      siblingMode: string | null;
+      /**
+       * @example [
+       *       "org/sibling"
+       *     ]
+       */
+      siblingsOffered: string[];
+      /** @example clean */
+      privateScanStatus: string | null;
+      /** @example null */
+      privateScanReason: string | null;
+      /** @example 1200 */
+      privateScanMs: number | null;
+      /**
+       * @example [
+       *       "org/sibling"
+       *     ]
+       */
+      siblingsOpened: string[];
+      /**
+       * @description Version of the Shipwright plugin that wrote the review pass (pass level, repeated on each row). First stamp wins: a re-sent pass keeps the stamp its first copy held. Null when the plugin sent none.
+       * @example 1.42.0
+       */
+      pluginVersion: string | null;
+      /**
+       * @description Model of the run that wrote the review pass (see `pluginVersion` for the first-write-wins rule). Distinct from the per-reviewer `model` on each outcome.
+       * @example claude-opus-5-5
+       */
+      stampModel: string | null;
       /**
        * Format: date-time
        * @example 2026-12-12T12:00:00.000Z
        */
       createdAt: string;
-      siblingMode: string | null;
-      siblingsOffered: string[];
-      privateScanStatus: string | null;
-      privateScanReason: string | null;
-      privateScanMs: number | null;
-      siblingsOpened: string[];
+    };
+    ExpandedReviewPassFinding: components["schemas"]["ReviewPassFinding"] & {
+      /**
+       * @description Derived on read from the posted flag, thread id, PR state and patch ledger entries; the same value `GET /review-findings` returns.
+       * @example fixed
+       * @enum {string}
+       */
+      outcome:
+        | "fixed"
+        | "rejected"
+        | "open at merge"
+        | "not posted"
+        | "unknown";
+    };
+    ReviewPassFinding: components["schemas"]["ReviewFinding"] & {
+      /**
+       * @description The finding's text before it was rewritten for privacy; null when not recorded. May hold private code, so only this route returns it.
+       * @example null
+       */
+      originalText: string | null;
     };
     ReviewFinding: {
       /** @example clxrfinding123456 */
@@ -7097,13 +7940,172 @@ export interface components {
       title: string;
       /** @example 2400012345 */
       commentId: string | null;
+      /** @example false */
+      advisory: boolean;
+      /** @example [] */
+      siblingsRelied: string[];
+      /**
+       * @description GitHub review thread node id of the posted inline comment; null when not recorded.
+       * @example PRRT_kwDOAbc123
+       */
+      threadId: string | null;
+      /**
+       * @description `critical`, `important` or `suggestion`; null when not recorded.
+       * @example important
+       */
+      severity: string | null;
+      /** @example security */
+      category: string | null;
+      /**
+       * @description 0-100; null when not recorded.
+       * @example 85
+       */
+      confidence: number | null;
+      /**
+       * @description `named`, `not_named` or `no_task` (a judgment); null when not recorded.
+       * @example named
+       */
+      criteriaCoverage: string | null;
       /**
        * Format: date-time
        * @example 2026-12-12T12:00:00.000Z
        */
       createdAt: string;
-      advisory: boolean;
-      siblingsRelied: string[];
+    };
+    ReviewPass: {
+      /** @example clx0987654321 */
+      prRecordId: string;
+      /**
+       * @description `commit:<sha>` or `cycle:<n>`.
+       * @example commit:9fceb02d
+       */
+      passKey: string;
+      /** @example 9fceb02d */
+      commitSha: string | null;
+      /** @example null */
+      reviewCycle: number | null;
+      /** @example COMMENT */
+      verdict: string;
+      /** @example 3 */
+      totalFindings: number;
+      /**
+       * @description GitHub id of the posted review; null until set by `PUT /prs/:id/review-passes/:passKey/github-review-id`.
+       * @example 2500012345
+       */
+      githubReviewId: string | null;
+      /** @example available */
+      siblingMode: string | null;
+      /**
+       * @example [
+       *       "org/sibling"
+       *     ]
+       */
+      siblingsOffered: string[];
+      /** @example clean */
+      privateScanStatus: string | null;
+      /** @example null */
+      privateScanReason: string | null;
+      /**
+       * @description Private-detail scan duration in milliseconds.
+       * @example 1200
+       */
+      privateScanMs: number | null;
+      /**
+       * @description Version of the Shipwright plugin that wrote the review pass (pass level, repeated on each row). First stamp wins: a re-sent pass keeps the stamp its first copy held. Null when the plugin sent none.
+       * @example 1.42.0
+       */
+      pluginVersion: string | null;
+      /**
+       * @description Model of the run that wrote the review pass (see `pluginVersion` for the first-write-wins rule). Distinct from the per-reviewer `model` on each outcome.
+       * @example claude-opus-5-5
+       */
+      stampModel: string | null;
+      /**
+       * Format: date-time
+       * @example 2026-12-12T12:00:00.000Z
+       */
+      createdAt: string;
+      outcomes: components["schemas"]["ReviewerOutcome"][];
+      findings: components["schemas"]["ReviewPassFinding"][];
+    };
+    UpdatePrBody: {
+      /**
+       * @description Optional block reason code (open string). When given with a write that sets `blocked: true` it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working.
+       * @example main_red
+       */
+      reasonCode?: string | null;
+    } & {
+      [key: string]: unknown;
+    };
+    PatchPrBody: {
+      /**
+       * @description Current head commit SHA. When provided and it differs from the record's stored commitSha, reviewState resets to pending and commitSha is updated. When it matches, reviewState is left untouched (no-op patch cycle). When omitted, reviewState unconditionally resets to pending (legacy behavior).
+       * @example abc123def456
+       */
+      commitSha?: string;
+      /**
+       * @description Version of the Shipwright plugin running the patch (from `scripts/stamp.ts`). Optional; stored as `patchPluginVersion`. First stamp wins across patch cycles: once the PR holds one, later values are ignored. A non-string value is ignored and never fails the patch.
+       * @example 1.42.0
+       */
+      pluginVersion?: unknown;
+      /**
+       * @description Model running the patch (see `pluginVersion`); stored as `patchStampModel`.
+       * @example claude-opus-5-5
+       */
+      stampModel?: unknown;
+      /**
+       * @description Signature identifying the current CI failure (e.g. which check + which test). When it matches the record's stored lastCiFailureSignature, consecutiveCiFailureCount increments; when it differs (or none is stored), the count resets to 1 and the new signature is stored. Crossing CI_FAILURE_BLOCK_THRESHOLD (3) auto-sets blocked:true plus a descriptive blockedReason. When omitted (e.g. merge-conflict/review-fix patch calls unrelated to CI), both fields are left untouched.
+       * @example npm-test-failed-foo.unit.test.ts
+       */
+      ciFailureSignature?: string;
+    };
+    CreateFindingBody: {
+      /**
+       * @description Identifier for the finding (e.g. file:line or a slug).
+       * @example src/foo.ts:42
+       */
+      ref: string;
+      /**
+       * @description Triage outcome. source:'patch' may only submit 'rejected' or 'resolved' (fixed-thread evidence; never settles a finding) — server-enforced (400 on 'superseded'); source:'review' may submit any value.
+       * @example resolved
+       * @enum {string}
+       */
+      disposition: "resolved" | "superseded" | "rejected";
+      /**
+       * @description Which pipeline phase is recording this finding.
+       * @example review
+       * @enum {string}
+       */
+      source: "review" | "patch";
+      /** @example Fixed the null check in the follow-up commit. */
+      evidence: string;
+      /**
+       * @description ISO timestamp of when the finding was triaged. Defaults to the current time when omitted.
+       * @example 2026-08-17T12:00:00.000Z
+       */
+      at?: string;
+      /**
+       * @description Agent instance that triaged this finding.
+       * @example agent-abc123
+       */
+      agentId?: string;
+    };
+    PrEventsResponse: {
+      /** @description This PR's PullRequestEvent audit trail, ordered by `at` ascending (oldest first). */
+      events: components["schemas"]["PullRequestEvent"][];
+      /** @example 1 */
+      total: number;
+      /** @example 50 */
+      limit: number;
+      /**
+       * @description Opaque cursor for the next page (pass as `?cursor=`); null on the last page.
+       * @example null
+       */
+      nextCursor: string | null;
+    };
+    CiCheckResultListResponse: {
+      /** @description The PR's CI workflow results, by commit then workflow name. */
+      results: components["schemas"]["CiCheckResult"][];
     };
     RecordReviewPassBody: {
       /**
@@ -7127,6 +8129,43 @@ export interface components {
        * @example 0
        */
       totalFindings: number;
+      /**
+       * @description How sibling repos were offered to the reviewers; stored on every outcome row of the pass. Omit or null when not recorded.
+       * @example available
+       */
+      siblingMode?: string | null;
+      /**
+       * @description Sibling repos offered to the reviewers (at most 50); omit when none.
+       * @example [
+       *       "org/sibling"
+       *     ]
+       */
+      siblingsOffered?: string[];
+      /**
+       * @description Status of the private-detail scan; omit or null when it did not run.
+       * @example clean
+       */
+      privateScanStatus?: string | null;
+      /**
+       * @description Why the scan ended with that status; omit or null when not given.
+       * @example no private names found
+       */
+      privateScanReason?: string | null;
+      /**
+       * @description How long the private-detail scan took, in milliseconds.
+       * @example 1200
+       */
+      privateScanDurationMs?: number | null;
+      /**
+       * @description Version of the Shipwright plugin running the review (from `scripts/stamp.ts`). Optional; stored on every outcome row. First stamp wins: re-sending the pass never changes a stamp already stored. Omit or null when unknown.
+       * @example 1.42.0
+       */
+      pluginVersion?: string | null;
+      /**
+       * @description Model running the review (see `pluginVersion` for the first-write-wins rule); not the per-reviewer `model` on each outcome. Omit or null when unknown.
+       * @example claude-opus-5-5
+       */
+      stampModel?: string | null;
       /** @description One entry per configured reviewer, including reviewers that returned nothing (all counts 0). A single-reviewer review sends one entry. */
       outcomes: components["schemas"]["ReviewerOutcomeInput"][];
       /**
@@ -7134,16 +8173,6 @@ export interface components {
        * @default []
        */
       findings: components["schemas"]["ReviewFindingInput"][];
-      /** @description How sibling repos were offered to the reviewers; stored on every outcome row of the pass. Omit or null when not recorded. */
-      siblingMode?: string | null;
-      /** @description Sibling repos offered to the reviewers (at most 50); omit when none. */
-      siblingsOffered?: string[];
-      /** @description Status of the private-detail scan; omit or null when it did not run. */
-      privateScanStatus?: string | null;
-      /** @description Why the scan ended with that status; omit or null when not given. */
-      privateScanReason?: string | null;
-      /** @description How long the private-detail scan took, in milliseconds. */
-      privateScanDurationMs?: number | null;
     };
     ReviewerOutcomeInput: {
       /**
@@ -7171,7 +8200,12 @@ export interface components {
        * @example 0
        */
       postedCount: number;
-      /** @description Sibling repos this reviewer opened (at most 50); omit when none. */
+      /**
+       * @description Sibling repos this reviewer opened (at most 50); omit when none.
+       * @example [
+       *       "org/sibling"
+       *     ]
+       */
       siblingsOpened?: string[];
     };
     ReviewFindingInput: {
@@ -7205,10 +8239,50 @@ export interface components {
        * @example 2400012345
        */
       commentId?: string | null;
-      /** @description True when the finding is advisory. Defaults to false. */
+      /**
+       * @description The finding's text before it was rewritten for privacy; omit or null when it was not rewritten. At most 10000 characters. May hold private code: returned only by `GET /prs/:id/review-passes`, never by `GET /review-findings` or `GET /review-passes/summary`, and never logged.
+       * @example if (token == input) {
+       */
+      originalText?: string | null;
+      /**
+       * @description True when the finding is advisory. Defaults to false.
+       * @example false
+       */
       advisory?: boolean;
-      /** @description Sibling repos the finding relied on (at most 50); omit when none. */
+      /**
+       * @description Sibling repos the finding relied on (at most 50); omit when none.
+       * @example [
+       *       "org/sibling"
+       *     ]
+       */
       siblingsRelied?: string[];
+      /**
+       * @description GraphQL node id of the GitHub review thread holding the posted inline comment; omit or null for a body finding or when it could not be read.
+       * @example PRRT_kwDOAbc123
+       */
+      threadId?: string | null;
+      /**
+       * @description Severity after the duplicate merge (the highest in the group); omit or null when not recorded.
+       * @example important
+       * @enum {string|null}
+       */
+      severity?: "critical" | "important" | "suggestion" | null;
+      /**
+       * @description Short category of the finding whose severity was kept, at most 100 characters. Unknown values are stored as given; omit or null when not recorded.
+       * @example security
+       */
+      category?: string | null;
+      /**
+       * @description Confidence 0-100 (the highest in the merged group); omit or null when not recorded.
+       * @example 85
+       */
+      confidence?: number | null;
+      /**
+       * @description The verifier's judgment of whether the linked task's criteria named the finding (`no_task` when the PR has no linked task); omit or null when the verifier did not run.
+       * @example named
+       * @enum {string|null}
+       */
+      criteriaCoverage?: "named" | "not_named" | "no_task" | null;
     };
     ReviewPassListResponse: {
       /** @description The PR's review passes, oldest first. */
@@ -7232,6 +8306,12 @@ export interface components {
        * @example null
        */
       nextCursor: string | null;
+      /**
+       * @description Present only when the `owner` (email) filter was sent. `ok` when the email resolved to a principal (or an explicit `ownerId` was also sent); `unavailable` when it could not be resolved (no matching principal, lookup outage or timeout, or no lookup configured) and the result is therefore empty.
+       * @example ok
+       * @enum {string}
+       */
+      ownerLookup?: "ok" | "unavailable";
     };
     Session: {
       /** @example shipwright-may-launch */
@@ -7302,6 +8382,16 @@ export interface components {
         closed: number;
       };
       /**
+       * @description Sum of the session's tasks' `hours` (null counts as 0), across every task regardless of status. Matches the admin session page's Est. Hours.
+       * @example 3.5
+       */
+      totalHours: number;
+      /**
+       * @description Count of distinct non-empty task `layer` values in the session. Matches the admin session page's Layers.
+       * @example 2
+       */
+      distinctLayers: number;
+      /**
        * @example [
        *       "agent-1"
        *     ]
@@ -7331,6 +8421,40 @@ export interface components {
       }[];
       /** @example false */
       archived: boolean;
+      /**
+       * @description Task count per status (only statuses with at least one task appear), across every task of the session. Returned by GET /sessions/{slug} only; absent from list items. `counts` keeps its open/closed split.
+       * @example {
+       *       "pending": 2,
+       *       "done": 1
+       *     }
+       */
+      taskCounts?: {
+        [key: string]: number;
+      };
+      /** @description PRs linked to the session's tasks (by task id or repo + PR number) with the merged-only Perfect PR verdict. Returned by GET /sessions/{slug} only; absent from list items. */
+      prs?: {
+        /** @example org/repo */
+        repo: string;
+        /** @example 42 */
+        prNumber: number;
+        /** @example merged */
+        state: string;
+        /**
+         * @description The Perfect PR verdict outcome (`verdictOutcome`). Null unless `state` is `merged`, and null for a merged PR never evaluated.
+         * @example perfect
+         */
+        perfectPr: string | null;
+        /**
+         * @description Derived strict-perfect flag (verdict perfect, main green, held, no friction). Null unless `state` is `merged`, or when not yet known.
+         * @example true
+         */
+        strictPerfect: boolean | null;
+        /**
+         * @description Parts that missed (commits, ci, review). Empty unless `state` is `merged` and the verdict is `missed`.
+         * @example []
+         */
+        missedParts: string[];
+      }[];
     };
     PlanDocumentView: components["schemas"]["PlanDocument"] & {
       /**
@@ -8114,6 +9238,11 @@ export interface components {
       /** @example 0 */
       staleCount: number;
       /**
+       * @description Repos whose latest snapshot is from an older catalogue version (a subset of `staleCount`).
+       * @example 0
+       */
+      rescorePendingCount: number;
+      /**
        * @description Non-stale repo count per level, keys "0" to "5" always present.
        * @example {
        *       "0": 0,
@@ -8142,8 +9271,15 @@ export interface components {
        * @example 2026-11-28T06:00:00.000Z
        */
       scoredAt: string;
-      /** @description True when the latest snapshot is more than 7 days old or was recorded under catalogue version 1; stale repos are excluded from the percentage, `repoCount`, `levelDistribution` and the trend. */
+      /** @description True when the latest snapshot is more than 7 days old or was recorded under an older catalogue version; stale repos are excluded from the percentage, `repoCount` and `levelDistribution`. */
       stale: boolean;
+      /**
+       * @description Catalogue version the latest snapshot was scored under; null when unrecorded.
+       * @example 3
+       */
+      catalogueVersion: number | null;
+      /** @description True when the latest snapshot is from an older catalogue version and the repo awaits a re-score; it is not counted at any level. */
+      rescorePending: boolean;
       /**
        * @description Level per system cron id from the latest snapshot; null when the repo is stale.
        * @example {
@@ -8195,7 +9331,7 @@ export interface components {
        */
       levelChange: number | null;
       /**
-       * @description `disabled` when the cron is disabled or missing; `out_of_scope` when it is enabled but does not cover this repo; null when it runs for the repo.
+       * @description `disabled` when the cron is disabled, or missing for an unscoped caller; `out_of_scope` when it is enabled but does not cover this repo, or is hidden from a repo-scoped caller; null when it runs for the repo.
        * @enum {string|null}
        */
       cronOff: "disabled" | "out_of_scope" | null;
@@ -8237,6 +9373,16 @@ export interface components {
       percentAtOrAboveFloor: number | null;
       /** @example 3 */
       repoCount: number;
+      /**
+       * @description Distinct catalogue versions among the snapshots in the bucket, ascending.
+       * @example [
+       *       2,
+       *       3
+       *     ]
+       */
+      catalogueVersions: number[];
+      /** @description True when the bucket includes a snapshot from an older catalogue version; its level is not comparable with the current catalogue. */
+      catalogueChange: boolean;
     };
     ReadinessCatalogueResponse: {
       /**
@@ -8342,7 +9488,7 @@ export interface components {
     };
     ReviewFindingListResponse: {
       /** @description Oldest first by `createdAt`, then `id`. */
-      findings: components["schemas"]["ReviewFinding"][];
+      findings: components["schemas"]["ReviewFindingListItem"][];
       /**
        * @description Matching findings across all pages.
        * @example 1
@@ -8356,8 +9502,49 @@ export interface components {
        */
       nextCursor: string | null;
     };
-    ReviewPassSummaryResponse: {
-      reviewers: components["schemas"]["ReviewerSummary"][];
+    ReviewFindingListItem: components["schemas"]["ReviewFinding"] & {
+      /**
+       * @description Derived on read, never stored. `not posted` when the finding was not posted; `unknown` with no thread id, or when the PR is not merged and the patch ledger has no entry; otherwise the latest patch ledger entry for the thread (`resolved` reads `fixed`, `rejected` reads `rejected`); `open at merge` when the PR merged with no entry.
+       * @example fixed
+       * @enum {string}
+       */
+      outcome:
+        | "fixed"
+        | "rejected"
+        | "open at merge"
+        | "not posted"
+        | "unknown";
+    };
+    ReviewFindingSummaryResponse: {
+      groupBy: string[];
+      /** @enum {string|null} */
+      bucket: "day" | "week" | null;
+      /** @description Ordered by bucket, then by the `groupBy` values. A finding naming several reviewers counts once under each when grouping by `reviewer`. */
+      groups: components["schemas"]["ReviewFindingSummaryGroup"][];
+      /**
+       * @description Distinct findings matching the filters; with `reviewer` in `groupBy` the group counts can sum to more.
+       * @example 10
+       */
+      total: number;
+    };
+    ReviewFindingSummaryGroup: {
+      /**
+       * @description One entry per `groupBy` dimension. A null `severity`/`category` (or an empty reviewer list) is `not recorded`.
+       * @example {
+       *       "severity": "important",
+       *       "category": "not recorded"
+       *     }
+       */
+      key: {
+        [key: string]: string;
+      };
+      /**
+       * @description Start date of the day or ISO week; present with `bucket`.
+       * @example 2026-12-07
+       */
+      bucket?: string;
+      /** @example 3 */
+      count: number;
     };
     AdvisorySiblingFindingListResponse: {
       /** @description Oldest first by `createdAt`, then `id`. */
@@ -8445,6 +9632,156 @@ export interface components {
       privateScanMs: number | null;
       /** @example 2026-12-01T00:00:00.000Z */
       createdAt: string;
+    };
+    GateEventListResponse: {
+      /** @description Oldest first by `createdAt`, then `id`. */
+      events: components["schemas"]["GateEvent"][];
+      /** @example 100 */
+      limit: number;
+      /**
+       * @description Opaque cursor for the next page (pass as `?cursor=`); null on the last page.
+       * @example null
+       */
+      nextCursor: string | null;
+    };
+    GateEvent: {
+      id: string;
+      /** @description The PR record id. */
+      prId: string;
+      repo: string;
+      prNumber: number;
+      /** @example gate */
+      field: string;
+      /** @example recordGate */
+      method: string;
+      /** @description Gate payload as JSON: outcome, missing reviewer types and run id. */
+      newValue: string | null;
+      at: string;
+      createdAt: string;
+    };
+    AdherenceFactsResponse: {
+      /**
+       * @description Which collection this page carries: the other one is empty. Walks go tasks first, then prs.
+       * @enum {string}
+       */
+      phase: "tasks" | "prs";
+      tasks: components["schemas"]["AdherenceFactTask"][];
+      prs: components["schemas"]["AdherenceFactPr"][];
+      /** @example 200 */
+      limit: number;
+      /**
+       * @description Opaque cursor for the next page (pass as `?cursor=`); null on the last page.
+       * @example null
+       */
+      nextCursor: string | null;
+    };
+    AdherenceFactTask: {
+      id: string;
+      repo: string | null;
+      startedAt: string | null;
+      pr: number | null;
+      prCreatedAt: string | null;
+      mergedAt: string | null;
+      deployedAt: string | null;
+      ciFixAttempts: number | null;
+      simplifyTotal: number | null;
+      docsSkipReason: string | null;
+      blockedReason: string | null;
+      blockedReasonCode: string | null;
+      /** @description Per-criterion JSON array, as stored on the task. */
+      specComplianceResult?: unknown;
+      ciGateResult: string | null;
+      /** @description The task's verification checks, oldest first. */
+      checks: components["schemas"]["AdherenceFactCheck"][];
+    };
+    AdherenceFactCheck: {
+      /** @example ran_passed */
+      status: string;
+      /** @example lint */
+      checkName: string;
+      at: string;
+    };
+    AdherenceFactPr: {
+      id: string;
+      repo: string;
+      prNumber: number;
+      accountId: string;
+      state: string;
+      mergedAt: string | null;
+      prCreatedAt: string | null;
+      commitCount: number | null;
+      commitsCiFix: number | null;
+      patchCycles: number;
+      reviewCycles: number;
+      commitSha: string | null;
+      consecutiveCiFailureCount: number;
+      reviewState: string;
+      reviewedCommitSha: string | null;
+      agentId: string | null;
+      /** @description The PR's gate events, oldest first. */
+      gateEvents: components["schemas"]["AdherenceFactGateEvent"][];
+    };
+    AdherenceFactGateEvent: {
+      id: string;
+      /** @example gate */
+      field: string;
+      /** @example recordGate */
+      method: string;
+      /** @description Gate payload as JSON: outcome, missing reviewer types and run id. */
+      newValue: string | null;
+      at: string;
+    };
+    BlockedSummaryResponse: {
+      totals: {
+        tasks: number;
+        prs: number;
+      };
+      byReasonCode: components["schemas"]["BlockedSummaryGroup"][];
+      bySession: components["schemas"]["BlockedSummaryGroup"][];
+      byRepo: components["schemas"]["BlockedSummaryGroup"][];
+      items: components["schemas"]["BlockedSummaryItem"][];
+      /** @example 100 */
+      limit: number;
+      /**
+       * @description Opaque cursor for the next page (pass as `?cursor=`); null on the last page.
+       * @example null
+       */
+      nextCursor: string | null;
+      /**
+       * @description Present only when the `owner` (email) filter was sent. `ok` when the email resolved to a principal (or an explicit `ownerId` was also sent); `unavailable` when it could not be resolved (no matching principal, lookup outage or timeout, or no lookup configured) and the result is therefore empty.
+       * @example ok
+       * @enum {string}
+       */
+      ownerLookup?: "ok" | "unavailable";
+    };
+    BlockedSummaryGroup: {
+      key: string;
+      count: number;
+      tasks: number;
+      prs: number;
+      oldestBlockedAt: string | null;
+    };
+    BlockedSummaryItem: {
+      /** @enum {string} */
+      kind: "task" | "pr";
+      id: string;
+      repo: string | null;
+      session: string;
+      taskId: string | null;
+      prNumber: number | null;
+      title: string | null;
+      blockedReason: string | null;
+      blockedReasonCode: string | null;
+      blockedAt: string | null;
+      /**
+       * @description PRs only: blocked on its own, or through a linked task.
+       * @enum {string|null}
+       */
+      blockedVia: "pr" | "task" | null;
+      hitl: boolean | null;
+    };
+    ReviewPassSummaryResponse: {
+      reviewers: components["schemas"]["ReviewerSummary"][];
     };
     ReviewerSummary: {
       /** @example shipwright:code-reviewer */

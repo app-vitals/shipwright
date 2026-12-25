@@ -25,6 +25,7 @@ let fmtAsOfMeta;
 let resolveTheme;
 let nextTheme;
 let buildReadinessRows;
+let buildReadinessTrendChips;
 let deriveCronStatus;
 let filterReadinessBlockers;
 let buildLevelPopoverContent;
@@ -66,6 +67,7 @@ beforeAll(async () => {
     resolveTheme,
     nextTheme,
     buildReadinessRows,
+    buildReadinessTrendChips,
     deriveCronStatus,
     filterReadinessBlockers,
     buildLevelPopoverContent,
@@ -747,6 +749,47 @@ describe("readiness by repo rows and statuses (RDY-15.3)", () => {
       ADMIN,
     );
     expect(rows.map((r) => r.repo)).toEqual(["org/ok"]);
+  });
+
+  test("a repo awaiting a re-score carries its catalogue version and rescorePending", () => {
+    const [row] = buildReadinessRows(
+      [repo({ stale: true, rescorePending: true, catalogueVersion: 2 })],
+      ADMIN,
+    );
+    expect(row.rescorePending).toBe(true);
+    expect(row.catalogueVersion).toBe(2);
+    const [ok] = buildReadinessRows([repo({ catalogueVersion: 3 })], ADMIN);
+    expect(ok.rescorePending).toBe(false);
+  });
+
+  test("a mixed-version trend keeps older weeks visible, flagged as a catalogue change", () => {
+    const chips = buildReadinessTrendChips([
+      {
+        weekStart: "2026-12-01T00:00:00.000Z",
+        percentAtOrAboveFloor: 50,
+        repoCount: 2,
+        catalogueVersions: [2],
+        catalogueChange: true,
+      },
+      {
+        weekStart: "2026-12-08T00:00:00.000Z",
+        percentAtOrAboveFloor: null,
+        repoCount: 0,
+        catalogueVersions: [],
+        catalogueChange: false,
+      },
+      {
+        weekStart: "2026-12-15T00:00:00.000Z",
+        percentAtOrAboveFloor: 100,
+        repoCount: 1,
+        catalogueVersions: [3],
+        catalogueChange: false,
+      },
+    ]);
+    expect(chips.map((c) => [c.week, c.catalogueChange, c.versions])).toEqual([
+      ["2026-12-01", true, [2]],
+      ["2026-12-15", false, [3]],
+    ]);
   });
 
   test("a Level 0 repo in scope is listed with an empty bar", () => {
