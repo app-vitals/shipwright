@@ -15,6 +15,10 @@ const CLI = join(ROOT, "plugins/shipwright/scripts/pattern-check.ts");
 const DEFAULTS = join(ROOT, "plugins/shipwright/references/patterns");
 const PATTERNS = join(ROOT, ".shipwright/patterns");
 
+/** A Prisma value import plus an inline role check: breaks both handler rules. */
+const HANDLER_VIOLATION =
+  'import { PrismaClient } from "@prisma/client";\nexport const g = (u) => isAdmin(u);\n';
+
 type Result = { id: string; new: unknown[]; stale: unknown[] };
 
 /** Ids of the patterns this repo declares in .shipwright/patterns. */
@@ -89,6 +93,11 @@ describe("shipwright's own patterns", () => {
       "admin/src/provision.ts":
         "const c = new HttpTaskStoreProvisioningClient(url, token);\n",
       "mcp-server/src/reader.ts": "const r = new TaskStoreReader(config);\n",
+      // Handler files outside routes/ and handlers/: both handler overrides
+      // reach them; a non-handler file in the same directory is spared.
+      "admin/src/coding/admin-ui-coding.ts": HANDLER_VIOLATION,
+      "metrics/src/api.ts": HANDLER_VIOLATION,
+      "admin/src/coding/adherence.ts": HANDLER_VIOLATION,
     });
     const { code, out } = run(repo);
     expect(code).toBe(1);
@@ -101,6 +110,14 @@ describe("shipwright's own patterns", () => {
         ]),
     );
     expect(found).toEqual({
+      "handler-authz-in-service": [
+        "admin/src/coding/admin-ui-coding.ts",
+        "metrics/src/api.ts",
+      ],
+      "handler-layering": [
+        "admin/src/coding/admin-ui-coding.ts",
+        "metrics/src/api.ts",
+      ],
       "mcp-tools-no-filter-or-page": ["mcp-server/src/tools/list.ts"],
       "read-service-scope-required": ["task-store/src/widget-read-service.ts"],
       "task-column-bucket-single-home": ["admin/src/board.ts"],
