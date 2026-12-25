@@ -52,6 +52,13 @@ describe("classify", () => {
     expect(c.known).toHaveLength(1);
     expect(c.new).toHaveLength(1);
   });
+
+  test("surplus duplicate baseline entries are stale", () => {
+    const c = classify([v("a.ts", "x")], [v("a.ts", "x"), v("a.ts", "x")]);
+    expect(c.known).toHaveLength(1);
+    expect(c.stale).toEqual([v("a.ts", "x")]);
+    expect(failed(c)).toBe(true);
+  });
 });
 
 describe("serialization", () => {
@@ -101,6 +108,14 @@ describe("updateBaseline (shrink-only)", () => {
     writeFileSync(p, serializeBaseline([v("a.ts", "gone")]));
     updateBaseline(p, [v("c.ts", "new")]);
     expect(readBaseline(p)).toEqual([]);
+  });
+
+  test("drops a surplus duplicate entry, keeps one", () => {
+    const p = tmp();
+    writeFileSync(p, serializeBaseline([v("a.ts", "x"), v("a.ts", "x")]));
+    const removed = updateBaseline(p, [v("a.ts", "x")]);
+    expect(removed).toEqual([v("a.ts", "x")]);
+    expect(readBaseline(p)).toEqual([v("a.ts", "x")]);
   });
 });
 
