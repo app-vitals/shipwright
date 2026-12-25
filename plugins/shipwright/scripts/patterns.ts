@@ -29,6 +29,8 @@ export interface Pattern {
   canonical_home?: string;
   detector: { type: string; [option: string]: unknown };
   paths: string[];
+  /** Globs; the pattern is inert (not applicable) when no repo file matches any. */
+  applies_when?: string[];
   severity: (typeof SEVERITIES)[number];
   route: (typeof ROUTES)[number];
   principle?: string;
@@ -65,6 +67,7 @@ const FIELDS = new Set([
   "canonical_home",
   "detector",
   "paths",
+  "applies_when",
   "severity",
   "route",
   "principle",
@@ -157,6 +160,15 @@ function validateFile(
     else
       raw.paths.forEach((p, i) => {
         if (!isNonBlank(p)) err(`paths[${i}]`, "must be a non-empty string");
+      });
+  }
+  if (raw.applies_when !== undefined) {
+    if (!Array.isArray(raw.applies_when) || raw.applies_when.length === 0)
+      err("applies_when", "must be a non-empty list of globs");
+    else
+      raw.applies_when.forEach((p, i) => {
+        if (!isNonBlank(p))
+          err(`applies_when[${i}]`, "must be a non-empty string");
       });
   }
   return errors.length ? { errors } : { value: raw as PatternFile, errors };

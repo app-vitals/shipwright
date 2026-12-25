@@ -1,0 +1,20 @@
+id: shipwright/layering
+kind: enforce
+description: >-
+  Transport layers stay thin: route and handler files call services and never
+  import a data client, repository or database module directly. Flow is
+  transport to service to data.
+canonical_home: services/
+detector:
+  type: import-boundary
+  from:
+    - "@prisma/client"
+    - "**/db"
+    - "**/db/**"
+    - "**/repositories/**"
+    - "**/repository/**"
+  allow_type_imports: true
+paths: ["**/routes/**/*.ts", "**/handlers/**/*.ts"]
+applies_when: ["**/routes/**/*.ts", "**/handlers/**/*.ts"]
+severity: high
+route: review

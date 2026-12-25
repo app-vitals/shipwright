@@ -1,0 +1,14 @@
+id: shipwright/authz-in-service
+kind: enforce
+description: >-
+  Access rules and scope checks live in services, not handlers. A route or
+  handler that tests roles, permissions or ownership inline is a violation;
+  move the check into the service the handler calls.
+canonical_home: services/
+detector:
+  type: forbidden-pattern
+  pattern: "\\b(?:isAdmin|hasRole|hasPermission|canAccess|checkScope|assertScope|assertOwner)\\s*\\(|\\.role\\s*[!=]==?\\s*[\"']"
+paths: ["**/routes/**/*.ts", "**/handlers/**/*.ts"]
+applies_when: ["**/routes/**/*.ts", "**/handlers/**/*.ts"]
+severity: high
+route: review
