@@ -1,10 +1,14 @@
 id: read-service-scope-required
 extends: shipwright/required-scope-argument
 description: >-
-  Adherence and metrics read methods take a required `scope` argument (the
-  account scope). Extends shipwright/required-scope-argument onto the
-  task-store read services and the metrics providers, which the default's
-  services/ globs do not reach.
+  When an adherence or metrics read method declares a `scope` argument (the
+  account scope), that argument is required: an optional, nullable or
+  defaulted `scope` is flagged. A read method with no `scope` argument is not
+  flagged (`require_present` is off), because the metrics providers and the
+  principal-scoped summary services carry scope another way, e.g. in a
+  `params` object or a `principal`. Extends shipwright/required-scope-argument
+  onto the task-store read services and the metrics providers, which the
+  default's services/ globs do not reach.
 canonical_home: task-store/src/account-scope.ts
 detector:
   type: required-parameter
