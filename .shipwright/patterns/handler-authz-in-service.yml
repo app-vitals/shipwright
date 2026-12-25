@@ -1,0 +1,22 @@
+id: handler-authz-in-service
+extends: shipwright/authz-in-service
+description: >-
+  Access rules and scope checks live in services, not handlers. Extends
+  shipwright/authz-in-service, which only reaches routes/ and handlers/
+  directories (task-store/src/routes here), onto the admin coding route
+  handlers and the metrics handlers. Overlaps with the ForbiddenError checks
+  in task-store/src/layering-guard.ts and metrics/src/layering-guard.ts, and
+  with the ForbiddenError, role-gate and access-rule checks in
+  admin/src/coding/layering-guard.ts, which are left untouched.
+paths: &handlers
+  - "**/routes/**/*.ts"
+  - "**/handlers/**/*.ts"
+  - "admin/src/coding/agents-api-coding.ts"
+  - "admin/src/coding/admin-ui-coding.ts"
+  - "admin/src/coding/admin-ui-session-admin-actions.ts"
+  - "admin/src/coding/admin-ui-sessions-list.ts"
+  - "admin/src/coding/admin-ui-system-crons.ts"
+  - "admin/src/coding/admin-ui-version.ts"
+  - "metrics/src/api.ts"
+  - "metrics/src/export-routes.ts"
+applies_when: *handlers

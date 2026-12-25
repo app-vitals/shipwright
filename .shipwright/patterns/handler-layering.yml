@@ -1,0 +1,22 @@
+id: handler-layering
+extends: shipwright/layering
+description: >-
+  Transport layers stay thin: route and handler files call services and never
+  import a data client, repository or database module directly. Extends
+  shipwright/layering, which only reaches routes/ and handlers/ directories
+  (task-store/src/routes here), onto the admin coding route handlers and the
+  metrics handlers. Overlaps with the Prisma-access checks in
+  task-store/src/layering-guard.ts, admin/src/coding/layering-guard.ts and
+  metrics/src/layering-guard.ts, which are left untouched.
+paths: &handlers
+  - "**/routes/**/*.ts"
+  - "**/handlers/**/*.ts"
+  - "admin/src/coding/agents-api-coding.ts"
+  - "admin/src/coding/admin-ui-coding.ts"
+  - "admin/src/coding/admin-ui-session-admin-actions.ts"
+  - "admin/src/coding/admin-ui-sessions-list.ts"
+  - "admin/src/coding/admin-ui-system-crons.ts"
+  - "admin/src/coding/admin-ui-version.ts"
+  - "metrics/src/api.ts"
+  - "metrics/src/export-routes.ts"
+applies_when: *handlers
