@@ -294,10 +294,13 @@ Rule: {rule} | Severity: {severity} | Tier: {tier} | Route: {auto|review|plan}
 ```
 
 For contract-driven findings (`access-control-*`, `sast-finding`, `posture-security-contract-*`,
-`posture-sast-scan-missing`), the task description must also carry, per finding: the catalog
-**class** id, the **evidence** (file and route or rule id), and every catalog **fix option** with its
-route and a **Recommended** marker on the one to take. Add a `contract` suppression hint
-(`rule: contract`, `match: {class, path}`) for findings a human may accept as risk.
+`posture-sast-scan-missing`), the task description must also carry, per finding: the **evidence**
+(file and route or rule id), and every catalog **fix option** with its route and a **Recommended**
+marker on the one to take. For `access-control-*` and `sast-finding` only, also carry the catalog
+**class** id and add a `contract` suppression hint (`rule: contract`, `match: {class, path}`) for
+findings a human may accept as risk. `posture-security-contract-*` and `posture-sast-scan-missing`
+have no catalog class and are matched under `rule: posture`, so their hint is `rule: posture`,
+`match: {path}` — never `rule: contract`, which would never match and refile the finding each scan.
 
 For review, open with the question; for plan, open with a draft problem statement.
 

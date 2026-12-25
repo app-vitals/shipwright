@@ -529,6 +529,13 @@ describe("SKILL.md — contract-driven rules are routed and scanned", () => {
     expect(content).toContain("**Recommended**");
   });
 
+  it("hints posture contract rules with rule: posture, not rule: contract", () => {
+    expect(content).toContain(
+      "For `access-control-*` and `sast-finding` only, also carry the catalog",
+    );
+    expect(content).toContain("`rule: posture`,\n`match: {path}`");
+  });
+
   it("names where the contract suppression class comes from", () => {
     expect(content).toContain("bracketed `[<class id>]` suffix");
     expect(content).toContain("`access-control-gap` for `access-control-*`");
