@@ -55,3 +55,16 @@ extends: shipwright/no-raw-sql
 severity: critical
 paths: ["src/**", "scripts/**"]
 ```
+
+## Detectors
+
+Built-in detectors live in `scripts/pattern-detectors.ts`. A violation carries `file`, `line`,
+`snippet` and the pattern id, ordered by file, line, snippet. Baselines match on file plus snippet,
+never the line number. Comments are blanked before text matching, so prose cannot trip or hide a
+violation.
+
+| `detector.type` | Options | Violation |
+|---|---|---|
+| `import-boundary` | `from`: glob or list of globs matched against the import specifier and the specifier resolved against the importing file; `allow_type_imports: true` ignores `import type` | An import, re-export, dynamic `import()` or `require()` of a matching module in a file under `paths` |
+| `forbidden-pattern` | `pattern`: regex source; `flags`: optional regex flags | A match in comment-stripped text of a file under `paths` (one violation per line) |
+| `forbidden-path` | none | A file matching `paths` exists (snippet is the path) |
