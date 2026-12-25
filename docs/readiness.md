@@ -25,7 +25,7 @@ Level 3 remains the floor every repo aims for. Each cron also has its own level,
 
 ## Checks
 
-Catalogue version 2 lists 44 checks: 5, 9, 14, 8 and 8 at Levels 1 to 5. A check whose detector has not shipped yet returns `n/a` with the reason "detector not yet available", so adding a check never lowers a level.
+Catalogue version 3 lists 44 checks: 5, 9, 14, 8 and 8 at Levels 1 to 5. A check whose detector has not shipped yet returns `n/a` with the reason "detector not yet available", so adding a check never lowers a level.
 
 `dependency-automation` passes only when an update bot is configured (a Dependabot or Renovate config). `cve-scan-ci` passes when a CI workflow runs a recognised dependency vulnerability scanner (for example npm audit, cargo audit, osv-scanner, Snyk or Grype), whether or not the step is allowed to fail and whether or not it is a required status check. Trivy is not recognised, because the security patrol excludes it. A scanner alone no longer satisfies `dependency-automation`.
 
