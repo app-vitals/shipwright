@@ -22,14 +22,21 @@ See `references/decisions-registry.md` for the shared decisions-registry pattern
 mirrors — the generic entry schema, ownership, and consumption contract that
 `{% config_dir %}/test-readiness-decisions.md` is one concrete instance of.
 
-1. Check for `{% config_dir %}/test-readiness-decisions.md` in the target repo root.
+1. Resolve the decisions file in the target repo root: `.shipwright/test-readiness-decisions.yml` first, else the deprecated `{% config_dir %}/test-readiness-decisions.md` (print: "Deprecated: `{% config_dir %}/test-readiness-decisions.md` is read as a fallback. Move it to `.shipwright/test-readiness-decisions.yml`."). When both exist the new file wins. There is no plugin default.
 2. **If it does not exist**, treat this as "no decisions configured" — the same graceful
    no-op `duplication-scan` uses for a missing `.shipwright/suppressions.yml`
    (see `duplication-scan/SKILL.md`'s Step 1). Print: "No test-readiness-decisions.md found —
    no decisions configured." and continue to Step 1 with an empty decisions list. This is
    expected on a repo that hasn't recorded any resolved ambiguous items yet — it is not an
    error.
-3. **If it exists**, load it and parse its entries the same generic, defensive way
+3. **If it exists**, load it with `bun "{% plugin_root %}/scripts/principles.ts" --decisions --legacy-dir "{% config_dir %}" <repo-root>`.
+   It prints `{ source, path, notices, decisions, skipped }`; print each `notices` entry and each
+   `skipped` entry. For `.shipwright/test-readiness-decisions.yml` the entries are the
+   `decisions:` list (`name`, `item`, `decision`, `rationale`, `revisit`; shape:
+   `references/principles-pattern.md`, "Decisions YAML shape"); a non-zero exit on that file (not
+   YAML, or no `decisions:` list) means print its stderr and continue with an empty decisions list. For the legacy markdown file the
+   loader parses each `###` entry; if it exits non-zero or returns no entries for a markdown file
+   that has some, parse its entries the same generic, defensive way
    `duplication-scan`'s Step 1 parses its suppressions: read each `###` entry for
    its **Item**, **Decision**, **Rationale**, and **Revisit** fields where present, but do not
    hardcode assumptions about the registry's exact heading/field layout beyond those four

@@ -54,7 +54,7 @@ this doc only specifies the wire shape, not decomposition policy.
   (unit / integration / smoke / e2e) exactly as the reference implementation's Step 2 does,
   and must not guess a project-specific set instead.
 - **`principles`** (optional) — the verbatim contents of the loaded principles file: a
-  project-level `.codex/shipwright/principles.md` override when present, otherwise the
+  project-level `.shipwright/principles.yml` (merged by id; legacy `.codex/shipwright/principles.md` as a deprecated fallback) when present, otherwise the
   default `plugins/shipwright/references/principles.md`. Its `architecture`, `testing`, and
   `security` domain entries inform task scope and acceptance criteria (e.g. respecting
   `architecture_layering` when splitting a task across layers, citing a relevant

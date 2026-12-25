@@ -11,11 +11,10 @@ re-describing the pattern inline.
 
 | Consumer(s) | Override file | What it's used for |
 |---|---|---|
-| `entropy-scan`/`entropy-fix`, `review`, `plan-session`, `dev-task` | `.codex/shipwright/principles.md` | architecture/testing/security-domain judgment + entropy-scannable detection rules |
-| `security-scan` | `.codex/shipwright/security-principles.md` | project-specific security-check customization |
+| `entropy-scan`/`entropy-fix`, `review`, `plan-session`, `dev-task` | `.shipwright/principles.yml` (legacy `.codex/shipwright/principles.md`) | architecture/testing/security-domain judgment + entropy-scannable detection rules |
+| `security-scan` | `.shipwright/security-principles.yml` (legacy `.codex/shipwright/security-principles.md`) | project-specific security-check customization |
 
-Both override files, when a project creates one, are seeded from the same plugin
-default: `references/principles.md` (relative to the plugin root) — the single
+Both inherit the same plugin default: `references/principles.md` (relative to the plugin root) — the single
 shared source-of-truth content file. Different consumers keep separate override
 *paths* so a project can customize entropy-scan's judgment/detection entries
 independently of security-scan's checks; the override *format* (below) is identical
@@ -65,26 +64,89 @@ Each principle is one `###` entry with a fixed field order:
   finding routes to human review), `never` (routes to an autonomous fix), or
   `per-finding` (decided per finding at fix time).
 
-**Removing an entry:** there is no `disabled` flag in this format. Omit the entry
-entirely from a project's override file to stop it from running/applying — it
-simply won't appear anywhere in that consumer's output.
+**Removing an entry:** in the markdown format (plugin default, legacy override) omit the entry.
+In `.shipwright/*.yml` disable it by id with a reason (see Resolution).
 
 ---
 
 ## Override semantics
 
-- **Default:** `<plugin-dir>/references/principles.md` — the plugin's shipped
-  content, read whenever a project has not created its own override.
-- **Override:** `.codex/shipwright/<name>.md` in the target project's repo — the
-  exact filename is consumer-specific (see the Consumers table above).
-- **Priority order** (highest to lowest):
-  1. `.codex/shipwright/<name>.md` — project-local override
-  2. `<plugin-dir>/references/principles.md` — plugin default
-- **No merging.** When a local override file exists, it is used **in its
-  entirety** — individual entries from the default are not merged in. An entry
-  omitted from the local file does not run, even if it exists in the plugin
-  default. Projects that want to customize one entry typically start by copying
-  the default file in full and editing from there.
+### Resolution
+
+Precedence, highest first (loader: `scripts/principles.ts`, `loadPrinciples` / `resolveConfig`):
+
+1. **`.shipwright/<name>.yml`** in the repo. Merged **by id** over the plugin default:
+   an entry with an existing id overrides those fields and inherits the rest, an entry with a
+   new id adds a principle, and an entry with only `id` and `disabled: <reason>` disables that
+   principle. Principles not listed are inherited unchanged.
+2. **`.codex/shipwright/<name>.md`** (legacy, deprecated). Used in its entirety, no merge, as
+   before. Print: "Deprecated: `.codex/shipwright/<name>.md` is read as a fallback. Move it to
+   `.shipwright/<name>.yml`." When both exist the new file wins and the legacy file is ignored
+   (print a notice to delete it).
+3. **`<plugin-dir>/references/principles.md`** — the plugin default (still markdown; it is
+   normalised to the same model: id, domain, severity, statement, optional detection,
+   pr_worthy, hitl).
+
+`<name>` is `principles` for `entropy-scan`/`entropy-fix`/`review`/`plan-session`/`dev-task`,
+`security-principles` for `security-scan`. `.shipwright/test-readiness-decisions.yml` follows the
+same new-then-legacy precedence (legacy `.codex/shipwright/test-readiness-decisions.md`) with no
+plugin default. Agents can write `.shipwright/` but not the host config directory, which is why the repo-side
+location moved.
+
+#### YAML shape
+
+```yaml
+principles:
+  - id: dead_exports
+    severity: low            # override one field, inherit the rest
+  - id: stale_todo
+    disabled: tracked in the issue tracker instead   # reason is required
+  - id: no_console_log_in_prod                        # new id: domain, severity, statement required
+    domain: architecture
+    severity: medium
+    statement: Use lib/logger.ts, not console.log.
+    detection: Search src/ for console.log calls outside tests.
+    pr_worthy: true
+    hitl: never
+```
+
+Fields: `id`, `disabled`, `domain`, `severity`, `statement`, `detection`, `pr_worthy`, `hitl`
+(values as in Schema above). Unknown fields, duplicate ids, and disabling an unknown id are errors
+that name the file and field.
+
+#### Loader CLI
+
+Consumers run the loader rather than re-implementing the merge:
+
+```bash
+bun "../../scripts/principles.ts" [--name <name>] [--default <path>] [--legacy-dir <dir>] <repo-root>
+```
+
+It prints JSON `{ source, path, notices, principles, disabled }` (`source` is `shipwright`, `legacy`,
+`default` or `none`; `notices` holds the `Deprecated:` lines to print). `--name` defaults to
+`principles`; `--default` to the plugin's `references/principles.md`. `--legacy-dir` names the
+legacy directory (repo-relative); consumers always pass `--legacy-dir ".codex/shipwright"`.
+A bare `principles:` with only comments (the `--init` seed) is an empty override list. Invalid config
+exits 1 with the errors (each naming the file and field) on stderr.
+
+#### Decisions YAML shape
+
+`.shipwright/test-readiness-decisions.yml` is not a principles file; it holds a `decisions:` list
+(the decisions-registry entry schema, `references/decisions-registry.md`):
+
+```yaml
+decisions:
+  - name: html-escape indirect e2e coverage     # short name, required
+    item: site/src/lib/html-escape.ts flagged as needing a unit test   # required
+    decision: Accept indirect e2e coverage       # required
+    rationale: site/ has no unit-test convention # optional
+    revisit: A 4th call site is added            # optional
+```
+
+Load it with `bun "../../scripts/principles.ts" --decisions --legacy-dir ".codex/shipwright" <repo-root>`, which prints
+`{ source, path, notices, decisions, skipped }` for the new file or the legacy markdown alike. An
+entry missing `name`, `item` or `decision` is skipped and named in `skipped` rather than failing the
+load; a file that is not YAML or has no `decisions:` list exits 1.
 
 ---
 
@@ -93,13 +155,14 @@ simply won't appear anywhere in that consumer's output.
 Every principles-consuming skill that supports a `--init` flag follows the same
 three-step shape:
 
-1. **Check for an existing override.** If the skill's own override path already
-   exists in the project root, print a message telling the user config already
+1. **Check for an existing override.** If the skill's own override path (new or legacy)
+   already exists in the project root, print a message telling the user config already
    exists and to edit it directly — never overwrite a project's customized file —
    then stop.
-2. **Seed from the default.** If it does not exist, create `.codex/shipwright/`
-   (if needed) and copy the plugin's `references/principles.md` default to the
-   skill's own override path.
+2. **Seed.** If neither `.shipwright/<name>.yml` nor the legacy file exists, create
+   `.shipwright/` (if needed) and write `.shipwright/<name>.yml` with an empty
+   `principles:` list and a comment showing the override/disable shape. Never write under
+   `.codex/shipwright` (agents cannot write there).
 3. **Confirm and stop.** Print a message confirming the file was created and
    pointing at how to edit it and re-run the skill. `--init` never runs the scan
    itself in the same invocation.
@@ -108,15 +171,14 @@ three-step shape:
 
 ## Adding a new principles-consuming skill
 
-1. Pick an override filename under `.codex/shipwright/` — reuse
+1. Pick an override name under `.shipwright/` (`<name>.yml`) — reuse
    `principles.md` to share the existing architecture/testing/security judgment
    entries with `entropy-scan`/`dev-task`/`plan-session`/`review`, or pick a
    distinct name (as `security-scan` does with `security-principles.md`) when the
    new skill's customization needs diverge from those consumers'.
 2. Implement the three-step `--init` flow above.
-3. Implement a load step: check for the override path first, fall back to the
-   plugin default, and treat a missing default as the "nothing configured yet"
-   case.
+3. Implement a load step per Resolution above by running the loader CLI, and treat a missing default as the
+   "nothing configured yet" case.
 4. Cite this document as the canonical description of the pattern in the new
    skill's own docs, rather than re-describing the schema/override/init
    mechanics inline.

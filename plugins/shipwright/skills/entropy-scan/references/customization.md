@@ -15,19 +15,17 @@ plugin root). You can customize it per project without modifying the plugin.
 Create a file at:
 
 ```
-.claude/shipwright/principles.md
+.shipwright/principles.yml
 ```
 
 **Priority order** (highest to lowest):
-1. `.claude/shipwright/principles.md` — project-local overrides
-2. `<plugin-dir>/references/principles.md` — plugin defaults
+1. `.shipwright/principles.yml` — project-local, merged **by id** over the plugin default
+2. `.claude/shipwright/principles.md` — deprecated; used in its entirety (no merge), prints a deprecation notice
+3. `<plugin-dir>/references/principles.md` — plugin defaults
 
-When a local file exists, it is used **in its entirety** — individual entries from the
-default file are not merged in. Start by copying the default and editing from there.
-
-Only entries containing a `**Detection:**` field are entropy-scannable — everything else
-is judgment-only (read by `review`/`plan-session`/`dev-task`, never mechanically scanned).
-See `references/schema.md` for the full field reference.
+Only entries containing a detection (`**Detection:**` in markdown, `detection:` in YAML) are
+entropy-scannable — everything else is judgment-only (read by `review`/`plan-session`/`dev-task`,
+never mechanically scanned). See `references/schema.md` for the full field reference.
 
 ---
 
@@ -35,52 +33,42 @@ See `references/schema.md` for the full field reference.
 
 ### Disable an entry you don't need
 
-Omit it entirely from your local `principles.md` — entries not present in your local
-file don't run.
+```yaml
+principles:
+  - id: stale_todo
+    disabled: tracked in the issue tracker instead   # reason is required
+```
 
-> **Note:** Local config replaces the default entirely — there is no merging. Any entry
-> you omit from your local copy will not run, even if it exists in the plugin defaults.
+Everything not listed is inherited from the plugin default.
 
 ### Change severity
 
-Edit the entry's `**Severity:**` field directly:
-
-```
-### `missing_test_file`
-
-**Domain:** testing
-**Severity:** medium   <!-- downgraded from high if your team is actively adding tests -->
-
-...
-
-**Detection:** ...
-**PR-worthy:** false
+```yaml
+principles:
+  - id: missing_test_file
+    severity: medium   # downgraded from high; other fields are inherited
 ```
 
 ### Add a project-specific entry
 
-```
-### `no_console_log_in_prod`
-
-**Domain:** architecture
-**Severity:** medium
-
-console.log calls in non-test source files (use the logger module instead).
-
-**Detection:** Search all .ts files under src/ (excluding *.test.ts) for console.log(),
-console.warn(), console.error() calls. Flag any that are not inside a conditional block
-gated on NODE_ENV === 'development' or process.env.DEBUG. Report: file, line number, call
-text. The project uses a shared logger module at lib/logger.ts — all logging should go
-through it.
-**PR-worthy:** true
-**HITL:** never
+```yaml
+principles:
+  - id: no_console_log_in_prod
+    domain: architecture
+    severity: medium
+    statement: console.log calls in non-test source files (use the logger module instead).
+    detection: >-
+      Search all .ts files under src/ (excluding *.test.ts) for console.log(), console.warn(),
+      console.error() calls. Report: file, line number, call text. All logging should go
+      through lib/logger.ts.
+    pr_worthy: true
+    hitl: never
 ```
 
 ### Adjust the TODO age threshold
 
-There is no per-project config field for this — adjust the `stale_todo` entry's own
-`**Detection:**` text in your local `principles.md` to reference a different threshold
-(default 90 days) if your project needs one.
+There is no per-project config field for this — override the `stale_todo` entry's `detection:` in
+`.shipwright/principles.yml` to reference a different threshold (default 90 days) if your project needs one.
 
 ---
 
@@ -100,7 +88,7 @@ There is no per-project config field for this — adjust the `stale_todo` entry'
 
 ## Initializing local config
 
-Run `/entropy-scan --init` to copy the default principles file to
-`.claude/shipwright/principles.md`.
+Run `/entropy-scan --init` to write a starter
+`.shipwright/principles.yml`.
 
-Then edit the file to match your project's norms.
+Then add overrides, disables and new entries to match your project's norms.

@@ -44,7 +44,7 @@ The three tiers are:
 
 - `--repo org/repo` — **required** (see Step 2; a usage error is printed without it)
 - `--cron ID` — the system-cron id for the recorded run (default `security-patrol`)
-- `--init` — copy the default security-scan principles file to the project and exit (no scan)
+- `--init` — write a starter `.shipwright/security-principles.yml` to the project and exit (no scan)
 - `--summary` — print counts only
 - `--dry-run` — run the full scan and diff but record nothing; print what would be recorded
 
@@ -54,12 +54,10 @@ The three tiers are:
 
 If the `--init` flag was passed:
 
-1. Check if `{% config_dir %}/security-principles.md` already exists in the project root.
-   - If it exists, print: "Config already exists at `{% config_dir %}/security-principles.md`. Edit it to customize security checks for this project." and stop.
-2. If it does not exist, create the directory and copy the default principles file:
-   - Source: `references/principles.md` (relative to the plugin root — the plugin's own shared security principles file)
-   - Destination: `{% config_dir %}/security-principles.md` in the project root
-3. Print: "Created `{% config_dir %}/security-principles.md`. Edit it to customize security checks for this project. Re-run `/security-scan` to start scanning."
+1. Check whether `.shipwright/security-principles.yml` or the deprecated `{% config_dir %}/security-principles.md` already exists in the project root.
+   - If either exists, print: "Config already exists at `<that path>`. Edit it to customize security checks for this project." and stop. If only the legacy file exists, also print: "Deprecated: `{% config_dir %}/security-principles.md` is read as a fallback. Move it to `.shipwright/security-principles.yml`."
+2. If neither exists, create `.shipwright/` and write `.shipwright/security-principles.yml` in the project root: an empty `principles:` list plus a comment showing how to override a principle by id, disable one with a reason, or add one (shape: `references/principles-pattern.md`, "Resolution"). Never write under `{% config_dir %}` — agents cannot write there.
+3. Print: "Created `.shipwright/security-principles.yml`. Edit it to customize security checks for this project. Re-run `/security-scan` to start scanning."
 4. Stop — do not run the scan.
 
 See `references/principles-pattern.md` (relative to the plugin root) for the canonical
@@ -90,6 +88,33 @@ Derive `repo-slug`: **the last path segment, lowercased** — e.g. `app-vitals/s
 `{rule}-{YYYY-Www}`. This avoids the known `entropy-fix` task-ID **collision** bug: when an
 ID is built from rule + week only, the same rule firing in two repos in the same ISO week
 produces an identical ID, and the second repo's run silently no-ops.
+
+---
+
+## Step 2.5: Load Security Principles
+
+Resolve the project's security principles per `references/principles-pattern.md` ("Resolution"),
+from the repo root (read-only):
+
+```bash
+bun "{% plugin_root %}/scripts/principles.ts" --name security-principles --default "{% plugin_root %}/references/principles.md" --legacy-dir "{% config_dir %}" "$PWD"
+```
+
+It prints JSON (`source`, `path`, `notices`, `principles`, `disabled`): `.shipwright/security-principles.yml`
+merged by id over the plugin default, else the deprecated `{% config_dir %}/security-principles.md` in
+full, else the plugin default `references/principles.md`.
+
+1. Print every `notices` entry (the `Deprecated:` line when the legacy file is read or ignored) and the
+   source used.
+2. If it exits non-zero, print its stderr (each error names the file and field) and stop: do not scan
+   with a half-applied config. Record nothing.
+3. Keep the `security`-domain entries of `principles`. Their `statement` and `detection` text is the
+   project's guidance for the Tier 2 judgment checks (Step 4), and an overridden `severity` replaces
+   the default severity of the findings that check records.
+4. A disabled principle switches off the check it drives: `hardcoded_secrets` skips Step 4 item 2
+   (`hardcoded-credential`), and `authn_authz_boundary` skips Step 4 item 1 (the access-control
+   review). List each disabled id with its reason in the Step 9 summary. Tier 1 tools and Tier 3
+   posture checks are not principle-driven and always run.
 
 ---
 

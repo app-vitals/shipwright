@@ -89,6 +89,6 @@ itself — this doc only describes the shared shape, not either instance's compl
   (Step 3: cross-checks them once more before queueing). Schema:
   `references/suppressions-schema.md`; workflow: `docs/duplication.md`'s "## Accepted
   duplication debt" section.
-- **`{% config_dir %}/test-readiness-decisions.md`** — consumed by `test-inventory`
+- **`.shipwright/test-readiness-decisions.yml`** (legacy fallback `{% config_dir %}/test-readiness-decisions.md`, deprecated) — consumed by `test-inventory`
   (Step 0: loads it as a decisions list) and `test-fix` (Step 4.5: cross-checks it once more
   before filing any task). Full documentation: the file's own top-of-file doc-comment.
