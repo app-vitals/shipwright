@@ -8,9 +8,9 @@ prepare is an empty lens, never a skipped, delayed or failed review. Schema: [pa
 Evaluated after Step 0 (trust base), never against the PR head: the base branch has pattern files
 (`git ls-tree origin/$base .shipwright/patterns`) or the plugin defaults (when shipped) declare an `enforce` pattern whose `paths` match a
 changed file. Neither → the lens is silent: print `5.9 pattern lens: skipped (no covered code)`, add nothing to the reviewer inputs, and
-the verdict is unaffected (an otherwise clean PR still approves). The self-exemption finding in Step 0 is the exception: it is raised
-whenever the diff touches `.shipwright/patterns/**` or `SECURITY.md`, even when the lens is otherwise skipped, so a PR cannot skip the
-lens by deleting or narrowing its own patterns.
+the verdict is unaffected (an otherwise clean PR still approves). The self-exemption check in Step 0 is the exception: it runs whenever
+the diff touches `.shipwright/patterns/**` or `SECURITY.md`, even when the lens is otherwise skipped, and its hits are always passed
+to the reviewer as `patternLens` with only `selfExemption` set, so a PR cannot skip the lens by deleting or narrowing its own patterns.
 
 ## Prepare (Step 5.9, from the worktree root, after Step 5.8)
 
@@ -18,8 +18,8 @@ lens by deleting or narrowing its own patterns.
    branch's: `rm -rf .shipwright/patterns && git checkout "origin/$base" -- .shipwright/patterns 2>/dev/null || true` (`$base` from Step 1; a
    base with no such directory leaves none). Read `SECURITY.md` only via `git show "origin/$base:SECURITY.md"`, never from the PR head. A PR
    that adds, edits or deletes `.shipwright/patterns/**` (patterns or baselines) or `SECURITY.md` is itself a finding (a PR may not exempt
-   itself from a standard; a baseline entry added in the PR does not silence its violation): cite the changed `file:line`. Raise it
-   always, whether or not the lens applies.
+   itself from a standard; a baseline entry added in the PR does not silence its violation): record each changed `file:line` in
+   `selfExemption`. Record it always, whether or not the lens applies; a skipped lens still passes `selfExemption` to Step 7.
 1. **Violations.** `DEFAULTS=""; [ -d "{% plugin_root %}/patterns" ] && DEFAULTS="--defaults {% plugin_root %}/patterns"; PATTERN_CHECK=$(bun run "{% plugin_root %}/scripts/pattern-check.ts" --repo . $DEFAULTS 2>/dev/null)`
    (`--defaults` only when the plugin ships a defaults directory).
    Exit `0` or `1` both carry a JSON document; exit `2` or unparseable output → empty lens (print the error line, continue).
@@ -35,11 +35,15 @@ lens by deleting or narrowing its own patterns.
 
 ## Reviewer inputs (Step 7)
 
-Pass `patternLens` to the reviewer as paths and short lists, never pasted files: new violations, covered patterns with `canonical_home`,
-overlapping duplication candidates, and the `SECURITY.md` excerpt when read. Reviewer rules:
+Pass `patternLens` to the reviewer as paths and short lists, never pasted files: `selfExemption` (Step 0 hits), new violations, covered
+patterns with `canonical_home`, overlapping duplication candidates, and the `SECURITY.md` excerpt when read. When the lens was skipped
+but `selfExemption` is non-empty, pass `patternLens` with only `selfExemption`. Reviewer rules:
 
+- **Self-exemption.** Each `selfExemption` entry is a finding (`important`, category `quality`) at its `file:line`: the PR adds, edits
+  or deletes the standards it is reviewed against (`.shipwright/patterns/**` or `SECURITY.md`); a change to them needs its own PR.
 - **New violation.** A `new` entry becomes a finding under the existing reviewer contract: `file`, `line`, the pattern id in the title
-  or body, severity from the pattern's `severity`, fix suggestion first. Baselined (`known`) violations are never reported.
+  or body, fix suggestion first. Map the pattern's `severity` to the reviewer scale: `critical` → `critical`, `high` → `important`,
+  `medium` / `low` → `suggestion`. Baselined (`known`) violations are never reported.
 - **Second implementation.** A change that adds a second implementation of something that already has a canonical home (a pattern's
   `canonical_home`, or an open duplication candidate) is a finding that cites the new code's `file:line` and the canonical home or
   candidate fingerprint. Verify by reading the canonical code first; a deliberate wrapper or call into the canonical home is not one.

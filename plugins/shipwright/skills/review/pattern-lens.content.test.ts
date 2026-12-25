@@ -7,6 +7,8 @@ const LENS = readFileSync(
   join(import.meta.dir, "..", "..", "references", "review", "pattern-lens.md"),
   "utf8",
 );
+const PLUGIN = join(import.meta.dir, "..", "..");
+const read = (rel: string) => readFileSync(join(PLUGIN, rel), "utf8");
 const norm = (s: string) => s.replace(/\s+/g, " ");
 
 describe("review pattern lens", () => {
@@ -60,5 +62,37 @@ describe("review pattern lens", () => {
     const t = norm(LENS);
     expect(t).toContain("&status=open&limit=200");
     expect(t).toContain("&status=ready_to_propose");
+  });
+
+  it("maps pattern severity to the reviewer scale so enforce violations can block", () => {
+    const t = norm(LENS);
+    expect(t).toContain(
+      "`critical` → `critical`, `high` → `important`, `medium` / `low` → `suggestion`",
+    );
+    expect(t).not.toContain("severity from the pattern's `severity`");
+  });
+
+  it("routes self-exemption hits to the reviewer even when the lens is skipped", () => {
+    const t = norm(LENS);
+    expect(t).toContain("with only `selfExemption` set");
+    expect(t).toContain(
+      "a skipped lens still passes `selfExemption` to Step 7",
+    );
+    expect(t).toContain(
+      "**Self-exemption.** Each `selfExemption` entry is a finding (`important`",
+    );
+    expect(norm(SKILL)).toContain("always passes its `selfExemption` hits");
+  });
+
+  it("declares patternLens in the reviewer contract, code-reviewer agent and step7 dispatch", () => {
+    for (const rel of [
+      "references/methodology-contracts/review.md",
+      "agents/code-reviewer.md",
+      "references/review/step7-dispatch.md",
+    ]) {
+      const t = norm(read(rel));
+      expect(t).toContain("`patternLens`");
+      expect(t).toContain("pattern-lens.md");
+    }
   });
 });
